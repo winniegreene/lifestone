@@ -241,6 +241,18 @@ public sealed class StartupAudit
         }
     }
 
+    /// <summary>Replaces a note written before its act with what the act did, once its result is read; nothing when the note was not written.</summary>
+    /// <param name="note">The note written before the act.</param>
+    /// <param name="result">What the act did, in plain words.</param>
+    public void Renote(string note, string result)
+    {
+        var i = _notes.IndexOf(note);
+        if (i >= 0)
+        {
+            _notes[i] = result;
+        }
+    }
+
     /// <summary>A pass of the checks from the top begins: the per-pass steps run again (the once-an-audit steps, the packs and the worn set, do not).</summary>
     public void BeginPass() => (WindowsDone, KitDone, CasterDone, StanceDone, FloorDone) = (false, false, false, false, false);
 
@@ -296,6 +308,8 @@ public sealed class StartupAudit
         var lowLines = new List<string>();
         var carriedShort = new List<string>();
         var atFloor = new List<string>();
+        var heldBack = new List<string>();
+        var heldForCoin = false;
         for (var i = 0; i < counters.LineCount; i++)
         {
             var line = counters.LineAt(i);
@@ -306,7 +320,13 @@ public sealed class StartupAudit
             }
 
             var (stop, trip) = (counters.StopUnderOf(i), counters.TripUnderOf(i)); // the counters' own lines: a Mana Potion the stamina dance ditched stands at the way out's kept count (m6-drinks-ditched)
-            if (held < stop)
+            if (counters.OutlookOf(i).Call is StockCall.HeldBack or StockCall.WaitsForTrip)
+            {
+                // The counters' call is the one rule (LogisticsCounters.JudgeLine): a line the purse cannot lift clear, or one only skippable buffs burn, calls no trip here either.
+                heldForCoin |= counters.OutlookOf(i).Call == StockCall.HeldBack;
+                heldBack.Add(string.Create(CultureInfo.InvariantCulture, $"{line.Name} {held}<{Math.Max(stop, trip)} ({(counters.OutlookOf(i).Call == StockCall.HeldBack ? "the purse does not pay it" : "only skippable buffs burn it")})"));
+            }
+            else if (held < stop)
             {
                 (counters.IsFloorOnly(i) ? atFloor : counters.IsCarried(i) ? carriedShort : shortLines).Add(string.Create(CultureInfo.InvariantCulture, $"{line.Name} {held}<{stop}"));
             }
@@ -374,7 +394,7 @@ public sealed class StartupAudit
         var (floorShort, floorStop, floorNote) = ReadFloor(state, ground, lootOn, saleMade);
         return new KitReading(verdict, false, shortLines, lowLines, carriedShort, missing, atFloor)
         {
-            FociMissing = fociMissing, FloorShort = floorShort, FloorStop = floorStop, FloorNote = floorNote, FloorRouted = floorRouted, KitRest = kitRest,
+            FociMissing = fociMissing, FloorShort = floorShort, FloorStop = floorStop, FloorNote = floorNote, FloorRouted = floorRouted, KitRest = kitRest, HeldBack = heldBack, HeldForCoin = heldForCoin,
             DrinksDitched = counters.DrinksDitched, DrinksWhy = counters.DrinksWhy, // M6 sprint (m6-drinks-ditched): the counters' live read of the rule, which suspended the drink lines above
         };
     }
@@ -607,6 +627,12 @@ public sealed record KitReading(LogisticsVerdict Verdict, bool Unread, IReadOnly
 
     /// <summary>M6 6 MF (<c>m5-audit-kit-restock</c>): the kit lines held under their count that the gear floor answers (a caster, a robe), each <c>&lt;line&gt;: &lt;the floor's word&gt;</c> (<see cref="StartupAudit.FloorRoute"/>).</summary>
     public IReadOnlyList<string> FloorRouted { get; init; } = [];
+
+    /// <summary>The stock lines under a line that the counters call no trip for (<see cref="StockCall.HeldBack"/>: the purse cannot pay them; <see cref="StockCall.WaitsForTrip"/>: only skippable buffs burn them): named, no trip.</summary>
+    public IReadOnlyList<string> HeldBack { get; init; } = [];
+
+    /// <summary>True when a line of <see cref="HeldBack"/> waits only for coin (<see cref="StockCall.HeldBack"/>): a sale at home before the way out can make it payable.</summary>
+    public bool HeldForCoin { get; init; }
 
     /// <summary>M6 6 MF: the kit lines and foci held under their count that no trip buys (the gloves, the packs, the foci): named, report-only.</summary>
     public IReadOnlyList<string> KitRest { get; init; } = [];

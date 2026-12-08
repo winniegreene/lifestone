@@ -389,6 +389,12 @@ public sealed class PhysicsShotCheck : IShotCheck
     }
 }
 
+/// <summary>What <see cref="ShotLedger.NoteNoBolt"/> booked.</summary>
+/// <param name="CheckWasClear">The last check had called the line to the target clear: the server's launch test disagreed with it.</param>
+/// <param name="CountReached">This cast was the <see cref="ShotLedger.WastedBeforeDrop"/>th wasted in a row at it, and its count starts again.</param>
+/// <param name="Why">The reason the ledger logged, for the host's drop or switch.</param>
+public readonly record struct NoBolt(bool CheckWasClear, bool CountReached, string Why);
+
 /// <summary>What a shot drop was measured by (<see cref="ShotLedger.Drop(uint, string, double, string, ShotDropKind, ShotPlace?)"/>).</summary>
 public enum ShotDropKind
 {
@@ -411,8 +417,10 @@ public readonly record struct ShotPlace(CellFrame Caster, CellFrame Target)
 }
 
 /// <summary>
-/// M6 8 L: the one rule both fights share. Before a bolt, the shot check is asked and its answer logged (<c>shots_blocked=</c>); after one, a cast that ended with no bolt or no damage landing is counted per target (<c>wasted_casts=</c>), and at <see cref="WastedBeforeDrop"/> in a row the target is
-/// left alone for <see cref="DropSeconds"/>, logged with its name, the count and the reason. A cast the check called clear that the server did not let fly is a disagreement (<c>shot_disagreements=</c>), which measures the check.
+/// The one rule the hunting fight, the quest steps' kill and the walk's fight-back share (docs/session.md section 120). Before a bolt, the shot check is asked and its answer logged (<c>shots_blocked=</c>); after one, a cast that ended
+/// with no bolt (<see cref="NoteNoBolt"/>, the one booking of that end) or no damage landing is counted per target (<c>wasted_casts=</c>), and at <see cref="WastedBeforeDrop"/> in a row the target is left alone for <see cref="DropSeconds"/>,
+/// logged with its name, the count and the reason; the walk's fight-back and the quest's own kill answer the same count with Life Magic instead (<see cref="CountWasted(uint, string, string)"/>). A host keeps one ledger a leg, so a cast is counted once.
+/// A cast the check called clear that the server did not let fly is a disagreement (<c>shot_disagreements=</c>), which measures the check.
 /// </summary>
 /// <remarks>
 /// M6 fight targeting (run 9, 2026-11-20 19:51 to 2026-11-21 04:58 UTC: 12 drops, every one by the check before the cast, measured with the Tusker Slave 3.9 to 21.5 m off; the 102 life-cast decisions at them came with it
@@ -428,7 +436,7 @@ public sealed class ShotLedger(Action<string> log)
     /// <summary>The wasted casts in a row on one target before it is dropped (two: each costs about 5 mana and 4 s, and the first can be a target caught at a corner).</summary>
     public const int WastedBeforeDrop = 2;
 
-    /// <summary>How long a dropped target stays out, in seconds (the climb's own wall block, <c>FightScenario.WallBlockSeconds</c>).</summary>
+    /// <summary>How long a target given up stays out, in seconds (M6 D104's 120 s); the climb's wall block (<c>FightScenario.WallBlockSeconds</c>) and the life cast's set-aside read it.</summary>
     public const double DropSeconds = 120.0;
 
     /// <summary>An attacker within this many metres is back from its drop (Lifestone's own: the long round's biter stood at 1.2 to 1.6 m, the ledge cases at 6 m).</summary>
@@ -520,7 +528,66 @@ public sealed class ShotLedger(Action<string> log)
     /// <param name="place">Where she and the target stand now.</param>
     public bool NoteWasted(uint target, string name, double clock, string why, ShotPlace? place)
     {
-        NoteDisagreement(target, name, why);
+        if (!CountWasted(target, name, why))
+        {
+            return false;
+        }
+
+        DropWasted(target, name, clock, why, place);
+        return true;
+    }
+
+    /// <summary>Leaves <paramref name="target"/> alone for its wasted casts: <see cref="WastedBeforeDrop"/> in a row, the last ended as <paramref name="why"/> says.</summary>
+    /// <param name="target">The target's guid.</param>
+    /// <param name="name">The target's name.</param>
+    /// <param name="clock">The clock.</param>
+    /// <param name="why">How the last cast ended.</param>
+    /// <param name="place">Where she and the target stand now, or null.</param>
+    public void DropWasted(uint target, string name, double clock, string why, ShotPlace? place) =>
+        Drop(target, name, clock, string.Create(CultureInfo.InvariantCulture, $"{WastedBeforeDrop} casts in a row wasted, the last: {why}"), ShotDropKind.Wasted, place);
+
+    /// <summary>True for a cast the server ended with no projectile taken for hers (UseDone 0 with no effect, <see cref="ActionReason.NoEffect"/>).</summary>
+    /// <param name="outcome">The cast's outcome, or null while it runs.</param>
+    public static bool EndedWithNoBolt(ActionOutcome? outcome) => outcome is { Kind: ActionOutcomeKind.ServerError, Reason: ActionReason.NoEffect };
+
+    /// <summary>
+    /// The one booking of a cast that ended with no bolt (<see cref="EndedWithNoBolt"/>) at <paramref name="target"/> with no line of hers since the cast was sent (a line says her bolt flew, whatever the tracker took):
+    /// a wasted cast toward <see cref="WastedBeforeDrop"/>, and a disagreement when the last check called the line clear. Under no check (none on the host, or at arm's length) it counts the same: the count is the guard.
+    /// What follows the count is the host's: the hunting fight and the quest's own kill drop the target (<see cref="DropWasted"/>), the skirmish gives its bolts up for Life Magic.
+    /// </summary>
+    /// <param name="target">The target's guid.</param>
+    /// <param name="name">The target's name.</param>
+    /// <param name="why">How the cast ended (its outcome in words).</param>
+    public NoBolt NoteNoBolt(uint target, string name, string why)
+    {
+        var clear = CalledClear(target);
+        var booked = "the cast ended with no bolt: " + why;
+        return new NoBolt(clear, CountWasted(target, name, booked), booked);
+    }
+
+    /// <summary>
+    /// Counts a wasted cast at <paramref name="target"/>, and a disagreement when the check called it clear; true at the <see cref="WastedBeforeDrop"/>th in a row, when its count starts again. What follows is the caller's:
+    /// <see cref="NoteWasted(uint, string, double, string, ShotPlace?)"/> drops the target; the walk's fight-back gives its bolts up and Life Magic takes it (<c>Skirmish.LifeStrike.cs</c>).
+    /// </summary>
+    /// <param name="target">The target's guid.</param>
+    /// <param name="name">The target's name.</param>
+    /// <param name="why">How the cast ended.</param>
+    public bool CountWasted(uint target, string name, string why) => CountWasted(target, name, why, reached: false);
+
+    /// <summary>
+    /// <see cref="CountWasted(uint, string, string)"/>; with <paramref name="reached"/> the bolt reached it for nothing (a line of 0 points), so the check's clear was right and no disagreement is counted.
+    /// </summary>
+    /// <param name="target">The target's guid.</param>
+    /// <param name="name">The target's name.</param>
+    /// <param name="why">How the cast ended.</param>
+    /// <param name="reached">True when a line showed the bolt reached it.</param>
+    public bool CountWasted(uint target, string name, string why, bool reached)
+    {
+        if (!reached)
+        {
+            NoteDisagreement(target, name, why);
+        }
+
         WastedCasts++;
         var count = _wasted.GetValueOrDefault(target) + 1;
         _wasted[target] = count;
@@ -530,7 +597,7 @@ public sealed class ShotLedger(Action<string> log)
             return false;
         }
 
-        Drop(target, name, clock, string.Create(CultureInfo.InvariantCulture, $"{count} casts in a row wasted, the last: {why}"), ShotDropKind.Wasted, place);
+        _wasted.Remove(target);
         return true;
     }
 

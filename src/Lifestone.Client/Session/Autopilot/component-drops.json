@@ -2,8 +2,8 @@
   "key": "component-drops",
   "name": "the spell components a character's first autopilot settings file drops",
   "sources": {
-    "names": "SELECT DISTINCT s.value FROM ace_world.weenie_properties_int t JOIN ace_world.weenie_properties_string s ON s.object_Id=t.object_Id AND s.type=1 WHERE t.type=1 AND t.value=4096 AND s.value NOT LIKE '%Scarab%' AND s.value NOT LIKE 'Prismatic Taper%' ORDER BY s.value (read-only, through server/runtime/mariadb-ace.cnf; 152 rows; PropertyInt 1 ItemType, 4096 SpellComponents), less Chorizite: the owner kept it (2026-12-01), since ACE's foci formula keeps component 111 for a spell whose formula holds it (SpellFormula.GetFociFormula, ACE.Server/Entity/SpellFormula.cs:348 @95ef426d); 151 names",
-    "ruling": "M6 D148: every spell component but scarabs and Prismatic Tapers is dropped; while she holds a focus of a school she casts, ACE casts the foci formula (ACE.Server/Entity/SpellFormula.cs GetCurrentFormula, GetFociFormula)"
+    "names": "SELECT DISTINCT s.value FROM ace_world.weenie_properties_int t JOIN ace_world.weenie_properties_string s ON s.object_Id=t.object_Id AND s.type=1 WHERE t.type=1 AND t.value=4096 AND s.value NOT LIKE '%Scarab%' AND s.value NOT LIKE 'Prismatic Taper%' ORDER BY s.value (read-only, through server/runtime/mariadb-ace.cnf; 152 rows; PropertyInt 1 ItemType, 4096 SpellComponents), less Chorizite: the owner kept it (2026-12-01), since ACE's foci formula keeps component 111 for a spell whose formula holds it (SpellFormula.GetFociFormula, ACE.Server/Entity/SpellFormula.cs:348 @95ef426d), and less the six scarab peas (Copper, Gold, Iron, Lead, Pyreal and Silver Pea: the Splitting Tool splits each into 20 of its scarab, SELECT c.recipe_Id, r.success_Amount FROM ace_world.cook_book c JOIN ace_world.recipe r ON r.id=c.recipe_Id WHERE c.source_W_C_I_D=8283, recipes 1720 to 1725); 145 names",
+    "ruling": "M6 D148: every spell component but scarabs, scarab peas and Prismatic Tapers is dropped; while she holds a focus of a school she casts, ACE casts the foci formula (ACE.Server/Entity/SpellFormula.cs GetCurrentFormula, GetFociFormula)"
   },
   "names": [
     "Alder Pea",
@@ -39,7 +39,6 @@
     "Colcothar Pea",
     "Comfrey",
     "Comfrey Pea",
-    "Copper Pea",
     "Damiana",
     "Damiana Pea",
     "Dragonsblood",
@@ -55,7 +54,6 @@
     "Frankincense Pea",
     "Ginseng",
     "Ginseng Pea",
-    "Gold Pea",
     "Green Pea",
     "Green Taper",
     "Grey Pea",
@@ -74,8 +72,6 @@
     "Hyssop Pea",
     "Indigo Pea",
     "Indigo Taper",
-    "Iron Pea",
-    "Lead Pea",
     "Mandrake",
     "Mandrake Pea",
     "Moo Juice",
@@ -117,7 +113,6 @@
     "Powdered Turquoise",
     "Powdered Turquoise Pea",
     "Prismatic Pea",
-    "Pyreal Pea",
     "Quicksilver",
     "Quicksilver Pea",
     "Realgar",
@@ -129,7 +124,6 @@
     "Saffron",
     "Saffron Pea",
     "Shadowroot",
-    "Silver Pea",
     "Soulweed",
     "Stibnite",
     "Stibnite Pea",

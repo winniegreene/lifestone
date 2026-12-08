@@ -532,7 +532,7 @@ internal sealed class ScriptedDoors : INavDoorFeed
     public IReadOnlyList<NavLever> LeversOf(uint door) => Levers.TryGetValue(door, out var levers) ? levers : [];
 
     /// <inheritdoc/>
-    public float? LeverGap(uint lever) => LeverGapMetres;
+    public float? LeverGap(uint lever, in CellFrame body) => LeverGapMetres;
 
     /// <inheritdoc/>
     public ActionHandle? UseLever(uint lever)

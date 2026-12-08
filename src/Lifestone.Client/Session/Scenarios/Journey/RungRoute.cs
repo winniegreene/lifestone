@@ -73,7 +73,8 @@ public enum RungLegKind
 /// <param name="WalkOut">M6 8 B1: the edge's walk out of the drop's room (<see cref="TravelEdge.WalkOut"/>), or null.</param>
 /// <param name="WalkIn">M6 8 B1: the edge's way to its portal's room (<see cref="TravelEdge.WalkIn"/>), or null.</param>
 /// <param name="Walk">A walk-only join (<see cref="TravelEdge.Walk"/>): no portal; the hop walks to <paramref name="Cell"/> and <paramref name="Origin"/>, the join's end.</param>
-public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, uint Cell, Vector3 Origin, uint DestLandblock, int? MinLevel, int? MaxLevel, IReadOnlyList<ushort> FromLandblocks, Vector2? Facing = null, IReadOnlyList<TravelVia>? WalkOut = null, IReadOnlyList<TravelVia>? WalkIn = null, bool Walk = false)
+/// <param name="QuestRestriction">The quest the portal asks (<see cref="TravelEdge.QuestRestriction"/>), or null.</param>
+public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, uint Cell, Vector3 Origin, uint DestLandblock, int? MinLevel, int? MaxLevel, IReadOnlyList<ushort> FromLandblocks, Vector2? Facing = null, IReadOnlyList<TravelVia>? WalkOut = null, IReadOnlyList<TravelVia>? WalkIn = null, bool Walk = false, string? QuestRestriction = null)
 {
     /// <summary>True when <paramref name="level"/> passes the gate (ACE <c>Portal.CheckUseRequirements</c>, @95ef426d WorldObjects/Portal.cs:166-176).</summary>
     /// <param name="level">The character's level.</param>
@@ -190,7 +191,7 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
         var from = routes.PlaceOf(edge.From)?.Landblocks ?? [];
         return edge.Walk
             ? new(edge.Key, edge.Name, 0, 0, edge.DestCell, edge.DestOrigin, edge.DestCell >> 16, null, null, from, Walk: true)
-            : new(edge.Key, edge.Name, edge.Wcid, edge.Guid, edge.Cell, edge.Origin, edge.DestCell >> 16, edge.MinLevel, edge.MaxLevel, from, edge.Facing?.Forward, edge.WalkOut, edge.WalkIn);
+            : new(edge.Key, edge.Name, edge.Wcid, edge.Guid, edge.Cell, edge.Origin, edge.DestCell >> 16, edge.MinLevel, edge.MaxLevel, from, edge.Facing?.Forward, edge.WalkOut, edge.WalkIn, QuestRestriction: edge.QuestRestriction);
     }
 }
 

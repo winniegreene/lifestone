@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// The spell components a character's first settings file marks DROP (<c>component-drops.json</c>, docs/session.md section 220): every spell component of the world but scarabs and Prismatic
-/// Tapers, by name, with the SELECT that listed them in the file's <c>sources</c>.
+/// The spell components a character's first settings file marks DROP (<c>component-drops.json</c>, docs/session.md section 220): every spell component of the world but scarabs, scarab peas and
+/// Prismatic Tapers, by name, with the SELECT that listed them in the file's <c>sources</c>.
 /// </summary>
 public static class AutopilotComponentDrops
 {

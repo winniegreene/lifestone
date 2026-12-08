@@ -7,7 +7,7 @@ namespace Lifestone.Client.Session.Grounds;
 /// <item>a climber the own ground's portal does not admit (a level above its limit, held down to the rung by shut gates or by the vitae burn) hunts it in the own ground's place
 /// (<see cref="Autopilot.RungOwner"/>, the refusal named on the choice and logged loudly);</item>
 /// <item>a run that stands on it (that fallback, a test, a run named by hand) is a run of that rung: it hunts on there (<c>AutopilotScenario.DecideRung</c>: the ladder sends a new run to the rung's own ground and never pulls one off
-/// the outdoor ground), and the band's learn plan and scroll rules read the rung by it (<see cref="Mage.ScrivenerLearnPlan.RungOf"/>).</item>
+/// the outdoor ground), and the band's learn plan and scroll rules read the rung by it (<see cref="Mage.ScrivenerLearnPlan.RungOf(Ladder, string, int, bool)"/>).</item>
 /// </list>
 /// It is never taken by an approach's verdict (<see cref="Autopilot.RungOwner.AlternateRefusal"/> refuses a ground with no approach recorded). No ground or level is named here (D26): the ladder lists the alternate, the profiles say
 /// which ground is outdoors and what the portal admits.

@@ -236,4 +236,8 @@ public sealed record MapLine(int Slot, float Metres, bool Clear);
 /// <param name="Reason">One line: why it ranks here.</param>
 /// <param name="Route">The rooms of her walk in, the arrival's first (the ranking's: the shortest whose every pack she survives, <c>SpotRanking</c>), or null when not walked.</param>
 /// <param name="WalkMetres">The metres of that walk to the point, or null when not walked.</param>
-public sealed record MapSpot(int Rank, int Candidate, uint Cell, Vector3 Point, IReadOnlyList<int> Hits, IReadOnlyList<int> Wakes, bool Survives, double XpPerHour, string Reason, IReadOnlyList<uint>? Route = null, float? WalkMetres = null);
+public sealed record MapSpot(int Rank, int Candidate, uint Cell, Vector3 Point, IReadOnlyList<int> Hits, IReadOnlyList<int> Wakes, bool Survives, double XpPerHour, string Reason, IReadOnlyList<uint>? Route = null, float? WalkMetres = null)
+{
+    /// <summary>The seconds a kill the place leaves her idle, after which its packs were judged (her bars above the pull's lines by her regeneration, <c>SessionStart.AfterIdle</c>); 0: at the pull's lines.</summary>
+    public double IdleSeconds { get; init; }
+}

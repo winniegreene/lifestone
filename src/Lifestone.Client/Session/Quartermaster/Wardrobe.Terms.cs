@@ -72,7 +72,8 @@ public sealed partial class Wardrobe
             StaysInPack = StaysInPackWhenOff(book),
             Source = string.Create(CultureInfo.InvariantCulture, $"the hitter: {hitterWhy}; the lines: {(gate is null ? "no gate: none" : $"the {gate.Rung} gate's floor (the bot's lines are higher, so the armour term is an upper bound)")}; the Magic Defense: the ground's targets' highest"),
         };
-        return judge.WithWear(terms);
+        var outfit = OutfitScoreDesk.For(_state).Terms(ground, out var absent); // the outfit score's terms, null with --outfit-score off or not at hand yet
+        return judge.WithWear(terms, outfit, absent);
     }
 
     /// <summary>

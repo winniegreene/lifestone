@@ -54,6 +54,31 @@ public sealed class DigestS2Tests : IDisposable
         Assert.Contains("\nevent seq=1 kind=state text=\"a short event\"\n", digest, StringComparison.Ordinal);
     }
 
+    // A stock entry with the trip trigger's call is low by that call alone; one without (an older status.json) is low under its trip line.
+    [Theory]
+    [InlineData("due", 9, 3, true)]
+    [InlineData("held-back", 9, 3, true)]
+    [InlineData("none", 1, 10, false)]
+    [InlineData("waits-for-trip", 1, 10, false)]
+    [InlineData("at-floor", 0, 0, false)]
+    [InlineData(null, 2, 5, true)]
+    [InlineData(null, 5, 5, false)]
+    public async Task The_low_stock_line_reads_the_trip_triggers_call(string? call, int held, int tripUnder, bool low)
+    {
+        var s = FullStatus();
+        var entry = new JsonObject { ["name"] = "Mana Potion", ["held"] = held, ["trip_under"] = tripUnder, ["stop_under"] = 0 };
+        if (call is not null)
+        {
+            entry["call"] = call;
+        }
+
+        s["stock"] = new JsonArray(entry);
+        Write(s);
+        var digest = await Digest();
+
+        Assert.Contains(low ? $"low_stock n=1 lines=\"Mana Potion {held}/{tripUnder}\"" : "low_stock n=0 ", digest, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_paused_entry_and_an_empty_queue_read_as_kind_name_and_none()
     {

@@ -33,6 +33,7 @@ public sealed partial class FightScenario
     private readonly FightDrain _drain;
     private DrainWhy _drainNoted = DrainWhy.Best;
     private bool _drainUnknownNoted;
+    private string? _noDrainSourceNoted;
     private readonly uint[] _drainFloors = new uint[FightDrain.MaxLevels];
     private readonly Dictionary<uint, (int MaxHealth, int Defence)> _bestiaryStats = []; // M6 16 E1b: the bestiary's facts of each class the ground's list does not give both numbers for, read once a class (TargetStatsOf)
 
@@ -83,6 +84,11 @@ public sealed partial class FightScenario
             return false;
         }
 
+        if (session.State.Objects.TryGet(_target, out var target) && DrainResist.Of(target.Weenie.WeenieClassId) <= 0)
+        {
+            return false; // its kind lets no drain through (an Armored Tusker's ResistHealthDrain is 0): no drain comes first, so the press and the refill stay open
+        }
+
         return session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) && _drain.Wanted(health, healthMax, clock);
     }
 
@@ -104,7 +110,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if (FullestDrainTarget(session, in here, q, guid) is var fullest && fullest != guid && objects.TryGet(fullest, out var fuller) && StandsAt(session, fuller) is { } fullerAt)
+        if (FullestDrainTarget(session, in here, q, guid, out _) is var fullest && fullest != guid && objects.TryGet(fullest, out var fuller) && StandsAt(session, fuller) is { } fullerAt)
         {
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"health: drain target: {fuller.Name ?? "creature"} 0x{fullest:X8} is the fullest in reach, not the picked 0x{guid:X8}"));
             (guid, target, at) = (fullest, fuller, fullerAt); // M6 7 AN (the owner): from the fullest target in reach
@@ -278,12 +284,22 @@ public sealed partial class FightScenario
         return ScenarioStatus.Running;
     }
 
-    /// <summary>M6 7 AN: the fullest creature in reach of the drain's longest level (the emergency's reading, <see cref="EmergencyTarget"/>), or <paramref name="picked"/> when none is read.</summary>
-    private uint FullestDrainTarget(IGameSessionView session, in CellFrame here, PlayerQualities q, uint picked)
+    /// <summary>
+    /// The fullest creature in reach of the drain's longest level (the emergency's reading, <see cref="EmergencyTarget"/>), or 0 when none is: Life Magic unread, or no creature within that reach.
+    /// <paramref name="picked"/> is not a fallback: a drain cast past its range is refused by ACE (Player_Magic.cs 485-505 @95ef426d: init plus ranks, the spell's range constant and mod).
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="here">Where she stands.</param>
+    /// <param name="q">Her qualities.</param>
+    /// <param name="picked">The fight's target, named in the log when it is not the one returned.</param>
+    /// <param name="metres">The distance to the creature returned, or 0.</param>
+    private uint FullestDrainTarget(IGameSessionView session, in CellFrame here, PlayerQualities q, uint picked, out float metres)
     {
+        metres = 0;
         if (!q.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
         {
-            return picked;
+            NoteNoDrainSource($"health: no drain source: Life Magic is not read (the target 0x{picked:X8} is not drained blind)");
+            return 0;
         }
 
         var reach = 0f;
@@ -292,8 +308,23 @@ public sealed partial class FightScenario
             reach = Math.Max(reach, CastRange(level.Info, lifeSkill.Init + lifeSkill.Ranks));
         }
 
-        var best = EmergencyTarget(session, in here, reach, out _, out _);
-        return best != 0 ? best : picked;
+        var best = EmergencyTarget(session, in here, reach, out _, out metres);
+        if (best == 0)
+        {
+            NoteNoDrainSource(string.Create(CultureInfo.InvariantCulture, $"health: no drain source: no creature a drain takes from within the drain's reach {reach:0.#} m (the target 0x{picked:X8} is not one)"));
+        }
+
+        return best;
+    }
+
+    /// <summary>Logs why no drain source was found, once until the reason changes.</summary>
+    private void NoteNoDrainSource(string why)
+    {
+        if (!string.Equals(_noDrainSourceNoted, why, StringComparison.Ordinal))
+        {
+            _noDrainSourceNoted = why;
+            _log.Info(LogCategory, why);
+        }
     }
 
     /// <summary>

@@ -41,8 +41,8 @@ internal sealed class HerFight
     public FightSpell? StaminaDrain { get; private set; }
 
     /// <summary>
-    /// M6 stamina dance: the Revitalize Self levels she knows (I to VII, <see cref="VitalsMeans.RevitalizeSelf"/>, the live refill's list: <c>FightRefill.Fill</c>) whose cast chance reaches <see cref="BuffOptions.DefaultCastChance"/>,
-    /// lowest first, each with its boost row. Not cast here (the live fight's refill is <c>ManaOrder</c>'s, outside the policy): the policy prices the stamina a press takes by them (<see cref="VitalsPolicy.RefillPrice"/>).
+    /// The Revitalize Self levels she knows (I to VII, <see cref="VitalsMeans.RevitalizeSelf"/>, the live refill's list: <c>FightRefill.Fill</c>) whose cast chance reaches <see cref="BuffOptions.DefaultCastChance"/>,
+    /// lowest first, each with its boost row: the policy prices the stamina a press takes by them (<see cref="VitalsPolicy.RefillPrice"/>) and casts them (<see cref="VitalsMove.Revitalize"/>).
     /// </summary>
     public IReadOnlyList<(FightSpell Spell, BoostRow Row)> Revitalizes { get; private set; } = [];
 
@@ -61,6 +61,56 @@ internal sealed class HerFight
     /// <summary>The spells the fight treats as known though her book lacks them (<c>--with</c>), marked <c>*</c> in the report.</summary>
     public IReadOnlySet<uint> Tried { get; private set; } = new HashSet<uint>();
 
+    /// <summary>The levels left out by the level floor: her pack lacks a component of their formula (<see cref="PackFloor"/>), each with the first component it lacks.</summary>
+    public IReadOnlyList<string> Unpaid { get; private set; } = [];
+
+    /// <summary>Her vitals at a fight's first try: her maxima, or what <see cref="Playing"/> was given (<c>--start-health</c>, <c>--start-stamina</c>, <c>--start-mana</c>), each at most its maximum.</summary>
+    public (uint Health, uint Stamina, uint Mana) Start { get; private set; }
+
+    /// <summary>
+    /// Her vitals at the first try of each fight in turn (<c>--starts</c>: a live log's pulls, one a kill), each at most its maximum; empty: every fight from <see cref="Start"/>. Her vitals rules are not
+    /// linear in her vitals (an emergency's line, a press whose whole give must fit), so a list of the pulls a live log gives is played, not their mean.
+    /// </summary>
+    public IReadOnlyList<(uint Health, uint Stamina, uint Mana)> Starts { get; private set; } = [];
+
+    /// <summary>Her vitals at the first try of fight <paramref name="fight"/> (0 first): the next of <see cref="Starts"/> in turn, else <see cref="Start"/>.</summary>
+    public (uint Health, uint Stamina, uint Mana) StartOf(int fight) => Starts.Count > 0 ? Starts[fight % Starts.Count] : Start;
+
+    /// <summary>The fight's first-cast waits and turns (<c>--hands-wait</c>, <c>--send-wait</c>, <c>--turn-degrees</c>, <c>--switch-degrees</c>) and the distance of every cast (<c>--distance</c>).</summary>
+    public KillEnds Ends { get; private set; } = KillEnds.Contact;
+
+    /// <summary>ACE's turn before her first cast at a creature (<see cref="Strikes.TurnSeconds"/> of <see cref="KillEnds.TurnDegrees"/>).</summary>
+    public double FirstTurn { get; private set; }
+
+    /// <summary>ACE's turn before a cast at another creature than the one she faces (<see cref="Strikes.TurnSeconds"/> of <see cref="KillEnds.SwitchDegrees"/>).</summary>
+    public double SwitchTurn { get; private set; }
+
+    /// <summary>The fights played from <paramref name="ends"/>' waits and turns and her vitals at their start (null: her maximum).</summary>
+    /// <param name="ends">The waits, turns and distance.</param>
+    /// <param name="health">Her health at the first try.</param>
+    /// <param name="stamina">Her stamina at the first try.</param>
+    /// <param name="mana">Her mana at the first try.</param>
+    /// <param name="starts">Her vitals at the first try of each fight in turn (<see cref="Starts"/>), or null.</param>
+    public HerFight Playing(KillEnds ends, uint? health = null, uint? stamina = null, uint? mana = null, IReadOnlyList<(uint Health, uint Stamina, uint Mana)>? starts = null)
+    {
+        ArgumentNullException.ThrowIfNull(ends);
+        Ends = ends;
+        (FirstTurn, SwitchTurn) = (Strikes.TurnSeconds(Her, ends.TurnDegrees), Strikes.TurnSeconds(Her, ends.SwitchDegrees));
+        Start = (Capped(health, Her.Health), Capped(stamina, Her.Stamina), Capped(mana, Her.Mana));
+        Starts = [.. (starts ?? []).Select(s => (Capped(s.Health, Her.Health), Capped(s.Stamina, Her.Stamina), Capped(s.Mana, Her.Mana)))];
+        return this;
+    }
+
+    private static uint Capped(uint? value, CreatureVital vital) => Math.Min(value ?? vital.MaxValue, vital.MaxValue);
+
+    /// <summary>The rules' figures of a cast the fight's decider throws (an opener or a war shape): its seconds as given, ACE's level, base mana and power.</summary>
+    /// <param name="spell">The spell.</param>
+    /// <param name="seconds">Its whole cast, the overhead in.</param>
+    /// <param name="castChance">Her chance it does not fizzle.</param>
+    /// <param name="recoil">The part after its effect.</param>
+    public static FightSpell Thrown(Spell spell, double seconds, double castChance, double recoil) =>
+        new(spell.Id, spell.Name, (int)spell.Level, spell.BaseMana, spell.Power, seconds, castChance, default) { Recoil = recoil };
+
     /// <summary>The ACE spell of <paramref name="spell"/>.</summary>
     /// <param name="spell">The rules' spell.</param>
     public Spell Ace(FightSpell spell) => _ace[spell.Id];
@@ -75,7 +125,7 @@ internal sealed class HerFight
         var transfer = row ?? (spell.MetaSpellType == SpellType.Transfer
             ? new TransferRow(spell.Id, (uint)spell.Source, (uint)spell.Destination, spell.Proportion, spell.LossPercent, spell.TransferCap)
             : default);
-        return new FightSpell(spell.Id, spell.Name, level > 0 ? level : (int)spell.Level, spell.BaseMana, spell.Power, Strikes.CastSeconds(Her, spell) + Overhead, Strikes.CastChance(Her, spell), transfer);
+        return new FightSpell(spell.Id, spell.Name, level > 0 ? level : (int)spell.Level, spell.BaseMana, spell.Power, Strikes.CastSeconds(Her, spell) + Overhead, Strikes.CastChance(Her, spell), transfer) { Recoil = Strikes.RecoilSeconds(Her, spell) };
     }
 
     /// <summary>
@@ -91,22 +141,37 @@ internal sealed class HerFight
     /// </param>
     public static HerFight Of(Player her, double castOverhead, IReadOnlyCollection<uint>? tried = null)
     {
-        var fight = new HerFight(her) { Overhead = castOverhead };
+        var fight = new HerFight(her) { Overhead = castOverhead, Start = (her.Health.MaxValue, her.Stamina.MaxValue, her.Mana.MaxValue) };
         var known = (her.Biota.PropertiesSpellBook?.Keys ?? []).Select(id => (uint)id).ToHashSet();
         fight.Tried = (tried ?? []).Where(id => !known.Contains(id)).ToHashSet();
         known.UnionWith(fight.Tried);
-        IEnumerable<(Spell Spell, int Level)> Listed(IEnumerable<uint> ids) => ids.Select((id, i) => (Id: id, Level: i + 1)).Where(x => known.Contains(x.Id)).Select(x => (new Spell(x.Id), x.Level)).Where(x => !x.Item1.NotFound);
+        var shortOf = PackFloor.Of(her);
+        var skipped = new List<string>();
+        bool Paid(uint id)
+        {
+            // The level floor (FightDrain.Fill's payable, VitalsMeans.Pick's held, ChooseOpenerLevel's shortOf, the dance's levels): a level whose components her pack lacks is not offered.
+            if (!Build.ClientSpells.TryGetValue(id, out var info) || shortOf(info) is not { } need)
+            {
+                return true;
+            }
+
+            skipped.Add(info.Name + " needs " + need);
+            return false;
+        }
+
+        IEnumerable<(Spell Spell, int Level)> Listed(IEnumerable<uint> ids) => ids.Select((id, i) => (Id: id, Level: i + 1)).Where(x => known.Contains(x.Id) && Paid(x.Id)).Select(x => (new Spell(x.Id), x.Level)).Where(x => !x.Item1.NotFound);
         fight.HealthDrains = [.. Listed(DrainPicker.Ids).Select(x => fight.Rule(x.Spell, x.Level, DrainPicker.RowOf(x.Spell.Id)))];
         fight.Presses = [.. Listed(BuffStatMods.StaminaToMana.Select(r => r.Id)).Select(x => fight.Rule(x.Spell, x.Level, BuffStatMods.StaminaToMana[x.Level - 1]))];
         fight.HealSelf = Listed(VitalsMeans.HealSelf).Select(x => fight.Rule(x.Spell, x.Level)).LastOrDefault(s => s.CastChance >= BuffOptions.DefaultCastChance);
         fight.Revitalizes = [.. Listed(VitalsMeans.RevitalizeSelf).Where(x => BuffStatMods.BoostOf(x.Spell.Id) is not null).Select(x => (Spell: fight.Rule(x.Spell, x.Level), Row: BuffStatMods.BoostOf(x.Spell.Id)!.Value)).Where(r => r.Spell.CastChance >= BuffOptions.DefaultCastChance)];
         var book = known.Select(id => new Spell(id)).Where(s => !s.NotFound && s.School == MagicSchool.LifeMagic).OrderBy(s => s.Power).ToList();
         fight.StaminaDrain = book.Where(s => s.MetaSpellType == SpellType.Transfer && !s.IsSelfTargeted && s.Source == PropertyAttribute2nd.Stamina && s.Destination == PropertyAttribute2nd.Stamina
-            && s.TransferFlags.HasFlag(TransferFlags.TargetSource) && s.TransferFlags.HasFlag(TransferFlags.CasterDestination)).Select(s => fight.Rule(s)).LastOrDefault(s => s.CastChance >= BuffOptions.DefaultCastChance);
+            && s.TransferFlags.HasFlag(TransferFlags.TargetSource) && s.TransferFlags.HasFlag(TransferFlags.CasterDestination) && Paid(s.Id)).Select(s => fight.Rule(s)).LastOrDefault(s => s.CastChance >= BuffOptions.DefaultCastChance);
         fight.Regen = (Economy.RegenPerTick(her, her.Health) / 5, Economy.RegenPerTick(her, her.Stamina) / 5, Economy.RegenPerTick(her, her.Mana) / 5);
         var conversion = her.GetCreatureSkill(Skill.ManaConversion);
         fight.ManaConversion = conversion.AdvancementClass >= SkillAdvancementClass.Trained ? conversion.Current : 0;
         fight.SparedOnEvade = (Spared(her, Skill.MeleeDefense), Spared(her, Skill.MissileDefense));
+        fight.Unpaid = [.. skipped.Distinct(StringComparer.Ordinal)];
         return fight;
     }
 
@@ -128,7 +193,7 @@ internal sealed class HerFight
         var tried = Tried;
         string Of(FightSpell s) => string.Create(CultureInfo.InvariantCulture, $"{s.Name}{(tried.Contains(s.Id) ? " *" : string.Empty)} ({s.CastChance:P0}, {s.Seconds:0.00} s, base mana {s.BaseMana})");
         return string.Create(CultureInfo.InvariantCulture,
-            $"Heal Self: {(HealSelf is null ? "none at a cast chance of " + BuffOptions.DefaultCastChance.ToString("P0", CultureInfo.InvariantCulture) : Of(HealSelf))}; Drain Health Other: {(HealthDrains.Count == 0 ? "none" : string.Join(", ", HealthDrains.Select(Of)))}; Stamina to Mana: {(Presses.Count == 0 ? "none" : string.Join(", ", Presses.Select(Of)))}; Drain Stamina Other: {(StaminaDrain is null ? "none" : Of(StaminaDrain))}; Revitalize Self (prices the stamina, not cast): {(Revitalizes.Count == 0 ? "none" : string.Join(", ", Revitalizes.Select(r => Of(r.Spell))))}; Mana Conversion {ManaConversion}; regeneration a second health {Regen.Health:0.00}, stamina {Regen.Stamina:0.00}, mana {Regen.Mana:0.00}");
+            $"Heal Self: {(HealSelf is null ? "none at a cast chance of " + BuffOptions.DefaultCastChance.ToString("P0", CultureInfo.InvariantCulture) : Of(HealSelf))}; Drain Health Other: {(HealthDrains.Count == 0 ? "none" : string.Join(", ", HealthDrains.Select(Of)))}; Stamina to Mana: {(Presses.Count == 0 ? "none" : string.Join(", ", Presses.Select(Of)))}; Drain Stamina Other: {(StaminaDrain is null ? "none" : Of(StaminaDrain))}; Revitalize Self (the policy casts it for the press after it): {(Revitalizes.Count == 0 ? "none" : string.Join(", ", Revitalizes.Select(r => Of(r.Spell))))}; Mana Conversion {ManaConversion}; regeneration a second health {Regen.Health:0.00}, stamina {Regen.Stamina:0.00}, mana {Regen.Mana:0.00}; left out by the level floor (her pack's components, LevelFloor.ShortOf): {(Unpaid.Count == 0 ? "none" : string.Join(", ", Unpaid))}");
     }
 }
 
@@ -153,20 +218,31 @@ internal sealed class FoeFight
     /// <summary>Its stamina regained each heartbeat (ACE's VitalHeartBeat on it, from empty).</summary>
     public required double StaminaPerTick { get; init; }
 
+    /// <summary>Her casts' flights to it from <see cref="KillEnds.Distance"/>.</summary>
+    public required KillEndsOn Ends { get; init; }
+
+    /// <summary>The fight's decider before and among her bolts at it (the opener and the war shapes, <see cref="Openers.PlanFor"/>), or null: the bolt alone.</summary>
+    public FightPlan? Plan { get; init; }
+
     /// <summary>The kind, from her bolt on it and its attacks: every figure ACE's.</summary>
-    /// <param name="her">Her side.</param>
+    /// <param name="her">Her side (its <see cref="HerFight.Ends"/> give the flights).</param>
     /// <param name="monster">The creature.</param>
-    /// <param name="strike">Her fastest-killing bolt on it.</param>
+    /// <param name="strike">Her bolt on it: the client's war pick.</param>
     /// <param name="blows">Its attacks on her (the race's: its debuffs staying on her when it has any).</param>
-    public static FoeFight Of(HerFight her, Creature monster, Strike strike, BlowReport blows)
+    /// <param name="plan">The fight's decider at it, made on <paramref name="strike"/>, or null.</param>
+    public static FoeFight Of(HerFight her, Creature monster, Strike strike, BlowReport blows, FightPlan? plan = null)
     {
         var plain = strike.Plain.DefaultIfEmpty(0).ToList();
         WorldObject.MagicDefenseCheck(her.Her.GetCreatureSkill(Skill.LifeMagic).Current, monster.GetEffectiveMagicDefense(), out var resist);
         var seconds = strike.CastSeconds + her.Overhead;
-        var bolt = new FightSpell(strike.Spell.Id, strike.Spell.Name, (int)strike.Spell.Level, strike.Spell.BaseMana, strike.Spell.Power, seconds, strike.CastChance, default);
+        var bolt = HerFight.Thrown(strike.Spell, seconds, strike.CastChance, strike.RecoilSeconds);
         var rules = new FoeKind(monster.Name, monster.Health.MaxValue, monster.Stamina.MaxValue, blows.DamagePerSecond, bolt, strike.MeanLanded, plain.Max() - plain.Min(), strike.CastChance * strike.LandChance,
             seconds > 0 ? strike.MeanPerCast * strike.CastChance / seconds : 0, 1 - resist, monster.GetResistanceMod(ResistanceType.HealthDrain), monster.GetResistanceMod(ResistanceType.StaminaDrain));
-        return new FoeFight { Monster = monster, Rules = rules, Strike = strike, Log = BlowLog.Of(blows), HealthPerTick = Commands.RegenPerTick(monster), StaminaPerTick = PerTick(monster, monster.Stamina) };
+        return new FoeFight
+        {
+            Monster = monster, Rules = rules, Strike = strike, Log = BlowLog.Of(blows), HealthPerTick = Commands.RegenPerTick(monster), StaminaPerTick = PerTick(monster, monster.Stamina),
+            Ends = KillEndsOn.Of(her.Her, monster, her.Ends), Plan = plan,
+        };
     }
 
     private static double PerTick(Creature monster, CreatureVital vital)
@@ -318,10 +394,12 @@ internal static class InFight
     /// <summary>What the fights do not play, said under every table of them.</summary>
     public const string Gaps =
         "not played: the finishing bolt over the emergency's heal (FightScenario.Emergency.cs FinishStep: one attacker, about to die; TODO(fight-sim-finishing-bolt)), the drain rule behind an emergency set aside after five casts "
-        + "that did not land, health and mana potions, the way out's mana reserve and the leave, the buffs' upkeep, the components' level floor, the refill's Revitalize Self (the live fight casts it between bolts outside the "
-        + "vitals policy, ManaOrder's refill at --fight-stamina-full; here it only prices the stamina a press takes: VitalsPolicy.RefillPrice), the fight picker's debuffs and its Drain Health Other as an attack "
+        + "that did not land, health and mana potions, the way out's mana reserve and the leave, the buffs' upkeep, the components' level floor, the mana order's "
+        + "own steps after a Revitalize Self and at the vitals policy's hand-over under the mana floor (ManaOrder.Decide: its refill at --fight-stamina-full and its dance; here the next step is the policy's again, and its "
+        + "hand-over is the bolt), the fight picker's debuffs and its Drain Health Other as an attack "
         + "(FightPicker; the drain only when its whole give fits her missing health, docs/session.md section 126), walking and arrival "
-        + "(every creature attacks from the first second)";
+        + "(every creature attacks from the first second, so the doomed skip's switch to a creature not yet attacking her is not played: FightScenario.OneTarget.cs), war shapes of several projectiles "
+        + "(TODO(fight-sim-multi-projectile))";
 
     /// <summary>Plays <paramref name="fights"/> fights of <paramref name="pack"/> on her and sums them up. Her vitals and the creatures' are put back afterwards.</summary>
     /// <param name="her">Her side.</param>
@@ -340,7 +418,7 @@ internal static class InFight
         var results = new FightResult[fights];
         for (var f = 0; f < fights; f++)
         {
-            results[f] = Fight(her, pack, mode, random, f == 0 ? trace : null);
+            results[f] = Fight(her, her.StartOf(f), pack, mode, random, f == 0 ? trace : null);
         }
 
         player.UpdateVital(player.Health, saved.Item1);
@@ -356,17 +434,21 @@ internal static class InFight
         return PackVerdict.Of(results);
     }
 
-    /// <summary>One fight, from her full vitals and every creature fresh and attacking.</summary>
-    private static FightResult Fight(HerFight her, IReadOnlyList<FoeFight> pack, FightMode mode, Random random, Action<string>? trace)
+    /// <summary>
+    /// One fight, from her vitals at the first try (<paramref name="start"/>: <see cref="HerFight.StartOf"/>) and every creature fresh and attacking. Its clock starts at the client's first try (docs/fight-sim.md, "The clock"): each cast waits as
+    /// <see cref="FightFacing"/> says, the server starts it, its effect comes at the end of its gesture (a projectile's at its strike, its flight later), and the server frees her its recoil after; a won fight ends at the strike
+    /// that kills the last creature.
+    /// </summary>
+    private static FightResult Fight(HerFight her, (uint Health, uint Stamina, uint Mana) start, IReadOnlyList<FoeFight> pack, FightMode mode, Random random, Action<string>? trace)
     {
         var player = her.Her;
         var view = new FightView
         {
-            Health = player.Health.MaxValue,
+            Health = start.Health,
             HealthMax = player.Health.MaxValue,
-            Stamina = player.Stamina.MaxValue,
+            Stamina = start.Stamina,
             StaminaMax = player.Stamina.MaxValue,
-            Mana = player.Mana.MaxValue,
+            Mana = start.Mana,
             ManaMax = player.Mana.MaxValue,
             ManaConversion = her.ManaConversion,
             HealthRegen = her.Regen.Health,
@@ -380,15 +462,32 @@ internal static class InFight
             Foes = [.. pack.Select(p => new Foe(p.Rules))],
         };
         var foes = view.Foes;
+        var states = pack.Select(p => new FoeState(p, mode)).ToArray();
+        var flights = new List<InFlight>();
+        var facing = new FightFacing(her.Ends.HandsWait + her.Ends.SendWait, her.FirstTurn, her.SwitchTurn);
         var cursors = pack.Select(p => new BlowCursor(p.Log, random)).ToArray();
         var beats = pack.Select(_ => random.NextDouble() * Heartbeat).ToArray(); // each creature's heartbeat from a random phase, as Commands.Kills takes it
         var herBeat = random.NextDouble() * Heartbeat;
-        var (lowest, spent, heals, bolts, presses, staminaDrains, emergencyHeals, refusals) = ((double)view.HealthMax, 0.0, 0, 0, 0, 0, 0, 0);
+        var lowest = (double)view.Health;
+        var lastKill = 0.0;
+        var (spent, heals, bolts, presses, staminaDrains, emergencyHeals, refusals, drains, openers, shapes, revitalizes) = (0.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         var startMana = (double)view.Mana;
         FightResult End(FightEnd end)
         {
-            trace?.Invoke(Line($"    {view.Clock,6:0.00} s  health {view.Health}/{view.HealthMax} stamina {view.Stamina} mana {view.Mana}: the fight ends: {end}"));
-            return new(end, view.Clock, end == FightEnd.Died ? 0 : lowest, view.Health, spent, startMana - view.Mana, heals, bolts, presses, staminaDrains, emergencyHeals, foes.Count(f => !f.Alive));
+            var at = end == FightEnd.Won ? lastKill : view.Clock;
+            trace?.Invoke(Line($"    {at,6:0.00} s  health {view.Health}/{view.HealthMax} stamina {view.Stamina} mana {view.Mana}: the fight ends: {end}{(end == FightEnd.Won ? " (the last strike)" : string.Empty)}"));
+            return new(end, at, end == FightEnd.Died ? 0 : lowest, view.Health, spent, startMana - view.Mana, heals, bolts, presses, staminaDrains, emergencyHeals, foes.Count(f => !f.Alive), drains, openers, shapes, revitalizes);
+        }
+
+        bool Until(double until)
+        {
+            if (Advance(view, her, pack, cursors, beats, ref herBeat, flights, until, ref lowest, ref lastKill, random))
+            {
+                return true;
+            }
+
+            view.Clock = Math.Max(view.Clock, until);
+            return false;
         }
 
         while (true)
@@ -396,6 +495,20 @@ internal static class InFight
             if (foes.All(f => !f.Alive))
             {
                 return End(FightEnd.Won);
+            }
+
+            // The client's one-target hold (FightScenario.OneTarget.cs, docs/session.md section 124): no new cast while the bolts in flight at a creature are expected to kill it (the live model's mean landed hit); she waits
+            // for them to land. A projectile strikes within its cast's recoil unless it flies more than the recoil (15 m at 15 m/s), so this waits only on a far first cast.
+            var hold = Hold(view, flights);
+            if (hold > view.Clock)
+            {
+                trace?.Invoke(Line($"    {view.Clock,6:0.00} s  she holds until {hold:0.00} s: the bolt in flight is expected to kill its target"));
+                if (Until(hold))
+                {
+                    return End(FightEnd.Died);
+                }
+
+                continue;
             }
 
             if (view.Clock >= LongestFight)
@@ -409,9 +522,34 @@ internal static class InFight
                 return End(FightEnd.OutOfMana);
             }
 
-            var spell = move.Kind == FightMoveKind.Bolt ? pack[move.Foe].Strike.Spell : her.Ace(move.Spell);
+            if (trace is not null && mode == FightMode.Heals)
+            {
+                trace("             " + InFightRules.PolicyLine(view));
+            }
+
+            // The bolt step asks the fight's decider (FightScenario.PickerDecide: the opener while the target's is not settled, a war shape, or the bolt in hand), as Commands.Kills asks it.
+            var (rule, spell, opener, strike) = (move.Spell, move.Kind == FightMoveKind.Bolt ? states[Math.Max(0, move.Foe)].Strike.Spell : her.Ace(move.Spell), (OpenerCast?)null, (Strike?)null);
+            var shaped = false;
+            if (move.Kind == FightMoveKind.Bolt)
+            {
+                var state = states[move.Foe];
+                var choice = state.Plan?.At(foes[move.Foe].Health, state.Settled, state.On) ?? default;
+                if (!state.Settled && choice.Opener is { } cast)
+                {
+                    (opener, spell, rule) = (cast, cast.Spell, HerFight.Thrown(cast.Spell, cast.CastSeconds, cast.CastChance, cast.RecoilSeconds));
+                }
+                else if (choice.Shape is { } shape)
+                {
+                    (strike, spell, rule, shaped) = (shape, shape.Spell, HerFight.Thrown(shape.Spell, shape.CastSeconds + her.Overhead, shape.CastChance, shape.RecoilSeconds), true);
+                }
+                else
+                {
+                    (strike, spell) = (state.Strike, state.Strike.Spell);
+                }
+            }
+
             WorldObject target = move.Foe >= 0 ? pack[move.Foe].Monster : player;
-            var fizzled = random.NextDouble() >= move.Spell.CastChance;
+            var fizzled = random.NextDouble() >= rule.CastChance;
             if (mode != FightMode.BoltsOnly)
             {
                 // Player_Magic.cs CalculateManaUsage: a fizzle costs 5, a cast its cost rolled by ACE (Mana Conversion); over the mana held the server refuses it and no time passes.
@@ -433,62 +571,133 @@ internal static class InFight
 
             switch (move.Kind)
             {
-                case FightMoveKind.Bolt: bolts++; break;
+                case FightMoveKind.Bolt when opener is not null: openers++; break;
+                case FightMoveKind.Bolt: bolts++; shapes += shaped ? 1 : 0; break;
                 case FightMoveKind.Press: presses++; break;
                 case FightMoveKind.DrainStamina: staminaDrains++; break;
+                case FightMoveKind.Revitalize: revitalizes++; break;
                 default:
                     heals++;
+                    drains += move.Kind == FightMoveKind.DrainHealth ? 1 : 0;
                     emergencyHeals += move.Emergency ? 1 : 0;
                     break;
             }
 
-            // The creatures attack, she and they regenerate, until the cast ends; the effect is the cast's end's.
-            var before = trace is null ? string.Empty : Line($"    {view.Clock,6:0.00} s  health {view.Health}/{view.HealthMax} stamina {view.Stamina} mana {view.Mana} (after its cost): {move.Spell.Name}{(move.Foe >= 0 ? Line($" at {foes[move.Foe].Kind.Name} #{move.Foe} ({foes[move.Foe].Health:0} health)") : string.Empty)} ({move.Why})");
-            var end = view.Clock + move.Spell.Seconds;
-            if (Advance(view, her, pack, cursors, beats, ref herBeat, end, ref lowest, random))
+            // The waits before the server starts it, its gesture, its effect, then FinishCast's wait; the creatures attack and everyone regenerates throughout.
+            var wait = facing.Before(move.Foe, out var turned);
+            var before = trace is null ? string.Empty : Line($"    {view.Clock,6:0.00} s  health {view.Health}/{view.HealthMax} stamina {view.Stamina} mana {view.Mana} (after its cost): {(opener is not null ? "opener " : shaped ? "war shape " : string.Empty)}{spell.Name}{(move.Foe >= 0 ? Line($" at {foes[move.Foe].Kind.Name} #{move.Foe} ({foes[move.Foe].Health:0} health)") : string.Empty)} ({move.Why}){(wait > 0 ? Line($", {wait:0.00} s of waits{(turned ? " and turn" : string.Empty)} first") : string.Empty)}");
+            var release = view.Clock + wait + rule.Seconds - rule.Recoil;
+            if (Until(release))
             {
                 return End(FightEnd.Died);
             }
 
-            view.Clock = end;
-            var landed = false;
-            var resisted = false;
-            if (!fizzled)
+            var (landed, resisted, outcome) = (false, false, "fizzled");
+            if (opener is not null)
+            {
+                var state = states[move.Foe];
+                resisted = !fizzled && random.NextDouble() >= opener.LandChance;
+                var (done, on) = OpenerPick.Step(state.Plan!.Rules, ref state.Fizzles, ref state.Resists, fizzled, resisted);
+                if (on && foes[move.Foe].Alive)
+                {
+                    // Laid as ACE lays a cast's (Openers.Through: EnchantmentManager.Add): her bolts after it strike through its resistance mod.
+                    (state.Strike, state.On, landed) = (opener.Through, opener.Spell.Id, true);
+                }
+
+                state.Settled |= done;
+                outcome = fizzled ? "fizzled" : resisted ? "resisted" : "landed";
+            }
+            else if (strike is not null)
+            {
+                if (!fizzled)
+                {
+                    // ACE's sampled strike (0 where it resisted), at the projectile's strike: its flight from the distance given (KillEndsOn.Flight).
+                    var hit = strike.Damage[random.Next(strike.Damage.Length)];
+                    flights.Add(new InFlight(release + pack[move.Foe].Ends.Flight(strike.Spell), move.Foe, hit));
+                    (landed, resisted, outcome) = (hit > 0, hit == 0, hit > 0 ? Line($"strikes for {hit}") : "resisted");
+                }
+            }
+            else if (!fizzled)
             {
                 (landed, resisted) = Effect(view, her, pack, move, spell, random);
+                outcome = resisted ? "resisted" : landed ? "landed" : "no effect";
             }
 
-            trace?.Invoke(before + Line($" -> {(fizzled ? "fizzled" : resisted ? "resisted" : landed ? "landed" : "no effect")}; at {view.Clock:0.00} s health {view.Health} stamina {view.Stamina} mana {view.Mana}{(move.Foe >= 0 ? Line($", it {foes[move.Foe].Health:0}") : string.Empty)}"));
+            if (Until(release + rule.Recoil))
+            {
+                return End(FightEnd.Died);
+            }
 
+            trace?.Invoke(before + Line($" -> {outcome} at {release:0.00} s; free at {view.Clock:0.00} s health {view.Health} stamina {view.Stamina} mana {view.Mana}{(move.Foe >= 0 ? Line($", it {foes[move.Foe].Health:0}") : string.Empty)}"));
             if (move.Emergency)
             {
-                view.Emergency.Ended(landed, resisted, move.Spell.Seconds, view.Clock);
+                view.Emergency.Ended(landed, resisted, rule.Seconds, view.Clock);
             }
         }
     }
 
-    /// <summary>The effect of a cast that did not fizzle: true when it landed, and whether it was resisted.</summary>
+    /// <summary>The time the client's one-target hold waits to: the last strike of the bolts in flight at a living creature they are expected to kill (their count times its kind's mean landed hit), or the clock.</summary>
+    private static double Hold(FightView view, List<InFlight> flights)
+    {
+        var hold = view.Clock;
+        foreach (var group in flights.GroupBy(f => f.Foe))
+        {
+            var foe = view.Foes[group.Key];
+            if (foe.Alive && group.Count() * foe.Kind.BoltMeanLanded >= foe.Health)
+            {
+                hold = Math.Max(hold, group.Max(f => f.At));
+            }
+        }
+
+        return hold;
+    }
+
+    /// <summary>A creature's side of one fight: what her bolt strikes it with now and its opener's state.</summary>
+    private sealed class FoeState
+    {
+        public FoeState(FoeFight foe, FightMode mode)
+        {
+            Strike = foe.Strike;
+            Plan = mode == FightMode.BoltsOnly ? null : foe.Plan; // bolts only is the race's model: no decider
+            Settled = Plan is not { Opens: true };
+        }
+
+        /// <summary>The decider at it, or null.</summary>
+        public FightPlan? Plan { get; }
+
+        /// <summary>Her bolt on it now: the plain strike, or through the opener once it landed.</summary>
+        public Strike Strike { get; set; }
+
+        /// <summary>True once its opener is cast or will not be.</summary>
+        public bool Settled { get; set; }
+
+        /// <summary>The opener on it (0: none).</summary>
+        public uint On { get; set; }
+
+        /// <summary>The opener's fizzles so far.</summary>
+        public int Fizzles;
+
+        /// <summary>The opener's resists so far.</summary>
+        public int Resists;
+    }
+
+    /// <summary>A projectile of hers in flight: when it strikes, at which creature, for how much (0: resisted).</summary>
+    private readonly record struct InFlight(double At, int Foe, int Damage);
+
+    /// <summary>The effect of a cast that did not fizzle and is not a projectile, at its release: true when it landed, and whether it was resisted.</summary>
     private static (bool Landed, bool Resisted) Effect(FightView view, HerFight her, IReadOnlyList<FoeFight> pack, FightMove move, Spell spell, Random random)
     {
         var player = her.Her;
         var foes = view.Foes;
         switch (move.Kind)
         {
-            case FightMoveKind.Bolt:
-            {
-                var damage = pack[move.Foe].Strike.Damage;
-                var hit = damage[random.Next(damage.Length)]; // ACE's sampled strike: 0 where it resisted
-                foes[move.Foe].Health -= hit;
-                return (hit > 0, hit == 0);
-            }
-
             case FightMoveKind.DrainHealth:
             case FightMoveKind.DrainStamina:
             {
                 var foe = foes[move.Foe];
                 if (!foe.Alive || random.NextDouble() >= foe.Kind.DrainLand)
                 {
-                    return (false, foe.Alive); // resisted (WorldObject_Magic.cs MagicDefenseCheck), or the creature fell during the cast
+                    return (false, foe.Alive); // resisted (WorldObject_Magic.cs MagicDefenseCheck), or the creature fell before the effect
                 }
 
                 var monster = pack[move.Foe].Monster;
@@ -510,16 +719,25 @@ internal static class InFight
         }
     }
 
-    /// <summary>The creatures' blows and the heartbeats up to <paramref name="until"/>, in time order. True when she died.</summary>
-    private static bool Advance(FightView view, HerFight her, IReadOnlyList<FoeFight> pack, BlowCursor[] cursors, double[] beats, ref double herBeat, double until, ref double lowest, Random random)
+    /// <summary>The creatures' blows, her projectiles' strikes and the heartbeats up to <paramref name="until"/>, in time order. True when she died.</summary>
+    private static bool Advance(FightView view, HerFight her, IReadOnlyList<FoeFight> pack, BlowCursor[] cursors, double[] beats, ref double herBeat, List<InFlight> flights, double until, ref double lowest, ref double lastKill, Random random)
     {
         var foes = view.Foes;
         while (true)
         {
-            // The earliest event: a living creature's blow, its heartbeat, or hers.
+            // The earliest event: a strike of hers, a living creature's blow, its heartbeat, or hers.
             var at = herBeat <= until ? herBeat : double.PositiveInfinity;
             var who = -1;
             var blow = false;
+            var strike = -1;
+            for (var i = 0; i < flights.Count; i++)
+            {
+                if (flights[i].At <= until && flights[i].At <= at)
+                {
+                    (at, strike) = (flights[i].At, i);
+                }
+            }
+
             for (var i = 0; i < foes.Count; i++)
             {
                 if (!foes[i].Alive)
@@ -530,18 +748,35 @@ internal static class InFight
                 var next = cursors[i].Next(until);
                 if (next < at)
                 {
-                    (at, who, blow) = (next, i, true);
+                    (at, who, blow, strike) = (next, i, true, -1);
                 }
 
                 if (beats[i] <= until && beats[i] < at)
                 {
-                    (at, who, blow) = (beats[i], i, false);
+                    (at, who, blow, strike) = (beats[i], i, false, -1);
                 }
             }
 
             if (double.IsPositiveInfinity(at))
             {
                 return false;
+            }
+
+            if (strike >= 0)
+            {
+                var flight = flights[strike];
+                flights.RemoveAt(strike);
+                var struck = foes[flight.Foe];
+                if (struck.Alive)
+                {
+                    struck.Health -= flight.Damage;
+                    if (!struck.Alive)
+                    {
+                        lastKill = Math.Max(lastKill, flight.At);
+                    }
+                }
+
+                continue;
             }
 
             if (who < 0)
@@ -629,7 +864,7 @@ internal static class InFight
     /// <summary>What her casts were, a fight, by pack: the policy's work in numbers.</summary>
     /// <param name="verdicts">Each pack's label and its fights with her heals.</param>
     public static string Casts(IReadOnlyList<(string Label, PackVerdict Healed, PackVerdict? BoltsOnly)> verdicts) =>
-        "  her casts a fight (with her heals): " + string.Join("; ", verdicts.Select(v => Line($"{v.Label}: {v.Healed.BoltsMean:0.0} bolts, {v.Healed.HealsMean:0.0} heals ({v.Healed.EmergencyShare:P0} of them the emergency's), {v.Healed.PressesMean:0.0} presses, {v.Healed.StaminaDrainsMean:0.0} stamina drains{(double.IsNaN(v.Healed.OutOfManaSeconds) ? string.Empty : Line($"; out of mana at {v.Healed.OutOfManaSeconds:0.0} s with {v.Healed.OutOfManaKills:0.0} of {v.Label.Split(' ')[0]} killed"))}")));
+        "  her casts a fight (with her heals): " + string.Join("; ", verdicts.Select(v => Line($"{v.Label}: {v.Healed.BoltsMean:0.00} bolts, {v.Healed.HealsMean:0.00} heals ({v.Healed.EmergencyShare:P0} of them the emergency's), {v.Healed.PressesMean:0.00} presses, {v.Healed.StaminaDrainsMean:0.00} stamina drains, {v.Healed.RevitalizesMean:0.00} Revitalize Self, {v.Healed.OpenersMean:0.00} openers; of the bolts {v.Healed.ShapesMean:0.00} war shapes, of the heals {v.Healed.HealthDrainsMean:0.00} health drains{(double.IsNaN(v.Healed.OutOfManaSeconds) ? string.Empty : Line($"; out of mana at {v.Healed.OutOfManaSeconds:0.0} s with {v.Healed.OutOfManaKills:0.0} of {v.Label.Split(' ')[0]} killed"))}")));
 
     private static string Line(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 }

@@ -317,9 +317,15 @@ public sealed partial class AutopilotScenario
     /// <summary>Each frame: what the armour rule did at a stop (<see cref="ArmourSetMemory.TakeEvents"/>), one line of the HUD's story each.</summary>
     private void ArmourWatch(IGameSessionView session)
     {
-        foreach (var e in ArmourSetMemory.For(session.State).TakeEvents())
+        var memory = ArmourSetMemory.For(session.State);
+        foreach (var e in memory.TakeEvents())
         {
             _story.Add(_clock, AutopilotPlain.ArmourStory(e));
+        }
+
+        foreach (var sentence in memory.TakeSaid())
+        {
+            _story.Add(_clock, sentence);
         }
     }
 

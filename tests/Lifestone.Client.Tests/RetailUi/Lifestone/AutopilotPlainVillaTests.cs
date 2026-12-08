@@ -16,7 +16,7 @@ public sealed class AutopilotPlainVillaTests
     private static readonly QuestReason Writs = new(QuestPurpose.VillaWrit, WritsHeld: 4, WritsWanted: 7, WritGoal: "purchase+rent");
 
     private static PlainFacts Facts(string kind, VillaStep? step, bool ordered, QuestReason quest = default) =>
-        new(AutopilotState.Trip, AutopilotState.Travel, kind, null, null, false, false, false, false, null, null, "Crater Caves", null, false, QuestName: kind == StationKinds.Quest ? Stone : null, Quest: quest, Villa: step, VillaOrdered: ordered);
+        new(AutopilotState.Trip, AutopilotState.Travel, kind, null, null, false, false, false, null, null, "Crater Caves", null, false, QuestName: kind == StationKinds.Quest ? Stone : null, Quest: quest, Villa: step, VillaOrdered: ordered);
 
     public static TheoryData<VillaStep, bool, string, string, string> Steps => new()
     {

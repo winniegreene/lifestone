@@ -25,7 +25,13 @@ internal static class Build
     private static XpTableData? _table;
     private static MageTemplate.ClimberCreationPlan? _creation;
 
-    private static DatSet Dats => _dats ??= DatSet.Open(ConfigManager.Config.Server.DatFilesDirectory);
+    private static IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo>? _spells;
+
+    /// <summary>The retail dats ACE reads.</summary>
+    internal static DatSet Dats => _dats ??= DatSet.Open(ConfigManager.Config.Server.DatFilesDirectory);
+
+    /// <summary>The client's SpellTable from those dats, the table the client's own rules read (<c>SpellTableData</c>).</summary>
+    internal static IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> ClientSpells => _spells ??= Lifestone.Data.Magic.SpellTableData.Load(Dats).Spells;
 
     private static XpTableData Table => _table ??= XpTableData.Load(Dats);
 

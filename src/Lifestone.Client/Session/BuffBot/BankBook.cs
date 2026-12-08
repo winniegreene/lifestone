@@ -41,12 +41,18 @@ public enum BankedKind
     /// the keep no longer holds it, so the sale takes it as plain loot (<see cref="BankBook.AskBacks"/>).
     /// </summary>
     Filler,
+
+    /// <summary>
+    /// A piece the gear keep holds (<c>--gear-keep=on</c>, <see cref="Quartermaster.GearKeep"/>): in an outfit of her ground, the next two, the lore she reaches, or the best piece of a planned job's line. Given back when the keep
+    /// no longer holds it or lets it go for room (<see cref="BankBook.AskBacks"/>), or when the outfit she puts on names it.
+    /// </summary>
+    Kept,
 }
 
 /// <summary>
 /// One piece she gave the real bot to hold: the bot's number for it, what it is, and what its activation reads from its appraisal (its ints and data ids), so that her rules can judge it while the bot holds it.
 /// </summary>
-/// <param name="Number">The bot's number for it (<see cref="BuffBotBankWire.TryReadBanked"/>).</param>
+/// <param name="Number">The bot's number for it (<see cref="BuffBotBankWire.Banked"/>).</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Wcid">Its weenie.</param>
 /// <param name="Kind">What it is.</param>
@@ -112,6 +118,8 @@ public readonly record struct BankDeposit(uint Guid, BankedKind Kind, string Why
 /// while she holds fewer casters than her floor wants. Her wear pick decides what she wears.</item>
 /// <item><b>The book follows the bot</b> (<see cref="Sync"/>): the bot's <c>held</c> list is the truth. A piece the bot holds that her book lacks (a restart lost the book) is asked back, to be judged anew; one in her book the bot does
 /// not hold is dropped, loudly.</item>
+/// <item><b>With the gear keep</b> (<c>--gear-keep=on</c>; docs/rating.md section 14): a wearable is banked only when the keep holds it (<see cref="BankedKind.Kept"/>, the best rank first), and the asks are the stop's room plan's
+/// (<see cref="Quartermaster.GearKeep.Room"/>): the pieces the keep does not hold and the ones it lets go for room. Casters keep their own rule.</item>
 /// <item><b>Her Arcane Lore</b> counts the banked great pieces as her own (<see cref="Candidates"/>, read by <see cref="LoreSpend.HeldPieces"/>): a piece in the bank still waits on her Lore.</item>
 /// </list>
 /// </remarks>
@@ -128,8 +136,8 @@ public sealed class BankBook
     /// <summary>The pieces, by number.</summary>
     public IReadOnlyCollection<BankedPiece> Pieces => _pieces.Values;
 
-    /// <summary>The banked great pieces as her gear rules' candidates.</summary>
-    public IReadOnlyList<GearCandidate> Candidates() => [.. _pieces.Values.Where(p => p.Kind == BankedKind.Great).Select(p => p.Candidate())];
+    /// <summary>The banked great pieces, and the pieces the gear keep holds, as her gear rules' candidates.</summary>
+    public IReadOnlyList<GearCandidate> Candidates() => [.. _pieces.Values.Where(p => p.Kind is BankedKind.Great or BankedKind.Kept).Select(p => p.Candidate())];
 
     /// <summary>Writes a piece into the book (the bot's number is its key).</summary>
     /// <param name="piece">The piece.</param>
@@ -202,7 +210,9 @@ public sealed class BankBook
     /// <param name="spellName">A spell's name by id (the great cantrips' names: the session's spell table).</param>
     /// <param name="log">Where a piece a pin or a keep holds back is named, or null.</param>
     /// <param name="fillerKept">Why the sale's filler keep holds a piece (<see cref="Quartermaster.ArmourStore.FillerKeeps"/>), or null: no filler is banked.</param>
-    public static List<BankDeposit> Deposits(GameState state, Func<uint, string?> spellName, Action<string>? log = null, Func<uint, string?>? fillerKept = null)
+    /// <param name="gearKeep">The gear keep that acts (<c>--gear-keep=on</c>), or null: the rules of before. Set, a wearable is banked only when the keep holds it, as <see cref="BankedKind.Kept"/>, the highest worth first.</param>
+    /// <param name="released">The pieces the keep let go since its plan (no longer held), or null.</param>
+    public static List<BankDeposit> Deposits(GameState state, Func<uint, string?> spellName, Action<string>? log = null, Func<uint, string?>? fillerKept = null, Quartermaster.GearKeepPlan? gearKeep = null, IReadOnlySet<uint>? released = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(spellName);
@@ -211,7 +221,7 @@ public sealed class BankBook
         var guids = new List<uint>();
         GearInventory.Collect(state, guids);
         var deposits = new List<BankDeposit>();
-        var pieces = new List<(BankDeposit Deposit, int Burden)>();
+        var pieces = new List<(BankDeposit Deposit, double Burden, int Rank)>();
         var casters = new List<(uint Guid, string Name, bool Wielded, bool Usable, bool Great, uint Element, string? HeldBack)>();
         var pins = Quartermaster.Wardrobe.For(state);
         var keeps = Quartermaster.OrderKeeps.For(state);
@@ -249,6 +259,23 @@ public sealed class BankBook
                 continue;
             }
 
+            if (gearKeep is not null)
+            {
+                // --gear-keep=on (docs/rating.md, "The gear keep"): one question, whether the keep holds the piece; one it does not hold is the sale's
+                if (gearKeep.Of(g) is { Held: true } held && released?.Contains(g) != true)
+                {
+                    if ((heldBack ?? (held.NeverLetGo ? held.Why : null)) is { } stays)
+                    {
+                        Kept(g, o.Name, stays);
+                        continue;
+                    }
+
+                    pieces.Add((new BankDeposit(g, BankedKind.Kept, Quartermaster.GearKeep.Line(held, false)["gear-keep: ".Length..]), held.Worth, gearKeep.RankOf(g)));
+                }
+
+                continue;
+            }
+
             if (!great)
             {
                 // docs/autopilot-rules.md, "Gear and supplies": while she wears a robe, the cantrip armour she keeps waits for a full set in the bank, not in her pack
@@ -261,7 +288,7 @@ public sealed class BankBook
                         continue;
                     }
 
-                    pieces.Add((new BankDeposit(g, BankedKind.Armour, string.Create(CultureInfo.InvariantCulture, $"cantrip armour she keeps for a full set while she wears a robe; burden {piece.Burden}")), piece.Burden));
+                    pieces.Add((new BankDeposit(g, BankedKind.Armour, string.Create(CultureInfo.InvariantCulture, $"cantrip armour she keeps for a full set while she wears a robe; burden {piece.Burden}")), piece.Burden, 0));
                 }
                 else if (robe && a is not null && fillerKept?.Invoke(g) is { } filler)
                 {
@@ -272,7 +299,7 @@ public sealed class BankBook
                         continue;
                     }
 
-                    pieces.Add((new BankDeposit(g, BankedKind.Filler, string.Create(CultureInfo.InvariantCulture, $"a filler she keeps for a set out of the robe ({filler}); burden {piece.Burden}")), piece.Burden));
+                    pieces.Add((new BankDeposit(g, BankedKind.Filler, string.Create(CultureInfo.InvariantCulture, $"a filler she keeps for a set out of the robe ({filler}); burden {piece.Burden}")), piece.Burden, 0));
                 }
 
                 continue;
@@ -291,19 +318,21 @@ public sealed class BankBook
             var burden = SelfEquipJudge.CandidateOf(state, o).Burden;
             if (on.Kind == GreatOnBodyKind.NotYet && SelfEquipJudge.ActivationUnmet(a!, skills) is { } unmet)
             {
-                pieces.Add((new BankDeposit(g, BankedKind.Great, "a great cantrip she cannot light yet: " + unmet), burden));
+                pieces.Add((new BankDeposit(g, BankedKind.Great, "a great cantrip she cannot light yet: " + unmet), burden, 0));
             }
             else if (on.Kind is GreatOnBodyKind.Lights or GreatOnBodyKind.NotYet)
             {
-                pieces.Add((new BankDeposit(g, BankedKind.Spare, string.Create(CultureInfo.InvariantCulture, $"a great piece she does not wear ({on.Why}; burden {burden})")), burden));
+                pieces.Add((new BankDeposit(g, BankedKind.Spare, string.Create(CultureInfo.InvariantCulture, $"a great piece she does not wear ({on.Why}; burden {burden})")), burden, 0));
             }
             else if (on.Kind == GreatOnBodyKind.Never)
             {
-                pieces.Add((new BankDeposit(g, BankedKind.Keeper, string.Create(CultureInfo.InvariantCulture, $"a great piece that can never light for her as she is built ({on.Why}): kept, never sold; burden {burden}")), burden));
+                pieces.Add((new BankDeposit(g, BankedKind.Keeper, string.Create(CultureInfo.InvariantCulture, $"a great piece that can never light for her as she is built ({on.Why}): kept, never sold; burden {burden}")), burden, 0));
             }
         }
 
-        deposits.AddRange(pieces.OrderByDescending(p => p.Burden).ThenBy(p => p.Deposit.Guid).Select(p => p.Deposit)); // the heaviest first: the burden she sheds
+        deposits.AddRange(gearKeep is not null
+            ? pieces.OrderBy(p => p.Rank).ThenBy(p => p.Deposit.Guid).Select(p => p.Deposit) // the keep's rank, the highest worth first: the room goes to the best pieces
+            : pieces.OrderByDescending(p => p.Burden).ThenBy(p => p.Deposit.Guid).Select(p => p.Deposit)); // the heaviest first: the burden she sheds
         var kept = casters.Where(x => x.Wielded || x.Usable).ToList();
         foreach (var x in casters.Where(x => !x.Wielded && x.Great).OrderBy(x => x.Guid))
         {
@@ -329,10 +358,13 @@ public sealed class BankBook
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="fillerKept">Why the sale's filler keep holds a piece (<see cref="Quartermaster.ArmourStore.FillerKeeps"/>, read after this stop's deposits), or null: no filler is judged.</param>
-    public List<(BankedPiece Piece, string Why)> AskBacks(GameState state, Func<uint, string?>? fillerKept = null)
+    /// <param name="room">The gear keep's room plan of this stop (<c>--gear-keep=on</c>), or null: the rules of before. Set, its asks (the pieces not held, the ones let go for room) take the place of the great and filler rules.</param>
+    public List<(BankedPiece Piece, string Why)> AskBacks(GameState state, Func<uint, string?>? fillerKept = null, Quartermaster.GearKeepRoom? room = null)
     {
-        var back = AskBacksBefore(state);
-        if (fillerKept is not null)
+        ArgumentNullException.ThrowIfNull(state);
+        var back = room is null ? GreatBack(state) : [.. room.AskBack.Where(a => Find(a.Piece.Number) is not null)];
+        back.AddRange(CasterBack(state));
+        if (fillerKept is not null && room is null)
         {
             var robe = Quartermaster.ArmourSetRule.Robe(SelfEquipJudge.Worn(state)) is not null;
             foreach (var p in _pieces.Values.Where(p => p.Kind == BankedKind.Filler && fillerKept(p.Guid) is null))
@@ -354,9 +386,8 @@ public sealed class BankBook
         return back;
     }
 
-    private List<(BankedPiece Piece, string Why)> AskBacksBefore(GameState state)
+    private List<(BankedPiece Piece, string Why)> GreatBack(GameState state)
     {
-        ArgumentNullException.ThrowIfNull(state);
         var skills = new QualitiesSkills(state.Self.Qualities);
         var back = new List<(BankedPiece, string)>();
         foreach (var p in _pieces.Values.Where(p => p.Kind == BankedKind.Great))
@@ -368,6 +399,12 @@ public sealed class BankBook
             }
         }
 
+        return back;
+    }
+
+    private List<(BankedPiece Piece, string Why)> CasterBack(GameState state)
+    {
+        var back = new List<(BankedPiece, string)>();
         var guids = new List<uint>();
         GearInventory.Collect(state, guids);
         var held = guids.Count(g => state.Objects.TryGet(g, out var o) && o is not null && (o.ItemType & SelfEquipJudge.CasterType) != 0);

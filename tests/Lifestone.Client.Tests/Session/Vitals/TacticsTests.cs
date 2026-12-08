@@ -134,6 +134,17 @@ public sealed class TacticsTests
         Assert.Equal(42 / KindIncoming.NewKindSeconds, KindIncoming.Rate(42, 0, 1, 0, false, out _), 9);
     }
 
+    [Theory]
+    [InlineData(8, 9.5, 2.41, 2)] // run-fresh-m6r5 21:04:58: one tusker makes at most 4 attacks in 9.5 s
+    [InlineData(6, 4.0, 2.41, 3)] // 21:19:47: at most 2 each in 4 s
+    [InlineData(3, 0.4, 2.41, 3)] // 23:41:17: three attacks in 0.4 s are three tuskers
+    [InlineData(1, 0.0, 2.41, 1)]
+    [InlineData(0, 0.0, 2.41, 1)] // heard attacking: at least one
+    [InlineData(5, 3.5, double.NaN, int.MaxValue)] // the cadence not read: the caller's count stands
+    [InlineData(5, 3.5, 0.0, int.MaxValue)]
+    public void The_attackers_a_kind_s_attacks_show_are_the_fewest_that_make_them_at_its_cadence(int attacks, double since, double attackSeconds, int expected) =>
+        Assert.Equal(expected, KindIncoming.AttackersHeard(attacks, since, attackSeconds));
+
     // ------------------------------------------------------------------------------------------------ the target switch
 
     [Fact]

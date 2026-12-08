@@ -451,6 +451,7 @@ public sealed class RunnerLegs
         ArgumentNullException.ThrowIfNull(runner);
         _runner = runner;
         ExpirePatches(clock);
+        TakeBody(runner);
         if (_rooms.Plan(from.CellId, from.Origin, goal.CellId, goal.Origin) is null)
         {
             description = $"no walk of the room graph joins the player's cell 0x{from.CellId:X8} and the spot's cell 0x{goal.CellId:X8}";
@@ -483,13 +484,14 @@ public sealed class RunnerLegs
         _runner = runner;
         _spot = false;
         ExpirePatches(clock);
-        _rooms.JumpReachMetres = runner.BodyJumpReachMetres; // M6 14 pits: a waypoint past a jump the body cannot make now is skipped here by name, not walked to a no-path
+        TakeBody(runner);
         if (OffTheFloor(runner, in from, now, clock, out description) is { } off)
         {
             return off; // M6 14 pit-hold: no hold and no tour leg begins in a cell no walk starts from
         }
 
         var walk = _ground.Walk;
+        var refused = 0;
         for (var tries = 0; tries < _tour.Waypoints; tries++)
         {
             if (_tour.Next(from.CellId, clock) is not { } cellId)
@@ -499,6 +501,13 @@ public sealed class RunnerLegs
 
             if (_tour.Purpose == TourPurpose.Hold)
             {
+                if (refused > 0 && CutOff(in from) is { } cut)
+                {
+                    _active = false;
+                    Failure = cut;
+                    return false;
+                }
+
                 // F5 (D47): no purpose to walk: no leg, the player stands; the walk "arrives" after HoldRecheckSeconds and the fight looks for a target and asks again.
                 _goalCell = cellId;
                 _active = true;
@@ -511,6 +520,7 @@ public sealed class RunnerLegs
             {
                 _log.Warn(LogCategory, "no walk joins the player's cell and a waypoint", new LogField("from", $"0x{from.CellId:X8}"), new LogField("to", $"0x{cellId:X8}"));
                 _tour.LegFailed(cellId, clock); // M6 14 pit-hold: rested as a failed leg's cell, so the tour offers what a walk reaches instead of the same cell each second
+                refused++;
                 continue;
             }
 
@@ -528,6 +538,43 @@ public sealed class RunnerLegs
         _active = false;
         Failure = $"no walk joins the player's cell 0x{from.CellId:X8} and any waypoint of the ground's tour (the player stands off the walkable cells or they are cut)";
         return false;
+    }
+
+    /// <summary>
+    /// The graph takes the runner's body before a leg's plan: its jump reach (a waypoint past a jump the body cannot make is skipped by name) and its run speed, from which the plates' walls take her stop. The runner sets
+    /// them only in its own plan, which a leg refused here never reaches. Without the speed the walls are <see cref="PlateKeepOff.UnknownSpeedMetresPerSecond"/>'s, 4.08 m round Mount Lethe's plates (Setup 0x02000450),
+    /// and they shut every way out of its arrival 0x0146029B: "no walk joins the player's cell and a waypoint" for all 13 tour cells (<c>cache/dora/lethe-80-hop/game-console.txt</c>, 13:56:53.918 UTC).
+    /// </summary>
+    private void TakeBody(NavRunner runner)
+    {
+        _rooms.JumpReachMetres = runner.BodyJumpReachMetres;
+        _rooms.PlateSpeedMetresPerSecond = runner.BodyRunSpeedMetresPerSecond;
+    }
+
+    /// <summary>
+    /// The tour answered a hold after it offered waypoints no walk joins: a tour rests each refused cell (<see cref="IGroundTour.LegFailed"/>) and then holds, so a player no walk can take anywhere would hold in place for good.
+    /// When no walk joins where she stands and any cell of the ground's tour (<see cref="HuntingGround.Tour"/>), the walk fails by name; null when one joins, or the ground names no tour, and the hold stands.
+    /// </summary>
+    private string? CutOff(in CellFrame from)
+    {
+        var tried = 0;
+        foreach (var cell in _ground.Tour)
+        {
+            if (cell == from.CellId)
+            {
+                continue;
+            }
+
+            tried++;
+            if (GoalOutOfAvoid(cell, from.Origin) is { } goal && _rooms.Plan(from.CellId, from.Origin, cell, goal.Origin) is not null)
+            {
+                return null;
+            }
+        }
+
+        return tried == 0
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"no walk joins the player's cell 0x{from.CellId:X8} at [{from.Origin.X:0.0#} {from.Origin.Y:0.0#} {from.Origin.Z:0.0#}] and any of the {tried} cells of the ground's tour: the tour offered only cells no walk reaches and then held, so she is cut off where she stands (m6-cut-off-hold)");
     }
 
     /// <summary>The margin past a seeded avoid box's edge at which a moved leg goal stands, in metres (Lifestone's own: the body's 0.48 m radius and a stop tolerance of under half a metre stay out of the box).</summary>
@@ -845,6 +892,7 @@ public sealed class GroundWalk : IFightWalk
     private WireMotionItem[] _actions = new WireMotionItem[16];
     private IDisposable? _movesSubscription;
     private PlateSpellWitness? _plateWitness; // M6 14 holding plates: the check after a jump over plates
+    private readonly HashSet<string> _plateCrossingLines = new(StringComparer.Ordinal);
     private IDisposable? _motionSubscription;
     private OfflineWalker? _walker;
     private MoveIntents? _move;
@@ -997,6 +1045,7 @@ public sealed class GroundWalk : IFightWalk
         }
 
         var from = _walker.Position;
+        PlateCrossingPrice.Apply(_planner, _ground, session, _log, _plateCrossingLines);
         if (_legs.Begin(_runner!, in from, now, session.Clock.Now, out description))
         {
             return true;
@@ -1029,6 +1078,7 @@ public sealed class GroundWalk : IFightWalk
         }
 
         var from = _walker.Position;
+        PlateCrossingPrice.Apply(_planner, _ground, session, _log, _plateCrossingLines);
         return _legs.BeginTo(_runner!, in from, in goal, now, session.Clock.Now, out description);
     }
 

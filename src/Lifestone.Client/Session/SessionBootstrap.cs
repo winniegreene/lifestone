@@ -183,6 +183,10 @@ public static class SessionBootstrap
             session.PlayerRules = options.PlayerRules; // M6 15: --autopilot-player-rules (on by default)
             session.State.Objects.WalkAwareness.Mode = options.WalkAwareness; // M6 16 E1f: --walk-awareness (own by default since M6 16 Q3)
             session.State.Objects.WalkAwareness.TravelAggro = options.TravelAggro; // --travel-aggro (pull by default)
+            session.State.Objects.WalkAwareness.PlateCrossing = options.PlateCrossing; // --plate-crossing (off by default)
+            session.State.Objects.WalkAwareness.LosingGroup = options.LosingGroup; // --walk-losing-group (cost by default)
+            session.State.Objects.WalkAwareness.WalkGroup = options.WalkGroup; // --walk-group (off by default)
+            session.State.Objects.WalkAwareness.WalkPortalRun = options.WalkPortalRun; // --walk-portal-run (on by default)
             session.State.Objects.WalkAwareness.GhostPilot = options.Pilot; // --pilot (on by default)
             session.State.Objects.WalkAwareness.GhostPilotDoors = options.PilotDoors; // --pilot-doors (on by default)
             session.State.Objects.WalkAwareness.LeverDoors = options.LeverDoors; // --lever-doors (off by default)
@@ -198,6 +202,21 @@ public static class SessionBootstrap
             if (options.TravelAggro != Movement.Wayfinding.TravelAggroMode.Pull)
             {
                 log.Info(SessionLog.Category, $"travel aggro: --travel-aggro={(options.TravelAggro == Movement.Wayfinding.TravelAggroMode.Off ? "off: the travel legs read no wake disc (the run past as before)" : "report: the travel legs plan round the wake discs and log it, and decide nothing by it")} (the default is pull)");
+            }
+
+            if (options.LosingGroup == Movement.Wayfinding.LosingGroupMode.Wall)
+            {
+                log.Info(SessionLog.Category, "losing group: --walk-losing-group=wall: a group she does not take at once is a wall to the walk's planner, and with no way round it the travel leg leaves by its retreat (the default is cost)");
+            }
+
+            if (options.WalkGroup != Movement.Wayfinding.WalkGroupMode.Off)
+            {
+                log.Info(SessionLog.Category, $"walk group: --walk-group={(options.WalkGroup == Movement.Wayfinding.WalkGroupMode.On ? "on: a creature chasing her of a group she does not take at once is not fought as it comes; the wake rule's answer to the group stands" : "report: the travel legs log where the as-they-come rule stands her for a creature of a group she does not take at once (walk-group-shadow:), and decide nothing by it")} (the default is off)");
+            }
+
+            if (options.WalkPortalRun != Movement.Wayfinding.WalkPortalRunMode.On)
+            {
+                log.Info(SessionLog.Category, $"walk portal run: --walk-portal-run={(options.WalkPortalRun == Movement.Wayfinding.WalkPortalRunMode.Off ? "off: a travel walk stops to fight what chases or attacks her however near its portal is" : "report: the travel legs log where they would run on into the portal (walk-portal-run-shadow:), and decide nothing by it")} (the default is on)");
             }
 
             if (options.WalkAwareness != Movement.Wayfinding.WalkAwarenessMode.Own)

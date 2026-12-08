@@ -21,6 +21,12 @@ public sealed record NavUseTarget(uint Guid, CellFrame At, float UseRadius)
     /// A portal hop's has none.
     /// </summary>
     public float MaxMetres { get; init; } = float.PositiveInfinity;
+
+    /// <summary>
+    /// Why its caller sends no Use from where she stands, or null when it would: the caller's rule of the place, asked at each check before the line. A portal hop's is its front's side (<c>TravelLeg.HandOverSide</c>).
+    /// None by default.
+    /// </summary>
+    public Func<NavPoint, string?>? NotFrom { get; init; }
 }
 
 /// <summary>
@@ -131,10 +137,151 @@ public static class UseHandOver
     }
 }
 
+/// <summary>
+/// ACE's test of whether its walk-to-use has brought her within reach of the object, for the hand-over's log. <c>Player_Move.cs</c> <c>CreateMoveToChain</c> takes the object's
+/// UseRadius, or 0.6 m when it has none, and in Magic stance 0.2 m less, never below 0. Then every 0.1 s <c>WorldObject_Use.cs</c> <c>IsWithinUseRadiusOf</c> passes when
+/// <c>Position.CylinderDistance</c> (<c>Physics/Common/Position.cs</c>) is within that radius. Each body's radius and height are its Setup's times its scale (<c>PartArray.GetRadius</c>, <c>GetHeight</c>).
+/// </summary>
+/// <param name="UseRadius">The radius the chain tests against, after the stance's cut, in metres.</param>
+/// <param name="TargetRadius">The object's Setup radius times its scale.</param>
+/// <param name="TargetHeight">The object's Setup height times its scale.</param>
+/// <param name="BodyRadius">Her Setup radius times her scale.</param>
+/// <param name="BodyHeight">Her Setup height times her scale.</param>
+public readonly record struct UseReach(float UseRadius, float TargetRadius, float TargetHeight, float BodyRadius, float BodyHeight)
+{
+    /// <summary>The use radius of an object with none (<c>CreateMoveToChain</c>: <c>target.UseRadius ?? 0.6f</c>).</summary>
+    public const float DefaultUseRadius = 0.6f;
+
+    /// <summary>What Magic stance takes off the use radius (<c>CreateMoveToChain</c>: <c>Math.Max(0.0f, useRadius.Value - 0.2f)</c>).</summary>
+    public const float MagicCutMetres = 0.2f;
+
+    /// <summary>The reach as the chain sets it up for a Use sent in <paramref name="magic"/> stance or not.</summary>
+    /// <param name="useRadius">The object's UseRadius (PropertyFloat 54), or null.</param>
+    /// <param name="magic">True in Magic stance.</param>
+    /// <param name="targetRadius">The object's Setup radius times its scale.</param>
+    /// <param name="targetHeight">The object's Setup height times its scale.</param>
+    /// <param name="bodyRadius">Her Setup radius times her scale.</param>
+    /// <param name="bodyHeight">Her Setup height times her scale.</param>
+    public static UseReach Of(float? useRadius, bool magic, float targetRadius, float targetHeight, float bodyRadius, float bodyHeight)
+    {
+        var radius = useRadius ?? DefaultUseRadius;
+        return new UseReach(magic ? MathF.Max(0f, radius - MagicCutMetres) : radius, targetRadius, targetHeight, bodyRadius, bodyHeight);
+    }
+
+    /// <summary><c>Position.CylinderDistance</c> from her at <paramref name="body"/> to the object at <paramref name="target"/>, both global metres with their heights.</summary>
+    public double CylinderDistance(Vector3 body, Vector3 target)
+    {
+        var reach = (double)Vector3.Distance(body, target) - (BodyRadius + TargetRadius);
+        var diffZ = body.Z <= target.Z ? target.Z - (body.Z + BodyHeight) : body.Z - (target.Z + TargetHeight);
+        return diffZ > 0 && reach > 0 ? Math.Sqrt((diffZ * diffZ) + (reach * reach))
+            : diffZ < 0 && reach < 0 ? -Math.Sqrt((diffZ * diffZ) + (reach * reach))
+            : reach;
+    }
+
+    /// <summary>True when ACE's chain would find her within reach (<c>IsWithinUseRadiusOf</c>).</summary>
+    public bool Within(Vector3 body, Vector3 target) => CylinderDistance(body, target) <= UseRadius;
+}
+
+/// <summary>
+/// The position events the client sends while ACE's walk-to-use runs, for the log only: ACE moves her for a Use from what it is told (<see cref="UseReach"/>), so the line says
+/// what it was told. It hears <see cref="PlayerMovementController.PositionEventSent"/> from <see cref="Attach"/> to <see cref="IDisposable.Dispose"/>, keeps the events of one
+/// controller (<paramref name="ours"/>), and is drained on the reader's thread. It changes nothing the client sends.
+/// </summary>
+/// <param name="target">The object's centre, global metres with its height.</param>
+/// <param name="reach">ACE's reach for this Use, or null when it is not known.</param>
+/// <param name="ours">Whether a controller is the one that moves her.</param>
+public sealed class UseHandOverPositions(Vector3 target, UseReach? reach, Func<PlayerMovementController, bool> ours) : IDisposable
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<CellFrame> _sent = new();
+    private bool _attached;
+
+    /// <summary>The events drained so far.</summary>
+    public int Count { get; private set; }
+
+    /// <summary>The nearest drained event's centre distance to the object's centre, in metres (3D, as ACE's offset), or NaN with none.</summary>
+    public float ClosestCentreMetres { get; private set; } = float.NaN;
+
+    /// <summary>The nearest drained event's cylinder distance, or NaN with none or no reach.</summary>
+    public double ClosestCylinderMetres { get; private set; } = double.NaN;
+
+    /// <summary>The drained events ACE's test would pass, or 0 with no reach.</summary>
+    public int Inside { get; private set; }
+
+    /// <summary>Starts hearing the controllers' position events.</summary>
+    public UseHandOverPositions Attach()
+    {
+        if (!_attached)
+        {
+            PlayerMovementController.PositionEventSent += OnSent;
+            _attached = true;
+        }
+
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_attached)
+        {
+            PlayerMovementController.PositionEventSent -= OnSent;
+            _attached = false;
+        }
+    }
+
+    /// <summary>Takes one sent position from <paramref name="controller"/> (the event's handler).</summary>
+    internal void OnSent(PlayerMovementController controller, CellFrame at)
+    {
+        if (ours(controller))
+        {
+            Enqueue(at);
+        }
+    }
+
+    /// <summary>Takes one sent position as if heard from her controller.</summary>
+    internal void Enqueue(CellFrame at) => _sent.Enqueue(at);
+
+    /// <summary>Counts each event heard since the last drain and hands each to <paramref name="line"/> with its centre distance, its cylinder distance (NaN with no reach) and whether ACE's test passes (null with no reach).</summary>
+    public void Drain(Action<CellFrame, float, double, bool?> line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        while (_sent.TryDequeue(out var at))
+        {
+            var p = NavMap.FromCellFrame(at);
+            var body = new Vector3(p.Global, p.Z);
+            var centre = Vector3.Distance(body, target);
+            var cylinder = reach is { } r ? r.CylinderDistance(body, target) : double.NaN;
+            bool? inside = reach is { } rr ? cylinder <= rr.UseRadius : null;
+            Count++;
+            if (float.IsNaN(ClosestCentreMetres) || centre < ClosestCentreMetres)
+            {
+                ClosestCentreMetres = centre;
+                ClosestCylinderMetres = cylinder;
+            }
+
+            if (inside == true)
+            {
+                Inside++;
+            }
+
+            line(at, centre, cylinder, inside);
+        }
+    }
+
+    /// <summary>
+    /// The summary's fields after the last drain: the count, the nearest event and whether any fell inside the reach (<c>none</c> with no event sent). The reach is the walk-to-use chain's, so an event inside it is one ACE's
+    /// <c>MoveToChain</c> would pass; a portal can still take her outside it, when the server's sweep between two of her positions touches its sphere (<see cref="PortalKeepOff"/>).
+    /// </summary>
+    public string Summary() => reach is not { } r
+        ? string.Create(CultureInfo.InvariantCulture, $"sent={Count} closest_centre_m={ClosestCentreMetres:0.00} inside_reach=not-known (TODO(hop-use-reach): the reach is not known)")
+        : string.Create(CultureInfo.InvariantCulture, $"sent={Count} closest_centre_m={ClosestCentreMetres:0.00} closest_cylinder_m={ClosestCylinderMetres:0.00} use_radius_m={r.UseRadius:0.00} inside_reach={(Count == 0 ? "none" : Inside > 0 ? "yes" : "no")} inside_count={Inside}");
+}
+
 /// <summary>The hub walk's hand-over to the server's walk-to-use (<see cref="UseHandOver"/>).</summary>
 public sealed partial class NavRunner
 {
     private Vector2 _handOverCheckedAt = new(float.NaN, float.NaN);
+    private bool _handOverPlaceNoted;
     private readonly List<NavBody> _handOverBodies = [];
 
     /// <summary>
@@ -166,7 +313,7 @@ public sealed partial class NavRunner
     /// <summary>True when the run ended by handing over to the server's walk-to-use: the caller sends the Use now.</summary>
     public bool HandedToUse { get; private set; }
 
-    /// <summary>The last check's refusal (<see cref="UseHandOver.Refusal"/>), or null: report-only.</summary>
+    /// <summary>The last check's refusal (<see cref="UseHandOver.Refusal"/>, or the caller's <see cref="NavUseTarget.NotFrom"/>), or null: report-only.</summary>
     public string? HandOverRefusal { get; private set; }
 
     /// <summary>
@@ -193,6 +340,25 @@ public sealed partial class NavRunner
         if (distance <= use.UseRadius || distance > use.MaxMetres)
         {
             return false; // within reach already (the walk's own end), or further than its caller sends the Use from
+        }
+
+        if (use.NotFrom?.Invoke(here) is { } notHere)
+        {
+            HandOverRefusal = notHere;
+            if (!_handOverPlaceNoted)
+            {
+                _handOverPlaceNoted = true; // once a run: the check runs every metre
+                _log.Info(
+                    LogCategory,
+                    "not handing over to the game's walk from here: its caller sends no Use from this place",
+                    new LogField("name", Options.Name),
+                    new LogField("target", string.Create(CultureInfo.InvariantCulture, $"0x{use.Guid:X8}")),
+                    new LogField("distance_m", distance.ToString("F1", CultureInfo.InvariantCulture)),
+                    new LogField("why", notHere),
+                    new LogField("at", position.ToString()));
+            }
+
+            return false;
         }
 
         var origin = NavPoint.BlockOrigin(position.CellId & 0xFFFF0000u);

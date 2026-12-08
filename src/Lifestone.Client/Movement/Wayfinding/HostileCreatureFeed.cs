@@ -82,7 +82,7 @@ public sealed class HostileCreatureFeed(WorldObjectTable objects, uint self, ILo
             var walk = _objects.WalkAwareness;
             var kept = walk.Kept(wcid, o.Name, pinned, own, log);
             walk.Seen(o.Guid, wcid, o.Name, Vector2.Distance(centre, from), NavCreatures.AggroRadius(pinned, body), NavCreatures.AggroRadius(own, body));
-            into.Add(new NavCreature(o.Guid, centre, NavCreatures.AggroRadius(kept, body), o.Position!.Value.Origin.Z, walk.WeightOf(o.Guid))); // its height too, for a room route's storey band (M5 2 fix F2); its weight on the walker's cost
+            into.Add(new NavCreature(o.Guid, centre, NavCreatures.AggroRadius(kept, body), o.Position!.Value.Origin.Z, walk.WeightOf(o.Guid), walk.WallOf(o.Guid))); // its height too, for a room route's storey band (M5 2 fix F2); its weight on the walker's cost
         }
     }
 

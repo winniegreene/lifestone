@@ -193,6 +193,22 @@ public sealed partial class ResupplyRun
     /// by the Town Network (M6 4 t4a, closes <c>TODO(m6-scrivener-town-network)</c>): <see cref="TownNetworkTrip.Choose"/> picks the town, and the trip after the home walk (<see cref="TownLearnTrip"/>) hops there, buys, reads and comes home;
     /// no town admitted is a loud stop logged once a session with the towns and the spell.
     /// </summary>
+    /// <summary>
+    /// <c>m6-learn-plan-once</c> (docs/session.md section 149): whether this visit makes the learn plan, asked of the logistics trip's one plan (<see cref="ResupplyOptions.Trip"/>) and logged. A visit with no trip's plan
+    /// (a resupply started alone) plans as it always did.
+    /// </summary>
+    private bool LearnPlanDue(HuntingGround ground)
+    {
+        if (_options.Trip is not { } once)
+        {
+            return true;
+        }
+
+        var verdict = once.Ask(ground.Key);
+        Log(verdict.Line);
+        return verdict.Plan;
+    }
+
     private List<ResupplyBuy> PlanLearns(HuntingGround ground)
     {
         var buys = new List<ResupplyBuy>();
@@ -269,7 +285,7 @@ public sealed partial class ResupplyRun
     {
         var q = S.State.Self.Qualities;
         var book = S.State.Self.Spellbook;
-        if (!book.IsKnown || ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, q.Level) is not { } rung)
+        if (!book.IsKnown || ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, S.State) is not { } rung)
         {
             return; // PlanLines logged why
         }
@@ -401,9 +417,9 @@ public sealed partial class ResupplyRun
         var lines = new List<LearnLine>();
         var q = S.State.Self.Qualities;
         var ladder = LadderLoader.WarMage;
-        if (ScrivenerLearnPlan.RungOf(ladder, ground.Key, q.Level) is not { } rung)
+        if (ScrivenerLearnPlan.RungOf(ladder, ground.Key, S.State) is not { } rung)
         {
-            Log(Text($"learn: plan: no rung of the ladder '{ladder.Key}' names the ground {ground.Key}: the ground's own list only"));
+            Log(Text($"learn: plan: no rung of the ladder '{ladder.Key}' names the ground {ground.Key}, and the ladder does not build this character: the ground's own list only"));
             return lines;
         }
 
@@ -670,6 +686,11 @@ public sealed partial class ResupplyRun
         }
 
         var town = plan.Candidate.Town;
+        if (_options.Trip?.TownAgain(town) is { } again)
+        {
+            Log(again);
+        }
+
         var boughtBefore = ScrollsBought;
         var learnedBefore = Learned;
         var reason = "none";

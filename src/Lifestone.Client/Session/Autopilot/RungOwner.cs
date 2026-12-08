@@ -771,7 +771,7 @@ public static class RungOwner
             return "unfightable: " + unfightable;
         }
 
-        var fightRung = FightRungOf(ladder, level, questDone);
+        var fightRung = LevelRung(ladder, level, questDone);
         if (fightRung.Kind == LadderRungKind.Quest)
         {
             return $"level:rung-quest:{fightRung.Key}: her rung is a quest rung whose quests are not all done, with no target margin to fight by";
@@ -802,8 +802,11 @@ public static class RungOwner
         || warning.StartsWith("approach-held:", StringComparison.Ordinal)
         || warning.StartsWith("vitae-held:", StringComparison.Ordinal);
 
-    /// <summary>The rung an ordered hunt fights by at <paramref name="level"/>: the rung the level's band plays (<see cref="AutopilotScenario.PlayedRung"/>), or the top rung past the ladder's top.</summary>
-    private static LadderRung FightRungOf(Ladder ladder, int level, Func<string, bool>? questDone) =>
+    /// <summary>
+    /// The rung of <paramref name="level"/> (1 or more): the rung the level's band plays (<see cref="AutopilotScenario.PlayedRung"/>), or the top rung past the ladder's top. An ordered hunt fights by it, and the spell plan plans by it on a
+    /// ground no rung names (<see cref="ScrivenerLearnPlan.RungOf(Ladder, string, int, bool)"/>).
+    /// </summary>
+    internal static LadderRung LevelRung(Ladder ladder, int level, Func<string, bool>? questDone) =>
         level > ladder.TopLevel ? ladder.Rungs[^1] : AutopilotScenario.PlayedRung(ladder, ladder.RungFor(level), questDone);
 
     /// <summary>The quests done as the ask's own decision reads them: the run's read, or with no run the host's provisional read, where every quest counts as done (<see cref="RungAsk.QuestDone"/>).</summary>
@@ -837,7 +840,7 @@ public static class RungOwner
         // a due trophy job's rung is a rung below her band, entered for the job alone: the order fights by the rung her own choice gives with no job, and the job stays shown as the reason it displaced
         var basis = own.Reason.StartsWith(JobPrefix, StringComparison.Ordinal) ? ApproachHold(ladder, ask, SessionHold(ladder, ask, DecideOwn(ladder, ask with { TrophyDue = null }))) : own;
         var past = ask.Level > ladder.TopLevel;
-        var fightRung = past ? ladder.Rungs[^1] : basis.Decision is { Kind: not (LadderStepKind.Top or LadderStepKind.LevelUnknown), Rung: { } ownRung } ? ownRung : FightRungOf(ladder, ask.Level, questDone);
+        var fightRung = past ? ladder.Rungs[^1] : basis.Decision is { Kind: not (LadderStepKind.Top or LadderStepKind.LevelUnknown), Rung: { } ownRung } ? ownRung : LevelRung(ladder, ask.Level, questDone);
         var heldLevel = past ? ladder.TopLevel : basis.HeldLevel;
         RungGateRead? gateRead = null;
         if (ask.Leaving && string.Equals(ask.RunGround, order.Ground, StringComparison.Ordinal))

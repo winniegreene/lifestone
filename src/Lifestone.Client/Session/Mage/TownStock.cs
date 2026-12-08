@@ -12,10 +12,10 @@ namespace Lifestone.Client.Session.Mage;
 /// <summary>What <see cref="TownStock.Decide"/> says about one town stock line.</summary>
 public enum TownStockKind
 {
-    /// <summary>The line holds its trip line (or, riding a stop made for another line, its keep): nothing is bought.</summary>
+    /// <summary>The line holds its trip line (or, riding a stop made for another line, its keep): nothing is bought. A scarab of the scarab stock over its trip line on a detour is not due either (<see cref="TownStock.LightToken"/>).</summary>
     NotDue,
 
-    /// <summary>The line is under its trip line (a scarab of the scarab stock: under its keep), the budget and the load take the wares: the stop is made (or, riding, the line is topped up at a stop made anyway).</summary>
+    /// <summary>The line is under its trip line (a scarab of the scarab stock off a detour: under its keep), the budget and the load take the wares: the stop is made (or, riding, the line is topped up at a stop made anyway).</summary>
     Due,
 
     /// <summary>The line is under its trip line and the budget or the load cannot take the wares that bring it there (a scarab of the scarab stock: cannot take one): no stop for it, said once.</summary>
@@ -37,9 +37,13 @@ public enum TownStockKind
 /// <param name="Held">The count held.</param>
 /// <param name="Count">The count to buy (a due line), else 0.</param>
 /// <param name="Cost">The pyreals of <paramref name="Count"/> at the profile's price.</param>
-/// <param name="Token">The reason as a token (<c>holds</c>, <c>due</c>, <c>top-up</c>, <c>riding</c>, <c>purse</c>, <c>burden</c>, <c>failed</c>, <c>unused</c>, <c>book-unread</c>, <c>table-unread</c>).</param>
+/// <param name="Token">The reason as a token (<c>holds</c>, <c>light</c>, <c>due</c>, <c>top-up</c>, <c>riding</c>, <c>purse</c>, <c>burden</c>, <c>failed</c>, <c>unused</c>, <c>book-unread</c>, <c>table-unread</c>).</param>
 /// <param name="Why">The reason in words.</param>
-public sealed record TownStockVerdict(TownStockKind Kind, TownStockLine Line, int Held, int Count, long Cost, string Token, string Why);
+public sealed record TownStockVerdict(TownStockKind Kind, TownStockLine Line, int Held, int Count, long Cost, string Token, string Why)
+{
+    /// <summary>The count the line was judged against: due under it (its trip line; its keep for a line that rides a stop, and for a scarab of the scarab stock off a detour).</summary>
+    public int Under { get; init; }
+}
 
 /// <summary>What the rule reads of the character for one line.</summary>
 /// <param name="Held">The count of the ware held.</param>
@@ -52,7 +56,8 @@ public sealed record TownStockVerdict(TownStockKind Kind, TownStockLine Line, in
 /// <param name="Unused">M6 item 14 (m6-goldscarab): why the ware, a spell component, is not needed (<see cref="TownStock.UnusedWhy"/>: the token and the words), or null: a ware that is no component, or one a spell of the book burns.</param>
 /// <param name="Cap">The most this line alone may spend (the buff bot's fee ware: never into the villa's reserve, <see cref="FeeKeep.Budget"/>); <see cref="long.MaxValue"/>: the budget alone.</param>
 /// <param name="TopUp">True for a scarab of the scarab stock (<see cref="ScarabStock"/>): the line is due under its keep, not only under its trip line, and any count the budget and the load take is bought, in part when that is all they take.</param>
-public readonly record struct TownStockInput(int Held, long Budget, int Burden, int Capacity, int LoadLinePercent, string? Failed, bool Riding = false, (string Token, string Why)? Unused = null, long Cap = long.MaxValue, bool TopUp = false);
+/// <param name="Detour">True when the stop is a detour into another town (<see cref="TownStock.LightToken"/>): a top-up line then calls the stop only under its trip line, and is topped up to its keep only riding a stop made for a line under its trip line.</param>
+public readonly record struct TownStockInput(int Held, long Budget, int Burden, int Capacity, int LoadLinePercent, string? Failed, bool Riding = false, (string Token, string Why)? Unused = null, long Cap = long.MaxValue, bool TopUp = false, bool Detour = false);
 
 /// <summary>
 /// M6 14 T (the owner, 2026-11-11: carry health tinctures, and Mana Tinctures too; closes <c>TODO(m6-health-tincture-trip)</c>): the stock a ground buys in another town, on the way out. A line of the profile's <c>town_stock</c> (the
@@ -69,9 +74,17 @@ public readonly record struct TownStockInput(int Held, long Budget, int Burden, 
 /// with none held the level floor (<see cref="LevelFloor"/>) casts the level the pack pays for, as before the line existed.</para>
 /// <para><b>Scarabs</b> (<see cref="ScarabStock"/>): a scarab line her book burns keeps at least <see cref="ScarabStock.Keep"/>, and it is due whenever it is under its keep, so every way out that passes its vendor tops it up; a budget or a
 /// load that takes only part of the top-up buys that part and says so (<see cref="TownStockInput.TopUp"/>). Its trip line is unchanged.</para>
+/// <para><b>A detour is made for a line under its trip line</b> (docs/autopilot-rules.md, "A town stop away from home is made for a line that is low"; <see cref="LightToken"/>): the stop in another town costs two portals and the walks between,
+/// so a scarab under its keep but over its trip line calls no stop; once a line under its trip line calls it, every line of that vendor under its keep is topped up there.</para>
 /// </summary>
-public static class TownStock
+public static partial class TownStock
 {
+    /// <summary>The token of a scarab over its trip line and under its keep that calls no detour (<see cref="TownStockInput.Detour"/>).</summary>
+    public const string LightToken = "light";
+
+    /// <summary>The rule's tag in the log, and the option's name without its prefix (<c>--autopilot-light-town-stock</c>).</summary>
+    public const string LightTag = "light-town-stock";
+
     /// <summary>
     /// The pyreals the town stock plans with: the coin (unread counted as 0) and the face of every trade note held, the side packs' too (M6 16 E5a1: the quartermaster's <see cref="PurseView.EverythingHeldUnreadAsZero"/>, the same
     /// sum as before). M6 16 E5a2: a buy changes any note she holds for its face, a side pack's too, so this is what a counter that takes a note pays with (<see cref="PurseView.CounterCanPayUnreadAsZero"/>).
@@ -85,13 +98,21 @@ public static class TownStock
     public static TownStockVerdict Decide(TownStockLine line, in TownStockInput input)
     {
         ArgumentNullException.ThrowIfNull(line);
+        return Judge(line, input) with { Under = input.Riding || (input.TopUp && !input.Detour) ? line.Keep : line.TripUnder };
+    }
+
+    private static TownStockVerdict Judge(TownStockLine line, in TownStockInput input)
+    {
         var c = CultureInfo.InvariantCulture;
-        var toKeep = input.Riding || input.TopUp;
-        var under = toKeep ? line.Keep : line.TripUnder;
-        var mark = toKeep ? "keep" : "trip line";
+        var toKeep = input.Riding || input.TopUp; // how much a buy takes: a top-up buys what the budget pays, one or more
+        var callsAtKeep = input.Riding || (input.TopUp && !input.Detour); // when the line is due: on a detour only under its trip line, unless it rides
+        var under = callsAtKeep ? line.Keep : line.TripUnder;
+        var mark = callsAtKeep ? "keep" : "trip line";
         if (input.Held >= under)
         {
-            return new(TownStockKind.NotDue, line, input.Held, 0, 0, "holds", string.Create(c, $"{input.Held} {line.Name} held, the {mark} is {under}"));
+            return input.TopUp && input.Detour && input.Held < line.Keep
+                ? new(TownStockKind.NotDue, line, input.Held, 0, 0, LightToken, string.Create(c, $"{input.Held} {line.Name} held, over its trip line {line.TripUnder} and under its keep {line.Keep}: a stop in {line.Town} is made only for a line under its trip line, and this one is topped up when such a stop is made ({LightTag})"))
+                : new(TownStockKind.NotDue, line, input.Held, 0, 0, "holds", string.Create(c, $"{input.Held} {line.Name} held, the {mark} is {under}"));
         }
 
         var low = !input.Riding && input.Held < line.TripUnder ? (Word: "trip line", At: line.TripUnder) : (Word: "keep", At: line.Keep); // what the words name: the trip line while under it, else the keep a top-up buys to
@@ -106,7 +127,7 @@ public static class TownStock
             return new(TownStockKind.Failed, line, input.Held, 0, 0, "failed", string.Create(c, $"{input.Held} {line.Name} held, under the {low.Word} {low.At}, but the stop at {line.Vendor.Name} failed earlier ({failed}): not tried now"));
         }
 
-        var need = toKeep ? 1 : line.TripUnder - input.Held; // a top-up buys what the budget pays, one or more
+        var need = toKeep ? 1 : line.TripUnder - input.Held;
         var want = line.Keep - input.Held;
         if (line.Wcid == ServerTools.BuffBotWire.FeeWcid)
         {
@@ -150,7 +171,8 @@ public static class TownStock
     /// <param name="unused">M6 item 14 (m6-goldscarab): why a component ware is not needed (<see cref="UnusedWhy"/>), or null for a ware that is; a null function judges no line unused.</param>
     /// <param name="cap">The most a line alone may spend (<see cref="TownStockInput.Cap"/>); null: the budget alone for every line.</param>
     /// <param name="scarabs">The scarab stock (<see cref="ScarabStock"/>): each scarab line her book burns keeps at least its stock keep and is topped up under it (<see cref="TownStockInput.TopUp"/>); null: none.</param>
-    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, IReadOnlyList<int> held, long budget, int burden, int capacity, int loadLinePercent, Func<uint, string?> failed, Func<TownStockLine, (string Token, string Why)?>? unused = null, Func<TownStockLine, long>? cap = null, ScarabStock? scarabs = null)
+    /// <param name="detour">True when the stop is a detour into another town and the light rule is on (<see cref="TownStockInput.Detour"/>).</param>
+    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, IReadOnlyList<int> held, long budget, int burden, int capacity, int loadLinePercent, Func<uint, string?> failed, Func<TownStockLine, (string Token, string Why)?>? unused = null, Func<TownStockLine, long>? cap = null, ScarabStock? scarabs = null, bool detour = false)
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(held);
@@ -177,7 +199,7 @@ public static class TownStock
                     continue;
                 }
 
-                var verdict = Decide(lines[i], new TownStockInput(held[i], budget, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: pass == 1, Unused: unused?.Invoke(lines[i]), Cap: CapLeft(cap, lines[i], startBudget - budget), TopUp: stock.Covers(lines[i].Wcid)));
+                var verdict = Decide(lines[i], new TownStockInput(held[i], budget, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: pass == 1, Unused: unused?.Invoke(lines[i]), Cap: CapLeft(cap, lines[i], startBudget - budget), TopUp: stock.Covers(lines[i].Wcid), Detour: detour));
                 if (pass == 0 || verdict.Kind == TownStockKind.Due)
                 {
                     verdicts[i] = verdict;
@@ -206,7 +228,7 @@ public static class TownStock
                 if (verdicts[i].Cost > left)
                 {
                     var riding = string.Equals(verdicts[i].Token, "riding", StringComparison.Ordinal);
-                    var again = Decide(lines[i], new TownStockInput(held[i], left, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: riding, Unused: unused?.Invoke(lines[i]), Cap: left, TopUp: stock.Covers(lines[i].Wcid)));
+                    var again = Decide(lines[i], new TownStockInput(held[i], left, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: riding, Unused: unused?.Invoke(lines[i]), Cap: left, TopUp: stock.Covers(lines[i].Wcid), Detour: detour));
                     verdicts[i] = again.Kind == TownStockKind.Due ? again : again with { Why = again.Why + string.Create(CultureInfo.InvariantCulture, $" (the lines before it at {lines[i].Vendor.Name} spend {spentBefore} of its cap)") };
                 }
 
@@ -232,7 +254,8 @@ public static class TownStock
     /// <param name="spells">M6 item 14 (m6-goldscarab): the spell table, for the component lines (<see cref="UnusedWhy"/>); null (a caller with no table): no line is judged unused.</param>
     /// <param name="ditched">M6 sprint (<c>m6-drinks-ditched</c>): the stamina dance's reading when it covers her mana (<see cref="DrinkDitch.Now"/>), else null: while set, no drink line is bought (<see cref="NeedOf"/>).</param>
     /// <param name="cap">The most a line alone may spend (<see cref="TownStockInput.Cap"/>); null: none.</param>
-    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, HuntingGround ground, GameState state, Func<uint, string?> failed, IReadOnlyDictionary<uint, SpellInfo>? spells = null, string? ditched = null, Func<TownStockLine, long>? cap = null)
+    /// <param name="detour">True when the stop is a detour into another town and the light rule is on (<see cref="TownStockInput.Detour"/>).</param>
+    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, HuntingGround ground, GameState state, Func<uint, string?> failed, IReadOnlyDictionary<uint, SpellInfo>? spells = null, string? ditched = null, Func<TownStockLine, long>? cap = null, bool detour = false)
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(ground);
@@ -241,7 +264,7 @@ public static class TownStock
         var loadLine = ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent;
         var budget = PurseOf(state) * Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100) / 100;
         var level = state.Self.Qualities.Level;
-        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs), cap, ScarabStock.Of(state.Self.Spellbook, spells));
+        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs), cap, ScarabStock.Of(state.Self.Spellbook, spells), detour);
     }
 
     /// <summary>The token of a drink line not bought while the stamina dance covers her mana (<c>m6-drinks-ditched</c>).</summary>

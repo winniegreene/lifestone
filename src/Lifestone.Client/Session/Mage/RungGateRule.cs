@@ -84,7 +84,9 @@ public static class RungGateRule
     }
 
     /// <summary>
-    /// M6 7 AO (live, stretch 4: "Focus Self I learned: NOT MET" with Focus Self II and III in the book, because the plan skips level I): a line at level n is learned when the book holds level n or any higher level of that line. The line is found by its profile name or by its spells' name (<see cref="LineOf"/>), so a spelling of the data can never hold the gate shut for good.
+    /// M6 7 AO (live, stretch 4: "Focus Self I learned: NOT MET" with Focus Self II and III in the book, because the plan skips level I): a line at level n is learned when the book holds level n or any higher level of that line, the
+    /// plan's held read (<see cref="ScrivenerLearnPlan.HeldLevel{T}"/>) up to the line's last level: the gate's "up" condition reads whether she casts it. The line is found by its profile name or by its spells' name (<see cref="LineOf"/>), so a
+    /// spelling of the data can never hold the gate shut for good.
     /// </summary>
     /// <param name="profile">The buff profile that holds the lines.</param>
     /// <param name="book">Whether the book holds a spell id.</param>
@@ -96,15 +98,7 @@ public static class RungGateRule
         return (name, level) =>
         {
             var line = LineOf(profile, name);
-            for (var i = level - 1; level >= 1 && i < line.Spells.Count; i++)
-            {
-                if (book(line.Spells[i].Id))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return ScrivenerLearnPlan.HeldLevel(book, line.Spells, static s => s.Id, level, line.Spells.Count) > 0;
         };
     }
 

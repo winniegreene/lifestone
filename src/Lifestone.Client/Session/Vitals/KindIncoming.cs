@@ -24,6 +24,67 @@ public static class KindIncoming
         return !isNew && since >= RecentHits.AverageSeconds;
     }
 
+    /// <summary>
+    /// The fewest of a kind that make <paramref name="attacks"/> attacks over <paramref name="since"/> seconds at one attack each every <paramref name="attackSeconds"/> (its derived cadence, ACE's attack loop): one of it makes
+    /// at most floor(since / attackSeconds) + 1 attacks in that span. At least 1; <see cref="int.MaxValue"/> when the cadence is not read, so the caller's own count stands. The vitals guard's derived rate counts these or the ones
+    /// in melee reach, never every one of the kind within reach: in the Tusker Armory eight living Armored Tuskers stood within 40 m while two attacked her (docs/session.md section 140).
+    /// </summary>
+    /// <param name="attacks">Its attacks in this attack, hits and attacks that took nothing alike.</param>
+    /// <param name="since">The seconds since its first attack in this attack.</param>
+    /// <param name="attackSeconds">The mean seconds between two attacks of one of it.</param>
+    public static int AttackersHeard(int attacks, double since, double attackSeconds)
+    {
+        if (!(attackSeconds > 0) || double.IsInfinity(attackSeconds))
+        {
+            return int.MaxValue;
+        }
+
+        var each = Math.Floor(Math.Max(0, since) / attackSeconds) + 1;
+        return (int)Math.Max(1, Math.Ceiling(Math.Max(0, attacks) / each));
+    }
+
+    /// <summary>
+    /// The ones of a kind that strikes only in melee on her: those within melee reach (<see cref="RunPast.MeleeReachMetres"/>: they can strike at once) or, when more, the fewest that make its attacks heard
+    /// (<see cref="AttackersHeard"/>), never more than are within reach. The vitals guard's race and the retreat line from the attackers present both count a kind by it (docs/session.md sections 85 and 140).
+    /// </summary>
+    /// <param name="inReach">The living of it within reach.</param>
+    /// <param name="inMelee">The living of it within melee reach.</param>
+    /// <param name="attacks">Its attacks in this attack.</param>
+    /// <param name="since">The seconds since its first attack in this attack.</param>
+    /// <param name="attackSeconds">The mean seconds between two attacks of one of it.</param>
+    public static int OnHer(int inReach, int inMelee, int attacks, double since, double attackSeconds) => Math.Min(inReach, Math.Max(inMelee, AttackersHeard(attacks, since, attackSeconds)));
+
+    /// <summary>
+    /// The retreat line's attackers present (<c>LiveFightLine.ReadAttackers</c>), each kind cut to the nearest of it on her (<see cref="OnHer"/>; the lower guid first at a tie): the threat board names a creature present when its
+    /// kind's name was heard attacking, whether that one strikes or not (docs/session.md section 85). A kind with no read (<paramref name="heard"/> null) or one that strikes from afar keeps every one present. Returns how many
+    /// were left out.
+    /// </summary>
+    /// <param name="present">The attackers present, cut in place.</param>
+    /// <param name="heard">A kind's attacks in this attack by name: its attacks, the seconds since its first, the mean seconds between two attacks of one of it, and true when it strikes from afar; null when not read.</param>
+    public static int KeepOnHer(List<PresentAttacker> present, Func<string, (int Attacks, double Since, double AttackSeconds, bool Afar)?> heard)
+    {
+        ArgumentNullException.ThrowIfNull(present);
+        ArgumentNullException.ThrowIfNull(heard);
+        var left = 0;
+        foreach (var name in present.Select(p => p.Name).Distinct(StringComparer.Ordinal).ToArray())
+        {
+            if (heard(name) is not { Afar: false } kind)
+            {
+                continue;
+            }
+
+            var of = present.Where(p => string.Equals(p.Name, name, StringComparison.Ordinal)).OrderBy(p => p.Metres).ThenBy(p => p.Guid).ToArray();
+            var keep = OnHer(of.Length, of.Count(p => p.Metres <= RunPast.MeleeReachMetres), kind.Attacks, kind.Since, kind.AttackSeconds);
+            for (var i = keep; i < of.Length; i++)
+            {
+                present.Remove(of[i]);
+                left++;
+            }
+        }
+
+        return left;
+    }
+
     /// <summary>The kind's damage a second on her.</summary>
     /// <param name="damage">Its hits' damage in the last <see cref="RecentHits.AverageSeconds"/> (the dead's share out).</param>
     /// <param name="since">The seconds since its first attack in this attack.</param>

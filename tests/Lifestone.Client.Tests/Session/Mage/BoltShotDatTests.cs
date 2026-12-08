@@ -145,6 +145,39 @@ public sealed class BoltShotDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Contains("inside the wall", verdict.Why, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The Stone Cathedral's closed double door (the m6r7 one-window log, 03:29:52 to 03:30:04 UTC): three Flame Bolt III at a Drudge Sneaker standing behind it, each check Clear, each bolt deleted 5.3 s after it was made
+    /// 6.0 to 6.5 m from her with no line (ACE destroys a projectile 5 s after it strikes a non-creature: <c>SpellProjectile.OnCollideObject</c>, SpellProjectile.cs:263-280 @95ef426d). The door is landblock_instance
+    /// 0x70154008 (weenie 5188, Setup 0x0200024F, motion table 0x09000016; SELECT in the pinned world); her feet and the Sneaker's are the walk's log lines of 03:29:51.965, and they rebuild the logged check to 0.1 m. The
+    /// Setup rests with both leaves swung part open, leaving a gap on the line; the table's default state (Off) closes them, as ACE poses the door for its life (<c>ServerObjectPhysicsHost.PosedFor</c>).
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(0x09000016u, 0x8u, ShotAnswer.Blocked)] // closed (ReportCollisions), posed by its table: the leaves stop it
+    [InlineData(0x09000016u, 0xCu, ShotAnswer.Clear)] // open (Ethereal): a missile passes an ethereal object (missile_ignore)
+    [InlineData(0u, 0x8u, ShotAnswer.Clear)] // closed but at the Setup's rest placement: the live check's Clear
+    public void The_cathedral_door_closed_stops_the_bolt_the_check_called_clear(uint motionTable, uint doorState, ShotAnswer answer)
+    {
+        var geometry = new PhysicsGeometryLibrary(fixture.Dats);
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(fixture.Dats, geometry, new CellStructureLibrary(fixture.Dats)).Build(new LandblockCoord(0x01, 0x54)));
+        var door = new CellFrame(0x01540117, new AcFrame(new Vector3(45.25f, -40f, -24f), new Quaternion(0f, 0f, -0.707107f, -0.707107f)));
+        new Lifestone.Client.Physics.ServerObjectPhysicsHost(world, fixture.Dats, geometry)
+            .Create(new Lifestone.Client.Physics.ServerObjectDescription(0x70154008, 0x0200024F, 1f, doorState, IsCreature: false, IsSelf: false, DescriptionFlags: 0x1000, MotionTableId: motionTable), door);
+        var me = PhysicsShotCheck.BodyOf(PhysicsSetup.Load(fixture.Dats, 0x0200004E, geometry)!, 1f);
+        var it = PhysicsShotCheck.BodyOf(PhysicsSetup.Load(fixture.Dats, DrudgeSetup, geometry)!, 1.2f); // weenie 940's scale, PropertyFloat 39
+        var bolt = PhysicsShotCheck.BoltOf(fixture.Dats, geometry, 82)!.Value; // Flame Bolt III
+        var caster = At(0x01540110, 38.96f, -40.32f, -24f);
+        var target = At(0x01540115, 45.95f, -40.13f, -24f); // logged at 0x01530000 (45.95, 151.87): the same point, 192 m back in y
+        var start = BoltLaunch.Start(in caster, in me, in target, in it, in bolt);
+        var end = BoltLaunch.End(in start, in target, in it, in bolt);
+
+        var verdict = PhysicsShotCheck.Sweep(world, in caster, in me, in target, in it, in bolt);
+
+        output.WriteLine($"table 0x{motionTable:X8} state 0x{doorState:X}: {verdict.Answer}: {verdict.Why}");
+        Assert.True(Vector3.Distance(start.Frame.Origin, new Vector3(40.1f, -40.3f, -22.8f)) < 0.09f && Vector3.Distance(end.Frame.Origin, new Vector3(45.3f, -40.1f, -22.4f)) < 0.09f, $"start {start.Frame.Origin}, end {end.Frame.Origin}");
+        Assert.Equal(answer, verdict.Answer);
+    }
+
     [Fact]
     public void A_target_on_the_level_starts_two_radii_out_along_the_heading_at_two_thirds_height()
     {

@@ -204,6 +204,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         Refresh, // M5 7 F23: the buff refresh's pass between kills (FightScenario.Refresh.cs)
         PullRest, // M6 7 AB: the rest before the next pull (FightScenario.PullRest.cs)
         Combine, // M6 14 combine: the no-roll combines of the until's chain at a safe moment (FightScenario.Combine.cs)
+        FieldWear, // the outfit's re-check in the field at a quiet moment (FightScenario.OutfitField.cs)
     }
 
     /// <summary>The mana phase's own step (the new order; <c>--cast-mana-tries 0</c> keeps the ceiling wait).</summary>
@@ -238,7 +239,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// <summary>M6 1 F2: <see cref="ScrollKeepRule.Hook"/> over the session of the step; keeps nothing before the first step. M6 5 q4 (D57): composed with the fight's wants (<see cref="WantHook"/>).</summary>
     private Func<WorldObject, string?> KeepScrollHook(string groundKey, IReadOnlyDictionary<uint, SpellInfo> spells)
     {
-        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, groundKey, spells, () => _hookSession!.State.Self.Spellbook, () => _hookSession!.State.Self.Qualities, botCovers: () => BuffBotCover.For(_hookSession!.State).Covering); // M6 item 14 S3: no scroll of a line the buff bot casts is kept
+        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, groundKey, spells, () => _hookSession!.State.Self.Spellbook, () => _hookSession!.State.Self.Qualities, () => CharacterPolicy.For(_hookSession!.State.Self.Name).WarLadder, botCovers: () => BuffBotCover.For(_hookSession!.State).Covering); // M6 item 14 S3: no scroll of a line the buff bot casts is kept
         return WantHook(_options.Want, _wantRefused, item => _hookSession is null ? null : hook(item), _options.Until is null ? WantHeld : null); // M6 sprint: with no until, one held is the want met
     }
 
@@ -802,7 +803,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         var seconds = FightSeconds;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{Token(_gearFields, "gear")} {Token(_gearFields, "worn")} buffs={_buffsNote} kills={_tally.Kills} damage_dealt={_tally.DamageDealt} spells_cast={_tally.Casts} misses={_tally.Misses} blocked_picks={_tally.BlockedPicks} wall_hits={_tally.WallHits} {Shots.Fields} xp_gained={_tally.XpGained} damage_taken={_tally.DamageTaken} hits_taken={_tally.HitsTaken} evades={_tally.Evades} level={Level} range_m={_range:0.#} projectiles={_projectiles} walks={_walks} fight_s={(double.IsNaN(seconds) ? "n/a" : seconds.ToString("0", CultureInfo.InvariantCulture))} target_kills={_tally.TargetKills} defended={_defended} fizzles={_castTally.Fizzles} hit_max={_tally.HitMax} target_died_mid_cast={_tally.TargetDiedMidCast} doomed_skips={DoomedSkips} {OpenerFields()} {CastWalkFields()} {PickField()} {PullRestFields()} {ManaFields(withLevel: false)} {TourFields()} {LootFields()}{LivePositionFields()}{LifeThroughFields()}{(BuffsExpired > 0 ? " buffs_expired=" + BuffsExpired.ToString(CultureInfo.InvariantCulture) : string.Empty)}{(_stopRequest is { } stop ? " stop=" + stop.Name : string.Empty)}{(_options.Until is null ? string.Empty : _untilMet ? " until=met" : _untilRefused is not null ? " until=refused" : " until=not-met")}");
+            $"{Token(_gearFields, "gear")} {Token(_gearFields, "worn")} buffs={_buffsNote} kills={_tally.Kills} damage_dealt={_tally.DamageDealt} spells_cast={_tally.Casts} misses={_tally.Misses} blocked_picks={_tally.BlockedPicks} wall_hits={_tally.WallHits} {Shots.Fields} xp_gained={_tally.XpGained} damage_taken={_tally.DamageTaken} hits_taken={_tally.HitsTaken} evades={_tally.Evades} level={Level} range_m={_range:0.#} projectiles={_projectiles} walks={_walks} fight_s={(double.IsNaN(seconds) ? "n/a" : seconds.ToString("0", CultureInfo.InvariantCulture))} target_kills={_tally.TargetKills} defended={_defended} fizzles={_castTally.Fizzles} hit_max={_tally.HitMax} target_died_mid_cast={_tally.TargetDiedMidCast} doomed_skips={DoomedSkips} {OpenerFields()} {CastWalkFields()} {PickField()} {PullRestFields()} {ManaFields(withLevel: false)} {TourFields()} {LootFields()}{LootQueueFields()}{LivePositionFields()}{LifeThroughFields()}{(BuffsExpired > 0 ? " buffs_expired=" + BuffsExpired.ToString(CultureInfo.InvariantCulture) : string.Empty)}{(_stopRequest is { } stop ? " stop=" + stop.Name : string.Empty)}{(_options.Until is null ? string.Empty : _untilMet ? " until=met" : _untilRefused is not null ? " until=refused" : " until=not-met")}");
     }
 
     /// <summary>F3: <c>--fight-storeys-min</c> asks for 2 or more storeys, so the fight leg's review frames (first, bolt, hit, kill) wait for their trigger on a storey other than the arrival's (<see cref="FightShotPlan.WaitsForOtherStorey"/>).</summary>
@@ -1620,10 +1621,18 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     return combining; // M6 14 combine: between kills, safe: the until's pairs are combined first
                 }
 
+                if (BeginFieldWear(session, clock) is { } wearing)
+                {
+                    return wearing; // --outfit-field: a looted piece's re-check of the outfit at a quiet moment
+                }
+
                 return Choose(session, clock);
 
             case Phase.Combine:
                 return CombineStep(session, clock);
+
+            case Phase.FieldWear:
+                return FieldWearStep(session, clock);
 
             case Phase.Mana:
                 if (_options.Mana.On)
@@ -1921,6 +1930,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _pickLeaving = leaving;
         _pickHereStorey = _ground.StoreyOf(here.CellId);
         var sightSaw = TakeSightRead(found || leaving); // M6 sprint (m6-sight-one-read): the sight's read of the frame before decides this pick's lines (FightScenario.SightRead.cs)
+        _blockedThisPick.Clear();
         for (var tier = 0; tier < (leaving ? 2 : 1) && !found; tier++)
         {
             var filter = leaving ? (tier == 0 ? _nextStoreyFilter : _otherStoreyFilter) : _huntFilter;
@@ -1953,6 +1963,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 }
 
                 _pickExcluded.Add(guid);
+                _blockedThisPick.Add(guid);
                 found = false;
             }
         }
@@ -2015,6 +2026,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     private ScenarioStatus BeginTarget(IGameSessionView session, double clock, in CellFrame here, uint guid, DefenceMove defence, bool leaving)
     {
         _boltTarget = guid; // M6 one target: the creature she attacks, which a drain's or a heal's own source pick does not move (FightScenario.OneTarget.cs)
+        _linelessHolds.Clear(); // a target begun breaks every run of line-less holds (FightScenario.Lineless.cs)
         NoteDefenceDropAnswered(); // the walk phase's drops are bounded by the targets begun between them (FightScenario.SelfDefence.cs)
 
         if (!double.IsNaN(_idleSince))
@@ -2273,6 +2285,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return false; // vitals unknown: the bolt is sent and the server judges, as the ceiling wait did
         }
 
+        UnderFireRestore(session, clock, m);
         var drainFirst = DrainFirst(session, clock); // M5 7 F15 (7-F3): under the drain line the drain comes before the stamina refill and the early transfer
         _policyDecided = false; // M6 14 (m6-vitals-policy): set by the policy's step below when it decided
         if (!drainFirst && ManaLoopStep(session, clock, m, mMax, s, sMax))
@@ -2309,7 +2322,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             // armed a level must also be payable with the line and one bolt in hand (the highest-payable test, the hook's alone, as before). The two are asked apart because the whole-roll test is not monotone in its
             // reserve: one call at the way out's reserve found Revitalize Self I's top roll to fit while the order, at its target, found VI's over the stamina missing and waited, so the hook fired every frame and no bolt
             // went (FightScenarioTests.WayOut.cs, the potion tests). Run 9 cast 101 Revitalize VI from 80-90% stamina for 51 each (cache/m6/sprint/run9/step3-levelup.log).
-            if (!drainFirst && _manaNeeded > 0 && _refill.PercentAt(clock) > 0 && ManaOrder.StaminaUnder(s, sMax, _refill.Percent)
+            // Behind the vitals policy's own decision the hook yields, as the two presses above do (PolicyHoldsRefill); the policy's hand-over to the mana order keeps it.
+            if (!drainFirst && !PolicyHoldsRefill && _manaNeeded > 0 && _refill.PercentAt(clock) > 0 && ManaOrder.StaminaUnder(s, sMax, _refill.Percent)
                 && (_wayOut is not { } wayOut || ManaOrder.RevitalizeLevelOf(_refill.Levels, m, wayOut.Line + _manaNeeded) >= 0))
             {
                 var reserve = ManaOrder.TargetOf(new ManaNeed(_manaNeeded, _manaFloor), _triesSpent);
@@ -2399,9 +2413,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         switch (_manaPhase)
         {
             case ManaPhase.Decide:
-                if (EmergencyWanted(session, clock, out _, out _) && EmergencyLevelIndex() >= 0)
+                if (EmergencyActsNow(session, clock))
                 {
-                    _phase = Phase.Choose; // M5 7 F16 (D91): the emergency drain outranks the stamina order; no cast is in flight at a decision
+                    _phase = Phase.Choose; // M5 7 F16 (D91): the emergency outranks the stamina order when it can act; no cast is in flight at a decision
                     return ScenarioStatus.Running;
                 }
 
@@ -2612,7 +2626,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             Stamina = s,
             StaminaMax = sMax,
             ManaConversion = _manaConversion,
-            Need = new ManaNeed(_manaNeeded, _manaFloor),
+            Need = ManaNeedNow(session, clock),
             TriesSpent = _triesSpent,
             ManaPotions = potions,
             Profile = ManaProfile.Mage,
@@ -2625,6 +2639,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         var decision = ManaOrder.Decide(in input, _danceLevels.AsSpan(0, clock < _danceAsideUntil ? 0 : _danceCount), _options.Mana, _refill.Levels);
         _decision = decision;
         (_seenMana, _seenStamina) = (m, s);
+        if (FightsOnUnderFire(session, clock, m, s, in decision))
+        {
+            return ScenarioStatus.Running; // FightScenario.ManaUnderFire.cs: no rest and no silent wait with an attacker on her
+        }
+
         switch (decision.Step)
         {
             case ManaStep.Ready:
@@ -3176,6 +3195,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return ScenarioStatus.Running;
         }
 
+        if (ShotLedger.EndedWithNoBolt(last) && AnsweredBeforeItsEnd(session, clock, clock - report.Seconds) is { } answered)
+        {
+            return answered; // her line came before the cast's end: her bolt flew, whatever the tracker took (FightScenario.ShotCheck.cs)
+        }
+
         if (!fizzleEnd)
         {
             _tally.NoteMiss();
@@ -3198,7 +3222,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return StartWalk(session, clock, "the server answered MissileOutOfRange (0x0550)");
         }
 
-        if (last is { Kind: ActionOutcomeKind.ServerError, Reason: ActionReason.NoEffect } && _tally.DamageLinesDealt == _damageMark && WastedDrops(session, clock, "the cast ended with no bolt: " + Describe(last.Value)))
+        if (ShotLedger.EndedWithNoBolt(last) && NoBoltDrops(session, clock, last!.Value))
         {
             return ScenarioStatus.Running; // M6 8 L: a target the server will not let a bolt reach (below a ledge: no wall hit is ever seen) is dropped at the shared count
         }
@@ -3513,6 +3537,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         {
             _walks++;
         }
+
+        NoteLinelessHold(session, clock, why, holding);
 
         NoteLeg(purpose); // M5 7 P7b (D139 g): what a stuck give-up names and rests
         NoteLegFrom(session); // M5 7 P7i: where the leg began (the stuck spot's count)
@@ -4010,6 +4036,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             Seek,
             Opening,
             BusyWait,
+
+            /// <summary>The open waits behind the action in hand (<see cref="OpenQueued"/>).</summary>
+            OpenQueued,
             Resolve,
             Appraise,
             Looting,
@@ -4332,7 +4361,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             }
 
             // M6 6 B2 (m5-defend-loot-first, D88): a hit while the corpse is sought, looted or its finds judged is answered too, not only while it is reached or read (the corpse put off, its open view closed first).
-            if (_stage is Stage.Seek or Stage.Opening or Stage.BusyWait or Stage.Resolve or Stage.Appraise or Stage.MakingRoom or Stage.Looting or Stage.Wearing && owner._options.LootAggroMetres > 0 && owner.AttackerNow(session, clock) is { } attacker
+            if (_stage is Stage.Seek or Stage.Opening or Stage.BusyWait or Stage.OpenQueued or Stage.Resolve or Stage.Appraise or Stage.MakingRoom or Stage.Looting or Stage.Wearing && owner._options.LootAggroMetres > 0 && owner.AttackerNow(session, clock) is { } attacker
                 && AttackerFirst(session, clock, attacker) is { } answered)
             {
                 return answered;
@@ -4346,6 +4375,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     return Opening(session, clock);
                 case Stage.BusyWait:
                     return BusyWait(session, clock);
+                case Stage.OpenQueued:
+                    return OpenQueued(session, clock);
                 case Stage.Resolve:
                     return Resolve(session, clock);
                 case Stage.Appraise:
@@ -5145,6 +5176,16 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         private void Open(IGameSessionView session, bool aceWalk)
         {
+            if (QueueOpen(session, aceWalk))
+            {
+                return;
+            }
+
+            SendOpen(session, aceWalk);
+        }
+
+        private void SendOpen(IGameSessionView session, bool aceWalk)
+        {
             if (_closeSent == _corpse)
             {
                 _closeSent = 0; // opened again before the close's check: the new open owns the view
@@ -5277,18 +5318,19 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         /// <summary>
         /// M5 7 D123: the open was answered "You're too busy!" (0x001D, a UseDone with no ViewContents): ACE's player was still busy with the last pick-up or a cast (Player_Use.cs:199-203 @95ef426d), and nothing walked. The corpse is
-        /// kept in hand and opened again after <see cref="BusyWaitSeconds"/>, up to <see cref="BusyRetries"/> times; every refusal and every new open is logged. Past that it is left for a named reason (<c>loot_left_busy</c>). The fight
+        /// kept in hand and opened again after <see cref="BusyWaitSeconds"/>, up to <see cref="OpenBusyRetries"/> times (once with the open queue on); every refusal and every new open is logged. Past that it is left for a named reason (<c>loot_left_busy</c>). The fight
         /// waits meanwhile (the step holds the frame): it never walks off from a corpse it can open.
         /// </summary>
         private void Busy(IGameSessionView session, double clock, in ActionOutcome refused)
         {
             _busyRefusals++;
-            if (_busyRefusals > BusyRetries)
+            var retries = OpenBusyRetries;
+            if (_busyRefusals > retries)
             {
                 BusyLeft++;
                 LootTally.AddLeftBusy();
                 Left++;
-                log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: '{_corpseName}' 0x{_corpse:X8} left: busy (0x001D \"You're too busy!\") {_busyRefusals} times in a row, {BusyRetries} new opens {BusyWaitSeconds:0.#} s apart spent ({Describe(refused)}); counted loot_left_busy, the fight goes on"));
+                log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: '{_corpseName}' 0x{_corpse:X8} left: busy (0x001D \"You're too busy!\") {_busyRefusals} times in a row, {retries} new open(s) {BusyWaitSeconds:0.#} s apart spent ({Describe(refused)}); counted loot_left_busy, the fight goes on"));
                 Finish(session, false);
                 return;
             }
@@ -5297,7 +5339,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             LootTally.AddBusyWait();
             _stage = Stage.BusyWait;
             _stageStart = clock;
-            log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: the open of '{_corpseName}' 0x{_corpse:X8} was answered busy (0x001D \"You're too busy!\": the last pick-up or cast is still finishing, Player_Use.cs:199-203 @95ef426d); refusal {_busyRefusals}, opened again in {BusyWaitSeconds:0.#} s (at most {BusyRetries} new opens); the fight waits, no walk"));
+            log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: the open of '{_corpseName}' 0x{_corpse:X8} was answered busy (0x001D \"You're too busy!\": the last pick-up or cast is still finishing, Player_Use.cs:199-203 @95ef426d); refusal {_busyRefusals}, opened again in {BusyWaitSeconds:0.#} s (at most {retries} new open(s){(owner._options.LootOpenQueue ? "; recovery=open-after-busy" : string.Empty)}); the fight waits, no walk"));
         }
 
         /// <summary>M5 7 D123: the wait after a busy refusal. A corpse gone from the world meanwhile (rotted, or emptied) is given up as decayed; else the open is sent again once <see cref="BusyWaitSeconds"/> passed.</summary>
@@ -5315,7 +5357,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return true;
             }
 
-            log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: the open of '{_corpseName}' 0x{_corpse:X8} is sent again after a busy refusal (new open {_busyRefusals} of at most {BusyRetries}{(_aceWalk ? ", ACE's MoveTo walks the mage there" : string.Empty)})"));
+            log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: the open of '{_corpseName}' 0x{_corpse:X8} is sent again after a busy refusal (new open {_busyRefusals} of at most {OpenBusyRetries}{(_aceWalk ? ", ACE's MoveTo walks the mage there" : string.Empty)})"));
             Open(session, _aceWalk);
             return true;
         }
@@ -5518,6 +5560,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             var named = looter.StoppedBy is "pack-full" or "burden" ? $"; the loop stopped on {looter.StoppedBy}, the rest of the corpse is left" : string.Empty;
             log.Info(LogCategory, $"loot: corpse 0x{_corpse:X8} done: kept {kept} of {_plan!.Kept.Count} planned (value {value}); {looter.Summary}{named}");
             owner.NoteUntilCount(session, _kill.Name, _corpse, WantedBy(_kill)); // M6 14 want loot: hunt-until: N of 16
+            owner.NoteFieldFinds(session, _plan.Kept); // --outfit-field: a piece the outfit search could weigh marks the outfit due
             _wear.Clear();
             foreach (var guid in _plan.WorthALookGuids)
             {

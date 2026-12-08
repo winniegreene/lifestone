@@ -117,6 +117,42 @@ public sealed class P7pHarmHealPreCheckTests
     }
 
     /// <summary>
+    /// Short of a bolt's mana. State: a wasp attacks from 4 m; her mana is 5 under Flame Bolt I's 10, her stamina 0 (no dance pays), no mana drink and no regeneration. Before: the skirmish set the station's way out due
+    /// (<c>no-mana</c>). After: no fight path leaves on a mana line (docs/autopilot-rules.md, "Staying alive"): the skirmish leaves the wasp (<c>given-up</c>) and the station goes on by its own step away, which is the station's way to
+    /// go on; no bolt is cast.
+    /// </summary>
+    [Fact]
+    public void Short_of_a_bolts_mana_the_station_s_fight_back_leaves_the_attacker_and_the_step_away_follows()
+    {
+        var vitals = new C2VitalsRig(new C2Character { Caster = true, KitUses = 4, Potions = 5, LifeMagicRanks = 600, Spells = [.. Spells, WarBolt], Mana = 5, Stamina = 0 }) { ManaRegen = 0 };
+        vitals.Table[WarBolt] = WorldActionRig.Spell(WarBolt, DatReaderWriter.Enums.SpellType.Projectile, Lifestone.Data.Magic.SpellFlags.None) with
+        {
+            Name = "Flame Bolt I",
+            School = DatReaderWriter.Enums.MagicSchool.WarMagic,
+            Power = 1,
+            BaseMana = 10,
+            BaseRangeConstant = ScriptedCaster.WarBoltRangeConstant,
+        };
+        vitals.R.Spells([.. vitals.Table.Values]);
+        var rig = new J3aStationRig(vitals.R, vitals.Table);
+        Creature(rig, Wasp, "Gold Phyntos Wasp", attackable: true, x: 14f);
+        var run = (HarmHealRun)rig.Start(new HarmHealStation(), "Winnie");
+
+        rig.Run(run, 120, pump: () =>
+        {
+            vitals.Pump();
+            Attack(rig, "Gold Phyntos Wasp");
+        });
+
+        var lines = rig.R.H.Log.Lines;
+        Assert.DoesNotContain(vitals.Casts, c => c.Spell == WarBolt);
+        Assert.Contains(lines, l => l.Contains("pre-check: no fight-back of 'Gold Phyntos Wasp' 0x80001500: given-up: 'Gold Phyntos Wasp' 0x80001500: given up: mana 5 is under Flame Bolt I's 10", StringComparison.Ordinal) && l.Contains("the step away follows", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains("no-mana", StringComparison.Ordinal));
+        Assert.Equal(HarmHealRun.MaxStepAways, run.StepsAway);
+        Assert.Contains(run.Problems, p => p.StartsWith("precondition:hostile-in-reach: 'Gold Phyntos Wasp'", StringComparison.Ordinal)); // still attacked after the steps: the station's own named end
+    }
+
+    /// <summary>
     /// M6 16 Q8 (the station's fight-back is the skirmish): the reach is the spell's own. State: a wasp attacks from 20 m, inside her bolt's 30 m and past the station's old 15 m. Before: the refusal <c>out-of-range</c> and the step
     /// away. After: the bolt from where she stands, the kill, and the harm begins with no step away.
     /// </summary>

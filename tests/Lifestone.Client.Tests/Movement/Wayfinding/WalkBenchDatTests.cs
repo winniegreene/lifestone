@@ -407,7 +407,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
 
                 using var trace = Trace(set + "/" + name);
                 Traced(options.Pilot, trace); // a traced hop's pilot writes its decisions too
-                var use = handOver ? new NavUseTarget(portal.Guid, new CellFrame(portal.Cell, new AcFrame(portal.Origin, Quaternion.Identity)), (float)DenTravelStation.PortalRangeMetres) : null;
+                var use = handOver ? TravelLeg.UseTargetOf(portal.Guid, portal.Cell, portal.Origin, (cell, at)) : null;
                 var handed = false;
                 rig.Run(rig.PointGoal(cell, at), name, keep, options: options, measured: (runner, wall) => { row = Row.Of(set, name, runner, wall, runner.IsDone); handed = runner.HandedToUse; }, log: trace?.Log, stepped: trace is null ? null : trace.Step, use: use);
                 if (seek && row!.Arrived)

@@ -330,6 +330,27 @@ public sealed class JourneyFacts
         return _raceLost.TryGetValue(ground, out var routes) ? routes : new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
+    private readonly Dictionary<(string Ground, string Route), int> _raceKept = [];
+
+    /// <summary>
+    /// A race was lost on <paramref name="route"/> of <paramref name="ground"/> where every other route passes too, so the route is kept: neither lost nor failed (docs/session.md section 151.4). Returns how many times this run.
+    /// </summary>
+    /// <param name="ground">The ground's key.</param>
+    /// <param name="route">The route's key.</param>
+    public int RouteRaceKept(string ground, string route)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(route);
+        var times = RaceKeptOf(ground, route) + 1;
+        _raceKept[(ground, route)] = times;
+        return times;
+    }
+
+    /// <summary>How many races lost on <paramref name="route"/> of <paramref name="ground"/> this run kept the route (<see cref="RouteRaceKept"/>).</summary>
+    /// <param name="ground">The ground's key.</param>
+    /// <param name="route">The route's key.</param>
+    public int RaceKeptOf(string ground, string route) => _raceKept.GetValueOrDefault((ground, route));
+
     /// <summary>
     /// M6 4 F1 (4-R2): what the journey knows of <paramref name="ground"/>'s portal tie: its own fact (<see cref="PortalTieOf"/>) when known; else, when the slot (<see cref="PrimaryPortalSlot"/>) holds another ground and this ground has
     /// a tie record (<see cref="HuntingGround.Portal"/>) or a tieable entry, <see cref="PortalTie.Untied"/> (the one slot holds the other); else <see cref="PortalTie.Unknown"/>.
@@ -425,11 +446,23 @@ public sealed class JourneyFacts
     public IBotStopOwner? BotStopOwner { get; set; }
 
     /// <summary>
-    /// M6 sprint (<c>m6-trip-next-rung</c>, docs/session.md section 149): at the logistics trip's end at home, after its buys and the experience spent, the ground the next rung read moves her to (the cycle's check read on her
-    /// live state, which logs nothing it decides), or null when the rung stays on the trip's ground. The trip then buys to that ground's lines too and makes no way back. Run 5 (2026-11-19 15:26:16, 17:20:55, 18:19:44 UTC)
-    /// and run 6 (2026-11-19 22:10:49, 23:10:05, 2026-11-20 00:12:56, 01:15:53): each move-on's start audit made a second trip at once for the new ground's lines. The autopilot sets it for the level up job; null: none read.
+    /// M6 sprint (<c>m6-trip-next-rung</c>, docs/session.md section 149): at the logistics trip's home, after the experience spent and before the buys (<c>m6-learn-plan-once</c>), and again after them when that read kept her,
+    /// the ground the next rung read moves her to (the cycle's check read on her live state), or null when the rung stays on the trip's ground. The trip then buys for that ground (its one visit is that ground's when the read
+    /// before the buys found it, <c>m6-trip-one-ground</c>) and makes no way back. The autopilot sets it for the level up job; null: none read.
     /// </summary>
     public Func<IGameSessionView, HuntingGround?>? NextRungGround { get; set; }
+
+    /// <summary>
+    /// The read of <see cref="NextRungGround"/> again, after the buff bot's stop and her pass at home, when the first read moved her nowhere: the ground it moves her to, else null (docs/session.md section 149,
+    /// <c>m6-gate-scrolls-first</c>). The autopilot reads again only when a gate held the first read and the option is on. Null: none read.
+    /// </summary>
+    public Func<IGameSessionView, HuntingGround?>? NextRungGroundAfterPass { get; set; }
+
+    /// <summary>
+    /// Her own pass at the trip's home before <see cref="NextRungGroundAfterPass"/> reads the rung again (<see cref="IGatePassOwner"/>, <c>m6-gate-scrolls-first</c>): when no pass ran in the trip, the read again would
+    /// read the gate's lines as they stood before it. The autopilot sets it for the level up job. Null: no pass is run there.
+    /// </summary>
+    public IGatePassOwner? GatePass { get; set; }
 
     /// <summary>
     /// M6 sprint (<c>m6-trip-owes-home</c>, docs/session.md section 149): at the logistics trip's end at home, the reason an errand that starts from home runs right after the trip (the villa schedule's step of this boundary,
@@ -511,6 +544,12 @@ public sealed class JourneyFacts
     /// </summary>
     public bool EverySpell { get; set; }
 
+    /// <summary>
+    /// True (the default): a town stop away from home is made only for a line under its trip line (<see cref="Mage.TownStock.LightToken"/>), and the trip's notes are bought at the counter she already visits
+    /// (<see cref="CoinNoteFold"/>). The autopilot sets it from <c>--autopilot-light-town-stock</c>.
+    /// </summary>
+    public bool LightTownStock { get; set; } = true;
+
     /// <summary>M6 14 (the every-spell rule): true while the run's villa track runs, so the rule's reserve holds the villa's price (<see cref="Mage.EverySpellPlan.ReserveOf"/>). The autopilot sets it.</summary>
     public bool EverySpellVilla { get; set; }
 
@@ -558,13 +597,6 @@ public sealed class JourneyFacts
 
     /// <summary>M6 sprint: her level at the death of an owed corpse taken back after a vitae burn (ACE's rot time is the level at the death's), or null: the handler reads her level now.</summary>
     public int? CorpseRotLevel { get; set; }
-
-    /// <summary>
-    /// M6 14 retreat attackers (rule 4; live 2026-11-14 10:59:16 UTC: the run leg's retreat found the mana at 49, under Lifestone Recall's 50, after the vitals guard's heals spent it down in the fight-back): the mana a travel leg's
-    /// fight-back holds back for its way out (Lifestone Recall's cost plus one heal's, <see cref="Vitals.ManaWayOut"/>'s line), or null when no fight-back is under way. The leg sets it at a fight-back's start and clears it at its end;
-    /// the autopilot's vitals guard reads it so that no heal it casts during the fight-back takes the mana under the recall's cost (<see cref="Vitals.ManaWayOut.Spend"/>, the heal's arm).
-    /// </summary>
-    public Vitals.WayOutLine? FightBackReserve { get; set; }
 
     /// <summary>
     /// M6 14 walk drains (the owner, 2026-11-15: the target's health and kind are known data): the travel leg's fight-back target with its health as data (<see cref="Vitals.KnownTargetHealth"/>), or null when no fight-back is under way or its
@@ -925,4 +957,24 @@ public sealed class JourneyContext
 
     /// <summary>The window frame times of the running station (M4 4.2 J1: the Godot host's <see cref="JourneyWindowSamplers"/>), or null when the host has no frame clock (headless: the station lines print <c>n/a</c>).</summary>
     public IJourneyWindowFrames? WindowFrames { get; init; }
+}
+
+/// <summary>
+/// The owner of her pass, as the logistics trip asks it at home before it reads the rung again (<see cref="JourneyFacts.GatePass"/>; docs/autopilot-rules.md, "A gate's spells at the first town stop she can pay": when
+/// a visit opens the gate, she decides her next ground in town, after her buffs are cast). The trip steps the run it is given and tells the owner how it ended.
+/// </summary>
+public interface IGatePassOwner
+{
+    /// <summary>The seconds the trip steps the pass, its vitals pass first included, before it cuts it by name.</summary>
+    double LimitSeconds { get; }
+
+    /// <summary>Her pass, started; or null, with the reason logged, when the read again is not due or a pass begun now would cast nothing.</summary>
+    /// <param name="session">The session.</param>
+    IStationRun? Begin(IGameSessionView session);
+
+    /// <summary>The check after: how the pass ended.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="ok">True when it ended with its verdict ok.</param>
+    /// <param name="fields">Its verdict fields.</param>
+    void Ended(IGameSessionView session, bool ok, string fields);
 }

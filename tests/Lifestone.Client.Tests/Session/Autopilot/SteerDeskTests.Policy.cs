@@ -161,12 +161,13 @@ public sealed partial class SteerDeskTests
 
     /// <summary>
     /// The proofs' rig: the scripted player's own world with an order book bound to her. Its trips are the real trip with the loot and the gear on, as the climber's (<see cref="ResupplyOptions"/>), and an order's compiled errand
-    /// is the real quest station over the quest the scenario compiled (<see cref="AutopilotScenario.QuestOf"/>), or, with <paramref name="errand"/>, that script.
+    /// is the real quest station over the quest the scenario compiled (<see cref="AutopilotScenario.QuestOf"/>), or, with <paramref name="errand"/>, that script. <paramref name="townSale"/> is the town stop's sale at the run's start
+    /// (null: the option's default).
     /// </summary>
-    private (DeskRig Rig, PinAce Ace) PinRig(Func<StationSpec, AutopilotRig.ApWorld, Func<AutopilotScenario?>, IStationRun?>? errand = null)
+    private (DeskRig Rig, PinAce Ace) PinRig(Func<StationSpec, AutopilotRig.ApWorld, Func<AutopilotScenario?>, IStationRun?>? errand = null, TownSaleMode? townSale = null)
     {
         DeskRig rig = null!;
-        rig = AsPlayer(new DeskRig(output, observeOnly: true, orders: true, book: new OrderBookBinding(new MemoryCheckpointStore(), ErrandCharacter, 1), setUp: w => w.Factory.Script = spec =>
+        rig = AsPlayer(new DeskRig(output, observeOnly: true, orders: true, book: new OrderBookBinding(new MemoryCheckpointStore(), ErrandCharacter, 1), townSale: townSale, setUp: w => w.Factory.Script = spec =>
         {
             if (spec.Kind == StationKinds.Logistics)
             {
@@ -300,7 +301,7 @@ public sealed partial class SteerDeskTests
     [Fact]
     public void A_models_equip_over_the_pinned_piece_is_refused_slot_pinned_an_unpin_lets_it_wear_and_a_persons_equip_wears_warned_with_the_pin_still_listed()
     {
-        var (rig, ace) = PinRig();
+        var (rig, ace) = PinRig(townSale: TownSaleMode.Off); // on, the start's stop at home sells the cap in her pack (loot the gear score does not keep) before the order wears it
         ace.Caster();
         var old = ace.Piece("Old Cap", OldCapWcid, OldCapArmour, worn: true);
         var better = ace.Piece("Better Cap", BetterCapWcid, BetterCapArmour, worn: false);
@@ -338,7 +339,7 @@ public sealed partial class SteerDeskTests
     [Fact]
     public void A_models_ring_wear_with_one_ring_pinned_takes_the_other_side_and_takes_nothing_pinned_off()
     {
-        var (rig, ace) = PinRig();
+        var (rig, ace) = PinRig(townSale: TownSaleMode.Off); // on, the start's stop at home sells the ring in her pack (loot the gear score does not keep) before the order wears it
         ace.Caster();
         var left = ace.Ring("Left Ring", 9_411, LeftFinger);
         var right = ace.Ring("Right Ring", 9_412, RightFinger);

@@ -38,8 +38,7 @@ internal static class Kills
         }
 
         var her = World.RestoreHer(options);
-        var bolts = Strikes.BoltsOf(her, options.With);
-        var herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)) : null;
+        var herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts) : null;
         var xpModifier = her.GetXPAndLuminanceModifier(XpType.Kill) * PropertyManager.GetDouble("xp_modifier").Item;
         var war = her.GetCreatureSkill(Skill.WarMagic);
         var initPlusRanks = war.InitLevel + war.Ranks;
@@ -62,8 +61,7 @@ internal static class Kills
             {
                 drift.Add(Line($"her state changed after the creature before weenie {wcid}: maximum health {herState.Health} -> {now.Health}, stamina {herState.Stamina} -> {now.Stamina}, mana {herState.Mana} -> {now.Mana}, enchantments {herState.Enchantments} -> {now.Enchantments}; restored afresh"));
                 her = World.RestoreHer(options);
-                bolts = Strikes.BoltsOf(her, options.With);
-                herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)) : null;
+                herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts) : null;
                 var fresh = Ranking.HerState(her);
                 if (fresh != herState)
                 {
@@ -91,6 +89,7 @@ internal static class Kills
                     continue;
                 }
 
+                var bolts = Strikes.ClientBolts(her, options.With, null, monster, options.InHand); // the client's war pick at this creature (WarCap.LiveSpells)
                 var v = Ranking.Evaluate(her, monster, bolts, options, xpModifier, herFight, healedSizes: herFight is null ? 0 : 6);
 
                 // Her recovery between kills (matchup's all-in: her heals on it and their mana, her own regeneration and the stamina-to-mana dance) and its death animation (Creature_Death.cs:94-136: from Ready to Dead in the
@@ -112,7 +111,9 @@ internal static class Kills
                     // War Magic, WorldObject_Magic.cs:104-168 @95ef426d); the fizzles are apart, and both are already in seconds_per_kill.
                     magic_defense = v.MagicDefense,
                     land = spell is null ? (double?)null : v.Land,
-                    seconds_per_kill = double.IsFinite(v.SecondsPerKill) ? v.SecondsPerKill : (double?)null,
+                    seconds_per_kill = double.IsFinite(v.SecondsPerKill) ? v.SecondsPerKill : (double?)null, // the fight's opener in it (docs/fight-sim.md, "The opener")
+                    opener = v.Opener.Length > 0 ? v.Opener : null,
+                    opener_casts_per_kill = v.OpenerCasts,
                     reach_m = reach,
                     bolt_m_per_s = speed,
                     death = v.HealedNotWon ?? v.Death, // what the spot ranking reads: with --healed the share not won with her heals, else the bolts-only race
@@ -134,7 +135,8 @@ internal static class Kills
             }
         }
 
-        var stand = string.Join(string.Empty, new[] { ("--set", options.Set), ("--bars", options.Bars), ("--wield", options.Wield), ("--with", options.With), ("--quests", options.Quests) }.Where(o => o.Item2 is not null).Select(o => Line($" {o.Item1} \"{o.Item2}\"")));
+        var stand = string.Join(string.Empty, new[] { ("--set", options.Set), ("--bars", options.Bars), ("--wield", options.Wield), ("--wear", options.Wear), ("--with", options.With), ("--quests", options.Quests), ("--in-hand", options.InHand) }.Where(o => o.Item2 is not null).Select(o => Line($" {o.Item1} \"{o.Item2}\"")))
+            + string.Join(string.Empty, new[] { ("--distance", options.Distance), ("--hands-wait", options.HandsWait), ("--send-wait", options.SendWait), ("--turn-degrees", options.TurnDegrees) }.Where(o => o.Item2 > 0).Select(o => Line($" {o.Item1} {o.Item2}")));
         var file = new
         {
             character = her.Name,
@@ -143,6 +145,7 @@ internal static class Kills
             jump_skill = jumpSkill,
             max_health = maxHealth, // her health as ACE holds it, buffs in: the maps' ranking judges a drop's falling damage against it
             source = Line($"fight-sim kills --her {her.Name}{stand}{(options.Healed ? Line($" --healed ({options.HealedFights} fights with her heals at one to six on her, InFight.cs)") : string.Empty)} (ACE's combat code offline, Ranking.Evaluate; War Magic init+ranks {initPlusRanks}; each creature's attacks over {options.Fights} fights of {options.FightSeconds:0} s on {Blows.Spawns} spawns, ACE's rolls seeded, seed {options.Seed})"),
+            kill_ends = options.Ends.Describe(), // seconds_per_kill runs from the client's first try to the killing strike (docs/fight-sim.md, "The kill")
             death_model = options.Healed ? "healed: the share of fights not won with her heals (dead, out of mana or stalled)" : "bolts only: the race with no heal and no mana count",
             death_bar = options.Healed ? HealedBar : DeathBar,
             quests, // the spot ranking opens a quest-held portal by these (World.PortalQuests)

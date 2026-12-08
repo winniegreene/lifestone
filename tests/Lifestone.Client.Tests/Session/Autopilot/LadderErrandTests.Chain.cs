@@ -12,7 +12,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <list type="bullet">
 /// <item>the run's first check asks the ladder errands (<c>m6-errand-first-check</c>; run 6's 23:14:11 first check asked nothing);</item>
 /// <item>two errands due at one check run back to back in the same cycle (<c>m6-errand-chain</c>; run 6's 23:10:05 check after the first took the move-on instead);</item>
-/// <item>an errand started this run already does not hold back the next due one;</item>
+/// <item>an errand waiting to be called again does not hold back the next due one;</item>
 /// <item>a level-up in the fight ends the fight in a lull for an errand due at the new level (<c>m6-errand-at-level</c>; run 6's 23:14 to 23:40 fight went from 15 to 17 unasked);</item>
 /// <item>at a way home the band's last level runs the errand before the held trophy (<c>m6-errand-band-closing</c>; run 6's tusk turn-in at 23:33:54 took her from 17 to 18).</item>
 /// </list>
@@ -94,7 +94,7 @@ public sealed partial class LadderErrandTests
 
         var keys = Quests(w).Select(s => s.Arguments[JourneyPlans.QuestArgument]).ToArray();
         Assert.Equal([KeyA, KeyB], keys.Take(2)); // on master: the first due, a, started already, held b back at every check
-        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={KeyA}: started this run already: the cycle's check takes the next due errand", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={KeyA}: not called now: a walk step failed: {ErrandAgain.AfterWayEndText}: the cycle's check takes the next due errand (m6-errand-chain)", StringComparison.Ordinal));
         Assert.Equal(1, autopilot.LadderErrands);
     }
 
@@ -117,7 +117,7 @@ public sealed partial class LadderErrandTests
         var kinds = Kinds(w);
         var at = Array.IndexOf(kinds, "quest");
         Assert.True(at > FirstFight(w) && !kinds.Take(at).Skip(FirstFight(w)).Contains("logistics"), string.Join(",", kinds)); // the fight's own stop, no trip: on master no check asked until a trip
-        Assert.Contains(w.Lines, l => l.StartsWith($"ladder: errand: check before: level 18 reached in the fight: the ladder errand {Key} is due (from 18 before 30 once) and not started this run", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith($"ladder: errand: check before: level 18 reached in the fight: the ladder errand {Key} is due (from 18 before 30 once) and callable now", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith($"ladder: errand: act: level 18, no hostile in reach: the fight ends and the cycle's check takes the ladder errand {Key} (m6-errand-at-level)", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot fight: stop asked (errand-due)", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains($"the cycle's check at level 18: the ladder errand {Key} is due", StringComparison.Ordinal));

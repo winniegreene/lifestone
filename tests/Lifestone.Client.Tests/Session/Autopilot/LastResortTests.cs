@@ -125,7 +125,10 @@ public sealed partial class LadderErrandTests
         w.Trip.Vendor.StandAt(w.Ground.Home.LifestoneCell, w.Ground.Home.LifestonePoint);
     }
 
-    /// <summary>A climber whose ladder errand failed in an unknown place and whose way home (the recall-home station, scripted) then fails, as long as <paramref name="wayHomeFails"/> says so.</summary>
+    /// <summary>
+    /// A climber whose ladder errand failed in an unknown place and whose way home (the recall-home station, scripted) then fails, as long as <paramref name="wayHomeFails"/> says so. The errand's failure is no walk's (a give
+    /// step's), so it is set aside: a walk's failure would leave it callable after the next trip, and its second try would meet the same failing way home.
+    /// </summary>
     private (ApWorld World, AutopilotScenario Autopilot, Func<bool> ErrandFailed, Action<bool> WayHome) FailedErrandClimber()
     {
         var errandFailed = false;
@@ -138,7 +141,7 @@ public sealed partial class LadderErrandTests
                 world.Trip.Vendor.StandAt(Lost, new Vector3(100, 100, 0));
                 return ScenarioStatus.Failed;
             },
-            () => Fields(spec, done: false, "go:off-place")) { Failure = "go:off-place: nowhere" });
+            () => Fields(spec, done: false, "give:no-answer")) { Failure = "give:no-answer: the giver said nothing, far from any known place" });
         w.Factory.FailWith = spec => errandFailed && wayHomeFails && spec.Name == RecallHomeKind ? "recall-home: scripted: the way home failed" : null;
         return (w, autopilot, () => errandFailed, v => wayHomeFails = v);
     }

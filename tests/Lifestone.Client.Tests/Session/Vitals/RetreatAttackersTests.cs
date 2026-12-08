@@ -15,7 +15,7 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// <summary>
 /// M6 14 retreat attackers (live 2026-11-14 10:46 to 11:01 UTC, <c>cache/m6/14/live/holdtrial1</c>: the climber, level 62 and 197 health, died on the Tusker Holding's approach to two Infected Assailers, acid, while the run leg's retreat line
 /// was the Holding's Rampager in bludgeon under the bot's protection, 10%, and her mana was spent under Lifestone Recall's 50): the line from the attackers present, by their own facts and damage type and her live resistance to it; the
-/// general fallback for an attacker with no facts; the measured floor; the way out's reserve under the vitals guard; the approach check that holds the Holding and a trial by name; the corpse trip that refuses an approach she cannot
+/// general fallback for an attacker with no facts; the measured floor; the approach check that holds the Holding and a trial by name; the corpse trip that refuses an approach she cannot
 /// survive. Her numbers: the armour line the leg logged at 10:48:57 (six pieces under Impenetrability VI and the banes VI: 0.045), the bot's protections (bludgeon 0.315, every other type 0.35), the Infected Assailer's facts as the
 /// Holding's approach records them.
 /// </summary>
@@ -30,6 +30,88 @@ public sealed class RetreatAttackersTests
     private static readonly LadderHitter Rampager = new("Rampager", 10810, 160, 0.75, 230);
 
     private static CreatureFact Fact(uint wcid) => CreatureFacts.All.Find(wcid) ?? throw new InvalidOperationException($"no profile records weenie {wcid}");
+
+    /// <summary>
+    /// Dora at the Tusker Armory (2026-12-07, <c>cache/dora/armory-57-retreat/game-console.txt</c>): the line from the attackers present read 8 Armored Tuskers at 18.35 a second (45%) at 01:08:11, and 11 at 25.23 (55%, then 60%) from
+    /// 01:10:20 against a measured 3.5, as the threat board names every living one of a kind heard attacking. The race counted 6 of the 11 at 01:10:23 (6 within melee reach; its 18 attacks over 8 s show 5). The line now counts as the
+    /// race does: the nearest of a melee kind, as many as are on her.
+    /// </summary>
+    [Fact]
+    public void The_Armory_s_line_counts_the_tuskers_on_her_not_every_one_heard_by_name()
+    {
+        static List<PresentAttacker> Room(int count, int inMelee)
+        {
+            var room = new List<PresentAttacker>();
+            for (var i = 0; i < count; i++)
+            {
+                room.Add(new PresentAttacker(0x8000F300u + (uint)(count - i), 11540, "Armored Tusker", i < inMelee ? 1.7 + (0.5 * i) : 9 + i));
+            }
+
+            return room;
+        }
+
+        var present = Room(11, 6);
+        present.Add(new PresentAttacker(0x80009999, 22521, "Tuskie Gunner", 25));
+        present.Add(new PresentAttacker(0x80009998, 999_999, "Nobody's Creature", 30));
+        (int, double, double, bool)? Heard(string name) => name switch
+        {
+            "Armored Tusker" => (18, 8.0, 2.41, false),
+            "Tuskie Gunner" => (1, 0.5, 3.0, true), // a coconut from afar: every one in reach stays
+            _ => null, // not read: every one stays
+        };
+
+        Assert.Equal(5, KindIncoming.KeepOnHer(present, Heard));
+        var tuskers = present.Where(p => p.Name == "Armored Tusker").ToArray();
+        Assert.Equal(6, tuskers.Length);
+        Assert.All(tuskers, p => Assert.True(p.Metres <= RunPast.MeleeReachMetres));
+        Assert.Single(present, p => p.Name == "Tuskie Gunner");
+        Assert.Single(present, p => p.Name == "Nobody's Creature");
+
+        // the line itself: each tusker at its table rate through the live line's armour 0.079 and resistance 0.35, an attack every 2.41 s
+        var timing = new AttackTiming(11540, "Armored Tusker", 2.41, 1, 1, [], "the live line's timing");
+        AttackerRead Read(PresentAttacker p) => new(p.Guid, p.Wcid, p.Name, Fact(11540), 0x4, 0.079, 0.35) { Timing = timing };
+        var all = FightLines.DeriveAttackers(231, [.. Room(11, 6).Select(Read)], 3.5, 0);
+        var onHer = FightLines.DeriveAttackers(231, [.. tuskers.Select(Read)], 3.5, 0);
+        Assert.True(all.Percent >= 55, all.Why()); // the live 55%
+        Assert.Equal(6.0 / 11 * all.ModelPerSecond, onHer.ModelPerSecond, 9);
+        Assert.Equal(35, onHer.Percent); // 6 x 2.3 a second over the way out's 4.45 s and a critical of 14.5: 76 of 231 (33%)
+
+        // early in an attack the ones in melee reach stand, as in the race: 3 attacks over 1.2 s show 3, and 2 stand within melee reach
+        var early = Room(8, 2);
+        Assert.Equal(5, KindIncoming.KeepOnHer(early, _ => (3, 1.2, 2.41, false)));
+        var close = Room(8, 4);
+        Assert.Equal(4, KindIncoming.KeepOnHer(close, _ => (3, 1.2, 2.41, false))); // 4 within melee reach outnumber the 3 its attacks show
+        Assert.Equal(KindIncoming.OnHer(8, 4, 3, 1.2, 2.41), close.Count);
+    }
+
+    /// <summary>
+    /// The climber at the Tusker Armory (sprint run-fresh-m6r6 <c>one-window.log</c>, 2026-12-08 00:27:00.569 UTC): the line read "retreat 35% derived on tusker-armory: 1 x Armored Tusker's hit 165" while five Armored Tuskers stood
+    /// on her, 1.7 and 2.7 m off. The 1 is the place's pack (the rung's <c>health.pack</c>), not a count: the line from the attackers on her counts them, and the larger of the two is the line. The words now say what the place's pack is and
+    /// what the attackers on her read. Her numbers are that line's: 228 health, armour 0.063, resistance 0.35, an attack every 2.41 s, a measured 12.44 a second and a largest hit of 15.
+    /// </summary>
+    [Fact]
+    public void The_Armory_s_place_line_names_its_pack_as_the_place_s_and_the_tuskers_on_her()
+    {
+        var fact = Fact(11540);
+        var timing = new AttackTiming(11540, "Armored Tusker", 2.41, 1, 1, [], "the live line's timing");
+        var place = FightLines.Derive(new FightLineInput("tusker-armory", 228, fact.Hitter, 1, 0.063, 0.35, 12.44, 15, null) { Timing = timing });
+        Assert.Equal(35, place.Percent); // the measured 12.44 a second over the way out's 4.45 s and the 15: 70.4 of 228 (30.9%)
+        Assert.StartsWith("retreat 35% derived on tusker-armory: the place's pack of 1 x Armored Tusker's hit 165 x factor ", place.Why(), StringComparison.Ordinal);
+
+        AttackerRead[] Tuskers(int count) => [.. Enumerable.Range(0, count).Select(i => new AttackerRead(0x80012A70u + (uint)i, 11540, "Armored Tusker", fact, 0x4, 0.063, 0.35) { Timing = timing })];
+        var five = new PlaceAndAttackersLine(place, FightLines.DeriveAttackers(228, Tuskers(5), 12.44, 15));
+        Assert.Equal(35, five.Percent); // five at 1.84 a second each, 9.2, under the measure: the place's line stands
+        Assert.StartsWith(place.Why(), five.Why(), StringComparison.Ordinal);
+        Assert.EndsWith("; the 5 attacker(s) on her (5 Armored Tusker) read 35% at 9.2/s, not over it", five.Why(), StringComparison.Ordinal);
+
+        var ten = new PlaceAndAttackersLine(place, FightLines.DeriveAttackers(228, Tuskers(10), 12.44, 15));
+        Assert.Equal(45, ten.Percent); // ten at 18.4 a second over 4.45 s and the 15: 96.9 of 228 (42.5%)
+        Assert.StartsWith("retreat 45% from the attackers present: 'Armored Tusker' 0x80012A70", ten.Why(), StringComparison.Ordinal);
+        Assert.EndsWith("; over the place's 35%", ten.Why(), StringComparison.Ordinal);
+
+        Assert.Equal(35, new PlaceAndAttackersLine(place, null).Percent);
+        Assert.EndsWith("; no attacker on her read", new PlaceAndAttackersLine(place, null).Why(), StringComparison.Ordinal);
+    }
 
     /// <summary>Her factor against the worst bit of <paramref name="types"/>: her live armour times the bot's protection against the bit (acid's as <paramref name="acid"/>).</summary>
     private static (double Factor, uint Type) Her(uint types, double acid)
@@ -126,46 +208,6 @@ public sealed class RetreatAttackersTests
         var hit = FightLines.DeriveAttackers(HealthMax, [reedshark], 169.0 / 11, 40);
         Assert.Equal(FightLines.MeasuredPercent(HealthMax, 169.0 / 11, 40), hit.Percent);
         Assert.Equal(40, hit.Critical); // the largest hit seen over the model's critical
-    }
-
-    [Fact]
-    public void The_vitals_guard_spends_no_heal_under_the_recall_a_fight_back_keeps_in_reserve()
-    {
-        var rig = new FightManaTests.Rig(mana: 200, stamina: 200, knowsDrain: true);
-        rig.Caster.ManaRegenPerSecond = 0;
-        AutopilotF30Tests.Settle(rig);
-        rig.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);
-        rig.Caster.SetHealth(max * 30 / 100);
-        rig.R.Tick();
-        var ground = rig.Fight.GroundProfile;
-        using var watch = new HostileWatch(rig.View, ground, 20);
-        var reserve = ManaWayOut.LineOf(195, 70); // a recall priced so that no heal over it is payable at mana 200
-        var guard = new AutopilotVitalsGuard(rig.Caster.Table, ground, new AutopilotOptions(), 0.9, watch, rig.Log) { Reserve = () => reserve };
-        var until = rig.Now + 30;
-        while (rig.Now < until && !guard.NothingPaid)
-        {
-            rig.R.Tick(0.1);
-            rig.Caster.Pump();
-            rig.R.Tick();
-            guard.Step(rig.View, rig.Now, "travel");
-        }
-
-        Assert.DoesNotContain(rig.Caster.Answered, a => VitalsMeans.HealSelf.Contains(a.Spell));
-        Assert.True(guard.NothingPaid, string.Join(" | ", rig.Log.Lines.Where(l => l.Contains("guard", StringComparison.Ordinal)).Take(8)));
-        Assert.False(guard.Holding); // the hold is released: the leg's next check leaves by the recall it can still pay
-        Assert.True(rig.Log.Lines.Count(l => l.Contains("guard: travel: health ", StringComparison.Ordinal) && l.Contains("under Lifestone Recall's 195 (the fight-back's reserve, line 265): refused (drain-refused)", StringComparison.Ordinal)) == 1, string.Join(" | ", rig.Log.Lines.Where(l => l.Contains("WARN  [autopilot]", StringComparison.Ordinal))));
-
-        guard.Reserve = () => null; // the fight-back is over: the heal goes as before
-        var end = rig.Now + 30;
-        while (rig.Now < end && !rig.Caster.Answered.Any(a => VitalsMeans.HealSelf.Contains(a.Spell)))
-        {
-            rig.R.Tick(0.1);
-            rig.Caster.Pump();
-            rig.R.Tick();
-            guard.Step(rig.View, rig.Now, "travel");
-        }
-
-        Assert.Contains(rig.Caster.Answered, a => VitalsMeans.HealSelf.Contains(a.Spell));
     }
 
     [Fact]

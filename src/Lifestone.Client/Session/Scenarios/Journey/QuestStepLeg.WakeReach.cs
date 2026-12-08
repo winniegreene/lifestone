@@ -34,6 +34,8 @@ public abstract partial class QuestStepLeg : IWakeReachHost
 
     void IWakeReachHost.Log(string text) => Log(text);
 
+    void IWakeReachHost.Say(string sentence) => Say(sentence);
+
     /// <summary>True when a creature of <paramref name="guid"/>'s name is heard attacking her within <see cref="HuntScenario.DefendHeardSeconds"/> (the steps' attack list is by name, as the server's notices name an attacker).</summary>
     private bool HeardAttacking(uint guid) =>
         S.State.Objects.TryGet(guid, out var o) && o.Name is { } name && _attackers.TryGetValue(name, out var heard) && S.Clock.Now - heard.When <= HuntScenario.DefendHeardSeconds;
@@ -48,7 +50,7 @@ public abstract partial class QuestStepLeg : IWakeReachHost
     private bool PulledNow(uint guid) => _wake?.IsPullMember(guid) == true;
 
     /// <summary>
-    /// The pull's fight (see the class): the caster and the magic mode, the skirmish with the way out's reserve, and then peace; the pull's end line however it ends. A way out the skirmish set due ends the step by name, as in a kill.
+    /// The pull's fight (see the class): the caster and the magic mode, the skirmish, and then peace; the pull's end line however it ends. A way out the skirmish set due ends the step by name, as in a kill.
     /// </summary>
     private IEnumerable<ActionHandle?> PullFight()
     {
@@ -62,10 +64,9 @@ public abstract partial class QuestStepLeg : IWakeReachHost
         {
             foreach (var h in ReadyMagic()) { yield return h; }
 
-            var reserve = TravelLeg.ReserveLineFor(S, Context, out var reserveWhy);
             (_killWcid, _victim, _armed) = (0, null, 0);
             (_retreatWhy, _retreatDetail) = (null, string.Empty);
-            foreach (var h in Skirmish.Run(SkirmishLeg, retreating: false, reserve, reserveWhy)) { yield return h; }
+            foreach (var h in Skirmish.Run(SkirmishLeg, retreating: false, TravelLeg.NoReserveWords)) { yield return h; }
 
             if (_retreatWhy is { } why)
             {

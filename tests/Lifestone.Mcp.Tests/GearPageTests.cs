@@ -265,13 +265,14 @@ public sealed partial class GearPageTests : IDisposable
     }
 
     [Fact]
-    public async Task The_state_reads_the_two_sheets_the_status_and_the_storage_and_the_wait_follows_one_id()
+    public async Task The_state_reads_its_sheets_the_status_and_the_storage_and_the_wait_follows_one_id()
     {
         var seen = new List<(string Tool, string Args)>();
         var api = new GearApi(Recording(seen), null);
         await api.StateAsync(CancellationToken.None);
+        // The recorded armour sheet lists no cantrips on her, as an older game's does, so the buffs are read too.
         Assert.Equal(
-            ["sheet {\"section\":\"armour\"}", "sheet {\"section\":\"equipped\"}", "status {}", "storage {\"where\":\"all\",\"page\":1}"],
+            ["sheet {\"section\":\"armour\"}", "sheet {\"section\":\"buffs\"}", "sheet {\"section\":\"equipped\"}", "sheet {\"section\":\"skills\"}", "status {}", "storage {\"where\":\"all\",\"page\":1}"],
             seen.Select(s => s.Tool + " " + s.Args).Order(StringComparer.Ordinal));
 
         seen.Clear();
@@ -280,6 +281,29 @@ public sealed partial class GearPageTests : IDisposable
         Assert.Equal(200, (await api.WaitAsync(id, CancellationToken.None)).Status);
         Assert.Equal([("wait", $$"""{"ids":["{{id}}"],"until":"final","timeout_s":{{GearApi.WaitSeconds}}}""")], seen);
         Assert.Equal(400, (await api.WaitAsync("../x", CancellationToken.None)).Status);
+    }
+
+    [Fact]
+    public async Task The_call_log_keeps_an_orders_answer_and_not_a_reads()
+    {
+        var tools = new[] { "sheet", "status", "storage", "career", "policy", "wait" }
+            .Select(name => new ToolSpec(name, name, [], false, (_, _) => Task.FromResult(new ToolAnswer(new JsonObject { ["said"] = "answer-of-" + name }))))
+            .ToList();
+        var written = new StringWriter();
+        using var calls = new CallLog(written, new Redactor());
+        var api = new GearApi(tools, calls);
+        await api.StateAsync(CancellationToken.None);
+        await api.StatsAsync(CancellationToken.None);
+        await api.PostAsync("/api/unpin", Encoding.UTF8.GetBytes("""{"guid":"0x80000001"}"""), CancellationToken.None);
+        using var folder = new RunFolder(Path.Combine(_dir, "run"));
+        await api.WaitAsync(folder.NextId().Id, CancellationToken.None);
+
+        var kept = written.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => JsonNode.Parse(l)!)
+            .Select(l => (Tool: JsonNode.Parse(l["request"]!.GetValue<string>())!["name"]!.GetValue<string>(), Answer: l["response"]!.GetValue<string>()))
+            .ToLookup(c => c.Answer.Contains("answer-of-" + c.Tool, StringComparison.Ordinal), c => c.Tool);
+        Assert.Equal(["policy", "wait"], kept[true].Distinct().Order(StringComparer.Ordinal));
+        Assert.Equal(["career", "sheet", "status", "storage"], kept[false].Distinct().Order(StringComparer.Ordinal));
     }
 
     [Fact]

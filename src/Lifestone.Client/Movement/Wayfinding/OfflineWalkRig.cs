@@ -69,6 +69,9 @@ public sealed record OfflineWalkRequest(string Name, CellFrame Start, NavGoal Go
 
     /// <summary>Walks with no route check, to see whether a refusal was right: the body is the judge. Only for the world walk's repeat of a refused walk.</summary>
     public bool NoRouteCheck { get; init; }
+
+    /// <summary>Called with the body's position after each frame of the walk (null: none): a caller that judges the path itself, such as the way-in proof's creature discs.</summary>
+    public Action<CellFrame>? Moved { get; init; }
 }
 
 /// <summary>
@@ -360,6 +363,7 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
                 refusedWhy.Add(runner.LastConfirmFailure?.ToString() ?? "unknown");
             }
 
+            request.Moved?.Invoke(walker.Position);
             var here = NavMap.FromCellFrame(walker.Position).Global;
             walked += System.Numerics.Vector2.Distance(here, last);
             last = here;

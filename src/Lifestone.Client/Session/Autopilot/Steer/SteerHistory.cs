@@ -5,8 +5,8 @@ using Lifestone.Client.Session.Contracts;
 namespace Lifestone.Client.Session.Autopilot.Steer;
 
 /// <summary>
-/// The last 15 minutes of game stats, sampled on the game thread and held in memory: the <c>recent</c> section of <c>sheet</c>. The changes and rates are worked out here, so a reader never does the arithmetic. A tally that falls back (a rung move starts the scenario's
-/// tallies again) counts only its rises.
+/// The last 15 minutes of game stats, sampled on the game thread and held in memory: the <c>recent</c> section of <c>sheet</c>, and the HUD's pace. The dial owns the one history and samples it
+/// (<see cref="AutopilotHostLogic.TickPace"/>). The changes and rates are worked out here, so a reader never does the arithmetic. A tally that falls back (a rung move starts the scenario's tallies again) counts only its rises.
 /// </summary>
 public sealed class SteerHistory
 {
@@ -26,7 +26,7 @@ public sealed class SteerHistory
     private readonly Queue<Sample> _samples = new();
     private double _last = double.NegativeInfinity;
 
-    private readonly record struct Sample(double Now, DateTimeOffset Utc, int Level, long Xp, long Unassigned, int? Health, int? Stamina, int? Mana, long Pyreals, int Kills, int Deaths, int Retreats, int Trips, int Fizzles, long SpentXp, int Cycle, string Mode, string Stage, string? Ground);
+    private readonly record struct Sample(double Now, DateTimeOffset Utc, int Level, long Xp, long Unassigned, int? Health, int? Stamina, int? Mana, long Pyreals, long Kills, int Deaths, int Retreats, int Trips, int Fizzles, long SpentXp, int Cycle, string Mode, string Stage, string? Ground);
 
     /// <summary>One frame: takes a sample when one is due.</summary>
     /// <param name="session">The session.</param>
@@ -43,9 +43,10 @@ public sealed class SteerHistory
 
         _last = now;
         var scenario = logic.Scenario;
-        var (kills, deaths, retreats, trips, fizzles, spent) = scenario is null
-            ? (0, 0, 0, 0, 0, 0L)
-            : (scenario.Totals.Kills + scenario.CycleTally.Kills, scenario.Totals.Deaths + scenario.CycleTally.Deaths, scenario.Totals.Retreats + scenario.CycleTally.Retreats, scenario.Totals.Trips + scenario.CycleTally.Trips, scenario.Totals.Fizzles + scenario.CycleTally.Fizzles, scenario.Totals.SpentXp + scenario.CycleTally.SpentXp);
+        var kills = logic.RunTally?.Kills ?? 0; // the server's kill notices, exact at once: the scenario's tallies get a fight's kills only when the fight ends
+        var (deaths, retreats, trips, fizzles, spent) = scenario is null
+            ? (0, 0, 0, 0, 0L)
+            : (scenario.Totals.Deaths + scenario.CycleTally.Deaths, scenario.Totals.Retreats + scenario.CycleTally.Retreats, scenario.Totals.Trips + scenario.CycleTally.Trips, scenario.Totals.Fizzles + scenario.CycleTally.Fizzles, scenario.Totals.SpentXp + scenario.CycleTally.SpentXp);
         _samples.Enqueue(new Sample(now, utc, AutopilotHostLogic.LevelOf(session), q.TotalExperience, q.AvailableExperience, Vital(q, HealthMax), Vital(q, StaminaMax), Vital(q, ManaMax), q.CoinValue, kills, deaths, retreats, trips, fizzles, spent, scenario?.Cycle ?? 0, logic.Mode.ToString().ToLowerInvariant(), scenario?.Stage ?? string.Empty, scenario?.Ground.Key));
         while (_samples.Count > 0 && now - _samples.Peek().Now > WindowSeconds)
         {
@@ -54,6 +55,40 @@ public sealed class SteerHistory
     }
 
     private static int? Vital(PlayerQualities q, uint maxId) => q.TryGetVitalLevels(maxId, out var current, out _) ? (int)current : null;
+
+    /// <summary>
+    /// The experience and the kills an hour over the samples held (the sheet's <c>xp_per_hour</c> and <c>kills_per_hour</c>, worked out alike: the sum of the rises over the seconds covered; the kills are the run tally's kill notices); null while they cover less than
+    /// <see cref="MinRateSeconds"/>. Allocation-free.
+    /// </summary>
+    public (double XpPerHour, double KillsPerHour)? Rates()
+    {
+        if (_samples.Count < 2)
+        {
+            return null;
+        }
+
+        long xp = 0, kills = 0;
+        var first = true;
+        Sample last = default;
+        double from = 0;
+        foreach (var s in _samples)
+        {
+            if (first)
+            {
+                (first, from) = (false, s.Now);
+            }
+            else
+            {
+                xp += Math.Max(0, s.Xp - last.Xp);
+                kills += Math.Max(0, s.Kills - last.Kills);
+            }
+
+            last = s;
+        }
+
+        var covered = last.Now - from;
+        return covered < MinRateSeconds ? null : (xp * 3600 / covered, kills * 3600 / covered);
+    }
 
     /// <summary>The sheet's text.</summary>
     /// <param name="utc">The time.</param>

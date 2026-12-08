@@ -71,14 +71,29 @@ public sealed partial class FightScenario
     /// <param name="why">Why there is none.</param>
     internal static int ChooseOpenerLevel(ProfileLine line, IReadOnlyDictionary<uint, SpellInfo> spells, Spellbook book, uint skill, double castChance, int planCap, Func<SpellInfo, string?>? shortOf, out string why)
     {
+        ArgumentNullException.ThrowIfNull(book);
+        return ChooseOpenerLevel(line, spells, book.Knows, skill, castChance, planCap, shortOf, out why);
+    }
+
+    /// <summary>The same with the book as a test of an id (the fight simulator's book is ACE's).</summary>
+    /// <param name="line">The opener's profile line.</param>
+    /// <param name="spells">The SpellTable's spells.</param>
+    /// <param name="knows">True for a spell the book holds.</param>
+    /// <param name="skill">The current skill of the line's school.</param>
+    /// <param name="castChance">The threshold.</param>
+    /// <param name="planCap">The highest level the ground's plan allows for the character's level (1 to 8).</param>
+    /// <param name="shortOf">The level-floor check, or null when no floor applies.</param>
+    /// <param name="why">Why there is none.</param>
+    internal static int ChooseOpenerLevel(ProfileLine line, IReadOnlyDictionary<uint, SpellInfo> spells, Func<uint, bool> knows, uint skill, double castChance, int planCap, Func<SpellInfo, string?>? shortOf, out string why)
+    {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(spells);
-        ArgumentNullException.ThrowIfNull(book);
+        ArgumentNullException.ThrowIfNull(knows);
         var first = string.Empty;
         for (var i = Math.Min(Math.Max(planCap, 1), line.Spells.Count) - 1; i >= 0; i--)
         {
             var spell = line.Spells[i];
-            if (!book.Knows(spell.Id) || !spells.TryGetValue(spell.Id, out var info))
+            if (!knows(spell.Id) || !spells.TryGetValue(spell.Id, out var info))
             {
                 first = first.Length == 0 ? string.Create(CultureInfo.InvariantCulture, $"level {LevelFloor.NumeralOf(spell)} is not in the spellbook or the SpellTable") : first;
                 continue;
@@ -112,9 +127,15 @@ public sealed partial class FightScenario
             return made;
         }
 
-        var again = remaining - 1;
-        var rules = new CastRules { Name = string.Create(CultureInfo.InvariantCulture, $"Opener({remaining})"), MaxFizzles = again, MaxResists = again, CeilingBeforeRetry = true };
+        var rules = OpenerRules(remaining);
         return _openerRules[remaining] = _options.Mana.On ? rules.WithManaTries(_options.Mana.Tries, _options.Mana.TrySpacingSeconds) : rules;
+    }
+
+    /// <summary>The opener's cast rules with <paramref name="remaining"/> casts left on its target: a fizzle and a resist each pressed again while the casts last.</summary>
+    internal static CastRules OpenerRules(int remaining)
+    {
+        var again = Math.Clamp(remaining, 1, OpenerTriesMax) - 1;
+        return new CastRules { Name = string.Create(CultureInfo.InvariantCulture, $"Opener({again + 1})"), MaxFizzles = again, MaxResists = again, CeilingBeforeRetry = true };
     }
 
     private void SettleOpener(uint guid) => _openerSettled.Add(guid);
@@ -176,7 +197,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if ((ArenaProfile.ExtraNamed(lineName) ?? VulnerabilityLine(lineName)) is not { } line)
+        if ((ArenaProfile.ExtraNamed(lineName) ?? VulnerabilityLine(lineName, Picker.Rows)) is not { } line)
         {
             SettleOpener(guid);
             _openersSkipped++;
@@ -243,31 +264,37 @@ public sealed partial class FightScenario
 
     private readonly Dictionary<string, ProfileLine?> _vulnerabilityLines = new(StringComparer.Ordinal);
 
+    private ProfileLine? VulnerabilityLine(string lineName, DebuffRows rows)
+    {
+        if (!_vulnerabilityLines.TryGetValue(lineName, out var line))
+        {
+            _vulnerabilityLines[lineName] = line = VulnerabilityLineOf(lineName, rows);
+        }
+
+        return line;
+    }
+
     /// <summary>
     /// An element vulnerability's line that <see cref="ArenaProfile.Extras"/> does not hold (every one but fire's), built from the picker's rows (<see cref="DebuffRows"/>: I to V from the SpellTable, VI and VII
     /// <see cref="FightDebuffs.Spells"/>), level I first and up to the first gap, so its spells' order is the levels'; null for any other name.
     /// </summary>
-    private ProfileLine? VulnerabilityLine(string lineName)
+    /// <param name="lineName">The line's name.</param>
+    /// <param name="rows">The picker's rows.</param>
+    internal static ProfileLine? VulnerabilityLineOf(string lineName, DebuffRows rows)
     {
-        if (_vulnerabilityLines.TryGetValue(lineName, out var known))
+        ArgumentNullException.ThrowIfNull(rows);
+        if (FightDebuffs.Spells.FirstOrDefault(s => s.Level == 6 && s.Name == lineName + " VI") is not { Name: not null } six || FightDebuffs.ElementOf(six.Kind) is null)
         {
-            return known;
+            return null;
         }
 
-        ProfileLine? line = null;
-        if (FightDebuffs.Spells.FirstOrDefault(s => s.Level == 6 && s.Name == lineName + " VI") is { Name: not null } six && FightDebuffs.ElementOf(six.Kind) is not null)
+        var spells = new List<ProfileSpell>();
+        for (var level = 1; level <= 7 && rows.Find(six.Kind, level) is { } row; level++)
         {
-            var spells = new List<ProfileSpell>();
-            for (var level = 1; level <= 7 && Picker.Rows.Find(six.Kind, level) is { } row; level++)
-            {
-                spells.Add(new ProfileSpell(0, row.Id, row.Name, row.Power, row.DurationSeconds));
-            }
-
-            line = new ProfileLine(lineName, lineName, DatReaderWriter.Enums.MagicSchool.LifeMagic, ProfileRole.Debuff, spells);
+            spells.Add(new ProfileSpell(0, row.Id, row.Name, row.Power, row.DurationSeconds));
         }
 
-        _vulnerabilityLines[lineName] = line;
-        return line;
+        return new ProfileLine(lineName, lineName, DatReaderWriter.Enums.MagicSchool.LifeMagic, ProfileRole.Debuff, spells);
     }
 
     /// <summary>

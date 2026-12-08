@@ -75,6 +75,16 @@ internal sealed record BlowReport(double FightSeconds, int Fights, IReadOnlyList
     /// <summary>Her mean health loss within the first <paramref name="seconds"/> of a fight (the creature's opening counts in full: a caster spends its mana first).</summary>
     public double MeanDamageWithin(double seconds) => Fights <= 0 ? 0 : Enumerable.Range(0, Fights).Average(f => DamageWithin(f, seconds));
 
+    /// <summary>
+    /// Her health loss a second as Dora's measure reads it from a live log (docs/session.md section 221, live_dmg_s): <see cref="MeasuredDamage.Read"/> over this sample. A damage line is a physical
+    /// attack that struck (ACE's damage notice, printed for 0 too) or a spell's damage; an evade, a resist and a debuff print none.
+    /// </summary>
+    /// <param name="spans">The live spans, seconds.</param>
+    public (double PerSecond, int Pairs, int LeftOut) AsMeasured(IReadOnlyList<double> spans) => MeasuredDamage.Read(
+        Blows.Select(b => new LoggedBlow(b.Fight, b.Seconds, b.Kind is BlowKind.Melee or BlowKind.Missile ? b.Landed : b.Kind is BlowKind.SpellProjectile or BlowKind.SpellDirect && b.Damage > 0, b.Damage)),
+        FightSeconds,
+        spans);
+
     /// <summary>Her health loss within the first <paramref name="seconds"/> of fight <paramref name="fight"/>.</summary>
     public double DamageWithin(int fight, double seconds)
     {

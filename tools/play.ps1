@@ -34,7 +34,11 @@
     Leave the backend this run started running when the game exits.
 
 .PARAMETER NoBuild
-    Skip godot.ps1's 'dotnet build' (a build that was just made).
+    Skip godot.ps1's 'dotnet build' (a build that was just made). godot.ps1 then refuses a build in place that was not
+    built from this checkout (stale-build; docs/development.md, "The build stamp").
+
+.PARAMETER AllowStaleBuild
+    godot.ps1 -AllowStaleBuild: with -NoBuild, run the build in place even when it was built from other sources.
 
 .PARAMETER Offscreen
     godot.ps1 -Offscreen: the window far off-screen and a silent audio driver. Implies the test account.
@@ -87,6 +91,7 @@ param(
     [string] $Character = '',
     [switch] $KeepServer,
     [switch] $NoBuild,
+    [switch] $AllowStaleBuild,
     [switch] $Offscreen,
     [switch] $OnScreen,
     [switch] $FullScreen,
@@ -154,6 +159,7 @@ $state = Get-LsBackendState $cfg
 $plan = Get-PlayBackendPlan $state
 $godotParameters = @('-Run')
 if ($NoBuild) { $godotParameters += '-NoBuild' }
+if ($AllowStaleBuild) { $godotParameters += '-AllowStaleBuild' }
 if ($Offscreen) { $godotParameters += '-Offscreen' }
 if ($FullScreen) {
     if ($Resolution) { Stop-Refused '-FullScreen draws at the screen''s own size: give it or -Resolution, not both' }
@@ -180,6 +186,12 @@ if ($plan.Action -eq 'refuse') { Stop-Refused $plan.Reason }
 if ($PlanOnly) {
     Write-Host '[play] -PlanOnly: nothing was started'
     exit 0
+}
+if ($NoBuild -and -not $AllowStaleBuild -and $plan.Action -eq 'start') {
+    # godot.ps1 refuses a stale build in place; asked here first, so the backend is not started for a game that will not run.
+    Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
+    $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target game
+    if (-not $stamp.Ok) { Stop-Refused "$($stamp.Refusal) (or give -AllowStaleBuild)" }
 }
 
 $startedMariaDb = $false

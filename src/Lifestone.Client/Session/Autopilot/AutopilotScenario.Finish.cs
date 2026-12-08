@@ -85,7 +85,8 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// Each tick. At the run's first read of her level: a goal the launch cannot reach (out of reach at the stop level, or switched off) is named in one WARN, so a wrong launch is seen at once and not first at the stop.
+    /// Each tick. At the run's first read of her level: a goal the launch cannot reach (out of reach at the stop level, or switched off) is named in one WARN, so a wrong launch is seen at once and not first at the stop; a
+    /// goal that waits for a level inside the run is said on the HUD with that level.
     /// While the hold stands: its sentence and its change lines from a read at most <see cref="FinishReadSeconds"/> old, and an unanswered house status asked again. It releases nothing: the stop rules do.
     /// </summary>
     private void FinishWatch(IGameSessionView session)
@@ -131,6 +132,11 @@ public sealed partial class AutopilotScenario
         var verdict = FinishRead(session, level, fresh: true);
         _finishStartRead = true;
         _finishStartUnread = FinishUnread(verdict);
+        if (verdict.Waiting.Count > 0)
+        {
+            _story.Add(_clock, AutopilotPlain.FinishWaits(verdict));
+        }
+
         var stop = _options.Level > 0 ? _options.Level.ToString(CultureInfo.InvariantCulture) : "none";
         if (verdict.Unreachable.Count == 0)
         {
@@ -216,8 +222,10 @@ public sealed partial class AutopilotScenario
         if (loop && asked.HasFlag(FinishGoals.Wand))
         {
             var runs = _options.LadderQuests && Picks(level).Allows(FinishRule.WandKey);
-            var call = runs ? WandCall() : null;
-            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, call is { Runs: true } ? ErrandRoll(FinishRule.WandKey)?.Wait : null, call is { Runs: true } ? AsideWaitsForVitae(session, FinishRule.WandKey) : null, call is { Runs: true } ? ErrandWield(FinishRule.WandKey) : null);
+            var waits = _options.LadderQuests ? Picks(level).WaitsForLevel(FinishRule.WandKey) : null;
+            var call = runs || waits is not null ? WandCall() : null;
+            var due = runs && call is { Runs: true };
+            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, due ? ErrandRoll(FinishRule.WandKey)?.Wait : null, due ? AsideWaitsForVitae(session, FinishRule.WandKey) : null, due ? ErrandWield(FinishRule.WandKey) : null, waits);
         }
 
         var villa = new FinishVilla(false, null, VillaMinLevel, false);
@@ -262,7 +270,7 @@ public sealed partial class AutopilotScenario
     /// <summary>The wand's errand as its own rule decides it now, or null when the quests are not read or the catalog holds no such errand.</summary>
     private LadderErrandCall? WandCall() =>
         LadderInput() is { } input
-            ? AutopilotQuestRule.LadderCalls(input with { Quests = [.. input.Quests.Where(q => q.Key == FinishRule.WandKey)] }, QuestsAside, _questHeldCycle).FirstOrDefault()
+            ? AutopilotQuestRule.LadderCalls(input with { Quests = [.. input.Quests.Where(q => q.Key == FinishRule.WandKey)] }, QuestsAside, QuestsHeld).FirstOrDefault()
             : null;
 
     private bool TrophyPlaceKnown(TrophyQuestCall call) =>

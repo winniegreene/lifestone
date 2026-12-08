@@ -38,7 +38,7 @@ public sealed class AutoGroundReproveTests : IDisposable
         File.WriteAllText(ProofPath, proof.ToJsonString());
     }
 
-    private AutoGroundReprove.Walks Scripted(bool? walk, bool? wayIn) => (key, profile, overlay, level, parts, lines) =>
+    private AutoGroundReprove.Walks Scripted(bool? walk, bool? wayIn) => (key, profile, overlay, level, parts, lines, _, _) =>
     {
         _walked++;
         Assert.Equal((Key, Profile, 89), (key, profile, level));
@@ -88,8 +88,25 @@ public sealed class AutoGroundReproveTests : IDisposable
         Assert.Equal("TODO(auto-ground-way-in-walk): the way in's walk proof did not arrive on every leg", outcome.Refusal);
     }
 
+    /// <summary>A ground whose walk back to the arrival only a plate stops is sound: it stands, and the report names the option a run must pass (docs/session.md section 217.4, "Leaving by recall").</summary>
+    [Fact]
+    public void A_ground_she_leaves_by_recall_stands_and_says_what_a_run_needs()
+    {
+        Ground([], true, true);
+
+        var outcome = AutoGroundReprove.One(Folder, (_, _, _, _, _, _, _, recallOnly) =>
+        {
+            recallOnly.Add("the plate 0x70146078 in 0x0146028F");
+            return (true, true);
+        }, null);
+
+        Assert.Null(outcome.Refusal);
+        Assert.Equal("re-proved: it stands (a run needs --leave-by-recall=on)", outcome.Says);
+        Assert.NotNull(Proof()[LeaveByRecall.ProofField]);
+    }
+
     [Theory]
-    [InlineData("changed", "not re-proved: the profile's text is not the one its proof was made for; make it again: " + MadeBy, true)]
+    [InlineData("changed","not re-proved: the profile's text is not the one its proof was made for; make it again: " + MadeBy, true)]
     [InlineData("current", "not stale: its proof was made by this build's walk code, and it is left as it is", false)]
     [InlineData("no overlay", "not re-proved: no travel overlay stands beside the profile; make it again: " + MadeBy, true)]
     [InlineData("land graph", "not re-proved: its walks went by the land graph of tile version 1, and this re-prove has none: pass -LandGraph (its command: " + MadeBy + ")", true)]

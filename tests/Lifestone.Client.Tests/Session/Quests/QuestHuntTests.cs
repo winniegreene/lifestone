@@ -136,7 +136,7 @@ public sealed class QuestHuntTests(DatSetFixture fixture) : IClassFixture<DatSet
     public void The_hud_says_why_she_hunts_before_the_hand_in_in_a_players_words_with_the_live_numbers()
     {
         var hold = new QuestHoldNow("Holtburg Redoubt", "Worcer's Missing Heirlooms", 10, 4000);
-        var facts = new PlainFacts(AutopilotState.Trip, AutopilotState.Fight, StationKinds.Quest, null, null, false, false, false, false, null, null, "Holtburg Redoubt", null, true, QuestName: "Worcer's Missing Heirlooms (eight heirlooms)", Hold: hold);
+        var facts = new PlainFacts(AutopilotState.Trip, AutopilotState.Fight, StationKinds.Quest, null, null, false, false, false, null, null, "Holtburg Redoubt", null, true, QuestName: "Worcer's Missing Heirlooms (eight heirlooms)", Hold: hold);
         var plain = AutopilotPlain.Describe(facts);
         Assert.Equal(
             new PlainNow(

@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Client.World;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Tests.Session.Journey;
@@ -93,6 +94,29 @@ public sealed class PortalAnswerTests
         var again = Assert.Single(t.Lines("hop network-to-refuge: recovery=use-again: no teleport "));
         Assert.Contains("no teleport 15.0 s after the Use (the 15 s bound, with no answer)", again, StringComparison.Ordinal);
         Assert.Contains(t.Lines("no teleport after the Use (attempt 1;"), l => l.Contains("the wait ended 15.0 s after the Use: the 15 s bound, with no answer", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The quest refusal (0x0474) is never answered by a second Use: the hop fails <c>quest-gate:&lt;key&gt;</c> after one (live sprint m6r5, 2026-12-06 18:10:20 UTC: two Uses of the Blackmire Temple portal, both refused, then
+    /// <c>hop:facility-hub-to-blackmire:no-teleport</c>).
+    /// </summary>
+    [Fact]
+    public void A_quest_refusal_fails_the_hop_by_its_name_after_one_Use()
+    {
+        const string Key = "facility-hub-to-blackmire";
+        var t = new RungRig(51, at: HubDrop);
+        t.Portals(Routes, Key);
+        var edge = Routes.Edge(Key);
+        t.QuestRefused.Add(edge.Guid);
+        var leg = new PortalHopLeg(t.ContextWithBody(Burrow), RungPortal.Of(edge, Routes), "the test's errand");
+
+        var (_, status) = t.RunHop(leg);
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Equal(TownNetworkTrip.QuestGatePrefix + Key, leg.FailureName);
+        Assert.Equal(1, t.Events.Count(e => e == "use:" + Hex(edge.Guid)));
+        Assert.Empty(t.Lines("recovery=use-again"));
+        Assert.Contains("the portal asks the quest fachubblackmireportal_flag and she does not hold it", leg.Failure, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------------------------------------ m6-hop-moved-before-use
@@ -383,6 +407,111 @@ public sealed class PortalAnswerTests
         Assert.Equal(RaceLostOutcome.Unknown, decided.Outcome);
         Assert.StartsWith(RaceLostRoute.UnknownTodo, Assert.Single(decided.Lines).Text, StringComparison.Ordinal);
         Assert.Empty(facts.FailedRoutesOf(Holding));
+    }
+
+    private const string Barracks = "tusker-barracks";
+
+    /// <summary>Where she stood at the race lost on 2026-12-06 at 18:29:54 UTC: the fight-back's shot check at 18:29:46.857 (<c>from 0xF07F0039 [176.0 13.4 13.2]</c>), 2.5 m from the Barracks' entry portal.</summary>
+    private static readonly CellPosition BarracksEntryFight = new(0xF07F0039, new Vector3(176.0f, 13.4f, 13.2f));
+
+    private static JourneyFacts BarracksUnderWay() => new() { RouteOut = (Barracks, "by-facility-hub") };
+
+    private static RungRouteInput BarracksInput(JourneyFacts facts) =>
+        new(GroundCatalog.Get(Barracks), RungDirection.Out, RungWhere.Home, "holtburg", 52, KnowsLifestoneRecall: true, KnowsPortalRecall: false, KnowsPortalTie: false, PortalTie.Unknown, HoldsGem: false, FailedRoutes: facts.FailedRoutesOf(Barracks));
+
+    /// <summary>
+    /// Qwinnie's sprint (cache/m6/sprint/run-fresh-m6r5/one-window.log, 2026-12-06 18:29:54 UTC): the race was lost to White Phyntos Wasps 2.5 m from the Barracks' entry on the Facility Hub route, and master remembered the route as
+    /// lost, so the next way out took the Refuge's: a 1,275 m run of 477 s, 12 fight-backs and 16 kills, ending at the same wasps (18:38:54). Both routes end at that entry, so the switch keeps no clear of it: the route is kept, and the
+    /// rung change's own plan takes it again (master: <c>OtherRoute</c>, <c>by-refuge</c>).
+    /// </summary>
+    [Fact]
+    public void The_1829_race_lost_at_the_Barracks_entry_keeps_the_Facility_Hub_route()
+    {
+        var facts = BarracksUnderWay();
+
+        var decided = RaceLostRoute.Note(facts, Routes, 52, reportOnly: false, "lost: 'White Phyntos Wasp' 29.4/s", BarracksEntryFight);
+
+        Assert.Equal(RaceLostOutcome.Kept, decided.Outcome);
+        Assert.Equal("by-facility-hub", decided.Next);
+        Assert.Empty(facts.FailedRoutesOf(Barracks));
+        Assert.Empty(facts.RaceLostOf(Barracks));
+        Assert.Equal(1, facts.RaceKeptOf(Barracks, "by-facility-hub"));
+        Assert.Null(facts.ApproachAbandonedOf(Barracks));
+        Assert.Equal("by-facility-hub", RungRoute.Decide(BarracksInput(facts), Routes).RouteKey);
+        Assert.Collection(
+            decided.Lines,
+            l => Assert.StartsWith("race_lost_route: check before: the race is lost on route by-facility-hub of tusker-barracks (the rung change out under way) at 0xF07F0039 [176 13.4 13.2]", l.Text, StringComparison.Ordinal),
+            l =>
+            {
+                Assert.StartsWith("race_lost_route: act: route by-facility-hub of tusker-barracks is kept, not remembered as lost (1 race(s) lost on it and kept this run): the race was lost 0.4 m from its path", l.Text, StringComparison.Ordinal);
+                Assert.Contains("every other admitted route passes the same place within the 40 m reach (by-refuge 2.5 m): a switch keeps no clear of it", l.Text, StringComparison.Ordinal);
+                Assert.Contains("so the travel file's order keeps it: by-facility-hub (197 m, 3 portal(s), 0 danger cell(s)) against by-refuge (1473 m, 2 portal(s), 12 danger cell(s))", l.Text, StringComparison.Ordinal);
+            },
+            l => Assert.Equal("race_lost_route: check after: the next way out to tusker-barracks at level 52 takes route by-facility-hub again", l.Text));
+        Assert.Equal("Keeping the same way to Tusker Barracks: the other way passes the spot she fell back from too, and it is longer (1473 m against 197 m).", decided.Plain);
+        Assert.Null(AutopilotPlain.Jargon(decided.Plain!));
+    }
+
+    /// <summary>A race lost on the kept route again at the same spot keeps it again: no route keeps clear of the entry, and the second retreat of a buff cycle is the set-aside's to answer (section 213.4), not the route's.</summary>
+    [Fact]
+    public void A_second_race_lost_at_the_same_entry_keeps_the_route_again()
+    {
+        var facts = BarracksUnderWay();
+        RaceLostRoute.Note(facts, Routes, 52, reportOnly: false, "the first", BarracksEntryFight);
+
+        var decided = RaceLostRoute.Note(facts, Routes, 52, reportOnly: false, "the second", BarracksEntryFight);
+
+        Assert.Equal(RaceLostOutcome.Kept, decided.Outcome);
+        Assert.Equal(2, facts.RaceKeptOf(Barracks, "by-facility-hub"));
+        Assert.Equal("by-facility-hub", RungRoute.Decide(BarracksInput(facts), Routes).RouteKey);
+    }
+
+    /// <summary>
+    /// A race lost where the other route never walks, inside the Facility Hub (the Barracks portal's own cell and point in the travel file), was lost on the route's own stretch: the route is lost and the next way out takes the Refuge's,
+    /// as before the place was read.
+    /// </summary>
+    [Fact]
+    public void A_race_lost_inside_the_Facility_Hub_still_sends_the_next_way_out_by_the_Refuge()
+    {
+        var facts = BarracksUnderWay();
+        var hub = Routes.Edge("hub-barracks");
+
+        var decided = RaceLostRoute.Note(facts, Routes, 52, reportOnly: false, "lost", new CellPosition(hub.Cell, hub.Origin));
+
+        Assert.Equal(RaceLostOutcome.OtherRoute, decided.Outcome);
+        Assert.Equal("by-refuge", decided.Next);
+        Assert.Contains("by-facility-hub", facts.FailedRoutesOf(Barracks));
+        Assert.Equal("by-refuge", RungRoute.Decide(BarracksInput(facts), Routes).RouteKey);
+        var act = Assert.Single(decided.Lines, l => l.Text.StartsWith("race_lost_route: act: ", StringComparison.Ordinal));
+        Assert.Contains("is remembered as lost for the run (lost: by-facility-hub): by-refuge keeps clear of where it was lost (never in its frame from its path, past the 40 m reach; by-facility-hub 0 m): the race was lost on by-facility-hub's own stretch", act.Text, StringComparison.Ordinal);
+        Assert.Equal("Taking another way to Tusker Barracks next time: she had to fall back on this one.", decided.Plain);
+        Assert.Null(AutopilotPlain.Jargon(decided.Plain!));
+    }
+
+    /// <summary>
+    /// The prices the choice reads, from the travel file: the Facility Hub route's metres are its steps' walks and its run, three portals; the Refuge's two portals and a 1,276 m run that comes near the island's encounter cells. A
+    /// table counts up to its highest level: the Burrow's Refuge route passes only the low tables (8 to 30), none at 52. The place of the 18:29:54 race lies within reach of both Barracks paths.
+    /// </summary>
+    [Fact]
+    public void The_Barracks_routes_are_priced_from_the_travel_file()
+    {
+        var hubRoute = Routes.RoutesFor(Barracks).Single(r => r.Key == "by-facility-hub");
+        var refugeRoute = Routes.RoutesFor(Barracks).Single(r => r.Key == "by-refuge");
+        var hub = RoutePrice.Of(Routes, hubRoute, 52);
+        var refuge = RoutePrice.Of(Routes, refugeRoute, 52);
+
+        Assert.Equal(hubRoute.Steps.Sum(s => s.WalkMetres ?? 0) + hubRoute.Run!.Metres, hub.Metres, 6);
+        Assert.Equal(refugeRoute.Steps.Sum(s => s.WalkMetres ?? 0) + refugeRoute.Run!.Metres, refuge.Metres, 6);
+        Assert.Equal((3, 2), (hub.Hops, refuge.Hops));
+        Assert.Equal(0, hub.DangerCells);
+        Assert.True(refuge.DangerCells > 0, refuge.ToString());
+        var burrowRefuge = Routes.RoutesFor(Burrow.Key).Single(r => r.Key == "by-refuge"); // near the low tables only (8 to 30)
+        Assert.Equal(0, RoutePrice.Of(Routes, burrowRefuge, 52).DangerCells);
+        Assert.True(RoutePrice.Of(Routes, burrowRefuge, 20).DangerCells > 0);
+        Assert.False(hub.CheaperThan(refuge)); // one portal more: no route is cheaper on every count, and the travel file's order decides
+        Assert.False(refuge.CheaperThan(hub));
+        Assert.InRange(hub.NearestMetres(BarracksEntryFight.CellId, BarracksEntryFight.Local)!.Value, 0, RaceLostRoute.PlaceReachMetres);
+        Assert.InRange(refuge.NearestMetres(BarracksEntryFight.CellId, BarracksEntryFight.Local)!.Value, 0, RaceLostRoute.PlaceReachMetres);
     }
 
     /// <summary>The rung change's plan out names its route for the run's facts (the survival layer's leave reads it); a plan home clears it.</summary>

@@ -30,6 +30,7 @@ public sealed class GameFightWalk : IFightWalk
     private NavRunner? _runner;
     private RouteConfirmer? _confirmer;
     private PlateSpellWitness? _plateWitness; // M6 14 holding plates: the check after a jump over plates
+    private readonly HashSet<string> _plateCrossingLines = new(StringComparer.Ordinal);
     private bool _prepared;
     private bool _disposed;
 
@@ -142,6 +143,8 @@ public sealed class GameFightWalk : IFightWalk
         {
             return GroundWalk.NoGoReason(_ground, from.CellId);
         }
+
+        PlateCrossingPrice.Apply(_planner, _ground, session, _log, _plateCrossingLines);
 
         if (_runner is null)
         {

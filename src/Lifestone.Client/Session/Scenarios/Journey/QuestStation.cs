@@ -545,7 +545,10 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         HuntIn = quest.Hunt;
     }
 
-    /// <summary>True when the quest's done check held (the reply, the item, the stamp it names) and the completion was recorded.</summary>
+    /// <summary>
+    /// True when the quest's done evidence held (the reply, the item, the stamp it names) and the completion was recorded: by the done check, or before a later step failed (<see cref="DoneBeforeTheFailure"/>), when the
+    /// verdict reads <c>done=yes ok=no</c>.
+    /// </summary>
     public bool QuestDone { get; private set; }
 
     /// <summary>The steps played to their check.</summary>
@@ -896,7 +899,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// <summary>
     /// M6 8 (live 2026-11-11 08:48 UTC, m6-quest-done-before-fail): a step failed after the quest's own done evidence was seen (the reward's reply, the reward's item): the stolen goods paid +66,725 at the
     /// give, then the walk home failed at Yaraq's portal, the station ended failed with nothing recorded, and the next run of the ladder (the rung move) called the whole errand again. The completion is the
-    /// server's, so it is recorded and saved as <see cref="DoneCheck"/> does; the station still ends failed by its own step, and <see cref="QuestDone"/> stays false (the run did not end at its last step).
+    /// server's, so it is recorded and saved as <see cref="DoneCheck"/> does, and <see cref="QuestDone"/> says so; the station still ends failed by its own step, so its verdict reads <c>done=yes ok=no</c>.
     /// The stamp is not asked here (a failed station sends nothing more): the reply and the item decide.
     /// </summary>
     private void DoneBeforeTheFailure()
@@ -917,6 +920,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var how = _doneReply ? QuestTimers.HowReply : QuestTimers.HowItem;
         var entry = Context.CompleteQuest(_quest, S.Clock.Time.GetUtcNow(), how);
         _timer = Context.QuestStore is null ? "memory" : "saved";
+        QuestDone = true;
         Log(string.Create(CultureInfo.InvariantCulture, $"done: check after the failure ({_failName ?? "failed"}): the quest's done evidence was seen before it (reply={(done.Reply is null ? "-" : Yes(_doneReply))} item={(done.Item is null ? "-" : Yes(_doneItem))}): recorded by {how}: completions {entry.Completions}, next due {(entry.NextDue is { } n ? n.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture) : "never (once)")}; timers {_timer}; the station still ends failed (m6-quest-done-before-fail)"));
     }
 
@@ -1252,7 +1256,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         uint target = 0;
-        foreach (var h in Approach(step.Target, g => target = g)) { yield return h; }
+        foreach (var h in ApproachToUse(step.Target, g => target = g, movesHer: step.Place is not null)) { yield return h; }
 
         var keyGuid = copyGuid != 0 ? (InPack(step.Item!.Wcid!.Value).Contains(copyGuid) ? copyGuid : 0) : step.Item?.Wcid is { } key ? InPack(key).FirstOrDefault() : 0;
         if (copyGuid != 0 && keyGuid == 0)
@@ -1276,7 +1280,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             {
                 Recoveries++;
                 Log($"recovery=use-again: nothing showed {AfterSeconds:0} s after the use of {step.Target.Name}; walking up again and using once more");
-                foreach (var h in Approach(step.Target, g => target = g)) { yield return h; }
+                foreach (var h in ApproachToUse(step.Target, g => target = g, movesHer: step.Place is not null)) { yield return h; }
             }
 
             var mark = S.State.Chat.Total;
@@ -2136,6 +2140,23 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var here = Here();
         var input = TownNetworkTrip.InputOf(S.State, Context);
         var choice = TownNetworkTrip.Choose([candidate], input, Context.Routes, LeverDoors.Default);
+        while (choice.Chosen is null && TownNetworkTrip.QuestGate(choice.Verdicts[0], Context.Routes) is { } gate && !input.QuestsHeld.Contains(gate.Quest))
+        {
+            // Check before any walk: the portal's quest is asked of the server's registry, read only; ACE refuses the Use without it (WeenieError 0x0474, Portal.cs:246-257)
+            var has = S.Tools.HasQuest(gate.Quest, ActionSource.Host);
+            yield return has;
+            var read = has.Outcome is { Kind: ActionOutcomeKind.Confirmed } && has.Result is not null;
+            var held = has.Result is { Held: true };
+            Log($"go: check before the trip: {gate.Edge.Name} ({gate.Edge.Key}) asks the quest {gate.Quest}: `quest has` {(read ? "held=" + Yes(held) : "unread (" + Describe(has) + ")")}");
+            if (!held)
+            {
+                Stop("go:" + TownNetworkTrip.QuestGatePrefix + gate.Edge.Key, $"{gate.Edge.Name} lets through only a character who holds the quest {gate.Quest} (ACE Portal.CheckUseRequirements, WorldObjects/Portal.cs:246-257; WeenieError 0x0474 otherwise), and {(read ? "the registry says she does not" : "the registry was not read")}: nothing was walked");
+            }
+
+            input = input with { QuestsHeld = new HashSet<string>(input.QuestsHeld.Append(gate.Quest), StringComparer.Ordinal) };
+            choice = TownNetworkTrip.Choose([candidate], input, Context.Routes, LeverDoors.Default);
+        }
+
         Log($"go: by the Town Network to {town}: {choice.Why}");
         if (choice.Chosen is not { } trip)
         {

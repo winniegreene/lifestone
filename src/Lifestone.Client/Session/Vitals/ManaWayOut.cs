@@ -216,6 +216,15 @@ public static class ManaWayOut
     public static RecallMana ForRecall(RecallRule rule, uint mana, uint need, bool drinkHeld) =>
         rule == RecallRule.Pound || mana >= need ? RecallMana.Cast : drinkHeld ? RecallMana.Drink : RecallMana.Short;
 
+    /// <summary>
+    /// The way out's next move before the recall station starts: <see cref="RecallMana.Cast"/> when the mana pays its start share <paramref name="need"/> (<see cref="RecallNeed"/>), else <see cref="RecallMana.Drink"/> while she has
+    /// something to pay with, else <see cref="RecallMana.Short"/>. The station's share holds under both rules: under it the station does not start, so the pound rule's recasts never begin.
+    /// </summary>
+    /// <param name="mana">The mana held.</param>
+    /// <param name="need">The station's start share.</param>
+    /// <param name="drinkHeld">A mana drink is held.</param>
+    public static RecallMana ForStart(uint mana, uint need, bool drinkHeld) => mana >= need ? RecallMana.Cast : drinkHeld ? RecallMana.Drink : RecallMana.Short;
+
     /// <summary>The cast rules of the recall: the travel rules' <see cref="RecallHome.MaxFizzles"/> under the potion rule; under the pound rule, recast on a fizzle and on a refusal for mana up to <see cref="PoundTries"/>.</summary>
     /// <param name="rule">The rule that applies.</param>
     /// <param name="mana">The mana held when the recall begins.</param>

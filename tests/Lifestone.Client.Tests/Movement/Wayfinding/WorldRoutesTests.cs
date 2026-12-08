@@ -58,6 +58,26 @@ public sealed class WorldRoutesTests : IDisposable
         Assert.Equal(new[] { 2 }, search.Route(2, 2));
     }
 
+    /// <summary>The walk-stop rule's route metres left: through the middles of the components between, the two ends' own middles left out; none where the land does not join, or for an end in no outdoor cell.</summary>
+    [Fact]
+    public void The_route_left_runs_through_the_ground_between_and_is_null_where_none_joins()
+    {
+        var routes = Load();
+        var search = new WorldRouteSearch(routes);
+        var (from, goal) = (NavPoint.At(0x01010000, 10, 10), NavPoint.At(0x01030000, 10, 10));
+        var between = routes.CentreOf(2);
+        var expected = System.Numerics.Vector2.Distance(from.Global, between) + System.Numerics.Vector2.Distance(between, goal.Global);
+        Assert.Equal(expected, search.MetresLeft(from, goal)!.Value, 3);
+        Assert.True(expected > from.HorizontalDistance(goal) + 200, $"the route bends: {expected} m against {from.HorizontalDistance(goal)} m straight");
+        Assert.Equal(from.HorizontalDistance(NavPoint.At(0x01010000, 20, 15)), search.MetresLeft(from, NavPoint.At(0x01010000, 20, 15))!.Value, 3); // one component: the straight line
+        Assert.Null(search.MetresLeft(goal, from)); // the drop goes one way
+        Assert.Null(search.MetresLeft(from, NavPoint.At(0x09090000, 10, 10))); // no component
+
+        Assert.Equal(expected, Lifestone.Client.Session.Vitals.WalkStops.RouteLeft(routes, 0x01010001, from.Global, 0x01030001, goal.Global)!.Value, 3);
+        Assert.Null(Lifestone.Client.Session.Vitals.WalkStops.RouteLeft(routes, 0x01010100, from.Global, 0x01030001, goal.Global)); // an end indoors: no route known
+        Assert.Null(Lifestone.Client.Session.Vitals.WalkStops.RouteLeft(null, 0x01010001, from.Global, 0x01030001, goal.Global)); // no land graph
+    }
+
     /// <summary>Two landblocks that touch only at a corner, each one component; <paramref name="joined"/> links the first to the second.</summary>
     private (NavMap Map, WorldRouteSearch Search, uint From, uint To) Corner(bool joined)
     {

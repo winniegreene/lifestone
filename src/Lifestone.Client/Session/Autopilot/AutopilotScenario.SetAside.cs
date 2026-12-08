@@ -24,6 +24,12 @@ public sealed partial class AutopilotScenario
             _seatAside = null;
             AsideCarried(carried, "carried by the re-seat");
         }
+
+        if (_seatWalks is { } walks)
+        {
+            _seatWalks = null;
+            ErrandWalksCarried(walks, "carried by the re-seat");
+        }
     }
 
     /// <summary>True while the quest <paramref name="key"/> is set aside after a failure.</summary>
@@ -51,10 +57,13 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>The objective <paramref name="key"/> failed by <paramref name="stop"/>: set aside from now for one buff cycle, with its sentence for the story.</summary>
-    private SetAside SetAsideNow(string key, string stop)
+    /// <param name="key">The objective's key.</param>
+    /// <param name="stop">The failure's stop name.</param>
+    /// <param name="plain">The story's sentence from the objective's words and the minutes left, when the failure has its own why; null: <see cref="AutopilotPlain.SetAsideFor"/>.</param>
+    private SetAside SetAsideNow(string key, string stop, Func<string, int, string>? plain = null)
     {
         var aside = _aside.Fail(key, stop, _clock);
-        _story.Add(_clock, AutopilotPlain.SetAsideFor(AsidePlain(key), aside.MinutesLeft(_clock)));
+        _story.Add(_clock, (plain ?? AutopilotPlain.SetAsideFor)(AsidePlain(key), aside.MinutesLeft(_clock)));
         return aside;
     }
 
@@ -69,7 +78,7 @@ public sealed partial class AutopilotScenario
     {
         foreach (var back in _aside.TakeBack(_clock))
         {
-            _errandAtCycleCalled.Remove(back.Key);
+            _again.Forget(back.Key);
             _errandWalkFails.Remove(back.Key);
             _killTaskTries.Remove(back.Key);
             _finishWorkHeld.Clear();

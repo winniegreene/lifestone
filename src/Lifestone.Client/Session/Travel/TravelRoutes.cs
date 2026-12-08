@@ -101,6 +101,7 @@ public sealed record TravelGem(string Key, string Name, uint Wcid, uint Spell, s
 /// <param name="WalkIn">M6 8 B1: the way the hop walks before its portal's front when the room graph has no way to the portal's room (the Crater Pathway's door and stair): the first point by the ordinary walk (the door's front), the rest as an authored way (<c>AuthoredWaySource</c>), or null.</param>
 /// <param name="WalkOut">M6 8 B1: the points the body walks to in turn after it arrives (the room graph has no way out of the drop's room: the Crater Pathway's top building), or null; each point a <see cref="TravelVia"/> checked by <c>WalkToPoint</c>.</param>
 /// <param name="Walk">A walk-only join (<c>"kind": "walk"</c>): no portal; <see cref="Cell"/> and <see cref="Origin"/> are where its proof's walk started, <see cref="DestCell"/> and <see cref="DestOrigin"/> the point the hop walks to (docs/session.md section 217.8, "Joins").</param>
+/// <param name="QuestRestriction">PropertyString 37: the quest a character must hold to use the portal (ACE <c>Portal.CheckUseRequirements</c>, WorldObjects/Portal.cs:246-257 @95ef426d), or null when it asks none.</param>
 public sealed record TravelEdge(
     string Key,
     string Name,
@@ -120,7 +121,8 @@ public sealed record TravelEdge(
     PortalFacing? Facing = null,
     IReadOnlyList<TravelVia>? WalkOut = null,
     IReadOnlyList<TravelVia>? WalkIn = null,
-    bool Walk = false)
+    bool Walk = false,
+    string? QuestRestriction = null)
 {
     /// <summary>The <c>kind</c> of a walk-only join.</summary>
     public const string WalkKind = "walk";
@@ -735,6 +737,7 @@ public sealed class TravelRoutes
             var note = o.OptionalText("note");
             var walkOut = o.OptionalList("walk_out", ReadVia);
             var walkIn = o.OptionalList("walk_in", ReadVia);
+            var quest = o.OptionalText("quest_restriction");
             o.End();
             if (walkOut is { Count: 0 })
             {
@@ -771,7 +774,7 @@ public sealed class TravelRoutes
                 throw Fail(path + ".min_level", $"{a} is above max_level {b}");
             }
 
-            return new TravelEdge(key, name, from, to, wcid, guid, cell, origin, destCell, destOrigin, min, max, bitmask, source, note, facing, walkOut, walkIn);
+            return new TravelEdge(key, name, from, to, wcid, guid, cell, origin, destCell, destOrigin, min, max, bitmask, source, note, facing, walkOut, walkIn, QuestRestriction: quest);
         }
 
         /// <summary>A walk-only join: no portal, no facing, no walk in or out; its start in the From place and its end in the To place.</summary>

@@ -259,6 +259,35 @@ public static class WearScore
     /// <param name="terms">The pick's terms.</param>
     public static WearPick Judge(GearCandidate candidate, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
+        // the outfit score (docs/rating.md, "An outfit's score"): on, its verdict is the one acted on and the robe guard is not asked (the outfit search owns the robe); report, it is written beside the old verdict
+        if (context.Outfit is { Mode: Quartermaster.GearJudgeMode.On })
+        {
+            return JudgeOne(candidate, worn, context, terms);
+        }
+
+        var old = JudgeOld(candidate, worn, context with { Outfit = null, OutfitAbsent = null }, terms);
+        if (context.Outfit is { Mode: Quartermaster.GearJudgeMode.Report } report)
+        {
+            var would = JudgeOne(candidate, worn, context with { Outfit = report with { Mode = Quartermaster.GearJudgeMode.On } }, terms);
+            return old with { Why = old.Why + "; outfit score (report): would " + Verb(would.Kind) + ": " + would.Why };
+        }
+
+        // the option on or in report with no terms at hand: the reason beside the verdict of before, so every judgment shows one or the other
+        return context.OutfitAbsent is { } absent ? old with { Why = old.Why + "; " + absent } : old;
+    }
+
+    private static string Verb(SelfEquipKind kind) => kind switch
+    {
+        SelfEquipKind.Wear => "wear",
+        SelfEquipKind.Replace => "replace",
+        SelfEquipKind.Review => "keep for the review",
+        _ => "leave",
+    };
+
+    private static WearPick JudgeOld(GearCandidate candidate, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms)
+    {
         var pick = JudgeOne(candidate, worn, context, terms);
 
         // the owner's armour rule (docs/autopilot-rules.md, "Gear and supplies"): her robe comes off only for a whole set (Quartermaster.ArmourSetRule), never for one piece that would leave a part it covers bare; the
@@ -370,6 +399,11 @@ public static class WearScore
             var atMargin = at.Displaced.Count == 0 ? 0 : terms.Weights.SwapMargin;
             return Pick(SelfEquipKind.Review, lead + string.Create(CultureInfo.InvariantCulture, $"its spells would stay off ({spellsOff}); with Arcane Lore {difficulty} (its ItemDifficulty) the wear pick would {(at.Kind == SelfEquipKind.Wear ? "wear" : "replace with")} it, gain {at.Gain:0.###}% of the hour over the margin {atMargin:0.##}: kept for the review at the next visit while the experience spend raises Arcane Lore"))
                 with { LoreNeed = difficulty, LoreKind = at.Kind, LoreGain = at.Gain, LoreMargin = atMargin };
+        }
+
+        if (context.Outfit is { Mode: Quartermaster.GearJudgeMode.On } outfit)
+        {
+            return JudgeOneByOutfit(worn, after, displaced, context, terms, outfit, parts, Pick, LoreReview);
         }
 
         // M6 16 E5e2 (the owner's standing rule, asked of the pieces themselves): a worn piece that casts a great cantrip useful to her is never taken off for a piece that casts none. The terms below score her core cantrips
@@ -508,20 +542,100 @@ public static class WearScore
             return Verdict(false, string.Create(c, $"it would leave her body unarmoured where it covers 0x{bare:X} now"));
         }
 
-        var (great, greatWhy) = GreatCompare(worn, after, context);
-        if (great != 0)
+        if (context.Outfit is { Mode: Quartermaster.GearJudgeMode.On } outfit)
         {
-            return Verdict(great > 0, $"great cantrips first ({GreatPriorityText}): {greatWhy}");
+            return JudgeSetByOutfit(worn, after, displaced, context, terms, outfit, parts);
         }
 
-        var cantripGain = cantripTotal;
-        if (Math.Abs(cantripGain) > Eps)
+        var verdict = Old();
+        if (context.Outfit is { Mode: Quartermaster.GearJudgeMode.Report } report)
         {
-            return Verdict(cantripGain > 0, string.Create(c, $"cantrips first: it {(cantripGain > 0 ? "raises" : "would lower")} her core cantrips by {Math.Abs(cantripGain):0.###}% of the hour"));
+            var would = JudgeSetByOutfit(worn, after, displaced, context, terms, report, parts);
+            return verdict with { Why = verdict.Why + string.Create(c, $"; outfit score (report): would {(would.Better ? "put it on" : "leave it")}: {would.Why}") };
         }
 
+        return context.OutfitAbsent is { } absent ? verdict with { Why = verdict.Why + "; " + absent } : verdict;
+
+        ArmourSetPick Old()
+        {
+            var (great, greatWhy) = GreatCompare(worn, after, context);
+            if (great != 0)
+            {
+                return Verdict(great > 0, $"great cantrips first ({GreatPriorityText}): {greatWhy}");
+            }
+
+            var cantripGain = cantripTotal;
+            if (Math.Abs(cantripGain) > Eps)
+            {
+                return Verdict(cantripGain > 0, string.Create(c, $"cantrips first: it {(cantripGain > 0 ? "raises" : "would lower")} her core cantrips by {Math.Abs(cantripGain):0.###}% of the hour"));
+            }
+
+            var margin = terms.Weights.SwapMargin;
+            return gain > margin + Eps ? Verdict(true, string.Create(c, $"beats what it displaces by more than the swap margin {margin:0.##}")) : Verdict(false, string.Create(c, $"no gain over the margin {margin:0.##}"));
+        }
+    }
+
+    /// <summary>
+    /// The set judge by the outfit score (docs/rating.md, "An outfit's score"): the exact score with the set on over the score now (the reference pack's fast score where the exact one may not run), the floor first, against the swap
+    /// margin. No family order and no cantrips first; the refusals before it stand.
+    /// </summary>
+    private static ArmourSetPick JudgeSetByOutfit(IReadOnlyList<WornPiece> worn, List<WornPiece> after, List<WornPiece> displaced, GearContext context, WearTerms terms, Quartermaster.OutfitTerms outfit, List<GearScorePart> parts)
+    {
+        var (gain, part) = OutfitGain(worn, after, context, outfit, exact: true);
+        var burden = parts.FirstOrDefault(p => p.Name == "burden");
         var margin = terms.Weights.SwapMargin;
-        return gain > margin + Eps ? Verdict(true, string.Create(c, $"beats what it displaces by more than the swap margin {margin:0.##}")) : Verdict(false, string.Create(c, $"no gain over the margin {margin:0.##}"));
+        var better = gain > margin + Eps;
+        var why = string.Create(CultureInfo.InvariantCulture, $"outfit score: {(better ? "beats" : "does not beat")} what it displaces by more than the swap margin {margin:0.##}: gain {gain:0.###}% of the hour = {part}, {burden} against {(displaced.Count == 0 ? "nothing worn" : string.Join(" + ", displaced.Select(d => $"'{d.Name}' 0x{d.Guid:X8}")))}");
+        return new ArmourSetPick(better, gain, displaced, why);
+    }
+
+    /// <summary>
+    /// The single-piece judge by the outfit score (docs/rating.md, "An outfit's score"): the fast score on the ground's reference pack with the piece on over the score now, the floor first. In a free slot it wears on any gain; a swap
+    /// that gains over the margin is no swap here: a review, which the gear keep decides when it has judged the piece, else the next visit's review (<c>ResupplyRun.KeepDecides</c>). No great guard, family order or cantrips
+    /// first; the refusals and the lore review before it stand.
+    /// </summary>
+    private static WearPick JudgeOneByOutfit(IReadOnlyList<WornPiece> worn, List<WornPiece> after, List<WornPiece> displaced, GearContext context, WearTerms terms, Quartermaster.OutfitTerms outfit, List<GearScorePart> parts, Func<SelfEquipKind, string, WearPick> pick, Func<string, WearPick?> loreReview)
+    {
+        var (gain, part) = OutfitGain(worn, after, context, outfit, exact: false);
+        IReadOnlyList<GearScorePart> outfitParts = [part, parts.FirstOrDefault(p => p.Name == "burden")];
+        WearPick Pick(SelfEquipKind kind, string why) => pick(kind, string.Create(CultureInfo.InvariantCulture, $"outfit score: {why}, gain {gain:0.###}% of the hour = {part}")) with { Gain = gain, Parts = outfitParts };
+        var margin = terms.Weights.SwapMargin;
+        if (displaced.Count == 0 && gain > Eps)
+        {
+            return Pick(SelfEquipKind.Wear, "an upgrade in a free slot");
+        }
+
+        if (displaced.Count > 0 && gain > margin + Eps)
+        {
+            return Pick(SelfEquipKind.Review, string.Create(CultureInfo.InvariantCulture, $"beats what it displaces by more than the swap margin {margin:0.##}: no swap piece by piece; the gear keep decides it when it has judged it, else the next visit's review"));
+        }
+
+        if (loreReview(string.Empty) is { } review)
+        {
+            return review with { Why = "outfit score: " + review.Why };
+        }
+
+        return Pick(SelfEquipKind.None, string.Create(CultureInfo.InvariantCulture, $"no gain over the margin {(displaced.Count == 0 ? 0 : margin):0.##}"));
+    }
+
+    /// <summary>
+    /// The outfit score of <paramref name="after"/> against <paramref name="before"/> (<see cref="Quartermaster.OutfitScore.Gain"/>), each on her sheet in that outfit with her Arcane Lore as the context reads it: the exact score when
+    /// asked and given, else the fast one. The part's note carries both rates and both survive flags.
+    /// </summary>
+    private static (double Gain, GearScorePart Part) OutfitGain(IReadOnlyList<WornPiece> before, IReadOnlyList<WornPiece> after, GearContext context, Quartermaster.OutfitTerms outfit, bool exact)
+    {
+        var lore = context.Skills.Current(MageTemplate.ArcaneLore);
+        var score = exact && outfit.Exact is { } e ? e : outfit.Fast;
+        var how = exact && outfit.Exact is not null ? "exact" : exact ? "fast (" + Quartermaster.OutfitTerms.ExactOffTodo + ")" : "fast";
+        if (exact && outfit.Exact is null)
+        {
+            context.Notes.Once("outfit-exact-off-thread", "gear: wear pick: " + Quartermaster.OutfitTerms.ExactOffTodo);
+        }
+
+        var v0 = score(outfit.SheetOf(before, lore));
+        var v1 = score(outfit.SheetOf(after, lore));
+        var gain = Quartermaster.OutfitScore.Gain(v0, v1);
+        return (gain, new GearScorePart("outfit", gain, string.Create(CultureInfo.InvariantCulture, $"{how} on {outfit.Ground}: worn {v0}, with it {v1}; {v1.Why}")));
     }
 
     /// <summary>
@@ -837,19 +951,12 @@ public static class WearScore
         var tops = new Dictionary<(uint, uint), CantripRow>();
         foreach (var piece in set)
         {
-            if (piece.Appraisal is not { IsNotFound: false } a || (piece.Guid != asIf && litBy?.Invoke(piece.Guid) != true && SpellsOff(a, skills) is not null))
+            if (!SpellsCount(piece, skills, asIf, litBy))
             {
                 continue;
             }
 
-            // M6 14 capacity: the held caster's cantrips are in both sets alike (the caster pick moves it, never this pick), so they add nothing here, but ACE keeps only the top layer of a family across every worn and wielded piece
-            // (GetEnchantments_TopLayer, EnchantmentManager.cs:123-129 @95ef426d): a wielded sceptre's Major Strength leaves a pair of Major Strength shoes nothing to add
-            if ((piece.ItemType & SelfEquipJudge.CasterType) != 0 && (piece.Location & SelfEquipJudge.Held) == 0)
-            {
-                continue;
-            }
-
-            foreach (var id in a.Spells)
+            foreach (var id in piece.Appraisal!.Spells)
             {
                 if (CantripRows.Of(id) is { } row && (!tops.TryGetValue((row.Mod.Type, row.Mod.Key), out var held) || held.Mod.Value < row.Mod.Value))
                 {
@@ -859,6 +966,26 @@ public static class WearScore
         }
 
         return tops;
+    }
+
+    /// <summary>
+    /// True when the spells of <paramref name="piece"/> count on her: it is appraised, and it is <paramref name="asIf"/>, lit on her now (<paramref name="litBy"/>) or one ACE would light (<see cref="SpellsOff"/> is null). A caster counts
+    /// only in her hands: the held caster's cantrips are in every set alike, but ACE keeps only the top layer of a family across every worn and wielded piece (GetEnchantments_TopLayer, EnchantmentManager.cs:123-129 @95ef426d), so a
+    /// wielded sceptre's Major Strength leaves a pair of Major Strength shoes nothing to add.
+    /// </summary>
+    /// <param name="piece">The piece.</param>
+    /// <param name="skills">Her numbers, for the activation requirements.</param>
+    /// <param name="asIf">A piece counted as lit whatever its requirements, or 0.</param>
+    /// <param name="litBy">True for a piece whose spells are on her now, or null.</param>
+    internal static bool SpellsCount(WornPiece piece, IGearSkills skills, uint asIf, Func<uint, bool>? litBy)
+    {
+        ArgumentNullException.ThrowIfNull(piece);
+        if (piece.Appraisal is not { IsNotFound: false } a || (piece.Guid != asIf && litBy?.Invoke(piece.Guid) != true && SpellsOff(a, skills) is not null))
+        {
+            return false;
+        }
+
+        return (piece.ItemType & SelfEquipJudge.CasterType) == 0 || (piece.Location & SelfEquipJudge.Held) != 0;
     }
 
     private static double Value(Dictionary<(uint, uint), CantripRow> tops, uint type, uint key) =>

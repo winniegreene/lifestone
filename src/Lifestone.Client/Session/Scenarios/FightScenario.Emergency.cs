@@ -166,7 +166,7 @@ public sealed partial class FightScenario
                 _log.Warn(LogCategory, "emergency: no Drain Health Other level and no Heal Self is offered (not in the spellbook, not paid for by the pack's scarabs and tapers, or no transfer row); the drain rule decides instead (TODO(f16-drain-one-supplies))");
             }
 
-            return false;
+            return EmergencyIdle(session, clock, mana, "no drain and no heal is offered");
         }
 
         var initPlusRanks = lifeSkill.Init + lifeSkill.Ranks;
@@ -276,7 +276,7 @@ public sealed partial class FightScenario
                 WayOutNoHeal(mana); // M6 7 BE: it could pay a drain, but not with the recall still paid: she leaves
             }
 
-            return false; // nothing is paid for: the mana order (the dance) brings it back
+            return spared == 0 && EmergencyIdle(session, clock, mana, count == 0 && best == 0 && _emergencyUndrainable > 0 ? "no creature in reach takes a drain and Heal Self is not paid for" : "no drain and no Heal Self is paid for at this mana"); // the mana order pays for the heal, or the fight goes on (FightScenario.ManaUnderFire.cs)
         }
 
         if (WayOutRefusesHeal(session, clock, mana, (uint)Math.Ceiling(choice == HealPick.HealSelf ? self.Mana : _healCandidates[choice].Mana), read.NextHitKills(health)))
@@ -508,7 +508,7 @@ public sealed partial class FightScenario
         }
 
         if (e.Line.ChatType == FightTally.MagicChatType && FightTally.Classify(text, out var amount, out _) == MagicLineKind.DamageDealt && DealtTarget(text) is { Length: > 0 } victim && _view is { } view
-            && view.State.Self.Position is { } at && view.State.Objects.NearestLivingCreatureNamed(victim, at, view.State.Self.Guid, out var guid, view.Live))
+            && DealtGuid(view, victim, text) is var guid and not 0)
         {
             AddDealt(guid, (int)amount); // the bolts' and the rings' hits reduce the creature's live health (M5 7 F20)
             NoteInFlightHit(guid, text); // M5 7 D124 (S1b): a hit landed is no longer in flight

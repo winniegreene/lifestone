@@ -215,8 +215,13 @@ public sealed partial class ResupplyStationTests
                 Dungeon = Ground,
             };
             facts?.Invoke(context.Facts);
-            return (ResupplyRun)new ResupplyStation(options).Start(context);
+            return Start(new ResupplyStation(options), context);
         }
+
+        /// <summary>A station the catalog made (<see cref="JourneyStations.Create(JourneyPlan, IReadOnlyList{string}, DatSet?)"/>), started over this home as <see cref="Start(ResupplyOptions?, IReadOnlyDictionary{uint, SpellInfo}?, Action{JourneyFacts}?, string)"/> starts its own.</summary>
+        public ResupplyRun Start(IStation station, string character = "BSD Mage") => Start(station, new JourneyContext { Character = character, Account = "test", Log = Vendor.H.Log, Travel = Travel, Spells = new Dictionary<uint, SpellInfo>(), Dungeon = Ground });
+
+        private static ResupplyRun Start(IStation station, JourneyContext context) => (ResupplyRun)station.Start(context);
 
         public ScenarioStatus Run(ResupplyRun run, int frames = 400) => Stations.Run(run, frames, pump: Shops.Pump);
 

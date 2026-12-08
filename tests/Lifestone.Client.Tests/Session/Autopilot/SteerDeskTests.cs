@@ -5,6 +5,7 @@ using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Commands;
 using Lifestone.Client.Session.Autopilot.Steer;
+using Lifestone.Client.Session.Bus;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Net.Diagnostics;
@@ -418,12 +419,14 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
         /// <param name="doll">The host's off-screen figure for <c>doll_render</c>; null: none.</param>
         /// <param name="dollUi">The game's paper doll and examination window the desk reads; null: none.</param>
         /// <param name="settings">Her settings file while she plays, as the play host hands it in the options; null: none read.</param>
-        public DeskRig(ITestOutputHelper output, Action<string>? press = null, string? overlayText = null, Action? withdraw = null, bool observeOnly = false, ISteerCamera? camera = null, bool orders = false, long boot = 0, bool deskRunner = true, IReadOnlyList<Quest>? trophies = null, Action<AutopilotRig.ApWorld>? setUp = null, FakeDisk? disk = null, DateTimeOffset? start = null, CommandRunner? runner = null, DeskHandover? handover = null, IReadOnlySet<string>? keep = null, OrderBookBinding? book = null, Func<ITestOutputHelper, AutopilotMoveOnLoopTests.Climb>? host = null, StatsRecord? stats = null, ISteerDoll? doll = null, ISteerDollUi? dollUi = null, AutopilotSettingsLive? settings = null)
+        /// <param name="townSale">The den dial's town stop's sale (<c>--autopilot-town-sale</c>); null: the option's default.</param>
+        public DeskRig(ITestOutputHelper output, Action<string>? press = null, string? overlayText = null, Action? withdraw = null, bool observeOnly = false, ISteerCamera? camera = null, bool orders = false, long boot = 0, bool deskRunner = true, IReadOnlyList<Quest>? trophies = null, Action<AutopilotRig.ApWorld>? setUp = null, FakeDisk? disk = null, DateTimeOffset? start = null, CommandRunner? runner = null, DeskHandover? handover = null, IReadOnlySet<string>? keep = null, OrderBookBinding? book = null, Func<ITestOutputHelper, AutopilotMoveOnLoopTests.Climb>? host = null, StatsRecord? stats = null, ISteerDoll? doll = null, ISteerDollUi? dollUi = null, AutopilotSettingsLive? settings = null, Lifestone.Client.Session.Scenarios.Journey.TownSaleMode? townSale = null)
         {
             Climb = host?.Invoke(output);
             World = Climb?.World ?? new AutopilotRig.ApWorld(AutopilotRig.Den, output);
             setUp?.Invoke(World);
             var options = new AutopilotOptions { SettingsLive = settings };
+            options = townSale is { } sale ? options with { TownSale = sale } : options;
             Logic = Climb?.Logic ?? new AutopilotHostLogic(
                 carry =>
                 {
@@ -807,6 +810,35 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
         var first = root.GetProperty("samples")[0];
         Assert.Equal(startXp, first.GetProperty("xp").GetInt64());
         Assert.Equal("off", first.GetProperty("mode").GetString());
+    }
+
+    [Fact]
+    public void The_dials_rates_are_the_recent_sheets_and_null_under_a_minute()
+    {
+        var rig = new DeskRig(output);
+        var q = rig.View.State.Self.Qualities;
+        var history = rig.Logic.History;
+        rig.Turn();
+        Assert.Null(history.Rates()); // one sample
+        for (var i = 0; i < 12; i++)
+        {
+            rig.Advance(SteerHistory.SampleSeconds);
+            q.Int64s[PlayerQualities.TotalExperienceProperty] = q.TotalExperience + 1_000; // 1,000 xp every 10 s: 360,000 an hour
+            ((EventBus)rig.View.Events).Publish(new PlayerKilledSomething("You killed the Drudge Skulker!")); // a kill notice every 10 s, with no fight ended: 360 an hour
+            rig.Turn();
+            if (i == 3)
+            {
+                Assert.Null(history.Rates()); // 40 s covered, under MinRateSeconds
+            }
+        }
+
+        var rates = Assert.NotNull(history.Rates());
+        Assert.Equal((360_000.0, 360.0), (Math.Round(rates.XpPerHour, 6), Math.Round(rates.KillsPerHour, 6)));
+        rig.Drop("r", "sheet", "\"section\":\"recent\"");
+        rig.Turn();
+        using var sheet = JsonDocument.Parse(rig.Disk.Files["sheets/recent.json"]);
+        Assert.Equal(Math.Round(rates.XpPerHour, 1), sheet.RootElement.GetProperty("change").GetProperty("xp_per_hour").GetDouble());
+        Assert.Equal(Math.Round(rates.KillsPerHour, 1), sheet.RootElement.GetProperty("change").GetProperty("kills_per_hour").GetDouble());
     }
 
     [Fact]

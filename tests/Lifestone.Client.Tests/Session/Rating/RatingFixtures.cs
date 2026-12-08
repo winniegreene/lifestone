@@ -72,6 +72,42 @@ internal static class RatingFixtures
         Resistance = [.. Enumerable.Repeat(0.35, RatingElements.Count)],
     };
 
+    /// <summary>
+    /// Dora as the climber's build grown to level 100 under her own buffs, as <c>pwsh -File tools\fight-sim.ps1 sheet --her Dora --build cache\dungeon-fit\builds\qwinnie.json --build-level 100 --sheet-file &lt;file&gt;</c> wrote
+    /// her on 2026-12-06 and the rating read the file (<c>RatingSheetFileRunTests</c>): Melee Defense 78 (x1.17 with her caster), Missile Defense 65, Magic Defense 132, health 284, base Strength 78 and Endurance 239,
+    /// every protection 0.35, body armour 225, and her armour levels in the four tables of <see cref="HerSheet.ArmourLevels"/>. Her Pathwarden pieces bare are fight-sim's "x armour 0.625".
+    /// </summary>
+    public static HerSheet DoraLevel100()
+    {
+        // per damage type, in RatingElements' order, the level on her head, lower legs and feet; on her chest, abdomen, arms and upper legs; on her hands
+        (double Head, double Body, double Hand)[][] tables =
+        [
+            [(765, 1205, 905), (765, 1205, 905), (765, 1205, 905), (738, 1156, 905), (738, 1156, 905), (711, 1107, 905), (738, 1156, 905)], // as she stands
+            [(265, 265, 381), (265, 265, 345), (275, 275, 345), (235, 235, 273), (235, 235, 273), (230, 230, 297), (235, 235, 273)], // no Impenetrability and no bane
+            [(540, 980, 680), (540, 980, 680), (540, 980, 680), (513, 931, 680), (513, 931, 680), (486, 882, 680), (513, 931, 680)], // no body armour
+            [(40, 40, 156), (40, 40, 120), (50, 50, 120), (10, 10, 48), (10, 10, 48), (5, 5, 72), (10, 10, 48)], // neither
+        ];
+
+        // head, chest, abdomen, upper arm, lower arm, hand, upper leg, lower leg, foot: the order of ArmorReport.HitShares
+        static double[] Parts((double Head, double Body, double Hand) t) => [t.Head, t.Body, t.Body, t.Body, t.Body, t.Hand, t.Body, t.Head, t.Head];
+        Assert.Equal(["head", "chest", "abdomen", "upper arm", "lower arm", "hand", "upper leg", "lower leg", "foot"], ArmorReport.HitShares.Select(p => p.Part));
+        var levels = tables.SelectMany(table => table.SelectMany(Parts)).ToImmutableArray();
+        return new HerSheet
+        {
+            Name = "Dora level 100 fixture",
+            Level = 100,
+            Defence = new DefenceRead(78, 65, 132),
+            MeleeDefenceMod = 1.17,
+            HealthMax = 284,
+            StrengthBase = 78,
+            EnduranceBase = 239,
+            Armour = [.. levels.Take(RatingElements.Count * ArmorReport.HitShares.Count).Select(ArmorReport.FactorOf)],
+            ArmourLevels = levels,
+            BodyArmour = 225,
+            Resistance = [.. Enumerable.Repeat(0.35, RatingElements.Count)],
+        };
+    }
+
     /// <summary>A synthetic sheet: no number of it is a game fact. One bolt of each of two elements, a vulnerability of the first, a heal.</summary>
     public static HerSheet Synthetic(double critChance = 0.05) => new()
     {

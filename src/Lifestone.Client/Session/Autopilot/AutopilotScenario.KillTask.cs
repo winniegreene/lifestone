@@ -292,7 +292,6 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        _questTripTried = false;
         _ladderCycle = -1;
         _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: check after the errand: ok={(ok ? "yes" : "no")} done={(done ? "yes" : "no")} xp={Token(fields, "xp") ?? "?"} reward_line={Token(fields, "reward_line") ?? "?"} timer={Token(fields, "timer") ?? "?"}{(why is null ? string.Empty : " why=" + JourneyVerdict.Token(why))}");
         switch (task.Phase)

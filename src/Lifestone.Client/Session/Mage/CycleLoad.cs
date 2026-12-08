@@ -696,9 +696,17 @@ public sealed class CycleLoad
             CultureInfo.InvariantCulture,
             $"hour load {Settings}: line {line}% (base {basePercent}%, start {StartPercent:0.#}% = {StartBurden} of {StartCapacity}, top {TopPercent}%, {Elapsed(clock) / 60:0.#} of {(RampEndClock - StartClock) / 60:0.#} min of the ramp; {ComfortRule.Word(InForce)}{(Latched ? " (latched)" : string.Empty)}: {InForceWhy})");
 
-    /// <summary>True when the hour's trip is due: the rising line was in force, it still is, and the settings' minutes are fought since the cycle's first fight frame.</summary>
+    /// <summary>True when the hour's trip is due (<see cref="HourLeft"/> is 0): the rising line was in force, it still is, and the settings' minutes are fought since the cycle's first fight frame.</summary>
     /// <param name="clock">The session clock.</param>
-    public bool HourDue(double clock) => Begun && Settings.On && !HourCalled && Rose && InForce == ComfortKind.Comfortable && Elapsed(clock) >= Settings.Minutes * 60;
+    public bool HourDue(double clock) => HourLeft(clock) is { } left && left <= 0;
+
+    /// <summary>
+    /// The seconds of the settings' minutes still to fight before the hour's trip is due, 0 once due; null while the hour's trip cannot come this cycle: no cycle begun, the settings off, the trip already called, or the rising line
+    /// not in force (never comfortable, or no longer).
+    /// </summary>
+    /// <param name="clock">The session clock.</param>
+    public double? HourLeft(double clock) =>
+        Begun && Settings.On && !HourCalled && Rose && InForce == ComfortKind.Comfortable ? Math.Max(0, (Settings.Minutes * 60) - Elapsed(clock)) : null;
 
     /// <summary>Notes that the hour's trip was called.</summary>
     public void NoteHourCalled() => HourCalled = true;

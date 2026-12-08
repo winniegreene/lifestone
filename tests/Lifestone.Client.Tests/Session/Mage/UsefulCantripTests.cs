@@ -48,7 +48,7 @@ public sealed class UsefulCantripTests
     public void The_extract_reads_what_each_cantrip_raises_by_spell_id_and_every_great_row_names_its_target()
     {
         Assert.Equal(310, AceCantripStatMods.ById.Count); // the SELECT's 310 rows
-        Assert.Equal(new CantripStatMod(2574, "Major Focus", 0x9001, 5), AceCantripStatMods.Of(MajorFocus)); // attribute 5, Focus
+        Assert.Equal(new CantripStatMod(2574, "Major Focus", 0x9001, 5, 15), AceCantripStatMods.Of(MajorFocus)); // attribute 5, Focus, +15
         Assert.Equal((0x9010u, 34u), (AceCantripStatMods.Of(MajorWar)!.Value.Type, AceCantripStatMods.Of(MajorWar)!.Value.Key)); // skill 34, War Magic
         Assert.Null(AceCantripStatMods.Of(Mystery));
 
@@ -74,7 +74,7 @@ public sealed class UsefulCantripTests
         Assert.Equal((CantripUse.Trained, "Major Arcane Prowess raises Arcane Lore (trained)"), (Judge(Qwinnie, MajorArcane).Use, Judge(Qwinnie, MajorArcane).Why));
         Assert.Equal(CantripUse.Trained, Judge(Qwinnie, MajorSprint).Use); // Run, trained at creation
         Assert.Equal(CantripUse.NotUseful, Judge(Qwinnie, MajorFealty).Use); // Loyalty, trained at creation, is never kept (CantripJudge.NeverKept)
-        var salvaging = new CantripJudge(_ => 3u, statOf: id => new CantripStatMod(id, "Major Salvaging", 0x9010, MageTemplate.Salvaging)); // a skill row of Salvaging, held specialised
+        var salvaging = new CantripJudge(_ => 3u, statOf: id => new CantripStatMod(id, "Major Salvaging", 0x9010, MageTemplate.Salvaging, 15)); // a skill row of Salvaging, held specialised
         Assert.Equal(CantripUse.NotUseful, salvaging.Judge(9_001, "Major Salvaging").Use);
     }
 
@@ -127,7 +127,7 @@ public sealed class UsefulCantripTests
     {
         var mystery = Judge(Qwinnie, Mystery); // a great name with no row in the extract
         var undescribed = Judge(CantripJudge.Stateless, MajorHeavy); // a skill outside the plan before her skills are described
-        var noStat = new CantripJudge(_ => 2u, statOf: id => new CantripStatMod(id, "Major Focus", 0x9000, 0)).Judge(MajorFocus, "Major Focus"); // a row that names no stat
+        var noStat = new CantripJudge(_ => 2u, statOf: id => new CantripStatMod(id, "Major Focus", 0x9000, 0, 15)).Judge(MajorFocus, "Major Focus"); // a row that names no stat
 
         Assert.Equal(CantripUse.Unread, mystery.Use);
         Assert.Contains("has no row in the spell table's extract (ace-world-cantrip-stat-mods.json)", mystery.Why, StringComparison.Ordinal);

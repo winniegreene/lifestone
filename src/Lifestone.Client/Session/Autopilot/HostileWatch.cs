@@ -76,7 +76,8 @@ public sealed class HostileWatch : IDisposable
 
     /// <summary>
     /// True when a hostile is in reach at <paramref name="now"/>: an attack that landed on her within <see cref="AttackQuietSeconds"/>, or a living target creature of the ground within <see cref="ReachMetres"/> where the
-    /// session draws it. <paramref name="what"/> names it (allocates only then). M6 16 Q2 (docs/automation-engine.md E2, <c>TODO(engine-threat-flip)</c>): the session's threat board answers, asked the watch's own question
+    /// session draws it. <paramref name="what"/> names it (allocates only then). This asks "is she clear?", a safe point's question (no loot under fire, a drop, a fight not stopped for a buff margin); it is not the lull
+    /// (<see cref="Lull"/>), which a creature that only stands near does not break. M6 16 Q2 (docs/automation-engine.md E2, <c>TODO(engine-threat-flip)</c>): the session's threat board answers, asked the watch's own question
     /// (<see cref="ThreatQuery.InReach"/>: this watch's reach, its quiet, a hit as what counts, the ground's targets); the one change: a hit the board heard before this watch was built (a rung move rebuilds the scenario and its
     /// watch) is known for its quiet, where the watch's own hearing began empty. The watch keeps its own hearing for its other reads (<see cref="LastAttackAt"/>, <see cref="Read"/>, <see cref="HeardWithin"/>, ...).
     /// </summary>
@@ -100,23 +101,19 @@ public sealed class HostileWatch : IDisposable
     }
 
     /// <summary>
-    /// True when a hit landed on her within <see cref="AttackQuietSeconds"/> of <paramref name="now"/> (the board's own hearing, the window <see cref="InReach"/> uses): an attacker on her. A creature that only stands within the
-    /// reach does not count (docs/autopilot-rules.md, "A lull means no hits").
+    /// The outer loop's one lull read (docs/autopilot-rules.md, "A lull means no hits"): quiet when no damage notice from any creature landed within <see cref="AttackQuietSeconds"/> of <paramref name="now"/>, whatever list the
+    /// creature is on. A creature that only stands near does not break it. The threat board answers (<see cref="ThreatBoard.Lull"/>), so a hit heard before this watch was built counts. Every read of "is it quiet, may she
+    /// leave for the trip, may the keeper's pass run" asks this. Allocation-free; <see cref="LastHit"/> words the last hit for the line.
     /// </summary>
     /// <param name="now">The session clock.</param>
-    /// <param name="what">The attacker and how long ago.</param>
-    public bool AttackedWithin(double now, out string what)
-    {
-        var at = _board.LastHitAt;
-        if (now - at < AttackQuietSeconds)
-        {
-            what = string.Create(CultureInfo.InvariantCulture, $"{_board.LastHitBy} attacked {now - at:0.#} s ago");
-            return true;
-        }
+    public ThreatLull Lull(double now) => _board.Lull(now, AttackQuietSeconds);
 
-        what = string.Empty;
-        return false;
-    }
+    /// <summary>The last hit heard, as every lull line names it: "Tusker Guard hit her 2.2 s ago", or "no hit heard on her".</summary>
+    /// <param name="lull">The read.</param>
+    /// <param name="now">The session clock it was read at.</param>
+    public static string LastHit(in ThreatLull lull, double now) =>
+        double.IsNegativeInfinity(lull.LastAt) ? "no hit heard on her"
+        : string.Create(CultureInfo.InvariantCulture, $"{(lull.LastBy.Length > 0 ? lull.LastBy : "an unnamed attacker")} hit her {now - lull.LastAt:0.#} s ago");
 
     /// <summary>The nearest living target creature of the ground within <see cref="ReachMetres"/> of the mage, if any.</summary>
     /// <param name="guid">Its guid.</param>

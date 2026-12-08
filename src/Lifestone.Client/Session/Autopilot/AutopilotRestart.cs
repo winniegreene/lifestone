@@ -131,7 +131,15 @@ public static class BindProofRule
 /// The ended run's own counts that the next run goes on from (<see cref="RunRecordCarry"/>), or null: the minutes used and the run-speed rule's walking record. A stop writes a finished checkpoint, which the next run does not
 /// resume, so without these each rung change began them at 0 (live sprint 18, 2026-11-23 19:17:30 UTC: <c>rung-moved:armory</c>, then <c>her record holds 0 s of closed cycles</c>).
 /// </param>
-public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string Stop, double EndedAt, BindProof? Bind = null, int? PassBook = null, double PassEndedAt = double.NaN, string? Kit = null, IReadOnlyList<GateStanding>? GateStands = null, bool StartQuestAsked = false, IReadOnlyList<SetAsideCarry>? SetAside = null, RunRecordCarry? Record = null)
+/// <param name="ErrandWalks">
+/// Each errand's failed walks the ended run (and the chain before it) counted, or null: none. The bound (<see cref="AutopilotScenario.LadderErrandWalkTries"/>) counts over the chain, so an errand whose walk always fails is set aside
+/// though each rung change starts a new run.
+/// </param>
+/// <param name="TownSaleAsked">
+/// True when the ended run's stay at home already asked the town stop's sale or made a logistics trip's sale (<c>--autopilot-town-sale</c>): the next run, started where she stands, does not ask it again in the same stay.
+/// Dora, 2026-12-07 21:11:25 UTC: the start's trip sold 83 items, the move-on's restart followed in town and its first stop at home would have walked her 96 m to sell 1 item.
+/// </param>
+public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string Stop, double EndedAt, BindProof? Bind = null, int? PassBook = null, double PassEndedAt = double.NaN, string? Kit = null, IReadOnlyList<GateStanding>? GateStands = null, bool StartQuestAsked = false, IReadOnlyList<SetAsideCarry>? SetAside = null, RunRecordCarry? Record = null, IReadOnlyList<ErrandWalkCarry>? ErrandWalks = null, bool TownSaleAsked = false)
 {
     /// <summary>What stands in a learned line's place for the dial's read of the named rung's gate (<see cref="RungAsk.StandsByAnother"/>): the ended run's read of a line at <paramref name="level"/> or over, or null.</summary>
     /// <param name="line">The gate's line.</param>
@@ -157,7 +165,7 @@ public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string
     /// <summary>The hand-over in one log phrase at <paramref name="now"/>.</summary>
     /// <param name="now">The session clock.</param>
     public string Line(double now) => string.Create(CultureInfo.InvariantCulture,
-        $"from the run on {Ground} that ended {Math.Max(0, now - EndedAt):0.#} s ago (stop={Stop}, character 0x{CharacterGuid:X8}): bind={(Bind is null ? "none" : Bind.Text)}; buffs={(PassBook is { } book && double.IsFinite(PassEndedAt) ? $"a whole pass ended {Math.Max(0, now - PassEndedAt):0.#} s ago on a book of {book} spells" : "no whole pass")}; kit={Kit ?? "no audit finished"}; start_quest={(StartQuestAsked ? "asked" : "not asked")}; set_aside={(SetAside is { Count: > 0 } aside ? string.Join(",", aside.Select(a => string.Create(CultureInfo.InvariantCulture, $"{a.Key}({a.SecondsLeft:0}s)"))) : "none")}; gate={(GateStands is { Count: > 0 } stands ? $"{stands.Count} line(s) of the named rung's gate stand by another's spell ({string.Join(", ", stands.Select(s => s.Line))})" : "no line stands by another's spell")}");
+        $"from the run on {Ground} that ended {Math.Max(0, now - EndedAt):0.#} s ago (stop={Stop}, character 0x{CharacterGuid:X8}): bind={(Bind is null ? "none" : Bind.Text)}; buffs={(PassBook is { } book && double.IsFinite(PassEndedAt) ? $"a whole pass ended {Math.Max(0, now - PassEndedAt):0.#} s ago on a book of {book} spells" : "no whole pass")}; kit={Kit ?? "no audit finished"}; start_quest={(StartQuestAsked ? "asked" : "not asked")}; town_sale={(TownSaleAsked ? "asked this stay" : "not asked")}; set_aside={(SetAside is { Count: > 0 } aside ? string.Join(",", aside.Select(a => string.Create(CultureInfo.InvariantCulture, $"{a.Key}({a.SecondsLeft:0}s)"))) : "none")}; errand_walks={(ErrandWalks is { Count: > 0 } walks ? string.Join(",", walks.Select(w => string.Create(CultureInfo.InvariantCulture, $"{w.Key}({w.Fails})"))) : "none")}; gate={(GateStands is { Count: > 0 } stands ? $"{stands.Count} line(s) of the named rung's gate stand by another's spell ({string.Join(", ", stands.Select(s => s.Line))})" : "no line stands by another's spell")}");
 }
 
 /// <summary>
@@ -168,6 +176,12 @@ public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string
 /// <param name="WalkRatedSeconds">The same, each second times the run rate she walked it at.</param>
 /// <param name="WalkWindowSeconds">The seconds that walking was measured in, the open cycle's among them (<see cref="RunSpend.MeasuredWalk"/>'s window).</param>
 public sealed record RunRecordCarry(double SecondsUsed, double WalkSeconds, double WalkRatedSeconds, double WalkWindowSeconds);
+
+/// <summary>One errand's failed walks, carried by the move-on's hand-over and a re-seat (<see cref="AutopilotHandOver.ErrandWalks"/>, <see cref="AutopilotSeatCarry.ErrandWalks"/>).</summary>
+/// <param name="Key">The errand's quest key.</param>
+/// <param name="Fails">The walks failed since its set-aside was last handed back or it was last done.</param>
+/// <param name="Stop">The stop name of the last failed walk (<c>failed:quest:&lt;key&gt;:go:...</c>).</param>
+public sealed record ErrandWalkCarry(string Key, int Fails, string Stop);
 
 /// <summary>M6 item 14: one line of a rung's gate the ended run read met by another's standing spell (<see cref="AutopilotHandOver.GateStands"/>).</summary>
 /// <param name="Line">The gate's line.</param>

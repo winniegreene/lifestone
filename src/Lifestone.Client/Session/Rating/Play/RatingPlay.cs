@@ -81,18 +81,13 @@ public sealed class RatingPlay
     public const string PickFileName = "rating-pick.json";
 
     private readonly RatingPlayMode _mode;
-    private readonly DatSet _dats;
-    private readonly IRatingStore? _desk;
-    private readonly string _account;
+    private readonly RatingDesk _rating;
+    private readonly IRatingStore? _steer;
     private readonly ILogSink _log;
     private readonly Func<string, Action, Task> _run;
-    private readonly Func<string, Action, Task> _load;
-    private readonly Func<bool> _busy;
     private readonly TimeProvider _clock;
     private readonly Func<IReadOnlyList<HuntingGround>> _grounds;
-    private readonly RatedGroundMaps _maps;
     private readonly IReadOnlySet<string> _embedded;
-    private volatile RatingTables? _tables;
     private Task? _job;
     private Pass? _pass;
     private int _ratedCycle;
@@ -104,7 +99,7 @@ public sealed class RatingPlay
     public GroundPick? Last { get; private set; }
 
     /// <summary>How many maps this run built from the dats, and their summed time.</summary>
-    public (int Maps, double Milliseconds) Built { get; private set; }
+    public (int Maps, double Milliseconds) Built => _rating.Built;
 
     /// <summary>True when the run was given a grounds folder (<see cref="GeneratedGrounds.Option"/>): without one only hand-written grounds are candidates.</summary>
     public bool GeneratedGiven { get; init; }
@@ -151,10 +146,22 @@ public sealed class RatingPlay
     /// <param name="clock">Times the jobs for their log lines.</param>
     /// <param name="grounds">The grounds to rate; null: every ground the game knows (<see cref="GroundCatalog.All"/>).</param>
     public RatingPlay(RatingPlayMode mode, DatSet dats, IRatingStore? mapStore, IRatingStore? desk, string accountName, ILogSink log, Func<string, Action, Task> run, Func<string, Action, Task> load, Func<bool> busy, TimeProvider clock, Func<IReadOnlyList<HuntingGround>>? grounds = null)
+        : this(mode, new RatingDesk(dats, mapStore, accountName, log, run, load, busy, clock), desk, log, run, clock, grounds)
     {
-        (_load, _mode, _dats, _desk, _account, _log, _run, _busy, _clock) = (load ?? throw new ArgumentNullException(nameof(load)), mode, dats ?? throw new ArgumentNullException(nameof(dats)), desk, accountName, log ?? throw new ArgumentNullException(nameof(log)), run ?? throw new ArgumentNullException(nameof(run)), busy ?? throw new ArgumentNullException(nameof(busy)), clock ?? throw new ArgumentNullException(nameof(clock)));
+    }
+
+    /// <summary>Creates it over a <see cref="RatingDesk"/> other readers share.</summary>
+    /// <param name="mode">The option's mode.</param>
+    /// <param name="rating">The rating's tables and maps.</param>
+    /// <param name="desk">Where her sheet and the pick are written for the MCP (the run's steer folder), or null to write none.</param>
+    /// <param name="log">The log.</param>
+    /// <param name="run">Hands a job to the thinking thread (<c>ThinkingThread.Run</c>): it holds no decision.</param>
+    /// <param name="clock">Times the jobs for their log lines.</param>
+    /// <param name="grounds">The grounds to rate; null: every ground the game knows (<see cref="GroundCatalog.All"/>).</param>
+    public RatingPlay(RatingPlayMode mode, RatingDesk rating, IRatingStore? desk, ILogSink log, Func<string, Action, Task> run, TimeProvider clock, Func<IReadOnlyList<HuntingGround>>? grounds = null)
+    {
+        (_mode, _rating, _steer, _log, _run, _clock) = (mode, rating ?? throw new ArgumentNullException(nameof(rating)), desk, log ?? throw new ArgumentNullException(nameof(log)), run ?? throw new ArgumentNullException(nameof(run)), clock ?? throw new ArgumentNullException(nameof(clock)));
         _grounds = grounds ?? (() => GroundCatalog.All);
-        _maps = new RatedGroundMaps(dats, mapStore, clock);
         _embedded = GroundCatalog.EmbeddedKeys();
     }
 
@@ -191,19 +198,9 @@ public sealed class RatingPlay
         }
 
         _job = null;
-        if (_tables is null)
+        if (_rating.Tables is not { } tables)
         {
-            if (!_busy())
-            {
-                _log.Info(LogCategory, "rating-pick: the rating's tables are being made on the thinking thread");
-                _job = _run("rating tables", () =>
-                {
-                    var made = RatingTables.FromDats(_dats, _account, _clock);
-                    _log.Info(LogCategory, "rating-pick: " + made.Line);
-                    _tables = made;
-                });
-            }
-
+            _job = _rating.MakeTables();
             return;
         }
 
@@ -219,7 +216,7 @@ public sealed class RatingPlay
             var at = buffCycles > _ratedCycle ? AtBuffCycle : start ? AtRunStart : AtAskedAgain;
             (_again, _ahead) = (false, null);
             var started = _clock.GetTimestamp();
-            var sheet = HerSheetLive.FromState(state, _tables.Tables, now);
+            var sheet = HerSheetLive.FromState(state, tables.Tables, now);
             var grounds = _grounds();
             var held = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var g in grounds)
@@ -246,7 +243,7 @@ public sealed class RatingPlay
 
                 if (_ahead.TryDequeue(out var early))
                 {
-                    _job = _load("rating map " + early.Key, () => Map(early));
+                    _job = _rating.LoadMap(early);
                 }
             }
 
@@ -261,35 +258,17 @@ public sealed class RatingPlay
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: waits: buff_cycle={pass.Cycle} at={pass.At} the pick waits for the maps of {pass.Waiting.Count + 1} grounds (each read from the user data or built from the dats on a below-normal thread); today's ground {pass.Today} stands meanwhile"));
             }
 
-            _job = _load("rating map " + ground.Key, () => pass.Maps.Add((ground, Map(ground))));
+            _job = _rating.LoadMap(ground, map => pass.Maps.Add((ground, map)));
             return;
         }
 
-        if (_busy())
+        if (_rating.Busy)
         {
             return;
         }
 
-        var tables = _tables;
         _pass = null;
         _job = _run("rating pick", () => Finish(pass, tables));
-    }
-
-    /// <summary>One ground's map, on its own thread: read from the user data or this run's memory, or built.</summary>
-    private GroundMapRead Map(HuntingGround ground)
-    {
-        var map = _maps.For(ground);
-        if (map.Built)
-        {
-            Built = (Built.Maps + 1, Built.Milliseconds + map.Milliseconds);
-        }
-
-        if (map.Built || map.Map is null || map.Milliseconds > 0)
-        {
-            _log.Info(LogCategory, "rating-pick: map: " + map.Line);
-        }
-
-        return map;
     }
 
     /// <summary>The sums and the pick, on the thinking thread.</summary>
@@ -313,8 +292,8 @@ public sealed class RatingPlay
             _log.Info(LogCategory, "rating-pick: " + todo);
         }
 
-        _desk?.Write(SheetFileName, HerSheetJson.Write(pass.Sheet));
-        _desk?.Write(PickFileName, PickJson(pick, rated, pass, _clock.GetUtcNow()).ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        _steer?.Write(SheetFileName, HerSheetJson.Write(pass.Sheet));
+        _steer?.Write(PickFileName, PickJson(pick, rated, pass, _clock.GetUtcNow()).ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     /// <summary>Her numbers on every kind the maps place, each ground rated, and the pick. Reads nothing live.</summary>

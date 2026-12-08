@@ -20,15 +20,15 @@ public readonly record struct StoryEntry(double At, string Text);
 /// <param name="TargetHealth">That creature's health share, 0-1, or null when not read.</param>
 /// <param name="Next">What comes next, nearest first.</param>
 /// <param name="StopLevel">The level the run stops at, or 0 for none.</param>
-/// <param name="MoveOnLevel">The level at which she leaves this hunting ground for the next, or null.</param>
 /// <param name="Level">Her level, or 0 when not read.</param>
 /// <param name="XpToNext">The experience still needed for the next level, or null when not known.</param>
-/// <param name="PackFree">The free slots of her main pack.</param>
-/// <param name="Pyreals">The pyreals she carries.</param>
 /// <param name="Story">The run's story, newest first.</param>
 /// <param name="Now">The session clock the story's times are read against.</param>
 /// <param name="PlainSince">The session clock when what she is doing last changed, or null when not known.</param>
-/// <param name="Tapers">Her Prismatic Tapers as the supply line's read counts them, or null when her stock has no taper line or the counts are not read.</param>
+/// <param name="Supplies">What she carries and by what rule, a line each, the line to keep longest first; null when not read.</param>
+/// <param name="Progress">How the run is going, or null when not read.</param>
+/// <param name="SpellName">The spell the fight is casting at its target, or null.</param>
+/// <param name="Attackers">The creatures attacking her now.</param>
 public sealed record AutopilotHudInput(
     AutopilotMode Mode,
     PlainNow Plain,
@@ -36,20 +36,26 @@ public sealed record AutopilotHudInput(
     float? TargetHealth,
     IReadOnlyList<string> Next,
     int StopLevel,
-    int? MoveOnLevel,
     int Level,
     long? XpToNext,
-    int PackFree,
-    long Pyreals,
     IReadOnlyList<StoryEntry> Story,
     double Now,
     double? PlainSince = null,
-    SupplyCount? Tapers = null);
+    IReadOnlyList<string>? Supplies = null,
+    HudProgress? Progress = null,
+    string? SpellName = null,
+    int Attackers = 0);
 
-/// <summary>A supply she holds, by its stock line's name.</summary>
-/// <param name="Name">The name as the count reads it: singular for one, plural otherwise.</param>
-/// <param name="Held">The count held.</param>
-public readonly record struct SupplyCount(string Name, int Held);
+/// <summary>How the run is going, as the HUD's progress section reads it.</summary>
+/// <param name="LevelShare">The share of the current level's experience earned, 0-1, or null when not known.</param>
+/// <param name="XpPerHour">Experience an hour over the last minutes of play, or null while too little is measured.</param>
+/// <param name="KillsPerHour">Kills an hour over the same minutes, or null.</param>
+/// <param name="Kills">Kills since the dial first ran in the world this game process (the run tally's kill notices).</param>
+/// <param name="Deaths">Deaths over the same time (the run tally's).</param>
+/// <param name="VitaePercent">The vitae penalty in percent, or null when she has none.</param>
+/// <param name="VitaeXpOwed">The experience that clears the vitae, or null when not known.</param>
+/// <param name="RunSeconds">Seconds the run has used over all its starts and rung moves.</param>
+public readonly record struct HudProgress(double? LevelShare, double? XpPerHour, double? KillsPerHour, long Kills, int Deaths, int? VitaePercent, long? VitaeXpOwed, double RunSeconds);
 
 /// <summary>What the autopilot HUD reads: the dial's mode, a story version that moves with each new line, the input of a refresh, and a change notice.</summary>
 public interface IAutopilotHudFeed
@@ -93,4 +99,8 @@ public static class PlainNumbers
             _ => string.Create(CultureInfo.InvariantCulture, $"{s / 3600}h {s % 3600 / 60:00}m"),
         };
     }
+
+    /// <summary>A span still to come: under a minute, 12m, 1h 05m.</summary>
+    /// <param name="seconds">The seconds.</param>
+    public static string Span(double seconds) => seconds < 60 ? "under a minute" : Ago(seconds);
 }

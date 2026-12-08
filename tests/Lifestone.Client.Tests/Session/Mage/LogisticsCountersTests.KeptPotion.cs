@@ -69,6 +69,21 @@ public sealed partial class LogisticsCountersTests
     }
 
     [Fact]
+    public void The_kept_potions_trip_names_the_one_kept_as_its_line_not_the_profiles_trip_line()
+    {
+        var counters = new LogisticsCounters(Ground(Quarters), learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
+
+        var verdict = counters.Check(KeptPotionPack(level: 25).State);
+
+        var i = IndexOf(counters, ManaPotion);
+        Assert.True(counters.ProfileLineAt(i).TripUnder > 1); // the profile's own line, which the panel used to print
+        Assert.Equal((LogisticsCause.StockLow, ManaPotion, 0, 1), (verdict.Cause, verdict.Line?.Wcid ?? 0, verdict.Held, verdict.Threshold));
+        Assert.Equal("Mana Potion: 0 held, under its trip line 1", verdict.Reason);
+        var outlook = counters.OutlookOf(i);
+        Assert.Equal((StockRule.KeptForRecall, 1, StockCall.Due), (outlook.Rule, outlook.Under, outlook.Call));
+    }
+
+    [Fact]
     public void Under_the_pound_rule_the_mana_potion_is_ditched_as_every_drink()
     {
         var counters = new LogisticsCounters(Ground(Quarters), learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());

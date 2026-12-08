@@ -241,8 +241,36 @@ public sealed class KindRatingTests(DatSetFixture fixture, ITestOutputHelper out
     }
 
     /// <summary>
-    /// The dungeon ranking's need: every kind of the bestiary rated against one sheet, her bolts on it and its damage on her, in under a second. <c>Tier=Timing</c>: a wall-clock bound. The first pass derives each kind's attack
-    /// times from the dats (cached after); the second is the rating alone.
+    /// The dungeon ranking's need, without the clock: every kind of the bestiary rated against one sheet, her bolts on it and its damage on her, twice. The first pass derives each kind's attack times from the dats; the second reads
+    /// the same timing back for every kind and gives the same ratings. The wall-clock bound on the second pass is <see cref="KindRatingTimingTests"/>'.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Every_kind_of_the_bestiary_is_rated_against_one_sheet_and_the_second_pass_reads_the_derived_times_back()
+    {
+        var her = RatingFixtures.Level81(fixture.Dats);
+        var times = CreatureAttackTimes.For(fixture.Dats);
+        var kinds = Bestiary.All.ToArray();
+        var first = KindRatingTimingTests.Pass(her, kinds, times, CreaturePaces.For(fixture.Dats));
+        var timed = kinds.Where(k => k.Timing is not null).ToArray(); // a kind with no attack in the table is the named fallback, made at each read
+        var derived = timed.Select(k => times.Of(k.Wcid, k.Identity.Name)).ToArray();
+        var second = KindRatingTimingTests.Pass(her, kinds, times, CreaturePaces.For(fixture.Dats));
+        output.WriteLine($"{kinds.Length} kinds, {timed.Length} with an attack, {her.Bolts.Length} bolts: {second.Rated} rated");
+        Assert.True(first.Rated > 0);
+        Assert.True(timed.Length > 0);
+        Assert.Equal((first.Rated, first.Incoming), (second.Rated, second.Incoming));
+        Assert.All(Enumerable.Range(0, timed.Length), i => Assert.Same(derived[i], times.Of(timed[i].Wcid, timed[i].Identity.Name)));
+    }
+}
+
+/// <summary>
+/// The rating's wall-clock bound, apart from <see cref="KindRatingTests"/> so that a filter on that class does not run it: <c>Tier=Timing</c>, only meaningful on a quiet machine, run by the lead alone (docs/development.md, "Timing and
+/// known-failure traits").
+/// </summary>
+public sealed class KindRatingTimingTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
+{
+    /// <summary>
+    /// The dungeon ranking's need: every kind of the bestiary rated against one sheet, her bolts on it and its damage on her, in under a second. The first pass derives each kind's attack times from the dats (cached after); the
+    /// second is the rating alone, and is timed.
     /// </summary>
     [RequiresDatsFact]
     [Trait("Tier", "Timing")]
@@ -252,29 +280,29 @@ public sealed class KindRatingTests(DatSetFixture fixture, ITestOutputHelper out
         var times = CreatureAttackTimes.For(fixture.Dats);
         var paces = CreaturePaces.For(fixture.Dats);
         var kinds = Bestiary.All.ToArray();
-        (int Rated, double Incoming, TimeSpan Bolts, TimeSpan OnHer) Pass()
+        var first = Pass(her, kinds, times, paces);
+        var second = Pass(her, kinds, times, paces);
+        output.WriteLine($"{kinds.Length} kinds, {her.Bolts.Length} bolts: {second.Rated} rated. Her bolts on every kind {second.Bolts.TotalMilliseconds:0} ms; every kind's damage on her {second.OnHer.TotalMilliseconds:0} ms (the first pass, deriving the attack times from the dats: {first.Bolts.TotalMilliseconds:0} ms and {first.OnHer.TotalMilliseconds:0} ms)");
+        Assert.True(second.Bolts + second.OnHer < TimeSpan.FromSeconds(1), $"{second.Bolts + second.OnHer}");
+    }
+
+    /// <summary>One pass over <paramref name="kinds"/>: how many her bolts rate, the sum of their damage on her a second, and the time each half took.</summary>
+    internal static (int Rated, double Incoming, TimeSpan Bolts, TimeSpan OnHer) Pass(HerSheet her, CreatureCapabilities[] kinds, CreatureAttackTimes times, CreaturePaces paces)
+    {
+        var (rated, incoming) = (0, 0.0);
+        var clock = Stopwatch.StartNew();
+        foreach (var kind in kinds)
         {
-            var (rated, incoming) = (0, 0.0);
-            var clock = Stopwatch.StartNew();
-            foreach (var kind in kinds)
-            {
-                rated += KindRating.Of(her, kind).Rated ? 1 : 0;
-            }
-
-            var bolts = clock.Elapsed;
-            clock.Restart();
-            foreach (var kind in kinds)
-            {
-                incoming += Incoming.Of(her, kind, times, paces).PerSecond;
-            }
-
-            return (rated, incoming, bolts, clock.Elapsed);
+            rated += KindRating.Of(her, kind).Rated ? 1 : 0;
         }
 
-        var first = Pass();
-        var second = Pass();
-        output.WriteLine($"{kinds.Length} kinds, {her.Bolts.Length} bolts: {second.Rated} rated. Her bolts on every kind {second.Bolts.TotalMilliseconds:0} ms; every kind's damage on her {second.OnHer.TotalMilliseconds:0} ms (the first pass, deriving the attack times from the dats: {first.Bolts.TotalMilliseconds:0} ms and {first.OnHer.TotalMilliseconds:0} ms)");
-        Assert.Equal(first.Rated, second.Rated);
-        Assert.True(second.Bolts + second.OnHer < TimeSpan.FromSeconds(1), $"{second.Bolts + second.OnHer}");
+        var bolts = clock.Elapsed;
+        clock.Restart();
+        foreach (var kind in kinds)
+        {
+            incoming += Incoming.Of(her, kind, times, paces).PerSecond;
+        }
+
+        return (rated, incoming, bolts, clock.Elapsed);
     }
 }

@@ -66,6 +66,74 @@ public sealed record LadderErrandCall(Quest Quest, bool Due, string? From, strin
     public string Line => string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={Quest.Key} due={(Due ? "yes" : "no")} errand=ladder from={From ?? "none"} why={(Refusal is null ? string.Empty : Refusal + ": ")}{Why}");
 }
 
+/// <summary>
+/// When each ladder errand may be called again (docs/session.md section 195.1): one state an errand, which every pick of a ladder errand reads and every line that promises a call again quotes. An errand started, or ended
+/// undone and still callable, waits for the next end of a logistics trip or a death, which is also what frees the way's one errand; a hunt held at its fight's bound is held for the rest of its cycle as well. A
+/// set-aside's take-back forgets it, and a new run starts with none.
+/// </summary>
+public sealed class ErrandAgain
+{
+    /// <summary>The promise of an errand that waits for the next way's end, in a line's words.</summary>
+    public const string AfterWayEndText = "callable again once a logistics trip or a death has ended";
+
+    /// <summary>The promise of an errand held only for the rest of its cycle.</summary>
+    public const string AfterCycleText = "callable again at the next cycle";
+
+    private readonly Dictionary<string, Wait> _waits = new(StringComparer.Ordinal);
+
+    /// <param name="WayEnds">The ways ended when it started or ended undone: callable again once more have ended.</param>
+    /// <param name="HeldCycle">The cycle it is held for the rest of, or -1.</param>
+    /// <param name="Why">What it waits after, for the line.</param>
+    private readonly record struct Wait(int WayEnds, int HeldCycle, string Why);
+
+    /// <summary>The errand <paramref name="key"/> started, or ended undone (<paramref name="why"/>) with <paramref name="wayEnds"/> ways ended so far: it waits for the next.</summary>
+    public void AfterWayEnd(string key, int wayEnds, string why) => _waits[key] = new(wayEnds, -1, why);
+
+    /// <summary>The errand <paramref name="key"/> is held for the rest of <paramref name="cycle"/> (<paramref name="why"/>), beside the way's end it already waits for.</summary>
+    public void HoldForCycle(string key, int cycle, string why) => _waits[key] = new(_waits.TryGetValue(key, out var w) ? w.WayEnds : -1, cycle, why);
+
+    /// <summary>The errand <paramref name="key"/> is callable at once again: done, or its set-aside handed back.</summary>
+    public void Forget(string key) => _waits.Remove(key);
+
+    /// <summary>Why <paramref name="key"/> is not callable now, with its promise, or null when it is.</summary>
+    /// <param name="key">The quest's key.</param>
+    /// <param name="wayEnds">The ways ended now (a probe at a trip's end at home counts that end).</param>
+    /// <param name="cycle">The cycle now.</param>
+    public string? Waits(string key, int wayEnds, int cycle) =>
+        _waits.TryGetValue(key, out var w) && (wayEnds <= w.WayEnds || cycle <= w.HeldCycle) ? $"{w.Why}: {Text(key, wayEnds, cycle)}" : null;
+
+    /// <summary>The promise for <paramref name="key"/> now, in a line's words.</summary>
+    /// <param name="key">The quest's key.</param>
+    /// <param name="wayEnds">The ways ended now.</param>
+    /// <param name="cycle">The cycle now.</param>
+    public string Text(string key, int wayEnds, int cycle)
+    {
+        if (!_waits.TryGetValue(key, out var w))
+        {
+            return "callable now";
+        }
+
+        var way = wayEnds <= w.WayEnds;
+        var held = cycle <= w.HeldCycle;
+        return way && held ? "held for the rest of this cycle, and " + AfterWayEndText : way ? AfterWayEndText : held ? AfterCycleText : "callable now";
+    }
+
+    /// <summary>The errands held for the rest of <paramref name="cycle"/>, key to why: what <see cref="AutopilotQuestRule.LadderCalls"/> refuses as <see cref="AutopilotQuestRule.HeldThisCycle"/>.</summary>
+    public IReadOnlyDictionary<string, string> HeldIn(int cycle)
+    {
+        var held = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, w) in _waits)
+        {
+            if (w.HeldCycle == cycle)
+            {
+                held[key] = w.Why;
+            }
+        }
+
+        return held;
+    }
+}
+
 /// <summary>What is known of the ladder errands across the runs of one session: which missed bands have been named, so <c>TODO(m6-ladder-errand-missed)</c> is one line and not one a run.</summary>
 public sealed class LadderErrandMemory
 {

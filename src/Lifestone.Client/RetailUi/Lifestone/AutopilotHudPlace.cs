@@ -1,11 +1,14 @@
 namespace Lifestone.Client.RetailUi.LifestonePanels;
 
 /// <summary>
-/// Where the autopilot HUD sits (docs/session.md section 212): the band down the left of the window under the indicators and the video timer, down to the main chat. It is as wide as the indicators, never narrower than
-/// the timer, within <see cref="MinWidth"/>-<see cref="MaxWidth"/>. All in UI pixels.
+/// Where the autopilot HUD sits (docs/session.md section 212): the band down the left of the window under the indicators and the video timer, down to the main chat. In a window <see cref="WideFrom"/> wide or more it is
+/// <see cref="MaxWidth"/> wide; under that it is as wide as the indicators, never narrower than the timer, within <see cref="MinWidth"/>-<see cref="MaxWidth"/>. All in UI pixels.
 /// </summary>
 public static class AutopilotHudPlace
 {
+    /// <summary>The window width from which the panel takes <see cref="MaxWidth"/>.</summary>
+    public const int WideFrom = 1280;
+
     /// <summary>The narrowest the panel is made.</summary>
     public const int MinWidth = 180;
 
@@ -36,7 +39,7 @@ public static class AutopilotHudPlace
     public static (int X, int Y, int Width, int Height)? Band(int rootWidth, int rootHeight, (int X, int Y, int Width, int Height)? indicators, (int X, int Y, int Width, int Height)? chat, int? timerBottom, int timerWidth)
     {
         var x = indicators?.X ?? Gap;
-        var width = Math.Clamp(Math.Max(indicators?.Width ?? 0, timerWidth), MinWidth, MaxWidth);
+        var width = rootWidth >= WideFrom ? MaxWidth : Math.Clamp(Math.Max(indicators?.Width ?? 0, timerWidth), MinWidth, MaxWidth);
         width = Math.Min(width, rootWidth - x);
         var top = (timerBottom ?? (indicators is { } i ? i.Y + i.Height : 0)) + Gap;
         var bottom = rootHeight - Gap;

@@ -64,15 +64,27 @@ internal sealed class MapWorld
             [Instances] = r => DungeonSplit.IsRoom((uint)r.L("obj_Cell_Id")),
             ["weenie_properties_string"] = r => r.L("type") is GroundDraft.NameProperty or QuestRestrictionProperty,
             ["weenie_properties_float"] = r => r.L("type") is GroundDraft.RegenerationIntervalProperty or GroundDraft.SellPriceProperty or DefaultScaleProperty or PlacedObjects.ResetIntervalProperty or PlacedObjects.UseRadiusProperty,
-            ["weenie_properties_d_i_d"] = r => r.L("type") is SetupProperty or LinkedPortalOneProperty or LinkedPortalTwoProperty,
+            ["weenie_properties_d_i_d"] = r => r.L("type") is SetupProperty or LinkedPortalOneProperty or LinkedPortalTwoProperty or SpellProperty,
             ["weenie_properties_bool"] = r => PlacedBools.Contains((int)r.L("type")),
-            ["spell"] = r => DungeonSplit.IsRoom((uint)r.L("position_Obj_Cell_ID")),
+            ["spell"] = _ => true, // every row, for a trap's spell by its id; the shared table keeps the rooms' rows alone (below)
             ["weenie_properties_emote"] = _ => true,
         };
         wanted.Remove("weenie_properties_create_list");
         var draftInts = wanted["weenie_properties_int"];
-        wanted["weenie_properties_int"] = r => draftInts(r) || r.L("type") is PlacedObjects.PhysicsStateProperty or PlacedObjects.ItemUseableProperty;
+        wanted["weenie_properties_int"] = r => draftInts(r) || r.L("type") is PlacedObjects.PhysicsStateProperty or PlacedObjects.ItemUseableProperty or ActivationResponseProperty or ItemSpellcraftProperty;
         var tables = WorldSqlDump.ReadZip(zip, wanted);
+        var spells = new Dictionary<uint, MapSpell>();
+        if (tables.TryGetValue("spell", out var spellTable))
+        {
+            foreach (var r in spellTable.View())
+            {
+                int? Int(string column) => r.IsNull(column) ? null : (int)r.L(column);
+                spells[(uint)r.L("id")] = new MapSpell((uint)r.L("id"), r.S("name") ?? "(no name)", Int("base_Intensity"), Int("variance"));
+            }
+
+            // The draft and the summoned arrivals read the spells that put her in a room, as before.
+            spellTable.Rows.RemoveAll(v => !DungeonSplit.IsRoom((uint)new SqlRow(spellTable, v).L("position_Obj_Cell_ID")));
+        }
 
         IEnumerable<SqlRow> Rows(string table) => tables.TryGetValue(table, out var t) ? t.View() : [];
         var portalWeenies = Rows("weenie").Where(r => r.L("type") == PortalType).Select(r => (uint)r.L("class_Id")).ToHashSet();
@@ -137,7 +149,7 @@ internal sealed class MapWorld
                     SummonedBy = [.. g.Select(r => (uint)r.L("object_Id")).Distinct().Order()],
                 };
             });
-        return new MapWorld(source, tables, columns, rows, [.. portals.OrderBy(p => p.Guid)], outsideRows, standing) { Summoned = [.. summoned.Concat(CastArrivals(Rows)).OrderBy(p => p.Wcid).ThenBy(p => p.Spell)] };
+        return new MapWorld(source, tables, columns, rows, [.. portals.OrderBy(p => p.Guid)], outsideRows, standing) { Spells = spells, Summoned = [.. summoned.Concat(CastArrivals(Rows)).OrderBy(p => p.Wcid).ThenBy(p => p.Spell)] };
     }
 
     private static Dictionary<ushort, List<object?[]>> ByLandblock(IEnumerable<SqlRow> rows)
@@ -297,6 +309,96 @@ internal sealed class MapWorld
     /// <summary>PropertyDataId Setup (ACE.Entity/Enum/Properties/PropertyDataId.cs:11 @95ef426d) and PropertyFloat DefaultScale (PropertyFloat.cs:52).</summary>
     internal const int SetupProperty = 1, DefaultScaleProperty = 39;
 
+    /// <summary>PropertyDataId Spell 28 (PropertyDataId.cs:46 @95ef426d): the spell an object's CastSpell activation casts (<c>WorldObject.OnCastSpell</c>, WorldObject_Use.cs:173-180).</summary>
+    internal const int SpellProperty = 28;
+
+    /// <summary>PropertyInt ActivationResponse 83 and ItemSpellcraft 106 (PropertyInt.cs:121, 153 @95ef426d). With no row, ActivationResponse is Use 2 (WorldObject_Properties.cs:2890-2894).</summary>
+    internal const int ActivationResponseProperty = 83, ItemSpellcraftProperty = 106;
+
+    /// <summary>ActivationResponse Use 0x2, Emote 0x800, CastSpell 0x1000 and Generate 0x10000 (ACE.Entity/Enum/ActivationResponse.cs @95ef426d).</summary>
+    internal const int UseResponse = 0x2, EmoteResponse = 0x800, CastSpellResponse = 0x1000, GenerateResponse = 0x10000;
+
+    /// <summary>EmoteCategory Activation 8 (ACE.Entity/Enum/EmoteCategory.cs:20 @95ef426d): the emote an Emote activation runs (<c>WorldObject.OnEmote</c>, <c>EmoteManager.OnActivation</c>).</summary>
+    internal const int ActivationCategory = 8;
+
+    /// <summary>Every spell table row by id: its name and its damage.</summary>
+    public IReadOnlyDictionary<uint, MapSpell> Spells { get; private init; } = new Dictionary<uint, MapSpell>();
+
+    /// <summary>
+    /// What a pressure plate does to the player who touches it, read from the pinned world SQL as ACE runs it (@95ef426d). The plate fires on a player's touch at most once in 2 s and not inside its own reset interval
+    /// (<c>PressurePlate.OnActivate</c>, PressurePlate.cs:58-94). Then each object of the chain runs its ActivationResponse (<c>WorldObject.OnActivate</c>, WorldObject_Use.cs:71-140): Emote runs its Activation emote's
+    /// CastSpell and CastSpellInstant actions, CastSpell casts its Spell 28, Generate spawns. The chain goes on to its activation target, the parent of its <c>landblock_instance_link</c> row (each parent's
+    /// <c>SetLinkProperties</c> makes itself the child's target). A Switch fires inside its own reset interval no more (<c>Switch.OnActivate</c>, Switch.cs). A door is opened.
+    /// </summary>
+    /// <param name="plate">The plate, a <see cref="MapObject"/> of kind <c>plate</c>.</param>
+    public MapPlateFacts PlateFacts(MapObject plate)
+    {
+        ArgumentNullException.ThrowIfNull(plate);
+        var landblock = (ushort)(plate.Cell >> 16);
+        var table = new SqlTable(Instances, _instanceColumns);
+        var byGuid = _rows.GetValueOrDefault(landblock, []).Select(v => new SqlRow(table, v)).GroupBy(r => (uint)r.L("guid")).ToDictionary(g => g.Key, g => g.First());
+        IEnumerable<SqlRow> Rows(string name) => _shared.TryGetValue(name, out var t) ? t.View() : [];
+        var parents = Rows("landblock_instance_link").GroupBy(r => (uint)r.L("child_GUID")).ToDictionary(g => g.Key, g => (uint)g.First().L("parent_GUID"));
+        var types = Rows("weenie").ToDictionary(r => (uint)r.L("class_Id"), r => (int)r.L("type"));
+        var names = Rows("weenie_properties_string").Where(r => r.L("type") == GroundDraft.NameProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.First().S("value") ?? "(no name)");
+        int? IntOf(uint wcid, int type) => Rows("weenie_properties_int").Where(r => (uint)r.L("object_Id") == wcid && r.L("type") == type).Select(r => (int?)r.L("value")).FirstOrDefault();
+        uint? DidOf(uint wcid, int type) => Rows("weenie_properties_d_i_d").Where(r => (uint)r.L("object_Id") == wcid && r.L("type") == type).Select(r => (uint?)r.L("value")).FirstOrDefault();
+        float? ResetOf(uint wcid) => Rows("weenie_properties_float").Where(r => (uint)r.L("object_Id") == wcid && r.L("type") == PlacedObjects.ResetIntervalProperty).Select(r => (float?)r.F("value")).FirstOrDefault();
+        var emotes = Rows("weenie_properties_emote").Where(r => r.L("category") == ActivationCategory).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.Select(r => (uint)r.L("id")).ToHashSet());
+        var actions = Rows("weenie_properties_emote_action").Where(a => a.L("type") is GroundDraft.CastSpellAction or GroundDraft.CastSpellInstantAction).ToLookup(a => (uint)a.L("emote_Id"));
+
+        var casts = new List<MapPlateCast>();
+        var activates = new List<string>();
+        var seen = new HashSet<uint>();
+        for (uint? guid = plate.Guid; guid is { } g && seen.Add(g);)
+        {
+            if (!byGuid.TryGetValue(g, out var row))
+            {
+                activates.Add($"its activation target 0x{g:X8}, which no landblock_instance row of 0x{landblock:X4} places (nothing happens)");
+                break;
+            }
+
+            var wcid = (uint)row.L("weenie_Class_Id");
+            var type = types.GetValueOrDefault(wcid);
+            var name = names.GetValueOrDefault(wcid, "(no name)");
+            var response = IntOf(wcid, ActivationResponseProperty) ?? UseResponse;
+            var reset = ResetOf(wcid);
+            var spellcraft = IntOf(wcid, ItemSpellcraftProperty);
+            void Cast(uint spell, string how)
+            {
+                var known = Spells.GetValueOrDefault(spell);
+                casts.Add(new MapPlateCast(spell, known?.Name ?? "(no name)", g, wcid, name, how, spellcraft, reset, known?.BaseIntensity, known?.Variance));
+            }
+
+            if ((response & EmoteResponse) != 0 && emotes.TryGetValue(wcid, out var ids))
+            {
+                foreach (var a in ids.Order().SelectMany(id => actions[id].OrderBy(a => a.L("order"))))
+                {
+                    Cast((uint)a.L("spell_Id"), $"its Activation emote {(uint)a.L("emote_Id")}'s {(a.L("type") == GroundDraft.CastSpellAction ? "CastSpell" : "CastSpellInstant")} action");
+                }
+            }
+
+            if ((response & CastSpellResponse) != 0 && DidOf(wcid, SpellProperty) is { } did)
+            {
+                Cast(did, "its CastSpell activation (Spell 28)");
+            }
+
+            if ((response & GenerateResponse) != 0)
+            {
+                activates.Add($"0x{g:X8} '{name}' (wcid {wcid}) spawns (a Generate activation)");
+            }
+
+            if (type == DoorType)
+            {
+                activates.Add($"0x{g:X8} '{name}' (wcid {wcid}), a door, opens or shuts");
+            }
+
+            guid = parents.TryGetValue(g, out var parent) ? parent : null;
+        }
+
+        return new MapPlateFacts(casts, activates, ResetOf(plate.Wcid));
+    }
+
     /// <summary>WeenieType HotSpot 13, Door 19, PressurePlate 24 and Switch 26 (ACE.Entity/Enum/WeenieType.cs @95ef426d, numbered from Undef 0).</summary>
     internal const int HotSpotType = 13, DoorType = 19, PressurePlateType = 24, SwitchType = 26;
 
@@ -320,3 +422,29 @@ internal sealed class MapWorld
 
     private static Vector3 OriginOf(SqlRow row) => new((float)row.F("origin_X"), (float)row.F("origin_Y"), (float)row.F("origin_Z"));
 }
+
+/// <summary>A spell table row: its name and, for a war bolt, its damage (<c>SpellProperties.MinDamage</c> is BaseIntensity and <c>MaxDamage</c> BaseIntensity plus Variance, SpellProperties.cs:264-271 @95ef426d).</summary>
+/// <param name="Id">The spell's id.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="BaseIntensity">The least damage, or null for a spell with none.</param>
+/// <param name="Variance">The most damage over the least, or null.</param>
+public sealed record MapSpell(uint Id, string Name, int? BaseIntensity, int? Variance);
+
+/// <summary>A spell a pressure plate's touch casts on her (<see cref="MapWorld.PlateFacts"/>).</summary>
+/// <param name="Spell">The spell's id.</param>
+/// <param name="Name">The spell's name.</param>
+/// <param name="By">The guid of the object that casts it: the plate or an object of its activation chain.</param>
+/// <param name="ByWcid">That object's weenie.</param>
+/// <param name="ByName">That object's name, the sender of the chat line it makes.</param>
+/// <param name="How">Which activation of it casts the spell.</param>
+/// <param name="Spellcraft">Its ItemSpellcraft, the skill she resists the spell against (<c>WorldObject.TryResistSpell</c>, WorldObject_Magic.cs:135-160), or null.</param>
+/// <param name="ResetSeconds">Its ResetInterval: it casts again no sooner, or null for none.</param>
+/// <param name="BaseIntensity">The spell's least damage, or null.</param>
+/// <param name="Variance">The spell's most damage over the least, or null.</param>
+public sealed record MapPlateCast(uint Spell, string Name, uint By, uint ByWcid, string ByName, string How, int? Spellcraft, float? ResetSeconds, int? BaseIntensity, int? Variance);
+
+/// <summary>What a pressure plate's touch does (<see cref="MapWorld.PlateFacts"/>).</summary>
+/// <param name="Casts">The spells it casts on her, in the chain's order.</param>
+/// <param name="Activates">What else of the chain it works, each a line: a door, a spawn, or a target no row places.</param>
+/// <param name="ResetSeconds">The plate's own ResetInterval, or null for none.</param>
+public sealed record MapPlateFacts(IReadOnlyList<MapPlateCast> Casts, IReadOnlyList<string> Activates, float? ResetSeconds);

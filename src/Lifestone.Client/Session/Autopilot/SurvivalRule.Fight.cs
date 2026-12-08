@@ -58,21 +58,22 @@ public readonly record struct SurvivalFight
 
 /// <summary>
 /// M6 16 E3.0: the layer's answer in a fight, pure and allocation-free (every <see cref="SurvivalDecision.Why"/> below is a fixed word; the numbers stay in the input, and whoever writes a line formats them).
-/// <para>The order is the owner's (D119): about to die, heal or leave; cannot finish these attackers on the mana she has, take mana by the best sum or leave; else keep killing.</para>
+/// <para>The order is the owner's (D119): about to die, heal or leave; cannot finish these attackers on the mana she has, take mana by the best sum or go on with what she has; else keep killing. No fight path leaves on a mana line
+/// (docs/autopilot-rules.md, "Staying alive"): the one leave for want of mana is the dying one's, the same as outside a fight.</para>
 /// <list type="number">
 /// <item><b>Leave for a lost race</b>, as outside a fight, when the caller hands the vitals guard's race (<see cref="SurvivalInput.GuardRaceLost"/> where <see cref="SurvivalInput.MayLeaveRace"/>).</item>
 /// <item><b>About to die.</b> Her health is under the ladder's wait line (the back line while a heal run stands, <see cref="SurvivalInput.Held"/>) or under the fight's emergency line (its safe line while a run stands). Two lines
 /// exist for this one question and the rule takes both as inputs and says which one it stood under. A heal payable: <see cref="SurvivalVerdict.Heal"/>, by a drain on the layer's pick when the drain gives more a second than
-/// her own spell (a tie goes to her own spell, as <c>HealPick</c>'s), else by her own spell. None payable, attacked, and health and mana under the ladder's leave lines: <see cref="SurvivalVerdict.Leave"/>. None payable and
+/// her own spell (a tie goes to her own spell, as <c>HealPick</c>'s), else by her own spell. None payable, attacked, and health and mana under the ladder's leave lines: <see cref="SurvivalVerdict.Leave"/> (the one leave for
+/// want of mana, shared with the decision outside a fight). None payable and
 /// no leave: the mana question below (mana is what the heal lacks).</item>
 /// <item><b>Cannot finish these attackers on the mana she has.</b> The mana that finishes them is the bolts their known health needs at the bolt's mean landed damage, every bolt landing, times the bolt's expected mana:
 /// no resist and no fizzle is counted, so it is a low count, and "cannot" is not said of a fight her mana covers on the means. Where a health or the bolt is not read, the ladder's wait line for mana stands in. Short: <see cref="SurvivalVerdict.TakeMana"/> by the
-/// better sum of the press and of the stamina drain with the press after it (D114), the drain's target named when the drain wins; no sum that pays, attacked and mana under the ladder's leave line: leave; else she goes on
-/// with what she has.</item>
+/// better sum of the press and of the stamina drain with the press after it (D114), the drain's target named when the drain wins; no sum that pays: she goes on with what she has, at any mana.</item>
 /// <item><b>Else</b> <see cref="SurvivalVerdict.Go"/>.</item>
 /// </list>
 /// M6 16 Q6: when the fight hands its mana loop's reads (<see cref="SurvivalFight.ManaLoop"/>), the mana question is the character's loop (<see cref="DecideFightMana"/>: the presses' least worth, the bolts between two mana
-/// casts, the stamina line, the dying target, the policy's floors), and E3.0's sum above answers only the leave.
+/// casts, the stamina line, the dying target, the policy's floors); when it takes nothing she goes on.
 /// What the rule does not hold, each the fight's own until its stage: the bolt that kills the last attacker before a heal, the way-out reserve (the recall's mana a heal may not spend), the kinds that let no drain through and
 /// the line of sight (the caller leaves such attackers out of what it prices).
 /// </summary>
@@ -111,11 +112,8 @@ public static partial class SurvivalRule
     /// <summary>Why: the sum is not read, the mana is under the ladder's wait line; the stamina drain and the press after it pay more.</summary>
     public const string ManaLineDrain = "mana under the ladder's wait line (the mana that finishes them is not read): the stamina drain and the press after it, by the sum";
 
-    /// <summary>Why: short of mana, nothing to take, the ladder's leave line holds.</summary>
-    public const string ManaLeaves = "cannot finish these attackers, no mana to be had, attacked and mana under the ladder's leave line";
-
-    /// <summary>Why: short of mana, nothing to take, no leave: she goes on with what she has.</summary>
-    public const string ManaGoesOn = "cannot finish these attackers and no mana to be had, but no leave (the ladder's leave line does not hold, or none from here): she goes on with what she has";
+    /// <summary>Why: short of mana and nothing to take: she goes on with what she has (no mana reserve: mana alone never leaves).</summary>
+    public const string ManaGoesOn = "cannot finish these attackers and no mana to be had: she goes on with what she has (mana alone never leaves)";
 
     /// <summary>
     /// The layer's pick of the attacker a Drain Health Other is cast at: the one fullest pick (<see cref="FullestRule.EmergencyDrain"/>: the most health left by share, the nearest among those within a hundredth of it) over
@@ -211,9 +209,9 @@ public static partial class SurvivalRule
                 return new SurvivalDecision(SurvivalVerdict.Heal, SurvivalReason.Heal, underLadder && underFight ? DieBothLines : underFight ? DieFightLine : DieLadderLine, drain ? f.DrainTarget : 0);
             }
 
-            if (input.MayLeave && input.Attacked && input.ManaPercent < lines.LeaveMana && input.HealthPercent < lines.LeaveHealth)
+            if (LeavesWithNoHeal(in input, lines, payable))
             {
-                return new SurvivalDecision(SurvivalVerdict.Leave, SurvivalReason.NoMana, DieLeaves);
+                return NoHealLeave(DieLeaves);
             }
 
             dying = true; // no heal and no leave: mana is what the heal lacks, so the mana question below
@@ -237,10 +235,8 @@ public static partial class SurvivalRule
 
         if (loop)
         {
-            // M6 16 Q6: the loop takes nothing; short of the mana that finishes them, the leave below is still E3.0's (the way out's stage), never a second take of mana
-            return input.MayLeave && input.Attacked && input.ManaPercent < lines.LeaveMana
-                ? new SurvivalDecision(SurvivalVerdict.Leave, SurvivalReason.NoMana, ManaLeaves)
-                : new SurvivalDecision(SurvivalVerdict.Go, SurvivalReason.None, ManaGoesOn);
+            // M6 16 Q6: the loop takes nothing; short of the mana that finishes them she goes on with what she has, never a second take of mana
+            return new SurvivalDecision(SurvivalVerdict.Go, SurvivalReason.None, ManaGoesOn);
         }
 
         var drainPays = f.StaminaTarget != 0 && f.StaminaPairNet > 0 && f.StaminaPairNet > f.PressNet;
@@ -254,8 +250,6 @@ public static partial class SurvivalRule
             return new SurvivalDecision(SurvivalVerdict.TakeMana, SurvivalReason.Mana, read ? ManaPress : ManaLinePress);
         }
 
-        return input.MayLeave && input.Attacked && input.ManaPercent < lines.LeaveMana
-            ? new SurvivalDecision(SurvivalVerdict.Leave, SurvivalReason.NoMana, ManaLeaves)
-            : new SurvivalDecision(SurvivalVerdict.Go, SurvivalReason.None, ManaGoesOn);
+        return new SurvivalDecision(SurvivalVerdict.Go, SurvivalReason.None, ManaGoesOn); // no mana reserve: mana alone never leaves (the one leave for want of it is the dying one's, above)
     }
 }

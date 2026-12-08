@@ -1285,7 +1285,7 @@ public static class GroundCatalog
             var spells = s.List("spells", (e, p) =>
             {
                 var spell = Object(e, p, nullable: false)!;
-                var made = new GroundPlateSpell((uint)spell.Int("id", 1, int.MaxValue), spell.Text("name"));
+                var made = new GroundPlateSpell((uint)spell.Int("id", 1, int.MaxValue), spell.Text("name"), spell.Has("spellcraft") ? spell.Int("spellcraft", 0, int.MaxValue) : null, (float?)spell.OptionalNumber("reset_s", 0, 86400));
                 spell.End();
                 return made;
             });

@@ -112,6 +112,9 @@ public static class StationKinds
     /// <summary>The resupply from the ground's home vendors and supplies (M5 item 3 m3): <c>ResupplyStation</c>; the logistics station runs it (no plan lists it).</summary>
     public const string Resupply = "resupply";
 
+    /// <summary>The town stop's sale: <c>ResupplyStation</c> with <see cref="ResupplyOptions.Stop"/>, the trip's own sale and nothing else (<see cref="TownSale"/>); the autopilot runs it at a stop at home.</summary>
+    public const string TownSale = "town-sale";
+
     /// <summary>The logistics trip (M5 item 3 c2a, DoD 6, D52): <see cref="LogisticsStation"/> reads the counters after the den fight and, when a trip is due or forced, recalls home, resupplies, spends the experience and recalls back.</summary>
     public const string Logistics = "logistics";
 

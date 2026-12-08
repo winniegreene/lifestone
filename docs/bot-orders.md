@@ -2,8 +2,9 @@
 
 M7, beside the instruction slices (docs/instructions.md). Koji the Enchanter, the real buff bot (M6 item 17, account `buffbot`,
 `--scenario=bot-run`), keeps a small desk of his own: a picture of himself that any MCP server reads, and an inbox of orders
-that only the owner's MCP role writes. It is not the steer desk: his windowless client runs no autopilot, and his orders are
-his own kinds, read by his own reader.
+that only the owner's MCP role writes. One other writer runs on the owner's standing rule: `tools\koji-reset.ps1` (CLAUDE.md,
+"Accounts") writes `drop` orders with `force` for every piece a re-created climber banked, one at a time. It is not the steer
+desk: his windowless client runs no autopilot, and his orders are his own kinds, read by his own reader.
 
 ## 1. What it is for
 

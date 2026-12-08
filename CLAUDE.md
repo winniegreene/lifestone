@@ -5,18 +5,21 @@ Lifestone is a faithful, single-player Asheron's Call. It is a Godot 4.7 (.NET, 
 - talks the AC protocol to a bundled ACE server on localhost;
 - plays the game by itself: the automation is part of the client.
 
-The milestone under way is **M6, "the level ladder"**: a fresh mage that climbs from level 1 to 126 on its own over
-varied grounds, cheat-free (M6 D149). M1 to M5 are complete.
+The milestone under way is **M6, "the level ladder"**: Qwinnie, a fresh mage, climbs from level 1 to 80 on its own over
+varied grounds, cheat-free, and gets the Atlan wand and the villa (M6 D151). M1 to M5 are complete.
 
 ## What to read
 
 1. This file. Every standing rule is here or in a file it names; none is defined only in a finished milestone's plan.
-2. [docs/milestones/m6-plan.md](docs/milestones/m6-plan.md), section 0 (where M6 stands) and section 1 (what to read
-   for each open item). Then only the sections your work names.
+2. [docs/milestones/m6-finalization.md](docs/milestones/m6-finalization.md), the M6 finalization effort (M6 D150):
+   the one list of everything open in M6 and of what was left for later. It overrules every earlier M6 decision and
+   open item; the owner rules on each row, and no row is worked before that. Read its sections 1 and 3, then the rows
+   your work names. [docs/milestones/m6-plan.md](docs/milestones/m6-plan.md) is the record behind it; read its
+   sections only where a row cites them.
 3. For work on the automation, [docs/autopilot-rules.md](docs/autopilot-rules.md): the owner's standing rules for how
    a character plays.
-4. `cache/m6/now.md`, when it exists (untracked, this machine only): what is running now, the unmerged branches and
-   the open questions.
+4. `cache/m6/now.md`, when it exists (untracked, this machine only): what is running now and the unmerged branches.
+   Open questions are rows of the finalization list.
 
 Read by section. Never read `docs/milestones/m6-plan.md` or `docs/session.md` whole; `docs/session.md` opens with a
 map by topic. `README.md`, `TECHNICAL.md` and `docs/goals.md` describe the project for people. The finished
@@ -139,6 +142,10 @@ Every brief cites this section instead of restating it. All of these are in forc
   owner's go-ahead in chat, even when it is stuck. Report what happened, and write the fix in a worktree. Dora's runs
   are one exception (Accounts, below). The buff bot is the other: the lead may stop it to rebuild the main checkout and
   starts it again at once (the owner, 2026-12-02), saying so in chat.
+  - **The lead of the M6 finalization** (M6 D152) may start, stop and restart the backend (`server\start-server.ps1`,
+    `server\stop-server.ps1`), Koji, Qwinnie and Dora at will, saying so in chat (the owner, 2026-12-08). A restart of
+    Qwinnie is a reload of the same character (`climb.ps1 -SkipCreate`); re-creating her, and so resetting Koji, stays
+    the owner's word. Any `setup-server.ps1` run but `-ModOnly` still needs the owner's go-ahead.
   - Every build, test and simulator run starts at BelowNormal priority, beside a live run or not:
     `pwsh -NoProfile -Command "(Get-Process -Id $PID).PriorityClass = 'BelowNormal'; dotnet test ..."`. Test hosts
     also lower themselves and keep to cores 16 to 31 (`tests/Shared/TestHostLimits.cs`). While iterating, run the
@@ -158,6 +165,10 @@ Every brief cites this section instead of restating it. All of these are in forc
     that account). A gate above the ladder's reach runs on a character built to the level, never on a climber.
   - **The buff bot:** `Koji the Enchanter` (on `buffbot`) is a real character with a granted kit. Only its own
     windowless client and its own tools run on that account, and it is in no gate's lane.
+    - **Reset with Qwinnie** (the owner, 2026-12-07): when Qwinnie is re-created, Koji is reset before her new run
+      starts. While he runs, `pwsh -File tools\koji-reset.ps1` drops every piece any Qwinnie banked with him. Then he
+      is stopped, `tools\koji-reset.ps1 -Kit` tops his tapers back to a full stack, and he is started again on the
+      build the sprint runs.
   - **The live test character:** `Dora` (on `dora`; the owner, 2026-11-30, M6 D146) is the agents' to control in full.
     Only she and her own tools run on that account, and she is in no gate's lane.
     - **Her runs** need no further go-ahead: her lead starts and stops them at will, at 1920x1080 in Qwinnie's view.
@@ -245,8 +256,9 @@ of the server or retail, a unit, an open TODO. History and plans live in git and
   belong in the commit message, or in `docs/session-log.md` under the section's number.
 - **A decision that replaces another marks it** (`Superseded by D136.`) in the same commit. A decision number from
   another milestone carries its milestone: `M5 D88`.
-- **Status has two homes:** the plan's section 0 for where the milestone stands, and `cache/m6/now.md` for what is
-  running on this machine. That note is rewritten in place, not appended to. No status goes in this file or in code.
+- **Status has two homes:** [docs/milestones/m6-finalization.md](docs/milestones/m6-finalization.md) for everything
+  open in M6 and what was left for later (M6 D150; a new open item becomes a row there and nowhere else), and
+  `cache/m6/now.md` for what is running on this machine. That note is rewritten in place, not appended to. No status goes in this file or in code.
 - **No hand-off files in `docs/`.** A slice hands back through its report and its commit message.
 - **A new owner ruling** on how characters play goes into `docs/autopilot-rules.md` in the change that builds it. A
   new rule for agents goes here.

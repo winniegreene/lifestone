@@ -52,7 +52,9 @@ section of [session.md](session.md).
   while the recall can be paid; otherwise she fights on and goes at the lull.
 - **A lull means no hits** (2026-11-15). A lull is no damage notice from any creature inside the window, whatever
   list the creature is on. A creature she left that hits her again is fought. Every "lull" or "no attacker" log line
-  names the last hit heard.
+  names the last hit heard. One read answers it for the trip and the keeper alike (session.md section 111): a trip
+  leaves in the lull, and her rest, buffs and stations before it are not stopped by a creature that only stands near.
+  A hit stops them; she fights back, and goes on at the next lull.
 
 ## General rules, not hand-sized ones
 
@@ -82,7 +84,13 @@ section of [session.md](session.md).
   layer decides go, wait or leave for fights, quests, walks and trips alike.
 - **Vitals** (M5 D88). In a fight mana may run down to its floor, and stamina is kept near full. At the floor she
   presses Stamina to Mana until it lands, then Revitalize Self, then fights on. She never waits for mana. Mana costs
-  time, not stock, so fights are compared in all-in seconds a kill.
+  time, not stock, so fights are compared in all-in seconds a kill. Under the vitals policy (the climber) the policy
+  alone decides each fill in a fight, Revitalize Self included: after it chooses the bolt she casts the bolt, and the
+  refill goes only when the policy hands the step to the mana order (2026-12-07; session.md section 119).
+- **Her mana dance in a fight is Revitalize Self, then Stamina to Mana Self** (the owner's restatement, 2026-12-08).
+  She keeps her stamina up with Revitalize Self so her mana never runs dry: when her mana runs short and her stamina is
+  too low for a press, she casts Revitalize Self, and the press follows. Under the vitals policy the policy casts the
+  Revitalize itself, only when its whole roll fits the stamina she is missing (session.md section 119).
 - **Choices are made at cast time** from her live skills and vitals (which drain level, a bolt or a vulnerability
   first), never fixed when the character is built.
 - **The vulnerability matches the bolt** (2026-11-26; session.md section 56, "The opener"). Each element has its own
@@ -178,7 +186,9 @@ section of [session.md](session.md).
 - **She buffs everything herself** (2026-11-06): every base attribute and every school. The order is Focus, Willpower
   and Creature Enchantment Mastery at level II, the same three at III, then the rest. Each level is chosen from her
   buffed skill, read again after each step.
-- **Cast chance.** A buff may be cast at a 75% chance. The 95% line is for combat only (amends M6 D4 and D41).
+- **Cast chance.** A buff may be cast at a 75% chance. The 95% line is for combat only (amends M6 D4 and D41). It
+  holds in every fight: a fight-back on the walk or at a quest step casts the bolt level her ground fight casts, at the
+  same chance (2026-12-07; session.md section 85).
 - **Her hands come back before the next cast** (2026-11-23; session.md section 214). She sends a cast only once her
   last gesture, her return to Ready and any change of stance have played, so each spell lands at the end of its own hand
   raise. A person's cast goes at once, as in retail.
@@ -226,6 +236,20 @@ section of [session.md](session.md).
   every castable spell of her trained schools, as her coin allows above a reserve, ordered by use. She does not buy
   the lines that only weaken a target or its armour; buffs for others are still bought. Upgrades ride on trips she
   makes anyway. Only a spell a gate needs calls a trip of its own.
+- **A gate's spells at the first town stop she can pay** (2026-12-06; session.md section 194, `--autopilot-gate-scrolls-first`,
+  on by default). The spells the next ground's gate needs are bought at the first visit to town whose purse pays them, ahead
+  of her other optional buys: the hourly trip and the minimum time in the field do not make them wait, and she buys them
+  before leaving town rather than on a later trip. When a visit opens the gate, she decides her next ground in town, after
+  her buffs are cast, and goes straight there with its supplies bought, not back to the old ground. A trip to another
+  town's scrivener is made only when a spell there is due and paid for.
+- **Her level's spells on any ground she hunts** (2026-12-07; session.md section 68). On a ground no rung names (an
+  alternate, a trial's or a job's ground) her spell plan is the plan of the rung of her level, so a trip from there buys
+  what her next ground needs.
+- **A level she holds serves the line** (2026-12-07; session.md section 68). A higher level of a line that she already
+  holds, and casts at the plan's chance, stands in for the level the plan would buy: no trip and no scroll for the lower
+  one. This holds for the dance's best level, a buff's level IV when she holds its V or VI, and the owner's first
+  scrolls (a held Armor Self VI stands in for Armor Self IV). A level she cannot cast at the chance never stands in, so
+  the plan's own level is still bought. Each level of a drain or a heal is a tool of its own and is bought for itself.
 - **Combat scrolls before the villa** (2026-11-26; `EverySpellPlan.IsCombatLine`). A spell she casts in combat (a
   damage line, or a debuff her fight casts) has no limit but what she can pay: its scroll is paid from her coin and
   trade notes above her supply money, and the villa's savings do not hold it back. Every other scroll still waits for
@@ -264,6 +288,11 @@ section of [session.md](session.md).
 - **The Atlan wand waits for its wield** (2026-11-26; session.md section 131). The wand's job does not start until her
   base War Magic is at what the made wand asks to be wielded (the job file's `ladder.wield`). She never makes a wand
   she cannot hold. A run that must finish the wand keeps buying toward it while it waits.
+- **One shopping walk a trip, for the ground she goes to** (2026-12-07; session.md section 149). When a town trip finds
+  she is moving on to another ground hunted from the same town, it shops once, for that ground: it sells by that
+  ground's keep and buys its supplies and its spells. It makes no stop for the ground she leaves. A trip sells once: a
+  later stop of the same trip (the buy-back after the buff bot, a ground her new spells opened) buys and sells nothing,
+  so she never walks back to a shop to sell again.
 - **A hunt's stock** (2026-11-26; session.md section 131, "The hunt's stock"). Before a ladder errand hunts for an
   item that drops by chance (the Atlan wand's 16 Pyreal Motes is the first), she brings enough Prismatic Tapers to
   nearly guarantee the whole count in one hunt: a chance of 0.99. The trip before the errand buys the tapers to their
@@ -275,15 +304,82 @@ section of [session.md](session.md).
 
 The mechanics are in [pack-rules.md](pack-rules.md).
 
+The first five rules are the gear redesign of 2026-12-06. Each is behind its own option, off by default, and applies
+with that option on until Dora's proof flips the default. Each option needs the one before it. A rule marked "with
+`--option` on, superseded by" another still stands while that option is off.
+
+- **One score for an outfit** (2026-12-06; [rating.md](rating.md) section 12; `--outfit-score`). Her gear is ranked
+  by one number: her experience an hour on the ground she goes to, all in with her heals, on her sheet in that outfit.
+  Survival is a floor: an outfit qualifies when at most 1 fight in 100 at the ground's pack is not won
+  (`GroundPickRule.DeathBar`). Among the outfits that qualify, the highest rate wins.
+- **Whole outfits, the robe one candidate** (2026-12-06; [rating.md](rating.md) section 13; `--outfit-search`). At
+  each town visit she plans whole outfits, armour, jewellery and wards together, over everything she owns wherever it
+  is: worn, her packs, the buff bot's bank and the villa. The robe is one piece among the rest, with no rule of its
+  own. She plans an outfit for the ground she sets off for, one for each of her next two grounds, and one for the
+  Arcane Lore she reaches within 10 levels (`OutfitSearch.ReachLevels`). She wears the outfit for her ground now when
+  it beats what she wears by more than the swap margin.
+- **Outdoors, her best all-around outfit** (2026-12-07; [rating.md](rating.md) section 15; `--outfit-outdoor`, off
+  until Dora's proof). An outdoor ground has no map to fit an outfit to, so she wears the outfit that does best across
+  the dungeon grounds of her ladder at that ground's place and the two places after it: it must survive each of them, and among those that do, the best rate
+  over all of them wins, each ground's change counted alike.
+- **An empty slot takes any lit magic piece** (2026-12-07; [rating.md](rating.md) section 13, "Her empty places"; on
+  with `--outfit-search`). A ring, bracelet, necklace, trinket or free underwear place she has nothing in takes a
+  piece lit now with a spell, a Minor cantrip as much as a Major, as long as her score does not drop: a tie is enough,
+  and the strongest lines go first. The swap margin is only for replacing something she already wears.
+- **She keeps what a planned outfit or job uses** (2026-12-06; [rating.md](rating.md) section 14; `--gear-keep`). A
+  piece is kept when one of her planned outfits wears it, or when it is the one utility piece for a line a planned job
+  names (the Atlan wand's Alchemy). Pins, an order's keep and quest materials are kept as before. The rest is sold.
+  Until the owner has read one whole list of what it would sell, the keep only reports (its default is report), while
+  the one score and the whole-outfit search act (on by default since Dora's proof, 2026-12-07). Superseded by "Her
+  gear store is trimmed by score".
+  Wards count: one for each damage type her planned grounds' casters throw. A ward is kept when the outfit planned for
+  such a ground wears it.
+- **Her gear store is trimmed by score** (2026-12-07; [rating.md](rating.md) section 14, "The fill target" and "The
+  balance"; `--gear-keep`). At each stop at the buff bot, she lets go the lowest-scored pieces she keeps there until
+  his bank is 80% full or less (`GearKeep.BankFillTarget`), as his slots read at the stop. A piece an outfit she plans
+  wears, for now, her next grounds or the lore she reaches, is never let go for this. The pieces she keeps are spread
+  over the body's slots and the kinds of piece, so the bank never fills with one slot: a second spare of one slot goes
+  before a first spare of another. Every piece let go is written to the stop's discard list, which the owner reads
+  after the run, not before. The keep's default stays report until a run proves the trim acting.
+- **The sale never sells what a planned outfit wears** (2026-12-07; [rating.md](rating.md) section 14, "The sale asks
+  the score"; on with `--outfit-search`). The outfit score is the one owner of what she wears. A piece an outfit she
+  plans wears, for the ground she sets off for, her next two grounds or the Arcane Lore she reaches, is never sold or
+  dropped, while the keep only reports too. There is no special rule for Minor cantrips or wards: they count as any
+  other line of the score. Everything else the sale decides by its rules as before.
+- **A piece that can never light for her is sold** (2026-12-06; [rating.md](rating.md) section 14; `--gear-keep`). A
+  piece whose magic needs a skill she does not hold or plan, another heritage, or another limit Arcane Lore does not
+  lift, is loot. Only a planned job naming its line, or the outfit she wears, keeps it. It is the first piece let go
+  when room is needed. With the option on, this replaces the 2026-11-18 rule that kept such pieces
+  ([pack-rules.md](pack-rules.md), "A keeper she cannot light, and what she wears").
+- **Gear goes to the villa only when the bank is off her way or holds only better pieces** (2026-12-06;
+  [rating.md](rating.md) section 14; `--gear-keep`). The buff bot's bank and the villa's chests are one store with one
+  rank. A kept piece goes to the bank first. It goes to the villa only when the bank is not on this trip's way, or when
+  the bot has no room and every piece he holds ranks above it. The same rank decides what is let go from either place.
+- **Out of the robe as soon as a found set is a measurable improvement** (2026-12-07; [rating.md](rating.md) section
+  12, "The health key"; `--outfit-armour`, off by default until Dora's proof; it needs `--outfit-search`). Reaching
+  level 60 still in the starting robe, with nothing lit worn, works against her: she goes into better armour as early as
+  is practical. Where her hour is bound by the spawns, every outfit earns the same, so the hour alone never chose a
+  set over the robe. When two outfits both survive and earn within the swap margin of each other, the one that loses
+  less health a fight at the ground's pack wins, provided it cuts that loss by at least 5% (`OutfitHealthTie.Cut`).
+  The survival floor stays first, and a real difference in the hour still decides before the health does.
+- **Better gear as early as is practical** (2026-12-07; [session.md](session.md) section 65, "The re-check in the
+  field"; `--outfit-field`, off by default until Dora's proof). She gets into better gear as soon as is practical and
+  keeps it up to date, not only at town visits. A piece she loots that her outfit search could weigh, one she can
+  wear and light now, has her check her outfit at the hunt's next quiet moment, between fights with nothing on her,
+  and put on what the check picks.
 - **Cantrips first** (2026-11-15). The aim is a Minor or better cantrip for her core attributes and skills in every
   armour and jewellery slot. A piece's other built-in spells, and even its armour numbers, come second. A built-in
-  spell that is not a cantrip is never counted as a gain or a loss: her own lines sit over it.
+  spell that is not a cantrip is never counted as a gain or a loss: her own lines sit over it. With `--outfit-score`
+  on, superseded by "One score for an outfit".
 - **Only useful great cantrips are kept** (2026-11-26; replaces the 2026-11-25 rule that any cantrip outranked plain
   loot). A piece is kept for its cantrips only when one of them is Major or better and raises a basic attribute, a
   skill she holds trained or specialised, or a skill her plan trains. Loyalty and Salvaging never count, though she
   holds both trained. A Minor cantrip keeps nothing: such a piece is plain loot, judged by its value like any other.
   A kept piece is kept even while her Arcane Lore cannot light it; a piece whose activation needs a skill she lacks is
-  kept too, but she wears the best piece that works for her. A defence skill is the exception (next line).
+  kept too, but she wears the best piece that works for her. A defence skill is the exception (next line). With
+  `--gear-keep` on, superseded by "She keeps what a planned outfit or job uses" and "A piece that can never light for
+  her is sold". With `--outfit-search` on, its "a Minor cantrip keeps nothing" is superseded for a piece a planned
+  outfit wears by "The sale never sells what a planned outfit wears".
 - **A kept cantrip piece outranks plain loot** (2026-11-25; session.md section 145.4). No floor (the value per
   burden, the loot table's, the opening's) leaves such a piece, and no room drop drops one for plain loot. When room
   runs out, the plain loot goes first, then the kept cantrip piece of the lowest grade by her cantrip judgement.
@@ -346,9 +442,10 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   scarab in her pack (ACE `SpellFormula.GetFociFormula`). (Supersedes "A school without its focus is supplied for the
   stretch", 2026-11-25.)
 - **Fifty of every scarab** (2026-11-24; session.md section 194; `ScarabStock`). Scarabs weigh little and burn slowly,
-  so of every scarab her book burns she carries 50, as the purse allows. Every shop tops them back up to 50, at home and
-  at the stop on the way out, whenever she is under it, so they never run short. A line that keeps more keeps more. Being
-  under 50 calls no trip of its own, and the pack budget never cuts them. The top-up comes after the wares before it
+  so of every scarab her book burns she carries 50, as the purse allows. Every shop she visits tops them back up to 50,
+  at home and at a stop on the way out, whenever she is under it, so they never run short. A line that keeps more keeps
+  more. Being under 50 calls no trip of its own and no stop away from home (next rule but one), and the pack budget
+  never cuts them. The top-up comes after the wares before it
   (the Prismatic Tapers and the drinks first); when the money runs short she buys what it pays and goes on. The Platinum
   Scarab keeps its own rule (next line), and a scarab her book does not burn is not stocked.
 - **She carries a lot of Platinum Scarabs** (2026-11-23; session.md section 69). They pay the buff bot's fee and are the
@@ -356,8 +453,16 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   coin and trade notes above the coin floor and every reserve, the villa's money among them) covers the 150 more twice
   over. At Uziz's 15,500 each that is 4,650,000. She does not buy them all at once: each visit to Uziz's archmage buys
   one lot of at most 25, about six hours of the bot's rounds, so she reaches the keep over many visits. A lot is bought
-  whenever her way passes him, and when she holds under an hour of the bot's fees the stop at the bot goes there first.
-  A buy never spends the villa's money.
+  whenever she stops at his counter, and when she holds under an hour of the bot's fees the stop at the bot goes there
+  first. A buy never spends the villa's money.
+- **A town stop away from home is made for a line that is low** (2026-12-06; session.md sections 56 and 194;
+  `--autopilot-light-town-stock`, on by default). A stop in another town, through a portal and back (Uziz's archmage for
+  the scarabs, Dryreach's healer for the tinctures), is made only for a line under its trip line. Once she makes it,
+  every line of that seller under its keep is topped up while she is there. A line that is only under its keep is
+  topped up at a seller she is visiting anyway, never by a detour of its own. The log names each line skipped, with
+  its count, its trip line and its keep. The same goes for her coin: she changes it into trade notes at the counter of
+  the note seller her shopping walk already visits, keeping as coin what the rest of the trip will spend, and walks back
+  to that seller at the trip's end only when the notes would still free a pack slot.
 - **Mana Scarabs go on her shopping list** (2026-11-24; session.md section 194). Every level VIII spell burns one.
   She lists them only while her book holds a spell that burns them, at the scarab stock's 50 (Fifty of every scarab,
   above). (Amended 2026-11-24: it was two casts of each line that burns them.) Her home sells none, so the list names the cheapest seller away from home that a trip reaches. No
@@ -369,6 +474,12 @@ The mechanics are in [pack-rules.md](pack-rules.md).
 - **Blackmoor's Favor** stays active: used at home, never dropped or sold.
 - **Weight is fine** (2026-11-22). Burden over 100% is not a fault, and the load line is never lowered. Loot left
   behind for want of a free slot is the real cost.
+- **She sells at every town visit** (2026-12-07; session.md section 149, "The town stop's sale"). Whenever she stands
+  in her home town anyway (after a recall, an errand's return, a death, a move home, or at the start), she sells what a
+  trip's sale would sell before she heads out, at the vendors of that town that buy it, once a stay. Nothing is added
+  for it: no recall, hop or trip, no vendor in another town, and no walk to a vendor that buys nothing she would sell.
+  The ground's burden line is only the limit of what she picks up while she hunts; it never holds back a sale in town.
+  On by default (`--autopilot-town-sale`) since Dora's runs proved it.
 - **Side packs.** She buys them and uses them.
 - **The last Sack becomes a Pack** (2026-11-25; session.md section 53, "The sack's swap"). With all four foci held her
   spells burn Prismatic Tapers and scarabs only, so she needs far fewer components. From then on, at a town stop she
@@ -404,25 +515,30 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   chests when the bank is not reached on a trip or will not take a piece. When she weighs a set she counts everything she
   owns: her packs, the bank and the villa's chests. Once a full set beats the robe she fetches its pieces, puts the whole
   set on, checks that it is worn, and the robe leaves her (back to its giver). (Amended 2026-11-25: it was "a mage wears
-  leather armour, not the robe and not plate", 2026-11-12; plate stays out.)
+  leather armour, not the robe and not plate", 2026-11-12; plate stays out.) With `--outfit-search` on, superseded by
+  "Whole outfits, the robe one candidate".
 - **Cantrip armour means a kept Major** (2026-11-28; session.md section 65). A piece is cantrip armour, saved for a set,
   only for a cantrip of Major or better that the keep rules keep: one for an attribute, or for a skill she has trained,
   specialized or will train. No piece is kept for a Minor cantrip. A piece that needs Melee, Missile or Magic Defense to
   wield or to light its magic is never kept. (Amended 2026-11-29: a set out of the robe is no longer built from Majors
-  alone; see "Out of the robe at three lit great lines".)
+  alone; see "Out of the robe at three lit great lines".) With `--gear-keep` on, superseded by "She keeps what a
+  planned outfit or job uses"; with `--outfit-search` on, for a piece a planned outfit wears, by "The sale never sells
+  what a planned outfit wears".
 - **No duplicate cantrips** (2026-11-29; session.md section 65). A cantrip line counts once. Two pieces that light the
   same line, such as Major Life Magic Aptitude twice, are worth one at the highest tier lit, as the server stacks
   them. Her picks prefer pieces that light different lines.
 - **One copy of each leather-set piece** (2026-11-30). While she still wears the robe the leather set replaces, her
   sale keeps one carried copy of each piece of the set, and none for a part she already wears a piece of. Every other
-  copy is loot. She never carries armour carelessly.
+  copy is loot. She never carries armour carelessly. With `--gear-keep` on, superseded by "She keeps what a planned
+  outfit or job uses".
 - **Armour: out of the robe at three great lines** (2026-11-29; session.md section 65). Once a set's cantrip armour
   would light more than two useful great cantrip lines, each counted once, any other armour she owns may fill the
   parts those pieces do not cover: from her packs, the bank or the villa, of any cantrip tier or none. The set must
   still cover every outer part and beat the robe by the wear pick's own score. While she wears the robe and owns such
   armour, the sale keeps the best plain or Minor piece of each shape over the parts it leaves open, burden counted;
   otherwise plain and Minor pieces stay plain loot. (Superseded for the count by "Out of the robe at three lit great
-  lines", 2026-11-30; the sale's keep of fillers stands.)
+  lines", 2026-11-30; the sale's keep of fillers stands.) With `--outfit-search` on, superseded by "Whole outfits, the
+  robe one candidate", and its keep of fillers with `--gear-keep` on by "She keeps what a planned outfit or job uses".
 - **Armour: out of the robe at three lit great lines** (2026-11-30; session.md section 65). She leaves the robe as soon
   as she can light at least three useful great cantrip lines (Major or better), each counted once, on pieces over the
   robe's parts. A piece counts when she lights it now (her Arcane Lore meets its ItemDifficulty and every other wield
@@ -434,7 +550,7 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   armour she owns. A piece she can light is always preferred over one she cannot. The robe still goes only for a set
   that covers every outer part and beats it by the wear pick's own score, its pieces judged at the lore it wants.
   (Amended 2026-11-30: a piece her reachable lore lights had counted for nothing, and no lore was ever bought for the
-  three.)
+  three.) With `--outfit-search` on, superseded by "Whole outfits, the robe one candidate".
 - **The bank outlives the buffs** (2026-11-30). Once she buffs herself she no longer stops at the buff bot for
   his buffs, but his bank still serves her: a trip whose armour set waits on a piece he holds stops at him for the
   bank alone, with no word told and no credit paid, asks the piece back and puts the set on.
@@ -443,6 +559,7 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   does not keep things carelessly: she banks a filler only while the sale keeps it, one for each open shape. A filler
   that is no longer kept (a better one of its shape, a great piece now over its part, or she is out of the robe) is
   asked back and goes to the sale as plain loot. A full bank refuses a piece by name, and that piece stays with her.
+  With `--gear-keep` on, superseded by "She keeps what a planned outfit or job uses".
 - **A set she will light is a set** (2026-11-25; session.md section 65, "The cantrip set"). A full set may go on while
   some of its pieces are still dark, so long as every dark piece needs only Arcane Lore she can reach by experience
   (her skill's rank cap, read from the experience table). A piece no reachable lore lights does not count. Such a set is
@@ -456,7 +573,8 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   weighed by the set's whole gain over what she wears, counted as if lit.)
 - **Jewellery is worn as soon as it lights** (2026-11-25). Rings, bracelets, necklaces and trinkets are no part of the
   robe-until-a-set rule: once she can light a piece's spells, the single-piece judge wears it whatever she wears on her
-  body. One she cannot light yet waits for her lore, never for a set.
+  body. One she cannot light yet waits for her lore, never for a set. With `--outfit-search` on, superseded by "Whole
+  outfits, the robe one candidate": she wears a piece of jewellery when her planned outfit names it.
 - **Nothing heavy rides unused** (2026-11-25). She does not leave town carrying heavy things she is not using: pieces
   saved for later go to the bank or the villa at the town stop, not on her back.
 - **Prismatic Tapers with the bot and after it** (2026-11-27): see "The cut-over from the buff bot", below.
@@ -536,11 +654,13 @@ carries, and its quests' words decide which quests she runs by herself or by an 
   retry, then named and left. A DROP word is refused, by name, on anything she wears or wields, a focus, a scarab, a
   Prismatic Taper, a supply line of the ground she hunts, a piece the owner pinned, or an item whose kind the owner
   kept.
-- **Every spell component but scarabs and Prismatic Tapers is dropped.** While she holds a focus of each school she
+- **Every spell component but scarabs, scarab peas and Prismatic Tapers is dropped.** While she holds a focus of each school she
   casts she never needs one: ACE casts the foci formula then (`SpellFormula.cs` `GetCurrentFormula`, line 385). The
   grounds' stock lines that bought them (the account formula's lines, at every level) are removed. A component is
   kept only while she lacks the focus of a school she casts, and then only those that school's spells burn. Chorizite is kept (the owner, 2026-12-01):
-  ACE's foci formula keeps it for a spell whose formula holds it.
+  ACE's foci formula keeps it for a spell whose formula holds it. The first file does not mark the six scarab
+  peas DROP (the owner, 2026-12-03): the Splitting Tool splits each into 20 of its scarab (ACE's recipes 1720 to
+  1725). Her file decides: a pea it marks DROP is dropped.
 - **`gates = ignore` turns off the entry gates only:** the rungs' gates (skills and buffs), a portal's level limits
   as she reads them before setting off, and the rating's survive verdict. A `never` ground stays refused. The retreats
   in a fight always stay, with the losing race, the emergency heal and the way out (the owner, 2026-12-01).
@@ -610,7 +730,31 @@ carries, and its quests' words decide which quests she runs by herself or by an 
   wake on her, and keeps out of every one she can. A group the route cannot keep out of is judged by the survival
   race with all of it on her. One she wins, she pulls on purpose with her bolt from a spot she picks. One she does not,
   she walks round, or takes in pieces from its edge. Only when none of these works does the travel legs' rule above
-  stand. Waiting never clears the way: a sleeping creature never moves.
+  stand. Waiting never clears the way: a sleeping creature never moves. Each group is walked round once a leg, whatever
+  groups came before it.
+- **A group she cannot take is a wall** (a proposal, `--walk-losing-group=wall`, off until her proof; session.md section
+  200.6, "The wall"; not yet ruled by the owner). A group too many for her at once is never run past: the walk goes
+  round it as round a wall, and with no way round she turns back by the leg's retreat.
+- **One verdict for a group, chasing or asleep** (a proposal, `--walk-group=on`, off until her proof; session.md section
+  196.1, "A creature of a group"; not yet ruled by the owner). A creature chasing her brings its kin with it. When the
+  group it belongs to is more than she takes at once, she never stands to fight that one alone as it comes: the group
+  is answered as the wake reach answers it ahead of her. She walks round it, once a group; with no way round she turns
+  back where a group she cannot take is a wall, and otherwise runs on.
+- **Into a portal under 50 m** (the owner, 2026-12-07; `--walk-portal-run`, on by default since Dora's proof;
+  session.md section 196.6). On a walk that ends at a portal she uses next, when the way left on the walk's route is
+  under 50 m, she runs on into the portal instead of stopping to fight what chases or attacks her: none follows her
+  through it. The safety lines, the vitals guard's race and the retreat still stand.
+- **Pressure plates** (the owner, 2026-11-14). She keeps off every plate, and jumps one that blocks the way.
+- **A priced plate crossing** (a proposal, `--plate-crossing=priced`, off by default; session.md section 217.4,
+  "Plate crossings"; not yet ruled by the owner). Where no way keeps off a plate and no jump goes over it, she may walk
+  over it on purpose when its worst touch is small: every spell it casts landing at its most, a critical included, after
+  her resistances. Small means under the trivial cutoff of her maximum health (5%, M6 D146 ruling 1), or healed by her
+  own health back while she runs before the trap can fire again. She takes the crossing only when no other way exists,
+  and says the plate, the harm and the verdict before she reaches it. Until her proof flips the default, every plate
+  stays a wall.
+- **Leave by recall past a plate** (the owner, 2026-12-05; `--leave-by-recall=on`, off until her proof; session.md
+  section 217.4, "Leaving by recall"). A dungeon whose only plate trouble is the walk back to its entrance may be
+  hunted: she leaves it by Lifestone Recall and never walks over the plate.
 - **No loot on travel legs** (2026-11-22; log tag `m6-travel-no-loot`).
 - **Heal to full before walking on** (2026-11-24; session.md section 123, rule d). After a fight on a travel leg, in the
   lull, she heals to full with Heal Self before she walks on, beside topping off her mana and stamina.

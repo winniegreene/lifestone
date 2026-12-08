@@ -110,14 +110,19 @@ A dungeon is listed as one she can run when all of these hold:
 - **She survives every pack at the spot.** With her heals (the default), a pack counts as safe when at most 1 fight
   in 100 is not won. "Not won" means she died, ran out of mana with some still alive, or stalled.
   - Those fights are the simulator's fights with her heals (`InFight.cs`). Every cast is chosen by the client's own
-    rules: the emergency heal, the drains, the stamina-to-mana dance, and the war pick for the bolt. Mana is counted.
+    rules: the emergency heal, the drains, the stamina-to-mana dance, the war pick for the bolt, and the fight's decider
+    at each creature (its opener and the streak). Mana is counted, and a level her pack's components do not pay for is
+    not offered (docs/fight-sim.md, "The vitals policy's inputs").
+  - They run on the fight's clock (docs/fight-sim.md, "The clock"): each creature dies at its killing strike. dungeon-fit
+    gives no waits, turns or start vitals, so every fight starts at her maxima, at contact, with no turn.
   - The bar is `rank`'s own healed bar.
   - With `-BoltsOnly`, a pack counts as safe at 1 death in 200 fights or fewer, with no heal and no mana count. That
     is the model the maps were checked against live.
 - **Every shot in line is safe.** The fight shoots whatever target is in a clear line, so a place where one such shot
   brings a pack she does not survive is no spot (docs/dungeon-maps.md, "Every shot in line").
-- **The spot pays.** Its figure is the experience an hour she makes standing there: what reaches her, killed with her
-  fastest bolt, with the recovery between fights and her seconds between kills ("Between kills" below).
+- **The spot pays.** Its figure is the experience an hour she makes standing there: what reaches her, killed with the
+  fastest of the spells the client's fight casts at each creature (docs/fight-sim.md, "The war pick"), with the
+  recovery between fights and her seconds between kills ("Between kills" below).
 - **The round pays.** Beside the spot's figure the report gives what she makes walking the dungeon as a round of stops
   ("The tour" below). The dungeons are listed by the higher of the two.
 
@@ -155,11 +160,20 @@ lines; docs/session-log.md section 217 has the measure).
 - **`TODO(dungeon-fit-pace-derived)`:** these are one run's seconds, used for every dungeon and character. They are
   not worked out from what a creature drops, her loot rule, ACE's pick-up motions and the runner's steering. The spots
   verb prints the TODO each run, and `--pace=STAND,PAUSE,SHARE` gives other figures (`--pace=0,0,1`: none).
-- **The simulator and the live fight disagree on the kill itself.** The simulator's kill is bolts only: 6.24 s for an
-  Armored Tusker and 0.59 s of recovery (`kills.json`, wcid 22611). Live she spent 8.17 s a kill casting at the
-  creature and 1.51 s on heals and mana. The live fight opened with a vulnerability on 854 of 1,155 targets (5.51 s an
-  opener, then 1.37 bolts; 1.89 bolts on the targets it did not open on, 2.72 s a bolt). The simulator casts no opener
-  (`TODO(fight-sim-opener)`, "Open" below). This is the part of the live rate the ranking does not reproduce.
+- **The simulator and the live fight disagree on the kill itself.** When this was measured the simulator's kill was
+  bolts only: 6.24 s for an Armored Tusker and 0.59 s of recovery (`kills.json`, wcid 22611). Live she spent 8.17 s a
+  kill casting at the creature and 1.51 s on heals and mana. The live fight opened with a vulnerability on 854 of 1,155
+  targets (5.51 s an opener, then 1.37 bolts; 1.89 bolts on the targets it did not open on, 2.72 s a bolt). The
+  simulator's `seconds_per_kill` now plays the opener (docs/fight-sim.md, "The opener") on the inputs the fight holds
+  before it measures; the live fight decides on its measured cast cycles, mana rate and damage taken, so the two can
+  still differ ("Open" below). A kills file written before the simulator played the opener has none in it, so a cache
+  entry from then is out of date.
+- **A kill ends at its strike.** `seconds_per_kill` runs from the first try to the strike that kills (docs/fight-sim.md,
+  "The kill"): the last cast's 1.0 s wait after its effect is not in it. The death figures do the same: a creature of a
+  pack stops attacking her at the strike that kills it, 1.0 s sooner than before ("The clock"), so a packs or kills file
+  written before then judged each pack a little harder. dungeon-fit runs `kills` at contact
+  (`--distance` not given), so the flight in the ranking is the spot ranking's own, from each spot's distance. A kills
+  file written before this counted that 1.0 s, so a cache entry from then is out of date.
 
 ## The tour
 
@@ -496,8 +510,9 @@ portal quest alone does not change it either.
 
 ## Open
 
-- **`TODO(fight-sim-opener)`:** the simulator's kill is bolts only, and the live fight opens with a vulnerability
-  ("Between kills"). The Armory's round is 290 kills an hour by the simulator's kill and 250.9 live.
+- **The opener's distance:** dungeon-fit's `kills` runs at contact, so its decider opens as it would on a creature at
+  her side; the live decider reads each target's distance and its measured rates ("Between kills"). The Armory's
+  round was 290 kills an hour by the simulator's bolts-only kill and 250.9 live.
 - **`TODO(dungeon-fit-pace-derived)`:** her seconds between kills are one live run's, for every dungeon and character
   ("Between kills").
 - **`TODO(dungeon-fit-hold-live)`:** what a hold spot keeps of her time between kills is read from a run whose hold was

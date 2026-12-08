@@ -64,6 +64,11 @@ public sealed class AutopilotQuestPicks
         return rules.Settings.QuestLevelsOf(key) is not null || rules.QuestUse(key, _level) is not (AutopilotQuestUse.Off or AutopilotQuestUse.Command);
     }
 
+    /// <summary>The first of the file's levels for <paramref name="key"/> when it is above her level, so she climbs into it; null when she may run it now, or the file never lets her.</summary>
+    /// <param name="key">The quest's key.</param>
+    public int? WaitsForLevel(string key) =>
+        Keeps(key) && !Allows(key) && _rules?.Settings.QuestLevelsOf(key) is { } levels && _level < levels.From ? levels.From : null;
+
     /// <summary>Why she may not run <paramref name="key"/> by herself, by name, or null when she may.</summary>
     /// <param name="key">The quest's key.</param>
     public string? Refusal(string key)

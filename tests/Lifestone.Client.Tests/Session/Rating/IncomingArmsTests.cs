@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Tests;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Rating;
 
@@ -12,7 +13,7 @@ namespace Lifestone.Client.Tests.Session.Rating;
 /// What the rating reads of a creature beyond its own row (docs/rating.md, "Its damage on her"): the arms it holds, each outcome at its chance; her armour under a hit that passes her magic; a hit of no
 /// damage type; the debuffs it lays on her and its life spells. The numbers are worked out here from the same tables by ACE's formulas, each cited where the rating applies it.
 /// </summary>
-public sealed class IncomingArmsTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
+public sealed class IncomingArmsTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
     private const uint TiatusRaider = 8137, PutridMoar = 87318, RavenHunter = 31404, SlithisSpthis = 27137, Siabot = 38144;
     private const uint ImperilOtherVi = 1327, HarmOtherIv = 1174, DrainHealthOtherVi = 1242;
@@ -142,5 +143,36 @@ public sealed class IncomingArmsTests(DatSetFixture fixture) : IClassFixture<Dat
         var drained = Incoming.Of(her, siabot, new AttackTiming(Siabot, siabot.Identity.Name, 4.0, 0.5, 1, [drain], "pinned"), CreaturePaces.None);
         Assert.Equal(80, drained.Spells.MeanHit, 9);
         Assert.Equal(150, Incoming.Of(her with { HealthMax = 1000 }, siabot, new AttackTiming(Siabot, siabot.Identity.Name, 4.0, 0.5, 1, [drain], "pinned"), CreaturePaces.None).Spells.MeanHit, 9);
+    }
+
+    /// <summary>
+    /// Creatures whose weapon ACE rolls from their wielded treasure (treasure_wielded; WorldObject.GenerateWieldedTreasureSets, WorldObject_Equipment.cs:42-109, and the wield pick of Creature.EquipInventoryItems,
+    /// Monster_Inventory.cs:200-340 @95ef426d), rated over the outcomes of their arms on Dora's level 100 sheet (<see cref="RatingFixtures.DoraLevel100"/>) beside fight-sim on the same sheet, the project's bar of
+    /// 15 % on the damage taken a second. The simulator's figure is the mean of its seeds, each a draw of 20 spawns:
+    /// <c>pwsh -File tools\fight-sim.ps1 matchup &lt;wcid&gt; --her-sheet &lt;the sheet file&gt; --build cache\dungeon-fit\builds\qwinnie.json --build-level 100 --seed N --healed-fights 1</c> (2026-12-06), "all together".
+    /// <list type="bullet">
+    /// <item>Raider Juggernaut (36836), seeds 0 to 7: 37.05, 34.47, 36.43, 36.47, 36.20, 27.13, 38.45, 23.73; 33.74 on the mean. Its 160 spawns held an axe 44 times, a morning star 59, a rock 22 and nothing 35,
+    /// where creature-arms.json gives 0.291, 0.291, 0.131 and 0.288: its per-spawn rates at the table's chances are 30.96 (an axe 43.6, a morning star 43.9, a rock 35.6, bare-handed 3.0).</item>
+    /// <item>Tiatus Raider (8137), seeds 0 to 3: 31.10, 30.61, 29.15, 29.96; 30.21 on the mean; 30.37 at the table's chances.</item>
+    /// <item>Augmented Tumerok (10807), seeds 0 to 3: 2.66, 2.68, 2.75, 2.61; 2.675 on the mean.</item>
+    /// </list>
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(36836u, 33.74)]
+    [InlineData(8137u, 30.21)]
+    [InlineData(10807u, 2.675)]
+    public void A_wielded_treasure_kind_is_rated_within_the_bar_of_the_simulator(uint wcid, double simulator)
+    {
+        var kind = Bestiary.Find(wcid)!;
+        Assert.NotEqual(0u, kind.Timing!.WieldedTreasure);
+        var times = CreatureAttackTimes.For(fixture.Dats);
+        Assert.False(times.ArmedOf(kind).IsDefaultOrEmpty);
+
+        var incoming = Incoming.Of(RatingFixtures.DoraLevel100(), kind, times, CreaturePaces.None);
+        var error = (incoming.PerSecond - simulator) / simulator;
+        var one = Incoming.Of(RatingFixtures.DoraLevel100(), kind, times.Of(wcid, kind.Identity.Name), CreaturePaces.None); // its one timing with the kind's own hit, the live reads' before
+        output.WriteLine($"{kind.Identity.Name}: over its arms {incoming.PerSecond:0.###}/s ({error:P1} against the simulator's {simulator}); its one timing {one.PerSecond:0.###}/s");
+        Assert.True(Math.Abs(error) <= 0.15, $"{kind.Identity.Name}: the rating's {incoming.PerSecond:0.###}/s against the simulator's {simulator}/s, {error:P1}");
+        Assert.DoesNotContain("wielded treasure", incoming.Todo ?? string.Empty, StringComparison.Ordinal); // each outcome is timed with what it holds
     }
 }

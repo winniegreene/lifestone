@@ -445,8 +445,55 @@ public sealed partial class AutopilotScenario
     /// <summary>The <c>reason=</c> of a decision that took the rung after a quest rung (M6 0 F4): every quest the quest rung names is done for this character.</summary>
     public const string QuestsDoneReason = "quests-done";
 
+    /// <summary>
+    /// The grounds of the two rungs after <paramref name="ground"/>'s on her ladder, in the ladder's order (<see cref="NextRung"/>): the rung that names the ground, else hers; a rung with no ground (quests) is passed over. The
+    /// outfit search's next-ground profiles (<see cref="Quartermaster.OutfitScoreDesk.NextGrounds"/>).
+    /// </summary>
+    /// <param name="ground">The ground she sets off for.</param>
+    internal IReadOnlyList<HuntingGround> NextGroundsOf(HuntingGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        var ladder = _ladder ??= LadderLoader.WarMage;
+        var rung = ladder.Rungs.FirstOrDefault(r => string.Equals(r.GroundKey, ground.Key, StringComparison.Ordinal)) ?? _rung;
+        var grounds = new List<HuntingGround>();
+        while (grounds.Count < 2 && rung is not null && NextRung(ladder, rung) is { } after)
+        {
+            rung = after;
+            if (rung.GroundKey is { } key && key != ground.Key && GroundCatalog.TryGet(key) is { } next && grounds.All(g => g.Key != next.Key))
+            {
+                grounds.Add(next);
+            }
+        }
+
+        return grounds;
+    }
+
+    /// <summary>The grounds an outdoor ground's all-around outfit is ranked by (<see cref="AroundGroundsOf(Ladder, LadderRung?, HuntingGround)"/>), on her ladder and from her rung now.</summary>
+    internal IReadOnlyList<HuntingGround> AroundGroundsOf(HuntingGround ground) => AroundGroundsOf(_ladder ??= LadderLoader.WarMage, _rung, ground);
+
+    /// <summary>
+    /// The grounds an outdoor ground's all-around outfit is ranked by (docs/rating.md, "Outdoors: the all-around outfit"): the ground of the rung that names <paramref name="ground"/>, as its ground or an alternate, else of
+    /// <paramref name="now"/>, and the grounds of the two rungs after it. The outfit score keeps those with a map.
+    /// </summary>
+    internal static IReadOnlyList<HuntingGround> AroundGroundsOf(Ladder ladder, LadderRung? now, HuntingGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(ladder);
+        ArgumentNullException.ThrowIfNull(ground);
+        var rung = ladder.Rungs.FirstOrDefault(r => r.GroundKey == ground.Key || r.Alternates.Any(a => a.GroundKey == ground.Key)) ?? now;
+        var grounds = new List<HuntingGround>();
+        for (var n = 0; rung is not null && n < 3; n++, rung = NextRung(ladder, rung))
+        {
+            if (rung.GroundKey is { } key && key != ground.Key && GroundCatalog.TryGet(key) is { } g && grounds.All(x => x.Key != g.Key))
+            {
+                grounds.Add(g);
+            }
+        }
+
+        return grounds;
+    }
+
     /// <summary>The rung after <paramref name="rung"/> in the ladder's order, or null for the last.</summary>
-    private static LadderRung? NextRung(Ladder ladder, LadderRung rung)
+    internal static LadderRung? NextRung(Ladder ladder, LadderRung rung)
     {
         for (var i = 0; i < ladder.Rungs.Count - 1; i++)
         {
@@ -1984,27 +2031,57 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// M6 sprint (<c>m6-trip-next-rung</c>, <c>JourneyFacts.NextRungGround</c>, docs/session.md section 149): read by the logistics trip at home after its buys and the experience spent: the cycle's check read of the rung
-    /// (<see cref="AskRung"/> as a probe: the gates read on her live state, the trial and the kill task not told, no hold set) on the level and the book the visit left. A move-on to another ground names that ground: the trip buys
-    /// to its lines too and makes no way back, and the next cycle's check at home makes the move. Run 5 (2026-11-19 UTC): the trips that ended 15:26:07, 17:20:37 and 18:19:44 each met a move-on at home, and the next run's start
-    /// audit made a second trip at once ("Prismatic Taper 27&lt;60", "Pink Taper 1&lt;2,Blue Taper 1&lt;2,Prismatic Taper 92&lt;210"): 337, 59 and 168 s by their <c>it took</c> lines.
+    /// M6 sprint (<c>m6-trip-next-rung</c>, <c>JourneyFacts.NextRungGround</c>, docs/session.md section 149): read by the logistics trip at home after the experience spent, before the buys (<c>m6-trip-one-ground</c>), and again
+    /// after them when that read kept her: the cycle's check read of the rung (<see cref="AskRung"/> as a probe: the gates read on her live state, the trial and the kill task not told, no hold set) on the level and the book. A move-on to another ground names that ground: the trip buys
+    /// for it and makes no way back, and the next cycle's check at home makes the move.
     /// </summary>
-    private HuntingGround? NextRungGroundAtTripEnd(IGameSessionView session)
+    private HuntingGround? NextRungGroundAtTripEnd(IGameSessionView session) => NextRungAtHome(session, "home on the trip");
+
+    /// <summary>The reason of the last read at the trip's end that kept her on the trip's ground (<see cref="NextRungAtHome"/>), or null when it moved her or was not read.</summary>
+    private string? _nextRungHeldBy;
+
+    /// <summary>
+    /// <c>JourneyFacts.NextRungGroundAfterPass</c> (docs/session.md section 149, <see cref="GateScrollRule.ReadAgainAfterPass"/>): read by the logistics trip at home after the buff bot's stop and her pass, when the first read
+    /// moved her nowhere. A first read held by a gate is read again on what the pass cast (a gate's buff line is read up only once cast), so a gate the visit opened sends her to the new ground from town and the trip buys
+    /// its lines.
+    /// </summary>
+    private HuntingGround? NextRungGroundAfterPass(IGameSessionView session)
     {
+        var again = GateScrollRule.ReadAgainAfterPass(_options.GateScrollsFirst, _nextRungHeldBy, out var why);
+        _log.Info(LogCategory, $"ladder: next rung: after the bot's stop and her pass at home: {(again ? "read again" : "not read again")}: {why}");
+        if (!again)
+        {
+            return null;
+        }
+
+        var next = NextRungAtHome(session, "the trip's end at home, after her pass");
+        if (next is not null && _ladder?.Rungs.FirstOrDefault(r => string.Equals(r.GroundKey, next.Key, StringComparison.Ordinal)) is { } rung)
+        {
+            _story.Add(_clock, AutopilotPlain.OpenedInTown(rung.Name));
+        }
+
+        return next;
+    }
+
+    /// <summary>The cycle's check read of the rung as a probe at home (<see cref="NextRungGroundAtTripEnd"/>): the ground it moves her to, else null with the reason kept in <see cref="_nextRungHeldBy"/>.</summary>
+    private HuntingGround? NextRungAtHome(IGameSessionView session, string asked)
+    {
+        _nextRungHeldBy = null;
         if (_rung is null || !session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
         {
             return null;
         }
 
-        var choice = AskRung(session, _ladder ??= LadderLoader.WarMage, level, "the trip's end at home", probe: true);
+        var choice = AskRung(session, _ladder ??= LadderLoader.WarMage, level, asked, probe: true);
         var decision = choice.Decision;
         if (decision.Kind != LadderStepKind.Moved || decision.Rung?.GroundKey is not { } key || string.Equals(key, _ground.Key, StringComparison.Ordinal) || GroundCatalog.TryGet(key) is not { } next)
         {
-            _log.Info(LogCategory, $"ladder: next rung: at the trip's end at home: {decision.Kind} on rung {decision.Rung?.Key ?? "none"} ({choice.Reason}): she stays on {_ground.Key}, so the trip's lines are its own (m6-trip-next-rung)");
+            _nextRungHeldBy = choice.Reason;
+            _log.Info(LogCategory, $"ladder: next rung: at {asked}: {decision.Kind} on rung {decision.Rung?.Key ?? "none"} ({choice.Reason}): she stays on {_ground.Key}, so the trip's lines are its own (m6-trip-next-rung)");
             return null;
         }
 
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: next rung: at the trip's end at home: level {level} moves her to rung {decision.Rung.Key} on {key} ({choice.Reason}): the trip buys to its lines too and makes no way back to {_ground.Key}; the next cycle's check makes the move (m6-trip-next-rung)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: next rung: at {asked}: level {level} moves her to rung {decision.Rung.Key} on {key} ({choice.Reason}): the trip buys for it and makes no way back to {_ground.Key}; the next cycle's check makes the move (m6-trip-next-rung)"));
         return next;
     }
 
@@ -2278,16 +2355,18 @@ public sealed partial class AutopilotScenario
     /// <summary>Seconds after an answer within which the question must have closed (the check after; Lifestone's own: the answer closes it locally when sent).</summary>
     public const double ConfirmCheckSeconds = 5;
 
-    private bool _questTripTried; // the errand was called once this trip (reset when a logistics trip or a death ends): never a loop
     private bool _trophyTripTried; // a trophy's turn-in was called this trip: its own slot, so a ladder errand or a villa fetch never uses it up (r2: a Tusker Guard Tusk held 3 h, 2026-11-26)
     private bool _questTripActive; // the Trip state is running the quest station
     private QuestThen _questThen;
     private bool _questThenForced;
     private string _questKey = string.Empty;
-    private readonly Dictionary<string, string> _questHeldCycle = new(StringComparer.Ordinal); // key -> why: a hunt that gained at its fight's bound, not called again until the next cycle (EndCycle clears it)
     private int _turnInsCycle;
     private int _turnInsRun;
     private bool _questLadderErrand; // the quest station running is a ladder errand (D118), not a trophy turn-in
+    private string _questFrom = string.Empty; // where the running errand starts (JourneyPlans.FromHome, FromGround)
+    private string? _questSteps;
+    private (int Cycle, int Recoveries) _questRecoveries; // the watchdogs' recoveries when the errand began: a cut that spent one is not run again
+    private bool _cutErrandRanAgain; // a cut errand ran again from home this trip (CutErrandRunsAtHome): never a loop
     private int _errandsCycle;
     private int _errandsRun;
     private readonly List<uint> _trophyScratch = [];
@@ -2359,8 +2438,6 @@ public sealed partial class AutopilotScenario
     /// <param name="key">The quest's key.</param>
     /// <param name="stop">The failure's stop name.</param>
     internal void QuestFailedForTest(string key, string stop) => SetAsideNow(key, stop);
-
-    internal void QuestHeldForTest(string key, string why) => _questHeldCycle[key] = why;
 
     /// <summary>M6 5 Q5: the trophy turn-ins (quest completions of non-rung quests) this run.</summary>
     public int TurnIns => _turnInsRun;
@@ -2434,8 +2511,8 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// The errand's call at a way home (the fight's trip, the way home from elsewhere, the recall before an ok stop). First the trophies (D58): each trophy quest of the rung's ground decided by <see cref="AutopilotQuestRule"/> on one line. Then, when no trophy runs, the
-    /// ladder errands (M6 8 F, D118; <see cref="LadderErrandCall"/>), each decided on one line. The first that runs starts the quest station in the Trip state. Never a loop: once a trip (a cut errand is called again only after the next logistics trip or death ends), and a
-    /// quest that failed is set aside for one buff cycle (logged by its stop's name). Null: nothing to run, so the caller goes on; a run with no ground rung has no input and asks nothing.
+    /// ladder errands (M6 8 F, D118; <see cref="LadderErrandCall"/>), each decided on one line. The first that runs starts the quest station in the Trip state. Never a loop: one errand a way's end (<see cref="ErrandSlotTake"/>; a cut or failed errand waits
+    /// for the next logistics trip's or death's end, <see cref="ErrandAgain"/>), and a quest that failed is set aside for one buff cycle (logged by its stop's name). Null: nothing to run, so the caller goes on; a run with no ground rung has no input and asks nothing.
     /// </summary>
     /// <remarks>
     /// M6 audit (the owner's decision of 2026-11-19: tusks only on town runs, never a trip of their own): <paramref name="trophies"/> false (the call after a trip that ended back on her ground, <see cref="ErrandAfterTrip"/>) leaves the
@@ -2443,7 +2520,7 @@ public sealed partial class AutopilotScenario
     /// </remarks>
     private ScenarioStatus? QuestErrand(QuestThen then, bool forced, string why, bool trophies = true)
     {
-        if ((_questTripTried && _trophyTripTried) || _questTripActive || TrophyInput() is not { } input)
+        if ((ErrandSlotHolder is not null && _trophyTripTried) || _questTripActive || TrophyInput() is not { } input)
         {
             return null;
         }
@@ -2474,7 +2551,7 @@ public sealed partial class AutopilotScenario
                 QuestsOffSkips(skipped.Quest.Key, $"its trophy is held and due, and the turn-in from={skipped.From} is not run (the trophy stays held)");
             }
 
-            foreach (var skipped in AutopilotQuestRule.LadderCalls(input, QuestsAside, _questHeldCycle).Where(c => c.Runs))
+            foreach (var skipped in AutopilotQuestRule.LadderCalls(input, QuestsAside, QuestsHeld).Where(c => c.Runs))
             {
                 QuestsOffSkips(skipped.Quest.Key, $"the ladder errand is due ({skipped.Quest.Ladder}) and is not run");
             }
@@ -2511,7 +2588,7 @@ public sealed partial class AutopilotScenario
             _log.Warn(LogCategory, $"autopilot quest: key={failed.Quest.Key}: its turn-in failed ({AsideText(failed.Quest.Key)}); the trophy stays held");
         }
 
-        if (_questTripTried)
+        if (ErrandSlotRefusesWayHome(why))
         {
             return null; // an errand ran this trip already: only the trophies have their own slot
         }
@@ -2521,7 +2598,7 @@ public sealed partial class AutopilotScenario
             return killTask; // M6 14 guard task: a selected kill task's talk (the arm, or the turn-in), after the trophies and before the ladder errands
         }
 
-        if (LadderErrandCalled(input) is not { } errand)
+        if (LadderErrandCalled(input, "the way home") is not { } errand)
         {
             return null;
         }
@@ -2571,74 +2648,34 @@ public sealed partial class AutopilotScenario
     }
 
     private int _errandCycleAsked = -1;
-    private readonly HashSet<string> _errandAtCycleCalled = new(StringComparer.Ordinal);
-    private string? _errandChainAfter; // M6 sprint (m6-errand-chain): the ladder errand that just ended (well, failed or cut): the next cycle's check asks the next due one at once, in the same cycle
-    private int _errandLevelAsked; // M6 sprint (m6-errand-at-level): the level the ladder errands were last asked at (a cycle's check, or the fight at a level-up)
+    private string? _errandChainAfter; // the ladder errand that just ended (well, failed or cut): the next cycle's check asks the next due one at once, in the same cycle (m6-errand-chain)
+    private int _errandLevelAsked; // the level the ladder errands were last asked at (a cycle's check, or the fight at a level-up)
     private string? _errandLevelDue; // the errand due at that level that ends the fight in the next lull
     private int _errandLevelWaitLogged; // the level whose wait for a lull was logged
 
     /// <summary>
-    /// M6 sprint (run 5, 2026-11-19 14:23 to 15:09 UTC): a ladder errand was called only on a way home, and with the trips an hour apart she made none from level 6 to 10, so Worcer's Missing Heirlooms (band from 5 before 10, 36,000
-    /// experience; its eight heirlooms lie in the Holtburg Redoubt she hunted those levels) passed undone; the run's first check at level 6 never asked. The cycle's check asks the ladder errands too, once a cycle: only the ladder
-    /// errands (a held tusk still waits for a town run, the owner's rule of 2026-11-19; the kill task's talk stays on the way home). Null: none is due, or one was asked this cycle, or the quests are off.
+    /// The cycle's check asks the ladder errands once a cycle (docs/session.md section 195.1, <c>m6-errand-at-cycle</c>): only the ladder errands, as a held tusk waits for a town run and a kill task's talk for the way home. The
+    /// guards and the pick are <see cref="LadderErrandNow"/>'s, and each refusal is logged (<see cref="LadderCheckRefused"/>). The errand that ended opens the chain (<c>m6-errand-chain</c>): the next check, in the same cycle, asks
+    /// the next due errand at once, past the cycle's one ask and the way's one errand. Null: none is due, or a guard refused.
     /// </summary>
-    /// <remarks>
-    /// M6 sprint (run 6, 2026-11-19 UTC, <c>cache/m6/sprint/run6/one-window.log</c>; the fault review's "one ladder errand per cycle check"): at the 22:51:12 check, level 15, two errands were due, Lubziklan's (from 12 before 18) and
-    /// Nen Ai's (from 11 before 18); the check called the first only. When it ended well at 23:10:05 the same cycle's check asked nothing (the errand had set <c>_questTripTried</c>) and took the move-on to the Lodge; the new run's first check
-    /// at 23:14:11 read no input (<see cref="LadderInput"/>); and the fight went from 15 to 17 with no check until the tusk turn-in at 23:33:54 took her to 18. Now:
-    /// <list type="bullet">
-    /// <item>the run's first check asks too (<c>m6-errand-first-check</c>: the ladder input needs no rung);</item>
-    /// <item>the errand that ended opens the chain (<c>m6-errand-chain</c>): the next check, in the same cycle, asks the next due errand at once, past the cycle's one ask and the trip's one errand;</item>
-    /// <item>the pick skips an errand started this run already and takes the next due one (before, the first due one, started already, held back every other);</item>
-    /// <item>a level-up in the fight asks too (<see cref="LadderErrandDueAtLevel"/>, <c>m6-errand-at-level</c>).</item>
-    /// </list>
-    /// Never a loop: each errand is started by this check once (<c>_errandAtCycleCalled</c>), and once more each time a set-aside of it has passed (<see cref="AsideWatch"/>).
-    /// M7 S3 (the review's scenarios #2 and #3): the cycle's check runs before the known state's place arrow, which makes an owed trip (<c>_tripPending</c>: one cut by a death or a drop, or the trip a fight stopped for behind a
-    /// cut errand) and starts the errand a sale waits for (<c>_errandRoomPending</c>). An errand begun here first ended that trip unmade (its end clears the owed trip) and could take the sale's call; so while either is owed the check
-    /// asks nothing (said once a cycle) and the next cycle's check, after the trip, asks again. Before S3 the stale quest flag a death left kept the check out of the way by accident.
-    /// </remarks>
     private ScenarioStatus? LadderErrandAtCycle(int level)
     {
         var after = _errandChainAfter;
-        if ((_errandCycleAsked == _cycle && after is null) || !_options.LadderQuests || (_questTripTried && after is null) || _questTripActive || LadderInput() is not { } input)
+        var now = LadderErrandNow(ErrandAsker.Cycle, log: true);
+        if (now.Refusal is { } refused)
         {
+            LadderCheckRefused(level, refused);
             return null;
         }
 
-        if (!_startQuestAsked && StartQuestKey is { } start)
-        {
-            _log.Info(LogCategory, $"autopilot quest: check before: the start quest {start} is named and not asked yet: it goes first, at the run's start (AutopilotScenario.StartQuest.cs); the ladder errands are asked after it (m6-errand-chain)");
-            return null; // not asked this cycle: its end opens the chain
-        }
-
-        if (_tripPending || _errandRoomPending is not null)
-        {
-            // M7 S3 (scenario#2, #3): an errand begun while a trip is owed or a sale waits would end that trip unmade; the chain, if open, waits for the next cycle's check
-            if (_errandCycleAsked != _cycle)
-            {
-                _errandCycleAsked = _cycle;
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: the cycle's check at level {level} asks no ladder errand in cycle {_cycle}: {(_tripPending ? "a trip is owed" : "a sale waits")}{(_errandRoomPending is { } waiting ? " for the errand " + waiting.Key : string.Empty)}, and it goes first; the next cycle's check asks again (m7-errand-owed-trip)"));
-            }
-
-            return null;
-        }
-
-        _errandChainAfter = null;
-        _errandCycleAsked = _cycle;
-        if (after is not null)
-        {
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: check before: the ladder errand {after} has ended: the next due errand is asked at once, in this cycle (m6-errand-chain)"));
-        }
-
-        var atHome = _session is { } s && Classify(s.State, _ground) == AutopilotPlace.Home; // at home the next move is the walk out (AutopilotQuestRule.EarlyTag)
-        if (LadderErrandCalled(input, _errandAtCycleCalled, beforeOut: atHome) is not { } errand)
+        if (now.Call is not { } errand)
         {
             if (after is not null)
             {
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: check after: no other ladder errand is due at level {level} after {after} (m6-errand-chain)"));
             }
 
-            return null; // only an errand never started this run (by any call): a cut or failed one is called again only on a way home, by the rules there (never a loop)
+            return null;
         }
 
         if (errand.Early)
@@ -2650,42 +2687,47 @@ public sealed partial class AutopilotScenario
         return StartErrand(QuestThen.Home, forced: false, errand.Quest.Key, errand.From!, ladder: true, LadderReason(errand.Quest, errand.Early), string.Create(CultureInfo.InvariantCulture, $"the cycle's check at level {level}{(after is null ? string.Empty : ", after the errand " + after)}: the ladder errand {errand.Quest.Key} is due ({errand.Quest.Ladder}): the quest station from={errand.From} first (D118; m6-errand-at-cycle{(after is null ? string.Empty : "; m6-errand-chain")})"));
     }
 
-    /// <summary>
-    /// The ladder errand from home that the cycle's check after a trip's end would start: <see cref="LadderErrandAtCycle"/>'s own pick (<see cref="LadderErrandCalled"/> over the errands not started this run), read as a probe at
-    /// the trip's end at home, or null. The gates the trip's end itself clears (the trip owed, the cycle's one ask, the way home's one errand) are not read; the rest are the check's. Read by <see cref="HomeJobAtTripEnd"/>
-    /// (docs/session.md section 149, <c>m6-errand-before-out</c>).
-    /// </summary>
-    private LadderErrandCall? LadderErrandAtTripEnd()
+    /// <summary>The cycle's check passed its guards: it has asked for this cycle, and the chain it opened, if any, is named.</summary>
+    private void LadderCheckAsked()
     {
-        if (_options.Job != AutopilotJob.LevelUp || _options.Task.Kind != AutopilotTaskKind.Job || !_options.LadderQuests || _questTripActive || _errandRoomPending is not null
-            || (!_startQuestAsked && StartQuestKey is not null) || LadderInput() is not { } input)
+        var after = _errandChainAfter;
+        _errandChainAfter = null;
+        _errandCycleAsked = _cycle;
+        if (after is not null)
         {
-            return null;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: check before: the ladder errand {after} has ended: the next due errand is asked at once, in this cycle (m6-errand-chain)"));
         }
-
-        return LadderErrandCalled(input, _errandAtCycleCalled, log: false, beforeOut: true) is { } call && string.Equals(call.From, JourneyPlans.FromHome, StringComparison.Ordinal) ? call : null; // the trip's end stands at home, before the walk out
     }
 
     /// <summary>
-    /// M6 sprint (<c>m6-errand-at-level</c>; run 6, 2026-11-19 23:14 to 23:40 UTC: one fight cycle took her from 15 to 17, and no check asked the errands between): at a level-up in the fight, a ladder errand that runs at the new
-    /// level and was not started this run ends the fight in the next lull, so the cycle's check takes it (the move-on's pattern, <see cref="LadderMoveOnReached"/>). One ask a level, the decision lines logged; the wait for the lull logged once.
+    /// At a level-up in the fight (<c>m6-errand-at-level</c>): when <see cref="LadderErrandNow"/> answers yes, the fight ends in the next lull, so the cycle's check takes the errand (the move-on's pattern,
+    /// <see cref="LadderMoveOnReached"/>). A refusal with an errand due is logged and the fight goes on: the cycle's check would refuse it too. One ask a level; at the lull the answer is read again.
     /// </summary>
     private bool LadderErrandDueAtLevel(IGameSessionView session)
     {
-        if (_options.Job != AutopilotJob.LevelUp || _options.Task.Kind != AutopilotTaskKind.Job || !_options.LadderQuests || _rung is null || _questTripActive
-            || !session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
+        if (!session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level) || (level <= _errandLevelAsked && _errandLevelDue is null))
         {
             return false;
         }
 
         if (level > _errandLevelAsked)
         {
+            var now = LadderErrandNow(ErrandAsker.LevelUp, log: true);
+            if (now.Refusal is { Token: "not-the-job" or "quests-off" or "no-rung" or "errand-runs" })
+            {
+                return false; // not the ladder fight's own moment: the level is asked once it is
+            }
+
             _errandLevelAsked = level;
             _errandLevelDue = null;
-            if (LadderInput() is { } input && LadderErrandCalled(input, _errandAtCycleCalled) is { } call)
+            if (now.Call is { } call)
             {
                 _errandLevelDue = call.Quest.Key;
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: errand: check before: level {level} reached in the fight: the ladder errand {call.Quest.Key} is due ({call.Quest.Ladder}) and not started this run: the fight ends in the next lull and the cycle's check takes it (m6-errand-at-level)"));
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: errand: check before: level {level} reached in the fight: the ladder errand {call.Quest.Key} is due ({call.Quest.Ladder}) and callable now: the fight ends in the next lull and the cycle's check takes it (m6-errand-at-level)"));
+            }
+            else if (now.Refusal is { Token: "slot" or "start-quest" or "owed" } refused && LadderInput() is { } input && LadderErrandCalled(input, AskerWords(ErrandAsker.LevelUp), log: false) is { } waits)
+            {
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: errand: check before: level {level} reached in the fight: the ladder errand {waits.Quest.Key} is due ({waits.Quest.Ladder}), but the cycle's check would ask none now: {refused.Why}: the fight goes on (m6-errand-at-level)"));
             }
         }
 
@@ -2706,6 +2748,13 @@ public sealed partial class AutopilotScenario
         }
 
         _errandLevelDue = null;
+        var still = LadderErrandNow(ErrandAsker.LevelUp, log: false);
+        if (still.Call?.Quest.Key != due)
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: errand: check before: level {level}, a lull: the ladder errand {due} is no longer the one due now ({still.Refusal?.Why ?? (still.Call is { } other ? "the errand " + other.Quest.Key + " is due first" : "none is due")}): the fight goes on (m6-errand-at-level)"));
+            return false;
+        }
+
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: errand: act: level {level}, no hostile in reach: the fight ends and the cycle's check takes the ladder errand {due} (m6-errand-at-level)"));
         return true;
     }
@@ -2719,21 +2768,27 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private LadderErrandCall? ErrandBandClosing(TrophyQuestInput input) =>
         _options.LadderQuests
-            ? AutopilotQuestRule.LadderCalls(input, QuestsAside, _questHeldCycle).FirstOrDefault(c => c.Runs && Picks(input.Level).Allows(c.Quest.Key) && input.Level + 1 >= c.Quest.Ladder!.BeforeLevel)
+            ? AutopilotQuestRule.LadderCalls(input, QuestsAside, QuestsHeld).FirstOrDefault(c => c.Runs && Picks(input.Level).Allows(c.Quest.Key) && input.Level + 1 >= c.Quest.Ladder!.BeforeLevel)
             : null;
 
-    /// <summary>The ladder errands decided, one line each, a band passed with its quest undone named once a session (<c>TODO(m6-ladder-errand-missed)</c>: never run, the band is what guards a level-capped portal); the first that runs, or null.</summary>
+    /// <summary>
+    /// The ladder errands decided, one line each, a band passed with its quest undone named once a session (<c>TODO(m6-ladder-errand-missed)</c>: never run, the band is what guards a level-capped portal); the first that runs and is
+    /// callable now (<see cref="ErrandAgain"/>), or null. Every pick of a ladder errand comes here, so an errand waiting to be called again is skipped by name and the next due one is taken.
+    /// </summary>
     /// <param name="input">The rule's inputs.</param>
-    /// <param name="startedThisRun">M6 sprint (<c>m6-errand-chain</c>): the errands a cycle's check takes none of, those started this run already (each named on one line, and the next due one is taken); null for a way home, which calls a cut or failed one again by its own rules.</param>
-    /// <param name="log">False for a probe (<see cref="LadderErrandAtTripEnd"/>): the same pick, with no line logged and no missed band recorded.</param>
+    /// <param name="asker">Who asks, for the line that names a skipped errand.</param>
+    /// <param name="log">False for a probe: the same pick, with no line logged and no missed band recorded.</param>
     /// <param name="beforeOut">True at home before the walk out: a band that opens at her next level runs now when the quest's own range admits her (<see cref="AutopilotQuestRule.EarlyTag"/>).</param>
-    private LadderErrandCall? LadderErrandCalled(TrophyQuestInput input, IReadOnlySet<string>? startedThisRun = null, bool log = true, bool beforeOut = false)
+    /// <param name="atTripEnd">True for the probe at a logistics trip's end at home: that end is counted, as the check after it reads it.</param>
+    private LadderErrandCall? LadderErrandCalled(TrophyQuestInput input, string asker, bool log = true, bool beforeOut = false, bool atTripEnd = false)
     {
-        var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, _questHeldCycle, beforeOut);
+        var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, QuestsHeld, beforeOut);
         var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
+        var wayEnds = _wayEnds + (atTripEnd ? 1 : 0);
+        string? Waits(LadderErrandCall c) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds, _cycle) : null;
         if (!log)
         {
-            return AutopilotQuestRule.FirstLadder(startedThisRun is null ? calls : [.. calls.Where(c => !startedThisRun.Contains(c.Quest.Key))]);
+            return AutopilotQuestRule.FirstLadder([.. calls.Where(c => Waits(c) is null)]);
         }
 
         foreach (var skipped in all.Where(c => c.Runs && !Picks(input.Level).Allows(c.Quest.Key)))
@@ -2750,17 +2805,15 @@ public sealed partial class AutopilotScenario
             }
         }
 
-        if (startedThisRun is null)
+        foreach (var waiting in calls)
         {
-            return AutopilotQuestRule.FirstLadder(calls);
+            if (Waits(waiting) is { } wait)
+            {
+                _log.Info(LogCategory, $"autopilot quest: key={waiting.Quest.Key}: not called now: {wait}: {asker} takes the next due errand (m6-errand-chain)");
+            }
         }
 
-        foreach (var started in calls.Where(c => c.Runs && startedThisRun.Contains(c.Quest.Key)))
-        {
-            _log.Info(LogCategory, $"autopilot quest: key={started.Quest.Key}: started this run already: the cycle's check takes the next due errand, and the next way home calls this one again by its own rules (m6-errand-chain)");
-        }
-
-        return AutopilotQuestRule.FirstLadder([.. calls.Where(c => !startedThisRun.Contains(c.Quest.Key))]);
+        return AutopilotQuestRule.FirstLadder([.. calls.Where(c => Waits(c) is null)]);
     }
 
     /// <summary>Starts the quest station for an errand in the Trip state; null (logged) when a stop rule is due first. <paramref name="reason"/> is why the quest runs, for the HUD.</summary>
@@ -2826,11 +2879,10 @@ public sealed partial class AutopilotScenario
 
         if (ladder)
         {
-            _errandAtCycleCalled.Add(key); // M6 sprint (m6-errand-at-cycle): an errand started once, by any call, is not the cycle's check's again until a set-aside of it has passed
+            _again.AfterWayEnd(key, _wayEnds, "started since the last end of a logistics trip or a death"); // never a loop: no pick calls it again before that end
         }
 
-        _questTripTried = true;
-        _trophyTripTried |= reason.Purpose == QuestPurpose.Trophy;
+        ErrandSlotTake(reason, key, ladder);
         _questTripActive = true;
         _errandHuntHeld = HuntHeld(key); // M6 14: a cut errand whose hunt gained stays callable (QuestEnded)
         _questThen = then;
@@ -2838,6 +2890,7 @@ public sealed partial class AutopilotScenario
         _questKey = key;
         _questReason = reason;
         _questLadderErrand = ladder;
+        (_questFrom, _questSteps, _questRecoveries) = (from, steps, (_cycle, _watchdogs.Recoveries));
         var started = BeginRun(AutopilotState.Trip, ladder ? ReadyErrandSpec(key, from, steps) : QuestSpec(key, from, steps), why, resume: then == QuestThen.Final);
         if (then == QuestThen.Trip)
         {
@@ -2864,11 +2917,17 @@ public sealed partial class AutopilotScenario
             return HuntCutEnded(key, cutBy, cutFail, errand); // a pending stop request cut the hunt between kills (AutopilotScenario.Restart.cs)
         }
 
-        var ok = stationOk || QuestDoneDespiteCheck(key, stationOk, why, fields);
-        var done = ok && Token(fields, "done") == "yes";
+        var done = Token(fields, "done") == "yes"; // the station recorded and saved the completion: its done check held, or its evidence was seen before a later step failed
+        var ok = stationOk || QuestDoneDespiteCheck(key, why, fields, done);
         var villaFetch = _villaFetchKey == key; // M6 villa: the villa's stone fetch, counted apart (VillaFetches), not as a ladder errand
         _villaFetchKey = null;
         var compiled = IsCompiledErrand(key); // M7 S5 (B21, decision E14): an order's compiled errand (its key is the order's own, unique to its group)
+
+        if (done)
+        {
+            _errandWalkFails.Remove(key); // a done errand's walk tries count from nothing
+            _again.Forget(key);
+        }
 
         if (done && errand && !villaFetch)
         {
@@ -2916,18 +2975,19 @@ public sealed partial class AutopilotScenario
         }
 
         var missing = errand && ok && !done; // a station that ended well with the quest not done: no timer was saved, so calling it again would repeat the same walk
+        var undone = !ok && !done; // a quest done before a later step failed is no failure of the quest: never set aside
         var stop = "failed:quest:" + key + ":" + JourneyVerdict.Token(missing ? "not-done" : Token(fields, "fail") is { } fail && fail != "none" ? fail : why ?? "failed");
-        var lostRoll = errand && !ok && (RecipeRollLost(Token(fields, "fail")) || RecipeRollHeld(Token(fields, "fail"))); // M6 audit (fix 10): a roll held under its floor keeps the errand callable too
-        var huntGained = errand && !ok && !lostRoll && HuntHeld(key) is var heldNow && heldNow > _errandHuntHeld;
-        var walkAgain = errand && !ok && !lostRoll && !huntGained && ErrandWalkFailed(Token(fields, "fail")) && ErrandWalkTry(key);
-        if ((!ok || missing) && !lostRoll && !huntGained && !walkAgain && !compiled)
+        var lostRoll = errand && undone && (RecipeRollLost(Token(fields, "fail")) || RecipeRollHeld(Token(fields, "fail"))); // a roll held under its floor keeps the errand callable too
+        var huntGained = errand && undone && !lostRoll && HuntHeld(key) is var heldNow && heldNow > _errandHuntHeld;
+        var walkAgain = errand && undone && !lostRoll && !huntGained && ErrandWalkFailed(Token(fields, "fail")) && ErrandWalkTry(key, stop);
+        if ((undone || missing) && !lostRoll && !huntGained && !walkAgain && !compiled)
         {
-            SetAsideNow(key, stop); // never for a compiled errand: nothing calls its key again, and its order ended by name (decision E14)
+            SetAsideNow(key, stop, QuestGatePlain(key, stop, Token(fields, "fail"))); // never for a compiled errand: nothing calls its key again, and its order ended by name (decision E14)
         }
         else if (walkAgain)
         {
-            _finishWorkHeld.Add(key); // callable at the next way home, as the line says: the level stop's hold does not start it again before a town trip
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: {stop}: a walk step failed ({_errandWalkFails[key]} of {LadderErrandWalkTries} this run): the errand stays callable at the next way home (M6 14, live ladder42 20:20:15 UTC: the hop to Crater Lake retreated); past the bound it is set aside for one buff cycle"));
+            _finishWorkHeld.Add(key); // the level stop's hold does not start it again before a town trip
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: {stop}: a walk step failed ({_errandWalkFails[key].Fails} of {LadderErrandWalkTries} this run): the errand stays {ErrandCallableAgain(key, "a walk step failed")} (live ladder42 20:20:15 UTC: the hop to Crater Lake retreated); past the bound it is set aside for one buff cycle"));
         }
         else if (lostRoll)
         {
@@ -2936,12 +2996,12 @@ public sealed partial class AutopilotScenario
                 _finishWorkHeld.Add(key); // a roll held under its floor used nothing: the level stop's hold waits for a town trip; a lost roll starts again at the cycle's check
             }
 
-            _log.Warn(LogCategory, $"autopilot quest: key={key}: {stop}: the roll was lost (its sources are gone, ACE's fail result is in the pack): the errand stays callable, so the next way home starts the chain again from what she holds (M6 14, the Atlan wand's ingot)");
+            _log.Warn(LogCategory, $"autopilot quest: key={key}: {stop}: the roll was lost (its sources are gone, ACE's fail result is in the pack): the errand stays {ErrandCallableAgain(key, "the roll was lost")}, and the chain starts again from what she holds (the Atlan wand's ingot)");
         }
         else if (huntGained)
         {
             _finishWorkHeld.Add(key);
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: {stop}: its hunt gained ({_errandHuntHeld} -> {HuntHeld(key)} of the hunted items held): the errand stays callable and the next way home goes on from what she holds (M6 14; a call that gains nothing sets it aside)"));
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: {stop}: its hunt gained ({_errandHuntHeld} -> {HuntHeld(key)} of the hunted items held): the errand stays {ErrandCallableAgain(key, "its hunt gained")}, and goes on from what she holds (a call that gains nothing sets it aside)"));
         }
 
         if (_finalStop is not null)
@@ -2952,6 +3012,11 @@ public sealed partial class AutopilotScenario
             }
 
             return FinalAttempt(ok ? "first, after the turn-in" : "first, after the failed turn-in");
+        }
+
+        if ((errand || ordered || compiled) && done && !ok)
+        {
+            return ErrandDoneThenFailed(key, stop, why, ordered || compiled);
         }
 
         if (errand && (!ok || missing))
@@ -2988,14 +3053,11 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private ScenarioStatus? NextTrophy(string turnedIn)
     {
-        var errandSlot = _questTripTried;
-        _trophyTripTried = false;
-        _questTripTried = true; // only the trophies are asked here
+        _trophyTripTried = false; // the trophy just turned in holds the way's one errand, so only the trophies are asked here
         var next = QuestErrand(_questThen, _questThenForced, "after the turn-in of " + turnedIn);
         if (next is null)
         {
             _trophyTripTried = true;
-            _questTripTried = errandSlot;
         }
 
         return next;
@@ -3007,9 +3069,9 @@ public sealed partial class AutopilotScenario
     /// its own done check held (its line says <c>done=yes</c>, so the completion is recorded and saved) and only a check inside a step failed. That is no failure of the run: one WARN names the failed check (its PROBLEM line
     /// stands) and the quest counts as done. A station that stopped (a <c>Failure</c>, a <c>fail=</c>) is a failure, as before.
     /// </summary>
-    private bool QuestDoneDespiteCheck(string key, bool stationOk, string? why, string fields)
+    private bool QuestDoneDespiteCheck(string key, string? why, string fields, bool done)
     {
-        if (stationOk || why != "verdict" || Token(fields, "done") != "yes" || Token(fields, "fail") is not (null or "none"))
+        if (why != "verdict" || !done || Token(fields, "fail") is not (null or "none"))
         {
             return false;
         }
@@ -3027,10 +3089,22 @@ public sealed partial class AutopilotScenario
     {
         FoldInFlight();
         var memory = IsCompiledErrand(key) ? "a compiled order errand: its key is its order's own, so nothing calls it again and it is not remembered failed (M7 S5, decision E14)"
-            : AsideNow(key) ? AsideText(key) : "callable again at the next way home (M6 14: a lost roll, a hunt that gained, or a walk within its tries)";
+            : AsideNow(key) ? AsideText(key) : _again.Text(key, _wayEnds, _cycle) + " (a lost roll, a hunt that gained, or a walk within its tries)";
         _log.Warn(LogCategory, $"autopilot quest: {(ordered ? "quest order failed" : "ladder errand failed")}: key={key} stop={stop}{(why is null ? string.Empty : " why=" + JourneyVerdict.Token(why))}: {memory}; {(ordered ? "no station failure and no recovery is spent for it; the run goes on" : "the climb goes on")} by the recovery's way home");
         LastResortArm(key); // M6 8 N (D120): if the way home fails too, /lifestone is the last resort, once for this errand
         return RecoverTo((ordered ? "recovery after the quest order " : "recovery after the ladder errand ") + key);
+    }
+
+    /// <summary>
+    /// The quest station recorded and saved the completion (<c>done=yes</c>), then a later step failed (<c>ok=no</c>; <see cref="QuestStation"/>'s <c>m6-quest-done-before-fail</c>): the quest is done, so it is counted, never set
+    /// aside and never called again; she goes home by the ladder errand's road (<see cref="LadderErrandFailed"/>'s: the last resort armed, the recovery's way home), with no station failure spent.
+    /// </summary>
+    private ScenarioStatus ErrandDoneThenFailed(string key, string stop, string? why, bool ordered)
+    {
+        FoldInFlight();
+        _log.Warn(LogCategory, $"autopilot quest: errand done, a later step failed: key={key} stop={stop}{(why is null ? string.Empty : " why=" + JourneyVerdict.Token(why))}: the completion is recorded and saved (done=yes), so it counts as done and is not set aside; {(ordered ? "its order ended by its own check after, and the run goes on" : "the climb goes on")} by the recovery's way home (m6-quest-done-before-fail)");
+        LastResortArm(key);
+        return RecoverTo("recovery after the errand " + key);
     }
 
     /// <summary>True when the run in flight is a taken quest order's errand: the Trip state runs the quest station for the order's key (its keeper's pass, its peace, or the station itself).</summary>
@@ -3094,23 +3168,58 @@ public sealed partial class AutopilotScenario
         _log.Warn(LogCategory, $"autopilot quest: ladder errand died: key={key}: the death station first; {aside.Text(_clock)}");
     }
 
-    /// <summary>The errand was cut (a reconnect, a watchdog, a hand-back): it is not run again this trip (the trophy stays held; the next trip's way home calls it again), and the run goes on with what it was doing.</summary>
+    /// <summary>The errand was cut (a watchdog, a hand-back, a fight-back): it is not run again this trip (its line quotes when it is, <see cref="CallAgainText"/>), and the run goes on with what it was doing; one from home cut where it starts runs from there (<see cref="CutErrandRunsAtHome"/>).</summary>
     private ScenarioStatus QuestCut()
     {
+        if (CutErrandRunsAtHome() is { } again)
+        {
+            return again;
+        }
+
         OrderQuestEnded(_questKey, done: false, "cut"); // the command registry: a quest order's errand that was cut ends the order by name
         _villaFetchKey = null; // M6 villa: a cut fetch is weighed again at the next boundary
         _questTripActive = false;
         _tripPending = _questThen == QuestThen.Trip;
         if (_questLadderErrand)
         {
-            _errandChainAfter = _questKey; // M6 sprint (m6-errand-chain): a cut errand is not the chain's again (started this run), the next due one is
+            _errandChainAfter = _questKey; // the chain asks the next due errand: the cut one waits (ErrandAgain)
+            ErrandCallableAgain(_questKey, "it was cut");
         }
 
         _questLadderErrand = false;
         _finishWorkHeld.Add(_questKey); // a cut sets nothing aside: under the level stop's hold it is not started again in the same cycle, only after a town trip (never a loop on the same stall)
         ErrandRoomOutlived(_questKey); // M7 S3 (scenario#2)
-        _log.Warn(LogCategory, $"autopilot quest: the errand {_questKey} was cut: it is not run again this trip (the trophy stays held; the next way home calls it again)");
+        _log.Warn(LogCategory, $"autopilot quest: the errand {_questKey} was cut: it is not run again this trip ({CallAgainText(_questKey, _questReason.Purpose)})");
         return _questThen == QuestThen.Trip ? QuestThenStep("after the cut errand " + _questKey) : EnterKnown("after the cut errand " + _questKey);
+    }
+
+    /// <summary>
+    /// A trophy's turn-in or a ladder errand from home, cut with no recovery spent while she now stands at home, runs from there: the cut cost it only the way home, which the cut's own recall made. The keeper's fight-back on its way
+    /// out is the case (Qwinnie, <c>cache/m6/sprint/run-fresh-m6r6/one-window.log</c>, 2026-12-07 19:00:07 to 19:00:17 UTC: the fight-back owed the trip and left by the urgent recall; at home tusk-guard was cut and the trip ran without
+    /// it, four times that day). It runs with the trip the fight stopped for after it, as it was called. Once a trip (<see cref="ErrandSlotFree"/>). A cut that spent a recovery (a watchdog, a station's failure) stays a cut; so does one
+    /// that leaves her elsewhere; a death or a drop never comes here (<see cref="QuestDroppedBy"/>). Null: the cut stands.
+    /// </summary>
+    private ScenarioStatus? CutErrandRunsAtHome()
+    {
+        if (_questReason.Purpose is not (QuestPurpose.Trophy or QuestPurpose.Ladder) || _questThen is not (QuestThen.Trip or QuestThen.Home) || _questFrom != JourneyPlans.FromHome
+            || _cutErrandRanAgain || _questRecoveries != (_cycle, _watchdogs.Recoveries) || _session is not { } session || Classify(session.State, _ground) != AutopilotPlace.Home)
+        {
+            return null;
+        }
+
+        var (key, then, forced, ladder, reason, steps) = (_questKey, _questThen, _questThenForced, _questLadderErrand, _questReason, _questSteps);
+        _questTripActive = false;
+        _questLadderErrand = false;
+        _cutErrandRanAgain = true;
+        _log.Info(LogCategory, $"autopilot quest: the errand {key} was cut with no recovery spent, and she stands at home, where it starts (from=home): it runs from here{(then == QuestThen.Trip ? ", then the trip the fight stopped for" : string.Empty)}");
+        if (StartErrand(then, forced, key, JourneyPlans.FromHome, ladder, reason, $"the errand {key} from home after its cut: she stands where it starts", steps) is { } started)
+        {
+            return started;
+        }
+
+        (_questTripActive, _questLadderErrand) = (true, ladder);
+        _log.Info(LogCategory, $"autopilot quest: the errand {key}: a check before its start held it (logged above): the cut stands");
+        return null;
     }
 
     private ScenarioStatus QuestThenStep(string why) => _questThen switch
@@ -3137,9 +3246,6 @@ public sealed partial class AutopilotScenario
 
     /// <summary>True while the quest station runs for a way home that is not the fight's trip (no logistics trip is pending behind it).</summary>
     private bool QuestHoldsNoTrip => _questTripActive && _questThen != QuestThen.Trip;
-
-    /// <summary>A logistics trip or a death ended: the trophy errand may be called again on the next way home.</summary>
-    private void QuestTripReset() => (_questTripTried, _trophyTripTried) = (false, false);
 
     private HashSet<string> LadderQuestKeys() => [.. (_ladder ??= LadderLoader.WarMage).Rungs.Where(r => r.Kind == LadderRungKind.Quest).SelectMany(r => r.QuestKeys)];
 

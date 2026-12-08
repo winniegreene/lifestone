@@ -198,6 +198,48 @@ public sealed class QuestKillShotTests
         Assert.Single(rig.Lines($"shot drop: 0x{First:X8}"));
     }
 
+    /// <summary>
+    /// The old loop counts its bolts that come to nothing on the shot ledger, so a drop starts the count again. State: an attacker 2 m off; each bolt scorches it for 0 points; the check finds the second shot blocked (dropped,
+    /// and back at once within 3 m). Before, the loop's own count outlived the drop and gave the bolts up at the wall rule's 3, with no wasted cast logged.
+    /// </summary>
+    [Fact]
+    public void A_drop_starts_the_count_of_bolts_that_came_to_nothing_again()
+    {
+        var rig = Rig();
+        rig.R.Api.UseShots(new FixedCheck(new ShotVerdict(ShotAnswer.Clear, "open air"), new ShotVerdict(ShotAnswer.Blocked, "a ledge"), new ShotVerdict(ShotAnswer.Clear, "open air")));
+        rig.After(0.5, () => rig.Attacker(First, Name, 2f));
+        rig.CastAt = (_, _) => rig.MagicLine($"You singe {Name} for 0 points with Flame Bolt I.");
+
+        RunGuarded(rig, new Defence(rig.Context()));
+
+        Assert.Single(rig.Lines($"shot drop: 0x{First:X8} ({Name}) is left alone for 120 s: the shot is blocked: a ledge"));
+        Assert.Equal(2, rig.Lines($"wasted cast 1 of {ShotLedger.WastedBeforeDrop} on 0x{First:X8} ({Name}): the bolt came to nothing (0 points)").Count);
+        Assert.Equal(3, CastsAt(rig, First)); // one before the drop, two after it
+        Assert.Single(rig.Lines($"kill: {ShotLedger.WastedBeforeDrop} bolts in a row at {Name} (0x{First:X8}) came to nothing (0 points)"));
+        Assert.Empty(rig.Lines("shot check: DISAGREEMENT")); // a 0-point line shows the bolt reached it
+    }
+
+    /// <summary>
+    /// One ledger a leg: on the skirmish, a bolt the check called clear that the server lets no projectile fly for is booked once, on the leg's ledger: a wasted cast and a disagreement each. Before, the leg's cast booked it on the
+    /// step's ledger and the skirmish on its own, so the leg's fields read <c>shot_disagreements=0</c>.
+    /// </summary>
+    [Fact]
+    public void On_the_skirmish_a_no_bolt_end_is_booked_once_on_the_legs_one_ledger()
+    {
+        var rig = new QuestRig();
+        rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        rig.R.Api.UseShots(new FixedCheck(new ShotVerdict(ShotAnswer.Clear, "open air")));
+        rig.After(0.5, () => rig.Attacker(First, Name, 6f));
+        var leg = new Defence(rig.Context());
+
+        RunGuarded(rig, leg);
+
+        Assert.Equal(1, CastsAt(rig, First)); // after one no-bolt end the skirmish casts at it from here no more (Skirmish.cs)
+        Assert.Contains("wasted_casts=1 shots_blocked=0 shot_disagreements=1", leg.Shots, StringComparison.Ordinal);
+        Assert.Single(rig.Lines("shot check: DISAGREEMENT"));
+        Assert.Single(rig.Lines($"wasted cast 1 of {ShotLedger.WastedBeforeDrop} on 0x{First:X8} ({Name}): the cast ended with no bolt: "));
+    }
+
     [Fact]
     public void A_shot_the_check_called_clear_that_the_server_did_not_let_fly_is_a_counted_disagreement()
     {

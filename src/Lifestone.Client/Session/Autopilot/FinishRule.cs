@@ -33,7 +33,7 @@ public enum FinishEnd
     /// <summary>Done, or nothing of it is owed.</summary>
     Done,
 
-    /// <summary>The game's own rules put it out of reach at the level she stops at: the stop level is under the errand's band or the purchase's level, or the band has passed with the quest undone.</summary>
+    /// <summary>Out of reach at the level she stops at: the stop level is under the errand's band, the settings file's level for it or the purchase's level, or the band has passed, or passes first, with the quest undone.</summary>
     OutOfReach,
 
     /// <summary>The launch switched off what runs it: the quests, the villa track, the loot, or the run is not the level up job's own loop.</summary>
@@ -44,13 +44,14 @@ public enum FinishEnd
 }
 
 /// <summary>What is known of the Atlan wand's errand.</summary>
-/// <param name="QuestsRunIt">True when the ladder's quests are on and the quest selection allows <see cref="FinishRule.WandKey"/>.</param>
+/// <param name="QuestsRunIt">True when the ladder's quests are on and her quest picks allow <see cref="FinishRule.WandKey"/> at her level.</param>
 /// <param name="Call">The errand's own decision (<see cref="AutopilotQuestRule.LadderCalls"/>), or null when the catalog read holds no such errand.</param>
 /// <param name="FirstPlaceKnown">True when the quest's first place is in a travel place: a <c>no-route</c> refusal is then only where she stands now.</param>
 /// <param name="RollWait">The roll the errand's start waits for (her chance is under the floor), in words with its numbers, or null.</param>
 /// <param name="RecoverWait">Why the errand's start waits for her vitae after her death in it, in words, or null.</param>
 /// <param name="WieldWait">The wield rule the errand's start waits for (her base skill is under what the wand asks), in words with its numbers, or null.</param>
-public sealed record FinishWand(bool QuestsRunIt, LadderErrandCall? Call, bool FirstPlaceKnown, string? RollWait = null, string? RecoverWait = null, string? WieldWait = null);
+/// <param name="WaitsForLevel">With the quests on, the settings file's first level for the wand when it is above hers (<see cref="AutopilotQuestPicks.WaitsForLevel"/>), or null.</param>
+public sealed record FinishWand(bool QuestsRunIt, LadderErrandCall? Call, bool FirstPlaceKnown, string? RollWait = null, string? RecoverWait = null, string? WieldWait = null, int? WaitsForLevel = null);
 
 /// <summary>What is known of the villa's purchase.</summary>
 /// <param name="TrackOn">True when the villa track runs (the switch, in the level up job's own loop).</param>
@@ -84,7 +85,8 @@ public sealed record FinishInput(FinishGoals Asked, bool LevelUpLoop, int Level,
 /// <param name="Token">The reason as a token (kebab case), for the log's fields.</param>
 /// <param name="Why">The reason in words, with every number and the failure's stop name.</param>
 /// <param name="Plain">The goal in a player's words, for the HUD: <c>the villa (4 of 5 writs)</c>.</param>
-public sealed record FinishGoalVerdict(FinishGoals Goal, FinishEnd End, string Token, string Why, string Plain)
+/// <param name="WaitsForLevel">The level an open goal waits for before it can start, inside the run, or null.</param>
+public sealed record FinishGoalVerdict(FinishGoals Goal, FinishEnd End, string Token, string Why, string Plain, int? WaitsForLevel = null)
 {
     /// <summary>The goal's token: <c>wand</c>, <c>villa</c>, <c>turn-ins</c>.</summary>
     public string Name => FinishRule.Name(Goal);
@@ -105,6 +107,9 @@ public sealed record FinishVerdict(IReadOnlyList<FinishGoalVerdict> Goals)
 
     /// <summary>The asked goals the run cannot finish as it was launched: out of reach at its stop level, or switched off.</summary>
     public IReadOnlyList<FinishGoalVerdict> Unreachable => [.. Goals.Where(g => g.End is FinishEnd.OutOfReach or FinishEnd.Off)];
+
+    /// <summary>The open goals that wait for a level inside the run.</summary>
+    public IReadOnlyList<FinishGoalVerdict> Waiting => [.. Goals.Where(g => g is { End: FinishEnd.Open, WaitsForLevel: not null })];
 
     /// <summary>True while a goal is open: the level stop is held.</summary>
     public bool Holds => Goals.Any(g => g.End == FinishEnd.Open);
@@ -247,7 +252,7 @@ public static class FinishRule
         var c = CultureInfo.InvariantCulture;
         FinishGoalVerdict End(FinishEnd end, string token, string why) => new(FinishGoals.Wand, end, token, why, WandPlain);
         var wand = input.Wand;
-        if (!wand.QuestsRunIt)
+        if (!wand.QuestsRunIt && wand.WaitsForLevel is null)
         {
             return End(FinishEnd.Off, "quests-off", $"the ladder's quests are off or the quest selection does not name {WandKey}");
         }
@@ -275,6 +280,19 @@ public static class FinishRule
             {
                 return End(FinishEnd.OutOfReach, "below-band", string.Create(c, $"out of reach at this level: the run stops at level {input.StopLevel}, under the errand's first level {band.FromLevel} ({band})"));
             }
+        }
+
+        // Under the settings file's level the picks refuse it, which is a wait, not a switch: the stop level and the errand's band decide whether that level comes in this run.
+        if (wand.WaitsForLevel is { } at)
+        {
+            if (call.Quest.Ladder is { } ladder && ladder.Passed(at))
+            {
+                return End(FinishEnd.OutOfReach, "band-passes-first", string.Create(c, $"out of reach: the settings file runs {WandKey} from level {at}, and the errand's band ({ladder}) has passed by then"));
+            }
+
+            return input.StopLevel > 0 && input.StopLevel < at
+                ? End(FinishEnd.OutOfReach, "below-file-level", string.Create(c, $"out of reach at this level: the run stops at level {input.StopLevel}, under level {at}, where the settings file first runs {WandKey}"))
+                : new(FinishGoals.Wand, FinishEnd.Open, "waits-for-level", string.Create(c, $"the settings file runs {WandKey} from level {at} and she is level {input.Level}: it waits for that level"), WandPlain, at);
         }
 
         if (call.Runs)

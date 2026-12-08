@@ -20,7 +20,8 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
 /// M6 7 BD (live, 2026-11-07 03:34:49 to 03:37:53 UTC: a logistics trip asked in the Lodge with tuskers on her; the Trip state's keeper rested and danced through 56 hits, no bolt, to her death): the one rule. In any state's keeper phase and any station's
-/// wait, on a ground, with a hostile on her, the keeper stops at once, she fights back until no hostile is in reach, then the state resumes. One test a state; the stand-downs; the trip's wait for the lull and the urgent recall.
+/// wait, on a ground, when a hit breaks the lull, the keeper stops at once, she fights back until the lull, then the state resumes; a creature that only stands near holds nothing (docs/autopilot-rules.md, "A lull means no hits").
+/// One test a state; the stand-downs; the trip's wait for the lull and the urgent recall, which ask the same lull.
 /// </summary>
 public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
 {
@@ -42,42 +43,60 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         r.Reducer.OnDeleteObject(r.Context, new DeleteObjectMsg(Guard, 1));
     }
 
-    private static void Hit(ApWorld w) =>
-        w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, "Male Tusker", 4, 5, 0.1, false, 4, false, 0, "Male Tusker grazes your lower arm for 5 points of bludgeoning damage!"));
+    private static void Hit(ApWorld w, string who = "Male Tusker") =>
+        w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, who, 4, 5, 0.1, false, 4, false, 0, who + " grazes your lower arm for 5 points of bludgeoning damage!"));
 
     private static ScriptedRun Trip(StationSpec spec) => new(spec.Name, _ => ScenarioStatus.Succeeded, () => "sold=3 bought=2");
 
-    /// <summary>Asserts the rule's arc: the state went to the fight by the rule, and came back when no hostile was in reach.</summary>
+    /// <summary>Asserts the rule's arc: the state went to the fight by the rule, and came back at the lull.</summary>
     private static void FoughtBackAndResumed(ApWorld w, List<AutopilotTransition> arrows, AutopilotState state)
     {
         Assert.Contains(w.Lines, l => l.StartsWith(Stops, StringComparison.Ordinal) && l.Contains("a hostile is on her", StringComparison.Ordinal));
         Assert.Contains(arrows, a => a.From == state && a.To == AutopilotState.Fight && a.Why.Contains("she fights back (D88), then the state resumes", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains("stop asked (keeper-fight-back)", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("autopilot keeper: the fight-back is over after ", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot keeper: the fight-back is over after ", StringComparison.Ordinal) && l.Contains(": the lull: no hit for 10 s (", StringComparison.Ordinal) && l.Contains(" hit her ", StringComparison.Ordinal));
         Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == state && a.Why.StartsWith("the keeper's fight-back is over: ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The owner's rule (docs/autopilot-rules.md, "A lull means no hits"): a creature she left that hits her again is fought. The trip went in a lull with it standing 7 m away; it hits her in the trip's keeper phase, so
+    /// she fights back with no station started, and the fight-back holds while its hits go on. When they stop, the fight-back ends at the lull though the creature still stands there, and the trip resumes.
+    /// </summary>
     [Fact]
-    public void Trip_a_hostile_in_the_keepers_phase_stops_it_the_fight_answers_and_the_trip_resumes_with_no_station_started_before_it()
+    public void Trip_a_creature_she_left_that_hits_her_again_in_the_keepers_phase_is_fought_and_the_trip_resumes_at_the_lull_with_it_still_near()
     {
         var w = new ApWorld(Den, output);
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
         var autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 2 });
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
-        w.Run(autopilot, a => a.State == AutopilotState.Trip);
-        Hostile(w);
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is not null);
+        Hostile(w, 7);
+        w.Run(autopilot, a => a.State == AutopilotState.Trip); // it stands and does not hit: the trip goes
+        Hit(w, "Tusker Guard");
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
 
         Assert.DoesNotContain(w.Lines, l => l.Contains("autopilot trip: station logistics starts", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("autopilot fight-back: a hostile is on her or in reach (Tusker Guard", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith(Stops, StringComparison.Ordinal) && l.Contains("a hostile is on her (Tusker Guard hit her ", StringComparison.Ordinal));
+        var lastHit = w.Now;
         var until = w.Now + 30;
-        w.Run(autopilot, a => w.Now >= until);
-        Assert.Equal(AutopilotState.Fight, autopilot.State); // until no hostile is in reach
+        var next = w.Now + 3;
+        w.Run(autopilot, a => w.Now >= until, 8000, _ =>
+        {
+            if (w.Now >= next && w.Now < until - 3)
+            {
+                (next, lastHit) = (w.Now + 3, w.Now);
+                Hit(w, "Tusker Guard"); // it hits her every 3 s, then stops
+            }
+        });
+        Assert.Equal(AutopilotState.Fight, autopilot.State); // its hits hold the fight-back
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot keeper: the fight-back is over after ", StringComparison.Ordinal));
 
-        Gone(w);
         w.Run(autopilot, _ => w.Lines.Any(l => l.Contains("autopilot trip: station logistics starts", StringComparison.Ordinal)));
+        Assert.True(w.Now - lastHit < HostileWatch.AttackQuietSeconds + 3, $"the trip resumed {w.Now - lastHit:0.#} s after the last hit, with the creature still near"); // the lull, not its leaving
+        Assert.True(w.Trip.View.State.Objects.TryGet(Guard, out _));
         FoughtBackAndResumed(w, arrows, AutopilotState.Trip);
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot keeper: the fight-back is over after ", StringComparison.Ordinal) && l.Contains("(Tusker Guard hit her 10", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -122,12 +141,11 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => a.State == AutopilotState.Buff);
         w.Run(autopilot, _ => w.Lines.Any(l => l.Contains("vitals: needs ", StringComparison.Ordinal)), 40);
-        Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
 
-        Assert.Contains(w.Lines, l => l.Contains("vitals: pass halted: a hostile is on her (Tusker Guard", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.Contains("vitals: pass halted: a hostile is on her (Male Tusker hit her ", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("autopilot buff: station buff starts", StringComparison.Ordinal));
-        Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Buff);
         FoughtBackAndResumed(w, arrows, AutopilotState.Buff);
     }
@@ -173,9 +191,8 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => a.State == AutopilotState.Travel);
-        Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
-        Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Travel);
 
         FoughtBackAndResumed(w, arrows, AutopilotState.Travel);
@@ -190,9 +207,8 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => a.State == AutopilotState.Buff);
-        Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
-        Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Buff);
 
         FoughtBackAndResumed(w, arrows, AutopilotState.Buff);
@@ -222,9 +238,8 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => a.State == AutopilotState.Death);
-        Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
-        Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Death);
 
         FoughtBackAndResumed(w, arrows, AutopilotState.Death);
@@ -236,7 +251,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var w = new ApWorld(Den, output, atHome: false);
         var autopilot = w.Autopilot(new AutopilotOptions { TestDeath = true });
         w.Run(autopilot, a => a.State == AutopilotState.Death);
-        Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State != AutopilotState.Death, 400);
 
         Assert.DoesNotContain(w.Lines, l => l.StartsWith(Stops, StringComparison.Ordinal));
@@ -250,7 +265,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
-        Hostile(w);
+        Hit(w);
         w.Run(autopilot, _ => w.Lines.Any(l => l.Contains("autopilot fight: station den-fight starts", StringComparison.Ordinal)));
         var until = w.Now + 20;
         w.Run(autopilot, a => w.Now >= until);
@@ -312,14 +327,20 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, _ => w.Lines.Any(l => l.StartsWith("autopilot recovery: reason=NotEnoughMana fix=mana-dance after", StringComparison.Ordinal)));
-        Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
 
         Assert.Contains(w.Lines, l => l.StartsWith(Stops + " the recovery's mana dance (reason=NotEnoughMana) of the trip state", StringComparison.Ordinal) && l.Contains("the fix and its retry are dropped", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("fix=mana-dance done", StringComparison.Ordinal));
-        Gone(w);
+        Assert.Equal(AutopilotPlain.AttackedOnHerWay, autopilot.Plain.Why); // the panel says why she fights in the middle of her trip
         w.Run(autopilot, a => a.State == AutopilotState.Trip);
         Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == AutopilotState.Trip && a.Why.StartsWith("the keeper's fight-back is over: ", StringComparison.Ordinal));
+
+        // The story tells the trip once: the fight-back is not her coming back to the ground, and the trip's resume is not a second leaving.
+        var story = Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text).ToList();
+        output.WriteLine(string.Join(Environment.NewLine, story));
+        Assert.Single(story, l => l.StartsWith("Left ", StringComparison.Ordinal));
+        Assert.StartsWith("Left ", story[0], StringComparison.Ordinal); // the newest line: nothing was added after the trip began
     }
 
     /// <summary>A station standing in a wait, then done.</summary>
@@ -354,11 +375,10 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => a.State == AutopilotState.Buff && a.CurrentRun is not null);
-        Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
 
         Assert.Contains(w.Lines, l => l.StartsWith(Stops + " the buff pass's mana wait in the buff station of the buff state", StringComparison.Ordinal));
-        Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Buff);
         FoughtBackAndResumed(w, arrows, AutopilotState.Buff);
         Assert.Equal(2, made);
@@ -372,6 +392,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var autopilot = w.Autopilot(new AutopilotOptions());
         w.Run(autopilot, a => a.State == AutopilotState.Buff && a.CurrentRun is not null);
         Hostile(w);
+        Hit(w);
         var until = w.Now + 5;
         w.Run(autopilot, a => w.Now >= until);
 
@@ -379,24 +400,43 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         Assert.DoesNotContain(w.Lines, l => l.StartsWith(Stops, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The r6 shape (cache/m6/sprint/run-fresh-m6r6/one-window.log, 2026-12-07 13:46:53.368 to 13:47:38.961 UTC): the buff bot's trip went in a lull with a Tusker Redeemer 7.1 m away whose last hit was 22 s old; the trip's
+    /// keeper read it in reach and fought back with the loot held, the Redeemer hit back, and after 46 s she left by Lifestone Recall with two kills unlooted. Now the keeper reads the trip's own lull: no fight-back starts, the
+    /// trip's station runs, and no urgent recall comes. Had a fight-back started, the creature hits back every 3 s, as the Redeemer did, so the old reads reach the 45 s cap's recall here.
+    /// </summary>
     [Fact]
-    public void A_creature_that_never_attacks_holds_the_state_only_to_the_quiet_cap_and_then_only_a_new_attack_stops_it()
+    public void A_creature_near_her_whose_last_hit_is_older_than_the_quiet_starts_no_fight_back_when_the_trip_goes_and_no_recall_at_the_cap()
     {
-        var w = new ApWorld(Den, output);
+        var w = RecallReady(out var autopilot); // the forced trip after two kills; Lifestone Recall payable, as hers was
         var hold = true;
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? new ScriptedRun(spec.Name, _ => hold ? null : ScenarioStatus.Succeeded, () => "sold=3 bought=2") : null;
-        var autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 2 });
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is not null);
+        Hostile(w, 7.1f);
+        Hit(w, "Tusker Guard"); // it hit her once, then only stands
+        var hitAt = w.Now;
         w.Run(autopilot, a => a.State == AutopilotState.Trip);
-        Hostile(w); // asleep behind a wall, say: in reach, and it never comes
-        w.Run(autopilot, a => a.State == AutopilotState.Fight);
-        var from = w.Now;
-        w.Run(autopilot, _ => w.Lines.Any(l => l.Contains("autopilot trip: station logistics starts", StringComparison.Ordinal)));
+        Assert.True(w.Now - hitAt >= HostileWatch.AttackQuietSeconds, $"the trip went {w.Now - hitAt:0.#} s after the hit"); // in the lull
 
-        Assert.InRange(w.Now - from, AutopilotScenario.KeeperFightQuietCapSeconds, AutopilotScenario.KeeperFightQuietCapSeconds + 5);
-        Assert.Contains(w.Lines, l => l.Contains("TODO(keeper-fight-awake-read)", StringComparison.Ordinal) && l.Contains("the trip state resumes", StringComparison.Ordinal));
-        Assert.Single(arrows, a => a.To == AutopilotState.Fight && a.From == AutopilotState.Trip);
+        var began = w.Now;
+        var next = 0.0;
+        w.Run(autopilot, _ => w.Now >= began + AutopilotScenario.KeeperTripLullSeconds + 10, 8000, _ =>
+        {
+            if (autopilot.State == AutopilotState.Fight && w.Now >= next)
+            {
+                next = w.Now + 3;
+                Hit(w, "Tusker Guard"); // a fight-back would wake it
+            }
+        });
+
+        Assert.Equal(AutopilotState.Trip, autopilot.State);
+        Assert.DoesNotContain(arrows, a => a.From == AutopilotState.Trip && a.To == AutopilotState.Fight);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith(Stops, StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot fight: urgent-trip: ", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.Contains("autopilot trip: station logistics starts", StringComparison.Ordinal));
+        Assert.True(w.Trip.View.State.Objects.TryGet(Guard, out _)); // it still stands there
         hold = false;
     }
 
@@ -410,7 +450,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         Hostile(w);
         Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
-        var until = w.Now + AutopilotScenario.KeeperFightQuietCapSeconds + 20;
+        var until = w.Now + AutopilotScenario.KeeperTripLullSeconds + 20;
         var next = w.Now;
         w.Run(
             autopilot,
@@ -425,11 +465,11 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
             });
 
         Assert.Equal(AutopilotState.Fight, autopilot.State);
-        Assert.DoesNotContain(w.Lines, l => l.Contains("TODO(keeper-fight-awake-read)", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot keeper: the fight-back is over after ", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void A_forced_trip_waits_for_the_lull_by_name_and_goes_once_the_reach_is_clear()
+    public void A_forced_trip_waits_for_the_lull_by_name_and_goes_at_the_lull()
     {
         var w = new ApWorld(Den, output);
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
@@ -448,11 +488,10 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         });
 
         Assert.Equal(AutopilotState.Fight, autopilot.State);
-        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: the forced trip: Male Tusker attacked ", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: the forced trip: Male Tusker hit her ", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("stop asked (forced-trip)", StringComparison.Ordinal));
 
-        Gone(w);
-        w.Run(autopilot, a => a.State == AutopilotState.Trip);
+        w.Run(autopilot, a => a.State == AutopilotState.Trip); // the hits stop: the lull, with the guard still near
         Assert.Contains(w.Lines, l => l.Contains("stop asked (forced-trip)", StringComparison.Ordinal));
     }
 
@@ -502,10 +541,60 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         });
 
         Assert.Equal(AutopilotState.Fight, autopilot.State);
-        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: ", StringComparison.Ordinal) && l.Contains("Male Tusker attacked ", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: ", StringComparison.Ordinal) && l.Contains("Male Tusker hit her ", StringComparison.Ordinal));
         Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Trip);
         Assert.Contains(w.Lines, l => l.Contains("stop asked (logistics-trip)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_counters_trip_the_lull_holds_is_recorded_with_its_hold_since_it_first_stood_and_cleared_when_it_goes()
+    {
+        var ground = GroundCatalog.Get(Den);
+        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
+        var lowered = false;
+        var w = new ApWorld(Den, output, atHome: false, onKill: (world, _) =>
+        {
+            if (!lowered)
+            {
+                lowered = true;
+                Hostile(world);
+                world.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1));
+            }
+        });
+        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, a => lowered);
+        Assert.Null(autopilot.TripNow); // nothing was due before the line ran low
+
+        const double HeldSeconds = 30; // the scripted world's bound on the hold: an attacker on her every 3 s
+        var until = w.Now + HeldSeconds;
+        var next = 0.0;
+        var firstSince = double.NaN;
+        w.Run(autopilot, a => w.Now >= until, 8000, _ =>
+        {
+            if (w.Now >= next)
+            {
+                next = w.Now + 3;
+                Hit(w);
+            }
+
+            if (double.IsNaN(firstSince) && autopilot.TripNow is { } seen)
+            {
+                firstSince = seen.Since;
+            }
+        });
+
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        var call = Assert.IsType<TripCall>(autopilot.TripNow);
+        Assert.Equal((TripHold.Lull, LogisticsCause.StockLow, low.Wcid), (call.Hold, call.Verdict.Cause, call.Verdict.Line?.Wcid ?? 0));
+        Assert.Equal(firstSince, call.Since); // the same trigger under the same hold keeps the clock it first stood at
+        Assert.True(call.At - call.Since >= HeldSeconds - (2 * AutopilotScenario.CounterCheckSeconds), $"checked from {call.Since} to {call.At}");
+
+        Gone(w);
+        w.Run(autopilot, a => a.State == AutopilotState.Trip);
+        Assert.Contains(w.Lines, l => l.Contains("stop asked (logistics-trip)", StringComparison.Ordinal));
+        Assert.Null(autopilot.TripNow); // the order carries it from here
     }
 
     /// <summary>A level up run on the outskirts whose first kill burns a stock line under its stop line (sold at home, so a trip restocks it) with an attacker on her; every scrivener's line known, so nothing else calls a trip.</summary>

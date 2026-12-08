@@ -272,4 +272,55 @@ public static class ArmourSheet
 
         return list;
     }
+
+    /// <summary>
+    /// Every cantrip on her registry (<see cref="CantripGrade.TierOf"/> of its name above 0), highest tier first, then by name, each with the entry of its spell category that is in effect. The server applies one entry a
+    /// category: the highest power level, then the latest start (ACE <c>GetEnchantmentsTopLayer</c>, ACE.Entity/Models/PropertiesEnchantmentRegistryExtensions.cs:141-163, read by every
+    /// <c>EnchantmentManager.GetEnchantments_TopLayer</c>; retail's <c>Enchantment::Duel</c>, <see cref="EnchantmentRules.Holds"/>). A cantrip whose name the SpellTable lacks is not read as one.
+    /// </summary>
+    /// <param name="registry">Her registry.</param>
+    /// <param name="spellName">The SpellTable's name of a spell id, or null.</param>
+    public static List<CantripOnHer> CantripsOn(ImmutableArray<ActiveEnchantment> registry, Func<uint, string?> spellName)
+    {
+        ArgumentNullException.ThrowIfNull(spellName);
+        var list = new List<CantripOnHer>();
+        if (registry.IsDefaultOrEmpty)
+        {
+            return list;
+        }
+
+        foreach (var e in registry)
+        {
+            var name = spellName(e.SpellId);
+            var tier = CantripGrade.TierOf(name);
+            if (tier == 0)
+            {
+                continue;
+            }
+
+            var top = e;
+            foreach (var other in registry)
+            {
+                if (other.Enchantment.SpellCategory == e.Enchantment.SpellCategory && Beats(other, top))
+                {
+                    top = other;
+                }
+            }
+
+            list.Add(new CantripOnHer(e, name!, tier, top == e ? null : top));
+        }
+
+        return [.. list.OrderByDescending(c => c.Tier).ThenBy(c => c.Name, StringComparer.Ordinal)];
+    }
+
+    /// <summary>True when <paramref name="a"/> takes the category's place from <paramref name="b"/>: a higher power level, or an equal one that started later.</summary>
+    private static bool Beats(in ActiveEnchantment a, in ActiveEnchantment b) =>
+        a.Enchantment.PowerLevel > b.Enchantment.PowerLevel || (a.Enchantment.PowerLevel == b.Enchantment.PowerLevel && a.StartSeconds > b.StartSeconds);
 }
+
+/// <summary>A cantrip on her registry (<see cref="ArmourSheet.CantripsOn"/>).</summary>
+/// <param name="Entry">The registry's entry.</param>
+/// <param name="Name">The spell's name.</param>
+/// <param name="Tier">Minor 1, Major 2, Epic 3, Legendary 4 (<see cref="CantripGrade.TierOf"/>).</param>
+/// <param name="CoveredBy">The entry of its spell category the server applies instead, or null when this one is in effect.</param>
+public readonly record struct CantripOnHer(ActiveEnchantment Entry, string Name, int Tier, ActiveEnchantment? CoveredBy);

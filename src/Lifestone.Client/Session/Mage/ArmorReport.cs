@@ -155,6 +155,42 @@ public static class ArmorReport
         return GearScore.SlotOf(w.ItemType, coverage, w.Location) == GearSlot.Armour && (coverage & GearCoverage.Body) != 0;
     }
 
+    /// <summary>
+    /// The worn pieces as ACE layers them over her body: <see cref="Read(IReadOnlyList{WornPiece}, uint, out int)"/>'s pieces, then each underwear piece it leaves out (a shirt, breeches), its coverage the outerwear parts it lies
+    /// under (<see cref="Rating.HerSheet.LayerCoverage"/>) and its own spells not read. ACE's armour on a part is every equipped piece of clothing whose ClothingPriority meets the part's mask, the underwear bits in it
+    /// (<c>Creature.GetArmorLayers</c>, Monster_Melee.cs:408-417, with <c>BodyParts.GetCoverageMask</c>, BodyPart.cs:115-140 @95ef426d). The live fight line and the rating's sheet read her armour by it.
+    /// </summary>
+    /// <param name="worn">The worn pieces (<see cref="SelfEquipJudge.Worn"/>).</param>
+    /// <param name="damageType">The DamageType bit whose protection is read.</param>
+    /// <param name="unread">The covering pieces and layers whose appraisal is not held.</param>
+    public static List<ArmorPiece> ReadLayers(IReadOnlyList<WornPiece> worn, uint damageType, out int unread)
+    {
+        var list = Read(worn, damageType, out unread);
+        foreach (var w in worn)
+        {
+            if (UnderLayer(w) is not (var under and not 0))
+            {
+                continue;
+            }
+
+            if (w.Appraisal is not { IsNotFound: false } a)
+            {
+                unread++;
+                continue;
+            }
+
+            list.Add(new ArmorPiece(w.Name, under, ArmourBase.Level(a), GearScore.ModVs(a, damageType, out _), 0));
+        }
+
+        return list;
+    }
+
+    /// <summary>True when <paramref name="w"/> is one of <see cref="ReadLayers"/>' pieces: one <see cref="Covers"/> reads, or underwear over a part of the body; the pieces whose armour lines the ledger's lowest is read over.</summary>
+    /// <param name="w">The worn piece.</param>
+    public static bool CoversLayer(WornPiece w) => Covers(w) || UnderLayer(w) != 0;
+
+    private static uint UnderLayer(WornPiece w) => Covers(w) ? 0 : Rating.HerSheet.LayerCoverage(w.Coverage & Rating.HerSheet.UnderwearCoverage) & GearCoverage.Body;
+
     /// <summary>The factor a creature's bludgeon hit meets on the worn pieces, each part of the body weighed by its share of the hits (<see cref="HitShares"/>); a bare part meets the body armour alone.</summary>
     /// <param name="worn">The worn pieces.</param>
     /// <param name="armorSelf">Armor Self's level.</param>

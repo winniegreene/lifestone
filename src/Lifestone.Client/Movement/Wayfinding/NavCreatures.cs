@@ -9,7 +9,8 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// <param name="Z">Its height: its feet's z in its landblock's frame, the frame of a room route's points (M5 2 fix F2, 2-R6). A room route counts the creature only within <see cref="NavCreatures.StoreyBandMetres"/> of the route's height there
 /// (<see cref="NavCreatures.SameStorey"/>); NaN, the default, is a creature whose height is not known, which counts at every height, and outdoors the height is never read.</param>
 /// <param name="Weight">How many times its disc's cost the walker pays (<see cref="WalkAwareness.WeightOf"/>: <see cref="WalkAwareness.AvoidWeight"/> for a creature of a group she cannot take); 1, the default, for every other.</param>
-public readonly record struct NavCreature(uint Guid, Vector2 Centre, float Radius, float Z = float.NaN, float Weight = 1f);
+/// <param name="Wall">The radius in metres of a disc round it that the lattice planner never enters, as a scar (<see cref="WalkAwareness.WallOf"/>: a group she does not take at once, under <c>--walk-losing-group=wall</c>); 0, the default, for none.</param>
+public readonly record struct NavCreature(uint Guid, Vector2 Centre, float Radius, float Z = float.NaN, float Weight = 1f, float Wall = 0f);
 
 /// <summary>Where a run's creature layer comes from: the hostile creatures the client sees now (<see cref="HostileCreatureFeed"/>).</summary>
 public interface INavCreatureFeed

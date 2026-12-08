@@ -100,4 +100,22 @@ public sealed class PlateKeepOffTests
         Assert.False(PlateSpellWitness.NamesPlate(plates, "Tusker Rampager hits you for 40 points of bludgeoning damage!"));
         Assert.Equal(new uint[] { 1878, 2166 }, plates.Spells.Select(s => s.Id));
     }
+
+    /// <summary>
+    /// Mount Lethe's plates cast Flame Bolt V 84 (their Flame Trap's Spell 28): a line names it only as a whole name, so her own Flame Bolt VI and VII after a jump are no plate's. Before, a substring match took them as the
+    /// plate's and refused that jump for the rest of the run. The lines are ACE's (SpellProjectile.DamageTarget: "{source} {verb} you for {n} points with {spell}.", "You {verb} {target} for {n} points with {spell}.").
+    /// </summary>
+    [Theory]
+    [InlineData("Flame Trap scorches you for 70 points with Flame Bolt V.", true)]
+    [InlineData("Flame Bolt V", true)]
+    [InlineData("You resist the spell cast by Pressure Plate", true)]
+    [InlineData("You scorch Magma Golem for 300 points with Flame Bolt VI.", false)]
+    [InlineData("You scorch Magma Golem for 380 points with Flame Bolt VII.", false)]
+    [InlineData("Flame Bolt VI then Flame Bolt V!", true)]
+    [InlineData("Pressure Plates rumble", false)]
+    public void The_witness_knows_a_spell_only_by_its_whole_name(string line, bool names)
+    {
+        var lethe = new GroundPlates(2131, "Pressure Plate", 0x02000450, [new GroundPlateSpell(84, "Flame Bolt V")], [new GroundPlate(0x70146078, 0x0146028F, new Vector3(69.6997f, -49.6763f, -6f))], "Mount Lethe 0146");
+        Assert.Equal(names, PlateSpellWitness.NamesPlate(lethe, line));
+    }
 }

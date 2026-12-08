@@ -31,6 +31,16 @@ internal abstract partial class TravelLeg : IWakeReachHost
 
     void IWakeReachHost.Log(string text) => Log(text);
 
+    void IWakeReachHost.Say(string sentence) => SayMove(sentence);
+
+    bool IWakeReachHost.RunsIntoPortal(string kind, string instead) => RunsIntoPortal(kind, instead);
+
+    /// <summary>A move of the leg's walk in a player's words for the HUD's story (<see cref="IStationSays"/>): nothing by default; a station that tells its moves takes it.</summary>
+    /// <param name="sentence">The sentence.</param>
+    protected virtual void SayMove(string sentence)
+    {
+    }
+
     /// <summary>The start of a guarded walk (<see cref="BeginAwarenessLeg"/>): the rule's leg begins.</summary>
     private void BeginWakeLeg(string what) => Wake.Begin(what);
 
@@ -52,6 +62,12 @@ internal abstract partial class TravelLeg : IWakeReachHost
 
     /// <summary>True when <paramref name="stopped"/> is the rule's reroute: the guarded walk plans the walk again with no fight.</summary>
     private bool TakeWakeReroute(string stopped) => _wake?.TakeReroute(stopped) == true;
+
+    /// <summary>True when <paramref name="stopped"/> is the rule's leave (<c>--walk-losing-group=wall</c>): the guarded walk leaves by its retreat.</summary>
+    private bool TakeWakeLeave(string stopped) => _wake?.TakeLeave(stopped) == true;
+
+    /// <summary>The rule's words when the walk's <paramref name="failure"/> is a plan round a wall that found no way (<see cref="WakeReachWalk.NoWayRound"/>), else null.</summary>
+    private string? WakeNoWayRound(string failure, string walk) => _wake?.NoWayRound(failure, walk);
 
     /// <summary>True when <paramref name="guid"/> is among the attackers the run past read this frame (<see cref="_runPresent"/>).</summary>
     private bool HeardOnHer(uint guid)

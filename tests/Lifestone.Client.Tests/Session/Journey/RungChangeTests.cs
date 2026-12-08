@@ -1299,6 +1299,7 @@ public sealed partial class RungChangeTests
     public void A_creature_left_beyond_her_reach_that_bites_her_from_within_it_breaks_the_lull_and_is_bolted_where_it_is_drawn()
     {
         var (t, context) = DanceRunRig(seconds: 2);
+        t.R.H.State.Objects.WalkAwareness.WalkPortalRun = WalkPortalRunMode.Off; // the fight at the door is the subject: on, she runs into the portal instead (docs/session.md section 196.6)
         foreach (var id in t.Caster.Table.Where(kv => kv.Value.School == DatReaderWriter.Enums.MagicSchool.WarMagic).Select(kv => kv.Key).ToList())
         {
             t.Caster.Table[id] = t.Caster.Table[id] with { BaseRangeConstant = 15f, BaseRangeMod = 0f };
@@ -1574,43 +1575,38 @@ public sealed partial class RungChangeTests
         Assert.DoesNotContain(t.R.H.Log.Lines, l => l.Contains("fight-back:run:cap", StringComparison.Ordinal) || l.Contains("died on", StringComparison.Ordinal));
     }
 
-    /// <summary>M6 6 E: a fight-back without the mana for its bolt and no Lifestone Recall in the book walks back to the leg's start (the Refuge's drop) and fails <c>retreat:run:walked-back</c>.</summary>
-    [Fact]
-    public void No_mana_in_a_fight_back_without_lifestone_recall_walks_back_to_the_legs_start()
+    /// <summary>
+    /// No mana reserve on the way out (docs/autopilot-rules.md, "Staying alive"): a fight-back with no mana for its bolt, no dance known and no drink held does not leave the walk on the mana line, whether or not Lifestone Recall is in
+    /// the book (its 50 unpaid at mana 0). She leaves the attacker, the walk goes on and the run arrives; the health line and the survival layer decide any leave. Before the fix the leg set <c>why=no-mana</c> and walked back.
+    /// </summary>
+    /// <param name="recall">Lifestone Recall in the book.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void No_mana_for_a_bolt_in_a_fight_back_leaves_the_attacker_and_the_walk_goes_on(bool recall)
     {
-        var (t, ground) = RetreatRig(recall: false, line: 0);
-        var start = FirstRunAttacked(t, () =>
-        {
-            t.Attacker(0x80001944, "Tusker Slave", 3f);
-            t.Caster.SetVitals(0, 275);
-        });
-        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Contains(" fail=retreat:run:walked-back ", run.VerdictFields(), StringComparison.Ordinal);
-        var back = Assert.Single(t.Travel.Requests, r => r.Destination.Name == "the leg's start");
-        Assert.Equal(start()!.Value.Cell, back.Destination.Location.Position.CellId);
-        Assert.Equal(start()!.Value.At, t.R.H.State.Self.Position!.Value.Origin); // the body stands where the run began
-        Assert.Single(t.Lines("retreat on run: why=no-mana way=walk-back from=0x"));
-        Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal)); // no bolt without its mana
-    }
-
-    /// <summary>M6 6 E: Lifestone Recall in the book but the mana under its cost (a no-mana retreat) is no recall: the leg walks back (check before: the recall's cost read from the SpellTable).</summary>
-    [Fact]
-    public void No_mana_for_lifestone_recall_walks_back_instead()
-    {
-        var (t, ground) = RetreatRig(recall: true, line: 0);
+        var (t, ground) = RetreatRig(recall: recall, line: 0);
         var spell = Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell;
-        t.Caster.Table[spell] = WorldActionRig.Spell(spell, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
+        if (recall)
+        {
+            t.Caster.Table[spell] = WorldActionRig.Spell(spell, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
+        }
+
         FirstRunAttacked(t, () =>
         {
             t.Attacker(0x80001944, "Tusker Slave", 3f);
             t.Caster.SetVitals(0, 275);
         });
         var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Contains(" fail=retreat:run:walked-back ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Contains(t.Lines("retreat on run: check before: why=no-mana"), l => l.Contains("lifestone_recall=yes but the mana 0/", StringComparison.Ordinal) && l.Contains("-> way=walk-back", StringComparison.Ordinal));
-        Assert.DoesNotContain(t.Events, e => e == "cast:" + spell);
+        var trace = string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("fight-back", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal)).Take(16));
+        Assert.True(status == ScenarioStatus.Succeeded, trace);
+        Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.True(t.Lines("fight-back: mana 0 is under ").Count(l => l.Contains("'Tusker Slave' 0x80001944", StringComparison.Ordinal) && l.Contains(": left; the walk goes on", StringComparison.Ordinal)) == 1, trace);
+        Assert.Empty(t.Lines("retreat due"));
+        Assert.Empty(t.Lines("why=no-mana"));
+        Assert.DoesNotContain(t.Travel.Requests, r => r.Destination.Name == "the leg's start");
+        Assert.Equal(2, t.Travel.Requests.Count(r => r.Destination.Name == "entry-front")); // planned again after the fight-back
+        Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal)); // no bolt without its mana, and no recall
     }
 
     /// <summary>
@@ -1703,8 +1699,8 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
-    /// The owner's ruling of 2026-11-24 (no mana reserve): a fight-back keeps none. At mana 100 (under the old reserve of 120) the fight-back's line names none, it publishes none for the vitals guard's heals, and she bolts the
-    /// attacker; nothing leaves for mana.
+    /// The owner's ruling of 2026-11-24 (no mana reserve): a fight-back keeps none. At mana 100 (under the old reserve of 120) the fight-back's line names none and she bolts the attacker; nothing leaves for mana. The vitals guard
+    /// has no reserve to read: no heal is refused for one.
     /// </summary>
     [Fact]
     public void A_fight_back_keeps_no_mana_reserve_and_bolts_at_mana_100()
@@ -1714,11 +1710,10 @@ public sealed partial class RungChangeTests
         t.Caster.ManaRegenPerSecond = 0;
         var context = t.Context(ground);
         FirstRunAttacked(t, () => t.Attacker(0x80001944, "Tusker Slave", 3f));
-        var (drained, published) = (false, false);
+        var drained = false;
         t.CastAt = (spell, target) => t.Kill(target);
         t.RunStation(new RungChangeStation(), context, each: () =>
         {
-            published |= context.Facts.FightBackReserve is not null;
             if (!drained && t.Lines("fight-back 1 on the run leg: the walk is stopped;").Count > 0)
             {
                 drained = true;
@@ -1727,7 +1722,6 @@ public sealed partial class RungChangeTests
         });
         var trace = string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("fight-back", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal) || l.Contains("run past", StringComparison.Ordinal)).Take(20));
         Assert.True(t.Lines("fight-back 1 on the run leg: the walk is stopped;").Any(l => l.Contains("the way out's reserve none: no mana reserve", StringComparison.Ordinal)), trace);
-        Assert.False(published);
         Assert.Empty(t.Lines("why=mana-line"));
         Assert.Contains(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith("@80001944", StringComparison.Ordinal));
         Assert.DoesNotContain(t.Events, e => e == "cast:" + recall);
@@ -1772,6 +1766,7 @@ public sealed partial class RungChangeTests
             }
             else
             {
+                t.Resisted(target);
                 t.Attacker(target, "Tusker Slave", 3f); // it lives and attacks again
             }
         };
@@ -1904,6 +1899,7 @@ public sealed partial class RungChangeTests
             }
             else
             {
+                t.Resisted(target);
                 t.Attacker(target, "Tusker Slave", 3f); // it attacks again: no lull
             }
         };
@@ -1936,7 +1932,7 @@ public sealed partial class RungChangeTests
                     t.R.Raw(AceWireWriters.ServerMessage("You scorch Tusker Slave for 30 points with Flame Bolt.", (int)FightTally.MagicChatType));
                 }
 
-                if (times.Count == 3)
+                if (times.Count == 2)
                 {
                     t.Kill(target);
                 }
@@ -1946,13 +1942,13 @@ public sealed partial class RungChangeTests
                 }
             };
             t.RunStation(new RungChangeStation(), t.Context(ground));
-            Assert.True(times.Count >= 3, string.Join(" | ", t.R.H.Log.Lines.TakeLast(10)));
+            Assert.True(times.Count >= 2, string.Join(" | ", t.R.H.Log.Lines.TakeLast(10)));
             if (line)
             {
                 Assert.True(t.Lines("fight-back: ").Any(l => l.Contains(" resolved at 'Tusker Slave' 0x80001944 (its damage line)", StringComparison.Ordinal)), string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("fight-back", StringComparison.Ordinal) || l.Contains("chat", StringComparison.Ordinal)).Take(25)));
             }
 
-            return times[2] - times[1];
+            return times[1] - times[0]; // one bolt with no line, under the shot ledger's count of two: the next cast is still a bolt
         }
 
         var (quick, slow) = (Gap(line: true), Gap(line: false));
@@ -2034,6 +2030,7 @@ public sealed partial class RungChangeTests
             }
             else
             {
+                t.Resisted(target);
                 t.Attacker(target, "Tusker Slave", 3f); // it lives and attacks again
             }
         };
@@ -2057,7 +2054,11 @@ public sealed partial class RungChangeTests
     {
         var (t, ground) = RetreatRig(recall: false, line: 0);
         FirstRunAttacked(t, () => t.Attacker(0x80001944, "Tusker Slave", 3f));
-        t.CastAt = (spell, target) => t.Attacker(target, "Tusker Slave", 3f); // the bolt does not kill it, and it attacks again
+        t.CastAt = (spell, target) =>
+        {
+            t.Resisted(target); // the bolt does not kill it, and it attacks again
+            t.Attacker(target, "Tusker Slave", 3f);
+        };
         var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground), maxSeconds: 900);
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.Contains(" fail=retreat:run:walked-back ", run.VerdictFields(), StringComparison.Ordinal);
@@ -2069,11 +2070,11 @@ public sealed partial class RungChangeTests
     [Fact]
     public void A_retreat_that_fails_is_a_named_stop()
     {
-        var (walk, walkGround) = RetreatRig(recall: false, line: 0);
+        var (walk, walkGround) = RetreatRig(recall: false, line: 40);
         FirstRunAttacked(walk, () =>
         {
             walk.Attacker(0x80001944, "Tusker Slave", 3f);
-            walk.Caster.SetVitals(0, 275);
+            walk.Caster.SetHealth(10); // under the line: the health retreat, and with no recall in the book the walk back
         });
         walk.Travel.Refuse = r => r.Destination.Name == "the leg's start" ? "travel:run:no-path: the test refuses the walk back" : null;
         var (walkRun, walkStatus) = walk.RunStation(new RungChangeStation(), walk.Context(walkGround));
@@ -2593,6 +2594,9 @@ internal sealed class RungRig
     /// <summary>m6-hop-iteleported: the portal guids whose next Use is refused 0x04A7 (teleported too recently) and then taken by her walk's touch 0.3 s after it (live run 8, 2026-11-20 18:59:08).</summary>
     public HashSet<uint> TooRecentThenTouch { get; } = [];
 
+    /// <summary>The portal guids whose every Use the server refuses with 0x0474, no teleport (ACE QuestManager.HandlePortalQuestError; live sprint m6r5, 2026-12-06 18:10:20 UTC: 1.8 s after the Use).</summary>
+    public HashSet<uint> QuestRefused { get; } = [];
+
     /// <summary>
     /// M6 14 entry recharge: the scripted caster answers her own vitals (<see cref="ScriptedCaster.Pump"/>: Stamina to Mana Self cast at herself, the mana drinks, the regeneration); every other cast and use stays this rig's. Set once, before
     /// the station runs.
@@ -2701,6 +2705,13 @@ internal sealed class RungRig
         var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), new AcPosition(here.CellId, here.Origin + new Vector3(metres, 0, 0), Quaternion.Identity), name: name);
         R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = name, WeenieClassId = wcid, ItemType = HostileReach.CreatureItemType, ObjectDescriptionFlags = HostileReach.AttackableFlag } }, isUpdate: false);
     }
+
+    /// <summary>
+    /// The target resists her bolt: ACE's line to the caster ("X resists your spell", WorldObject_Magic.cs 192 @95ef426d), the answer of a bolt that flew and did not hurt it. A bolt with no line at all is one the server let
+    /// no projectile fly for (the rig makes none by default), which the skirmish books toward giving the target's bolts up.
+    /// </summary>
+    public void Resisted(uint guid) =>
+        R.Raw(AceWireWriters.ServerMessage((R.H.State.Objects.TryGet(guid, out var o) ? o.Name : "?") + " resists your spell", (int)FightTally.MagicChatType));
 
     /// <summary>M6 4 F6: the creature is gone (dead: the server deletes it from the client's view).</summary>
     public void Kill(uint guid) => R.H.R.Reducer.OnDeleteObject(R.H.R.Context, new DeleteObjectMsg(guid, 1));
@@ -2877,6 +2888,10 @@ internal sealed class RungRig
                     if (send.Guid == GemGuid)
                     {
                         After(2.0, () => Teleport(0xF6820033, new Vector3(145.7f, 49.9f, 58f)));
+                    }
+                    else if (QuestRefused.Contains(send.Guid))
+                    {
+                        After(1.8, () => R.WeenieError(0x0474)); // YouMustCompleteQuestToUsePortal (Portal.CheckUseRequirements, Portal.cs:246-257)
                     }
                     else if (_drops.TryGetValue(send.Guid, out var touchDrop) && TooRecentThenTouch.Remove(send.Guid))
                     {

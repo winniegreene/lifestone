@@ -181,7 +181,7 @@ public static partial class SteerPicture
             }
 
             WriteGoals(w, session, goals, timers);
-            WriteStock(w, state, scenario);
+            WriteStock(w, session, logic);
             WriteNullable(w, "burden", self.Inventory.Burden);
             WriteNullable(w, "free_slots", self.Inventory is { IsKnown: true, ListsComplete: true } ? PackView.MainPackFree(state) : null); // the pack's own read, with or without a run; null until whole lists arrive (it answers the whole capacity before them, and counts only what it heard when a description's lists could not be read)
             w.WriteNumber("pyreals", q.CoinValue);
@@ -563,7 +563,7 @@ public static partial class SteerPicture
         w.WriteNumber("reach_m", reach);
         w.WriteNumber("in_reach", board.Ask(session, ThreatQuery.AwakeNear(reach), now).Count);
         w.WriteNumber("attack_reach_m", HostileReach.DefaultMetres);
-        w.WriteNumber("attackers", board.Ask(session, ThreatQuery.OnHer(HostileReach.DefaultMetres, window), now).Count);
+        w.WriteNumber("attackers", AttackersOnHer(session));
         w.WriteNumber("window_s", window);
         w.WriteNumber("recent_hits", board.Window(null, now, window).Hits);
         var last = board.LastHitAt;
@@ -579,6 +579,15 @@ public static partial class SteerPicture
         }
 
         w.WriteEndObject();
+    }
+
+    /// <summary>The creatures attacking her now: the threat board's creatures on her within the retreat rule's reach and quiet window (status.json's <c>threat.attackers</c> and the HUD's count).</summary>
+    /// <param name="session">The session.</param>
+    public static int AttackersOnHer(IGameSessionView session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var now = session.Clock.Now;
+        return ThreatBoard.For(session).Ask(session, ThreatQuery.OnHer(HostileReach.DefaultMetres, HostileWatch.AttackQuietSeconds), now).Count;
     }
 
     private static void WriteSec(Utf8JsonWriter w, SteerDeskPicture? desk)
@@ -695,6 +704,22 @@ public static partial class SteerPicture
         return Math.Max(0, (long)levelXp[level + 1] - total);
     }
 
+    /// <summary>The share of her level's span of experience earned, 0 to 1, by the same cumulative list as <see cref="XpToNext"/>; null where that is null.</summary>
+    /// <param name="levelXp">The XpTable's <c>CharacterLevelXpList</c>, or null.</param>
+    /// <param name="level">The level.</param>
+    /// <param name="total">The total experience.</param>
+    public static double? LevelShare(IReadOnlyList<ulong>? levelXp, int level, long total)
+    {
+        if (levelXp is null || level < 1 || level + 1 >= levelXp.Count)
+        {
+            return null;
+        }
+
+        var from = (long)levelXp[level];
+        var span = (long)levelXp[level + 1] - from;
+        return span <= 0 ? null : Math.Clamp((double)(total - from) / span, 0, 1);
+    }
+
     /// <summary>The experience still needed for <paramref name="target"/> by the XpTable's cumulative list; null without a table or a target, past the table's end, or when she is at or past it.</summary>
     /// <param name="levelXp">The XpTable's <c>CharacterLevelXpList</c>, or null.</param>
     /// <param name="target">The run's target level (<c>goals.target_level</c>), or null.</param>
@@ -762,26 +787,57 @@ public static partial class SteerPicture
         }
     }
 
-    private static void WriteStock(Utf8JsonWriter w, GameState state, AutopilotScenario? scenario)
+    /// <summary>
+    /// The stock lines as the trip trigger judged them, from the trip desk's reading twin (<see cref="AutopilotHostLogic.StockReader"/>, the HUD's read): the count it holds, the count a short is judged against, the stop line,
+    /// the keep, the rule and the call. Empty until her pack is counted.
+    /// </summary>
+    private static void WriteStock(Utf8JsonWriter w, IGameSessionView session, AutopilotHostLogic logic)
     {
         w.WriteStartArray("stock");
-        if (scenario is { Counters: { Active: true } counters })
+        if (logic.StockReader(session) is { OutlookCounted: true } counters)
         {
-            var scratch = new List<uint>();
             for (var i = 0; i < counters.LineCount; i++)
             {
-                var line = counters.LineAt(i);
+                var o = counters.OutlookOf(i);
                 w.WriteStartObject();
-                w.WriteString("name", line.Name);
-                w.WriteNumber("held", GearInventory.CountOf(state, scratch, line.Wcid));
-                w.WriteNumber("trip_under", line.TripUnder);
-                w.WriteNumber("stop_under", line.StopUnder);
+                w.WriteString("name", o.Line.Name);
+                w.WriteNumber("held", o.Held);
+                w.WriteNumber("trip_under", o.Under);
+                w.WriteNumber("stop_under", counters.StopUnderOf(i));
+                w.WriteNumber("keep", o.Keep);
+                w.WriteString("rule", RuleWord(o.Rule));
+                w.WriteString("call", CallWord(o.Call));
                 w.WriteEndObject();
             }
         }
 
         w.WriteEndArray();
     }
+
+    /// <summary>A stock rule's word in status.json's <c>stock[].rule</c>.</summary>
+    /// <param name="rule">The rule.</param>
+    public static string RuleWord(StockRule rule) => rule switch
+    {
+        StockRule.Fills => "fills",
+        StockRule.KeptForRecall => "kept-for-recall",
+        StockRule.Carried => "carried",
+        StockRule.FloorOnly => "floor-only",
+        StockRule.DrinksCovered => "drinks-covered",
+        StockRule.AccountOnly => "account-only",
+        StockRule.SkipOnly => "skip-only",
+        _ => "normal",
+    };
+
+    /// <summary>A stock call's word in status.json's <c>stock[].call</c>.</summary>
+    /// <param name="call">The call.</param>
+    public static string CallWord(StockCall call) => call switch
+    {
+        StockCall.Due => "due",
+        StockCall.HeldBack => "held-back",
+        StockCall.WaitsForTrip => "waits-for-trip",
+        StockCall.AtFloor => "at-floor",
+        _ => "none",
+    };
 
     private static void WriteSkills(Utf8JsonWriter w, IGameSessionView session)
     {

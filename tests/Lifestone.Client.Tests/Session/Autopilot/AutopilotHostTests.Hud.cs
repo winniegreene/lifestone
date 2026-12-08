@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Lifestone.Client.RetailUi.LifestonePanels;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -31,15 +33,42 @@ public sealed partial class AutopilotHostTests
         Assert.True(input.PlainSince is { } since && since <= input.Now, $"the task's start {input.PlainSince} against the clock {input.Now}");
         Assert.True(view.Now.StartsWith(input.Plain.Doing, StringComparison.Ordinal), view.Now);
         Assert.Matches(@"^Right now  \d{2,}:\d{2}:\d{2}$", view.NowHeading);
-        output.WriteLine(string.Join(Environment.NewLine, view.Now, view.Why, view.Next, view.Goal, view.Character));
+        output.WriteLine(string.Join(Environment.NewLine, view.Now, view.Why, view.Next, view.Progress, view.Supplies));
         Assert.True(view.Next.Contains("Stops at level 80.", StringComparison.Ordinal), view.Next);
-        Assert.True(view.Goal.StartsWith("Reach level 80", StringComparison.Ordinal), view.Goal);
-        var tapers = Assert.IsType<SupplyCount>(input.Tapers); // the den's stock has a Prismatic Taper line: its count is in her character and its line leads "up next"
-        Assert.Equal("Prismatic Tapers", tapers.Name);
-        Assert.EndsWith($"\n{tapers.Held:N0} Prismatic Tapers.", view.Character, StringComparison.Ordinal);
-        var taperLine = GroundCatalog.Get(Den).Supplies.Stock.First(l => l.Wcid == FociComponents.PrismaticTaperWcid);
-        Assert.StartsWith($"Back to town when Prismatic Tapers drop under {taperLine.TripUnder:N0} ({tapers.Held:N0} left).", view.Next, StringComparison.Ordinal);
-        foreach (var text in new[] { view.Title, view.Now, view.Why, view.Next, view.Goal, view.Character }.Concat(view.Story).Concat(story))
+        // Progress: the run's own tallies, not a second count.
+        var progress = Assert.NotNull(input.Progress);
+        var tally = Assert.IsType<SteerRunTally>(rig.Host.RunTally);
+        Assert.Equal((tally.Kills, tally.Deaths), (progress.Kills, progress.Deaths)); // the tally counts the server's kill notices, which this scripted world does not send
+        Assert.Equal(rig.Host.Scenario!.SecondsUsed, progress.RunSeconds);
+        Assert.Equal(input.Level > 0, view.Progress.StartsWith("Level ", StringComparison.Ordinal)); // a level line only once her level is read
+        Assert.Contains("No kills yet, no deaths.", view.Progress, StringComparison.Ordinal);
+        Assert.EndsWith("Goal: level 80.", view.Progress, StringComparison.Ordinal);
+
+        // Up next and the supplies: the trip trigger's own judgment of the den's Prismatic Taper line, through the reading twin.
+        var reader = Assert.IsType<LogisticsCounters>(rig.Host.StockReader(rig.View));
+        var outlooks = Enumerable.Range(0, reader.LineCount).Select(reader.OutlookOf).ToArray();
+        var taper = Array.FindIndex(outlooks, o => o.Line.Wcid == FociComponents.PrismaticTaperWcid);
+        Assert.True(taper >= 0, "the den's stock has a Prismatic Taper line");
+        var supplies = Assert.IsAssignableFrom<IReadOnlyList<string>>(input.Supplies);
+        Assert.Contains(AutopilotPlain.StockHeld(outlooks[taper]), supplies);
+        Assert.Equal(AutopilotHostLogic.NamedLine(outlooks) is >= 0 and var named ? AutopilotPlain.StockNext(outlooks[named]) : AutopilotPlain.Stocked, input.Next[0]);
+        Assert.Equal(view.Supplies, string.Join("\n", supplies));
+
+        // status.json's stock[] is the same judgment, line for line.
+        using (var status = JsonDocument.Parse(SteerPicture.Status(new SteerStatusInput(rig.View, rig.Host, DateTimeOffset.UnixEpoch, 1, "run-1", "test-build", true, 300, 0, null, null, Desk: new SteerDeskPicture(0, null, default, [], 0, [])))))
+        {
+            var stock = status.RootElement.GetProperty("stock");
+            Assert.Equal(outlooks.Length, stock.GetArrayLength());
+            for (var i = 0; i < outlooks.Length; i++)
+            {
+                var e = stock[i];
+                var o = outlooks[i];
+                Assert.Equal(
+                    (o.Line.Name, o.Held, o.Under, reader.StopUnderOf(i), o.Keep, SteerPicture.RuleWord(o.Rule), SteerPicture.CallWord(o.Call)),
+                    (e.GetProperty("name").GetString(), e.GetProperty("held").GetInt32(), e.GetProperty("trip_under").GetInt32(), e.GetProperty("stop_under").GetInt32(), e.GetProperty("keep").GetInt32(), e.GetProperty("rule").GetString(), e.GetProperty("call").GetString()));
+            }
+        }
+        foreach (var text in new[] { view.Title, view.Now, view.Why, view.Next, view.Progress, view.Supplies }.Concat(view.Story).Concat(story))
         {
             Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");
         }

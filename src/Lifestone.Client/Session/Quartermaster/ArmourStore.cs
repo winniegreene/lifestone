@@ -217,6 +217,95 @@ public static class ArmourStore
     /// <param name="fillers">True to list the fillers too.</param>
     public static List<OwnedArmour> View(GameState state, Func<uint, string?> spellName, out int unread, bool fillers = false) =>
         View(state, BankBook.Shared.Pieces, VillaArmourBook.For(state), spellName, out unread, fillers);
+
+    /// <summary>
+    /// Everything she owns that the outfit search weighs (<see cref="OutfitSearch"/>): every appraised armour, clothing and jewellery piece, worn ones included (the caster is not), in her packs, in her book of the bot's bank and in
+    /// the villa pieces <paramref name="villa"/> records. An unworn pack piece with no appraisal read is left out and counted in <paramref name="unread"/>.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="bank">Her book of the bot's bank.</param>
+    /// <param name="villa">The villa's armour book (it records body armour only: <c>StorageTripStation</c> stores cantrip armour in it).</param>
+    /// <param name="unread">The unworn wearables in her packs with no appraisal read.</param>
+    public static List<OwnedArmour> ViewAll(GameState state, IEnumerable<BankedPiece> bank, VillaArmourBook villa, out int unread)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(bank);
+        ArgumentNullException.ThrowIfNull(villa);
+        unread = 0;
+        var view = new List<OwnedArmour>();
+        var seen = new HashSet<uint>();
+        foreach (var e in state.Self.Inventory.Equipped)
+        {
+            if (!state.Objects.TryGet(e.Guid, out var o) || o is null)
+            {
+                continue;
+            }
+
+            // a worn piece's coverage as it is worn: the equip entry's ClothingPriority, else the header's, else its location's parts (GearCoverage.OfWorn)
+            var candidate = SelfEquipJudge.CandidateOf(state, o);
+            var coverage = e.Priority != 0 ? e.Priority : candidate.Coverage;
+            candidate = candidate with { Coverage = (e.Location & JewelleryLocations) != 0 ? coverage : GearCoverage.OfWorn(coverage, e.Location) };
+            if (Wearable(candidate) is { } worn && seen.Add(e.Guid))
+            {
+                view.Add(new OwnedArmour(worn, ArmourPlace.Worn));
+            }
+        }
+
+        var guids = new List<uint>();
+        GearInventory.Collect(state, guids);
+        foreach (var g in guids)
+        {
+            if (seen.Contains(g) || !state.Objects.TryGet(g, out var o) || o is null || o.Weenie.WielderId is > 0 || state.Self.Inventory.Find(g).Kind == InventoryPlaceKind.Equipped)
+            {
+                continue;
+            }
+
+            var candidate = SelfEquipJudge.CandidateOf(state, o);
+            if (GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is not (GearSlot.Armour or GearSlot.Jewellery))
+            {
+                continue;
+            }
+
+            if (Wearable(candidate) is { } piece && seen.Add(g))
+            {
+                view.Add(new OwnedArmour(piece, ArmourPlace.Pack));
+            }
+            else if (candidate.Appraisal is not { IsNotFound: false })
+            {
+                unread++;
+            }
+        }
+
+        foreach (var p in bank)
+        {
+            if (Wearable(p.Candidate()) is { } piece)
+            {
+                view.Add(new OwnedArmour(piece, ArmourPlace.Koji, BankNumber: p.Number));
+            }
+        }
+
+        foreach (var (chest, piece) in villa.Pieces(VillaChestMemory.For(state)))
+        {
+            if (Wearable(piece) is { } p)
+            {
+                view.Add(new OwnedArmour(p, ArmourPlace.Villa, Chest: chest));
+            }
+        }
+
+        return view;
+    }
+
+    /// <summary>The view of everything she owns (<see cref="ViewAll(GameState, IEnumerable{BankedPiece}, VillaArmourBook, out int)"/>) for the session as it stands.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="unread">The unworn wearables in her packs with no appraisal read.</param>
+    public static List<OwnedArmour> ViewAll(GameState state, out int unread) => ViewAll(state, BankBook.Shared.Pieces, VillaArmourBook.For(state), out unread);
+
+    /// <summary>ACE's EquipMask jewellery and trinket slots: NeckWear 0x8000, the wrists 0x10000 and 0x20000, the fingers 0x40000 and 0x80000, TrinketOne 0x4000000 (ACE.Entity/Enum/EquipMask.cs).</summary>
+    internal const uint JewelleryLocations = 0x00008000 | 0x00010000 | 0x00020000 | 0x00040000 | 0x00080000 | 0x04000000;
+
+    /// <summary>The piece when it is an appraised armour, clothing or jewellery piece and no caster; else null.</summary>
+    internal static GearCandidate? Wearable(GearCandidate piece) =>
+        piece.Appraisal is { IsNotFound: false } && (piece.ItemType & SelfEquipJudge.CasterType) == 0 && GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery ? piece : null;
 }
 
 /// <summary>The set rule's answer.</summary>
@@ -281,13 +370,22 @@ public sealed record ArmourSetPlan(ArmourSetKind Kind, IReadOnlyList<OwnedArmour
     /// <summary>True when the set beats what she wears and is to be worn (fetched first or not).</summary>
     public bool Wanted => Kind is ArmourSetKind.Fetch or ArmourSetKind.Wear;
 
+    /// <summary>
+    /// The outfit's jewellery, worn ones included, for a plan of the outfit search (<see cref="OutfitSearch"/>); empty for the set rule's. <see cref="ArmourSetSwap.Run"/> wears <see cref="Pieces"/> alone; jewellery goes on by the
+    /// single-piece pass, which wears what the plan names.
+    /// </summary>
+    public IReadOnlyList<OwnedArmour> Jewellery { get; init; } = [];
+
+    /// <summary>The name of the ground the outfit search planned for, or null for the set rule's plan: the HUD's sentences name it.</summary>
+    public string? Ground { get; init; }
+
     /// <summary>True when <paramref name="guid"/> is a piece of a wanted set, or of a set waiting on its lore: it is never banked or stored.</summary>
     /// <param name="guid">The item (a banked piece's book guid too).</param>
-    public bool Holds(uint guid) => (Wanted || Kind == ArmourSetKind.Lore) && Pieces.Any(p => p.Guid == guid);
+    public bool Holds(uint guid) => (Wanted || Kind == ArmourSetKind.Lore) && Pieces.Concat(Jewellery).Any(p => p.Guid == guid);
 
-    /// <summary>The wanted set's pieces at <paramref name="place"/>.</summary>
+    /// <summary>The wanted set's pieces at <paramref name="place"/>, its jewellery among them.</summary>
     /// <param name="place">Where.</param>
-    public IEnumerable<OwnedArmour> At(ArmourPlace place) => Wanted ? Pieces.Where(p => p.Place == place) : [];
+    public IEnumerable<OwnedArmour> At(ArmourPlace place) => Wanted ? Pieces.Concat(Jewellery).Where(p => p.Place == place) : [];
 
     /// <summary>The plan as a log line.</summary>
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"armour set: {Token}: {Why}");
@@ -654,7 +752,7 @@ public static class ArmourSetRule
         p.Piece.Appraisal!.Spells.Count(id => spellName(id) is { } name && WearScore.IsCantrip(name) && (!great || !name.StartsWith("Minor ", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Every way <paramref name="pieces"/> cover <paramref name="needed"/> with no two sharing a ClothingPriority bit, the lowest open part first; at most <see cref="MaxSets"/>.</summary>
-    private static void Covers(IReadOnlyList<OwnedArmour> pieces, uint needed, uint taken, List<OwnedArmour> chosen, List<List<OwnedArmour>> found)
+    internal static void Covers(IReadOnlyList<OwnedArmour> pieces, uint needed, uint taken, List<OwnedArmour> chosen, List<List<OwnedArmour>> found)
     {
         if (found.Count >= MaxSets)
         {
@@ -710,7 +808,8 @@ public enum ArmourStoreEventKind
 /// <param name="Kind">What.</param>
 /// <param name="Count">How many pieces.</param>
 /// <param name="Dark">Of a set put on, the pieces that wait on her Arcane Lore; 0 otherwise.</param>
-public readonly record struct ArmourStoreEvent(ArmourStoreEventKind Kind, int Count, int Dark = 0);
+/// <param name="Outfit">The ground's name when the plan was the outfit search's, or null for the set rule's.</param>
+public readonly record struct ArmourStoreEvent(ArmourStoreEventKind Kind, int Count, int Dark = 0, string? Outfit = null);
 
 /// <summary>
 /// The session's armour plan (made at the town visit's equip pass, where the wear pick's terms are; read by the bot's bank and the villa's storage trip on the same trip) and the events its stops wrote for the HUD's story.
@@ -735,8 +834,27 @@ public sealed class ArmourSetMemory
     {
         if (count > 0)
         {
-            _events.Add(new ArmourStoreEvent(kind, count, dark));
+            _events.Add(new ArmourStoreEvent(kind, count, dark, Plan.Ground));
         }
+    }
+
+    private readonly List<string> _said = [];
+
+    /// <summary>A sentence for the HUD's story from the outfit search's stop (<see cref="Autopilot.AutopilotPlain"/>).</summary>
+    /// <param name="sentence">The sentence.</param>
+    public void Say(string sentence) => _said.Add(sentence ?? throw new ArgumentNullException(nameof(sentence)));
+
+    /// <summary>The sentences since the last call.</summary>
+    public IReadOnlyList<string> TakeSaid()
+    {
+        if (_said.Count == 0)
+        {
+            return [];
+        }
+
+        var taken = _said.ToList();
+        _said.Clear();
+        return taken;
     }
 
     /// <summary>The events since the last call.</summary>

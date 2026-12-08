@@ -360,7 +360,7 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
         w.Run(autopilot, null, 20000);
 
         Assert.Equal(AutopilotScenario.LadderErrandWalkTries + 1, Quests(w).Count()); // three walks that failed stay callable, the fourth sets it aside
-        Assert.Equal(AutopilotScenario.LadderErrandWalkTries, w.Lines.Count(l => l.Contains("a walk step failed (", StringComparison.Ordinal) && l.Contains("the errand stays callable at the next way home", StringComparison.Ordinal)));
+        Assert.Equal(AutopilotScenario.LadderErrandWalkTries, w.Lines.Count(l => l.Contains("a walk step failed (", StringComparison.Ordinal) && l.Contains("the errand stays " + ErrandAgain.AfterWayEndText, StringComparison.Ordinal)));
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key} due=yes errand=ladder from=none why=set-aside: ", StringComparison.Ordinal));
         Assert.False(autopilot.StopName?.StartsWith("failed:", StringComparison.Ordinal) ?? false, autopilot.StopName);
     }

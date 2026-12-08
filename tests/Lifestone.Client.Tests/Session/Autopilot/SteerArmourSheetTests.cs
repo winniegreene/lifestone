@@ -1,8 +1,11 @@
+using DatReaderWriter.Enums;
 using System.Collections.Immutable;
 using System.Text.Json;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Tests.Session.Journey;
+using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
@@ -20,17 +23,17 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
     private const uint ArmorType = 0x2, JewelryType = 0x8, MiscType = 0x80;
     private const uint ChestUpperArm = (uint)(EquipMask.ChestArmor | EquipMask.UpperArmArmor);
 
-    private static IdentifyResponseMsg Answer(uint guid, int? armour, float slash = 1.2f) => new(
+    private static IdentifyResponseMsg Answer(uint guid, int? armour, float slash = 1.2f, uint[]? spells = null, Dictionary<uint, int>? ints = null) => new(
         guid,
-        IdentifyResponseFlags.IntStatsTable | (armour is null ? IdentifyResponseFlags.None : IdentifyResponseFlags.ArmorProfile),
+        IdentifyResponseFlags.IntStatsTable | (armour is null ? IdentifyResponseFlags.None : IdentifyResponseFlags.ArmorProfile) | (spells is null ? IdentifyResponseFlags.None : IdentifyResponseFlags.SpellBook),
         true,
-        (armour is { } al ? new Dictionary<uint, int> { [28] = al, [5] = 100 } : new Dictionary<uint, int> { [5] = 10 }).ToImmutableDictionary(),
+        (armour is { } al ? new Dictionary<uint, int> { [28] = al, [5] = 100 } : new Dictionary<uint, int> { [5] = 10 }).Concat(ints ?? []).ToImmutableDictionary(),
         ImmutableDictionary<uint, long>.Empty,
         ImmutableDictionary<uint, bool>.Empty,
         ImmutableDictionary<uint, double>.Empty,
         ImmutableDictionary<uint, string>.Empty,
         ImmutableDictionary<uint, uint>.Empty,
-        [],
+        [.. spells ?? []],
         armour is null ? null : new AppraisalArmorProfile(slash, 1f, 1f, 1f, 1f, 1f, 1f, 1f),
         null,
         null,
@@ -79,7 +82,7 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
         using var doc = JsonDocument.Parse(SteerPicture.Sheet(SteerPicture.ArmourSection, world.Trip.View, null));
         var root = doc.RootElement;
         output.WriteLine(root.GetRawText());
-        Assert.Equal(["v", "section", "at_utc", "level", "body_armour", "parts", "worn", "carried"], Names(root));
+        Assert.Equal(["v", "section", "at_utc", "level", "body_armour", "cantrips_in_effect", "parts", "worn", "carried"], Names(root));
         Assert.Equal(0, root.GetProperty("body_armour").GetDouble()); // the registry holds no body armour
 
         // parts: the nine, each with the seven types and the same five numbers
@@ -96,7 +99,7 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
 
         // worn: the coat with its facts and the Strength its own enchantment gives her
         var coat = Assert.Single(root.GetProperty("worn").EnumerateArray(), w => w.GetProperty("guid").GetString() == SteerJson.Guid(Coat));
-        Assert.Equal(["guid", "name", "coverage", "icon", "examined", "al", "protections", "protections_base", "spells", "spell_ids", "slot", "part_share", "effects"], Names(coat));
+        Assert.Equal(["guid", "name", "coverage", "icon", "examined", "al", "protections", "protections_base", "spells", "spell_ids", "cantrips", "slot", "activates", "part_share", "effects"], Names(coat));
         Assert.Equal(["chest", "upper_arm"], coat.GetProperty("coverage").EnumerateArray().Select(c => c.GetString()));
         Assert.Equal("ChestArmor|UpperArmArmor", coat.GetProperty("slot").GetString());
         Assert.Equal(["id", "underlay", "overlay", "type", "effects"], Names(coat.GetProperty("icon")));
@@ -146,6 +149,108 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
         Assert.Empty(ring.GetProperty("coverage").EnumerateArray());
         Assert.Empty(ring.GetProperty("if_worn").GetProperty("takes_off").EnumerateArray());
         Assert.Empty(ring.GetProperty("if_worn").GetProperty("parts").EnumerateObject());
+    }
+
+    [Fact]
+    public void The_armour_sheet_counts_each_pieces_cantrips_by_tier_says_whether_its_spells_work_and_lists_the_cantrips_on_her_with_the_piece_that_cast_each()
+    {
+        // stand-in spell ids: the sheet reads a cantrip's tier from its name alone (CantripGrade.TierOf)
+        const uint MinorFocus = 9001, MajorFocus = 9002, EpicWill = 9003, LegendaryLore = 9004, Unnamed = 9005;
+        const uint Amulet = 0x8000B001, Bracelet = 0x8000B002, Stranger = 0x8000BFFF;
+        var table = new Dictionary<uint, SpellInfo>
+        {
+            [MinorFocus] = WorldActionRig.Spell(MinorFocus, SpellType.Enchantment) with { Name = "Minor Focus" },
+            [MajorFocus] = WorldActionRig.Spell(MajorFocus, SpellType.Enchantment) with { Name = "Major Focus" },
+            [EpicWill] = WorldActionRig.Spell(EpicWill, SpellType.Enchantment) with { Name = "Epic Willpower" },
+            [LegendaryLore] = WorldActionRig.Spell(LegendaryLore, SpellType.Enchantment) with { Name = "Legendary Arcane Prowess" },
+        };
+        var world = new AutopilotRig.ApWorld(AutopilotRig.Den, output);
+        var v = world.Trip.Vendor;
+        var state = world.Trip.View.State;
+        world.Trip.View.Spells = id => table.GetValueOrDefault(id);
+
+        // worn: a coat with no spells, an amulet with a Minor and a Major, a bracelet with a Major and an Epic that needs Arcane Lore 250 (above hers). Carried: a ring with a Legendary and no mana left, gloves never examined
+        v.Arrive(Coat, "Leather Coat", 42, ArmorType, 30, validLocations: ChestUpperArm, priority: 0x400 | 0x1000);
+        v.Arrive(Amulet, "Amulet", 47, JewelryType, 30, validLocations: (uint)EquipMask.NeckWear);
+        v.Arrive(Bracelet, "Bracelet", 48, JewelryType, 30, validLocations: (uint)EquipMask.WristWearLeft);
+        v.Arrive(Ring, "Iron Ring", 46, JewelryType, 30, validLocations: (uint)(EquipMask.FingerWearLeft | EquipMask.FingerWearRight));
+        v.Arrive(Gloves, "Leather Gloves", 45, ArmorType, 30, validLocations: (uint)EquipMask.HandWear, priority: 0x8000);
+        foreach (var (guid, at) in new[] { (Coat, ChestUpperArm), (Amulet, (uint)EquipMask.NeckWear), (Bracelet, (uint)EquipMask.WristWearLeft) })
+        {
+            v.Put(guid);
+            v.R.Server((p, s) => AceM3Writers.WieldObject(p, s, guid, (int)at));
+        }
+
+        v.Put(Ring);
+        v.Put(Gloves);
+        v.R.Tick();
+        state.Appraisals.Add(Answer(Coat, 100), 0);
+        state.Appraisals.Add(Answer(Amulet, null, spells: [MinorFocus, MajorFocus, Unnamed]), 0);
+        state.Appraisals.Add(Answer(Bracelet, null, spells: [MajorFocus, EpicWill], ints: new() { [AppraisalIds.ArcaneLore] = 250 }), 0);
+        state.Appraisals.Add(Answer(Ring, null, spells: [LegendaryLore], ints: new() { [AppraisalIds.ManaMax] = 100, [AppraisalIds.ManaCurrent] = 0 }), 0);
+
+        // her registry: both pieces' Major Focus (one category, one power: the later start is in effect), the amulet's Minor Focus under them, the bracelet's Epic, and a Legendary whose caster her game never saw
+        static EnchantmentDesc On(uint spell, ushort category, uint power, double start, uint caster) =>
+            new((ushort)spell, 1, category, 0, power, start, -1, caster, 0, 0, 0, 0, 0, 0, 0, EnchantmentBucket.Additive);
+        state.Self.Qualities.Enchantments =
+        [
+            On(MajorFocus, 100, 2, -10, Amulet),
+            On(MinorFocus, 100, 1, -10, Amulet),
+            On(MajorFocus, 100, 2, 0, Bracelet),
+            On(EpicWill, 101, 3, 0, Bracelet),
+            On(LegendaryLore, 102, 4, 0, Stranger),
+        ];
+
+        using var doc = JsonDocument.Parse(SteerPicture.Sheet(SteerPicture.ArmourSection, world.Trip.View, null));
+        var root = doc.RootElement;
+        output.WriteLine(root.GetRawText());
+        var pieces = root.GetProperty("worn").EnumerateArray().Concat(root.GetProperty("carried").EnumerateArray()).ToDictionary(c => c.GetProperty("guid").GetString()!);
+
+        // each piece: its cantrips by tier (minor, major, epic, legendary; a spell the table lacks is no cantrip), whether its spells work and why not
+        (uint Guid, int[]? Tiers, bool? Lit, string Why)[] rows =
+        [
+            (Coat, [0, 0, 0, 0], true, ""),
+            (Amulet, [1, 1, 0, 0], true, ""),
+            (Bracelet, [0, 1, 1, 0], false, " < 250"), // her Arcane Lore from her attributes alone is below it
+            (Ring, [0, 0, 0, 1], false, "out of mana"),
+            (Gloves, null, null, ""),
+        ];
+        foreach (var (guid, tiers, lit, why) in rows)
+        {
+            var p = pieces[SteerJson.Guid(guid)];
+            var cantrips = p.GetProperty("cantrips");
+            var activates = p.GetProperty("activates");
+            if (tiers is null)
+            {
+                Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (cantrips.ValueKind, activates.ValueKind)); // never examined: not known
+                continue;
+            }
+
+            Assert.Equal(tiers, new[] { cantrips.GetProperty("minor").GetInt32(), cantrips.GetProperty("major").GetInt32(), cantrips.GetProperty("epic").GetInt32(), cantrips.GetProperty("legendary").GetInt32() });
+            Assert.Equal(lit, activates.GetProperty("ok").GetBoolean());
+            Assert.Contains(why, activates.GetProperty("why").GetString(), StringComparison.Ordinal);
+        }
+
+        // the cantrips on her: highest tier first, each with whether it is in effect, what covers it, and the worn piece that cast it
+        var on = root.GetProperty("cantrips_in_effect").EnumerateArray().Select(c => (
+            c.GetProperty("spell").GetString(),
+            c.GetProperty("tier").GetInt32(),
+            c.GetProperty("in_effect").GetBoolean(),
+            c.GetProperty("covered_by").ValueKind == JsonValueKind.Null ? null : c.GetProperty("covered_by").GetProperty("guid").GetString(),
+            c.GetProperty("from").ValueKind == JsonValueKind.Null ? null : c.GetProperty("from").GetProperty("name").GetString(),
+            c.GetProperty("from_why").GetString())).ToList();
+        Assert.Equal(
+            [
+                ("Legendary Arcane Prowess", 4, true, null, null, "its caster is not known to her game"),
+                ("Epic Willpower", 3, true, null, "Bracelet", ""),
+                ("Major Focus", 2, false, SteerJson.Guid(Bracelet), "Amulet", ""),
+                ("Major Focus", 2, true, null, "Bracelet", ""),
+                ("Minor Focus", 1, false, SteerJson.Guid(Bracelet), "Amulet", ""),
+            ],
+            on);
+        var from = root.GetProperty("cantrips_in_effect")[1].GetProperty("from");
+        Assert.Equal(["guid", "name", "slot"], Names(from));
+        Assert.Equal("WristWearLeft", from.GetProperty("slot").GetString());
     }
 
     private static List<(string, long)> Effects(JsonElement effects) => [.. effects.EnumerateArray().Select(e => (e.GetProperty("stat").GetString()!, e.GetProperty("delta").GetInt64()))];

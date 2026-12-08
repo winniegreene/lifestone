@@ -174,7 +174,7 @@ public static class ApproachCrossing
         }
 
         var held = LevelFloor.HeldForAccount(state, MagicSchool.WarMagic, null);
-        if (BoltAt(state.Self.Spellbook, spells, held, ladder, rung, line, element, war, out var boltWhy) is not { } bolt)
+        if (BoltAt(state, state.Self.Spellbook, spells, held, ladder, rung, line, element, war, out var boltWhy) is not { } bolt)
         {
             why = boltWhy;
             return null;
@@ -200,7 +200,7 @@ public static class ApproachCrossing
         input = RunPastInput(state, input, ladder, spells, manaConversion, reader, now, paces);
         input = DanceInput(state, spells, input, ladder);
         var book = state.Self.Spellbook;
-        return new CrossingRead(input, skill => BoltAt(book, spells, held, ladder, rung, line, element, skill, out _), $"{boltWhy}; {casterWhy}");
+        return new CrossingRead(input, skill => BoltAt(state, book, spells, held, ladder, rung, line, element, skill, out _), $"{boltWhy}; {casterWhy}");
     }
 
     /// <summary>
@@ -282,8 +282,11 @@ public static class ApproachCrossing
             : input with { DanceNet = 0, DanceSeconds = 0, DanceWhy = round.Words + ": a round's seconds are not read, so the dance is not priced" };
     }
 
-    /// <summary>Her bolt at <paramref name="skill"/>: the rung's cap level on the line, stepped down past a level the book lacks, the tables do not hold, or the pack cannot pay; null with the reason when none is left.</summary>
-    private static CrossingBolt? BoltAt(Spellbook book, IReadOnlyDictionary<uint, SpellInfo> spells, Dictionary<uint, int>? held, Ladder ladder, LadderRung rung, IReadOnlyList<ProfileSpell> line, string element, uint skill, out string why)
+    /// <summary>
+    /// Her bolt at <paramref name="skill"/>: the rung's cap level on the line, stepped down past a level the book lacks, the tables do not hold, or the pack cannot pay; null with the reason when none is left. Its seconds are the cast
+    /// cycle meter's (<see cref="CastCycleMeter.BoltSecondsAt"/>).
+    /// </summary>
+    private static CrossingBolt? BoltAt(GameState state, Spellbook book, IReadOnlyDictionary<uint, SpellInfo> spells, Dictionary<uint, int>? held, Ladder ladder, LadderRung rung, IReadOnlyList<ProfileSpell> line, string element, uint skill, out string why)
     {
         var cap = AutopilotScenario.BoltLevel(rung, line, book.Knows, skill, ladder.PlanCastChance, out _, out var capWhy);
         var skipped = new List<string>();
@@ -301,8 +304,9 @@ public static class ApproachCrossing
                 continue;
             }
 
-            why = $"her bolt: {info.Name} ({capWhy}{(skipped.Count == 0 ? string.Empty : "; skipped: " + string.Join("; ", skipped))})";
-            return new CrossingBolt(info.Name, element, row, info.Power, info.BaseMana, ladder.VitalsPolicy.BoltSeconds(level));
+            var seconds = CastCycleMeter.BoltSecondsAt(state, spell.Id, level, ladder.VitalsPolicy, id => spells.TryGetValue(id, out var s) && s.School == MagicSchool.WarMagic, out var from, out var count);
+            why = $"her bolt: {info.Name} ({capWhy}{(skipped.Count == 0 ? string.Empty : "; skipped: " + string.Join("; ", skipped))}; a cast {CastCycleMeter.Words(info.Name, seconds, from, count, CastCycleMeter.BoltSeedAt(ladder.VitalsPolicy, level))})";
+            return new CrossingBolt(info.Name, element, row, info.Power, info.BaseMana, seconds);
         }
 
         why = $"no level of the rung {rung.Key}'s line is castable ({capWhy}{(skipped.Count == 0 ? string.Empty : "; skipped: " + string.Join("; ", skipped))})";

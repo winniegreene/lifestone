@@ -28,21 +28,21 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>Fight back</b> (<see cref="WalkGuarded"/>): during a run on foot, a creature heard attacking the player (<see cref="AttackWatch"/>: a damage or evasion notice or a hostile spell line, within
 /// <see cref="FightBackHeardSeconds"/>) that stands within <see cref="FightBackReachMetres"/> (<see cref="HostileReach"/>, the hunt's and the harm-heal station's shared rule and reach) stops the walk; the leg fights it with
 /// <see cref="FightBack"/>, then plans the walk again from where the body stands. M6 8 G (<c>m6-hop-walk-fight-back</c>): a portal hop's walks are the same walk (<see cref="HopThrough"/>: the way in, the front, the seek to the portal, the way out). A walk that cannot be planned after a fight-back
-/// is planned once more (<c>recovery=replan-after-fight</c>); failing that its own failure ends it by name. An attacker the bolts cannot hurt keeps this rule: the fight-back runs to <see cref="FightBackSeconds"/> (or the health line, or the mana) and the leg retreats.
+/// is planned once more (<c>recovery=replan-after-fight</c>); failing that its own failure ends it by name. An attacker the bolts cannot hurt keeps this rule: the fight-back runs to <see cref="Skirmish.FightBackSeconds"/> (or the health line) and the leg retreats. Short of the mana for a
+/// bolt, with no dance and no spare drink to make it, the fight-back leaves that attacker and the walk goes on (<see cref="ISkirmishHost.WaitsForMana"/>).
 /// M6 14 run past (D137, the owner's amendment of M5 D88 on travel legs): the walk stops only for an attacker she cannot outpace, one in her way, a ranged one whose hits would reach the line, or one still on her at the door
 /// (<c>TravelLegRunPast.cs</c>); the fight-back then takes those alone. M6 14 caught on the run (the owner, 2026-11-15): one that keeps pace and stands in melee has caught her and is fought at once (<c>caught</c>); when the set is spent
 /// the run past judges again there and the same fight-back goes on while it names any (<see cref="TravelLeg.RunPastAgain"/>); every creature is read where the client draws it (<see cref="HostileReach"/>); one left beyond the cast range
 /// that attacks her again is fought (<see cref="ReleaseLeftThatAttackAgain"/>); a lull is no creature on her, whatever list it is on (<see cref="AttackerOnHer"/>), and each end or lull line names the last attack heard.</item>
 /// <item><b>Where the fight-back stands down</b> (<see cref="WalkStandsDown"/>, by design): a body not present (a portal hop in flight: from the Use to the arrival no walk runs, and a teleport under way stops no walk); a death not yet handled (health 0: the walk's failure and
 /// <see cref="DiedAfterMove"/> name it); the urgent recall (a cast, <c>AutopilotScenario.BeginUrgentRecall</c>: no guarded walk runs, and the keeper's rule stands down for it) and this leg's own retreat by recall (the cast is not stopped; only the walk back answers an attacker).</item>
-/// <item><b>Retreat</b> (M6 6 E, <see cref="Retreat"/>): at <see cref="MaxFightBacks"/> fight-backs (<c>cap</c>), a fight-back without the mana for its bolt (<c>no-mana</c>), the health under the ground's retreat line during a fight-back
-/// (<c>health</c>), a fight-back past <see cref="FightBackSeconds"/> (<c>timeout</c>: the same retreat fits, an attacker the bolts cannot kill is left behind) or, M6 6 R1F, no bolt whose components the pack holds (<c>no-components</c>: the pack's check
+/// <item><b>Retreat</b> (M6 6 E, <see cref="Retreat"/>): at <see cref="MaxFightBacks"/> fight-backs (<c>cap</c>), the health under the ground's retreat line during a fight-back
+/// (<c>health</c>), a fight-back past <see cref="Skirmish.FightBackSeconds"/> (<c>timeout</c>: the same retreat fits, an attacker the bolts cannot kill is left behind) or, M6 6 R1F, no bolt whose components the pack holds (<c>no-components</c>: the pack's check
 /// before, or ACE's 0x0400 on every bolt the book holds) the leg leaves by Lifestone Recall, else walks back to its start point, and fails
 /// <c>retreat:&lt;leg&gt;:&lt;recall|walked-back&gt;</c>; a failed retreat is <c>retreat-failed:&lt;leg&gt;:...</c>.</item>
 /// <item><b>M6 14 retreat attackers</b> (live 2026-11-14 10:59:18 UTC: on the Holding's approach two Infected Assailers killed the climber while the line was the destination's Rampager, 10%, and her mana was spent under the recall's): the
 /// health line is the attackers' own (<see cref="RetreatLine"/>: each creature present by its facts across every profile, its damage type and her live resistance to it; the general fallback for one with no facts; the hits this
-/// fight-back measures as its floor), and a fight-back keeps the way out's reserve (<see cref="ReserveLine"/>: Lifestone Recall's cost plus a heal's), leaving at it with the recall still paid (<c>mana-line</c>), refusing a bolt that
-/// would spend into it, and publishing it for the vitals guard's heals while it lasts (<see cref="JourneyFacts.FightBackReserve"/>).</item>
+/// fight-back measures as its floor). No fight-back keeps a mana reserve (<see cref="ReserveLine"/> is none) or leaves on a mana line.</item>
 /// </list>
 /// </summary>
 internal abstract partial class TravelLeg
@@ -56,21 +56,15 @@ internal abstract partial class TravelLeg
     /// <summary>The reach inside which an attacker stops a walk (the hunt's <see cref="HuntScenario.DefendReachMetres"/>, <see cref="HostileReach.DefaultMetres"/>).</summary>
     protected const double FightBackReachMetres = HuntScenario.DefendReachMetres;
 
-    /// <summary>Seconds one fight-back may take before the leg retreats (<c>why=timeout</c>, M6 6 E; the skirmish's own bound, <see cref="Skirmish.FightBackSeconds"/>).</summary>
-    protected const double FightBackSeconds = Skirmish.FightBackSeconds;
-
     /// <summary>The fight-backs one walk makes at most before it retreats (<c>why=cap</c>; Lifestone's own bound: a run that is attacked again and again retreats, it does not fight on; the retreat's walk back has no cap).</summary>
     protected const int MaxFightBacks = 8;
-
-    /// <summary>The cast chance the fight-back's bolt level must reach on the current War Magic skill (the skirmish's, <see cref="Skirmish.FightBackChance"/>).</summary>
-    protected const double FightBackChance = Skirmish.FightBackChance;
 
     private AttackWatch? _attackWatch;
     private readonly List<Vitals.WalkStop> _walkStops = [];
 
     /// <summary>
     /// The attackers the fight-backs left on this leg, by guid (<see cref="Leave"/>): one that stayed beyond the cast range (M6 14 caught on the run: no longer left once its name is heard attacking her again,
-    /// <see cref="ReleaseLeftThatAttackAgain"/>), or one given up (the timeout, the walk back's no-mana or no-components), left for good.
+    /// <see cref="ReleaseLeftThatAttackAgain"/>), or one given up (the timeout, no mana for a bolt, the walk back's no-components), left for good.
     /// </summary>
     private readonly Dictionary<uint, LeftAttacker> _left = [];
 
@@ -201,14 +195,15 @@ internal abstract partial class TravelLeg
     /// <param name="moveWhat">M6 8 G: the walk in the death check's words (a hop's <c>hop &lt;key&gt;</c>), or null: the leg's.</param>
     /// <param name="door">M6 14 run past (D137): true for a walk that ends at a portal's door (the run's entry front; a hop's door is its seek, <see cref="AttackerStopsSeek"/>): the attackers still on her there are fought before the portal (<see cref="DoorStops"/>).</param>
     /// <param name="use">The hub walk: the object the walk ends by Using (<see cref="TravelRequest.Use"/>), or null.</param>
-    protected IEnumerable<ActionHandle?> WalkGuarded(string leg, string name, string label, uint cell, Vector3 at, TravelPurpose purpose, string why, uint? takenInto = null, PortalKeepOff? keepOff = null, IReadOnlyList<CellFrame>? way = null, LifeMark? knownLife = null, string? moveWhat = null, bool door = false, NavUseTarget? use = null)
+    /// <param name="portal">The portal the walk ends at and she uses next (<see cref="PortalRun"/>, <c>--walk-portal-run</c>), or null.</param>
+    protected IEnumerable<ActionHandle?> WalkGuarded(string leg, string name, string label, uint cell, Vector3 at, TravelPurpose purpose, string why, uint? takenInto = null, PortalKeepOff? keepOff = null, IReadOnlyList<CellFrame>? way = null, LifeMark? knownLife = null, string? moveWhat = null, bool door = false, NavUseTarget? use = null, PortalGoal? portal = null)
     {
-        WalkTakenFrom = null;
+        (WalkTakenFrom, RecalledFrom) = (null, null);
         StartAttackWatch();
         BeginAwarenessLeg(leg, label); // M6 16 E1f: the walk-awareness shadow's leg (report-only, TravelLegAwarenessShadow.cs)
         var start = S.State.Self.Position; // M6 6 E: the leg's start point (the last hop's arrival: the Refuge, the hub drop), the retreat's walk back
         var life = knownLife ?? ReadLife(leg, $"the {leg} leg to {label}");
-        foreach (var h in GuardedWalk(leg, name, label, cell, at, purpose, why, life, retreating: false, takenInto, keepOff, way, moveWhat, door, use))
+        foreach (var h in GuardedWalk(leg, name, label, cell, at, purpose, why, life, retreating: false, takenInto, keepOff, way, moveWhat, door, use, portal))
         {
             yield return h;
         }
@@ -228,7 +223,24 @@ internal abstract partial class TravelLeg
     /// The guarded walk's loop (M6 4 F6): the walk, the death check after a move, the fight-back and the walk planned again. Out (<paramref name="retreating"/> false), a stop at <see cref="MaxFightBacks"/> or a fight-back that sets
     /// <see cref="_retreatWhy"/> ends the loop for <see cref="Retreat"/>; the retreat's walk back (true) has no cap and never retreats again (M6 6 E).
     /// </summary>
-    private IEnumerable<ActionHandle?> GuardedWalk(string leg, string name, string label, uint cell, Vector3 at, TravelPurpose purpose, string why, LifeMark life, bool retreating, uint? takenInto = null, PortalKeepOff? keepOff = null, IReadOnlyList<CellFrame>? way = null, string? moveWhat = null, bool door = false, NavUseTarget? use = null)
+    private IEnumerable<ActionHandle?> GuardedWalk(string leg, string name, string label, uint cell, Vector3 at, TravelPurpose purpose, string why, LifeMark life, bool retreating, uint? takenInto = null, PortalKeepOff? keepOff = null, IReadOnlyList<CellFrame>? way = null, string? moveWhat = null, bool door = false, NavUseTarget? use = null, PortalGoal? portal = null)
+    {
+        BeginPortalRun(retreating ? null : portal);
+        try
+        {
+            foreach (var h in GuardedWalkLoop(leg, name, label, cell, at, purpose, why, life, retreating, takenInto, keepOff, way, moveWhat, door, use))
+            {
+                yield return h;
+            }
+        }
+        finally
+        {
+            EndPortalRun();
+        }
+    }
+
+    /// <summary>The loop of <see cref="GuardedWalk"/>, inside the walk's portal run.</summary>
+    private IEnumerable<ActionHandle?> GuardedWalkLoop(string leg, string name, string label, uint cell, Vector3 at, TravelPurpose purpose, string why, LifeMark life, bool retreating, uint? takenInto, PortalKeepOff? keepOff, IReadOnlyList<CellFrame>? way, string? moveWhat, bool door, NavUseTarget? use)
     {
         var replanned = false;
         var (danceStops, afterDance) = (0, false); // M6 the dance before running on (rule b): the walk's stops for an owed dance, and whether the last stop was one
@@ -269,6 +281,13 @@ internal abstract partial class TravelLeg
                 yield break;
             }
 
+            if (failure is not null && !retreating && !TeleportSince(travelMark) && WakeNoWayRound(failure, $"the walk to {label}") is { } noWay)
+            {
+                // --walk-losing-group=wall: the plan round a group she does not take at once found no way: she leaves by the leg's retreat, never runs past it
+                RetreatDue(WakeReachWalk.NoWayRoundWhy, noWay);
+                yield break;
+            }
+
             if (failure is not null)
             {
                 if (walk > 0 && !replanned && !TeleportSince(travelMark))
@@ -301,6 +320,13 @@ internal abstract partial class TravelLeg
                 danceStops++;
                 Log($"aggro: reroute: the walk to {label} is planned again from {CellWord(S.State.Self.Position)} with the group's discs avoided harder (M6 aggro reach)");
                 continue;
+            }
+
+            if (TakeWakeLeave(stopped))
+            {
+                // --walk-losing-group=wall: the route still meets a group she does not take at once and no way goes round it: she leaves by the leg's retreat
+                RetreatDue(WakeReachWalk.NoWayRoundWhy, stopped);
+                yield break;
             }
 
             if (_danceStop is { } danceStop && string.Equals(danceStop.Stop, stopped, StringComparison.Ordinal))
@@ -353,10 +379,11 @@ internal abstract partial class TravelLeg
         }
 
         var metres = HerPlanar() is { } herNow && _runGoal is { } goalNow ? (double?)System.Numerics.Vector2.Distance(herNow, goalNow) : null;
+        var routeLeft = metres is null ? null : RouteLeftNow();
         if (!retreating && metres is { } m)
         {
             // M6 14 the crowded passage (live ladder44 22:30:07 UTC: the 8th stop recalled her 95 m short of the portal, gaining every stop, 24 kills in 24 casts): the stops are judged by progress and by the fight, not by their count
-            var verdict = Vitals.WalkStops.Judge(_walkStops, m);
+            var verdict = Vitals.WalkStops.Judge(_walkStops, m, routeLeft);
             Log($"walk stops: the walk to {label}, stop {_walkStops.Count + 1}: {verdict.Why} (M6 14: progress and the fight, not a count; the safety lines stand)");
             if (verdict.Retreat)
             {
@@ -389,7 +416,7 @@ internal abstract partial class TravelLeg
 
         if (metres is { } stoppedAt)
         {
-            _walkStops.Add(new Vitals.WalkStop(stoppedAt, Skirmish.Casts - castsBefore, FightBackKills - killsBefore));
+            _walkStops.Add(new Vitals.WalkStop(stoppedAt, Skirmish.Casts - castsBefore, FightBackKills - killsBefore, routeLeft));
         }
 
         if (TookOnTheWalk(takenInto, fightMark, lastAlive, leg, label))
@@ -436,6 +463,9 @@ internal abstract partial class TravelLeg
     /// <summary>M6 7 N: where the body last stood before a portal took it on touch during <see cref="WalkGuarded"/> (its <c>takenInto</c>), or null: the walk was not taken.</summary>
     protected CellFrame? WalkTakenFrom { get; private set; }
 
+    /// <summary>Where she stood when the retreat's Lifestone Recall that took her was cast during <see cref="WalkGuarded"/>, or null: no recall took her. A walk measured to her place after it would count the teleport.</summary>
+    protected CellFrame? RecalledFrom { get; private set; }
+
     /// <summary>
     /// M6 7 N: the check after a walk with a <c>takenInto</c> (the death check has run and found none): a teleport since <paramref name="mark"/> that left the player present in that landblock is the portal taken on touch, one line; anything else: false, the walk's own reading stands.
     /// </summary>
@@ -470,7 +500,7 @@ internal abstract partial class TravelLeg
 
     // ------------------------------------------------------------------------------------------------ M6 6 E: the run leg's retreat
 
-    /// <summary>Why the walk must retreat (<c>cap</c>, <c>no-mana</c>, <c>health</c>, <c>timeout</c>, M6 6 R1F <c>no-components</c>, M6 14 retreat attackers <c>mana-line</c>, M6 14 approach cost <c>approach-abandoned</c>), set by the loop or the fight-back; null: no retreat due.</summary>
+    /// <summary>Why the walk must retreat (<c>cap</c>, <c>health</c>, <c>timeout</c>, M6 6 R1F <c>no-components</c>, M6 14 approach cost <c>approach-abandoned</c>), set by the loop or the fight-back; null: no retreat due.</summary>
     private string? _retreatWhy;
 
     /// <summary>What was seen when <see cref="_retreatWhy"/> was set.</summary>
@@ -548,14 +578,17 @@ internal abstract partial class TravelLeg
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="context">The journey's context.</param>
-    /// <param name="why">The ruling in words.</param>
+    /// <param name="why">The ruling in words (<see cref="NoReserveWords"/>).</param>
     internal static Vitals.WayOutLine? ReserveLineFor(IGameSessionView session, JourneyContext context, out string why)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(context);
-        why = "none: no mana reserve (the owner's ruling of 2026-11-24): she spends her mana freely, and the way out is the recall (" + Vitals.ManaWayOut.RecallTag + ")";
+        why = NoReserveWords;
         return null;
     }
+
+    /// <summary>The owner's ruling of 2026-11-24 in words: a fight keeps no mana reserve (docs/autopilot-rules.md, "The way out has no mana reserve").</summary>
+    internal static string NoReserveWords => "none: no mana reserve (the owner's ruling of 2026-11-24): she spends her mana freely, and the way out is the recall (" + Vitals.ManaWayOut.RecallTag + ")";
 
     /// <summary>
     /// The way out's drink before Lifestone Recall (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out": short of its mana she drinks, then casts). Check before: the rule (<see cref="Vitals.ManaWayOut.RuleOf"/>), the mana and what the recall needs
@@ -695,6 +728,7 @@ internal abstract partial class TravelLeg
         }
 
         var cast = new CastResult();
+        var castFrom = S.State.Self.Position;
         string? notSent = null;
         var rule = Vitals.ManaWayOut.RuleOf(S.State);
         var rules = Vitals.ManaWayOut.RecallCastRules(rule, ManaNow() ?? 0);
@@ -751,6 +785,8 @@ internal abstract partial class TravelLeg
         {
             Fail($"retreat-failed:{leg}:recall:no-teleport", string.Create(CultureInfo.InvariantCulture, $"no teleport began within {TeleportStartSeconds:0} s of the cast ({Describe(cast.Handle!)})"));
         }
+
+        RecalledFrom = castFrom ?? from;
 
         foreach (var h in DiedAfterMove(leg, $"the retreat by Lifestone Recall on the {leg} leg", life, from))
         {
@@ -850,6 +886,11 @@ internal abstract partial class TravelLeg
             (guid, name, metres) = (comeGuid, comeName, comeMetres); // M6 fight as they come: one the run past stood her for that is not yet heard attacking her is fought as it comes
         }
 
+        if (guid == 0 && HeldFromStop(skip, out var heldGuid, out var heldName, out var heldMetres))
+        {
+            (guid, name, metres) = (heldGuid, heldName, heldMetres);
+        }
+
         if (guid == 0 && PullWaker(skip, out var wakerGuid, out var wakerName, out var wakerMetres))
         {
             (guid, name, metres) = (wakerGuid, wakerName, wakerMetres); // the pull's next target: its waker while it sleeps (beyond the as-they-come reach too), then each member chasing her
@@ -887,6 +928,65 @@ internal abstract partial class TravelLeg
         return guid != 0;
     }
 
+    /// <summary>
+    /// The nearest creature of the set the run past judged she must fight (<see cref="_judgedFight"/>, while it is still <see cref="_fightOnly"/>) that the heard read no longer offers: alive, drawn, not set aside by
+    /// <paramref name="skip"/>. The heard window or the reach may lapse during the stance and a step for a line (sprint m6r5 2026-12-06T22:22:25.143 to 22:22:28.484 UTC: stopped for a Tusker Slave heard 8.4 s before, done with no
+    /// cast 3.3 s later). No metre bound here: the skirmish's own reach rules and its decision window leave one it cannot answer, by name. One line names each creature held, and each member dropped as dead or gone.
+    /// </summary>
+    private bool HeldFromStop(Func<uint, bool>? skip, out uint guid, out string name, out double metres)
+    {
+        (guid, name, metres) = (0u, string.Empty, double.NaN);
+        if (_judgedFight is not { Count: > 0 } held || !ReferenceEquals(held, _fightOnly) || HerPlanar() is not { } her)
+        {
+            return false;
+        }
+
+        if (!ReferenceEquals(_heldSaidFor, held))
+        {
+            (_heldSaidFor, _heldSaid) = (held, []);
+        }
+
+        var best = double.PositiveInfinity;
+        foreach (var id in held)
+        {
+            if (skip is not null && skip(id))
+            {
+                continue;
+            }
+
+            if (!S.State.Objects.TryGet(id, out var o) || o is null || !HostileReach.LivingCreature(S.State, o) || (S.Live.At(o) ?? o.Position) is not { } body)
+            {
+                if (_heldSaid.Add(id))
+                {
+                    Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: '{o?.Name ?? "creature"}' 0x{id:X8}: the stop judged she must fight it, but it is {(o is null ? "gone from her view" : "dead or not drawn")}: no longer fought"));
+                }
+
+                continue;
+            }
+
+            var g = body.ToGlobal();
+            var d = Vector2.Distance(new Vector2((float)g.X, (float)g.Y), her);
+            if (d < best)
+            {
+                (best, guid, name, metres) = (d, id, o.Name ?? "creature", d);
+            }
+        }
+
+        if (guid != 0 && _heldSaid.Add(guid))
+        {
+            var why = _runVerdicts.TryGetValue(guid, out var reason) ? reason : "fight as they come";
+            Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: '{name}' 0x{guid:X8} is still fought: the stop judged she must fight it ({why}); it stands {metres:0.0} m off and was last heard attacking her {HeardAgo(name)}, outside the {FightBackHeardSeconds:0} s and {FightBackReachMetres:0} m the attacks are read in: the stop and the fight read one set"));
+        }
+
+        return guid != 0;
+    }
+
+    /// <summary>The set <see cref="_heldSaid"/> is for.</summary>
+    private HashSet<uint>? _heldSaidFor;
+
+    /// <summary>The creatures of <see cref="_heldSaidFor"/> already named by <see cref="HeldFromStop"/>.</summary>
+    private HashSet<uint> _heldSaid = [];
+
     /// <summary>An attacker the fight-back leaves: one left (<see cref="_left"/>) or, M6 14 run past, one the run past need not fight while it fights the ones it must (<see cref="_fightOnly"/>).</summary>
     private bool SkipInFight(uint guid) => _left.ContainsKey(guid) || (_fightOnly is { } only && !only.Contains(guid));
 
@@ -896,7 +996,7 @@ internal abstract partial class TravelLeg
 
     /// <summary>
     /// M6 14 caught on the run (the owner, 2026-11-15; live ladder25 04:10:34 UTC: a Reedshark Ravager was left as 19 m away by its stale report and bit her for the next 24 s, ignored by the run past, the lull and the fight-back alike): a
-    /// creature left for the cast range whose name is heard attacking her again after it was left is no longer left: it is on her, so it is fought. One line each. A creature given up (the timeout, the walk back's no-mana or no-components)
+    /// creature left for the cast range whose name is heard attacking her again after it was left is no longer left: it is on her, so it is fought. One line each. A creature given up (the timeout, no mana for a bolt, the walk back's no-components)
     /// stays left.
     /// </summary>
     private void ReleaseLeftThatAttackAgain()
@@ -999,25 +1099,21 @@ internal abstract partial class TravelLeg
 
     /// <summary>
     /// The fight-back (M5 D88): the skirmish (<see cref="Skirmish.Run"/>, M6 16 Q7: moved out of the leg unchanged; its rules are in its summary) with this leg as its host (<c>TravelLegSkirmishHost.cs</c>: the attackers it leaves,
-    /// the run past judged again, the retreat due, the leg's log). The leg publishes the way out's reserve (<see cref="ReserveLine"/>) for the vitals guard while it lasts and clears it, the target and the run past's set however it ends;
-    /// <paramref name="retreating"/> (the walk back) keeps no reserve and never sets the retreat due.
+    /// the run past judged again, the retreat due, the leg's log). The leg clears the target and the run past's set however it ends; <paramref name="retreating"/> (the walk back) never sets the retreat due. No fight-back keeps a
+    /// mana reserve (<see cref="NoReserveWords"/>).
     /// </summary>
     private IEnumerable<ActionHandle?> FightBack(string leg, bool retreating)
     {
-        // M6 14 retreat attackers (rule 4): the way out's reserve is the fight-back's, and the autopilot's vitals guard reads it so no heal it casts meanwhile spends the recall's mana; cleared however the fight-back ends
-        var reserveWhy = "none: the walk back is under way (it never retreats again)";
-        var reserve = retreating ? null : ReserveLine(out reserveWhy);
-        Context.Facts.FightBackReserve = reserve;
+        var reserveWhy = retreating ? "none: the walk back is under way (it never retreats again)" : NoReserveWords;
         try
         {
-            foreach (var h in Skirmish.Run(leg, retreating, reserve, reserveWhy))
+            foreach (var h in Skirmish.Run(leg, retreating, reserveWhy))
             {
                 yield return h;
             }
         }
         finally
         {
-            Context.Facts.FightBackReserve = null;
             Context.Facts.FightBackTarget = null; // M6 14 walk drains: the target's health is published only while its fight-back lasts
             _fightOnly = null; // M6 14 run past: the next stop names its own
             _comeOnly = null; // M6 fight as they come: and the creatures it stood her for

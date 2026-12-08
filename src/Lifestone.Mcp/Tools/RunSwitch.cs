@@ -40,7 +40,11 @@ public sealed class RunSwitch : IDisposable
                 tools.Add(RunsTool());
             }
 
-            tools.Add(spec with { Run = (args, cancel) => Call(spec.Name, args, cancel) });
+            tools.Add(spec with
+            {
+                Run = (args, cancel) => Call(spec.Name, args, false, cancel),
+                Whole = spec.Whole is null ? null : (args, cancel) => Call(spec.Name, args, true, cancel),
+            });
         }
 
         All = tools;
@@ -68,7 +72,7 @@ public sealed class RunSwitch : IDisposable
         _template.Dispose();
     }
 
-    private async Task<ToolAnswer> Call(string name, JsonObject args, CancellationToken cancel)
+    private async Task<ToolAnswer> Call(string name, JsonObject args, bool whole, CancellationToken cancel)
     {
         var (run, why) = _picker.Current();
         if (run is null)
@@ -76,7 +80,8 @@ public sealed class RunSwitch : IDisposable
             return ToolAnswer.Refused(why);
         }
 
-        var answer = await ToolsOf(run).All.Single(t => t.Name == name).Run(args, cancel).ConfigureAwait(false);
+        var tool = ToolsOf(run).All.Single(t => t.Name == name);
+        var answer = await (whole ? tool.Whole! : tool.Run)(args, cancel).ConfigureAwait(false);
         if (name == "help" && answer.Body is JsonObject help)
         {
             help["run"] = new JsonObject { ["name"] = run.Name, ["live"] = run.Live, ["picked"] = why, ["mode"] = "--mcp-runs-root: each call reads the run whose status.json was written last (runs lists them)" };

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Tools;
@@ -20,8 +21,8 @@ public sealed partial class FightScenario
     /// <summary>The wall hits on one outdoor target before the pick gives it up for <see cref="WallBlockSeconds"/> (Lifestone's own bound: two tries from nearer, one from the side, then the next target).</summary>
     public const int WallHitsBeforeBlock = 3;
 
-    /// <summary>How long a target that hit the bolt into the world three times stays out of the pick, in seconds.</summary>
-    public const double WallBlockSeconds = 120.0;
+    /// <summary>How long a target that hit the bolt into the world <see cref="WallHitsBeforeBlock"/> times stays out of the pick, in seconds: the shot rule's one give-up time.</summary>
+    public const double WallBlockSeconds = ShotLedger.DropSeconds;
 
     /// <summary>The nearest the stay rule walks to a target, in metres: close enough for any bolt to find it, far enough not to be in a melee creature's arms before the first bolt.</summary>
     public const double WallStayStandOffMetres = 10.0;
@@ -138,6 +139,7 @@ public sealed partial class FightScenario
     private void ExcludeWallBlocked(IGameSessionView session, double clock)
     {
         Shots.AddDroppedTo(_pickExcluded, clock); // M6 8 L: the targets the shared shot rule dropped (FightScenario.ShotCheck.cs)
+        ExcludeLineless(session, clock); // the creatures with no line and no walk toward one (FightScenario.Lineless.cs)
         if (_wallBlockedUntil.Count == 0)
         {
             return;

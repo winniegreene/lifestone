@@ -156,6 +156,7 @@ public sealed partial class AutopilotHost : Node
         // The character's settings file (docs/session.md section 220), read here and again at her safe point after the steer desk changes it. Its store is the one that holds UserPreferences.ini; with no retail UI there is none.
         options = options.WithSettings(Lifestone.Game.Preferences.AutopilotSettingsHost.Rules(layouts, AutopilotHostLogic.RequiredCharacter(options), options, settingsName, settingsRead));
         var store = new UserDataCheckpointStore(ProjectSettings.GlobalizePath("user://autopilot/" + AutopilotHostOptions.CheckpointFileName(plan.Character)));
+        Lifestone.Client.Session.Quartermaster.GearDiscardStore.Use(new GearDiscardFolder(ProjectSettings.GlobalizePath("user://logs"))); // the gear keep's discard lists beside lifestone.log
         Lifestone.Client.Session.Mage.LootTableStore.Use(new LootTableFolder(System.IO.Path.Combine(Lifestone.Game.Diagnostics.ScreenshotWriter.RepositoryRoot, Lifestone.Client.Session.Mage.LootTableStore.Directory))); // the fight's loot rule reads the ground tables (docs/loot-table.md)
         // M7 slice S4 (docs/instructions.md section 5): the character's order book beside her checkpoint, its path made absolute here on the game thread (the book's own thread never asks Godot).
         var book = new OrderBookFile(ProjectSettings.GlobalizePath("user://autopilot/" + AutopilotHostOptions.OrderBookFileName(plan.Character)));

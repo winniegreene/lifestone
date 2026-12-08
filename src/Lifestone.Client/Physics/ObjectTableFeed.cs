@@ -99,7 +99,8 @@ public sealed class ObjectTableFeed : IDisposable
             (uint)o.State,
             IsCreature: (o.ItemType & CreatureItemType) != 0,
             IsSelf: false,
-            DescriptionFlags: o.DescriptionFlags);
+            DescriptionFlags: o.DescriptionFlags,
+            MotionTableId: physics.MotionTableId ?? 0);
         _host.Create(description, o.Parent is null && o.Position is { CellId: not 0 } at ? at.Normalized() : null);
     }
 }

@@ -24,9 +24,9 @@ public readonly record struct SteerRunCounts(int Cycles, int Deaths, int Retreat
 }
 
 /// <summary>
-/// The live picture's <c>run_tally</c> block (docs/autopilot-steer-contract.md, "status.json"): what this game process did since its first desk opened. One per process: a desk reopened after a fault is handed its
-/// predecessor's (<see cref="DeskHandover"/>). Every count is a sum of rises only, so a source that starts again from 0 loses nothing and never counts down: the scenario's tallies (a rung move builds a new scenario,
-/// a hand-back carries its tallies into one) and the bus's kill count (a new session's bus counts from 0).
+/// The live picture's <c>run_tally</c> block (docs/autopilot-steer-contract.md, "status.json") and the HUD's kills and deaths: what this game process did since the dial's first frame with a session. The dial owns the one
+/// tally (<see cref="AutopilotHostLogic.TickPace"/>), so every desk of the process, a reopened one too, reads the same. Every count is a sum of rises only, so a source that starts again from 0 loses nothing and never counts
+/// down: the scenario's tallies (a rung move builds a new scenario, a hand-back carries its tallies into one) and the bus's kill count (a new session's bus counts from 0).
 /// </summary>
 /// <remarks>
 /// <c>kills</c> counts the server's kill notices (GameEvent 0x01AD KillerNotification, <see cref="PlayerKilledSomething"/>; ACE's WorldObjects/Creature_Death.cs sends one to the player who lands the killing blow), read from the bus's
@@ -41,7 +41,7 @@ public sealed class SteerRunTally(DateTimeOffset startedUtc)
     private long _killNotices = -1;
     private long _xpNow;
 
-    /// <summary>When the first desk of the process opened.</summary>
+    /// <summary>When the dial first ran a frame with a session in this process.</summary>
     public DateTimeOffset StartedUtc { get; } = startedUtc;
 
     /// <summary>The cycles ended.</summary>
@@ -81,7 +81,7 @@ public sealed class SteerRunTally(DateTimeOffset startedUtc)
     public string? LastKill { get; private set; }
 
     /// <summary>
-    /// The desk's feed, once a frame: the scenario the dial holds and her sheet. A scenario the dial replaced is read once more first, so what it counted in its last frame is not lost.
+    /// The feed, once a frame: the scenario the dial holds and her sheet. A scenario the dial replaced is read once more first, so what it counted in its last frame is not lost. A second call in a frame adds nothing.
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="logic">The dial.</param>

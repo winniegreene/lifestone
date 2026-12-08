@@ -12,9 +12,9 @@ namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
 /// M6 14 (<c>m6-vitals-policy</c>): the climber's fills by the numbers (<see cref="VitalsPolicy"/>; the model is <c>cache/m6/mana/model.md</c>). Before each bolt the fight reads her bars, her regeneration (her enchantments' multipliers on ACE's
-/// human rows), the fight's own seconds a kill, attacks and damage a second, the bolt's landed damage and chance, the target's health and the fullest creatures in reach; the policy answers the bolt, a press, a stamina drain or a health
-/// drain, and every answer is one line with every number it read. The pull's mana and health lines are the policy's too (<see cref="PolicyPullRule"/>). Check, act, check: the casts it starts are the fight's own (the dance, the stamina
-/// drain, the health drain), each with its line after the cast.
+/// human rows), the fight's own seconds a kill, attacks and damage a second, the bolt's landed damage and chance, the target's health and the fullest creatures in reach; the policy answers the bolt, a press, a stamina drain, a health
+/// drain or Revitalize Self, and every answer is one line with every number it read. The pull's mana and health lines are the policy's too (<see cref="PolicyPullRule"/>). Check, act, check: the casts it starts are the fight's own
+/// (the dance, the stamina drain, the health drain, the refill), each with its line after the cast.
 /// <para>M6 14 upkeep mana: in the fight, with the way out armed, the policy also reads the kept buff lines (<see cref="UpkeepLines"/>) and the mana drink she would drink, and fills toward the upkeep's target before a line falls due
 /// (<see cref="VitalsPolicy.Upkeep"/>); a recast the refresh holds asks the plan at once (<see cref="UpkeepPlan"/>) rather than at the next bolt.</para>
 /// </summary>
@@ -33,13 +33,22 @@ public sealed partial class FightScenario
     /// <summary>The policy decided the step (a bolt included): the older presses behind the loop (the pre-emptive transfer, the press before the bolt) do not press behind it.</summary>
     private bool _policyDecided;
 
+    /// <summary>The policy's decision was its hand-over to the mana order (<see cref="VitalsPolicy.ManaOrderDecidesWhy"/>).</summary>
+    private bool _policyToOrder;
+
+    /// <summary>
+    /// True when the fight's refill before the bolt (Revitalize Self) is not cast: the policy decided the step itself. It decides when a press is due, when the stamina is ready for one and when Revitalize Self goes
+    /// (<see cref="VitalsMove.Revitalize"/>), so a refill behind its bolt would be a second answer. Its hand-over to the mana order keeps the refill: the refill is the order's own step there.
+    /// </summary>
+    private bool PolicyHoldsRefill => _policyDecided && !_policyToOrder;
+
     /// <summary>
     /// The climber's loop by the policy: true when a cast began (the phase is the mana phase's or the drain's). False with <see cref="_policyDecided"/> set: the bolt goes. False without it: the facts could not be read, and the sum rule
     /// decides as before (said once).
     /// </summary>
     private bool ManaLoopByPolicy(IGameSessionView session, double clock, uint mana, uint manaMax, uint stamina, uint staminaMax)
     {
-        _policyDecided = false;
+        (_policyDecided, _policyToOrder) = (false, false);
         var rules = LadderLoader.WarMage.VitalsPolicy;
         if (_options.ArenaHere || session.State.Self.Position is not { } here)
         {
@@ -53,14 +62,14 @@ public sealed partial class FightScenario
         }
 
         var plan = _options.SurvivalMana ? SurvivalLoopPolicy(in facts, rules, reads.StaminaGuid, reads.HealthGuid) : VitalsPolicy.Decide(in facts, rules); // M6 16 Q6: the layer decides when the option is on
-        _policyDecided = true;
+        (_policyDecided, _policyToOrder) = (true, plan.Choice.Why == VitalsPolicy.ManaOrderDecidesWhy);
         CycleLoad.For(session.State).NoteHealthFloor(plan.Lines.HealthFloor); // M6 14 hour load: the comfort rule's outcome line (her health against it)
         _log.Info(LogCategory, plan.Describe(in facts));
         return StartPolicyMove(session, clock, in plan, in facts, in reads, mana, manaMax, stamina, staminaMax);
     }
 
     /// <summary>
-    /// Starts the policy's move (the press, the stamina drain, the health drain or, M6 14 upkeep mana, the mana drink): true when a cast or a drink began (the phase is the mana phase's or the drain's); false for the bolt, or a move whose
+    /// Starts the policy's move (the press, the stamina drain, the health drain, Revitalize Self or, M6 14 upkeep mana, the mana drink): true when a cast or a drink began (the phase is the mana phase's or the drain's); false for the bolt, or a move whose
     /// target or drink is not there (the bolt goes). Check after: each move's own line after it (the dance's and the drain's notes, the drink's vital read).
     /// </summary>
     private bool StartPolicyMove(IGameSessionView session, double clock, in VitalsPlan plan, in VitalsPolicyFacts facts, in PolicyReads reads, uint mana, uint manaMax, uint stamina, uint staminaMax)
@@ -93,6 +102,15 @@ public sealed partial class FightScenario
                 BeginYield(session, choice.Index, reads.HealthGuid, clock);
                 _drain.Start(session, choice.Index, reads.HealthGuid, clock);
                 _phase = Phase.Drain;
+                return true;
+
+            case VitalsMove.Revitalize when choice.Index >= 0 && choice.Index < _refill.Levels.Length && _refill.PercentAt(clock) > 0:
+                // Check before: the level is the refill's and the refill is not set aside. Act: the refill's own cast. Check after: the refill's line after it reads the stamina it left against the roll (FightRefill.Expect).
+                // Then the mana order decides (RevitalizeStep): its own refill while the stamina is under the share and a whole roll fits, else back to the policy, whose next decision is the press from the fuller bar.
+                PolicyRevitalizes++;
+                _refill.Expect(stamina, BuffStatMods.BoostOf(_refill.Levels[choice.Index].SpellId));
+                _phase = Phase.Mana;
+                StartRevitalize(session, choice.Index, mana, manaMax, stamina, staminaMax, clock, "vitals policy: " + choice.Why);
                 return true;
 
             case VitalsMove.DrinkMana when !_potionsAside && ManaDrinks.Find(session.State, _potionScratch, out var potion, out var drink, out var fits, out var held) && fits:
@@ -196,6 +214,7 @@ public sealed partial class FightScenario
             VitalsMove.DrainStamina => reads.StaminaGuid != 0 && reads.StaminaLine is not null && reads.StaminaRow is not null,
             VitalsMove.DrainHealth => reads.HealthGuid != 0,
             VitalsMove.DrinkMana => facts.ManaDrinkGive > 0,
+            VitalsMove.Revitalize => c.Index >= 0 && c.Index < _refill.Levels.Length && _refill.PercentAt(clock) > 0,
             _ => false,
         };
         what = startable
@@ -305,9 +324,10 @@ public sealed partial class FightScenario
         var fullestHealth = 0.0;
         var healthDefence = -1; // M6 heal spend: the source's Magic Defense, for the drain's landing chance (-1: not read)
         var healthResist = 1.0; // M6 undrainable fills: the source's share of a health drain's take (DrainResist.Of, the emergency's own read)
+        var healthMetres = 0f;
         if (engaged && _drain.Count > 0)
         {
-            healthGuid = FullestDrainTarget(session, in here, q, _target);
+            healthGuid = FullestDrainTarget(session, in here, q, _target, out healthMetres);
             if (healthGuid != 0 && session.State.Objects.TryGet(healthGuid, out var source) && TargetStatsOf(source.Weenie.WeenieClassId) is var (max, sourceDefence) && max > 0)
             {
                 fullestHealth = ReadHealth(session.State.Objects, healthGuid, clock, out var f, out _, out _, Threat.HealthReader.FightPolicy) ? f * max : max; // a source never told is taken whole (FightScenario.Drain.cs's rule)
@@ -362,11 +382,14 @@ public sealed partial class FightScenario
             }
         }
 
+        // None while a cast that did not land holds the rule aside (live 02:04:32 UTC: 26 out-of-range drains in 1.3 s), and none in the fight with no source in reach (FullestDrainTarget logs why): Heal Self is the next choice.
+        // A level offered reaches the source: ACE refuses a cast past init plus ranks at the spell's range (Player_Magic.cs 485-505 @95ef426d).
         var healthDrains = 0;
-        var levels = _drain.AsideAt(clock) ? ReadOnlySpan<DrainLevel>.Empty : _drain.Levels; // M6 14 upkeep mana: none while a cast that did not land holds the rule aside (live 02:04:32 UTC: 26 out-of-range drains in 1.3 s)
+        var levels = _drain.AsideAt(clock) || (engaged && healthGuid == 0) ? ReadOnlySpan<DrainLevel>.Empty : _drain.Levels;
+        var lifeReach = engaged && q.TryGetSkill(MageTemplate.LifeMagic, out var reachSkill) ? reachSkill.Init + reachSkill.Ranks : 0u;
         for (var i = 0; i < levels.Length && healthDrains < _policyHealthDrains.Length; i++)
         {
-            if (levels[i].Info.BaseMana > mana)
+            if (levels[i].Info.BaseMana > mana || (engaged && CastRange(levels[i].Info, lifeReach) < healthMetres))
             {
                 continue;
             }
@@ -375,8 +398,8 @@ public sealed partial class FightScenario
             _policyHealthDrains[healthDrains++] = new FillLevel(i, number, levels[i].Info.BaseMana, levels[i].Info.Power, rules.OtherSeconds(number), levels[i].Row, CastChanceOf(lifeNow, levels[i].Info.Power), LandsOn(lifeNow, healthDefence), healthResist);
         }
 
-        // M6 stamina dance (docs/session.md section 121): the refill's Revitalize Self levels (the book's, at the cast chance, the pack's scarabs: FightRefill.Fill), while the refill is on and not set aside: what a stamina point a press
-        // takes costs her to put back (VitalsPolicy.RefillPrice). Each level's number by its id in the boost rows, its seconds the ladder's self table, its chance her live Life Magic's.
+        // The refill's Revitalize Self levels (the book's, at the cast chance, the pack's scarabs: FightRefill.Fill), while the refill is on and not set aside: what a stamina point a press takes costs her to put back
+        // (VitalsPolicy.RefillPrice), and the levels the policy casts (VitalsMove.Revitalize). Each level's number by its id in the boost rows, its seconds the ladder's self table, its chance her live Life Magic's.
         var revitalizes = 0;
         if (_refill.PercentAt(clock) > 0)
         {
@@ -419,7 +442,7 @@ public sealed partial class FightScenario
             BoltLevel = boltLevel,
             BoltBaseMana = boltBase,
             BoltPower = boltPower,
-            BoltSeconds = rules.BoltSeconds(boltLevel),
+            BoltSeconds = PolicyBoltSeconds(session, boltLevel, rules),
             BoltMeanDamage = boltMean,
             BoltSpread = spread,
             BoltLandChance = land,
@@ -433,6 +456,8 @@ public sealed partial class FightScenario
             StaminaDrains = _policyStaminaDrains.AsMemory(0, staminaCount),
             HealthDrains = _policyHealthDrains.AsMemory(0, healthDrains),
             Revitalizes = _policyRevitalizes.AsMemory(0, revitalizes),
+            StaminaFullPercent = _refill.PercentAt(clock),
+            TryChance = _options.Mana.TryChance,
             Upkeep = _policyUpkeep.AsMemory(0, upkeep),
             UpkeepReserve = _wayOut is { } wayOut ? wayOut.Line : 0,
             ManaDrinkGive = drinkGive,
@@ -441,6 +466,29 @@ public sealed partial class FightScenario
         reads = new PolicyReads(healthGuid, staminaGuid, line, index, drainRow);
         why = string.Empty;
         return true;
+    }
+
+    /// <summary>
+    /// The policy's seconds of a bolt: the cast cycle meter's for the bolt in hand (<see cref="CastCycleMeter.BoltSecondsAt"/>), seeded by the ladder's row at <paramref name="level"/>. Where they come from is logged when it
+    /// changes.
+    /// </summary>
+    private double PolicyBoltSeconds(IGameSessionView session, int level, LadderVitalsPolicy rules)
+    {
+        var seconds = CastCycleMeter.BoltSecondsAt(session.State, SpellId, level, rules, IsWarSpell, out var from, out var count);
+        var name = _spells.TryGetValue(SpellId, out var info) ? info.Name : string.Create(CultureInfo.InvariantCulture, $"level {level}");
+        NotePolicyBolt(string.Create(CultureInfo.InvariantCulture, $"{SpellId}/{from}"), "vitals policy: a bolt's seconds are " + CastCycleMeter.Words(name, seconds, from, count, CastCycleMeter.BoltSeedAt(rules, level)));
+        return seconds;
+    }
+
+    private string? _policyBoltNoted;
+
+    private void NotePolicyBolt(string key, string text)
+    {
+        if (!string.Equals(_policyBoltNoted, key, StringComparison.Ordinal))
+        {
+            _policyBoltNoted = key;
+            _log.Info(LogCategory, text);
+        }
     }
 
     /// <summary>M6 heal spend: a fill's cast chance (<see cref="FillLevel.Chance"/>): her live Life Magic against its power (<see cref="GearCasts.Chance"/>, the bolt's own read); 1 when her Life Magic is not read.</summary>
@@ -532,7 +580,7 @@ public sealed partial class FightScenario
         if (!string.Equals(_policyPullNoted, key, StringComparison.Ordinal))
         {
             _policyPullNoted = key;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals policy: the pull's lines: mana {lines.PullMana} of {manaMax} ({manaPercent}%: the floor {lines.ManaFloor} and a kill's short {budget.ManaShort:0.#}), health {lines.PullHealth} of {facts.HealthMax} ({healthPercent}%: within one drain of full, the floor {lines.HealthFloor}, the emergency's line {facts.EmergencyLine:0}), stamina none, no fullness bar (the ground's: mana {rule.ManaPercent}%, health {rule.HealthPercent}%, stamina {rule.StaminaPercent}%, bar {rule.FullPercent}%, until {rule.UntilPercent}%)"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals policy: the pull's lines: mana {lines.PullMana} of {manaMax} ({manaPercent}%: the floor {lines.ManaFloor} and a kill's short {budget.ManaShort:0.#}), health {lines.PullHealth} of {facts.HealthMax} ({healthPercent}%: {(facts.HealthDrains.IsEmpty ? "no health drain offered" : "within one drain of full")}, the floor {lines.HealthFloor}, the emergency's line {facts.EmergencyLine:0}), stamina none, no fullness bar (the ground's: mana {rule.ManaPercent}%, health {rule.HealthPercent}%, stamina {rule.StaminaPercent}%, bar {rule.FullPercent}%, until {rule.UntilPercent}%)"));
         }
 
         return policy;

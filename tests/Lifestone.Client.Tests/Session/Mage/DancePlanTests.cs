@@ -18,6 +18,7 @@ public sealed class DancePlanTests(ITestOutputHelper output)
 {
     private const uint PressI = 1676;
     private const uint PressII = 1677;
+    private const uint PressIII = 1678;
     private const string Burrow = "tusker-lodge"; // M6 7 AC: the rung these tests read is the Lodge now (the owner: the Burrow is no rung)
     private const string Outskirts = "holtburg-outskirts";
     private const string Line = "Stamina to Mana Self";
@@ -95,6 +96,28 @@ public sealed class DancePlanTests(ITestOutputHelper output)
         var need = Need(Burrow, skill, stamina, Book(81));
         Assert.Equal(level, need.Target);
         Assert.Equal(LearnNeedKind.Due, need.Kind);
+    }
+
+    /// <summary>
+    /// One read of the level of the line she holds (<see cref="ScrivenerLearnPlan.HeldLevel{T}"/>), the plan's and so the counters'. Live 2026-12-07 11:05:54 UTC: she had read Stamina to Mana Self IV at 10:54:47 and pressed it at
+    /// 11:04:29, and the counters asked a trip for level III ("level IV at the chance; at stamina 191 ... level III nets the most, 99.4 a press"), held by the minimum stint and the bot's hour. The shape here is the row above where II
+    /// nets the most and III is castable at 95% (skill 143, stamina 200): a level she holds over the target and at the chance serves the line, and one over the chance does not (M6 1 fix 1-R3).
+    /// </summary>
+    [Theory]
+    [InlineData(143, 200u, new uint[] { 81 }, LearnNeedKind.Due)] // nothing of the line held: II is bought
+    [InlineData(143, 200u, new uint[] { 81, PressII }, LearnNeedKind.Known)] // the target itself
+    [InlineData(143, 200u, new uint[] { 81, PressIII }, LearnNeedKind.Known)] // III over it, at the chance: the stall's shape (before: Due, a trip for the lower level)
+    [InlineData(118, 111u, new uint[] { 81, PressIII }, LearnNeedKind.Due)] // III over the chance's top II: it does not cast at 95%, so II is still bought
+    [InlineData(143, 200u, new uint[] { 81, PressI }, LearnNeedKind.Due)] // a level under the target never serves it
+    public void A_dance_level_she_holds_over_the_target_and_at_the_chance_serves_the_line(int skill, uint stamina, uint[] book, LearnNeedKind kind)
+    {
+        var need = Need(Burrow, skill, stamina, Book(book));
+        Assert.Equal(2, need.Target);
+        Assert.Equal(kind, need.Kind);
+        if (kind == LearnNeedKind.Known && book.Contains(PressIII))
+        {
+            Assert.EndsWith(": the book holds level III, over it and at the plan's chance: no lower level is bought", need.Why, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

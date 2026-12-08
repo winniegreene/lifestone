@@ -18,7 +18,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// <summary>
 /// M6 14 the Zefir (live ladder42, the Crater Pathway 0x01A7, 2026-11-16 20:17:14-20:18:30 UTC): 25 Ilservian's Flames at a Kilif Zefir 0x80006D61 (weenie 2610) each struck the world (the projectile created 1.8 m from her, deleted 5.1 s later
 /// 3.2 to 3.4 m from her: ACE's <c>ProjectileImpact</c> destroys it 5.0 s after it impacts), no damage line, until the 180 s timeout recalled her; the owner's ruling: she should have used Life Magic and harmed it. What these prove: after
-/// <see cref="FightScenario.WallHitsBeforeBlock"/> bolts with no line the travel fight-back casts Harm Other (no projectile), which the scripted server lets kill it, and the walk goes on; Harm Other's numbers on the Zefir are the
+/// <see cref="ShotLedger.WastedBeforeDrop"/> bolts with no line the travel fight-back casts Harm Other (no projectile), which the scripted server lets kill it, and the walk goes on; Harm Other's numbers on the Zefir are the
 /// corpus's; the fight-back's bolt is the line that hits the attacker hardest (a Nubilous Golem, fire 0, gets Lightning Bolt VI); a failed walk step of a ladder errand is named for the retry rule. Not proved: the live server's
 /// answers.
 /// </summary>
@@ -65,9 +65,9 @@ public sealed partial class RungChangeTests
         var (run, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow), maxSeconds: 600);
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
-        Assert.Single(t.Lines($"{FightScenario.WallHitsBeforeBlock} bolts in a row came to nothing"));
+        Assert.Single(t.Lines($"{ShotLedger.WastedBeforeDrop} bolts in a row came to nothing"));
         Assert.Contains(t.Lines("fight-back: Life Magic at 'Kilif Zefir' 0x80006D61"), l => l.Contains("no projectile, so no wall stops it", StringComparison.Ordinal));
-        Assert.Equal(FightScenario.WallHitsBeforeBlock, t.Events.Count(e => e.EndsWith("@80006D61", StringComparison.Ordinal) && !e.StartsWith($"cast:{HarmOtherVI}@", StringComparison.Ordinal)));
+        Assert.Equal(ShotLedger.WastedBeforeDrop, t.Events.Count(e => e.EndsWith("@80006D61", StringComparison.Ordinal) && !e.StartsWith($"cast:{HarmOtherVI}@", StringComparison.Ordinal)));
         Assert.Contains($"cast:{HarmOtherVI}@80006D61", t.Events);
         Assert.Single(t.Lines("fight-back: 'Kilif Zefir' 0x80006D61 is dead"));
         Assert.DoesNotContain(t.Lines("still attacks after"), _ => true);
@@ -226,6 +226,7 @@ public sealed partial class RungChangeTests
 
         t.Portals(Routes, "holtburg-to-network", "network-to-refuge");
         t.Entry(BurrowEntry, Burrow);
+        t.R.H.State.Objects.WalkAwareness.WalkPortalRun = Lifestone.Client.Movement.Wayfinding.WalkPortalRunMode.Off; // the fight at the door is the subject: on, she runs into the portal instead (docs/session.md section 196.6)
         var first = true;
         t.Travel.RunsFor = r =>
         {
@@ -280,7 +281,7 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
-    /// M6 14 the hovering Zefir, rules 2 and 3: at 38.9 m its bolts come to nothing (each projectile strikes the world, no line, as the Zefir of ladder42): after <see cref="FightScenario.WallHitsBeforeBlock"/> Life Magic would take it,
+    /// M6 14 the hovering Zefir, rules 2 and 3: at 38.9 m its bolts come to nothing (each projectile strikes the world, no line, as the Zefir of ladder42): after <see cref="ShotLedger.WastedBeforeDrop"/> Life Magic would take it,
     /// but Harm Other VI reaches 33 m, so she runs past it and the walk goes on; its next attacks from 38.9 m take nothing back, and the door's portal is used. Never the 180 s timeout.
     /// </summary>
     [Fact]
@@ -302,8 +303,8 @@ public sealed partial class RungChangeTests
         var trace = string.Join(" || ", t.Lines("fight-back").Concat(t.Lines("run past")).Take(20));
         Assert.True(status == ScenarioStatus.Succeeded, trace);
         Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Single(t.Lines($"{FightScenario.WallHitsBeforeBlock} bolts in a row came to nothing"));
-        Assert.Equal(FightScenario.WallHitsBeforeBlock, t.Events.Count(e => e.EndsWith("@8000802D", StringComparison.Ordinal)));
+        Assert.Single(t.Lines($"{ShotLedger.WastedBeforeDrop} bolts in a row came to nothing"));
+        Assert.Equal(ShotLedger.WastedBeforeDrop, t.Events.Count(e => e.EndsWith("@8000802D", StringComparison.Ordinal)));
         Assert.DoesNotContain($"cast:{HarmOtherVI}@8000802D", t.Events);
         var passed = Assert.Single(t.Lines("fight-back: 'Kilif Zefir' 0x8000802D: its bolts came to nothing"));
         Assert.Contains("Harm Other VI reaches 33 m, the target stands 38.9 m off", passed, StringComparison.Ordinal);
@@ -418,6 +419,10 @@ public sealed partial class RungChangeTests
         Assert.False(AutopilotScenario.ErrandWalkFailed("combine:failed-roll"));
         Assert.False(AutopilotScenario.ErrandWalkFailed("hunt-until:short:3/16"));
         Assert.False(AutopilotScenario.ErrandWalkFailed(null));
+        Assert.False(AutopilotScenario.ErrandWalkFailed("go:quest-gate:facility-hub-to-blackmire")); // the trip's check before any walk: no try changes a quest not held
+        Assert.False(AutopilotScenario.ErrandWalkFailed("go:hop:quest-gate:facility-hub-to-blackmire")); // the server's 0x0474
+        Assert.True(AutopilotScenario.QuestGated("go:hop:quest-gate:facility-hub-to-blackmire"));
+        Assert.False(AutopilotScenario.QuestGated("go:hop:hop:facility-hub-to-blackmire:no-teleport"));
         Assert.Equal(3, AutopilotScenario.LadderErrandWalkTries);
     }
 }

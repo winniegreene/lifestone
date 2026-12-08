@@ -340,7 +340,7 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
 
         // The hook reads the cover at each call: the same scroll is kept, then left, then kept again.
         var on = false;
-        var hook = ScrollKeepRule.Hook(L, Burrow, null, () => book, () => q, C, () => on ? Tusker : null);
+        var hook = ScrollKeepRule.Hook(L, Burrow, null, () => book, () => q, () => true, C, () => on ? Tusker : null);
         Assert.NotNull(hook(scroll));
         on = true;
         Assert.Null(hook(scroll));

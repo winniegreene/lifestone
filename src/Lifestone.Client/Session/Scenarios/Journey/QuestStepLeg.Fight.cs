@@ -17,8 +17,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>The element</b>: the bolt is chosen again for each target (<see cref="WarBoltPick.ChooseCastableFor"/>, the line that hits its weenie hardest, the travel fight-back's pick).</item>
 /// <item><b>The mana dance</b> (M5 D88, the owner's dance): a bolt she cannot pay is paid by the stamina dance first (<see cref="StaminaDance.Next"/>: Revitalize Self, then Stamina to Mana Self, the round as her live state reads it, cast
 /// through <see cref="CastAttempt"/> as the fire dance casts it); the wait for the mana stands only when the dance cannot run, by name.</item>
-/// <item><b>Life Magic when the bolts do not hurt</b>: <see cref="FightScenario.WallHitsBeforeBlock"/> bolts in a row at one target that come to nothing (no line, or a damage line of 0 points) give its bolts up, and Harm Other takes
-/// it (<see cref="LifeStrike.Choose"/>, no projectile, the creature's own Magic Defense and drain resistance).</item>
+/// <item><b>Life Magic when the bolts do not hurt</b>: <see cref="ShotLedger.WastedBeforeDrop"/> bolts in a row at one target that come to nothing (no line, or a damage line of 0 points), counted on the leg's shot ledger, give its
+/// bolts up, and Harm Other takes it (<see cref="LifeStrike.Choose"/>, no projectile, the creature's own Magic Defense and drain resistance). A drop of the target starts its count again.</item>
 /// <item><b>The run past</b> (D137): a target neither her bolts nor a Harm Other hurts (<see cref="FightScenario.LifeThroughMissesBeforeAside"/> life casts that come to nothing, or none to cast) is passed: no longer an attacker
 /// to stop for, a target, or a walk's reason to stop; one line names it.</item>
 /// <item><b>The known health</b>: a target's health is its maximum from the creature facts (<see cref="CreatureFacts.MaxHealthOf"/>) times the share the server reported, full while none came.</item>
@@ -29,7 +29,6 @@ public abstract partial class QuestStepLeg
     /// <summary>The dance's casts toward one bolt at most (Lifestone's own bound: three rounds of a Revitalize and a press); past it the wait for the mana stands.</summary>
     public const int DanceCastsPerBolt = 6;
 
-    private readonly Dictionary<uint, int> _noHurt = [];
     private readonly Dictionary<uint, int> _lifeMisses = [];
     private readonly HashSet<uint> _lifeOnly = [];
     private readonly HashSet<uint> _passed = [];
@@ -94,19 +93,20 @@ public abstract partial class QuestStepLeg
         var initPlusRanks = q.TryGetSkill(MageTemplate.LifeMagic, out var skill) ? skill.Init + skill.Ranks : 0u;
         var kind = Kinds.Of(WcidOf(guid), NameOf(guid)); // M6 16 E1e: what the bestiary does not hold of the kind is named once a kind a leg
         var health = HealthPoints(guid) ?? (uint)FightScenario.LifeThroughUnknownHealth; // the old fallback for a maximum not known (the kind's read above names it)
-        return LifeStrike.Choose(Context.Spells, S.State.Self.Spellbook.Knows, _boltsRefused, life, initPlusRanks, WarBoltPick.DefaultMinChance, in kind, Distance(guid), health, out why)?.Spell;
+        return LifeStrike.Choose(Context.Spells, S.State.Self.Spellbook.Knows, _boltsRefused, life, initPlusRanks, WarBoltPick.FightChance(S.State), in kind, Distance(guid), health, out why)?.Spell;
     }
 
     /// <summary>
     /// What the cast at <paramref name="guid"/> did (see the class): a damage or drain line of more than 0 points hurt it (the counts start again); a 0-point line or none after a confirmed cast came to nothing; a resist says nothing of it.
-    /// At <see cref="FightScenario.WallHitsBeforeBlock"/> bolts that came to nothing Life Magic takes it; at <see cref="FightScenario.LifeThroughMissesBeforeAside"/> life casts that came to nothing she runs past it.
+    /// A bolt that came to nothing is counted on the shot ledger (<see cref="ShotLedger.CountWasted(uint, string, string, bool)"/>), and at its count Life Magic takes it; at <see cref="FightScenario.LifeThroughMissesBeforeAside"/> life casts
+    /// that came to nothing she runs past it.
     /// </summary>
     private void NoteHurt(uint guid, string name, long mark, bool life, bool confirmed)
     {
         var (kind, amount) = HurtLineSince(mark, name);
         if (kind is MagicLineKind.DamageDealt or MagicLineKind.DrainDealt && amount > 0)
         {
-            _noHurt.Remove(guid);
+            _shots.NoteDamage(guid);
             _lifeMisses.Remove(guid);
             return;
         }
@@ -129,10 +129,10 @@ public abstract partial class QuestStepLeg
             return;
         }
 
-        var n = _noHurt[guid] = _noHurt.GetValueOrDefault(guid) + 1;
-        if (n >= FightScenario.WallHitsBeforeBlock && _lifeOnly.Add(guid))
+        // a 0-point line shows the bolt reached it: the check's clear was right, so no disagreement is counted
+        if (_shots.CountWasted(guid, name, "the bolt came to nothing (" + words + ")", reached: kind != MagicLineKind.Unparsed) && _lifeOnly.Add(guid))
         {
-            Log(string.Create(CultureInfo.InvariantCulture, $"kill: {n} bolts in a row at {name} (0x{guid:X8}) came to nothing ({words}): its bolts are given up and Life Magic takes it (Harm Other, no projectile; M6 14 the quest kill)"));
+            Log(string.Create(CultureInfo.InvariantCulture, $"kill: {ShotLedger.WastedBeforeDrop} bolts in a row at {name} (0x{guid:X8}) came to nothing ({words}): its bolts are given up and Life Magic takes it (Harm Other, no projectile; M6 14 the quest kill)"));
         }
     }
 

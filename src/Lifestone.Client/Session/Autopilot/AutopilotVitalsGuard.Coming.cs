@@ -38,12 +38,9 @@ internal sealed partial class AutopilotVitalsGuard
         string incomingWords;
         if (CreatureFacts.All.Find(wcid) is { } fact)
         {
-            var timing = Times.Of(wcid, name);
-            var factor = _line.FactorFor(state, fact.DamageTypes, clock, out _);
-            _line.SpellFactorFor(state, 0); // her registry as now, for the spells' resistance
-            incoming = timing.PerSecondOn(FightLines.MeanHit(fact.Hitter), factor, _line.SpellResistance, DefenceRead.Of(state.Self.Qualities));
-            largest = FightLines.CriticalHit(fact.Hitter) * factor;
-            incomingWords = string.Create(c, $"its derived {incoming:0.##}/s on her ({timing.Short()}, factor {factor:0.####}), largest hit {largest:0.#}");
+            var one = _line.DerivedOn(state, wcid, name, fact, clock);
+            (incoming, largest) = (one.PerSecond, one.LargestHit);
+            incomingWords = string.Create(c, $"its derived {incoming:0.##}/s on her ({one.Words()}), largest hit {largest:0.#}");
         }
         else
         {

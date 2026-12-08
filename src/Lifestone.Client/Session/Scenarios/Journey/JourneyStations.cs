@@ -759,6 +759,7 @@ public static class JourneyStations
                 StationKinds.Hotbar => new HotbarStation(),
                 StationKinds.Corpses => new CorpsesStation(spec.Arguments.ContainsKey(JourneyPlans.NoItemWaitArgument)),
                 StationKinds.Resupply => new ResupplyStation(new ResupplyOptions(Loot: _fight.Loot, Kept: KeptLoot, Memory: SaleMemory.Shared, Gear: _fight.Loot, AccountName: _kitAccount)),
+                StationKinds.TownSale => new ResupplyStation(new ResupplyOptions(Loot: _fight.Loot, Kept: KeptLoot, Memory: SaleMemory.Shared, Gear: _fight.Loot, AccountName: _kitAccount, Stop: spec.Name)),
                 StationKinds.Pathwarden => new PathwardenStation(),
                 StationKinds.Academy => new AcademyStation(spec.Arguments.TryGetValue(JourneyPlans.QuestArgument, out var quest) ? quest : AcademyStation.FullRouteKey),
                 StationKinds.Quest => QuestStation.Of(spec, Create), // M6 5 Q3: the quest station, its kill and hunt-until fights this factory's own den-fight
@@ -901,6 +902,7 @@ public static class JourneyStations
                     AttackTimes = Vitals.CreatureAttackTimes.For(dats), // M6 14 tactics: the target switch's derived rates at ACE's attack timing, as the vitals guard's
                     WearJudge = () => c.Facts.WearJudge, // M6 14 capacity: the loot step judges a find as the gear phase does and carries out its replace
                     LoreWanted = why => c.Facts.LoreWanted?.Invoke(why), // M6 14 own lore: a find or worn piece waiting on her lore asks the spend now
+                    FieldWear = unquiet => OutfitFieldCheck.Start(c, unquiet), // --outfit-field: the wear pick alone at a quiet moment, on this station's ground
                     Survival = static (in Lifestone.Client.Session.Autopilot.SurvivalInput asked) => Lifestone.Client.Session.Autopilot.SurvivalRule.Decide(in asked, Lifestone.Client.Session.Grounds.LadderLoader.WarMage.Survival), // M6 16 E3.0: the survival layer asked beside the fight's own deciders, under the ladder's lines; report-only (FightScenario.SurvivalShadow.cs)
                 },
                 s => ((FightScenario)s).VerdictFields() + " " + physics.Fields(),

@@ -31,7 +31,7 @@ internal sealed partial class Skirmish
     /// </summary>
     internal const double LineApproachSeconds = 20;
 
-    private readonly ShotLedger _lineShots = new(text => host.Log(text));
+    private readonly ShotLedger _lineShots = host.Shots ?? new(text => host.Log(text));
     private readonly HashSet<uint> _lineStepped = [];
     private readonly HashSet<uint> _serverNoLine = [];
     private uint _lineGaveUp;
@@ -65,12 +65,26 @@ internal sealed partial class Skirmish
     }
 
     /// <summary>
-    /// True when the shot check called the bolt at <paramref name="target"/> clear and the server ended it with its no-effect (UseDone 0 with no projectile) while it lives and no line of hers named it since <paramref name="chatMark"/>:
-    /// ACE's launch test met the world, so there is no line from where she stands. Only over a check's Clear: with no check, or none run (at arm's length), the old backstop stands (the bolts that come to nothing). The quest steps' own
-    /// fight reads the same end the same way (<c>QuestStepLeg.cs</c>).
+    /// A bolt at <paramref name="target"/> the server ended with no projectile (<see cref="ShotLedger.EndedWithNoBolt"/>) while it lives and no line of hers named it since <paramref name="chatMark"/>: ACE's launch test met the world.
+    /// Booked once on the leg's ledger (<see cref="ShotLedger.NoteNoBolt"/>), checked or not. At the ledger's count its bolts are given up and Life Magic takes it (<see cref="GiveUpBolts"/>). True when the check had called the line
+    /// clear: the server's word stands over it, and there is no line from where she stands. The quest steps' own fight books the same end on the same ledger (<c>QuestStepLeg.cs</c>).
     /// </summary>
-    private bool ServerStoppedBolt(ActionHandle? cast, uint target, long chatMark) =>
-        _lineShots.CalledClear(target) && cast?.Outcome is { Kind: ActionOutcomeKind.ServerError, Reason: ActionReason.NoEffect } && Alive(target) && BoltLine(chatMark, out _) is null;
+    private bool ServerStoppedBolt(ActionHandle? cast, uint target, long chatMark)
+    {
+        if (!ShotLedger.EndedWithNoBolt(cast?.Outcome) || !Alive(target) || BoltLine(chatMark, out _) is not null)
+        {
+            return false;
+        }
+
+        var name = S.State.Objects.TryGet(target, out var o) && !string.IsNullOrEmpty(o.Name) ? o.Name : "?";
+        var booked = _lineShots.NoteNoBolt(target, name, ScriptLeg.Describe(cast!));
+        if (booked.CountReached)
+        {
+            GiveUpBolts(target, name, "no projectile: the server's launch test met the world");
+        }
+
+        return booked.CheckWasClear;
+    }
 
     /// <summary>A bolt at <paramref name="guid"/> has no line: the step for one, once a target in a fight-back, else its bolts given up for Life Magic.</summary>
     private IEnumerable<ActionHandle?> AnswerNoLine(uint guid, string name, uint wcid, SpellInfo spell, bool retreating)

@@ -15,6 +15,7 @@ namespace Lifestone.Client.Physics;
 /// <param name="IsSelf">The client's own player, whose physics object is the player rig's: the host makes none.</param>
 /// <param name="DescriptionFlags">The weenie description's <c>ObjectDescriptionFlags</c> (BF_PLAYER 0x8, ...), or null
 /// when the caller does not have them (the avatar set passes its create's flags; only a caller without a weenie description, a test or the stress source, gives null).</param>
+/// <param name="MotionTableId">The motion table (PhysicsDesc MTable), whose default state poses a physics-BSP object's parts (a door's leaves); 0 for none or not known, and the parts stand at the Setup's rest placement.</param>
 public readonly record struct ServerObjectDescription(
     uint Guid,
     uint SetupId,
@@ -22,7 +23,8 @@ public readonly record struct ServerObjectDescription(
     uint PhysicsState,
     bool IsCreature,
     bool IsSelf,
-    uint? DescriptionFlags);
+    uint? DescriptionFlags,
+    uint MotionTableId = 0);
 
 /// <summary>
 /// The feed of a server-object physics host (M5 D70): the avatar set calls it from its create, move, state, parent,

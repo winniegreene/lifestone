@@ -202,11 +202,27 @@ public sealed partial class TownStockStopTests
     }
 
     [Fact]
-    public void With_Gold_Scarabs_over_their_trip_line_and_under_their_keep_the_stop_at_Uziz_tops_them_up_and_the_way_out_goes_on()
+    public void With_Gold_Scarabs_at_their_trip_line_and_under_their_keep_no_stop_is_made_for_them_and_the_line_is_named()
     {
-        // The scarab stock (ScarabStock, docs/autopilot-rules.md its line Fifty of every scarab): a scarab her book burns is topped up at every stop on the way out, not only under its trip line.
+        // The light town stock (docs/autopilot-rules.md, "A town stop away from home is made for a line that is low"): the stop at Uziz is a detour, made only for a line under its trip line.
         var t = UzizRig(coins: 400_000, levelV: true, gold: 40);
         var context = t.Context(Burrow);
+
+        var (run, status) = t.RunStation(new RungChangeStation(), context);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields());
+        Assert.DoesNotContain(Use("network-to-uziz"), t.Events);
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: no stop at Archmage Sammam al-Ashiz in Uziz for Gold Scarab (reason=light): 40 Gold Scarab held, over its trip line 40 and under its keep 100", StringComparison.Ordinal));
+        Assert.Empty(t.Lines("town=Uziz"));
+    }
+
+    [Fact]
+    public void With_the_light_rule_off_Gold_Scarabs_over_their_trip_line_and_under_their_keep_call_the_stop_at_Uziz_and_the_way_out_goes_on()
+    {
+        // The scarab stock (ScarabStock, docs/autopilot-rules.md its line Fifty of every scarab) with --autopilot-light-town-stock=off: a scarab her book burns is topped up at every stop on the way out, not only under its trip line.
+        var t = UzizRig(coins: 400_000, levelV: true, gold: 40);
+        var context = t.Context(Burrow);
+        context.Facts.LightTownStock = false;
 
         var (run, status) = t.RunStation(new RungChangeStation(), context);
 

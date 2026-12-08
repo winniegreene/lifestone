@@ -218,7 +218,7 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
         Assert.Equal(AutopilotState.Fight, stop.From);
         Assert.Contains("at health 90/100 under the 95% line (fight)", stop.Why, StringComparison.Ordinal);
         Assert.DoesNotContain(arrows, a => a.Why.StartsWith("health-floor: ", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("fight line: retreat 95% derived on tusker-holding: 1 x Rampager's hit 293", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("fight line: retreat 95% derived on tusker-holding: the place's pack of 1 x Rampager's hit 293", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("fight.retreat_health_percent", StringComparison.Ordinal) && l.Contains("is ignored", StringComparison.Ordinal)); // the Holding's profile names none now
     }
 

@@ -2,20 +2,26 @@ using System.Globalization;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Data.Magic;
 using DatReaderWriter.Enums;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// M6 6 E (<c>m6-fight-back-war-spell</c>): the one pick of a War Magic bolt for the journey's fights outside the hunt (the run leg's fight-back, <see cref="TravelLeg"/>; the quest steps' kills, <see cref="QuestStepLeg"/>). Of the War Magic projectiles
-/// the book knows and the SpellTable holds, the highest power whose cast chance on the current War Magic skill (<see cref="GearCasts.Chance"/>, ACE's pre-check logistic) is at least the floor; when none reaches it (or the skill is not read), the
-/// lowest power. Ties go to the lower spell id. The lead's ruling (item 6's notes, "The contract"): both callers pass the run leg's floor, 0.5. A book with no War Magic projectile is null: each caller's named stop stays its own.
+/// The one pick of a War Magic bolt in a fight: the ground fight's castable level (<c>FightScenario.CastableLevelUnder</c>) and every fight-back off a mapped ground (the walk's <see cref="Skirmish"/>, the quest steps' kills, the
+/// heal station's pre-check). Of the War Magic projectiles the book knows and the SpellTable holds, the highest power whose cast chance on the current War Magic skill (<see cref="GearCasts.Chance"/>, ACE's pre-check logistic) is at
+/// least the fight's chance; when none reaches it (or the skill is not read), the lowest power. Ties go to the lower spell id. A book with no War Magic projectile is null: each caller's named stop stays its own. The fight-backs read
+/// the chance from <see cref="FightChance"/>; docs/session.md section 85.
 /// </summary>
 public static class WarBoltPick
 {
-    /// <summary>The cast chance floor both callers pass (Lifestone's own, the run leg's since M6 4 F6; the buff cycle's and the hunt's plan chance are their own).</summary>
-    public const double DefaultMinChance = 0.5;
+    /// <summary>
+    /// The chance a bolt must reach on her live War Magic in any fight: the chance the job's fight casts at, stated once a session (<see cref="Wardrobe.KeepCastChance"/>). The level up job's is the ladder's <c>plan_cast_chance</c>
+    /// (0.95: m6-plan.md D41, and D90 "0.95 stays for combat"); the command line's <c>--buff-cast-chance</c> goes over it; with no statement it is the den's fight's, <see cref="BuffOptions.DefaultCastChance"/>.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    public static double FightChance(GameState state) => Wardrobe.For(state).KeepCastChance;
 
     /// <summary>Picks the bolt; <paramref name="why"/> says which rule chose it (logged by the caller), <c>none</c> with no War Magic projectile known.</summary>
     /// <param name="table">The SpellTable (the journey's <c>Spells</c>).</param>

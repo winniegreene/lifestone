@@ -27,11 +27,14 @@ public sealed class KillRate
     /// <summary>The longest a cast is counted for (Lifestone's own: a cast held behind another action in its lane past this is the lane's wait, not the cast).</summary>
     public const double MaxCastSeconds = 10;
 
+    /// <summary>One bolt's seconds before any is measured: the cast cycle meter's seed (<see cref="CastCycleMeter.BoltSeed"/>).</summary>
+    public static double DerivedBoltSeconds => CastCycleMeter.BoltSeed;
+
     /// <summary>
-    /// M6 the race against the kills (docs/session.md section 140): one bolt's seconds as the fight derives them while her casts are not measured, the fight's target switch's own (<c>FightScenario.SideOf</c>): the bolt's gesture
-    /// (<see cref="WarSpellData.EffectSeconds"/> of <see cref="WarKind.Bolt"/>, the cast plan's 2.30 s) and the picker's cast overhead (<see cref="WarPickSettings.CastOverheadSeconds"/>, 0.4 s).
+    /// The seconds a bolt takes her, from the cast cycle meter (<see cref="CastCycleMeter.BoltSeconds"/>), told by the vitals guard at each sample; <see cref="TryAgainst"/> divides by it. NaN until told: the window's own mean
+    /// of her War Magic casts.
     /// </summary>
-    public static double DerivedBoltSeconds { get; } = WarSpellData.EffectSeconds(WarKind.Bolt) + new WarPickSettings().CastOverheadSeconds;
+    public double CycleSeconds { get; set; } = double.NaN;
 
     private const string CastPrefix = "Cast spell=";
     private const string ResistTail = " resists your spell";
@@ -195,6 +198,23 @@ public sealed class KillRate
         return count;
     }
 
+    /// <summary>The session time her first cast at <paramref name="target"/> in the last <see cref="WindowSeconds"/> before <paramref name="now"/> ended, or positive infinity with none.</summary>
+    /// <param name="now">The session clock.</param>
+    /// <param name="target">The target's guid.</param>
+    public double FirstCastAt(double now, uint target)
+    {
+        var first = double.PositiveInfinity;
+        for (var i = 0; i < Ring; i++)
+        {
+            if (_anyTarget[i] == target && now - _anyAt[i] <= WindowSeconds && _anyAt[i] <= now && _anyAt[i] < first)
+            {
+                first = _anyAt[i];
+            }
+        }
+
+        return first;
+    }
+
     /// <summary>Why her bolts are not measured at <paramref name="now"/>, in words: the War Magic casts, the damage lines and the killing blows the window holds.</summary>
     /// <param name="now">The session clock.</param>
     public string Unmeasured(double now)
@@ -298,25 +318,7 @@ public sealed class KillRate
         return true;
     }
 
-    /// <summary>M6 the race against the kills: the mean seconds of her War Magic casts that ended in the last <see cref="WindowSeconds"/> before <paramref name="now"/>; false with none (not measured).</summary>
-    /// <param name="now">The session clock.</param>
-    /// <param name="castSeconds">The mean seconds of a cast.</param>
-    public bool TryCastSeconds(double now, out double castSeconds)
-    {
-        var (casts, seconds) = (0, 0.0);
-        for (var i = 0; i < Ring; i++)
-        {
-            if (now - _castAt[i] <= WindowSeconds)
-            {
-                (casts, seconds) = (casts + 1, seconds + _castSeconds[i]);
-            }
-        }
-
-        castSeconds = casts > 0 && seconds > 0 ? seconds / casts : 0;
-        return casts > 0 && seconds > 0;
-    }
-
-    /// <summary>Her damage a second on <paramref name="kind"/>: the mean landed damage times its landing share (<see cref="LandShare"/> of ACE's <paramref name="landChance"/>) over the mean cast; false when her bolts are not measured.</summary>
+    /// <summary>Her damage a second on <paramref name="kind"/>: the mean landed damage times its landing share (<see cref="LandShare"/> of ACE's <paramref name="landChance"/>) over a bolt's seconds (<see cref="CycleSeconds"/>, else the mean cast); false when her bolts are not measured.</summary>
     /// <param name="now">The session clock.</param>
     /// <param name="kind">The creature's name.</param>
     /// <param name="landChance">ACE's chance her bolt lands on it (<see cref="LandChance"/>).</param>
@@ -329,7 +331,7 @@ public sealed class KillRate
             return false;
         }
 
-        perSecond = mean * LandShare(kind, landChance) / seconds;
+        perSecond = mean * LandShare(kind, landChance) / (CycleSeconds > 0 ? CycleSeconds : seconds);
         return true;
     }
 

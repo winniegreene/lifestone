@@ -80,6 +80,7 @@ public sealed partial class FightScenario
         TakesStaminaDrain,
         TakesPotion,
         AsksToLeave,
+        TakesRevitalize,
     }
 
     private struct SurvivalLane
@@ -181,11 +182,12 @@ public sealed partial class FightScenario
             return ManaLoopStepOwn(session, clock, mana, manaMax, stamina, staminaMax);
         }
 
-        var (presses, drains) = (ManaLoopPresses, ManaLoopDrains);
+        var (presses, drains, revitalizes) = (ManaLoopPresses, ManaLoopDrains, PolicyRevitalizes);
         var began = ManaLoopStepOwn(session, clock, mana, manaMax, stamina, staminaMax);
         var (move, target) = !began ? (SurvivalMove.GoesOn, 0u)
             : ManaLoopPresses != presses ? (SurvivalMove.TakesPress, 0u)
             : ManaLoopDrains != drains ? (SurvivalMove.TakesStaminaDrain, _staminaDrainGuid)
+            : PolicyRevitalizes != revitalizes ? (SurvivalMove.TakesRevitalize, 0u)
             : _phase == Phase.Drain ? (SurvivalMove.HealsDrain, _drain.TargetGuid) // the policy's health drain
             : (SurvivalMove.TakesPotion, 0u); // the policy's mana drink
         SurvivalCompare(session, clock, in here, SurvivalSite.ManaLoop, move, target);
@@ -508,7 +510,7 @@ public sealed partial class FightScenario
                 };
             case SurvivalSite.ManaLoop:
                 return verdict == SurvivalVerdict.TakeMana
-                    ? (move == SurvivalMove.TakesStaminaDrain ? layer.DrainTarget == target : (move is SurvivalMove.TakesPress or SurvivalMove.TakesPotion) && layer.DrainTarget == 0)
+                    ? (move == SurvivalMove.TakesStaminaDrain ? layer.DrainTarget == target : (move is SurvivalMove.TakesPress or SurvivalMove.TakesPotion or SurvivalMove.TakesRevitalize) && layer.DrainTarget == 0)
                     : move == SurvivalMove.GoesOn; // a heal or a leave is the other sites' question
             default:
                 return verdict switch
@@ -590,6 +592,7 @@ public sealed partial class FightScenario
         SurvivalMove.TakesPress => "takes mana by a Stamina to Mana press",
         SurvivalMove.TakesStaminaDrain => "takes mana by Drain Stamina Other on " + SurvivalName(session, target),
         SurvivalMove.TakesPotion => "takes mana by a mana drink",
+        SurvivalMove.TakesRevitalize => "takes stamina for a press by Revitalize Self",
         SurvivalMove.AsksToLeave => "asks to leave (its spend is refused for the way out)",
         _ => "goes on",
     };

@@ -21,11 +21,14 @@ public sealed class GearPage : IAsyncDisposable
 
     private readonly GearWeb _web;
     private readonly GearIcons _icons;
+    private readonly CancellationTokenSource _looking = new();
+    private readonly Task _looks;
 
-    private GearPage(GearWeb web, GearIcons icons)
+    private GearPage(GearWeb web, GearIcons icons, GearApi api)
     {
         _web = web;
         _icons = icons;
+        _looks = LookAsync(api, _looking.Token);
     }
 
     /// <summary>The address the page listens on.</summary>
@@ -53,13 +56,14 @@ public sealed class GearPage : IAsyncDisposable
 
         var icons = new GearIcons(checkout is null ? null : Path.Combine(checkout, IconCacheRelativePath), note, datDirectory, checkout is null ? null : Path.Combine(checkout, UiCacheRelativePath));
         var token = GearSite.NewToken();
+        var api = new GearApi(tools, calls, null, runDirectory);
         GearWeb web;
         try
         {
             // The guard needs the port before the listener exists, so a port of 0 is resolved by a site made once the listener has one.
             GearSite? site = null;
             web = GearWeb.Start(port, (request, cancel) => site is { } ready ? ready.AnswerAsync(request, cancel) : Task.FromResult(PageResponse.Text(503, "starting")), note);
-            site = new GearSite(new PageGuard(web.Endpoint.Port, config, token), new GearApi(tools, calls, null, runDirectory), icons, token, runDirectory);
+            site = new GearSite(new PageGuard(web.Endpoint.Port, config, token), api, icons, token, runDirectory);
         }
         catch (System.Net.Sockets.SocketException e)
         {
@@ -72,13 +76,33 @@ public sealed class GearPage : IAsyncDisposable
             ? "local only: no " + GearPageConfig.FileName + ", so a request through the tailnet is refused"
             : "and through tailscale serve for the one login " + GearPageConfig.FileName + " allows";
         note.WriteLine(string.Create(CultureInfo.InvariantCulture, $"lifestone-mcp: the gear page is on http://127.0.0.1:{web.Endpoint.Port}/ ({reach})"));
-        return new GearPage(web, icons);
+        return new GearPage(web, icons, api);
     }
 
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
+        await _looking.CancelAsync().ConfigureAwait(false);
+        await _looks.ConfigureAwait(false);
+        _looking.Dispose();
         await _web.DisposeAsync().ConfigureAwait(false);
         _icons.Dispose();
+    }
+
+    // Looks at her armour now and every GearApi.LookEvery until the page closes.
+    private static async Task LookAsync(GearApi api, CancellationToken cancel)
+    {
+        using var timer = new PeriodicTimer(GearApi.LookEvery);
+        try
+        {
+            do
+            {
+                await api.LookAsync(cancel).ConfigureAwait(false);
+            }
+            while (await timer.WaitForNextTickAsync(cancel).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 }

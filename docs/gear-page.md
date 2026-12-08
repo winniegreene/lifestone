@@ -6,22 +6,50 @@ owner change her armour, pin a piece and discard pieces from any of their own de
 
 ## What it shows
 
-- **The doll view,** at the top: her doll beside the inspection window (below, "The doll").
+- **Her cantrips,** at the top: one row for each thing a cantrip boosts, over every piece she wears, carries or has put
+  away. A row says what it boosts and how she holds it (an attribute, a trained or specialised skill, one she has not
+  trained, a ward), what is **on her now**, and what **else is hers**. Each cantrip names its tier, its bonus, the piece and
+  where it is, with one state:
+  - **On**;
+  - **Ready to wear** (a carried piece that would work, with a Wear button);
+  - **Needs Arcane Lore 231 (13 short)** (its activation requirement, from the sheet);
+  - **Worn, but off**, **With Koji**, **In her villa**, **She cannot wear it**;
+  - **Spare**, when she already has one at least as good on.
+
+  A swap says what it replaces, which cantrips she would lose and where her armour drops. Above the rows are the counts of
+  Major and better ones (on her, wearable now, held back, put away) and the requirements that would open the held-back
+  ones, nearest first. Families with a Major or higher come first: those she can better now, then those behind a
+  requirement by how short she is. The Minor-only families are folded away. The server sorts all of it
+  (`Web/GearCantrips.cs`); what each cantrip raises and by how much is ACE's spell table
+  (`AceCantripStatMods`). Whether a worn one works is the armour sheet's `cantrips_in_effect`; a game build without that
+  list is asked for its `buffs` sheet instead.
+- **The marks.** They are drawn by the page as inline SVG, and each is told apart by its shape as well as its colour:
+  - a cantrip's tier is a gem with more corners at each tier: Minor a green triangle, Major a blue diamond, Epic a purple
+    pentagon, Legendary a gold star. A piece with several cantrips shows its highest, and the gem's tooltip names them;
+  - a lit flame: its spells work on her (a carried piece: would work if she wore it). A grey, struck-through flame: they do
+    not, with the reason in plain words in the tooltip ("it needs Arcane Lore 250 and she has 180", "it is out of mana").
+    A piece with no spells shows no flame;
+  - a question mark: the piece is not inspected yet, so its spells are not known.
+
+  The marks sit as corner badges on the doll's slots (top right), on the "Armour pieces" buttons, on the simple doll's
+  slots and in the inspection window's title. A legend under the doll says what each means. A piece's cantrips come from the
+  server's sorting; its flame from the `armour` sheet's `activates`, or from a worn cantrip that is off.
+- **The doll view:** her doll beside the inspection window (below, "The doll").
 - **The simple doll,** while the game gives no `doll` sheet. The game's slots (`GamePaperDoll.SlotTable`): the jewellery, the weapon, shield and ammunition, the
   shirt and pants, the trinket, the cloak, the three sigils and the nine armour slots. A slot shows the last worn piece
   whose place covers one of the slot's bits, as the game's own doll does, with the piece's icon. The wrists and rings sit left
   or right by the table's side; the other slots' places are the page's own, not retail's pixels. The figure behind them is
   a plain outline labelled "placeholder figure". Once the `doll` sheet is read, the doll view replaces it.
-- **Her armour on each part of the body**, per damage type: with her spells now, and bare.
-- **The worn pieces:** armour level (base, and now), protections, spells, each part's share and what the piece does to her
-  stats.
-- **What she carries** (armour, clothing, jewellery): the same facts, whether she can wear it, and what wearing it would
-  change and take off.
-- **What she has put away:** her villa chests' pieces and the pieces Koji holds for her (with `--mcp-bot-dir`), each with
-  its armour level, protections and spells when known: a villa piece's from her game's own look at it (the `house` sheet's
-  `piece`, so a piece her game has not looked at closely this session says so), and Koji's from his own appraisal (his
-  `inventory.json`). Koji's armour level is the piece's base, with none of her spells on it.
-- **Tickboxes** on each carried and put-away piece, a "Tick all" for each of the two lists, and **Discard all ticked**.
+- **Everything she holds,** in one list: worn, carried (armour, clothing, jewellery) and put away (her villa chests' pieces
+  and the pieces Koji holds for her, with `--mcp-bot-dir`). It filters by where a piece is and by cantrips (any, with one,
+  Major or better), searches piece and spell names, and puts the best cantrips first. A row shows the piece's cantrips, its
+  other spells and why its magic is off. **More** adds its armour level, protections, share of each part, what it gives her
+  and, for a carried piece, what wearing it would take off and change. A villa piece's facts come from her game's own look at
+  it (the `house` sheet's `piece`), and Koji's from his own appraisal (his `inventory.json`). Koji's armour level is the
+  piece's base, with none of her spells on it.
+- **Her armour on each part of the body,** folded away: with her spells, per damage type, the weaker places tinted. A cell's
+  tooltip gives it without spells.
+- **Tickboxes** on each carried and put-away piece, **Tick all** for those shown, and **Discard all ticked**.
   The ticks stay across the page's reads and drop a piece no longer listed.
 - **The orders sent from the page**, each followed until the game answers.
 - **The Stats tab:** her whole life as this character, from the `career` tool: kills in all and by creature, biggest
@@ -41,7 +69,25 @@ It reads everything again every 5 s, the Stats tab at most every 30 s and only w
 
 The table, the pieces' effects and the carried pieces come from the `armour` sheet. While a game build has no such sheet,
 the `sheet` tool refuses it (`unknown-section`), and the page says the sheet is not built yet. It then lists the worn
-pieces from the `equipped` sheet, by name only.
+pieces from the `equipped` sheet, by name only. The `skills` sheet, for how she holds a boosted skill, is read at most
+once a minute.
+
+A sheet is read whole. The `sheet` tool cuts one over 60,000 characters into pages for a model's context, and with some
+76 pieces examined the armour sheet is over that; the page takes the same call uncut (`ToolSpec.Whole`).
+
+## What it remembers
+
+The game keeps only its 256 newest appraisals (`AppraisalCache.Capacity`), worn pieces excepted, so a carried piece goes
+back to unread while she loots. The page keeps what it saw (`GearSeen`) and fills such a row from the last look:
+
+- its spells, its own armour level and protections, and whether she can wear it, marked "as seen at" with the time;
+- a requirement seen unmet, judged against her skill now. Once met it says no more, since the sheet names only the first
+  unmet one;
+- what wearing it would change, only while she wears what she wore then.
+
+So that it sees a piece while the game still knows it, the server reads the armour sheet once a minute even with no
+browser open (`GearApi.LookEvery`). The memory is the server's own: after a restart, a piece shows as not looked at until
+the game next appraises it, as it does on each town visit.
 
 ## The doll
 
@@ -95,7 +141,7 @@ only look.
 | Request | Tool calls |
 |---|---|
 | `GET /` | The page, with this process's token |
-| `GET /api/state` | `sheet section=armour`, `sheet section=equipped`, `status` (character, `queue.policy` pins and discards, offline), `storage where=all` (every page), and the doll's slot table |
+| `GET /api/state` | `sheet section=armour`, `sheet section=equipped`, `sheet section=skills` (at most once a minute), `sheet section=buffs` (only when the armour sheet lists no `cantrips_in_effect`), `status` (character, `queue.policy` pins and discards, offline), `storage where=all` (every page), the doll's slot table, and `cantrips` (the sorted table) |
 | `POST /api/wear` `{guid, pin?:{}\|{level}\|{hours}}` | `instruct items=[{do:equip, guid, pin:yes?, until_level?\|until_hours?}]` |
 | `POST /api/pin` `{guid, level?\|hours?}` | `policy set=pin value=<guid> until_level?\|until_hours?` |
 | `POST /api/unpin` `{guid}` | `policy set=unpin value=<guid>` |
@@ -112,7 +158,9 @@ only look.
 
 A POST answers `{ok:true, answer}` with the tool's answer, or `{ok:false, refused}` with its refusal. A body the page cannot
 read is refused `bad-request` (400) before any tool is called. Every call goes into the run's call log, marked
-`"via":"gear-page"`. The tools are the stdio protocol's own, so roles, checks, budgets and the redactor are the same.
+`"via":"gear-page"`. An order (wear, pin, unpin, discard, a picture) and the wait that follows it are logged with their
+answers; a read is logged without its answer, unless it was refused. The tools are the stdio protocol's own, so roles,
+checks, budgets and the redactor are the same; only the sheets come uncut.
 
 ## Icons and UI pictures
 

@@ -358,7 +358,9 @@ public static class AttackTimings
         var stance = StanceOf(f, ranged, todos);
         if (f.WieldedTreasure != 0)
         {
-            todos.Add(string.Create(c, $"its weapon is rolled from wielded treasure {f.WieldedTreasure} at spawn: timed with the weapon its create list holds, else bare-handed"));
+            todos.Add(CreatureArms.OutcomesOf(wcid).Count > 0
+                ? string.Create(c, $"its weapon is rolled from wielded treasure {f.WieldedTreasure} at spawn: this one timing is the create list's weapon, else bare-handed; the derived incoming reads each outcome of its arms instead (CreatureAttackTimes.ArmedOf)")
+                : string.Create(c, $"its weapon is rolled from wielded treasure {f.WieldedTreasure} at spawn and creature-arms.json holds no outcome of it: timed with the weapon its create list holds, else bare-handed"));
         }
 
         // the physical attack's options, each with its chance a decision, its length at its speed and its strikes; fail: a melee pick that finds no maneuver (tried again on the next tick)

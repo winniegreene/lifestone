@@ -1,5 +1,6 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
@@ -39,7 +40,15 @@ public sealed partial class FightScenario
         _threatWatch = null;
     }
 
-    /// <summary>One creature for the rule: its health left (the live model), her damage a second on it (her hardest bolt line on its kind, at the chance her War Magic lands against its Magic Defense, over the bolt's seconds), its threat.</summary>
+    private Func<uint, bool>? _isWarSpell;
+
+    /// <summary>True for a War Magic spell of the fight's table: the spells the cast cycle meter pools for a bolt's seconds.</summary>
+    private Func<uint, bool> IsWarSpell => _isWarSpell ??= id => _spells.TryGetValue(id, out var info) && info.School == DatReaderWriter.Enums.MagicSchool.WarMagic;
+
+    /// <summary>
+    /// One creature for the rule: its health left (the live model), her damage a second on it (her hardest bolt line on its kind, at the chance her War Magic lands against its Magic Defense, over a bolt's seconds:
+    /// <see cref="CastCycleMeter.BoltSecondsOf"/>), its threat.
+    /// </summary>
     private SwitchSide SideOf(IGameSessionView session, double clock, WorldObject o)
     {
         var state = session.State;
@@ -48,7 +57,7 @@ public sealed partial class FightScenario
         var health = LiveHealthOrFull(o) * (max > 0 ? max : 0);
         var war = GearCasts.TryCurrentSkill(state.Self.Qualities, MageTemplate.WarMagic, out var skill, out _) ? skill : 0u;
         var hit = BestBoltOn(state, wcid)?.Expected ?? 0;
-        var seconds = WarSpellData.EffectSeconds(WarKind.Bolt) + InFlightPicker.Settings.CastOverheadSeconds;
+        var seconds = CastCycleMeter.BoltSecondsOf(state, IsWarSpell, out _);
         var dps = max > 0 && seconds > 0 ? hit * KillRate.LandChance(war, (uint)Math.Max(0, defence)) / seconds : 0;
         var threat = ThreatOf(session, clock, o, out var why);
         return new SwitchSide(o.Guid, o.Name ?? "creature", health, dps, threat, why);
@@ -78,7 +87,7 @@ public sealed partial class FightScenario
         return derivedRead ? one : 0;
     }
 
-    /// <summary>One creature's derived damage a second on her (the vitals guard's derivation: the world database's attacks at ACE's attack timing, on her armour and live resistances).</summary>
+    /// <summary>One creature's derived damage a second on her: the vitals guard's derivation (<see cref="LiveFightLine.DerivedOn"/>), over the outcomes of its arms when it holds any.</summary>
     private double DerivedOne(GameState state, double clock, WorldObject o, out bool read)
     {
         read = false;
@@ -88,11 +97,8 @@ public sealed partial class FightScenario
         }
 
         var line = _threatLine ??= new LiveFightLine { Times = AttackTimes };
-        var timing = AttackTimes.Of(o.Weenie.WeenieClassId, o.Name ?? string.Empty);
-        var factor = line.FactorFor(state, fact.DamageTypes, clock, out _);
-        line.SpellFactorFor(state, 0); // her registry as now, for the spells' resistance
         read = true;
-        return timing.PerSecondOn(FightLines.MeanHit(fact.Hitter), factor, line.SpellResistance, DefenceRead.Of(state.Self.Qualities)); // M6 14 the derived incoming: ACE's evade and resist rolls on her defences
+        return line.DerivedOn(state, o.Weenie.WeenieClassId, o.Name ?? string.Empty, fact, clock).PerSecond;
     }
 
     /// <summary>The living creatures named <paramref name="name"/> within <see cref="HostileReach.DefaultMetres"/> of her where the session draws them (the vitals guard's "on her").</summary>

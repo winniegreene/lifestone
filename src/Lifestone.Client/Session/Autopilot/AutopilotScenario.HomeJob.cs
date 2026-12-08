@@ -52,7 +52,7 @@ public sealed partial class AutopilotScenario
             return null; // a stop takes its own way home
         }
 
-        if (_errandAfterTrip && LadderInput() is { } input && LadderErrandCalled(input, log: false) is { } waited && string.Equals(waited.From, JourneyPlans.FromHome, StringComparison.Ordinal))
+        if (_errandAfterTrip && LadderInput() is { } input && LadderErrandCalled(input, "the check after the trip", log: false, atTripEnd: true) is { } waited && string.Equals(waited.From, JourneyPlans.FromHome, StringComparison.Ordinal))
         {
             return new($"the ladder errand {waited.Quest.Key} that waited for the sale starts from home", QuestPlain(waited.Quest.Key)); // ErrandAfterTrip
         }
@@ -77,7 +77,7 @@ public sealed partial class AutopilotScenario
             return new($"the order {order.Id} ({Describe(order)}) is taken at home", "the order you gave her"); // the known state at home: OrderAtKnownState
         }
 
-        if (LadderErrandAtTripEnd() is { } errand)
+        if (LadderErrandNow(ErrandAsker.TripEnd, log: false).Call is { } errand)
         {
             return new(string.Create(c, $"the ladder errand {errand.Quest.Key} is due ({errand.Quest.Ladder}) and starts from home: the cycle's check after the trip takes it"), QuestPlain(errand.Quest.Key)); // LadderErrandAtCycle
         }

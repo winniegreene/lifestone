@@ -26,7 +26,16 @@ public readonly record struct DefenceRead(double? Melee, double? Missile, double
     public static DefenceRead Of(PlayerQualities q)
     {
         ArgumentNullException.ThrowIfNull(q);
-        return new DefenceRead(Read(q, MageTemplate.MeleeDefense), Read(q, CreatureSkills.MissileDefense), Read(q, MageTemplate.MagicDefense));
+        return Over(q, q.Enchantments);
+    }
+
+    /// <summary>Her three defences over <paramref name="enchantments"/> in place of her registry (<see cref="SkillRules.TryCurrentOver"/>): an outfit's sheet reads the registry it would leave on her.</summary>
+    /// <param name="q">Her qualities.</param>
+    /// <param name="enchantments">The enchantments counted.</param>
+    public static DefenceRead Over(PlayerQualities q, System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> enchantments)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        return new DefenceRead(Read(q, MageTemplate.MeleeDefense, enchantments), Read(q, CreatureSkills.MissileDefense, enchantments), Read(q, MageTemplate.MagicDefense, enchantments));
     }
 
     /// <summary>The three in words, for a line.</summary>
@@ -34,9 +43,9 @@ public readonly record struct DefenceRead(double? Melee, double? Missile, double
 
     private static string Text(double? value) => value is { } v ? v.ToString("0", CultureInfo.InvariantCulture) : "not read";
 
-    private static double? Read(PlayerQualities q, uint skill)
+    private static double? Read(PlayerQualities q, uint skill, System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> enchantments)
     {
         var formula = skill == MageTemplate.MagicDefense ? GroundDraft.MagicDefenseFormula : QualitiesSkills.Formula(skill)?.Formula;
-        return formula is { } f && q.IsKnown && SkillRules.TryCurrent(q, skill, f, SkillRules.UntrainedClass, out var value) ? value : null;
+        return formula is { } f && q.IsKnown && SkillRules.TryCurrentOver(q, skill, f, SkillRules.UntrainedClass, enchantments, out var value) ? value : null;
     }
 }

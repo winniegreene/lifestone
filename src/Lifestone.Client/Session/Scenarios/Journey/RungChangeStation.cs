@@ -365,9 +365,17 @@ public sealed partial class RungChangeStation : IStation
                             var standFights = FoughtBack; // M6 14 entry recharge: the recharge's and the top-up's fight-backs go on the leg's line
                             if (leg.Kind == RungLegKind.Enter && direction == RungDirection.Out)
                             {
-                                foreach (var h in Recharge(entry: true, leg, _runFrom))
+                                BeginPortalRun(leg.Portal is { } door ? PortalGoalOf(door, door.Cell, door.Origin, Context.Dungeon.Name) : null, walks: false); // the door's stand keeps the route of the run to it (TravelLegPortalRun.cs)
+                                try
                                 {
-                                    yield return h; // M6 7 AN (the owner): never enter short of the bar; M6 14: by the vitals policy, an attacker fought back (RungChangeStation.Recharge.cs)
+                                    foreach (var h in Recharge(entry: true, leg, _runFrom))
+                                    {
+                                        yield return h; // M6 7 AN (the owner): never enter short of the bar; M6 14: by the vitals policy, an attacker fought back (RungChangeStation.Recharge.cs)
+                                    }
+                                }
+                                finally
+                                {
+                                    EndPortalRun();
                                 }
 
                                 if (_enterShort is { } shortOfBar)
@@ -492,7 +500,7 @@ public sealed partial class RungChangeStation : IStation
 
                             try
                             {
-                                foreach (var h in WalkGuarded(leg.KindName, "rung-change", "entry-front", leg.Cell, leg.At, TravelPurpose.Cell, $"to the front of {Context.Dungeon.Name}'s entry portal on foot ({plan.RouteKey})", entered, entryPortal?.KeepOffTheOthers(), door: true)) // M6 4 F6: life checks and the fight-back; M6 14 run past (D137): she runs past what she outpaces and fights at the door what is still on her
+                                foreach (var h in WalkGuarded(leg.KindName, "rung-change", "entry-front", leg.Cell, leg.At, TravelPurpose.Cell, $"to the front of {Context.Dungeon.Name}'s entry portal on foot ({plan.RouteKey})", entered, entryPortal?.KeepOffTheOthers(), door: true, portal: entryPortal is { } ep ? PortalGoalOf(ep, leg.Cell, leg.At, Context.Dungeon.Name) : null)) // M6 4 F6: life checks and the fight-back; M6 14 run past (D137): she runs past what she outpaces and fights at the door what is still on her
                                 {
                                     yield return h;
                                 }
@@ -555,7 +563,7 @@ public sealed partial class RungChangeStation : IStation
                 finally
                 {
                     var to = S.State.Self.Position;
-                    var walkedTo = leg.Kind == RungLegKind.Run ? WalkTakenFrom ?? to : to; // M6 7 N: a run the portal took ends where the body stood before the teleport
+                    var walkedTo = (leg.Kind == RungLegKind.Run ? WalkTakenFrom : null) ?? RecalledFrom ?? to; // a walk the portal or the retreat's recall took ends where she stood before the teleport
                     if (leg.Kind is RungLegKind.Run or RungLegKind.WalkHome && from is { } a && walkedTo is { } b && MetresBetween(a, b) is var walked && !double.IsNaN(walked))
                     {
                         metres = walked;

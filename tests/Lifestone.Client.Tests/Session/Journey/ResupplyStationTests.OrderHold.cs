@@ -41,7 +41,7 @@ public sealed partial class ResupplyStationTests
 
         Assert.DoesNotContain(shirt, offered);
         Assert.Contains(khanjar, offered); // no order names it: the table sells it
-        Assert.Contains(home.Lines, l => l.Contains($"sale: 'Shirt' 0x{shirt:X8} is kept aside (order item: the errand {HoldKey} names it", StringComparison.Ordinal));
+        Assert.Contains(home.Lines, l => l.Contains($"sale: 'Shirt' 0x{shirt:X8} is kept by an order (order item: the errand {HoldKey} names it", StringComparison.Ordinal));
     }
 
     [Fact]

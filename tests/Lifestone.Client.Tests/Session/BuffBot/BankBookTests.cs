@@ -208,6 +208,72 @@ public sealed class BankBookTests
             lines);
     }
 
+    /// <summary>Her packs with each item an appraised armour piece of Major Focus, as the tests above place them.</summary>
+    private static WorldActionRig Holding(params (uint Guid, string Name, int Lore, ushort Burden)[] items)
+    {
+        var r = new WorldActionRig();
+        foreach (var i in items)
+        {
+            var o = LootRulesTests.Item(0x2, 1500, i.Burden, i.Guid, i.Name, 9200);
+            r.H.R.Reducer.OnCreateObject(r.H.R.Context, o.Created with { Weenie = o.Created.Weenie with { Header = o.Created.Weenie.Header | WeenieHeaderFlags.Container, ContainerId = WorldActionRig.Player } }, isUpdate: false);
+        }
+
+        r.H.Describe(new PlayerDescriptionMsg { Inventory = [.. items.Select(i => new ContentDesc(i.Guid, 0))] });
+        foreach (var i in items)
+        {
+            var answer = KeepAsideRuleTests.Answer(i.Guid, null, MajorFocus);
+            r.H.State.Appraisals.Add(answer with { IntProperties = answer.IntProperties.Add(AppraisalIds.ArcaneLore, i.Lore).Add(AppraisalIds.ManaCurrent, 100) }, 0);
+        }
+
+        return r;
+    }
+
+    private static Lifestone.Client.Session.Quartermaster.GearKeepPiece Kept(uint guid, bool held, double worth) =>
+        new(new Lifestone.Client.Session.Quartermaster.OwnedArmour(new Lifestone.Client.Session.Mage.GearCandidate(guid, "Piece", 0x2, 0x200, 0x400, 100, null), Lifestone.Client.Session.Quartermaster.ArmourPlace.Pack), held, held ? Lifestone.Client.Session.Quartermaster.GearKeepReason.NextGround : null, worth, "the Caster Grounds", held ? Lifestone.Client.Session.Quartermaster.GearLetGo.Worth : Lifestone.Client.Session.Quartermaster.GearLetGo.WorthZero, worth, "next 1");
+
+    [Fact]
+    public void With_the_option_off_Deposits_and_AskBacks_answer_as_before()
+    {
+        // the keep's parameters at null are the rules of before: the same deposits, kinds and order, and the same asks
+        const uint Waits = 0x8C0E0031, Lights = 0x8C0E0032;
+        var r = Holding((Waits, "Kote", 400, 100), (Lights, "Doublet", 0, 400));
+        string? Name(uint id) => id == MajorFocus ? "Major Focus" : null;
+        var before = BankBook.Deposits(r.H.State, Name);
+        var off = BankBook.Deposits(r.H.State, Name, null, null, null, null);
+        Assert.Equal([(Lights, BankedKind.Spare), (Waits, BankedKind.Great)], before.Select(d => (d.Guid, d.Kind)));
+        Assert.Equal(before, off);
+
+        var book = new BankBook();
+        book.Add(Piece(1, BankedKind.Great, 0));
+        book.Add(Piece(2, BankedKind.Kept, 0));
+        book.Add(Piece(3, BankedKind.Caster, 0));
+        Assert.Equal(book.AskBacks(r.H.State).Select(b => (b.Piece.Number, b.Why)), book.AskBacks(r.H.State, null, null).Select(b => (b.Piece.Number, b.Why)));
+        Assert.Equal([1, 3], book.AskBacks(r.H.State).Select(b => b.Piece.Number)); // a kept piece is never asked back by the rules of before
+    }
+
+    [Fact]
+    public void With_the_keep_the_bank_takes_only_what_it_holds_the_highest_worth_first()
+    {
+        const uint Low = 0x8C0E0041, High = 0x8C0E0042, Loot = 0x8C0E0043, Pinned = 0x8C0E0044;
+        var r = Holding((Low, "Kote", 0, 900), (High, "Doublet", 0, 100), (Loot, "Girth", 400, 1500), (Pinned, "Sleeves", 0, 50));
+        Lifestone.Client.Session.Quartermaster.Wardrobe.For(r.H.State).StatePins(new HashSet<uint> { Pinned }, 1);
+        var keep = new Lifestone.Client.Session.Quartermaster.GearKeepPlan([Kept(Low, true, 2), Kept(High, true, 9), Kept(Loot, false, 0), Kept(Pinned, true, 5)], "the Melee Grounds", [], report: false);
+        var lines = new List<string>();
+        var deposits = BankBook.Deposits(r.H.State, id => id == MajorFocus ? "Major Focus" : null, lines.Add, null, keep);
+        Assert.Equal([(High, BankedKind.Kept), (Low, BankedKind.Kept)], deposits.Select(d => (d.Guid, d.Kind))); // the highest worth first, not the heaviest; the piece not held is the sale's
+        Assert.Contains("as next ground, worth 9% of the hour", deposits[0].Why, StringComparison.Ordinal);
+        Assert.Equal([$"bank: 'Sleeves' 0x{Pinned:X8} is pinned (policy): not banked"], lines);
+        Assert.Equal([Low], BankBook.Deposits(r.H.State, _ => null, lines.Add, null, keep, new HashSet<uint> { High }).Select(d => d.Guid)); // a piece let go since is no longer held
+
+        // the asks are the room plan's, and a caster under her floor still comes back
+        var book = new BankBook();
+        var stale = Piece(5, BankedKind.Great, 0); // its activation is met: the rules of before would ask it back
+        book.Add(stale);
+        book.Add(Piece(6, BankedKind.Caster, 0));
+        var room = new Lifestone.Client.Session.Quartermaster.GearKeepRoom([(Piece(7, BankedKind.Kept, 0), "not in her book"), (stale with { Kind = BankedKind.Great }, "the keep no longer holds it")], [], [], [], [], [], [], [], "not read");
+        Assert.Equal([(5, "the keep no longer holds it"), (6, "she holds 0 caster(s), under her floor's 2")], book.AskBacks(r.H.State, null, room).Select(b => (b.Piece.Number, b.Why)));
+    }
+
     [Fact]
     public void Her_book_crosses_a_restart_in_the_checkpoint_for_the_same_character_only()
     {

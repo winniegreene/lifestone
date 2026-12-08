@@ -8,11 +8,12 @@ namespace Lifestone.Client.RetailUi.LifestonePanels;
 
 /// <summary>
 /// The autopilot HUD (docs/session.md section 212): a window down the left of the screen, between the indicators and the video timer above and the main chat below. It says in a player's words what the autopilot is
-/// doing, why, what comes next, its goals, her level and purse, and the run's story. Its look is borrowed from retail (the dialog frame and text of <c>autopilot-hud.json</c>, layout 0x7F000004); retail has no such window.
+/// doing, why, what comes next, how the run is going, what she carries, and the run's story. Its look is borrowed from retail (the dialog frame and text of <c>autopilot-hud.json</c>, layout 0x7F000004); retail has no
+/// such window.
 /// </summary>
 /// <remarks>
-/// It shows while an autopilot is wired and not off, unless the Apps key hid it. It is placed every frame by <see cref="AutopilotHudPlace"/> and refreshed on the dial's change and once a second; a refresh sets only the
-/// texts that changed and lays the sections out from their wrapped heights. The story shows as many of its newest lines as fit. Game thread only.
+/// It shows while an autopilot is wired and not off, unless the Apps key hid it. It is placed every frame by <see cref="AutopilotHudPlace"/> and refreshed on the dial's change and once a second. A refresh measures
+/// each line's wrapped height (cached by text and width), lets <see cref="AutopilotHudFit"/> choose the lines each section keeps, sets only the texts that changed and stacks the sections. Game thread only.
 /// </remarks>
 public sealed class AutopilotHud : IUiGlobalListener, IDisposable
 {
@@ -31,8 +32,8 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
     /// <summary>The first section's body; the others follow (0x7F000420-0x7F000425).</summary>
     public const uint FirstBodyId = 0x7F000420;
 
-    /// <summary>The sections, in order: now, why, next, goal, her, the story.</summary>
-    public const int Sections = 6;
+    /// <summary>The sections, in order: right now, why, up next, progress, supplies, the story (<see cref="AutopilotHudFit"/>'s indices).</summary>
+    public const int Sections = AutopilotHudFit.Sections;
 
     /// <summary>The inner margin, in UI pixels, between the frame and the text.</summary>
     public const int Pad = 12;
@@ -43,13 +44,18 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
     /// <summary>A heading's height when the font is not known yet.</summary>
     public const int HeadingHeight = 16;
 
+    private const int MeasuredCap = 512; // story lines change their age prefix each minute; the cache is cleared past this many
+
     private static readonly long RefreshTicks = Stopwatch.Frequency; // once a second
 
     private readonly UiElementManager _manager;
     private readonly GamePlayScreenParts _parts;
     private readonly UiTextElement?[] _headings = new UiTextElement?[Sections];
     private readonly UiTextElement?[] _bodies = new UiTextElement?[Sections];
-    private readonly string[] _texts = new string[Sections];
+    private readonly string?[] _texts = new string?[Sections];
+    private readonly int[] _kept = new int[Sections];
+    private readonly int[] _bodyHeights = new int[Sections];
+    private readonly Dictionary<(string Text, int Width), int> _measured = [];
     private IAutopilotHudFeed? _source;
     private UiElement? _window;
     private UiTextElement? _title;
@@ -71,7 +77,6 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
         ArgumentNullException.ThrowIfNull(parts);
         _manager = manager;
         _parts = parts;
-        _texts.AsSpan().Fill(string.Empty);
         _manager.RegisterForGlobalMessage(this, UiGlobalMessageIds.Frame);
     }
 
@@ -91,7 +96,16 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
     public int LineHeight => _title?.CurrentFont?.MaxCharHeight is > 0 and var h ? h : HeadingHeight;
 
     /// <summary>The story lines that fit at the last layout.</summary>
-    public int StoryShown { get; private set; }
+    public int StoryShown => _kept[AutopilotHudFit.Story];
+
+    /// <summary>The lines each section kept at the last layout, in <see cref="AutopilotHudFit"/>'s order; 0 for a hidden section.</summary>
+    public IReadOnlyList<int> Kept => _kept;
+
+    /// <summary>Each section's body height at the last layout, the sum of its kept lines' measured heights; 0 for a hidden section.</summary>
+    public IReadOnlyList<int> BodyHeights => _bodyHeights;
+
+    /// <summary>True when the last layout did not fit even with every cut made, so the window clips its last section.</summary>
+    public bool Clipped { get; private set; }
 
     /// <summary>Wires what the HUD reads; null hides it.</summary>
     /// <param name="source">The feed: the dial's (<c>AutopilotHudFeed</c>), or a test's.</param>
@@ -259,7 +273,6 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
 
         var view = AutopilotHudModel.Format(_source.Read());
         View = view;
-        var changed = moved;
         if (moved)
         {
             _title?.ResizeTo(placed.Width - (2 * Pad), LineHeight);
@@ -274,107 +287,112 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
         if (!string.Equals(_nowHeading, view.NowHeading, StringComparison.Ordinal))
         {
             _nowHeading = view.NowHeading;
-            _headings[0]?.SetText(view.NowHeading);
+            _headings[AutopilotHudFit.Now]?.SetText(view.NowHeading);
         }
 
-        string[] texts = [view.Now, view.Why, view.Next, view.Goal, view.Character];
-        for (var i = 0; i < texts.Length; i++)
-        {
-            changed |= SetIfChanged(i, texts[i]);
-        }
-
-        // The story is laid out last: it gets the height the others leave, and shows as many of its newest lines as fit.
         var width = placed.Width - (2 * Pad);
-        var y = Pad - 4 + LineHeight + SectionGap;
-        for (var i = 0; i < Sections - 1; i++)
+        var bodyWidth = width - 4;
+        var top = Pad - 4 + LineHeight + SectionGap;
+        var room = placed.Height - Pad - top;
+        var heights = new IReadOnlyList<int>[Sections];
+        for (var s = 0; s < Sections; s++)
         {
-            y = Stack(i, width, y);
+            heights[s] = LineHeights(s, view.Lines(s), bodyWidth, room);
         }
 
-        var bottom = placed.Height - Pad;
-        FitStory(view.Story, width, y, bottom, changed);
-    }
-
-    private bool SetIfChanged(int section, string text)
-    {
-        if (string.Equals(_texts[section], text, StringComparison.Ordinal))
+        var fit = AutopilotHudFit.Keep(heights, LineHeight, SectionGap, room);
+        Clipped = fit.Clipped;
+        if (fit.Clipped)
         {
-            return false;
+            _manager.LogOnce("hud:clip", LogSeverity.Warning, $"TODO(hud-fit): the HUD's sections need {fit.Height} px with every cut made and the panel has {room}; the window clips its last section");
         }
 
-        _texts[section] = text;
-        _bodies[section]?.SetText(text);
-        return true;
-    }
-
-    private int Stack(int section, int width, int y)
-    {
-        if (_headings[section] is { } heading)
+        var y = top;
+        for (var s = 0; s < Sections; s++)
         {
-            heading.ResizeTo(width, LineHeight);
-            heading.MoveTo(Pad, y);
-        }
-
-        y += LineHeight;
-        if (_bodies[section] is { } body)
-        {
-            var height = Measure(body, width - 4);
-            body.MoveTo(Pad + 4, y);
-            y += height;
-        }
-
-        return y + SectionGap;
-    }
-
-    private void FitStory(IReadOnlyList<string> lines, int width, int y, int bottom, bool force)
-    {
-        var heading = _headings[Sections - 1];
-        var body = _bodies[Sections - 1];
-        if (heading is null || body is null)
-        {
-            return;
-        }
-
-        heading.ResizeTo(width, LineHeight);
-        heading.MoveTo(Pad, y);
-        y += LineHeight;
-        var room = bottom - y;
-        var visible = room > LineHeight;
-        heading.SetVisible(visible);
-        body.SetVisible(visible);
-        if (!visible)
-        {
-            StoryShown = 0;
-            return;
-        }
-
-        // Newest first; drop the oldest until the text fits the room.
-        var count = lines.Count;
-        while (count > 0)
-        {
-            var text = string.Join("\n", lines.Take(count));
-            if (force || !string.Equals(_texts[Sections - 1], text, StringComparison.Ordinal))
+            var kept = fit.Kept[s];
+            _kept[s] = kept;
+            var shown = kept > 0 || AutopilotHudFit.AlwaysShown(s);
+            var heading = _headings[s];
+            var body = _bodies[s];
+            if (heading is not null && heading.Visible != shown)
             {
-                _texts[Sections - 1] = text;
-                body.SetText(text);
+                heading.SetVisible(shown);
             }
 
-            if (Measure(body, width - 4) <= room || count == 1)
+            if (body is not null && body.Visible != shown)
+            {
+                body.SetVisible(shown);
+            }
+
+            if (!shown)
+            {
+                _bodyHeights[s] = 0;
+                continue;
+            }
+
+            heading?.ResizeTo(width, LineHeight);
+            heading?.MoveTo(Pad, y);
+            y += LineHeight;
+
+            var height = 0;
+            for (var l = 0; l < kept; l++)
+            {
+                height += heights[s][l];
+            }
+
+            _bodyHeights[s] = height;
+            var text = string.Join("\n", view.Lines(s).Take(kept));
+            if (!string.Equals(_texts[s], text, StringComparison.Ordinal))
+            {
+                _texts[s] = text;
+                body?.SetText(text);
+            }
+
+            body?.ResizeTo(bodyWidth, Math.Max(height, 1));
+            body?.MoveTo(Pad + 4, y);
+            y += height + SectionGap;
+        }
+    }
+
+    /// <summary>
+    /// The wrapped height of each of <paramref name="lines"/> at <paramref name="width"/>, from the cache or laid out on the section's body. The lines past <paramref name="room"/> are not measured: none of them can
+    /// show.
+    /// </summary>
+    private int[] LineHeights(int section, IReadOnlyList<string> lines, int width, int room)
+    {
+        var heights = new List<int>(lines.Count);
+        var total = 0;
+        foreach (var line in lines)
+        {
+            if (total > room)
             {
                 break;
             }
 
-            count--;
+            if (!_measured.TryGetValue((line, width), out var height))
+            {
+                if (_measured.Count >= MeasuredCap)
+                {
+                    _measured.Clear();
+                }
+
+                height = _bodies[section] is { } body ? Measure(body, line, width) : LineHeight;
+                _texts[section] = null; // the body holds the measured line now: its own text is set again
+                _measured[(line, width)] = height;
+            }
+
+            heights.Add(height);
+            total += height;
         }
 
-        body.ResizeTo(width - 4, room);
-        body.MoveTo(Pad + 4, y);
-        StoryShown = count;
+        return [.. heights];
     }
 
-    /// <summary>Lays <paramref name="body"/>'s text out at <paramref name="width"/>, sizes the element to it and returns its height.</summary>
-    private int Measure(UiTextElement body, int width)
+    /// <summary>Lays <paramref name="text"/> out on <paramref name="body"/> at <paramref name="width"/> and returns its height, at least a line's.</summary>
+    private int Measure(UiTextElement body, string text, int width)
     {
+        body.SetText(text);
         body.ResizeTo(width, Math.Max(body.Box.Height, 1));
         body.RecalculateGlyphList();
         var height = 0;
@@ -383,9 +401,7 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
             height += line.Height;
         }
 
-        height = Math.Max(height, LineHeight);
-        body.ResizeTo(width, height);
-        return height;
+        return Math.Max(height, LineHeight);
     }
 }
 

@@ -264,6 +264,20 @@ public static class WakeReach
         return new WakeReachPlan(arcs[^1], groups, bypassed, idle, onHer);
     }
 
+    /// <summary>
+    /// The group <paramref name="waker"/> brings when it wakes, composed as <see cref="Plan"/> composes one: it first, then the creatures its call wakes (<see cref="Calls"/>). Made by hand for a creature awake already: no entry
+    /// along a route, no spot and no openers.
+    /// </summary>
+    /// <param name="creatures">The creatures the client holds.</param>
+    /// <param name="waker">Its index in <paramref name="creatures"/>.</param>
+    /// <param name="herRadius">Her body's radius in metres.</param>
+    public static WakeGroup Called(IReadOnlyList<WakeCreature> creatures, int waker, float herRadius = NavCreatures.PlayerRadiusMetres)
+    {
+        ArgumentNullException.ThrowIfNull(creatures);
+        var w = creatures[waker];
+        return new WakeGroup(0, w, w.Disc(herRadius), 0f, w.Centre, Calls(creatures, waker, []), null);
+    }
+
     /// <summary>True when <paramref name="other"/> answers <paramref name="waker"/>'s alert by kind: of its CreatureType, or of its FriendType (<c>AlertFriendly</c>, Monster_Awareness.cs:463-464).</summary>
     /// <param name="waker">The creature that woke.</param>
     /// <param name="other">The creature it may call.</param>

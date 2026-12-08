@@ -568,7 +568,7 @@ public sealed partial class FightScenario
 
     /// <summary>
     /// ACE's line of a landed Harm Other, "With &lt;spell&gt; you drain N points of health from &lt;name&gt;." (<see cref="FightTally.HarmDealt"/>): N comes off the creature's modelled health. The cast in flight names its
-    /// own target; a line of any other cast names the nearest living creature of that name, as the bolts' damage lines do.
+    /// own target; a line of any other cast names the nearest living creature of that name.
     /// </summary>
     private void NoteHarmLine(long amount, ReadOnlySpan<char> spell, ReadOnlySpan<char> victim)
     {

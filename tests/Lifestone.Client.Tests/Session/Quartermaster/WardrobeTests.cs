@@ -615,4 +615,148 @@ public sealed class WardrobeTests
 
         Assert.StartsWith("the best caster for the cold line the fight uses", sale.CasterNeed(cold), StringComparison.Ordinal); // 0.9, as before the slice
     }
+
+    private sealed class Lines(List<string> lines) : Lifestone.Client.Diagnostics.ILogSink
+    {
+        public bool IsEnabled(Lifestone.Client.Diagnostics.LogSeverity severity) => true;
+
+        public void Write(Lifestone.Client.Diagnostics.LogSeverity severity, string category, string message, ReadOnlySpan<Lifestone.Client.Diagnostics.LogField> fields) => lines.Add(message);
+    }
+
+    /// <summary>The rating's tables with no dats: no spell, attack time or pace is read, so a sheet built on them holds no bolt; enough for the score's terms to be made and asked.</summary>
+    private static Lifestone.Client.Session.Rating.RatingTables BareTables() =>
+        new(new Lifestone.Client.Session.Rating.HerTables(_ => null), Lifestone.Client.Session.Vitals.CreatureAttackTimes.For(null), Lifestone.Client.Session.Vitals.CreaturePaces.For(null), _ => null, "the test's");
+
+    /// <summary>The Q10c state: a cap of armour level 100 with Major Focus worn, a helm of 1000 with Major Focus in her pack; the outfit score in report.</summary>
+    private static (VendorRig Rig, GearCandidate Helm, IReadOnlyList<WornPiece> Worn, List<string> Log) ReportState()
+    {
+        var rig = Session(MageTemplate.ClimberName);
+        Piece(rig, "Focus Cap", 0x2, 0x1, 0x4000, 0x1, new() { [28] = 100 }, null, [MajorFocus]);
+        var helm = Piece(rig, "Focus Helm", 0x2, 0x1, 0x4000, 0, new() { [28] = 1000 }, null, [MajorFocus]);
+        var log = new List<string>();
+        OutfitScoreDesk.For(rig.State).Arm(GearJudgeMode.Report, new Lines(log), () => 0);
+        return (rig, Held(rig, helm), SelfEquipJudge.Worn(rig.State), log);
+    }
+
+    [Fact]
+    public void A_visit_whose_reference_pack_is_not_ready_writes_the_reason_and_acts_by_the_judges_of_before()
+    {
+        var (rig, helm, worn, log) = ReportState();
+        var ground = NoBlock();
+        var desk = OutfitScoreDesk.For(rig.State);
+        desk.Use(BareTables(), (_, _, _, _) => { }); // the pack's work begun and not done
+        Assert.False(desk.Settle(ground));
+
+        var judge = Wardrobe.For(rig.State).JudgeWithTerms(ground, SpellsWithFocus(), out _);
+        Assert.Null(judge.Outfit);
+        var pick = judge.Judge(helm, worn, new Skills());
+        Assert.True(pick.Kind == SelfEquipKind.Replace, pick.Why); // the verdict of before (the Q10c state)
+        Assert.Contains($"outfit score (report): not judged: the reference pack of {ground.Key} is being worked out; the wear judges of before decide", pick.Why, StringComparison.Ordinal);
+        Assert.DoesNotContain("would", pick.Why[pick.Why.IndexOf("outfit score", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains(log, l => l.Contains($"the reference pack of {ground.Key} is worked out on its map's thread", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_pack_worked_out_ahead_is_used_at_the_visit()
+    {
+        var (rig, helm, worn, _) = ReportState();
+        var ground = NoBlock();
+        var desk = OutfitScoreDesk.For(rig.State);
+        var asked = 0;
+        var tusker = Lifestone.Client.Session.Creatures.Bestiary.Find(11540)!;
+        desk.Use(BareTables(), (g, _, _, done) => { asked++; done(new OutfitPack(g.Key, [(tusker, 1)], "the test's")); });
+
+        // ahead of the visit (the autopilot asks it every frame): the work is done once, and the visit's wait has nothing left to wait for
+        Assert.True(desk.Settle(ground));
+        Assert.True(desk.Settle(ground));
+        Assert.Equal(1, asked);
+
+        var judge = Wardrobe.For(rig.State).JudgeWithTerms(ground, SpellsWithFocus(), out _);
+        Assert.NotNull(judge.Outfit);
+        Assert.Null(judge.OutfitAbsent);
+        var pick = judge.Judge(helm, worn, new Skills());
+        Assert.True(pick.Kind == SelfEquipKind.Replace, pick.Why); // report: the verdict of before is acted on
+        Assert.Contains("outfit score (report): would ", pick.Why, StringComparison.Ordinal);
+        Assert.DoesNotContain("not judged", pick.Why, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_outdoor_ground_waits_for_every_dungeon_ahead_and_ranks_by_them_all()
+    {
+        var (rig, _, _, log) = ReportState();
+        var outdoor = GroundCatalog.TryGet("holtburg-outskirts")!;
+        var retreat = GroundCatalog.TryGet("tusker-retreat")!;
+        var lodge = GroundCatalog.TryGet("tusker-lodge")!;
+        var desk = OutfitScoreDesk.For(rig.State);
+        desk.Arm(GearJudgeMode.On, new Lines(log), () => 0, outdoor: GearJudgeMode.On);
+        desk.NextGrounds = _ => [retreat, outdoor, lodge]; // an outdoor ground ahead is not a ground to rank by
+        var asked = new Dictionary<string, Action<OutfitPack?>>();
+        desk.Use(BareTables(), (g, _, _, done) => asked[g.Key] = done);
+        Assert.True(desk.AllAroundFor(outdoor));
+        Assert.Equal([retreat.Key, lodge.Key], desk.AroundOf(outdoor).Select(g => g.Key));
+
+        Assert.False(desk.Settle(outdoor));
+        Assert.Equal([lodge.Key, retreat.Key], asked.Keys.Order(StringComparer.Ordinal)); // both begun at once; the outdoor ground has no pack to work out
+        Assert.Null(desk.Terms(outdoor, out var absent));
+        Assert.Contains("the all-around outfit of holtburg-outskirts waits for", absent, StringComparison.Ordinal);
+
+        var tusker = Lifestone.Client.Session.Creatures.Bestiary.Find(11540)!;
+        asked[retreat.Key](new OutfitPack(retreat.Key, [(tusker, 1)], "the test's"));
+        Assert.False(desk.Settle(outdoor));
+        asked[lodge.Key](new OutfitPack(lodge.Key, [(tusker, 2)], "the test's"));
+        Assert.True(desk.Settle(outdoor));
+
+        var terms = desk.Terms(outdoor, out absent)!;
+        Assert.Null(absent);
+        Assert.Equal((GearJudgeMode.On, "all-around (tusker-retreat, tusker-lodge)"), (terms.Mode, terms.Ground));
+        var her = terms.SheetOf(SelfEquipJudge.Worn(rig.State), null);
+        var all = terms.Fast(her);
+        var each = new[] { desk.Terms(retreat)!.Fast(her), desk.Terms(lodge)!.Fast(her) };
+        Assert.Equal(each.All(v => v.Survives), all.Survives);
+        Assert.Equal(each.Max(v => v.Death), all.Death);
+        Assert.Contains("all-around over 2 ground(s)", all.Why, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_all_around_outfit_reports_below_its_option_and_is_off_without_it()
+    {
+        var (rig, _, _, log) = ReportState();
+        var outdoor = GroundCatalog.TryGet("holtburg-outskirts")!;
+        var retreat = GroundCatalog.TryGet("tusker-retreat")!;
+        var desk = OutfitScoreDesk.For(rig.State);
+        var tusker = Lifestone.Client.Session.Creatures.Bestiary.Find(11540)!;
+        desk.Use(BareTables(), (g, _, _, done) => done(new OutfitPack(g.Key, [(tusker, 1)], "the test's")));
+        desk.NextGrounds = _ => [retreat];
+
+        desk.Arm(GearJudgeMode.On, new Lines(log), () => 0);
+        Assert.False(desk.AllAroundFor(outdoor)); // off by default: the judges of before
+        Assert.False(desk.AllAroundFor(retreat));
+
+        desk.Arm(GearJudgeMode.On, new Lines(log), () => 0, outdoor: GearJudgeMode.Report);
+        Assert.True(desk.Settle(outdoor));
+        Assert.Equal(GearJudgeMode.Report, desk.Terms(outdoor)!.Mode);
+
+        desk.NextGrounds = _ => [];
+        Assert.Null(desk.Terms(outdoor, out var absent));
+        Assert.Contains(OutfitScoreDesk.NoDungeonAheadTodo, absent, StringComparison.Ordinal);
+        Assert.Contains(log, l => l.Contains(OutfitScoreDesk.NoDungeonAheadTodo, StringComparison.Ordinal));
+        Assert.True(desk.Settle(outdoor)); // nothing to wait for
+
+        desk.Arm(GearJudgeMode.Off, new Lines(log), () => 0, outdoor: GearJudgeMode.On);
+        Assert.False(desk.AllAroundFor(outdoor));
+        Assert.Contains(log, l => l.StartsWith("TODO(outfit-outdoor-needs-score)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_outdoor_ground_is_ranked_by_the_dungeons_of_its_rung_and_the_two_after()
+    {
+        var ladder = LadderLoader.WarMage;
+        var outskirts = GroundCatalog.TryGet("holtburg-outskirts")!; // the alternate of the rung for levels 5 to 9
+        Assert.Equal(["holtburg-redoubt", "tusker-retreat", "tusker-lodge"], AutopilotScenario.AroundGroundsOf(ladder, null, outskirts).Select(g => g.Key));
+
+        var belt = GroundCatalog.TryGet("low-b-belt")!; // on no rung: from her rung now; the last rung has none after it
+        var armory = ladder.Rungs.Single(r => r.GroundKey == "tusker-armory");
+        Assert.Equal(["tusker-armory"], AutopilotScenario.AroundGroundsOf(ladder, armory, belt).Select(g => g.Key));
+        Assert.Empty(AutopilotScenario.AroundGroundsOf(ladder, null, belt));
+    }
 }

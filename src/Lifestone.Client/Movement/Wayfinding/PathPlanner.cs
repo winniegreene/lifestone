@@ -211,6 +211,7 @@ public sealed class PathPlanner
         EnsureCapacity();
         var startG = from.Global;
         SnapshotScars(scars, startG);
+        AddCreatureWalls(goal, startG);
         StampCreatures(goal);
 
         if (!_map.TryNode(startG, out int start))
@@ -451,6 +452,43 @@ public sealed class PathPlanner
         {
             var s = _scars[k];
             _scarStart[k] = Vector2.DistanceSquared(startG, s.Centre) <= s.Radius * s.Radius;
+        }
+    }
+
+    /// <summary>
+    /// The creature layer's walls (<see cref="NavCreature.Wall"/>, the goal's own creature left out) join this plan's scars: never entered, and left outward by a start inside one, as a body's disc (<see cref="ScarBlocks"/>).
+    /// Allocates nothing once the buffers have grown.
+    /// </summary>
+    private void AddCreatureWalls(NavGoal goal, Vector2 startG)
+    {
+        if (Creatures is not { Count: > 0 } layer)
+        {
+            return;
+        }
+
+        uint ignore = goal.Guid ?? 0;
+        var all = layer.All;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var c = all[i];
+            if (c.Wall <= 0f || (ignore != 0 && c.Guid == ignore))
+            {
+                continue;
+            }
+
+            if (_scarCount == _scars.Length)
+            {
+                Array.Resize(ref _scars, Math.Max(8, _scars.Length * 2));
+            }
+
+            if (_scarStart.Length < _scars.Length)
+            {
+                Array.Resize(ref _scarStart, _scars.Length);
+            }
+
+            _scars[_scarCount] = new NavScar(c.Centre, c.Wall, TimeSpan.MaxValue);
+            _scarStart[_scarCount] = Vector2.DistanceSquared(startG, c.Centre) <= c.Wall * c.Wall;
+            _scarCount++;
         }
     }
 
@@ -896,30 +934,7 @@ public sealed class PathPlanner
         return routes.ComponentAtCell(landblock, ((y / NavMap.LandCellNodes) * NavMap.LandCellsPerSide) + (x / NavMap.LandCellNodes));
     }
 
-    /// <summary>The world component of a goal, from the land cell it stands in, or one beside that when its own holds no ground (a goal on a building's footprint).</summary>
-    private int GoalComponent(NavPoint point)
-    {
-        var routes = WorldRoutes!.Routes;
-        var p = point.Normalized();
-        int cx = Math.Clamp((int)(p.Local.X / NavMap.LandCellNodes), 0, NavMap.LandCellsPerSide - 1);
-        int cy = Math.Clamp((int)(p.Local.Y / NavMap.LandCellNodes), 0, NavMap.LandCellsPerSide - 1);
-        for (int r = 0; r <= 1; r++)
-        {
-            for (int y = Math.Max(cy - r, 0); y <= Math.Min(cy + r, NavMap.LandCellsPerSide - 1); y++)
-            {
-                for (int x = Math.Max(cx - r, 0); x <= Math.Min(cx + r, NavMap.LandCellsPerSide - 1); x++)
-                {
-                    int component = routes.ComponentAtCell(p.LandblockId, (y * NavMap.LandCellsPerSide) + x);
-                    if (component >= 0)
-                    {
-                        return component;
-                    }
-                }
-            }
-        }
-
-        return -1;
-    }
+    private int GoalComponent(NavPoint point) => WorldRoutes!.Routes.ComponentNear(point);
 
     /// <summary>
     /// The horizon goal: of the open nodes on the attached area's outer edge whose region the start reaches on the coarse

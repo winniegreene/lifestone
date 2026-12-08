@@ -35,6 +35,14 @@ public sealed record BuffReachResult(IReadOnlyList<BuffReachStep> Steps, int Foc
         MagicSchool.ItemEnchantment => Item,
         _ => 0,
     };
+
+    /// <summary>The level reached of a bootstrap line (<see cref="BuffReach.Bootstrap"/>), or null for any other line.</summary>
+    /// <param name="line">The line's name.</param>
+    public int? LevelOf(string line) =>
+        string.Equals(line, BuffReach.Bootstrap[0], StringComparison.Ordinal) ? Focus
+        : string.Equals(line, BuffReach.Bootstrap[1], StringComparison.Ordinal) ? Willpower
+        : string.Equals(line, BuffReach.Bootstrap[2], StringComparison.Ordinal) ? CreatureMastery
+        : null;
 }
 
 /// <summary>One step of the experience push (<see cref="BuffReach.Push"/>): the skill, the ranks the plan asks and the numbers in words.</summary>

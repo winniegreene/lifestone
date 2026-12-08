@@ -47,6 +47,13 @@ public sealed class RatedGroundMaps(DatSet dats, IRatingStore? store, TimeProvid
 
     public const string OutdoorTodo = "TODO(rating-outdoor-ground): the ground rating reads a dungeon's map, and an outdoor ground has none";
 
+    /// <summary>True for a ground with no dungeon map to rate: an outdoor ground, or one whose arrival is not in a room.</summary>
+    public static bool Unmapped(HuntingGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        return ground.Outdoor is not null || !DungeonSplit.IsRoom(ground.Arrival.Cell);
+    }
+
     public const string NoSlotsTodo = "TODO(rating-map-no-slots): the profile lists no generator slot, so the map would hold no creature";
 
     private readonly object _gate = new();
@@ -96,7 +103,7 @@ public sealed class RatedGroundMaps(DatSet dats, IRatingStore? store, TimeProvid
 
     private GroundMapRead Make(HuntingGround ground)
     {
-        if (ground.Outdoor is not null || !DungeonSplit.IsRoom(ground.Arrival.Cell))
+        if (Unmapped(ground))
         {
             return new GroundMapRead(null, $"{ground.Key}: no map: {OutdoorTodo}", false, 0);
         }

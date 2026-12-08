@@ -42,6 +42,13 @@ public static class MotionCommands
     public const uint Dead = 0x40000011;
     public const uint Falling = 0x40000015;
 
+    // Pick-up reaches, by the height of what she reaches toward (ACE Player.GetPickupMotion, Player_Inventory.cs:661-697).
+    public const uint Pickup = 0x40000018;
+    public const uint Pickup5 = 0x40000136;
+    public const uint Pickup10 = 0x40000137;
+    public const uint Pickup15 = 0x40000138;
+    public const uint Pickup20 = 0x40000139;
+
     // Spell cast gestures (substates; the talisman's SpellComponentBase.Gesture).
     public const uint MagicBlast = 0x4000002B;
     public const uint MagicSelfHead = 0x4000002C;

@@ -283,6 +283,11 @@ public sealed partial class AutopilotScenario
 
         _order = order;
         _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: check before: asked in the {StateName(_state)} state; it waits for the next safe point (the known state, or a lull with no hostile in reach)");
+        if (order.Errand is { } errand && _session is { } session)
+        {
+            HoldForSale(errand.Key, errand, session.State, () => ReferenceEquals(_order, order) && order.State == ScenarioOrderState.Waiting); // a sale that runs before its safe point never takes what it names
+        }
+
         return null;
     }
 

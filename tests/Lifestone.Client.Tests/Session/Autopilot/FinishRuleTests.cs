@@ -59,6 +59,14 @@ public sealed class FinishRuleTests
         return new(quests, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(wand).Cell >> 16, TravelRoutes.Default) is not null);
     }
 
+    /// <summary>The wand as the scenario reads it under a settings file whose <c>[Quests]</c> gives it <paramref name="word"/>, the errand's band that of its quest file (from 60 before 126).</summary>
+    private static FinishWand WandByFile(string word, int level, bool quests = true, Quest? quest = null)
+    {
+        var settings = AutopilotSettingsFile.Parse($"[Quests]\n{FinishRule.WandKey} = {word}\n", null, AutopilotSettingsFile.QuestKeys()).Settings;
+        var picks = AutopilotQuestPicks.OfFile(AutopilotGroundRules.Of("Autopilot-Test.ini", settings), level);
+        return WandRead(level, quest ?? Wand(60, 126)) with { QuestsRunIt = quests && picks.Allows(FinishRule.WandKey), WaitsForLevel = quests ? picks.WaitsForLevel(FinishRule.WandKey) : null };
+    }
+
     private static VillaInput VillaRead(HouseOwnership status = HouseOwnership.None, int writs = 4, int stones = 0, bool half = false, int picks = 1, long money = 2_500_000, IReadOnlyList<StoneCave>? caves = null, params VillaStep[] aside) =>
         new(Now, VillaFacts.ClimberAccountOpensVillas, VillaFacts.Block1401, status, true, 0, 0, [], VillaFacts.RentWrits, 80, new PriceHeld(money, 0, writs, picks), money, stones, half,
             new QuestTimers("finish-rule-test"), caves ?? WritFacts.Caves, 0, 5, true, aside.ToDictionary(s => s, _ => AsideText), new HashSet<VillaStep>());
@@ -154,6 +162,37 @@ public sealed class FinishRuleTests
         }
     }
 
+    /// <summary>
+    /// The settings file's level for the wand is a wait inside the run, not a switch: Qwinnie's run read it off at level 51 with <c>atlan-wand = 65</c> and stop 126 (one-window.log, 2026-12-07T22:43:08.724Z,
+    /// <c>wand: off (quests-off)</c>). A stop level or a band that ends under the file's level puts it out of reach; the quests switched off, or the file's <c>off</c>, still switch it off.
+    /// </summary>
+    [Fact]
+    public void The_wand_under_the_settings_files_level_waits_for_it_inside_the_run()
+    {
+        (string Row, string Word, int Level, int Stop, bool Quests, Quest? Quest, FinishEnd End, string Token, int? Waits, string? WhyHas)[] table =
+        [
+            ("level 51, the file's wand at 65, stop 126", "65", 51, 126, true, null, FinishEnd.Open, "waits-for-level", 65, "runs atlan-wand from level 65 and she is level 51"),
+            ("level 65 with the file's wand at 65: it runs", "65", 65, 126, true, null, FinishEnd.Open, "due", null, "level 65 is in the ladder band"),
+            ("stop 60 under the file's 65", "65", 51, 60, true, null, FinishEnd.OutOfReach, "below-file-level", null, "the run stops at level 60, under level 65"),
+            ("the errand's band ends at the file's 65", "65", 51, 126, true, Wand(60, 65), FinishEnd.OutOfReach, "band-passes-first", null, "from level 65"),
+            ("the ladder's quests off", "65", 51, 126, false, null, FinishEnd.Off, "quests-off", null, null),
+            ("the file's wand off", "off", 51, 126, true, null, FinishEnd.Off, "quests-off", null, null),
+        ];
+
+        foreach (var (row, word, level, stop, quests, quest, end, token, waits, whyHas) in table)
+        {
+            var got = Goal(FinishGoals.Wand, FinishGoals.Wand, WandByFile(word, level, quests, quest), level: level, stop: stop);
+            Assert.True(got.End == end && got.Token == token && got.WaitsForLevel == waits, $"{row}: {got.Clause} (waits for {got.WaitsForLevel})");
+            Assert.True(whyHas is null || got.Why.Contains(whyHas, StringComparison.Ordinal), $"{row}: the reason lacks '{whyHas}': {got.Why}");
+        }
+
+        var start = FinishRule.Decide(new FinishInput(FinishGoals.Wand | FinishGoals.Villa, true, 51, 126, WandByFile("65", 51), Villa(VillaRead()), []));
+        Assert.Empty(start.Unreachable); // the start's WARN names nothing
+        var said = AutopilotPlain.FinishWaits(start);
+        Assert.Equal("Later in this climb: the Atlan wand waits for level 65.", said);
+        Assert.True(AutopilotPlain.Jargon(said) is null, $"jargon '{AutopilotPlain.Jargon(said)}' in: {said}");
+    }
+
     [Fact]
     public void The_verdict_holds_while_a_goal_is_open_and_a_stopped_run_ends_an_open_goal_undone()
     {
@@ -235,6 +274,10 @@ public sealed class FinishRuleTests
         }
 
         Assert.Equal(12, sentences.Count(s => s.StartsWith("Nothing left", StringComparison.Ordinal)) - 1); // every end of each goal, and the first end sentence beside them
+        Assert.Equal("Skipped a stone for the villa's writs: the Blackmire Temple portal in the Facility Hub needs a quest she has not done. Trying again in 45 minutes.", AutopilotPlain.PortalNeedsQuest("a stone for the villa's writs", "Facility Hub: Blackmire Temple", 45));
+        Assert.Equal("Skipped the Atlan wand: the Mayoi Portal in the Town Network needs a quest she has not done. Trying again in 1 minute.", AutopilotPlain.PortalNeedsQuest("the Atlan wand", "Town Network: Mayoi Portal", 1));
+        Assert.Equal("Skipped the Atlan wand: Holtburg's Portal to Town Network needs a quest she has not done. Trying again in 45 minutes.", AutopilotPlain.PortalNeedsQuest("the Atlan wand", "Holtburg's Portal to Town Network", 45));
+        sentences.AddRange(TravelRoutes.Default.Edges.Where(e => e.QuestRestriction is not null).Select(e => AutopilotPlain.PortalNeedsQuest("a stone for the villa's writs", e.Name, 45))); // every portal of the travel file that asks a quest
         foreach (var text in sentences)
         {
             Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");

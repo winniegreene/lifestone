@@ -119,6 +119,10 @@ public sealed class QuestStationTests
         Assert.Contains(rig.Lines("quest_step: n=3 kind=go"), l => l.Contains(" ok=no ", StringComparison.Ordinal));
         Assert.Single(rig.Lines("done: check after the failure"), l => l.Contains("recorded by done-reply", StringComparison.Ordinal) && l.Contains("timers saved", StringComparison.Ordinal) && l.Contains("m6-quest-done-before-fail", StringComparison.Ordinal));
         Assert.Contains("test-tusk", store.Json ?? string.Empty, StringComparison.Ordinal);
+        Assert.True(((QuestRun)run).QuestDone); // the one done the autopilot reads (QuestEnded): the completion is recorded, the station still failed
+        var verdict = Assert.Single(rig.Lines("quest: key="));
+        Assert.Contains(" done=yes ", verdict, StringComparison.Ordinal);
+        Assert.Contains(" timer=saved ok=no ", verdict, StringComparison.Ordinal);
     }
 
     [Fact]

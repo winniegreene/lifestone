@@ -48,7 +48,7 @@ public interface IBotFiles
 /// is placed); nearer than that but past <see cref="PostMetres"/>, it walks back (the journey's runner: ACE's walk to a receiver moves it too, and the runner follows it).</item>
 /// <item><b>Tells.</b> Each tell is read as the stand-in's hook (<see cref="BotTells"/>). A profile's word needs the teller's level (the fee, D138): the bot appraises the teller (ACE answers any guid, at any distance) and reads
 /// its level from the appraisal, never a guess; an appraisal without a level is told <see cref="NoLevel"/>, and nothing is cast.</item>
-/// <item><b>Gives.</b> An item that arrives in its pack is matched to ACE's give line by its name (<see cref="BotEars.SameItem"/>), and the giver found by name beside the bot. A Platinum Scarab is a credit and goes to its side pack;
+/// <item><b>Gives.</b> An item that arrives in its pack is matched to ACE's give line by its name (<see cref="BotEars.SameItem"/>), and the giver found by name beside the bot. A Platinum Scarab is a credit, filed with its own materials;
 /// anything else is a deposit (<see cref="BotBankClerk.Deposit"/>), banked in the main pack or handed straight back. An item with no give line in <see cref="GiveLineSeconds"/> is logged loudly and left.</item>
 /// <item><b>A round</b> casts each line on the teller with the client's targeted cast, in the magic mode with its caster in hand. Before each cast the dance's step is the stand-in's rule (<see cref="BuffBotSelf.Next"/>) over its
 /// live vitals, the spell table's costs (base mana: Mana Conversion only saves) and its skills; a line landed only when ACE's "You cast" line names it on the teller; a fizzle is cast again up to
@@ -56,8 +56,8 @@ public interface IBotFiles
 /// <see cref="BuffBotWire.Renew"/>); between rounds it renews them ahead of their lapse, one at a time.</item>
 /// <item><b>The bank's gives</b> (<see cref="BotBankClerk"/>) go one at a time, never during a cast: told, given, checked (the item left the pack), then the walk back.</item>
 /// <item><b>The taper trip</b> is <c>TODO(m6-real-bot-trip-counter)</c>: its trade goes through the quartermaster's vendor counter, the one owner of a vendor send (its count rule is built: <see cref="TapersToBuy"/>). Until then the
-/// desk's leave is answered as a failed trip by name, it is not tried again for <see cref="BuffBotWire.RetryTripSeconds"/>, and the rounds go on while the tapers last. Its own materials found in the main pack go to its side pack,
-/// one checked move at a time.</item>
+/// desk's leave is answered as a failed trip by name, it is not tried again for <see cref="BuffBotWire.RetryTripSeconds"/>, and the rounds go on while the tapers last.</item>
+/// <item><b>Its own materials</b> found in the main pack (a fee, a supply of tapers, its purse) are filed into its side packs by the kit's pack rule, one checked step at a time while it is free (<see cref="FileStep"/>).</item>
 /// </list>
 /// </remarks>
 public sealed class BotBrainScenario : IScenario
@@ -351,7 +351,7 @@ public sealed class BotBrainScenario : IScenario
             return ScenarioStatus.Running;
         }
 
-        if (Tidy(session))
+        if (FileStep(session, now))
         {
             return ScenarioStatus.Running;
         }
@@ -861,7 +861,7 @@ public sealed class BotBrainScenario : IScenario
             var caller = new BuffBotCaller(giver, line.Name, 0);
             if (item.Weenie.WeenieClassId == BuffBotWire.TaperWcid)
             {
-                // The owner (2026-11-22): tapers a payer hands it are its supply, not a deposit; they go to its side pack with its other materials (Tidy).
+                // The owner (2026-11-22): tapers a payer hands it are its supply, not a deposit; FileStep files them with its other materials.
                 Sync(session);
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"supply: {line.Name} gave {stack} {BuffBotWire.TaperName} (0x{guid:X8}); it holds {_desk.Ledger.Tapers}"));
                 Tell(session, giver, BuffBotWire.TapersThanks(stack, _desk.Ledger.Tapers));
@@ -873,11 +873,6 @@ public sealed class BotBrainScenario : IScenario
                 for (var i = 0; i < stack; i++)
                 {
                     Do(session, _desk.Hear(caller, new BuffBotHook(BuffBotHookKind.Give), now), now);
-                }
-
-                if (SidePack(state) is { } pack)
-                {
-                    session.Actions.MoveToPack(guid, pack, 0, ActionSource.Host);
                 }
 
                 continue;
@@ -1094,37 +1089,107 @@ public sealed class BotBrainScenario : IScenario
         return lo > 0 ? (lo, stock.PriceToBuy(taper, (uint)lo)) : (0, 0);
     }
 
-    /// <summary>Its own materials (tapers, scarabs, its purse) that sit in the main pack, the bank's, moved one at a time to its side pack, each move checked by its outcome before the next: true while one is in hand.</summary>
-    private bool Tidy(IGameSessionView session)
+    /// <summary>The seconds before a refused filing is read again and sent once more, and between two reads while no side pack has room.</summary>
+    public const double FileRetrySeconds = 5.0;
+
+    /// <summary>The sends one item's filing may take: the step, then its one retry.</summary>
+    public const int MaxFileSends = 2;
+
+    private (BotKitStep Step, IReadOnlyList<BotHeld> Before, ActionHandle Handle)? _filing;
+    private readonly Dictionary<uint, int> _fileSends = [];
+    private readonly HashSet<uint> _fileLeft = [];
+    private double _fileReadAt = double.NegativeInfinity;
+    private string? _fileFault;
+    private Func<uint, bool>? _fileWaits;
+
+    /// <summary>
+    /// Its own materials (tapers, scarabs, its purse) that sit in the main pack, the bank's, filed into its side packs one step at a time by the kit's pack rule (<see cref="Filing"/>): the step sent, its outcome read, then the
+    /// read model checked (<see cref="Filed"/>). A step that fails is read again and sent once more after <see cref="FileRetrySeconds"/>; a second failure leaves that item in the main pack for the run, logged by name. True while
+    /// a step is in hand.
+    /// </summary>
+    private bool FileStep(IGameSessionView session, double now)
     {
         var state = session.State;
-        if (_tidy is { } moving)
+        var c = CultureInfo.InvariantCulture;
+        if (_filing is { } filing)
         {
-            if (moving.Outcome is not { } moved)
+            if (filing.Handle.Outcome is not { } outcome)
             {
                 return true;
             }
 
-            _tidy = null;
-            if (!moved.Succeeded)
+            _filing = null;
+            var item = filing.Step.Item;
+            var said = string.Create(c, $"{outcome.Kind} 0x{outcome.Code:X4} {outcome.Detail}").Trim();
+            if (outcome.Succeeded && Filed(filing.Step, filing.Before, BotKitScenario.Held(state)))
             {
-                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"the move to its side pack was {moved.Kind} 0x{moved.Code:X4} {moved.Detail}: it stays in the main pack for now"));
-                _tidyBlockedAt = state.Chat.Total;
+                _fileSends.Remove(item);
+                _log.Info(LogCategory, $"filed: {filing.Step.Label} ({said})");
                 return false;
             }
+
+            var why = outcome.Succeeded ? "the read model does not show it filed" : said;
+            if (_fileSends.GetValueOrDefault(item) < MaxFileSends)
+            {
+                _fileReadAt = now + FileRetrySeconds;
+                _log.Warn(LogCategory, string.Create(c, $"the filing '{filing.Step.Label}' failed: {why}; it is read again and filed once more in {FileRetrySeconds:0} s"));
+            }
+            else
+            {
+                _fileLeft.Add(item);
+                _log.Error(LogCategory, string.Create(c, $"the filing '{filing.Step.Label}' failed again: {why}; 0x{item:X8} is left in the main pack, the bank's, for this run"));
+            }
+
+            return false;
         }
 
-        if (SidePack(state) is not { } pack || _tidyBlockedAt == state.Chat.Total)
+        if (now < _fileReadAt || Filing(state, _bank.Items, _fileWaits ??= FileWaits) is not { } step)
         {
             return false;
         }
 
-        foreach (var e in state.Self.Inventory.Pack)
+        if (step.Kind == BotKitStepKind.Fault)
         {
-            if (state.Objects.TryGet(e.Guid, out var o) && o is not null && o.Weenie.WeenieClassId is BuffBotWire.TaperWcid or BuffBotWire.FeeWcid or BotKit.PyrealWcid && _bank.OfItem(e.Guid) is null && _arrivals.All(a => a.Guid != e.Guid))
+            _fileReadAt = now + FileRetrySeconds;
+            if (!string.Equals(_fileFault, step.Label, StringComparison.Ordinal))
             {
-                _log.Info(LogCategory, $"its own '{o.Name}' 0x{e.Guid:X8} sits in the main pack, the bank's: moved to its side pack 0x{pack:X8}");
-                _tidy = session.Actions.MoveToPack(e.Guid, pack, 0, ActionSource.Host);
+                _fileFault = step.Label;
+                _log.Warn(LogCategory, $"{step.Label}: it stays in the main pack, and nothing is sent, until a side pack has room");
+            }
+
+            return false;
+        }
+
+        _fileFault = null;
+        _fileSends[step.Item] = _fileSends.GetValueOrDefault(step.Item) + 1;
+        var handle = step.Kind == BotKitStepKind.Merge
+            ? session.Actions.MergeStack(step.Item, step.Container, checked((int)step.Amount), ActionSource.Host)
+            : session.Actions.MoveToPack(step.Item, step.Container, 0, ActionSource.Host);
+        _filing = (step, BotKitScenario.Held(state), handle);
+        _log.Info(LogCategory, "files: " + step.Label);
+        return true;
+    }
+
+    /// <summary>An item the filing leaves alone for now: one waiting for its give line or its appraisal, or one whose filing failed twice.</summary>
+    private bool FileWaits(uint guid)
+    {
+        if (_fileLeft.Contains(guid))
+        {
+            return true;
+        }
+
+        foreach (var a in _arrivals)
+        {
+            if (a.Guid == guid)
+            {
+                return true;
+            }
+        }
+
+        foreach (var d in _depositReads)
+        {
+            if (d.Act.Item == guid)
+            {
                 return true;
             }
         }
@@ -1132,8 +1197,83 @@ public sealed class BotBrainScenario : IScenario
         return false;
     }
 
-    private ActionHandle? _tidy;
-    private long _tidyBlockedAt = -1;
+    /// <summary>
+    /// The next filing step: the first of its own materials (tapers, scarabs, pyreals) in the main pack that is not banked and not waiting, placed by the kit's pack rule (<see cref="BotKitSteps.PackStep"/>, docs/session.md
+    /// section 172). An item with no room is passed over for the next; when none has room, the first one's fault; null when none waits.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="banked">The items the bank's notebook holds.</param>
+    /// <param name="waits">True for an item to leave alone for now.</param>
+    internal static BotKitStep? Filing(GameState state, IReadOnlyCollection<uint> banked, Func<uint, bool> waits)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(banked);
+        ArgumentNullException.ThrowIfNull(waits);
+        var any = false;
+        foreach (var e in state.Self.Inventory.Pack)
+        {
+            if (state.Objects.TryGet(e.Guid, out var o) && o is not null && ToFile(e.Guid, o.Weenie.WeenieClassId, banked, waits))
+            {
+                any = true;
+                break;
+            }
+        }
+
+        if (!any)
+        {
+            return null;
+        }
+
+        var held = BotKitScenario.Held(state);
+        var bot = new BotKitSnapshot(state.Self.Guid, 0, new Dictionary<(BotRaiseKind, uint), BotStat>(), new HashSet<uint>(), held, 0, banked as IReadOnlySet<uint> ?? banked.ToHashSet());
+        BotKitStep? fault = null;
+        foreach (var h in held)
+        {
+            if (h.Container != state.Self.Guid || h.SidePack || h.Wielded || !ToFile(h.Guid, h.Wcid, banked, waits))
+            {
+                continue;
+            }
+
+            var step = BotKitSteps.PackStep(bot, h, "its own material");
+            if (step.Kind != BotKitStepKind.Fault)
+            {
+                return step;
+            }
+
+            fault ??= step;
+        }
+
+        return fault;
+    }
+
+    /// <summary>
+    /// The check after a filing step, on what it held before and after: a move left the item in the side pack it was sent to; a merge left the stack it went onto larger by the amount, and its source gone (a whole stack) or
+    /// smaller by it.
+    /// </summary>
+    /// <param name="step">The step sent.</param>
+    /// <param name="before">What the bot held when it was sent.</param>
+    /// <param name="after">What it holds now.</param>
+    internal static bool Filed(BotKitStep step, IReadOnlyList<BotHeld> before, IReadOnlyList<BotHeld> after)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        static BotHeld Of(IReadOnlyList<BotHeld> list, uint guid) => list.FirstOrDefault(h => h.Guid == guid);
+        switch (step.Kind)
+        {
+            case BotKitStepKind.Pack:
+                return Of(after, step.Item).Container == step.Container;
+            case BotKitStepKind.Merge:
+                var (source, onto) = (Of(before, step.Item), Of(before, step.Container));
+                var (sourceNow, ontoNow) = (Of(after, step.Item), Of(after, step.Container));
+                var sourceDone = step.Amount >= source.Stack ? sourceNow.Guid == 0 : sourceNow.Stack == source.Stack - step.Amount;
+                return ontoNow.Guid != 0 && ontoNow.Stack == onto.Stack + step.Amount && sourceDone;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>One of its own materials, which live in its side packs and never in the bank (tapers, scarabs, its purse), not banked and not waiting.</summary>
+    private static bool ToFile(uint guid, uint wcid, IReadOnlyCollection<uint> banked, Func<uint, bool> waits) =>
+        wcid is BuffBotWire.TaperWcid or BuffBotWire.FeeWcid or BotKit.PyrealWcid && !banked.Contains(guid) && !waits(guid);
 
     // ------------------------------------------------------------------------------------------------ casting: a round, its own lines, the dance
 
@@ -1582,19 +1722,6 @@ public sealed class BotBrainScenario : IScenario
             ? items
             : state.Self.Qualities.TryGetInt(6, out var held) && held > 0 ? held : throw new InvalidDataException("TODO(m6-real-bot-capacity): the bot's ItemsCapacity (PropertyInt 6) is in neither its object nor its qualities");
         return (Math.Max(0, capacity - state.Self.Inventory.Pack.Count), capacity);
-    }
-
-    private static uint? SidePack(GameState state)
-    {
-        foreach (var e in state.Self.Inventory.SidePacks)
-        {
-            if (state.Objects.TryGet(e.Guid, out var o) && o!.Weenie.WeenieClassId == BotKit.PackWcid)
-            {
-                return e.Guid;
-            }
-        }
-
-        return null;
     }
 
     private static string Vitals(GameState state)

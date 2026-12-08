@@ -254,4 +254,38 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("way out: ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The m6r7 run's first death (cache/m6/sprint/run-fresh-m6r7/one-window.log, 15:01:29 UTC): the retreat at the 20% line ended the fight with mana 8 and no potion; the recall station's need mana did not hold, the recovery
+    /// settled 5 s and she died standing. Under the line and losing, with her mana under the recall's 50 and nothing to pay it with, the fight goes on and the line says why.
+    /// </summary>
+    [Fact]
+    public void A_retreat_whose_recall_her_mana_cannot_pay_fights_on_and_says_so_instead_of_ending_the_fight_to_stand()
+    {
+        var w = Climber(out var hurt, ground: AutopilotRig.Temple); // the Temple's way home is the recall (no walking route)
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        static bool Retreat(AutopilotTransition a) => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal);
+        var since = double.NaN;
+        w.Run(
+            autopilot,
+            a => arrows.Any(Retreat) || (!double.IsNaN(since) && w.Now - since > 20),
+            8000,
+            a =>
+            {
+                if (a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight { Kills: >= 2 })
+                {
+                    since = double.IsNaN(since) ? w.Now : since;
+                    hurt.Mana(5); // under the recall's 50; no Mana Potion in the pack
+                    hurt.Health(40); // under the Temple's derived 50% line (AutopilotRetreatTests)
+                    w.Trip.Vendor.R.Server((p, seq) => AceM3Writers.DefenderNotification(p, seq, Attacker, 4, 0.1, 6, 4, false, 0)); // losing: the incoming beats any heal
+                }
+            });
+
+        Assert.False(double.IsNaN(since), "the fight reached its second kill");
+        Assert.False(arrows.Any(Retreat), "no retreat ended the fight: " + string.Join(" | ", arrows.Select(a => a.Why)));
+        Assert.Contains(w.Lines, l => l.Contains("retreat: the way out cannot be made now: Lifestone Recall is not paid for (mana 5 under 50: the station's share)", StringComparison.Ordinal) && l.Contains("she fights on, doing what she can", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("precondition:mana", StringComparison.Ordinal));
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+    }
 }

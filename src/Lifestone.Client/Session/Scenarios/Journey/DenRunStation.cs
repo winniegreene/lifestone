@@ -264,7 +264,7 @@ public sealed class DenRunStation : IStation
                 }
                 finally
                 {
-                    var to = WalkTakenFrom ?? S.State.Self.Position;
+                    var to = WalkTakenFrom ?? RecalledFrom ?? S.State.Self.Position; // a run the portal or the retreat's recall took ends where she stood before the teleport
                     var metres = from is { } a && to is { } b && MetresBetween(a, b) is var m && !double.IsNaN(m) ? m : 0;
                     _ran += metres;
                     LegLine(++n, "run", label, from, S.State.Self.Position, metres, began, ok, taken ? " taken=touch" : string.Empty);
@@ -447,7 +447,7 @@ public sealed class DenRunStation : IStation
             finally
             {
                 var to = S.State.Self.Position;
-                var metres = from is { } a && to is { } b && MetresBetween(a, b) is var m && !double.IsNaN(m) ? m : 0;
+                var metres = from is { } a && (RecalledFrom ?? to) is { } b && MetresBetween(a, b) is var m && !double.IsNaN(m) ? m : 0;
                 var seconds = S.Clock.Now - began;
                 _ran += metres;
                 LegLine(n, "rehearse", portal.Key, from, to, metres, began, ok, string.Create(CultureInfo.InvariantCulture, $" mps={(seconds > 0 ? metres / seconds : 0):0.00}"));

@@ -87,6 +87,36 @@ public sealed class NavCreatureTests
         Assert.True(MinDistance(result.Route!, P(91, 96).Global) < 6f, "through the gap, past the creature");
     }
 
+    /// <summary>
+    /// --walk-losing-group=wall (docs/session.md section 200.6): a creature with a wall is gone round outside the wall's whole disc, not only priced; in the only gap a wall fails the plan where a priced disc would not
+    /// (<see cref="A_creature_in_the_only_gap_costs_the_route_but_never_fails_the_plan"/>); and the feed carries the board's wall, widened by its margin.
+    /// </summary>
+    [Fact]
+    public void A_walled_creature_is_gone_round_outside_its_wall_and_in_the_only_gap_no_plan_stands()
+    {
+        var open = new PathPlanner(Map(Flat())) { Creatures = new NavCreatures() };
+        var wall = new NavCreature(Drudge, P(95, 96).Global, 19.48f, Weight: WalkAwareness.AvoidWeight, Wall: 20f);
+        open.Creatures.Set([wall]);
+        var round = open.Plan(P(20, 96), NavGoal.ToPoint(P(170, 96)));
+        Assert.Equal(NavStatus.Found, round.Status);
+        Assert.True(MinDistance(round.Route!, wall.Centre) >= wall.Wall - 0.01f, $"the route keeps out of the wall: {MinDistance(round.Route!, wall.Centre):F2} m from the creature, the wall {wall.Wall:F2} m");
+
+        var gap = new PathPlanner(Map(Flat().Box(90, 0, 92, 90).Box(90, 102, 92, 191))) { Creatures = new NavCreatures() };
+        gap.Creatures.Set([new NavCreature(Drudge, P(91, 96).Global, 19.48f, Wall: 20f)]);
+        Assert.NotEqual(NavStatus.Found, gap.Plan(P(20, 96), NavGoal.ToPoint(P(170, 96))).Status);
+
+        var table = new WorldObjectTable();
+        table.Set(Make(1, 0x10, 0x10, 7, 10));
+        table.Set(Make(2, 0x10, 0x10, 7, 12));
+        table.WalkAwareness.Wall([(1u, 11.48f)]);
+        var into = new List<NavCreature>();
+        new HostileCreatureFeed(table, self: 99).Fill(P(0, 0, 0x01050000).Global, 100f, into);
+        Assert.Equal(11.48f + WalkAwareness.WallMarginMetres, into.Single(c => c.Guid == 1).Wall);
+        Assert.Equal(0f, into.Single(c => c.Guid == 2).Wall);
+        table.WalkAwareness.ClearHarder();
+        Assert.Equal(0, table.WalkAwareness.Walls);
+    }
+
     [Fact]
     public void The_feed_lists_the_hostile_creatures_alive_and_placed_and_not_the_player_npcs_vendors_or_the_dead()
     {

@@ -41,6 +41,15 @@ internal interface IWakeReachHost
     /// <summary>Writes one line to the host's log.</summary>
     /// <param name="text">The line.</param>
     void Log(string text);
+
+    /// <summary>Tells a move in a player's words for the HUD's story (<see cref="Autopilot.AutopilotPlain"/>); a host whose station tells none drops it.</summary>
+    /// <param name="sentence">The sentence.</param>
+    void Say(string sentence);
+
+    /// <summary>True when the pull in <paramref name="instead"/> is not made because the walk's portal ends the chase (the portal run, docs/session.md section 196.6); the host says so. False by default.</summary>
+    /// <param name="kind">The decision's key: each is said once a walk.</param>
+    /// <param name="instead">The pull in words.</param>
+    bool RunsIntoPortal(string kind, string instead) => false;
 }
 
 /// <summary>What the last <see cref="WakeReachWalk.Stops"/> asked of the walk.</summary>
@@ -54,7 +63,15 @@ internal enum WakeStop
 
     /// <summary>A group she does not take at once: the walk is planned again, no fight (<see cref="WakeReachWalk.TakeReroute"/>).</summary>
     Reroute,
+
+    /// <summary>A group she does not take at once that no way goes round, under <c>--walk-losing-group=wall</c>: the host's walk leaves by its own retreat (<see cref="WakeReachWalk.TakeLeave"/>).</summary>
+    Leave,
 }
+
+/// <summary>The one group verdict for a creature chasing her (<see cref="WakeReachWalk.ChaserGroup"/>): the members its fight brings and the judgement of them all on her at once.</summary>
+/// <param name="Group">The group, by the rule's composition.</param>
+/// <param name="Answer">Its judgement.</param>
+internal readonly record struct WakeVerdict(WakeGroup Group, PullAnswer Answer);
 
 /// <summary>
 /// The wake rule on a walk. Once a second, or at once on a new route, it plans the walker's route against the creatures the client draws
@@ -70,15 +87,25 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     /// <summary>How near the spot along the route counts as at it, in metres (a waypoint's pass tolerance, <see cref="NavGoal.DefaultPassTolerance"/>).</summary>
     internal const float SpotArriveMetres = NavGoal.DefaultPassTolerance;
 
-    /// <summary>The reroutes one leg makes at most (Lifestone's own: a group the walker cannot go round once or twice is not gone round by a third plan).</summary>
-    internal const int MaxReroutes = 2;
+    /// <summary>
+    /// The reroutes one leg makes at most, over all its groups. Each group is walked round once a leg, known by its members (<see cref="TooMany"/>), so this bound only stops a leg that meets group after group from planning
+    /// without end; past it a group she does not take gets what one whose reroute opened no way gets. Not retail: Lifestone's own.
+    /// </summary>
+    internal const int MaxLegReroutes = 6;
+
+    /// <summary>The retreat's why for a leg that leaves a group no way goes round (<see cref="TakeLeave"/>, <see cref="NoWayRound"/>).</summary>
+    internal const string NoWayRoundWhy = "no-way-round";
 
     private readonly List<WakePoint> _route = [];
     private readonly List<WakeCreature> _creatures = [];
     private readonly HashSet<uint> _bypassSaid = [];
     private readonly HashSet<string> _said = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (PullAnswer Answer, double At)> _judged = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _rerouted = new(StringComparer.Ordinal);
+    private readonly Dictionary<uint, (WakeGroup Group, bool Chased)> _groupOf = []; // each creature's whole group, the last judged on this leg that holds it (Chased: composed round a creature chasing her)
+    private readonly Dictionary<uint, double> _loneAt = []; // a creature chasing her whose call brought no one, and when that was read
+    private readonly Dictionary<string, (PullAnswer Answer, double At)> _shadowJudged = new(StringComparer.Ordinal); // --walk-group=report: the chased groups' judgements, kept apart so the rule's own stay as they were
+    private readonly Dictionary<uint, WakeGroup> _shadowOf = [];
+    private readonly HashSet<uint> _reroutedMembers = [];
     private readonly HashSet<string> _pulled = new(StringComparer.Ordinal);
     private readonly HashSet<uint> _pulledMembers = [];
     private readonly Dictionary<uint, (WakeCreature Creature, float Closest)> _asleep = [];
@@ -94,6 +121,8 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     private string _reachWhy = "not read";
     private Func<uint, float?>? _setupRadius;
     private string? _rerouteStop;
+    private string? _leaveStop;
+    private (WakeGroup Group, string Sentence)? _wall;
     private (WakeGroup Group, uint Waker, int Casts, int Kills, double At, string? Of)? _pull;
     private Tally _tally;
 
@@ -107,6 +136,8 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         public int Splits;
         public int Kills;
         public int Reroutes;
+        public int Walls;
+        public int Left;
         public int RanPast;
         public int WokeInside;
         public int WokeCalled;
@@ -131,11 +162,15 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     public void Begin(string what)
     {
         _leg = Mode == TravelAggroMode.Off ? null : what;
-        (_plan, _planAt, _routeVersion, _rerouteStop, _pull, _lastHer, Stop) = (null, double.NegativeInfinity, -1, null, null, null, WakeStop.None);
+        (_plan, _planAt, _routeVersion, _rerouteStop, _leaveStop, _wall, _pull, _lastHer, Stop) = (null, double.NegativeInfinity, -1, null, null, null, null, null, WakeStop.None);
         _bypassSaid.Clear();
         _said.Clear();
         _judged.Clear();
-        _rerouted.Clear();
+        _groupOf.Clear();
+        _loneAt.Clear();
+        _shadowJudged.Clear();
+        _shadowOf.Clear();
+        _reroutedMembers.Clear();
         _pulled.Clear();
         _pulledMembers.Clear();
         _asleep.Clear();
@@ -163,7 +198,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         }
 
         var c = CultureInfo.InvariantCulture;
-        host.Log(string.Create(c, $"aggro: {what}: bypassed {t.Bypassed} creature(s){(t.Bypassed > 0 ? string.Create(c, $" (the closest pass '{t.Name}' {t.Clearance:0.0} m clear of its disc)") : string.Empty)}; met {t.Groups} group(s) it could not keep out of: {t.Pulls} pulled on purpose ({t.Splits} of them a piece of a larger group; {t.Kills} kill(s)), {t.Reroutes} rerouted, {t.RanPast} left to the run past; woke: {t.WokeInside} inside their disc, {t.WokeCalled} called by a kin, {t.WokePulled} of her pulls, {t.WokeOutside} outside the plan; mode={ModeWord()} bypassed={t.Bypassed} groups={t.Groups} pulls={t.Pulls} splits={t.Splits} pull_kills={t.Kills} reroutes={t.Reroutes} ran_past={t.RanPast} woke_inside={t.WokeInside} woke_called={t.WokeCalled} woke_pulled={t.WokePulled} woke_outside={t.WokeOutside} (M6 aggro reach)"));
+        host.Log(string.Create(c, $"aggro: {what}: bypassed {t.Bypassed} creature(s){(t.Bypassed > 0 ? string.Create(c, $" (the closest pass '{t.Name}' {t.Clearance:0.0} m clear of its disc)") : string.Empty)}; met {t.Groups} group(s) it could not keep out of: {t.Pulls} pulled on purpose ({t.Splits} of them a piece of a larger group; {t.Kills} kill(s)), {t.Reroutes} rerouted ({t.Walls} of them round a wall), {t.Left} she left by her retreat, {t.RanPast} left to the run past; woke: {t.WokeInside} inside their disc, {t.WokeCalled} called by a kin, {t.WokePulled} of her pulls, {t.WokeOutside} outside the plan; mode={ModeWord()} bypassed={t.Bypassed} groups={t.Groups} pulls={t.Pulls} splits={t.Splits} pull_kills={t.Kills} reroutes={t.Reroutes} ran_past={t.RanPast} woke_inside={t.WokeInside} woke_called={t.WokeCalled} woke_pulled={t.WokePulled} woke_outside={t.WokeOutside} walls={t.Walls} left={t.Left} (M6 aggro reach)"));
     }
 
     private string ModeWord() => Mode switch { TravelAggroMode.Pull => "pull", TravelAggroMode.Report => "report", _ => "off" };
@@ -243,6 +278,44 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
 
         _rerouteStop = null;
         return true;
+    }
+
+    /// <summary>True when <paramref name="stopped"/> is the leave's stop (consumed): the host leaves by its own retreat, with <see cref="NoWayRoundWhy"/>.</summary>
+    /// <param name="stopped">The walk's stop words.</param>
+    public bool TakeLeave(string stopped)
+    {
+        if (_leaveStop is not { } words || !string.Equals(words, stopped, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        _leaveStop = null;
+        return true;
+    }
+
+    /// <summary>
+    /// The words of a walk that failed with no plan while a group's discs are a wall (<c>--walk-losing-group=wall</c>), logged and told once a leg: the host leaves by its own retreat. Null for any other failure, or with no wall:
+    /// the walk's own failure stands.
+    /// </summary>
+    /// <param name="failure">The walk's failure (a runner that found no plan ends <c>travel:run:blocked: no path: ...</c>).</param>
+    /// <param name="walk">The walk in words (<c>the walk to entry-front</c>).</param>
+    public string? NoWayRound(string failure, string walk)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        if (_leg is null || _wall is not { } wall || !failure.Contains("no path", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var g = wall.Group;
+        var words = string.Create(CultureInfo.InvariantCulture, $"aggro: no way round: {walk} has no plan with the discs of the group of '{g.Waker.Name}' 0x{g.Waker.Guid:X8} ({g.Count}) as a wall ({failure}): she does not run past a group she does not take at once; she leaves by the leg's retreat (--walk-losing-group=wall; M6 aggro reach)");
+        if (Once("left:" + g.Key, words))
+        {
+            _tally.Left++;
+            host.Say(wall.Sentence);
+        }
+
+        return words;
     }
 
     /// <summary>True when <paramref name="guid"/> is a member of the group pulled now.</summary>
@@ -340,6 +413,117 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         host.Log(string.Create(CultureInfo.InvariantCulture, $"aggro: pull ended: the group of '{pull.Group.Waker.Name}' 0x{pull.Group.Waker.Guid:X8}{of}: {dead} of {pull.Group.Count} dead or gone ({kills} kill(s) of hers), {host.Casts - pull.Casts} cast(s), {S.Clock.Now - pull.At:0.0} s; {(asleep.Count == 0 ? "none of it still asleep" : "still asleep: " + string.Join(", ", asleep))}; health {VitalWord(MageTemplate.MaxHealth)}, mana {VitalWord(MageTemplate.MaxMana)} (M6 aggro reach)"));
     }
 
+    // ------------------------------------------------------------------ a creature chasing her
+
+    /// <summary>
+    /// The one group verdict for <paramref name="chaser"/>, a creature chasing her that has not attacked her yet (the as-they-come rule asks it under <c>--walk-group</c>; docs/session.md section 196.1): the members its fight
+    /// brings, by this rule's composition, and the judgement of them all on her at once (<see cref="Judge"/>). That is the whole group judged last on this leg that holds it, while each of its members lives. Else it is the group
+    /// composed round it now (<see cref="WakeReach.Called"/>): it, and its kin within their own hearing of it, asleep or chasing her, none heard on her. ACE wakes those with it (<c>WakeUp</c> calls <c>AlertFriendly</c>,
+    /// Monster_Awareness.cs:29-40 and 441-495 @95ef426d). Null when the rule reads no walk or stands down (indoors, a pull under way), when the creature is not drawn, or when its call brings no one: the as-they-come race with it
+    /// alone is then the same judgement.
+    /// </summary>
+    /// <param name="chaser">The creature.</param>
+    /// <param name="hold">True under <c>--walk-group=on</c>: the verdict is the rule's own and stands for the leg. False under report: the rule's held verdicts are read, and a new one is judged apart and silently.</param>
+    internal WakeVerdict? ChaserGroup(uint chaser, bool hold)
+    {
+        if (_leg is null || _pull is not null || Her() is not { } her || (host.WhereSheStands() is { } at && !LandDefs.IsOutdoorCell(at.CellId)))
+        {
+            return null;
+        }
+
+        if (_groupOf.TryGetValue(chaser, out var held) && AllLive(held.Group))
+        {
+            if (hold)
+            {
+                return new WakeVerdict(held.Group, Judge(held.Group, her, again: false, of: null, held.Chased));
+            }
+
+            if (_judged.TryGetValue(held.Group.Key, out var its))
+            {
+                return new WakeVerdict(held.Group, its.Answer);
+            }
+        }
+
+        if (!hold && _shadowOf.TryGetValue(chaser, out var shadow) && AllLive(shadow))
+        {
+            return new WakeVerdict(shadow, Judge(shadow, her, again: false, of: null, chased: true, hold: false));
+        }
+
+        var now = S.Clock.Now;
+        if (_loneAt.TryGetValue(chaser, out var lone) && now - lone < ReadSeconds)
+        {
+            return null;
+        }
+
+        var drawn = new List<WakeCreature>(_creatures.Count);
+        Gather(drawn); // apart from the rule's own list, which its plan reads
+        var creatures = new List<WakeCreature>(drawn.Count);
+        var index = -1;
+        foreach (var k in drawn)
+        {
+            index = k.Guid == chaser ? creatures.Count : index;
+            creatures.Add(k with { OnHer = k.Guid != chaser && host.OnHer(k.Guid) }); // a kin chasing her woke with it and is a member; one heard on her is on the live race already
+        }
+
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var group = WakeReach.Called(creatures, index);
+        if (group.Count == 1)
+        {
+            _loneAt[chaser] = now;
+            return null;
+        }
+
+        return new WakeVerdict(group, Judge(group, her, again: false, of: null, chased: true, hold));
+    }
+
+    /// <summary>
+    /// The rule's answer when <paramref name="chaser"/>, one of <paramref name="group"/> judged too many at once (<see cref="ChaserGroup"/>), chases her and will catch her anyway (the as-they-come rule asks it under
+    /// <c>--walk-group=on</c>, on a walk's frame): the answer to a group too many ahead (<see cref="TooMany"/>), its reroute and then, under <c>--walk-losing-group=wall</c>, its leave, else the run past. Never a piece: the chaser's
+    /// call has woken the rest. The stop's words, which <see cref="TakeReroute"/> or <see cref="TakeLeave"/> consume, or null.
+    /// </summary>
+    /// <param name="group">The group.</param>
+    /// <param name="answer">Its judgement.</param>
+    /// <param name="chaser">The member chasing her.</param>
+    internal string? ChaserTooMany(WakeGroup group, PullAnswer answer, uint chaser)
+    {
+        Stop = WakeStop.None;
+        if (_leg is null || _pull is not null || Her() is not { } her)
+        {
+            return null;
+        }
+
+        var who = group.Members.FirstOrDefault(m => m.Guid == chaser);
+        return TooMany(plan: null, group, answer, her, who.Guid == chaser ? who : group.Waker);
+    }
+
+    /// <summary>What <see cref="ChaserTooMany"/> would do for <paramref name="group"/> now, in words, doing nothing (<c>--walk-group=report</c>): its reads in its order.</summary>
+    /// <param name="group">The group.</param>
+    internal string ChaserTooManyWould(WakeGroup group) =>
+        _leg is null ? "nothing: the wake rule reads no walk"
+        : Mode != TravelAggroMode.Pull ? "say so and decide nothing (--travel-aggro=report)"
+        : RerouteOpen(group, out _) ? string.Create(CultureInfo.InvariantCulture, $"walk round the rest (reroute {_tally.Reroutes + 1} of at most {MaxLegReroutes} on this leg)")
+        : S.State.Objects.WalkAwareness.LosingGroup == LosingGroupMode.Wall ? "leave it by the leg's retreat (--walk-losing-group=wall)"
+        : "let the run past stand for it (its reroute is spent)";
+
+    /// <summary>True when every member of <paramref name="group"/> is drawn and alive.</summary>
+    private bool AllLive(WakeGroup group)
+    {
+        var state = S.State;
+        foreach (var m in group.Members)
+        {
+            if (!state.Objects.TryGet(m.Guid, out var o) || !HostileReach.LivingCreature(state, o))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // ------------------------------------------------------------------ the act
 
     /// <summary>The walk to the spot of <paramref name="group"/> (a group, or a piece <paramref name="of"/> one), and at it the check before and the act (see the class).</summary>
@@ -392,6 +576,11 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
             return null;
         }
 
+        if (host.RunsIntoPortal("pull:" + key, string.Create(c, $"a pull of the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} ({group.Count} at once) at its spot {spot.Why}")))
+        {
+            return null; // the walk's portal ends the chase: no fight is opened on the way to it
+        }
+
         var whole = of is null ? null : string.Create(c, $"'{of.Waker.Name}' 0x{of.Waker.Guid:X8} ({of.Count})");
         _pull = (group, group.Waker.Guid, host.Casts, host.Kills, S.Clock.Now, whole);
         _pulled.Add(key);
@@ -409,39 +598,96 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         return string.Create(c, $"aggro: pull: she stops at the spot {spot.Why} and opens the fight on '{group.Waker.Name}' 0x{group.Waker.Guid:X8} {metres:0.0} m off with her bolt ({_reachWhy}); the group of {group.Count} ({friends}{piece}) is taken on her terms: {again.Why}; {plan.Groups.Count - 1} more group(s) ahead (M6 aggro reach, D145)");
     }
 
-    /// <summary>A group she does not take at once: another way first; when there is none, a piece of it; else the run past, said once.</summary>
-    private string? TooMany(WakeReachPlan plan, WakeGroup group, PullAnswer answer, Vector2 her)
+    /// <summary>
+    /// A group she does not take at once: another way first, once a group (by its members: a group that grew or lost one since is the same group) and at most <see cref="MaxLegReroutes"/> a leg; when there is none, a piece of it;
+    /// else, under <c>--walk-losing-group=wall</c>, the leave; else the run past, said once. With <paramref name="chaser"/>, a member of it chasing her (<see cref="ChaserTooMany"/>; no <paramref name="plan"/>), no piece is sought.
+    /// </summary>
+    private string? TooMany(WakeReachPlan? plan, WakeGroup group, PullAnswer answer, Vector2 her, WakeCreature? chaser = null)
     {
         var c = CultureInfo.InvariantCulture;
         var key = group.Key;
+        var chased = chaser is { } k ? string.Create(c, $"; '{k.Name}' 0x{k.Guid:X8} of it chases her and will catch her anyway, so she does not stand for it as it comes (--walk-group=on)") : string.Empty;
         if (Mode != TravelAggroMode.Pull)
         {
-            Once("report-reroute:" + key, $"aggro: report: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} is more than she takes at once ({answer.Why}): she would walk round it, else take it in pieces; --travel-aggro=report decides nothing (M6 aggro reach)");
+            Once((chaser is null ? "report-reroute:" : "report-chased:") + key, $"aggro: report: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} is more than she takes at once ({answer.Why}){chased}: she would walk round it, else {(chaser is null ? "take it in pieces" : "leave it or run on")}; --travel-aggro=report decides nothing (M6 aggro reach)");
             return null;
         }
 
-        if (!_rerouted.Contains(key) && _tally.Reroutes < MaxReroutes)
+        var board = S.State.Objects.WalkAwareness;
+        var wall = board.LosingGroup == LosingGroupMode.Wall;
+        var alike = group.Members.All(m => string.Equals(m.Name, group.Waker.Name, StringComparison.Ordinal));
+        string Told(Autopilot.ChasedMove move) => chaser is null
+            ? move == Autopilot.ChasedMove.GoesRound ? Autopilot.AutopilotPlain.GoesRoundGroup(group.Waker.Name, group.Count, alike) : Autopilot.AutopilotPlain.NoWayRoundGroup(group.Waker.Name, group.Count, alike)
+            : Autopilot.AutopilotPlain.ChasedByGroup(group.Waker.Name, group.Count, alike, move);
+        if (RerouteOpen(group, out var rerouted))
         {
-            _rerouted.Add(key);
+            foreach (var m in group.Members)
+            {
+                _reroutedMembers.Add(m.Guid);
+            }
+
             _tally.Reroutes++;
-            S.State.Objects.WalkAwareness.AvoidHarder(group.Members.Select(m => m.Guid));
+            board.AvoidHarder(group.Members.Select(m => m.Guid));
+            var how = string.Create(c, $"its discs cost the walker {WalkAwareness.AvoidWeight:0} times more");
+            if (wall)
+            {
+                var herRadius = NavCreatures.PlayerRadiusMetres;
+                board.Wall(group.Members.Select(m => (m.Guid, m.Disc(herRadius))));
+                _wall = (group, Told(Autopilot.ChasedMove.TurnsBack));
+                _tally.Walls++;
+                how = string.Create(c, $"its discs, each {WalkAwareness.WallMarginMetres:0.0} m wider, are a wall to the walker's planner (--walk-losing-group=wall): it goes round them, or with no plan she leaves");
+            }
+
             Stop = WakeStop.Reroute;
-            _rerouteStop = string.Create(c, $"aggro: reroute: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} ({group.Count}) is more than she takes at once ({answer.Why}): its discs cost the walker {WalkAwareness.AvoidWeight:0} times more and the walk is planned again for another way (reroute {_tally.Reroutes} of at most {MaxReroutes}; M6 aggro reach, D145)");
+            _rerouteStop = string.Create(c, $"aggro: reroute: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} ({group.Count}) is more than she takes at once ({answer.Why}){chased}: {how}, and the walk is planned again for another way (reroute {_tally.Reroutes} of at most {MaxLegReroutes} on this leg, one a group; M6 aggro reach, D145)");
+            host.Say(Told(Autopilot.ChasedMove.GoesRound));
             return _rerouteStop;
         }
 
-        if (Split(group, her) is { } piece)
+        if (chaser is null && plan is not null && Split(group, her) is { } piece)
         {
             Once("split:" + piece.Key, string.Create(c, $"aggro: split: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} ({group.Count}) is more than she takes at once ({answer.Fits} of {group.Count}) and the walker's route still meets it: she opens on '{piece.Waker.Name}' 0x{piece.Waker.Guid:X8} instead, whose own call wakes {piece.Count} of them ({string.Join(", ", piece.Members.Select(m => string.Create(c, $"'{m.Name}' 0x{m.Guid:X8}")))}), a piece the race reads won; the rest is judged again when it is dead (M6 aggro reach, D145)"));
             return PullAtSpot(plan, piece, her, of: group);
         }
 
-        if (Once("no-route:" + key, string.Create(c, $"aggro: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} is more than she takes at once ({answer.Fits} of {group.Count}), the walker's route still meets it after {_tally.Reroutes} reroute(s) with it avoided {WalkAwareness.AvoidWeight:0} times harder, and no member's own call wakes a piece she takes from a spot in reach: the run past stands for it, as before (an idle group never moves, ACE's Monster_Tick, so waiting does not open the way; M6 aggro reach)")))
+        var after = rerouted
+            ? string.Create(c, $"{(chaser is null ? "the walker's route still meets it" : "one of it still chases her")} after its reroute with it {(wall ? "a wall" : string.Create(c, $"avoided {WalkAwareness.AvoidWeight:0} times harder"))}")
+            : string.Create(c, $"the leg's {MaxLegReroutes} reroutes are spent ({_tally.Reroutes} made), so it is not walked round");
+        var noPiece = chaser is null
+            ? "no member's own call wakes a piece she takes from a spot in reach"
+            : "no piece of it wakes alone, as the call of the one chasing her has woken the rest (ACE's WakeUp calls AlertFriendly)";
+        if (wall)
+        {
+            // the wall's rule: a group she does not take at once is never run past into; the leg leaves by its own retreat
+            Stop = WakeStop.Leave;
+            _leaveStop = string.Create(c, $"aggro: no way round: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} is more than she takes at once ({answer.Fits} of {group.Count}){chased}, {after}, and {noPiece}: she does not run past it; she leaves by the leg's retreat (--walk-losing-group=wall; M6 aggro reach)");
+            if (Once("left:" + key, _leaveStop))
+            {
+                _tally.Left++;
+                host.Say(Told(Autopilot.ChasedMove.TurnsBack));
+            }
+
+            return _leaveStop;
+        }
+
+        var stands = chaser is null ? "an idle group never moves, ACE's Monster_Tick, so waiting does not open the way" : "--walk-group=on";
+        if (Once((chaser is null ? "no-route:" : "no-route-chased:") + key, string.Create(c, $"aggro: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} is more than she takes at once ({answer.Fits} of {group.Count}){chased}, {after}, and {noPiece}: the run past stands for it, as before ({stands}; M6 aggro reach)")))
         {
             _tally.RanPast++;
+            if (chaser is not null)
+            {
+                host.Say(Told(Autopilot.ChasedMove.RunsOn));
+            }
         }
 
         return null;
+    }
+
+    /// <summary>True when <paramref name="group"/> may be walked round: none of its members was walked round on this leg (<paramref name="rerouted"/> false), and the leg's <see cref="MaxLegReroutes"/> are not spent.</summary>
+    private bool RerouteOpen(WakeGroup group, out bool rerouted)
+    {
+        rerouted = group.Members.Any(m => _reroutedMembers.Contains(m.Guid));
+        return !rerouted && _tally.Reroutes < MaxLegReroutes;
     }
 
     /// <summary>
@@ -478,13 +724,15 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
 
     /// <summary>
     /// The judgement of <paramref name="group"/> (a piece <paramref name="of"/> one, or a group), logged when it is new or changed: a pull or too many stands for the leg; a race lost or not read is read again each <see cref="ReadSeconds"/>;
-    /// <paramref name="again"/>: read again now (the check before the act at the spot).
+    /// <paramref name="again"/>: read again now (the check before the act at the spot). A whole group is kept as each member's group (<see cref="ChaserGroup"/>); <paramref name="chased"/>: one composed round a creature chasing her,
+    /// not counted among the groups the route meets; not <paramref name="hold"/>: judged apart from the rule's own and not logged (<c>--walk-group=report</c>).
     /// </summary>
-    private PullAnswer Judge(WakeGroup group, Vector2 her, bool again, WakeGroup? of)
+    private PullAnswer Judge(WakeGroup group, Vector2 her, bool again, WakeGroup? of, bool chased = false, bool hold = true)
     {
         var key = group.Key;
         var now = S.Clock.Now;
-        if (!again && _judged.TryGetValue(key, out var held) && (held.Answer.Call is PullCall.Pull or PullCall.TooMany || now - held.At < ReadSeconds))
+        var judged = hold ? _judged : _shadowJudged;
+        if (!again && judged.TryGetValue(key, out var held) && (held.Answer.Call is PullCall.Pull or PullCall.TooMany || now - held.At < ReadSeconds))
         {
             return held.Answer;
         }
@@ -496,35 +744,56 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         foreach (var m in group.Members)
         {
             var metres = Vector2.Distance(her, m.Centre);
-            var asleep = m.Guid == group.Waker.Guid ? (of is null ? "asleep: the route enters its disc" : "asleep: she opens on it") : "asleep: it wakes with the call";
+            var asleep = chased ? (m.Guid == group.Waker.Guid ? "awake: it chases her and will catch her anyway" : "its call brings it: they woke together")
+                : m.Guid == group.Waker.Guid ? (of is null ? "asleep: the route enters its disc" : "asleep: she opens on it") : "asleep: it wakes with the call";
             reads.Add(read?.Invoke(S, now, m.Guid, metres, false, asleep) ?? new ComingCreature(m.Guid, m.Name, metres, false, null, 0, null, null, asleep + "; the vitals guard does not read it here"));
         }
 
         var answer = PullOnPurpose.Decide(live, reads);
-        var known = _judged.TryGetValue(key, out var before);
+        var known = judged.TryGetValue(key, out var before);
         var changed = !known || before.Answer.Call != answer.Call || before.Answer.Fits != answer.Fits;
-        _judged[key] = (answer, now);
-        if (!changed)
+        judged[key] = (answer, now);
+        if (of is null)
+        {
+            foreach (var m in group.Members)
+            {
+                if (hold)
+                {
+                    _groupOf[m.Guid] = (group, chased);
+                }
+                else
+                {
+                    _shadowOf[m.Guid] = group;
+                }
+            }
+        }
+
+        if (!changed || !hold)
         {
             return answer;
         }
 
-        if (!known && of is null)
+        if (!known && of is null && !chased)
         {
             _tally.Groups++;
         }
 
-        var calls = group.Friends.Count == 0
-            ? "it calls no friend (none of its kind or friend kind hears it)"
-            : string.Join("; ", group.Friends.Select(f => string.Create(c, $"'{f.Creature.Name}' 0x{f.Creature.Guid:X8} (class {f.Creature.Wcid}) {f.CallMetres:0.0} m from it, its hearing {f.Creature.HearingMetres:0.#} m")));
+        var calls = Calls(group);
         var each = string.Join("; ", reads.Select(r => string.Create(c, $"'{r.Name}' 0x{r.Guid:X8}: {r.Why}")));
         var w = group.Waker;
-        var what = of is null
+        var what = chased ? string.Create(c, $"the group of a creature chasing her: '{w.Name}' 0x{w.Guid:X8} (class {w.Wcid}) chases her and will catch her anyway, and its call woke its kin with it (ACE's AlertFriendly)")
+            : of is null
             ? string.Create(c, $"group{(again ? " (read again at its spot)" : string.Empty)}: '{w.Name}' 0x{w.Guid:X8} (class {w.Wcid}) wakes when the route comes within {group.DiscMetres:0.0} m of it (its sight {w.SightMetres:0.#} m + its body {w.BodyRadius:0.00} m + hers {NavCreatures.PlayerRadiusMetres:0.00} m), {group.EntryArcMetres:0.0} m along")
             : string.Create(c, $"piece{(again ? " (read again at its spot)" : string.Empty)} of the group of '{of.Waker.Name}' 0x{of.Waker.Guid:X8}: opened on '{w.Name}' 0x{w.Guid:X8} (class {w.Wcid})");
-        host.Log(string.Create(c, $"aggro: {what}; {calls}; {group.Count} at once: {CallWord(answer.Call)} ({answer.Fits} of {answer.Count}: {answer.Why}); the spot: {group.Spot?.Why ?? "none clear"}; each: {each} (M6 aggro reach)"));
+        var spot = chased ? string.Empty : "; the spot: " + (group.Spot?.Why ?? "none clear");
+        host.Log(string.Create(c, $"aggro: {what}; {calls}; {group.Count} at once: {CallWord(answer.Call)} ({answer.Fits} of {answer.Count}: {answer.Why}){spot}; each: {each} (M6 aggro reach)"));
         return answer;
     }
+
+    /// <summary>The friends <paramref name="group"/>'s waker calls, in words: each with how far from it, against its own hearing.</summary>
+    internal static string Calls(WakeGroup group) => group.Friends.Count == 0
+        ? "it calls no friend (none of its kind or friend kind hears it)"
+        : string.Join("; ", group.Friends.Select(f => string.Create(CultureInfo.InvariantCulture, $"'{f.Creature.Name}' 0x{f.Creature.Guid:X8} (class {f.Creature.Wcid}) {f.CallMetres:0.0} m from it, its hearing {f.Creature.HearingMetres:0.#} m")));
 
     private static string CallWord(PullCall call) => call switch
     {
@@ -772,12 +1041,13 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     }
 
     /// <summary>
-    /// Every hostile creature the client holds (as the creature feed counts one: <see cref="HostileCreatureFeed.IsHostile"/>) into <see cref="_creatures"/>, each where the client draws it, with the bestiary's read of its kind
+    /// Every hostile creature the client holds (as the creature feed counts one: <see cref="HostileCreatureFeed.IsHostile"/>) into <paramref name="into"/> (<see cref="_creatures"/> when null), each where the client draws it, with the bestiary's read of its kind
     /// (<see cref="Bestiary.Alerting"/>) and its body's radius (its Setup's radius times its scale, the feed's lookup; <see cref="NavCreatures.UnknownCreatureRadiusMetres"/> when not read). On her: chasing her, or on her by the host's reads.
     /// </summary>
-    private void Gather()
+    private void Gather(List<WakeCreature>? into = null)
     {
-        _creatures.Clear();
+        into ??= _creatures;
+        into.Clear();
         var state = S.State;
         var self = state.Self.Guid;
         var radius = _setupRadius ??= Context.Dats is { } dats ? HostileCreatureFeed.SetupRadii(dats) : static _ => null;
@@ -796,7 +1066,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
             var scale = physics.Scale is { } s and > 0f ? s : facts.BodyScale;
             var bodyRadius = setup != 0 && radius(setup) is { } r and > 0f ? r * scale : NavCreatures.UnknownCreatureRadiusMetres;
             var onHer = Chasing(o, self) || host.OnHer(o.Guid);
-            _creatures.Add(new WakeCreature(o.Guid, wcid, o.Name ?? "creature", new Vector2((float)g.X, (float)g.Y), bodyRadius, facts.SightMetres, facts.HearingMetres, facts.Kind, facts.FriendKind, facts.ToleranceBits, onHer, LandDefs.IsOutdoorCell(body.CellId) ? float.NaN : body.Origin.Z));
+            into.Add(new WakeCreature(o.Guid, wcid, o.Name ?? "creature", new Vector2((float)g.X, (float)g.Y), bodyRadius, facts.SightMetres, facts.HearingMetres, facts.Kind, facts.FriendKind, facts.ToleranceBits, onHer, LandDefs.IsOutdoorCell(body.CellId) ? float.NaN : body.Origin.Z));
         }
     }
 

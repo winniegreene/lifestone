@@ -13,7 +13,55 @@ namespace Lifestone.FightSim;
 /// <param name="P90Casts">Nine kills in ten take no more attempts than this.</param>
 /// <param name="MeanSeconds">The mean seconds of casting a kill takes.</param>
 /// <param name="MeanMana">The mean mana a kill costs her.</param>
-internal sealed record KillStats(double MeanCasts, int P90Casts, double MeanSeconds, double MeanMana);
+internal sealed record KillStats(double MeanCasts, int P90Casts, double MeanSeconds, double MeanMana)
+{
+    /// <summary>The mean casts of the opener a kill (in <see cref="MeanCasts"/> too); 0 when none was cast.</summary>
+    public double OpenerCasts { get; init; }
+
+    /// <summary>The share of kills whose opener landed.</summary>
+    public double OpenerLanded { get; init; }
+
+    /// <summary>The opener spells cast, or empty.</summary>
+    public string Opener { get; init; } = string.Empty;
+
+    /// <summary>The mean casts a kill of the war pick's shapes in place of the bolt (in <see cref="MeanCasts"/> too).</summary>
+    public double ShapeCasts { get; init; }
+
+    /// <summary>The war shapes thrown, or empty.</summary>
+    public string Shapes { get; init; } = string.Empty;
+}
+
+/// <summary>A kill's two ends on her and one creature (<see cref="KillEnds"/>'s inputs with ACE's figures): the seconds before the server starts her first cast, and each spell's flight.</summary>
+internal sealed class KillEndsOn
+{
+    private readonly Player _her;
+    private readonly Creature _monster;
+    private readonly Dictionary<uint, double> _flights = [];
+
+    private KillEndsOn(Player her, Creature monster, KillEnds inputs) =>
+        (_her, _monster, Inputs, TurnSeconds, SwitchSeconds) = (her, monster, inputs, Strikes.TurnSeconds(her, inputs.TurnDegrees), Strikes.TurnSeconds(her, inputs.SwitchDegrees));
+
+    /// <summary>The inputs.</summary>
+    public KillEnds Inputs { get; }
+
+    /// <summary>ACE's turn before her first cast (<see cref="Strikes.TurnSeconds"/>).</summary>
+    public double TurnSeconds { get; }
+
+    /// <summary>ACE's turn before a cast at another creature than the one she faces (<see cref="Strikes.TurnSeconds"/> of <see cref="KillEnds.SwitchDegrees"/>).</summary>
+    public double SwitchSeconds { get; }
+
+    /// <summary>The clock of a race of whole casts with <paramref name="strike"/> (<see cref="ChainTiming"/>): these waits and turns, its recoil and its flight.</summary>
+    public ChainTiming Chain(Strike strike) => new(Inputs.HandsWait + Inputs.SendWait, TurnSeconds, SwitchSeconds, strike.RecoilSeconds, Flight(strike.Spell));
+
+    /// <summary>The seconds from the client's first try to the server's start of the cast (<see cref="KillTiming.FirstCastSeconds"/>).</summary>
+    public double FirstSeconds => KillTiming.FirstCastSeconds(Inputs.HandsWait, Inputs.SendWait, TurnSeconds);
+
+    /// <summary>The seconds <paramref name="spell"/>'s projectile flies to the creature from <see cref="KillEnds.Distance"/> (<see cref="Strikes.FlightSeconds"/>), read once a spell.</summary>
+    public double Flight(Spell spell) => _flights.TryGetValue(spell.Id, out var known) ? known : _flights[spell.Id] = Strikes.FlightSeconds(_her, _monster, spell, Inputs.Distance);
+
+    /// <summary>The ends of her kills of <paramref name="monster"/>.</summary>
+    public static KillEndsOn Of(Player her, Creature monster, KillEnds inputs) => new(her, monster, inputs);
+}
 
 /// <summary>The commands.</summary>
 internal static class Commands
@@ -44,6 +92,7 @@ internal static class Commands
         }
 
         text.AppendLine("  wields: " + string.Join("; ", her.EquippedObjects.Values.Select(o => o.Name).OrderBy(n => n, StringComparer.Ordinal)));
+        Worn(her, text);
         var wand = her.GetEquippedWand();
         if (wand != null)
         {
@@ -74,6 +123,9 @@ internal static class Commands
         }
 
         text.AppendLine("  her single-projectile war spells (the highest she knows of each): " + string.Join(", ", Strikes.BoltsOf(her).Select(s => s.Name)));
+        var war = (uint)her.GetCreatureSkill(MagicSchool.WarMagic).Current;
+        text.AppendLine("  the client's cap: " + WarCap.Describe(war, WarCap.LiveCap(war)) + "; each bolt line's level under it: " + string.Join(", ", Strikes.LineTops(her).Select(s => s.SpellName))
+            + " (the fight casts at each creature the one that hits it hardest, and with the fire line the fire shapes: matchup names them)");
         Console.Write(text);
         return 0;
     }
@@ -175,27 +227,61 @@ internal static class Commands
         }
 
         text.AppendLine();
-        text.AppendLine(Line($"  {"spell",-22} {"casts",6} {"lands",6} {"plain hit: least mean most",26} {"critical: share mean",21} {"a cast",7} {"casts a kill",13} {"s a kill",9} {"mana a kill",12} {"damage/s",9}"));
-        var strikes = new List<(Strike Strike, KillStats Kill)>();
+        text.AppendLine(Line($"  {"spell",-22} {"casts",6} {"lands",6} {"plain hit: least mean most",26} {"critical: share mean",21} {"a cast",7} {"casts a kill",13} {"s a kill",9} {"mana a kill",12} {"damage/s",9} {"s w/ opener",12}"));
+        var strikes = new List<(Strike Strike, KillStats Kill, KillStats Opened)>();
         var known = Strikes.BoltsOf(her);
         var tried = options.With is null ? [] : World.SpellsNamed(options.With).Where(s => s.NumProjectiles == 1 && known.All(k => k.Id != s.Id)).ToList();
-        foreach (var spell in known.Concat(tried))
+        // The client's own spells at this creature (WarCap.LiveSpells: its cap on her War Magic, the line that hits it hardest or --element's, the fire shapes) join the table where they are not the highest level of their family she holds.
+        var warSkill = (uint)her.GetCreatureSkill(MagicSchool.WarMagic).Current;
+        var cap = WarCap.LiveCap(warSkill);
+        var (live, client, leftOut) = Strikes.LiveWarOn(her, options.With, options.Element, monster, options.InHand);
+        var facts = Openers.FactsOf(her, monster, options.With, options.Distance);
+        var plans = new PlanCache();
+        var ends = KillEndsOn.Of(her, monster, options.Ends);
+        FightPlan PlanOf(Strike strike, bool opens) => Openers.PlanFor(her, monster, strike, live, facts, opens, options.Casts, options.CastOverhead, plans, ends.FirstSeconds);
+        foreach (var spell in known.Concat(tried).Concat(client.Where(c => known.Concat(tried).All(k => k.Id != c.Id))))
         {
             var strike = Strikes.Of(her, monster, spell, options.Casts);
-            var kill = Kills(strike, health, regen, options.CastOverhead);
-            strikes.Add((strike, kill));
+            var kill = Kills(strike, health, regen, options.CastOverhead, ends, plan: PlanOf(strike, opens: false));
+            var opened = Kills(strike, health, regen, options.CastOverhead, ends, plan: PlanOf(strike, opens: true));
+            strikes.Add((strike, kill, opened));
         }
 
-        foreach (var (strike, kill) in strikes.OrderBy(s => s.Kill.MeanSeconds))
+        foreach (var (strike, kill, opened) in strikes.OrderBy(s => s.Kill.MeanSeconds))
         {
             var plain = strike.Plain.DefaultIfEmpty(0).ToList();
-            var label = strike.Spell.Name + (tried.Any(t => t.Id == strike.Spell.Id) ? " *" : string.Empty);
-            text.AppendLine(Line($"  {label,-22} {strike.CastChance,6:P0} {strike.LandChance,6:P1} {plain.Min(),10} {plain.Average(),7:0.0} {plain.Max(),7} {strike.CriticalShare,12:P1} {strike.Criticals.DefaultIfEmpty(0).Average(),8:0.0} {strike.MeanPerCast,7:0.0} {kill.MeanCasts,6:0.00} (90% <={kill.P90Casts,2}) {kill.MeanSeconds,8:0.0} {kill.MeanMana,11:0.0} {strike.DamagePerSecond,9:0.0}"));
+            var label = strike.Spell.Name + (tried.Any(t => t.Id == strike.Spell.Id) ? " *" : string.Empty)
+                + (!WarCap.Casts(strike.Spell.Id, WarCap.LevelOf(strike.Spell.Id, (int)strike.Spell.Level), strike.Spell.Power, warSkill, cap) ? " ^" : client.Any(c => c.Id == strike.Spell.Id) ? string.Empty : " ~");
+            text.AppendLine(Line($"  {label,-22} {strike.CastChance,6:P0} {strike.LandChance,6:P1} {plain.Min(),10} {plain.Average(),7:0.0} {plain.Max(),7} {strike.CriticalShare,12:P1} {strike.Criticals.DefaultIfEmpty(0).Average(),8:0.0} {strike.MeanPerCast,7:0.0} {kill.MeanCasts,6:0.00} (90% <={kill.P90Casts,2}) {kill.MeanSeconds,8:0.0} {kill.MeanMana,11:0.0} {strike.DamagePerSecond,9:0.0} {opened.MeanSeconds,12:0.0}"));
         }
 
         if (tried.Count > 0)
         {
             text.AppendLine("  * not in her spell book: tried as if she knew it (--with)");
+        }
+
+        text.AppendLine("  ^ above the client's cap, which its fight never casts: " + WarCap.Describe(warSkill, cap));
+        text.AppendLine("  ~ under the cap, but not what the client's fight casts at this creature: " + LiveWarText(live, options.Element, options.InHand));
+        foreach (var note in leftOut)
+        {
+            text.AppendLine("    " + note);
+        }
+
+        text.AppendLine(Line($"  s a kill: from the client's first try at it to the strike that kills it (\"The kill\" in docs/fight-sim.md): {ends.Inputs.Describe()}; her first cast waits {ends.FirstSeconds:0.00} s before the server starts it (ACE's turn {ends.TurnSeconds:0.00} s), and the last cast's {Strikes.FinishCastSeconds:0.0} s wait after its effect gives way to its flight"));
+        if (live.Line is { } held && strikes.FirstOrDefault(s => s.Strike.Spell.Id == held.SpellId) is { Strike: not null } inHand)
+        {
+            if (Strikes.GeometryOf(her, monster, inHand.Strike.Spell) is { } g)
+            {
+                text.AppendLine(Line($"  {inHand.Strike.Spell.Name}'s flight from {ends.Inputs.Distance:0.0#} m: made ahead of her by its own offset {g.CreateOffsetY:0.00} m and her radius {g.HerRadius:0.00} m and its {g.ProjectileRadius:0.00} m (twice each; once at a cylinder distance under {KillTiming.CloseCylinderMetres} m), it strikes at the creature's radius {g.TargetRadius:0.00} m: {KillTiming.FlightMetres(ends.Inputs.Distance, g):0.00} m at {g.Speed:0.#} m/s, {KillTiming.FlightSeconds(ends.Inputs.Distance, g):0.00} s (WorldObject_Magic.cs CalculateProjectileOrigins, GetProjectileRadius, the projectile's MaximumVelocity)"));
+            }
+
+            text.AppendLine(Line($"  with {inHand.Strike.Spell.Name} in hand the fight's decider weighs the war pick's shapes at each cast (\"The finishers\" in docs/fight-sim.md): {(inHand.Kill.ShapeCasts > 0 ? Line($"{inHand.Kill.Shapes}, {inHand.Kill.ShapeCasts:0.00} casts a kill") : "none is picked")}{(inHand.Opened.ShapeCasts > 0 && inHand.Opened.Shapes != inHand.Kill.Shapes ? Line($"; with the opener {inHand.Opened.Shapes}, {inHand.Opened.ShapeCasts:0.00} casts a kill") : string.Empty)}"));
+        }
+
+        text.AppendLine(Line($"  s w/ opener: the same kill with the fight's opener played before it (\"The opener\" in docs/fight-sim.md): {OpenerInputs(options.Distance)}"));
+        foreach (var (strike, _, opened) in strikes.Where(s => s.Opened.OpenerCasts > 0).OrderBy(s => s.Opened.MeanSeconds))
+        {
+            text.AppendLine(Line($"    {strike.Spell.Name}: {opened.Opener} first, {opened.OpenerCasts:0.00} casts of it a kill, landed on {opened.OpenerLanded:P0} of kills; {opened.MeanCasts:0.00} casts and {opened.MeanMana:0.0} mana a kill in all"));
         }
 
         if (strikes.Count == 0)
@@ -205,7 +291,7 @@ internal static class Commands
         else
         {
             var cast = strikes.OrderBy(s => s.Kill.MeanSeconds).First().Strike.CastSeconds;
-            text.AppendLine(Line($"  one cast of the fastest killer takes {cast:0.00} s on the server (windup, cast gesture, return to ready: fight-sim cast shows the pieces){(options.CastOverhead > 0 ? Line($"; plus {options.CastOverhead:0.00} s a cast of the client's loop, as given") : "; the client's fight loop adds its own overhead (--cast-overhead, from a live log)")}"));
+            text.AppendLine(Line($"  one cast of the fastest killer takes {cast:0.00} s on the server (windup, cast gesture, FinishCast's wait: fight-sim cast shows the pieces){(options.CastOverhead > 0 ? Line($"; plus {options.CastOverhead:0.00} s a cast of the client's loop, as given") : "; the client's fight loop adds its own overhead (--cast-overhead, from a live log)")}"));
         }
 
         // Its attacks on her.
@@ -219,6 +305,13 @@ internal static class Commands
         {
             debuffed = Blows.Sample(monster, her, options.Fights, options.FightSeconds, applyDebuffs: true);
             text.AppendLine(Line($"  with its debuffs staying on her for the rest of the fight as they land ({string.Join(", ", debuffs)}): {debuffed.DamagePerSecond:0.00} health a second, biggest single loss {debuffed.Blows.Select(b => b.Damage).DefaultIfEmpty(0).Max()}"));
+        }
+
+        if (options.ContactSpans.Count > 0)
+        {
+            // A live kill's debuffs stay on her, so the fights read are the ones with them staying when it casts any.
+            var read = (debuffed ?? blows).AsMeasured(options.ContactSpans);
+            text.AppendLine(Line($"  as the live measure reads it: {read.PerSecond:0.00} health a second, from the first damage line of each fight over {options.ContactSpans.Count} spans of a mean {options.ContactSpans.Average():0.0} s (--contact-spans), the damage after that line ({read.Pairs} fight-span pairs{(read.LeftOut > 0 ? $"; {read.LeftOut} past the {blows.FightSeconds:0} s fight left out" : string.Empty)}{(debuffed is null ? string.Empty : "; its debuffs staying")}; docs/fight-sim.md, \"Damage on her as the measure reads it\")"));
         }
 
         if (options.Explain)
@@ -250,7 +343,7 @@ internal static class Commands
         if (strikes.Count > tried.Count)
         {
             var hers = strikes.Where(s => tried.All(t => t.Id != s.Strike.Spell.Id)).ToList();
-            var (best, kill) = hers.OrderBy(s => s.Kill.MeanSeconds).First();
+            var (best, kill, _) = hers.OrderBy(s => s.Kill.MeanSeconds).First();
             var cheapest = hers.OrderBy(s => s.Kill.MeanMana).First();
             var race = debuffed ?? blows;
             var opening = race.MeanDamageWithin(kill.MeanSeconds);
@@ -259,14 +352,16 @@ internal static class Commands
             text.AppendLine(Line($"  several on her at once from full health ({her.Health.MaxValue}), killed one after another, with no healing at all (2,000 simulated fights each):"));
             for (var pack = 1; pack <= 6; pack++)
             {
-                var (dies, lost) = DeathChance(best, health, regen, options.CastOverhead, race, (int)her.Health.MaxValue, pack);
+                var (dies, lost) = DeathChance(best, health, regen, options.CastOverhead, race, (int)her.Health.MaxValue, pack, timing: ends.Chain(best));
                 text.AppendLine(Line($"    {pack} on her: {kill.MeanSeconds * pack,6:0.0} s to clear, {lost,7:0.0} health lost on average, she dies in {dies,6:P1} of fights{(dies > 0 ? "  <- she must heal, drain or leave" : string.Empty)}"));
             }
 
-            // With her heals: the same creature and the same sampled attacks, her bolt the client's war pick, every cast chosen by the client's own rules and played through ACE (InFight.cs).
-            var herFight = HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With));
-            var picked = hers.OrderBy(s => InFightRules.KillPrice(s.Kill.MeanSeconds, s.Kill.MeanCasts, s.Kill.MeanMana)).First();
-            var foe = FoeFight.Of(herFight, monster, picked.Strike, race);
+            // With her heals: the same creature and the same sampled attacks, her bolt the client's war pick under its cap, every cast chosen by the client's own rules and played through ACE (InFight.cs).
+            var herFight = HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts);
+            var pickable = strikes.Where(s => client.Any(c => c.Id == s.Strike.Spell.Id)).ToList();
+            var capless = pickable.Count == 0;
+            var picked = (capless ? hers : pickable).OrderBy(s => InFightRules.KillPrice(s.Opened.MeanSeconds, s.Opened.MeanCasts, s.Opened.MeanMana)).First();
+            var foe = FoeFight.Of(herFight, monster, picked.Strike, race, PlanOf(picked.Strike, opens: true));
             var fights = options.HealedFights ?? DefaultHealedFights;
             var sizes = Enumerable.Range(1, 6).Concat(options.AtOnce > 6 ? [options.AtOnce] : []).ToList();
             var traced = new StringBuilder();
@@ -274,7 +369,7 @@ internal static class Commands
                 Healed: InFight.Run(herFight, Enumerable.Repeat(foe, n).ToList(), FightMode.Heals, fights, 20261119 + n, options.Trace ? s => traced.AppendLine(s) : null),
                 BoltsOnly: (PackVerdict?)InFight.Run(herFight, Enumerable.Repeat(foe, n).ToList(), FightMode.BoltsOnly, fights, 20261119 + n))).ToList();
             text.AppendLine();
-            text.Append(HealedHeader(her, fights));
+            text.Append(HealedHeader(herFight, fights));
             text.Append(InFight.Table(healed));
             text.AppendLine(InFight.Casts(healed));
             if (options.Trace)
@@ -282,7 +377,19 @@ internal static class Commands
                 text.AppendLine("  the first fight of each pack, step by step (--trace):");
                 text.Append(traced);
             }
-            text.AppendLine(Line($"  her bolt here: {picked.Strike.Spell.Name}, the client's war pick (WarSpellPicker: the least seconds a kill with each cast's overhead and its mana at the dance's seconds a point): {InFightRules.KillPrice(picked.Kill.MeanSeconds, picked.Kill.MeanCasts, picked.Kill.MeanMana):0.0} s a kill all in{(picked.Strike.Spell.Id == best.Spell.Id ? string.Empty : Line($"; the race above uses the fastest killer, {best.Spell.Name}, {InFightRules.KillPrice(kill.MeanSeconds, kill.MeanCasts, kill.MeanMana):0.0} s all in"))}"));
+            var under = options.Element is null
+                ? "the client's war pick under its cap (WarSpellPicker: the least seconds a kill with each cast's overhead and its mana at the dance's seconds a point, of the spells the fight casts at it)"
+                : Line($"the client's war pick on the {options.Element} line under its cap (--element: the fight casts that one line, FightScenario.ChooseOnLine, and with fire its shapes)");
+            var opener = picked.Opened.OpenerCasts > 0 ? Line($", {picked.Opened.Opener} first ({picked.Opened.OpenerCasts:0.00} casts of it a kill, the fight's opener)") : ", no opener (the fight's decider keeps the bolt)";
+            text.AppendLine(Line($"  the decider on a fresh one with {picked.Strike.Spell.Name} in hand: {PlanOf(picked.Strike, opens: true).AtFull()}"));
+            text.AppendLine(Line($"  her bolt here: {picked.Strike.Spell.Name}, {under}: {picked.Opened.MeanCasts:0.00} casts and {picked.Opened.MeanSeconds:0.0} s of casting a kill{opener}, {InFightRules.KillPrice(picked.Opened.MeanSeconds, picked.Opened.MeanCasts, picked.Opened.MeanMana):0.0} s a kill all in{(picked.Strike.Spell.Id == best.Spell.Id ? string.Empty : Line($"; the race above uses the fastest killer, {best.Spell.Name}, {InFightRules.KillPrice(kill.MeanSeconds, kill.MeanCasts, kill.MeanMana):0.0} s all in"))}"));
+            text.AppendLine("  the cap: " + WarCap.Describe(warSkill, cap));
+            if (capless)
+            {
+                text.AppendLine(Line($"  TODO(fight-sim-no-capped-bolt): she holds no {(options.Element is null ? "bolt line" : options.Element + " bolt")} the client's fight casts here (at or under the cap): it casts nothing and stops; the fights with her heals above bolt with the uncapped pick instead"));
+            }
+
+            text.AppendLine("  " + DeciderInFight(foe.Plan));
             text.AppendLine("  her means: " + herFight.Describe());
             text.AppendLine("  'bolts only' is the same engine with no heal, no fill and no mana count: the race's model above played again (a fight past a sampled fight's 60 s goes on with the second half of another, where the race stops counting)");
             text.AppendLine("  " + InFight.Gaps);
@@ -303,7 +410,7 @@ internal static class Commands
             text.AppendLine(Line($"  {"at once",8} {"fight s",8} {"health lost",12} {"heal s",7} {"mana spent",11} {"mana s",7} {"M xp/h",7} {"she dies (no healing in the fight)",36}"));
             for (var pack = 1; pack <= 6; pack++)
             {
-                var (dies, lost) = DeathChance(best, health, regen, options.CastOverhead, race, (int)her.Health.MaxValue, pack);
+                var (dies, lost) = DeathChance(best, health, regen, options.CastOverhead, race, (int)her.Health.MaxValue, pack, timing: ends.Chain(best));
                 lost = Math.Min(lost, her.Health.MaxValue);
                 var fight = kill.MeanSeconds * pack;
                 var healSeconds = healRate > 0 ? lost / healRate : double.PositiveInfinity;
@@ -336,14 +443,46 @@ internal static class Commands
         return text.ToString();
     }
 
+    /// <summary>The client's line at a creature as one line of text.</summary>
+    private static string LiveWarText(LiveWar live, string? element, string? inHand) => (live.Line is not { } line
+        ? Line($"she holds no level of {(element is null ? "any bolt line" : "the " + element + " line")} the fight casts (WarCap.LiveSpells)")
+        : Line($"{(element is null ? "the line that hits it hardest from her book" : "--element's line")} is {line.LineName}, {line.SpellName} ({line.Element} x{line.Resist:0.###}, {line.Expected:0.#} a hit by the client's mean: BoltElement.Lines){(line.Element == "fire" ? "; with the fire line in hand the fight offers its shapes too (WarBuildOptions)" : "; the fire shapes are offered only with the fire line in hand (WarBuildOptions)")}"))
+        + (inHand is null
+            ? "; the line in hand when it is begun: none given, so a tie goes to fire (--in-hand names one)"
+            : Line($"; the line in hand when it is begun: {Lifestone.Client.Session.Mage.SpellPlan.BoltLineNames[inHand]} ({inHand}, --in-hand), which wins a tie (CastElement.BestOn's current)"));
+
+    /// <summary>The inputs of the offline opener that the live fight measures as it goes, and the values it holds before it has measured them (<see cref="OpenerPick.Snapshot"/>), as one line.</summary>
+    public static string OpenerInputs(double distance) => Line($"the client's decider (FightPicker.Decide) at each decision until it is cast, its level and its {Lifestone.Client.Session.Scenarios.FightOptions.DefaultOpenerTries} tries the fight's own (ChooseOpenerLevel, OpenerRules), its landing and effect ACE's, each cast's seconds ACE's with FinishCast's wait (the client waits for the server's end of the cast as its proof); the bolt's cast seconds its cast as the simulator plays it (ACE's whole cast and the overhead, with its flight: the live fight's measured cast cycle) and a debuff's the opener's (its first-cast waits and whole cast: the live fight's DebuffCastSeconds once it has cast one), one footing (DebuffCastOnBoltFooting); the other inputs the live fight measures are its values before any measure: {Lifestone.Client.Session.Mage.FightRates.SeedSecondsPerMana} s a mana point, no damage taken a second, the target {distance:0.0#} m away at every decision ({(distance > 0 ? "--distance" : "contact: --distance not given")}); no ground: every vulnerability the opener's cast holds, no target attributes");
+
+    /// <summary>What the fights with her heals play of the fight's decider at a creature, as one line.</summary>
+    /// <param name="plan">The decider at it, or null.</param>
+    public static string DeciderInFight(FightPlan? plan) => plan is null
+        ? "the fights with her heals bolt it with the plain strike: no decider was made for it"
+        : Line($"the fights with her heals ask the fight's decider at each bolt at it (\"The opener\" and \"The finishers\", docs/fight-sim.md): the opener until it is settled, laid on that creature alone through ACE's enchantment code, and the war pick's shapes; its debuff cast seconds {(double.IsNaN(plan.DebuffCastSeconds) ? "the client's seed (no vulnerability of the bolt's element is cast)" : Line($"{plan.DebuffCastSeconds:0.00} s, the opener's cast as the simulator plays it (first-cast waits, ACE's cast, FinishCast's wait)"))}; the bolt's {(double.IsNaN(plan.BoltCastSeconds) ? "the estimate (FillBolt), so the debuff's are the client's seed beside it (DebuffCastOnBoltFooting)" : Line($"{plan.BoltCastSeconds:0.00} s and its flight, ACE's whole cast and the overhead (the live fight's measured cast cycle)"))}");
+
     /// <summary>The fights of each pack with her heals in matchup (2,000, as the race's).</summary>
     public const int DefaultHealedFights = 2000;
 
+    /// <summary>A list of vitals as its mean and its least and most.</summary>
+    private static string Spread(IEnumerable<uint> values)
+    {
+        var v = values.ToList();
+        return Line($"mean {v.Average(x => (double)x):0} ({v.Min()} to {v.Max()})");
+    }
+
     /// <summary>The header of a table of fights with her heals.</summary>
-    private static string HealedHeader(Player her, int fights)
+    private static string HealedHeader(HerFight herFight, int fights)
     {
         var text = new StringBuilder();
-        text.AppendLine(Line($"WITH HER HEALS   the fight with every cast of hers chosen by the client's own rules and played through ACE on these objects ({fights:N0} fights each, from her full health {her.Health.MaxValue}, stamina {her.Stamina.MaxValue} and mana {her.Mana.MaxValue}):"));
+        var her = herFight.Her;
+        var (health, stamina, mana) = herFight.Start;
+        var full = health == her.Health.MaxValue && stamina == her.Stamina.MaxValue && mana == her.Mana.MaxValue;
+        var starts = herFight.Starts;
+        var from = starts.Count > 0
+            ? Line($"each from the next of her {starts.Count} starts in turn (--starts), of {her.Health.MaxValue}, {her.Stamina.MaxValue} and {her.Mana.MaxValue}: health {Spread(starts.Select(s => s.Health))}, stamina {Spread(starts.Select(s => s.Stamina))}, mana {Spread(starts.Select(s => s.Mana))}")
+            : Line($"from her {(full ? "full " : string.Empty)}health {health}, stamina {stamina} and mana {mana}{(full ? string.Empty : Line($" of {her.Health.MaxValue}, {her.Stamina.MaxValue} and {her.Mana.MaxValue} (--start-health, --start-stamina, --start-mana)"))}");
+        text.AppendLine(Line($"WITH HER HEALS   the fight with every cast of hers chosen by the client's own rules and played through ACE on these objects ({fights:N0} fights each, {from}):"));
+        text.AppendLine(Line($"  the clock: from the client's first try to the strike that kills the last creature (\"The clock\", docs/fight-sim.md): {herFight.Ends.Describe()}; a cast at another creature than the one she faces turns her {herFight.Ends.SwitchDegrees:0.#} degrees ({herFight.SwitchTurn:0.00} s, --switch-degrees); each cast's effect at the end of its gesture, a bolt's at its strike, and the next cast after FinishCast's wait"));
         text.AppendLine("  the emergency's heal line and pick (FightEmergency, HealPick.ChooseNow: Heal Self or Drain Health Other at the fullest creature), then the climber's fills (VitalsPolicy.Decide on the ladder's lines: presses, stamina drains,");
         text.AppendLine("  health drains), then her bolt at the target the kill order keeps (TargetSwitch); a drain takes its share of what its target holds now; mana, stamina and health spent and regained as ACE does; the creatures attack throughout");
         text.AppendLine("  'out of mana' ends a fight with creatures alive and no bolt or press her mana lets her try: a flee-or-die moment, not a win; 'lowest health' counts a death as 0; 'heals cast' and 'mana spent' are a fight's");
@@ -354,15 +493,10 @@ internal static class Commands
     public static int MatchupPack(Options options)
     {
         var her = World.RestoreHer(options);
-        var herFight = HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With));
-        var bolts = Strikes.BoltsOf(her);
-        if (bolts.Count == 0)
-        {
-            throw new ArgumentException($"{her.Name} knows no single-projectile war spell: no fight to play");
-        }
-
+        var herFight = HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts);
         var text = new StringBuilder();
         var entries = ParsePack(options.Pack ?? string.Empty);
+        var deciders = new List<string>();
         var pack = new List<FoeFight>();
         text.AppendLine(Line($"{her.Name.ToUpperInvariant()} (level {her.Level}) AGAINST A PACK OF {entries.Sum(e => e.Count)} AT ONCE"));
         text.AppendLine("Every number is ACE's own code run offline on these objects: nothing here is an estimate.");
@@ -373,15 +507,25 @@ internal static class Commands
             var monster = World.BuildCreature(subject);
             var health = (int)monster.Health.MaxValue;
             var regen = RegenPerTick(monster);
-            var (strike, kill) = bolts.Select(b => Strikes.Of(her, monster, b, options.Casts)).Select(s => (Strike: s, Kill: Kills(s, health, regen, options.CastOverhead)))
-                .OrderBy(s => InFightRules.KillPrice(s.Kill.MeanSeconds, s.Kill.MeanCasts, s.Kill.MeanMana)).First(); // the client's war pick (WarSpellPicker), as matchup's fights with her heals
+            var (live, bolts, _) = Strikes.LiveWarOn(her, null, options.Element, monster, options.InHand);
+            if (bolts.Count == 0)
+            {
+                throw new ArgumentException($"{her.Name} knows no single-projectile war spell{(options.Element is null ? string.Empty : " of the " + options.Element + " line")} the client casts at {monster.Name} on her War Magic (WarCap.LiveSpells): no fight to play");
+            }
+
+            var ends = KillEndsOn.Of(her, monster, options.Ends);
+            var (strike, kill) = bolts.Select(b => Strikes.Of(her, monster, b, options.Casts)).Select(s => (Strike: s, Kill: Kills(s, health, regen, options.CastOverhead, ends)))
+                .OrderBy(s => InFightRules.KillPrice(s.Kill.MeanSeconds, s.Kill.MeanCasts, s.Kill.MeanMana)).First(); // the client's war pick (WarSpellPicker) under its cap, as matchup's fights with her heals
             var blows = Blows.Sample(monster, her, options.Fights, options.FightSeconds, applyDebuffs: false);
             if (blows.Blows.Any(b => b.Kind == BlowKind.SpellDebuff))
             {
                 blows = Blows.Sample(monster, her, options.Fights, options.FightSeconds, applyDebuffs: true); // the race's: its debuffs staying on her
             }
 
-            var foe = FoeFight.Of(herFight, monster, strike, blows);
+            // The fight's decider at this kind (the opener and the war shapes), as matchup's fights with her heals ask it.
+            var plan = Openers.PlanFor(her, monster, strike, live, Openers.FactsOf(her, monster, options.With, options.Distance), opens: true, options.Casts, options.CastOverhead, new PlanCache(), ends.FirstSeconds);
+            var foe = FoeFight.Of(herFight, monster, strike, blows, plan);
+            deciders.Add(Line($"{monster.Name}: {plan.AtFull()}"));
             pack.AddRange(Enumerable.Repeat(foe, count));
             text.AppendLine(Line($"  {Clip(monster.Name, 28),-28} {monster.WeenieClassId,6} {monster.Level ?? 0,4} {count,5} {health,6} {Clip(strike.Spell.Name, 20),-20} {kill.MeanSeconds,8:0.0} {blows.DamagePerSecond,15:0.00} {foe.Rules.DrainLand,14:P1} {foe.Rules.DrainResist,11:P0}"));
             foreach (var note in blows.Notes)
@@ -409,7 +553,7 @@ internal static class Commands
             (Line($"{pack.Count} no fills"), InFight.Run(herFight, pack, FightMode.EmergencyOnly, fights, 20261119), null),
         };
         text.AppendLine();
-        text.Append(HealedHeader(her, fights));
+        text.Append(HealedHeader(herFight, fights));
         text.Append(InFight.Table(rows));
         text.AppendLine(InFight.Casts(rows));
         if (options.Trace)
@@ -418,7 +562,9 @@ internal static class Commands
             text.Append(traced);
         }
         var won = rows[0].Healed;
-        text.AppendLine(Line($"  her mana: {her.Mana.MaxValue} at the start; her casts cost {won.ManaSpentMean:0.0} a fight; a won fight ends {(double.IsNaN(won.ManaNetWon) ? "-" : won.ManaNetWon.ToString("0.0", CultureInfo.InvariantCulture))} under its start (her presses and regeneration counted)"));
+        text.AppendLine(Line($"  her mana: {(herFight.Starts.Count > 0 ? Line($"{herFight.Starts.Average(s => (double)s.Mana):0} at the start on average") : herFight.Start.Mana.ToString(CultureInfo.InvariantCulture) + " at the start")}; her casts cost {won.ManaSpentMean:0.0} a fight; a won fight ends {(double.IsNaN(won.ManaNetWon) ? "-" : won.ManaNetWon.ToString("0.0", CultureInfo.InvariantCulture))} under its start (her presses and regeneration counted)"));
+        text.AppendLine("  " + DeciderInFight(pack[0].Plan));
+        text.AppendLine("  the decider on a fresh one: " + string.Join("; ", deciders));
         text.AppendLine(Line($"  'no fills' is the same fight with the vitals policy's fills left out (the emergency's heals and the bolt; a press only when the bolt cannot be tried): not a rule of the client, a measure of what its fills add or cost"));
         text.AppendLine("  her means: " + herFight.Describe());
         text.AppendLine("  " + InFight.Gaps);
@@ -478,10 +624,13 @@ internal static class Commands
     };
 
     /// <summary>
-    /// Kills of a creature of <paramref name="health"/> by one spell: each attempt takes the cast's seconds, fizzles by her cast chance (5 mana), else deals a sampled cast's damage (0 where resisted); the creature regains
-    /// <paramref name="regenPerTick"/> every 5 s (Creature_Vitals.cs VitalHeartBeat, measured on the object), from a random phase.
+    /// Kills of a creature of <paramref name="health"/> by one spell (docs/fight-sim.md, "The kill"): each attempt takes the cast's seconds, fizzles by her cast chance (5 mana), else deals a sampled cast's damage (0 where
+    /// resisted); the creature regains <paramref name="regenPerTick"/> every 5 s (Creature_Vitals.cs VitalHeartBeat, measured on the object), from a random phase. A kill starts at the client's first try
+    /// (<paramref name="ends"/>' first-cast seconds before the server starts) and ends when the killing projectile strikes: the last cast's wait after its effect is not counted, its flight is. With a plan the fight's
+    /// decider is asked at each decision (<see cref="FightPlan.At"/>): the opener until it is cast (docs/fight-sim.md, "The opener"; its casts take their own seconds and mana, and once it lands the strikes are through
+    /// it), and the war pick's shape in place of the bolt where it picks one ("The finishers"). With no move but the bolt the draws, and so the numbers, are the plain kill's.
     /// </summary>
-    public static KillStats Kills(Strike strike, int health, double regenPerTick, double castOverhead, int kills = 4000)
+    public static KillStats Kills(Strike strike, int health, double regenPerTick, double castOverhead, KillEndsOn ends, int kills = 4000, FightPlan? plan = null)
     {
         if (strike.Damage.All(d => d == 0) || strike.CastChance <= 0)
         {
@@ -489,46 +638,99 @@ internal static class Commands
         }
 
         var random = new Random(AceRandom.Mixed(20261115));
-        var seconds = strike.CastSeconds + castOverhead;
         var casts = new int[kills];
-        double mana = 0;
+        double mana = 0, time = 0, openerCasts = 0, landed = 0, shapes = 0;
+        var openers = new SortedSet<string>(StringComparer.Ordinal);
+        var thrown = new SortedSet<string>(StringComparer.Ordinal);
         for (var k = 0; k < kills; k++)
         {
-            double left = health, time = 0, nextTick = random.NextDouble() * 5;
-            while (left > 0 && casts[k] < 10000)
+            double left = health, clock = 0, nextTick = random.NextDouble() * 5, lastRecoil = 0, lastFlight = 0;
+            var bolt = strike;
+            uint on = 0;
+            var settled = plan is not { Opens: true };
+            void Pass(double spent)
             {
-                time += seconds;
+                clock += spent;
                 casts[k]++;
-                while (nextTick <= time)
+                while (nextTick <= clock)
                 {
                     left = Math.Min(health, left + regenPerTick);
                     nextTick += 5;
                 }
+            }
 
-                if (random.NextDouble() < strike.CastChance)
+            while (left > 0 && casts[k] < 10000)
+            {
+                var move = plan?.At(left, settled, on) ?? default;
+
+                // The fight's opener (FightScenario.PickerDecide, TryBeginOpener): asked at each decision until it is cast; cast until it lands or its rules stop it, then settled for this target.
+                if (!settled && move.Opener is { } cast)
                 {
-                    mana += strike.ManaPerCast;
-                    left -= strike.Damage[random.Next(strike.Damage.Length)];
+                    settled = true;
+                    openers.Add(cast.Spell.Name);
+                    var (n, fizzles, hit) = OpenerPick.Tries(plan!.Rules, cast.CastChance, cast.LandChance, random.NextDouble);
+                    for (var i = 0; i < n; i++)
+                    {
+                        Pass(cast.CastSeconds);
+                    }
+
+                    openerCasts += n;
+                    mana += (5 * fizzles) + (cast.ManaPerCast * (n - fizzles)); // Player_Magic.cs CalculateManaUsage: a fizzle costs 5
+                    if (hit)
+                    {
+                        landed++;
+                        bolt = cast.Through;
+                        on = cast.Spell.Id;
+                    }
+
+                    continue;
+                }
+
+                var thrownNow = move.Shape ?? bolt;
+                if (move.Shape is not null)
+                {
+                    shapes++;
+                    thrown.Add(thrownNow.Spell.Name);
+                }
+
+                Pass(thrownNow.CastSeconds + castOverhead);
+                if (random.NextDouble() < thrownNow.CastChance)
+                {
+                    mana += thrownNow.ManaPerCast;
+                    left -= thrownNow.Damage[random.Next(thrownNow.Damage.Length)];
+                    (lastRecoil, lastFlight) = (thrownNow.RecoilSeconds, ends.Flight(thrownNow.Spell));
                 }
                 else
                 {
                     mana += 5;
                 }
             }
+
+            time += KillTiming.KillSeconds(ends.FirstSeconds, clock, lastRecoil, lastFlight);
         }
 
+        var mean = casts.Average();
         Array.Sort(casts);
-        return new KillStats(casts.Average(), casts[(int)(kills * 0.9)], casts.Average() * seconds, mana / kills);
+        return new KillStats(mean, casts[(int)(kills * 0.9)], time / kills, mana / kills)
+        {
+            OpenerCasts = openerCasts / kills,
+            OpenerLanded = landed / kills,
+            Opener = string.Join(", ", openers),
+            ShapeCasts = shapes / kills,
+            Shapes = string.Join(", ", thrown),
+        };
     }
 
     /// <summary>
     /// Her chance of dying, and her mean health loss, with <paramref name="pack"/> of the creature on her at once, from full health, with no healing at all, killing them one after another with
     /// <paramref name="strike"/>: each creature's attacks are those of one of its simulated fights, drawn at random, from that fight's first second until the creature falls; each kill's length is drawn from the sampled
     /// casts; she dies when the damage taken before the last one falls reaches <paramref name="herHealth"/>. A plain measure of how hard the creature hits against how fast she kills it: her heals, drains and retreat are
-    /// not in it, and a creature that has to walk to her is taken as already on her.
+    /// not in it, and a creature that has to walk to her is taken as already on her. Each creature falls at its killing projectile's strike and the next one's first cast starts when the server frees her
+    /// (<paramref name="timing"/>: the waits and turns given, else contact with no wait; docs/fight-sim.md, "The clock").
     /// </summary>
-    public static (double Dies, double MeanLoss) DeathChance(Strike strike, int monsterHealth, double regenPerTick, double castOverhead, BlowReport blows, int herHealth, int pack, int fights = 2000)
+    public static (double Dies, double MeanLoss) DeathChance(Strike strike, int monsterHealth, double regenPerTick, double castOverhead, BlowReport blows, int herHealth, int pack, int fights = 2000, ChainTiming? timing = null)
     {
+        var chain = timing ?? new ChainTiming(0, 0, 0, strike.RecoilSeconds, 0);
         if (strike.Damage.All(d => d == 0) || strike.CastChance <= 0)
         {
             return (1.0, double.PositiveInfinity);
@@ -560,10 +762,9 @@ internal static class Commands
                     }
                 }
 
-                clock += length;
-
                 // It attacked her from the fight's start until it fell (a fight record is no longer than its length: past that, the record's whole damage).
-                taken += blows.DamageWithin(random.Next(blows.Fights), clock);
+                taken += blows.DamageWithin(random.Next(blows.Fights), clock + chain.Strike(m, length));
+                clock += chain.Next(m, length);
             }
 
             loss += taken;
@@ -577,7 +778,11 @@ internal static class Commands
     }
 
     /// <summary>M7 maps: one creature of a mixed pack: her strike on it, its health and heartbeat regeneration, its sampled attacks and her mean seconds a kill.</summary>
-    internal sealed record PackMember(Strike Strike, int Health, double Regen, BlowReport Blows, double MeanSeconds);
+    internal sealed record PackMember(Strike Strike, int Health, double Regen, BlowReport Blows, double MeanSeconds)
+    {
+        /// <summary>Her kill's ends on it (null: contact, no wait, no turn).</summary>
+        public KillEndsOn? Ends { get; init; }
+    }
 
     /// <summary>
     /// M7 maps: <see cref="DeathChance"/> for a pack of different creatures: each is killed in turn as <see cref="Kills"/> draws a kill, each attacking her from the fight's start until it falls, no healing. She kills first the one
@@ -596,14 +801,16 @@ internal static class Commands
         }
 
         var order = pack.OrderByDescending(m => m.Blows.DamagePerSecond / Math.Max(m.MeanSeconds, 1e-6)).ToArray();
+        var chains = order.Select(m => m.Ends?.Chain(m.Strike) ?? new ChainTiming(0, 0, 0, m.Strike.RecoilSeconds, 0)).ToArray();
         var random = new Random(AceRandom.Mixed(20261119 + pack.Count));
         var deaths = 0;
         double loss = 0;
         for (var fight = 0; fight < fights; fight++)
         {
             double clock = 0, taken = 0;
-            foreach (var m in order)
+            for (var at = 0; at < order.Length; at++)
             {
+                var m = order[at];
                 var seconds = m.Strike.CastSeconds + castOverhead;
                 double left = m.Health, nextTick = random.NextDouble() * 5, length = 0;
                 for (var casts = 0; left > 0 && casts < 10000; casts++)
@@ -621,8 +828,8 @@ internal static class Commands
                     }
                 }
 
-                clock += length;
-                taken += m.Blows.DamageWithin(random.Next(m.Blows.Fights), clock);
+                taken += m.Blows.DamageWithin(random.Next(m.Blows.Fights), clock + chains[at].Strike(at, length));
+                clock += chains[at].Next(at, length);
             }
 
             loss += taken;
@@ -685,6 +892,24 @@ internal static class Commands
 
     /// <summary>Every creature the world places, ranked for her (Rank.cs).</summary>
     public static int Rank(Options options) => Ranking.Run(options);
+
+    /// <summary>
+    /// Her worn armour and clothing, and each body part's armour level as a creature's blow reads it: the ArmorLevel of every clothing piece whose ClothingPriority covers the part, each with its own armour
+    /// enchantments (Monster_Melee.cs GetArmorLayers, 409-419, and GetArmorMod, 425-447 and 485-505), and her Armor Self line (EnchantmentManager.GetBodyArmorMod) on top. Resistances by damage type are not here.
+    /// </summary>
+    private static void Worn(Player her, StringBuilder text)
+    {
+        var clothing = her.EquippedObjects.Values.Where(o => o is Clothing).OrderBy(o => o.Name, StringComparer.Ordinal).ToList();
+        text.AppendLine("  wears: " + (clothing.Count == 0 ? "no armour or clothing" : string.Join("; ", clothing.Select(o => Line($"{o.Name} (0x{o.Guid.Full:X8}, ArmorLevel {o.ArmorLevel ?? 0}{(o.EnchantmentManager.GetArmorMod() is var mod and not 0 ? Line($" {mod:+0;-0}") : string.Empty)}, covers {o.ClothingPriority})")))));
+        var self = her.EnchantmentManager.GetBodyArmorMod();
+        var parts = Enum.GetValues<ACE.Server.Entity.BodyPart>().Select(part =>
+        {
+            var mask = BodyParts.GetCoverageMask(part);
+            var pieces = clothing.Where(o => (o.ClothingPriority & mask) != 0).Sum(o => (o.ArmorLevel ?? 0) + o.EnchantmentManager.GetArmorMod());
+            return Line($"{part} {pieces + self}");
+        });
+        text.AppendLine(Line($"  armour level by body part, as a blow reads it (her pieces and their enchantments, then her Armor Self {self:+0;-0;0}): ") + string.Join(", ", parts));
+    }
 
     private static string Line(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 }

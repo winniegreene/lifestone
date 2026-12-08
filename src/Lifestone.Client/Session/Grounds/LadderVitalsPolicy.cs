@@ -27,7 +27,7 @@ public sealed record LadderVitalsPolicy(bool On, double BoltFirstChance, double 
     /// <param name="level">The level.</param>
     public double OtherSeconds(int level) => Row(CastSecondsOther, level, "cast_seconds_other");
 
-    /// <summary>A bolt's seconds at <paramref name="level"/>.</summary>
+    /// <summary>A bolt's seconds at <paramref name="level"/>: the cast cycle meter's seed (<see cref="Casting.CastCycleMeter.BoltSeedAt"/>). A price asks the meter (<see cref="Casting.CastCycleMeter.BoltSecondsAt"/>).</summary>
     /// <param name="level">The level.</param>
     public double BoltSeconds(int level) => Row(CastSecondsBolt, level, "cast_seconds_bolt");
 

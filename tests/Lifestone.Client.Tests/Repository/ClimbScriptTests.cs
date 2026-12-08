@@ -245,6 +245,25 @@ public sealed class ClimbScriptTests
         Assert.Contains("[climb] REFUSED: -Finish is the level up job's own loop", den.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// -GameOption appends any other game option to the level up job's game arguments, in the order given; the check is tools/lib/GameOption.psm1's, the one tools/dora.ps1 uses
+    /// (DoraScriptTests holds its other refusals).
+    /// </summary>
+    [Theory]
+    [InlineData("--walk-group=report", 0, "--autopilot-level=10 --max-fps=60 --mute --fight-loot=on --walk-group=report\"")]
+    [InlineData("--walk-group=report,--autopilot-town-sale=report", 0, "--fight-loot=on --walk-group=report --autopilot-town-sale=report\"")]
+    [InlineData("--no-such-option=on", 1, "[climb] REFUSED: -GameOption --no-such-option is not an option the game registers")]
+    [InlineData("--autopilot-finish=wand", 1, "[climb] REFUSED: -GameOption --autopilot-finish: the launcher sets it itself; give -Finish")]
+    [InlineData("--mute=on", 1, "[climb] REFUSED: -GameOption --mute: the launcher sets it itself, by the level up job's rules")]
+    public void Game_options_join_the_level_up_job_and_a_bad_one_is_refused_by_name(string given, int exitCode, string expected)
+    {
+        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-GameOption", given);
+
+        Assert.Equal(exitCode, plan.ExitCode);
+        Assert.Contains(expected, plan.Output, StringComparison.Ordinal);
+        Assert.Equal(exitCode == 0, plan.Output.Contains("-PlanOnly: nothing was started", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_options_the_third_step_passes_are_registered()
     {

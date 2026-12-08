@@ -837,7 +837,7 @@ public sealed partial class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         }
 
         LayoutLoaded = true;
-        _chatLayoutBox ??= MainChat is { } chatWindow ? (chatWindow.Box.X0, chatWindow.Box.Y0, chatWindow.Box.Width, chatWindow.Box.Height) : null; // --video-chat works from the layout's own place, read before any saved one
+        _chatLayoutBox ??= MainChat is { } chatWindow ? (chatWindow.Box.X0, chatWindow.Box.Y0, chatWindow.Box.Width, chatWindow.Box.Height) : null; // the chat's own place works from the layout's, read before any saved one
         var store = manager.Services.ScreenLayouts;
         if (store is null)
         {
@@ -845,7 +845,7 @@ public sealed partial class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
                 "gameplay:layout-store",
                 LogSeverity.Warning,
                 "TODO(g6-layout-store): the host gave the shell no layout store; the windows' places last for the session only");
-            VideoChatPlace.Apply(Root, MainChat, _chatLayoutBox, manager.Services.Log); // --video-chat (videos only)
+            VideoChatPlace.Apply(Root, MainChat, _chatLayoutBox, manager.Services.Log);
             return;
         }
 
@@ -856,7 +856,7 @@ public sealed partial class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         Layout = new ScreenLayoutKeeper(store, manager.Services.Log);
         LastLayoutLoad = Layout.Load(LayoutFileName, Root, ChatMasks());
         LayoutReads++;
-        VideoChatPlace.Apply(Root, MainChat, _chatLayoutBox, manager.Services.Log); // --video-chat (videos only): over the layout's own place or the saved one
+        VideoChatPlace.Apply(Root, MainChat, _chatLayoutBox, manager.Services.Log); // the default over the layout's own place; --video-chat over a saved one too
         manager.DisplayChanging += OnDisplayChanging;
     }
 
@@ -900,7 +900,7 @@ public sealed partial class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         LayoutFileName = LayoutNameAt(size);
         LastLayoutLoad = Layout.Load(LayoutFileName, Root, ChatMasks());
         LayoutReads++;
-        VideoChatPlace.Apply(Root, MainChat, _chatLayoutBox, _context.Manager.Services.Log); // --video-chat (videos only): at the new size too
+        VideoChatPlace.Apply(Root, MainChat, _chatLayoutBox, _context.Manager.Services.Log); // at the new size too
     }
 
     /// <summary>The main chat's box in the gameplay layout, before any saved layout was read (<see cref="VideoChatPlace"/>).</summary>

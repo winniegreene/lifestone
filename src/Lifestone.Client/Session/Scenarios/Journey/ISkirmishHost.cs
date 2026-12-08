@@ -1,4 +1,6 @@
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Data.Magic;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
@@ -35,6 +37,11 @@ internal interface ISkirmishHost
     /// false (the travel leg's, as before): any damage, drain or resist line resolves the bolt.
     /// </summary>
     bool ZeroPointsComeToNothing => false;
+
+    /// <summary>
+    /// The host's shot ledger, which the skirmish's checks and counts use too, so one cast is booked once on the leg; null (the travel leg's and the harm-heal station's): the skirmish keeps its own.
+    /// </summary>
+    ShotLedger? Shots => null;
 
     /// <summary>Writes one line to the host's log.</summary>
     /// <param name="text">The line.</param>
@@ -132,6 +139,16 @@ internal interface ISkirmishHost
     /// <param name="detail">What was seen.</param>
     void RetreatDue(string why, string detail);
 
+    /// <summary>
+    /// Asked when the fight-back is short of the mana for its cast at <paramref name="guid"/> and neither the dance under fire nor a spare drink makes it. No fight path leaves on a mana line (docs/autopilot-rules.md, "Staying
+    /// alive"), so no host's retreat is set due for it. True: the host takes the creature back for its own wait for the mana (the quest steps' one rest where nothing attacks her, and the step's own kill), and the fight-back ends.
+    /// False, the default: the skirmish leaves that creature and the host goes on; its health line and the survival layer decide any leave.
+    /// </summary>
+    /// <param name="guid">The creature.</param>
+    /// <param name="spell">The cast her mana does not pay.</param>
+    /// <param name="lacking">The shortfall in words.</param>
+    bool WaitsForMana(uint guid, SpellInfo spell, string lacking) => false;
+
     /// <summary>The retreat line in words when her health is under it, else null.</summary>
     /// <param name="health">Her health in words.</param>
     string? HealthUnderLine(out string health);
@@ -143,6 +160,9 @@ internal interface ISkirmishHost
 
     /// <summary>The host's measure gives the way on up, in words, or null.</summary>
     string? GivesUp();
+
+    /// <summary>Asked before each cast: the words that end the fight-back under way now (the travel leg's portal run, docs/session.md section 196.6), or null: it goes on. None by default.</summary>
+    string? EndsTheFight() => null;
 }
 
 /// <summary>How a step for a line ended (<see cref="ISkirmishHost.StepForLine"/>).</summary>

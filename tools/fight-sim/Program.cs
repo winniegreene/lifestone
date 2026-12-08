@@ -36,6 +36,7 @@ internal static class Program
                                                          her kill time, experience, cast range and death chances (1 to 6 at once) against each creature of the list, for the dungeon maps' spot ranking
           packs    --pack-list FILE --packs-file FILE [--her NAME] [--healed] [--packs-reuse]
                                                          her chance of dying against each mixed pack of the list (236x3,22589x2), for the dungeon maps' spot ranking
+          elements                                       the bolt lines --element and --in-hand name: each element, its line's name and its spell ids (the client's SpellPlan.BoltLineNames, WarSpellData.BoltLineIds)
           sheet    [--her NAME] [--sheet-file FILE]      her sheet as JSON (level, attributes, vitals, skills, spells, what she wields, her enchantments without their time left): what dungeon-fit keys its cache by;
                                                          then her save, the rows she was restored from, so --her-sheet can fight on the file
           sheet    --round-trip --sheet-file FILE --pack "A x N,..." [--her NAME] [--save-dump FILE]
@@ -62,6 +63,9 @@ internal static class Program
           --seed N            another draw of every sample (ACE's rolls on each creature and in each run of fights are seeded, so one seed gives the same figures in every run; default 0)
           --with "A;B"        matchup, rank: also try these spells as if she knew them (named exactly, separated by semicolons): what a scroll would buy; a bolt joins the bolt table, and a Stamina to Mana Self, Drain Health Other, Heal Self or Drain Stamina Other level joins the fight with her heals (marked *)
           --wield NAME|0xID   her, cast, matchup, rank: as if she held this caster of her packs in place of the one in her hands (in memory only; its spells cast by ACE, the old one's taken off)
+          --wear "A;0xID;wcid:N"
+                              every command: as if she wore these pieces (armour, clothing, jewellery), in order: one of her items by name or 0x id, or wcid:N made fresh from the world weenie; each worn piece ACE refuses
+                              it over comes off first, its spells are cast when it has mana and she meets its activation requirement; one line a piece says what went on and came off (in memory only)
           --bars "health=H,stamina=S,mana=M"
                               every command: her maximum vitals set to these (any of the three), by her vital ranks in memory, so ACE itself reads the new maximum: a saved character stood in for a climber whose bars a live log gives (her skills and attributes stay hers)
           --enchant "A;B"     every command: these spells (named exactly, separated by semicolons) stood on her as her own enchantments, in memory only, each in place of whatever of its category is on her: a line's levels compared (the bot's VII against her VI); on a build, after its own buffs
@@ -75,8 +79,23 @@ internal static class Program
           --sheet-file FILE   sheet: the JSON file to write
           --explain           show ACE's working for the creature's attacks, and their spread by body part
           --cast-overhead S   seconds the client's fight loop adds to each cast, measured from a live log (default 0: the server's own minimum)
+          --distance M        matchup, rank, kills: the target's distance at her first cast at it, metres (default 0: contact): her last bolt's flight and the opener decider's distance (docs/fight-sim.md, "The kill")
+          --hands-wait S      matchup, rank, kills: the client's wait for her hands before her first cast at a creature, seconds (default 0)
+          --send-wait S       matchup, rank, kills: the rest of the seconds from the client's try at her first cast to the server's turn order coming back, past the hands wait (default 0)
+          --turn-degrees D    matchup, rank, kills: the angle she turns through before her first cast at a creature (default 0): ACE's turn delay (Player.GetRotateDelay) before its windup
+          --switch-degrees D  matchup, rank, kills, packs: in a fight of several, the angle she turns through when a cast goes at another creature than the one she faces (a target switch, a drain at another) (default 0)
+          --contact-spans "S,S,..."
+                              matchup: the seconds from the creature's first damage line on her to its death in each of her live kills one at a time (Dora's measure, live_dmg_s): the creature's attacks
+                              are read over spans of these lengths, each from the first damage line of a sampled fight, as the measure reads the live log (docs/fight-sim.md, "Damage on her as the measure reads it")
+          --start-health N, --start-stamina N, --start-mana N
+                              matchup: her vitals at the first cast of the fights with her heals (default her maxima): a pull's start as a live log gives it (docs/fight-sim.md, "With her heals")
+          --starts "H/S/M,..."
+                              matchup: her health, stamina and mana at the first cast of each fight with her heals in turn, one start a pull as a live log gives them (in place of --start-health and its two)
           --at-once N         matchup: a row of the fight with her heals for N on her at once, beside one to six (a ground's pack size)
           --healed-fights N   matchup and rank: fights of each pack with her heals (default: matchup 2000, rank 300)
+          --element E         matchup: her bolt is the highest level of this element's bolt line under the client's cap (fire, cold, acid, electric, pierce, bludgeon, slash), as the fight casts a ground's one line
+          --in-hand E         matchup, rank, kills, packs: the line the fight holds when a creature is begun (an element as --element names it): a tie between lines goes to it, as the client's line in hand
+                              (CastElement.BestOn's current); without it a tie goes to fire, the line a fight with no ground plan starts on
           --trace             matchup: every cast, hit taken and vital of the first fight with her heals of each pack
           --pack "A x N,..."  matchup: the creatures on her at once, each a weenie class id (or an exact name) and how many, e.g. "11x3,22510x2,236x1"
           --check             bestiary: compare each written table with the tracked one: identical, or the weenie classes and fields that differ (exit code 1)
@@ -125,6 +144,12 @@ internal static class Program
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Run(Options options)
     {
+        if (options.Command == "elements")
+        {
+            Console.Write(WarCap.Vocabulary());
+            return 0;
+        }
+
         AceOffline.Boot(_aceDir);
         AceRandom.Start(options.Seed);
         if (options.HerSheet is not null && options.SaveDump is not null)
@@ -168,6 +193,39 @@ internal sealed record Options
     /// <summary>How many separate fights the creature's attacks are sampled over.</summary>
     public int Fights => Math.Max(1, (int)Math.Round(Seconds / FightSeconds));
     public double CastOverhead { get; init; }
+
+    /// <summary>matchup, rank, kills: the target's distance at her first cast, metres (<see cref="KillEnds.Distance"/>).</summary>
+    public double Distance { get; init; }
+
+    /// <summary>matchup, rank, kills: the client's hands wait before her first cast, seconds (<see cref="KillEnds.HandsWait"/>).</summary>
+    public double HandsWait { get; init; }
+
+    /// <summary>matchup, rank, kills: the rest of the try to the turn order, seconds (<see cref="KillEnds.SendWait"/>).</summary>
+    public double SendWait { get; init; }
+
+    /// <summary>matchup, rank, kills: the angle she turns through before her first cast, degrees (<see cref="KillEnds.TurnDegrees"/>).</summary>
+    public double TurnDegrees { get; init; }
+
+    /// <summary>matchup, rank, kills, packs: the angle she turns through at a cast at another creature in a fight, degrees (<see cref="KillEnds.SwitchDegrees"/>).</summary>
+    public double SwitchDegrees { get; init; }
+
+    /// <summary>matchup: the live spans, seconds, from a creature's first damage line on her to its death (<see cref="BlowReport.AsMeasured"/>); empty when not given.</summary>
+    public IReadOnlyList<double> ContactSpans { get; init; } = [];
+
+    /// <summary>matchup: her health at the start of the fights with her heals (null: her maximum).</summary>
+    public uint? StartHealth { get; init; }
+
+    /// <summary>matchup: her stamina at the start of the fights with her heals (null: her maximum).</summary>
+    public uint? StartStamina { get; init; }
+
+    /// <summary>matchup: her mana at the start of the fights with her heals (null: her maximum).</summary>
+    public uint? StartMana { get; init; }
+
+    /// <summary>matchup: her vitals at the start of each fight with her heals in turn (<see cref="HerFight.Starts"/>); empty: every fight from the three above.</summary>
+    public IReadOnlyList<(uint Health, uint Stamina, uint Mana)> Starts { get; init; } = [];
+
+    /// <summary>The kill's ends and the fight's turns.</summary>
+    public KillEnds Ends => new() { Distance = Distance, HandsWait = HandsWait, SendWait = SendWait, TurnDegrees = TurnDegrees, SwitchDegrees = SwitchDegrees };
     public int MinLevel { get; init; }
     public int MaxLevel { get; init; } = int.MaxValue;
     public int Top { get; init; } = 40;
@@ -204,6 +262,9 @@ internal sealed record Options
 
     /// <summary>M6 16 E5e3: a caster she carries, by name or object id (0x...), to put in her hands before the command runs (<see cref="Wield.Swap"/>).</summary>
     public string? Wield { get; init; }
+
+    /// <summary>Armour, clothing and jewellery to put on her before the command runs, separated by semicolons: a name or 0x id of her items, or wcid:N made fresh (<see cref="Wear.PutOn(ACE.Server.WorldObjects.Player, string)"/>).</summary>
+    public string? Wear { get; init; }
 
     /// <summary>Her maximum vitals as a stand-in, "health=H,stamina=S,mana=M" (any of the three), set by her vital ranks in memory (<see cref="World.SetBars"/>).</summary>
     public string? Bars { get; init; }
@@ -256,6 +317,12 @@ internal sealed record Options
     /// <summary>matchup: every step of the first fight with her heals of each pack, printed.</summary>
     public bool Trace { get; init; }
 
+    /// <summary>matchup: the element whose bolt line she casts (a key of <c>SpellPlan.BoltLineNames</c>), as the fight casts a ground's one line; null: the war pick over every family under the cap.</summary>
+    public string? Element { get; init; }
+
+    /// <summary>matchup, rank, kills, packs: the element of the line the fight holds when a creature is begun (the vocabulary of <see cref="Element"/>), which wins a tie between lines as the client's line in hand does; null: none.</summary>
+    public string? InHand { get; init; }
+
     /// <summary>matchup: a mixed pack, "WCID x N" entries separated by commas (<see cref="Commands.ParsePack"/>).</summary>
     public string? Pack { get; init; }
 
@@ -301,6 +368,27 @@ internal sealed record Options
     /// <summary>trivial-history, climb-check: sheet files, or folders searched for sheet.json and *.sheet.json, separated by commas (null: the dungeon-fit runs' and cache/rating's).</summary>
     public string? Sheets { get; init; }
 
+    /// <summary>An element of the bolt lines' vocabulary, or a refusal naming the option and the vocabulary (<see cref="WarCap.LineOf"/>).</summary>
+    private static double NotNegative(string option, double value) => value >= 0 && double.IsFinite(value) ? value : throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{option} takes a figure of 0 or more, not {value}"));
+
+    private static double[] Spans(string option, string spans)
+    {
+        var parsed = spans.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+        return parsed.Length > 0 && parsed.All(v => v > 0 && double.IsFinite(v)) ? parsed : throw new ArgumentException($"{option} takes one or more seconds above 0, separated by commas, not '{spans}'");
+    }
+
+    private static string KnownElement(string option, string element)
+    {
+        try
+        {
+            return WarCap.LineOf(element).Count > 0 ? element : throw new ArgumentException($"{option} {element}: its bolt line holds no spell");
+        }
+        catch (ArgumentException e) when (!e.Message.StartsWith(option, StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"{option}: {e.Message}", e);
+        }
+    }
+
     public static Options Parse(string[] args)
     {
         var o = new Options { Command = args[0] };
@@ -317,6 +405,16 @@ internal sealed record Options
                 "--fight-seconds" => o with { FightSeconds = Double() },
                 "--seed" => o with { Seed = Int() },
                 "--cast-overhead" => o with { CastOverhead = Double() },
+                "--distance" => o with { Distance = NotNegative("--distance", Double()) },
+                "--hands-wait" => o with { HandsWait = NotNegative("--hands-wait", Double()) },
+                "--send-wait" => o with { SendWait = NotNegative("--send-wait", Double()) },
+                "--turn-degrees" => o with { TurnDegrees = NotNegative("--turn-degrees", Double()) },
+                "--switch-degrees" => o with { SwitchDegrees = NotNegative("--switch-degrees", Double()) },
+                "--contact-spans" => o with { ContactSpans = Spans("--contact-spans", Next()) },
+                "--start-health" => o with { StartHealth = uint.Parse(Next(), CultureInfo.InvariantCulture) },
+                "--start-stamina" => o with { StartStamina = uint.Parse(Next(), CultureInfo.InvariantCulture) },
+                "--start-mana" => o with { StartMana = uint.Parse(Next(), CultureInfo.InvariantCulture) },
+                "--starts" => o with { Starts = ParseStarts(Next()) },
                 "--min-level" => o with { MinLevel = Int() },
                 "--max-level" => o with { MaxLevel = Int() },
                 "--top" => o with { Top = Int() },
@@ -329,6 +427,7 @@ internal sealed record Options
                 "--weenie" => o with { Weenie = Next() },
                 "--with" => o with { With = Next() },
                 "--wield" => o with { Wield = Next() },
+                "--wear" => o with { Wear = Next() },
                 "--bars" => o with { Bars = Next() },
                 "--set" => o with { Set = Next() },
                 "--healed" => o with { Healed = true },
@@ -360,6 +459,8 @@ internal sealed record Options
                 "--climb-logs" => o with { ClimbLogs = Next() },
                 "--sheets" => o with { Sheets = Next() },
                 "--trace" => o with { Trace = true },
+                "--element" => o with { Element = KnownElement("--element", Next()) },
+                "--in-hand" => o with { InHand = KnownElement("--in-hand", Next()) },
                 "--wcid-list" => o with { WcidList = Path.GetFullPath(Next()) },
                 "--kills-file" => o with { KillsFile = Path.GetFullPath(Next()) },
                 "--pack-list" => o with { PackList = Path.GetFullPath(Next()) },
@@ -369,6 +470,28 @@ internal sealed record Options
             };
         }
 
-        return o;
+        return o.Starts.Count > 0 && (o.StartHealth is not null || o.StartStamina is not null || o.StartMana is not null)
+            ? throw new ArgumentException("--starts gives each fight's start; give it or --start-health, --start-stamina and --start-mana, not both")
+            : o;
+    }
+
+    /// <summary>The starts of <c>--starts</c>: "H/S/M" entries separated by commas, each her health, stamina and mana.</summary>
+    /// <param name="text">The entries.</param>
+    public static IReadOnlyList<(uint Health, uint Stamina, uint Mana)> ParseStarts(string text)
+    {
+        var starts = new List<(uint, uint, uint)>();
+        foreach (var entry in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = entry.Split('/');
+            if (parts.Length != 3 || !uint.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var health) || !uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var stamina)
+                || !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var mana))
+            {
+                throw new ArgumentException($"--starts takes health/stamina/mana entries separated by commas, as \"200/300/250,180/300/90\", not '{entry}'");
+            }
+
+            starts.Add((health, stamina, mana));
+        }
+
+        return starts.Count > 0 ? starts : throw new ArgumentException("--starts names no start");
     }
 }

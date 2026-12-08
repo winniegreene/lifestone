@@ -58,6 +58,18 @@ public sealed class ManaWayOutTests
         Assert.Equal(RecallMana.Cast, ManaWayOut.ForRecall(RecallRule.Pound, 30, 50, drinkHeld: false));
     }
 
+    /// <summary>
+    /// The recall station starts at its share of the mana (<see cref="ManaWayOut.RecallNeed"/>) under both rules, so before the station a held drink pays for it; none held is short. 16:43:10 of the m6r7 run:
+    /// level 52 with Mana Conversion trained (the pound rule), mana 16, 9 Mana Potions held, and the station's "need mana does not hold" (72 of 359).
+    /// </summary>
+    [Fact]
+    public void Short_of_the_recall_stations_share_she_pays_first_under_either_rule()
+    {
+        Assert.Equal(RecallMana.Cast, ManaWayOut.ForStart(72, 72, drinkHeld: false));
+        Assert.Equal(RecallMana.Drink, ManaWayOut.ForStart(16, 72, drinkHeld: true));
+        Assert.Equal(RecallMana.Short, ManaWayOut.ForStart(16, 72, drinkHeld: false));
+    }
+
     /// <summary>The pound's bound: the fizzles her mana pays at ACE's 5 a fizzle (Player.CalculateManaUsage, Player_Magic.cs 566-583 @95ef426d), at least one try; the potion rule keeps the recall's five fizzles.</summary>
     [Fact]
     public void The_pound_is_bounded_by_the_fizzles_her_mana_pays()

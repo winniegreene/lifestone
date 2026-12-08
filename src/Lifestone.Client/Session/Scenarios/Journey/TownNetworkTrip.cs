@@ -171,14 +171,17 @@ public sealed record TownTripInput(string? StartPlace, int Level, bool KnowsLife
     /// <summary>The other places that hold her landblock (two quest places of one island list 0xB4EE), tried after <see cref="StartPlace"/> when no edge leads from it; empty when none.</summary>
     public IReadOnlyList<string> AlsoStart { get; init; } = [];
 
+    /// <summary>The portal quests (<see cref="RungPortal.QuestRestriction"/>) the server's registry was read to hold; empty when none was read. A quest not in it is not known held.</summary>
+    public IReadOnlySet<string> QuestsHeld { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
     // A record compares a list member by reference; two inputs naming the same places in the same order are the same input.
     public bool Equals(TownTripInput? other) =>
         other is not null && StartPlace == other.StartPlace && Level == other.Level && KnowsLifestoneRecall == other.KnowsLifestoneRecall
-        && HomeIsTravelStart == other.HomeIsTravelStart && AlsoStart.SequenceEqual(other.AlsoStart);
+        && HomeIsTravelStart == other.HomeIsTravelStart && AlsoStart.SequenceEqual(other.AlsoStart) && QuestsHeld.SetEquals(other.QuestsHeld);
 
     public override int GetHashCode()
     {
-        var hash = HashCode.Combine(StartPlace, Level, KnowsLifestoneRecall, HomeIsTravelStart);
+        var hash = HashCode.Combine(StartPlace, Level, KnowsLifestoneRecall, HomeIsTravelStart, QuestsHeld.Count);
         foreach (var place in AlsoStart)
         {
             hash = HashCode.Combine(hash, place);
@@ -208,7 +211,7 @@ public sealed record TownTripPlan(TownTripCandidate Candidate, TravelPlace Place
 /// <summary>The rule's answer for one candidate: the plan, or the refusal's token and why.</summary>
 /// <param name="Candidate">The candidate.</param>
 /// <param name="Plan">The plan, or null.</param>
-/// <param name="Refusal">The refusal's token (<c>off-network</c>, <c>no-route</c>, <c>gate:...</c>, <c>no-way-back</c>, <c>no-way-home</c>, <c>lever-door:&lt;key&gt;</c>), or null.</param>
+/// <param name="Refusal">The refusal's token (<c>off-network</c>, <c>no-route</c>, <c>gate:...</c>, <c>quest-gate:&lt;edge&gt;</c>, <c>no-way-back</c>, <c>no-way-home</c>, <c>lever-door:&lt;key&gt;</c>), or null.</param>
 /// <param name="Why">The reason in words.</param>
 public sealed record TownTripVerdict(TownTripCandidate Candidate, TownTripPlan? Plan, string? Refusal, string Why);
 
@@ -225,7 +228,7 @@ public sealed record TownTripChoice(TownTripPlan? Chosen, IReadOnlyList<TownTrip
 /// <list type="number">
 /// <item>the vendor's town is a travel place (the place whose landblocks hold his landblock, else the place named as the town): else <c>off-network</c>;</item>
 /// <item>the file leads there: an edge into the place, reached from the start place directly, or by the start's own way home up to that edge's place (the Network): else <c>no-route</c>; every portal's gate admits the level (else the gate's
-/// refusal by name, as the rung change's);</item>
+/// refusal by name, as the rung change's); every portal that asks a quest asks one she is known to hold (<see cref="TownTripInput.QuestsHeld"/>), else <c>quest-gate:&lt;edge&gt;</c>;</item>
 /// <item>the town has its own way back in the file (<see cref="TravelRoutes.WayHomeFrom"/>), else <c>no-way-back</c>; and the way home is Lifestone Recall when the book holds it, else the portals (the rung change's <c>direction=home</c>), which
 /// lead to the travel file's start, so a ground whose home is another town is <c>no-way-home</c>;</item>
 /// <item>no walk of the trip passes a lever-only door: the vendor, a portal out, or (home by portals) the way back's first portal is not behind one (<c>lever-door:&lt;key&gt;</c>; Fort Tethana's Grand Masters and its Network portal, so
@@ -241,6 +244,22 @@ public static class TownNetworkTrip
 
     /// <summary>The way home by Lifestone Recall.</summary>
     public const string HomeByRecall = "lifestone-recall";
+
+    /// <summary>The refusal's prefix for a portal whose quest she is not known to hold (<c>quest-gate:&lt;edge&gt;</c>); a hop the server refuses for its quest fails by the same name.</summary>
+    public const string QuestGatePrefix = "quest-gate:";
+
+    /// <summary>The portal of a <c>quest-gate:&lt;edge&gt;</c> refusal and the quest it asks, or null for any other verdict.</summary>
+    /// <param name="verdict">A candidate's verdict.</param>
+    /// <param name="routes">The travel file.</param>
+    public static (TravelEdge Edge, string Quest)? QuestGate(TownTripVerdict verdict, TravelRoutes routes)
+    {
+        ArgumentNullException.ThrowIfNull(verdict);
+        ArgumentNullException.ThrowIfNull(routes);
+        return verdict.Refusal is { } refusal && refusal.StartsWith(QuestGatePrefix, StringComparison.Ordinal)
+            && routes.Edges.FirstOrDefault(e => e.Key == refusal[QuestGatePrefix.Length..]) is { QuestRestriction: { } quest } edge
+            ? (edge, quest)
+            : null;
+    }
 
     /// <summary>The travel place of the vendor's town: the place whose landblocks hold his landblock, else the place whose name is his town's; null when the town is not on the travel file.</summary>
     /// <param name="candidate">The candidate.</param>
@@ -324,6 +343,11 @@ public static class TownNetworkTrip
             if (hop.Refusal(input.Level) is { } refused)
             {
                 return new(candidate, null, refused, string.Create(c, $"level {input.Level} does not pass {hop.Name}"));
+            }
+
+            if (hop.QuestRestriction is { } quest && !input.QuestsHeld.Contains(quest))
+            {
+                return new(candidate, null, QuestGatePrefix + hop.Key, $"{hop.Name} lets through only a character who holds the quest {quest} (ACE Portal.CheckUseRequirements, WorldObjects/Portal.cs:246-257), and she is not known to hold it");
             }
         }
 

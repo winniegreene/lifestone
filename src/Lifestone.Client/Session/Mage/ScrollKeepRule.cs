@@ -239,22 +239,24 @@ public static class ScrollKeepRule
     }
 
     /// <summary>
-    /// The delegate <c>MageLootThresholds.KeepScroll</c> takes: the reason a scroll is kept, or null. The rung is the ground's at the character's level at each call (<see cref="ScrivenerLearnPlan.RungOf"/>), so the book, the skills and the plan
-    /// are those of the time; a ground no rung names keeps nothing.
+    /// The delegate <c>MageLootThresholds.KeepScroll</c> takes: the reason a scroll is kept, or null. The rung is the spell plan's at the character's level at each call (<see cref="ScrivenerLearnPlan.RungOf(Ladder, string, int, bool)"/>), so the
+    /// book, the skills and the plan are those of the time; where it has none (a ground no rung names, for a character the ladder does not build) nothing is kept.
     /// </summary>
     /// <param name="ladder">The ladder (<c>LadderLoader.WarMage</c>).</param>
     /// <param name="groundKey">The ground's profile key.</param>
     /// <param name="spells">The SpellTable, or null.</param>
     /// <param name="book">The session's spellbook, read at each call.</param>
     /// <param name="qualities">The session's qualities, read at each call.</param>
+    /// <param name="climber">Whether the ladder builds the character (<see cref="CharacterPolicy.WarLadder"/>), read at each call.</param>
     /// <param name="catalog">The scrivener catalog (default: <see cref="ScrivenerCatalog.Default"/>).</param>
     /// <param name="botCovers">M6 item 14 S3: the bot's profile that covers her lines now (<see cref="BuffBotCover.Covering"/>; null from it: none), read at each call; null: never.</param>
-    public static Func<WorldObject, string?> Hook(Ladder ladder, string groundKey, IReadOnlyDictionary<uint, SpellInfo>? spells, Func<Spellbook> book, Func<PlayerQualities> qualities, ScrivenerCatalog? catalog = null, Func<BuffBotProfile?>? botCovers = null)
+    public static Func<WorldObject, string?> Hook(Ladder ladder, string groundKey, IReadOnlyDictionary<uint, SpellInfo>? spells, Func<Spellbook> book, Func<PlayerQualities> qualities, Func<bool> climber, ScrivenerCatalog? catalog = null, Func<BuffBotProfile?>? botCovers = null)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(groundKey);
         ArgumentNullException.ThrowIfNull(book);
         ArgumentNullException.ThrowIfNull(qualities);
+        ArgumentNullException.ThrowIfNull(climber);
         var cat = catalog ?? ScrivenerCatalog.Default;
         string? cachedRung = null;
         BuffBotProfile? cachedCover = null;
@@ -267,7 +269,7 @@ public static class ScrollKeepRule
             }
 
             var q = qualities();
-            if (ScrivenerLearnPlan.RungOf(ladder, groundKey, q.Level) is not { } rung)
+            if (ScrivenerLearnPlan.RungOf(ladder, groundKey, q.Level, climber()) is not { } rung)
             {
                 return null;
             }

@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.FightSim;
@@ -183,6 +184,25 @@ public sealed class InFightRulesTests
         Assert.Equal((1, 1), (healthSource, staminaSource));
         Assert.Equal(0.5, facts.HealthDrains.Span[0].DrainMod, 9);
         Assert.Equal(0.5, facts.StaminaDrains.Span[0].DrainMod, 9);
+    }
+
+    /// <summary>
+    /// The policy's facts read each level's seconds from the ladder's tables, as the live fight's TryPolicyFacts does (LadderVitalsPolicy.SelfSeconds, OtherSeconds, BoltSeconds: the live logs' send-to-proof means), not the
+    /// server's cast the fight plays (the FightSpell's 1.48 s here).
+    /// </summary>
+    [Fact]
+    public void The_policys_facts_read_the_ladder_s_cast_seconds()
+    {
+        var rules = LadderLoader.WarMage.VitalsPolicy;
+        var view = View(100, 160, [new Foe(Kind("A", 100, 2, 10))], presses: [PressOne]);
+        view.Target = InFightRules.ChooseTarget(view);
+
+        var facts = InFightRules.Facts(view, out _, out _, out _, out _);
+
+        Assert.Equal(rules.OtherSeconds(DrainOne.Level), facts.HealthDrains.Span[0].Seconds, 12);
+        Assert.Equal(rules.SelfSeconds(PressOne.Level), facts.Presses.Span[0].Seconds, 12);
+        Assert.Equal(rules.BoltSeconds(view.Foes[0].Kind.Bolt.Level), facts.BoltSeconds, 12);
+        Assert.NotEqual(DrainOne.Seconds, facts.HealthDrains.Span[0].Seconds);
     }
 
     [Fact]

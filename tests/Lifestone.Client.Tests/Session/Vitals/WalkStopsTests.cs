@@ -18,7 +18,7 @@ public sealed class WalkStopsTests
     {
         var v = WalkStops.Judge(Ladder44, 95);
         Assert.False(v.Retreat, v.Why);
-        Assert.StartsWith("gaining: 160 m on the goal over the last 3 stops (255 m then, 95 m now), their fight-backs 6 kill(s) in 6 cast(s)", v.Why, StringComparison.Ordinal);
+        Assert.StartsWith("gaining: 160 m on the goal over the last 3 stops by straight line, no route (255 m then, 95 m now), their fight-backs 6 kill(s) in 6 cast(s)", v.Why, StringComparison.Ordinal);
         Assert.False(WalkStops.Judge(Ladder44.Take(2).ToList(), 268).Retreat); // fewer than three stops: nothing to judge
     }
 
@@ -36,7 +36,7 @@ public sealed class WalkStopsTests
     {
         var v = WalkStops.Judge(Sprint18Armory, 111);
         Assert.False(v.Retreat, v.Why);
-        Assert.StartsWith("held but winning: -13 m gained over the last 3 stops, 117 m over the last 6 (228 m then, 111 m now)", v.Why, StringComparison.Ordinal);
+        Assert.StartsWith("held but winning: -13 m gained over the last 3 stops, 117 m over the last 6 by straight line, no route (228 m then, 111 m now)", v.Why, StringComparison.Ordinal);
 
         WalkStop[] early = [new(120, 2, 2), new(120.4, 1, 1), new(119.8, 2, 2)];
         Assert.False(WalkStops.Judge(early, 119.5).Retreat); // a stall while killing, under six stops: she fights on
@@ -48,10 +48,51 @@ public sealed class WalkStopsTests
         WalkStop[] stuck = [new(120, 2, 2), new(120.4, 1, 1), new(119.8, 2, 2), new(120, 2, 2), new(120.4, 1, 1), new(119.8, 2, 2)];
         var v = WalkStops.Judge(stuck, 119.5);
         Assert.True(v.Retreat);
-        Assert.StartsWith("stalled: 0.5 m gained on the goal over the last 6 stops", v.Why, StringComparison.Ordinal);
+        Assert.StartsWith("stalled: 0.5 m gained on the goal over the last 6 stops by straight line, no route", v.Why, StringComparison.Ordinal);
 
         WalkStop[] futile = [new(120, 2, 0), new(120.4, 1, 0), new(119.8, 2, 0)];
-        Assert.StartsWith("stalled: 0.5 m gained on the goal over the last 3 stops", WalkStops.Judge(futile, 119.5).Why, StringComparison.Ordinal);
+        Assert.StartsWith("stalled: 0.5 m gained on the goal over the last 3 stops by straight line, no route", WalkStops.Judge(futile, 119.5).Why, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The gain is read in route metres left when the stops know them. The bend-away row's straight line is Dora's walk to Tusker Lacuna's entry at its stall (lifestone.log 2026-12-03 23:16:05 UTC: 2020 m six stops back,
+    /// 2172 m now; 2114 m and 2201 m at stop 6), a route the ground's walk proof puts at 4,623.9 m; its route metres are made up, falling 150 m a stop. The straight line alone retreated her there.
+    /// </summary>
+    public static TheoryData<string, WalkStop[], double, double?, bool, string> Measures => new()
+    {
+        {
+            "a route that bends away: the straight line rises while the route left falls",
+            [new(2020, 3, 2, 4100), new(2060, 4, 2, 3950), new(2114, 4, 2, 3800), new(2150, 3, 2, 3650), new(2190, 4, 2, 3500), new(2201, 3, 2, 3350)],
+            2172, 3200, false,
+            "gaining: 450 m on the goal over the last 3 stops by route metres left (3650 m then, 3200 m now)"
+        },
+        {
+            "a real stall: the route left stays flat",
+            [new(2000, 2, 2, 3000), new(2000.4, 1, 1, 3000.4), new(1999.8, 2, 2, 2999.8), new(2000, 2, 2, 3000), new(2000.4, 1, 1, 3000.4), new(1999.8, 2, 2, 2999.8)],
+            1999.5, 2999.5, true,
+            "stalled: 0.5 m gained on the goal over the last 6 stops by route metres left (3000 m then, 3000 m now; under 1 m)"
+        },
+        {
+            "no route known: the straight line, which reads the bend as lost ground",
+            [new(2020, 3, 2), new(2060, 4, 2), new(2114, 4, 2), new(2150, 3, 2), new(2190, 4, 2), new(2201, 3, 2)],
+            2172, null, true,
+            "stalled: -152 m gained on the goal over the last 6 stops by straight line, no route (2020 m then, 2172 m now; under 1 m)"
+        },
+        {
+            "a route known now and not at the stop compared: the straight line",
+            [new(2020, 3, 2), new(2060, 4, 2, 3950), new(2114, 4, 2, 3800), new(2150, 3, 2, 3650), new(2190, 4, 2, 3500), new(2201, 3, 2, 3350)],
+            2172, 3200, true,
+            "stalled: -152 m gained on the goal over the last 6 stops by straight line, no route"
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(Measures))]
+    public void The_gain_is_read_in_route_metres_left_when_known(string row, WalkStop[] stops, double metresNow, double? routeNow, bool retreat, string why)
+    {
+        var v = WalkStops.Judge(stops, metresNow, routeNow);
+        Assert.True(v.Retreat == retreat, $"{row}: {v.Why}");
+        Assert.StartsWith(why, v.Why, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -72,6 +72,9 @@ public sealed class AutopilotTripStintTests(ITestOutputHelper output)
         Assert.Contains($"{low.Name}: {Math.Max(low.StopUnder, low.TripUnder - 1)} held, under its trip line {low.TripUnder} (trigger=stock:{low.Name})", said, StringComparison.Ordinal);
         Assert.Contains("s of the 300 s since the run began are left; no stop line is under, so the fight goes on and the trip is asked then", said, StringComparison.Ordinal);
         Assert.Equal(1, autopilot.StintHeld);
+        var call = Assert.IsType<TripCall>(autopilot.TripNow); // the trigger's record of the trip it holds, for the panel
+        Assert.Equal((TripHold.Stint, low.Wcid), (call.Hold, call.Verdict.Line?.Wcid ?? 0));
+        Assert.InRange(autopilot.StintLeftSeconds ?? -1, 0.001, 300 - 60);
 
         w.Run(autopilot, a => a.Cycles == 1 && a.State == AutopilotState.Fight); // the stint over: the trip, and back in the ground
         Assert.Contains(w.Factory.Made, s => s.Kind == StationKinds.Logistics);
@@ -79,6 +82,27 @@ public sealed class AutopilotTripStintTests(ITestOutputHelper output)
         Assert.Single(w.Lines, l => l.StartsWith(HeldLine, StringComparison.Ordinal)); // said once
         autopilot.RequestStop("test");
         Assert.Equal(ScenarioStatus.Succeeded, w.Run(autopilot));
+    }
+
+    [Fact]
+    public void Each_hold_says_the_words_the_trigger_has_always_logged()
+    {
+        var words = new Dictionary<TripHold, string>
+        {
+            [TripHold.None] = string.Empty,
+            [TripHold.Loop] = "the trip loop's hold",
+            [TripHold.Stint] = "the minimum stint",
+            [TripHold.SaleFloor] = "the sale's floor",
+            [TripHold.BotHour] = "the buff bot's hour",
+            [TripHold.Lull] = "the lull",
+            [TripHold.FocusAside] = "the focus's set-aside",
+        };
+
+        Assert.Equal(Enum.GetValues<TripHold>().Order(), words.Keys.Order()); // every hold is in the table
+        foreach (var (hold, said) in words)
+        {
+            Assert.Equal(said, hold.Words());
+        }
     }
 
     [Fact]

@@ -20,7 +20,13 @@
     -GodotArgs "--headless --build-solutions --quit" to build the C# solution the way the editor does.
 
 .PARAMETER NoBuild
-    Skip 'dotnet build' of the Godot project before launching.
+    Skip 'dotnet build' of the Godot project before launching. With -Run the build in place must be this checkout's:
+    its source stamp is checked against the working tree, and a build from other sources is refused by name
+    (stale-build) with the command that builds it (docs/development.md, "The build stamp").
+
+.PARAMETER AllowStaleBuild
+    With -Run -NoBuild: run the build in place even when its source stamp differs from the working tree (an older
+    build run on purpose). The stamp line still says stale.
 
 .PARAMETER Console
     Use the *_console.exe wrapper so Godot's log is printed in this terminal (default for -Run).
@@ -128,6 +134,7 @@ param(
     [switch] $Run,
     [switch] $Wait,
     [switch] $NoBuild,
+    [switch] $AllowStaleBuild,
     [switch] $Console,
     [ValidateSet('', 'd3d12', 'vulkan', 'opengl3', 'metal')]
     [string] $Driver = '',
@@ -160,6 +167,13 @@ $projectDir = Join-Path (Join-Path $repoRoot 'src') 'Lifestone.Game'
 $projectFile = Join-Path $projectDir 'Lifestone.Game.csproj'
 
 Import-Module (Join-Path $PSScriptRoot $(if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { 'lib\Toolchain.psm1' } else { 'lib/Toolchain.psm1' })) -Force
+if ($Run -and $NoBuild) {
+    # The build in place is what runs: one older than the checkout's sources would play other code than the run's log names.
+    Import-Module (Join-Path (Join-Path $PSScriptRoot 'lib') 'BuildStamp.psm1') -Force
+    $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target game
+    if (-not $stamp.Ok -and -not $AllowStaleBuild) { Write-Host "[godot.ps1] REFUSED $($stamp.Refusal) (or give -AllowStaleBuild)"; exit 1 }
+    Write-Host "[godot.ps1] build stamp: $($stamp.Line)$(if (-not $stamp.Ok) { ' (run all the same: -AllowStaleBuild)' })"
+}
 $GodotExe = Find-LifestoneGodot -GodotExe $GodotExe -RepoRoot $repoRoot
 $DotnetRoot = Find-LifestoneDotnetRoot -DotnetRoot $DotnetRoot
 $dotnetExe = Join-Path $DotnetRoot $(if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { 'dotnet.exe' } else { 'dotnet' })

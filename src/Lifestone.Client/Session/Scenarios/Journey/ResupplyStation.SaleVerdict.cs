@@ -35,8 +35,7 @@ public sealed partial class ResupplyRun
             Appraisal = guid => S.TryGetAppraisal(guid, out var appraisal) ? appraisal : null,
             KeepAside = keepAside,
             SpellName = SpellNameOf,
-            CasterNeed = guid => GearKeepsNow().Casters(guid) ?? (S.State.Objects.TryGet(guid, out var caster) ? OrderSaleHolds.For(S.State).ReasonOf(caster.Weenie.WeenieClassId) : null), // a caster a waiting errand order wears
-            QuestItems = OrderSaleHolds.For(S.State).Over(QuestUseHolds.For(S.State).Over(QuestItemWcids)), // the waiting errand orders' items (their give, use or wear items, the wares they buy) are never offered
+            CasterNeed = guid => GearKeepsNow().Casters(guid),
             StoneKept = StoneKeptElseShed, // the one part that writes: a stone beyond the keep is noted and named where the sale's filter did it
             FloorCaster = floorCasters.Contains,
             ScrollKeep = ScrollKeepReason,
@@ -56,7 +55,6 @@ public sealed partial class ResupplyRun
         SaleContext.For(S.State, ground, Context.Character, Context.Spells, _memory) with
         {
             Appraisal = guid => S.TryGetAppraisal(guid, out var appraisal) ? appraisal : null,
-            QuestItems = OrderSaleHolds.For(S.State).Over(QuestUseHolds.For(S.State).Over(QuestItemWcids)), // a waiting errand order's items are never dropped either
             ScrollKeep = ScrollKeepReason,
             LeatherKeeps = LeatherKeeps,
             DrinkSurplus = _drinkSales.Contains,
@@ -81,6 +79,27 @@ public sealed partial class ResupplyRun
         return false;
     }
 
+    private TripSaleVerdict? _tripSale;
+
+    /// <summary>
+    /// <c>m6-trip-sale-once</c> (docs/session.md section 149): whether this visit makes its logistics trip's sale, asked of the trip's plan (<see cref="ResupplyOptions.Trip"/>) once a visit and logged; true for a visit with no trip's plan.
+    /// </summary>
+    private bool TripSells(HuntingGround ground)
+    {
+        if (_options.Trip is not { } trip)
+        {
+            return true;
+        }
+
+        if (_tripSale is null)
+        {
+            _tripSale = trip.Sale(ground.Key);
+            Log(_tripSale.Value.Line);
+        }
+
+        return _tripSale.Value.Sells;
+    }
+
     /// <summary>The sale list by the verdict.</summary>
     private List<(uint Guid, WorldObject Object)> SaleItemsByVerdict(HuntingGround ground)
     {
@@ -91,9 +110,23 @@ public sealed partial class ResupplyRun
             return items;
         }
 
+        if (!TripSells(ground))
+        {
+            return items;
+        }
+
         var keepAside = KeepAsideRule.For(ground, Context.Character); // M6 14 (m6-lore-cantrips): the profile's block, else the climber's default: a great-cantrip piece is never offered
         _gearKeeps = null; // M6 14 (the owner, 2026-11-16): the casters and stones her gear rules keep, worked out afresh for this sale
         var book = SaleBook(ground, keepAside, FloorCasters(ground, keepAside));
+        var keep = GearKeepMemory.For(S.State);
+        if (OutfitSearchMode != GearJudgeMode.Off && keep.Plan is null && !keep.SaleToldNoPlan)
+        {
+            keep.SaleToldNoPlan = true; // once a session
+            Log(OutfitScoreDesk.For(S.State).KeepMode == GearJudgeMode.Off
+                ? "sale: the gear keep is off (--gear-keep), so no keep of her outfits is made: the sale keeps gear by the rules of before (said once)"
+                : "sale: the outfit search has made no keep of her outfits this session yet: the sale keeps gear by the rules of before until a town visit makes one (said once)");
+        }
+
         var notOffered = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var (guid, o, inSidePack) in PackItems().Select(p => (p.Guid, p.Object, false)).Concat(SidePackComponents().Select(p => (p.Guid, p.Object, true)))) // M6 14 pack rules: the components in the side packs too
         {
@@ -134,13 +167,15 @@ public sealed partial class ResupplyRun
             return;
         }
 
+        if (answer.Rule == SaleVerdict.OutfitHeldRule)
+        {
+            Log($"sale: '{o.Name}' 0x{guid:X8} {answer.Detail}: not offered"); // no sale memory: the hold lasts while a keep holds it
+            return;
+        }
+
         if (answer.Step == SaleStep.KeptAside)
         {
-            if (answer.Detail?.Contains(OrderSaleHolds.ReasonPrefix, StringComparison.Ordinal) != true)
-            {
-                _memory.KeptAside.Add(guid); // M5 7 F30: the note outlives the appraisal (a restart empties the ledger; the rule finds the item again); an order's hold lasts only while its order waits
-            }
-
+            _memory.KeptAside.Add(guid); // M5 7 F30: the note outlives the appraisal (a restart empties the ledger; the rule finds the item again)
             Log($"sale: '{o.Name}' 0x{guid:X8} is kept aside ({answer.Detail}), worth a look: not offered");
             return;
         }

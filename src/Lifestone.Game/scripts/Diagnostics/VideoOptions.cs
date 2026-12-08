@@ -6,7 +6,7 @@ using Lifestone.Client.RetailUi.Panels;
 namespace Lifestone.Game.Diagnostics;
 
 /// <summary>
-/// The video-only options (<c>OptionCatalog.Video</c>): <c>--video-camera=D,H</c>, <c>--video-hide-floaties</c> and <c>--video-chat</c>. Off by default; nothing changes without them. Read from the game's own arguments.
+/// The video-only options (<c>OptionCatalog.Video</c>): <c>--video-camera=D,H</c>, <c>--video-hide-floaties</c> and <c>--video-chat</c>, and <c>--retail-chat-size</c>, which shares the chat's place with the last. Off by default; nothing changes without them. Read from the game's own arguments.
 /// </summary>
 public static class VideoOptions
 {
@@ -48,10 +48,17 @@ public static class VideoOptions
         Log.Info("video", "--video-hide-floaties: the spellcasting window and the vitae page do not open by themselves");
     }
 
-    /// <summary>Sets the main chat's video place from <c>--video-chat</c> (once, at start-up; the game screen applies it when the window layout is read).</summary>
+    /// <summary>Sets the main chat's place from <c>--retail-chat-size</c> and <c>--video-chat</c> (once, at start-up; the game screen applies it when the window layout is read).</summary>
     public static void ApplyVideoChat()
     {
-        if (!CommandLineArgument.ParseAll(OS.GetCmdlineUserArgs()).Any(a => a.Name == "--video-chat"))
+        var args = CommandLineArgument.ParseAll(OS.GetCmdlineUserArgs());
+        if (args.Any(a => a.Name == "--retail-chat-size"))
+        {
+            Lifestone.Client.RetailUi.Chat.VideoChatPlace.ByDefault = false;
+            Log.Info("video", "--retail-chat-size: the main chat keeps the layout's own size by default");
+        }
+
+        if (!args.Any(a => a.Name == "--video-chat"))
         {
             return;
         }

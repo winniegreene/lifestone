@@ -6,14 +6,15 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// <summary>
 /// M5 item 7, D123: "You're too busy!" is a wait, never a give-up. ACE refuses a Use while the player is busy (Player_Use.cs:199-203 @95ef426d), as it is until the last pick-up's animation ends (Player_Inventory.cs:759-787); round 12 left
 /// 206 corpses for good on that answer and walked off (06:59:00 UTC: corpses 3.8 m and 2.6 m away refused, then an 84 m walk). The open is sent again after the busy wait, a bounded number of times, each logged; a corpse is left only for a
-/// named, counted reason; the fight never walks off while the corpse is in hand. Over the same scripted ACE as the other loot tests.
+/// named, counted reason; the fight never walks off while the corpse is in hand. Over the same scripted ACE as the other loot tests, with the open queue off (<c>--fight-loot-open-queue=off</c>; the queue's own cases are in
+/// <c>FightScenarioTests.LootQueue.cs</c>).
 /// </summary>
 public sealed partial class FightScenarioTests
 {
     [Fact]
     public void A_busy_answer_to_the_open_is_waited_out_and_the_corpse_is_opened_and_looted()
     {
-        var r = new Rig(fight: LootRetryFight(kills: 1)) { Corpses = true, BusyOpens = 2 };
+        var r = new Rig(fight: LootRetryFight(kills: 1) with { LootOpenQueue = false }) { Corpses = true, BusyOpens = 2 };
         r.Add(SlaveA, TuskerSlave, Den, 30);
         var scenario = r.Scenario(new FakeWalk());
 
@@ -32,7 +33,7 @@ public sealed partial class FightScenarioTests
     [Fact]
     public void An_open_answered_busy_every_time_is_sent_again_at_most_five_times_then_the_corpse_is_left_for_that_named_reason()
     {
-        var r = new Rig(fight: LootRetryFight(kills: 1)) { Corpses = true, BusyOpens = 100 };
+        var r = new Rig(fight: LootRetryFight(kills: 1) with { LootOpenQueue = false }) { Corpses = true, BusyOpens = 100 };
         r.Add(SlaveA, TuskerSlave, Den, 30);
         var scenario = r.Scenario(new FakeWalk());
 
@@ -51,7 +52,7 @@ public sealed partial class FightScenarioTests
     [Fact]
     public void The_fight_does_not_walk_off_while_its_corpse_answers_busy_and_walks_only_once_the_corpse_is_looted()
     {
-        var r = new Rig(fight: LootRetryFight(kills: 2)) { Corpses = true, BusyOpens = 3 };
+        var r = new Rig(fight: LootRetryFight(kills: 2) with { LootOpenQueue = false }) { Corpses = true, BusyOpens = 3 };
         r.Add(SlaveA, TuskerSlave, Den, 30);
         r.Add(SlaveB, TuskerSlave, Den, 80); // 60 m away: beyond the bolt's 30 m, so with the first tusker dead the fight has no target in range and walks
         var walk = new FakeWalk { TicksPerLeg = 2 };

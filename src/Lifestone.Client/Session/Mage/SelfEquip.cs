@@ -293,7 +293,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 14 (<c>m6-caster</c>): this judge with other caster terms (the element, the useful cantrips, the damage types and the notes kept).</summary>
     /// <param name="caster">The terms.</param>
-    public SelfEquipJudge WithCaster(CasterTerms caster) => new(_useful, Element, _spellName, _damageTypes, _notes, caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned };
+    public SelfEquipJudge WithCaster(CasterTerms caster) => new(_useful, Element, _spellName, _damageTypes, _notes, caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = Outfit, OutfitAbsent = OutfitAbsent, OutfitNamed = OutfitNamed };
 
     /// <summary>
     /// M6 14 (<c>m6-caster-spend</c>): the casters held back for the run (a swap whose wield did not land, <c>ResupplyStation.SwapBestCaster</c>): the pick (<see cref="BestCaster"/>), the rearm (<see cref="HeldCaster.Rearm"/>) and the spend
@@ -307,9 +307,27 @@ public sealed class SelfEquipJudge
     /// </summary>
     public WearTerms? Wear { get; init; }
 
+    /// <summary>The outfit score's terms for the wear judges (<see cref="GearContext.Outfit"/>), set only with <c>--outfit-score</c> on or in report; null: the judges of before.</summary>
+    public Quartermaster.OutfitTerms? Outfit { get; init; }
+
+    /// <summary>Why the outfit score has no terms with the option on or in report (<see cref="GearContext.OutfitAbsent"/>), or null.</summary>
+    public string? OutfitAbsent { get; init; }
+
+    /// <summary>
+    /// The outfit search's plan for this ground (<c>--outfit-search=on</c>; <see cref="Quartermaster.OutfitSearchResult.Names"/>), or null: the judges decide. Set, an armour, clothing or jewellery piece the plan names is worn when its
+    /// slot is free, or in place of a worn jewellery piece the plan does not name; a piece it does not name is not worn.
+    /// </summary>
+    public Func<GearCandidate, bool>? OutfitNamed { get; init; }
+
+    /// <summary>This judge with the outfit search's plan (<see cref="OutfitNamed"/>), or with none.</summary>
+    /// <param name="named">True for a piece the plan names, or null.</param>
+    public SelfEquipJudge WithOutfitNamed(Func<GearCandidate, bool>? named) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = Outfit, OutfitAbsent = OutfitAbsent, OutfitNamed = named };
+
     /// <summary>M6 14 (<c>m6-armour</c>): this judge with the wear pick's terms.</summary>
     /// <param name="wear">The terms.</param>
-    public SelfEquipJudge WithWear(WearTerms wear) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
+    /// <param name="outfit">The outfit score's terms, or null to keep this judge's.</param>
+    /// <param name="outfitAbsent">Why the outfit score has no terms with the option on or in report, or null to keep this judge's.</param>
+    public SelfEquipJudge WithWear(WearTerms wear, Quartermaster.OutfitTerms? outfit = null, string? outfitAbsent = null) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = outfit ?? Outfit, OutfitAbsent = outfit is null ? outfitAbsent ?? OutfitAbsent : null, OutfitNamed = OutfitNamed }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
 
     /// <summary>
     /// M6 3 a2 (narrows <c>TODO(m6-ground-damage-types)</c>): the damage types the armour score is read against for <paramref name="ground"/>: the single DamageType bits (slash 0x1 to lightning 0x40, the seven protections) of the union of
@@ -373,7 +391,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 2 a: the score context of this judge for <paramref name="skills"/>.</summary>
     /// <param name="skills">The character's numbers.</param>
-    public GearContext Context(IGearSkills skills) => new(skills, Element, _damageTypes, _useful, _spellName) { Notes = _notes, Caster = Caster, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Load = Wear?.Load, Wear = Wear };
+    public GearContext Context(IGearSkills skills) => new(skills, Element, _damageTypes, _useful, _spellName) { Notes = _notes, Caster = Caster, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Load = Wear?.Load, Wear = Wear, Outfit = Outfit, OutfitAbsent = OutfitAbsent };
 
     /// <summary>
     /// M6 14 capacity: the caster pick's context: <see cref="Context(IGearSkills)"/> with the strongest Strength cantrip lit on the pieces she wears other than a caster (<see cref="GearContext.WornStrength"/>), so a caster's Strength
@@ -790,7 +808,33 @@ public sealed class SelfEquipJudge
             return new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, "no appraisal of it is held");
         }
 
+        if (OutfitNamed is { } named && (candidate.ItemType & CasterType) == 0 && GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery)
+        {
+            return named(candidate) ? WearNamed(candidate, worn, named) : new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, "not in her outfit for this ground (the visit's outfit search)");
+        }
+
         return (candidate.ItemType & CasterType) != 0 ? JudgeCaster(candidate, appraisal, worn, skills) : (candidate.ItemType & WearableTypes) != 0 ? JudgeWearable(candidate, appraisal, worn, skills) : new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, "not a caster or a wearable");
+    }
+
+    /// <summary>
+    /// A piece the outfit search's plan names (<see cref="OutfitNamed"/>): worn in its free slot; for jewellery, in place of the worn piece in its slots the plan does not name and no pin holds; else kept for the review, and an armour
+    /// piece goes on by the plan's set swap.
+    /// </summary>
+    private SelfEquipChoice WearNamed(GearCandidate candidate, IReadOnlyList<WornPiece> worn, Func<GearCandidate, bool> named)
+    {
+        if (FreeLocation(candidate, worn, out var blocker) is { } location)
+        {
+            return new SelfEquipChoice(SelfEquipKind.Wear, candidate.Guid, candidate.Name, location, 0, string.Create(CultureInfo.InvariantCulture, $"in her outfit for this ground (the visit's outfit search): worn at the free location 0x{location:X8}"));
+        }
+
+        var valid = candidate.ValidLocations & JewelleryLocations;
+        if (candidate.Coverage == 0 && valid != 0
+            && worn.Where(w => (w.Location & valid) != 0 && !IsPinned(w.Guid) && !named(new GearCandidate(w.Guid, w.Name, w.ItemType, w.Location, w.Coverage, 0, w.Appraisal))).OrderBy(w => w.Location).FirstOrDefault() is { } other)
+        {
+            return new SelfEquipChoice(SelfEquipKind.Replace, candidate.Guid, candidate.Name, other.Location & valid, other.Guid, string.Create(CultureInfo.InvariantCulture, $"in her outfit for this ground (the visit's outfit search): in place of the worn '{other.Name}' 0x{other.Guid:X8}, which it does not name, at 0x{other.Location & valid:X8}"));
+        }
+
+        return new SelfEquipChoice(SelfEquipKind.Review, candidate.Guid, candidate.Name, 0, 0, $"in her outfit for this ground (the visit's outfit search), but {blocker}: the outfit's set swap puts it on");
     }
 
     private SelfEquipChoice JudgeCaster(GearCandidate candidate, Appraisal appraisal, IReadOnlyList<WornPiece> worn, IGearSkills skills)

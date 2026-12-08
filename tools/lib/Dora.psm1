@@ -41,10 +41,11 @@ function Get-DoraGround {
       A ground by its key, for the launcher's checks: Found, Generated, Landblocks (numbers) and Refusal ('' when a run may hunt it). A hand profile (-ProfilesDir\<key>.json) wins, as in the game
       (docs/session.md section 217.6). Else the key is looked up in -GroundsDir, the folder --autopilot-grounds-dir names: <key>\<key>.json with its <key>.proof.json. A generated ground is refused
       by name when its proof is absent, is for another text or names a refusal: the game takes no such ground (GeneratedGrounds.Check), so the hunt order would be refused in the world.
-      The land graph's version is the game's own check (GeneratedGrounds.LandGraphRefusal) and is not read here.
+      The land graph's version is the game's own check (GeneratedGrounds.LandGraphRefusal) and is not read here. RecallOnly lists the plates of a proof she leaves only by Lifestone Recall (its
+      leave_by_recall field, GeneratedGrounds.ProofJson): the game takes such a ground only with --leave-by-recall=on (docs/session.md section 217.4, "Leaving by recall").
     #>
     param([string] $Key, [string] $ProfilesDir, [string] $GroundsDir = '')
-    $ground = @{ Found = $false; Generated = $false; Landblocks = @(); Refusal = '' }
+    $ground = @{ Found = $false; Generated = $false; Landblocks = @(); Refusal = ''; RecallOnly = @() }
     if (-not $Key) { return $ground }
     $file = Join-Path $ProfilesDir "$Key.json"
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
@@ -65,6 +66,8 @@ function Get-DoraGround {
     if ([string](Get-DoraField $proof 'profile_sha256') -ne $hash) { $ground.Refusal = "the profile's text is not the one its proof was made for"; return $ground }
     $refusals = @(Get-DoraField $proof 'refusals' | Where-Object { $_ })
     if ($refusals.Count -gt 0) { $ground.Refusal = $refusals -join '; ' }
+    $recall = Get-DoraField $proof 'leave_by_recall'
+    if ($recall) { $ground.RecallOnly = @(Get-DoraField $recall 'plates' | Where-Object { $_ }) }
     return $ground
 }
 
@@ -100,14 +103,18 @@ function Get-DoraCommands {
       The game's window, view and HUD are Qwinnie's watched run's (tools\lib\Climb.psm1, Get-ClimbCommands with -SteerRun): 1920x1080, the level up job, the steer desk open for looking and for
       command orders. Hers differ only in her own account, name, desk folder and user data, and no buff bot.
       -LandGraph is passed to the game as --autopilot-land-graph: a generated ground whose walks were proved on the land graph is refused by a game without it (GeneratedGrounds.LandGraphRefusal).
-      -File is her settings file as Read-AutopilotSettingsFile read it (tools\lib\AutopilotSettings.psm1), or $null: a [Settings] key it holds decides, so the option is not passed (loot, pick), unless her launcher's
-      switch was given (-Rating), which is passed and noted. Her window and UI scale are its [Display] values for -System, unless -FullScreen, -Resolution or -UiScale is given. The buff bot stays off whatever the file says:
-      no buff bot is her build's rule (CLAUDE.md, Accounts). Notes holds each override.
+      -File is her settings file as Read-AutopilotSettingsFile read it (tools\lib\AutopilotSettings.psm1), or $null: a [Settings] key it holds decides, so the option is not passed (pick), unless her launcher's
+      switch was given (-Rating), which is passed and noted. Her window and UI scale are its [Display] values for -System, unless -FullScreen, -Resolution or -UiScale is given. Her loot stays on and the buff bot off
+      whatever the file says: she fights and loots as a player with no buff bot, her build's rule (CLAUDE.md, Accounts). Notes holds each override. -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild
+      (docs/development.md, "The build stamp"). -LeaveByRecall passes --leave-by-recall=on (docs/session.md section 217.4, "Leaving by recall"). -OutfitScore, -OutfitSearch and -GearKeep pass --outfit-score, --outfit-search and --gear-keep (report or on;
+      not passed: off), each needing the one before (the gear's outfit work, docs/rating.md section 12). -GameOption entries are appended last, as given, each noted; Get-GameOptionRefusal (tools\lib\GameOption.psm1) checks
+      them first. Own maps each option the launcher sets itself to the switch that sets it ('' for her build's rules).
     #>
     param(
         [int] $Level, [string] $Build = '', [switch] $Fresh, [string] $Hunt = '', [string] $Walk = '', [string] $QuestWalk = '', [string] $Order = '', [switch] $Hop,
         [int] $HuntMinutes = 30, [int] $TimeoutSeconds = 3600, [string] $SessionsDir = 'cache/dora/sessions',
-        [string] $Rating = '', [string] $GroundsDir = '', [string] $LandGraph = '', [switch] $FullScreen, [string] $Resolution = '', [int] $UiScale = 0, $File = $null, [string] $System = 'pc', [string] $Settings = '')
+        [string] $Rating = '', [string] $GroundsDir = '', [string] $LandGraph = '', [switch] $FullScreen, [string] $Resolution = '', [int] $UiScale = 0, $File = $null, [string] $System = 'pc', [string] $Settings = '', [switch] $AllowStaleBuild, [switch] $LeaveByRecall,
+        [string] $OutfitScore = '', [string] $OutfitSearch = '', [string] $GearKeep = '', [string[]] $GameOption = @())
     $ground = if ($Hunt) { $Hunt } else { $Walk }
     $buildLine = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--', '--scenario=dora-build', '--account=dora', "--dora-level=$Level", "--record-session=$SessionsDir")
     if ($Build) { $buildLine += "--dora-build=$Build" }
@@ -121,8 +128,9 @@ function Get-DoraCommands {
     $notes = @()
     $fileName = if ($File -and $File.Path) { Split-Path -Leaf $File.Path } else { '' }
     $gameArgs = '--autopilot-job=level-up --autopilot-start --max-fps=60 --mute'
-    # Her loot is her settings file's loot when it says; with no file the launcher's own on, as Qwinnie's watched run.
-    if (-not (Test-AutopilotSettingDecides -File $File -Key 'loot')) { $gameArgs += ' --fight-loot=on' }
+    # Her loot is on whatever her file says, her build's rule. The game writes her first file with its own loot = off, so a file's loot never decides; the game logs the override too (AutopilotDisplay.Switches).
+    $gameArgs += ' --fight-loot=on'
+    if ((Test-AutopilotSettingDecides -File $File -Key 'loot') -and $File.Settings['loot'] -ne 'on') { $notes += "the loot: her build's rule (she loots as a player) overrides $fileName's loot = $($File.Settings['loot']) (--fight-loot=on is passed)" }
     $gameArgs += ' --autopilot-climber=Dora'
     if ($Settings) { $gameArgs += " --settings=$Settings" }
     $gameArgs += ' --autopilot-steer-dir=cache/avatar/dora --autopilot-steer-observe --autopilot-stop-file=cache/avatar/dora/stop --autopilot-steer-orders'
@@ -138,12 +146,24 @@ function Get-DoraCommands {
     }
     if ($GroundsDir) { $gameArgs += " --autopilot-grounds-dir=$GroundsDir" }
     if ($LandGraph) { $gameArgs += " --autopilot-land-graph=$LandGraph" }
+    if ($LeaveByRecall) { $gameArgs += ' --leave-by-recall=on' }
+    if ($OutfitScore) { $gameArgs += " --outfit-score=$OutfitScore" }
+    if ($OutfitSearch) { $gameArgs += " --outfit-search=$OutfitSearch" }
+    if ($GearKeep) { $gameArgs += " --gear-keep=$GearKeep" }
     # The window and the UI scale: her file's [Display] for the system, else 1920x1080 as Qwinnie's; -FullScreen, -Resolution and -UiScale win.
     $display = Get-AutopilotDisplayPlan -File $File -System $System -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -DefaultWindow @('-Resolution', '1920x1080')
     $size = @($display.Window | Where-Object { $_ })
     $notes += @($display.Notes)
     if ($null -ne $display.UiScale) { $gameArgs += " --ui-scale=$($display.UiScale)" }
-    $gameLine = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', 'dora', '-Character', 'Dora', '-Offscreen', '-OnScreen', '-IsolateUserData', '-UserDataSlot', 'dora', '-KeepServer', '-NoBuild', '-TimeoutSeconds', "$TimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
+    # The options the launcher sets itself: each a switch passes, given or not, then every other one on this line.
+    $own = [ordered]@{}
+    foreach ($switch in $script:DoraSwitchOptions.Keys) { $own[$script:DoraSwitchOptions[$switch]] = $switch }
+    foreach ($m in [regex]::Matches($gameArgs, '(?<=^|\s)--[a-z0-9-]+')) { if (-not $own.Contains($m.Value)) { $own[$m.Value] = '' } }
+    foreach ($option in $GameOption) {
+        $gameArgs += " $option"
+        $notes += "-GameOption ${option}: passed to the game as given"
+    }
+    $gameLine = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', 'dora', '-Character', 'Dora', '-Offscreen', '-OnScreen', '-IsolateUserData', '-UserDataSlot', 'dora', '-KeepServer', '-NoBuild') + @(if ($AllowStaleBuild) { '-AllowStaleBuild' }) + @('-TimeoutSeconds', "$TimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
 
     $line = ''
     if ($Hunt) { $line = "hunt $Hunt minutes $HuntMinutes" }
@@ -151,7 +171,13 @@ function Get-DoraCommands {
     elseif ($Walk) { $line = "hunt $Walk kills 1" }
     elseif ($QuestWalk) { $line = "quest $QuestWalk" }
     elseif ($Order) { $line = $Order }
-    return @{ Build = $buildLine; Game = $gameLine; OrderLine = $line; Ground = $ground; Notes = @($notes) }
+    return @{ Build = $buildLine; Game = $gameLine; OrderLine = $line; Ground = $ground; Notes = @($notes); Own = $own }
+}
+
+# The game option each switch of Get-DoraCommands passes. -GameOption may not name one even when its switch is not given.
+$script:DoraSwitchOptions = [ordered]@{
+    '-Settings' = '--settings'; '-QuestWalk' = '--autopilot-ladder-quests'; '-Rating' = '--rating-in-play'; '-GroundsDir' = '--autopilot-grounds-dir'; '-LandGraph' = '--autopilot-land-graph'
+    '-LeaveByRecall' = '--leave-by-recall'; '-OutfitScore' = '--outfit-score'; '-OutfitSearch' = '--outfit-search'; '-GearKeep' = '--gear-keep'; '-UiScale' = '--ui-scale'
 }
 
 function Get-DoraPreferencesPath {

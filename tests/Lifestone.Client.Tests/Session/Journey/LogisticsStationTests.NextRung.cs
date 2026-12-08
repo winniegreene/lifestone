@@ -21,6 +21,7 @@ public sealed partial class LogisticsStationTests
 {
     private const string Redoubt = "holtburg-redoubt";
     private const string Burrow = "tusker-burrow";
+    private const string Retreat = "tusker-retreat";
 
     /// <summary>The next ground's wares in the rig's shops (the same Holtburg vendors by guid; a ware the first profile did not list is added to his rows).</summary>
     private static void StockShopsFor(Trip trip, HuntingGround next)
@@ -43,12 +44,14 @@ public sealed partial class LogisticsStationTests
     }
 
     [Fact]
-    public void M6_sprint_a_trip_that_ends_in_a_move_on_buys_the_next_rungs_lines_too_and_makes_no_way_back()
+    public void A_move_read_before_the_buys_makes_the_trips_one_visit_the_next_grounds_with_its_lines_its_plan_and_its_sale()
     {
+        // m6-trip-one-ground: Qwinnie's trip of 2026-12-07 11:51:43 UTC read the move from the Lodge to the Burrow before the buys; the Lodge's visit sold 68 items to Renald, and the Burrow's visit walked 124.7 m back to him to sell
+        // 7 more (11:53:10) that the Lodge's keep had held for "the next visit's review". The same shape here: the Redoubt (rung outskirts) to the Tusker Burrow, both hunted from Holtburg.
         var next = GroundCatalog.Get(Burrow);
         var taper = next.Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
         var redoubtTaper = GroundCatalog.Get(Redoubt).Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
-        Assert.True(taper.Keep > redoubtTaper.Keep && taper.TripUnder > redoubtTaper.Keep); // the Burrow's taper line is over the Redoubt's keep: a trip to the Redoubt's lines leaves it due
+        Assert.True(taper.Keep > redoubtTaper.Keep && taper.TripUnder > redoubtTaper.Keep); // the Burrow's taper line is over the Redoubt's keep: a visit to the Redoubt's lines leaves it due
         var trip = Make(Redoubt);
         StockShopsFor(trip, next);
         var context = trip.Context();
@@ -58,18 +61,71 @@ public sealed partial class LogisticsStationTests
             asked++;
             return next;
         };
+        var run = new LogisticsStation(forced: true, new ResupplyOptions(Loot: true)).Start(context);
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
+
+        var lines = trip.Lines.ToList();
+        Assert.Equal(1, asked); // read once, at home before the buys: the move it finds is the trip's
+        Assert.True(trip.Logged("logistics: the rung read before the buys moves her to tusker-burrow: the trip's one visit is made over it"));
+        Assert.Single(lines, l => l.Contains("] resupply: done: ", StringComparison.Ordinal)); // one visit, not one over each ground
+        Assert.Single(lines, l => l.Contains("sale: the trip's one sale, by the keep of tusker-burrow (m6-trip-sale-once)", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains("sale: none again", StringComparison.Ordinal));
+        Assert.True(GearInventory.CountOf(trip.Vendor.State, [], GearKit.PrismaticTaperWcid) >= taper.TripUnder, "the Burrow's taper line is bought on this trip");
+        var after = TripDesk.For(trip.Vendor.State).On(next).Check(trip.Vendor.State);
+        Assert.False(after.IsTrip || after.IsStop, $"the Burrow's counters still say {after.Kind}: {after.Reason}");
+        Assert.True(trip.Logged("logistics: check after the visit: the counters of tusker-burrow, the ground she goes to, say None"), string.Join("\n", lines.Where(l => l.Contains("check after", StringComparison.Ordinal))));
+        Assert.DoesNotContain(lines, l => l.Contains("the next rung's ground is tusker-burrow: check before:", StringComparison.Ordinal)); // no second visit
+        Assert.DoesNotContain(trip.Travel.Requests, r => r.Purpose == TravelPurpose.Ground); // no way back to the Redoubt: the next check moves her on
+        Assert.True(trip.Logged("there is no way back to holtburg-redoubt; the autopilot's next cycle's check at home makes the move"));
+        Assert.Equal("tusker-burrow", Field(run.VerdictFields(), "next_rung"));
+    }
+
+    [Fact]
+    public void A_trip_whose_rung_moves_before_the_buys_makes_its_one_learn_plan_for_the_next_rung_and_none_for_the_old()
+    {
+        // m6-learn-plan-once with m6-trip-one-ground: Qwinnie's trip of 2026-12-06 19:20:20 UTC planned its scrolls for the Barracks' rung, read the move to the Armory's (both Holtburg) only after the buys, and the Armory's visit
+        // planned again and made a second Stonehold trip for one scroll. The read is made before the buys now, and the plan is the next ground's: the Redoubt (rung outskirts) to the Tusker Retreat (rung burrow).
+        var next = GroundCatalog.Get(Retreat);
+        Assert.Equal(GroundCatalog.Get(Redoubt).Home.Town, next.Home.Town);
+        var trip = Make(Redoubt);
+        StockShopsFor(trip, next);
+        var context = trip.Context();
+        context.Facts.NextRungGround = _ => next;
         var run = new LogisticsStation(forced: true).Start(context);
 
         Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
 
-        Assert.Equal(1, asked); // read once, at home after the buys
-        Assert.True(GearInventory.CountOf(trip.Vendor.State, [], GearKit.PrismaticTaperWcid) >= taper.TripUnder, "the Burrow's taper line is bought on this trip");
-        var counters = Lifestone.Client.Session.Quartermaster.TripDesk.For(trip.Vendor.State).On(next);
-        var after = counters.Check(trip.Vendor.State);
-        Assert.False(after.IsTrip || after.IsStop, $"the Burrow's counters still say {after.Kind}: {after.Reason}");
-        Assert.DoesNotContain(trip.Travel.Requests, r => r.Purpose == TravelPurpose.Ground); // no way back to the Redoubt: the next check moves her on
+        var lines = trip.Lines.ToList();
+        output.WriteLine(string.Join(Environment.NewLine, lines.Where(l => l.Contains("learn", StringComparison.Ordinal))));
+        Assert.DoesNotContain(lines, l => l.Contains("learn: plan: rung outskirts", StringComparison.Ordinal)); // the old rung's plan is not made
+        Assert.Contains(lines, l => l.Contains("learn: plan: rung burrow", StringComparison.Ordinal));
+        Assert.Single(lines, l => l.Contains("learn: plan: the trip's one plan, for tusker-retreat (m6-learn-plan-once)", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains("learn: plan: waits for", StringComparison.Ordinal));
+        Assert.Equal("tusker-retreat", Field(run.VerdictFields(), "next_rung"));
+    }
+
+    [Fact]
+    public void A_move_found_only_after_the_buys_gets_a_second_visit_that_plans_again_and_sells_nothing()
+    {
+        // m6-trip-sale-once: the trip's sale is the first visit's. A move the visit's own buys opened (the read after the buys) still buys the next ground's lines and plans its new scrolls, and walks to no shop to sell.
+        var next = GroundCatalog.Get(Burrow);
+        var trip = Make(Redoubt);
+        StockShopsFor(trip, next);
+        var context = trip.Context();
+        var asked = 0;
+        context.Facts.NextRungGround = _ => ++asked == 1 ? null : next; // the read before the buys keeps her; the read after them moves her
+        var run = new LogisticsStation(forced: true, new ResupplyOptions(Loot: true)).Start(context);
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
+
+        var lines = trip.Lines.ToList();
+        Assert.Equal(2, asked);
         Assert.True(trip.Logged("logistics: the next rung's ground is tusker-burrow: check before:"));
-        Assert.True(trip.Logged("there is no way back to holtburg-redoubt; the autopilot's next cycle's check at home makes the move"));
+        Assert.Equal(2, lines.Count(l => l.Contains("] resupply: done: ", StringComparison.Ordinal)));
+        Assert.Single(lines, l => l.Contains("sale: the trip's one sale, by the keep of holtburg-redoubt (m6-trip-sale-once)", StringComparison.Ordinal));
+        Assert.Single(lines, l => l.Contains("sale: none again: the trip's sale was made in the visit over holtburg-redoubt", StringComparison.Ordinal));
+        Assert.Single(lines, l => l.Contains("learn: plan: again: the rung moved to tusker-burrow after the trip's plan for holtburg-redoubt", StringComparison.Ordinal));
         Assert.True(trip.Logged("logistics: check after the visit: the next rung's counters (tusker-burrow) say"));
         Assert.Equal("tusker-burrow", Field(run.VerdictFields(), "next_rung"));
     }

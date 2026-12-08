@@ -139,6 +139,13 @@ public sealed class RedoubtRungTests
         Assert.Null(ScrivenerLearnPlan.RungOf(L, "tusker-holding", 65)); // M6 barracks and armory: the Holding is the Armory's alternate
         Assert.Equal("armory", ScrivenerLearnPlan.RungOf(L, "tusker-armory", 65)!.Key); // and the Armory a rung
         Assert.Null(ScrivenerLearnPlan.RungOf(L, "low-b-belt", 9)); // an outdoor ground no rung lists
+
+        // for the climber, a ground no rung names takes the rung of her level (an alternate, a trial's or a job's ground)
+        Assert.Equal("armory", ScrivenerLearnPlan.RungOf(L, "black-spawn-den-aluvian", 80, climber: true)!.Key);
+        Assert.Equal("armory", ScrivenerLearnPlan.RungOf(L, "tusker-holding", 65, climber: true)!.Key);
+        Assert.Equal("outskirts", ScrivenerLearnPlan.RungOf(L, "low-b-belt", 9, climber: true)!.Key);
+        Assert.Equal("cave", ScrivenerLearnPlan.RungOf(L, "tusker-burrow", 21, climber: true)!.Key); // live 2026-12-07 11:51:43 UTC: the trophy job's ground at 21
+        Assert.Null(ScrivenerLearnPlan.RungOf(L, "tusker-burrow", 21)); // ... which, as the burrow rung's alternate, no rung plays
     }
 
     [Fact]

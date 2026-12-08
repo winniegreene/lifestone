@@ -49,7 +49,7 @@ A section with several subjects is listed under each.
 - **Dora, the live test character (her build, her launcher, her batches and their measure):** 219, 221
 - **A character's autopilot settings file (grounds, the ladder, items, gates, restock):** 220
 - **The level-up spend: experience, skill credits, the health floor:** 29, 61, 67, 90, 131, 201
-- **The spell plan, scrolls and learning:** 66, 68, 70, 78, 91, 194
+- **The spell plan, scrolls and learning:** 66, 68, 70, 78, 91, 149, 194
 - **Buffs (the buff leg, the bar, the pass, the armour lines, the home pass):** 30, 53, 56, 72, 107, 114, 142, 144, 196, 201
 - **The fight loop (targets, casts, bolts, reactions; the melee and missile hunt):** 31, 33, 35, 45, 62, 81, 86, 93, 120, 124, 150
 - **The fight's picker: bolts, debuffs, drains, Life Magic:** 56, 71, 113, 126, 163, 190
@@ -58,7 +58,7 @@ A section with several subjects is listed under each.
 - **Death and recovery (the death loop, the corpse trip, the dress after a death):** 32, 53, 84, 97, 102, 103, 111
 - **Loot and corpses:** 36, 109, 141, 145, 147, 157, 191, 201
 - **Containers, items, appraisal and gear (dressed by rule, the wear pick, cantrips):** 36, 38, 65, 102, 146, 147, 157
-- **Vendors, the buy trip and the sale:** 37, 69, 79, 98, 99, 154, 192
+- **Vendors, the buy trip and the sale:** 37, 69, 79, 98, 99, 149, 154, 192
 - **Components and foci, stock lines, drinks and the supply audit:** 53, 72, 88, 99, 109, 131, 143, 149, 191, 194
 - **Hunting grounds: profiles, the tour, respawns, hold spots, packs:** 52, 64, 73, 110, 125, 153, 155, 156, 195, 217
 - **The ladder, its rungs and gates:** 57, 61, 100, 106, 125, 149, 194
@@ -1971,7 +1971,7 @@ BSD Mage kills the den's tuskers with Flame Bolt, by the Action API and `PlayerT
 
 **Open TODO names.** `m3-fight-walk-audit` (the legs are not audited against ACE), `m3-fight-left-floor` (named in the no-go failure, for a planner or physics gap), `m3-fight-target-name`, `m3-standin-magic-skill`, `m3-standin-spellbook-updates`, `m3-cast-projectile-attribution` (above), the stand-in's own (section 16) and the projectile's `m3-bolt-warm-up` (`docs/avatars.md` section 17). All in `docs/milestones/m3-plan.md` section 9.
 
-**The clear-line pick and the wall shots.** The bolt goes at the nearest tusker with a clear line (`IFightWalk.HasClearLine`; `GameFightWalk`: `PhysicsWorld.SweepViewer`, a 0.3 m sphere, both ends at 2/3 of a 1.8 m body). None clear walks at once. The headless ground walk (`GroundWalk`) answers the same sweep on its own physics world (`GameFightWalk.ClearLine`). A bolt that explodes short (velocity zero 0.6 s with no damage line, stopped before 80% of its flight) is a wall hit, and the walk moves on to the first clear one; `wall_hits=` is report-only beside `misses=`, and `bolt_light=no` and `viewer_light=off` fail every bsd-fight leg (`bolt_light` reads n/a when no flight had three frames). A wall hit is judged by distance: the bolt's stop point more than `FightScenario.WallStopShortMetres` (4 m) short of the target (`TODO(m3-fight-target-radius)`); a resist line since the cast is never a wall hit. `--fight-ignore-line` restores the pick without the line check. The cause: the arrival cell 0x0375 and the tuskers' 0x0383 are 44.2 m apart through rock, and ACE and the client check no line (`ClientMagicSystem::CastSpell` 0x00568DE0). The sweeps cost 0.03 to 0.15 ms each for the den's longest blocked picks, so no cache is needed. Named: `TODO(m3-fight-los-radius)`, `m3-fight-los-target-height`, `m3-fight-los-approximation`, `m3-fight-wall-impact-point` (not built: the impact point is not logged), `m3-fight-approach-target` (not built), `m3-standin-wall-clip` (not built: the stand-in still flies bolts through walls), `m3-den-room-statics`. Sections 120, 124 and 150 amend the pick, the target and the shot check.
+**The clear-line pick and the wall shots.** The bolt goes at the nearest tusker with a clear line (`IFightWalk.HasClearLine`; `GameFightWalk`: `PhysicsWorld.SweepViewer`, a 0.3 m sphere, both ends at 2/3 of a 1.8 m body). None clear walks at once. The headless ground walk (`GroundWalk`) answers the same sweep on its own physics world (`GameFightWalk.ClearLine`). A bolt that explodes short (velocity zero 0.6 s with no damage line, stopped before 80% of its flight) is a wall hit, and the walk moves on to the first clear one; `wall_hits=` is report-only beside `misses=`, and `bolt_light=no` and `viewer_light=off` fail every bsd-fight leg (`bolt_light` reads n/a when no flight had three frames). A wall hit is judged by distance: the bolt's stop point more than `FightScenario.WallStopShortMetres` (4 m) short of the target (`TODO(m3-fight-target-radius)`); a resist line since the cast is never a wall hit. `--fight-ignore-line` restores the pick without the line check. A creature the pick skips for its line, in `FightScenario.LinelessHoldsBeforeSetAside` (3, Lifestone's own) picks in a row each answered by a hold of the tour (no leg toward a line), is set aside: out of the pick for `WallBlockSeconds` (120 s), logged `set aside: 0x... (<name>) had no clear line in 3 picks in a row and the walk held each time` and `... is back in the pick` (`m6-lineless-target`, `FightScenario.Lineless.cs`). A target begun, a leg begun or a pick of another kind breaks the run. The cause: the arrival cell 0x0375 and the tuskers' 0x0383 are 44.2 m apart through rock, and ACE and the client check no line (`ClientMagicSystem::CastSpell` 0x00568DE0). The sweeps cost 0.03 to 0.15 ms each for the den's longest blocked picks, so no cache is needed. Named: `TODO(m3-fight-los-radius)`, `m3-fight-los-target-height`, `m3-fight-los-approximation`, `m3-fight-wall-impact-point` (not built: the impact point is not logged), `m3-fight-approach-target` (not built), `m3-standin-wall-clip` (not built: the stand-in still flies bolts through walls), `m3-den-room-statics`. Sections 120, 124 and 150 amend the pick, the target and the shot check.
 
 ## 32. The death loop (DeathScenario, DeathTally, DeathLegVerdict, --login-check=bsd-death)
 
@@ -3297,7 +3297,7 @@ The draft's rules: the arrival is the entry portal's destination. An outdoor obj
 
 **The ground through the seams (D46; `GroundRooms`, `GroundRules`, `GroundWalk`, `GroundExit`).** `--fight-ground <key>` (`OptionCatalog.Fight.cs`; default `FightOptions.DefaultGround`, `black-spawn-den-aluvian`) selects the ground of the fight, the death and the journeys' den (`JourneyContext.Dungeon`). An unknown key, or a key that is not a dungeon, is refused at once, naming the known keys; the headless host, the game's fight leg, the death leg and the journeys refuse the run or the leg on it. `GroundRooms` has `CoordOf`, `FloorOf` (the cells the ground's `IsWalkable` accepts), `GraphOf` (a `RoomGraph` at the ground's lean) and `Load`. `GroundRules` (extensions on `HuntingGround`) answers the fight's questions: `TargetWcids()`, `IsTarget(wcid, cell)` (a target role on a walkable cell), `ArrivalDestination()` (a `place loc` request from the profile's arrival, not the Places row) and `ArrivalLandblock()`. The fight's settle check names a cell that is not walkable ("settle: the player settled in cell 0x... which is not a walkable cell of <name>"). `GroundExit` leaves by the ground's home town, as an ACE point of interest by display name; a ground whose town is not a point of interest fails at construction. The walks stop on entering a no-go cell, named by the ground ("the walk entered the no-go cell 0x... of <name>"). A cell no storey holds and no no-go set lists does not stop a walk (D4). The den's tour is the profile's. `InteriorLocations.BlackSpawnDenAluvian` (the Places row) stays as a teleport destination. A few Holtburg facts (the lifestone and its standing point for bind and recall) are constants in `Journey/TravelStations.cs`: they are a town's, not a ground's.
 
-**The walks on the runner (D4, M4 D12; `GroundWalk`, `GameFightWalk`, `RunnerLegs`, `LegRecovery`).** The fight's walks (the headless `GroundWalk`, the game's `GameFightWalk`, the journey host's den walk) drive a `NavRunner` over the ground's room graph with the creature layer, the hostile creatures' radii read from their Setups, so the den's legs get the indoor steering (`docs/wayfinding.md`). `RouteDriver` stays for `RoutePlay` and the other scripted walks only. A leg is a point goal at the middle of the next waypoint's room, within the profile's walk stop distance, standing the walk's dwell after the runner arrives, and limited to the walk's leg time. A leg that fails (the runner Blocked after its stuck ladder, Failed by a move of the player that no run caused, or over the leg time) is abandoned, and the walk plans the next waypoint from where the player stands: log lines `m5-fight-walk-recover: leg N to 0x... abandoned (...)` and `recovered: leg N+1 ...`. Three failed legs in a row (`LegRecovery.MaxFailedLegsInARow`, Lifestone's own; the profile's walk section has no field for it) end the walk, and the fight reports `fight: the walk failed: ...` (the death, `the walk failed: ...`). An arrival resets the count. A person's movement key (`NavRunState.Interrupted`) is not recovered: the player's keys win and the walk fails. The death's walk goes on through a recovered leg as well. Entering a no-go cell is a stop at once. The game's fight walk (`GameFightWalk.Tick`) checks the no-go set on every tick that has a body, as `GroundWalk` does, whether or not a leg is active, so a slide or an overshoot between legs that enters one fails the walk at that frame, naming the cell. The headless walk answers the clear line from its own physics world (section 31). The seam is `IGroundTour` (`Session/Grounds/IGroundTour.cs`): `Waypoints`, `Next(from, now)`, `LegFailed`, and the defaults `LegArrived`, `Killed` and `Created` (the last two take the creature's guid as a trailing argument, 0 for the death-cell rule alone). `ProfileTour` takes the profile's tour in its order, round and round, never offering the player's own cell. `GroundTour` (below) is the schedule's implementation of the same seam.
+**The walks on the runner (D4, M4 D12; `GroundWalk`, `GameFightWalk`, `RunnerLegs`, `LegRecovery`).** The fight's walks (the headless `GroundWalk`, the game's `GameFightWalk`, the journey host's den walk) drive a `NavRunner` over the ground's room graph with the creature layer, the hostile creatures' radii read from their Setups, so the den's legs get the indoor steering (`docs/wayfinding.md`). `RouteDriver` stays for `RoutePlay` and the other scripted walks only. A leg is a point goal at the middle of the next waypoint's room, within the profile's walk stop distance, standing the walk's dwell after the runner arrives, and limited to the walk's leg time. A leg that fails (the runner Blocked after its stuck ladder, Failed by a move of the player that no run caused, or over the leg time) is abandoned, and the walk plans the next waypoint from where the player stands: log lines `m5-fight-walk-recover: leg N to 0x... abandoned (...)` and `recovered: leg N+1 ...`. Three failed legs in a row (`LegRecovery.MaxFailedLegsInARow`, Lifestone's own; the profile's walk section has no field for it) end the walk, and the fight reports `fight: the walk failed: ...` (the death, `the walk failed: ...`). An arrival resets the count. A person's movement key (`NavRunState.Interrupted`) is not recovered: the player's keys win and the walk fails. The death's walk goes on through a recovered leg as well. Entering a no-go cell is a stop at once. The game's fight walk (`GameFightWalk.Tick`) checks the no-go set on every tick that has a body, as `GroundWalk` does, whether or not a leg is active, so a slide or an overshoot between legs that enters one fails the walk at that frame, naming the cell. The headless walk answers the clear line from its own physics world (section 31). Each leg's plan (`RunnerLegs.Begin` and `BeginTo`) is made before the runner's own, so the room graph first takes the runner's body: its jump reach and its run speed (`NavRunner.BodyJumpReachMetres`, `BodyRunSpeedMetresPerSecond`), from which the plates' walls take her stop (section 217). Without the speed the walls are `PlateKeepOff.UnknownSpeedMetresPerSecond`'s, 4.08 m round Mount Lethe's plates, which no way out of its arrival passes. A tour that is offered only waypoints no walk joins rests each one and then holds; when that happens, and no walk joins where she stands and any cell of the ground's tour, the walk fails by name (`no walk joins the player's cell 0x... at [...] and any of the N cells of the ground's tour ... (m6-cut-off-hold)`), and the fight ends on it, rather than holding in place for good. The seam is `IGroundTour` (`Session/Grounds/IGroundTour.cs`): `Waypoints`, `Next(from, now)`, `LegFailed`, and the defaults `LegArrived`, `Killed` and `Created` (the last two take the creature's guid as a trailing argument, 0 for the death-cell rule alone). `ProfileTour` takes the profile's tour in its order, round and round, never offering the player's own cell. `GroundTour` (below) is the schedule's implementation of the same seam.
 
 **The tour and the respawn schedule (D25, D40; `RespawnSchedule.cs`, `GroundTour.cs`).** The schedule covers any ground's slots, each with its own generator's delay and tick. Every slot stands at the start; the schedule knows only the deaths it is told of (`TODO(ground-slot-dead-at-start)`, logged when the schedule is made: a slot that died before the schedule began reads as standing until its cell is in view). A kill is paired to its slot by the creature's spawn, not by where it died. When a creature of a slot's wcid is created in that slot's cell (`Created`, fed by the fight's `ObjectCreated`), the schedule remembers its guid for that slot: the dead slot the create brings back, else the first standing slot of that wcid and cell that no creature is remembered for. A kill of that guid is that slot's wherever the creature died, and its due time starts at the kill (logged `paired by its spawn`, or `paired by its spawn in 0x...; it died away from the slot's cell`). A guid never seen created in a slot's cell falls back to the cell it died in: the first standing slot of its wcid there that no creature is remembered for (logged `paired by the cell it died in: its guid was not seen created in a slot's cell`), and a slot another creature holds is never taken by the fallback. A kill that neither rule takes is unpaired, named once (`pairs with no standing slot`), and changes nothing. The counters are `Paired` (`PairedBySpawn` plus `PairedByCell`), `Unpaired` and `Expired`; `SlotOfGuid` reads the memory, and a guid created again changes nothing. A slot that `Expire` takes as standing has no creature remembered until one is seen created in its cell. A dead slot is due at its death plus its generator's delay, rounded up to that generator's next tick. The tick's phase is learned per generator from the first create that brings one of its dead slots back inside its window; until a phase is seen, the due time is death plus delay plus one tick, named "phase unknown". A dead slot is back at its due time by ACE's rule, whether or not its create was seen (`Expire`, `CreateEarlySlackSeconds` 1 s after it), so a missed create cannot pin the tour to one storey. That rule, the kill on its way, the creature's own create and the reload are section 153.1's.
 
@@ -3411,7 +3411,7 @@ The autopilot runs the mage's day by itself. It walks the journey's own stations
 
 Server objects (lifestones, doors, NPCs, creatures, other players) collide with the avatars as in retail, so two creatures do not stand on one spot and a door stops a walker (see docs/physics.md section 10, "Other objects"). The decisions are D45, D70 to D74 and D157 in `docs/milestones/m5-plan.md` section 7, and the measured numbers are in its section 8.
 
-**The host (D70, D73; `src/Lifestone.Client/Physics/ServerObjectPhysicsHost.cs`, `ObjectTableFeed.cs`).** The host keeps one `PhysicsObj` per server object whose Setup has collision (a physics BSP, a cylinder-sphere or a sphere), in the player's `PhysicsWorld`. The game feeds it from the avatar set (`AvatarSet.ServerObjects`: create, move, state, parent, pick up, delete, and each body's position after its step); headless, `ObjectTableFeed` feeds it from the session's object table and skips the self object. A create enters with retail's sliding `enter_world` (`CPhysicsObj::enter_world`, 11.6096 0x00516C70) against everything but the player, and the player's body then takes the same sliding placement (`OfflineWalker.ReplaceAfterObjectsEntered`, each frame): the player is moved out of the object, not the object out of the player (D73). A server move of an object already in the world is `ForceIntoCell` (0x00516160). A create that fits nowhere is forced in at the server's position and counted (`TODO(m5-create-forced)`). An object in a landblock not yet attached waits in the lost cell; when the attach's placement fails it is forced in at the server's position (`TODO(m5-reenter-forced)`). Hidden turns collision off (`set_hidden`); Ethereal goes through `SetEthereal` and its overlap check, retried by each host tick. The weenie takes IsCreature from the ItemType and IsPlayer from BF_PLAYER; the avatar create now carries its ObjectDescriptionFlags, so `TODO(m5-object-description-flags)` fires only for a feed that gives none. IsPK, IsPKLite and IsImpenetrable stay false (`TODO(m5-object-pk-status)`).
+**The host (D70, D73; `src/Lifestone.Client/Physics/ServerObjectPhysicsHost.cs`, `ObjectTableFeed.cs`).** The host keeps one `PhysicsObj` per server object whose Setup has collision (a physics BSP, a cylinder-sphere or a sphere), in the player's `PhysicsWorld`. The game feeds it from the avatar set (`AvatarSet.ServerObjects`: create, move, state, parent, pick up, delete, and each body's position after its step); headless, `ObjectTableFeed` feeds it from the session's object table and skips the self object. A create enters with retail's sliding `enter_world` (`CPhysicsObj::enter_world`, 11.6096 0x00516C70) against everything but the player, and the player's body then takes the same sliding placement (`OfflineWalker.ReplaceAfterObjectsEntered`, each frame): the player is moved out of the object, not the object out of the player (D73). A server move of an object already in the world is `ForceIntoCell` (0x00516160). A create that fits nowhere is forced in at the server's position and counted (`TODO(m5-create-forced)`). An object in a landblock not yet attached waits in the lost cell; when the attach's placement fails it is forced in at the server's position (`TODO(m5-reenter-forced)`). Hidden turns collision off (`set_hidden`); Ethereal goes through `SetEthereal` and its overlap check, retried by each host tick. An object with physics BSP parts and a motion table (the create's MTable, `ServerObjectDescription.MotionTableId`) has its parts posed at that table's default state, not at its Setup's rest placement (`PhysicsSetup.Posed`, `ServerObjectPhysicsHost.DefaultStatePose`): ACE poses it so for its life, since its movement manager enters the default state when the table is set and a non-player's later motions are broadcast without touching its physics (`WorldObject.InitPhysicsObj`, `MotionInterp.enter_default_state`, `EnqueueBroadcastMotion` @95ef426d). A closed door is that pose; an open one is ethereal, so its leaves stop nothing. The Stone Cathedral's double door (Setup 0x0200024F, table 0x09000016) rests with both leaves part open and stands closed by its table (`BoltShotDatTests.The_cathedral_door_closed_stops_the_bolt_the_check_called_clear`). A feed with no table (the offline doors, the world walk) keeps the rest placement. The weenie takes IsCreature from the ItemType and IsPlayer from BF_PLAYER; the avatar create now carries its ObjectDescriptionFlags, so `TODO(m5-object-description-flags)` fires only for a feed that gives none. IsPK, IsPKLite and IsImpenetrable stay false (`TODO(m5-object-pk-status)`).
 
 **The transitions (D45, D71, D72; `PhysicsObj.TryTransitionTo`, `src/Lifestone.Client/Avatars/AvatarBody.cs`).** A stepped avatar's transition runs retail's `CPhysicsObj::transition` (11.6096 0x005138C0) through its host object and takes the result with `SetPositionInternal(transit)` (0x00515E30): cell, frame, contact, collisions and shadows, indoors and out. A body with no valid position only turns. Its contact is the server's Grounded flag, carried into the transition so a grounded creature steps down onto the floor. Retail takes the transition's contact for a remote object (`CPhysicsObj::MoveOrTeleport`, 11.6096 0x00516E30), but that needs the gravity D24 leaves out, so the carried flag is a named deviation (`TODO(m5-remote-contact)`). Projectiles keep the path without collision (`TODO(m5-missile-transitions)`; retail runs a missile's transition with PathClipped). A teleport, a far position or a blip is retail's sliding `SetPositionSimple` (11.6096 0x00516DB0) through the host, so a creature is not placed inside another object or the player.
 
@@ -3465,7 +3465,7 @@ The log writes one line when the pick changes, never per repeated cast: `pick: <
 
 The debuffs' levels and a target's health outdoors are section 71's. A drain is taken as an attack only when it fits (section 126).
 
-**The cast cycle** (`Casting/CastCycleMeter.cs`, one per session). Every `CastAttempt` reports its first send and its end; a spell's cycle is the seconds from its first send to her next first send, counted only when it landed on its first try and the next cast followed within `CastCycleMeter.BackToBackSeconds` (1 s) of its end, or before its end was read. From `MinCasts` (3) casts the picker charges a bolt and a debuff their measured cycle in place of the spell data's gesture and overhead (`FightScenario.CastSeconds`, logged once a fight: `pick: <spell>'s cast seconds are its measured cast cycle ...`). Try 5 r1 measured Flame Bolt VI at 3.45 s send to send and Fire Vulnerability Other VI at 5.05 s, where the opener's report had charged the debuff 6.01 s.
+**The cast cycle** (`Casting/CastCycleMeter.cs`, one per session). Every `CastAttempt` reports its first send and its end; a spell's cycle is the seconds from its first send to her next first send, counted only when it landed on its first try and the next cast followed within `CastCycleMeter.BackToBackSeconds` (1 s) of its end, or before its end was read. From `MinCasts` (3) casts the picker charges a bolt and a debuff their measured cycle in place of the spell data's gesture and overhead (`FightScenario.CastSeconds`, logged once a fight: `pick: <spell>'s cast seconds are its measured cast cycle ...`). Try 5 r1 measured Flame Bolt VI at 3.45 s send to send and Fire Vulnerability Other VI at 5.05 s, where the opener's report had charged the debuff 6.01 s. A debuff's measured seconds count only beside the bolt's measured cycle (`FightScenario.DebuffCastOnBoltFooting`): a measured opener holds `FinishCast`'s 1.0 s wait, which the bolt's estimate leaves out, so beside the estimate the debuff reads the seed, logged once (`pick: a debuff's cast seconds are the bolt's gesture and overhead ... while the bolt's own are that estimate ...`). Mixed, the decider dropped an opener that saved 2 s a kill (docs/fight-sim.md, "The opener"). The meter is the one owner of a bolt's seconds. A reader that prices no one bolt (the vitals guard's race, the target switch, her sheet's fallback) asks `CastCycleMeter.BoltSecondsOf`: her War Magic's cycles pooled, else `BoltSeed`. A bolt of a known level asks `CastCycleMeter.BoltSecondsAt`: its own measured cycle, else the pool, else the ladder's row at its level (`BoltSeedAt`, `vitals_policy.cast_seconds_bolt`). The vitals policy (`FightScenario.PolicyBoltSeconds`) and the approach crossing (`ApproachCrossing.BoltAt`) read it; the policy logs where its seconds come from when that changes (`vitals policy: a bolt's seconds are <bolt>'s measured cast cycle <s> s over <n> cast(s), not the ladder's <s> s`) and each `vitals policy:` line ends `a bolt <s> s`. The picker's estimates (`FightPicker.FillBolt`, `FightScenario.DebuffCastSeed`) take the seed's formula from `BoltSeedWith`. Before, the policy and the crossing read the row whatever the meter held: r6 seeded a kill at 6.5 s plus 3.46 bolts of the row's 4.31 s (`cache/m6/sprint/run-fresh-m6r6/one-window.log`, 02:24:46.862) while the meter held Ilservian's Flame at 3.21 s over 426 casts (02:24:28.963).
 
 **The opener, the war spells, the debuffs and the stamina drain (D89, D90; F8, F9, F10, F11).** A target's optional `opener` (in `ArenaProfile.Extras`) names the debuff the fight casts first. The den's Tusker Slave opens with Fire Vulnerability Other. The profile's opener is no longer a gate: the picker may choose any debuff whose line the opener's cast holds (`FightScenario.CastableDebuffs`, Fire Vulnerability Other today) on any creature, when its score beats the bolt, and the opener's cast casts the picked line (`TryBeginOpener`'s `picked`). Each kind is scored at the highest level the book holds up to the cap (`FightSnapshot.KnownDebuffLevels`); before, a kind held only under the cap read as unknown, and try 5 never cast its Fire Vulnerability Other V. The picker's own score at her level-51 save: Tusker Guard 14.3 s a kill with Fire Vulnerability Other V against 17.6 s by Flame Bolt VI alone, Armored Tusker 16.8 s against 20.5 s. ACE multiplies a war bolt's damage by the fire vulnerability (SpellProjectile.cs:526-557, EnchantmentManager.cs:925-939 at 95ef426d): x2.5 at VI (1108) and x2.85 at VII (2170). Imperil does nothing to a bolt. The opener's level is the highest the ground's plan cap, the spellbook, the cast chance and the pack allow (VI at 80, VII at 126 with Platinum). A resisted or fizzled cast is pressed again up to `--fight-opener-tries` (default 3, 0 to 10, Lifestone's own; 0 is off). A target under half its health skips it. The opener burns the same scarab and tapers a Flame Bolt of its level does, about one cast a Slave and up to three on resists. The verdict field `openers=sent:n,landed:n,resisted:n,skipped:n` is report-only in its first gate. The opener's ids are 21, 1104-1108, 2170 (Inferno's Gift) and 4481.
 
@@ -3473,7 +3473,7 @@ The war spell is chosen live by `WarSpellPicker` (`Session/Mage/WarSpellPicker.c
 
 The vulnerability scored is the bolt's element's alone (`FightSnapshot.BoltElement`, a key of `WarSpellData.BoltLineIds`, filled from the bolt in hand; `FightPicker.VulnerabilityFor`): one kind an element (`FightDebuffs.ElementVulnerabilities`: fire, acid, cold, lightning, blade, bludgeoning, piercing), every one multiplying its own resistance by the same sizes (I to VI 1.1, 1.25, 1.5, 1.75, 2.0, 2.5; the level VII Gift 2.85: `SELECT id, name, stat_Mod_Val FROM spell WHERE stat_Mod_Type = 20488 AND stat_Mod_Key BETWEEN 64 AND 70`). The ledger keeps each element's apart (`VulnerabilityOn`). A bolt whose element is not read (`BoltElement.Unknown`, an arc or a ring) scores none, and a snapshot never filled reads as fire. The opener casts the six that `ArenaProfile.Extras` does not hold from the picker's own rows, level I up (`FightScenario.VulnerabilityLine`); their components are the same tapers and scarabs as Fire Vulnerability's. The owner's rule of 2026-11-26 (r2 19:17:16 UTC: Fire Vulnerability Other VI at a Nubilous Golem, then Alset's Coil, a lightning bolt; `fight-sim matchup "Nubilous Golem"`: every fire bolt 0, Alset's Coil 172.0 a cast).
 
-The debuffs are picked by the same scale, and most never win. On the den's numbers (a level-80 mage against a Tusker Slave: Light Weapons 287, Magic Defense 219, health 400, body damage 60; illustrative rates: the target hitting for 25 a second, a heal of 0.04 s a health point, the dance at 0.09 s a mana point) every attribute and skill debuff, Frailty Other, Magic Yield Other, Harm Other and Drain Stamina Other score negative net seconds at VI (-2.5 to -6.8). Weakness Other cuts the damage taken by 14%, so it pays only in a fight longer than about 20 s (-5.5 at 400 health, +13.6 at 4000 health). Slowness Other needs the swing length, which is not in the data read: a 1.2 s stand-in is used and a debuff reports unscored at 0 (`TODO(f11-swing-seconds)`). Imperil Other, Vulnerability Other (Melee Defense), Defenselessness Other (Missile Defense) and Exhaustion Other have no value at all: ACE's reasons are constant strings in `FightDebuffs`. Imperil lowers an armour level that a war bolt does not read; Vulnerability and Defenselessness act on the target's defence against melee and missiles, which a mage does not roll against; Exhaustion stops only a monster's stamina regeneration. Fire Vulnerability Other pays +3.65 on a 400-health Slave (+3.87 at VII), more the more health is left; it does not pay on a target a bolt kills anyway, and it breaks even near 260 health. Drain Health Other pays +4.0 (VII +4.2), but only while the mage is hurt: at full health ACE scales the cast to nothing. The picker's verdicts follow: a full-health Slave gets the vulnerability and then bolts (a landed vulnerability makes the next evaluation "already on"); a Guard gets bolts, since its entry names no opener; a hurt mage over the drain floor may cast Drain Health Other as an attack (section 126 sets when); and the rest never win. ACE's names: Bafflement is the Focus debuff and Feeblemind the Self debuff, Vulnerability is Melee Defense, Defenselessness is Missile Defense, and Magic Yield is Magic Defense. A debuff's cast is paid under the target's blows, so a debuff that cuts the target's damage needs a long fight, while one that changes the mage's own damage (the vulnerability) does not.
+The debuffs are picked by the same scale, and most never win. On the den's numbers (a level-80 mage against a Tusker Slave: Light Weapons 287, Magic Defense 219, health 400, body damage 60; illustrative rates: the target hitting for 25 a second, a heal of 0.04 s a health point, the dance at 0.09 s a mana point) every attribute and skill debuff, Frailty Other, Magic Yield Other, Harm Other and Drain Stamina Other score negative net seconds at VI (-2.5 to -6.8). Weakness Other cuts the damage taken by 14%, so it pays only in a fight longer than about 20 s (-5.5 at 400 health, +13.6 at 4000 health). Slowness Other needs the swing length, which is not in the data read: a 1.2 s stand-in is used and a debuff reports unscored at 0 (`TODO(f11-swing-seconds)`). Imperil Other, Vulnerability Other (Melee Defense), Defenselessness Other (Missile Defense) and Exhaustion Other have no value at all: ACE's reasons are constant strings in `FightDebuffs`. Imperil lowers an armour level that a war bolt does not read; Vulnerability and Defenselessness act on the target's defence against melee and missiles, which a mage does not roll against; Exhaustion stops only a monster's stamina regeneration. Fire Vulnerability Other pays +3.65 on a 400-health Slave (+3.87 at VII), more the more health is left; it does not pay on a target a bolt kills anyway, and it breaks even near 260 health. That health is the live model's (M5 7 F20), and her damage lines go on her cast's own target (section 124). Drain Health Other pays +4.0 (VII +4.2), but only while the mage is hurt: at full health ACE scales the cast to nothing. The picker's verdicts follow: a full-health Slave gets the vulnerability and then bolts (a landed vulnerability makes the next evaluation "already on"); a Guard gets bolts, since its entry names no opener; a hurt mage over the drain floor may cast Drain Health Other as an attack (section 126 sets when); and the rest never win. ACE's names: Bafflement is the Focus debuff and Feeblemind the Self debuff, Vulnerability is Melee Defense, Defenselessness is Missile Defense, and Magic Yield is Magic Defense. A debuff's cast is paid under the target's blows, so a debuff that cuts the target's damage needs a long fight, while one that changes the mage's own damage (the vulnerability) does not.
 
 Drain Stamina Other is the refill beside Revitalize Self. When the stamina order says Revitalize Self, the target is alive, and it is in the drain's range and in line, the fight casts Drain Stamina Other at it instead, when `FightPicker.StaminaDrainWins`. That is so when the drain's expected stamina over its all-in seconds (the cast, the mana at the dance's rate, and the blows taken while casting at the heal's rate) beats Revitalize Self's (VI: 80 a cast). It is never an attack (-2.5 s). The target's stamina is read through `FightScenario.StaminaOf` (section 190). A cast that did not land (not a resist) sets the drain aside for 30 s. The yield is measured: the stamina after the landing minus the stamina before, against the gain expected if it lands. Under `StaminaDrainMinYieldShare` (0.25) the drain is set aside for that target and Revitalize Self takes over; above it, the share scales the drain's score. The line is in `ArenaProfile.Extras` (I to VI 1249 to 1254, VII 2330 Vigor Siphon, the incantation 4645; SpellsToLearn 277 to 285).
 
@@ -3538,6 +3538,8 @@ The activation requirements are read in ACE's order (WorldObject_Use.cs 191-324)
 **The purse's notes (`Scenarios/Journey/PurseNotes.cs`, `Fighter/StackMerge.cs`).** Every trip converts the coin above the floor, greedily from the largest note, into the notes of the purse's `min_note` and up (`PurseNotes.Greedy`). For the den `min_note` is 25,000, one coin stack, and it is also the default. A smaller note saves no pack slot and costs 15%, so the 10,000 and smaller stay coin. ACE has no 25,000 note, so the den buys the 250,000, 200,000, 150,000, 100,000 and 50,000. The vendor of the purse's largest note is asked for all ten notes, and those under `min_note` are left out. Archmage Cindrue (wcid 2304) lists them all: her CreateList, ACE-World-Database v0.9.296 `weenie_properties_create_list` rows 21060-21069, destination 4. Thelnoth (715) lists only the 100 and the 500 (rows 12597-12598), and Monyra (716) only the 100 to the 1,000 (rows 65467-65469). Each note is priced as ACE does, `max(1, ceil(1.15 x Value - 0.1))` (`Vendor.cs` 577-585): 287,500 down to 115. At the vendor her 0062 decides: a note she does not list is skipped and logged. The coin left is under the smallest offered note's price (57,500 for the den). Each denomination is one buy, merged into its stack before the next.
 
 Every trip logs the decision. For a buy: `purse: coin <c>, floor <f>, above <a>, notes of 25000 and up (a smaller note saves no pack slot and costs 15%): buy <n> x <note> at <price>, ...; <left> stays coin (under 57500, the Trade Note (50,000)'s price)`. Otherwise `... no notes: <why>` (no vendor sells a purse note; no note is of `min_note` or more; the coin above the floor is under the smallest such note's price; the main pack has no free slot). After the buys come one `purse: bought ...` line for each denomination and `purse: done at <vendor>: the coin <c>, <a> above the floor <f>`.
+
+**Where the notes are bought** (`CoinNoteFold`, `ResupplyRun.FoldCoin`; `--autopilot-light-town-stock`, default on). The notes guard pack slots only: the Pyreal stacks to 25,000 a slot and has no burden, and a note weighs 1 (weenies 273 and 2621 to 2627: `MaxStackSize` 25000 and 250, `EncumbranceVal` 0 and 1, read-only SELECTs on `ace_world`). With the light rule on, the trip buys them at the note vendor's counter on the buy walk it already makes: after the walk's last visit to him (`CoinNoteFold.At`) she keeps as coin the float, the buys of the visits after his and the dearest town of the learn trip (one town a trip, chosen at its start by the purse; `CoinNoteFold.Keep`), logged `purse: the notes at Archmage Cindrue's counter on the buy walk (light-town-stock): over the float she keeps <n> as coin: ...`, and the purse line's floor names it. The conversion at the trip's end still runs, and walks to him only when the notes would still free a slot (`NotesSaveASlot`); with the plan spent as planned the coin left is the float and less than one note's price. Qwinnie's sprint of 2026-12-06 walked back to Cindrue at nine trip ends (`coin to notes` in the log above; 187.6 s from the walk's line to `purse: done`), each needed by the slot rule (168,462 to 792,312 of coin, 7 to 32 stacks, against 4 to 16 free main-pack slots on her return, the sale's batch lines of eight of the trips), and on all nine trips the buy walk had visited Cindrue first. Off, the notes are bought only at the trip's end.
 
 The coin merge (`StackMerge.TryPlanFor`) takes only partial stacks, smallest into the largest other one. A full stack is never a source or a target (`TryPlan` refuses a full source too). Every merge empties its source or fills its target, so the merges end with at most one partial stack. The scripted vendor that lists a trade note lists all ten (`ScriptedShop.Shop.AddTradeNotes`), so the den's forced trip walks to Cindrue a second time, for the notes.
 
@@ -3791,6 +3793,15 @@ The vendors: every starter focus is sold in Holtburg at 25,000 (Value 500 x Sell
 - **The leather set is off by default** (`ResupplyOptions.Leather`). The plain leather swap bought pieces she then carried unworn while one piece's walk kept failing; it runs only where a caller asks for it.
 - **Not built.** The ceiling does not count her Focus rising, so a piece just past it waits for a later visit's reading.
 
+**With the outfit options on.** With `--outfit-search` on, the whole-outfit search plans the town visit's armour and jewellery in place of the set rule above, the robe one piece among the rest ([rating.md](rating.md) section 13). With `--gear-keep` on, the keep of a planned outfit or job decides what the sale saves (`armour-set-saved` with the keep's reason), in place of the best three of a shape and the fillers ([rating.md](rating.md) section 14). Both are off by default, and with them off this section holds.
+
+**The re-check in the field** (`--outfit-field`, off by default; needs `--outfit-search=on`, and without it logs `TODO(outfit-field-needs-search)` and reads off; `Quartermaster/OutfitField.cs`, `Scenarios/FightScenario.OutfitField.cs`, `Journey/OutfitFieldCheck.cs`). Without it a piece she loots rides in her pack until the next town visit's gear phase or the bot's stop.
+- **The mark.** After a corpse's pick-ups, each piece taken that the outfit search could weigh marks the outfit due (`FightScenario.NoteFieldFinds`, `OutfitField.Weighs`): armour, clothing or jewellery, no caster, appraised, every wield requirement met and every activation requirement met, so its spells light at the wield (`SelfEquipJudge.WieldUnmet`, `ActivationUnmet`). Another armour or jewellery piece logs `outfit field: '<name>' 0x<guid> looted marks nothing: <why>`. The mark is the session's (`OutfitField.For`), one entry a piece.
+- **The quiet moment.** At the fight's choice between kills, after the loot step and the combines (`FightScenario.BeginFieldWear`), by the combines' and the buff refresh's rules (`FightScenario.FieldUnquiet`, `OutfitField.Unquiet`): no attacker, no living creature of the ground's pick or hostile within `PackPeakReachMetres` and no hit taken within `RefreshQuietSeconds`, her health over the drain or heal line, no loot, kill notice or claim in flight, no stop asked and no stuck spot's recall, and the loot step's last pick-up settled (`CombineSettleSeconds`). The choice is reached with no cast in flight. A piece of the mark worn already or no longer held leaves it.
+- **The run** (`OutfitFieldCheck`, check, act, check): what she wears and the pieces of the mark (`outfit field: check before:`); the resupply station's wear pick alone (`ResupplyOptions.Wear`) on the station's ground: the equip pass with the outfit search and its set swap (`OutfitActs`), as at the bot's stop; then what the plan named and what she wears (`outfit field: check after: ... the plan: <token>: [...], <n> of the <m> looted piece(s) named; equip pass: ...; <k> of them now worn`). Each looted piece now worn says `AutopilotPlain.FoundPieceWorn` on the HUD. She enters the magic mode again if the wear pick left it, within the stance's own wait.
+- **Bounds.** At most one re-check a mark: the run's end clears it, and so does any outfit search plan made (`ResupplyRun.OutfitPlanPass`, the town visit's too). A moment that passes while the search is still on the thinking thread (`ResupplyRun.OutfitThinking`) cuts the run before anything is worn, and the mark waits for the next quiet moment, at most `OutfitField.MaxPostponed` (3) times, then is spent with `TODO(outfit-field-no-quiet)`. A moment that passes while she changes lets the change finish. A run past `OutfitField.RunSeconds` (60) is cut with `TODO(outfit-field-late)`. A fight outside a journey has no wear pick to run (`TODO(outfit-field-no-journey)`).
+- **Report** logs `outfit field (report): would re-check: '<name>' 0x<guid> looted` at the mark and `outfit field (report): would run the wear pick now (...)` at the quiet moment, then clears the mark; nothing is worn.
+
 ## 66. The spell plan by level (Mage/SpellPlan.cs, plan_cast_chance)
 
 **The rule (`Mage/SpellPlan.cs`, pure).** ACE passes the cast pre-check with `SkillCheck.GetMagicSkillChance(skill, power)` (@95ef426d `WorldObjects/SkillCheck.cs:19-22`, factor 0.07; the difficulty is the spell's power, `Player_Magic.cs:530-536`; a skill more than 50 under the power fails outright). The client keeps one copy of that formula, `GearCasts.Chance`, and `SpellPlan.Chance` calls it. ACE's 95% line is 43 over the power (0.9530); 42 over gives 0.9498, so the spec's "42" was wrong. A level's plan skill is its power + 43: II 93, III 143, IV 193, V 243, VI 293, VII 343. `SpellPlan.LevelAt(skill, chance)` is the highest level of a line whose chance reaches the chance, or 0. The powers come from the profile's Flame Bolt line (the SpellTable's, pinned by `BsdProfileSpellsTests`).
@@ -3864,7 +3875,7 @@ Section 90 adds the spend in the fight after each level-up and the health floor 
 
 **The vendor view.** `HuntingGround.Scriveners` holds the catalog's scriveners of the home town, merged at load by `GroundCatalog` after the profile's vendors. The merge is additive: a scrivener the profile lists is the profile's. `VendorSelling`, `PriceOf` and `VendorOf` see the merged scriveners; `Vendors`, the loot buyers and the profile checks do not change. Each merged scrivener has mask 0, so no sale goes to one.
 
-**The learn plan (`Mage/ScrivenerLearnPlan.cs`, D41).** The lines are the rung's bolt line (`SpellPlan.BoltLine`), then the element's vulnerability, Imperil Other, Vulnerability Other and Magic Yield Other, each only while its school is trained. A line's target is the highest level whose chance on the current War Magic is at least the ladder's `plan_cast_chance`; the bolt line never goes below the rung's `spell_level.min`; targets stay within I to VI (VII is loot's, section 70). Only the target is bought, and only when the book lacks the target itself: a higher level held (a looted III over a target of II) does not count as Known, so the plan's own level is still bought and the fight's cap casts the highest level the book holds at or under it. The character must be able to read it (`CanRead`, ACE `CanReadScroll`). A scroll already in the pack is read, not bought. The plan applies on the ground a rung plays: its own ground when the profile exists, else its first alternate whose profile exists. Sections 91, 92, 107 and 109 add the protective lines, the dance, the buff bar and the coin order to this plan.
+**The learn plan (`Mage/ScrivenerLearnPlan.cs`, D41).** The lines are the rung's bolt line (`SpellPlan.BoltLine`), then the element's vulnerability, Imperil Other, Vulnerability Other and Magic Yield Other, each only while its school is trained. A line's target is the highest level whose chance on the current War Magic is at least the ladder's `plan_cast_chance`; the bolt line never goes below the rung's `spell_level.min`; targets stay within I to VI (VII is loot's, section 70). Only the target is bought, and only when no level she holds serves it. Whether a level she holds serves is one read, `ScrivenerLearnPlan.HeldLevel`: the lowest level from the one asked up to a top that her book holds. The plan reads it over the levels the shops sell (`ShopLevels`): the catalog's own levels, and over them the scriveners' V and VI of the 14 lines the catalog lists to IV, each with the power of the climber's profile row. The plan's top is the highest of those she casts at the plan's chance on the plan's skill (`TopAtChance`); for Focus, Willpower and Creature Enchantment Mastery it is the level her own pass climbs to over her book (`Standing`), since the pass casts the bootstrap again as its skill rises (`BuffCycle.BootstrapSweep`). A level over the top does not count (M6 1 fix 1-R3: a looted III over a target of II at a skill that casts only II), so the plan's own level is still bought and the fight's cap casts the highest level the book holds at or under it. Under the top a held level serves the plan's target, the dance's and Revitalize Self's best level, the owner's first scrolls, the bootstrap's steps, a gate's level and the home town's level before an off-home one: at the cut-over of sprint r5 (2026-12-07 05:06:39 UTC) a held VI of 12 lines, cast at the bar, stands in for the II to IV scrolls two trips bought (`HeldLevelTests`). Three readers set their own top: each level of a sustain line is a tool of its own, so only that level serves it; the buff reach's walk asks one level at a time (`BookHolds`); and a gate's line is learned by its level or any higher one (`RungGateRule.BookKnows`), whose "up" condition reads the cast. The every-spell step asks its own target, which is its top. The character must be able to read it (`CanRead`, ACE `CanReadScroll`). A scroll already in the pack is read, not bought. The plan's rung is one answer, `ScrivenerLearnPlan.RungOf`, read by the trip's plan, the counters' learn trigger, the held scrolls, the every-spell step and the scroll keep: the rung that names the ground (its own ground when the profile exists, else its first alternate whose profile exists, or its outdoor fallback), and, for a character the ladder builds (`CharacterPolicy.WarLadder`), the rung of her level on a ground no rung names (an alternate, a trial's or a job's ground). Any other character has only the ground's own list there. Sections 91, 92, 107 and 109 add the protective lines, the dance, the buff bar and the coin order to this plan.
 
 **The learn trip (`LogisticsCause.Learn`, trigger `learn:<spell>`).** It is a Trip after every other trigger but the sale (section 109). It is due when the target is readable, the home town sells it, and `SaleMemory.Shared` has no refusal for it this session. It is recomputed only when the book, the level, the enchantments or the magic skills and attributes change. A target sold only off the home town (V at Plateau Village, Qalaba'r, Dryreach and Westwatch; VI at the Grand Master Scriveners) is not a trip trigger: it rides on the next trip, whatever triggers it. The resupply plans that part by the Town Network (`TownNetworkTrip.Choose`, section 78). With no town admitted the learn stops, logged once a session with `TODO(door-lever)` when a door refused one, else `town-network:no-town`. The learn itself is the resupply station's (`ResupplyStation.Learn.cs`).
 
@@ -4017,7 +4028,7 @@ The grounds' open TODO names are placed in `docs/milestones/m6-plan.md` section 
 
 ## 74. The travel file (travel-routes.json, TravelRoutes.cs)
 
-**The file (`Session/Travel/travel-routes.json`, embedded; `TravelRoutes.cs`).** The travel between the rungs is data: the portal edges (each with its wcid, guid, cell, origin, destination, MinLevel, MaxLevel, PortalBitmask, its SQL rows and the placement's rotation, `facing`); the places they join (each with a `source`, checked by its test); each ground's routes in order of preference (a start place, the portal steps each with its straight-line walk, and the run to the entry portal), each route admitted by the highest gate on it; the ways home (the hop back to a Network portal); the gems; and the lever-only doors (`lever-doors.json`, section 78). `TravelRoutes` loads it strictly, a bad field failing at load with its path: `RoutesFor`, `FirstAdmitted`, `WayHomeFrom`, `Gems`, `GemInto`. A ground with no route is the named stop `TODO(m6-ground-route)`, not an exception; a place with no way home is `TODO(m6-way-home)`. The ladder's `route` string stays a label (`war-mage.json`); a test checks that every rung's ground and alternates have a route. A route may have no step: the outskirts' `on-foot`, and the den's `recall-or-tie`, which is handed to den-travel.
+**The file (`Session/Travel/travel-routes.json`, embedded; `TravelRoutes.cs`).** The travel between the rungs is data: the portal edges (each with its wcid, guid, cell, origin, destination, MinLevel, MaxLevel, PortalBitmask, the QuestRestriction of a portal that asks one (`quest_restriction`, PropertyString 37), its SQL rows and the placement's rotation, `facing`); the places they join (each with a `source`, checked by its test); each ground's routes in order of preference (a start place, the portal steps each with its straight-line walk, and the run to the entry portal), each route admitted by the highest gate on it; the ways home (the hop back to a Network portal); the gems; and the lever-only doors (`lever-doors.json`, section 78). `TravelRoutes` loads it strictly, a bad field failing at load with its path: `RoutesFor`, `FirstAdmitted`, `WayHomeFrom`, `Gems`, `GemInto`. A ground with no route is the named stop `TODO(m6-ground-route)`, not an exception; a place with no way home is `TODO(m6-way-home)`. The ladder's `route` string stays a label (`war-mage.json`); a test checks that every rung's ground and alternates have a route. A route may have no step: the outskirts' `on-foot`, and the den's `recall-or-tie`, which is handed to den-travel.
 
 **Facts** (each with its SELECT; `TravelRoutesSqlTests`, Exhaustive, reads the pinned world SQL).
 - The Facility Hub holds no portal into the Town Network. Its way home is the Eastham Portal 42815 (guid 0x78A020BC, no gate), then Eastham's Portal to Town Network 43065 (guid 0x7CE95089, in landblock 0xCE95, 196 m from the Eastham arrival), then 42820. The hub's portals to the island dungeons (the eight tusker portals 42175 to 42182) open by level: the Burrow, Lodge, Cave and Cavern from 15, the Abode from 20, the Habitat from 25, the Quarters from 30, the Barracks from 40.
@@ -4025,6 +4036,7 @@ The grounds' open TODO names are placed in `docs/milestones/m6-plan.md` section 
 - The island drops have no portal home. From a hub drop the way home is the walk to the Refuge's portal 42852 (0x7F682018): Burrow 590.1 m, Lodge 805.8, Cave 642.0, Cavern 450.7, Habitat 673.8, Quarters 1,103.0, Abode 1,328.0, Barracks 1,296.2 (the file's `island-drops` walk hints, recomputed from the SQL rows by the test). Lifestone Recall is the other way home, not in this file.
 - The Holding: by the Barracks drop (the hub's Barracks portal, gate 40; run 1,506.5 m), or by the Refuge (gate 10; run 2,796.3 m). The Holding's entry 22680 is gate 60 at the walk in.
 - The Temple 20-40 is reached by New Colier first: the walk of 592 m from Holtburg's lifestone to the New Colier Portal 12527 (0xABB1, no gate), then the run of 734.1 m to the entry 22698. By Neydisa's castle it is 3,450.5 m (second, not first).
+- Of the file's portals only the Blackmire Temple 42151 (`facility-hub-to-blackmire`) asks a quest: QuestRestriction `fachubblackmireportal_flag` (weenie_properties_string object_Id 42151 type 37; the Warden 42126 stamps it). ACE refuses the Use of a portal whose quest the character does not hold with WeenieError 0x0474 (`Portal.CheckUseRequirements`, WorldObjects/Portal.cs:246-257). No ground route or way home steps through it, since `FirstAdmitted` and `WayHomeFrom` read levels, not quests (`QuestGatedPortalTests`).
 - The island's entries are NoRecall (PortalBitmask 49), so none can be tied; the Temples' entries are bitmask 1 and tieable. The first-visit tie is therefore the Temples' (D51). The Holding's entry 22680 is NoRecall too: every Holding trip is a recall or the hop home, the hop, and the 2.8 km island run (D51, `m6-holding-tie-first-visit`).
 
 - The Aphus Lassel Portal Gem 22729 (spell 2936, "Entrance to Tusker Island", to 0xF6820033, the Refuge) is in the file as `gems`, with `replaces_hops_into` the island (section 75). Its source is Brighteyes's tusk turn-ins (section 82).
@@ -4043,9 +4055,9 @@ The grounds' open TODO names are placed in `docs/milestones/m6-plan.md` section 
 
 **The rung change** takes the climber from where it stands to its rung's ground, or home from it, by play. `RungRoute.Decide` is a pure rule over the travel file (section 74): at the ground already, nothing; the ground known tied (`JourneyFacts.PortalTieOf`) with Primary Portal Recall in the book, the recall alone, from anywhere; elsewhere, home first, except in the ground's own home town when that is not the travel file's start (`RungRoute.HomePlaceOf`: Fort Tethana for the Temple), where the route goes on after its step that drops there, and a route that has no such step stops by `TODO(m6-home-town-route)`; then the first route the level passes (`TravelRoutes.FirstAdmitted`, the entry's own gate added): its portals as hops, then the run to the entry's front point, the entry's gate read again, the tie when the entry is tieable and Primary Portal Tie 47 is known and the ground is not known tied (read before the Use), and the Use of the entry. A level no route passes is refused by name before any walk (`gate:network-to-refuge:9<10`). A ground with no route is `TODO(m6-ground-route)`. A route with no portal and no run (the outskirts, the den) hands over to `den-travel`. A pending profile with no entry passes the portals' gate alone; the entry's gate is then the server's, read from its refusal at the Use. Home is nothing in the ground's home town; else Lifestone Recall when the book holds it, its leg landing at the ground's home lifestone (`GroundHome.LifestoneCell`, where the bind ties her), not at the travel file's start lifestone; else, from inside the ground, its exit portal (the profile's `exit`) or the walk home of an outdoor ground, then `TravelRoutes.WayHomeFrom` by portals (the Refuge's 42852, the hub's 42820); nothing known is `TODO(m6-way-home)`. The way home is planned from the ground that holds the body (`RungRouteInput.BodyGround`). NoRecall entries are never tied (`tied=untieable`). Portal Recall 2645 is not used: any later portal (the Town Network's) overwrites the last portal, so the tie's recall is Primary Portal Recall 48.
 
-**The hop leg** (`PortalHopLeg`, `TravelLeg.HopThrough`; run as its own leg so that a station sees its failure). Check: present, standing in the portal's From place, the level inside the portal's gate, else `gate:<edge>:<level><<min>`, before any walk. Act: on foot to the front point, 3 m in front of the portal, with `WalkToPoint` (`TravelPurpose.Cell`), over the hub's rooms indoors; the portal by its guid, else its weenie nearest its origin; `Seek` within 2 m; peace; `Use`. Check: a teleport began, present, in the destination landblock, else `hop:<edge>:no-teleport`, `:not-present` or `:wrong-landblock`. One named recovery, `recovery=use-again` (after ACE's 0x04A7, 4 s first). The server's level refusal is read by its code or text (WeenieError 0x04AB, "You are not powerful enough to interact with that portal!", and 0x04AC above MaxLevel: ACE `Portal.CheckUseRequirements`, WorldObjects/Portal.cs:166-176 @95ef426d) and is never retried. A portal that takes the body on touch during the walk (`OnCollideObject`, Portal.cs:103-106) is `taken=yes`, and no Use is sent. A walk to the front point, or a seek, that the server ends by a teleport (`travel:run:moved`, or any teleport seen during the walk) is checked at once: present in the edge's destination landblock is the hop taken on touch (`taken=touch`, logged, no Use, the check after as for a Use); present elsewhere is the named failure `hop:<edge>:moved-elsewhere:<landblock>`, and a teleport is never answered by a front-wall recovery (ACE Portal.OnCollideObject @95ef426d). The destination check is the landblock only: an arrival radius needs the edge's destination origin on `RungPortal`, not built. Section 151 adds the rules for ACE's ITeleported answer (WeenieError 0x003C) after a Use and for a teleport before the Use.
+**The hop leg** (`PortalHopLeg`, `TravelLeg.HopThrough`; run as its own leg so that a station sees its failure). Check: present, standing in the portal's From place, the level inside the portal's gate, else `gate:<edge>:<level><<min>`, before any walk. Act: on foot to the front point, 3 m in front of the portal, with `WalkToPoint` (`TravelPurpose.Cell`), over the hub's rooms indoors; the portal by its guid, else its weenie nearest its origin; `Seek` within 2 m; peace; `Use`. Check: a teleport began, present, in the destination landblock, else `hop:<edge>:no-teleport`, `:not-present` or `:wrong-landblock`. One named recovery, `recovery=use-again` (after ACE's 0x04A7, 4 s first). The server's level refusal is read by its code or text (WeenieError 0x04AB, "You are not powerful enough to interact with that portal!", and 0x04AC above MaxLevel: ACE `Portal.CheckUseRequirements`, WorldObjects/Portal.cs:166-176 @95ef426d) and is never retried. Nor is the quest refusal (WeenieError 0x0474, Portal.cs:246-257): the hop fails `quest-gate:<edge>` after one Use. A portal that takes the body on touch during the walk (`OnCollideObject`, Portal.cs:103-106) is `taken=yes`, and no Use is sent. A walk to the front point, or a seek, that the server ends by a teleport (`travel:run:moved`, or any teleport seen during the walk) is checked at once: present in the edge's destination landblock is the hop taken on touch (`taken=touch`, logged, no Use, the check after as for a Use); present elsewhere is the named failure `hop:<edge>:moved-elsewhere:<landblock>`, and a teleport is never answered by a front-wall recovery (ACE Portal.OnCollideObject @95ef426d). The destination check is the landblock only: an arrival radius needs the edge's destination origin on `RungPortal`, not built. Section 151 adds the rules for ACE's ITeleported answer (WeenieError 0x003C) after a Use and for a teleport before the Use.
 
-**The front point** is 3 m from the portal on the side it faces (`PortalFacing.Forward`: local +Y turned by the rotation, retail's forward axis, `CellFrame.HeadingDegrees`). The facing side is not the approach side: over the 42 distinct route transitions the facing is opposite the approach in 30, so every portal edge and route entry carries its rotation. An edge's facing may be null in the file (`TravelRoutes.Parse`). Without a facing the front is the approach-side point outdoors, and indoors the portal itself (`TravelLeg.FirstFront`), moved like any indoor front into a room clear of the portal's reach. The hop logs `hop <edge>: front point <cell> (<x>, <y>) front=facing|approach`. When the walk to a facing front fails (a front inside a wall of a Network room), the hop walks once to the approach-side point, logged `front=approach recovery=front-wall`; when that walk fails too, the hop fails `<key>:front-wall` with both walks' failures (`HopOutcome.FrontWall`). Nothing else is retried. Indoors the point is planned in the room that holds it: 3 m from a Town Network portal it is out of the portal's alcove, so it moves to the nearest point a room holds within 3 m (`front-room`, logged with the metres moved). That point never stands inside the reach the walk keeps the hop's own portal off by, its touch and her stop (`TravelLeg.FrontKeepMetres`, 2.84 m at the default 0.5 m tolerance, the same `PortalKeepOff.OwnReach` the runner refuses a goal by), since the runner would refuse it before a step. A facing point in no room goes to the approach side at once (`front=facing in-no-room`); a recovery's point in no room fails by name before a walk (`front-in-no-room`). In the Town Network the approach side of most portals is such a point: the alcove holds no point outside the reach (`PortalFrontKeepOffDatTests` counts every hop front of the travel file). The facing side's front point is used only when it is on the walker's side of the portal's plane: when the start lies past the portal from it (the dot of the start-minus-origin and the facing is negative), the approach side is walked first, logged `front=approach why=facing-past-portal`. Every hop of the travel file is walked on the dats from every start of its place by `TownNetworkWalkDatTests` (the Neydisa rows stay pinned by `TODO(m6-neydisa-network-front)`). An indoor portal with no facing is walked to itself (`front=portal`, section 97).
+**The front point** is 3 m from the portal on the side it faces (`PortalFacing.Forward`: local +Y turned by the rotation, retail's forward axis, `CellFrame.HeadingDegrees`). The facing side is not the approach side: over the 42 distinct route transitions the facing is opposite the approach in 30, so every portal edge and route entry carries its rotation. An edge's facing may be null in the file (`TravelRoutes.Parse`). Without a facing the front is the approach-side point outdoors, and indoors the portal itself (`TravelLeg.FirstFront`), moved like any indoor front into a room clear of the portal's reach. The hop logs `hop <edge>: front point <cell> (<x>, <y>) front=facing|approach`. When the walk to a facing front fails (a front inside a wall of a Network room), the hop walks once to the approach-side point, logged `front=approach recovery=front-wall`; when that walk fails too, the hop fails `<key>:front-wall` with both walks' failures (`HopOutcome.FrontWall`). Nothing else is retried. Indoors the point is planned in the room that holds it: 3 m from a Town Network portal it is out of the portal's alcove, so it moves to the nearest point a room holds within 3 m (`front-room`, logged with the metres moved). That point never stands inside the reach the walk keeps the hop's own portal off by, its touch and her stop (`TravelLeg.FrontKeepMetres`, 2.84 m at the default 0.5 m tolerance, the same `PortalKeepOff.OwnReach` the runner refuses a goal by), since the runner would refuse it before a step. A point in the portal's own room that every doorway of the room sees only past the portal, within that reach, is no walk's end either: it is put on the line from the portal toward the doorway whose bearing lies nearest its own, at the same distance, the first such point a room holds (`TravelLeg.TowardTheWayIn`, also `front-room`). The Aerlinthe Reservoir Portal (0xB5EA0102) faces north across its room from the doorway at y 60, and the High Valley portal (0xB132010A) faces north with its doorway to the west: with the keep-off the room graph planned no way to either facing front, and from another landblock the approach side, which has no line toward the body there, is the same north point (`RoomFrontsDatTests`). A facing point in no room goes to the approach side at once (`front=facing in-no-room`); a recovery's point in no room fails by name before a walk (`front-in-no-room`). In the Town Network the approach side of most portals is such a point: the alcove holds no point outside the reach (`PortalFrontKeepOffDatTests` counts every hop front of the travel file). The facing side's front point is used only when it is on the walker's side of the portal's plane: when the start lies past the portal from it (the dot of the start-minus-origin and the facing is negative), the approach side is walked first, logged `front=approach why=facing-past-portal`. Every hop of the travel file is walked on the dats from every start of its place by `TownNetworkWalkDatTests` (the Neydisa rows stay pinned by `TODO(m6-neydisa-network-front)`). An indoor portal with no facing is walked to itself (`front=portal`, section 97).
 
 **The gem** (`TravelGem`, the file's `gems`): when a hop into the island fails by name and the Aphus Lassel Portal Gem is held, the gem replaces the hops from here up to and including the one into the island (Use; arrival in 0xF682; `gem=used`), and the legs go on from its drop. A gate refusal is not replaced (F2, 4-R6).
 
@@ -4079,11 +4091,13 @@ The grounds' open TODO names are placed in `docs/milestones/m6-plan.md` section 
 
 ## 78. The learn trip and the buy-trip by the Town Network (TownNetworkTrip, LeverDoors)
 
-**The choice** (`TownNetworkTrip.Choose`, `Session/Scenarios/Journey/TownNetworkTrip.cs`, pure). The candidates are every catalog place of every scrivener who sells the scroll (or the scarab), the towns by name. A candidate is admitted when its town is a travel place (the place holding his landblock, else the place named as the town; else `off-network`); the travel file leads there from the home lifestone's place, reached directly or by the start's way home up to the Network (else `no-route`), every portal's gate passing (else the gate's refusal); the town has its own way back (`no-way-back`); the way home is Lifestone Recall when the book holds it, else the portals, which lead to the travel file's start (`no-way-home` for a ground whose home is another town); and no walk of the trip passes a lever-only door (`lever-door:<key>`: the vendor, a portal out, or, home by portals, the way back's first portal). The first admitted is chosen and the plan's line names it with every refusal and every other admitted town (`learn: plan: ... off-home (...): by the Town Network to Dryreach (travel=town-network), <price> pyreals at <scrivener> (<guid>); chose ...`). For the climber: V at Dryreach (its Master Scriveners of War and Life walk whole from the drop; the Master of Creature Magic needs a catalog stop), VI at Stonehold (Fort Tethana's three Grand Masters stand behind its lever gate; Stonehold's Grand Master of War walks whole).
+**The choice** (`TownNetworkTrip.Choose`, `Session/Scenarios/Journey/TownNetworkTrip.cs`, pure). The candidates are every catalog place of every scrivener who sells the scroll (or the scarab), the towns by name. A candidate is admitted when its town is a travel place (the place holding his landblock, else the place named as the town; else `off-network`); the travel file leads there from the home lifestone's place, reached directly or by the start's way home up to the Network (else `no-route`), every portal's gate passing (else the gate's refusal); every portal that asks a quest asking one she is known to hold (`TownTripInput.QuestsHeld`, else `quest-gate:<edge>`); the town has its own way back (`no-way-back`); the way home is Lifestone Recall when the book holds it, else the portals, which lead to the travel file's start (`no-way-home` for a ground whose home is another town); and no walk of the trip passes a lever-only door (`lever-door:<key>`: the vendor, a portal out, or, home by portals, the way back's first portal). The first admitted is chosen and the plan's line names it with every refusal and every other admitted town (`learn: plan: ... off-home (...): by the Town Network to Dryreach (travel=town-network), <price> pyreals at <scrivener> (<guid>); chose ...`). For the climber: V at Dryreach (its Master Scriveners of War and Life walk whole from the drop; the Master of Creature Magic needs a catalog stop), VI at Stonehold (Fort Tethana's three Grand Masters stand behind its lever gate; Stonehold's Grand Master of War walks whole).
+
+**A portal's quest.** The input holds no quest unless the server's registry was read. The quest station's go by the Town Network (`QuestRun.TownTrip`) reads it: a `quest-gate:<edge>` refusal asks `quest has <quest>` (the mod's read, `PlayerTools.HasQuest`) before any walk, one line `go: check before the trip: <portal> (<edge>) asks the quest <quest>: `quest has` held=yes|no|unread`; held, the trip is judged again with it; not held or not read, the go stops `go:quest-gate:<edge>` with nothing walked. The other trips (the learn, the buy-trip) ask nothing and choose another town. The autopilot sets such an errand aside at once (section 213.4).
 
 **The lever-only doors** (`lever-doors.json`, `LeverDoors`, `TODO(door-lever)`). A door that opens only by its linked lever. The only one known is Fort Tethana's gate: door 0x72581042 (weenie 2179, at (173.712, 83.9432) in 0x2581), lever 0x72581044 (weenie 2609; landblock_instance_link 298488). Each door lists the instances a walk from the town's Network drop reaches only through it (the three Grand Master Scriveners, the town's Portal to Town Network); `TownNetworkTripDatTests` proves each finds no path from the drop. No trip plans a walk to them: `TODO(door-lever)` is the stop. The walk's lever step (docs/wayfinding.md, "Lever doors"; the world's table is `door-levers.json`) does not change that: the gate's lever stands inside the walls, so a walk from the drop cannot work it.
 
-**The learn trip** (`ResupplyRun.TownLearnTrip`). After the home walk's reads, one town a trip (a line of another town waits for the next, logged). Check, act, check: before, the coin covers the scrolls at the catalog's price (else `purse-short`, nothing remembered) and the body stands in the first portal's place (else the walk to the home lifestone's point, then the check again); the hops, each a `PortalHopLeg` with its `learn_trip_hop:` line; at each scrivener the resupply's own walk (`Meet`: the goal-tile horizon, the NPC bodies), his shop open, the scroll bought (`BuyLine`: `scrolls_bought=`); the reads (`learned=`); then home by Lifestone Recall (`TravelPurpose.Home`), else the rung change's `direction=home` by portals, and the check after (present in the home's landblock, or the travel file's start), off the lifestone. A hop, walk or shop that fails refuses the trip's lines by name (`LearnReason.TownTrip`, `town-trip`) for the session (no loop), and the way home still runs; a failed way home fails the resupply by name. One line: `learn_trip: town= vendors= spells= hops= travel=town-network bought= learned= home= ok= reason=`.
+**The learn trip** (`ResupplyRun.TownLearnTrip`). After the home walk's reads, one town a trip (a line of another town waits for the next, logged); a logistics trip makes its learn plan, and so its town trip, once (section 149, `m6-learn-plan-once`). Check, act, check: before, the coin covers the scrolls at the catalog's price (else `purse-short`, nothing remembered) and the body stands in the first portal's place (else the walk to the home lifestone's point, then the check again); the hops, each a `PortalHopLeg` with its `learn_trip_hop:` line; at each scrivener the resupply's own walk (`Meet`: the goal-tile horizon, the NPC bodies), his shop open, the scroll bought (`BuyLine`: `scrolls_bought=`); the reads (`learned=`); then home by Lifestone Recall (`TravelPurpose.Home`), else the rung change's `direction=home` by portals, and the check after (present in the home's landblock, or the travel file's start), off the lifestone. A hop, walk or shop that fails refuses the trip's lines by name (`LearnReason.TownTrip`, `town-trip`) for the session (no loop), and the way home still runs; a failed way home fails the resupply by name. One line: `learn_trip: town= vendors= spells= hops= travel=town-network bought= learned= home= ok= reason=`.
 
 **The buy-trip** (`BuyTripStation`). A character with no teleport budget goes by the Town Network; section 69 has the seller's choice.
 
@@ -4116,6 +4130,7 @@ The kinds at run time:
 - **hunt-until**: a count already held is done at once and logged (`held=n/count hunted=no`), so the autopilot's errand runs the same file. Else the ground fight with `want=<wcid>` and `until=item:<wcid>x<count>`; after, the count held has reached and risen. A pick-up the server refused ends the step `hunt-until:refused:<wcid>` (F1).
 
 The done check reads `Quest.Done`: the done reply, latched over the steps and waited for up to 8 s after the last one (San Ming's last Tell follows the reward by 1 s); the done item arrived; the stamp by `quest has` where the server answers it, else the reply and the item decide. Then `Context.CompleteQuest` records, saves and logs the timer (`timer=saved`, or `memory` with no store).
+A step that fails after the done evidence was seen (the reply, the item: `DoneBeforeTheFailure`, `m6-quest-done-before-fail`) records and saves the completion the same way, and the station still ends failed by its step: `QuestDone` is true and the line reads `done=yes timer=saved ok=no fail=<step>`.
 
 **A range of steps.** The spec argument `steps=<from>-<to>` (0-based, inclusive) runs only those steps of the file; a malformed or out-of-range value stops at the start (`steps:malformed`, `steps:out-of-range`). The done check and the completion run only when the range ends at the last step; a partial range that ends well reads `done=partial ok=yes`, records nothing, and the verdict ends `steps=<from>-<to>`. A range that starts past the arm takes the last earlier talk as the arm. It is the resume of a cut quest. Later rules: the quest selection (section 115) and the walk to a quest's person (section 129).
 
@@ -4155,10 +4170,20 @@ go round`), the creature handed to the skirmish as a pull's waker is, then the s
 `QuestWalkFightBackTests` holds both.
 
 **A quest walk stopped again and again** (`QuestStepLeg.TravelFightingBack`). Its stops by attackers and by her own pulls are judged as a
-travel leg's are (`Vitals.WalkStops`, docs/autopilot-rules.md "Held back while winning is not stuck"): by her planar distance to the walk's
-goal at each stop and by the fight-backs' casts and kills, one line a stop (`walk stops: the walk to <what>, stop <n>: <verdict>`). A stall
+travel leg's are (`Vitals.WalkStops`, docs/autopilot-rules.md "Held back while winning is not stuck"): by the ground she gains on the walk's
+goal from stop to stop and by the fight-backs' casts and kills, one line a stop (`walk stops: the walk to <what>, stop <n>: <verdict>`). A stall
 or fight-backs that kill nothing end the walk `walk: fight-back-cap: the walk to <what> was stopped <n> times: <verdict>: <stop>`. Only with
 her position unread does the count `MaxWalkFightBacks` stand. `QuestWalkFightBackTests` holds both ways.
+
+**How the walk stops measure the ground gained** (`WalkStops.RouteLeft`, `WorldRouteSearch.MetresLeft`). At each stop of a travel leg's or a
+quest's walk, both she and the goal in outdoor cells, the gain is read in route metres left: the land graph's route from where she stands to
+the goal (`--autopilot-land-graph`, docs/wayfinding.md "The land graph"), from her through the middles of the ground between to the goal. It
+is worked out again at each stop from her place, so a replan of the walk (a horizon, a reroute round a group) does not lengthen it; only her
+moving does. With no land graph, an end indoors or in a dungeon, or land that does not join the two, no route is known and the gain is read
+in the straight line. One verdict uses one measure: the route only when the stop now and every stop it compares against know it. The verdict
+names its measure, `by route metres left` or `by straight line, no route`, and the threshold (`RunPast.BlockedGainMetres`) and the three and
+six stops are the same for both. The straight line alone reads a route that first bends away from its goal as lost ground while she walks
+it. `WalkStopsTests` and `WorldRoutesTests` hold it.
 
 **No mana in a quest's fight** (`QuestStepLeg.RestForMana`). A kill, a defence or a fight in the lane short of its cast's mana, with no
 dance that pays (the skirmish's fire dance, or the kill's mana-first dance), takes a mana drink first: the skirmish's own drink rule, and
@@ -4166,9 +4191,12 @@ the same `ManaDrinks.Find` before the kill's walk, the recall's kept potion held
 (`recovery=rest-for-mana`) when `QuestStepLeg.ManaRestRefusal` allows it: never twice in one fight, never with a creature heard attacking
 her, and under the vitals policy only where she may rest (under level 36 with Mana Conversion untrained; section 108). She goes to peace
 and rests, lying down where nothing is within 40 m (`RestPose`), until she pays the cast or one press of Stamina to Mana Self would, an
-attack, or `RestSeconds` (90 s); she stands, casts that press once, and the fight goes on. Refused, or short after it, the step ends
-`kill: no mana` as before (`go: walk-fight: kill: no mana` on a walk). The HUD's story says `AutopilotPlain.RestsForManaInFight`.
-`QuestSkirmishTests` holds the rest, the drink and the refusals.
+attack, or `RestSeconds` (90 s); she stands, casts that press once, and the fight goes on. The rest waits for the cast that was short (a
+Harm Other's cost when Life Magic took the creature, not the bolt's). Refused, or short after it, no fight path leaves on a mana line
+(docs/autopilot-rules.md, "Staying alive"): the skirmish leaves that creature (`fight-back: mana <m> is under <spell>'s <cost> ...: left;
+the walk goes on`) and the walk or the step goes on (`ISkirmishHost.WaitsForMana`). The step's own kill target alone is never left: its
+kill waits for the mana, then ends the step `kill: no mana` (the old loop behind `--autopilot-quest-own-kill-loop` is unchanged). The HUD's
+story says `AutopilotPlain.RestsForManaInFight`. `QuestSkirmishTests` holds the rest, the drink, the refusals and the leave.
 
 ## 81. The fight's ground, want and until (den-fight arguments, FightUntil)
 
@@ -4217,8 +4245,9 @@ The kill-task and tusk quest files in `Session/Quests/quests/` are generated fro
 - The want: the fight's spec (`LadderFightSpec`) carries `want=<wcids>` of the trophies that are due by the timers (`JourneyContext.QuestTimersInUse`), whose `level` band holds the character, and whose count is not yet held (the pickup is gated once a kind per 20 h, so a second is never wanted). Logged `ladder: the fight's want: ...`.
 - The call, at a way home: (1) the fight's trip (the counters' or the forced one: `FightEnded` before `TripSpec`); (2) the known state's way home from elsewhere; (3) the recall home before an ok stop (`BeginFinalRecall`). Not at a recovery's recall: a recovery starts no errand. One line per trophy quest: `autopilot quest: key= due= held= from= why=`.
 - `from=ground` when the body stands on the rung's ground, the book lacks Lifestone Recall, and the ground's way home (`RungRoute.Decide`) starts with its exit into the turn-in place's travel place (the island: the turn-in sits between the island exit and 42852). Else `from=home`: a trip of its own, the station going home first and then by the Town Network. Refusals are named: `level-out-of-band`, `not-due`, `not-held`, `no-route` (the turn-in place is in no travel place, or the body is on no ground and in no travel place).
-- The run is the quest station in the Trip state (`AutopilotScenario.QuestSpec`, 900 s; the Trip state's progress rule covers the island walk). Ended well: `turn_ins` counts it, the station has recorded and saved the timer (`CompleteQuest`), and the run goes on with what it was doing (the trip, the way home, or the recall before the stop). Failed: `failed:quest:<key>:<fail>` through the station failure's recovery (the trip stays due and runs after the recovery); a key whose turn-in failed is set aside for one buff cycle (section 213.4; logged by its stop's name). Cut (a death, a reconnect, a watchdog): not run again this trip; the trip goes on, and the next way home after a trip or a death calls it again. Never a loop.
-- One visit, every tusk: a turn-in that ended well asks the call again at once, for the trophies only (`NextTrophy`), so each held due trophy goes in before the way goes on; the one just given is no longer held. The trophies have their own once-a-trip slot (`_trophyTripTried`) beside the errands' (`_questTripTried`): a ladder errand, a villa fetch or a kill task's talk started earlier in the trip never holds a trophy back, and a trophy's turn-in still closes the errands' slot for the trip. A task holds both.
+- The run is the quest station in the Trip state (`AutopilotScenario.QuestSpec`, 900 s; the Trip state's progress rule covers the island walk). Ended well: `turn_ins` counts it, the station has recorded and saved the timer (`CompleteQuest`), and the run goes on with what it was doing (the trip, the way home, or the recall before the stop). Failed: `failed:quest:<key>:<fail>` through the station failure's recovery (the trip stays due and runs after the recovery); a key whose turn-in failed is set aside for one buff cycle (section 213.4; logged by its stop's name). The station's `done=` is the one done `QuestEnded` reads: a completion recorded before a later step failed (`done=yes ok=no`) is counted, never set aside and never called again; a ladder errand or an order's quest then goes home by the ladder errand's road (`ErrandDoneThenFailed`, no station failure spent), a trophy by the station failure's recovery. Cut (a death, a reconnect, a watchdog): not run again this trip; the trip goes on, and the next way home after a trip or a death calls it again. One exception (`CutErrandRunsAtHome`): an errand from home cut with no recovery spent while she stands at home (the keeper's fight-back leaving by the urgent recall) runs from there, once a trip, before the trip it was called with. Never a loop.
+- One visit, every tusk: a turn-in that ended well asks the call again at once, for the trophies only (`NextTrophy`), so each held due trophy goes in before the way goes on; the one just given is no longer held. The trophies have their own once-a-trip slot (`_trophyTripTried`) beside the way's one errand.
+- **The way's one errand** (`AutopilotScenario.ErrandSlot.cs`: `ErrandSlotTake`, `ErrandSlotFree`). A ladder errand and a trophy's turn-in take it for the trip, and only a logistics trip's or a death's end frees it, so a way home calls one errand a trip. The owner's order, the start quest, a kill task's talk and the villa's stone fetch are no way home's errand: each holds it only while it runs, as every asker refuses while an errand runs, and none holds a trophy back. A trophy's turn-in still closes it for the trip. A task holds both. Each take and each free is logged with what holds it (`autopilot quest: <reason>: the way's one errand, held by <what>, is free again (m6-errand-slot)`), and a way home that finds it held says so once a hold.
 - `[ladder]` gains `turn_ins=<n>` (report-only, D27) after `over_ceiling` and before the optional `reason=`: the cycle's or the run's quest completions of quests that are not a quest rung's.
 
 **The headless answer (M6 5 Q5).** The autopilot's tick decides every open server question with `QuestConfirmRule` and no step: an unasked question of a type ACE keeps (2, 3, 5, 6, 7) gets No; types 1 and 4, and any other, are left open. Each decision is logged once (`autopilot confirm: type= text= decision= why=`), and each answer is sent with `RespondToConfirmation(..., ActionSource.Automation)` and checked closed within 5 s (`ConfirmCheckSeconds`); if it is still open, a warning `TODO(m6-confirm-unclosed)` is logged, never a second answer. While the quest station runs, its confirm step owns the questions. `ServerConfirmation.OnClosed`: a question closed as answered while its dialog is still shown was answered by the automation, and the dialog closes with no second answer (the player's own answer removes the dialog before it is sent, as before).
@@ -4253,15 +4282,17 @@ Sections 97, 102, 103 and 111 hold the later rules of the death station: no trip
 
 **The rule (F1).** `RetreatRule` (`Session/Vitals/RetreatRule.cs`) answers one question: under the ground's retreat line, does the incoming damage beat the payable heal, is nothing payable, or is the fight's emergency drain set aside, held for `RetreatHoldSeconds` (3 s, Lifestone's own tuning). The line is `retreat: decide health=<h>% incoming=<x>/s heal=<y>/s payable=<yes|no> aside=<yes|no> line=<p>% -> <retreat|hold>`, logged when `ChangedSince` says so. The line comes from the profile's `fight.retreat_health_percent` (0 = never); an absent value uses the autopilot's derived 50 per cent, named in the line. `RetreatRule.StopReason` is the fight stop `retreat`. One rule instance a run: the hold timer is per instance. A heal above the line resets the hold.
 
-**On a ground (`Session/Autopilot/AutopilotScenario.Retreat.cs`).** The autopilot asks the rule in three places: each frame of the fight's stop decision (after the stop rule, the scripted death and the forced trip, before the counters); in the upkeep heal while the keeper's pass holds; and when the vitals guard finds nothing payable under its line. Its inputs are the run's own readings: the health share, the `HostileWatch` incoming rate, the guard's payable heal a second (`AutopilotVitalsGuard.AssessHeal`, the heal pick with no cast; an unread Life Magic or mana is never "nothing payable"), the guard's emergency set-aside (`EmergencyAside`) and the line. A retreat stops the fight by `retreat` (or leaves the upkeep heal), is counted (`retreats=`, the last tally field, and `retreat:<n>` in `why=`), resets the rule, and takes the way home (`AutopilotTravelRule.Home`: Lifestone Recall, or the way home by portals) with no keeper's pass first. At home the keeper's pass runs, then the known state, which goes back out. A retreat home ends no cycle. The second retreat from one ground in one cycle (`retreat:again:<ground>`, `RetreatAgainSetsGroundAside`) takes the same way home, then sets the ground aside for one buff cycle as a retreating trip out does (`JourneyFacts.SetAsideAfterRetreat`, section 213.4), with a WARN line `retreat: again: taken from <ground> ...`; no recovery is spent and the run goes on. The next way out's approach check holds the ground (`approach-abandoned:<rung>`) and the ladder picks another; after the cycle the ground is weighed again by its own rules. A ground whose profile records no approach is held by the same verdict (`ApproachCrossing.SetAside`, read in `ApproachNow` whenever its crossing is set aside: a retreat, a run leg's give-up or a launch hold). The heal in place whose keeper's pass ends with the health still under its need asks the rule for at most the hold plus a second (`HealRetreat`); without a retreat it fails as before (`failed:upkeep:precondition:health`). The guard's nothing-payable on the ground in the known state asks the rule, and its retreat ends the station; elsewhere (home, a trip, the way home, the death station) the state goes on, said once a state. The fight's own `aside=` is the guard's, since the fight's emergency drain does not expose its set-aside (`TODO(m6-retreat-fight-aside)`). Every asked reason has its arm: a reason the autopilot never asks stops the run `failed:fight:unrouted-reason:<name>`. Section 112 adds the retreat for mana, which never counts toward `retreat:again`; section 152 adds the press before it.
+**On a ground (`Session/Autopilot/AutopilotScenario.Retreat.cs`).** The autopilot asks the rule in three places: each frame of the fight's stop decision (after the stop rule, the scripted death and the forced trip, before the counters); in the upkeep heal while the keeper's pass holds; and when the vitals guard finds nothing payable under its line. Its inputs are the run's own readings: the health share, the `HostileWatch` incoming rate, the guard's payable heal a second (`AutopilotVitalsGuard.AssessHeal`, the heal pick with no cast; an unread Life Magic or mana is never "nothing payable"), the guard's emergency set-aside (`EmergencyAside`) and the line. A retreat stops the fight by `retreat` (or leaves the upkeep heal), is counted (`retreats=`, the last tally field, and `retreat:<n>` in `why=`), resets the rule, and takes the way home (`AutopilotTravelRule.Home`: Lifestone Recall, or the way home by portals) with no keeper's pass first. At home the keeper's pass runs, then the known state, which goes back out. A retreat home ends no cycle. The second retreat from one ground in one cycle (`retreat:again:<ground>`, `RetreatAgainSetsGroundAside`) takes the same way home, then sets the ground aside for one buff cycle as a retreating trip out does (`JourneyFacts.SetAsideAfterRetreat`, section 213.4), with a WARN line `retreat: again: taken from <ground> ...`; no recovery is spent and the run goes on. The next way out's approach check holds the ground (`approach-abandoned:<rung>`) and the ladder picks another; after the cycle the ground is weighed again by its own rules. A ground whose profile records no approach is held by the same verdict (`ApproachCrossing.SetAside`, read in `ApproachNow` whenever its crossing is set aside: a retreat, a run leg's give-up or a launch hold). The heal in place whose keeper's pass ends with the health still under its need asks the rule for at most the hold plus a second (`HealRetreat`); without a retreat it fails as before (`failed:upkeep:precondition:health`). The guard's nothing-payable on the ground in the known state asks the rule, and its retreat ends the station; elsewhere (home, a trip, the way home, the death station) the state goes on, said once a state. The fight's own `aside=` is the guard's, since the fight's emergency drain does not expose its set-aside (`TODO(m6-retreat-fight-aside)`). Every asked reason has its arm: a reason the autopilot never asks stops the run `failed:fight:unrouted-reason:<name>`. No stop is for mana (section 112): each frame of the stop decision only arms the fight's way out with what Lifestone Recall needs (`ArmFightWayOut`), for its drink before a retreat. A retreat whose recall her mana cannot pay, with nothing to pay it with, does not end the fight (`RetreatLeavesNow`, section 112.1).
 
-**On a run leg.** The walk keeps the leg's start point (where the walk began: the last hop's arrival, the Refuge or the hub drop) and runs the guarded loop. A retreat is due on five whys: `cap` (the ninth stop by an attacker, 8 fight-backs a walk), `no-mana` (a fight-back without the mana for its bolt), `health` (under the ground's line during a fight-back), `timeout` (a fight-back past 180 s; the attacker is left, so the walk back does not stop for it again) and `no-components` (no War Magic bolt left that the pack can pay for). The check comes first, one line: `retreat on <leg>: check before: why= (...); health, mana; lifestone_recall=yes|no|yes but the mana ... is under its <cost> from= start= -> way=`. The way is Lifestone Recall 1635 when the book holds it and the mana pays its cost (the magic cast with the travel cast rules, the teleport within 20 s, the death check, present in the home lifestone's landblock, peace); otherwise the walk back to the leg's start point by the guarded walk, with no fight-back cap, still answering an attacker that hits (M5 D88). On the walk back an attacker that cannot be fought (no mana, the timeout) is left and the walk goes on; the health line does not apply there. The leg then fails `retreat:<leg>:recall` or `retreat:<leg>:walked-back` (named, never `died:`), logged `retreat on <leg>: why=<cap|no-mana|health|timeout|no-components> way=<recall|walk-back> from=<cell> to=<cell>`. A retreat that itself fails is the named stop `retreat-failed:<leg>:recall:<not-sent|refused|no-teleport|not-present|elsewhere:<landblock>>` or `retreat-failed:<leg>:walk-back[:no-start]`; a death during either stays `died:<leg>:respawned=<cell>`. A refusal `0x049E` marks the lifestone untied. The journey and the autopilot take a `retreat:` failure as any station failure.
+**The line from the attackers present (`DerivedLineNow`, `LiveFightLine.ReadAttackers`, `KindIncoming.KeepOnHer`).** On a place whose targets carry attack facts the line is the larger of the place's derived line and the line from the creatures present: those the threat board names (within `HuntScenario.DefendReachMetres`, a kind heard attacking within `HostileWatch.AttackQuietSeconds`), each priced by its own facts. The board names a creature by its kind's name, so each melee kind is first cut to the nearest of it on her, counted as the race counts it (section 140, `KindIncoming.OnHer`): those within melee reach, or the fewest that make its attacks heard, never more than are present. A kind that strikes from afar, or one whose attacks or facts are not read, keeps every one present. The line logs as `fight line: retreat <p>% from the attackers present: ...; over the place's <q>%` when theirs is the larger, and as `fight line: retreat <p>% derived on <ground>: the place's pack of <n> x ...` when the place's is, followed by what the attackers on her read (`; the <n> attacker(s) on her (<count> <kind>, ...) read <q>% at <r>/s, not over it`, or `; no attacker on her read`; `PlaceAndAttackersLine`). The place's pack is the rung's `health.pack`, a fact of the place, never a count of the creatures on her. A losing race leaves whatever the line (section 140); the line sizes the rule's other arms and the upkeep's health floor (`HealthFloorNow`).
 
-**The bolt.** `WarBoltPick.ChooseCastable` (`Session/Scenarios/Journey/WarBoltPick.cs`) is the one pick for the run leg's fight-back, the quest steps' kills (`QuestStepLeg.WarSpell`, which `AcademyRun` inherits) and the harm-heal station's pre-check (section 86). It takes the War Magic projectiles the book holds, less the bolts ACE refused for a component on this leg and the bolts the pack is short of (`LevelFloor.ShortOf`: the foci formula when the pack holds the War Magic focus, else the account's formula when the caller gives the account's name; with neither, the pack is not judged before the cast). Then `WarBoltPick.Choose` takes the highest power whose chance on the War Magic skill is at least 0.5 (`WarBoltPick.DefaultMinChance`, Lifestone's own, the run leg's rule for both callers), else the lowest; ties go to the lower id, and the choice is logged with its why. A bolt refused for a component is dropped for the leg and the next is picked at once. A book with no War Magic projectile is the named stop `fight-back:<leg>:no-war-spell`; no bolt left with components is `no-components`. Before each fight-back cast the combat mode is checked and the magic mode entered (`WarBoltPick.MagicBeforeCast`, one line before and one after), and a mode not reached within 10 s is `fight-back:<leg>:no-magic-mode`. `WarBoltPick.ChooseCastableFor` makes the same pick for a named target (the quest kill, `Skirmish`'s fight-back).
+**On a run leg.** The walk keeps the leg's start point (where the walk began: the last hop's arrival, the Refuge or the hub drop) and runs the guarded loop. A retreat is due on four whys: `cap` (the ninth stop by an attacker, 8 fight-backs a walk), `health` (under the ground's line during a fight-back), `timeout` (a fight-back past `Skirmish.FightBackSeconds`, 180 s, counted over the whole fight-back and every attacker in it, not one creature's kill; the attacker is left, so the walk back does not stop for it again) and `no-components` (no War Magic bolt left that the pack can pay for). None is for mana (docs/autopilot-rules.md, "Staying alive"): a fight-back short of the mana for its bolt, once the dance under fire and a spare drink cannot make it, leaves that attacker for the leg and the walk goes on (`ISkirmishHost.WaitsForMana`'s default), one line `fight-back: mana <m> is under <bolt>'s <cost> with '<name>' 0x<guid> attacking: no dance pays and no spare drink is held: left; the walk goes on (...)`; the health line and the survival layer still read its hits. The skirmish's other hosts keep the same rule: the quest steps take their one rest first where nothing attacks her (section 80), and the heal station steps away (section 86). The check comes first, one line: `retreat on <leg>: check before: why= (...); health, mana; lifestone_recall=yes|no|yes but the mana ... is under its <cost> from= start= -> way=`. The way is Lifestone Recall 1635 when the book holds it and the mana pays its cost (the magic cast with the travel cast rules, the teleport within 20 s, the death check, present in the home lifestone's landblock, peace); otherwise the walk back to the leg's start point by the guarded walk, with no fight-back cap, still answering an attacker that hits (M5 D88). On the walk back an attacker that cannot be fought (no mana, the timeout) is left and the walk goes on; the health line does not apply there. The leg then fails `retreat:<leg>:recall` or `retreat:<leg>:walked-back` (named, never `died:`), logged `retreat on <leg>: why=<cap|health|timeout|no-components> way=<recall|walk-back> from=<cell> to=<cell>`. A retreat that itself fails is the named stop `retreat-failed:<leg>:recall:<not-sent|refused|no-teleport|not-present|elsewhere:<landblock>>` or `retreat-failed:<leg>:walk-back[:no-start]`; a death during either stays `died:<leg>:respawned=<cell>`. A refusal `0x049E` marks the lifestone untied. The journey and the autopilot take a `retreat:` failure as any station failure.
+
+**The bolt.** `WarBoltPick.ChooseCastable` (`Session/Scenarios/Journey/WarBoltPick.cs`) is the one pick for the run leg's fight-back, the quest steps' kills (`QuestStepLeg.WarSpell`, which `AcademyRun` inherits) and the harm-heal station's pre-check (section 86). It takes the War Magic projectiles the book holds, less the bolts ACE refused for a component on this leg and the bolts the pack is short of (`LevelFloor.ShortOf`: the foci formula when the pack holds the War Magic focus, else the account's formula when the caller gives the account's name; with neither, the pack is not judged before the cast). Then `WarBoltPick.Choose` takes the highest power whose chance on the War Magic skill reaches the fight's chance, else the lowest; ties go to the lower id, and the choice is logged with its why. The fight's chance is `WarBoltPick.FightChance`: the chance the job's fight casts at, stated once a session (`Wardrobe.KeepCastChance`, from `AutopilotScenario.FightCastChance`: `--buff-cast-chance`, else the level up job's ladder `plan_cast_chance`, else `BuffOptions.DefaultCastChance`). So the walk casts the level the ground fight casts (`FightScenario.ChooseLevel` at the same chance; `WarBoltPickTests`). The Life Magic strikes of the fight-back (`LifeStrike.Choose`) and the vitals guard's bolt price (`AutopilotVitalsGuard`) read the same chance. A journey run without the autopilot states no chance, so its walk reads `BuffOptions.DefaultCastChance` even when `--buff-cast-chance` sets its den fight's. A bolt refused for a component is dropped for the leg and the next is picked at once. A book with no War Magic projectile is the named stop `fight-back:<leg>:no-war-spell`; no bolt left with components is `no-components`. Before each fight-back cast the combat mode is checked and the magic mode entered (`WarBoltPick.MagicBeforeCast`, one line before and one after), and a mode not reached within 10 s is `fight-back:<leg>:no-magic-mode`. `WarBoltPick.ChooseCastableFor` makes the same pick for a named target (the quest kill, `Skirmish`'s fight-back).
 
 **The bind's tie.** A book that is read and holds no Lifestone Recall 1635 makes no Lifestone Tie: the tie serves Lifestone Recall alone (ACE's `LinkedLifestone` is read only by it, `WorldObject_Magic.cs` 966-976, @95ef426d). The station logs `tie skipped: the spellbook (<n> spells) holds no Lifestone Recall 1635, ...`, is ok on the bind alone, and its field reads `tied=skipped`. A book not read yet casts the tie as before. A tie that is cast and does not link stays the named failure (`tied=no`).
 
-**Constants.** `FightScenario`'s and the run leg's retreat lines come from the profile (D26). The 180 s and 8-fight-back bounds, and `WarBoltPick.DefaultMinChance` (0.5), are Lifestone's own tuning, named where they are read.
+**Constants.** `FightScenario`'s and the run leg's retreat lines come from the profile (D26). The 180 s and 8-fight-back bounds are Lifestone's own tuning: the 180 s is `Skirmish.FightBackSeconds`, one constant of its own that every host of the skirmish reads (the travel legs, the quest steps, the heal station; `FightBackBoundRepositoryTests`), and the 8 is `TravelLeg.MaxFightBacks`. The ground fight's task fight-back (`TaskFightBackMaxSeconds`, 45 s) and the death trip's fight (`DeathHandler.TripFightSeconds`, 120 s) keep their own bounds. The bolt's chance is the fight's (`WarBoltPick.FightChance`), not a constant of its own.
 
 ## 86. The fight's walk seam, its users, and the station's fight-back (IFightWalk)
 
@@ -4276,7 +4307,7 @@ Sections 97, 102, 103 and 111 hold the later rules of the death station: no trip
 
 - Attacker reach (`m5-attacker-reach`, kept open): `Attacker.ReachMetres` (NaN until read) and `Attacker.Heard`. ACE works the reach out per attack on the server (`Monster_Combat.cs` 165-215, @95ef426d), and the client sees neither the creature's spell, its skill nor its launcher. The TODO stays with its name.
 
-**The station's fight-back (`Session/Scenarios/Journey/HealStations.cs`).** The harm-heal station's pre-check fights an attacker back first (`m5-station-defend`): `HarmHealRun.FightBack` needs a caster wielded, a bolt from `WarBoltPick.ChooseCastable`, mana, the attacker within the 15 m cast range, the magic mode checked (`CombatModeGuard`), and a 2 s death look afterwards; peace after. At most `MaxFightBacks` (3) and `FightBackSeconds` (the kill bound). Otherwise the station steps away, as before, with the refusal named: `no-caster`, `no-war-spell`, `no-components`, `no-magic-mode`, `no-mana`, `out-of-range`, `timeout`, or the spent cap, one line per decision (`pre-check: no fight-back of ...: <reason>`, `fight-back N: ...`). The fight-back runs as a `Skirmish` with this station as its host (`HealStations.Skirmish.cs`; docs/automation-engine.md section 2). `CombatModeGuard.Describe` answers every refusal with an arm; `None` and any unknown value throw with `TODO(combat-mode-guard-problem)`.
+**The station's fight-back (`Session/Scenarios/Journey/HealStations.cs`).** The harm-heal station's pre-check fights an attacker back first (`m5-station-defend`): `HarmHealRun.FightBack` needs a caster wielded, a bolt from `WarBoltPick.ChooseCastable`, mana, the attacker within the 15 m cast range, the magic mode checked (`CombatModeGuard`), and a 2 s death look afterwards; peace after. At most `MaxFightBacks` (3) and `FightBackSeconds` (the kill bound). Otherwise the station steps away, as before, with the refusal named: `no-caster`, `no-war-spell`, `no-components`, `no-magic-mode`, `given-up` (an attacker the skirmish left, as one short of a bolt's mana: no fight path leaves on a mana line), `out-of-range`, `timeout`, or the spent cap, one line per decision (`pre-check: no fight-back of ...: <reason>`, `fight-back N: ...`). The fight-back runs as a `Skirmish` with this station as its host (`HealStations.Skirmish.cs`; docs/automation-engine.md section 2). `CombatModeGuard.Describe` answers every refusal with an arm; `None` and any unknown value throw with `TODO(combat-mode-guard-problem)`.
 
 ## 87. The run-time task and the job menu (AutopilotTask, --autopilot-task, AutomationMenu)
 
@@ -4422,7 +4453,7 @@ Sections 108, 119, 121 and 123 hold the later rules of the rest, the fills and t
 
 ## 96. The route fallback (`JourneyFacts.FailedRoutesOf`)
 
-**One fallback a station run.** When a hop of a planned route fails, the station plans the next admitted route once, in the same station run, and logs `route_fallback=<from>:<to>:<why>`. The memory is `JourneyFacts.FailedRoutesOf`, and the join rule is in `RungRoute.Out`. A failed hub hop therefore falls back to the Refuge route. A fallback already spent, or a route with none, logs `route_fallback: none (...)` and the hop's own failure stands. A second failure in the same run uses the gem when it is held, else stops by name (`RungChangeStation`). A route whose race was lost on a rung change is remembered as failed too (section 151.4).
+**One fallback a station run.** When a hop of a planned route fails, the station plans the next admitted route once, in the same station run, and logs `route_fallback=<from>:<to>:<why>`. The memory is `JourneyFacts.FailedRoutesOf`, and the join rule is in `RungRoute.Out`. A failed hub hop therefore falls back to the Refuge route. A fallback already spent, or a route with none, logs `route_fallback: none (...)` and the hop's own failure stands. A second failure in the same run uses the gem when it is held, else stops by name (`RungChangeStation`). A route whose race was lost on a rung change is remembered as failed too, unless every other route passes the same place (section 151.4).
 
 **Names.** `m6-way-home-fallback` (the way home has no fallback; M7).
 
@@ -4546,24 +4577,41 @@ The bar while buffing is 0.75 (`plan_buff_chance`, read on the live skill, buffe
 
 **The bind (BC).** `TravelLeg.RestForSpell(spell, seconds)` (`SpellManaSeconds` 120, `SpellManaMet`) checks the mana against `GearCasts.ManaCeiling`, rests in place and checks again, one line each side; `BindStation` calls it before the tie and `RecallHomeStation` before the recall. A tie whose mana does not come back, or that does not link, is a logged `TODO(m6-bind-tie-mana)`; the station stays ok (`tied=no`, `bound=yes`). The climb uses the tie only for Lifestone Recall (ACE `LinkedLifestone`, `WorldObject_Magic.cs:966-976` @95ef426d). `AutopilotTravelRule.Home` answers `TravelWay.AtHome` when the body is at home. With all four foci held, the recall costs the foci formula's Copper Scarab and Prismatic Tapers (both outskirts stock lines); the full formula's Comfrey and Powdered Malachite have no stock line (`TODO(m6-recall-components-stock)`).
 
-**The keeper rule (BD).** `AutopilotScenario.KeeperFight.cs`: with a hostile on her in any state's keeper phase or any station's wait on a ground, `VitalsKeeper.Halt` stops the keeper at once, she fights back until nothing hostile is in reach (stop reason `keeper-fight-back`), and the state resumes from its start. A trip waits for the lull, which is no hit on her within `HostileWatch.AttackQuietSeconds` (`HostileWatch.AttackedWithin`); a creature that only stands in reach holds no trip (sprint 20: a tusker she could not hit held one 3 min); a stop line with a hostile on her takes Lifestone Recall by name when payable; a leave refresh ended by an attack is dropped. The fight-back itself reads the counters too (`KeeperFightTripOut`): a stop line leaves by the urgent recall at once, and a trip owed (the fight-back stands in for the Trip state, or a line is under its trip line) leaves by it once the fight-back has run `KeeperTripLullSeconds` (45 s) with no lull, tag `keeper-fight-trip`; the HUD says `AutopilotPlain.NoLullRecall`. Before it, a fight-back read no trigger at all, and try 5 burned 286 Prismatic Tapers in the Tusker Barracks waiting for a lull that never came. Log lines: `autopilot keeper: check before:`, `vitals: pass halted:`, `autopilot keeper: the fight-back is over after`, `autopilot fight: the trip waits for the lull:`, `autopilot fight: urgent-trip:`, `buff refresh: leave: dropped:`; the cycle line gains `why=keeper-fight-back:<n>`. Stand-downs, each by design: the retreat's way home, the urgent recall, the recall before a stop, a death not yet handled, a scripted death, the heal in place under the ground's retreat line, a one-shot task. Open: `TODO(keeper-fight-fix-phase)`, `TODO(keeper-fight-awake-read)`. The tusk cannot reach a corpse: it is Bonded and Attuned, and ACE takes Bonded items out of the death items (`Player_Death.cs:502` @95ef426d).
+**The keeper rule (BD).** `AutopilotScenario.KeeperFight.cs`: when a hit breaks the lull in any state's keeper phase or any station's wait on a ground, `VitalsKeeper.Halt` stops the keeper at once, she fights back until the lull (stop reason `keeper-fight-back`), and the state resumes from its start. The lull is the one read `HostileWatch.Lull` (the threat board's `ThreatBoard.Lull` over `HostileWatch.AttackQuietSeconds`, 10 s): no damage notice from any creature inside the window. The keeper's start and end (`KeeperGivesWay`, `KeeperFightOver`), the trip's wait (`TripWaitsForLull`) and the urgent read (`TripUrgent`) all ask it, so a trip the lull lets go is never turned into a fight-back by the trip's own keeper. A creature that only stands near holds nothing: no trip (sprint 20: a tusker she could not hit held one 3 min), no keeper's pass, no state (r6, 2026-12-07 13:46:53 UTC: a Tusker Redeemer 7.1 m off whose last hit was 22 s old turned the buff bot's trip into a fight-back with the loot held, ended by the urgent recall 46 s later). One that hits her again is fought again. Every lull line names the last hit heard (`HostileWatch.LastHit`: "Tusker Guard hit her 2.2 s ago"). A stop line with a hit on her takes Lifestone Recall by name when payable; a leave refresh ended by an attack is dropped. The stop and an ordered hunt's end wait instead until she is clear (`WaitsForLull` over `HostileWatch.InReach`: no hit and no target creature within 20 m, at most 120 s), as the other ends of a ground fight do, because the stop's way home stands the fight-back down; being stricter than the lull, they never leave while the keeper would refuse. The fight-back itself reads the counters too (`KeeperFightTripOut`): a stop line leaves by the urgent recall at once, and a trip owed (the fight-back stands in for the Trip state, or a line is under its trip line) leaves by it once the fight-back has run `KeeperTripLullSeconds` (45 s) with no lull, tag `keeper-fight-trip`; the HUD says `AutopilotPlain.NoLullRecall`. Before it, a fight-back read no trigger at all, and try 5 burned 286 Prismatic Tapers in the Tusker Barracks waiting for a lull that never came. Log lines: `autopilot keeper: check before:`, `vitals: pass halted:`, `autopilot keeper: the fight-back is over after`, `autopilot fight: the trip waits for the lull:`, `autopilot fight: urgent-trip:`, `buff refresh: leave: dropped:`; the cycle line gains `why=keeper-fight-back:<n>`. Stand-downs, each by design: the retreat's way home, the urgent recall, the recall before a stop, a death not yet handled, a scripted death, the heal in place under the ground's retreat line, a one-shot task. Open: `TODO(keeper-fight-fix-phase)`. The tusk cannot reach a corpse: it is Bonded and Attuned, and ACE takes Bonded items out of the death items (`Player_Death.cs:502` @95ef426d).
 
 **The trophy turn-in (D107).** A trophy held to its count is turned in wherever it was hunted, not only on the rung's own ground.
 
 ## 112. The way out (`ManaWayOut`)
 
-**No mana reserve** (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out has no mana reserve"). No path builds a way-out line: the fight is armed with none (`FightScenario.ArmWayOut(null)`), a travel leg's and a quest walk's fight-back keep none (`TravelLeg.ReserveLineFor` is null, its words `none: no mana reserve`), the crossing's price counts down to her last mana, and no retreat is for mana. The `WayOutLine` row of `EngineRatchetTests` fails on a line built again. The fight's other retreats (the race, the health line, the emergency) are unchanged. `ManaWayOut.Decide` and `Spend` still answer for a line a test arms, and no live path arms one.
+**No mana reserve** (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out has no mana reserve"). No path builds a way-out line: the fight is armed with none (`FightScenario.ArmWayOut(null)`), a travel leg's and a quest walk's fight-back keep none (`TravelLeg.ReserveLineFor` is null, its words `none: no mana reserve`), the crossing's price counts down to her last mana, and no retreat is for mana: the vitals guard refuses no heal for a reserve, and no leave recalls for mana. The `WayOutLine` row of `EngineRatchetTests` fails on a line built again. The fight's other retreats (the race, the health line, the emergency) are unchanged. `ManaWayOut.Decide` and `Spend` still answer for a line a test arms, and no live path arms one.
 
 **The way out is the recall**, by one of two rules (`ManaWayOut.RuleOf`, read live: her level and Mana Conversion's advancement class):
 
 - **The potion rule** (under `ManaWayOut.PoundLevel`, 32, or Mana Conversion untrained). While her book holds Lifestone Recall, one Mana Potion is the recall's (`ManaWayOut.KeptManaPotions`): every drink for mana picks through `ManaDrinks.Find`, which neither offers nor counts it, and only the recall's steps call `ManaDrinks.FindForRecall` (`WayOutRecallRepositoryTests`). When a way out is due and her mana is under what the recall needs (`ManaWayOut.ForRecall`), she drinks (the kept potion included), checks the mana rose, and casts: the fight before it stops for the retreat (`FightScenario.DrinkForRecall`, with the need the autopilot arms, `ManaWayOut.RecallNeed`), and the travel legs before their own recall and the recall station's (`TravelLeg.DrinkForRecall`, on the cast's need, `ManaWayOut.RecallCastNeed`; at most two drinks). With no drink held she does what the old order did (`way-out-recall` warning): the walk back on a leg, the rest for the cast's mana at the recall station.
-- **The pound rule** (32 or over with Mana Conversion trained). No potion is kept and nothing is drunk for the recall. Lifestone Recall is cast and recast after a fizzle or a refusal for mana (`ManaWayOut.RecallCastRules`) up to the fizzles her mana pays (`ManaWayOut.PoundTries`: her mana over ACE's 5 a fizzle, at least one try; `Player.CalculateManaUsage`, `Player_Magic.cs` 566-583 @95ef426d); each try is logged with her mana, and past the bound the recall's own failure runs by name (`recall:cast`, or `retreat-failed:<leg>:recall:...`).
+- **The pound rule** (32 or over with Mana Conversion trained). No potion is kept. Lifestone Recall is cast and recast after a fizzle or a refusal for mana (`ManaWayOut.RecallCastRules`) up to the fizzles her mana pays (`ManaWayOut.PoundTries`: her mana over ACE's 5 a fizzle, at least one try; `Player.CalculateManaUsage`, `Player_Magic.cs` 566-583 @95ef426d); each try is logged with her mana, and past the bound the recall's own failure runs by name (`recall:cast`, or `retreat-failed:<leg>:recall:...`).
 
-Numbers: Lifestone Recall's base mana 50 (the live log of 2026-11-24 20:47:46 UTC); a Mana Potion restores 25 (`SELECT value FROM weenie_properties_int WHERE object_Id = 379 AND type = 90`, Booster 6, Value 170, burden 15), so one potion lifts any mana of 25 or more to the recall and two lift any mana; the recall station's start share 20% (`RecallHomeStation.MinManaPercent`). Thelnoth Cort the Healer (weenie 715, Holtburg) sells it at 230 pyreals (`SELECT weenie_Class_Id FROM weenie_properties_create_list WHERE object_Id = 715 AND destination_Type = 4 AND weenie_Class_Id = 379`; the price rule `max(1, ceil(1.35 x 170 - 0.1))`); every ladder ground's profile carries a Mana Potion stock line with a trip line of 2 or more and a stop line of 0, so a missing potion calls a trip and never stops the run (`WayOutRecallRepositoryTests`). **Short of the bolt in a fight-back** (`Skirmish`): with no reserve a fight-back can come to a bolt her mana does not pay. She first makes mana as the fight does: the dance under fire (`FireDance.Decide` on no line), then a mana drink that is not the kept potion (`ManaDrinks.Find`, at most 8 a fight-back, each checked by the mana read after it). Only when neither pays does the way out run (`why=no-mana`): its own drink of the kept potion, then Lifestone Recall.
+Numbers: Lifestone Recall's base mana 50 (the live log of 2026-11-24 20:47:46 UTC); a Mana Potion restores 25 (`SELECT value FROM weenie_properties_int WHERE object_Id = 379 AND type = 90`, Booster 6, Value 170, burden 15), so one potion lifts any mana of 25 or more to the recall and two lift any mana; the recall station's start share 20% (`RecallHomeStation.MinManaPercent`). Thelnoth Cort the Healer (weenie 715, Holtburg) sells it at 230 pyreals (`SELECT weenie_Class_Id FROM weenie_properties_create_list WHERE object_Id = 715 AND destination_Type = 4 AND weenie_Class_Id = 379`; the price rule `max(1, ceil(1.35 x 170 - 0.1))`); every ladder ground's profile carries a Mana Potion stock line with a trip line of 2 or more and a stop line of 0, so a missing potion calls a trip and never stops the run (`WayOutRecallRepositoryTests`). **Short of the bolt in a fight-back** (`Skirmish`): with no reserve a fight-back can come to a bolt her mana does not pay. She first makes mana as the fight does: the dance under fire (`FireDance.Decide` on no line), then a mana drink that is not the kept potion (`ManaDrinks.Find`, at most 8 a fight-back, each checked by the mana read after it). When neither pays, a walk's fight-back leaves that attacker and the walk goes on (section 85), and the kept potion stays the recall's; a quest step's or the heal station's sets its own `no-mana`. The survival layer's one leave for want of mana (`SurvivalRule.LeavesWithNoHeal`: attacked, no heal payable, mana and health both under the ladder's leave lines, where the activity may be left) is the same outside a fight and in it; mana alone never leaves.
 
 **The start buy** (`AutopilotScenario.WayOutPotion.cs`, `Instructions/WayOutPotionErrand.cs`): on the level up job, at the known state at home before her first hunt, under the potion rule with no Mana Potion held, she asks one errand order (`buy 379 1`, compiled as every errand: the go to the seller and the vendor counter's checked buy); check before and check after, each by name. A buy that fails or brings none is a warning (`way-out-no-potion`) and the climb goes on; away from home the start audit's own trip stocks the line. While the stamina dance covers her mana every drink line is ditched (section 143), but under the potion rule the kept Mana Potion is exempt (the owner's ruling of 2026-11-24 wins for that one potion): its line keeps the kept count (`LogisticsCounters.IsKeptPotionLine`: a trip when she holds fewer, its price for that many only). Every reader of the line's trip and stop lines reads that count through the counters' one read, `LogisticsCounters.TripUnderOf` and `StopUnderOf`: the counters' check, the start audit's kit read, the visit's cut keep and the trip desk. So the audit calls no trip for the potions the ditch dropped, and the cut keep stands at the kept count, not at the profile's trip line. The budget's target for it is that count and only the rest is sold (`PackBudgetRule.Plan`'s `keptPotions`), and the resupply's buy-list check allows it. A trip that left her without it sets the line aside for that buff cycle by name (`way-out-potion-aside`, `LogisticsCounters.KeptPotionAside`), so no trip is called for it again and again.
 
+**The station's share comes first under both rules** (`ManaWayOut.ForStart`, `FightScenario.DrinkForRecall`). The recall station starts only at its share (`ManaWayOut.RecallNeed`: the cast's ceiling or 20% of her mana, whichever is more). Under that share it does not start, so the pound's recasts never begin. A retreat whose mana is under the share waits while the fight drinks a held mana drink, under either rule.
+
 See also section 152.1 (a press before a retreat for mana).
+
+### 112.1 The mana under fire (`FightScenario.ManaUnderFire.cs`, `AutopilotScenario.RecallUnpaid.cs`)
+
+Each decision about mana under fire has one owner, and a pass that does nothing says why.
+
+- **The emergency hands its mana need to the mana order.** The emergency may pay for nothing: no health drink, no heal at this mana, or no creature in reach that takes a drain. Its verdict then stands for 1 s at the same mana or less (`EmergencyIdle`, one line a reason). If the lack is mana (the heal costs more than she holds) and a Mana Potion is held or a press is known, the heal's ceiling becomes the mana order's need (`ManaNeedNow`). The order then pays it with a potion, the press or Revitalize Self, not another bolt (the owner, 2026-12-08).
+- **The mana order hands back only when the emergency can act.** In `ManaPhase.Decide` the emergency is asked only while its verdict does not stand (`EmergencyActsNow`). It is asked again after the verdict's second, or when the mana rises.
+- **A health drink is not kept for a drain no one takes** (`EmergencyHealPaid`). A drain level counts as a payable heal only while a creature in reach takes a drain (`EmergencyTarget`).
+- **The drain does not come first at a target no drain takes** (`DrainFirst`). Then the press and the refill stay open under the drain line.
+- **No rest with an attacker on her** (`FightsOnUnderFire`). When the order would rest or wait and an attacker is on her:
+  - a heal's need that nothing pays goes back to the fight;
+  - otherwise the bolt drops to the highest known level her mana pays now (`war pick: the bolt goes from ...`) and goes back up once her mana pays the old level's floor or no attacker is on her (`UnderFireRestore`);
+  - with no bolt payable, one line says that nothing is castable, and the rest is set aside so the order waits in the magic mode.
+- **The retreat leaves only when the leave can be made** (`RetreatLeavesNow`, asked after `DrinkForRecall`). With Lifestone Recall in her book and her mana under the station's share with no drink held, the fight is not stopped. She fights on, and one line names the shortfall. Any other lack keeps the old order, and the station names it.
+- **The recall station's mana need under attack is a fight-back** (`RecallManaMiss`). At the recall-home station's mana miss with a hostile on her, the fight-back (M5 D88) takes it, not the settle step. The way home resumes after the lull as the retreat it was. With no hostile, a held mana drink is drunk first and its rise checked. With neither, the station's failure stands.
 
 ## 113. Life Magic through an obstacle (`FightScenario.LifeThrough.cs`, `--fight-life-through`)
 
@@ -4723,7 +4771,7 @@ Section 148.3 amends what a failed step remembers: a quest station whose own don
    drain the policy prices best) is over 0. `StaminaDrainNet`: the presses the drain feeds, walked down the bar from where it leaves her (a
    press takes its share of the bar it is cast from, `BuffStatMods.Transfer`), less the presses without it, less the drain's own cost and its
    own seconds' `IncomingMana`. The floors read the same test: under the mana floor a press that does not pay is not cast, nor a stamina
-   drain, and the mana order decides. The upkeep's fill still reads `StaminaDrainNets`, the full bar's rate.
+   drain; Revitalize Self goes for the press after it when it pays (below), else the mana order decides. The upkeep's fill still reads `StaminaDrainNets`, the full bar's rate.
 3. **A health top-up waits for the best-priced level to fit** (at its whole give, as `press_waits_for_best` makes the press wait): a level that
    fits sooner only because it gives less is dearer a point.
 4. **With more than one creature on her** (`VitalsPolicyFacts.Attackers`), a health top-up waits for the next kill (`HealthTopUpWaits`): its
@@ -4733,11 +4781,48 @@ Section 148.3 amends what a failed step remembers: a quest station whose own don
 5. **Unchanged:** the floors fill at once; a bolt that likely kills goes first; the upkeep; the emergency and its lines (M5 D91); every
    decision with one creature on her or none read; a mana top-up that pays.
 
+**The policy is the refill's one decider** (`FightScenario.PolicyHoldsRefill`). Behind the policy's own decision, a bolt included, the
+fight's refill before the bolt (Revitalize Self, `FightScenario.BoltNeedsMana`) is not cast, as the pre-emptive transfer and the press
+before the bolt are not. The policy prices a press's stamina at the refill (section 121 c), decides when a press is due and when the
+stamina is ready for one, and casts Revitalize Self itself. One case keeps the refill: the policy's hand-over to the mana order
+(`VitalsPolicy.ManaOrderDecidesWhy`: under the mana floor no fill pays and no Revitalize is payable), where the refill is the order's own
+step. With the policy off, or its facts not read, the refill is section 121 b's.
+
+**Revitalize Self is the policy's move** (`VitalsMove.Revitalize`, `VitalsPolicy.RevitalizeChoice`; the owner's mana dance in a fight,
+[autopilot-rules.md](autopilot-rules.md), "Staying alive"). It goes in three places of the decision, each after the fills it does not
+displace:
+
+- **Under the mana floor**, when no press pays and no stamina drain pays, a press is offered and the next bolt does not likely kill: the
+  stamina for the press after it (`RevitalizeUnderFloorWhy`). The mana kept in hand is the press's try floor (`PressTryFloor`: the lowest
+  `ManaConversionModel.TryFloor` of the presses offered, at the mana order's try chance).
+- **Over the floor, the mana short and the stamina under the ready line**, after the press and the stamina drain: the stamina for the press
+  after it (`RevitalizeFeedsWhy`). Before, this step was the bolt ("the stamina is not ready for a press").
+- **Over the floor, the stamina under the refill's share** (`--fight-stamina-full`, `VitalsPolicyFacts.StaminaFullPercent`): she keeps it up
+  (`RevitalizeKeepsWhy`).
+
+The level is `ManaOrder.RevitalizeLevelOf`'s: the highest the mana pays at its base mana with the reserve in hand whose top roll fits her bar,
+cast only when that top roll fits the stamina she is missing (`RefillFit.WholeRoll`). ACE cuts a boost at the maximum and charges the whole
+cost, so a roll that does not fit wastes the rest. Over the floor the reserve is the refill hook's, the way out's line and the bolt's base
+mana. The base mana is what pays the cast, because the refill sends no Mana Conversion tries and a refused cast sets it aside
+(`FightRefill.Ended`). A Revitalize for the press also needs the press from the stamina after it, at the roll's mean, to pay (`PressPays`).
+The emergency, the health floor and a bolt that likely kills stay ahead of it.
+
+**The ready line** (`VitalsLines.StaminaReady`): while the stamina runs short over a kill, the top less the larger of a stamina drain's give
+and the best offered Revitalize's top roll. Under it the Revitalize's whole roll fits, so no stamina is left where neither the press nor the
+Revitalize goes.
+
+**The fight carries it out** (`FightScenario.StartPolicyMove`) through the refill's own cast (`StartRevitalize`): the line before names the
+stamina and mana, and the refill's line after (`FightRefill.Expect`, `Ended`) reads the stamina it left against the roll. The mana order then
+decides (`RevitalizeStep`): with the bolt's mana in hand it casts its own refill while the stamina is under the share and a whole roll fits
+(section 121 b), and else hands back, so the next decision is the policy's: the press from the fuller bar.
+The fight's line counts them (`loop_revitalizes=`), and the survival layer reads the move as taking mana (`SurvivalRule.DecideFightMana`).
+The simulator casts it through ACE as it casts a press (`InFightRules.Decide`, `FightMoveKind.Revitalize`).
+
 **Measured and dropped.** A sixth rule, a mana top-up that waits while her mana covers the kills, cut the Retreat's mana no further and ran her dry more often where the fills carry her: on the Tusker Cave's five Crimsonbacks (`matchup --pack "1627x5" --her Qwinnie`, seven runs of each) out of mana went from 0.46% to 0.71%. It is not in the code.
 
 **What the fight reads** (`FightScenario.VitalsPolicy.cs` `TryPolicyFacts`): `Attackers` is self-defence's list (`AttackersNow`); each
-level's chance and a drain's share past its source's resist (`CastChanceOf`, `LandsOn`). The `vitals policy:` line adds `heal mana a point`
-and `attackers`.
+level's chance and a drain's share past its source's resist (`CastChanceOf`, `LandsOn`); the bolt's seconds are the cast cycle meter's
+(section 56, "The cast cycle"). The `vitals policy:` line adds `heal mana a point`, `attackers` and `a bolt <s> s`.
 
 **Measured** (`tools\fight-sim.ps1 matchup`, 2,000 fights a run, the mean of four or eight runs each side). The Retreat's six (`--pack "11x3,22510x2,236x1"`) at level-10 bars (`--bars "health=84,stamina=154,mana=161"`): mana a fight 387.0 to 293.7, seconds to clear 60.5 to 43.6, deaths 0.00% both. The Lodge's nine (`--pack "11x9"`) at level-15 bars: out of mana 12.51% to 0.00%, mana a fight 1104.9 to 658.1. The health floor's drains stay: on the Holding's rows (`--her "BSD Mage"`) the fills save 6.68 and 5.20 points of deaths.
 
@@ -4788,8 +4873,30 @@ Other kinds the profiles place that let nothing through: the Tusker Tunnels' Pla
   after `MaxDefenceDropsInARow` (3) drops with no target begun between them, with a `TODO(m6-defence-drop-loop)` line.
 - **The life line's reason.** A life cast at a dropped attacker names what dropped it: "the shot check before the cast found the bolt's
   path blocked from where she stood, and no bolt was sent", or "its bolts came to nothing" for wasted casts.
+- **One count of bolts that came to nothing (`ShotLedger`).** Every host counts them per target on its shot ledger, one ledger a leg: the
+  hunting fight, the quest steps' own kill loop and the skirmish (the quest step's books on the leg's ledger, `ISkirmishHost.Shots`). The
+  count is `ShotLedger.WastedBeforeDrop` (2) in a row; a line of hers that lands, or a drop, starts it again. What follows it is the
+  host's: the hunting fight and the quest kill loop's no-bolt end leave the target alone for `ShotLedger.DropSeconds` (M6 D104's 120 s);
+  the quest kill loop's bolts that reached it for 0 points or brought no line, and the skirmish's, give its bolts up to Life Magic
+  (section 215). The climb's wall block (`FightScenario.WallBlockSeconds`) and the life cast's set-aside read the same 120 s. The wall
+  rule's 3 (`FightScenario.WallHitsBeforeBlock`) counts spots tried for a line, not bolts, and stays its own.
+- **A cast that ended with no bolt (`ShotLedger.EndedWithNoBolt`, `NoteNoBolt`).** UseDone 0 with no projectile the tracker took for hers
+  (`ActionReason.NoEffect`), while the target lives and no line of hers named it since the send, is booked once: a wasted cast
+  (`wasted cast n of 2 on ...: the cast ended with no bolt: ...`), and a disagreement too when the check had called the line clear. A host
+  with no check, or none run, counts it the same.
+- **Her line first (`FightScenario.AnsweredBeforeItsEnd`).** "Without a projectile" is the cast tracker's word for a UseDone that came with
+  no Missile it took for hers (section 150.2), not ACE's. So in the hunting fight a no-bolt end after her own damage line, kill notice or
+  "resists your spell" for the target since the send is read as the bolt it was: a hit waits for the kill or the next pick, a resist ends
+  the wait as a resist (`no-bolt end answered: ... her bolt flew, so it is read as the bolt it was, not as a cast with no bolt`). ACE
+  sends those lines to the caster alone (`SpellProjectile.DamageTarget`, SpellProjectile.cs 687; the resist, WorldObject_Magic.cs 192
+  @95ef426d). The quest hosts read the same lines (`BoltLineSince`, `BoltLine`) before booking.
 
-**Not yet confirmed live.** The walks for a line, their arrivals and the drops' ends on movement; how many blows a live run cannot pin (`m6-blow-unpinned` lines). The shot check reads the target's server report (`PhysicsShotCheck.Check`, `victim.Position`) where the fight reads `StandsAt`.
+**Scripted proof.** `FightScenarioTests.Every_give_up_site_reads_the_ledgers_one_count_and_one_time` (the six give-up sites, a table);
+`FightScenarioTests.A_no_bolt_end_after_her_own_resist_hit_or_kill_is_read_as_the_bolt_it_was` (run 6's shape);
+`QuestKillShotTests.A_drop_starts_the_count_of_bolts_that_came_to_nothing_again` and
+`On_the_skirmish_a_no_bolt_end_is_booked_once_on_the_legs_one_ledger`; the launch line, `OwnBoltAimTests` (section 150.2).
+
+**Not yet confirmed live.** The walks for a line, their arrivals and the drops' ends on movement; how many blows a live run cannot pin (`m6-blow-unpinned` lines); the `no-bolt end answered` lines and her bolts taken by the launch line. The shot check reads the target's server report (`PhysicsShotCheck.Check`, `victim.Position`) where the fight reads `StandsAt`.
 
 ## 121. The stamina dance: whole gives (`VitalsPolicy.UpkeepChoice`, `ManaOrder.RevitalizeLevelOf`)
 
@@ -4805,7 +4912,8 @@ Other kinds the profiles place that let nothing through: the Tusker Tunnels' Pla
   missing, or when the stamina is under D88's floor (`StaminaFloorOf`: the next press needs it now). Otherwise the refill waits. A lower
   level that fits sooner is not taken: Revitalize Self I rolls 15 to 35 for 15 base mana, VI 80 to 160 for 70. When no payable level
   fits her bar, or a level has no boost row, the highest payable goes as before. On her bar (354) D88's floor sits under the whole-roll
-  line of VI (194), so for her the floor never decides.
+  line of VI (194), so for her the floor never decides. Under the vitals policy the policy casts Revitalize Self itself, by the same
+  whole-roll test, and the refill before the bolt goes only at its hand-over to the mana order (section 119).
 - **c. A press's stamina is priced at its refill** (`VitalsPolicy.RefillPrice`, `VitalsPolicyFacts.Revitalizes`, `BoostLevel`). While
   stamina runs short over a kill, a point costs the cheaper of the stamina drain and the best Revitalize level: its seconds, plus its
   expected mana at the mana's price, over its expected restore (the row's mean at the cast chance; a fizzle's 5 counted). The mana's
@@ -4903,7 +5011,15 @@ when the gate is closed is the walk going on, with the dance owed, never a fight
 
 ## 124. One target at a time (`FightScenario.OneTarget.cs`)
 
-**Why.** She kills one target at a time, drains apart. A damage line names its victim by name alone, and the fight puts it on the nearest living creature of that name (`FightScenario.Emergency.cs`, `NearestLivingCreatureNamed`), so the in-flight ledger (`ExcludeDoomed`) can predict a kill on a creature that then lives. That fault is open: `TODO(m6-dealt-by-name)`.
+**Why.** She kills one target at a time, drains apart.
+
+**Her damage lines** (`FightScenario.DealtGuid`). A damage line names its victim by name alone, and the tuskers on her share one. So the line goes on the creature her cast was aimed at, as a resist line and a Harm Other's line do:
+
+- the oldest cast in the in-flight ledger of the line's spell whose target bears the name and still expects a projectile there;
+- else the creature she casts at (`_target`), when it bears the name: at point-blank a bolt's line comes before its confirmation enters the ledger (section 150);
+- else, and always while a ring of that spell is in flight (a ring strikes beside its target), the nearest living creature of that name (`NearestLivingCreatureNamed`).
+
+The line takes the hit off the live health model (M5 7 F20) and off the ledger. Put on the nearest of the name, a tusker beside her target read hurt at its own first decision: the picker denied it the vulnerability or threw a streak at it as a finisher, and the ledger predicted kills on creatures that lived ([session-log.md](session-log.md), section 124).
 
 **The rule** (in `Choose`, whenever an attacker can be cast at, `DefenceMove.Cast`):
 
@@ -4935,7 +5051,7 @@ when the gate is closed is the walk going on, with the dance owed, never a fight
 
 **Not covered.** With no attacker castable, the profile's pick still takes the nearest profile target. A target she has hit and that does not attack her is still left by the in-flight ledger's rule (`ExcludeDoomed`) when a bolt in flight is predicted to kill it.
 
-**Not yet confirmed live.** The hold's cost in the Armory's crowds. While the damage lines are misattributed, a doomed target stays doomed until the ledger's end.
+**Not yet confirmed live.** The hold's cost in the Armory's crowds. Her damage lines put on her cast's own target (above).
 
 ## 125. The Barracks from 40, the Armory from 50 (`ladder/war-mage.json`)
 
@@ -4985,7 +5101,7 @@ Where each number comes from (the rungs' `sources` say it in full):
 
 - **The projection.** The Armory's health floor (want 330) is never paid: the projection reaches 240 at 126. So the floor spends its 5% aim at every level from 50. The projected base War Magic is 308 at 80, 342 at 124 and 125 and 343 at 126, so VII at 0.95 comes at 126 alone (`ClimberHealthRuleTests.LateBolts` 123 to 125). The Armory's and the Holding's `spell_plan` rows are VI to 125 and VII at 126, and the Armory's rows start at 50. The ladder's own fight casts by the live cap, which these rows do not lower.
 - **The kill task** (`RungOwner.KillTask`) keeps the level its own choice was held at, not her level. On the Barracks at 55, a bane that lapsed mid-run shuts the Armory's gate (her band's, above the run's guard), and that holds her on the Barracks.
-- **The learn plan** (`ScrivenerLearnPlan.RungOf`) finds the Barracks' rung. The Quarters and the Holding, as alternates only, have no learn plan.
+- **The learn plan** (`ScrivenerLearnPlan.RungOf`) finds the Barracks' rung. On the Quarters and the Holding, alternates only, the climber's plan is the rung of her level (section 68).
 - **A corpse** on the Quarters or the Holding is no rung's matter (`CorpseRun`: `no-rung`).
 - **Code that names rungs:** none outside the ladder file. The gates, the health floor, the kill task's gate, the trophy jobs, the approach cost and the move-on read the rungs as data.
 
@@ -5297,11 +5413,30 @@ The race compares the seconds her kills take with the seconds her health lasts a
 **The rule** (`LosingRace.Decide`, `AutopilotVitalsGuard.RaceInput`):
 
 - **The line** is the guard's own: the way out's need, the incoming over Lifestone Recall's 4.45 s and one largest hit (the way out's margin). No new number.
+- **The ones of a kind on her** (`AutopilotVitalsGuard.IncomingNow`, `KindIncoming.AttackersHeard`). A kind heard for under 10 s reads at least its
+  derived rate times the ones of it on her. Those are the living of it within 40 m (`HostileReach.DefaultMetres`), but never more than two counts allow:
+  - the ones within melee reach (`RunPast.MeleeReachMetres`, 5 m), who can strike at once;
+  - the fewest of it that make its attacks heard at its derived cadence. One of it makes at most floor(span / attack seconds) + 1 attacks in the span.
+
+  The larger of the two counts. A kind with a missile, a spell or a timing not derived (`KindOnHer.Afar`) strikes from anywhere in reach, so all of it
+  in reach counts. The kill side counts the nearest of the kind, as many, and each one's share of the incoming is the kind's rate over that count.
+  The line names the count: `(2 x an attack every 2.41 s, ...; 2 of the 8 within reach: 1 within melee reach, and the fewest that make its 8 attack(s) ...)`.
 - **A cast in flight comes first.** ACE gives a non-PK player no way to cancel a cast once sent (`Player.DoCastSpell_Inner`; `FinishCast` keeps
   her busy through the recoil), so the recall waits for it. The way out's seconds add the seconds her hands stay on it (`ActionApi.CastHandsNow`):
   the spell's measured send-to-UseDone mean this session, else ACE's plan of it (`HerTables.ServerCastSeconds`, the turn not counted), less the
   seconds since its send, never under her drawn links; with neither, `TODO(race-busy-hands-unknown)`. The fight's pre-read and the guard's hold off
   count the same seconds; the race's words name the cast and its source.
+- **A heal in flight is read at its landing** (`LosingRace.AtLanding`, `LosingRaceInput.HealInFlight`). When the cast in flight is one of her heals
+  (a Heal Self level, or a health drain level the guard's pick reads at its target), whoever sent it, the race is read as it will stand when the heal
+  lands:
+  - her health is what the incoming leaves over the busy seconds, plus the heal's health: Heal Self's measured mean where it has landed, else
+    ACE's for its level (the pick's own read), cut to what she misses;
+  - the way out is then the recall's alone, and the death-risk read asks the next heal and the recall from there.
+
+  The recall cannot be cast before her hands are free of the heal, so a leave decided at the landing starts no later than one decided at the send.
+  A heal that does not land is read at its end, when it is known: no heal is then in flight, and the race reads her health as it is. A heal she
+  cannot live to land (after a largest hit, the incoming takes her health over the busy seconds) is read now. The words begin
+  `read at the landing of the heal in flight (...), 3.14 s from now, ...: her health 98 less 43 at the incoming, and its 88, make 142`.
 - **Held** when the kills take no longer than her health lasts above that line at the net loss, the incoming less the heal she can sustain
   (`NetSeconds`). The kills are each attacker's health from the one picture over her damage a second on it, summed (one target at a time). Her bolts not
   measured yet, that damage is the fight's derivation (`DerivedAgainst`, the target switch's own): her hardest line on the kind (`CastElement.BestOn`) at
@@ -5309,7 +5444,7 @@ The race compares the seconds her kills take with the seconds her health lasts a
 - **Held, she fights back and keeps healing** (M5 D88). A bolt goes while one more bolt still leaves the next heal above the line at the full incoming
   (`BoltFits`); otherwise the heal goes first. No leave.
 - **Still lost:** the kills outlast her health at the net loss; or the death-risk read (after a largest hit, at the full incoming, she cannot cover the next
-  heal's cast and the way out); or her mana pays no heal (`HealPaid`: no heal her mana covers, or the way out's reserve refuses it), when the net loss is the
+  heal's cast and the way out); or her mana pays no heal (`HealPaid`: no heal her mana covers), when the net loss is the
   whole incoming and the old read stands. Lifestone Recall's check before, the reserve and the leave are unchanged.
 - **The line logs both times**: `at the net loss of 0.4/s (...) she lasts 143.7 s above the line, and kills in 49.5 s: she outlasts the kills`, and a held
   race's next move. A held race's verdict is `outlasts` (the heal first) or `fights-on` (the bolt).
@@ -5318,7 +5453,7 @@ The race compares the seconds her kills take with the seconds her health lasts a
   before her health reaches the line cover its health left. Those casts are the seconds above the line at the full incoming, over one bolt's seconds.
   - Each attacker's numbers: its health from the one picture; the damage in flight, from the one model of her projectiles (`ProjectilesInFlight`,
     which the fight's doomed-target pick also reads); one more cast, her damage a second on it times one bolt's seconds; its share of the incoming,
-    its kind's rate over the ones of the kind on her.
+    its kind's rate over the ones of the kind on her (as counted above).
   - The guard feeds its own copy of that model from the Action API's confirmed War Magic casts and her damage and resist lines
     (`AutopilotVitalsGuard.ReadFlight`).
   - With any about to die, their share leaves the incoming, and the race is read again on the survivors. Her health for that read is taken after the
@@ -5359,7 +5494,7 @@ A fight-back that stands in for a state that runs where she stands, on her own g
   - Only a changed book settles. A run's first pass runs the bootstrap and seeds the armour memory, and a caster swap's owed aura lines are cleared by a pass's end. In the known state a settled book is read again for a caster
     swap still owed.
 
-**A fight-back with lines to cast.** A fight-back ends only when no attack has come for 10 s and no hostile is within 20 m (`KeeperFightOver`). A creature that stands in reach without attacking holds it 45 s past the last attack at most (`KeeperFightQuietCapSeconds`), and an attacker on her has no cap. Meanwhile the state it stands in for waits whole: its pass runs only when the state resumes. The fight's own refresh (`KeeperFightBuffs`) is asked for a line under the 300 s margin, and under fire it casts only a line under the 30 s hard floor, which the way out's mana guard may still refuse. A pass owed with real lines is held the same way, and its lines wait the same way. Whether that changes is the owner's decision.
+**A fight-back with lines to cast.** A fight-back ends only at the lull, no hit for 10 s (`KeeperFightOver`, section 111). A creature that stands near without hitting her does not hold it, and an attacker on her has no cap. Meanwhile the state it stands in for waits whole: its pass runs only when the state resumes. The fight's own refresh (`KeeperFightBuffs`) is asked for a line under the 300 s margin, and under fire it casts only a line under the 30 s hard floor, which the way out's mana guard may still refuse. A pass owed with real lines is held the same way, and its lines wait the same way. Whether that changes is the owner's decision.
 
 **Not yet confirmed live.**
 
@@ -5653,7 +5788,7 @@ The cases are in `WearWhatWorksTests.GearLore`, `FightScenarioTests.GearLore` an
 - that no `TODO(m6-gear-unlit-cause)` comes, or what it names if one does;
 - that the worn-mana watch logs `spells-stay-off` for a silent piece wherever the station's re-wear says the same of that piece.
 
-## 147. The corpse closes after its pick-up lands; a great cantrip is never left for room (`m6-loot-close-after-pickup`, `m6-cantrip-over-line`, `m6-cantrip-fetch`)
+## 147. The corpse closes after its pick-up lands and opens behind the action in hand; a great cantrip is never left for room (`m6-loot-close-after-pickup`, `m6-cantrip-over-line`, `m6-cantrip-fetch`)
 
 ### 147.1 The close before the pick-up's answer
 
@@ -5706,11 +5841,30 @@ The cases are in `WearWhatWorksTests.GearLore`, `FightScenarioTests.GearLore` an
 
   - At a fight's end a remembered corpse is handed to the next fight on the session. The next fight takes it over if the corpse is still in view and inside its window, and gives it up by name otherwise. A full trip outlasts the corpse's 300 s (one measured trip took 431.7 s), so the fetch that counts is the one after a drop or the line's rise.
 
-### 147.3 The tests
+### 147.3 The open waits behind the action in hand
 
-The cases are in `FightScenarioTests`, `CorpseLooterTests`, `FcaRecallBusyTests`, `DeathHandlerTests` and `CantripRoomTests`. Their list and results are in `docs/session-log.md`.
+**Why.** ACE answers a Use of a world object "You're too busy!" (UseDone 0x001D, no ViewContents) while she is busy (`HandleActionUseItem`, Player_Use.cs:199-203 @95ef426d). After a pick-up, `EnqueuePickupDone` broadcasts her return stance and keeps her busy for `MotionTable.GetAnimationLength(pickupMotion)`: the link from her table's default style (NonCombat) and its default motion to the reach (Player_Inventory.cs:765-787, MotionTable.cs:53-59). Over the dats that is 0.733 s for the human table's `Pickup` and `Pickup5` and 0.667 s for the three higher reaches. A corpse is reached with `Pickup` when it lies at her feet (`GetPickupMotion` does not raise a corpse by half its height, 661-697). The Inventory lane holds the next move longer: 1.35 s and the 0.1 s margin after the return stance (capture C2, section 127). That is the motion before the 0022, which ACE plays in her current stance (1.289 s in Magic).
 
-### 147.4 What only a live run can confirm
+**The read** (`IActionApi.UseBusyReason`, `ActionApi.UseBusy.cs`): `ActionBusyReason`, except that a pick-up's held chain counts only until its return stance (the own F74C, else the 0022) plus ACE's length plus `ActionPolicy.BusyChainMarginSeconds`. ACE's length is the longest of the five reaches over her own motion table, decoded with her hands (section 214), and logged once. Until her table is known the lane's whole hold counts, and `TODO(m6-loot-open-pickup-length)` logs once.
+
+**The rule** (`--fight-loot-open-queue`, default on; `FightScenario.LootQueue.cs`):
+
+- **Check before.** Every open of a corpse reads `UseBusyReason` first. While it names an action, the open is not sent: the step holds the corpse (stage `OpenQueued`), the fight waits as it does for a busy answer, and one line names what it waits behind.
+- **Act.** The first frame the read is null, the open goes, once (`loot: the open of ... is sent: the action in hand ended N s after the open was asked`).
+- **The bound.** At `LootStep.OpenQueueSeconds` (10 s, the step's own bound on an open's answer) it goes anyway, with a warning naming the read and the Action API's pending actions (`recovery=open-after-queue-cap`); ACE's answer judges it. A corpse gone from the world meanwhile is given up as decayed.
+- **A busy answer all the same** is sent again once, after `BusyWaitSeconds` (1 s) and the read (`recovery=open-after-busy`). A second leaves the corpse, counted `loot_left_busy`. In the sprint every open sent 1.0 s or more after a pick-up's 0022 was taken.
+- **Off** restores the open sent at once, and up to five resends 1 s apart (M5 D123).
+- **The line.** The fight's verdict adds `loot_opens_queued=`, `loot_open_queued_s=` and, when the bound was reached, `loot_open_queue_capped=`, once an open waited.
+
+**The corpse walks.** ACE walks her to every corpse beyond its use radius: `CreateMoveToChain` takes the target's UseRadius, less 0.2 m in Magic combat mode (Player_Move.cs:37-96). The corpse weenie (21, `corpse`) has UseRadius 2 (SELECT on `weenie_properties_float`, type 54). Any corpse within that radius already opens with only a turn, so the open has no shorter path to take.
+
+### 147.4 The tests
+
+The cases are in `FightScenarioTests`, `CorpseLooterTests`, `FcaRecallBusyTests`, `DeathHandlerTests`, `CantripRoomTests` and `UseBusyReasonTests`. Their list and results are in `docs/session-log.md`.
+
+### 147.5 What only a live run can confirm
+
+- That no corpse open meets a busy answer after a pick-up, that `loot_open_queued_s` stays near 0.8 s an open queued behind a pick-up, and that no open reaches the bound.
 
 - That `Source item not found!` no longer comes on screen, and that every put-off with a pick-up out names a withdraw or a drain.
 - That the first cast after a put-off meets ACE's busy answer no later than before (M5 D88).
@@ -5820,26 +5974,86 @@ The cases are in `WritHandInStationTests`, `VillaFactsSqlTests`, `QuestStationHe
 - that a move-on's restart after a villa failure logs the carried line and weighs the step `set-aside`, and that the step runs again once its buff cycle has passed;
 - that the villa's check after shows the stones risen after each fetch, and the writs rising after each hand-in.
 
-## 149. The trip makes what the next rung needs, and an arrival calls no trip (`m6-trip-next-rung`, `m6-trip-owes-home`, `m6-errand-before-out`, `m6-trip-before-way-out`, `m6-trip-check-after-bot`, `m6-burned-75-min`, `m6-fee-own-book`, `m6-drop-refused`)
+## 149. The trip makes what the next rung needs, and an arrival calls no trip (`m6-trip-next-rung`, `m6-trip-one-ground`, `m6-learn-plan-once`, `m6-trip-sale-once`, `m6-town-sale`, `m6-trip-owes-home`, `m6-errand-before-out`, `m6-trip-before-way-out`, `m6-trip-check-after-bot`, `m6-burned-75-min`, `m6-fee-own-book`, `m6-drop-refused`)
 
-Seven rules for the order of a town trip, its stock and one refused drop. ACE's facts behind two of them (@95ef426d):
+Ten rules for the order of a town trip, its ground, its stock, its learn plan, its sale, the town stop's sale and one refused drop. ACE's facts behind two of them (@95ef426d):
 
 - The capacity is 150 x Strength (`EncumbranceSystem.EncumbranceCapacity`, Physics/Common/EncumbranceSystem.cs 5-20). The buff bot's Strength +40 is 6,000 of it, so a burden read before the bot's stop is read against a capacity she does not leave with.
 - `Player.HandleActionDropItem` refuses an item `IsAttunedOrContainsAttuned` with `AttunedItem` 0x0426 (Player_Inventory.cs 1389-1393). The Oil of Rendering (`ace_world` weenie 12711) is Attuned 1 (PropertyInt 114) and Bonded 1 (33), Value 0 (read-only SELECT on `weenie_properties_int`). Only an appraisal reads PropertyInt 114.
 
 **The rules.**
 
-- **The trip makes what the next rung needs** (`m6-trip-next-rung`). At home, after the buys and the experience spent, the trip reads the
-  rung the next cycle's check would choose (`JourneyFacts.NextRungGround`). That is the autopilot's `AskRung` as a probe, on the level and
-  the book the visit left: it logs its gates, sets no hold and tells no trial. A move-on to another ground of the same home town is handled
-  check, act, check:
-  - check before: the next ground's counters, the session's own (`TripDesk.On`), and its buy list
-    (`logistics: the next rung's ground is <key>: check before: ...`);
-  - act: a second resupply over that ground (`Context.WithDungeon`), which buys its stock lines and its learn plan, from where she stands;
-  - check after: its counters, after the bot (`check after the visit: the next rung's counters (<key>) say ...`, a WARNING when still due).
+- **The trip makes what the next rung needs** (`m6-trip-next-rung`, `m6-trip-one-ground`). At home, after the experience spent and before
+  any buy, the trip reads the rung the next cycle's check would choose (`JourneyFacts.NextRungGround`, `ladder: next rung: at home on the
+  trip: ...`). That is the autopilot's `AskRung` as a probe: it logs its gates, sets no hold and tells no trial. A move it finds is the
+  trip's, and is not read again. The trip holds one plan (`TripPlan`), given to every resupply it starts (`ResupplyOptions.Trip`), and
+  its ground is the one this read decides:
+  - **a move to another ground of the same home town**: the trip's one visit is made over that ground (`Context.WithDungeon`): its sale by
+    that ground's keep, its buys to its lines and its town stock's keeps, and the learn plan for its rung, in one walk
+    (`logistics: the rung read before the buys moves her to <key>: the trip's one visit is made over it, ...`). No visit is made over the
+    old ground, which she leaves;
+  - **a move to a ground of another home town**: the visit is the trip's own ground's, and that ground's start audit buys its lines;
+  - **no move**: the visit is the trip's own ground's, and the trip reads the rung again after the buys and the experience spent, on the
+    book the visit left. A move to a ground of the same home town found then (the visit's own spells opened its gate) is handled check, act,
+    check: before, that ground's counters, the session's own (`TripDesk.On`), and its buy list (`logistics: the next rung's ground is <key>:
+    check before: ...`); act, a second resupply over it, which buys its lines and plans its new scrolls; after, its counters, after the bot
+    (`check after the visit: the next rung's counters (<key>) say ...`, a WARNING when still due).
 
-  The trip then makes no way back to the old ground, and the next cycle's check at home makes the move. A failed second resupply never fails
-  the trip: the new run's start audit calls what is left, as before. The verdict carries `next_rung=`.
+  The check after the visit reads the counters of the ground the visit bought for (`the counters of <key>, the ground she goes to, say ...`),
+  the ones whose plan it made, so a learn its plan did not cover is a WARNING there (`m6-visit-left-a-trip-due`). The trip then makes no
+  way back to the old ground, and the next cycle's check at home makes the move. A failed second resupply never fails the trip: the new
+  run's start audit calls what is left, as before. The verdict carries `next_rung=`.
+
+  **Read again after the pass** (`m6-gate-scrolls-first`, `--autopilot-gate-scrolls-first`, on by default). A gate's buff line reads up only
+  once it is cast, and her pass at home runs in the bot's stop, after the first read. So when the first read was held by a gate
+  (`gate-held:<rung>`), the trip reads the rung again after the bot's stop and the buy-back (`JourneyFacts.NextRungGroundAfterPass`,
+  `GateScrollRule.ReadAgainAfterPass`), before the check after and any way back. A move it finds is handled as a move found after the buys:
+  the next ground's lines are bought, no way back is made, and the story says `Her new spells open <ground>: heading straight there from town
+  instead of going back.` A read held by the band or by vitae is not made again, since nothing at home changes it. The line is
+  `ladder: next rung: after the bot's stop and her pass at home: read again|not read again: ...`.
+- **The learn plan is made once a trip** (`m6-learn-plan-once`, `TripPlan.Ask`). A resupply started on its own plans as before. The plan
+  covers the plan's scrolls, the every-spell step's, the foci, the held scrolls and the town trip. Each visit asks it once, at its stock
+  plan, after its sale:
+  - **the trip's one plan**: the first visit, which is over the ground the trip decided (`learn: plan: the trip's one plan, for <key>`). Its
+    learn hold, when it buys no scroll, is that visit's;
+  - **none again**: a later visit while the decided ground is the one planned for, such as the bot's taper buy-back
+    (`learn: plan: none again: ...`). A scroll that only a later spend lets her read waits for the next trip;
+  - **again**: the rung moved after the plan, when the read after the buys or after her pass moved her. Its scrolls are new to the trip, so
+    that visit plans (`learn: plan: again: the rung moved to <key> after the trip's plan for <key>`), and holds its learn when it buys none. A
+    town trip from it to a town the trip went to already names the reason (`learn: town trip: a second trip to <town> on this trip: ...`). A
+    second trip with no named reason is a WARNING.
+- **The sale is made once a trip** (`m6-trip-sale-once`, `TripPlan.Sale`). The trip's first visit sells, by the keep of the ground it buys
+  for (`sale: the trip's one sale, by the keep of <key>`). A later visit of the same trip (a next rung's found after the buys, the bot's
+  buy-back) sells nothing and walks to no shop to sell (`sale: none again: ...`): what the first sale kept, such as a piece kept for the
+  wear pick's review, waits for the next trip. A resupply started on its own sells as before.
+- **The town stop's sale** (`m6-town-sale`, `m6-town-sale-in-town`; `--autopilot-town-sale=off|report|on`, on by default since Dora's
+  report and acting proof, options-report, options-report-own and options-on; docs/autopilot-rules.md, "She sells at every town
+  visit"). The known state at home asks it once a stay, before the buff bot and her pass: after a recall, an errand's return, a death,
+  a rung change home, or at the start. A logistics trip's own sale stands for the stay's; her pass, the bot and a bind keep the stay;
+  any other run starts a new one. A move-on's restart in town keeps the stay: the hand-over carries the ask
+  (`AutopilotHandOver.TownSaleAsked`, `town_sale=` in its line).
+  - **The question has one owner,** `TownSale.Read`: the items the session's verdict sells (`SaleVerdict.WillSell`, the trip trigger's own
+    question), given to the home town's buyers as the trip gives them (`ResupplyPlanner.LootBuyers`), each buyer with its straight distance
+    from where she stands. Nothing sells where she does not stand in the home town (`ResupplyPlanner.InHomeTown`, the trip's own test), or
+    when no vendor of the town buys an item.
+  - **The walk** (`m6-town-sale-in-town`): a vendor of the home town (`HuntingGround.Vendors`, the ones the trip's visit walks to) is part of
+    the stop at any distance, and its distance is logged. A vendor of another town never is.
+  - **On,** the Trip state runs the catalog's `town-sale` station: the trip's own sale (`ResupplyOptions.Stop`) with no count, no buys and no
+    coin changed before it. It shares the trip's keep-aside reads, gear phase, vendor order, step off the lifestone and slot-limited
+    rounds. With no buyer it walks nowhere (`town sale: <stop>: nothing for a vendor of <town>: no walk`). It never marks a trip pending; a
+    failed sale is not tried again that stay, and what it kept waits for the next stop or trip. The check after reads the load again
+    (`town sale: check after: sold= earned= vendors=; burden now <b> of <c>, <p>%`).
+  - **Report** writes one `town-sale-shadow:` line at each stop where she would sell: the stop, each vendor with its items, their burden and
+    its distance, and the load before and after. Nothing is sold.
+  - **The audit's load line** at home, with the option not off, names the stop's sale as its fix (or why there is none) and says that the
+    ground's burden line is the pickup limit while she hunts, not a limit on the sale. With the option off it is the full-pack rule's, as
+    before.
+  - **The burden line's other readers** keep it as the limit of what she carries out of a fight or calls a trip at: the trip trigger, the
+    hour's load, the fight's loot plan and its make-room rule, the errand's and the orders' carry checks, the ladder's, and the panel's pack
+    line. The Strength floor, the gear kit and the buys' room checks read it for their own questions.
+  - **Not covered:** a stop in another town (Dryreach's or Uziz's stock, a learn trip's towns, the buy trip, an errand's step in Lin): no
+    profile names what another town's vendors buy, `TODO(m6-town-sale-other-town)`. An errand's pass through home on its way is the quest
+    station's; the stop after the errand sells.
 - **Whatever the trip home owes is done before the way back** (`m6-trip-owes-home`, `m6-errand-before-out`). After the buys, the next rung
   and the bot, the trip asks `JourneyFacts.HomeErrandDue` (`AutopilotScenario.HomeJobAtTripEnd`). It names the first job that would start
   from home once the trip ends, in the order they run, each read by its owner's own pick as a probe that sets nothing:
@@ -5848,8 +6062,8 @@ Seven rules for the order of a town trip, its stock and one refused drop. ACE's 
   - the villa schedule's step of the new boundary (`VillaSchedule.Decide` with the boundary opened);
   - an errand an order's trip cut, which runs again from home (`ResumeCutErrand`);
   - a waiting order the known state takes only at home (`OrderStartsFromHome`);
-  - the ladder errand from home the next cycle's check would start (`LadderErrandAtTripEnd`: `LadderErrandAtCycle`'s own pick over the
-    errands not started this run, without the gates the trip's end clears). A set-aside errand is not picked;
+  - the ladder errand from home the next cycle's check would start (`LadderErrandNow` asked as the trip's end: the check's own guards
+    and pick, with this trip's end counted, so the gates that end clears are not read). A set-aside errand is not picked;
   - the level stop's hold's step (`FinishWorkNow` read as at the trip's end, without the trip and the work held until a trip ends).
 
   A job named there means no way back: she stays home, the trip's end and the known state at home start the job where she stands, and the
@@ -5859,11 +6073,14 @@ Seven rules for the order of a town trip, its stock and one refused drop. ACE's 
   job's owner held it, and a warning names it; she goes on from home as after any recall. A stop due names nothing. This rule decides only
   the order; each job's own checks are untouched.
 - **The way out asks the counters** (`m6-trip-before-way-out`). `BeginTravelOut` reads the trigger's own verdict (`CountersVerdict`: the check,
-  and again without the sale's triggers while the sale floor holds) once a stay at home, when a fight began since the last trip ended. A trip
+  and again without the sale's triggers while the sale floor holds) once a stay at home, when a fight began since the last trip ended, or when
+  the start-up audit held a stock line for the purse and no trip has ended since (`KitReading.HeldForCoin`): a sale at home may have made the
+  coin, and the audit runs once a run, so a move-on's restart would otherwise leave the line to the fight's trigger on arrival. A trip
   it calls, held by none of the trigger's holds (`TripHeldBy`: the trip loop, the minimum stint, the bot's hour; the lull only in a fight), is
   made from home: `autopilot way out: check before: the counters call a trip: ...`. A restockable stop line is restocked, as in the fight. The
   fight's trigger asks the same two methods, so the two never differ. After a trip, the way out asks nothing: that trip had its chance, and its
-  check after named what it left.
+  check after named what it left. The one exception is a gate's scroll the purse pays (section 194, `m6-gate-scrolls-first`): the way out
+  asks for it with no fight since the last trip, once a gate a level (`GateScrollRule.AtWayOut`).
 - **The check after reads after the bot** (`m6-trip-check-after-bot`). The visit's check after and the order's check after run after the
   bot's stop. That stop is part of what she leaves with.
 - **A component she burns stands at 75 minutes of her use** (`m6-burned-75-min`). The owner's rule of 2026-11-19 sizes consumables to about
@@ -5889,8 +6106,10 @@ Seven rules for the order of a town trip, its stock and one refused drop. ACE's 
 **Closed since.** The three items this section left open have their own rules. The session's first audit tops up what her carried use says will not last (section 191.3, `m6-session-top-up`). A component no stock line carries goes on the shopping list from the formulas (section 194, `m6-component-derived`; `TODO(m6-component-unstocked)` stays for a component with no count noted, or a character that keeps no list). A gate's scrolls come first (section 194, `m6-gate-learn-floor`).
 
 **Only a live run can confirm:**
-- that a move-on at a trip's end is read at home (`ladder: next rung: at the trip's end at home`), the second resupply buys the new ground's
+- that a move-on is read at home before the buys (`ladder: next rung: at home on the trip`), the second resupply buys the new ground's
   lines and scrolls, and the new run's start audit reads `every stock line at or over its stop and trip lines`;
+- that a trip whose rung moves makes one `learn: plan: the trip's one plan` and one town trip, with no `learn: town trip: a second trip`
+  line unless the rung moved after the plan;
 - that the next cycle's check at home then makes the move with no way back walked;
 - that a villa step after the trip starts from home with no way back, and the other session's villa checks agree with the order;
 - that a way out after a recall or a retreat makes the owed trip from home (`autopilot way out: check before: the counters call a trip`), and
@@ -5899,7 +6118,7 @@ Seven rules for the order of a town trip, its stock and one refused drop. ACE's 
 - that the Uziz stops fall to the burned scarabs' own pace, and that the burden over the line the burned components cost slows her less than
   the stops did;
 - that a level VII spell finds its Platinum Scarab under level 60;
-- that no drop is refused 0x0426 again, and the oil stays in the pack.
+- that no drop is refused 0x0426 again, and the oil stays in the pack;
 
 ## 150. Her own bolts: the hit wait, the attribution, the shot check and the cast wait (`m6-bolt-struck`, `m6-own-bolt-aim`, `m6-shot-no-setup`, `m6-cast-wait`)
 
@@ -5935,8 +6154,11 @@ Over four sprint runs such a test refused 191 of her projectiles, and 181 of the
 
 **The rule** (`CastTracker.RefuseProjectile`, `RefuseAimedAt`). A cast at a known target takes a Missile object within 5 m of her, with the spell's Setup, when two things hold from the projectile's own origin. Its flat heading points at the target within 60 degrees. And it points more nearly at the target than at her: ACE aims each spell projectile exactly at its own target, so a creature's bolt at her points at her. One live sample reads 19 degrees off the target and 46 off her. An untargeted cast keeps the heading test, since ACE launches it along her heading (1703-1707).
 
-Left as it is: her target, at point-blank and exactly on the line, may cast its own bolt at her during her cast. The two angles then tie, and the bolt is taken as hers. This is named in the TODO's detail, and its
-cost is one hit wait.
+**Her launch line, near her.** When the heading misses the target by more than 60 degrees and the target's last report stands within 5 m of her, the projectile is still hers if its heading lies within 60 degrees of the line from her through its origin. ACE turns the spawn's offset toward the target's server position and aims from the spawn at that same position (1784-1792, 1715-1726), so her bolt flies along that line, wherever the client last heard the target was. Near her the report can be seconds old: a monster stuck to her is moved by the server with no position sent (`Monster_Tick.cs` 118-119, `UpdatePosition(false)`). The Confirmed detail names the test that took it (`... ACE's launch line (its heading reads N degrees off the target's last report, which can be seconds old)`). A creature's bolt at her flies at her, 180 degrees off the line, and is refused (`... and 180 off the line from the player through its origin`). A far target's report is where ACE aims, so the line is not read for it.
+
+Live, Qwinnie's run 6, 2026-12-07 10:44:35 to 10:44:41 UTC: three of her Flame Bolt IIIs at a Male Tusker 0x80007B05 were made 0.55 m from her (flat) and refused as "61 degrees off the aim"; its last report, sent at 10:44:31.014, was 9.9 s old at the third, and each bolt read 4 degrees off her launch line. Her resist, her 50-point hit and her kill of it came 0.07 to 0.09 s after each create (35.545, 38.244 and 40.878). The ten drops of runs 5 to 7 whose last cast was "not taken for ours" had the target's report 0.4 to 1.6 m from her and 10 to 65 s old.
+
+Left as it is: her target, at point-blank and exactly on the line, may cast its own bolt at her during her cast. The two angles then tie, and the bolt is taken as hers. Near her, a missile another caster launches outward from beside her along her launch line is taken as hers too. Both are named in the TODO's detail, and each costs one hit wait.
 
 ### 150.3 The shot check for her bolts (`m6-shot-no-setup`)
 
@@ -6030,6 +6252,18 @@ The cases are in `FightScenarioTests`, `OwnBoltAimTests`, `SpellProjectileWeenie
 
 - **Check before.** The route under way is read from `JourneyFacts.RouteOut`, which the station sets at each plan out and clears at a plan home. None known is the loud `TODO(m6-race-lost-route-unknown)`, and nothing is remembered.
 - **Act.** The route is remembered as lost for the run, and as failed. The next rung change plans the ground's next admitted route first (`TravelRoutes.FirstAdmitted`'s `avoid`). For the Holding at 60 that is `by-refuge`.
+- **The place of the loss** (`RaceLostRoute.Judge`, `RoutePrice`). The survival layer passes where she stood. The route is kept, neither lost nor failed, when all of these hold:
+  - the place is known and the route has not failed on a hop this run;
+  - every other admitted route from home that has not lost a race passes within 40 m of the place (`HostileReach.DefaultMetres`, the race's own reach for its attackers);
+  - none of them is cheaper on every count.
+
+  A switch would then meet the same place by a dearer way, so the next way out takes the same route again (`JourneyFacts.RaceKeptOf` counts these). A second retreat in one buff cycle sets the ground aside by section 213.4's rule, not by the route. Both Barracks routes end at its entry, so a race lost there keeps `by-facility-hub`. A route that keeps clear of the place shows the race was lost on the lost route's own stretch, and the route is lost as before; so is a race whose place is not known (`TODO(m6-race-lost-place)`).
+- **The price** (`RoutePrice.Of`) is what the travel file knows:
+  - the metres: each step's `walk_m`, a walk join's own walk and the run's `metres`;
+  - the portals crossed;
+  - the danger cells: the encounter cells whose disc (`ClearMetres`) an outdoor leg of the path comes into. A table counts up to its highest creature level, the rule of a run's via points.
+
+  The path is the travel file's straight lines: each walk to a portal, a walk join, and the run with its via points below their level. An outdoor place is measured against the outdoor legs and the legs ending in a building of its landblock; an indoor place against the legs inside its landblock. The act line names the place's distance from each path and each price. The HUD's story says "Keeping the same way to ..." or "Taking another way to ... next time" (`AutopilotPlain.SameWayAfterFallBack`, `OtherWayAfterFallBack`).
 
 - **Check after.** The choice the next way out makes is read now, from home, at her level, with the entry's gate. Another route is named. With every admitted route lost this run, the ground's crossing is given up for one buff cycle (section 213.4) (`JourneyFacts.AbandonApproach`). The ladder's next way out then holds it by name (`approach-abandoned:`), and the rung stays where it was. Under the settings file's `gates = ignore` the crossing is given up all the same, as that option's one named exception (section 196.2). Lines: `race_lost_route: check before: ...`, `act: ...`, `check after: ...`.
 
@@ -6051,8 +6285,12 @@ The cases are in `FightScenarioTests`, `OwnBoltAimTests`, `SpellProjectileWeenie
   - *act:* a turn key, pressed and released (`MoveIntents.EndServerMove`): the press takes control back, which cancels the MoveTo with 0x36, and its MoveToState stops ACE's chain;
   - *check after:* the MoveTo reads ended within `HandOverEndSeconds` (1 s): `check after the stop: ... ended (<how>) N s after the key; her own steering begins`. So the seek never yields to it.
 - **A walk the key does not end fails the hop by name**, `<key>:walk-not-ended`, with no seek. So does a key the controller refuses, and a hop with no movement controller bound.
+- **The hop hands over only from its front's side** (`TravelLeg.UseTargetOf`, `TravelLeg.HandOverSide`, `NavUseTarget.NotFrom`). The game's walk runs straight at the portal, so a hop that walked to a front sends its Use only where she stands nearer that front point than the portal. The front is the last one the hop walked to, a recovery's included; a hop that starts within `HopNearMetres` (8 m) walks to none and hands over from anywhere, as before.
+  - *Why:* the hub's hall is entered from the north (section 104), and the Abode's front is on its portal's south-west side (`front=approach why=facing-past-portal`). In r7 at 08:25:24.385 the front walk handed over `27.2 m from the Use target 0x78A0207A, 29.1 m from the point`, at (80.2, -22.4) in 0x8A02011C, and at 08:25:30.817 the game's walk `stalled, 3.3 m from Facility Hub: Tusker Abode` (`cache/m6/sprint/run-fresh-m6r7/one-window.log`). Over r5, r6 and r7, the front walks handed over 297 times: the 186 from the front's side were all taken; of the 111 from past the front, 103 were taken, 6 stalled and 2 have no outcome in the log. All six stalls were from past the front, the Abode's every time.
+  - *The rule:* the check asks the side after the distance and before the line. A refusal is `HandOverRefusal`, and its line is written once a run: `not handing over to the game's walk from here: its caller sends no Use from this place name= target= distance_m= why=not-front-side: A m from the front point, B m from the portal at=`. The walk goes on to its front, and the seek hands over from there.
+  - *Tests:* `HopHandOverSideTests` holds the table of places and the r7 hop on the dats. From the hub's drop the leg's planner comes round from the north. With no side, the walk hands over 27.1 m from the portal at (80.0, -22.6), the r7 place. With the side, the refusal is named once and the walk hands over 4.0 m out, from the front's side. The walk bench's hops build the same target (`WalkBenchDatTests`).
 
-**Not yet confirmed live:** that no hop logs `no teleport after the Use` on a 0x003C; that the check before the Use fires with no stall line read across two landblocks; that the long walk from the Barracks drop plans its horizon each attempt; that a lost race sends the next attempt by the Refuge's route; that the hub-cave hop of a fresh climb walks the facing side once and is taken; that a stalled hub walk is ended by the key, or by the no-progress rule first, and her own steering's seek does not yield.
+**Not yet confirmed live:** that no hop logs `no teleport after the Use` on a 0x003C; that the check before the Use fires with no stall line read across two landblocks; that the long walk from the Barracks drop plans its horizon each attempt; that a lost race sends the next attempt by the Refuge's route; that the hub-cave hop of a fresh climb walks the facing side once and is taken; that a stalled hub walk is ended by the key, or by the no-progress rule first, and her own steering's seek does not yield; that no hop hands over from past its front (`why=not-front-side`), and the Abode hop's hand-over from its front side is taken.
 
 ## 152. A press before a retreat for mana, and the stance after a read (FightScenario.WayOut.cs, ManaWayOut.PressKeepsRecall, FightScenario.Stance.cs)
 
@@ -6360,9 +6598,9 @@ reads the bot's own main pack live and never types that number in.
   1. The experience the raises still cost (the mod's `xp`).
   2. The raises, in plan order.
   3. Its spells (`spell learn`, in chunks).
-  4. Its items (`item`, a stack at a time).
+  4. Its items (`item`, a stack at a time). The verb puts a new stack in the main pack while that has room, so its own material is asked only up to what its side packs can take once what already waits in the main pack is placed: with no free slot left, only what its stacks of that weenie there still take; with none of that either, it fails by name before it asks.
   5. The armour worn.
-  6. Its own materials, and everything else in the main pack that is not banked, moved into its side pack, because the main pack is the bank. A piece whose weenie already has a stack in the side pack with room is merged onto it (`BotKitStepKind.Merge`, as much as the stack's MaxStackSize takes), so a top-up takes no new slot: a full side pack refuses a new stack.
+  6. Everything in the main pack that is not banked, its own materials among them, moved into its side packs, because the main pack is the bank. A piece whose weenie already has a stack with room in any side pack is merged onto it (`BotKitStepKind.Merge`, as much as the stack's MaxStackSize takes), so a top-up takes no new slot. Otherwise it goes to a side pack with a free slot, its Pack first, never a full one: a full side pack refuses a new stack with no reason. With no room in any, it fails by name before it moves.
   7. Gives allowed (character option word 1, bit 0x40, as retail's option table names it).
 
   A stat missing from the description, or a skill the creation did not buy, fails by name. So does a step the read model still asks for after
@@ -6394,7 +6632,7 @@ The real bot's numbers are a player's at the cap, not the stand-in's: the stand-
 
 **Why Strength is raised.** A player carries 150 burden a point of Strength and is refused past three times that (ACE `GetEncumbranceCapacity` and `HasEnoughBurdenToAddToInventory`, Player_Inventory.cs 46-57): 4,500 at Strength 10. The Koujia set alone weighs 5,037 (world weenies 6003, 6004, 6005). So Strength is raised to its top (rank 190, Strength 200: 30,000 before he slows, 90,000 at most), and that capacity is the bank's room by weight.
 
-**The pack step.** The creation gives him things the plan does not name: the Foci of Enchantment and of Verdancy, 50 tapers, 10,000 pyreals, a Sack, a letter, a training wand, bread, tokens. The pack step moves everything in the main pack that is not banked into the side pack; the banked items are the bank notebook's (section 175). A focus stays: it needs a pack slot (RequiresBackpackSlot, ACE WorldObject.cs 459-460), so the read model lists it with the side packs, not in the bank's item slots.
+**The pack step.** The creation gives him things the plan does not name: the Foci of Enchantment and of Verdancy, 50 tapers, 10,000 pyreals, a Sack, a letter, a training wand, bread, tokens. The pack step moves everything in the main pack that is not banked into his side packs, the Sack among them; the banked items are the bank notebook's (section 175). A side pack's slots are its ItemsCapacity as the server describes it (24 for the Pack, weenie 136, and the Sack, weenie 166: a read-only SELECT). A focus stays: it needs a pack slot (RequiresBackpackSlot, ACE WorldObject.cs 459-460), so the read model lists it with the side packs, not in the bank's item slots.
 
 A whole kit logs `the kit is whole: ...` with its counts: 9 raises at their top ranks, 38 spells and 12 item lines with the wand, at level 196.
 
@@ -6415,9 +6653,15 @@ and does its acts as a player. It ends with success at `--quit-after`; without i
   distance, and Level is an assessed property (PropertyInt.cs 44-45). An appraisal without a level is told so, and nothing is cast.
 
 - **Its post** is `BotBrainScenario.PostFor`'s (section 174). Off its landblock or farther than 60 m, the mod's `place loc` puts it there (a granted kit, D143; at most five places a run). Nearer, it walks back on the journey's runner, which also follows ACE's own walk to a receiver.
-- **Gives received.** An item that arrives is matched to its give line by name (`BotEars.SameItem`, section 178; or the plural ACE writes for a stack), and the giver is found by name beside the bot. A Platinum Scarab is a credit and goes to the side pack. A stack of Prismatic Tapers is his supply (section 176). Anything else is a deposit (`BotBankClerk.Deposit`): banked in the main pack, or handed straight back with why (a pack, or no free slot: ACE puts an item in a side pack only when the main pack is full).
+- **Gives received.** An item that arrives is matched to its give line by name (`BotEars.SameItem`, section 178; or the plural ACE writes for a stack), and the giver is found by name beside the bot. A Platinum Scarab is a credit, and a stack of Prismatic Tapers is his supply (section 176): both are filed with his own materials (below). Anything else is a deposit (`BotBankClerk.Deposit`): banked in the main pack, or handed straight back with why (a pack, or no free slot: ACE puts an item in a side pack only when the main pack is full).
 
 - **The bank's gives** go one at a time, never during a cast: told, given, checked (the item left the pack), then the walk back.
+- **Filing his own materials** (`BotBrainScenario.FileStep`, `Filing`, `Filed`). His tapers, scarabs and pyreals belong in his side packs, never the main pack, the bank. While he is free, each one in the main pack that is not banked and not waiting for its give line or its appraisal is filed by the kit's pack rule (section 171, step 6; `BotKitSteps.PackStep`):
+  - it is merged onto a stack of its weenie with room in any side pack, even a full one, because a merge takes no slot: ACE checks only the burden and the stack's MaxStackSize (Player_Inventory.cs `HandleActionStackableMerge`, Container.cs `CanMergeToInventory` 483-493 @95ef426d);
+  - else it is moved into a side pack with a free slot, his Pack first;
+  - else it stays in the main pack, nothing is sent, and one warning names the packs.
+
+  A fee is filed only once its give line is read, so the credit is counted first. One step is in hand at a time, and the read model is checked after it: a move left the item in that side pack, and a merge grew the stack by the amount and took it from the source. A step that fails is read again and sent once more after 5 s (`FileRetrySeconds`); a second failure leaves that item in the main pack for the run, logged as an error.
 - **A round** casts each line on the teller in the magic mode, with its caster in hand. Before each cast it takes the dance's step by the
   stand-in's rule (`BuffBotSelf.Next`, moved to the shared code), over its live vitals, the spell table's base mana (Mana Conversion only saves)
   and its skills before buffs (so the chance it reads is the least the cast has). A fizzle (0x0402) is cast again, up to three times. ACE's other
@@ -6450,8 +6694,8 @@ bot the line gains `bot_kind=real banked= back=` before `ok=`.
 
 **The bank, after the round, at the real bot only** (ACE destroys an item given to an NPC, so the stand-in holds nothing). Nothing in it fails the stop, because the buffs are done.
 1. Her book is set to the bot's `held` list. The bot tells one line a piece, then the end line, so she waits in steps of `TellSeconds`: a step in which a piece line came earns another, up to one a booked piece plus two (`BankHeldWait`), and a step with no new line ends the wait with no bank this stop. A piece in her book that it does not list is dropped, loudly. A piece it lists that her book lacks (a restart) is asked back, to be judged anew.
-2. The bank's pieces are given (`BankBook.Deposits`), each one's number read from the bot's banked line, and a refusal logged by its line. Section 175 has what she banks.
-3. Then, one free main-pack slot each: the pieces her book lacks, the great pieces whose activation she now meets (`BankBook.AskBacks`: `SelfEquipJudge.ActivationUnmet` reads nothing short), and a caster while she holds fewer than two. Each is asked by `giveback <n>`, its gave-back line read, and her pack checked for the new item. Her wear pick decides what she wears.
+2. The bank's pieces are given (`BankBook.Deposits`), each one's number read from the bot's banked line, and a refusal logged by its line. Section 175 has what she banks. She offers no more than the bot's main pack holds (`BotBankRoom`): its room is read from the `held` list's end line and from every banked line, each of which names its free slots, and a refusal for a full pack (`BuffBotBankWire.FullWhy`) reads as no slot free. With no slot free she offers nothing; else at most the free slots, heaviest first. The first refusal for a full pack ends the offers for the stop, and the refused pieces wait for a read with a free slot. The deposits that wait are named in one line (`bank: the bot's main pack has <free> of <slots> slots free: <n> deposit(s) wait`), and the check after names the bot's free slots. A `held` answer of none names no room, so the room is forgotten and read anew at the next deposit.
+3. Then, one free main-pack slot each: the pieces her book lacks, the great pieces whose activation she now meets (`BankBook.AskBacks`: `SelfEquipJudge.ActivationUnmet` reads nothing short), and a caster while she holds fewer than two. Each is asked by `giveback <n>`, its gave-back line read, and her pack checked for the new item. Her wear pick, run at the end of the bank, decides what she wears.
 4. Then the tapers he asks for (section 176).
 
 **Her book** (`BankBook.Shared`, one for the session, as `PackMemory.Shared` is) keeps each piece's number, name and appraisal tables (ints, data
@@ -6486,6 +6730,8 @@ decides:
 - **Armour:** while she wears a robe, a cantrip armour piece she keeps and does not wear (a kept Major or better cantrip, section 65; none that needs a defence skill), saved for a full set (section 65, "The cantrip set"). It comes back only when a set the wardrobe wants names it: `BankBook.AskBacks` adds every piece of a `fetch` plan the bot holds, and the stop puts the set on once those pieces are back and none waits in the villa. A piece of a wanted set is never banked, of any kind. The bank lists her holdings: `held` gives each piece's number and name, and her book keeps each piece's appraisal as she read it before the give, so the set search weighs a banked piece as one in her pack. The stop's banked and given-back armour make lines of the HUD's story (`ArmourStoreEvent`).
 - **Filler** (the owner, 2026-11-30): while she wears a robe, a filler the sale keeps (section 65, "The sale saves the set's pieces"; `ArmourStore.FillerKeeps`, the same `FillersFrom` keep over her packs, the bank and the villa, ranked by `SaleContext.FillerScorer`). The bank takes no more than that keep: one filler for each ClothingPriority shape over a part her great cantrip armour leaves open. No free-slot reserve is kept on his side: she may use all of his slots, and a full main pack refuses a give by name (`BotBank`, `FullWhy`), the piece staying with her. `BankBook.AskBacks` asks back a banked filler the keep no longer holds (a better one of its shape, a great piece now over its part, fewer great lines, or out of the robe), and the next sale takes it as plain loot; a `fetch` plan's filler comes back as the set's other pieces do. The keep is read anew for each judgement, since a filler given takes her book's guid. A banked filler joins the set search as a filler (`ArmourStore.View` with `fillers: true`, `ArmourPlace.Koji`).
 
+**With `--gear-keep` on** (report by default; it needs `--outfit-search`), a wearable is banked only when the gear keep holds it, as `BankedKind.Kept`, the best rank first, and the Great, Spare, Armour and Filler kinds above are not asked for it. Casters keep their own rule. The room plan at the stop lets the lowest-ranked banked piece go for a better deposit, and sends a deposit ranked under everything banked to the villa or the sale ([rating.md](rating.md) section 14, "The bank").
+
 **The rules beside it.**
 - **Activation, not item mana.** A piece is banked and asked back by its activation requirements, empty or not. A piece that comes back empty is her mana rule's, which fills it from a stone.
 - **The kit reads the notebook.** The headless host hands the kit the notebook's items (`Program.BankedItems`), so a `bot-create` after deposits leaves them in the main pack.
@@ -6493,7 +6739,7 @@ decides:
 - **The real bot makes no taper trip** (section 176). A trade written in the brain breaks the one-owner ratchet: every vendor send goes through the quartermaster's vendor counter (`EngineRatchetTests` `VendorSends`, ceiling 0 for a new file), and the counter has a buy but no open or sale. `TODO(m6-real-bot-trip-counter)` names that trade in the brain. What is built of it:
   - the count rule, `BotBrainScenario.TapersToBuy`: tapers up to 1,000 held, no more than her stock, and the most the purse pays at her price, found by halving over `VendorStock.PriceToBuy`, because her price rounds each created stack;
   - Cindrue's facts in `BuffBotWire` (`CindrueGuid`, `ShopCell`);
-  - its own materials found in the main pack go to its side pack, one checked move at a time.
+  - its own materials found in the main pack are filed into its side packs (section 172).
 
 ## 176. The real bot asks for tapers, and she hands him some (BuffBotWire.TapersWanted, BuffBotRule.TapersToSpare, LogisticsStation.BuyBack)
 
@@ -6507,7 +6753,7 @@ Under 100 tapers the real bot asks for tapers, and she hands him some. He walks 
   Prismatic Tapers: {held} left. Hand me {want} when you can.", where the count asked brings him back to `RestockTo` (1,000).
 - The stand-in's desk keeps its trip.
 - A taper give is his supply, never a deposit. He tells the giver `BuffBotWire.TapersThanks`: "Thank you for {given} Prismatic Tapers: I hold
-  {held}.", and the stack goes to his side pack with his other materials.
+  {held}.", and the stack is filed with his other materials (section 172).
 
 **Her side** (`BuffBotStation`, after the bank, at the real bot only). Her stop reads his ask since the round's word and hands him what she can
 spare, from her largest stack, once a stop, then reads his thanks (`tapers_given=` in the stop's line). What she can spare
@@ -7027,6 +7273,19 @@ The world walk's rooms (77 landblocks, 60,788 legs) are 60,671 clean under the d
 
   - The trip decides the same way on its own whole purse (`ResupplyRun.GateLevels`, logged with both totals), buys the gates' scrolls first and from the whole purse (`ResupplyBuy.WholePurse`), and the plan's level is due again once the gate's is in the book.
   - The wait note names the gate when its scrolls wait for coin. Lines no gate names keep the every-spell rule: bought on the trips that happen, with no trip of their own.
+- **A gate's scrolls at the first town stop** (`m6-gate-scrolls-first`, `GateScrollRule`; the option `--autopilot-gate-scrolls-first`, on by
+  default; [autopilot-rules.md](autopilot-rules.md)). A trip is a gate's when its verdict is the gate's learn, or another trip with the gate's
+  learn due behind it (`GateScrollRule.GateOf`, the counters' `LearnDue`). The counters name a gate's scroll due only when the whole purse pays
+  it (above), so the rule reads "due" as "payable now".
+  - Neither the minimum stint nor the buff bot's hour holds a gate's trip (`TripHeldBy`, `GateScrollRule.Unholds`): `autopilot fight: the trip
+    goes before its holds: ... (m6-gate-scrolls-first)`, and the story says `Heading to town for the spells <ground> needs: ...`. The trip
+    loop's hold and the fight's lull still hold it.
+  - At home, the way out asks for it even with no fight since the last trip, once a gate a level (section 149, `GateScrollRule.AtWayOut`);
+    the story says `Shopping before heading out: ...`.
+  - After the buys, the trip reads the rung again once her pass has cast the gate's lines (section 149, "Read again after the pass").
+  - A trip to another scrivener town already goes only when the purse pays a scroll there and the pack has room (the check before of
+    `ResupplyStation.TownLearnTrip`, `TownTripPurse.Judge`): no trip is made with nothing to buy.
+  - Off, a gate's trip waits as any scroll does and the rung is read once at the trip's end.
 - **A spare outlasts a burn** (`m6-spare-burn`). A spell component's stock line whose keep stands at or under its own trip or stop line (`LogisticsCounters.IsSpare`) stands in the counters at its line plus the larger of one burn and 75 minutes of her measured use (`SpareKeep`).
   - One burn takes one of a slot's component (ACE `Player.TryBurnComponents`, Player_Magic.cs 1181-1213 @95ef426d: `TryConsumeFromInventoryWithNetworking(item, 1)`), so one burn leaves the spare at its line: no stop, no trip of its own.
   - The visit's measure (`PackRoomMemory.Measure`) sizes it again (`SizeSpares`, logged `stock: spare ... (m6-spare-burn)`), raised only, never lowered in a session.
@@ -7048,7 +7307,8 @@ The world walk's rooms (77 landblocks, 60,788 legs) are 60,671 clean under the d
   - **No trip of its own.** The counters' keeps and trip lines stay the profile's, so the session's first audit (`SupplyTopUp`) and the trip triggers never read the 50. The rule is read only where she shops.
   - **The home walk.** `ResupplyPlanner.BuyList` takes the stock: a covered line under 50 is a row, and its top-up is the pass after every line's own keep, inside the trip share, before the casting components' pass from the whole purse. A share that pays part of it buys that part. `ResupplyRun.ScarabTopUpLines` logs each covered line: `resupply: <scarab> (<wcid>) held <n>, the stock keep 50 (scarab-stock: ...): buys <k> of the <m>: a partial buy, ...`.
   - **The pack budget.** `PackBudgetRead.Lines` weighs a covered line at its stock keep and sets `PackLine.Least` to it, so no verdict cuts it under that keep (`PackBudgetRule.LowOf`). The budget is planned a second time without the hold, and each cut it kept is logged: `pack budget: <scarab> (<wcid>, Stock) stays at <keep>, not cut to <cut> (held <n>): scarab-stock: ...` (`PackBudget.HoldLines`). The live log of 2026-11-25 02:34:48 UTC (`cache/m6/sprint/run-fresh/one-window.log`) cut the Silver Scarab 20 to 10, the Copper 20 to 15, the Gold 100 to 79 and the Pyreal 100 to 41.
-  - **The way out.** `TownStock.Plan` takes the stock (read from her book in its live overload): a covered line keeps at least 50, and `TownStockInput.TopUp` makes it due whenever it is under its keep, token `top-up` over its trip line, so every way out that passes Sammam of Uziz tops the Gold and the Pyreal Scarab up to 100. A budget or a load that takes part of it buys that part (`a partial buy` in the verdict's words); one that takes none holds the line back (`reason=purse`, said once a run) and the way out goes on. `RungChangeStation` applies no budget cut to a covered line.
+  - **The way out.** `TownStock.Plan` takes the stock (read from her book in its live overload): a covered line keeps at least 50 (the Gold and the Pyreal Scarab at Sammam of Uziz keep 100, trip line 40: the profiles' `town_stock`, e.g. `tusker-abode.json`). The stop is a detour into another town (two portals and the walks between), so with the light rule on (`--autopilot-light-town-stock`, default on; docs/autopilot-rules.md, "A town stop away from home is made for a line that is low") a covered line calls it only under its trip line (`TownStockInput.Detour`); over its trip line and under its keep it is not due, token `light`, logged on every way out that passes the door: `town_stock: no stop at Archmage Sammam al-Ashiz in Uziz for Gold Scarab (reason=light): 94 Gold Scarab held, over its trip line 40 and under its keep 100: a stop in Uziz is made only for a line under its trip line, ...`. Once a line under its trip line calls the stop, every line of that vendor under its keep rides it and is topped up (`riding`), and the HUD's story says why (`AutopilotPlain.TownStockStop`: "Stopping in Uziz on the way out: down to 35 Gold Scarabs, and she restocks under 40. Topping up Pyreal Scarabs while she is there."). Off, `TownStockInput.TopUp` makes a covered line due whenever it is under its keep, token `top-up`. A budget or a load that takes part of a covered line buys that part (`a partial buy` in the verdict's words); one that takes none holds the line back (`reason=purse`, said once a run) and the way out goes on. `RungChangeStation` applies no budget cut to a covered line.
+    - Why: Qwinnie's sprint of 2026-12-06 (`cache/m6/sprint/run-fresh-m6r5/one-window.log`, "town_stock: check before" and "town=Uziz") stopped in Uziz on five hourly breaks before level 40 only to top Gold Scarabs up from 99, 97, 94, 90 and 94 (lines 95225, 128900, 157759, 186287 and 213967), 52.7 to 60.9 s a stop (`ms=` of the stop's line), and on six more later for scarabs over their trip lines. The light rule makes none of these eleven and keeps the two a line under its trip line called (the Pyreal Scarab at 0, line 110076; the Platinum Scarab at 0 under its trip line 4, line 243070) (`TownStockLightTests`).
 - **A lapse is got, never a drop** (`m6-gate-get`).
 
   - At the run's first check, a gate at or under the gate guarding the ground the run was built on, shut only by lapses of lines she has learned (`RungGateRule.LapseOnly`), is read and reported but holds nothing (`RungChoice.LapseUnheld`, logged once). Mid-run, the gate lapse's guard does the same.
@@ -7106,18 +7366,34 @@ Every due ladder errand is asked in its time: at the run's first check, in a cha
 - **The first check asks** (`m6-errand-first-check`). The ladder errands' input (`LadderInput`) needs no rung: `AutopilotQuestRule.LadderCalls` never reads the ground. A named start quest goes first, and the errands are asked after it.
 - **The chain** (`m6-errand-chain`). An errand that ends (well, failed or cut, but not by a death) opens the chain. The next check, in the same cycle, asks the next due errand at once, past the cycle's one ask and the trip's one errand. Its lines read `the ladder errand <key> has ended: the next due errand is asked at once`, then `no other ladder errand is due ... after <key>` when none is.
 
-- **The pick skips what started.** The cycle's check takes the next due errand when the first due one was started this run already. That one is named, and the next way home calls it again by its own rules.
-
-- **A level-up asks** (`m6-errand-at-level`, `LadderErrandDueAtLevel`). At a level-up in the fight, an errand that runs at the new level and was not started this run ends the fight in the next lull, by the stop `errand-due`. The cycle's check then takes it, as the move-on does. One ask a level; the wait for a lull is logged once.
+- **One answer to "is one due now?"** (`LadderErrandNow`, `AutopilotScenario.ErrandSlot.cs`). The cycle's check, the level-up in the fight and
+  the trip's end at home read the same guards in one place (`LadderErrandGate`): the level up job's own loop, the cycle's one ask, the quests
+  on, no errand running, the way's one errand free (section 83), a rung for the level-up, no named start quest unasked, and no trip owed or
+  sale waiting. The cycle's check logs each refusal once a cycle by its guard: `autopilot quest: the cycle's check at level <n> asks no ladder
+  errand in cycle <c>: <why> (m6-errand-at-cycle)`.
+- **The pick skips what waits** (`ErrandAgain`, `AutopilotQuestRule.cs`). One state an errand says when it is callable again. An errand
+  started, or ended undone and still callable (a walk within its tries, a lost roll, a hunt that gained, a cut), waits for the next end of a
+  logistics trip or a death, the end that frees the way's one errand. A hunt held at its fight's bound is held for the rest of the cycle as
+  well (section 213's `held-this-cycle`). Every pick of a ladder errand (the cycle's check, the level-up, the trip's end, the way home) skips
+  one that waits, by name, and takes the next due one: `autopilot quest: key=<key>: not called now: <why>: callable again once a logistics
+  trip or a death has ended: <asker> takes the next due errand (m6-errand-chain)`. Every line that promises a call again quotes the same
+  state. A completion and a set-aside's take-back clear it; a new run starts with none, as the hand-over does not carry it.
+- **A level-up asks** (`m6-errand-at-level`, `LadderErrandDueAtLevel`). At a level-up in the fight, the fight ends in the next lull by the stop
+  `errand-due` only when `LadderErrandNow` says the cycle's check would start an errand; at the lull it is asked again. A due errand the
+  guards refuse is logged and the fight goes on: `ladder: errand: check before: level <n> reached in the fight: the ladder errand <key> is due
+  (<band>), but the cycle's check would ask none now: <why>: the fight goes on (m6-errand-at-level)`. One ask a level; the wait for a lull is
+  logged once.
 - **One level early before the walk out** (`m6-errand-next-level`, `AutopilotQuestRule.EarlyTag`; the owner, 2026-11-25). At home, before
-  she walks out (the cycle's check at home, and the trip's end's probe, `LadderErrandAtTripEnd`), an errand whose band opens at her next level
+  she walks out (the cycle's check at home, and the trip's end's ask), an errand whose band opens at her next level
   runs now when the quest's own level range (`level` in its file) admits her. Its decision line says `is one under the ladder band ..., and
   the quest's own range ... admits her`; the check before names her level, the band and the range; the HUD says `Doing <quest> before heading
   out to <ground>: it opens at level <n>, her next, ...`. One under the band with a range that does not admit her, or none, the refusal
   says so. Away from home, and two or more levels under, the band holds as before.
 - **The band's last level goes first** (`m6-errand-band-closing`). At a way home, an errand at the last level of its band (`before_level`, the quest file's) goes before a held trophy and a kill task's talk. Both stay due, and a reward taken first could carry her past the band.
 
-Never a loop: the cycle's check starts each errand once (`_errandAtCycleCalled`), and once more each time a set-aside of it has passed (section 213.4).
+Never a loop: every pick skips an errand that waits for a way's end (`ErrandAgain`), so no pick starts an errand twice between two ends of
+a logistics trip or a death (a cut errand's run from home, section 83, is its own once-a-trip exception), and a set-aside stops one that
+keeps failing (section 213.4).
 
 ### 195.2 The Redoubt is mostly walking
 
@@ -7220,7 +7496,11 @@ second; with her own heals she dies in 0.1 % of fights with 5 at once, 9.8 % wit
 
 - **Check before.** The creatures that will catch her anyway: alive, drawn within 40 m (`FightBackReachMetres`), chasing her (a MoveToObject
   naming her guid) and keeping pace with her run (`RunPast.KeepsPace`; a pace not known is not counted, and its own run past rule stands). Ones the
-  run past already fights, and ones a fight-back left, are not counted again. Then the vitals guard's own race now, and its read of each: the
+  run past already fights, and ones a fight-back left, are not counted again. Nor is one whose bolt her mana does not pay now
+  (`Skirmish.BoltPaid`, the fight-back's own test before a cast on `Skirmish.BoltFor`'s pick): she never stands for a fight she cannot cast, and
+  never waits for mana (docs/autopilot-rules.md, "Staying alive"). The walk goes on and the run past's own rule stands for it; one line,
+  `run past: as-they-come: check before: no mana for a bolt: '<name>' 0x<guid> at <m> m: mana <n> is under <bolt>'s <cost> (...): she does not
+  stand for it; the walk goes on ...`, each time that set changes. Then the vitals guard's own race now, and its read of each: the
   derived incoming its race prices an attacker at, its largest hit, its known health (the one picture) and her seconds to kill it (measured, else
   derived). One line, `run past: as-they-come: check before: ...`, with each creature's pace against hers and its numbers.
 - **Act** (`AsTheyCome.Decide`). The live race lost: she stands for none, runs on as before, and the survival layer's leave answers the race.
@@ -7233,6 +7513,26 @@ second; with her own heals she dies in 0.1 % of fights with 5 at once, 9.8 % wit
   where she stands, these creatures included, and the same fight-back goes on while any is to be fought. The walk is planned again only when none
   is. A line says when none is chasing her any more.
 - Not on the walk back of a retreat; the run-only road never asks the run past.
+
+**A creature of a group** (`--walk-group=off|report|on`, off by default until Dora's run proves it). A creature chasing her calls its
+kin, and ACE wakes them with the same target (`WakeUp` calls `AlertFriendly`, Monster_Awareness.cs:29-40 and 441-495 @95ef426d). The race
+above counts only the ones chasing her, so it can stand her for one of a group the wake rule (section 200.6) judged more than she takes at
+once. Under report or on, each creature counted and not yet heard on her is given the wake rule's verdict on its group
+(`WakeReachWalk.ChaserGroup`). That is the whole group the rule judged last on this leg that holds it, while each member lives. Else it is the
+group composed round it now (`WakeReach.Called`: it and its kin within their own hearing of it, none heard on her), judged with all of it on
+her at once (`PullOnPurpose.Decide`). A creature whose call brings no one keeps the race above.
+
+- **Off:** as before.
+- **Report:** the same decision. The verdict is judged apart from the wake rule's own: its held verdicts are read, never written, and the
+  new judgement is not logged. One line, `walk-group-shadow: ...`, each time the decision stands her for a creature whose group reads too
+  many: the group, its call, the race's words and what on would do.
+- **On:** such a creature is never stood for alone. It leaves the count, the run past's verdict for it says so, and the walk takes the wake
+  rule's answer to the group (`WakeReachWalk.ChaserTooMany`, section 200.6). One line, `run past: as-they-come: group: ...`. In a
+  fight-back's judgement the walk is not running, so nothing is stopped and the fight goes on with the rest.
+- A creature heard on her is on the live race by name and is not given the group verdict.
+
+The rig is r5's: `RungChangeTests.A_creature_chasing_her_of_a_group_too_many_at_once_is_never_fought_alone_as_it_comes`, one wasp chasing
+her from a group of seven, with the second member flipping the race.
 
 **What the race gives at run 10's numbers** (`AsTheyComeTests`; the live log's: her 245 health, the heal she can sustain 9.4/s at 09:02:21.547 and
 15.2/s at 09:14:23.887, the next heal 3.8 s and a largest hit of 11, a Reaper's derived 2.96/s on her from `derived 14.8/s on her ... (5 x ...)` at
@@ -7347,6 +7647,71 @@ ranged kind in melee, melee faster and slower, a pace not known); the reader's o
 as a body on the next plan, a wall in its room.
 
 **Not yet seen live.**
+
+### 196.6 She runs into a portal under 50 m (`PortalRun`, `--walk-portal-run`)
+
+**The rule** (the owner's ruling of 2026-12-07; docs/autopilot-rules.md, "Moving"). On a walk that ends at a portal she uses
+next, when the way left to the walk's goal on the walk's own planned route is under 50 m (`PortalRun.LimitMetres`), she runs
+on into the portal instead of stopping to fight what chases or attacks her. ACE lets her use a portal while she is attacked:
+`Portal.CheckUseRequirements` (`Portal.cs` 122-161 @95ef426d) refuses only during a teleport, too soon after one, or under the
+player-killer timer. No creature follows her through it. The option is on by default since Dora's report and acting proof,
+options-report, options-report-own and options-on.
+
+**Why.** Sprint m6r6 (`cache/m6/sprint/run-fresh-m6r6/one-window.log`, 2026-12-07 UTC) stopped twice at an entry's front 17 m
+off by straight line, both in the walk's first frame (`walk_s=0.0`), before the walk was planned: at 18:17:04.804 for a White
+Phyntos Wasp chasing her 7.7 m away, and at 20:03:57.101, at the Tusker Barracks, for an Armored Tusker chasing her 24.2 m away.
+Each time the as-they-come rule (196.1) stood her to fight.
+
+**The read.** `PortalRun` (`Session/Scenarios/Journey/PortalRun.cs`) is the one read; no asker measures the distance itself.
+
+- A walk that ends at a portal she uses next names it (`Begin`, a `PortalGoal`). Every other walk names none, and the read
+  answers `Stands`.
+- The metres left are read on the route the walk's runner publishes (`WalkAwareness.Route`): the route's length past her
+  nearest point on it, plus her distance off it. A route counts only when it ends within 5 m of the goal
+  (`RouteEndMetres`), as a step for a line plans to its own point. The route is kept through the walk's fight-backs and
+  into the next walk to the same portal, so the stand at a door reads the run's route.
+- Before the walk's first plan, while the straight line is under the limit, a stop waits for the plan, at most 2 s
+  (`PlanWaitSeconds`). In the same run each of the 11 walks to an entry's front that nothing stopped planned within 0.09 s of
+  its request. With no plan after 2 s, or the straight line at or over the limit, the stop stands.
+- The answer is `Runs`, `Waits` or `Stands`, with the metres and its words for the log.
+
+**The askers.** Every place of a travel leg that decides to stop and fight, or to fight on, asks the read through one door
+(`TravelLeg.RunsIntoPortal`, `TravelLegPortalRun.cs`). Under on, a stop is not made while the read is `Runs` or `Waits`:
+
+- the run past's judgement of the attackers on her (`JudgeRunPast`, each frame of the walk through `AttackerStopsWalk`);
+- the as-they-come stand, and the walk group's answer to a chaser of a group too many (`Wake.ChaserTooMany`, 196.1);
+- the fight-back's judgement again when the set it stood for is spent (`RunPastAgain`, the same `JudgeRunPast`);
+- the fight at a door (`DoorStops`: the run to an entry's front, and a hop's seek of its portal);
+- the wake rule's pull from its spot (`WakeReachWalk.PullAtSpot`, through `IWakeReachHost.RunsIntoPortal`; section 200);
+- the recharge at a dungeon's entry: attacked there, she enters at once, short of the bar.
+
+A fight-back under way asks before each cast (`ISkirmishHost.EndsTheFight`). When the read turns `Runs`, the fight-back ends by
+name and the walk is planned again from where she stands. A walk not planned yet ends none.
+
+**The legs it covers:** a portal hop's walk to the portal's front and its seek of the portal (`PortalHopLeg`); the rung change's
+run to a dungeon's entry front and the stand at its door (`RungChangeStation`); a quest step's walk to a use that moves her (a
+use step with a place: `QuestStepLeg.ApproachToUse`, its attacker stop and the wake rule's pull).
+
+**The legs it does not cover:** a run's via points; the walk home to the lifestone; a hop's walk in, walk out and join; the
+den's tie walk and its run-only road; the retreat's walk back; the den travel, bind and recall-home stations; the top-up
+before a hop, whose route is not known yet; the death's trip (`DeathHandler`, left alone); the dance before running on, which
+is no fight; the wake rule's reroute and leave, which choose a path; the quest's hunt, its trap plates, its kill fights and its
+fight-back.
+
+**What stands.** The safety lines, the vitals guard's race, the survival layer's leave and the retreat never ask the read: the
+rule removes only the decision to stop and fight. The use itself waits on no lull: from a hop's Use on, the hop is committed and
+the survival layer stands down; the stalls before it were the fights at the door and the entry's recharge, which ask the read.
+
+**Lines.** Report: one `walk-portal-run-shadow:` line each time on would decide otherwise, and nothing changes. On: one
+`walk-portal-run:` line when she runs on (the portal, the metres, the stop it replaces) and one when a fight-back ends for it.
+Once a walk the HUD says `AutopilotPlain.RunsIntoPortal`, for example "Running into the Tusker Barracks portal: an Armored
+Tusker after her, 17 m to go.", with the portal, the nearest creature, the count and the metres read then. A portal hop tells
+the HUD no moves of its own, so its sentence is not shown.
+
+**Scripted proof.** `PortalRunTests`: the read over the route's metres around the limit, the route against the straight line,
+her distance off it, the goal kinds, the wait for the plan, the route kept for the same portal, the three modes and the HUD
+sentence. `RungChangeTests.PortalRun.cs` replays the Barracks stop of 20:03:57: off stands as today; report writes one shadow
+line and changes nothing else; on runs on with no fight-back and uses the entry. A fight-back under way ends by name under on.
 
 ## 197. The retail oracle: the client's own collision code, called offline (`tools/retail-oracle`, `docs/retail-oracle.md`)
 
@@ -7632,14 +7997,36 @@ chosen by reach alone.
     again at the next read.
 - **Too many,** in this order:
   1. **Another way.** The group's discs cost the walker `WalkAwareness.AvoidWeight` (10) times more (`NavCreature.Weight`, read by
-     `NavCreatures` and `PathPlanner`), and the walk is planned again with no fight, at most `MaxReroutes` (2) times a leg. On a quest walk
-     the reroute is not counted toward `MaxWalkFightBacks`.
+     `NavCreatures` and `PathPlanner`), and the walk is planned again with no fight. Each group is walked round once a leg, known by its
+     members: a group met again with a member more or less (a fifth called in, one left behind as she passes) is the same group. A leg makes
+     at most `MaxLegReroutes` (6) reroutes over all its groups, a bound on its plans only, so a group met after others still gets its own
+     (`RungChangeTests.A_group_met_after_another_groups_reroutes_still_gets_its_own_reroute`). On a quest walk the reroute is not counted
+     toward `MaxWalkFightBacks`.
   2. **A piece**, when the walker's route still meets the group (`Split`). Of the openers other than the waker's, the ones whose member a
      bolt wakes, whose spot is clear and in reach, that wake fewer than the whole group and were not pulled yet. Of those, the largest piece
      the race reads won; between two of one size, the one opened on from farther. When that piece is dead, what is left is a new group,
      judged again.
   3. **With no piece,** the run past stands, said once.
+
+**The wall** (`--walk-losing-group=wall`, off by default: `cost`). The reroute also makes each member's wake disc, widened by
+`WalkAwareness.WallMarginMetres` (0.5 m, one sample of the wake plan's read), a wall to the lattice planner (`WalkAwareness.Wall`,
+`NavCreature.Wall`; `PathPlanner` adds it to the plan's scars, so no step enters it and a start inside one may only leave it). The planner
+goes round it or finds no plan. She never runs past such a group:
+
+- **No plan** (the walk fails `travel:run:blocked: no path: ...`), or **the route still meets the group and no piece is won** (the
+  walk stops with `aggro: no way round: ...`): the travel leg sets its retreat due with why `no-way-round` (`RetreatDue`) and leaves
+  by it (`Retreat`: Lifestone Recall when the book holds it and the mana pays, else the walk back to the leg's start), so the leg fails
+  `retreat:<leg>:recall` or `retreat:<leg>:walked-back`. A quest walk ends by name instead (`walk: no-way-round`).
+- The walls stand until the leg's end (`ClearHarder`), its retreat's walk back included. The room graph does not read them; the rule is
+  outdoors only.
+- Each reroute and each leave is told on the HUD (`AutopilotPlain.GoesRoundGroup`, `NoWayRoundGroup`), through the host's `Say`.
 - **Losing, unread, or no clear spot:** the run past stands, said once.
+
+**A group one of which chases her** (`--walk-group=on`; section 196.1). `ChaserTooMany` answers it as a group too many ahead, in the same
+order, with no piece: the chaser's call has woken the rest. The reroute is the group's one reroute of the leg; then the wall's leave, else
+the run past, said once. Its judgement line reads `aggro: the group of a creature chasing her: ...` and is not counted in the leg's
+`groups=`. The reroute's and the leave's words name the chaser, and the HUD says `AutopilotPlain.ChasedByGroup`. A fight-back's own
+judgement takes no reroute or leave.
 
 A judgement of pull or too many stands for the leg; one lost or unread is read again each second. A group or a piece is pulled once a leg.
 
@@ -7662,22 +8049,30 @@ A creature first seen awake is not counted.
 ### 200.7 The option and the lines
 
 `--travel-aggro=pull|report|off` (`SessionOptions`, `OptionCatalog.Autopilot`), set on the session's `WalkAwareness` at bootstrap. The
-default is pull. Report logs what it would do and decides nothing.
+default is pull. Report logs what it would do and decides nothing. `--walk-losing-group=cost|wall` (default cost) is set the same way
+(`WalkAwareness.LosingGroup`; the wall, section 200.6), and so are `--walk-group=off|report|on` (default off; `WalkAwareness.WalkGroup`;
+section 196.1) and `--walk-portal-run=off|report|on` (default on; `WalkAwareness.WalkPortalRun`; section 196.6).
 
 Every line starts `aggro:`:
 
 - `bypass:` once a leg for each creature passed within twice its disc: its disc and its parts, the closest pass, the clearance.
 - `idle:` a creature whose Tolerance keeps it asleep.
 - `group:` the waker, where it wakes, who it calls, the judgement with the race's words, the spot, and each member's numbers.
+- `the group of a creature chasing her:` the same for a group composed round a creature chasing her, under `--walk-group=on`.
 - `piece of the group of ...:` one line for each opener, with what its call wakes and the judgement.
 - `pull:` the spot (how far along, how short of the disc, the distance to the target, the kept reach) and the bolt.
 - `split:` the piece chosen instead of the whole group, and the count it wakes.
-- `reroute:` the walk planned again, with the weight.
+- `reroute:` the walk planned again, with the weight or the wall, and the leg's count (`reroute n of at most 6 on this leg, one a group`).
+- `no way round:` under `--walk-losing-group=wall`, the group she leaves by the leg's retreat, and why.
 - `pull ended:` dead or gone of the count, her kills, the casts, the seconds, what still sleeps, her health and mana.
 - `woke:` and `woke outside the plan:` the witness.
 - `report:` under `--travel-aggro=report`.
+- Under `--walk-group`, two lines of the as-they-come rule: `run past: as-they-come: group:` (on) and `walk-group-shadow:` (report),
+  section 196.1.
+- Under `--walk-portal-run`, a pull not made because the walk's portal is under 50 m away: `walk-portal-run:` (on) and
+  `walk-portal-run-shadow:` (report), section 196.6.
 - The leg's end: `bypassed=`, `groups=`, `pulls=`, `splits=`, `pull_kills=`, `reroutes=`, `ran_past=`, `woke_inside=`, `woke_called=`,
-  `woke_pulled=`, `woke_outside=`.
+  `woke_pulled=`, `woke_outside=`, `walls=`, `left=`.
 
 ### 200.8 Open
 
@@ -7705,7 +8100,11 @@ keeper. The bank takes it as `BankedKind.Keeper`. It is never asked back, and it
 **The bank at a stop** (`BuffBotStation.Bank`):
 - Every wearable or caster she holds with no appraisal is identified before the rule judges.
 - The pieces given back for her book are judged again in the same stop, and those the rule takes go straight back. Pieces asked back because
-  they light now are not judged again: they are for the next visit's wear pick.
+  they light now are not judged again by the bank.
+- **The wear pick after the bank** (`WearAfterBank`, `BuffBotStation.WearAfterBankDue`). The trip's gear phase runs before the bot's stop,
+  so a piece given back would ride unworn to the next ground. When one is still in her packs, unworn, the stop runs the resupply station's
+  wear pick alone (`ResupplyOptions.Wear`: the equip pass, no vendor, no buy, no sale) before she leaves. It logs
+  `bank: wear pick: check before:` and `bank: wear pick: check after:`, which names the pieces given back that she now wears.
 - A give ACE refuses as busy is tried again after 2 s, up to four tries (Lifestone's pacing; ACE names no length for the busy state). Busy is
   either side: the bot (`_IsTooBusyToAcceptGifts`, 0x1E, Player_Inventory.cs 3303-3306 @95ef426d) or her (`YoureTooBusy`, 0x1D,
   `HandleActionGiveObjectRequest` 3192-3196, which she is through her last cast's end).
@@ -7860,7 +8259,8 @@ own skill lands it at the buff bar, and it is paid for (`SelfBuffVerdict.Covered
 
 **A hunt that gained is held for the cycle, not set aside.** At the ground fight's bound (the second leave on the fight line in one
 cycle), a ladder errand whose hunt gained in that call is held for the rest of the cycle: `retreat:held:<word>`, refused `held-this-cycle`
-(`AutopilotQuestRule.HeldThisCycle`). The next cycle calls it again from what she holds. A call that gains nothing at the bound fails it, and the
+(`AutopilotQuestRule.HeldThisCycle`). It is callable again from what she holds once the cycle and a logistics trip or a death have ended
+(`ErrandAgain`, section 195.1). A call that gains nothing at the bound fails it, and the
 failure sets it aside for one buff cycle (section 213.4), so the retries end.
 
 **The health floor through her armour.** The floor's hit is taken through her worn armour, with no spell counted
@@ -8052,17 +8452,23 @@ The low grounds' bar keeps its recharge by the rule, a standing wait since the o
 **What it shows.** A window down the left of the screen, between the indicators (and the video timer under them) and
 the main chat. It has six sections:
 
-- **Right now:** what she is doing, and under it the creature she is fighting with its health share ("Fighting a
-  Tusker Redeemer (42%)."; "Fighting a Tusker Redeemer." while its health is not read). The heading carries
+- **Right now:** what she is doing, and under it the creature she is fighting with its health share and the spell she
+  casts at it ("Fighting a Tusker Redeemer (42%) with Flame Bolt VI."; the health and the spell each only when read),
+  then how many creatures are attacking her (from two; from one when the fight names no target). The heading carries
   how long she has been at it as hh:mm:ss ("Right now  00:12:15"). The time runs from the move whose doing changed
   (`AutopilotScenario.PlainSince`); a move that says the same thing keeps it.
 - **Why:** the reason for the current move.
-- **Up next:** the supply line (her Prismatic Tapers while her stock has a taper line), the forced trip, and the level
-  and time stop rules.
-- **Goal:** the stop level and the level at which she leaves this ground.
-- **Her character:** her level and the experience to the next, free pack slots, pyreals and, while her stock has a
-  taper line and its count is read, her Prismatic Tapers ("391 Prismatic Tapers.").
+- **Up next:** what will make her move next, nearest first: the trip that is due and what it waits for, or else the
+  supply line nearest the count it is judged against; the timers (the buff bot visit, her next recast, the hour's
+  trip to sell); the forced trip; the level she leaves this ground at; the stop rules.
+- **Progress:** her level with the share of it earned and the experience to go; her experience an hour and the time
+  to the next level at that rate; kills, kills an hour and deaths; her vitae while she has any; how long the
+  autopilot has been on, and the goal level.
+- **Supplies:** a line for each supply with its count and the rule it is judged by, the pack's load and free slots
+  with their lines, and her pyreals.
 - **What happened:** the run's story, newest first, as many lines as fit.
+
+Each section's lines are in the order the fit keeps them: the first line is the last to go (below, "The fit").
 
 The window's look is retail's dialog frame and the chat's font (0x40000000); retail has no such window
 ([retail-ui.md](retail-ui.md) section 22.4).
@@ -8135,6 +8541,12 @@ story.
   (`VillaPurchaseRule`). A villa station whose step the HUD cannot name shows "Working at her house." with
   `AutopilotPlain.VillaUnnamed` ("Storing and sorting what she owns.") and logs `TODO(hud-plain-why)`. A held villa
   order has no sentence: she does not move.
+- **An order's errand** (a wear, buy, get, use, give or go you or a model ordered; `PlainFacts.Errand`,
+  `AutopilotPlain.ErrandWords`). It reads "Doing what you asked: putting on X." with the why "You asked for it." and
+  the story "Began what you asked: putting on X." The items are told in the order's order, kind by kind, joined by
+  ", then". One or two of a kind are named, from the object table for a guid and the item catalogue for a weenie
+  class; more, or one with no name read, give the count ("putting on 3 pieces"). The errand's internal name, which
+  holds the order's id, never reaches the panel.
 - **Retrieve and discard** (section 117). The storage trip of a retrieve or discard order (`PlainFacts.Storage`, the
   count of pieces the order names) says "Taking pieces out of the villa's chests.", why "You asked for N pieces back."
   or "You marked N pieces to throw away.", and the story "Went to the villa: " with the same why
@@ -8148,23 +8560,82 @@ story.
   explained yet." and logs `TODO(hud-plain-why)` with the log's `why`.
 - **Place names.** `AutopilotPlain.Place` cuts the bracketed note and the "and the walk to" tail from a profile's or
   the travel file's name.
-- **Up next.** `AutopilotHostLogic.PlainNext` reads the stock lines through the trip desk's reading twin, once, and
-  `NamedLine` picks the one to name. The share of a line's room used runs from 0 at its keep to 1 at the line it
-  calls: the trip, or the stop for a carried line (`AutopilotHostLogic.Used`).
-  - **With a Prismatic Taper line in force** (wcid 20631, `FociComponents.PrismaticTaperWcid`; not suspended, not
-    floor-only), the tapers are named at any share, with the live count: "Back to town when Prismatic Tapers drop
-    under 300 (391 left).", or "Stops when ..." for a carried line. The owner's ruling: tapers are almost always her
-    shortage. Another line is named instead only when it calls the trip or the stop first: it is at or past its own
-    line (share 1 or more) while the tapers are not. Of several such lines, the most used is named, the first in the
-    profile's order on a tie.
-  - **With none** (a fighter, a build without foci), it names the line that has used the largest share of its room,
-    and only once that share reaches half (`ShownFrom`). Below that it says "Her supplies are stocked." Ranked by the
-    count left instead, a line with a small keep read as short while full: the outskirts' Lead Scarab keeps 10 and
-    trips under 4 (`profiles/holtburg-outskirts.json`), and a fresh restock named it first.
-
-  The same read gives the HUD's taper count (`SupplyCount`, through `AutopilotHudFeed`), so the two never disagree.
-  While the level stop is held for an end goal (section 213), the hold's sentence stands in place of "Stops at level
-  N."
+- **One judgment.** Up next and the supplies never work a threshold out again: they read what the trip trigger
+  judged. A ground's `trip_under` is not that number. The trigger judges a line against `StockOutlook.Under`, which
+  is 1 for the Mana Potion kept for Lifestone Recall and the keep for a filled taper line, and it passes over a line
+  it cannot pay for or that only skippable buffs burn.
+  - **A stock line** is `LogisticsCounters.OutlookOf(i)`, read through the trip desk's reading twin:
+    `StockOutlook(Line, Held, Keep, Under, Rule, Call, CoinWanted)`. `Check` fills it from the one function that
+    judges the line. `Rule` says how the line is judged (`Normal`, `Fills`, `KeptForRecall`, `SkipOnly`, `Carried`,
+    `FloorOnly`, `DrinksCovered`, `AccountOnly`); `Call` says what the last count made of it (`None`, `Due`,
+    `HeldBack`, `WaitsForTrip`, `AtFloor`).
+  - **A due trip that waits** is `AutopilotScenario.TripNow`, a `TripCall(Verdict, Hold, Since, At)` the trigger
+    records at each check where it finds a trip due and does not call it. `TripHold` is what holds it: the lull, the
+    minimum stint, the sale's floor, the buff bot's hour, the trip loop's hold, or a focus set aside. The HUD reads
+    it in the fight while `At` is no older than two checks, and on her way out, where it is the hold the way out's
+    check before found (`AutopilotHostLogic.StandingTrip`); it never asks `TripHeldBy` itself, which logs.
+  - **A supply of another town** (a ground's `town_stock`: the tinctures and scarabs she buys on her way out) is
+    `AutopilotScenario.TownStockNow`, the `TownStockVerdict` list of `TownStock.Outlook`. It runs
+    `TownStock.StopPlan`, the one function the way out's stop itself plans by (`RungChangeStation.TownStock.cs`):
+    the pack budget's cuts of the keeps, the buff bot's fee keep, then `TownStock.Plan`. `TownStockVerdict.Under`
+    is the count the line was judged against: its keep where it tops up or rides a stop, else its trip line. Two
+    of the stop's own checks are not in it, the town portal's level gate and a main pack with no free slot, so a
+    line the panel says is bought can still be refused there.
+  - **The timers** are the scenario's own reads: `StintLeftSeconds`, `SaleFloorLeftSeconds`, `TripLoopKillsLeft`,
+    `BotTripInSeconds`, `NextRebuffInSeconds` (`BuffCycle.NextRebuffIn`, the rebuff's own filter and margin) and
+    `HourTripInSeconds` (`CycleLoad.HourLeft`). Each is null when its rule does not apply, and then its line is not
+    shown.
+- **Up next.** `AutopilotHostLogic.PlainNext` builds it; the sentences are in `AutopilotPlain.Hud.cs`.
+  - **The trip line.** With a standing `TripNow`: "A trip to town is due: low on Prismatic Tapers (18 left). She waits
+    for a break in the fight." The first half is the trip reason below; the second is the hold with its own numbers
+    ("She hunts at least 15m between trips (5m left).", "A trip to sell waits until she has hunted 40m (12m left).",
+    "It waits for the buff bot visit (in 9m).", "Her last trips changed nothing: 12 more kills first.").
+  - **Else the named stock line** (`NamedLine`): the first line whose call is `Due`, then `HeldBack`, then
+    `WaitsForTrip`. With no line short, a Prismatic Taper line in force is named at any share of its room used (the
+    owner's ruling: tapers are almost always her shortage); with none, the line that has used the largest share of
+    its room, once that share reaches half (`ShownFrom`), else "Her supplies are stocked." The share runs from 0 at
+    the keep to 1 at `Under` (`AutopilotHostLogic.Used`). Its sentence follows its rule and call: "Back to town when
+    Prismatic Tapers drop under 25 (412 left).", "Back to town if she uses the Mana Potion kept for her recall (1
+    held).", "Lead Scarabs are low (3 left): the trip waits until she has 1,200 pyreals.", "Lead Scarabs are low (3
+    left): bought on her next trip." Carried, floor-only, account-only and covered drink lines are never named
+    here: they call no trip.
+  - **Then the first low supply of another town** (`AutopilotHostLogic.TownLow`: due under its trip line, or held
+    back, or its stop failed): "Mana Tinctures are low (0 left): bought in Dryreach when she next heads out.", or
+    what it waits for, as the supplies say it. The stop is made on a way out to the ground, so the sentence says
+    when; a town ware calls no trip of its own.
+  - **Then** the timers, soonest first ("Buff bot visit in 9m.", "Recasts her buffs in 14m.", "A trip to sell in
+    23m."; the recast is left out while she is casting her buffs), the forced trip, "Leaves Crater Caves at level 42." while that level is above hers and under the stop
+    level, and the stop rules. The ground she moves to is not named: it is picked again when she moves. While the
+    level stop is held for an end goal (section 213), the hold's sentence stands in place of "Stops at level N."
+- **Supplies.** `AutopilotHostLogic.SuppliesOf`, from the same read as up next, so the two never disagree: the
+  named line, the pack line, the other lines by share used, her pyreals, then one line for the potions the stamina
+  dance covers. A stock line reads "412 Prismatic Tapers (town under 25)." with the bracket its rule and call give:
+  "kept for her recall", "topped up to 1,500 for her hunt", "no shop she visits sells them", "low: waits for 1,200
+  pyreals", "low: bought on her next trip", "only buffs she can skip use them", "too few: the spells that use them
+  are put away"; a line that calls nothing has no bracket. Account-only and covered drink lines are not listed.
+  After the stock lines come the supplies of another town, the low ones first (`AutopilotPlain.TownStockHeld`):
+  "30 Mana Tinctures (Dryreach under 10).", "(low: bought in Dryreach when she next heads out)",
+  "(topped up in Dryreach when she next heads out)", "(low: she cannot pay for them in Dryreach yet)", "(low: her
+  pack is too heavy to buy them)", "(low: the stop in Dryreach failed, so she tries again later)". A ware the stop
+  does not buy now (no spell of hers burns it, or the stamina dance covers it) shows its count alone, and nothing
+  when she holds none; a ware that is also a stock line is told there. The pack line, "Pack 62% (town over 85%),
+  31 slots free (town under 5).", reads the load through `LootContext.Of` and the lines from the counters'
+  `BurdenTripPercent` and `MinFreeSlots`. Its percent is rounded down, as the
+  inventory panel's burden reads; over the line it is rounded up, as the burden trip's own percent.
+- **Progress.** `HudProgress`, filled by the feed: the level's share from the experience table
+  (`SteerPicture.LevelShare`); experience and kills an hour from `SteerHistory.Rates()`, over its 15 minutes and null
+  under one; kills and deaths from `SteerRunTally`, whose kill notices the history samples too, so the rate counts
+  an open fight's kills as the count does; vitae from `EffectRules`; the seconds on from
+  `AutopilotScenario.SecondsUsed`. The dial owns the history and the tally and ticks them each frame, so they run
+  without a steer desk, and the desk's `status.json` reads the same two. The time to the next level is the
+  experience to go over the measured rate, said as it is; "Measuring her pace." stands until a minute is measured.
+- **Why, with the move's numbers.** Casting her buffs reads "Before she hunts on." inside her ground and "Before
+  she heads out to hunt." elsewhere (`PlainFacts.InGround`). A recast in the fight says how many buffs were under the margin ("3 of her buffs
+  had under 5m left."), and a heal says the health it stopped at ("Her health fell to 38%."). A trip for a filled
+  taper line says "Topping up her Prismatic Tapers (480 of 1,500)." where another line says "Low on".
+- **The same number elsewhere.** The inspector's next trigger (`AutopilotHostLogic.NextTrigger`), `status.json`'s
+  `stock[]` ([autopilot-steer-contract.md](autopilot-steer-contract.md) section 8) and the MCP digest's low-stock
+  line read the same outlook.
 
 **The story.** `AutopilotStory` is a ring of 64 `StoryEntry(At, Text)` lines. A line equal to the newest is not added.
 The dial owns it and hands it to every scenario it installs, so a rung move or a hand-back keeps it. A move adds its
@@ -8177,6 +8648,10 @@ The story also remembers whether she has hunted yet and whether she left the gro
 | for the first time | "Started hunting in X." |
 | after a trip, a way home or a death | "Back in X." |
 | again in place, after a heal or a buff | no line |
+| to fight off a creature that came at her in another state (the keeper's fight-back) | no line; the why reads "A creature attacked her, so she fights it off first." |
+
+The state a fight-back resumes adds no line either: it was told when it began, so a trip a creature interrupts reads
+"Left X: ..." once.
 
 **The window.** `AutopilotHud` (Client/RetailUi/Lifestone/; layout `autopilot-hud.json`, 0x7F000004) is made with the
 game screen. It reads an `IAutopilotHudFeed`; the play host wires `AutopilotHudFeed` over the dial in
@@ -8188,19 +8663,50 @@ in `Session/Autopilot/AutopilotHudFeed.cs`: the pack through `PackView` and the 
 - **Where it sits.** Every frame `AutopilotHudPlace.Band` places it:
   - **Top:** the video timer's bottom (`VideoTimer` publishes it each frame), else the indicators' bottom.
   - **Bottom:** the chat's top when the chat lies under it, else the window's bottom.
-  - **Width:** the indicators', at least the timer's, within 180-240 UI pixels.
+  - **Width:** 240 UI pixels in a window 1280 wide or more (`WideFrom`); under that the indicators', at least the
+    timer's, within 180-240.
   - **Too short:** it hides when the band is under 120.
-- **When it refreshes.** On the dial's change, a new story line, a move and once a second. It sets only changed texts
-  and stacks the sections by their wrapped heights. The story gets the rest of the height: its newest lines, as many as
-  fit.
+- **When it refreshes.** On the dial's change, a new story line, a move and once a second. It sets only changed
+  texts. A line's wrapped height is measured once for its text and width.
+- **The fit** (`AutopilotHudFit.Keep`). The window keeps as many lines of each section as the band holds. With room
+  for everything the story takes what is left. Otherwise it cuts one line at a time, in this order, until the rest
+  fits: the story down to 3 lines, Supplies to 2, Progress to 2, Up next to 2, the story to 1, Right now to 1, then
+  the story, Supplies and Progress to none, hidden with their headings. Why is never cut, and Right now and Up next
+  keep a line. More room never shows fewer lines of any section. A band too short even then clips and logs
+  `TODO(hud-fit)` once. The band ends at the main chat, and the chat's default place is 0.37 of the window's height
+  where the window is wide enough (docs/retail-ui.md, "Window positions"), which leaves the band the rest above
+  it. At 800x600 the panel is 180 wide over the layout's own chat and shows two lines each of Up next, Progress
+  and Supplies and one story line; at 1280x720 it is 240 wide in a band of 416 and shows two lines each of Up next,
+  Progress, Supplies and the story (the dats test).
 
-**Checks.** `AutopilotHudTests` cover the words table, trip reasons, stops and place names under the jargon check, the
-band, the view, the story ring, and the window over the dats at 800x600 and 1280x720 with review frames.
-`AutopilotHostTests.The_story_tells_why_she_left_the_ground_and_that_she_came_back_in_plain_words` runs the scripted
-run: started, left for the forced trip, back.
+**Checks.**
 
-**Not yet seen live:** the panel in a running game. That covers the words of a counters' trip, a retreat and a rung
-move from a live run; the band under the video timer; and its cost each second beside the fight.
+- `AutopilotHudTests`: the words table, trip reasons, stops and place names under the jargon check; the band; the
+  view's sentences in every form; the story ring; the fit's table; and the window over the dats at 800x600 and
+  1280x720 with review frames.
+- `AutopilotHudNextTests`: the named line, each rule's and call's sentence, each hold's sentence, the supplies'
+  order, a supply of another town through `TownStock.Decide` in each of its calls, and the jargon check over all
+  of them.
+- `LogisticsCountersTests`: the stock trip is the first line whose outlook is due, at the count it was judged
+  against; the reading twin judges as the deciding set does; and the kept Mana Potion end to end: with one held
+  the supplies say "1 Mana Potion (kept for her recall)." and no trip is due, with none held the trip is due.
+- `AutopilotHostTests.The_story_tells_why_she_left_the_ground_and_that_she_came_back_in_plain_words` runs the
+  scripted run: started, left for the forced trip, back, with up next, the supplies and `status.json`'s `stock[]`
+  equal to the outlook.
+- `AutopilotKeeperFightTests`: a trip a creature interrupts reads "Left X: ..." once, and the fight-back's why.
+- `SteerDeskTests.The_dials_rates_are_the_recent_sheets_and_null_under_a_minute`: the kill rate counts kill notices
+  with no fight ended.
+
+**Seen live, and not.** Dora's runs at 1920x1080 on Tusker Cave showed, each against her log and `status.json`:
+the fight line with its target, spell and attacker count; the pace and the kill rate; every supply line, the
+supplies of another town among them, each count equal to her build sheet less the drinks her log holds, and the
+rules the way out's stop logged for the same lines; a town ware low and said so in up next; "Before she hunts on."
+while she buffed in the cave; a stock trip said due at the count the trigger called it at; the trip told in the
+story; the panel in town; and every line of the panel in the band over the chat's default place. Not yet seen
+live, and proved by the tests alone: the Mana Potion kept for her recall (the stamina dance does not cover Dora's
+build), a hold's sentence in the fight and on the way out, the single story line of a trip a creature interrupts,
+the pyreal and next-trip calls, a town ware held back or failed, the buff bot's timer, and the short panel's cuts
+on a live window under 1920 wide. The panel is not drawn in the portal tunnel.
 
 ## 213. Finishing before the level stop, and failures set aside for one buff cycle (`--autopilot-finish`, `FinishRule`, `SetAsides`)
 
@@ -8225,7 +8731,7 @@ errand or a step. The wand and the villa are part of the run: each stays open un
 
 | Goal | Done | Open | Closed undone |
 |---|---|---|---|
-| `wand`: the ladder errand `atlan-wand` | the quest is recorded done (`done-once`, `not-due`, or its band passed with the record) | every other state: due; waiting for its wield rule (`ErrandWield`, `waits-for-wield`); waiting for its roll (`ErrandRoll`); waiting for her vitae after a death in it (`waits-to-recover`, 213.4); set aside after a failure; held for the cycle; no route from where she stands; her level not yet in the band | `out-of-reach`: the stop level is under the band's first level (`below-band`), or the band has passed with the quest undone (`band-passed`). `off`: the quests are off, the selection does not name it, or the catalog holds no such errand |
+| `wand`: the ladder errand `atlan-wand` | the quest is recorded done (`done-once`, `not-due`, or its band passed with the record) | every other state: due; waiting for its wield rule (`ErrandWield`, `waits-for-wield`); waiting for its roll (`ErrandRoll`); waiting for her vitae after a death in it (`waits-to-recover`, 213.4); set aside after a failure; held for the cycle; no route from where she stands; her level not yet in the band; her level under the settings file's level for it (`atlan-wand = 65`: `waits-for-level`, the level read by `AutopilotQuestPicks.WaitsForLevel`) | `out-of-reach`: the stop level is under the band's first level (`below-band`) or under the file's level (`below-file-level`), the band ends by the file's level (`band-passes-first`), or the band has passed with the quest undone (`band-passed`). `off`: the quests are off, the selection or the file never lets her run it, or the catalog holds no such errand |
 | `villa`: the purchase of her house | the account owns a house | every other state: the pack or the house status unread; writs, lockpick or money short, whatever the money's trend; a step or every stone cave set aside after a failure | `out-of-reach`: the stop level is under the purchase's level (`VillaBlock.MinLevel`, `below-purchase-level`). `off`: the track is off, or the money is short and the hunt does not loot (`loot-off`) |
 | `turn-ins` | no kill task's kills are complete with its talk owed | a kill task whose counter reads complete, its talk owed (`owed`; `owed-set-aside` while every one of them is set aside) | `out-of-reach`: every complete kill task is out of its quest's level band |
 
@@ -8239,7 +8745,8 @@ errand or a step. The wand and the villa are part of the run: each stays open un
 **The run's start.** At the first read of her level (`FinishStartOnce`), a goal that reads `out-of-reach` or `off`
 is named in one WARN, `autopilot finish: start: ... this run cannot finish <goals> as it was launched ...`, and the
 story gets `AutopilotPlain.FinishUnreachable`. So a wrong launch is seen at once and not first at the stop. With every
-asked goal in reach the same line is an INFO.
+asked goal in reach the same line is an INFO. A goal that waits for a level inside the run (`waits-for-level`) is in
+reach: the story gets `AutopilotPlain.FinishWaits` with the level from the verdict.
 
 - **The villa unread at the start.** The pack and the house status are not read at the first tick, and `loot-off`
   needs the money she holds. The start's INFO then says the villa is not read yet, and `FinishWatch` reads the rule
@@ -8310,7 +8817,7 @@ would do without it. Then its own rules weigh it again as if fresh.
   whether the key is set aside now: `AutopilotQuestRule.LadderCalls` (refusal `set-aside`), the trophy calls, the kill
   task's refusal, the start quest's and a quest order's refusal (the token `set-aside`), the villa schedule
   (`VillaInput.Aside`, weighed `set-aside`), and the stone caves the schedule is given.
-- **What sets aside:** a failed errand or turn-in (`QuestEnded`), an order's errand that failed before its station
+- **What sets aside:** a failed errand or turn-in (`QuestEnded`; an errand stopped on a portal whose quest she lacks, `go:quest-gate:<edge>` or `go:hop:quest-gate:<edge>`, at once, with no walk try counted, section 78), an order's errand that failed before its station
   ended, the survival layer's leave out of an errand or a villa step, a kill task's talk that read nothing, a kill
   task started `KillTaskTriesARun` times without a read, a failed villa step, a death inside an errand or a villa
   step (the death station and the vitae rules run first, as ever), and a level-up spend the server refused at the
@@ -8337,7 +8844,12 @@ would do without it. Then its own rules weigh it again as if fresh.
   seconds of the session clock gone since the ended run (`AutopilotHandOver.EndedAt`), so the set-aside ends when it
   would have; one whose time ran out in that gap gets its weighed-again line at the next tick. A re-seat is taken at
   the new run's first tick with the seconds it carried. The hand-over's line names them
-  (`set_aside=<key>(<seconds>s)`).
+  (`set_aside=<key>(<seconds>s)`). The errands' walk tries go the same way (`AutopilotHandOver.ErrandWalks`,
+  `AutopilotSeatCarry.ErrandWalks`, as `ErrandWalkCarry`: the key, the count and the last walk's stop), so
+  `LadderErrandWalkTries` bounds the walks of the whole chain of runs, one line each when taken (`autopilot quest:
+  key=<key>: <n> of 3 walk tries failed earlier in this process run, handed over, the last by <stop>: the count goes
+  on`) and named on the hand-over's line (`errand_walks=<key>(<n>)`). The count starts again when the errand's
+  set-aside is handed back (`AsideWatch`) or the errand is done (`QuestEnded`).
 - **Not changed by this rule:**
   - a compiled order errand is never set aside (decision E14);
   - a band that has passed stays not run (`TODO(m6-ladder-errand-missed)`);
@@ -8393,10 +8905,14 @@ line: "Reached level 80. Staying out to finish: the Atlan wand; the villa (4 of 
 the verdict's own read, made again every `FinishReadSeconds` (`FinishWatch`). The sentence goes once a stop request,
 the minutes rule or the final way home has taken over. The story gets:
 
+- `FinishWaits` at the run's start, for a goal that waits for a level inside the run: "Later in this climb: the Atlan
+  wand waits for level 65.";
 - the hold's sentence when the hold first stands and when its goals change;
 - `FinishWork` when she leaves the hunt for a goal: "Heading home to work on the villa: it can go on now.";
 - `SetAsideFor` at a failure, the minutes from the live clock: "Could not finish the hand-in for the villa's writs.
-  Trying again in 45 minutes.";
+  Trying again in 45 minutes."; for a portal whose quest she lacks, `PortalNeedsQuest`: "Skipped a stone for the
+  villa's writs: the Blackmire Temple portal in the Facility Hub needs a quest she has not done. Trying again in 45
+  minutes.";
 - `TryingAgain` when the cycle has passed: "Trying the Atlan wand again.";
 - `WaitsToRecover` when an objective she died in waits for her vitae: "She died working on the Atlan wand and is
   still weakened: waiting to recover before trying it again.";
@@ -8409,7 +8925,7 @@ the minutes rule or the final way home has taken over. The story gets:
 - `FinishRuleTests`: the rule's table, the stop's `undone` fields, the HUD's sentences under the jargon check, the
   option.
 - Over the scripted ACE: `LadderErrandTests.Finish.cs` (the wand), `VillaClimbTests.Finish.cs` and
-  `VillaClimbTests.Errands.cs` (the villa, a stone fetch, the hand-over), `KillTaskLadderTests` (a complete kill
+  `VillaClimbTests.Errands.cs` (the villa, a stone fetch, the hand-over, a fetch's walk tries counted down the chain of runs and by a re-seat, a portal's quest set aside at once), `KillTaskLadderTests` (a complete kill
   task's hold, a talk set aside). Each proves a failure not called within the cycle and called again after it; under
   the hold, that a failure releases nothing, that a stop request stops at once, and that a step that can start ends
   the hunt at a lull. Also under the hold: a cut wand errand is not started again before a town trip; a step of a
@@ -8520,26 +9036,31 @@ holds the retry on the links alone.
 ## 215. The line before a bolt off a mapped ground (`Skirmish.Line.cs`, `IShotCheck.GroundAt`)
 
 The skirmish (the fight-back of a travel leg, of a quest step's walk and kill, and of the aggro-aware pull on a walk:
-sections 85, 196 and 200) now checks her line before each War Magic bolt. Before, it checked none
-(`TODO(m6-outdoor-line)`): a bolt with no line was found by its result, and only after
-`FightScenario.WallHitsBeforeBlock` (3) bolts in a row came to nothing did Life Magic take the target.
+sections 85, 196 and 200) checks her line before each War Magic bolt.
 
 **The check.** Before each bolt, the session's shot check (`IShotCheck`, the physics sweep the hunting fight and the
-quest kill already use; section 120) is asked about that bolt at that target. Life Magic is not checked: it has no
-projectile, and ACE asks no line of it (`Player.VerifySpellRange`).
+quest kill already use; section 120) is asked about that bolt at that target. It sweeps the player's physics world
+with the server objects in it, a door's leaves posed as ACE poses them (section 55). Life Magic is not checked: it has
+no projectile, and ACE asks no line of it (`Player.VerifySpellRange`).
 
-- **Clear, or no answer:** the bolt is cast as before. The bolts that come to nothing stay the backstop. A bolt the check
-  called clear that comes to nothing is counted as a disagreement (`ShotLedger.NoteDisagreement`).
-- **The server's word comes first.** A bolt the check called clear that ACE ends with no projectile while the target lives
-  (UseDone 0, no line of hers naming it) is its own launch test meeting the world. With no check on the host, or none run
-  (at arm's length), the old backstop stands. The launch test: `WorldEntryCollision`, or `IsProjectileVisible` false and
-  `OnCollideEnvironment` (`WorldObject_Magic.CreateSpellProjectiles`, WorldObject_Magic.cs:1828-1838 @95ef426d). It is counted
-  as a disagreement, logged `fight-back: the server let no bolt fly at ...`, and there is no line from that place: the next
-  pass answers it as blocked without asking the check, and no second bolt is sent from there. A step for a line that arrives
-  clears it, so the check is asked again from the new spot. The quest steps' own kill loop reads the same end the same way
-  (`QuestStepLeg.cs`). Before, the skirmish waited 2 s for a line after each such bolt and cast again. Live, sprint 18
-  22:16:28 to 22:17:03 UTC: six Crushing Shames at the Dark Wisp 0x8000306A in the Crater Pathway 0x01A701A5, each `Clear` by
-  the check, each ended so.
+- **Clear, or no answer:** the bolt is cast. The bolts that come to nothing (no damage, drain or resist line within the
+  wait, or a cast the server ended with no bolt) are the backstop, counted per target on the leg's one ledger
+  (`ShotLedger.CountWasted`, `NoteNoBolt`, logged `wasted cast n of 2`; section 120), each a disagreement too when the
+  check called it clear. At `ShotLedger.WastedBeforeDrop` (2) in a row, the count that drops a target in the hunting
+  fight and the quest steps' kill, its bolts are given up for the rest of the leg and Life Magic takes it
+  (`Skirmish.LifeStrike.cs`, `fight-back: '...' 0x...: 2 bolts in a row came to nothing (...)`; the owner's rule
+  m6-life-through on the road, docs/autopilot-rules.md). A line of hers at it starts the count again.
+- **The server's word comes first.** A bolt the check called clear that ACE ends with no projectile while the target
+  lives (UseDone 0, no line of hers naming it) is its own launch test meeting the world. With no check on the host, or
+  none run (at arm's length), it is a wasted cast on the backstop's count. The launch test: `WorldEntryCollision`, or
+  `IsProjectileVisible` false and `OnCollideEnvironment` (`WorldObject_Magic.CreateSpellProjectiles`,
+  WorldObject_Magic.cs:1828-1838 @95ef426d). It is booked as a wasted cast and a disagreement, logged `fight-back: the
+  server let no bolt fly at ...`, and there is no line from that place: the next pass answers it as blocked without
+  asking the check, and no second bolt is sent from there. A step for a line that arrives clears it, so the check is
+  asked again from the new spot. The quest steps' own kill loop books the same end on the same ledger and drops the
+  target at the count (`QuestStepLeg.cs`). Before, the skirmish waited 2 s for a line after each such bolt and cast
+  again. Live, sprint 18 22:16:28 to 22:17:03 UTC: six Crushing Shames at the Dark Wisp 0x8000306A in the Crater Pathway
+  0x01A701A5, each `Clear` by the check, each ended so.
 - **Blocked, the first time at this target in this fight-back:** she steps to a spot with a line, then the loop reads
   everything again (check, act, check). The spot (`Skirmish.LineSpot`) is the first of the points on rings of 3, 6 and
   10 m round her, 8 to a ring, nearest ring first, that:
@@ -8565,8 +9086,7 @@ projectile, and ACE asks no line of it (`Player.VerifySpellRange`).
   she runs past it: left with the Harm Other's reach when one is known, else until it attacks her from melee reach
   (`Vitals.RunPast.MeleeReachMetres`), never for good.
 - **The verdict is the line's.** A blocked line is read from where she and the target stood, so it holds for one cast
-  only: before the next cast at that target the check is asked again, and a clear line gets the bolt. Before, the
-  give-up was kept for the target for the host's life, as the bolts that came to nothing are. Live, sprint 20 13:47:13
+  only: before the next cast at that target the check is asked again, and a clear line gets the bolt. Live, sprint 20 13:47:13
   to 13:48:26 UTC: the Tusker Guard 0x80005484, blocked 9.7 m out at 65.8 m, was later fought at 2.4 m with seven Heart
   Rends (59.3 expected of its 400 health each) where her bolt's kill time was 3.6 s (the aggro line at 13:47:10).
 
@@ -8656,15 +9176,17 @@ It is built offline by `tools\auto-ground.ps1` (217.5). A run hunts a generated 
 | `walk` | the doorway lean 0.3 (`RoomGraph.BuildingDoorwayLean`) and the runner's stop rules, the ones all 18 dungeon profiles carry (`AutoGround.StopWithinMetres`, `StopDwellSeconds`, `LegSeconds`) | settings, not game facts |
 | `storeys`, `respawn` | the draft's (`GroundDraft.Cells`, `GroundDraft.World`), with the kept jumps | the dats, the world SQL |
 | `jumps` | the room graph's pits with a flight they need (docs/dungeon-maps.md, "Pits"), kept only when both sides are walked and the walk reaches cells by the jump that it reaches no other way | `RoomGraph.Jumps` |
-| `no_go` | the exits' cells (portals out, creatures whose emote is an exit), the walkable cells those cut off from the arrival (`GroundDraft.CutOff`), and the cells the walk proof closes (217.4) | the world SQL, the dats |
+| `no_go` | the exits' cells (portals out, creatures whose emote is an exit), the walkable cells those cut off from the arrival (`GroundDraft.CutOff`), the walkable cells the arrival reaches only through a doorway a locked door shuts (below), and the cells the walk proof closes (217.4) | the world SQL, the dats |
+| locked doors | `AutoGround.ShutDoors`: each door the server places on the landblock locked (its weenie's PropertyBool Locked 3 or DefaultLocked 35, as ACE makes it: `PlacedObjects.DoorOf`, `Door.SetEphemeralValues`) and not standing open (DefaultOpen 34) shuts the room doorway it stands in, matched by the live walk's own rule (`DoorCrossings.Map`: the nearest doorway sill within the door's extent, its Setup's selection sphere times its scale). `landblock_instance` rows carry no properties, so the weenie's are the door's. The ground's walk opens no lock and carries no key: the runner ends at a locked door it meets from the front (`door-locked`). ACE opens a locked door to a player behind it (`Door.ActOnUse`), but the tour walks each doorway both ways, so the door is shut both ways. `GroundDraft.CutOff` walks the room graph without the shut doorways (a jump or a static's run between the same two cells is still walked). Each door is a line of the `.txt` with the cells behind it; the tour stops and the ranked hold spots behind one are left out by name. Deserted Ruin's door 0x70166015 (`doordesertedruin`, key `keyteven`) and War Room's 0x700100E2 (`blackdrudgedoor`, key `BlackDrudgeKey`) are such doors: Dora's runs stopped at both (`door-locked`) | `MapWorld.Placed`, the dats |
 | `avoid_regions` | one box for each hot spot and each lever nothing links to (a trap's switch) in a walkable cell: the object's footprint (`DatSpotWorld.FootprintOf`), her body's 0.48 m and 0.4 m to spare, rounded up to 0.1 m, and 2 m in z (the Barracks' rule, tusker-armory.json `avoid_regions`). Boxes nearer than her width and the spare (1.36 m) are one wall | the map's `objects`, the dats |
+| `plates` | the pressure plates in walkable cells, when all are of one weenie: its wcid, name and Setup, each plate's guid, cell and point, and the spells a touch casts on her. The live walk keeps off each plate's wall and jumps where one blocks the way, as on the Holding's hand section (`GroundRooms.GraphOf`, `PlateKeepOff`, `PlateJumps`), and the run's witness listens for the spells (`PlateSpellWitness`). What a touch does is read as ACE runs it (`MapWorld.PlateFacts`): the plate fires on a player at most once in 2 s and not within its own ResetInterval (`PressurePlate.OnActivate`); each object of its chain runs its ActivationResponse (default Use), Emote casting its Activation emote's CastSpell and CastSpellInstant spells and CastSpell its Spell (PropertyDataId 28); then its link parent, the object of its `landblock_instance_link` row, which `SetLinkProperties` makes its activation target (`WorldObject.OnActivate`). The source names each caster and spell with its damage (the spell row's BaseIntensity to BaseIntensity plus Variance), the ItemSpellcraft she resists it against and its ResetInterval | the map's `objects`, the world SQL, the dats |
 | `targets` | every kind the slots hold, its health, Magic Defense, experience and drain resistance by reference to the bestiary (`from_bestiary`). A kind is a target when the simulator has numbers for it and she wins against one alone within the run's bar; else it is avoided. A creature whose emote is an exit is avoided | the world SQL, `Bestiary.TableFactsOf`, the run's `kills.json` |
 | `level_band` | the targets' levels (`GroundDraft.LevelBandOf`) | the roles above |
 | `portal`, `entry`, `exit` | the draft's, for the placed portal her way in ends at: its place, its front point 3 m along its facing, its level limits, and no tie record when its PortalBitmask carries NoRecall. An indoor entry's front stays only where a body stands (a room holds it unmoved and a floor lies within the step-up under it and a body's radius to each side), else it is the same point on the portal's other side (`AutoGround.StandingEntryFront`): the entrance caves' portals face their room's back wall, so the facing side's point lies past it, where the rung change's run to the front is refused (Desert Mine 0xA0790102: the facing front at y 150.6, the floor ending at y 149.0). Neither side standing is `TODO(auto-ground-entry-front)`. An outdoor entry's front stays only where its node of the landblock's nav tile is open, because the planner refuses a point goal on a blocked node; else it is the portal's other side, then turned round the portal 15 degrees at a time, the first whose node is open (`AutoGround.StandingOutdoorEntryFront`): the Blighted Desolation Moarsman Tunnels portal 0x741DD002 stands in the water 3 m east of a building and faces it, so the facing front (67, 60) lies under the building's footprint and the front is (73, 60). An outdoor entry with no open node within the hop's 2 m use range is refused, `TODO(auto-ground-entry-off-the-land)` | the world SQL, the dats |
-| `hold_spots` | the ranking's best spot for her, when its cell is on a storey and not no-go; else none, and the ground walks its tour | the run's `spots/best-spots.json` |
+| `hold_spots` | the first of the ranking's spots for her, best first, whose cell is on a storey and outside the whole no-go set above (the exits' cells and the cells cut off from the arrival); the spots before it are passed over by name in the source and the `.txt`. With none, there is no hold spot and the ground walks its tour | the run's `spots/best-spots.json` |
 | `tour` | `GroundDraft.FirstTour` over the target slots in walkable cells outside the no-go set and outside the cells cut for their packs (below); with a kept jump, each next cell is the nearest by the walk (`GroundTour.RoomMetres`), else by the straight line | the draft |
 | the pack cut | `AutoGround.PackCuts`: every place of a tour cell the map holds is scored by the ranking's own rules (`SpotRanking.Score`). The cell is cut when the creatures that notice her standing there are a pack she is not judged to survive, when her walk in meets one, when a bolt at a target in a clear line brings one (the ranking scores such a place nothing: docs/dungeon-maps.md, "Every shot in line"), or when the map holds no place in the room. The ranked hold spot is judged the same way, and dropped when it fails. Each cut is a line of the ground's `.txt` with its reason, and a row of its `.cuts.json`, which the ground's picture draws | the run's map, `kills.json`, `packs.json` |
-| the way in | `AutoGround.WayIn`: a chain of placed portals from the home lifestone to the arrival. A walk between two hops is taken on the surface, a building's indoor cell included, and inside one landblock when an end is in a dungeon. With the dats an indoor cell is surface when the cell portals join it to a door of a building of its landblock's dat record (`BuildingCells`, `LandblockStatics.Buildings`), and a dungeon's cell is not, even on a landblock with a building (0xB5F0); without them a landblock is surface when a portal or a portal's destination stands outdoors in it. Either way an indoor cell is a building's only when its rooms, joined by their portals, reach a way out a standing human fits through (`AutoGroundHost.ReachesOutside`, `RoomGraph.ExitsToOutside`); else it is a dungeon's own room, and a walk to it is a walk inside that dungeon (0x23840100, 'Ancient Lighthouse Portal': four cells, and no human fits through their one portal outside). A portal her level or her quests do not pass is not taken (Portal.cs:166-172, 246-255 @95ef426d). Three ways are looked for, and the first found is the way in. **1. The short chain:** every surface walk at most 400 m (`WayInWalkCapMetres`, a search setting); fewest portals first, then the fewest that are not already edges of the travel file, then the fewest metres. **2. The travel file's own:** the first ground of the file, in key order, with a route whose run ends at an entry portal she passes (the same guid, weenie, landblock and point to the centimetre; no name is compared). Its routes are taken in the file's order: each route with such a run that her level passes, and a route with no leg (the recall to a tie) when the entry can be tied, so that the profile's `portal` section names it. **3. The long chain:** every surface walk at most 3,500 m (`WayInRunCapMetres`, a search setting: the longest run of a hand route is 3,450.5 m, travel-routes.json, tusker-temple-20-40, by-neydisa-castle); the fewest metres walked first, then the fewest portals, then the fewest that are not edges of the travel file. Every metre between two hops counts, a walk inside a dungeon's too (its straight line, as a surface walk's): it is ground the walk proof must cross and creatures stand on, underground as much as outdoors, and a portal costs her nothing. **Through another dungeon:** either chain may walk inside a dungeon in a landblock where the travel file has no place (the town network and the hubs are places): a crossing (`AutoHop.Crossing`), so a dungeon reached only through others is generated, for questing. A chain's crossings are judged once the search takes them, on the dungeon-fit run's own map that holds both ends of the walk (a map whose arrival is in the landblock, or one of several parts with a part there), by the ranking's rules for her walk in (`SpotRanking.Crossing`: the ways she can take, a jump her flight clears, a drop that does not kill her, the pack where each way puts her, and the pack where she lands when the map read one there: its arrival's or an inner portal's destination's). A crossing she is not judged to survive is taken out and the search runs again, so the way goes round it; with no way round the refusal names it (`TODO(auto-ground-crossing-pack)`). A crossing no map judges (no map holds both ends, the map's ways do not join them, she lands where the map read no pack, or no run was read) is taken, and its note says why (`TODO(auto-ground-approach-dungeon)`). A walk in the dungeon's own rooms, entered by another of its portals (its arrival's landblock, or a part of its own map), is judged the same and is no other dungeon. The walk to a quest place's goal (`AutoGround.WayTo`) ends there and is no crossing. The short chain stays first so that a way the hand routes already use is not traded for one a few metres shorter through portals nobody has walked. **By the land graph:** with `-LandGraph` (217.8, "The land graph") a found chain's surface walks are judged before any proof: a walk whose two ends the land graph joins no way on foot between (`AutoGroundHost.LandRefuses`: each end's component by its node's region on the landblock's tile, as the planner reads it; an end in a room, on a blocked node, or on a tile whose regions are not the file's is not judged) is taken out and the search runs again, `TODO(auto-ground-way-in-land)`. The drop of the Jahannan Vault's Surface Portal, 0x92D30009 at z 642.9, and the Anadil Portal 228 m from it at z 320.8 are such a walk. A chain is a hint until the walk proof has walked it (217.4) | `MapWorld.Portals`, `TravelRoutes`, the dats |
+| the way in | `AutoGround.WayIn`: a chain of placed portals from the home lifestone to the arrival. A walk between two hops is taken on the surface, a building's indoor cell included, and inside one landblock when an end is in a dungeon. With the dats an indoor cell is surface when the cell portals join it to a door of a building of its landblock's dat record (`BuildingCells`, `LandblockStatics.Buildings`), and a dungeon's cell is not, even on a landblock with a building (0xB5F0); without them a landblock is surface when a portal or a portal's destination stands outdoors in it. Either way an indoor cell is a building's only when its rooms, joined by their portals, reach a way out a standing human fits through (`AutoGroundHost.ReachesOutside`, `RoomGraph.ExitsToOutside`); else it is a dungeon's own room, and a walk to it is a walk inside that dungeon (0x23840100, 'Ancient Lighthouse Portal': four cells, and no human fits through their one portal outside). A portal her level or her quests do not pass is not taken (Portal.cs:166-172, 246-255 @95ef426d). Three ways are looked for, and the first found is the way in. **1. The short chain:** every surface walk at most 400 m (`WayInWalkCapMetres`, a search setting); fewest portals first, then the fewest that are not already edges of the travel file, then the fewest metres. **2. The travel file's own:** the first ground of the file, in key order, with a route whose run ends at an entry portal she passes (the same guid, weenie, landblock and point to the centimetre; no name is compared). Its routes are taken in the file's order: each route with such a run that her level passes, and a route with no leg (the recall to a tie) when the entry can be tied, so that the profile's `portal` section names it. **3. The long chain:** every surface walk at most 3,500 m (`WayInRunCapMetres`, a search setting: the longest run of a hand route is 3,450.5 m, travel-routes.json, tusker-temple-20-40, by-neydisa-castle); the fewest metres walked first, then the fewest portals, then the fewest that are not edges of the travel file. Every metre between two hops counts, a walk inside a dungeon's too (its straight line, as a surface walk's): it is ground the walk proof must cross and creatures stand on, underground as much as outdoors, and a portal costs her nothing. **Through another dungeon:** either chain may walk inside a dungeon in a landblock where the travel file has no place (the town network and the hubs are places): a crossing (`AutoHop.Crossing`), so a dungeon reached only through others is generated, for questing. A chain's crossings are judged once the search takes them, on the dungeon-fit run's own map that holds both ends of the walk (a map whose arrival is in the landblock, or one of several parts with a part there), by the ranking's rules for her walk in (`SpotRanking.Crossing`: the ways she can take, a jump her flight clears, a drop that does not kill her, the pack where each way puts her, and the pack where she lands when the map read one there: its arrival's or an inner portal's destination's). A crossing she is not judged to survive is taken out and the search runs again, so the way goes round it; with no way round the refusal names it (`TODO(auto-ground-crossing-pack)`). A crossing no map judges (no map holds both ends, the map's ways do not join them, she lands where the map read no pack, or no run was read) is taken, and its note says why (`TODO(auto-ground-approach-dungeon)`). A walk in the dungeon's own rooms, entered by another of its portals (its arrival's landblock, or a part of its own map), is judged the same and is no other dungeon. The walk to a quest place's goal (`AutoGround.WayTo`) ends there and is no crossing. The short chain stays first so that a way the hand routes already use is not traded for one a few metres shorter through portals nobody has walked. **By the land graph:** with `-LandGraph` (217.8, "The land graph") a found chain's surface walks are judged before any proof: a walk whose two ends the land graph joins no way on foot between (`AutoGroundHost.LandRefuses`: each end's component by its node's region on the landblock's tile, as the planner reads it; an end in a room, on a blocked node, or on a tile whose regions are not the file's is not judged) is taken out and the search runs again, `TODO(auto-ground-way-in-land)`. The drop of the Jahannan Vault's Surface Portal, 0x92D30009 at z 642.9, and the Anadil Portal 228 m from it at z 320.8 are such a walk. **By the creatures near it:** with `-WayInCreatures` (`LIFESTONE_AUTO_GROUND_WAY_IN_CREATURES`, off by default; below, "Creatures on the way in") a found chain's surface walks are also judged by the outdoor groups near their route: a walk whose route enters the disc of a group she loses to is taken out and the search runs again, `TODO(auto-ground-way-in-creatures)`. A chain is a hint until the walk proof has walked it (217.4) | `MapWorld.Portals`, `TravelRoutes`, the dats |
 | the next-best chain | a walk between two portals that the walk proof refuses is named by its two guids and handed back to the search (`refusedWalks`), which takes no chain with it. `tools\auto-ground.ps1` generates and proves again, at most `-WayInChains` chains in all (default 3: each is a whole generation and proof) | the walk proof |
 | the way in's cost | `AutoGround.WayInNotes`, written to the ground's `.txt`: each walk's metres and the landblocks under its straight line, and whether the entry can be tied, with its PortalBitmask (a tie and a recall are refused on NoRecall 0x20: `Portal.NoTie`, Portal_Properties.cs:14-16, `HandleCastSpell_PortalLink` and `HandleCastSpell_PortalRecall`, WorldObject_Magic.cs @95ef426d). A tieable entry needs its run once: the rung change ties it on the first run and recalls to it after when her book holds Primary Portal Tie and Primary Portal Recall (`RungRoute`), so the run stays the ground's only route and no route with no leg is written. The `.txt` also says which tie and recall spells her sheet holds. ACE keeps two portal ties (`LinkedPortalOneDID`, `LinkedPortalTwoDID`); the journeys use the primary alone | `MapPortal.Bitmask`, the run's `sheet.json` |
 | the travel overlay | `AutoGround.TravelOverlay`: the way in as the travel file writes a route. A hop that is an edge of the file between the same two places is named by its key; any other becomes a new edge, with the row's facing (null for an indoor portal where a body stands at neither front point of the hop, `AutoGround.NoFrontStands`: the facing side's and the one toward her start are both in no room within the hop's snap. The hop then walks to the portal itself, the hop's rule for an indoor portal with no facing (`TravelLeg.FirstFront`). The Olthoi Tunnel 0x77F8F014 and the Lower Corridor 0x75E4506D stand in dead-end rooms shorter than 3 m, entered from another side than the straight line to her) and the weenie's PortalBitmask (`MapPortal.Facing`, `Bitmask`; 0x01 Unrestricted when the weenie has none, Portal_Properties.cs:10 @95ef426d; the file takes every flag of ACE's PortalBitmask, 0 to 0x3FF, `TravelEdge.BitmaskAllFlags`, since world rows carry NoVitae 0x100 and NoNewAccounts 0x200); the last hop is the route's run to the entry. An edge's portal stands in a landblock of the place the edge leaves (`TravelRoutes.Parse`), so a hop's drop is the file's place of its landblock or a new place of that landblock, and, when the next portal stands in a landblock that place does not hold, a new place of the two landblocks. A route taken from the travel file is written as the file holds it (its key, start, steps, run and via points), and its run's source and its note name the route and the ground it was taken from |
@@ -8685,6 +9207,12 @@ It is built offline by `tools\auto-ground.ps1` (217.5). A run hunts a generated 
 - **Said, not changed:** for each scarab her bolts burn, its mean burn an hour and how many hours of bolts the copied keep lasts. A scarab's keep is a stack and the run-time scarab rules' (section 194), not a burn's.
 
 **The rating in place of the simulator's files.** `tools\auto-ground.ps1 -Rating` takes the targets, the pack cuts' verdicts and the kit's kills from the rating on the run's `sheet.json`, and the run's `kills.json` and `packs.json` are not read ([rating.md](rating.md), "In play"). A kind is then a target when hunting it does not lower her experience an hour (`RatedTargets.Choose`). Without the switch the table above stands as written.
+
+**Creatures on the way in** (`WayInCreatures`, off by default). The groups that can stand near a surface walk come from the pinned world SQL, read in two more passes (`WayInCreatures.FirstTables`, `InstanceTables`): each `encounter` row's generator at its cell's corner (`Landblock.SpawnEncounters`, Landblock.cs:282-283 @95ef426d), and each outdoor `landblock_instance` row of a generator weenie at its origin. A placed generator with links keeps its linked creatures, always. Any other keeps what its profile rows make, as `WorldObject_Generators.SelectAProfile` fills them: a row of Probability -1 whenever the generator is under its MaxGeneratedObjects (PropertyInt 81); the other rows are picks, each row's share the rise of its Probability over the row before, over the total (`GetAdjustedProbability`, `GetTotalProbability`). The groups of a spot are the always-filled creatures; those with each picked kind, which stands when one of the slots left picks it (`1 - (1 - share)^slots`); and those with each group of a generator a row makes, its chance times the row's. A creature that is a generator too is a kind, alone and with what it keeps: the Raider Juggernaut (wcid 36836) keeps a Dire Champion Lugian (its own profile row). A kind's count is the most at once, with the chance of one, the safe side. Its spread is the generator's GeneratorRadius (PropertyFloat 43) for a Scatter row and the row's offset for a Specific one. In the pinned dump, encounter generator 1960 at five cells of 0x154C picks two Raider Juggernauts at 1.93%, and the Juggernaut camp 24523, with up to six, at 3.69%.
+
+Each group is rated on the run's `sheet.json` as the ranking rates a pack (`AutoGroundHost.WayInRater`: `GroupMember.Of` for each kind, `RatedSpotHer.ForFight`, `GroupRating.Of` at her pull lines with no retreat, `RatedSpotHer.Death`), at the bar the way in's crossings are judged by (the run's `SpotHer.DeathBar`). A group closes its disc when its chance of standing there times the fight's death chance is over the bar. The disc is the widest wake of its kinds (`Incoming.WakeMetres`), its spread and both bodies (`NavCreatures.AggroRadius`), plus `WayInCreatures.MarginMetres` (10 m, a setting: her path's width and a creature's step off its spawn are not modelled). A group she wins never closes one. A group with a kind the bestiary does not hold, or that ACE lets nobody attack, is not rated and closes nothing (`TODO(auto-ground-way-in-creatures-unrated)`).
+
+The route judged is the land graph's (`AutoGroundHost.LandLine`): from her start through the middles of the components between to the portal, the line `WorldRouteSearch.MetresLeft` measures; without `-LandGraph`, or with an end the graph gives no component, the straight line, and the line says which. The spots judged are those within one landblock of the route (`WayInCreatures.LandblocksNear`); a disc wider than a landblock is named (`TODO(auto-ground-way-in-creatures-wide)`). A walk whose route enters a closed disc is refused, and the search takes the next-best chain, as for a walk the land refuses. The land graph's search takes no blocked component and no cost, so no walk is routed round a disc. With every chain refused, the way in's refusal names each walk and the groups that close it: the kinds and counts, the landblock, the rating's death chance and the chance the group stands there. The ground's `.txt` gives each surface walk its `creatures:` lines: how many spots and groups lie near it, how many close their disc, and each closed disc within 50 m of its edge (`WayInCreatures.NearMetres`), entered or clear, with the route's distance. The closed discs of the chosen chain's walks go to `<key>.creatures.json`, and the walk proof judges the body's own path against them (217.4). A ground made with the option has `way_in_creatures` in its cache key, so it goes to a folder of its own. Not judged: a placed creature with no generator, and the run of a route taken from the travel file.
 
 ### 217.2 What is not derived
 
@@ -8707,7 +9235,9 @@ A refusal keeps the profile from being used. A note is a limit that does not.
 | `TODO(auto-ground-approach-dungeon)` | a walk of the way in through another dungeon that no map judged: no map of the run holds both its ends, the map's ways do not join them, she lands where the map read no pack, or no run was read. The note names the landblock, the map, the metres and why | note |
 | `TODO(auto-ground-crossing-pack)` | a walk through another dungeon she is not judged to survive (`SpotRanking.Crossing`): the search goes round it, and the note names it; with no way round, it is named inside the `TODO(auto-ground-way-in)` refusal | note; refusal when no way goes round |
 | `TODO(auto-ground-way-in-land)` | a surface walk of a chain whose ends the land graph joins no way on foot between (217.1, the way in): the search goes round it. With every chain so refused it is part of the way in's refusal | note |
-| `TODO(auto-ground-approach)` | the danger of the way in: a long chain, or a run of the travel file over 400 m, crosses creatures nobody judged. The note gives the metres and the landblocks | note |
+| `TODO(auto-ground-approach)` | the danger of the way in: a long chain, or a run of the travel file over 400 m, crosses creatures nobody judged. The note gives the metres and the landblocks. With `-WayInCreatures` it says the outdoor creatures near each surface walk were judged, and that the hand profiles' approach section is still not derived | note |
+| `TODO(auto-ground-way-in-creatures)` | a surface walk whose route enters the disc of a group she loses to (217.1, "Creatures on the way in"): the search goes round it, and the note names the groups. With every chain so refused it is part of the way in's refusal. In the walk proof, a leg whose body's path enters a closed disc is refused by the same name, and the walk is handed back for the next-best chain | note; refusal when no way goes round, or when the body's path enters a disc |
+| `TODO(auto-ground-way-in-creatures-unrated)`, `TODO(auto-ground-way-in-creatures-wide)` | groups near a walk with a kind the rating has no numbers for, which close nothing; a disc wider than a landblock, of which only the spots within one landblock of the route are judged | in the walk's `creatures:` line |
 | `TODO(auto-ground-recall-ready)` | whether a lifestone is linked and the pack holds the recall's components: a sheet tells neither, and the run reads both before it casts (`RecallReadiness`) | note |
 | `TODO(auto-ground-way-in-tie)` | a way in that is only the recall to a tie she holds (the Aluvian den's `recall-or-tie`): a route with no leg names no portal, so it is matched to no dungeon by itself, and no walk proves the tie can be made. Named inside the `TODO(auto-ground-way-in)` refusal | refusal |
 | `TODO(auto-ground-way-home)` | her book holds no Lifestone Recall, and the exit puts her where the travel file has no way home she passes | refusal |
@@ -8717,15 +9247,19 @@ A refusal keeps the profile from being used. A note is a limit that does not.
 | `TODO(auto-ground-pack-cut)` | no map or no fight numbers were read, so no cell was judged by its packs | note |
 | `TODO(auto-ground-shot-restraint)` | a profile cannot tell the fight to leave one creature in line alone, so a place with one unsafe shot is cut whole | the cut itself |
 | `TODO(auto-ground-no-target)` | no kind is a target, or no target slot stands where the walk goes | refusal |
-| `TODO(auto-ground-plates)` | the profile's `plates` section: the map reads no plate's spells (PropertyDataId 28) | refusal where a plate stands in a walkable cell |
+| `TODO(auto-ground-plates)`, `TODO(auto-ground-plates-kinds)`, `TODO(auto-ground-plates-scale)` | the profile's `plates` section where no plate facts were read, a plate has no Setup, the plates in walkable cells are of more than one weenie (the section holds one weenie, one Setup and one list of spells), or their DefaultScale is not 1 (the walls take the Setup's shape unscaled, `HuntingGround.KeptPlatesOf`) | refusal |
+| `TODO(auto-ground-plate-crossing)` | a walk-proof leg that did not arrive because no plan keeps off the plates' walls, while one does with them left out (217.4). It names the plate whose wall alone stops the leg and what a touch casts, with the damage and the reset, and under `-PlateCrossing priced` the plate's price on her. A run without `--plate-crossing=priced` also refuses a ground whose proof crossed a plate by this name | refusal |
+| `TODO(auto-ground-leave-by-recall)` | a ground whose proof's walk back from the hold spot to the arrival only a plate's wall stops (217.4, "Leaving by recall"), refused by a run without `--leave-by-recall=on` | refusal |
+| `TODO(plate-crossing-kind)`, `TODO(plate-crossing-sheet)` | a plate whose spell is no single damage projectile of the server's spell table, so its harm is not priced; a walk proof under `-PlateCrossing priced` with no dungeon-fit run to read her sheet from (a re-prove) | the plate stays a wall |
 | `TODO(auto-ground-galleries)` | the profile's `galleries` section: floorless cells over a floor another cell holds. The map knows them as `stands_in` | refusal where a creature stands in such a cell |
 | `TODO(ground-draft-tick)` | a generator with no RegenerationInterval or delay | refusal |
 | `TODO(auto-ground-body-run)` | the dungeon's walk proof has not run, or a leg did not arrive (217.4) | refusal |
 | `TODO(auto-ground-attack-facts)` | `d_val`, `d_var`, `swing_s`, an opener and the kill-first role | note |
-| `TODO(auto-ground-spot)`, `TODO(auto-ground-spot-cell)` | no ranking was read, or its best spot's cell is on no storey (the map walks one-way drops, the profile's graph does not) | note; no hold spot |
+| `TODO(auto-ground-spot)`, `TODO(auto-ground-spot-cell)` | no ranking was read, or no ranked spot's cell is on a storey and outside the no-go set (the map walks one-way drops and knows no exits, the profile's graph does) | note; no hold spot |
 | `TODO(auto-ground-walked-crossings)` | cells reached only by walking over a floorless cell whose floor another cell holds (the maps' need-0 ways): a profile has no field for such a way | note; the cells are on no storey |
 | `TODO(auto-ground-hazard-shape)` | a hot spot or trap whose Setup gives no footprint | note; the box is her body and the spare |
 | `TODO(auto-ground-levers)` | what a linked lever opens | note |
+| `TODO(auto-ground-locked-door-way)`, `TODO(auto-ground-door-extent)` | a locked door that stands in no room doorway within its extent, which shuts nothing; or no door extent was read from the dats, so each door's extent is 1 m (`DoorCrossings.UnknownRadiusMetres`) | note |
 | `TODO(auto-ground-outdoor)` | the three outdoor grounds: they have no dungeon map | not generated |
 | `TODO(auto-ground-stuck-pockets)` | a box round a place found live where the body sticks (the dens') | not derived |
 | `approach`, `hunt`, `corpse_fetch` | the outdoor crossing's cost (named on a long way in by `TODO(auto-ground-approach)`), what a plain hunt leaves alone, where a corpse is safe to reach | not derived; hand-only on 3 profiles each |
@@ -8751,7 +9285,8 @@ Of the 314 section comparisons the formula derives, 257 are the same. Every othe
 | `avoid_regions` | 0 of 4 | the Armory's and the Barracks' boxes are the hand's to within 5 cm (the Barracks' three traps come out as one wall); the dens' box is a pocket found live |
 | `jumps` | 0 of 2 | the same pit, sides and gap on the Abode and the Holding; the need is the runner's measured 10.47 m where the hand files say 10.75 m |
 | `targets` | 0 | the same kinds on every profile. The hand files list fewer numbers by reference, and add `d_val`, `d_var`, an opener, and the kill-first and avoid roles |
-| `plates`, `galleries` | 0 of 1 each | not derived |
+| `plates` | 0 of 1 | the Holding's weenie, Setup and spells are reproduced; the hand section also lists the two plates on the lower level's bridge 0x5B4801B0, a cell no walk reaches, and the generated one only the 16 in walkable cells |
+| `galleries` | 0 of 1 | not derived |
 
 The kit sections are not compared: no kit is given, so each generated profile is refused with `TODO(auto-ground-kit)`, and the test asserts that.
 
@@ -8759,12 +9294,13 @@ The kit sections are not compared: no kit is given, so each generated profile is
 
 `AutoGroundWalkTests` (Tool) is the hand profiles' body run for a generated ground. Both proofs are on the dats' collision at Run 230, with no server.
 
-- **The dungeon.** A body runs from the arrival to the hold spot's room and back, then the tour's legs in order, over the profile's own room graph. A leg the collision refuses names the cell where the body stopped. That cell is closed (no-go, out of the tour) and the whole walk is run again, at most five times. When every leg arrives, the profile with its closed cells replaces the generated one, and its sources name them.
+- **The dungeon.** A body runs from the arrival to the hold spot's room and back, then the tour's legs in order, over the profile's own room graph. The graph holds the profile's plates as walls, with the standing jumps over them at the body's flight and speed, as the live walk's does. A leg the walls refuse is named `TODO(auto-ground-plate-crossing)` when a plan exists with them left out: the proof plans the leg again without each plate's wall in turn and names the one whose wall alone stops it, with what a touch casts (`MapWorld.PlateFacts`). Under `-PlateCrossing priced` a plate may be crossed instead (below, "Plate crossings"). A leg whose goal is no room of that graph (a no-go cell, or a cell with no floor) is not walked and is named, a leg not arrived. A leg the collision refuses names the cell where the body stopped. That cell is closed (no-go, out of the tour) and the whole walk is run again, at most five times. When every leg arrives, the profile with its closed cells replaces the generated one, and its sources name them.
 - **The way in.** On the offline walk rig (`OfflineWalkRig`) with the journeys' own planner (`JourneyLegPlanner`): from the start's lifestone to each portal of the route in turn, each leg starting where the portal before it puts her, the last to the entry portal.
   - **The server's objects** stand in the rig's world as ACE places them (`OfflineWalkRequest.Placed`): every `landblock_instance` row of the landblocks round the start, the goal and the body as it walks, read from the pinned world SQL (`MapWorld.Placed`), through the live game's own server-object host, which gives collision to those whose Setup has a shape. What stands is `PlacedObjects.Stands`: no creature (WeenieType Creature, Vendor, Cow, Pet and CombatPet, the ones `WorldObjectFactory.CreateWorldObject` makes a creature), which the walk's creature rules judge; no portal, whose touch and keep-off the rig judges by distance; and no other object whose state is Ethereal. The state is the one ACE sends (`PlacedObjects.StateOf`, `WorldObject.CalculatedPhysicsState`): the weenie's PropertyInt PhysicsState, else ACE's default, with each PropertyBool over its bit.
   - **Doors** (WeenieType Door) stand as ACE makes them (`PlacedObjects.DoorOf`, `Door.SetEphemeralValues`): shut, or open when DefaultOpen; locked when Locked or DefaultLocked. A leg that crosses one Uses it as the live walk does (`OfflineDoors`, `Door.ActOnUse`): it opens unless it is locked and she is at its front, and resets after its ResetInterval. A locked one bars the way, as live (`door-locked`). A door she cannot Use (ItemUseable No) is worked by its lever when the door-lever table holds it (docs/wayfinding.md "Lever doors"), or fails by name. A Use from beyond the door's UseRadius is taken and counted (`OfflineWalkResult.DoorUsesBeyondReach`): live, ACE first walks her within it, and that walk is not in the rig.
   - Not there: what a generator spawns that is not a creature (`TODO(auto-ground-way-in-spawned)`).
-  - `StoneholdPedestalDoorDatTests` walks the Mammet Foundry way in's last leg across a door she Uses: Stonehold's Pedestal Weak Spot 0x764D5029, in front of the portal's building (docs/wayfinding.md, "A door in no doorway"). As a plain solid it stops the same leg where it stopped live.
+  - **The creatures' discs.** No creature stands in the rig's world. When `<key>.creatures.json` stands beside the ground (217.1, "Creatures on the way in"), each leg's body's outdoor points are judged against its closed discs (`OfflineWalkRequest.Moved`, `WayInCreatures.FirstEntered`): a leg whose body comes within one has not arrived, `TODO(auto-ground-way-in-creatures)`, with the group and the distance. A walk between two portals of the generated route so refused goes to the refused walks' file, and the generator's next run takes another chain, as for any leg that did not arrive. A re-prove judges the same file.
+  - `PedestalDoorDatTests` walks the last leg of two ways in across a door she Uses: the Pedestal Weak Spot in front of the entry portal's building, Stonehold's 0x764D5029 for the Mammet Foundry and Kara's 0x7BA17021 for the Colossus Foundry (docs/wayfinding.md, "A door in no doorway"). As a plain solid each stops its leg.
   - Each portal is walked as the live hop walks it (`TravelLeg.HopThrough`): from beyond 8 m (`HopNearMetres`) to its front point (`TravelLeg.HopFront`, an indoor point moved into its room by `FrontRoomIn`) keeping off every portal, this one as its own (`FrontWalkKeep`), with the hop's one recovery to the other side; then the seek, the portal as an object goal within its use range (2 m, `DenTravelStation.PortalRangeMetres`), keeping off the others. Each leg keeps clear of the portals near its line as a journey's leg does (`OfflineWalkRequest.JourneyKeepOff`, `JourneyRunLeg.LegKeepOffOf`), and starts where the body stopped. The entry is reached as the rung change reaches it (`RungRoute.Out`, `RungChangeStation`'s run leg): the run to the profile's entry front keeping off the other portals, ended by the entry's touch on the way (`taken=touch`), else the entry's hop from the front. A portal's touch is the body within 1.837 m of it across (`PortalKeepOff.TouchMetres`, the portal's sphere and her body) and on its storey: the rig holds no portal object (`OfflineWalkRequest.TouchAt`). No leg goes to the portal's own origin, which the tile blocks where the portal stands on a building or a static (Cataracts of Sabella 0x32DE0033): the range reaches it, as the live hop's does. Where the range reaches no open node, or none within a storey of the portal's height, the ground is refused at its generation (`TODO(auto-ground-entry-off-the-land)`, 217.2: Tainted Grotto 0xBE69002A, Crystal Mine Extreme 0x775D7007). The server's walk-to-use (the hop's hand-over) is not in the rig: her own steering walks to the range, and the rig's arrival, like the live seek's, is measured in the plane. Whether the server then takes the Use is not shown by the rig; the height rule stands in for it.
   - Every route of the ground with a run is walked, and the proof passes only when every leg of every one arrives. A route that starts at another place than the file's start begins where the file's first edge into that place puts her; with no such edge it is not walked, and the proof fails.
   - An edge's walk in and walk out (`TravelEdge.WalkIn`, `WalkOut`) are legs, as the hop walks them (`PortalHopLeg`): the first point of the walk in by the planner, the rest as the file's way (`AuthoredWaySource`), then the portal; after the drop, each point of the walk out in turn.
@@ -8774,6 +9310,23 @@ The kit sections are not compared: no kit is given, so each generated profile is
   - The planner is the journeys' own, which knows the land only by the tiles round the body. Without the land graph, water and slopes a body cannot cross are found by the walk, not by the search, and a way round that leaves the attached tiles is `no-path`: the run from the East Morntide Villas Portal's drop 0x6FAF0025 to the Olthoi Horde Nest's front ends so 629.8 m short after 2,207.8 m, and with `-LandGraph` the entry takes the body after 3,788.8 m.
   - A walk through another dungeon is a leg like any other, walked on that dungeon's rooms in the rig's world. Like every leg it meets no creature: its packs are judged before the proof, on the map (217.1, the way in), not by it.
   - A long way in costs the proof seconds. Measured over 20 dungeons (the command's logs under `cache/auto-ground/batch-way-in-long/`): a chain's legs took 4.2 to 12.6 s of the machine's time, the longest leg arrived being 1,244.8 m; the short chain to the Colossus Foundry, three legs, took 6.8 s. The command's whole walk-proof step, the dungeon's walk included, took 7 to 29 s. What a refused chain costs is the next one: another generation (23 to 66 s) and another proof.
+
+**Plate crossings** (`--plate-crossing=off|priced`, off by default; `PlateCrossingPrice`; a proposed rule of play, docs/autopilot-rules.md "Moving"). Where no plan keeps off a plate's wall and no standing jump goes over it, the walk may cross the plate when its harm on her is small.
+
+- **The price.** Each spell a touch casts (the plates section's `spells`) is read from the server's spell table (`WarProjectileRows`: ACE's MinDamage and MaxDamage); a spell that is no single damage projectile there is not priced, `TODO(plate-crossing-kind)`, and the plate stays a wall. The worst touch is every spell landing, the resist roll taken as failed, at its MaxDamage with ACE's PvE critical (half the MaxDamage again, `RouteTraps.CritBound`; a trap has no weapon, so `SpellProjectile.CalculateDamage` takes the default critical chance and multiplier), times her resistance to its damage type (`Creature.GetResistanceMod`: her protections under her natural resistance). Her shield's absorb and her damage resist rating, both at most 1, are left out on the safe side. The chance it lands, ACE's `MagicDefenseCheck` of the caster's ItemSpellcraft against her Magic Defense (`RouteTraps.Lands`, the Lady Aerfalle route check's), is reported only.
+- **The verdict.** She may cross when the worst touch stays under the trivial cutoff of her maximum health (5%, `Trivial.DefaultShare`, M6 D146 ruling 1), or when it is under her whole health and her health regeneration while running (`VitalsPolicy.Regen` at the running stance, `HerSheet.HealthRegen`) makes it good within the caster's ResetInterval. Her Heal Self is not counted.
+- **The section** gives each spell its caster's `spellcraft` and `reset_s` (the generator writes them from `MapWorld.PlateFacts`; both optional, so the hand sections load as before).
+- **The plan.** The room graph's `PlateCrossings` holds the plates she may cross, each with its price line. A crossing is the last resort: `RoomGraph.Plan` plans with every wall, then with the legs, and only then once more with the priced plates' walls left out. The runner's guard refuses a line that meets any other wall, as before (`plate-keep-off`), and logs each priced plate the plan walks over, once a leg, with the plate, the harm and the verdict ("the plan walks over a priced pressure plate"). The arcs and the rung moves keep off only the walls that are not crossed (`RoomGraph.UncrossedPlates`). `NavRunner.PricedCrossings` names the plates crossed.
+- **Live**, each fight walk prices the ground's plates on her live qualities at every leg (`PlateCrossingPrice.Apply`, `PlateCrossingHer.FromQualities`, the reads `HerSheetLive.FromState` makes) and logs a verdict when it is new or has changed.
+- **The proof.** `tools\auto-ground.ps1 -PlateCrossing priced` (`LIFESTONE_AUTO_GROUND_PLATE_CROSSING`) prices each plate on the dungeon-fit run's `sheet.json` and adds a `plate crossing:` line to the walk for each. A leg still refused names the plate's price after what a touch casts. A proof whose walk crossed a plate holds `plate_crossing` (the option and the plates), and `GeneratedGrounds.Check` refuses that ground by name to a run without `--plate-crossing=priced` on its command line. A re-prove reads no sheet, so its plates stay walls (`TODO(plate-crossing-sheet)`).
+- **Mount Lethe Magma Tubes 0146** was the ground this was built for: the leg from the hold spot 0x01460223 back to the arrival 0x0146029B crosses the T junction 0x0146028F, whose plate 0x70146078 has no way round and no jump over it. Its Flame Trap 0x70146079 casts Flame Bolt V 84, 68 to 136 fire, ItemSpellcraft 100, ResetInterval 30 s (`MapWorld.PlateFacts` on the pinned world SQL).
+
+**Leaving by recall** (`--leave-by-recall=off|on`, off by default; `LeaveByRecall`; docs/autopilot-rules.md, "Moving", holds the ruling). Every way out of a hunting ground is Lifestone Recall while she can cast it, so a walk back to the arrival that only a plate stops is never walked.
+
+- **The proof.** When the leg from the hold spot back to the arrival is refused by a plate's wall alone (the same test as `TODO(auto-ground-plate-crossing)`), the leg is not counted as failed. Its line says she leaves by Lifestone Recall only and names the plate and what a touch casts. The body is then set at the arrival, where her way back in puts her, and the tour's legs are walked from there. The proof's `leave_by_recall` field names the plates.
+- **The run.** `GeneratedGrounds.Check` refuses such a ground by name (`TODO(auto-ground-leave-by-recall)`) unless the run has `--leave-by-recall=on`. Placing her at the arrival (`CheckPlaced`) walks nothing and does not ask. `tools\dora.ps1 -LeaveByRecall` passes the option, and the launcher refuses such a ground without it.
+- **On foot.** When the recall cannot be cast there, the walk out still keeps off the plate, so it has no plan and fails by name.
+- **Mount Lethe Magma Tubes 0146** is the ground this is for: the plate above stops only that leg; the hold spot and all 13 tour legs arrive.
 
 **A refused leg, looked at.** Five tools of `AutoGroundWalkTests` (Tier=Tool), each switched by its variable and writing no file:
 - `LIFESTONE_AUTO_GROUND_REWALK=folder[,skip[,log]]`: walks the way in of a ground already made again and prints each leg; `skip` legs are taken as walked, and `log` prints the runner's log.
@@ -8785,7 +9338,7 @@ The kit sections are not compared: no kit is given, so each generated profile is
 **The walk code.** A proof names the walk code that made it (`walk_code`), and a build with other walk code refuses the proof by name (`stale-walk-proof`, `GeneratedGrounds.WalkCodeRefusal`): a walk it passed may fail now. The Blighted Desolation Moarsman Tunnels ground of 2026-11-27 passed by a walk to its portal's own origin and failed live on 2026-12-01 at `goal-blocked`, after the walk had changed.
 
 - **What it is.** `GeneratedGrounds.WalkCode` is the SHA-256 over the sources a walk proof runs, each by its path and its own SHA-256. The client's build hashes them (`Lifestone.Client.csproj`, the items `LifestoneWalkProofSource` and the target `LifestoneWalkProofCode`) into an embedded list, so a running game knows the walk code it was built from, and the tools write the walk code of the build that walked.
-- **The sources**, chosen as what a proof's walk executes: the body, the planner, the tiles, the keep-off rules and the rig (`Movement/`, `Physics/` of the client, their data files included); the hop, the journeys' planner and the rung change's run that the proof walks by (`PortalHopLeg.cs`, `JourneyLegPlanner.cs`, `JourneyRunLeg.cs`, `RungRoute.cs`, `RungChangeStation.cs`, `TravelStations.cs`, `AuthoredWaySource.cs`, `TownNetworkTrip.cs` and its `lever-doors.json`); the travel file and the world's portals (`Session/Travel/`); the profile's room graph (`GroundRooms.cs`); the reader of the server's placed objects (`Session/Grounds/Maps/MapWorld.cs`, `WorldSqlDump.cs`); the collision, the land, the cells and the body's motion and animation in `Lifestone.Data` (`Physics/`, `Terrain/`, `World/`, `Motion/`, `Animation/`); and the proofs themselves (`AutoGroundTests.cs`, `AutoPlaceToolTests.cs`). The fight's and the creatures' code is left out: no creature stands in a proof's world. A source named there that is gone fails the build.
+- **The sources**, chosen as what a proof's walk executes: the body, the planner, the tiles, the keep-off rules and the rig (`Movement/`, `Physics/` of the client, their data files included); the hop, the journeys' planner and the rung change's run that the proof walks by (`PortalHopLeg.cs`, `JourneyLegPlanner.cs`, `JourneyRunLeg.cs`, `RungRoute.cs`, `RungChangeStation.cs`, `TravelStations.cs`, `AuthoredWaySource.cs`, `TownNetworkTrip.cs` and its `lever-doors.json`); the travel file and the world's portals (`Session/Travel/`); the profile's room graph (`GroundRooms.cs`), the plates' price (`PlateCrossingPrice.cs`) and the creatures' discs a body's path is judged against (`WayInCreatures.cs`); the reader of the server's placed objects (`Session/Grounds/Maps/MapWorld.cs`, `WorldSqlDump.cs`); the collision, the land, the cells and the body's motion and animation in `Lifestone.Data` (`Physics/`, `Terrain/`, `World/`, `Motion/`, `Animation/`); and the proofs themselves (`AutoGroundTests.cs`, `AutoPlaceToolTests.cs`). The fight's and the rating's code is left out: no creature stands in a proof's world, and the discs are the generator's. A source named there that is gone fails the build.
 - **What is not in it:** the dats, the pinned world SQL, the dat reader package and the profile loader (`GroundCatalog`). The profile's own text is covered by the proof's `profile_sha256`.
 - **A stale ground** is refused with the command that makes it again: the proof's own (`made_by`, which `tools\auto-ground.ps1` gives), else the command's shape. The command is run from the checkout the game is built from, since each checkout's build has its own walk code. A proof made before the field names no walk code and is stale. A refusal already standing is said first. A stale ground is usually re-proved instead (below).
 - **The key is unchanged.** The cache key holds the generator's sources (`AutoGroundHost.KeyOf`), so a ground made again after a change to the walk alone goes to the same folder and replaces the stale one.
@@ -8796,11 +9349,11 @@ The kit sections are not compared: no kit is given, so each generated profile is
 - **The walks** are the walk proof's own, in its order: the dungeon's walk once, then the way in when it arrived. A dungeon leg that does not arrive closes no cell, since that would change the profile: the ground is written refused, and making it again closes the cells. A way-in walk that does not arrive is written to no refused-walks file.
 - **What is written** is `<key>.proof.json` alone: this build's walk code, the generation's refusals as they stood, one refusal for each walk proof that does not pass now, the new walks' lines, and the proof's own `made_by`, so a later stale refusal still names the command that makes the ground. The profile, the ranking, the overlay, `<key>.walk.txt` and the picture are left as they were.
 - **Not walked**, the proof is left as it is and the line says why: a proof of this build's walk code (`not stale`), a profile whose text changed or a missing overlay (with the proof's `made_by` to make it again), or a land graph that does not match.
-- **The report** is one line a ground (stale or current, re-proved and standing or refused with its reasons, or why it was not walked, and its seconds) and a summary of the counts and the seconds in all. Coral Caves 0x0033, a standing ground with its way in, took 12.5 s to re-prove and 17 s with the tool's start (`-Reprove` on a copy of its folder, 2026-12-01); its proof came back with the same refusals and verdicts.
+- **The report** is one line a ground (stale or current, re-proved and standing or refused with its reasons, or why it was not walked, and its seconds) and a summary of the counts and the seconds in all. A ground stands when its proof stands for a run with every option a proof may ask for, and its line then names the ones it asks for (`(a run needs --leave-by-recall=on)`, or `--plate-crossing=priced`). Coral Caves 0x0033, a standing ground with its way in, took 12.5 s to re-prove and 17 s with the tool's start (`-Reprove` on a copy of its folder, 2026-12-01); its proof came back with the same refusals and verdicts.
 
 The dungeon's proof is part of the formula. The maps close a way a body is stopped on both ways (docs/dungeon-maps.md, "A way is confirmed by a body"), and leave open the ways their check is unsure of (`TODO(maps-way-physics)`, docs/dungeon-maps.md "Open"); the proof's run settles those on the legs it walks.
 
-**The proof file**, `<key>.proof.json`, is what lets a ground be used. It holds the SHA-256 of the profile's text, every refusal standing (the generator's, the overlay's, and one for each walk proof that has not passed), the walk code and the command that made it, and the key's parts. `GeneratedGrounds.Check` takes a ground only when the proof is for the profile's exact text, names no refusal and was made by this build's walk code, and the catalog's own loader reads the profile.
+**The proof file**, `<key>.proof.json`, is what lets a ground be used. It holds the SHA-256 of the profile's text, every refusal standing (the generator's, the overlay's, and one for each walk proof that has not passed), the walk code and the command that made it, and the key's parts. `GeneratedGrounds.Check` takes a ground only when the proof is for the profile's exact text, names no refusal, was made by this build's walk code, crossed no priced plate unless the run has `--plate-crossing=priced`, needs no recall to leave unless the run has `--leave-by-recall=on`, and the catalog's own loader reads the profile.
 
 ### 217.5 A generated file, its key and its command
 
@@ -8811,7 +9364,7 @@ The dungeon's proof is part of the formula. The maps close a way a body is stopp
 - a file can be read, diffed against a hand profile and checked before a run trusts it, and the hand profiles and the generated ones then have one loader and one shape;
 - it cannot be committed: its storeys, tour and jumps are derived from the dats.
 
-**The key.** The files go to `cache/auto-ground/<character>/<cache key>/<ground key>/`. The cache key is the first 12 hex digits of the SHA-256 over the dungeon-fit run's key (her sheet, the simulator's code, ACE's build, the world SQL and the death model: docs/dungeon-fit.md, "The cache"), the maps' key, her level, and a hash of `AutoGround.cs`, `AutoKit.cs`, `GeneratedGrounds.cs` and `GroundDraft.cs` (`AutoGround.CacheKey`). A new sheet, a new level or a change to the generator therefore writes a new folder, and the old one is left as it was.
+**The key.** The files go to `cache/auto-ground/<character>/<cache key>/<ground key>/`. The cache key is the first 12 hex digits of the SHA-256 over the dungeon-fit run's key (her sheet, the simulator's code, ACE's build, the world SQL and the death model: docs/dungeon-fit.md, "The cache"), the maps' key, her level, and a hash of `AutoGround.cs`, `AutoKit.cs`, `GeneratedGrounds.cs`, `GroundDraft.cs` and `WayInCreatures.cs` (`AutoGround.CacheKey`), and `way_in_creatures` when the way in was judged by its creatures. A new sheet, a new level or a change to the generator therefore writes a new folder, and the old one is left as it was.
 
 **The command.**
 
@@ -8824,6 +9377,8 @@ pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Dungeon 5457 -Kit tusker-armory
 - `-Kit`: the ground whose kit sections she carries; its element and its Prismatic Taper line are then worked out for the dungeon (217.1). Without it the ground is refused with `TODO(auto-ground-kit)`.
 - `-HomeLandblock`: her home lifestone's landblock, default 0xA9B4 (Holtburg).
 - `-WayInChains`: the most chains of portals tried for the way in, default 3 (217.1, "the next-best chain").
+- `-OutDir <folder>`: the grounds, the pointer file `last-<landblock>.txt` and the refused walks file go there in place of `cache/auto-ground/` (`AutoGroundHost.OutVariable`), with the same folders below it; for a trial that leaves the shared folder alone.
+- `-WayInCreatures`: the way in's surface walks are judged by the outdoor creatures near their routes, rated on her sheet (217.1, "Creatures on the way in"). Off by default; with it the ground goes to a folder of its own and `<key>.creatures.json` is written.
 - `-Reprove <folder>`, in place of the others: re-proves the grounds already made in the folder (217.4, "Re-proving"); it takes no `-Her`, `-Dungeon` or `-Kit`.
 
 It runs the generator, then the walk proofs, then the picture, at BelowNormal, offline, and prints the folder and either the option to pass to the game or the refusals. Beside the profile it writes `<key>.travel.json`, `<key>.proof.json`, `<key>.txt` (what was derived, every cut and note), `<key>.cuts.json` (the cuts as data), `<key>.walk.txt` (every leg) and `<key>.svg`.
@@ -8847,7 +9402,7 @@ It runs the generator, then the walk proofs, then the picture, at BelowNormal, o
 The ranking now answers each of the three gaps this run showed. The rules and their numbers are in docs/dungeon-fit.md and docs/dungeon-maps.md; what is still open is in their "Open" lists.
 
 - **A walked round** beside the best spot (docs/dungeon-fit.md, "The tour"): the Armory's pays 23,185,124 XP an hour, 290 kills, against the live 250.9.
-- **Her seconds between kills** (docs/dungeon-fit.md, "Between kills"): of the live 14.35 s a kill, 3.13 s are spent where she stands on loot and 1.54 s on the tour's walks. A hold spot keeps all but the walks. The other 2.85 s over the model are the kill itself: the live fight opens with a vulnerability, and the simulator's kill is bolts only (`TODO(fight-sim-opener)`).
+- **Her seconds between kills** (docs/dungeon-fit.md, "Between kills"): of the live 14.35 s a kill, 3.13 s are spent where she stands on loot and 1.54 s on the tour's walks. A hold spot keeps all but the walks. The other 2.85 s over the model are the kill itself: the live fight opens with a vulnerability, and the simulator's kill was bolts only then (it plays the opener since: docs/fight-sim.md, "The opener").
 - **Every shot in line** (docs/dungeon-maps.md, "Every shot in line"): a place where one shot at a target in line brings a pack she is not judged to survive scores nothing. The Foundry's spot 0x5457017C of the newer run below, with 4 such shots of 15 in line, is no longer ranked: its best is 0x545701B1 at 18,075,000 XP an hour, and its round pays 35,475,000.
 
 **The Colossus Foundry (0x5457)**, generated for Qwinnie at level 68 by the command above from her newest run, `cache/dungeon-fit/runs/Qwinnie/2411e05658aa/level-68` (finished 2026-11-27 03:41:16Z), with the Armory's kit. Its proof stood when it was made, before the walk proof placed the lever doors, and its way in does not stand (below); it has not been hunted live.
@@ -8974,14 +9529,17 @@ pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Join join-aerlinthe-landing-crate
 | `-QuestWalk <quest>` | `quest <quest>`, with the run's quest selection set to that quest |
 | `-Order "<line>"` | the line as given ([commands.md](commands.md)) |
 
-- **The window** is Qwinnie's watched run's (`Get-ClimbCommands` with `-SteerRun`), on screen (`tools\play.ps1 -OnScreen`: some window managers keep `-Offscreen`'s far-off position, so it is not given): her settings file's `pc_window` or `mac_window` and `--ui-scale` from its `pc_ui_scale` or `mac_ui_scale` (section 220, "Read at the start"), else 1920x1080; the level up job, `--max-fps=60 --mute`, `--fight-loot=on` unless her file's `loot` decides, the steer desk open for looking and for command orders. Hers differ where the ruling says: `--autopilot-climber=Dora`, her own desk (`cache/avatar/dora`), her own user data (`tools\play.ps1 -UserDataSlot dora`, so her log file and checkpoint are not Qwinnie's), `--autopilot-buff-bot=off` (her build's rule, whatever her file says), the villa off and the ladder's quests off. Her gates are her file's `gates`: with `ignore` the rungs' gates are read and logged and do not hold her, so the ladder gives her level's own rung and a hunt order does not wait behind a gate (`--autopilot-rung-holds=report`, which did this, is removed). `-Settings <name>` passes `--settings`. No recording.
+- **The window** is Qwinnie's watched run's (`Get-ClimbCommands` with `-SteerRun`), on screen (`tools\play.ps1 -OnScreen`: some window managers keep `-Offscreen`'s far-off position, so it is not given): her settings file's `pc_window` or `mac_window` and `--ui-scale` from its `pc_ui_scale` or `mac_ui_scale` (section 220, "Read at the start"), else 1920x1080; the level up job, `--max-fps=60 --mute`, `--fight-loot=on` whatever her file's `loot` says (her build's rule: she fights and loots as a player; a file that says `loot = off`, as the game's first file does, is overridden, and the launcher prints `[dora] override: the loot: ...`), the steer desk open for looking and for command orders. Hers differ where the ruling says: `--autopilot-climber=Dora`, her own desk (`cache/avatar/dora`), her own user data (`tools\play.ps1 -UserDataSlot dora`, so her log file and checkpoint are not Qwinnie's), `--autopilot-buff-bot=off` (her build's rule, whatever her file says), the villa off and the ladder's quests off. Her gates are her file's `gates`: with `ignore` the rungs' gates are read and logged and do not hold her, so the ladder gives her level's own rung and a hunt order does not wait behind a gate (`--autopilot-rung-holds=report`, which did this, is removed). `-Settings <name>` passes `--settings`. No recording.
 - **The order** is given by `tools\order.ps1` once her desk's `status.json` shows her in the world, at most 300 s after the game's start. When the order ends, the launcher writes her stop file and she goes home.
 - **`-FullScreen`** gives her window the whole screen at the screen's own resolution (`tools\play.ps1 -FullScreen`, Godot's `--fullscreen`; on macOS too, since the project keeps Godot's HiDPI default), and `-Resolution WxH` a size; either overrides her settings file's window, and `-UiScale n` its UI scale, each logged. **`-Graphics high`** is a thin override of her file's `graphics`, which the game applies at its start (section 220): it sets the `[Render]` keys of her `UserPreferences.ini` before the game starts (`Get-DoraGraphics`: VeryHigh landscape and environment texture detail, anisotropic filtering, the VeryHigh draw distance, the four `AutopilotDisplay.HighGraphics` sets), keeps the rest of the file, and reads the keys back; a file that says `default` leaves them, and one that says `high` sets the same. Her preferences and her settings file are in her slot's user data (`Get-DoraPreferencesPath`: the slot's APPDATA on Windows, its HOME's `Library/Application Support` on macOS).
 - **`-Hop`** (with `-Hunt` or `-Walk`) passes `--dora-hop` to the build, so the test starts at the ground's arrival and does not depend on the walk in. With `-GroundsDir` the build also gets the folder as `--dora-grounds-dir`, so the ground may be a generated one. The game then takes the hunt order where she stands (section 54, "A start on the order's ground").
+- **`-OutfitScore`, `-OutfitSearch` and `-GearKeep`** (each `report` or `on`; not passed, off) pass `--outfit-score`, `--outfit-search` and `--gear-keep` to the game ([rating.md](rating.md) sections 12 to 14), and the launcher's `[dora] outfit:` line names all three.
+- **`-GameOption`** passes any other game option, for a rule's proof run with no switch here: each entry `--<name>=<value>`, appended last in the order given and noted as an override (`[dora] override: -GameOption ...`). Before anything starts the launcher refuses by name (`Get-GameOptionRefusal`, `tools\lib\GameOption.psm1`) an entry not shaped so with a lower-case kebab name, a value with a space or a double quote (the game's arguments are split at spaces), an option the launcher sets itself, the same option twice, and a name the game does not register. The options it sets itself are `Get-DoraCommands`' `Own`: every option on her game line, and the option of each switch above, given or not; the refusal names that switch. The registered names are read from the text of `OptionCatalog*.cs` (`Get-GameCatalogOptions`; `DoraScriptTests` holds them equal to `OptionCatalog.Registry`). `pwsh -File` hands a list over as one word, so entries may be joined by commas: `-Hunt tusker-barracks -GameOption '--walk-group=report','--autopilot-town-sale=report'`. `tools\climb.ps1 -GameOption` is the same check on the level up job's game arguments (`ClimbScriptTests`): the options it sets itself are each of its switches' options, given or not, and every other one on that line, refused "by the level up job's rules"; the entries are appended after its own, before `-Record`'s.
 - **Her bind as saved.** After the build's log off the launcher reads her lifestone rows from the shard, one read-only SELECT of `biota_properties_position` (position type 4, Sanctuary, and 15, LinkedLifestone), asked again for at most `-BindSavedSeconds` while ACE's save is not in. `Get-DoraBindVerdict` checks them against the verdict line: `bound=yes` needs row 4 in the landblock of `bound_at`, `tied=yes` needs row 15 there, and `-Hop` needs `tied=yes`. Anything else fails the run by name before the game starts.
 - **A generated ground** (217.6). With `-GroundsDir <folder>` (the folder `tools\auto-ground.ps1` names, `cache/auto-ground/<character>/<cache key>`, under this checkout or the main one) `-Hunt` and `-Walk` may name a ground of that folder, and the game gets the folder's full path as `--autopilot-grounds-dir`. A hand profile of the key wins, as in the game. The launcher reads the ground's `<key>\<key>.json` for its landblocks and its `<key>.proof.json` (`Get-DoraGround`), and refuses by name a key that is in neither place, a ground with no proof, a proof made for another text and a proof with a refusal standing: the game takes no such ground, so the order would be refused in the world. The land graph's version stays the game's own check: a ground whose walks were proved on the land graph (`toolsuto-ground.ps1 -LandGraph`) is refused by a game without it, so `-LandGraph <file>` (under this checkout or the main one) gives the game its full path as `--autopilot-land-graph`.
 - **Qwinnie's ground.** Dora may share it (the owner, 2026-12-02; M6 D148 supersedes D146's keep-away): the launcher neither refuses a ground of Qwinnie's nor stops Dora when Qwinnie comes near, and passes no ground of hers to the game. With `-Rating on` (and `-OwnMinutes` for her own ladder with no order; [rating.md](rating.md), "In play") her own switch takes only the grounds that are `auto` in her settings file (section 220).
-- **The log.** Everything goes to `cache\dora\<tag>` (an existing tag is refused): `dora.log`, the build's and the game's consoles, the order's report, her sheets, her desk's picture, events and outbox, and the game's own log files. `-Plan` prints the command lines and the refusals and starts nothing.
+- **The builds in place.** Her build runs the headless host with `--no-build` and her test the game through `tools\play.ps1 -NoBuild`, so before anything starts the launcher checks each one it will run against the working tree ([development.md](development.md), "The build stamp"). A build made from other sources is refused by name (`stale-build`) with both stamps and the command that builds it. `-AllowStaleBuild` runs it on purpose and passes `-AllowStaleBuild` to `tools\play.ps1`.
+- **The log.** Everything goes to `cache\dora\<tag>` (an existing tag is refused): `dora.log`, the build's and the game's consoles, the order's report, her sheets, her desk's picture, events and outbox, and the game's own log files. `dora.log`'s start line names the commit and, beside it, the stamp of each build the run uses (`headless_build=`, `game_build=`); each override line follows it, the game options among them. `-Plan` prints the command lines and the refusals and starts nothing.
 - **The game's hard stop** (`-TimeoutSeconds`) defaults to four times the hunt's fight minutes plus half an hour, 9,000 s for the default 30 minutes: the launcher's choice, not a game fact, made after a level 30 hunt that rested and rebuffed for about twenty minutes was cut at 1,680 of its 1,800 fight seconds by the earlier fixed 3,600 s (2026-11-30). A value given on the command line wins.
 
 **Batches.** `tools\dora-batch.ps1` runs her tests from a list, one after another, through this launcher, and `tools\dora-measure.ps1` measures each run (section 221).
@@ -9082,8 +9640,8 @@ nothing in play:
   every rung's own ground first and its alternates in order; then every other ground of `GroundCatalog.All` as
   `command`. A pending alternate, which has no profile, is left out, and so is the first rung, which is quests, not a
   ground.
-- `[Items]`: every spell component but scarabs and Prismatic Tapers as `DROP` (`AutopilotComponentDrops`,
-  `Session/Autopilot/component-drops.json`, 151 names: the 152 the SELECT lists less Chorizite, with the read-only SELECT that listed them in its `sources`).
+- `[Items]`: every spell component but scarabs, scarab peas and Prismatic Tapers as `DROP` (`AutopilotComponentDrops`,
+  `Session/Autopilot/component-drops.json`, 145 names: the 152 the SELECT lists less Chorizite and the six scarab peas, with the read-only SELECT that listed them in its `sources`).
 - `[Quests]` (`AutopilotSettingsFile.QuestDefaults`): every quest of the catalog but the ladder's quest rungs, in the catalog's order, at
   what `--autopilot-ladder-quests` at its default does: `auto` for a quest a rule of hers picks (`PickedByHerself`: a ladder band, or a
   hunt-until step on a ground, the trophy turn-ins), `command` for a kill task (none has run unprompted) and for an on-demand quest (the
@@ -9165,10 +9723,10 @@ reads the file before anything reads the run's switches (`AutopilotHost.Install`
   which is passed and logged; the creation's skill order follows the file's `buff_bot`. A recording stays at 1920x1080.
   Winnie's file is the game's own first file, written in the run, so her switches stay the launcher's (the game logs
   that they override her file). `-RungHoldsReport` is removed.
-- **Dora's launcher** (section 219) reads her file beside her `UserPreferences.ini`: its `loot` and `pick` decide unless
-  `-Rating` is given, its `[Display]` her window and scale. The buff bot stays off whatever her file says: no buff bot is
-  her build's rule. Her first file is the game's (`loot = off`, `gates = check`), so with no line changed she does not
-  loot, and her gates hold.
+- **Dora's launcher** (section 219) reads her file beside her `UserPreferences.ini`: its `pick` decides unless `-Rating`
+  is given, its `[Display]` her window and scale. Her loot stays on and the buff bot off whatever her file says: she
+  loots as a player with no buff bot, her build's rule. Her first file is the game's (`loot = off`, `gates = check`), so
+  with no line changed her gates hold, and the launcher's `--fight-loot=on` overrides its `loot`, noted.
 
 **In play** (`AutopilotGroundRules`). The play host (`AutopilotHost.Install`) reads the file once, for the character
 the autopilot plays (`AutopilotHostLogic.RequiredCharacter`), through the store `RetailUiSetup` makes
@@ -9444,8 +10002,11 @@ switches; its console goes to `<Out>/<id>/<tag>.console.txt` and is echoed. The 
   3). It never starts or stops the server.
 - **After each test** that is `done` or `failed` with a run folder, the runner calls the measure tool.
 
-**The measure** (`tools/dora-measure.ps1 -Run <cache/dora/<tag>> -Out <folder> [-NoSim]`). It appends the run's rows to
-`grounds.csv`, `kinds.csv` and `retreats.csv` (a header first when a file is new; a file with another header is refused),
+**The measure** (`tools/dora-measure.ps1 -Run <cache/dora/<tag>> -Out <folder> [-HerSheet <sheet.json>] [-FightSim
+<fight-sim.ps1>] [-NoSim]`; `-HerSheet` gives the simulator her as a saved sheet holds her, for a run measured again
+after she was re-created at another level; `-FightSim` asks another checkout's simulator, which may know options this
+one does not). It appends the run's rows to
+`grounds.csv`, `kinds.csv`, `packs.csv` and `retreats.csv` (a header first when a file is new; a file with another header is refused),
 and each trip from the ground and each retreat to `notes.md`. A run whose tag is in `grounds.csv` already is not
 measured again. The hunt's window in the game log is its first `lease-armed:` or `lease on:` line to its last `lease
 end:` line. The columns and their sources (the Mac prompt's step 6, `cache/m6/one-rfw/dora-tester/PROMPT.md`):
@@ -9459,13 +10020,181 @@ end:` line. The columns and their sources (the Mac prompt's step 6, `cache/m6/on
 | | `live_xp_h_fight`, `live_xp_h_wall`, `live_dmg_s` | xp over fight_s and over wall_s, an hour; damage over fight_s |
 | | `deaths`, `retreats` | the window's `autopilot death: a death the autopilot did not script` and `retreat: taken from` / `retreat: taken for mana from` lines |
 | | `town_trips` | each entry into the trip state in the window (`autopilot trip: station <name> starts` after another state's station) |
-| kinds | `kind`, `kills`, `live_casts_a_kill` | the window's `kill N: casts=C (<death message>)` and `kill N: <death message>` lines; the kind is the longest creature name the log quotes as `'<name>' 0x<guid>` that the message holds; C averaged over the kills that carry it |
-| | `on_her_max` | the most `<n> attacker(s)` (the losing race's words) read in the 30 s before each of the kind's kills; 0 when no attack on her was measured. Casts a kill counts only her casts at the creature that died, so it means most where this is 0 or 1 |
-| | `sim_casts_a_kill`, `sim_s_a_kill` | for 3 or more kills, `tools/fight-sim.ps1 matchup "<kind>" --her Dora`: the row of the client's war pick (`her bolt here:`), else the table's first |
+| kinds | `kind`, `kills` | the window's `kill N: casts=C (<death message>)` and `kill N: <death message>` lines; the game writes both for one death, so a line of the same N within 2 s of the last kill is that kill; the kind is the longest creature name the log quotes as `'<name>' 0x<guid>` that the message holds. C counts every cast since the kill before (`FightScenario.Outdoor.cs`), so no column reads it |
+| | `crowd`, `on_her_max` | each kind has a row of its kills one at a time and a row of its kills in packs. A kill is one at a time only when it is timed (below) and, from her first cast at it to its death, no other living creature is named ("Other creatures", below), no other kind hits her, and at most one `<n> attacker(s)` (the losing race's and the kill order's words) is read in the 30 s before; every other kill is in packs. `on_her_max` is the most of those counts |
+| | `timed_kills`, `live_s_a_kill`, `her_spell` | the kills whose loot line (`the kill of '<kind>' 0x<guid>`, within 2 s after) names a guid she cast at (`fight bolt`, `opener`, `harm`, `drain` or `stamina drain: try N <spell> (<id>) at 0x<guid>`); the row's raw mean from that first cast to the kill line; the bolt she first-tried most at them |
+| | `live_casts_a_kill` | her try lines at the kill's guid (`fight bolt`: the bolts and their shapes, blast, volley and streak; `opener`; `harm`; `drain`; `stamina drain`), each try one cast, so a fizzle's or a resist's second try counts, as fight-sim counts cast attempts. The one-at-a-time row's is over all the kind's timed kills, one at a time and in packs; the packs row's over its own. `source` gives them a kill by kind, over the same kills and over the one-at-a-time kills |
+| | `live_bolts_a_kill` | the `fight bolt` try lines among them: her bolts and their shapes, the count `sim_casts_a_kill` counts and the one the seconds are stratified on |
+| | `live_cast_overhead_s` | the client's overhead a cast ("Her cast cycle", below), over the kind's kills; passed as `--cast-overhead` |
+| | `live_s_a_kill_strat` | one-at-a-time row only, the figure the join judges: seconds a kill post-stratified on her bolts at the kill's guid ("Seconds a kill, stratified", below) |
+| | `live_open_m`, `live_hands_wait_s`, `live_send_wait_s` | her first cast at each of the kind's kills ("Her first cast", below), the mean of each over the kills: passed to the simulator as `--distance`, `--hands-wait` and `--send-wait` |
+| | `live_dmg_s_alone`, `live_dmg_spans_alone` | one-at-a-time rows only, in contact: over each one-at-a-time timed kill with one or more of its kind's hits on her, the damage after the first hit over the seconds from the first hit to the kill; and how many such spans. A blow is the fight's `hit: <kind> hit the player for N` line (ACE's damage notice); a spell reaches her only as the Magic line `<kind> <verb> you for N points with <spell>.` (`SpellProjectile.cs` DamageTarget), and both count |
+| | `live_dmg_s`, `live_dmg_spans`, `live_dmg_left_out` | one-at-a-time rows only, the figure the join judges: the kind's damage on her over all its kills in contact, alone and in packs ("Damage on her over all the kills", below); the spans it rests on; the kills in packs left out. When the kind's name fits several weenies placed on the ground, it is `live_dmg_s_alone`, and `source` names them |
+| | `sim_spell`, `sim_casts_a_kill`, `sim_s_a_kill` | for 3 or more kills of the kind, `tools/fight-sim.ps1 matchup "<kind>" --her Dora` (or `--her-sheet`): with `--in-hand` the line in hand when she began its kills (below), its first casts' `--distance`, `--hands-wait` and `--send-wait`, and `--cast-overhead`, the row of the spell its `her bolt here:` line names (the client's war pick under its level cap; with `--element`, the highest level of that line under it), empty with the reason in `source` when there is none. No `--cast-overhead` is passed, so its seconds are ACE's windup, gesture and return to Ready alone, without the time to win back the mana. A fight-sim that refuses one of those (`unknown option <name>`) is asked again without it, and `source` names it. `--turn-degrees` is not passed ("Her cast cycle", below) |
+| | `sim_s_a_kill_her_spell` | the same table's row of `her_spell`, empty when the table has none |
+| | `sim_s_a_kill_all_in`, `sim_dmg_s_1_alone` | the same: the `her bolt here:` line's `s a kill all in` (with the time to win back the mana), and its damage on her read as `live_dmg_s_alone` reads the log: its spans are passed as `--contact-spans`, and the column is the `as the live measure reads it: <n> health a second` line ([fight-sim.md](fight-sim.md), "Damage on her as the measure reads it"). With no span (no one-at-a-time kill with a hit), or from a fight-sim without the option, it is `all together: <n> health a second from one of them` (a fight begun in contact), which a span of a few attacks reads under. The packs row's `sim_dmg_s_1` is this figure |
+| | `sim_dmg_s_1` | one-at-a-time row: a second `matchup <wcid>` with the same options and the spans of `live_dmg_s` as `--contact-spans`, its `as the live measure reads it` line; `sim_dmg_s_1_alone` when `live_dmg_s` rests on the same spans, and empty when the simulator gives no such line |
 | | `sim_xp_h_1`, `sim_death_1_pct` | the same, the `ALL IN WITH HER HEALS` table's `1 on her` row: killing alone, not a ground's rate |
+| | `sim_s_a_kill_healed`, `sim_casts_a_kill_healed` | one-at-a-time row only, report-only: a second `matchup <wcid>` with the same options and `--starts`, her health, stamina and mana at the first cast of each one-at-a-time timed kill (the decide line that picked it, `\| mage health h/H, mana m/M, stamina s/S`; when the emergency made that cast, which writes no decide line, the health and mana of its `emergency: potion: ... at health h of H (...), mana m` line at most 2 s before and the stamina of the latest `vitals policy: ... stamina s/S` line at most 30 s before; a kill with neither is left out): the `WITH HER HEALS` table's `1 on her` row's `s to clear`, and from its `her casts a fight` entry her casts at the creature (bolts, health drains, stamina drains and openers; her Heal Self and presses are at herself). The kind's other columns stay from her full vitals. A fight-sim that refuses `--starts` leaves both empty and `source` says so |
 | retreats | `time_utc`, `what`, `health_at`, `incoming_s`, `heal_s` | the retreat or death line (its why's first word, `her health`, `the incoming`, `the heal she can sustain`), the maximum from the last `health h/m` in the 30 s before |
 | | `attackers` | the line's `<n> attacker(s)` and the creatures quoted as `'<name>' 0x<guid>` in the 30 s before, by distinct guid |
-| | `sim_pack_death_pct`, `sim_pack_fight_s` | when the named creatures add up to the count on her: `matchup --pack "<wcid>x<n>,..." --her Dora`, the `WITH HER HEALS` row `<n> at once` (`dies`, `s to clear`) |
+| | `sim_pack_death_pct`, `sim_pack_fight_s` | when the named creatures add up to the count on her: `matchup --pack "<wcid>x<n>,..." --her Dora` with `--in-hand` the line in hand at the retreat's line (below), the `WITH HER HEALS` row `<n> at once` (`dies`, `s to clear`) |
+| packs | `ground`, `composition` | one row a composition of the run's engagements (below): its kinds and counts by kind name, `3x Grey Wisp, 2x Stone Golem`; the most seen first |
+| | `engagements`, `cleared`, `retreats`, `deaths` | its engagements, and how each ended: a retreat or a death when the first lull line after its last kill, before the next kill, is a `retreat: taken` or a death line; else cleared |
+| | `timed_clears`, `live_clear_s_mean`, `live_clear_s_median` | the cleared engagements that are timed, and the mean and median of their clear seconds: from her first fight cast after the engagement opened at a creature that died in it, to its last kill |
+| | `live_dmg_a_pack` | over the same engagements, the mean of the damage on her from that first cast to the last kill (the `hit:` and Magic lines, as `live_dmg_s` reads them) |
+| | `live_open_m`, `live_hands_wait_s`, `live_send_wait_s` | over the same engagements, the means of the engagement's first cast's distance and waits ("Her first cast", below) |
+| | `live_cast_overhead_s` | the client's overhead a cast ("Her cast cycle", below), over the composition's engagements |
+| | `live_switch_s`, `live_switch_degrees` | the time a target switch costs her ("Her cast cycle", below), once a run over all its pack engagements timed and cleared, and its angle |
+| | `live_start_health`, `live_start_stamina`, `live_start_mana` | over the same engagements, the medians of her points in the decide line that picked the first cast (at most 2 s before it), its `mage health h/H, mana m/M, stamina s/S`, the same figures as that decision's `vitals policy:` line; `source` names the maxima |
+| | `pack`, `sim_clear_s`, `sim_death_pct` | `matchup --pack "<wcid>x<n>,..."` with her as the measure gives her, `--in-hand` the line in hand most often at the composition's engagements' starts (below) the first casts' `--distance`, `--hands-wait` and `--send-wait`, and `--cast-overhead`, `--switch-degrees`, `--start-health`, `--start-stamina` and `--start-mana` from the columns before, each kind resolved as the kinds' rows resolve it: the `WITH HER HEALS` row of that many at once (`s to clear`, `dies`). A row the simulator did not print, or a `-` (no fight won), leaves them empty and `source` says which; a refused `--distance` as for the kinds |
+
+**The line in hand** (`Get-DoraLineChanges`, `Get-DoraInHand`). When two bolt lines hit a creature equally, the live
+fight keeps the line in hand, and the simulator holds none ("The war pick" in `docs/fight-sim.md`). The measure reads
+the line from the run's `[fight] element:` lines: the start line (`the fight starts on <line>, ...`) and the change
+line (`element: <name> (<wcid>): <from> -> <spell> (<id>), ...`). The line's name or the spell's id is mapped to its
+element through `fight-sim elements`, the client's own table. Each fight station's start (`autopilot fight: station
+<name> starts`) makes a new fight, which starts on fire (`FightScenario.Element.cs`, `_boltElement`) and writes no start
+line when the ground has no plan or plans fire, so it counts as a change to fire; a start line after it supersedes it.
+The line in hand at a moment is the latest such line before it:
+
+- a kind: at each kill's first cast at it (its death line when that is not known), the most frequent over the kind's
+  kills;
+- a composition of packs: at each engagement's start (its opening when it is not timed), the most frequent;
+- a retreat: at the retreat's line.
+
+It is passed as `--in-hand`, and `source` says which line, at how many of the moments, over what, and at how many a
+fight's start with no start line put fire in hand. With no element line or fight start before them, nothing is passed
+and `source` says so: a tie then goes to fire.
+
+**Other creatures** (`Get-DoraCreatureGuids`, `Get-DoraCrowdKills`). A guid is a creature's when she casts a fight spell
+at it, a target or decide line names it, or a kind she killed or that hit her stands beside it, quoted or not
+(`'<name>' 0x<guid>`, `<name> 0x<guid>`, `0x<guid> (<name>)`, `name="<name>" guid=0x<guid>`). Any later mention of
+the guid names that creature, except in the `[objects]` lines, which name every creature that comes into view or leaves
+it (created at up to 50 m), and the `[session]` lines, the client's appraisals of creatures nearby (`Identify`) and the
+server's acknowledgements of what a fight line says. A creature whose kill line came before her first cast at a kill is
+not living then.
+
+**Her first cast** (`Get-DoraCastEnds`, `Get-DoraFirstCastOptions`). The lines after her first try line at a creature,
+until her next try line or 15 s, give:
+
+- the distance: its `in flight: <spell> at 0x<guid>, ... (<shape>, <m> m at <speed> m/s)` line, the centre-to-centre
+  distance at the release; a cast with no projectile (an opener, Harm Other, a drain) has none, and the decide line that
+  picked it gives the distance instead;
+- the hands wait: `Cast spell=<id> target=0x<guid>: waits <s> s for her hands to come back to Ready`, 0 when there is none;
+- the send wait: the seconds from the try line to `m6-live-position: order: the server turns the mage to <name>
+  0x<guid>`, less the hands wait; a cast with no such line is left out of its mean.
+
+Each is passed as a mean, not a median: the simulator's kill is a mean, and its flight is linear in the distance.
+
+**Her cast cycle** (`Get-DoraReleasePairs`, `Get-DoraCastOverhead`, `Get-DoraSwitch`, `Get-DoraTurnRate`). A
+projectile's release is the session's `CastSpell (Automation) Confirmed: Cast spell=<id> target=0x<guid>: projectile`
+line; an opener, Harm Other and a drain have none, so the cycle is read from projectiles.
+
+- The overhead a cast: over two releases at one guid with only the second cast's one try between them (no fizzle, no
+  self cast, no cast at another creature), the mean of the seconds between them less the simulator's `one cast: <s> s`
+  for the second spell (`fight-sim cast <id>`).
+- The switch: in the run's pack engagements timed and cleared, the mean seconds from the turn order to the release at
+  a creature other than her last cast's, less the mean at the same one. It is measured once a run, since a composition
+  alone has too few switches. Its angle is those seconds over the simulator's own turn of her through 90 degrees (the
+  `ACE's turn <s> s` of `fight-sim matchup <wcid> --turn-degrees 90`, `Player.GetRotateDelay`), times 90; a negative
+  time is taken as 0. A simulator that gives no such turn leaves the angle out, and `source` says so.
+- `--turn-degrees` is not passed: her heading before her first cast is not in the logs.
+
+**Seconds a kill, stratified** (`Get-DoraStratified`). One at a time favours the kills that end quickly. So the
+one-at-a-time row's `live_s_a_kill_strat` is the sum, over each count k of her bolts at the kill's guid (`fight bolt`
+try lines, shapes in), of the share of all the kind's timed kills with k bolts times the mean seconds of its
+one-at-a-time kills with k. A count no one-at-a-time kill has is filled from the nearest count that has one (the lower
+on a tie): its seconds a bolt times k, or its seconds as they are when either count is 0. `source` lists each count's
+share, its one-at-a-time kills and its seconds, and names each fill. `live_s_a_kill` stays the raw mean beside it.
+
+The stratum is her bolts, not all her casts at it. Her bolts follow the creature's health against her damage and its
+resists, the same alone or in a pack. Her drains, stamina drains and opener at it follow her vitals and the pull's
+distance, and a pack changes those. Health and stamina drains a kill at the guid, one at a time against in packs
+(the measure's selection over `b2612031654-01`, `b2612030744-02`, `b2612031204-11`, `b2612032007-01` and
+`b2612031654-02`):
+
+| Kind, level | One at a time | In packs |
+|---|---|---|
+| Olthoi Soldier (214), 40 | 0.25 (8 kills) | 0.69 (49) |
+| Olthoi Soldier (214), 60 | 0.00 (8) | 0.21 (56) |
+| Olthoi Soldier (214), 80 | 0.00 (14) | 0.20 (45) |
+| Enku Zefir (11534), 100 | 0.50 (8) | 0.83 (24) |
+| Drudge Ravener (1610), 40 | 0.90 (10) | 0.35 (26) |
+
+The Ravener's lone kills drained more than its pack kills: she began them lower (her mana at their first casts a
+median of 179 of 321 over 8, against 219 over 24 in packs: the decide line at each), which is her vitals, not the
+creature.
+
+Stratified on all her casts, a pack kill's drain moved its weight to the count of a one-at-a-time kill one bolt longer.
+The lone kills' own drains stay in their seconds; `sim_s_a_kill_healed` is the simulator's lone kill with them.
+
+Where that leaves the join's figure: `sim_s_a_kill_her_spell` is a kill of bolts alone from her full vitals, so a kind
+whose lone kills hold many other casts misses it by their seconds. The Ravener's 10 lone kills at level 40 took 15.41 s
+each, her try lines at it and at herself taken apart from each try to the next (the last to the kill line): her bolts
+9.24 s (2.80 a kill, 3.30 s each, where the simulator casts 3.09 at 3.27 s), health drains 1.56 s (0.40), stamina
+drains 1.78 s (0.50, one of them a resist's recast and one a fizzle's), Stamina to Mana 0.97 s (0.30), openers 1.54 s
+(0.30, both at range, 30.7 and 16.3 m, one a fizzle's recast) and Heal Self 0.32 s (0.10). Five of the ten began
+within 0.03 s of the kill line before them, on a Ravener already on her at 1.8 m: the second of a pair, with her
+vitals what the pair left.
+
+**Damage on her over all the kills** (`Get-DoraAttacksAtHer`, `Get-DoraAllContact`). A kind's kills one at a time are
+a few of its kills, and a few dozen of its blows; a spell hit of 30 or more moves their figure by a quarter. So
+`live_dmg_s` reads the damage over every kill of the kind in contact, alone and in packs, and the simulator is given
+the same spans. The quantity stays one creature's damage on her over the seconds that creature is on her.
+
+- A kill one at a time keeps its span: from the first hit of its name after her first cast at it to the kill.
+- A kill in packs is pinned by its guid. A hit line names the kind, not the creature, but the fight's own lines name
+  the creature that attacks her: `self-defence: <name> 0x<guid> swings at the mage` (the server's swing order stuck to
+  her), `... 0x<guid> attacked (<how>)` and `a blow of <name> (damage notice) with no swing order: 0x<guid>, ... the
+  notice is its`, each written once a fight (`FightScenario.SelfDefence.cs`), and the wire trace's `m6-live-position:
+  wire: <name> 0x<guid>: a movement order: type=Interpreted sticky=0x<her guid>`, one for each swing stuck to her
+  (`FightScenario.LivePosition.cs`; her guid from the order's drop line). These make its episodes on her: one ends at
+  the client's `is dead or gone` or `has not attacked for <s> s` line, or after 20 s with no attack read (the time the
+  self-defence forgets an attacker, `FightOptions.DefaultDefendForgetSeconds`). Its span runs from the first hit of
+  its name at or after the start of its last episode before the kill, to the kill.
+- The damage is pooled: every hit of the name inside a span, less each span's own first hit, over the spans' seconds
+  summed. When two of one name are on her together, their damage is summed over the sum of their spans, which is one
+  creature's rate when each has its span.
+- A kill in packs is left out, and counted by reason in `source` and `live_dmg_left_out`, when it has no guid (no loot
+  line names it), or when its span meets time another creature of its name was on her outside a span of its own
+  (`Get-DoraUncovered`): any episode of one with no span (one she did not kill, one left out, or one whose kill has
+  no guid), and the part of a spanned one's episodes before its span. A kill one at a time often follows a kill its
+  creature had already joined: its attacks then land in the earlier kill's span, but its seconds start at her first
+  cast at it. An episode the client did not close reaches 20 s past its last attack, none reaches past the creature's
+  kill, and a part with no hit of the name in it dealt no damage there and leaves out none; the test repeats until no
+  kill meets one. The reason's words stay `beside a creature of its name on her with no span`. A kill in packs never read attacking her, or with no hit
+  of its name from the start of its episode to the kill, has no span, as a lone kill with no hit has none.
+- A name that fits several weenies placed on the ground (the run's landblock_instance read: `Olthoi Soldier` places
+  214 and 6640 in 0x5272, 9 each) is refused over all its kills: a hit line cannot say which weenie struck.
+  `live_dmg_s` stays `live_dmg_s_alone` there, and `source` says so.
+
+**Packs** (`Get-DoraEngagements`, `Get-DoraPackRows`). A kill in a pack is timed in `kinds.csv` from her first cast
+at it, so the time she spends on the others is in it; it is not compared with the simulator's one creature. Packs
+are measured by the time to clear them instead. The kills that are not one at a time are grouped into engagements:
+
+- The run's kills are taken in the order they died. A pack kill joins the engagement before it, unless a lull line or
+  a one-at-a-time kill lies between the two deaths. Then a new engagement opens at the later of them.
+- A lull line says the fight had nothing in reach to fight:
+  - the loot step opening a corpse (`loot: 0x<guid> holds`): it runs only when the fight has no target in reach, as
+    its put-off line says;
+  - a walk for any purpose but self-defence (`walking: purpose=seen|loot|presumed|due|return|vendor`), whose line says
+    no creature of the ground is in range or has a clear line;
+  - a `rest:` line before the next pull, a fight station's end, a retreat and a death. A retreat ends the fight station
+    first, so a station's end whose next log line is the retreat's is passed over, and the retreat's line closes.
+- An engagement is timed only when every kill in it has a cast after the opening, and none of its creatures was cast
+  at between the last lull line and the opening. Such a cast is one made during a one-at-a-time kill before it: that
+  fight with it began earlier, and its start is not known. Kills with no guid (no loot line) leave it untimed too.
+- Its composition is the creatures that died in it. A creature that hit her and lived, or one she left in a retreat,
+  is not in it. A pull that ends in a retreat before any kill makes no engagement.
+
+The rule was read from the level-60 runs of 2026-12-03, gap by gap between two pack kills:
+
+- The shortest gap that holds a lull line is 2.04 s (a walk to a seen creature).
+- The gaps with none last at most 2.15 s, unless she was still fighting: up to 7.97 s with hits on her and her heals
+  between, and 18.75 s of Harm Other at a creature with no clear line.
+- The target lines `the nearest profile target` are not lull lines: she switches between creatures with them in the
+  middle of a fight.
 
 A name that fits several weenies takes the one placed in the landblock she started in (`she stands in its landblock
 0x....`): one read-only SELECT of `weenie_Class_Id, COUNT(*)` on `ace_world.landblock_instance` for that landblock
@@ -9476,7 +10205,14 @@ simulator runs below normal priority.
 **The tests** (`DoraBatchScriptTests`, no backend, no game): the list's tests and each bad line, the template, a
 test's settings file, a test left running run again, a second interruption failed by name, a changed list refused,
 a cancel file with a stand-in launcher, a server down, `-Plan` and a bad list, and the measure on a synthetic run
-with stand-ins of the simulator's tables and the SELECT.
+with stand-ins of the simulator's tables and the SELECT, its packs among them: a two-creature engagement timed and
+cleared, and a chain of kills ended by a retreat. A second synthetic run holds a second creature named without quotes
+(the kill is dropped), a dead one and a view line (neither drops it), counts of one, two and three casts with one
+filled, the first casts' distance and waits, the decide line's vitals, a fight start with no start line (fire in
+hand), and a simulator that refuses those options. A third test stratifies stand-in kills on their bolts (a pack
+kill's drain does not move its stratum, a kill with no bolt is filled with the nearest count's seconds), reads a
+stand-in `WITH HER HEALS` table, and passes the lone kills' starts as `--starts`, a kill with no decide line left out
+and a simulator that refuses `--starts` named.
 
 **The lists** (`tools/dora-lists.ps1 -Machine pc|mac -Levels 40,60,80,100[,120] -Out <folder> [-RankingRoot <folder>]
 [-GroundsDir <folder>]`, `DoraLists.psm1`). The owner's rulings of 2026-12-02: her templates at levels 40, 60, 80, 100
@@ -9507,20 +10243,24 @@ Each list is read back by the runner's own reader (`Read-DoraBatchList`) before 
 nights run 40 to 100; 120's lists are made but run once those come back clean.
 
 **The join** (`tools/dora-join.ps1 -In <folder>,<folder> -Out <folder>`, `DoraJoin.psm1`). It joins several batches'
-`grounds.csv`, `kinds.csv` and `retreats.csv` under the one header they share; a batch whose header differs is refused
+`grounds.csv`, `kinds.csv`, `packs.csv` and `retreats.csv` under the one header they share; a batch whose header differs is refused
 by name. Its `misses.md` holds:
 
-- each kind with at least 20 kills (rows of one batch, ground, kind and crowd summed, their figures weighted by the
-  kills) whose live seconds a kill differ from the simulator's by more than 10 % of live, or live damage taken a second
-  by more than 15 %: the bar of m6-plan.md D146, ruling 8 ([rating.md](rating.md), section 8). One at a time
-  (`on_her_max` 0 or 1) and packs (2 or more) are apart. The bar reads `live_s_a_kill` against `sim_s_a_kill` and
-  `live_dmg_s` against `sim_dmg_s_1`. The measure writes only `sim_s_a_kill` so far, so on its files the bar's kinds are
-  listed as not judged and `TODO(dora-measure-kind-bar)` names the missing columns;
+- each kind with at least 20 kills on a ground, alone or in packs (ruling 8 counts the kinds fought 20 times, and the
+  stratified seconds stand for all of a kind's timed kills), judged on its one-at-a-time row (rows of one batch,
+  ground, kind and crowd summed, the seconds weighted by the kills and the damage by `live_dmg_spans`), whose live seconds a kill differ from the simulator's by more than 10 % of live, or live damage
+  taken a second by more than 15 %: the bar of m6-plan.md D146, ruling 8 ([rating.md](rating.md), section 8). One at
+  a time is the measure's `crowd` column (a file without it: `on_her_max` 0 or 1). The bar
+  reads `live_s_a_kill_strat` (stratified, above) against `sim_s_a_kill_her_spell` (the simulator's kill with the spell she cast; `sim_spell` shows its own pick) and `live_dmg_s` against `sim_dmg_s_1`, each damage line naming the spans it rests on, how many alone, and the kills in packs left out. A kinds.csv of the older measure, without them, is named, and its kinds are
+  listed as not judged;
+- the packs, report-only. The per-kill pack rows of `kinds.csv` stay in the file but are not judged, and a line says
+  why ("Packs" above). Instead, each composition of `packs.csv` (rows of one batch, ground and composition summed, the
+  clear seconds weighted by `timed_clears`) with at least 10 engagements timed and cleared is a miss when
+  `sim_clear_s` differs from `live_clear_s_mean` by more than 10 % of live. A composition without the simulator's
+  seconds is named with its reason, and the count under 10 is given;
 - each retreat whose pack the simulator gives under 5 % deaths (`sim_pack_death_pct`): a pack rated safe that she left;
 - the files a batch lacked.
 
-Not seen live yet: a batch, its resume after a reboot, Ctrl-C beside her game (the cancel file is the dependable
-way), and the measure on a real run. `tools/fight-sim.ps1` builds its paths with forward slashes and the platform's
-`dotnet` name and PATH separator, so the simulator's columns can be filled on macOS; it has not run on the Mac yet.
-Open: the measure's kinds have no live seconds a kill or damage a second (`TODO(dora-measure-kind-bar)`); `fight-sim
-rate-check --live-run` reads both from a run's log (rating.md, "L5").
+Not seen live yet: a batch's resume after a reboot, and Ctrl-C beside her game (the cancel file is the dependable
+way). `tools/fight-sim.ps1` builds its paths with forward slashes and the platform's `dotnet` name and PATH separator,
+so the simulator's columns can be filled on macOS; it has not run on the Mac yet.

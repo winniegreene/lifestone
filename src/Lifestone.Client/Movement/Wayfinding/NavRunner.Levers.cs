@@ -250,7 +250,7 @@ public sealed partial class NavRunner
 
         if (trip.Uses == 0)
         {
-            if (feed.LeverGap(trip.Lever.Guid) is { } gap && gap > trip.Lever.UseRadius)
+            if (feed.LeverGap(trip.Lever.Guid, _body.Position) is { } gap && gap > trip.Lever.UseRadius)
             {
                 End(
                     NavRunState.Blocked,

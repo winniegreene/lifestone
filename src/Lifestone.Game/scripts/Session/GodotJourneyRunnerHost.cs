@@ -135,6 +135,11 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
                 var planned = warm.Work(); // the cells, the memo, the fronts and the plans, all on this thread: the game thread only takes the memo up at its next ask
                 log.Info(LogCategory, "the Town Network's rooms were worked out ahead", new LogField("walks", planned), new LogField("of", warm.Walks), new LogField("ms", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds));
             }
+            catch (ObjectDisposedException e) when (e.ObjectName == typeof(DatSet).FullName)
+            {
+                // The game closed its dats while the work ran: a host made in the run's last seconds (a hunt's end) has no legs left to warm.
+                log.Info(LogCategory, "the Town Network's rooms were not worked out ahead: the game closed its dats first", new LogField("ms", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+            }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 log.Error(LogCategory, "the Town Network's rooms could not be worked out ahead: the legs there work them out as before", new LogField("error", e.GetType().Name), new LogField("message", e.Message));

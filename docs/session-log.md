@@ -460,6 +460,18 @@ and the dance resumes. `AutopilotDanceRaceTests`: the autopilot wires the race, 
 - the fold itself;
 - the emergency drain at the fullest, and the bolts staying on her target.
 
+**2026-12-07, her damage lines on her cast's own target (`TODO(m6-dealt-by-name)` closed).** The owner saw the climber
+open with the vulnerability only on tuskers far off. Dora at level 55 in the Tusker Barracks
+(`cache/dora/barracks-55-vulns/game-console.txt`, the first `decide:` line on each Tusker Guard): within 5 m, 66 of 66
+guards read at full health got Fire Vulnerability Other VI first, and 3 of 41 read under full. 22 of those 41 read 1 % to
+69 % "modelled" on a guard she had never cast at, which is the last damage line of the guard beside it, put on the nearer
+of the name (04:57:32.753, "You incinerate Tusker Guard for 262 points", went on 0x800019C8 at 34 %, the server's push of
+0.35 for 0x80002480 just after; 0x800019C8 read 68 % pushed after its own first bolt). They bolted (15) or threw Flame
+Streak VI as a finisher (7). 18 of the other 19 had been drained by her heals first. Qwinnie to level 60
+(`cache/m6/sprint/run-fresh-m6r5/one-window.log`) shows the same on 241 of 1,723 Tusker Guards and 152 of 967 Tusker
+Redeemers. **Test:** `FightScenarioTests.DealtByName.cs`, a guard 12 m off behind a wall while she kills one 28 m off,
+the lines before and after the cast's confirmation: before, all five lines (200) went on it and it got no vulnerability.
+
 ## 125. The Barracks from 40, the Armory from 50 (M6 barracks and armory)
 
 **Tests:**
@@ -778,6 +790,26 @@ The owner asked on 2026-11-21 for two loot faults to be fixed. The first was see
 | `FightScenarioTests.A_drop_refused_outright_ends_the_drops_the_piece_is_left_loudly_with_the_trip_due_and_the_remembered_corpse_is_fetched_over_the_line` (changed) | pass | fail with either off |
 
 Switched off together, the three close fixes (the put-off, the preempt, the death handler) failed 6 of the 36 tests the filter ran. The over-the-line take, switched off, failed 5 of 37. The fetch, switched off, failed 3 of 37. With the limit put back to the earlier 3 x the capacity, 5 of 43 failed, among them the crossing test.
+
+### 147.3 The open behind the action in hand (M6 sprint)
+
+The numbers come from Qwinnie's fresh sprint log (`cache/m6/sprint/run-fresh-m6r5/one-window.log`), up to level 40 at 13:43:06.587 UTC (line 260507), and from ACE at @95ef426d.
+
+- 379 opens were answered busy (`action #N OpenContainer ... [reason=Busy]`; the first at line 17452, 05:34:07.237). Every one was sent 54 to 100 ms after the last pick-up's 0022, one refusal a corpse, and each corpse opened at the first resend. The fight-end lines (23 to level 40) sum `loot_busy_waits=` to 379.
+- The resend went 1.002 to 1.020 s after the refusal, 1.069 to 1.117 s (median 1.084 s) after the 0022. Over the whole run, all 488 opens sent between 1.0 and 1.1 s after a 0022 were taken, and all 521 sent within 0.3 s of one were refused.
+- ACE's busy after a pick-up is `EnqueuePickupDone`'s one reach: 0.733 s for the human table's `Pickup` (`CastGesturePlanner.AceAnimationLength` over 0x09000001 in NonCombat; the five reaches 0.733, 0.733, 0.667, 0.667, 0.667 s). So the resend came 0.35 s (median 0.351 s) after ACE had freed her. A queued open at 0.733 s plus the 0.1 s margin saves about 0.25 s a corpse, 95 s in all before level 40, not the 379 s the timer's count suggests.
+- The next pick-up was never refused: it waits in the Inventory lane, which frees it 1.46 to 1.48 s after the last 0022 (capture C2's 1.35 s pickup motion, the margin and the return stance). ACE frees her at 0.733 s and would even queue a pick-up sent during the return (`NextPickup`, Player_Inventory.cs:806-816). 377 pick-ups before level 40 followed another in the same corpse (895 corpses, 1,270 items, `loot: done looted=` lines). The lane's hold is left as it is; see the report of this change.
+- The corpse walks (`loot_walk_s=` summed to 1,062.7 s before level 40) are ACE's MoveTo. The corpse weenie's UseRadius is 2 (SELECT `weenie_properties_float` object 21, type 54), less 0.2 m in Magic mode (Player_Move.cs:56-63), and any corpse within it already opens with only a turn.
+
+| Test | Queue on | Queue off |
+|---|---|---|
+| `FightScenarioTests.The_next_corpse_open_waits_behind_the_last_pick_up_and_is_sent_once_when_ACE_would_take_it` | pass | fail: opened A, B, B |
+| `FightScenarioTests.With_the_queue_off_the_open_goes_into_the_busy_answer_and_is_sent_again_a_second_later` | (off by its own option) | pass |
+| `FightScenarioTests.A_busy_answer_met_all_the_same_is_sent_again_once_and_a_second_leaves_the_corpse_by_name` | pass | (the queue's rule) |
+| `FightScenarioTests.An_open_still_held_behind_an_action_at_its_bound_is_sent_anyway_by_name` | pass | (the queue's rule) |
+| `UseBusyReasonTests.A_pick_ups_chain_keeps_a_use_waiting_only_until_ACEs_EnqueuePickupDone_ends_it` (the dats) | pass | (the read itself) |
+| `UseBusyReasonTests.Without_her_motion_table_a_use_waits_out_the_lanes_whole_hold_and_says_so_once` | pass | (the read itself) |
+| The three `FightScenarioTests.LootBusy` cases (changed: they set the queue off and prove the five resends) | pass | pass |
 
 ## 148. The villa's errands: the Agent found by his class, the stones that are held, the peace check (M6 sprint; `m6-villa-agent-class`, `m6-villa-held-stone`, `m6-peace-asked-again`, `m6-villa-real-failures`, `m6-villa-run-memory`)
 

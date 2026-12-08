@@ -190,13 +190,27 @@ public sealed class SheetToolTests : IDisposable
         Assert.All(whole["lines"]!.AsArray(), l => Assert.Equal("[hidden]", l!.GetValue<string>()));
     }
 
+    [Fact]
+    public async Task A_caller_in_this_process_reads_a_long_sheet_whole_where_the_protocol_gets_pages()
+    {
+        var tools = new McpTools(_run, null, new Redactor(), McpRole.Observer);
+        var sheet = """{"section":"chat","lines":[""" + string.Join(',', Enumerable.Repeat("\"a line\"", 9000)) + "]}";
+        Assert.True(sheet.Length > McpTools.SheetPageChars);
+
+        Assert.Equal(2, (await CallAnswered(tools, new JsonObject { ["section"] = "chat" }, sheet)).Body!["pages"]!.GetValue<int>());
+        var whole = await CallAnswered(tools, new JsonObject { ["section"] = "chat" }, sheet, whole: true);
+        Assert.Null(whole.Body!["pages"]);
+        Assert.Equal(9000, whole.Body!["lines"]!.AsArray().Count);
+    }
+
     private Task<ToolAnswer> Call(JsonObject args) => _tools.All.Single(t => t.Name == "sheet").Run(args, CancellationToken.None);
 
     // One sheet call through the given tools, with the desk playing its part: it answers the one order with this sheet text.
-    private async Task<ToolAnswer> CallAnswered(McpTools tools, JsonObject args, string sheet)
+    private async Task<ToolAnswer> CallAnswered(McpTools tools, JsonObject args, string sheet, bool whole = false)
     {
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var call = tools.All.Single(t => t.Name == "sheet").Run(args, cancel.Token);
+        var spec = tools.All.Single(t => t.Name == "sheet");
+        var call = (whole ? spec.Whole! : spec.Run)(args, cancel.Token);
         var (_, id) = await TakeOrder(cancel.Token);
         await Answer(id, "chat", sheet, cancel.Token);
         await DeskFiles.DeleteAsync(Directory.GetFiles(Path.Combine(_dir, "inbox"), "*.json").Single(), cancel.Token);

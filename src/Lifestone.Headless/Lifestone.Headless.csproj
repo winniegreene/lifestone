@@ -11,6 +11,8 @@
     <UseAppHost>false</UseAppHost>
     <RootNamespace>Lifestone.Headless</RootNamespace>
     <AssemblyName>Lifestone.Headless</AssemblyName>
+    <!-- A launch with -NoBuild checks this assembly against the working tree (docs/development.md, "The build stamp"). -->
+    <LifestoneSourceStamp>true</LifestoneSourceStamp>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>

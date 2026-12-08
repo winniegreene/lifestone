@@ -23,7 +23,7 @@ namespace Lifestone.Client.Tests.Movement.Wayfinding;
 /// are the run's (the leg's path source line at 13:25:52). Skipped without the dats; the walks also need the pinned world SQL.
 /// </summary>
 /// <remarks>
-/// The pedestal's Setup 0x02000D55 (the world SQL's PropertyDataId 1 of wcid 16919, <c>StoneholdPedestalDoorDatTests</c>) is one part with a physics BSP 3.15 m wide and 5.9 m high (the dats): standing at the porch's mouth it
+/// The pedestal's Setup 0x02000D55 (the world SQL's PropertyDataId 1 of wcid 16919, <c>PedestalDoorDatTests</c>) is one part with a physics BSP 3.15 m wide and 5.9 m high (the dats): standing at the porch's mouth it
 /// closes the whole south entrance, the doorway of 0x64D50131 (z 78.21 to 80.00) and the opening of 0x64D50132 above it (to 83.90). The building has a roof: a body let fall from z 90 over it rests on it at z 84.805.
 /// </remarks>
 [Trait("Tier", "Exhaustive")]

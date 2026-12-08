@@ -191,14 +191,14 @@ public sealed class OfflineDoors(DoorLevers table, ServerObjectPhysicsHost host,
         _doors.TryGetValue(door, out var row) ? [.. row.Levers.Select(l => new NavLever(l.Guid, l.At, l.UseRadius))] : [];
 
     /// <inheritdoc/>
-    public float? LeverGap(uint lever) =>
-        _levers.TryGetValue(lever, out var pair) ? Gap(bodyAt(), pair.Lever.At, pair.Lever.SetupId, pair.Lever.Scale) : null;
+    public float? LeverGap(uint lever, in CellFrame body) =>
+        _levers.TryGetValue(lever, out var pair) ? Gap(body, pair.Lever.At, pair.Lever.SetupId, pair.Lever.Scale) : null;
 
     /// <inheritdoc/>
     public ActionHandle? UseLever(uint lever)
     {
         Used.Add(lever);
-        if (!_levers.TryGetValue(lever, out var pair) || LeverGap(lever) is not { } gap || gap > pair.Lever.UseRadius || !host.TryGetObject(pair.Door.Guid, out var obj))
+        if (!_levers.TryGetValue(lever, out var pair) || LeverGap(lever, bodyAt()) is not { } gap || gap > pair.Lever.UseRadius || !host.TryGetObject(pair.Door.Guid, out var obj))
         {
             return null;
         }

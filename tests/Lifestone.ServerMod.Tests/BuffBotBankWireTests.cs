@@ -85,6 +85,8 @@ public sealed class BuffBotBankWireTests
         Assert.Equal(line, BuffBotBankWire.Banked(number, name, held, free, capacity));
         Assert.True(BuffBotBankWire.TryReadBanked(line, out var n, out var nm, out var h));
         Assert.Equal((number, name, held), (n, nm, h));
+        Assert.True(BuffBotBankWire.TryReadBanked(line, out n, out nm, out h, out var f, out var cap));
+        Assert.Equal((number, name, held, free, capacity), (n, nm, h, f, cap));
     }
 
     [Fact]
@@ -101,6 +103,8 @@ public sealed class BuffBotBankWireTests
         Assert.Equal(2, count);
         Assert.True(BuffBotBankWire.TryReadHeldEnd(BuffBotBankWire.HeldEnd(1, 101, 102), out var one));
         Assert.Equal(1, one);
+        Assert.True(BuffBotBankWire.TryReadHeldEnd(BuffBotBankWire.HeldEnd(102, 0, 102), out var all, out var free, out var capacity));
+        Assert.Equal((102, 0, 102), (all, free, capacity));
     }
 
     [Fact]
@@ -128,6 +132,25 @@ public sealed class BuffBotBankWireTests
         Assert.Equal("Gold Necklace", name);
         Assert.True(BuffBotBankWire.TryReadRefused(BuffBotBankWire.Refused("Pack", BuffBotBankWire.ContainerWhy), out var pack));
         Assert.Equal("Pack", pack);
+    }
+
+    [Theory]
+    [InlineData(102, 102)] // the full pack's own reason: its slots read back
+    [InlineData(36, 36)]
+    public void A_refusal_for_a_full_pack_is_told_apart_by_its_reason(int capacity, int read)
+    {
+        Assert.True(BuffBotBankWire.TryReadRefused(BuffBotBankWire.Refused("Loafers", BuffBotBankWire.FullWhy(capacity)), out var name, out var full));
+        Assert.Equal(("Loafers", read), (name, full));
+    }
+
+    [Theory]
+    [InlineData(BuffBotBankWire.ContainerWhy)]
+    [InlineData("my main pack is full (102 of 101 slots)")] // not the full pack's sentence for any count
+    [InlineData("2 of my packs are busy")]
+    public void Another_refusal_is_not_a_full_pack(string why)
+    {
+        Assert.True(BuffBotBankWire.TryReadRefused(BuffBotBankWire.Refused("Pack", why), out _, out var full));
+        Assert.Equal(0, full);
     }
 
     [Fact]

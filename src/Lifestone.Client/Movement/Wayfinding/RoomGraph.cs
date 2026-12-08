@@ -146,6 +146,7 @@ public sealed class RoomGraph
     private PortalKeepOff? _keepOff;
     private IReadOnlyList<RoomBody> _bodies = [];
     private IReadOnlyList<KeptPlate> _plateList = [];
+    private IReadOnlyDictionary<string, string> _plateCrossings = new Dictionary<string, string>(StringComparer.Ordinal);
     private float? _plateSpeed;
     private PlateKeepOff? _plates;
     private Dictionary<uint, List<DirectedJump>>? _plateJumps;
@@ -306,6 +307,42 @@ public sealed class RoomGraph
 
     /// <summary>M6 14 holding plates: the plates' walls at the planning body's speed, or null for a graph without plates.</summary>
     public PlateKeepOff? Plates => _plateList.Count == 0 ? null : _plates ??= new PlateKeepOff(_plateList, PlateKeepOff.StopAt(_plateSpeed ?? PlateKeepOff.UnknownSpeedMetresPerSecond));
+
+    /// <summary>
+    /// The plates of <see cref="PlateList"/> a plan may walk over, by name, each with its price line (<c>--plate-crossing=priced</c>, <c>PlateCrossingPrice</c>); empty by default, and then every plate is a wall. A crossing is
+    /// the last resort: a plan walks over these walls only when no plan keeps off them all, a standing jump included (<see cref="Plan(uint, Vector3, uint, Vector3, uint)"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> PlateCrossings
+    {
+        get => _plateCrossings;
+        set
+        {
+            _plateCrossings = value ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            _uncrossed = null;
+        }
+    }
+
+    /// <summary>The walls no plan may cross: <see cref="Plates"/> without <see cref="PlateCrossings"/>, or null when none is left.</summary>
+    public PlateKeepOff? UncrossedPlates
+    {
+        get
+        {
+            if (Plates is not { } walls || _plateCrossings.Count == 0)
+            {
+                return Plates;
+            }
+
+            if (_uncrossed is not { } kept || !ReferenceEquals(kept.Of, walls))
+            {
+                var left = walls.Plates.Where(p => !_plateCrossings.ContainsKey(p.Name)).ToArray();
+                _uncrossed = kept = (walls, left.Length == 0 ? null : new PlateKeepOff(left, walls.StopMetres));
+            }
+
+            return kept.Walls;
+        }
+    }
+
+    private (PlateKeepOff Of, PlateKeepOff? Walls)? _uncrossed;
 
     /// <summary>M6 14 holding plates: the standing jumps refused for the rest of the run (<see cref="RefusePlateJump"/>).</summary>
     public IReadOnlyCollection<string> RefusedPlateJumps => _refusedPlateJumps;
@@ -470,7 +507,32 @@ public sealed class RoomGraph
             return walk;
         }
 
-        return AskLegs().Count > 0 ? Search(fromCell, from, toCell, to, ignoreCreature, legs: true) : null;
+        if (AskLegs().Count > 0 && Search(fromCell, from, toCell, to, ignoreCreature, legs: true) is { } leg)
+        {
+            return leg;
+        }
+
+        return Crossing(fromCell, from, toCell, to, ignoreCreature);
+    }
+
+    /// <summary>The plan with the priced plates' walls left out (<see cref="PlateCrossings"/>), when every wall together left none; null when no plate is priced or no plan exists even then.</summary>
+    private CellRoute? Crossing(uint fromCell, Vector3 from, uint toCell, Vector3 to, uint ignoreCreature)
+    {
+        if (_plateCrossings.Count == 0 || !_plateList.Any(p => _plateCrossings.ContainsKey(p.Name)))
+        {
+            return null;
+        }
+
+        var all = _plateList;
+        PlateList = [.. all.Where(p => !_plateCrossings.ContainsKey(p.Name))];
+        try
+        {
+            return Search(fromCell, from, toCell, to, ignoreCreature, legs: false) ?? (_legs.Count > 0 ? Search(fromCell, from, toCell, to, ignoreCreature, legs: true) : null);
+        }
+        finally
+        {
+            PlateList = all;
+        }
     }
 
     /// <summary>

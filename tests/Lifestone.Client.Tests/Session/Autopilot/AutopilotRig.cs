@@ -127,6 +127,9 @@ internal static class AutopilotRig
     {
         private readonly IStationFactory _real = JourneyStations.Create(JourneyPlans.Mage, [], null);
 
+        /// <summary>The real catalog with looting on, for the town stop's sale (a sale with looting off sells nothing).</summary>
+        private readonly IStationFactory _looting = JourneyStations.Create(JourneyPlans.Mage, ["--fight-loot=on"], null);
+
         public List<StationSpec> Made { get; } = [];
 
         public Action? OnDeathStep { get; set; }
@@ -283,6 +286,7 @@ internal static class AutopilotRig
                     },
                     () => "deaths=1 corpse_recovered=yes route=recall rebuffed=yes")),
                 StationKinds.Logistics => Relaxed(_real.Create(spec)),
+                StationKinds.TownSale => Relaxed(OwnSaleMemory(_looting.Create(spec))),
                 _ => throw new NotSupportedException("the autopilot asked for kind " + spec.Kind),
             };
         }
@@ -306,11 +310,17 @@ internal static class AutopilotRig
         }
 
         private static Station Relaxed(IStation real) => new(real.Name, StationNeeds.None, real.Start);
+
+        /// <summary>
+        /// The catalog's town stop with a sale memory of its own: the session's (<see cref="SaleMemory.Shared"/>) is one for the whole test run, and the rigs give every test the same guids, so an item this sale keeps aside would turn
+        /// another test's villa step into a storage trip.
+        /// </summary>
+        private static ResupplyStation OwnSaleMemory(IStation real) => new(Assert.IsType<ResupplyStation>(real).Options with { Memory = new SaleMemory() });
     }
 
     internal sealed class ApWorld
     {
-        private static byte _levelSequence = 150;
+        private byte _levelSequence = 150; // this world's own stamp: one shared by every world lets parallel tests push it half the byte range on, and the reducer drops the level as stale (ApWorldLevelTests)
 
         private readonly Func<StockLine, int>? _held;
         private LogisticsStationTests.XpServer? _xp;

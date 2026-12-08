@@ -18,6 +18,9 @@ public sealed partial class AutopilotScenario
     private HuntLease? _plainLease; // the lease last seen in the holder: its end is read after the runner clears it
     private QuestReason _questReason; // why the running errand's quest runs, as StartErrand's caller said
 
+    /// <summary>What the fight's upkeep read when it last stopped the fight: the buff lines under the margin, or her health in percent. The next move takes it.</summary>
+    private (int? RebuffDue, int? HealthPercent) _plainUpkeep;
+
     private static QuestReason LadderReason(Quest quest, bool early = false) =>
         quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel, Early: early) : new QuestReason(QuestPurpose.Ladder);
 
@@ -37,6 +40,39 @@ public sealed partial class AutopilotScenario
     /// <summary>The name of the hunting ground the run is built on, as the profile writes it.</summary>
     public string GroundName => _ground.Name;
 
+    /// <summary>Set by the keeper's fight-back from another state: the fight that begins tells the story nothing and is not her coming back to the ground.</summary>
+    private bool _plainFightBack;
+
+    /// <summary>The state a fight-back resumes: it was told when it began, so its resume adds no story line.</summary>
+    private AutopilotState? _plainResumed;
+
+    /// <summary>What the errand of this key asks, each item named from the object table (a guid) or the item catalogue (a weenie class); null when the quest is no order's errand.</summary>
+    private PlainErrand? PlainErrandNow(string key)
+    {
+        if (!_errandTakes.TryGetValue(key, out var take))
+        {
+            return null;
+        }
+
+        var items = new List<PlainErrandItem>(take.Ask.Items.Count);
+        foreach (var item in take.Ask.Items)
+        {
+            var word = item switch
+            {
+                { Do: "buy" or "get", Args: [var w, ..] } => w,
+                { Do: "give" or "use", Args: [_, var w] } => w,
+                { Do: "equip", Args: [var w, ..] } => w,
+                _ => null,
+            };
+            var name = InstructionKinds.WcidArg(word) is { } wcid ? ItemSources.NameOf(wcid)
+                : InstructionKinds.GuidArg(word) is { } guid && _session?.State.Objects.TryGet(guid, out var piece) == true ? piece.Name
+                : null;
+            items.Add(new PlainErrandItem(item.Do, name));
+        }
+
+        return new PlainErrand(items);
+    }
+
     /// <param name="from">The state left.</param>
     /// <param name="state">The state entered.</param>
     /// <param name="why">The log's why.</param>
@@ -44,6 +80,9 @@ public sealed partial class AutopilotScenario
     /// <param name="story">False for a move inside a station that ended (the words go back to the station's own, with no line for the story).</param>
     private void NotePlain(AutopilotState from, AutopilotState state, string why, FeeStopAsk? fee = null, bool story = true)
     {
+        var fightBack = _plainFightBack && state == AutopilotState.Fight;
+        var resumed = _plainResumed == state;
+        (_plainFightBack, _plainResumed) = (false, null);
         var spec = state is AutopilotState.KnownState or AutopilotState.Stopped ? null : _spec;
         // The trip and the direction by the specs the scenario made (the forced flag BeginRun read): no argument is read again here.
         var tripArgument = ReferenceEquals(spec, ErrandRoomTripSpec) ? JourneyPlans.TripErrandRoom
@@ -64,7 +103,6 @@ public sealed partial class AutopilotScenario
             direction,
             tripArgument,
             _retreating,
-            _manaRetreating,
             _urgentRecall,
             state != AutopilotState.Stopped && StopDue() is not null,
             state == AutopilotState.Stopped ? StopName ?? why : null,
@@ -84,8 +122,19 @@ public sealed partial class AutopilotScenario
             villa is not null && _storageOrder?.Storage is { } storage ? new PlainStorage(storage.Discard, storage.Guids.Count) : null,
             spec?.Kind == StationKinds.Quest && _run is QuestRun { HoldNow: { } hold } ? hold : null,
             _urgentRecall && _urgentNoLull,
-            ReferenceEquals(spec, ErrandStockTripSpec) ? _errandStockPlain : null);
+            ReferenceEquals(spec, ErrandStockTripSpec) ? _errandStockPlain : null,
+            ReferenceEquals(spec, UpkeepSpec) ? _plainUpkeep.RebuffDue : null,
+            (_buffOptions ?? _options.Buff)?.RebuffMarginSeconds ?? 0,
+            ReferenceEquals(spec, HealSpec) ? _plainUpkeep.HealthPercent : null,
+            ReferenceEquals(spec, TownSaleSpec) ? _townSalePlain : null,
+            spec?.Kind == StationKinds.Quest && _questKey is { } errandKey ? PlainErrandNow(errandKey) : null);
+        _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         var plain = AutopilotPlain.Describe(facts);
+        if (fightBack)
+        {
+            plain = new PlainNow(plain.Doing, AutopilotPlain.AttackedOnHerWay, null);
+        }
+
         if (ReferenceEquals(plain.Why, AutopilotPlain.NotExplained))
         {
             _log.Warn(LogCategory, $"TODO(hud-plain-why): the move {StateName(from)} -> {StateName(state)} (station kind {spec?.Kind ?? "none"}) has no plain words for the HUD; the log's why: {why}");
@@ -95,7 +144,11 @@ public sealed partial class AutopilotScenario
             _log.Warn(LogCategory, $"TODO(hud-plain-why): the villa move {StateName(from)} -> {StateName(state)} (spec {spec?.Name ?? "none"}, step {(villa is { } step ? VillaSchedule.Name(step) : "none")}) names no step the HUD has words for; the log's why: {why}");
         }
 
-        if (spec?.Kind == StationKinds.DenFight)
+        if (fightBack)
+        {
+            // she fights where she stands and the state resumes: the story's hunt marks stay as they are
+        }
+        else if (spec?.Kind == StationKinds.DenFight)
         {
             (_story.HuntedBefore, _story.LeftSinceHunt) = (true, false);
         }
@@ -110,7 +163,7 @@ public sealed partial class AutopilotScenario
         }
 
         Plain = plain;
-        if (story && plain.Story is { } line)
+        if (story && !resumed && plain.Story is { } line)
         {
             _story.Add(_clock, line);
         }

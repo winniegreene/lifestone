@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using DatReaderWriter.DBObjs;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Routes;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Models;
@@ -117,11 +118,13 @@ public interface INavDoorFeed
     IReadOnlyList<NavLever> LeversOf(uint door) => [];
 
     /// <summary>
-    /// The gap between her body and the lever <paramref name="lever"/> as the server measures a Use (cylinder to cylinder, ACE <c>WorldObject.GetCylinderDistance</c>), in metres, or null when the feed
-    /// cannot measure it.
+    /// The gap between her body standing at <paramref name="body"/> and the lever <paramref name="lever"/> as the server measures a Use, in metres, or null when the feed cannot measure it. ACE's measure is
+    /// cylinder to cylinder in three dimensions (<c>WorldObject.IsWithinUseRadiusOf</c>, <c>WorldObject_Use.cs</c>; <c>Position.CylinderDistance</c>): the length of the offset less both radii, with the
+    /// height gap when one body stands above the other's top.
     /// </summary>
     /// <param name="lever">The lever's id.</param>
-    float? LeverGap(uint lever) => null;
+    /// <param name="body">Where her body stands: the place her client last sent, which ACE measures from.</param>
+    float? LeverGap(uint lever, in CellFrame body) => null;
 
     /// <summary>Uses the lever <paramref name="lever"/>.</summary>
     /// <param name="lever">The lever's id.</param>
@@ -562,7 +565,20 @@ public sealed class SessionDoorFeed(IGameSessionView session, ILogSink? log = nu
     }
 
     /// <inheritdoc/>
-    public float? LeverGap(uint lever) => session.BodyDistance(lever);
+    /// <remarks>
+    /// From <paramref name="body"/>, not from the server's last echo of her (<see cref="SelfState.Position"/>, which <see cref="IGameSessionView.BodyDistance"/> reads): the echo comes back only after ACE
+    /// has taken the place her client sent, so it trails a walk that has just stopped by the distance she covered meanwhile, while the Use is measured from the place her client sent last.
+    /// </remarks>
+    public float? LeverGap(uint lever, in CellFrame body)
+    {
+        var objects = session.State.Objects;
+        if (session.Actions.Shots is not { } shots || !objects.TryGet(session.State.Self.Guid, out var self) || !objects.TryGet(lever, out var it) || it.Position is not { } at)
+        {
+            return null;
+        }
+
+        return shots.Body(self) is { } mine && shots.Body(it) is { } theirs ? BoltLaunch.CylinderDistance(in body, in mine, in at, in theirs) : null;
+    }
 
     /// <inheritdoc/>
     public ActionHandle? UseLever(uint lever) => session.Actions.Use(lever, ActionSource.Automation);

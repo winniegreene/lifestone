@@ -189,13 +189,22 @@ public sealed class BotKitScenario : IScenario
             }
         }
 
+        return new BotKitSnapshot(state.Self.Guid, q.AvailableExperience, stats, state.Self.Spellbook.Spells.Keys.ToHashSet(), Held(state), q.CharacterOptions1, _banked);
+    }
+
+    /// <summary>Everything the bot holds as the read model has it: the main pack (its side packs and foci too), each side pack's items, and what it wears. A side pack's item slots are its ItemsCapacity as the server described it.</summary>
+    /// <param name="state">The session's read model.</param>
+    public static IReadOnlyList<BotHeld> Held(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
         var inv = state.Self.Inventory;
         var held = new List<BotHeld>();
-        void Add(uint guid, uint container, bool wielded, bool sidePack = false)
+        void Add(uint guid, uint container, bool wielded, bool sidePack = false, bool holdsItems = false)
         {
             if (state.Objects.TryGet(guid, out var o))
             {
-                held.Add(new BotHeld(guid, o.Weenie.WeenieClassId, o.Weenie.StackSize is { } st and > 0 ? st : 1, wielded, container, o.Weenie.ValidLocations ?? 0, sidePack, o.Weenie.MaxStackSize ?? 0));
+                var capacity = holdsItems && o.Weenie.ItemsCapacity is { } slots ? (int)slots : 0;
+                held.Add(new BotHeld(guid, o.Weenie.WeenieClassId, o.Weenie.StackSize is { } st and > 0 ? st : 1, wielded, container, o.Weenie.ValidLocations ?? 0, sidePack, o.Weenie.MaxStackSize ?? 0, capacity));
             }
         }
 
@@ -206,7 +215,7 @@ public sealed class BotKitScenario : IScenario
 
         foreach (var pack in inv.SidePacks)
         {
-            Add(pack.Guid, state.Self.Guid, false, sidePack: true);
+            Add(pack.Guid, state.Self.Guid, false, sidePack: true, holdsItems: pack.ContainerType == ContainerTypeContainer);
             foreach (var e in inv.ItemsIn(pack.Guid))
             {
                 Add(e.Guid, pack.Guid, false);
@@ -218,8 +227,11 @@ public sealed class BotKitScenario : IScenario
             Add(e.Guid, 0, true);
         }
 
-        return new BotKitSnapshot(state.Self.Guid, q.AvailableExperience, stats, state.Self.Spellbook.Spells.Keys.ToHashSet(), held, q.CharacterOptions1, _banked);
+        return held;
     }
+
+    // ACE's ContainerType 1: a container (a side pack); 2 is a focus, which holds nothing (InventoryEntry, the server's ContentProfile).
+    private const uint ContainerTypeContainer = 1;
 
     private static string Numbers(GameState state)
     {

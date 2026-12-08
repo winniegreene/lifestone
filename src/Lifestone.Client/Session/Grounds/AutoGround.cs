@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lifestone.Client.Movement.Routes;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Data.World.Cells;
@@ -88,6 +89,12 @@ public sealed record AutoRoute(IReadOnlyList<AutoHop> Hops, string? Refusal, IRe
 
     /// <summary>The surface walks the land graph joins no way for, each a line naming the walk and why; the chain goes round them.</summary>
     public IReadOnlyList<string> LandRefused { get; init; } = [];
+
+    /// <summary>The surface walks whose route enters the wake of a group she loses to (<see cref="WayInCreatures.JudgeWalk"/>), each a line naming the walk and the groups; the chain goes round them.</summary>
+    public IReadOnlyList<string> CreaturesRefused { get; init; } = [];
+
+    /// <summary>True when the search judged each surface walk by the creatures near its route (<see cref="AutoGround.WayIn"/>'s <c>creatures</c>).</summary>
+    public bool CreaturesJudged { get; init; }
 }
 
 /// <summary>What a generated ground is built from.</summary>
@@ -112,8 +119,11 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
     /// <summary>The cells only a crossing walked over a floorless cell reaches (the maps' need-0 ways), which a profile cannot name: they are left out of the storeys.</summary>
     public IReadOnlyList<uint> PastWalkedCrossings { get; init; } = [];
 
-    /// <summary>The ranked best spot for the character, or null when no ranking was read.</summary>
-    public AutoSpot? Spot { get; init; }
+    /// <summary>The ranking's spots for the character, best first, or empty when no ranking was read: the hold spot is the first that is a walkable cell outside the no-go set.</summary>
+    public IReadOnlyList<AutoSpot> Spots { get; init; } = [];
+
+    /// <summary>The ranking's best spot, or null when no ranking was read.</summary>
+    public AutoSpot? Spot => Spots.Count > 0 ? Spots[0] : null;
 
     /// <summary>The way in's walks through other dungeons (<see cref="AutoRoute.Crossings"/>): with any, the profile's <c>reached_through</c> names them.</summary>
     public IReadOnlyList<AutoCrossing> ReachedThrough { get; init; } = [];
@@ -153,6 +163,25 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
 
     /// <summary>A placed object's footprint in metres from its Setup and scale (<c>DatSpotWorld.FootprintOf</c>), or null when the dats give none.</summary>
     public Func<uint, float, float?>? FootprintOf { get; init; }
+
+    /// <summary>The objects the server places on the dungeon's landblock (<c>MapWorld.Placed</c>), or empty: a door it places locked shuts its doorway to her (<see cref="AutoGround.ShutDoors"/>).</summary>
+    public IReadOnlyList<PlacedObject> Placed { get; init; } = [];
+
+    /// <summary>A door Setup's extent in metres by its id (<see cref="DoorCrossings.SetupExtents"/>), or null: each door then takes <see cref="DoorCrossings.UnknownRadiusMetres"/>, named.</summary>
+    public Func<uint, float?>? DoorExtentOf { get; init; }
+
+    /// <summary>What a pressure plate's touch does (<c>MapWorld.PlateFacts</c>), or null: a plate in a walkable cell then refuses the ground by name.</summary>
+    public Func<MapObject, MapPlateFacts>? PlateFactsOf { get; init; }
+}
+
+/// <summary>A door the server places locked, and the doorway it shuts to her: the two cells it joins.</summary>
+/// <param name="Door">The door.</param>
+/// <param name="A">The cell whose portal the door stands in.</param>
+/// <param name="B">The cell beyond that portal.</param>
+public sealed record ShutDoor(PlacedObject Door, uint A, uint B)
+{
+    /// <summary>The door in a line, for the sources and the notes.</summary>
+    public string Label => $"the locked door 0x{Door.Guid:X8} '{Door.Name}' (wcid {Door.Wcid}) between 0x{A:X8} and 0x{B:X8}";
 }
 
 /// <summary>A generated ground.</summary>
@@ -243,7 +272,7 @@ public static class AutoGround
             refusals.Add($"TODO(auto-ground-galleries): {walkways.Length} cell(s) a creature stands in are on no storey ({string.Join(", ", walkways.Take(6).Select(Hex))}): floorless cells over a floor another cell holds; the profile's galleries section is not derived, so the walk has no way over them");
         }
 
-        Hazards(inputs, root, sources, walkable, refusals, notes);
+        var (closed, behindDoor) = Hazards(inputs, root, sources, walkable, refusals, notes);
         Jumps(inputs, root);
         Targets(inputs, root, sources, notes);
 
@@ -280,7 +309,7 @@ public static class AutoGround
         }
 
         Kit(inputs, root, sources, refusals, notes);
-        HoldSpot(inputs, root, sources, walkable, notes);
+        var held = HoldSpot(inputs, root, sources, walkable, closed, notes);
 
         // The tour: the cells of the target slots that are walkable and not no-go, by the draft's rule; with a jump, ordered by the walk so a round crosses each pit once each way.
         var noGo = CellsOf(root["no_go"]).ToHashSet();
@@ -301,13 +330,18 @@ public static class AutoGround
         else
         {
             notes.Add("TODO(auto-ground-leg-packs): the packs are judged where she stops, by the ranking's own rules; the packs a leg between two stops walks past are judged only on the ranking's walk in");
-            if (root["hold_spots"] is JsonArray { Count: > 0 } held && CellsOf(new JsonArray(held[0]!["cell"]!.DeepClone())).First() is var spotCell && PackCuts(inputs, [spotCell], targetKinds).TryGetValue(spotCell, out var spotWhy))
+            if (held is { } spot && PackCuts(inputs, [spot.Cell], targetKinds).TryGetValue(spot.Cell, out var spotWhy))
             {
                 root["hold_spots"] = new JsonArray();
-                sources["hold_spots"] = $"none: the ranked spot {Hex(spotCell)} is cut: {spotWhy}";
-                notes.Add($"hold spot cut {Hex(spotCell)}: {spotWhy}");
-                cuts.Add(new MapWalkCut(MapWalkKind.Hold, spotCell, inputs.Spot?.Point, spotWhy));
+                sources["hold_spots"] = $"none: the ranked spot {Hex(spot.Cell)} is cut: {spotWhy}";
+                notes.Add($"hold spot cut {Hex(spot.Cell)}: {spotWhy}");
+                cuts.Add(new MapWalkCut(MapWalkKind.Hold, spot.Cell, spot.Point, spotWhy));
             }
+        }
+
+        foreach (var behind in world.Slots.Where(s => targetKinds.Contains(s.Wcid) && behindDoor.ContainsKey(s.Cell)).Select(s => s.Cell).Distinct().Order().GroupBy(c => behindDoor[c]))
+        {
+            notes.Add($"tour stops left out behind {behind.Key}: {string.Join(", ", behind.Select(Hex))}");
         }
 
         var byWalk = inputs.Jumps.Count > 0 && inputs.WalkMetres is not null;
@@ -372,10 +406,100 @@ public static class AutoGround
     }
 
     /// <summary>
-    /// The no-go cells and the hazards. No-go: the exits' cells (the draft's). A lever nothing links to (a trap's switch) or a hot spot standing in a walkable cell becomes an avoid box, its half width the object's
-    /// footprint, her body and the spare. Pressure plates need the profile's <c>plates</c> section, which is not derived yet.
+    /// The profile's <c>plates</c> section from the pressure plates standing in walkable cells: the walks keep off each plate's wall and jump where one blocks the way, as on a hand profile (<c>GroundRooms.GraphOf</c>,
+    /// <see cref="PlateKeepOff"/>, <see cref="PlateJumps"/>), and the spells are what the run's witness listens for after a jump (<c>PlateSpellWitness</c>). What a plate's touch casts is read from the world SQL as ACE runs
+    /// it (<c>MapWorld.PlateFacts</c>). Null, with a named refusal, when no plate facts were read, or the section cannot hold the plates: more than one weenie (it holds one name, one Setup and one list of spells), no Setup,
+    /// or a scale other than 1 (the walls read the Setup's shape unscaled, <see cref="HuntingGround.KeptPlatesOf"/>).
     /// </summary>
-    private static void Hazards(AutoGroundInputs inputs, JsonObject root, JsonObject sources, HashSet<uint> walkable, List<string> refusals, List<string> notes)
+    private static JsonObject? Plates(AutoGroundInputs inputs, MapObject[] plates, List<string> refusals, List<string> notes)
+    {
+        var cells = string.Join(", ", plates.Select(p => Hex(p.Cell)).Distinct().Take(6));
+        if (inputs.PlateFactsOf is not { } factsOf)
+        {
+            refusals.Add($"TODO(auto-ground-plates): {plates.Length} pressure plate(s) stand in walkable cells ({cells}); no plate facts were read (the host gives no MapWorld.PlateFacts), so the profile's plates section is not derived");
+            return null;
+        }
+
+        var kinds = plates.GroupBy(p => p.Wcid).ToArray();
+        if (kinds.Length > 1)
+        {
+            refusals.Add($"TODO(auto-ground-plates-kinds): {plates.Length} pressure plate(s) of {kinds.Length} weenies stand in walkable cells ({string.Join("; ", kinds.Select(k => $"wcid {k.Key} '{k.First().Name}' Setup 0x{k.First().Setup:X8} in {string.Join(", ", k.Select(p => Hex(p.Cell)).Distinct().Take(4))}"))}); the profile's plates section holds one weenie, one Setup and one list of spells");
+            return null;
+        }
+
+        var first = plates[0];
+        if (first.Setup == 0 || first.Setup >> 24 != 0x02)
+        {
+            refusals.Add($"TODO(auto-ground-plates): the pressure plates of wcid {first.Wcid} '{first.Name}' in {cells} have no Setup (weenie_properties_d_i_d type 1), so their walls have no shape");
+            return null;
+        }
+
+        if (MathF.Abs(first.Scale - 1f) > 1e-4f)
+        {
+            refusals.Add($"TODO(auto-ground-plates-scale): the pressure plates of wcid {first.Wcid} '{first.Name}' in {cells} have DefaultScale {N(first.Scale)}; the profile's plates section takes the Setup's shape unscaled (HuntingGround.KeptPlatesOf)");
+            return null;
+        }
+
+        var facts = plates.Select(p => (Plate: p, Facts: factsOf(p))).ToArray();
+        var casts = facts.SelectMany(f => f.Facts.Casts).ToArray();
+        var other = facts.SelectMany(f => f.Facts.Activates).Distinct().ToArray();
+        var reset = facts.Select(f => f.Facts.ResetSeconds).FirstOrDefault(r => r is not null);
+        var spells = new JsonArray([.. casts.DistinctBy(c => c.Spell).Select(c => (JsonNode)Spell(c))]);
+        var points = new JsonArray([.. plates.OrderBy(p => p.Guid).Select(p => (JsonNode)new JsonObject { ["guid"] = Hex(p.Guid), ["cell"] = Hex(p.Cell), ["point"] = Point(p.Point) })]);
+        var does = PlateHarm(casts);
+        var source = $"the pinned world SQL: the landblock_instance rows of weenie {first.Wcid} '{first.Name}' (WeenieType 24 PressurePlate) in walkable cells, {plates.Length} of them ({string.Join(", ", plates.Select(p => Hex(p.Guid)))}); " +
+            $"setup: its Setup (weenie_properties_d_i_d type 1), whose shape the walls read from the dats (PlateKeepOff.ShapeOf). What a touch does, as ACE runs it (MapWorld.PlateFacts; PressurePlate.OnActivate, PressurePlate.cs:58-94: a player only, at most once in 2 s{(reset is { } pr ? $", not within its ResetInterval {N(pr)} s" : string.Empty)}; " +
+            $"WorldObject.OnActivate, WorldObject_Use.cs:71-140, then its link parent): {does}{(other.Length == 0 ? string.Empty : "; it also works " + string.Join("; ", other))}. The walks keep off each plate's wall (its shape, her body and her stop) and jump where one blocks the way (GroundRooms.GraphOf, PlateKeepOff, PlateJumps)";
+        notes.Add($"plates: {plates.Length} pressure plate(s) of wcid {first.Wcid} '{first.Name}' in walkable cells ({cells}) are the profile's plates section: the walks keep off them. A touch {does}");
+        return new JsonObject
+        {
+            ["wcid"] = first.Wcid,
+            ["name"] = first.Name,
+            ["setup"] = $"0x{first.Setup:X8}",
+            ["spells"] = spells,
+            ["points"] = points,
+            ["source"] = source,
+        };
+    }
+
+    /// <summary>A spell of the plates section: its id and name, and its caster's ItemSpellcraft and ResetInterval when the world SQL holds them (<see cref="GroundPlateSpell"/>).</summary>
+    private static JsonObject Spell(MapPlateCast c)
+    {
+        var spell = new JsonObject { ["id"] = c.Spell, ["name"] = c.Name };
+        if (c.Spellcraft is { } sc)
+        {
+            spell["spellcraft"] = sc;
+        }
+
+        if (c.ResetSeconds is { } r)
+        {
+            spell["reset_s"] = r;
+        }
+
+        return spell;
+    }
+
+    /// <summary>What the casts of a plate's touch do to her, in a line: each caster and spell with its damage, the skill she resists it against and its reset; "casts no spell on her" for none.</summary>
+    /// <param name="casts">The casts (<c>MapWorld.PlateFacts</c>).</param>
+    public static string PlateHarm(IEnumerable<MapPlateCast> casts)
+    {
+        ArgumentNullException.ThrowIfNull(casts);
+        static string Damage(MapPlateCast c) => c.BaseIntensity is { } least && c.Variance is { } over && least > 0 ? $", {least} to {least + over} damage before her resistances (SpellProperties.MinDamage, MaxDamage)" : string.Empty;
+        var harm = casts.GroupBy(c => (c.ByWcid, c.Spell)).Select(g =>
+        {
+            var c = g.First();
+            var by = string.Join(", ", g.Select(x => Hex(x.By)).Distinct());
+            return $"'{c.ByName}' (wcid {c.ByWcid}; {by}) casts {c.Name} {c.Spell} by {c.How}{Damage(c)}, resisted against its ItemSpellcraft {(c.Spellcraft is { } sc ? sc.ToString(CultureInfo.InvariantCulture) : "none")}, {(c.ResetSeconds is { } r ? $"again no sooner than {N(r)} s (its ResetInterval)" : "with no ResetInterval")}";
+        }).ToArray();
+        return harm.Length == 0 ? "casts no spell on her" : string.Join("; ", harm);
+    }
+
+    /// <summary>
+    /// The no-go cells and the hazards. No-go: the exits' cells (the draft's) and the walkable cells the arrival reaches only through them or through a doorway a locked door shuts (<see cref="ShutDoors"/>). A lever
+    /// nothing links to (a trap's switch) or a hot spot standing in a walkable cell becomes an avoid box, its half width the object's footprint, her body and the spare. The pressure plates in walkable cells are the
+    /// profile's <c>plates</c> section (<see cref="Plates"/>). Returns why each no-go cell is closed, and the locked door each cell behind one is behind.
+    /// </summary>
+    private static (Dictionary<uint, string> Closed, Dictionary<uint, string> BehindDoor) Hazards(AutoGroundInputs inputs, JsonObject root, JsonObject sources, HashSet<uint> walkable, List<string> refusals, List<string> notes)
     {
         var exits = inputs.World.ExitCells;
         var hazardText = "no map was read, so no trap, plate or hot spot was looked for (TODO(auto-ground-hazards))";
@@ -438,16 +562,16 @@ public static class AutoGround
             }
 
             var plates = objects.Where(o => o.Kind == "plate").ToArray();
-            if (plates.Length > 0)
+            if (plates.Length > 0 && Plates(inputs, plates, refusals, notes) is { } section)
             {
-                refusals.Add($"TODO(auto-ground-plates): {plates.Length} pressure plate(s) stand in walkable cells ({string.Join(", ", plates.Select(p => Hex(p.Cell)).Distinct().Take(6))}); the profile's plates section (the plate's spells, MapWorld reads no PropertyDataId 28) is not derived");
+                root["plates"] = section;
             }
 
             var levers = objects.Count(o => o.Kind == "lever" && o.Links.Count > 0);
             var doors = objects.Count(o => o.Kind == "door");
             if (levers > 0)
             {
-                notes.Add($"TODO(auto-ground-levers): {levers} linked lever(s) and {doors} door(s) stand in walkable cells; what a lever opens is not modelled, so a room behind a locked door may be counted as reached");
+                notes.Add($"TODO(auto-ground-levers): {levers} linked lever(s) and {doors} door(s) stand in walkable cells; what a lever opens is not modelled, so a room behind a door only a lever opens may be counted as reached");
             }
 
             hazardText = $"the map's objects in walkable cells: {boxes.Count} avoid box(es) (an unlinked lever is a trap's switch, a hot spot hurts while she stands in it), {plates.Length} pressure plate(s), {levers} linked lever(s), {doors} door(s)";
@@ -457,15 +581,114 @@ public static class AutoGround
             notes.Add("TODO(auto-ground-hazards): no map was read, so the hazards were not looked for");
         }
 
-        // A walkable cell the no-go cells cut off from the arrival is no-go too: the walk cannot reach it without crossing one.
-        var cut = exits.Count == 0 ? [] : GroundDraft.CutOff(inputs.All, inputs.Cells.Arrival, inputs.Cells.DoorwayLean, walkable, exits.Contains, inputs.Jumps);
+        // A walkable cell the no-go cells cut off from the arrival is no-go too: the walk cannot reach it without crossing one. So is one it reaches only through a doorway a locked door shuts.
+        var (arrival, lean) = (inputs.Cells.Arrival, inputs.Cells.DoorwayLean);
+        var shut = ShutDoors(inputs.All, lean, inputs.Placed, inputs.DoorExtentOf, notes);
+        var cut = exits.Count == 0 ? [] : GroundDraft.CutOff(inputs.All, arrival, lean, walkable, exits.Contains, inputs.Jumps);
+        var behindDoor = new Dictionary<uint, string>();
+        if (shut.Count > 0)
+        {
+            var byExits = cut.ToHashSet();
+            foreach (var door in shut)
+            {
+                var behind = GroundDraft.CutOff(inputs.All, arrival, lean, walkable, exits.Contains, inputs.Jumps, shut: [(door.A, door.B)]).Where(c => !byExits.Contains(c)).ToArray();
+                foreach (var c in behind)
+                {
+                    behindDoor.TryAdd(c, door.Label);
+                }
+
+                notes.Add($"{door.Label} in 0x{door.Door.At.CellId:X8}: ACE places it locked (PropertyBool Locked 3 or DefaultLocked 35, PlacedObjects.DoorOf; Door.SetEphemeralValues) and the ground's walk opens no lock and carries no key (NavRunner ends at it, door-locked); ACE opens it to a player behind it (Door.ActOnUse), but the tour walks each doorway both ways, so it is shut. {(behind.Length == 0 ? "No walkable cell is behind it alone" : $"{behind.Length} walkable cell(s) behind it are no-go: {string.Join(", ", behind.Select(Hex))}")}");
+            }
+
+            var withDoors = GroundDraft.CutOff(inputs.All, arrival, lean, walkable, exits.Contains, inputs.Jumps, shut: [.. shut.Select(d => (d.A, d.B))]);
+            foreach (var c in withDoors.Where(c => !byExits.Contains(c) && !behindDoor.ContainsKey(c)))
+            {
+                behindDoor[c] = $"the locked doors {string.Join(", ", shut.Select(d => $"0x{d.Door.Guid:X8}"))} together";
+            }
+
+            cut = withDoors;
+        }
+
         if (cut.Count > 0)
         {
             root["no_go"] = new JsonArray([.. exits.Concat(cut).Distinct().Order().Select(c => (JsonNode)Hex(c))]);
         }
 
         var exitText = exits.Count == 0 ? "none" : string.Join(", ", exits.Select(Hex));
-        sources["no_go"] = $"the pinned world SQL: the exit portals' cells and the cells of creatures whose emote is an exit ({exitText}){(cut.Count == 0 ? string.Empty : $", and the {cut.Count} walkable cell(s) they cut off from the arrival (GroundDraft.CutOff: {string.Join(", ", cut.Select(Hex))})")}; {hazardText}";
+        var byDoors = cut.Where(behindDoor.ContainsKey).ToArray();
+        var byExitCells = cut.Where(c => !behindDoor.ContainsKey(c)).ToArray();
+        sources["no_go"] = $"the pinned world SQL: the exit portals' cells and the cells of creatures whose emote is an exit ({exitText})"
+            + (byExitCells.Length == 0 ? string.Empty : $", and the {byExitCells.Length} walkable cell(s) they cut off from the arrival (GroundDraft.CutOff: {string.Join(", ", byExitCells.Select(Hex))})")
+            + (byDoors.Length == 0 ? string.Empty : $", and the {byDoors.Length} walkable cell(s) the arrival reaches only through a doorway a door the server places locked shuts (AutoGround.ShutDoors, the landblock_instance rows' weenies: {string.Join("; ", shut.Select(d => d.Label))}): {string.Join(", ", byDoors.Select(Hex))}")
+            + $"; {hazardText}";
+        var closed = new Dictionary<uint, string>();
+        foreach (var c in exits)
+        {
+            closed[c] = "an exit's cell";
+        }
+
+        foreach (var c in cut)
+        {
+            closed.TryAdd(c, behindDoor.TryGetValue(c, out var door) ? $"behind {door}" : "cut off from the arrival by the exits' cells");
+        }
+
+        return (closed, behindDoor);
+    }
+
+    /// <summary>
+    /// The doorways shut to her: each door of <paramref name="placed"/> the server places locked (PropertyBool Locked 3 or DefaultLocked 35, <see cref="PlacedObjects.DoorOf"/>) and not standing open (DefaultOpen 34), matched
+    /// to the room portal it stands in by the live walk's own rule (<see cref="DoorCrossings.Map(IReadOnlyList{NavDoor}, RoomGraph?, NavMap?, bool)"/>: the nearest doorway sill within the door's extent). The ground's walk
+    /// opens no lock and carries no key (<c>NavRunner</c> ends at a locked door it meets from the front, <c>door-locked</c>). A locked door in no doorway is named and shuts nothing.
+    /// </summary>
+    /// <param name="all">Every cell of the landblock.</param>
+    /// <param name="doorwayLean">The ground's doorway lean.</param>
+    /// <param name="placed">The server's placed objects of the landblock.</param>
+    /// <param name="extentOf">A door Setup's extent by its id, or null.</param>
+    /// <param name="notes">Where a door that shuts nothing, and a missing extent, are named.</param>
+    internal static IReadOnlyList<ShutDoor> ShutDoors(LandblockCellSet all, float doorwayLean, IEnumerable<PlacedObject> placed, Func<uint, float?>? extentOf, List<string> notes)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        ArgumentNullException.ThrowIfNull(placed);
+        ArgumentNullException.ThrowIfNull(notes);
+        var locked = placed.Where(o => o.Door is { Locked: true, DefaultOpen: false } && all.GetCell(o.At.CellId) is not null).ToArray();
+        if (locked.Length == 0)
+        {
+            return [];
+        }
+
+        if (extentOf is null)
+        {
+            notes.Add($"TODO(auto-ground-door-extent): no door extent was read from the dats, so each locked door's extent is {N(DoorCrossings.UnknownRadiusMetres)} m (DoorCrossings.UnknownRadiusMetres)");
+        }
+
+        var graph = new RoomGraph(all, doorwayLean);
+        var doors = locked.Select(o => new NavDoor(o.Guid, o.At, extentOf?.Invoke(o.SetupId) is { } r and > 0f ? r * o.Scale : DoorCrossings.UnknownRadiusMetres, Open: false, Locked: true, Unusable: !o.Door!.Usable, Name: o.Name, UseRadius: o.Door.UseRadius)).ToArray();
+        var crossings = DoorCrossings.Map(doors, graph, null);
+        var shut = new List<ShutDoor>();
+        foreach (var o in locked)
+        {
+            var crossing = crossings.FirstOrDefault(c => c.Door.Guid == o.Guid);
+            var cell = crossing is null ? null : all.GetCell(crossing.CellId);
+            uint? beyond = null;
+            foreach (var p in cell?.Portals ?? [])
+            {
+                if (!p.LeadsOutside && all.GetCell(p.OtherCellId) is not null && graph.Planner.DoorwayOf(cell!, p) is { } d && Vector3.Distance(new Vector3(d.Centre.X, d.Centre.Y, d.Sill), crossing!.Sill) < 0.01f)
+                {
+                    beyond = p.OtherCellId; // the sill DoorCrossings.Map matched: the same doorway it reads
+                    break;
+                }
+            }
+
+            if (cell is null || beyond is not { } other)
+            {
+                notes.Add($"TODO(auto-ground-locked-door-way): the locked door 0x{o.Guid:X8} '{o.Name}' (wcid {o.Wcid}) in 0x{o.At.CellId:X8} stands in no room doorway within its extent (DoorCrossings.Map), so it shuts no way of the ground");
+                continue;
+            }
+
+            shut.Add(new ShutDoor(o, cell.Id, other));
+        }
+
+        return shut;
     }
 
     private static void Jumps(AutoGroundInputs inputs, JsonObject root)
@@ -853,26 +1076,48 @@ public static class AutoGround
         return new AutoKitRate(spot.XpPerHour * spot.Hits.Count / xp, ByKind(spot.Hits), $"{How}: the best spot, {spot.Hits.Count} slots in line, {Xp(spot.XpPerHour)} XP an hour over the slots' mean experience a kill{filed}");
     }
 
-    private static void HoldSpot(AutoGroundInputs inputs, JsonObject root, JsonObject sources, HashSet<uint> walkable, List<string> notes)
+    /// <summary>
+    /// The hold spot: the ranking's best spot that is a walkable cell outside the no-go set, the spots before it passed over by name; none when no ranked spot is. Returns the spot taken, or null.
+    /// </summary>
+    private static AutoSpot? HoldSpot(AutoGroundInputs inputs, JsonObject root, JsonObject sources, HashSet<uint> walkable, IReadOnlyDictionary<uint, string> closed, List<string> notes)
     {
         root["hold_spots"] = new JsonArray();
-        if (inputs.Spot is not { } spot)
+        if (inputs.Spots.Count == 0)
         {
             sources["hold_spots"] = "none: no ranking was read, so the ground walks its tour (TODO(auto-ground-spot))";
             notes.Add("TODO(auto-ground-spot): no ranked spot was read; the ground has no hold spot and walks its tour");
-            return;
+            return null;
         }
 
-        var noGo = inputs.World.ExitCells.ToHashSet();
-        if (!walkable.Contains(spot.Cell) || noGo.Contains(spot.Cell))
+        var noGo = CellsOf(root["no_go"]).ToHashSet();
+        var passed = new List<string>();
+        for (var i = 0; i < inputs.Spots.Count; i++)
         {
-            sources["hold_spots"] = $"none: the ranking's best spot {Hex(spot.Cell)} is not a walkable cell of the draft's storeys (TODO(auto-ground-spot-cell)); {spot.Source}";
-            notes.Add($"TODO(auto-ground-spot-cell): the ranked spot {Hex(spot.Cell)} is on no storey of the draft, so it is left out");
-            return;
+            var spot = inputs.Spots[i];
+            var why = !walkable.Contains(spot.Cell) ? "on no storey of the draft"
+                : noGo.Contains(spot.Cell) ? $"no-go: {closed.GetValueOrDefault(spot.Cell, "a cell of the no-go set")}"
+                : null;
+            if (why is not null)
+            {
+                passed.Add($"rank {i + 1} {Hex(spot.Cell)} is {why}");
+                continue;
+            }
+
+            root["hold_spots"] = new JsonArray(new JsonObject { ["cell"] = Hex(spot.Cell), ["point"] = Point(spot.Point) });
+            sources["hold_spots"] = passed.Count == 0
+                ? $"the dungeon maps' best spot for her, rank 1: {spot.Source}"
+                : $"the dungeon maps' best spot for her outside the no-go set, rank {i + 1} (passed over: {string.Join("; ", passed)}): {spot.Source}";
+            if (passed.Count > 0)
+            {
+                notes.Add($"hold spot rank {i + 1} {Hex(spot.Cell)}; passed over: {string.Join("; ", passed)}");
+            }
+
+            return spot;
         }
 
-        root["hold_spots"] = new JsonArray(new JsonObject { ["cell"] = Hex(spot.Cell), ["point"] = Point(spot.Point) });
-        sources["hold_spots"] = $"the dungeon maps' best spot for her, rank 1: {spot.Source}";
+        sources["hold_spots"] = $"none: no spot of the ranking's {inputs.Spots.Count} is a walkable cell outside the no-go set ({string.Join("; ", passed)}) (TODO(auto-ground-spot-cell)); {inputs.Spots[0].Source}";
+        notes.Add($"TODO(auto-ground-spot-cell): no ranked spot is a walkable cell outside the no-go set, so the ground has no hold spot: {string.Join("; ", passed)}");
+        return null;
     }
 
     /// <summary>
@@ -1015,7 +1260,7 @@ public static class AutoGround
                             ["source"] = $"AutoGround.WayIn: the straight line from where the last hop puts her ({Hex(hop.From)}) to the entry portal's landblock_instance row (guid {Hex(p.Guid)}, weenie {p.Wcid}); a hint: the run is planned at run time from the profile's entry front point; facing: the row's angles",
                         },
                         ["note"] = route.Long
-                            ? $"generated: no chain with walks of at most {N(WayInWalkCapMetres)} m; the fewest metres walked with walks of at most {N(WayInRunCapMetres)} m, then the fewest portals (AutoGround.WayIn). The creatures on the way are not judged (TODO(auto-ground-approach))"
+                            ? $"generated: no chain with walks of at most {N(WayInWalkCapMetres)} m; the fewest metres walked with walks of at most {N(WayInRunCapMetres)} m, then the fewest portals (AutoGround.WayIn). {(route.CreaturesJudged ? "The outdoor creatures near each surface walk were judged (WayInCreatures)" : "The creatures on the way are not judged (TODO(auto-ground-approach))")}"
                             : "generated: the fewest portals from the start, then the fewest that are not already edges of the travel file, then the fewest metres (AutoGround.WayIn)",
                     }),
                 };
@@ -1354,8 +1599,10 @@ public static class AutoGround
     /// surface landblock (0x23840100, 'Ancient Lighthouse Portal': four cells, and no human fits through their one portal outside), so a walk to it is no surface walk. Null: every indoor cell of a surface landblock is a building's.</param>
     /// <param name="landRefuses">Why the land joins no way on foot for a chain's surface walk (the land graph's components of its two ends, docs/wayfinding.md, "The land graph"), or null when it joins one or cannot say. A walk it refuses is
     /// taken out and the chain searched again (<c>TODO(auto-ground-way-in-land)</c>), as a crossing she does not survive is. Null: no walk is judged by the land.</param>
+    /// <param name="creatures">Why a chain's surface walk is refused for the creatures near its route (<see cref="WayInCreatures.JudgeWalk"/>, <c>TODO(auto-ground-way-in-creatures)</c>), or null when none closes it. A walk it
+    /// refuses is taken out and the chain searched again, as the land's. Null: no walk is judged by its creatures.</param>
     public static AutoRoute WayIn(IReadOnlyList<MapPortal> portals, uint startCell, Vector3 startPoint, uint arrival, int level, IReadOnlySet<string> quests, IReadOnlySet<uint>? proven = null, TravelRoutes? known = null, Func<uint, bool>? surface = null,
-        IReadOnlySet<(uint From, uint To)>? refusedWalks = null, Func<AutoHop, AutoCrossing>? crossing = null, Func<uint, bool>? reachesOutside = null, Func<AutoHop, string?>? landRefuses = null)
+        IReadOnlySet<(uint From, uint To)>? refusedWalks = null, Func<AutoHop, AutoCrossing>? crossing = null, Func<uint, bool>? reachesOutside = null, Func<AutoHop, string?>? landRefuses = null, Func<AutoHop, string?>? creatures = null)
     {
         ArgumentNullException.ThrowIfNull(portals);
         ArgumentNullException.ThrowIfNull(quests);
@@ -1415,6 +1662,7 @@ public static class AutoGround
         var unsafeWalks = new HashSet<(uint From, uint To)>();
         var refusedLines = new List<string>();
         var landLines = new List<string>();
+        var creatureLines = new List<string>();
 
         // Dijkstra over where a hop puts her. The cost is (portals taken, portals new to the travel file, metres walked), compared in that order for the short chain and metres first for the long one.
         var open = portals.Where(Passes).ToArray();
@@ -1499,6 +1747,14 @@ public static class AutoGround
                         continue;
                     }
 
+                    if (!hops[i].InDungeon && creatures?.Invoke(hops[i]) is { } deadly)
+                    {
+                        unsafeWalks.Add(walk);
+                        creatureLines.Add(deadly);
+                        refused = true;
+                        continue;
+                    }
+
                     if (hops[i].Crossing is null)
                     {
                         continue;
@@ -1523,7 +1779,7 @@ public static class AutoGround
 
                 if (!refused)
                 {
-                    return found with { Hops = hops, CrossingsRefused = [.. refusedLines], LandRefused = [.. landLines] };
+                    return found with { Hops = hops, CrossingsRefused = [.. refusedLines], LandRefused = [.. landLines], CreaturesRefused = [.. creatureLines], CreaturesJudged = creatures is not null };
                 }
             }
 
@@ -1567,7 +1823,7 @@ public static class AutoGround
             return far;
         }
 
-        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m{(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}{(refusedLines.Count > 0 ? $" and the {refusedLines.Count} walk(s) through other dungeons she is not judged to survive ({string.Join("; ", refusedLines)})" : string.Empty)}{(landLines.Count > 0 ? $" and the {landLines.Count} surface walk(s) the land graph joins no way for ({string.Join("; ", landLines)})" : string.Empty)}";
+        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m{(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}{(refusedLines.Count > 0 ? $" and the {refusedLines.Count} walk(s) through other dungeons she is not judged to survive ({string.Join("; ", refusedLines)})" : string.Empty)}{(landLines.Count > 0 ? $" and the {landLines.Count} surface walk(s) the land graph joins no way for ({string.Join("; ", landLines)})" : string.Empty)}{(creatureLines.Count > 0 ? $" and the {creatureLines.Count} surface walk(s) whose route enters the wake of a group she loses to ({string.Join("; ", creatureLines)})" : string.Empty)}";
         return new AutoRoute([], known is null
             ? refusal
             : $"{refusal}; and no route of {TravelRoutes.FileName} that her level passes runs to an entry portal she passes ({tried}). TODO(auto-ground-way-in-tie): a route of the file with no leg, the recall to a tie she holds, names no portal, so it is matched to no dungeon, and no walk proves that the tie can be made", shut);
@@ -1650,6 +1906,7 @@ public static class AutoGround
 
         notes.AddRange(route.CrossingsRefused.Select(r => $"{r}; the way in goes round it"));
         notes.AddRange(route.LandRefused.Select(r => $"{r}; the way in goes round it"));
+        notes.AddRange(route.CreaturesRefused.Select(r => $"{r}; the way in goes round it"));
         if (route.Crossings.Count > 0)
         {
             notes.Add($"the way in is reached through {route.Crossings.Select(c => c.Landblock).Distinct().Count()} other dungeon(s) ({string.Join(", ", route.Crossings.Select(c => $"0x{c.Landblock:X4}").Distinct())}): the profile's reached_through says so: a ground for questing, not one to pick for levelling by default. Nothing reads the field yet");
@@ -1674,7 +1931,9 @@ public static class AutoGround
         {
             notes.Add($"TODO(auto-ground-approach): the way in runs {N(Math.Round(run, 1))} m on the surface{(crossed.Count > 0 ? $" over {crossed.Count} landblock(s) ({string.Join(", ", crossed.Select(l => $"0x{l:X4}"))})" : string.Empty)}"
                 + (inside > 0 ? $" and {N(Math.Round(inside, 1))} m inside the dungeon landblock(s) {string.Join(", ", dungeons.Select(l => $"0x{l:X4}"))}" : string.Empty)
-                + ". The creatures on that way are not judged: the hand profiles' approach section (the crossing's cost) is not derived, and the walk proof meets no creature");
+                + (route.CreaturesJudged
+                    ? ". The outdoor creatures near each surface walk's route were judged by the rating (WayInCreatures: the way-in creatures lines), and the walk proof judges the body's path against the closed discs; the hand profiles' approach section (the crossing's cost) is not derived"
+                    : ". The creatures on that way are not judged: the hand profiles' approach section (the crossing's cost) is not derived, and the walk proof meets no creature"));
         }
 
         return notes;

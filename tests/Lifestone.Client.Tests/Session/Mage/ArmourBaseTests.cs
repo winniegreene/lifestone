@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Lifestone.Net.Messages;
@@ -76,6 +77,50 @@ public sealed class ArmourBaseTests(ITestOutputHelper output)
         [.. LeatherSet.Default!.Pieces.Select((p, i) => new WornPiece(0x80000300 + (uint)i, p.Name, 0x2, p.Locations, p.Coverage, Appraised(0x80000300 + (uint)i, p.ArmourLevel, 1f, [], burden: p.Burden)))];
 
     private static GearContext Context() => new SelfEquipJudge([], Fire, _ => null, [Bludgeon]).Context(new Climber());
+
+    /// <summary>
+    /// Dora at the Tusker Armory (2026-12-07): her worn pieces as the shard holds them (a read-only SELECT of ace_shard's biota rows wielded by her: the Pathwarden Robe, ClothingPriority 0x17F00, armour 50; the Pathwarden
+    /// Gauntlets, 0x8000, 120; a Shirt, 0x68, 0; Wide Breeches, 0x13, 0; each ArmorModVsBludgeon 1), under her body armour 275, Impenetrability 200 and Bludgeon Bane 1.5 (the live line at 01:08:06). ACE's working
+    /// (<c>tools\fight-sim.ps1 matchup 11540 --her Dora --explain</c>) reads armour 0.0792 on her head, feet and lower legs (the robe), 0.0537 on her chest, abdomen, arms and upper legs (the robe and the shirt or the
+    /// breeches), her hits there meaning 4.55 to 4.59 and 3.05 to 3.16. The shirt and the breeches are underwear: the fight line read the robe and the gauntlets only, 0.079, so 2.3 a second an Armored Tusker against ACE's 1.97.
+    /// </summary>
+    [Fact]
+    public void Her_shirt_and_breeches_are_armour_on_the_parts_they_lie_under_as_ACE_layers_them()
+    {
+        var worn = new List<WornPiece>
+        {
+            WornRobe(RobeBare()),
+            WornGauntlets(),
+            new(0x80009F01, "Shirt", 0x4, 0x1E, 0x68, Appraised(0x80009F01, 0, 1f, [], burden: 30)),
+            new(0x80009F02, "Wide Breeches", 0x4, 0x44, 0x13, Appraised(0x80009F02, 0, 1f, [], burden: 60)),
+        };
+        const double Body = 275, Impen = 200, Bane = 1.5;
+
+        var outer = ArmorReport.Read(worn, Bludgeon, out var unread);
+        Assert.Equal((2, 0), (outer.Count, unread));
+        var layers = ArmorReport.ReadLayers(worn, Bludgeon, out unread);
+        Assert.Equal((4, 0), (layers.Count, unread));
+        Assert.All(worn, w => Assert.True(ArmorReport.CoversLayer(w)));
+
+        var (robe, under, hand) = (ArmorReport.FactorOf(Body + 500), ArmorReport.FactorOf(Body + 500 + 400), ArmorReport.FactorOf(Body + 640));
+        Assert.Equal(0.0792, robe, 4); // ACE's "0.0792 (Head: Pathwarden Robe)"
+        Assert.Equal(0.0537, under, 4); // ACE's "0.0537 (UpperArm: Pathwarden Robe+Shirt)"
+        foreach (var (part, coverage, _) in ArmorReport.HitShares)
+        {
+            var expected = part is "head" or "foot" or "lower leg" ? robe : part == "hand" ? hand : under;
+            Assert.Equal(expected, ArmorReport.PartArmour(layers, coverage, Body, Impen, Bane), 12);
+        }
+
+        var was = ArmorReport.ArmourFactor(outer, Body, Impen, Bane);
+        var now = ArmorReport.ArmourFactor(layers, Body, Impen, Bane);
+        Assert.Equal(0.079, was, 3); // the live line's "armour 0.079 on 2 piece(s)"
+        Assert.Equal((4.0 / 9 * robe) + (0.5 * under) + (hand / 18), now, 12); // 0.0658
+
+        // one Armored Tusker on her: its mean hit with criticals (165 and 526.5) through her armour and resistance 0.35, an attack every 2.41 s
+        var hit = FightLines.MeanHit(CreatureFacts.All.Find(11540)!.Hitter);
+        Assert.InRange(hit * was * 0.35 / 2.41, 2.29, 2.30); // the live line's 25.23 a second for 11, 2.29 each
+        Assert.Equal(1.92, hit * now * 0.35 / 2.41, 2); // ACE's 1.97 (the simulator: 25.3 attacks a minute, a mean hit of 4.7)
+    }
 
     [Fact]
     public void A_pieces_own_armour_level_is_the_appraised_one_less_the_top_layer_of_each_family_on_it()

@@ -535,7 +535,7 @@ public sealed partial class NavRunner
         if (_route is { } route)
         {
             var origin = NavPoint.BlockOrigin(position.CellId & 0xFFFF0000u);
-            var plates = _rooms?.Plates is { } walls && (position.CellId & 0xFFFF0000u) == _rooms.LandblockId ? walls : null;
+            var plates = _rooms?.UncrossedPlates is { } walls && (position.CellId & 0xFFFF0000u) == _rooms.LandblockId ? walls : null;
             for (var i = 1; i < count; i++)
             {
                 var a = origin + new Vector2(_arcPoints[i - 1].X, _arcPoints[i - 1].Y);

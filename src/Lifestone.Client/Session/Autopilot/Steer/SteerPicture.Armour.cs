@@ -34,6 +34,7 @@ public static partial class SteerPicture
 
         w.WriteNumber("level", AutopilotHostLogic.LevelOf(session));
         w.WriteNumber("body_armour", Math.Round(body, 2));
+        WriteCantripsInEffect(w, session, worn);
         w.WriteStartArray("parts");
         for (var i = 0; i < ArmorReport.HitShares.Count; i++)
         {
@@ -67,6 +68,15 @@ public static partial class SteerPicture
             w.WriteStartObject();
             WriteItemFacts(w, session, piece, lines);
             w.WriteString("slot", string.Join('|', SlotsOf(piece.Location)));
+            if (ArmourSheet.Examined(piece))
+            {
+                WriteActivates(w, piece.Appraisal!, new QualitiesSkills(q));
+            }
+            else
+            {
+                w.WriteNull("activates");
+            }
+
             w.WriteStartObject("part_share");
             if (ArmourSheet.Examined(piece))
             {
@@ -158,6 +168,7 @@ public static partial class SteerPicture
             w.WriteNull("protections_base");
             w.WriteNull("spells");
             w.WriteNull("spell_ids");
+            w.WriteNull("cantrips");
             return;
         }
 
@@ -201,6 +212,94 @@ public static partial class SteerPicture
         foreach (var id in a.Spells)
         {
             w.WriteNumberValue(id);
+        }
+
+        w.WriteEndArray();
+        var tiers = new int[5];
+        foreach (var id in a.Spells.Distinct())
+        {
+            tiers[CantripGrade.TierOf(session.Spell(id)?.Name)]++;
+        }
+
+        w.WriteStartObject("cantrips");
+        w.WriteNumber("minor", tiers[1]);
+        w.WriteNumber("major", tiers[2]);
+        w.WriteNumber("epic", tiers[3]);
+        w.WriteNumber("legendary", tiers[4]);
+        w.WriteEndObject();
+    }
+
+    /// <summary>Whether a piece's spells work on her as she stands: its activation requirements met (<see cref="SelfEquipJudge.ActivationUnmet"/>) and mana left at its examination (<see cref="GearScore.OutOfMana"/>).</summary>
+    private static bool WriteActivates(Utf8JsonWriter w, Appraisal a, QualitiesSkills skills)
+    {
+        var unmet = SelfEquipJudge.ActivationUnmet(a, skills);
+        var outOfMana = GearScore.OutOfMana(a);
+        w.WriteStartObject("activates");
+        w.WriteBoolean("ok", unmet is null && !outOfMana);
+        w.WriteString("why", unmet ?? (outOfMana ? "out of mana" : string.Empty));
+        w.WriteEndObject();
+        return unmet is null && !outOfMana;
+    }
+
+    /// <summary>
+    /// Every cantrip on her registry (<see cref="ArmourSheet.CantripsOn"/>): its spell, tier, whether the server applies it or another entry of its category covers it, and the worn piece that cast it (ACE casts a worn item's
+    /// spells with the item as the caster, <see cref="ArmourSheet.Without"/>). A caster she does not wear is named by what her game knows of it, or <c>from</c> is null with the reason.
+    /// </summary>
+    private static void WriteCantripsInEffect(Utf8JsonWriter w, IGameSessionView session, List<WornPiece> worn)
+    {
+        var state = session.State;
+        w.WriteStartArray("cantrips_in_effect");
+        foreach (var c in ArmourSheet.CantripsOn(state.Self.Qualities.ActiveEnchantments, id => session.Spell(id)?.Name))
+        {
+            var caster = c.Entry.Enchantment.Caster;
+            w.WriteStartObject();
+            w.WriteString("spell", c.Name);
+            w.WriteNumber("id", c.Entry.SpellId);
+            w.WriteNumber("tier", c.Tier);
+            w.WriteBoolean("in_effect", c.CoveredBy is null);
+            if (c.CoveredBy is { } top)
+            {
+                w.WriteStartObject("covered_by");
+                w.WriteString("spell", session.Spell(top.SpellId)?.Name ?? "#" + top.SpellId.ToString(CultureInfo.InvariantCulture));
+                w.WriteNumber("id", top.SpellId);
+                w.WriteString("guid", SteerJson.Guid(top.Enchantment.Caster));
+                w.WriteEndObject();
+            }
+            else
+            {
+                w.WriteNull("covered_by");
+            }
+
+            if (worn.Find(p => p.Guid == caster) is { } piece)
+            {
+                w.WriteStartObject("from");
+                w.WriteString("guid", SteerJson.Guid(caster));
+                w.WriteString("name", piece.Name);
+                w.WriteString("slot", string.Join('|', SlotsOf(piece.Location)));
+                w.WriteEndObject();
+                w.WriteString("from_why", string.Empty);
+            }
+            else if (caster != 0 && caster == state.Self.Guid)
+            {
+                w.WriteNull("from");
+                w.WriteString("from_why", "her own cast");
+            }
+            else if (caster != 0 && state.Objects.TryGet(caster, out var other))
+            {
+                w.WriteStartObject("from");
+                w.WriteString("guid", SteerJson.Guid(caster));
+                w.WriteString("name", other.Name);
+                w.WriteNull("slot");
+                w.WriteEndObject();
+                w.WriteString("from_why", "not a piece she wears");
+            }
+            else
+            {
+                w.WriteNull("from");
+                w.WriteString("from_why", "its caster is not known to her game");
+            }
+
+            w.WriteEndObject();
         }
 
         w.WriteEndArray();
@@ -260,18 +359,13 @@ public static partial class SteerPicture
         w.WriteBoolean("ok", wieldUnmet is null);
         w.WriteString("why", wieldUnmet ?? string.Empty);
         w.WriteEndObject();
-        var activationUnmet = SelfEquipJudge.ActivationUnmet(a, skills);
-        var outOfMana = GearScore.OutOfMana(a);
-        w.WriteStartObject("activates");
-        w.WriteBoolean("ok", activationUnmet is null && !outOfMana);
-        w.WriteString("why", activationUnmet ?? (outOfMana ? "out of mana" : string.Empty));
-        w.WriteEndObject();
+        var lit = WriteActivates(w, a, skills);
 
         var plan = PathwardenWear.Plan(guid, wornPlan, coverage, valid, new HashSet<uint>(), pinned.Contains);
         var off = plan.TakeOff.Concat(plan.Pinned).Select(p => p.Guid).ToHashSet();
         var registry = q.Enchantments;
         var unread = new List<uint>();
-        var added = activationUnmet is null && !outOfMana ? ArmourSheet.WearEnchantments(guid, a.Spells, session.Spell, unread) : new List<EnchantmentDesc>();
+        var added = lit ? ArmourSheet.WearEnchantments(guid, a.Spells, session.Spell, unread) : new List<EnchantmentDesc>();
         var swapped = ArmourSheet.Without(registry, off).AddRange(added);
         List<WornPiece> after = [.. worn.Where(p => !off.Contains(p.Guid)), piece];
         var partsAfter = PartTable(after, swapped, lines);

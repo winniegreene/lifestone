@@ -320,6 +320,9 @@ public sealed partial class AutopilotScenario
         var materials = VillaQuestMaterials();
         var set = ArmourSetMemory.For(state).Plan;
         var robe = ArmourSetRule.Robe(SelfEquipJudge.Worn(state)) is not null;
+        var keep = GearKeepMemory.For(state);
+        var keepActs = keep.Acts(OutfitScoreDesk.For(state).KeepMode);
+        var bankOnWay = _context.Facts.BuffBotOn?.Invoke() == true || _context.Facts.BuffBotBankOn?.Invoke() == true;
         var rows = new List<(uint, bool, bool, bool, string?)>();
         foreach (var guid in held)
         {
@@ -335,6 +338,30 @@ public sealed partial class AutopilotScenario
             if (set.Holds(guid))
             {
                 continue; // a piece of the armour set she is putting on stays with her
+            }
+
+            if (keepActs && keep.Answer(guid) is { } answer)
+            {
+                // --gear-keep=on (docs/rating.md, "The gear keep"): gear goes to the villa only when the keep holds it and the bank cannot take it (off this trip's way, or full of better pieces); the rest is the sale's
+                var candidate = SelfEquipJudge.CandidateOf(state, o);
+                var jewellery = GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) == GearSlot.Jewellery;
+                if (!answer.Held || !(keep.ToVilla.Contains(guid) || !bankOnWay))
+                {
+                    continue;
+                }
+
+                if (jewellery)
+                {
+                    if (_villaStoreHeldNoted.Add(string.Create(CultureInfo.InvariantCulture, $"{guid:X8}|jewellery")))
+                    {
+                        _log.Info(LogCategory, $"villa: storage: '{o.Name}' stays with her: {GearKeep.VillaJewelleryTodo}");
+                    }
+
+                    continue;
+                }
+
+                rows.Add((guid, worn, true, true, heldBack));
+                continue;
             }
 
             var great = CantripRoom.IsGreatPiece(state, guid, _context.Spells);
@@ -355,6 +382,18 @@ public sealed partial class AutopilotScenario
     }
 
     private const uint StoreContainerType = 0x200;
+
+    /// <summary>The villa pieces the gear keep let go (<c>--gear-keep=on</c>): a storage trip takes them out, and the sale takes them at the next visit.</summary>
+    private static IReadOnlyList<uint> KeepVillaTake(GameState state)
+    {
+        var keep = GearKeepMemory.For(state);
+        if (!keep.Acts(OutfitScoreDesk.For(state).KeepMode))
+        {
+            return [];
+        }
+
+        return [.. VillaArmourBook.For(state).Pieces(VillaChestMemory.For(state)).Where(p => keep.Answer(p.Piece.Guid) is { Held: false }).Select(p => p.Piece.Guid)];
+    }
 
     /// <summary>
     /// The quest materials she keeps (<see cref="QuestMaterials"/>): what the quests she may still run use. Those are the run's quests the ladder's selection allows that are a ladder errand or a trophy turn-in and are not done for
@@ -507,7 +546,7 @@ public sealed partial class AutopilotScenario
         }
 
         var storage = call.Step == VillaStep.Storage;
-        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && input.ChestFetch is not null, storage && input.SetFetch.Count > 0 ? input.SetFetch : null);
+        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && input.ChestFetch is not null, storage && input.SetFetch.Count + KeepVillaTake(session.State).Count > 0 ? [.. input.SetFetch.Union(KeepVillaTake(session.State))] : null);
         _log.Info(LogCategory, $"villa: {why}: step {VillaSchedule.Name(call.Step)} ({call.Token}): the {spec.Name} station: {call.Why}");
         _villaActive = true;
         _villaStep = call.Step;
@@ -661,12 +700,11 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// The quest station of the villa's stone fetch ended well (<see cref="QuestEnded"/>): counted, the trip's errand call freed again (the fetch is the boundary's, not the next way home's: a held trophy is still turned in there, as after a kill
-    /// task's talk), and the schedule asked again (its hand-in may follow at once); null when nothing more runs.
+    /// The quest station of the villa's stone fetch ended well (<see cref="QuestEnded"/>): counted, and the schedule asked again (its hand-in may follow at once); null when nothing more runs. The fetch never held the way's one
+    /// errand (<see cref="ErrandSlotTake"/>: it is the boundary's, not a way home's).
     /// </summary>
     private ScenarioStatus? VillaFetchEnded(string key, bool done)
     {
-        _questTripTried = false;
         if (done)
         {
             _villaFetchesRun++;

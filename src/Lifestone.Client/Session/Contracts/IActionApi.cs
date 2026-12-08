@@ -528,6 +528,13 @@ public interface IActionApi
     string? ActionBusyReason => BusyReason;
 
     /// <summary>
+    /// Why ACE would answer a Use of a world object "You're too busy" now (its <c>IsBusy</c>, Player_Use.cs:199-203 @95ef426d), or null. It is <see cref="ActionBusyReason"/>, except that a pick-up's chain counts only until ACE's own end
+    /// of it: <c>EnqueuePickupDone</c> clears the busy state one pick-up motion after the return stance (Player_Inventory.cs:765-787), well before the Inventory lane frees the next move. The fight's corpse open waits on it
+    /// (docs/session.md section 147.3). Allocates nothing. The default is <see cref="ActionBusyReason"/>.
+    /// </summary>
+    string? UseBusyReason => ActionBusyReason;
+
+    /// <summary>
     /// M6 sprint (<c>m6-loot-close-after-pickup</c>; run 12, 2026-11-21 20:06:15.333 to 20:06:16.814 UTC): the item of a pick-up asked and not yet answered (waiting its turn in the Inventory lane, or sent), the oldest first, or 0.
     /// ACE looks the item up again when the pick-up's chain runs, in the container she has open and views (<c>FindObject</c> with <c>SearchLocations.LastUsedContainer</c>, Player_Inventory.cs 558-575; a pick-up asked while the last
     /// one's return stance runs is queued and verified then, <c>NextPickup</c>, 806-816, 821-828 @95ef426d), so a close of that container before the answer makes ACE answer "Source item not found!" and the pick-up is lost. A closer

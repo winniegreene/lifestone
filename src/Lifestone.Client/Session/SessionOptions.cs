@@ -127,6 +127,36 @@ public sealed record SessionOptions
     /// </summary>
     public Movement.Wayfinding.TravelAggroMode TravelAggro { get; init; } = Movement.Wayfinding.TravelAggroMode.Pull;
 
+    /// <summary>
+    /// <c>--plate-crossing=off|priced</c> (default off; docs/session.md section 217.4, "Plate crossings"): whether a walk may walk over a pressure plate it can neither go round nor jump, when the plate's worst touch on her is small
+    /// (<see cref="Movement.Wayfinding.WalkAwareness.PlateCrossing"/>, <c>PlateCrossingPrice</c>).
+    /// </summary>
+    public Movement.Wayfinding.PlateCrossingMode PlateCrossing { get; init; } = Movement.Wayfinding.PlateCrossingMode.Off;
+
+    /// <summary>
+    /// <c>--walk-losing-group=cost|wall</c> (default cost; docs/session.md section 200.6): what a walk's reroute does with a group she does not take at once (<see cref="Movement.Wayfinding.WalkAwareness.LosingGroup"/>).
+    /// wall: its discs are a wall to the planner, and with no way round the travel leg leaves by its retreat.
+    /// </summary>
+    public Movement.Wayfinding.LosingGroupMode LosingGroup { get; init; } = Movement.Wayfinding.LosingGroupMode.Cost;
+
+    /// <summary>
+    /// <c>--walk-group=off|report|on</c> (default off; docs/session.md section 196.1): whether the as-they-come rule reads the wake rule's one group verdict for a creature chasing her
+    /// (<see cref="Movement.Wayfinding.WalkAwareness.WalkGroup"/>). report: a line where the two differ, nothing decided. on: a chaser of a group too many is never stood for alone.
+    /// </summary>
+    public Movement.Wayfinding.WalkGroupMode WalkGroup { get; init; } = Movement.Wayfinding.WalkGroupMode.Off;
+
+    /// <summary>
+    /// <c>--walk-portal-run=off|report|on</c> (docs/session.md section 196.6): whether a travel walk whose portal is under the limit of its route left runs on into it instead of stopping to fight
+    /// (<see cref="Movement.Wayfinding.WalkAwareness.WalkPortalRun"/>). On by default, flipped by Dora's report and acting proof (options-report, options-report-own, options-on). report: a line where on would differ, nothing decided.
+    /// </summary>
+    public Movement.Wayfinding.WalkPortalRunMode WalkPortalRun { get; init; } = Movement.Wayfinding.WalkPortalRunMode.On;
+
+    /// <summary>
+    /// <c>--leave-by-recall off|on</c> (default off): whether a generated ground she leaves only by Lifestone Recall is admitted. The ground check reads the command line itself
+    /// (<see cref="Grounds.LeaveByRecall.On"/>); this parse reports a bad value.
+    /// </summary>
+    public bool LeaveByRecall { get; init; }
+
     /// <summary>The problems <see cref="Parse(IEnumerable{string})"/> found, one line each; the option keeps its default.</summary>
     public IReadOnlyList<string> Errors { get; init; } = [];
 
@@ -214,6 +244,21 @@ public sealed record SessionOptions
                     break;
                 case "--travel-aggro":
                     o = o with { TravelAggro = OptionValues.Choice(argument, errors, o.TravelAggro, ("pull", Movement.Wayfinding.TravelAggroMode.Pull), ("report", Movement.Wayfinding.TravelAggroMode.Report), ("off", Movement.Wayfinding.TravelAggroMode.Off)) };
+                    break;
+                case "--plate-crossing":
+                    o = o with { PlateCrossing = OptionValues.Choice(argument, errors, o.PlateCrossing, ("off", Movement.Wayfinding.PlateCrossingMode.Off), ("priced", Movement.Wayfinding.PlateCrossingMode.Priced)) };
+                    break;
+                case "--walk-losing-group":
+                    o = o with { LosingGroup = OptionValues.Choice(argument, errors, o.LosingGroup, ("cost", Movement.Wayfinding.LosingGroupMode.Cost), ("wall", Movement.Wayfinding.LosingGroupMode.Wall)) };
+                    break;
+                case "--walk-group":
+                    o = o with { WalkGroup = OptionValues.Choice(argument, errors, o.WalkGroup, ("off", Movement.Wayfinding.WalkGroupMode.Off), ("report", Movement.Wayfinding.WalkGroupMode.Report), ("on", Movement.Wayfinding.WalkGroupMode.On)) };
+                    break;
+                case "--walk-portal-run":
+                    o = o with { WalkPortalRun = OptionValues.Choice(argument, errors, o.WalkPortalRun, ("off", Movement.Wayfinding.WalkPortalRunMode.Off), ("report", Movement.Wayfinding.WalkPortalRunMode.Report), ("on", Movement.Wayfinding.WalkPortalRunMode.On)) };
+                    break;
+                case "--leave-by-recall":
+                    o = o with { LeaveByRecall = OptionValues.Choice(argument, errors, o.LeaveByRecall, ("off", false), ("on", true)) };
                     break;
             }
         }

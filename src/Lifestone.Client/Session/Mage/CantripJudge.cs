@@ -20,7 +20,10 @@ public enum CantripUse
     /// <summary>It raises a skill her plan trains (<see cref="CantripPlan"/>): useful.</summary>
     Planned,
 
-    /// <summary>It raises something else (a ward, a property of the item, a vital, a skill she neither holds nor plans): ordinary sell loot.</summary>
+    /// <summary>
+    /// It raises something else (a ward, a property of the item, a vital, a skill she neither holds nor plans): no keep of its own, so the piece is sell loot unless an outfit she plans wears it (the outfit score weighs every line,
+    /// a ward among them: <see cref="Quartermaster.SaleContext.OutfitHolds"/>).
+    /// </summary>
     NotUseful,
 
     /// <summary>What it raises could not be read (no row in the spell table's extract, a row that names no one stat, or her skills not described yet): kept, loudly (<see cref="CantripJudge.UnreadTodo"/>).</summary>

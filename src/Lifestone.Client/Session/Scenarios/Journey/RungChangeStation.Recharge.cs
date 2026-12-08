@@ -87,6 +87,9 @@ public sealed partial class RungChangeStation
 
         private void Say(string text) => Said = (S.Clock.Now, text);
 
+        /// <inheritdoc />
+        protected override void SayMove(string sentence) => Say(sentence);
+
         private readonly List<uint> _rechargeScratch = [];
         private RestPose? _rechargePoseMade;
 
@@ -235,6 +238,12 @@ public sealed partial class RungChangeStation
                 if ((_rechargeAttack ?? AttackNow(dance is not null)) is { } attack)
                 {
                     _rechargeAttack = null;
+                    if (entry && dance is null && RunsIntoPortal("enter-recharge", $"the recharge's fight-back at {leg?.Label} ({attack})", OnHerNow()))
+                    {
+                        Log($"{act}: attacked at the door ({attack}): the portal ends the chase, so she enters now, short of the bar (--walk-portal-run=on; docs/session.md section 196.6)");
+                        break;
+                    }
+
                     if (++fights > MaxRechargeFightBacks)
                     {
                         _enterShort = dance is null

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
@@ -418,7 +419,7 @@ public sealed class QuestWalkFightBackTests
     }
 
     /// <summary>
-    /// M6 14 the quest kill (rules 3 and 4): with only the fire line, a Gout's bolts come to nothing (0 points); after <see cref="FightScenario.WallHitsBeforeBlock"/> Life Magic would take it, but her book holds no Harm Other, so she runs
+    /// M6 14 the quest kill (rules 3 and 4): with only the fire line, a Gout's bolts come to nothing (0 points); after <see cref="ShotLedger.WastedBeforeDrop"/> (the shot ledger's one count) Life Magic would take it, but her book holds no Harm Other, so she runs
     /// past it and the same walk goes on, never the kill's timeout.
     /// </summary>
     [Fact]
@@ -433,18 +434,22 @@ public sealed class QuestWalkFightBackTests
 
         var trace = string.Join(" | ", rig.Lines("kill:").Concat(rig.Lines("walk fight-back")).Take(30));
         Assert.True(status == ScenarioStatus.Succeeded, trace);
-        Assert.Single(rig.Lines($"kill: {FightScenario.WallHitsBeforeBlock} bolts in a row at Gout (0x80007AA4) came to nothing (0 points)"));
-        Assert.Equal(FightScenario.WallHitsBeforeBlock, rig.Events.Count(e => e.EndsWith("@80007AA4", StringComparison.Ordinal)));
+        Assert.Single(rig.Lines($"kill: {ShotLedger.WastedBeforeDrop} bolts in a row at Gout (0x80007AA4) came to nothing (0 points)"));
+        Assert.Equal(ShotLedger.WastedBeforeDrop, rig.Events.Count(e => e.EndsWith("@80007AA4", StringComparison.Ordinal)));
         Assert.Contains(rig.Lines("kill: Gout (0x80007AA4): its bolts came to nothing and no life spell answers it ("), l => l.Contains("she runs past it", StringComparison.Ordinal));
         Assert.Empty(rig.Lines("not killed within"));
         Assert.Single(rig.Lines("walk fight-back: check after: the walk to to Brighteyes went on after 1 fight-back(s): it arrived"));
     }
 
-    /// <summary>M6 14 the quest kill (rule 5): a kill that fails inside a walk's fight-back fails the walk (<c>go:walk-fight:...</c>), so the errand's walk rule keeps it callable.</summary>
+    /// <summary>
+    /// M6 14 the quest kill (rule 5): a kill that fails inside a walk's fight-back fails the walk (<c>go:walk-fight:...</c>), so the errand's walk rule keeps it callable. The old loop's mana failure shows it; the skirmish no
+    /// longer fails a walk on mana (QuestSkirmishTests), and its bound's <c>go:walk-fight:kill:timeout</c> is the same wrapping.
+    /// </summary>
     [Fact]
     public void A_kill_that_fails_in_a_walks_fight_back_is_a_failed_walk()
     {
         var rig = Rig();
+        rig.OwnKillLoop = true;
         rig.Caster.ManaRegenPerSecond = 0;
         rig.Caster.SetVitals(0, 0); // nothing to cast and no stamina to dance with
         FirstWalkAttacked(rig, () => rig.Attacker(Reaver, ReaverName, 3f));
@@ -455,7 +460,7 @@ public sealed class QuestWalkFightBackTests
         var fail = Assert.Single(rig.Lines("quest: key=test-go"));
         Assert.Contains(" fail=go:walk-fight:kill:no-mana", fail, StringComparison.Ordinal);
         Assert.True(AutopilotScenario.ErrandWalkFailed("go:walk-fight:kill:no-mana"));
-        Assert.Contains(rig.Lines("recovery=rest-for-mana not taken: a creature attacks her: no rest under attack"), l => l.Contains("kill: ", StringComparison.Ordinal)); // under attack she takes no rest for the mana
+        Assert.True(AutopilotScenario.ErrandWalkFailed("go:walk-fight:kill:timeout"));
     }
 
     private const uint Sneaker = 0x800052B9;

@@ -135,7 +135,7 @@ public sealed partial class AutopilotScenario
             near = watch.InReach(_clock, out _);
         }
 
-        var attacked = watch is not null && _clock - watch.LastHitAt < HostileWatch.AttackQuietSeconds;
+        var attacked = watch is not null && !watch.Lull(_clock).Quiet;
         var lines = SurvivalLines;
         var manaPercent = mana * 100.0 / manaMax;
         var payable = true;
@@ -427,9 +427,8 @@ public sealed partial class AutopilotScenario
     /// <param name="word">The reason's word in the line.</param>
     /// <param name="why">The reason and the numbers.</param>
     /// <param name="race">The leave is a lost race's: Lifestone Recall, now.</param>
-    /// <param name="manaRecall">M6 16 E3.1: the leave is the way out's (the mana at its line, the recall read paid by the caller): Lifestone Recall by name, as the ground fight's retreat for mana, and the cycle's <c>why=retreat-mana</c>.</param>
     /// <param name="callable">M6 16 E3.1: the quest is not failed by this leave (a station fight's leave within the ground fight's bound, <c>AutopilotScenario.SubFightWatch.cs</c>); false, the layer's own leave: a failure, set aside for one buff cycle.</param>
-    private ScenarioStatus LeaveByName(IGameSessionView session, string token, string word, string why, bool race, bool manaRecall = false, bool callable = false)
+    private ScenarioStatus LeaveByName(IGameSessionView session, string token, string word, string why, bool race, bool callable = false)
     {
         var station = _spec?.Name ?? "?";
         if (race && _state == AutopilotState.Travel && string.Equals(station, RungChangeStation.StationName, StringComparison.Ordinal))
@@ -485,17 +484,11 @@ public sealed partial class AutopilotScenario
             ErrandRoomOutlived(_questKey); // M7 S3 (scenario#2)
         }
 
-        NoteWhy(manaRecall ? RetreatManaWhy : RetreatWhy);
+        NoteWhy(RetreatWhy);
         _retreat.Reset();
         _retreatUnder = false;
         _tally.Retreats++;
         FoldInFlight();
-        if (manaRecall)
-        {
-            (_retreating, _manaRetreating) = (true, true); // the check after is the way out's own (RetreatHome, NoteManaRecallFailed)
-            return BeginRun(AutopilotState.Travel, RecallHomeSpec, $"retreat: {name}: {why}");
-        }
-
         if (race)
         {
             // M6 14 the losing race: the way home is Lifestone Recall, now (the guard asked the leave only while it is paid); a walk home among the attackers would be the death the race foretold
@@ -524,12 +517,18 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// m6-race-lost-route (sprint run 10, 2026-11-21: three races lost to Reapers on the Holding's approach by the same route): a race lost on a rung change out is a fact of its route (<see cref="RaceLostRoute.Note"/>, the rule and its
-    /// lines): the next way out takes another admitted route, or, with none left, the ground's crossing is given up for the run and the rung stays where it was.
+    /// lines): the next way out takes another admitted route, or keeps this one when every other passes where she stood, or, with none left, the ground's crossing is given up for the run and the rung stays where it was.
     /// </summary>
     private void RaceLostOnRoute(IGameSessionView session, string why)
     {
         var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var l) ? l : 0;
-        var decided = RaceLostRoute.Note(_context.Facts, _context.Routes, level, _options.RungHoldsReportOnly, why);
+        var at = session.State.Self.Position is { } here ? new CellPosition(here.CellId, here.Origin) : (CellPosition?)null;
+        var decided = RaceLostRoute.Note(_context.Facts, _context.Routes, level, _options.RungHoldsReportOnly, why, at);
+        if (decided.Plain is { } plain)
+        {
+            _story.Add(_clock, plain);
+        }
+
         foreach (var (warn, line) in decided.Lines)
         {
             if (warn)

@@ -237,7 +237,9 @@ public static class GeneratedGrounds
     /// <param name="cacheKey">What the ground was generated from (<c>AutoGround</c>'s key parts), by name.</param>
     /// <param name="lines">The walks' lines, for the reader.</param>
     /// <param name="madeBy">The command that made the ground, for a stale proof's refusal (<see cref="WalkCodeRefusal(JsonNode, string, bool)"/>); null: not known.</param>
-    public static string ProofJson(string key, string profileJson, IEnumerable<string> refusals, bool? walkPassed, bool? wayInPassed, IReadOnlyDictionary<string, string> cacheKey, IEnumerable<string> lines, string? madeBy = null)
+    /// <param name="plateCrossings">The priced plates the dungeon's walk crossed (<c>--plate-crossing=priced</c>), or null for none: the proof then names them, and a run without that option refuses the ground.</param>
+    /// <param name="recallOnly">The plates whose wall alone stops the walk back from the hold spot to the arrival, or null for none: the proof then names them, and a run without <c>--leave-by-recall=on</c> refuses the ground (<see cref="LeaveByRecall"/>).</param>
+    public static string ProofJson(string key, string profileJson, IEnumerable<string> refusals, bool? walkPassed, bool? wayInPassed, IReadOnlyDictionary<string, string> cacheKey, IEnumerable<string> lines, string? madeBy = null, IReadOnlyCollection<string>? plateCrossings = null, IReadOnlyCollection<string>? recallOnly = null)
     {
         var all = refusals.ToList();
         if (walkPassed != true)
@@ -262,6 +264,16 @@ public static class GeneratedGrounds
             ["cache_key"] = new JsonObject(cacheKey.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))),
             ["lines"] = new JsonArray([.. lines.Select(l => (JsonNode)l)]),
         };
+        if (plateCrossings is { Count: > 0 })
+        {
+            proof[PlateCrossingPrice.ProofField] = new JsonObject { ["option"] = $"{PlateCrossingPrice.Option}={PlateCrossingPrice.Priced}", ["plates"] = new JsonArray([.. plateCrossings.Order(StringComparer.Ordinal).Select(p => (JsonNode)p)]) };
+        }
+
+        if (recallOnly is { Count: > 0 })
+        {
+            proof[LeaveByRecall.ProofField] = new JsonObject { ["option"] = $"{LeaveByRecall.Option}={LeaveByRecall.OnValue}", ["plates"] = new JsonArray([.. recallOnly.Order(StringComparer.Ordinal).Select(p => (JsonNode)p)]) };
+        }
+
         return proof.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
@@ -314,6 +326,25 @@ public static class GeneratedGrounds
     /// <param name="ground">The ground, when it may be used.</param>
     internal static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, out HuntingGround? ground) => Check(key, profileJson, proofJson, landTileVersion, walked: true, out ground);
 
+    /// <summary><see cref="Check(string, string, string?, int?, out HuntingGround?)"/> with the run's plate crossing given rather than read from the process's command line.</summary>
+    /// <param name="key">The ground's key.</param>
+    /// <param name="profileJson">The profile's text.</param>
+    /// <param name="proofJson">The proof's text.</param>
+    /// <param name="landTileVersion">The tile version of the run's land graph; null: none.</param>
+    /// <param name="plateCrossing">True when the run has <c>--plate-crossing=priced</c>.</param>
+    /// <param name="ground">The ground, when it may be used.</param>
+    internal static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool plateCrossing, out HuntingGround? ground) => Check(key, profileJson, proofJson, landTileVersion, walked: true, out ground, plateCrossing);
+
+    /// <summary><see cref="Check(string, string, string?, int?, out HuntingGround?)"/> with the run's plate crossing and leaving by recall given rather than read from the process's command line.</summary>
+    /// <param name="key">The ground's key.</param>
+    /// <param name="profileJson">The profile's text.</param>
+    /// <param name="proofJson">The proof's text.</param>
+    /// <param name="landTileVersion">The tile version of the run's land graph; null: none.</param>
+    /// <param name="plateCrossing">True when the run has <c>--plate-crossing=priced</c>.</param>
+    /// <param name="leaveByRecall">True when the run has <c>--leave-by-recall=on</c>.</param>
+    /// <param name="ground">The ground, when it may be used.</param>
+    internal static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool plateCrossing, bool leaveByRecall, out HuntingGround? ground) => Check(key, profileJson, proofJson, landTileVersion, walked: true, out ground, plateCrossing, leaveByRecall);
+
     /// <summary>
     /// Why a ground's files may not be used to place a character at its arrival, or null: <see cref="Check(string, string, string?, int?, out HuntingGround?)"/> without the land graph's version, which only
     /// a walk to the ground reads. A host that walks nothing (Dora's build, docs/session.md section 219) reads a ground through this.
@@ -324,7 +355,7 @@ public static class GeneratedGrounds
     /// <param name="ground">The ground, when it may be used.</param>
     public static string? CheckPlaced(string key, string profileJson, string? proofJson, out HuntingGround? ground) => Check(key, profileJson, proofJson, null, walked: false, out ground);
 
-    private static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool walked, out HuntingGround? ground)
+    private static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool walked, out HuntingGround? ground, bool? plateCrossing = null, bool? leaveByRecall = null)
     {
         ground = null;
         if (proofJson is null)
@@ -361,6 +392,16 @@ public static class GeneratedGrounds
         if (walked && LandGraphRefusal(proof, landTileVersion) is { } land)
         {
             return land;
+        }
+
+        if (walked && proof[PlateCrossingPrice.ProofField] is JsonObject crossing && !(plateCrossing ?? PlateCrossingPrice.On(Environment.GetCommandLineArgs())))
+        {
+            return $"TODO(auto-ground-plate-crossing): its walk proof crosses the priced plate(s) {string.Join(", ", (crossing["plates"] as JsonArray ?? []).Select(p => p!.GetValue<string>()))} under {PlateCrossingPrice.Option}={PlateCrossingPrice.Priced}, which this run does not have";
+        }
+
+        if (walked && proof[LeaveByRecall.ProofField] is JsonObject recall && !(leaveByRecall ?? LeaveByRecall.On(Environment.GetCommandLineArgs())))
+        {
+            return $"{LeaveByRecall.Refusal}: a pressure plate's wall alone ({string.Join(", ", (recall["plates"] as JsonArray ?? []).Select(p => p!.GetValue<string>()))}) stops its walk back from the hold spot to the arrival, so she leaves it only by Lifestone Recall, under {LeaveByRecall.Option}={LeaveByRecall.OnValue}, which this run does not have";
         }
 
         try

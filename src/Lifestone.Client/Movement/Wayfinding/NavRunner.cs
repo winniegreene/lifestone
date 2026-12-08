@@ -798,6 +798,12 @@ public sealed partial class NavRunner : IDisposable
     /// </summary>
     public IJumpWitness? JumpWitness { get; set; }
 
+    /// <summary>The priced plates the runner's plans have walked over (<see cref="RoomGraph.PlateCrossings"/>), by name, since it was made.</summary>
+    public IReadOnlyCollection<string> PricedCrossings => _pricedCrossings;
+
+    private readonly HashSet<string> _pricedCrossings = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _crossingLogged = new(StringComparer.Ordinal);
+
     /// <summary>The NPC bodies of the last plan (empty without a <see cref="BodyFeed"/>).</summary>
     public NpcBodies Npcs => _npcs;
 
@@ -1023,6 +1029,7 @@ public sealed partial class NavRunner : IDisposable
         HandedToUse = false;
         HandOverRefusal = null;
         _handOverCheckedAt = new Vector2(float.NaN, float.NaN);
+        _handOverPlaceNoted = false;
         _confirming = false;
         _confirmFailures = 0;
         _refusalsInARow = 0;
@@ -1046,6 +1053,7 @@ public sealed partial class NavRunner : IDisposable
         PlateNearestMetres = float.PositiveInfinity;
         PlateNearestWhere = null;
         _plateInsideLogged = false;
+        _crossingLogged.Clear();
         _npcLaneUntil = double.NegativeInfinity;
         _npcLaneWaited = false;
         _tilesWaitSince = null;
@@ -2640,11 +2648,16 @@ public sealed partial class NavRunner : IDisposable
             return false;
         }
 
-        if (path.Status != NavPathStatus.Failed && rooms?.Plates is { } walls && walls.FirstMeeting(path.Waypoints, rooms.LandblockId) is { } crossed)
+        if (path.Status != NavPathStatus.Failed && rooms?.Plates is { } walls && walls.FirstMeeting(path.Waypoints, rooms.LandblockId) is not null)
         {
-            // M6 14 holding plates: a guard, never a silent brush: the room graph's plans keep out of every wall, so a line that meets one is a planner's fault, named
-            End(NavRunState.Blocked, string.Create(CultureInfo.InvariantCulture, $"no path: {PlateKeepOffFailure}:{crossed.Plate.Name.Replace(' ', '_')}: leg {crossed.Leg} of the plan's {path.Waypoints.Count} waypoints passes within its wall ({walls.ReachOf(crossed.Plate):F2} m)"), now);
-            return false;
+            if (rooms.UncrossedPlates?.FirstMeeting(path.Waypoints, rooms.LandblockId) is { } crossed)
+            {
+                // A guard, never a silent brush: the room graph's plans keep out of every wall but a priced crossing's, so a line that meets one is a planner's fault, named
+                End(NavRunState.Blocked, string.Create(CultureInfo.InvariantCulture, $"no path: {PlateKeepOffFailure}:{crossed.Plate.Name.Replace(' ', '_')}: leg {crossed.Leg} of the plan's {path.Waypoints.Count} waypoints passes within its wall ({walls.ReachOf(crossed.Plate):F2} m)"), now);
+                return false;
+            }
+
+            LogPlateCrossings(path, rooms, walls);
         }
 
         if (path.Status == NavPathStatus.Failed && rooms?.Plates is { } closed)
@@ -3024,6 +3037,24 @@ public sealed partial class NavRunner : IDisposable
     }
 
     private bool _plateInsideLogged;
+
+    /// <summary>The priced plates <paramref name="path"/> walks over (<see cref="RoomGraph.PlateCrossings"/>), each logged with its price once a leg before she reaches it.</summary>
+    private void LogPlateCrossings(NavPath path, RoomGraph rooms, PlateKeepOff walls)
+    {
+        foreach (var plate in walls.Plates)
+        {
+            if (!rooms.PlateCrossings.TryGetValue(plate.Name, out var price) || new PlateKeepOff([plate], walls.StopMetres).FirstMeeting(path.Waypoints, rooms.LandblockId) is not { } met)
+            {
+                continue;
+            }
+
+            _pricedCrossings.Add(plate.Name);
+            if (_crossingLogged.Add(plate.Name))
+            {
+                _log.Info(LogCategory, "the plan walks over a priced pressure plate (--plate-crossing=priced; report-only line)", new LogField("name", Options.Name), new LogField("plate", plate.Name), new LogField("leg", met.Leg), new LogField("price", price));
+            }
+        }
+    }
 
     /// <summary>M6 7 AI: the nearest the body has come to a kept portal; the first time inside the clearance is logged (report-only: the touch itself is the server's, and the walk's own failure names it).</summary>
     private void NoteKeepOff(Vector2 global, float z, in CellFrame position)
@@ -4487,7 +4518,7 @@ public sealed partial class NavRunner : IDisposable
             return portal.Name; // M6 7 AI: a kept portal is an avoid region to a rung's move, by the same outward rule
         }
 
-        if (_rooms is { } walled && here.LandblockId == walled.LandblockId && walled.Plates?.FirstMeeting(here.Local, here.Local + new Vector3(way * RungMoveMaxMetres, 0f)) is { } plate)
+        if (_rooms is { } walled && here.LandblockId == walled.LandblockId && walled.UncrossedPlates?.FirstMeeting(here.Local, here.Local + new Vector3(way * RungMoveMaxMetres, 0f)) is { } plate)
         {
             return plate.Name; // M6 14 holding plates: no rung's move steps into a plate's wall (a body inside one moves out)
         }

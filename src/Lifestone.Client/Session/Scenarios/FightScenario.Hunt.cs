@@ -159,18 +159,44 @@ public sealed partial class FightScenario
 
     /// <summary>
     /// M6 14 T: true when the mana pays a heal the emergency may cast now: the cheapest of the offered Drain Health Other levels and Heal Self (their ceilings, as the emergency reads them) is held, and the way out's rule does not keep that mana
-    /// for the recall (<c>WayOutSparesDrain</c>, which changes nothing). <paramref name="cheapest"/> is that cost, or <see cref="uint.MaxValue"/> when no heal is offered (not in the book, or not paid for by the pack).
+    /// for the recall (<c>WayOutSparesDrain</c>, which changes nothing). A drain counts only while a creature in reach takes one (<see cref="EmergencyTarget"/>): among Armored Tuskers, which let no drain through, only Heal Self heals.
+    /// <paramref name="cheapest"/> is that cost, or <see cref="uint.MaxValue"/> when no heal is offered (not in the book, or not paid for by the pack).
     /// </summary>
     private bool EmergencyHealPaid(IGameSessionView session, double clock, uint mana, bool nextHitKills, out uint cheapest)
     {
         cheapest = _drain.HasHeal ? _drain.HealCeiling : uint.MaxValue;
         var levels = _drain.Levels;
+        if (levels.Length > 0 && !DrainTargetInReach(session))
+        {
+            levels = [];
+        }
+
         for (var i = 0; i < levels.Length; i++)
         {
             cheapest = Math.Min(cheapest, GearCasts.ManaCeiling(levels[i].Info, 0));
         }
 
         return cheapest != uint.MaxValue && mana >= cheapest && !WayOutSparesDrain(session, clock, mana, cheapest, nextHitKills);
+    }
+
+    /// <summary>True when a creature in the reach of the offered drains takes a drain (<see cref="EmergencyTarget"/>, whose count of the creatures passed over is put back).</summary>
+    private bool DrainTargetInReach(IGameSessionView session)
+    {
+        if (session.State.Self.Position is not { } here || !session.State.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
+        {
+            return true; // unread: the drains count, as before
+        }
+
+        var reach = 0f;
+        foreach (ref readonly var level in _drain.Levels)
+        {
+            reach = Math.Max(reach, CastRange(level.Info, lifeSkill.Init + lifeSkill.Ranks));
+        }
+
+        var passed = _emergencyUndrainable;
+        var found = EmergencyTarget(session, in here, reach, out _, out _) != 0;
+        _emergencyUndrainable = passed;
+        return found;
     }
 
     /// <summary>M6 7 AY: the cells the hunt leaves alone: the drop-back's list while she is held (it holds the keep-out too), else the keep-out while the level holds it, else none.</summary>

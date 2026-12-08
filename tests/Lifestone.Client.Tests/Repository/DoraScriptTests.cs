@@ -48,26 +48,32 @@ public sealed class DoraScriptTests : IDisposable
     }
 
     /// <summary>
-    /// Her settings file decides her loot, her pick, her window and her UI scale by the system given; -Rating and the window switches win, noted; the buff bot stays off by her build's rule, noted when the file
-    /// says on (docs/session.md section 219).
+    /// Her settings file decides her pick, her window and her UI scale by the system given; -Rating and the window switches win, noted. Her loot stays on and the buff bot off by her build's rule, each noted when
+    /// the file says otherwise: the game writes her first file with loot = off, so a file that decided her loot left her second run in a slot looting nothing (docs/session.md section 219).
     /// </summary>
     [Fact]
-    public void Her_settings_file_decides_loot_pick_and_display_and_her_switches_win()
+    public void Her_settings_file_decides_pick_and_display_her_build_keeps_loot_on_and_the_buff_bot_off_and_her_switches_win()
     {
         var file = Path.Combine(_folder, "Autopilot-Dora.ini");
         File.WriteAllText(file, "[Settings]\nloot = off\nbuff_bot = on\npick = report\n[Display]\npc_window = 1920x1080\nmac_window = fullscreen\npc_ui_scale = 1\nmac_ui_scale = 2\n");
+        var lootOn = Path.Combine(_folder, "Autopilot-Dora-loot-on.ini");
+        File.WriteAllText(lootOn, "[Settings]\nloot = on\n");
         var settings = RepositoryFiles.PathOf("tools", "lib", "AutopilotSettings.psm1");
-        string Game(string extra) => Pwsh("-Command",
-            $"Import-Module '{Module}' -Force -DisableNameChecking; Import-Module '{settings}' -Force -DisableNameChecking; $c = Get-DoraCommands -Level 40 -Hunt tusker-barracks -File (Read-AutopilotSettingsFile -Path '{file}') {extra}; " +
+        string Game(string extra, string? path = null) => Pwsh("-Command",
+            $"Import-Module '{Module}' -Force -DisableNameChecking; Import-Module '{settings}' -Force -DisableNameChecking; $c = Get-DoraCommands -Level 40 -Hunt tusker-barracks -File (Read-AutopilotSettingsFile -Path '{path ?? file}') {extra}; " +
             "($c.Game -join ' '); $c.Notes | ForEach-Object { 'NOTE ' + $_ }").Output;
 
         var mac = Game("-System mac");
-        Assert.Contains("-TimeoutSeconds 3600 -FullScreen -GameArgs:--autopilot-job=level-up --autopilot-start --max-fps=60 --mute --autopilot-climber=Dora ", mac, StringComparison.Ordinal);
-        Assert.DoesNotContain("--fight-loot", mac, StringComparison.Ordinal);
+        Assert.Contains("-TimeoutSeconds 3600 -FullScreen -GameArgs:--autopilot-job=level-up --autopilot-start --max-fps=60 --mute --fight-loot=on --autopilot-climber=Dora ", mac, StringComparison.Ordinal);
+        Assert.Contains("NOTE the loot: her build's rule (she loots as a player) overrides Autopilot-Dora.ini's loot = off (--fight-loot=on is passed)", mac, StringComparison.Ordinal);
         Assert.DoesNotContain("--rating-in-play", mac, StringComparison.Ordinal);
         Assert.Contains("--autopilot-buff-bot=off", mac, StringComparison.Ordinal);
         Assert.Contains("--ui-scale=2", mac, StringComparison.Ordinal);
         Assert.Contains("NOTE the buff bot: her build's rule (no buff bot) overrides Autopilot-Dora.ini's buff_bot = on", mac, StringComparison.Ordinal);
+
+        var on = Game("-System pc", lootOn);
+        Assert.Contains("--mute --fight-loot=on --autopilot-climber=Dora ", on, StringComparison.Ordinal);
+        Assert.DoesNotContain("NOTE the loot", on, StringComparison.Ordinal);
 
         var pc = Game("-System pc -Rating on -FullScreen -UiScale 2");
         Assert.Contains("-FullScreen -GameArgs:", pc, StringComparison.Ordinal);
@@ -75,6 +81,28 @@ public sealed class DoraScriptTests : IDisposable
         Assert.Contains("--ui-scale=2", pc, StringComparison.Ordinal);
         Assert.Contains("NOTE -Rating on overrides Autopilot-Dora.ini's pick = report", pc, StringComparison.Ordinal);
         Assert.Contains("NOTE the window: -FullScreen overrides Autopilot-Dora.ini's pc_window = 1920x1080", pc, StringComparison.Ordinal);
+        Assert.DoesNotContain("--leave-by-recall", pc, StringComparison.Ordinal);
+        Assert.Contains("--leave-by-recall=on", Game("-System pc -LeaveByRecall"), StringComparison.Ordinal);
+    }
+
+    /// <summary>A generated ground's proof that she leaves only by Lifestone Recall is read for the launcher: its plates, empty for a proof without the field (docs/session.md section 217.4, "Leaving by recall").</summary>
+    [Fact]
+    public void A_ground_she_leaves_by_recall_names_its_plates()
+    {
+        const string key = "auto-test-0146";
+        var dir = Directory.CreateDirectory(Path.Combine(_folder, "grounds", key)).FullName;
+        const string profile = "{\"key\": \"auto-test-0146\", \"landblocks\": [\"0x0146\"]}";
+        File.WriteAllText(Path.Combine(dir, key + ".json"), profile);
+        string Read(string? recallOnly)
+        {
+            File.WriteAllText(Path.Combine(dir, key + ".proof.json"), Lifestone.Client.Session.Grounds.GeneratedGrounds.ProofJson(key, profile, [], true, true, new Dictionary<string, string>(), [], null, null, recallOnly is null ? null : [recallOnly]));
+            return Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; $g = Get-DoraGround -Key {key} -ProfilesDir '{_folder}' -GroundsDir '{Path.Combine(_folder, "grounds")}'; 'refusal=' + $g.Refusal; 'recall=' + ($g.RecallOnly -join ',')").Output;
+        }
+
+        var recall = Read("the plate 0x70146078 in 0x0146028F");
+        Assert.Contains("refusal=\n", recall.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("recall=the plate 0x70146078 in 0x0146028F", recall, StringComparison.Ordinal);
+        Assert.Contains("recall=\n", Read(null).ReplaceLineEndings("\n") + "\n", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -127,6 +155,88 @@ public sealed class DoraScriptTests : IDisposable
         Assert.Contains("the build needs -Level", Pwsh("-File", Script, "-Plan", "-Hunt", "tusker-barracks").Output, StringComparison.Ordinal);
         Assert.Contains("'no-such-ground' is not a hunting ground's key", Pwsh("-File", Script, "-Plan", "-Level", "40", "-Hunt", "no-such-ground").Output, StringComparison.Ordinal);
         Assert.Contains("it needs -Hunt or -Walk", Pwsh("-File", Script, "-Plan", "-Level", "40", "-QuestWalk", "tusks", "-Hop").Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// -GameOption passes any other game option, appended in the order given and noted as an override. From <c>pwsh -File</c> a list arrives as one word, joined by commas and, typed in PowerShell, with
+    /// its quotes kept.
+    /// </summary>
+    [Theory]
+    [InlineData("--walk-group=report,--autopilot-town-sale=report", " --walk-group=report --autopilot-town-sale=report\"")]
+    [InlineData("--autopilot-town-sale=report,--walk-group=report", " --autopilot-town-sale=report --walk-group=report\"")]
+    [InlineData("'--walk-group=report','--autopilot-town-sale=report'", " --walk-group=report --autopilot-town-sale=report\"")]
+    [InlineData("--autopilot-finish=wand,villa", " --autopilot-finish=wand,villa\"")] // a comma inside a value stays
+    public void Game_options_are_passed_in_order_and_the_plan_shows_them(string given, string passed)
+    {
+        var plan = Pwsh("-File", Script, "-Plan", "-Level", "40", "-Hunt", "tusker-barracks", "-GameOption", given);
+
+        Assert.Equal(0, plan.ExitCode);
+        Assert.DoesNotContain("REFUSED", plan.Output, StringComparison.Ordinal);
+        Assert.Contains(passed, plan.Output, StringComparison.Ordinal); // last on the game line, before its closing quote, whatever the launcher puts before them
+        foreach (var option in passed.Trim().Trim('"').Split(' '))
+        {
+            Assert.Contains("[dora] override: -GameOption " + option + ": passed to the game as given", plan.Output, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("walk-group=report", "-GameOption 'walk-group=report' is not one game option shaped --<name>=<value>")]
+    [InlineData("--walk-group", "-GameOption '--walk-group' is not one game option shaped --<name>=<value>")]
+    [InlineData("--Walk-Group=report", "-GameOption '--Walk-Group=report' is not one game option shaped --<name>=<value>")]
+    [InlineData("--walk-group=re port", "-GameOption '--walk-group=re port': the value holds a space or a double quote")]
+    [InlineData("--autopilot-buff-bot=on", "-GameOption --autopilot-buff-bot: the launcher sets it itself, by her build's rules")]
+    [InlineData("--autopilot-steer-dir=cache/avatar/x", "-GameOption --autopilot-steer-dir: the launcher sets it itself, by her build's rules")]
+    [InlineData("--rating-in-play=on", "-GameOption --rating-in-play: the launcher sets it itself; give -Rating")]
+    [InlineData("--gear-keep=report", "-GameOption --gear-keep: the launcher sets it itself; give -GearKeep")]
+    [InlineData("--settings=Other", "-GameOption --settings: the launcher sets it itself; give -Settings")]
+    [InlineData("--walk-group=report,--walk-group=on", "-GameOption names --walk-group twice")]
+    [InlineData("--no-such-option=on", "-GameOption --no-such-option is not an option the game registers")]
+    public void A_game_option_that_is_misshapen_the_launchers_own_given_twice_or_unknown_is_refused_by_name(string given, string why)
+    {
+        var plan = Pwsh("-File", Script, "-Plan", "-Level", "40", "-Hunt", "tusker-barracks", "-GameOption", given);
+
+        Assert.Equal(1, plan.ExitCode);
+        Assert.Contains("[dora] REFUSED: " + why, plan.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("step 1 build", plan.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The options the launcher sets itself are read from its own game line, and each option a switch passes is named with its switch: given every such switch, every one of them is on the line, and the
+    /// line holds no option outside the set.
+    /// </summary>
+    [Fact]
+    public void The_launchers_own_options_are_its_game_line_and_each_switchs_option()
+    {
+        var run = Pwsh("-Command",
+            $"Import-Module '{Module}' -Force -DisableNameChecking; Import-Module '{RepositoryFiles.PathOf("tools", "lib", "AutopilotSettings.psm1")}' -Force -DisableNameChecking; " +
+            "$c = Get-DoraCommands -Level 40 -Settings s -QuestWalk q -Rating on -GroundsDir g -LandGraph l -LeaveByRecall -OutfitScore on -OutfitSearch on -GearKeep on -UiScale 2; " +
+            "$line = ($c.Game[-1] -replace '^-GameArgs:', ''); " +
+            "foreach ($name in $c.Own.Keys) { 'OWN ' + $name + ' ' + $c.Own[$name] + $(if ($line -notmatch \"(^| )$name(=| |$)\") { ' MISSING' }) }; " +
+            "foreach ($m in [regex]::Matches($line, '(?<=^| )--[a-z0-9-]+')) { if (-not $c.Own.Contains($m.Value)) { 'OUTSIDE ' + $m.Value } }");
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.DoesNotContain("MISSING", run.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("OUTSIDE", run.Output, StringComparison.Ordinal);
+        foreach (var (option, by) in new[] { ("--settings", "-Settings"), ("--autopilot-ladder-quests", "-QuestWalk"), ("--rating-in-play", "-Rating"), ("--autopilot-grounds-dir", "-GroundsDir"), ("--autopilot-land-graph", "-LandGraph"), ("--leave-by-recall", "-LeaveByRecall"), ("--outfit-score", "-OutfitScore"), ("--outfit-search", "-OutfitSearch"), ("--gear-keep", "-GearKeep"), ("--ui-scale", "-UiScale") })
+        {
+            Assert.Contains($"OWN {option} {by}\n", run.Output.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        }
+
+        foreach (var option in new[] { "--autopilot-climber", "--autopilot-steer-dir", "--autopilot-stop-file", "--autopilot-steer-orders", "--autopilot-buff-bot", "--autopilot-villa", "--fight-loot" })
+        {
+            Assert.Contains($"OWN {option} \n", run.Output.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The launcher's read of the game's option catalog (the text of OptionCatalog*.cs) names exactly the options the registry holds.</summary>
+    [Fact]
+    public void The_catalog_the_launcher_reads_is_the_games_registry()
+    {
+        var run = Pwsh("-Command", $"Import-Module '{RepositoryFiles.PathOf("tools", "lib", "GameOption.psm1")}' -Force -DisableNameChecking; Get-GameCatalogOptions -RepoRoot '{RepositoryFiles.Root}'");
+
+        Assert.Equal(0, run.ExitCode);
+        var read = run.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Order(StringComparer.Ordinal);
+        Assert.Equal(Lifestone.Client.Options.OptionCatalog.Registry.Names.Order(StringComparer.Ordinal), read);
     }
 
     /// <summary>A generated ground's folder under a grounds folder, as <c>--autopilot-grounds-dir</c> reads it: the profile and, unless <paramref name="refusal"/> is null, its proof.</summary>

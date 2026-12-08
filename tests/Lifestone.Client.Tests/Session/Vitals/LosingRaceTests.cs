@@ -171,7 +171,7 @@ public sealed class LosingRaceTests
             Spawn(rig.R.H, 0x8000E1AD, 22747, "Reaper", here.Origin + new Vector3(-2.8f, 0, 0));
             for (var i = 0; i < assailers; i++)
             {
-                Spawn(rig.R.H, 0x8000E0B8 + (uint)i, 27800, "Infected Assailer", here.Origin + new Vector3(0, 3.1f + i, 0));
+                Spawn(rig.R.H, 0x8000E0B8 + (uint)i, 27800, "Infected Assailer", here.Origin + new Vector3(0, 3.1f + (0.5f * i), 0)); // on her: within melee reach (RunPast.MeleeReachMetres)
             }
 
             var times = assailer is null || reaper is null ? CreatureAttackTimes.None : CreatureAttackTimes.Fixed([assailer, reaper]);
@@ -899,9 +899,10 @@ public sealed class LosingRaceTests
 
     /// <summary>
     /// Replays one of the Zefir windows into the guard: the melee lines as the 0x01B2/0x01B4 notices, the Magic lines as chat, her casts as the Action API's entries (queued the logged ms before), each death line as ACE's 0x01AD (its
-    /// creature's health reported 0 0.6 s later, its corpse), the fight-back's target the cast's, her health falling by the hits to <paramref name="health"/> at <paramref name="at"/>; then the race the guard reads there, on the live heal.
+    /// creature's health reported 0 0.6 s later, its corpse), the fight-back's target the cast's, her health falling by the hits to <paramref name="health"/> at <paramref name="at"/>; then the race the guard reads there, on the live heal (<paramref name="heal"/>, the Zefirs' by default).
     /// </summary>
-    private static (LosingRaceInput Input, LosingRaceAnswer Answer, FightManaTests.Rig Rig) ReplayZefirs(string[] events, double start, double at, uint health, (uint Guid, uint Wcid, string Name, float Metres)[] creatures)
+    private static (LosingRaceInput Input, LosingRaceAnswer Answer, FightManaTests.Rig Rig) ReplayZefirs(
+        string[] events, double start, double at, uint health, (uint Guid, uint Wcid, string Name, float Metres)[] creatures, double heal = LiveHeal, double healCast = LiveHealCast, CreatureAttackTimes? times = null)
     {
         var damageAll = 0.0;
         foreach (var e in events)
@@ -921,7 +922,7 @@ public sealed class LosingRaceTests
         }
 
         KnownTargetHealth? walk = null;
-        var guard = new AutopilotVitalsGuard(rig.Caster.Table, rig.Fight.GroundProfile, new AutopilotOptions(), 0.9, watch, rig.Log) { WalkTarget = () => walk };
+        var guard = new AutopilotVitalsGuard(rig.Caster.Table, rig.Fight.GroundProfile, new AutopilotOptions(), 0.9, watch, rig.Log) { WalkTarget = () => walk, Times = times ?? CreatureAttackTimes.None };
         var zero = rig.Now - start;
         var (next, id) = (0, 1000L);
         var corpses = new List<(double At, uint Guid)>();
@@ -977,7 +978,7 @@ public sealed class LosingRaceTests
 
         Assert.Equal(health, rig.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var now, out _) ? now : 0u);
         Assert.True(guard.Race(rig.View, rig.Now, out var input, out _));
-        input = input with { HealPerSecond = LiveHeal, NextCastSeconds = LiveHealCast };
+        input = input with { HealPerSecond = heal, NextCastSeconds = healCast };
         watch.Dispose();
         return (input, LosingRace.Decide(in input), rig);
     }
@@ -1122,6 +1123,193 @@ public sealed class LosingRaceTests
         Assert.True(LosingRace.Decide(live with { IncomingPerSecond = 12.5, KillPerSecond = null, AttackersHealth = null, KillUnknown = "not read" }).Losing); // the live read: the five alive were under the heal's losing side
     }
 
+    // ------------------------------------------------------------------------------------------------ the Armored Tuskers (sprint run-fresh-m6r5, 2026-12-06, the Tusker Armory)
+
+    private const uint TuskerWcid = 11540;
+
+    /// <summary>One Armored Tusker's derived damage a second on her, live: the guard's 18/s for 8 at 21:04:58 (18 / 8; 15.8 / 7 at 21:19:47 and 24.8 / 11 at 22:30:53 agree to the hundredth).</summary>
+    private const double TuskerOnHer = 18.0 / 8;
+
+    /// <summary>The live timing: "an attack every 2.41 s, 0.42 hits/s" (the guard's line, ACE's attack loop over the dats).</summary>
+    private static readonly AttackTiming TuskerTiming = new(TuskerWcid, "Armored Tusker", 2.41, 1, 1, [], "the live line's timing");
+
+    /// <summary>
+    /// The false recall of 21:04:58.067 UTC (<c>cache/m6/sprint/run-fresh-m6r5/one-window.log</c>), every melee line of the attack: two Armored Tuskers on her (0x80007C10, killed at 57.661, and 0x80007BF5), seven more alive
+    /// within 40 m and not attacking, twelve past it; 7 hits for 51 and an evade from 21:04:48.583, two of them criticals of 15; her health 197 to 146.
+    /// </summary>
+    private static readonly string[] At2104 =
+    [
+        "48.583|21|Armored Tusker grazes your foot for 3 points of bludgeoning damage!", "50.468|21|Armored Tusker grazes your head for 3 points of bludgeoning damage!", "50.879|21|You evaded Armored Tusker!",
+        "52.549|21|Armored Tusker grazes your lower leg for 6 points of bludgeoning damage!", "54.052|21|Armored Tusker grazes your head for 3 points of bludgeoning damage!",
+        "55.931|21|Armored Tusker grazes your upper arm for 6 points of bludgeoning damage!", "56.955|21|Critical hit! Armored Tusker grazes your foot for 15 points of bludgeoning damage!",
+        "57.162|21|Critical hit! Armored Tusker grazes your lower arm for 15 points of bludgeoning damage!", "57.655|cast|0x80007C10|1149.6", "57.661|0|Armored Tusker is reduced to cinders!",
+    ];
+
+    /// <summary>
+    /// The 21:04:58 window replayed into the guard: the tuskers' derived rate counts the two its 8 attacks over 9.5 s show (one every 2.41 s: 4 each at most; live, 0x80007BF5 and 0x80007C10 were drawn 1.7 and 2.7 m from her),
+    /// not the 8 alive within 40 m, and the kill side counts the two nearest. Live, "derived 18/s on her while measured under 10 s (8 x an attack every 2.41 s"; she recalled at 146 of 229 against a measured 5.8 a second.
+    /// </summary>
+    [Fact]
+    public void The_2104_tuskers_derived_rate_counts_the_two_its_attacks_show_not_the_eight_within_reach()
+    {
+        var creatures = new List<(uint Guid, uint Wcid, string Name, float Metres)> { (0x80007C10, TuskerWcid, "Armored Tusker", 2.7f), (0x80007BF5, TuskerWcid, "Armored Tusker", 1.7f) };
+        uint[] idle = [0x8000762E, 0x80007C16, 0x80007C42, 0x80016882, 0x80007BAC, 0x80007C4E, 0x80007C4F];
+        for (var i = 0; i < idle.Length; i++)
+        {
+            creatures.Add((idle[i], TuskerWcid, "Armored Tusker", 10f + (3.5f * i))); // the live line's other seven, alive within 40 m
+        }
+
+        for (var i = 0u; i < 12; i++)
+        {
+            creatures.Add((0x80017000 + i, TuskerWcid, "Armored Tusker", 45f + (5f * i))); // "20 alive" after the kill: twelve past the reach
+        }
+
+        var (input, _, _) = ReplayZefirs(At2104, start: 48.0, at: 58.067, health: 146, [.. creatures], heal: 7.8, healCast: 3.6, times: CreatureAttackTimes.Fixed([TuskerTiming]));
+
+        Assert.Contains("8 attack(s) over 9.5 s", input.IncomingWhy, StringComparison.Ordinal);
+        Assert.Contains("(2 x an attack every 2.41 s, 0.41 hits/s; 2 of the 8 within reach: 1 within melee reach, and the fewest that make its 8 attack(s) over 9.5 s at one every 2.41 s)", input.IncomingWhy, StringComparison.Ordinal); // live: "(8 x an attack every 2.41 s"
+        var derived = double.Parse(System.Text.RegularExpressions.Regex.Match(input.IncomingWhy!, @"derived ([0-9.]+)/s on her").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(2, input.Attackers); // the kill side's two nearest of the eight (live: "8 attacker(s) with 3480 health left")
+        Assert.Contains("'Armored Tusker' 0x80007BF5 ", input.KillDetail, StringComparison.Ordinal);
+        Assert.DoesNotContain("0x80007C4F", input.KillDetail, StringComparison.Ordinal);
+        Assert.True(derived > 0);
+    }
+
+    /// <summary>
+    /// The 21:04:58 verdict on the live numbers: two tuskers at the live 2.25 a second each, 49 measured over the window (51, the dead one's share out) and 0.5 s not heard: 5.1 a second, under the 7.8 she can sustain. She heals
+    /// and stays. The live read, 18 a second and 8 attackers with 3480 health left, was lost.
+    /// </summary>
+    [Fact]
+    public void At_2104_two_tuskers_and_two_criticals_at_146_of_229_is_no_lost_race()
+    {
+        var incoming = KindIncoming.Rate(49, 9.5, 8, KindIncoming.AttackersHeard(8, 9.5, TuskerTiming.Seconds) * TuskerOnHer, true, out _);
+        Assert.Equal(4.9 + (2 * TuskerOnHer * 0.05), incoming, 9); // 5.1: the blend over the derived 4.5
+        var live = new LosingRaceInput(146, incoming, 15, 7.8, 3.6, RecallWayOut.Seconds + 0.55)
+        {
+            TrendPerSecond = -6.4, IncomingAllPerSecond = 5.1, Attackers = 2, AttackersHealth = 870, KillPerSecond = 80.9, BoltSeconds = 1.8, BusySeconds = 0.55,
+        };
+        var answer = LosingRace.Decide(in live);
+        Assert.True(answer.HealHolds, LosingRace.Words(in live, in answer));
+        Assert.False(answer.Losing || answer.Lost);
+        Assert.Equal("holding", LosingRace.Verdict(in answer));
+
+        var old = LosingRace.Decide(live with { IncomingPerSecond = 18, Attackers = 8, AttackersHealth = 3480 });
+        Assert.True(old.Lost); // the live verdict: "losing-race at health 146/229 (fight): lost"
+    }
+
+    /// <summary>
+    /// 21:19:47.230 UTC, the second retreat of the cycle that set the Armory aside: 6 attacks over 4 s (two hits 1 ms apart: at least two tuskers), 47 of them, two criticals of 15; health 153 of 231 falling 7.1 a second; the heal she
+    /// can sustain 7.2; the next heal 4.2 s; the way out 8.11 s (a cast in flight). Three tuskers at the live rate and the 6 s not heard give 8.8 a second against her 7.2, but she outlasts the three's kills (1305 at 51.9 a second, 25 s)
+    /// at the net loss: the race is held. Live: 15.8 a second for 7 and 3045 health, lost.
+    /// </summary>
+    [Fact]
+    public void At_2119_three_tuskers_on_her_hold_the_race_at_153_of_231()
+    {
+        var count = KindIncoming.AttackersHeard(6, 4, TuskerTiming.Seconds);
+        Assert.Equal(3, count);
+        var incoming = KindIncoming.Rate(47, 4, 6, count * (15.8 / 7), true, out _);
+        Assert.Equal(4.7 + (3 * (15.8 / 7) * 0.6), incoming, 9); // 8.76
+        var live = new LosingRaceInput(153, incoming, 15, 7.2, 4.2, 8.11) { TrendPerSecond = -7.1, IncomingAllPerSecond = 4.7, Attackers = 3, AttackersHealth = 1305, KillPerSecond = 51.9, BoltSeconds = 2.7, BusySeconds = 3.66 };
+        var answer = LosingRace.Decide(in live);
+        Assert.True(answer.Losing); // 7.2 is under 8.76
+        Assert.True(answer.OutlastsKills && !answer.DeathRisk, LosingRace.Words(in live, in answer));
+        Assert.True(answer.Held);
+        Assert.False(answer.Lost);
+
+        Assert.True(LosingRace.Decide(live with { IncomingPerSecond = 15.8, Attackers = 7, AttackersHealth = 3045 }).Lost); // the live verdict
+    }
+
+    /// <summary>
+    /// Real danger still leaves. 22:30:53.815 UTC: 17 attacks over 5.6 s (six tuskers at least), 90 of them, at 94 of 232; the heal she can sustain 10.5; the next heal 4.5 s, the way out 5.47 s. And Dora's death at the Lethe
+    /// Magma Tubes (<c>cache/dora/lethe-60-lbr/game-logs/lifestone.log</c>, 05:47:34.492 UTC: "the race is lost at health 38/236"; a Raider Juggernaut ran her through at 05:47:36.122): 5 attacks over 3.5 s for 198, four
+    /// Juggernauts at the live 14.1 / 4 a second each, an attack every 2.6 s.
+    /// </summary>
+    [Fact]
+    public void Six_tuskers_at_94_and_the_juggernauts_that_killed_dora_still_lose_the_race()
+    {
+        Assert.Equal(6, KindIncoming.AttackersHeard(17, 5.6, TuskerTiming.Seconds));
+        var tuskers = KindIncoming.Rate(90, 5.6, 17, 6 * (24.8 / 11), true, out _);
+        Assert.Equal(9.0 + (6 * (24.8 / 11) * 0.44), tuskers, 9); // 14.95
+        var at2230 = new LosingRaceInput(94, tuskers, 15, 10.5, 4.5, 5.47) { TrendPerSecond = -9.7, IncomingAllPerSecond = 9, Attackers = 6, AttackersHealth = (5 * 435) + 75, KillPerSecond = 110.3, BoltSeconds = 2.8, BusySeconds = 1.02 };
+        var a = LosingRace.Decide(in at2230);
+        Assert.True(a.Lost && a.DeathRisk, LosingRace.Words(in at2230, in a));
+
+        var juggernauts = KindIncoming.AttackersHeard(5, 3.5, 2.6);
+        Assert.Equal(3, juggernauts); // of the 4 within reach
+        var incoming = KindIncoming.Rate(198, 3.5, 5, juggernauts * (14.1 / 4), true, out _);
+        Assert.Equal(19.8 + (3 * (14.1 / 4) * 0.65), incoming, 9); // 26.7: the measure lifts it far over the derived
+        var dora = new LosingRaceInput(38, incoming, 131, 10.9, 3.6, 6.08) { TrendPerSecond = -40.9, IncomingAllPerSecond = 19.8, Attackers = 3, AttackersHealth = 1541, KillPerSecond = 5.9, BoltSeconds = 3.2, BusySeconds = 1.63 };
+        var d = LosingRace.Decide(in dora);
+        Assert.True(d.Lost, LosingRace.Words(in dora, in d));
+
+        // underwear read as armour lowers each one's derived rate (the tuskers to the simulator's 1.93 on Qwinnie's sheet, the juggernauts by Dora's 0.0658 / 0.0786): both still lose, the measure lifting them
+        var layered = at2230 with { IncomingPerSecond = KindIncoming.Rate(90, 5.6, 17, 6 * 1.93, true, out _) };
+        var l = LosingRace.Decide(in layered);
+        Assert.True(l.Lost && l.DeathRisk, LosingRace.Words(in layered, in l));
+        Assert.True(LosingRace.Decide(dora with { IncomingPerSecond = KindIncoming.Rate(198, 3.5, 5, juggernauts * (14.1 / 4) * (0.0658 / 0.0786), true, out _) }).Lost);
+    }
+
+    // ------------------------------------------------------------------------------------------------ the heal in flight (Dora at the Tusker Armory, 2026-12-07, cache/dora/armory-57-retreat/game-console.txt)
+
+    /// <summary>
+    /// Her three losing-race leaves, each from its "retreat: losing-race at health" line: her health, the incoming, the largest hit, the heal she can sustain, the next heal's seconds, the busy seconds of the Heal Self VI the
+    /// fight had sent (1.67, 0.01 and 0.28 s before), her health's trend, her measured hits, the kill side, and the 87.5 the fight's pick expected of that heal ("Heal Self VI at health 125/231 ... (expected 87.5)", and at 101 and 129).
+    /// Every one read lost on the death risk, the heal's seconds counted as health lost, its 87.5 as nothing, and one more heal after it. Read at its landing, the first two hold; the third is still lost on the kill side at the derived
+    /// 13.8 a second (6 tuskers within melee reach at 2.3 each, her armour read without her shirt and breeches), and held at 1.92 each, her armour read as ACE layers it
+    /// (<see cref="Mage.ArmourBaseTests.Her_shirt_and_breeches_are_armour_on_the_parts_they_lie_under_as_ACE_layers_them"/>; the simulator's 1.97).
+    /// </summary>
+    [Theory]
+    [InlineData(93, 11.5, 15, 10.6, 3.6, 1.48, -7.5, 11.5, 8, 3480, 53.4, 163, "fights-on")] // 01:01:19.277: 93 - 11.5 x 1.48 + 87.5
+    [InlineData(98, 13.8, 7, 11.6, 3.2, 3.14, -9.6, 7.6, 6, 1912, 89.2, 142, "outlasts")] // 01:10:23.098
+    [InlineData(111, 13.8, 15, 9.6, 5.5, 2.86, -6.6, 6.4, 6, 2048, 80.5, 159, "lost")] // 01:23:14.150: at the net loss of 4.2 she lasts 19.7 s above the line, and kills in 25.4 s
+    public void The_Armory_s_heal_in_flight_is_read_at_its_landing(uint health, double incoming, double biggest, double heal, double next, double busy, double trend, double measured, int attackers, double attackersHealth, double kill, uint landing, string verdict)
+    {
+        var live = new LosingRaceInput(health, incoming, biggest, heal, next, RecallWayOut.Seconds + busy)
+        {
+            TrendPerSecond = trend, IncomingAllPerSecond = measured, Attackers = attackers, AttackersHealth = attackersHealth, KillPerSecond = kill, BoltSeconds = KillRate.DerivedBoltSeconds, BusySeconds = busy,
+            BusyWhy = "Heal Self VI sent before the read",
+        };
+        var before = LosingRace.Decide(in live);
+        Assert.True(before.Lost && before.DeathRisk, LosingRace.Words(in live, in before)); // the live read
+        Assert.True(double.IsNaN(before.LandingHealth));
+
+        var input = live with { HealInFlight = 87.5 };
+        var after = LosingRace.Decide(in input);
+        Assert.Equal((double)landing, after.LandingHealth);
+        Assert.False(after.DeathRisk); // after a largest hit at the landing she lasts over the next heal and the recall
+        Assert.Equal(verdict, LosingRace.Verdict(in after));
+        var words = LosingRace.Words(in input, in after);
+        Assert.StartsWith(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{verdict}: read at the landing of the heal in flight (Heal Self VI sent before the read), {busy:0.##} s from now"), words, StringComparison.Ordinal);
+        Assert.Contains(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"make {landing}; a heal that does not land is read at its end; her health {landing} "), words, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_heal_she_cannot_live_to_land_is_no_landing_and_the_third_Armory_read_holds_on_her_layered_armour()
+    {
+        var at0110 = new LosingRaceInput(98, 13.8, 7, 11.6, 3.2, RecallWayOut.Seconds + 3.14)
+        {
+            TrendPerSecond = -9.6, IncomingAllPerSecond = 7.6, Attackers = 6, AttackersHealth = 1912, KillPerSecond = 89.2, BoltSeconds = KillRate.DerivedBoltSeconds, BusySeconds = 3.14, HealInFlight = 87.5,
+        };
+        Assert.Null(LosingRace.AtLanding(at0110 with { Health = 50 })); // after a largest hit her 43 go before it lands: 13.8 x 3.14 = 43.3
+        Assert.True(LosingRace.Decide(at0110 with { Health = 50 }).Lost);
+        Assert.True(double.IsNaN(LosingRace.Decide(at0110 with { Health = 50 }).LandingHealth));
+        Assert.Null(LosingRace.AtLanding(at0110 with { BusySeconds = 0, WayOutSeconds = RecallWayOut.Seconds })); // nothing in flight: read now
+        Assert.Null(LosingRace.AtLanding(at0110 with { HealInFlight = 0 })); // a cast in flight that heals nothing (the Tusker Temple's drain of stamina) is read now
+
+        var tuskers = KindIncoming.Rate(64, 8.6, 16, 6 * LayeredTusker, true, out _); // her 64 over 8.6 s, at least the 6 within melee reach at 1.92 each
+        Assert.Equal(6 * LayeredTusker, tuskers, 9);
+        var at0123 = new LosingRaceInput(111, tuskers, 15, 9.6, 5.5, RecallWayOut.Seconds + 2.86)
+        {
+            TrendPerSecond = -6.6, IncomingAllPerSecond = 6.4, Attackers = 6, AttackersHealth = 2048, KillPerSecond = 80.5, BoltSeconds = KillRate.DerivedBoltSeconds, BusySeconds = 2.86, HealInFlight = 87.5,
+        };
+        var held = LosingRace.Decide(in at0123);
+        Assert.False(held.Lost, LosingRace.Words(in at0123, in held)); // 165 at the landing: at the net loss of 1.9 she lasts 50.9 s above the line, and kills in 25.4 s
+        Assert.True(LosingRace.Decide(at0123 with { HealInFlight = 0 }).Lost); // the layered armour alone leaves it lost; the landing read holds it
+    }
+
+    /// <summary>One Armored Tusker's derived damage a second on Dora with her shirt and breeches read as armour (<see cref="Mage.ArmourBaseTests"/>: 201.15 x 0.0658 x 0.35 / 2.41).</summary>
+    private const double LayeredTusker = 1.923;
+
     // ------------------------------------------------------------------------------------------------ M6 the race against the kills (docs/session.md section 140)
     // The six losing-race leaves of the sprint's runs 9 to 12, every one on a travel leg at 54 to 73% health and 77 to 100% mana, each with the guard's own logged numbers (cache/m6/sprint/run10 and run12, step3-levelup.log,
     // the "guard: travel: the race is lost at health" lines): her health, the incoming, the largest hit, the heal she can sustain, the next heal's seconds, the kill side.
@@ -1238,7 +1426,7 @@ public sealed class LosingRaceTests
     }
 
     [Fact]
-    public void The_guard_reads_a_heal_the_way_out_s_reserve_refuses_as_no_heal_paid()
+    public void The_guard_reads_a_heal_her_mana_pays_as_paid_and_the_derived_bolt_when_none_is_measured()
     {
         var (rig, watch) = Shape(health: 120);
         using (watch)
@@ -1248,11 +1436,6 @@ public sealed class LosingRaceTests
             Assert.True(guard.Race(rig.View, rig.Now, out var paid, out _));
             Assert.True(paid.HealPaid); // the rig's 300 mana pays its heal
             Assert.Equal(KillRate.DerivedBoltSeconds, paid.BoltSeconds, 6); // no War Magic cast measured: the fight's derived bolt
-
-            guard.Reserve = () => new WayOutLine(1000, 299, 10); // a travel leg's reserve that leaves no heal its mana: every heal would take it under Lifestone Recall's 299
-            Assert.True(guard.Race(rig.View, rig.Now, out var refused, out var answer));
-            Assert.False(refused.HealPaid);
-            Assert.Contains("her mana pays no heal", LosingRace.Words(in refused, in answer), StringComparison.Ordinal);
         }
     }
 
@@ -1327,6 +1510,9 @@ public sealed class LosingRaceTests
             Assert.Equal(RecallWayOut.Seconds + 1.87, during.WayOutSeconds, 6);
             Assert.StartsWith("Heal Self I sent 1.51 s ago, timed by its 1 cast(s) measured this session, 3.38 s from the send to ACE's end", during.BusyWhy, StringComparison.Ordinal);
             Assert.Contains("for the cast in flight", LosingRace.Words(in during, in answer), StringComparison.Ordinal);
+            Assert.True(rig.View.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max));
+            Assert.True(MeasuredHeals.SelfSeed(1) > 0 && max > 165);
+            Assert.Equal(Math.Min(max - 165, MeasuredHeals.SelfSeed(1)), during.HealInFlight, 6); // the heal in flight is hers: its health, ACE's for its level as none landed yet, cut to what she misses
 
             // ACE ends it: the way out is the recall's alone
             rig.R.UseDone();
@@ -1334,6 +1520,7 @@ public sealed class LosingRaceTests
             Assert.True(guard.Race(rig.View, rig.Now, out var after, out _));
             Assert.Equal(0.0, after.BusySeconds);
             Assert.Null(after.BusyWhy);
+            Assert.Equal(0.0, after.HealInFlight);
             Assert.Equal(RecallWayOut.Seconds, after.WayOutSeconds, 6);
             Assert.Single(rig.Log.Lines, l => l.Contains("TODO(race-busy-hands-unknown)", StringComparison.Ordinal)); // said once a spell
         }

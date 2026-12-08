@@ -695,7 +695,7 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        _log.Info(LogCategory, StartupAudit.Line("load", string.Create(CultureInfo.InvariantCulture, $"{free} free slot(s) in the main pack; burden {burden:0}% of the capacity"), audit.Kit is "trip" or "trip-deferred" ? "the trip the kit check named (the counters' trip covers the slots, the burden and the full pack)" : _counters.FullPackRule(MageLootThresholds.LoadLineOf(_ground)))); // M6 14 pit-hold: what a full pack calls here, said as it is; M6 14 pack room: the full-pack line (amends m6-full-pack-no-trip)
+        _log.Info(LogCategory, StartupAudit.Line("load", string.Create(CultureInfo.InvariantCulture, $"{free} free slot(s) in the main pack; burden {burden:0}% of the capacity"), audit.Kit is "trip" or "trip-deferred" ? "the trip the kit check named (the counters' trip covers the slots, the burden and the full pack)" : TownSaleLoadFix(audit) ?? _counters.FullPackRule(MageLootThresholds.LoadLineOf(_ground)))); // the town stop's sale at home, when on or reported (AutopilotScenario.TownSale.cs); M6 14 pit-hold: what a full pack calls here, said as it is; M6 14 pack room: the full-pack line (amends m6-full-pack-no-trip)
     }
 
     /// <summary>

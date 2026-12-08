@@ -12,8 +12,9 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// <para><b>Run 8's retreat replayed</b> (<c>cache/m6/sprint/run8/step3-levelup.log</c>, 2026-11-20 19:06:30 to 19:11:26 UTC, the Tusker Quarters, a stream of Tusker Slaves): from 19:06:37 the policy read "no fill is due" or "the next
 /// bolt likely kills" at every decision while her mana fell from 336 to 135 with her stamina at 96 to 100%, as D88 has it (the mana runs down, the stamina stays full). Its decisive points, each set here as the log read it:</para>
 /// <list type="bullet">
-/// <item>19:11:12.362: mana 135 of 367, stamina 338 of 348, the bolt (Flame Bolt VI, up to 30): 105 after it, over the line: the bolt goes;</item>
-/// <item>19:11:21.194: mana 125, stamina 335: 95 after it: the bolt goes;</item>
+/// <item>19:11:12.362: mana 135 of 367, stamina 338 of 348, the bolt (Flame Bolt VI, up to 30): 105 after it, over the line. Here the policy presses instead: her stamina is over the press's ready line, the top less
+/// Revitalize Self III's top roll (<c>docs/session.md</c> section 119, "The ready line");</item>
+/// <item>19:11:21.194: mana 125, stamina 335: 95 after it, and the press as at 19:11:12;</item>
 /// <item>19:11:26.046: mana 86, stamina 336, a new Tusker Slave swinging: the bolt would leave 56, under the line=84 (Lifestone Recall 74 + Drain Health Other I 10); the old gate admitted no press (her cheapest level, Stamina to
 /// Mana Self II, needs 20 + 74 = 94) and she left: 153 s home and back, and a 56 s re-entry.</item>
 /// </list>
@@ -66,7 +67,7 @@ public sealed class FightPressBeforeRetreatTests(ITestOutputHelper output)
         return (r, scenario);
     }
 
-    /// <summary>The autopilot's question each frame (<c>AutopilotScenario.ManaRetreatDue</c>), on the fight's own reads.</summary>
+    /// <summary>The way out's pure decision (<see cref="ManaWayOut.Decide"/>) on the fight's own reads, as the armed line would ask it.</summary>
     private static WayOutAnswer Decide(FightManaTests.Rig r, FightScenario scenario)
     {
         var input = new WayOutInput(true, r.Mana, Run8Line, scenario.AttackerOn(r.View, r.Now), scenario.WayOutKillPending(r.View, r.Now), scenario.WayOutPress(r.View, r.Now), scenario.WayOutRefused, scenario.WayOutPotion(r.View));
@@ -92,11 +93,22 @@ public sealed class FightPressBeforeRetreatTests(ITestOutputHelper output)
     {
         var (r, scenario) = Quarters();
 
-        var first = NextCastAt(r, scenario, 135, 338); // 19:11:12
-        Assert.True(FightManaTests.Rig.IsBolt(first), $"the bolt, not {r.Caster.Table[first].Name}");
-        var second = NextCastAt(r, scenario, 125, 335); // 19:11:21
-        Assert.True(FightManaTests.Rig.IsBolt(second), $"the bolt, not {r.Caster.Table[second].Name}");
+        // 19:11:12 and 19:11:21: her stamina is over the ready line, the top less Revitalize Self III's top roll, so the mana short over a kill is pressed for (docs/session.md section 119, "The ready line").
+        var first = NextCastAt(r, scenario, 135, 338);
+        Assert.True(VitalsMeans.StaminaToManaSelf.Contains(first), $"the press, not {r.Caster.Table[first].Name}");
+        var second = NextCastAt(r, scenario, 125, 335);
+        Assert.True(VitalsMeans.StaminaToManaSelf.Contains(second), $"the press, not {r.Caster.Table[second].Name}");
         Assert.False(Decide(r, scenario).Yes);
+
+        // The press at 125 leaves her stamina at 133 of 275, under the ready line: the policy's Revitalize Self for the press after it goes next. The bars are set after it is answered, as at each point.
+        var answered = r.Caster.Answered.Count;
+        for (var i = 0; i < 60 && r.Caster.Answered.Count == answered; i++)
+        {
+            Hit(r, scenario, 2, 0.3);
+        }
+
+        Assert.True(r.Caster.Answered.Count > answered, "a cast was answered after the press");
+        Assert.True(VitalsMeans.RevitalizeSelf.Contains(r.Caster.Answered[answered].Spell), $"Revitalize Self, not {r.Caster.Table[r.Caster.Answered[answered].Spell].Name}");
 
         // 19:11:26: mana 86, stamina 336 of 348, a Slave swinging.
         r.Caster.SetVitals(86, Share(r, 336));

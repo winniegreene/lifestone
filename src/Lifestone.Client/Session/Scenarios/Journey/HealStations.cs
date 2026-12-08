@@ -154,12 +154,6 @@ public sealed partial class HarmHealRun : StationLeg
     /// <summary>M6 6 I (<c>m5-station-defend</c>): the fight-backs the pre-check makes at most before it falls back to the step away (Lifestone's own, as the run leg's cap).</summary>
     public const int MaxFightBacks = 3;
 
-    /// <summary>M6 6 I: the longest one fight-back takes, in seconds (the Academy's kill bound, as the run leg's fight-back).</summary>
-    public const double FightBackSeconds = AcademyRun.KillSeconds;
-
-    /// <summary>M6 6 I: the cast chance the fight-back's bolt must reach on the War Magic skill (the run leg's, <see cref="WarBoltPick.DefaultMinChance"/>).</summary>
-    public const double FightBackChance = WarBoltPick.DefaultMinChance;
-
     private readonly HarmHealOptions? _options;
     private readonly string? _accountName;
     private string? _notStarted;
@@ -251,7 +245,7 @@ public sealed partial class HarmHealRun : StationLeg
     /// (<see cref="HostileReach"/>). One that stands there is named and the station steps away from it on foot (<see cref="StepAwayMetres"/>, at most <see cref="MaxStepAways"/> times, inside <see cref="HostileWaitSeconds"/>),
     /// listening and looking again after each step; still attacked, the station fails <c>precondition:hostile-in-reach:&lt;name&gt;</c> before any harm.
     /// M6 6 I (<c>m5-station-defend</c>, M5 D88): an attacker is fought first (<see cref="FightBack"/>: a War Magic bolt, the run leg's pick <see cref="WarBoltPick"/>); the step away stays the named fallback when no fight-back is possible (no caster wielded, no bolt
-    /// known, no mana, out of cast range, a timeout) or when <see cref="MaxFightBacks"/> are spent.
+    /// known, the attacker left short of a bolt's mana, out of cast range, a timeout) or when <see cref="MaxFightBacks"/> are spent.
     /// </summary>
     private IEnumerable<ActionHandle?> ClearOfHostiles()
     {
@@ -342,7 +336,7 @@ public sealed partial class HarmHealRun : StationLeg
     /// M6 6 I (<c>m5-station-defend</c>, M5 D88): the station's fight-back, check, act, check. Before: a caster wielded (<see cref="CombatModeGuard"/>) and a War Magic bolt the pack pays for (the skirmish's pick, its components judged on the
     /// station's account); either missing sets the refusal (named) and the caller steps away. M6 16 Q8 (the one fight-back, part 2): then the skirmish fights the attacker (<see cref="Skirmish"/>, the travel leg's fight-back: the bolt by the
     /// attacker's element, the spell's own reach, Life Magic for an attacker beyond it or one its bolts do not hurt, the component refusals, the magic mode before each cast, the wait after a bolt ended by its line, its bound
-    /// <see cref="FightBackSeconds"/>) with this station as its host (<c>HealStations.Skirmish.cs</c>). A fight it cannot go on with (no mana, the bound, no components, an attacker it leaves, no magic mode) is the refusal, named, and the
+    /// <see cref="Skirmish.FightBackSeconds"/>) with this station as its host (<c>HealStations.Skirmish.cs</c>). A fight it cannot go on with (the bound, no components, no magic mode, an attacker it leaves, as one short of a bolt's mana) is the refusal, named, and the
     /// caller steps away; after: peace and one line.
     /// </summary>
     private IEnumerable<ActionHandle?> FightBack(uint guid, string name, double metres)

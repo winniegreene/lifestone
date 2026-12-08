@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Lifestone.Client.Avatars;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Physics;
 using Lifestone.Data.Physics.Geometry;
@@ -128,8 +129,10 @@ public sealed class ServerObjectPhysicsHost : IServerObjectPhysics, IAvatarTrans
     private const string LogCategory = "physics";
 
     private readonly Func<uint, PhysicsSetup?> _loadSetup;
+    private readonly Func<uint, IReadOnlyList<AcFrame>?>? _loadPose;
     private readonly ILogSink _log;
     private readonly Dictionary<uint, PhysicsSetup?> _setups = [];
+    private readonly Dictionary<(uint Setup, uint MotionTable), PhysicsSetup> _posed = [];
     private readonly Dictionary<uint, Entry> _entries = [];
     private readonly List<Entry> _order = [];
     private readonly HashSet<uint> _forcedLogged = [];
@@ -142,7 +145,7 @@ public sealed class ServerObjectPhysicsHost : IServerObjectPhysics, IAvatarTrans
     /// <param name="geometry">The shared shape cache, or null for a new one.</param>
     /// <param name="log">The log, or none.</param>
     public ServerObjectPhysicsHost(PhysicsWorld world, DatSet dats, PhysicsGeometryLibrary? geometry = null, ILogSink? log = null)
-        : this(world, LoadFrom(dats, geometry), log)
+        : this(world, LoadFrom(dats, geometry), log, PosesFrom(dats))
     {
     }
 
@@ -150,11 +153,13 @@ public sealed class ServerObjectPhysicsHost : IServerObjectPhysics, IAvatarTrans
     /// <param name="world">The player's physics world.</param>
     /// <param name="loadSetup">The Setup's physics by id, or null when it does not exist or load; called once per id.</param>
     /// <param name="log">The log, or none.</param>
-    public ServerObjectPhysicsHost(PhysicsWorld world, Func<uint, PhysicsSetup?> loadSetup, ILogSink? log = null)
+    /// <param name="loadPose">A motion table's default-state part frames by its id (<see cref="DefaultStatePose"/>), or null when it has none; called once per table. Without it every part stands at its Setup's rest placement.</param>
+    public ServerObjectPhysicsHost(PhysicsWorld world, Func<uint, PhysicsSetup?> loadSetup, ILogSink? log = null, Func<uint, IReadOnlyList<AcFrame>?>? loadPose = null)
     {
         World = world ?? throw new ArgumentNullException(nameof(world));
         _loadSetup = loadSetup ?? throw new ArgumentNullException(nameof(loadSetup));
         _log = log ?? NullLogSink.Instance;
+        _loadPose = loadPose;
     }
 
     /// <summary>The player's physics world.</summary>
@@ -329,6 +334,7 @@ public sealed class ServerObjectPhysicsHost : IServerObjectPhysics, IAvatarTrans
             return;
         }
 
+        setup = PosedFor(setup, description.SetupId, description.MotionTableId);
         if (World.GetObject(description.Guid) is not null)
         {
             Stats.Skipped++;
@@ -476,6 +482,59 @@ public sealed class ServerObjectPhysicsHost : IServerObjectPhysics, IAvatarTrans
         ArgumentNullException.ThrowIfNull(dats);
         geometry ??= new PhysicsGeometryLibrary(dats);
         return id => PhysicsSetup.Load(dats, id, geometry);
+    }
+
+    private static Func<uint, IReadOnlyList<AcFrame>?> PosesFrom(DatSet dats)
+    {
+        var animations = new DatAnimationSource(dats);
+        return id => animations.GetMotionTable(id) is { } table ? DefaultStatePose(table, animations) : null;
+    }
+
+    /// <summary>
+    /// The part frames of <paramref name="table"/>'s default state, or null when that state plays no animation: a part array entering it (<c>PartArray.InitializeMotionTables</c> →
+    /// <c>MotionTableManager.initialize_state</c>, ACE Physics/PartArray.cs:290-294 @95ef426d) poses its parts at the state's animation frame.
+    /// </summary>
+    /// <param name="table">The motion table.</param>
+    /// <param name="animations">Its animations.</param>
+    public static IReadOnlyList<AcFrame>? DefaultStatePose(MotionTableData table, IAnimationSource animations)
+    {
+        var player = new MotionPlayer(table, animations);
+        player.InitializeMotionTables();
+        return player.Pose?.ToArray();
+    }
+
+    /// <summary>
+    /// <paramref name="setup"/> with physics BSP parts posed at <paramref name="motionTableId"/>'s default state (cached by both ids); any other Setup as it is. ACE poses the object so for its life:
+    /// <c>WorldObject.InitPhysicsObj</c> sets the weenie's table (WorldObject.cs:172 @95ef426d), whose movement manager enters its default state (<c>PhysicsObj.MakeMovementManager</c>, PhysicsObj.cs:852-859;
+    /// <c>MotionInterp.enter_default_state</c>, MotionInterp.cs:604-609), and a non-player's later motions are broadcast without being applied to its physics (<c>EnqueueBroadcastMotion</c>,
+    /// WorldObject_Networking.cs:1306-1314). A door's Setup can rest with its leaves part open where its table's default (Off) closes them; an open door is ethereal (<c>Door.Open</c>), so only the closed pose stops anything.
+    /// </summary>
+    private PhysicsSetup PosedFor(PhysicsSetup setup, uint setupId, uint motionTableId)
+    {
+        if (motionTableId == 0 || !setup.HasPhysicsBsp || _loadPose is null)
+        {
+            return setup;
+        }
+
+        if (_posed.TryGetValue((setupId, motionTableId), out var posed))
+        {
+            return posed;
+        }
+
+        IReadOnlyList<AcFrame>? pose;
+        try
+        {
+            pose = _loadPose(motionTableId);
+        }
+        catch (InvalidDataException e)
+        {
+            Log(LogSeverity.Warning, 0, string.Create(CultureInfo.InvariantCulture, $"motion table 0x{motionTableId:X8} is malformed ({e.Message}); the parts of Setup 0x{setupId:X8} stand at its rest placement"));
+            pose = null;
+        }
+
+        posed = pose is null ? setup : setup.Posed(pose);
+        _posed.Add((setupId, motionTableId), posed);
+        return posed;
     }
 
     private PhysicsSetup? GetSetup(uint setupId, uint guid)

@@ -323,15 +323,48 @@ public static class GroundDraft
     /// <param name="noGo">The no-go test of the cells set by hand.</param>
     /// <param name="jumps">M6 14 pits: the pits a running jump crosses (<see cref="Cells"/>); null or empty: walks only.</param>
     /// <param name="galleries">M6 redoubt: the ground's galleries (<see cref="Cells"/>): the cells that hold their floors join the graph, as <see cref="GroundRooms.FloorOf"/> joins them; null: none.</param>
+    /// <param name="shut">The doorways a door shut to her closes, each as the two cells it joins, in either order (<see cref="AutoGround.ShutDoors"/>); null: none. A jump or a static's run between the two is still walked.</param>
     /// <returns>The cut-off cells, in id order.</returns>
-    public static IReadOnlyList<uint> CutOff(LandblockCellSet all, uint arrival, float doorwayLean, IEnumerable<uint> walkable, Func<uint, bool> noGo, IReadOnlyList<Lifestone.Client.Movement.Routes.PitJump>? jumps = null, GroundGalleries? galleries = null)
+    public static IReadOnlyList<uint> CutOff(LandblockCellSet all, uint arrival, float doorwayLean, IEnumerable<uint> walkable, Func<uint, bool> noGo, IReadOnlyList<Lifestone.Client.Movement.Routes.PitJump>? jumps = null, GroundGalleries? galleries = null, IReadOnlyCollection<(uint A, uint B)>? shut = null)
     {
         ArgumentNullException.ThrowIfNull(all);
         ArgumentNullException.ThrowIfNull(walkable);
         ArgumentNullException.ThrowIfNull(noGo);
         var keep = walkable.Where(c => !noGo(c)).ToHashSet();
         var graph = new RoomGraph(LandblockCellSet.FromCells(all.Structures, all.Coord, all.Cells.Where(c => keep.Contains(c.Id) || galleries?.Floors.Contains(c.Id) == true)), doorwayLean) { Jumps = jumps ?? [] };
-        return keep.Where(c => c != arrival && graph.FindPath(arrival, c) is null).Order().ToArray();
+        var closed = (shut ?? []).SelectMany(p => new[] { (p.A, p.B), (p.B, p.A) }).ToHashSet();
+
+        // The planner's own search (CellRoutePlanner.FindPath) from the arrival, once: its portals, its static runs and its jumps, less the shut doorways.
+        var reached = new HashSet<uint> { arrival };
+        var queue = new Queue<uint>();
+        if (graph.Cells.GetCell(arrival) is not null)
+        {
+            queue.Enqueue(arrival);
+        }
+
+        while (queue.Count > 0)
+        {
+            var id = queue.Dequeue();
+            var cell = graph.Cells.GetCell(id)!;
+            foreach (var portal in cell.Portals)
+            {
+                if (!portal.LeadsOutside && !reached.Contains(portal.OtherCellId) && graph.Cells.GetCell(portal.OtherCellId) is not null && !closed.Contains((id, portal.OtherCellId)) && graph.IsPassable(cell, portal))
+                {
+                    reached.Add(portal.OtherCellId);
+                    queue.Enqueue(portal.OtherCellId);
+                }
+            }
+
+            foreach (var to in graph.Planner.RunsFrom(id).Select(r => r.ToCell).Concat(graph.Planner.JumpsFrom(id).Select(j => j.To.Cell)))
+            {
+                if (reached.Add(to) && graph.Cells.GetCell(to) is not null)
+                {
+                    queue.Enqueue(to);
+                }
+            }
+        }
+
+        return keep.Where(c => !reached.Contains(c)).Order().ToArray();
     }
 
     /// <summary>A storey's name from its band's z: <c>"z 0"</c>, <c>"z -6"</c>, <c>"z -4.5"</c>.</summary>

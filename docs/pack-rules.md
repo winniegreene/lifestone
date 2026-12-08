@@ -28,14 +28,15 @@ These were the trip's own filters before the table was asked. A caster asks `gea
 | Class | Rule | Does | Buyer or place | Reason |
 |---|---|---|---|---|
 | Containers | `side-pack-held` | keep | | Inside a side pack and not a component, a healing kit or an essence. The sale reads the main pack and, in the side packs, those three kinds alone, so the kit pack's and the review pack's pieces stay where the layout put them. |
-| Quest | `order-protected` | keep | | A weenie a standing keep protects: an order fetched or bought it, or the owner keeps it (`docs/instructions.md` section 4, "Pins and keeps"). Every stack is kept while the keep stands. A pinned piece she does not wear is kept too, by its guid, while the pin stands. |
+| Quest | `order-protected` | keep | | A weenie a standing keep protects: an order fetched or bought it, or the owner keeps it (`docs/instructions.md` section 4, "Pins and keeps"). Every stack is kept while the keep stands. A pinned piece she does not wear is kept too, by its guid, while the pin stands. So is a weenie an errand order names (its wear, give or use item, a ware it buys) from when the run accepts the order until it is taken (`OrderSaleHolds`), so no sale or drop before its safe point takes what it will use. |
 | Gear | `gear-caster-kept` | keep | | A caster her gear rules need (`CasterKeep`: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one). Any other caster goes on as loot. A caster asks none of the next five rows. |
 | Kept aside | `kept-aside-match` | keep | | The keep-aside rule matches its appraisal (`KeepAsideRule`: a useful great cantrip, or the bonus the rule names). Worth a look; never offered. |
-| Quest | `quest-item` | keep | | An item a quest file names: a hunt-until, expected or done item, kept whether quests are on or off, so a quest that comes due finds it. Or a quest material (`QuestUseHolds`): an item a step of a quest she may still run picks up, gives, wears or makes, such as an errand's Cove Apple Baking Pan. The autopilot publishes those quests at each run's start (every quest file not done for good on her); before it does, every quest file's materials are kept. An order's errand is held by its own hold (`OrderSaleHolds`). |
+| Quest | `quest-item` | keep | | An item a quest file names: a hunt-until, expected or done item, kept whether quests are on or off, so a quest that comes due finds it. Or a quest material (`QuestUseHolds`): an item a step of a quest she may still run picks up, gives, wears or makes, such as an errand's Cove Apple Baking Pan. The autopilot publishes those quests at each run's start (every quest file not done for good on her); before it does, every quest file's materials are kept. |
 | Scrolls | `scrolls-kept` | keep | | A scroll the scroll rule keeps (`ScrollKeepRule`: her book can use it at her rung), or one the every-spell rule bought, was refused or wants. |
-| Gear | `gear-review` | keep until the next visit | the review pack | Armour, clothing or jewellery the wear pick keeps for the next visit's review: not appraised yet (never sold blind), its cantrips worth wearing behind a requirement she does not meet yet, a swap waiting for peace mode, or a replace the full main pack refused (no slot to take the worn piece off into; the equip pass after the sale reads the room again and wears it). Judged again at the next gear phase, then worn, kept again or sold (below). |
+| Gear | `gear-review` | keep until the next visit | the review pack | Armour, clothing or jewellery the wear pick keeps for the next visit's review: not appraised yet (never sold blind), its cantrips worth wearing behind a requirement she does not meet yet, a swap waiting for peace mode, or a replace the full main pack refused (no slot to take the worn piece off into; the equip pass after the sale reads the room again and wears it). Judged again at the next gear phase, then worn, kept again or sold (below). Not asked for a piece the gear keep judged while it acts: the keep keeps it or sells it (docs/rating.md section 14, "The sale"). |
 | Kept aside | `kept-aside-noted` | keep | | Noted by the loot step (`SaleMemory.KeptAside`): a find kept aside in the field, a scroll kept to read, a quest's want. The note lasts the session. |
 | Kept aside | `armour-set-saved` | keep until the trip's bank or villa stop | the buff bot's bank, else the villa's chests | While she wears a robe: cantrip armour among the best three of its ClothingPriority over everything she owns (`ArmourStore.Saves`), saved for a full set ([session.md](session.md) section 65, "The cantrip set"). The rest of its shape is sold. |
+| Kept aside | `outfit-held` | keep | | With `--outfit-search` on, whatever `--gear-keep`'s mode: the last visit's gear keep holds it as worn, next ground or growth, so an outfit she plans wears it ([rating.md](rating.md) section 14, "The sale"). A Minor or a ward counts as any other line. Asked after the rows above; no sale memory is written, so the hold lasts only while a keep holds it. |
 | Mana stones | `mana-stones` | keep | | The keep (`ItemManaKeeper`): charged stones refill her items, and the keep's empty stones capture mana from junk. |
 | Gear | `gear-rotation` | keep | the kit pack | Rotation gear: a piece the self-equip took off for an upgrade (`PackMemory.Rotation`), wherever it landed. Never a caster: the caster rule decides those. |
 | Gear | `gear-leather-set` | keep | | A piece of the leather set while the swap is still to come (she wears a piece the set replaces). |
@@ -116,6 +117,7 @@ context of the session as it stands (`SaleContext.For`); a trip names its own pa
 | The field's make-room rule (`CantripRoom.SellLoot`) | which main-pack items may be dropped for a great cantrip piece or a better find; their burden is what the Strength floor leaves out | the field's keeps (below) |
 | The trip trigger's sale estimate (`SaleEstimate`, for `LogisticsCounters.CarriedSaleValue`) | the Value and the payout of what a sale would sell | a buyer of the ground takes the type (`SaleVerdict.WillSell`) |
 | The start-up audit's sale gate (`StartupAudit.SaleOffers`) | can the sale change the purse at all | the same |
+| The town stop's read (`TownSale.Read`) | what a stop at home would sell, to which home vendor, and the load it leaves | the same; the stop's sale itself is the town trip's (`ResupplyRun.SaleItems`, docs/session.md section 149) |
 | The item mana drain's never-list (`ResupplyRun.DrainCandidates`) | which loot with mana an empty stone may drain | an item the verdict drops at the home may still be drained |
 
 Outside the verdict, by name: the melee and archer paths (`Fighter/SellRules.cs`, `ShopStations.cs`), the load the
@@ -137,7 +139,8 @@ The make-room rule drops only what the verdict sells, and of that never (`Cantri
 **A cantrip piece the field may drop.** A caster or wearable that casts a useful Major or better cantrip and is none of the keeps
 above (a Minor cantrip, or a great one the cantrip judge finds no use for) is sell loot with its grade
 (`CantripRoom.GradeOf`, `CarriedLoot.Cantrips`). No swap for a plain find drops it; a cantrip find drops it only after
-all the plain loot, and only when its grade is lower (docs/session.md section 145.4).
+all the plain loot, and only when its grade is lower (docs/session.md section 145.4). A piece the outfit score's keep
+holds, Minor or ward included, is no sell loot (`outfit-held`), so the field never drops it.
 
 What the field may drop that it kept before M6 16 E5c2: a component the table sells (a pea, a scarab of a level her book
 does not hold, an account-formula component while every focus is held), and a leather-set piece once the swap is done.
@@ -197,9 +200,11 @@ less the set she wears now:
 - **Replace** the pieces it displaces when it beats them by the swap margin (0.1% of the hour). The pieces taken off go
   to the main pack, and this table decides them at the sale: `gear-loot` sells them; an attuned one stays, and so does a
   keeper (`kept-aside-match`, by the keep-aside in force for her).
-- **Keep for review** (`gear-review`): an unread piece, one whose cantrips would be worth wearing but a wield or
+- **Keep for review** (`gear-review`): an unread piece (one with no appraisal that read it; ACE's not-found answer to an
+  ask made in the field reads nothing, so the visit's gear phase asks again first), one whose cantrips would be worth wearing but a wield or
   activation requirement is unmet, a swap that waits for peace mode, or a replace refused for want of a free main-pack
-  slot (the sale then frees the room, and the equip pass after it wears the piece).
+  slot (the sale then frees the room, and the equip pass after it wears the piece). With the gear keep acting, a piece
+  it judged is never kept for review: the keep's answer keeps it or the sale takes it.
 - **Sell** (`gear-loot`): everything else, after it was read and judged.
 
 **A piece is scored on its own numbers** (`ArmourBase`, src/Lifestone.Client/Session/Mage/ArmourBase.cs). ACE sends an
@@ -219,7 +224,9 @@ autopilot's caster pick ask the same one.
 
 **A keeper she cannot light, and what she wears** (M6 16 E5e5, the owner's decision of 2026-11-18). A piece with a useful
 great cantrip that she cannot activate is kept: never sold, never dropped. It holds no worn slot against a piece whose
-magic works for her: she wears what works. So the one question is two, each asked by name:
+magic works for her: she wears what works. With `--gear-keep` on, a piece that can never light is sold instead,
+unless a planned job names its line ([rating.md](rating.md) section 14; [autopilot-rules.md](autopilot-rules.md), "A
+piece that can never light for her is sold"). So the one question is two, each asked by name:
 
 - **Is this a keeper** (`CantripRoom.IsUsefulGreatPiece`): it casts a great cantrip useful to her, whether or not she can
   activate it. The sale (`kept-aside-match`), the make-room rule, the junk drop, the pack sorter (the review pack) and the

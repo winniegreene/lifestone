@@ -360,7 +360,7 @@ public sealed class FightPicker
         ArgumentNullException.ThrowIfNull(picker);
         (s.BoltName, s.BoltBaseMana, s.BoltPower) = (name, baseMana, power);
         s.BoltElement = BoltElement.OfBolt(id);
-        s.BoltCastSeconds = WarSpellData.EffectSeconds(WarKind.Bolt) + picker.Settings.CastOverheadSeconds;
+        s.BoltCastSeconds = CastCycleMeter.BoltSeedWith(picker.Settings.CastOverheadSeconds);
         if (!WarSpellData.TryGet(id, out var row))
         {
             return false;

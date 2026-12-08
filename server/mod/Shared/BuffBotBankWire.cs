@@ -130,17 +130,26 @@ public static partial class BuffBotBankWire
     /// <param name="number">The number read.</param>
     /// <param name="name">The name read.</param>
     /// <param name="held">The giver's pieces with the bot.</param>
-    public static bool TryReadBanked(string? text, out int number, out string name, out int held)
+    public static bool TryReadBanked(string? text, out int number, out string name, out int held) => TryReadBanked(text, out number, out name, out held, out _, out _);
+
+    /// <summary>Reads <see cref="Banked"/> with the main pack's room it names.</summary>
+    /// <param name="text">A line's text.</param>
+    /// <param name="number">The number read.</param>
+    /// <param name="name">The name read.</param>
+    /// <param name="held">The giver's pieces with the bot.</param>
+    /// <param name="free">The main pack's free slots after this piece.</param>
+    /// <param name="capacity">The main pack's slots.</param>
+    public static bool TryReadBanked(string? text, out int number, out string name, out int held, out int free, out int capacity)
     {
         var m = BankedPattern().Match(text?.Trim() ?? string.Empty);
-        (number, name, held) = (0, string.Empty, 0);
-        if (!m.Success || !Int(m, 1, out var n) || !Int(m, 3, out var h) || !Int(m, 4, out var free) || !Int(m, 5, out var capacity)
-            || !string.Equals(m.Value, Banked(n, m.Groups[2].Value, h, free, capacity), StringComparison.Ordinal))
+        (number, name, held, free, capacity) = (0, string.Empty, 0, 0, 0);
+        if (!m.Success || !Int(m, 1, out var n) || !Int(m, 3, out var h) || !Int(m, 4, out var f) || !Int(m, 5, out var cap)
+            || !string.Equals(m.Value, Banked(n, m.Groups[2].Value, h, f, cap), StringComparison.Ordinal))
         {
             return false;
         }
 
-        (number, name, held) = (n, m.Groups[2].Value, h);
+        (number, name, held, free, capacity) = (n, m.Groups[2].Value, h, f, cap);
         return true;
     }
 
@@ -176,16 +185,23 @@ public static partial class BuffBotBankWire
     /// <summary>Reads <see cref="HeldEnd"/>.</summary>
     /// <param name="text">A line's text.</param>
     /// <param name="count">The pieces listed.</param>
-    public static bool TryReadHeldEnd(string? text, out int count)
+    public static bool TryReadHeldEnd(string? text, out int count) => TryReadHeldEnd(text, out count, out _, out _);
+
+    /// <summary>Reads <see cref="HeldEnd"/> with the main pack's room it names.</summary>
+    /// <param name="text">A line's text.</param>
+    /// <param name="count">The pieces listed.</param>
+    /// <param name="free">The main pack's free slots.</param>
+    /// <param name="capacity">The main pack's slots.</param>
+    public static bool TryReadHeldEnd(string? text, out int count, out int free, out int capacity)
     {
         var m = HeldEndPattern().Match(text?.Trim() ?? string.Empty);
-        count = 0;
-        if (!m.Success || !Int(m, 1, out var n) || !Int(m, 2, out var free) || !Int(m, 3, out var capacity) || !string.Equals(m.Value, HeldEnd(n, free, capacity), StringComparison.Ordinal))
+        (count, free, capacity) = (0, 0, 0);
+        if (!m.Success || !Int(m, 1, out var n) || !Int(m, 2, out var f) || !Int(m, 3, out var cap) || !string.Equals(m.Value, HeldEnd(n, f, cap), StringComparison.Ordinal))
         {
             return false;
         }
 
-        count = n;
+        (count, free, capacity) = (n, f, cap);
         return true;
     }
 
@@ -261,11 +277,31 @@ public static partial class BuffBotBankWire
     /// <summary>Reads <see cref="Refused"/>: the item's name.</summary>
     /// <param name="text">A line's text.</param>
     /// <param name="name">The name read.</param>
-    public static bool TryReadRefused(string? text, out string name)
+    public static bool TryReadRefused(string? text, out string name) => TryReadRefused(text, out name, out _);
+
+    /// <summary>Reads <see cref="Refused"/>: the item's name and, when the reason is <see cref="FullWhy"/>, the main pack's slots it names.</summary>
+    /// <param name="text">A line's text.</param>
+    /// <param name="name">The name read.</param>
+    /// <param name="fullCapacity">The main pack's slots when the reason is a full main pack, else 0.</param>
+    public static bool TryReadRefused(string? text, out string name, out int fullCapacity)
     {
         var m = RefusedPattern().Match(text?.Trim() ?? string.Empty);
         name = m.Success ? m.Groups[1].Value : string.Empty;
-        return m.Success;
+        fullCapacity = 0;
+        if (!m.Success)
+        {
+            return false;
+        }
+
+        // The reason is a full pack only when it is FullWhy's own sentence for the slots it names: read back, as the other readers do.
+        var why = m.Groups[2].Value + ".";
+        var digits = DigitsPattern().Match(why);
+        if (digits.Success && int.TryParse(digits.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var capacity) && string.Equals(why, Sentence(FullWhy(capacity)), StringComparison.Ordinal))
+        {
+            fullCapacity = capacity;
+        }
+
+        return true;
     }
 
     /// <summary>The words <see cref="Refused"/> says for a full main pack.</summary>
@@ -313,6 +349,9 @@ public static partial class BuffBotBankWire
     [GeneratedRegex(@"^I keep #(\d+): (.+?)\. [^.]+\.$", RegexOptions.CultureInvariant)]
     private static partial Regex KeptPattern();
 
-    [GeneratedRegex(@"^I cannot bank your (.+?): [^:]+\. I give it back\.$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^I cannot bank your (.+?): ([^:]+)\. I give it back\.$", RegexOptions.CultureInvariant)]
     private static partial Regex RefusedPattern();
+
+    [GeneratedRegex(@"\d+", RegexOptions.CultureInvariant)]
+    private static partial Regex DigitsPattern();
 }

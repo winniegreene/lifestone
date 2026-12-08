@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -11,9 +12,9 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// M6 14 the Zefir (the owner's ruling, 2026-11-16: a target her bolts cannot hurt is harmed with Life Magic; live ladder42 20:17:14-20:18:30 UTC, the Crater Pathway 0x01A7: 25 Ilservian's Flames at a Kilif Zefir 0x80006D61 8.7 m away, each projectile
 /// created 1.8 m from her and deleted 5.1 s later 3.2 to 3.4 m from her, no damage or resist line, until the fight-back's 180 s timeout recalled her). ACE destroys a spell projectile 5.0 s after it impacts
 /// (<c>SpellProjectile.ProjectileImpact</c>, SpellProjectile.cs:209-243 @95ef426d, called by <c>OnCollideEnvironment</c>, :250-261), so each bolt struck the world about 1.5 m out: the creature stood behind a wall from her.
-/// The travel fight-back now counts the bolts at one target that resolve with no line (no damage, drain or resist line within the wait); at <see cref="FightScenario.WallHitsBeforeBlock"/> in a row (the hunting fight's own count of wall
-/// hits) its bolts are given up and Harm Other takes it (<see cref="LifeStrike.Choose"/>, no projectile, no line asked), one line with the reason; <see cref="FightScenario.LifeThroughMissesBeforeAside"/> life casts in a row that come to
-/// nothing, or no Harm Other to cast, leave it (the walk goes on; the safety lines still read its hits). A line resets both counts.
+/// The travel fight-back counts the bolts at one target that resolve with no line (no damage, drain or resist line within the wait) on the shared ledger (<see cref="ShotLedger.CountWasted(uint, string, string)"/>); at <see cref="ShotLedger.WastedBeforeDrop"/> in a row,
+/// the count that drops a target in the other fights, its bolts are given up and Harm Other takes it (<see cref="LifeStrike.Choose"/>, no projectile, no line asked), one line with the reason; <see cref="FightScenario.LifeThroughMissesBeforeAside"/>
+/// life casts in a row that come to nothing, or no Harm Other to cast, leave it (the walk goes on; the safety lines still read its hits). A line resets both counts.
 /// <para>M6 16 E1e: the target's maximum health and Magic Defense are the bestiary's, read through the host's named read (<see cref="LegKindRead"/>): where the bestiary holds no maximum health for the kind, or does not hold
 /// the kind, the life cast still takes a large target (<see cref="FightScenario.LifeThroughUnknownHealth"/>) and a Magic Defense of 0, and one warning a kind a leg says so. Before, both were taken without a word.</para>
 /// <para>M6 16 Q5 (<c>TODO(engine-health-flip)</c>): the target's health is the session's one picture's (<see cref="HealthPicture"/>: the server's last word, or its maximum, less what her lines dealt it since, plus what it
@@ -23,7 +24,6 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 internal sealed partial class Skirmish
 {
     private readonly HashSet<uint> _boltBlocked = [];
-    private readonly Dictionary<uint, int> _noLineRun = [];
     private readonly Dictionary<uint, int> _lifeMissRun = [];
     private string _lifeWhy = string.Empty;
 
@@ -47,7 +47,7 @@ internal sealed partial class Skirmish
         var read = ThreatBoard.For(S).Health.Read(guid, S.Clock.Now); // M6 16 Q5: the one picture
         var health = read.Known ? (uint)Math.Ceiling(read.Health) : seen && o!.Health is { } share ? (uint)Math.Ceiling(share * max) : (uint)max;
         var book = S.State.Self.Spellbook;
-        var pick = LifeStrike.Choose(Context.Spells, book.Knows, _boltsRefused, life, initPlusRanks, FightBackChance, in kind, metres, Math.Max(1u, health), out _lifeWhy);
+        var pick = LifeStrike.Choose(Context.Spells, book.Knows, _boltsRefused, life, initPlusRanks, WarBoltPick.FightChance(S.State), in kind, metres, Math.Max(1u, health), out _lifeWhy);
         return pick;
     }
 
@@ -63,23 +63,17 @@ internal sealed partial class Skirmish
         var c = CultureInfo.InvariantCulture;
         if (resolved)
         {
-            _noLineRun.Remove(guid);
+            _lineShots.NoteDamage(guid);
             _lifeMissRun.Remove(guid);
             return;
         }
 
-        if (!flew && !lifeCast)
-        {
-            return; // no projectile flew: nothing struck a wall
-        }
-
         if (!lifeCast)
         {
-            _lineShots.NoteDisagreement(guid, name, "the bolt came to nothing"); // the shot check called this line clear (Skirmish.Line.cs)
-            var n = _noLineRun[guid] = _noLineRun.GetValueOrDefault(guid) + 1;
-            if (n >= FightScenario.WallHitsBeforeBlock && _boltBlocked.Add(guid))
+            // a bolt the server ended with no projectile was booked at its end (ServerStoppedBolt); one refused otherwise is the cast policy's and the refusal rules'
+            if (flew && _lineShots.CountWasted(guid, name, "the bolt came to nothing"))
             {
-                Log(string.Create(c, $"fight-back: '{name}' 0x{guid:X8}: {n} bolts in a row came to nothing (no damage or resist line: a projectile that strikes the world is destroyed 5 s after, SpellProjectile.ProjectileImpact @95ef426d): its bolts are given up and Life Magic takes it, Harm Other needing no line (M6 14 the Zefir, the owner's rule: m6-life-through on the road)"));
+                GiveUpBolts(guid, name, "no damage or resist line: a projectile that strikes the world is destroyed 5 s after, SpellProjectile.ProjectileImpact @95ef426d");
             }
 
             return;
@@ -87,6 +81,15 @@ internal sealed partial class Skirmish
 
         var misses = _lifeMissRun[guid] = _lifeMissRun.GetValueOrDefault(guid) + 1;
         Log(string.Create(c, $"fight-back: {spell} at '{name}' 0x{guid:X8} came to nothing ({misses} in a row, {FightScenario.LifeThroughMissesBeforeAside} leave it)"));
+    }
+
+    /// <summary>At the shot ledger's count (<see cref="ShotLedger.WastedBeforeDrop"/> wasted in a row) the bolts at <paramref name="guid"/> are given up for the leg and Life Magic takes it; <paramref name="why"/> says how the last came to nothing.</summary>
+    private void GiveUpBolts(uint guid, string name, string why)
+    {
+        if (_boltBlocked.Add(guid))
+        {
+            Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: '{name}' 0x{guid:X8}: {ShotLedger.WastedBeforeDrop} bolts in a row came to nothing ({why}): its bolts are given up and Life Magic takes it, Harm Other needing no line (M6 14 the Zefir, the owner's rule: m6-life-through on the road)"));
+        }
     }
 
     /// <summary>True when the life casts at <paramref name="guid"/> have come to nothing <see cref="FightScenario.LifeThroughMissesBeforeAside"/> times in a row.</summary>

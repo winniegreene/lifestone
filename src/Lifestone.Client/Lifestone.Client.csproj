@@ -10,6 +10,8 @@
   <PropertyGroup>
     <RootNamespace>Lifestone.Client</RootNamespace>
     <AssemblyName>Lifestone.Client</AssemblyName>
+    <!-- A launch with -NoBuild checks this assembly against the working tree (docs/development.md, "The build stamp"). -->
+    <LifestoneSourceStamp>true</LifestoneSourceStamp>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
@@ -78,7 +80,7 @@
     <LifestoneWalkProofSource Include="Movement\**\*.cs;Movement\**\*.json;Physics\**\*.cs" />
     <LifestoneWalkProofSource Include="Session\Travel\**\*.cs;Session\Travel\**\*.json" />
     <LifestoneWalkProofSource Include="Session\Scenarios\Journey\AuthoredWaySource.cs;Session\Scenarios\Journey\JourneyLegPlanner.cs;Session\Scenarios\Journey\JourneyRunLeg.cs;Session\Scenarios\Journey\PortalHopLeg.cs;Session\Scenarios\Journey\RungChangeStation.cs;Session\Scenarios\Journey\RungRoute.cs;Session\Scenarios\Journey\TownNetworkTrip.cs;Session\Scenarios\Journey\TravelStations.cs;Session\Scenarios\Journey\lever-doors.json" />
-    <LifestoneWalkProofSource Include="Session\Grounds\GroundRooms.cs;Session\Grounds\WorldSqlDump.cs;Session\Grounds\Maps\MapWorld.cs" />
+    <LifestoneWalkProofSource Include="Session\Grounds\GroundRooms.cs;Session\Grounds\PlateCrossingPrice.cs;Session\Grounds\WayInCreatures.cs;Session\Grounds\WorldSqlDump.cs;Session\Grounds\Maps\MapWorld.cs" />
     <LifestoneWalkProofSource Include="..\Lifestone.Data\Physics\**\*.cs;..\Lifestone.Data\Terrain\**\*.cs;..\Lifestone.Data\World\**\*.cs;..\Lifestone.Data\Motion\**\*.cs;..\Lifestone.Data\Animation\**\*.cs" />
     <LifestoneWalkProofSource Include="..\..\tests\Lifestone.Client.Tests\Session\Grounds\AutoGroundTests.cs;..\..\tests\Lifestone.Client.Tests\Session\Grounds\AutoPlaceToolTests.cs" />
     <EmbeddedResource Include="$(BaseIntermediateOutputPath)walk-proof-code.txt" LogicalName="Lifestone.Client.Session.Grounds.walk-proof-code.txt" />
@@ -96,6 +98,8 @@
     <InternalsVisibleTo Include="Lifestone.WorldWalk" />
     <InternalsVisibleTo Include="Lifestone.Loopback.Tests" />
     <InternalsVisibleTo Include="Lifestone.ServerMod.Tests" />
+    <!-- The fight simulator plays the fight's own war pick and opener (docs/fight-sim.md, "The war pick" and "The opener"). -->
+    <InternalsVisibleTo Include="Lifestone.FightSim" />
     <!-- The gear page composes item icons with UiItemIcons.Compose, outside any engine (docs/gear-page.md, "Icons"). -->
     <InternalsVisibleTo Include="Lifestone.Mcp" />
   </ItemGroup>

@@ -159,7 +159,7 @@ public sealed class CantripLookTests
     public void A_skill_cantrip_is_ideal_only_for_a_skill_her_experience_raises()
     {
         const uint loyalty = 35, run = 24; // ACE's Skill enum: a trained skill she does not raise
-        CantripStatMod? Row(uint spell) => new CantripStatMod(spell, "row", CantripStatMod.SkillFlag, spell);
+        CantripStatMod? Row(uint spell) => new CantripStatMod(spell, "row", CantripStatMod.SkillFlag, spell, 15);
 
         Assert.True(CantripLook.IsIdeal(new CantripVerdict(MageTemplate.WarMagic, "Major War Magic Aptitude", CantripUse.Specialised, "w"), Row));
         Assert.True(CantripLook.IsIdeal(new CantripVerdict(MageTemplate.ManaConversion, "Major Mana Conversion Prowess", CantripUse.Trained, "m"), Row));

@@ -342,6 +342,12 @@ public sealed partial class FightScenarioTests
         Assert.True(shots.IsDropped(9, 1, SpotAt(Den, 0), in it, moved));
         Assert.False(shots.IsDropped(9, 1, in me, SpotAt(Den, 22), moved));
         Assert.Contains(lines, l => l.Contains("shot drop: 0x00000009 is back: it stands 2.0 m away, within 3 m", StringComparison.Ordinal));
+
+        // The walk's fight-back's count is the same count with no drop: its answer is Life Magic (Skirmish.LifeStrike.cs), and the count starts again.
+        Assert.False(shots.CountWasted(10, "Drudge Sneaker", "the bolt came to nothing"));
+        Assert.True(shots.CountWasted(10, "Drudge Sneaker", "the bolt came to nothing"));
+        Assert.False(shots.DropKindOf(10, out _));
+        Assert.False(shots.CountWasted(10, "Drudge Sneaker", "the bolt came to nothing"));
     }
 
     [Fact]

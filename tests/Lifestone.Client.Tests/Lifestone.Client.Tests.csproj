@@ -47,6 +47,22 @@
     -->
     <Compile Include="..\..\tools\fight-sim\InFightRules.cs" LinkBase="Tools\FightSim" />
     <!--
+      The war pick's cap and element line (docs/fight-sim.md, "The war pick"): plain C# over the client's own rules, compiled
+      here so WarCapTests proves them. Strikes.cs, which reads her spells through ACE, is not compiled here.
+    -->
+    <Compile Include="..\..\tools\fight-sim\WarCap.cs" LinkBase="Tools\FightSim" />
+    <!--
+      The fight's opener offline (docs/fight-sim.md, "The opener"): the client's decider on a snapshot the simulator fills,
+      its level and its tries, plain C# compiled here so OpenerPickTests proves them. Openers.cs, which casts it through ACE,
+      is not compiled here.
+    -->
+    <Compile Include="..\..\tools\fight-sim\OpenerPick.cs" LinkBase="Tools\FightSim" />
+    <!--
+      A kill's two ends (docs/fight-sim.md, "The kill"): the first cast's waits and the last projectile's flight, plain C#
+      compiled here so KillEndsTests proves them. Strikes.cs, which reads ACE's radii and turn, is not compiled here.
+    -->
+    <Compile Include="..\..\tools\fight-sim\KillEnds.cs" LinkBase="Tools\FightSim" />
+    <!--
       What a sheet file must hold before a fight is built on it (docs/fight-sim.md, "Her sheet as a file"): plain C# over the
       file's JSON, compiled here so SheetCheckTests proves the refusals. The build from the save (SheetSave.cs, SaveRows.cs)
       needs ACE and is proved by SheetRoundTripRunTests (Tier=Tool).
@@ -63,6 +79,16 @@
       history"): plain C#, proved by WalkLogTests. RateCheckClimb.cs, which rates them, is not compiled here.
     -->
     <Compile Include="..\..\tools\fight-sim\RateCheckWalks.cs" LinkBase="Tools\FightSim" />
+    <!--
+      A creature's damage on her read as Dora's measure reads a live log (docs/fight-sim.md, "Damage on her as the measure
+      reads it"): plain C#, proved by MeasuredDamageTests. Blows.cs, which samples the attacks through ACE, is not compiled here.
+    -->
+    <Compile Include="..\..\tools\fight-sim\MeasuredDamage.cs" LinkBase="Tools\FightSim" />
+    <!--
+      The plain part of the wear option (docs/fight-sim.md, "Commands"): the pieces named, the slot and what comes off, proved by
+      WearPlanTests. Wear.cs, which puts the pieces on through ACE, is not compiled here.
+    -->
+    <Compile Include="..\..\tools\fight-sim\WearPlan.cs" LinkBase="Tools\FightSim" />
   </ItemGroup>
 
 </Project>

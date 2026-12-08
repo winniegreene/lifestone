@@ -21,9 +21,9 @@ namespace Lifestone.Client.Session.Autopilot;
 /// (<see cref="FightScenario.EmergencyOn"/>) and whose stop has not been asked, the survival layer's frame is not run: no heal pick of the guard, no wait of the layer, as in the Fight state
 /// (<see cref="SurvivalRule.KeepsItsOwnBars"/>). The station's walks, talks and waits are under the layer as before, and so is a fight that is not the mage's, has its emergency off, or is stopping.</item>
 /// <item><b>The watch.</b> The stop reasons of a ground fight that are about her staying alive are asked each frame, in the ground fight's order: the retreat on the fight line with the lost race in it
-/// (<see cref="RetreatDue"/>, the line read on the sub-fight's own ground), then the mana way out, which arms the fight's reserve as it does a ground fight's (<see cref="ManaRetreatDue"/>). A yes is a leave, carried
-/// out as the layer's leave (<see cref="LeaveByName"/>): the quest station ends by the name <c>failed:quest:&lt;key&gt;:retreat:&lt;token&gt;</c> and she goes home (Lifestone Recall at once for a lost race and for
-/// the way out, else the retreat's way home). The quest stays callable and is called again from home, within the ground fight's own bound kept for the quest (<see cref="SubFightLeave"/>). It never counts toward the
+/// (<see cref="RetreatDue"/>, the line read on the sub-fight's own ground); the fight's way out is armed as a ground fight's (<see cref="ArmFightWayOut"/>), and no leave is for mana. A yes is a leave, carried
+/// out as the layer's leave (<see cref="LeaveByName"/>): the quest station ends by the name <c>failed:quest:&lt;key&gt;:retreat:&lt;token&gt;</c> and she goes home (Lifestone Recall at once for a lost race, else
+/// the retreat's way home). The quest stays callable and is called again from home, within the ground fight's own bound kept for the quest (<see cref="SubFightLeave"/>). It never counts toward the
 /// rung's <c>retreat:again</c>: she was not on the rung's ground.</item>
 /// <item><b>The supplies.</b> The counters' supply reasons are asked on the ground fight's cadence: a trip they call leaves the fight by name, uncounted, and the trip runs from home before the quest is called again
 /// (<see cref="SubFightTripDue"/>). The ground's other reasons (the stop rules, the sale's schedule, the hour, the move-on, the trial, the kill task) are not asked.</item>
@@ -104,6 +104,7 @@ public sealed partial class AutopilotScenario
             return null; // the recall before a stop is under way: no leave is laid over it
         }
 
+        ArmFightWayOut(session, fight);
         var due = RetreatDue(session, SubFightWhere, sub: fight);
         _hourRaceLost = false; // the hour's load is the rung's ground's: a race read in a quest's fight is not its cycle's
         if (due)
@@ -113,22 +114,7 @@ public sealed partial class AutopilotScenario
                 return null; // M6 8 (the sixth death), as the ground fight: the retreat waits while the fight drinks for the recall
             }
 
-            return SubFightLeave(session, _retreatToken, forMana: false);
-        }
-
-        if (ManaRetreatDue(session, fight, SubFightWhere))
-        {
-            _retreatForMana = false;
-            var (payable, paid) = UrgentRecallRead(session);
-            if (!payable)
-            {
-                _wayOutAsideUntil = _clock + WayOutAsideSeconds;
-                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"retreat: mana: check before the recall: not payable ({paid}): no recall is cast; she fights on and the rule is read again in {WayOutAsideSeconds:0} s"));
-                return null;
-            }
-
-            _log.Info(LogCategory, $"retreat: mana: check before the recall: {paid}");
-            return SubFightLeave(session, ManaWayOut.Leave, forMana: true);
+            return SubFightLeave(session, _retreatToken);
         }
 
         return SubFightTripDue(session) ?? SubFightFloor(session, fight);
@@ -151,7 +137,7 @@ public sealed partial class AutopilotScenario
         var verdict = CountersVerdict(session);
         if (verdict.Cause is not (LogisticsCause.StockLow or LogisticsCause.StockStop or LogisticsCause.Burden or LogisticsCause.Slots or LogisticsCause.FullPack)
             || !(verdict.IsTrip || verdict.IsStop)
-            || (!verdict.IsStop && TripHeldBy(session, verdict, 0, inFight: true) is not null))
+            || (!verdict.IsStop && TripHeldBy(session, verdict, 0, inFight: true) != TripHold.None))
         {
             return null;
         }
@@ -163,14 +149,14 @@ public sealed partial class AutopilotScenario
 
         CallTrip(session, verdict);
         _log.Info(LogCategory, $"autopilot quest: key={_questKey}: the counters say a trip is due in its fight: {verdict.Reason}: the fight is left by name; the trip runs from home first, then the quest again from what she holds");
-        var left = SubFightLeave(session, SuppliesLeave, forMana: false, supplies: verdict.Reason);
+        var left = SubFightLeave(session, SuppliesLeave, supplies: verdict.Reason);
         (_tripPending, _tripForced, _tripCutWork) = (true, false, false); // the trip its counters call, made at home before the quest is called again
         return left;
     }
 
     /// <summary>
     /// A leave of the station's fight, by the ground fight's rule (the lead's review of E3.1): it ends the step and takes her home, and the quest stays callable this run, as a retreat from a ground fight goes home and back
-    /// out. The bound is the ground fight's own (<see cref="TakeRetreat"/>): a leave for mana is counted nowhere (<c>retreat:again</c> never counts one); the leaves on the fight line (the lost race among them) are counted
+    /// out. The bound is the ground fight's own (<see cref="TakeRetreat"/>): the leaves on the fight line (the lost race among them) are counted
     /// for the quest in the cycle, and the <see cref="RetreatsPerGroundCycle"/>th fails the quest by the name <c>failed:quest:&lt;key&gt;:retreat:again:&lt;token&gt;</c> and sets it aside for one buff cycle (a ground is set
     /// aside at the same bound, <see cref="RetreatAgainSetsGroundAside"/>), unless its hunt gained in that call: then it is held for the rest of the cycle (<c>retreat:held:&lt;token&gt;</c>, <see cref="AutopilotQuestRule.HeldThisCycle"/>) and the next cycle calls it
     /// again from what she holds. A quest kept callable is called again from home before she next leaves it (<see cref="SubFightQuestAgain"/>), after the retreat's keeper's pass and the known state's buff pass; a quest
@@ -178,9 +164,8 @@ public sealed partial class AutopilotScenario
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="word">The leave's token.</param>
-    /// <param name="forMana">The way out's leave: Lifestone Recall by name, counted nowhere.</param>
     /// <param name="supplies">The counters' reason when the leave is for a trip (<see cref="SubFightTripDue"/>): counted nowhere, as a ground fight's trip is no retreat; null for a leave about her staying alive.</param>
-    private ScenarioStatus SubFightLeave(IGameSessionView session, string word, bool forMana, string? supplies = null)
+    private ScenarioStatus SubFightLeave(IGameSessionView session, string word, string? supplies = null)
     {
         SubFightLeaves++;
         _subFightWatched = null;
@@ -191,7 +176,7 @@ public sealed partial class AutopilotScenario
         {
             var key = _questKey;
             var heldNow = 0;
-            if (!forMana && supplies is null)
+            if (supplies is null)
             {
                 if (_subLeaveCycle != _cycle || !string.Equals(_subLeaveKey, key, StringComparison.Ordinal))
                 {
@@ -213,9 +198,7 @@ public sealed partial class AutopilotScenario
                     (_subQuestOwed, _subQuestOwedLadder) = (key, _questLadderErrand);
                 }
 
-                var counted = forMana
-                    ? $"a leave for mana is not counted, as {RetreatAgainPrefix}<ground> never counts a retreat for mana"
-                    : supplies is not null
+                var counted = supplies is not null
                     ? "a leave for a trip is not counted, as a ground fight's trip is no retreat"
                     : string.Create(CultureInfo.InvariantCulture, $"leave {_subLeavesHere} of {RetreatsPerGroundCycle - 1} on the fight line for this quest in cycle {_cycle}");
                 _log.Info(LogCategory, $"autopilot quest: key={key}: the leave of its fight ({word}) does not fail it, as a retreat from a ground fight goes home and back out: {own ?? "it is called again before she next leaves home, after the keeper's pass and her buffs"}; {counted} (M6 16 E3.1)");
@@ -225,8 +208,8 @@ public sealed partial class AutopilotScenario
                 token = "held:" + word;
                 _subQuestOwed = string.Equals(_subQuestOwed, key, StringComparison.Ordinal) ? null : _subQuestOwed;
                 var why = string.Create(CultureInfo.InvariantCulture, $"the leave {_subLeavesHere} of its fight on the fight line in cycle {_cycle} ({word}) reached the ground fight's bound with its hunt gained in this call ({_errandHuntHeld} -> {heldNow} of its hunted items held)");
-                _questHeldCycle[key] = why;
-                _log.Warn(LogCategory, $"autopilot quest: key={key}: {why}: it is held for the rest of this cycle, not set aside; the next cycle calls it again from what she holds (a call that gains nothing at the bound sets it aside for one buff cycle)");
+                _again.HoldForCycle(key, _cycle, why);
+                _log.Warn(LogCategory, $"autopilot quest: key={key}: {why}: it is not set aside: {_again.Text(key, _wayEnds, _cycle)}, from what she holds (a call that gains nothing at the bound sets it aside for one buff cycle)");
             }
             else
             {
@@ -237,7 +220,7 @@ public sealed partial class AutopilotScenario
         }
 
         _suppliesLeave = supplies is not null;
-        return LeaveByName(session, token, word, (supplies ?? _retreatWhy) + ": the station's fight is left as a ground fight is (M6 16 E3.1)", race: !forMana && string.Equals(word, RaceToken, StringComparison.Ordinal), manaRecall: forMana, callable: callable || heldForCycle);
+        return LeaveByName(session, token, word, (supplies ?? _retreatWhy) + ": the station's fight is left as a ground fight is (M6 16 E3.1)", race: string.Equals(word, RaceToken, StringComparison.Ordinal), callable: callable || heldForCycle);
     }
 
     /// <summary>

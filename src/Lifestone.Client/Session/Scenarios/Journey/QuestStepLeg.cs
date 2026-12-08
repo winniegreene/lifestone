@@ -614,11 +614,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 foreach (var h in Pause(1)) { yield return h; }
             }
 
-            // M6 8 L: the server made no bolt it let fly (the launch test failed, the mana was already spent): nothing to wait for
-            if (cast.Outcome is { Kind: ActionOutcomeKind.ServerError, Reason: ActionReason.NoEffect } && Alive(target) && BoltLineSince(mark, aimName) == MagicLineKind.Unparsed)
+            // the server made no bolt it let fly (the launch test failed, the mana was already spent): nothing to wait for; booked once, and at the ledger's count dropped
+            if (ShotLedger.EndedWithNoBolt(cast.Outcome) && Alive(target) && BoltLineSince(mark, aimName) == MagicLineKind.Unparsed)
             {
-                if (_shots.NoteWasted(target, aimName, S.Clock.Now, "the cast ended with no bolt: " + Describe(cast)))
+                if (_shots.NoteNoBolt(target, aimName, Describe(cast)) is { CountReached: true } booked)
                 {
+                    _shots.DropWasted(target, aimName, S.Clock.Now, booked.Why, null);
                     (target, defending) = (0, false);
                 }
 
@@ -631,7 +632,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
             if (Alive(dying))
             {
-                NoteHurt(dying, dyingName, mark, life is not null, cast.Outcome is { Kind: ActionOutcomeKind.Confirmed }); // M6 14 the quest kill: bolts that do not hurt it switch to Life Magic; life casts that do not hurt it pass it
+                NoteHurt(dying, dyingName, mark, life is not null, cast.Outcome is { Kind: ActionOutcomeKind.Confirmed }); // bolts that do not hurt it switch to Life Magic at the ledger's count; life casts that do not hurt it pass it
                 if (PassedBy(dying))
                 {
                     (target, defending) = (0, false);
@@ -652,17 +653,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
                 target = 0;
                 defending = false;
-                continue;
-            }
-
-            var landed = BoltLineSince(mark, dyingName);
-            if (landed is MagicLineKind.DamageDealt or MagicLineKind.DrainDealt)
-            {
-                _shots.NoteDamage(dying);
-            }
-            else if (landed == MagicLineKind.Unparsed && cast.Outcome is { Kind: ActionOutcomeKind.Confirmed } && _shots.NoteWasted(dying, dyingName, S.Clock.Now, "the bolt flew and no damage landed within 2 s"))
-            {
-                (target, defending) = (0, false);
             }
         }
 
@@ -872,8 +862,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     }
 
     /// <summary>
-    /// The war spell (M6 6 E, <c>m6-fight-back-war-spell</c>): <see cref="WarBoltPick.Choose"/> over the book at <see cref="WarBoltPick.DefaultMinChance"/>, the run leg's rule (the lead's ruling: one rule for both; it was the highest level, then the
-    /// least mana): the highest power whose chance on the current War Magic skill is at least 0.5, else the lowest; <paramref name="why"/> says which.
+    /// The war spell (M6 6 E, <c>m6-fight-back-war-spell</c>): <see cref="WarBoltPick.Choose"/> over the book at the fight's chance (<see cref="WarBoltPick.FightChance"/>), every fight's rule: the highest power whose chance on the
+    /// current War Magic skill reaches it, else the lowest; <paramref name="why"/> says which.
     /// </summary>
     protected SpellInfo? WarSpell(out string why) => WarSpell(out why, out _);
 
@@ -888,7 +878,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     {
         var skill = GearCasts.TryCurrentSkill(S.State.Self.Qualities, MageTemplate.WarMagic, out var current, out var skillWhy) ? current : (uint?)null;
         var held = LevelFloor.HeldForAccount(S.State, MagicSchool.WarMagic, null);
-        var spell = WarBoltPick.ChooseCastableFor(Context.Spells, S.State.Self.Spellbook.Spells.Keys, skill, WarBoltPick.DefaultMinChance, held, null, _boltsRefused, wcid, out why, out lack);
+        var spell = WarBoltPick.ChooseCastableFor(Context.Spells, S.State.Self.Spellbook.Spells.Keys, skill, WarBoltPick.FightChance(S.State), held, null, _boltsRefused, wcid, out why, out lack);
         if (skill is null && spell is not null)
         {
             why += " (" + skillWhy + ")";
@@ -1181,6 +1171,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
 
         Wake.Begin($"the quest walk to {what}"); // the walk is one leg of the wake rule (QuestStepLeg.WakeReach.cs)
+        BeginPortalRun(request); // a walk up to a use that moves her ends at a portal (QuestStepLeg.PortalRun.cs)
         try
         {
             var fights = 0;
@@ -1199,6 +1190,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     fights++;
                     lane++;
                     continue;
+                }
+
+                if (TravelInterrupted is null && LastTravelFailure is { } noPlan && Wake.NoWayRound(noPlan, $"the quest walk to {what}") is { } noWay)
+                {
+                    // --walk-losing-group=wall: the plan round a group she does not take at once found no way: the walk ends by name, never runs past it
+                    Require(Verify(false, $"walk: no-way-round: {noWay}"), "walk: no way round");
                 }
 
                 if (TravelInterrupted is null && LastTravelFailure is { } refused && !optional)
@@ -1233,12 +1230,19 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     continue;
                 }
 
+                if (Wake.TakeLeave(stopped))
+                {
+                    // --walk-losing-group=wall: the route still meets a group she does not take at once and no way goes round it: the walk ends by name, never runs past it
+                    Require(Verify(false, $"walk: no-way-round: {stopped}"), "walk: no way round");
+                }
+
                 // a walk's stops by attackers and pulls are judged by progress and by the fight, not by their count (live 2026-11-30 00:13:23-00:16:25 UTC: the walk to the Minor Smoldering Stone ended at its 9th stop,
                 // 7 of them her own pulls, every one ended in kills, her health never under 246 of 263, the walk four landblocks on)
                 var metres = S.State.Self.Position is { } stopAt ? Planar(stopAt.ToGlobal(), goal) : (double?)null;
+                var routeLeft = S.State.Self.Position is { } herAt && metres is not null ? RouteLeft(herAt, request.Destination.Location) : null;
                 if (metres is { } m)
                 {
-                    var verdict = Vitals.WalkStops.Judge(stops, m);
+                    var verdict = Vitals.WalkStops.Judge(stops, m, routeLeft);
                     Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
                     Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
                 }
@@ -1256,7 +1260,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
                 if (metres is { } stoppedAt)
                 {
-                    stops.Add(new Vitals.WalkStop(stoppedAt, Casts - castsBefore, Kills - killsBefore));
+                    stops.Add(new Vitals.WalkStop(stoppedAt, Casts - castsBefore, Kills - killsBefore, routeLeft));
                 }
 
                 Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight-back on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
@@ -1267,10 +1271,17 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         finally
         {
             _wake?.End();
+            _portalRun.End();
         }
     }
 
     private static double Planar(GlobalPosition a, GlobalPosition b) => Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
+
+    private static double? RouteLeft(CellFrame her, WorldLocation goal)
+    {
+        var (h, g) = (her.ToGlobal(), goal.Global);
+        return Vitals.WalkStops.RouteLeft(Movement.Wayfinding.LandGraph.Routes, her.CellId, new System.Numerics.Vector2((float)h.X, (float)h.Y), goal.Position.CellId, new System.Numerics.Vector2((float)g.X, (float)g.Y));
+    }
 
     /// <summary>
     /// M6 8 G, what "attacked" means on a walk (the run leg's rule, <c>TravelLegSafety</c>; M5 7 P7u's reach): a creature heard attacking her (a damage or evasion notice, or a hostile spell line) within <see cref="HuntScenario.DefendHeardSeconds"/>, alive, a creature that may be attacked, within
@@ -1284,7 +1295,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
 
         // with no attacker to stop for, a creature she sees in the quest's hunt (QuestStepLeg.Hunt.cs); else a group the route cannot keep out of is pulled on purpose at its spot, or walked round (QuestStepLeg.WakeReach.cs)
-        return AttackerOnTheWalk() ?? SeenStopsWalk() ?? WakeStops() ?? OwnStopNow();
+        return AttackerStopsUnlessPortal() ?? SeenStopsWalk() ?? WakeStops() ?? OwnStopNow();
     }
 
     private bool _ownStopped;
@@ -1307,9 +1318,13 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         yield break;
     }
 
-    /// <summary>The walk's own attacker rule (see <see cref="AttackerStopsWalk"/>): the stop's words for an attacker the fight-back would take, or null.</summary>
-    private string? AttackerOnTheWalk()
+    /// <summary>The walk's own attacker rule, unless the walk's portal ends the chase (<see cref="RunsIntoPortal"/>).</summary>
+    private string? AttackerStopsUnlessPortal() => AttackerOnTheWalk(out var guid) is { } stop && !RunsIntoPortal("attack", stop, guid) ? stop : null;
+
+    /// <summary>The walk's own attacker rule (see <see cref="AttackerStopsWalk"/>): the stop's words for an attacker the fight-back would take (the nearest in <paramref name="guid"/>), or null.</summary>
+    private string? AttackerOnTheWalk(out uint guid)
     {
+        guid = 0;
         if (_attackers.Count == 0)
         {
             return null;
@@ -1325,7 +1340,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
 
         // M6 8 (the long round): a walk stops only for an attacker the fight-back would take, or the two go round until the cap ends the errand.
-        return HostileReach.TryNearest(S, HostileReach.DefaultMetres, _heard, out var guid, out var name, out var metres, DroppedAndFar) && LiveAttacker() != 0
+        return HostileReach.TryNearest(S, HostileReach.DefaultMetres, _heard, out guid, out var name, out var metres, DroppedAndFar) && LiveAttacker() != 0
             ? string.Create(CultureInfo.InvariantCulture, $"'{name}' 0x{guid:X8} attacked the player and stands {metres:0.0} m away (within {HostileReach.DefaultMetres:0} m): fight back (M5 D88)")
             : null;
     }

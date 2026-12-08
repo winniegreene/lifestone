@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -15,24 +16,26 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// coroutine (<see cref="Run"/>) over a small host (<see cref="ISkirmishHost"/>: which creatures to fight and leave, when the run past is judged again, when a retreat is due, where to log, and its hands). It keeps what a fight-back learns
 /// for the host's lifetime: the bolts refused for a component, the targets whose bolts came to nothing, the dance's rounds.
 /// <para>
-/// The fight-back (M5 D88), check, act, check for each cast: the attacker alive and in reach, the bolt (the highest War Magic projectile the book knows whose chance on the current skill is at least <see cref="FightBackChance"/>, else the lowest),
+/// The fight-back (M5 D88), check, act, check for each cast: the attacker alive and in reach, the bolt (the highest War Magic projectile the book knows whose chance on the current skill is at least the fight's, <see cref="WarBoltPick.FightChance"/>, else the lowest),
 /// the mana for it; the targeted cast through the host's cast policy; the attacker's death within 2 s. M6 14 the hovering Zefir (<c>Skirmish.Reach.cs</c>): the reach is the spell's own, ACE's range from her skill,
 /// planar where the client draws both; an attacker beyond the bolt's range gets Life Magic when a Harm Other reaches it, else she runs past it at once, left until it attacks her from within her reach; a target with no cast at it in
 /// <see cref="FightBackDecisionSeconds"/> is run past the same way. M6 14 caught on the run (rule 2): on the run, when the attackers the run past stopped her for are spent, it judges again there (<see cref="ISkirmishHost.RunPastAgain"/>)
 /// and the fight-back goes on while it names any; the end line names what is still on her and the last attack heard (<see cref="ISkirmishHost.EndWhy"/>).
 /// Ends in peace. Named failures: <c>fight-back:&lt;leg&gt;:no-war-spell</c>, and (M6 6 R1F) <c>fight-back:&lt;leg&gt;:no-magic-mode</c> when the check before a cast cannot enter the magic mode. M6 6 R1F: the bolt is one the pack holds the
-/// components for (<see cref="Bolt"/>); a bolt ACE refuses for a component (0x0400) is dropped for the host and the next is picked; none left sets the retreat due (<c>no-components</c>). M6 6 E: no mana for the bolt, the health under the
-/// retreat line, or the timeout set the retreat due (<see cref="ISkirmishHost.RetreatDue"/>) and end the fight-back; a retreating fight-back (the walk back) leaves such an attacker instead and the walk back goes on.
+/// components for (<see cref="Bolt"/>); a bolt ACE refuses for a component (0x0400) is dropped for the host and the next is picked; none left sets the retreat due (<c>no-components</c>). M6 6 E: the health under the
+/// retreat line or the timeout set the retreat due (<see cref="ISkirmishHost.RetreatDue"/>) and end the fight-back; a retreating fight-back (the walk back) leaves such an attacker instead and the walk back goes on. No mana for the
+/// cast, once the dance under fire and a spare drink cannot make it, sets no retreat due for any host (no fight path leaves on a mana line, docs/autopilot-rules.md "Staying alive"): the creature is left and the host goes on, unless
+/// the host takes it back for its own wait for the mana (<see cref="ISkirmishHost.WaitsForMana"/>).
 /// </para>
 /// </summary>
 /// <param name="host">What only the caller knows.</param>
 internal sealed partial class Skirmish(ISkirmishHost host)
 {
-    /// <summary>Seconds one fight-back may take before the host retreats (<c>why=timeout</c>, M6 6 E; the Academy's kill bound, <see cref="AcademyRun.KillSeconds"/>).</summary>
-    internal const double FightBackSeconds = AcademyRun.KillSeconds;
-
-    /// <summary>The cast chance the fight-back's bolt level must reach on the current War Magic skill (Lifestone's own; the buff cycle's and the fight's plan chance are their own).</summary>
-    internal const double FightBackChance = WarBoltPick.DefaultMinChance;
+    /// <summary>
+    /// Seconds one fight-back may take before the host retreats (<c>why=timeout</c>, M6 6 E), the dance's seconds and the steps for a line not counted: Lifestone's own bound, the one every host's fight-back reads. It counts the whole
+    /// fight-back, every attacker in it, not one creature's kill.
+    /// </summary>
+    internal const double FightBackSeconds = 180;
 
     /// <summary>M6 14 bolt wait: the bound of the wait after a bolt for its kill when no line says it resolved (a wall hit, a projectile lost): the old wait.</summary>
     private const double BoltWaitSeconds = 2.0;
@@ -43,7 +46,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     /// </summary>
     private const double KillNoticeGraceSeconds = 0.3;
 
-    /// <summary>The mana drinks one fight-back may take for its bolts before the no-mana way out (Lifestone's own bound: each is checked by the next read of the mana; a drink that does not raise it is followed by the next).</summary>
+    /// <summary>The mana drinks one fight-back may take for its bolts before it leaves a creature short of the bolt (Lifestone's own bound: each is checked by the next read of the mana; a drink that does not raise it is followed by the next).</summary>
     private const int NoManaDrinksBound = 8;
 
     /// <summary>The seconds a drink's answer is waited for (ACE's drink motion is 2.5 s from the magic stance; Lifestone's own bound over it).</summary>
@@ -74,12 +77,11 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
     private void Log(string text) => host.Log(text);
 
-    /// <summary>One fight-back (see the class), with the way out's <paramref name="reserve"/> (null: none buys it, or the walk back) and its words.</summary>
+    /// <summary>One fight-back (see the class).</summary>
     /// <param name="leg">The host's word in a failure's name and its lines.</param>
     /// <param name="retreating">True on the walk back: the retreat is never set due again; an attacker that cannot be fought is left.</param>
-    /// <param name="reserve">The mana kept for the way out.</param>
-    /// <param name="reserveWhy">The reserve in words.</param>
-    internal IEnumerable<ActionHandle?> Run(string leg, bool retreating, Vitals.WayOutLine? reserve, string reserveWhy)
+    /// <param name="reserveWhy">Why the fight keeps no mana reserve, in words for the first line (<see cref="TravelLeg.NoReserveWords"/>, or the host's own).</param>
+    internal IEnumerable<ActionHandle?> Run(string leg, bool retreating, string reserveWhy)
     {
         FoughtBack++;
         FireDanceBegin(); // M6 14 fire dance: a round under fire starts again with the fight-back
@@ -91,7 +93,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
         var casts = 0;
         var kills = 0;
         host.Watch?.BeginTally(); // M6 14 retreat attackers (rule 3): the hits this fight-back sees are the line's floor
-        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg{(retreating ? " (retreating)" : string.Empty)}: the walk is stopped; health {VitalWord(MageTemplate.MaxHealth)}, mana {VitalWord(MageTemplate.MaxMana)}; the way out's reserve {reserveWhy} (M5 D88: always fight back an attacker; M6 14 retreat attackers: no bolt takes the mana under the reserve)"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg{(retreating ? " (retreating)" : string.Empty)}: the walk is stopped; health {VitalWord(MageTemplate.MaxHealth)}, mana {VitalWord(MageTemplate.MaxMana)}; the way out's reserve {reserveWhy} (M5 D88: always fight back an attacker)"));
         foreach (var h in host.MagicNow())
         {
             yield return h;
@@ -103,6 +105,12 @@ internal sealed partial class Skirmish(ISkirmishHost host)
         var judgedAt = double.NaN;
         while (true)
         {
+            if (!retreating && host.EndsTheFight() is { } ends)
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg: it ends before its next cast: {ends} ({casts} cast(s), {kills} kill(s) so far)"));
+                break;
+            }
+
             if (!host.NextAttacker(out var guid, out var name, out var metres))
             {
                 if (!onTheRun || judgedAt == S.Clock.Now)
@@ -148,15 +156,6 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 yield break;
             }
 
-            if (!retreating && reserve is { } line && ManaNow() is { } held && Vitals.ManaWayOut.Decide(new Vitals.WayOutInput(true, held, line, Attackers: true, KillPending: false, Press: false, Refused: false)) is { Yes: true }
-                && LeavesAtTheLine(in line, held, out var fireWhy))
-            {
-                // M6 14 retreat attackers (rule 4): at the reserve, with the recall still paid, she leaves now; under the recall's own cost the old rules stand (no-mana, the walk back). M6 14 fire dance: a round of the dance under
-                // fire holds the leaving while she is not losing (the bolt's refusal below then dances)
-                host.RetreatDue(Vitals.ManaWayOut.Leave, string.Create(CultureInfo.InvariantCulture, $"mana {held} is at the way out's reserve {reserveWhy} with '{name}' 0x{guid:X8} attacking: Lifestone Recall is still paid, so she leaves while she can heal and leave (the dance under fire: {fireWhy})"));
-                yield break;
-            }
-
             if (guid != target)
             {
                 target = guid;
@@ -188,7 +187,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 var spent = LifeSpent(guid);
                 if (spent || LifeStrikeAt(guid, wcid, planar) is not { } pick)
                 {
-                    var bolts = noLine ? "her bolt has no line from here" : $"its bolts came to nothing {FightScenario.WallHitsBeforeBlock} times in a row";
+                    var bolts = noLine ? "her bolt has no line from here" : $"its bolts came to nothing {ShotLedger.WastedBeforeDrop} times in a row";
                     var none = spent
                         ? $"{bolts} and its life casts came to nothing {FightScenario.LifeThroughMissesBeforeAside} times"
                         : $"{bolts} and no life spell answers it ({_lifeWhy})";
@@ -274,7 +273,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 var lacking = string.Create(CultureInfo.InvariantCulture, $"mana {mana} is under {spell.Name}'s {spell.BaseMana} with '{name}' 0x{guid:X8} attacking");
 
                 // The owner's ruling of 2026-11-24 (no mana reserve): short of the bolt she first makes mana as the fight does, the dance under fire (Revitalize Self, the press) and then a mana drink that is not the
-                // recall's kept potion (ManaDrinks.Find keeps it back); only when neither pays does the way out run (its own drink of the kept potion, then Lifestone Recall).
+                // recall's kept potion (ManaDrinks.Find keeps it back); only when neither pays is the creature left, or taken back by its host to wait for the mana by the host's own rule.
                 var noMana = retreating ? default : FireDanceNow(default, spell.BaseMana, out _noManaPresses);
                 if (!retreating && noMana.Move != FireDanceMove.Leave)
                 {
@@ -311,37 +310,18 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                     continue;
                 }
 
-                if (!retreating)
+                if (!retreating && host.WaitsForMana(guid, spell, lacking))
                 {
-                    host.RetreatDue("no-mana", lacking);
-                    yield break;
+                    yield break; // the host's own wait for the mana, then its fight again: no retreat is set due
                 }
 
+                // No fight path leaves on a mana line (docs/autopilot-rules.md, "Staying alive"): the creature is left for the host's lifetime and the host goes on; its health line and the survival layer, which still read the
+                // creature's hits, decide any leave
                 host.Leave(guid, name, forRange: false, "given up: " + lacking, double.PositiveInfinity);
-                Log($"fight-back (retreating): {lacking}: left; the walk back goes on");
+                Log(retreating
+                    ? $"fight-back (retreating): {lacking}: left; the walk back goes on"
+                    : string.Create(CultureInfo.InvariantCulture, $"fight-back: {lacking}: no dance pays and no spare drink is held: left; the walk goes on (no fight path leaves on a mana line; the safety lines and the survival layer still read its hits; health {VitalWord(MageTemplate.MaxHealth)}; {host.LastAttackWord()})"));
                 continue;
-            }
-
-            if (!retreating && reserve is { } kept && ManaNow() is { } have
-                && Vitals.ManaWayOut.Spend(new Vitals.WayOutSpend(Vitals.WayOutSpendKind.Bolt, have, GearCasts.ManaCeiling(spell!, 0), kept, Attackers: true)) is { Yes: false } refused)
-            {
-                // M6 14 retreat attackers (rule 4): the bolt would take the mana under the way out's reserve: refused. M6 14 fire dance: she dances under fire instead of leaving while the dance covers her, she is not losing and it
-                // still pays (FireDance), one cast, checked after it lands, then the loop reads everything again and she bolts on; else she leaves with the recall and a heal still paid, the dance's answer named
-                var boltCost = GearCasts.ManaCeiling(spell!, 0);
-                var fire = FireDanceNow(in kept, boltCost, out var fireLevels);
-                if (fire.Move == FireDanceMove.Leave)
-                {
-                    host.RetreatDue(Vitals.ManaWayOut.Leave, string.Create(CultureInfo.InvariantCulture, $"{spell!.Name} ({boltCost} mana) would take the mana {have} under the way out's reserve {reserveWhy} with '{name}' 0x{guid:X8} attacking ({refused.Why}); the dance under fire: {fire.Token}: {fire.Why}"));
-                    yield break;
-                }
-
-                Log(string.Create(CultureInfo.InvariantCulture, $"fire dance: {spell!.Name} ({boltCost} mana) would take the mana {have} under the way out's reserve {reserveWhy} with '{name}' 0x{guid:X8} attacking ({refused.Why}): she dances instead of leaving: {fire.Token}: {fire.Why}; health {VitalWord(MageTemplate.MaxHealth)}, stamina {VitalWord(MageTemplate.MaxStamina)}"));
-                foreach (var h in FireDanceCast(fire, fireLevels, name, guid))
-                {
-                    yield return h;
-                }
-
-                continue; // check, act, check: the attacker, the lines and the bolt are read again
             }
 
             // M6 6 R1F: the check before each cast: the magic mode (check, act, check; a refused cast left the climber out of it in live round 1); not reached is the named stop.
@@ -383,7 +363,6 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 // WorldObject_Magic.cs:1828-1838 @95ef426d). Live sprint 18 22:16:28-22:17:03 UTC: six Crushing Shames at a Dark Wisp 0x8000306A, each "Clear" by the shot check and ended so, each waited 2 s for a line
                 picture.Release(guid);
                 _serverNoLine.Add(guid);
-                _lineShots.NoteDisagreement(guid, name, "the server ended the cast with no projectile: its launch test met the world");
                 Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: the server let no bolt fly at '{name}' 0x{guid:X8} from here ({ScriptLeg.Describe(cast.Handle!)}): there is no line from where she stands; no bolt is cast at it from here again"));
                 continue; // check, act, check: the line is read again, the server's word first (Skirmish.Line.cs)
             }
@@ -440,6 +419,24 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     {
         var spell = Bolt(0, out why, out _); // no target: the old pick (the highest castable)
         return spell?.BaseMana ?? 0;
+    }
+
+    /// <summary>
+    /// The fight-back's own test before a bolt, asked ahead of it: her mana now pays the bolt it would cast at a creature of <paramref name="wcid"/> (<see cref="BoltFor"/>; mana under the bolt's base mana is its no-mana branch).
+    /// False with the shortfall in <paramref name="why"/>; true when it pays, when no bolt is picked (the fight-back names that itself) or when her mana is not read.
+    /// </summary>
+    /// <param name="wcid">The creature's weenie class, or 0.</param>
+    /// <param name="why">The shortfall in words, when false.</param>
+    internal bool BoltPaid(uint wcid, out string why)
+    {
+        why = string.Empty;
+        if (BoltFor(wcid, out var pick, out _) is not { } spell || ManaNow() is not { } mana || mana >= spell.BaseMana)
+        {
+            return true;
+        }
+
+        why = string.Create(CultureInfo.InvariantCulture, $"mana {mana} is under {spell.Name}'s {spell.BaseMana} ({pick})");
+        return false;
     }
 
     /// <summary>M6 16 Q8: the bolt this skirmish would cast at a creature of <paramref name="wcid"/> now (<see cref="Bolt"/>: castable, its components held, the bolts refused for its host left out; 0: no target), for a host's check before it.</summary>
@@ -544,7 +541,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     private uint? ManaNow() => S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) ? mana : null;
 
     /// <summary>
-    /// The fight-back's bolt: <see cref="WarBoltPick.ChooseCastableFor"/> over the book (the SpellTable's <see cref="JourneyContext.Spells"/>) at <see cref="FightBackChance"/>, the bolts refused for a component and the ones the pack is short of
+    /// The fight-back's bolt: <see cref="WarBoltPick.ChooseCastableFor"/> over the book (the SpellTable's <see cref="JourneyContext.Spells"/>) at the fight's chance (<see cref="WarBoltPick.FightChance"/>), the bolts refused for a component and the ones the pack is short of
     /// left out (M6 6 R1F); the choice in words. The pack is judged on the foci formula when it holds the War Magic focus (<see cref="LevelFloor.HeldForAccount"/> with no account name: the journey's context carries the account's key, not the
     /// name the server hashes, so a pack without the focus is not judged before the cast and the refusal rule drops the bolt).
     /// </summary>
@@ -552,7 +549,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     {
         var skill = GearCasts.TryCurrentSkill(S.State.Self.Qualities, MageTemplate.WarMagic, out var current, out var skillWhy) ? current : (uint?)null;
         var held = LevelFloor.HeldForAccount(S.State, MagicSchool.WarMagic, host.AccountName); // M6 16 Q8: the host's account (null for the travel leg and the quest steps, as before)
-        var spell = WarBoltPick.ChooseCastableFor(Context.Spells, S.State.Self.Spellbook.Spells.Keys, skill, FightBackChance, held, host.AccountName, _boltsRefused, wcid, out why, out lack); // M6 14: the line that hits this creature hardest (BoltElement), as the hunting fight's
+        var spell = WarBoltPick.ChooseCastableFor(Context.Spells, S.State.Self.Spellbook.Spells.Keys, skill, WarBoltPick.FightChance(S.State), held, host.AccountName, _boltsRefused, wcid, out why, out lack); // M6 14: the line that hits this creature hardest (BoltElement), as the hunting fight's
         if (skill is null && spell is not null)
         {
             why += " (" + skillWhy + ")";

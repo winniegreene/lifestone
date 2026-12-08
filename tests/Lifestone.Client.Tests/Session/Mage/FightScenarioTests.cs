@@ -423,6 +423,15 @@ public sealed partial class FightScenarioTests
 
         /// <summary>M6 14 airborne: UseDone 0x04EB, ACE's YouCantDoThatWhileInTheAir (<c>Player_Magic.cs</c>:105-109 @95ef426d): nothing cast, nothing charged.</summary>
         InTheAir,
+
+        /// <summary>
+        /// Her bolt lands (its damage line, or the kill on the creature's last hit) and the cast ends UseDone 0 with no projectile the tracker takes: at point-blank the bolt strikes as it enters the world, its line before its create
+        /// (SpellProjectile.cs 222-227 @95ef426d), or its create reads off the aim from a stale report (docs/session.md section 150.2).
+        /// </summary>
+        UntakenHit,
+
+        /// <summary>"X resists your spell", then UseDone 0 with no projectile the tracker takes (as <see cref="UntakenHit"/>).</summary>
+        UntakenResist,
     }
 
     private sealed class Creature(uint guid, uint wcid, string name, int hitsToKill)
@@ -541,6 +550,14 @@ public sealed partial class FightScenarioTests
 
         /// <summary>M5 7 D123: the next this-many corpse opens are answered "You're too busy!" (UseDone 0x001D, no ViewContents), as ACE answers a Use while the last pick-up's animation runs (Player_Use.cs:199-203 @95ef426d).</summary>
         public int BusyOpens { get; set; }
+
+        /// <summary>
+        /// When above 0, ACE's busy state after a pick-up: an open sent within this many seconds of the last pick-up's landing is answered "You're too busy!" (UseDone 0x001D, no ViewContents), as ACE keeps <c>IsBusy</c> through
+        /// <c>EnqueuePickupDone</c>'s delay (Player_Inventory.cs:765-787 @95ef426d; 0.733 s for the human motion table).
+        /// </summary>
+        public double PickUpBusySeconds { get; set; }
+
+        private double _pickLanded = double.NaN;
 
         /// <summary>M5 7 F27: when set, ACE's MoveTo fails this many seconds after the Use (its 15 s timeout, Player_Move.cs:16 @95ef426d): a UseDone error and no contents.</summary>
         public double? MoveToFailsAfter { get; set; }
@@ -819,7 +836,11 @@ public sealed partial class FightScenarioTests
                         break;
                     case FakeSendKind.Use when _corpses.ContainsKey(send.Guid):
                         Opened.Add(send.Guid);
-                        if (BusyOpens > 0)
+                        if (PickUpBusySeconds > 0 && now < _pickLanded + PickUpBusySeconds)
+                        {
+                            R.UseDone(0x001D);
+                        }
+                        else if (BusyOpens > 0)
                         {
                             BusyOpens--;
                             R.UseDone(0x001D);
@@ -853,6 +874,7 @@ public sealed partial class FightScenarioTests
                         }
 
                         R.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, send.Guid, WorldActionRig.Player, 0, 0));
+                        _pickLanded = now;
                         break;
                     case FakeSendKind.NoLongerViewingContents:
                         Closed.Add(send.Guid);
@@ -945,6 +967,7 @@ public sealed partial class FightScenarioTests
                 if (R.H.State.Containers.ViewedGuid == pick.Corpse)
                 {
                     R.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, pick.Item, WorldActionRig.Player, 0, 0));
+                    _pickLanded = now;
                 }
                 else
                 {
@@ -1243,6 +1266,14 @@ public sealed partial class FightScenarioTests
                     R.UseDone();
                     return;
                 case Shot.NoProjectile:
+                    R.UseDone();
+                    return;
+                case Shot.UntakenHit:
+                    Land(spellId, _creatures[target], Shot.Normal);
+                    R.UseDone();
+                    return;
+                case Shot.UntakenResist:
+                    R.Raw(AceWireWriters.ServerMessage($"{_creatures[target].Name} resists your spell", 7));
                     R.UseDone();
                     return;
             }

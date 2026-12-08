@@ -2,7 +2,7 @@
   "key": "travel-routes",
   "name": "the travel routes: portals, routes per ground, ways home",
   "sources": {
-    "world": "the pinned world SQL v0.9.296; each record names its table and row; MinLevel is PropertyInt key 86, MaxLevel 87, PortalBitmask 111 (ACE PropertyInt.cs @95ef426d)",
+    "world": "the pinned world SQL v0.9.296; each record names its table and row; MinLevel is PropertyInt key 86, MaxLevel 87, PortalBitmask 111 (ACE PropertyInt.cs @95ef426d); quest_restriction is PropertyString 37 QuestRestriction (ACE PropertyString.cs @95ef426d), present only on a portal that carries one",
     "decision": "M6 item 4 D50: a ground's travel is a tied tie record, else the first admitted route of this file, else the named stop TODO(m6-ground-route); no gate or distance lives in code (D26, D28)",
     "distances": "straight lines on global x/y in metres (landblock index * 192 + local); hints only: the runs are planned at run time",
     "todo": "TODO(m6-ladder-routes) closed (M6 4 R1): war-mage.json labels the Temple 20-40 'walk:new-colier' and this file routes it by the New Colier Portal first, by Neydisa Castle second"
@@ -2149,7 +2149,8 @@
       "min_level": 45,
       "max_level": null,
       "bitmask": 49,
-      "source": "landblock_instance guid 0x78A02082 (weenie_Class_Id 42151, Blackmire Temple): cell and origin; weenie_properties_position object_Id 42151 position_Type 2: destination; weenie_properties_int object_Id 42151 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)",
+      "quest_restriction": "fachubblackmireportal_flag",
+      "source": "landblock_instance guid 0x78A02082 (weenie_Class_Id 42151, Blackmire Temple): cell and origin; weenie_properties_position object_Id 42151 position_Type 2: destination; weenie_properties_int object_Id 42151 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); weenie_properties_string object_Id 42151 type 37 QuestRestriction: the quest the portal asks (the Warden, weenie 42126, stamps it); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)",
       "note": "M6 villa: the Minor Stinging Stone's way (cache/m6/villa/writ-caves.md); bitmask 49 (no summon, no recall: the way home is Lifestone Recall from the cave)"
     },
     {

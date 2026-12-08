@@ -15,7 +15,6 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="Direction">The rung change's direction argument, or null.</param>
 /// <param name="TripArgument">The logistics station's trip argument, or null.</param>
 /// <param name="Retreating">True when the move is the way home of a retreat.</param>
-/// <param name="ManaRetreat">True when that retreat is for mana.</param>
 /// <param name="UrgentRecall">True when the move is the urgent recall: a supply line is out with a hostile on her.</param>
 /// <param name="StopPending">True when a stop rule or a stop request is due.</param>
 /// <param name="StopName">The stop's token once stopped, else null.</param>
@@ -36,6 +35,11 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="Hold">The quest's hold while it runs (she hunts its dungeon before handing it in), or null.</param>
 /// <param name="NoLull">True when that urgent recall leaves a fight-back that owed a trip and never got a lull.</param>
 /// <param name="ErrandStock">The stock a trip buys before an errand's hunt, or null.</param>
+/// <param name="RebuffDue">For the fight's rebuff: the buff lines that were under the re-buff margin, or null when not read at the move.</param>
+/// <param name="RebuffMarginSeconds">That margin in seconds.</param>
+/// <param name="HealthPercent">For the heal in place: her health in percent when the fight stopped for it, or null when not read at the move.</param>
+/// <param name="TownSale">For the town stop's sale: what it sells, read at the move, or null.</param>
+/// <param name="Errand">For an order's errand: what its items ask, read at the move, or null.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -43,7 +47,6 @@ public readonly record struct PlainFacts(
     string? Direction,
     string? TripArgument,
     bool Retreating,
-    bool ManaRetreat,
     bool UrgentRecall,
     bool StopPending,
     string? StopName,
@@ -63,7 +66,18 @@ public readonly record struct PlainFacts(
     PlainStorage? Storage = null,
     QuestHoldNow? Hold = null,
     bool NoLull = false,
-    PlainErrandStock? ErrandStock = null);
+    PlainErrandStock? ErrandStock = null,
+    int? RebuffDue = null,
+    double RebuffMarginSeconds = 0,
+    int? HealthPercent = null,
+    PlainTownSale? TownSale = null,
+    PlainErrand? Errand = null);
+
+/// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
+/// <param name="Town">The town.</param>
+/// <param name="LoadPercent">Her load in percent of what she can carry.</param>
+/// <param name="Burden">The burden of what she sells.</param>
+public sealed record PlainTownSale(string Town, int LoadPercent, long Burden);
 
 /// <summary>The stock she buys before an errand's long hunt, read from the live state at the move.</summary>
 /// <param name="Ware">The supply's name.</param>
@@ -77,6 +91,19 @@ public sealed record PlainErrandStock(string Ware, int Buying, string Item, int 
 /// <param name="Discard">True for a discard, false for a retrieve.</param>
 /// <param name="Count">The pieces it names.</param>
 public sealed record PlainStorage(bool Discard, int Count);
+
+/// <summary>What she does when one of a group too many for her at once is chasing her (<see cref="AutopilotPlain.ChasedByGroup"/>).</summary>
+public enum ChasedMove
+{
+    /// <summary>She takes another way round the rest.</summary>
+    GoesRound,
+
+    /// <summary>No way goes round: she turns back.</summary>
+    TurnsBack,
+
+    /// <summary>She runs on.</summary>
+    RunsOn,
+}
 
 /// <summary>Why an errand's quest runs: who called it.</summary>
 public enum QuestPurpose
@@ -208,6 +235,15 @@ public static partial class AutopilotPlain
                 return new("On a trip to town.", why, (f.InGround ? $"Left {ground}: " : "Trip to town: ") + Lower(why));
             }
 
+            case StationKinds.TownSale when f.TownSale is { } sale:
+                return new(
+                    $"Selling loot in {Place(sale.Town)}.",
+                    string.Create(CultureInfo.InvariantCulture, $"Her pack is at {sale.LoadPercent}% of what she can carry; {sale.Burden:N0} burden of it sells here before she heads out."),
+                    string.Create(CultureInfo.InvariantCulture, $"Sold loot in {Place(sale.Town)}: her pack was at {sale.LoadPercent}% of what she can carry."));
+
+            case StationKinds.TownSale:
+                return new("Selling loot in town.", "She is in town, so she sells her loot before she heads out.", "Sold loot in town before heading out.");
+
             case StationKinds.BuyTrip:
                 return new("Buying supplies.", "She needs a supply only one shop sells.", "Went to buy a rare supply.");
 
@@ -250,14 +286,14 @@ public static partial class AutopilotPlain
 
             case StationKinds.Buff:
                 return f.State == AutopilotState.Upkeep
-                    ? new("Recasting her buffs.", "Some were about to wear off.", "Recast her buffs.")
-                    : new("Casting her buffs.", "Before she heads out to hunt.", "Cast her buffs.");
+                    ? new("Recasting her buffs.", f.RebuffDue is > 0 and var due ? RebuffWhy(due, f.RebuffMarginSeconds) : "Some were about to wear off.", "Recast her buffs.")
+                    : new("Casting her buffs.", f.InGround ? "Before she hunts on." : "Before she heads out to hunt.", "Cast her buffs.");
 
             case StationKinds.BuffBot:
                 return new("Getting buffs from the buff bot.", "Its buffs are stronger than her own.", "Got buffs from the buff bot.");
 
             case StationKinds.HarmHeal:
-                return new("Healing up.", "Her health was low.", "Stopped to heal.");
+                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health) : "Her health was low.", "Stopped to heal.");
 
             case StationKinds.Bind:
                 return new("Binding to the lifestone.", "So she comes back here if she dies.", "Bound to the lifestone.");
@@ -267,6 +303,12 @@ public static partial class AutopilotPlain
 
             case StationKinds.Quest when f.Hold is { } hold:
                 return QuestHoldWords(hold);
+
+            case StationKinds.Quest when f.Errand is { } errand:
+            {
+                var asked = ErrandWords(errand);
+                return new($"Doing what you asked: {asked}.", Ordered, $"Began what you asked: {asked}.");
+            }
 
             case StationKinds.Quest:
             {
@@ -378,7 +420,7 @@ public static partial class AutopilotPlain
     /// set fetched, the set put on, or the swap undone.
     /// </summary>
     /// <param name="e">The event, with its count read from the stop.</param>
-    public static string ArmourStory(ArmourStoreEvent e) => e.Kind switch
+    public static string ArmourStory(ArmourStoreEvent e) => OutfitStory(e) ?? e.Kind switch
     {
         ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {ServerTools.BuffBotWire.Name} rather than carry them.",
         ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
@@ -423,31 +465,9 @@ public static partial class AutopilotPlain
 
         if (order is { } o)
         {
-            var v = o.Verdict;
-            var line = v.Line?.Name;
-            switch (v.Cause)
+            if (VerdictReason(o.Verdict) is { } reason)
             {
-                case LogisticsCause.StockLow when line is not null:
-                    return string.Create(CultureInfo.InvariantCulture, $"Low on {Plural(line)} ({v.Held:N0} left).");
-                case LogisticsCause.StockStop when line is not null:
-                    return string.Create(CultureInfo.InvariantCulture, $"Almost out of {Plural(line)} ({v.Held:N0} left).");
-                case LogisticsCause.Burden:
-                    return string.Create(CultureInfo.InvariantCulture, $"Her pack is too heavy ({v.BurdenPercent}% load).");
-                case LogisticsCause.Slots:
-                case LogisticsCause.FullPack:
-                    return "Her pack is full of loot to sell.";
-                case LogisticsCause.Cadence:
-                    return "Her regular trip to sell loot.";
-                case LogisticsCause.Sale:
-                    return v.SalePayout > 0
-                        ? string.Create(CultureInfo.InvariantCulture, $"To sell loot (about {v.SalePayout:N0} pyreals) and buy supplies.")
-                        : "To sell loot and buy supplies.";
-                case LogisticsCause.Learn:
-                    return v.Learn?.Spell?.Name is { } spell ? $"To buy a new spell: {spell}." : "To buy a new spell.";
-                case LogisticsCause.Foci:
-                    return v.Focus?.Focus.Name is { } focus ? $"To buy {Article(focus)}." : "To buy a spell focus.";
-                case LogisticsCause.Hour:
-                    return string.Create(CultureInfo.InvariantCulture, $"An hour of hunting done ({v.Held} min); time to sell.");
+                return reason;
             }
 
             switch (o.Trigger)
@@ -465,6 +485,33 @@ public static partial class AutopilotPlain
             JourneyPlans.TripErrandRoom => "To make room before an errand.",
             JourneyPlans.TripTopUp => "To stock up for the session.",
             _ => "To sell loot and restock.",
+        };
+    }
+
+    /// <summary>
+    /// Why the counters' verdict calls a trip, as one short sentence, or null for a cause it does not name. A stock line judged against its own keep (the taper line while a hunt fills it) is topped up, not low: any use
+    /// calls the trip.
+    /// </summary>
+    /// <param name="v">The verdict.</param>
+    internal static string? VerdictReason(in LogisticsVerdict v)
+    {
+        var line = v.Line?.Name;
+        return v.Cause switch
+        {
+            LogisticsCause.StockLow when v.Line is { Keep: > 0 } full && v.Threshold >= full.Keep =>
+                string.Create(CultureInfo.InvariantCulture, $"Topping up her {Plural(full.Name)} ({v.Held:N0} of {full.Keep:N0})."),
+            LogisticsCause.StockLow when line is not null => string.Create(CultureInfo.InvariantCulture, $"Low on {Plural(line)} ({v.Held:N0} left)."),
+            LogisticsCause.StockStop when line is not null => string.Create(CultureInfo.InvariantCulture, $"Almost out of {Plural(line)} ({v.Held:N0} left)."),
+            LogisticsCause.Burden => string.Create(CultureInfo.InvariantCulture, $"Her pack is too heavy ({v.BurdenPercent}% load)."),
+            LogisticsCause.Slots or LogisticsCause.FullPack => "Her pack is full of loot to sell.",
+            LogisticsCause.Cadence => "Her regular trip to sell loot.",
+            LogisticsCause.Sale => v.SalePayout > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"To sell loot (about {v.SalePayout:N0} pyreals) and buy supplies.")
+                : "To sell loot and buy supplies.",
+            LogisticsCause.Learn => v.Learn?.Spell?.Name is { } spell ? $"To buy a new spell: {spell}." : "To buy a new spell.",
+            LogisticsCause.Foci => v.Focus?.Focus.Name is { } focus ? $"To buy {Article(focus)}." : "To buy a spell focus.",
+            LogisticsCause.Hour => string.Create(CultureInfo.InvariantCulture, $"An hour of hunting done ({v.Held} min); time to sell."),
+            _ => null,
         };
     }
 
@@ -574,6 +621,14 @@ public static partial class AutopilotPlain
     {
         ArgumentNullException.ThrowIfNull(verdict);
         return $"This run cannot finish everything it was asked to: {string.Join("; ", verdict.Unreachable.Select(FinishEnded))}.";
+    }
+
+    /// <summary>The run's start with a goal that waits for a level inside the run: said once, with the level from the verdict.</summary>
+    /// <param name="verdict">The finish rule's verdict.</param>
+    public static string FinishWaits(FinishVerdict verdict)
+    {
+        ArgumentNullException.ThrowIfNull(verdict);
+        return string.Create(CultureInfo.InvariantCulture, $"Later in this climb: {string.Join("; ", verdict.Waiting.Select(g => $"{g.Plain} waits for level {g.WaitsForLevel}"))}.");
     }
 
     /// <summary>Under the hold, a goal's step can start now: she leaves the hunt for it.</summary>
@@ -714,6 +769,19 @@ public static partial class AutopilotPlain
     /// <param name="skill">The skill's name.</param>
     public static string WieldsSomethingNeeding(string skill) => $"She wields something that needs {skill}.";
 
+    /// <summary>The stop in another town on the way out, made for a supply under the count she restocks at; the seller's other wares are topped up there.</summary>
+    /// <param name="town">The town.</param>
+    /// <param name="ware">The supply that called the stop.</param>
+    /// <param name="held">How many of it she holds.</param>
+    /// <param name="restockUnder">The count under which she restocks it.</param>
+    /// <param name="also">The seller's other wares topped up while she is there.</param>
+    public static string TownStockStop(string town, string ware, int held, int restockUnder, IReadOnlyList<string> also)
+    {
+        ArgumentNullException.ThrowIfNull(also);
+        var head = string.Create(CultureInfo.InvariantCulture, $"Stopping in {Place(town)} on the way out: down to {held} {Plural(ware)}, and she restocks under {restockUnder}.");
+        return also.Count == 0 ? head : head + $" Topping up {string.Join(" and ", also.Select(Plural))} while she is there.";
+    }
+
     /// <summary>A trip refused: no way there is known.</summary>
     /// <param name="place">The place's name.</param>
     public static string NoWayTo(string place) => $"No known way to {place}.";
@@ -771,9 +839,39 @@ public static partial class AutopilotPlain
     public static string SetAsideFor(string what, int minutes) =>
         string.Create(CultureInfo.InvariantCulture, $"Could not finish {what}. Trying again in {minutes} {(minutes == 1 ? "minute" : "minutes")}.");
 
+    /// <summary>An objective is set aside before any walk because a portal on its way lets through only those who have done its quest, and she has not: the portal first, then when she tries again, from the live clock.</summary>
+    /// <param name="what">The objective in a player's words.</param>
+    /// <param name="portal">The portal's name as the travel file gives it (<c>Facility Hub: Blackmire Temple</c>).</param>
+    /// <param name="minutes">The whole minutes until it is weighed again.</param>
+    public static string PortalNeedsQuest(string what, string portal, int minutes) =>
+        string.Create(CultureInfo.InvariantCulture, $"Skipped {what}: {PortalWords(portal)} needs a quest she has not done. Trying again in {minutes} {(minutes == 1 ? "minute" : "minutes")}.");
+
+    /// <summary>A portal's travel-file name in a sentence: <c>Facility Hub: Blackmire Temple</c> is "the Blackmire Temple portal in the Facility Hub"; a place's name is its portal ("the Tusker Barracks portal"); notes in brackets are cut.</summary>
+    /// <param name="name">The portal's name as the travel file gives it, or the place's.</param>
+    internal static string PortalWords(string name)
+    {
+        name = Place(name);
+        var colon = name.IndexOf(": ", StringComparison.Ordinal);
+        var (place, own) = colon < 0 ? (null, name) : (name[..colon], name[(colon + 2)..]);
+        var noun = own.Contains("Portal", StringComparison.OrdinalIgnoreCase) ? own : own + " portal";
+        var article = own.Contains("'s ", StringComparison.Ordinal) || own.StartsWith("the ", StringComparison.Ordinal) ? string.Empty : "the ";
+        return article + noun + (place is null ? string.Empty : " in the " + place);
+    }
+
     /// <summary>A trip out retreated for the first time in a while: she goes back out once more before giving that way up.</summary>
     /// <param name="what">The way in a player's words.</param>
     public static string TripOutAgain(string what) => $"Had to fall back from {what}. Trying it once more.";
+
+    /// <summary>She fell back on the way to a ground, and every other way passes the same spot: she keeps her way, the cheaper.</summary>
+    /// <param name="place">The ground's name.</param>
+    /// <param name="metres">Her way's length, from the travel file.</param>
+    /// <param name="otherMetres">The other way's length.</param>
+    public static string SameWayAfterFallBack(string place, double metres, double otherMetres) =>
+        string.Create(CultureInfo.InvariantCulture, $"Keeping the same way to {Place(place)}: the other way passes the spot she fell back from too, and it is {(otherMetres > metres ? "longer" : "no shorter")} ({otherMetres:0} m against {metres:0} m).");
+
+    /// <summary>She fell back on the way to a ground and takes another way next time.</summary>
+    /// <param name="place">The ground's name.</param>
+    public static string OtherWayAfterFallBack(string place) => $"Taking another way to {Place(place)} next time: she had to fall back on this one.";
 
     /// <summary>Her rest to recharge a bar no potion or spell of hers can fill (the vitals policy's rest).</summary>
     /// <param name="bar">The bar: "health", "stamina" or "mana".</param>
@@ -797,6 +895,51 @@ public static partial class AutopilotPlain
         return $"A {creature} stood in the only way {to}: fighting it, then walking on.";
     }
 
+    /// <summary>A sleeping group on her way is more than she can fight at once: she takes another way round it.</summary>
+    /// <param name="leader">The name of the creature the route would wake first.</param>
+    /// <param name="count">The creatures in the group.</param>
+    /// <param name="alike">True when every one of them bears the leader's name.</param>
+    public static string GoesRoundGroup(string leader, int count, bool alike) =>
+        count == 1 ? $"Too strong to fight ahead ({Article(leader)}): going around it." : $"Too many to fight at once ahead ({Pack(leader, count, alike)}): going around them.";
+
+    /// <summary>A sleeping group on her way is more than she can fight at once, and no way goes round it: she turns back.</summary>
+    /// <param name="leader">The name of the creature the route would wake first.</param>
+    /// <param name="count">The creatures in the group.</param>
+    /// <param name="alike">True when every one of them bears the leader's name.</param>
+    public static string NoWayRoundGroup(string leader, int count, bool alike) =>
+        count == 1 ? $"Too strong to fight ahead ({Article(leader)}), and no way around it: turning back." : $"Too many to fight at once ahead ({Pack(leader, count, alike)}), and no way around them: turning back.";
+
+    /// <summary>One of a group more than she can fight at once is chasing her: she does not stop to fight it as it comes, and goes round the rest, turns back, or runs on.</summary>
+    /// <param name="leader">The name of the creature the group is known by.</param>
+    /// <param name="count">The creatures in the group.</param>
+    /// <param name="alike">True when every one of them bears the leader's name.</param>
+    /// <param name="then">What she does instead.</param>
+    public static string ChasedByGroup(string leader, int count, bool alike, ChasedMove then)
+    {
+        var who = count == 1 ? $"Too strong to fight coming after her ({Article(leader)})" : $"Too many to fight at once coming after her ({Pack(leader, count, alike)})";
+        return then switch
+        {
+            ChasedMove.GoesRound => $"{who}: not stopping to fight, going around {(count == 1 ? "it" : "them")}.",
+            ChasedMove.TurnsBack => $"{who}, and no way around {(count == 1 ? "it" : "them")}: turning back.",
+            _ => $"{who}: not stopping to fight, running on.",
+        };
+    }
+
+    /// <summary>Creatures are after her near the portal her walk ends at: she runs on into it instead of stopping to fight, as none follows her through.</summary>
+    /// <param name="portal">The portal in a player's words (<see cref="PortalWords"/>).</param>
+    /// <param name="nearest">The name of the nearest creature after her.</param>
+    /// <param name="count">The creatures after her.</param>
+    /// <param name="alike">True when every one of them bears the nearest one's name.</param>
+    /// <param name="metres">The metres left to the portal.</param>
+    public static string RunsIntoPortal(string portal, string nearest, int count, bool alike, double metres)
+    {
+        var who = count == 1 ? Article(nearest) : alike ? string.Create(CultureInfo.InvariantCulture, $"{count} {Plural(nearest)}") : string.Create(CultureInfo.InvariantCulture, $"{count} creatures, the nearest {Article(nearest)},");
+        return string.Create(CultureInfo.InvariantCulture, $"Running into {portal}: {who} after her, {Math.Max(1, Math.Round(metres)):0} m to go.");
+    }
+
+    private static string Pack(string leader, int count, bool alike) =>
+        alike ? string.Create(CultureInfo.InvariantCulture, $"{count} {Plural(leader)}") : string.Create(CultureInfo.InvariantCulture, $"a pack of {count} led by {Article(leader)}");
+
     /// <summary>She goes on short of stamina, as nothing of hers restores it and she does not rest for it.</summary>
     /// <param name="stamina">Her stamina now.</param>
     /// <param name="max">Her maximum stamina.</param>
@@ -814,6 +957,18 @@ public static partial class AutopilotPlain
         ArgumentNullException.ThrowIfNull(lines);
         return $"Could not get {string.Join(", ", lines)} from the buff bot or her own casts: going on without {(lines.Count == 1 ? "it" : "them")}, and trying again at her next visit home.";
     }
+
+    /// <summary>A trip from the field for the spells a new ground wants, which no hold keeps waiting.</summary>
+    /// <param name="place">The ground the spells open.</param>
+    public static string GateSpellsNow(string place) => $"Heading to town for the spells {place} needs: she can pay for them now, so they do not wait for her regular trip.";
+
+    /// <summary>The trip made from home, before the way out, for the spells a new ground wants.</summary>
+    /// <param name="place">The ground the spells open.</param>
+    public static string GateSpellsBeforeLeaving(string place) => $"Shopping before heading out: she can pay for the spells {place} needs, so she buys them first.";
+
+    /// <summary>A trip home whose new spells opened the next ground: she goes there from town, not back to the old one.</summary>
+    /// <param name="place">The ground she moves to.</param>
+    public static string OpenedInTown(string place) => $"Her new spells open {place}: heading straight there from town instead of going back.";
 
     /// <summary>She ran out of a component that only buffs she may do without use: those buffs wait for her next trip home rather than a trip of their own.</summary>
     /// <param name="component">The component's name.</param>
@@ -1051,7 +1206,7 @@ public static partial class AutopilotPlain
 
     private static string HomeReason(in PlainFacts f) =>
         f.SuppliesLeave && f.Trip is not null ? TripReason(f.Trip)
-        : f.Retreating ? (f.ManaRetreat ? "Low on mana with enemies close." : "Too dangerous to stay.")
+        : f.Retreating ? "Too dangerous to stay."
         : f.UrgentRecall && f.NoLull ? NoLullRecall
         : f.UrgentRecall ? "Out of a supply with enemies close."
         : f.StopPending ? "The run is ending."

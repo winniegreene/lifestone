@@ -76,6 +76,43 @@ public sealed class OwnBoltAimTests
         Assert.Contains("flies toward the player", CastTracker.RefuseProjectile(At(10, 20), At(10, 24), new Vector3(0, -20, 0), null, null, null), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The r6 replay (2026-12-07 10:44:40.878 to 10:44:41.894 UTC, action #3250): her Flame Bolt III at a Male Tusker stuck to her, its report sent 9.9 s before (10:44:31.014), 1.4 m from her. ACE made her bolt 0x800082F4 at
+    /// &lt;49.977554, -98.317535&gt; with velocity &lt;5.7963524, -13.759228, 1.4442785&gt;, her at [49.8 -97.8], the report at [51.0 -98.4]; the kill came 83 ms later and the UseDone 0 at 41.894. Here the same geometry
+    /// shifted onto the rig's player at [10 20]. Before, it was refused "61 degrees off the aim" and the cast ended "without a projectile", which the fight booked as its second wasted cast and a drop.
+    /// </summary>
+    [Fact]
+    public void The_r6_bolt_made_beside_her_on_her_launch_line_is_hers_though_its_targets_report_is_stale()
+    {
+        var (dx, dy) = (10f - 49.8f, 20f - -97.8f);
+        var r = new WorldActionRig();
+        r.CombatModeIs(CombatModes.Magic);
+        r.Spells(WorldActionRig.Spell(FlameBolt, SpellType.Projectile, SpellFlags.Projectile));
+        r.Create(Target, 51.0f + dx, missile: false, y: -98.4f + dy);
+        r.Tick();
+        var cast = r.Api.Cast(FlameBolt, Target, ActionSource.Ui);
+        r.Tick();
+
+        r.Create(Own, 49.977554f + dx, velocity: new Vector3(5.7963524f, -13.759228f, 1.4442785f), y: -98.317535f + dy);
+        r.Tick();
+        r.UseDone();
+        r.Tick();
+
+        Assert.Equal(ActionOutcomeKind.Confirmed, cast.Outcome!.Value.Kind);
+        Assert.Contains("projectile 0x80000777 created", cast.Outcome.Value.Detail, StringComparison.Ordinal);
+        Assert.Contains("degrees of the line from the player through its origin, ACE's launch line (its heading reads 6", cast.Outcome.Value.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Near_her_target_a_bolt_on_neither_line_and_a_creatures_bolt_at_her_are_refused_M6_sprint()
+    {
+        // Her target 1 m east; a missile made 0.6 m north of her flying west: off the target and off her launch line.
+        Assert.Contains("90 off the line from the player through its origin", CastTracker.RefuseProjectile(At(10, 20), At(10, 20.6f), new Vector3(-15, 0, 0), At(11, 20), null, null), StringComparison.Ordinal);
+
+        // Her target 1.5 m north casts at her: its bolt made 0.5 m in front of it flies south, at her, 180 degrees off both lines.
+        Assert.Contains("180 off the line from the player through its origin", CastTracker.RefuseProjectile(At(10, 20), At(10, 21), new Vector3(0, -15, 0), At(10, 21.5f), null, null), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_cast_at_a_point_blank_target_is_confirmed_by_her_own_bolt_flying_back_through_it_M6_sprint()
     {

@@ -146,6 +146,18 @@ public static partial class SurvivalRule
     /// <param name="state">The state.</param>
     public static bool KeepsItsOwnBars(AutopilotState state) => state is AutopilotState.Fight or AutopilotState.Buff or AutopilotState.Upkeep;
 
+    /// <summary>
+    /// The one leave for want of mana, outside a fight and in it (docs/autopilot-rules.md, "Staying alive": no fight path leaves on a mana line; one layer decides go, wait or leave): where the activity may be left, attacked, no heal
+    /// payable, her mana under the ladder's leave line and her health under its leave line (or the guard paid nothing). Mana alone never leaves.
+    /// </summary>
+    /// <param name="input">The frame's reads.</param>
+    /// <param name="lines">The ladder's lines.</param>
+    /// <param name="healPayable">A heal can be paid now (outside a fight the guard's read, in it the fight's own spell or drain).</param>
+    private static bool LeavesWithNoHeal(in SurvivalInput input, LadderSurvival lines, bool healPayable) =>
+        input.MayLeave && input.Attacked && !healPayable && input.ManaPercent < lines.LeaveMana && (input.GuardNothingPaid || input.HealthPercent < lines.LeaveHealth);
+
+    private static SurvivalDecision NoHealLeave(string why) => new(SurvivalVerdict.Leave, SurvivalReason.NoMana, why);
+
     /// <summary>The decision for <paramref name="input"/> under <paramref name="lines"/>.</summary>
     /// <param name="input">The frame's reads.</param>
     /// <param name="lines">The ladder's lines.</param>
@@ -164,11 +176,10 @@ public static partial class SurvivalRule
             return new SurvivalDecision(SurvivalVerdict.Leave, SurvivalReason.LosingRace, string.Create(CultureInfo.InvariantCulture, $"{numbers}; the race is lost: {input.RaceWhy ?? "the guard's numbers"}"));
         }
 
-        var healthUnder = input.GuardNothingPaid || input.HealthPercent < lines.LeaveHealth;
-        if (input.MayLeave && input.Attacked && !input.HealPayable && input.ManaPercent < lines.LeaveMana && healthUnder)
+        if (LeavesWithNoHeal(in input, lines, input.HealPayable))
         {
             var count = input.Attackers?.Count ?? 0;
-            return new SurvivalDecision(SurvivalVerdict.Leave, SurvivalReason.NoMana, string.Create(CultureInfo.InvariantCulture, $"{numbers}; health under {(input.GuardNothingPaid ? "the guard's line" : lines.LeaveHealth + "%")}, mana under {lines.LeaveMana}%, no heal payable, {count} attacker(s) read"));
+            return NoHealLeave(string.Create(CultureInfo.InvariantCulture, $"{numbers}; health under {(input.GuardNothingPaid ? "the guard's line" : lines.LeaveHealth + "%")}, mana under {lines.LeaveMana}%, no heal payable, {count} attacker(s) read"));
         }
 
         if (input.HostileNear || !input.MayWait)

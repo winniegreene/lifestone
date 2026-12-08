@@ -1,17 +1,27 @@
 using DatReaderWriter.Enums;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Magic;
+using Lifestone.Data.World;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
-/// M6 6 E (<c>m6-fight-back-war-spell</c>): the one bolt pick of the run leg's fight-back and the quest steps' kills (<see cref="WarBoltPick.Choose"/>): the highest power whose chance on the War Magic skill reaches the floor, else the lowest; ties to the
-/// lower id; only the War Magic projectiles the book knows and the table holds; none is null.
+/// The one bolt pick of the walk's fight-backs and the quest steps' kills (<see cref="WarBoltPick.Choose"/>): the highest power whose chance on the War Magic skill reaches the chance, else the lowest; ties to the lower id; only the War
+/// Magic projectiles the book knows and the table holds; none is null. The chance is the fight's (<see cref="WarBoltPick.FightChance"/>), so the walk casts the level the ground fight casts.
 /// </summary>
 public sealed class WarBoltPickTests
 {
+    /// <summary>The chance the rule's rows are judged at: an input of these tests, not a game number (every caller passes <see cref="WarBoltPick.FightChance"/>).</summary>
+    private const double Floor = 0.5;
+
     private static SpellInfo Bolt(uint id, uint power, MagicSchool school = MagicSchool.WarMagic, SpellType meta = SpellType.Projectile) =>
         WorldActionRig.Spell(id, meta) with { Name = "Bolt " + id, School = school, Power = power };
 
@@ -24,7 +34,7 @@ public sealed class WarBoltPickTests
     {
         Assert.True(GearCasts.Chance(120, 100) >= 0.5); // the rule's inputs: level 3 passes on 120, level 4 does not
         Assert.True(GearCasts.Chance(120, 150) < 0.5);
-        var pick = WarBoltPick.Choose(Line, [101, 102, 103, 104], 120, WarBoltPick.DefaultMinChance, out var why);
+        var pick = WarBoltPick.Choose(Line, [101, 102, 103, 104], 120, Floor, out var why);
         Assert.Equal(103u, pick?.Id);
         Assert.StartsWith("power 100, chance ", why, StringComparison.Ordinal);
         Assert.EndsWith(" on War Magic 120", why, StringComparison.Ordinal);
@@ -34,7 +44,7 @@ public sealed class WarBoltPickTests
     public void Only_known_war_projectiles_in_the_table_count()
     {
         var table = Table(Bolt(101, 1), Bolt(103, 100), Bolt(201, 300, MagicSchool.LifeMagic), Bolt(202, 300, meta: SpellType.Enchantment));
-        var pick = WarBoltPick.Choose(table, [101, 201, 202, 999], 400, WarBoltPick.DefaultMinChance, out _); // 103 is not known, 999 is in no table
+        var pick = WarBoltPick.Choose(table, [101, 201, 202, 999], 400, Floor, out _); // 103 is not known, 999 is in no table
         Assert.Equal(101u, pick?.Id);
     }
 
@@ -60,7 +70,7 @@ public sealed class WarBoltPickTests
     public void A_zero_skill_reaches_no_chance_and_takes_the_lowest_power()
     {
         Assert.Equal(0.0, GearCasts.Chance(0, 1)); // ACE: a skill of 0 never passes the pre-check
-        var pick = WarBoltPick.Choose(Line, [104, 103, 102, 101], 0, WarBoltPick.DefaultMinChance, out var why);
+        var pick = WarBoltPick.Choose(Line, [104, 103, 102, 101], 0, Floor, out var why);
         Assert.Equal(101u, pick?.Id);
         Assert.Equal("the lowest power: no bolt reaches 0.50 on War Magic 0", why);
     }
@@ -68,9 +78,103 @@ public sealed class WarBoltPickTests
     [Fact]
     public void An_unread_skill_takes_the_lowest_power_and_says_so()
     {
-        var pick = WarBoltPick.Choose(Line, [104, 102], null, WarBoltPick.DefaultMinChance, out var why);
+        var pick = WarBoltPick.Choose(Line, [104, 102], null, Floor, out var why);
         Assert.Equal(102u, pick?.Id);
         Assert.Equal("the lowest power: the War Magic skill is not read", why);
+    }
+
+    /// <summary>
+    /// One bolt level for every fight. Run r6 (<c>cache/m6/sprint/run-fresh-m6r6/one-window.log</c>): at 2026-12-07T19:05:17.535Z the ground fight's ladder line read "live=6 skill=304 chance=0.9777 plan_chance=0.95", and from 19:06:27Z to
+    /// 19:08:04Z the walk's fight-back, at its own floor of 0.5, cast Ilservian's Flame: 26 tries, 14 fizzles. Each row: her War Magic, the chance the job states (null: none, the den's), and the level of the Flame Bolt line both fights
+    /// cast. The walk's pick (<see cref="Skirmish.BoltFor"/>) is the ground fight's (<see cref="FightScenario.ChooseLevel(uint, Spellbook?, double, out string, int)"/> at the chance it casts at).
+    /// </summary>
+    [Fact]
+    public void The_walks_fight_back_casts_the_level_the_ground_fight_casts()
+    {
+        var line = ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells;
+        var (vi, vii) = (line[5], line[6]); // Flame Bolt VI and Ilservian's Flame (Flame Bolt VII)
+        var table = Table(Bolt(vi.Id, vi.Power) with { Name = vi.Name }, Bolt(vii.Id, vii.Power) with { Name = vii.Name });
+        var ladder = LadderLoader.WarMage.PlanCastChance;
+        Assert.InRange(GearCasts.Chance(304, vii.Power), Floor, ladder); // the r6 case: Ilservian's Flame passes 0.5 on 304 and not the fight's chance
+        foreach (var (war, stated, level) in new (uint War, double? Stated, int Level)[] { (304, ladder, 5), (304, null, 5), (400, ladder, 6) })
+        {
+            var rig = new WorldActionRig();
+            var state = rig.H.State;
+            var q = state.Self.Qualities;
+            q.IsKnown = true;
+            q.Attributes[MageTemplate.Focus] = new AttributeDesc(MageTemplate.Focus, 0, 100, 0);
+            q.Attributes[MageTemplate.Self] = new AttributeDesc(MageTemplate.Self, 0, 100, 0);
+            q.Skills[MageTemplate.WarMagic] = new SkillDesc(MageTemplate.WarMagic, (ushort)(war - 60), 1, 3u, 0, 10u, 0, 0); // specialised: 400 at 340 ranks, as ArmoryLadderTests' climber
+            Assert.True(GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var skill, out _));
+            Assert.Equal(war, skill);
+            state.Self.Spellbook.IsKnown = true;
+            state.Self.Spellbook.Learn(vi.Id);
+            state.Self.Spellbook.Learn(vii.Id);
+            if (stated is { } chance)
+            {
+                Wardrobe.For(state).StateKeepCastChance(chance, "the test's level up job");
+            }
+
+            var fight = FightScenario.ChooseLevel(war, state.Self.Spellbook, stated ?? BuffOptions.DefaultCastChance, out _);
+            Assert.Equal(level, fight);
+            var context = new JourneyContext { Character = MageTemplate.ClimberName, Account = "test", Log = NullLogSink.Instance, Travel = new PlaceTravel(), Spells = table };
+            var walk = new Skirmish(new PickHost(new FightManaTests.View(rig), context)).BoltFor(0, out var why, out _);
+            Assert.True(line[fight].Id == walk?.Id, $"War Magic {war}, stated {stated}: the walk picked {walk?.Name} ({why}), the fight {line[fight].Name}");
+        }
+    }
+
+    /// <summary>A skirmish's host that lends only the session and the context: what the bolt pick reads.</summary>
+    private sealed class PickHost(IGameSessionView session, JourneyContext context) : ISkirmishHost
+    {
+        public IGameSessionView Session => session;
+
+        public JourneyContext Context => context;
+
+        public AttackWatch? Watch => null;
+
+        public LegKindRead Kinds => throw new NotSupportedException();
+
+        public bool OnTheRun => false;
+
+        public bool RetreatIsDue => false;
+
+        public void Log(string text)
+        {
+        }
+
+        public IEnumerable<ActionHandle?> Until(Func<bool> done, double max) => throw new NotSupportedException();
+
+        public IEnumerable<ActionHandle?> Cast(uint spell, uint target, TravelLeg.CastResult result) => throw new NotSupportedException();
+
+        public uint RefusalSince(int mark) => throw new NotSupportedException();
+
+        public IEnumerable<ActionHandle?> MagicNow() => throw new NotSupportedException();
+
+        public IEnumerable<ActionHandle?> PeaceNow() => throw new NotSupportedException();
+
+        public void Fail(string name, string detail) => throw new NotSupportedException();
+
+        public CellFrame? WhereSheStands() => throw new NotSupportedException();
+
+        public bool NextAttacker(out uint guid, out string name, out double metres) => throw new NotSupportedException();
+
+        public void Leave(uint guid, string name, bool forRange, string why, double reach) => throw new NotSupportedException();
+
+        public string NewTarget(uint guid, string name) => throw new NotSupportedException();
+
+        public string LastAttackWord() => throw new NotSupportedException();
+
+        public string EndWhy(bool onTheRun) => throw new NotSupportedException();
+
+        public string? RunPastAgain() => throw new NotSupportedException();
+
+        public void RetreatDue(string why, string detail) => throw new NotSupportedException();
+
+        public string? HealthUnderLine(out string health) => throw new NotSupportedException();
+
+        public void Counted(SkirmishTally what, double netted = 0) => throw new NotSupportedException();
+
+        public string? GivesUp() => throw new NotSupportedException();
     }
 
     // ------------------------------------------------------------------------------------------------ M6 6 R1F: the castable pick (the pack's components, ACE's refusals)
@@ -101,7 +205,7 @@ public sealed class WarBoltPickTests
     public void A_bolt_the_pack_is_short_of_is_skipped_and_named_and_the_rule_picks_among_the_rest_R1F()
     {
         var pack = PackFor(Scarabs[81], Scarabs[82]); // Lead and Copper Scarabs, no Silver
-        var pick = WarBoltPick.ChooseCastable(Scarabs, [81, 82, 83], 400, WarBoltPick.DefaultMinChance, pack, null, new HashSet<uint>(), out var why, out var lack);
+        var pick = WarBoltPick.ChooseCastable(Scarabs, [81, 82, 83], 400, Floor, pack, null, new HashSet<uint>(), out var why, out var lack);
         Assert.Equal(82u, pick?.Id); // 83 would be the pick on 400: its Silver Scarab is not held
         Assert.Equal(BoltLack.None, lack);
         Assert.Contains("skipped: Bolt 83 needs Silver Scarab 688, which the pack does not hold", why, StringComparison.Ordinal);

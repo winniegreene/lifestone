@@ -38,6 +38,9 @@ internal enum FightMoveKind
     /// <summary>Drain Stamina Other at a creature.</summary>
     DrainStamina,
 
+    /// <summary>Revitalize Self: the stamina of the press after it (the vitals policy's <see cref="VitalsMove.Revitalize"/>).</summary>
+    Revitalize,
+
     /// <summary>She can cast nothing that kills or gives mana: no bolt and no press her mana lets her try.</summary>
     OutOfMana,
 }
@@ -64,7 +67,11 @@ internal enum FightMode
 /// <param name="Seconds">One cast's seconds on the server, plus the client's loop overhead when given.</param>
 /// <param name="CastChance">Her chance the cast does not fizzle.</param>
 /// <param name="Row">ACE's transfer row for a transfer (default for a boost).</param>
-internal sealed record FightSpell(uint Id, string Name, int Level, uint BaseMana, uint Power, double Seconds, double CastChance, TransferRow Row);
+internal sealed record FightSpell(uint Id, string Name, int Level, uint BaseMana, uint Power, double Seconds, double CastChance, TransferRow Row)
+{
+    /// <summary>The part of <see cref="Seconds"/> after the spell takes effect, before the server frees her (FinishCast's wait), seconds.</summary>
+    public double Recoil { get; init; }
+}
 
 /// <summary>A kind of creature on her, as the rules read it (the figures ACE gave for her and it).</summary>
 /// <param name="Name">Its name.</param>
@@ -155,7 +162,7 @@ internal sealed class FightView
     /// <summary>The Drain Stamina Other level the fight casts, or null.</summary>
     public FightSpell? StaminaDrain { get; init; }
 
-    /// <summary>M6 stamina dance: the Revitalize Self levels the live refill may cast, lowest first, with their boost rows (the policy prices the stamina a press takes by them; not cast here).</summary>
+    /// <summary>The Revitalize Self levels the live refill may cast, lowest first, with their boost rows: the policy prices the stamina a press takes by them and casts them (<see cref="VitalsMove.Revitalize"/>).</summary>
     public IReadOnlyList<(FightSpell Spell, BoostRow Row)> Revitalizes { get; init; } = [];
 
     /// <summary>The creatures on her (the dead stay in the list).</summary>
@@ -288,6 +295,8 @@ internal static class InFightRules
                 return new FightMove(FightMoveKind.DrainHealth, drains[choice.Index], fullestHealth, "vitals policy: " + choice.Why);
             case VitalsMove.DrainStamina when v.StaminaDrain is { } drain && fullestStamina >= 0 && CanTry(v, drain):
                 return new FightMove(FightMoveKind.DrainStamina, drain, fullestStamina, "vitals policy: " + choice.Why);
+            case VitalsMove.Revitalize when choice.Index >= 0 && choice.Index < v.Revitalizes.Count:
+                return new FightMove(FightMoveKind.Revitalize, v.Revitalizes[choice.Index].Spell, -1, "vitals policy: " + choice.Why);
         }
 
         if (CanTry(v, bolt))
@@ -308,6 +317,20 @@ internal static class InFightRules
         return press is null
             ? new FightMove(FightMoveKind.OutOfMana, null, -1, "out of mana: no bolt and no press her mana lets her try")
             : new FightMove(FightMoveKind.Press, press, -1, "the bolt cannot be tried: the press first");
+    }
+
+    /// <summary>The vitals policy's own log line for the decision <see cref="Decide"/> makes now (the live fight's <c>vitals policy:</c> line), for a trace.</summary>
+    /// <param name="v">The view, its target chosen.</param>
+    public static string PolicyLine(FightView v)
+    {
+        ArgumentNullException.ThrowIfNull(v);
+        if (v.Target < 0 || v.Target >= v.Foes.Count)
+        {
+            return "vitals policy: no target";
+        }
+
+        var facts = Facts(v, out _, out _, out _, out _);
+        return VitalsPolicy.Decide(facts, LadderLoader.WarMage.VitalsPolicy).Describe(facts);
     }
 
     /// <summary>
@@ -404,7 +427,9 @@ internal static class InFightRules
 
     /// <summary>
     /// The vitals policy's facts as the fight fills them (FightScenario.VitalsPolicy.cs TryPolicyFacts): her bars and regeneration, the fight's tally, the bolt on the target's kind, the fullest sources, the presses she may try,
-    /// the health drains whose base her mana holds, the stamina drain. Two differences, named in docs/fight-sim.md: the seconds a kill are left unmeasured (the policy's seed: a fresh pull), and every cast's seconds are the server's.
+    /// the health drains whose base her mana holds, the stamina drain. Each level's seconds are the ladder's tables (<see cref="LadderVitalsPolicy.SelfSeconds"/>, <see cref="LadderVitalsPolicy.OtherSeconds"/>: the live logs'
+    /// send-to-proof means), and the bolt's the cast cycle meter's seed (<see cref="CastCycleMeter.BoltSeedAt"/>), as TryPolicyFacts reads them before a cast is measured; not the server's cast the fight plays. One difference, named in docs/fight-sim.md: the seconds a kill, the attacks and the damage a second are
+    /// this pull's own (the policy's seed until its seed kills), where the live fight's are its whole hunt's.
     /// </summary>
     /// <param name="v">The view.</param>
     /// <param name="presses">The presses offered, in the order of <see cref="FillLevel.Index"/>.</param>
@@ -422,6 +447,7 @@ internal static class InFightRules
         var staminaLand = fullestStamina >= 0 ? v.Foes[fullestStamina].Kind.DrainLand : 1;
         var healthResist = fullestHealth >= 0 ? v.Foes[fullestHealth].Kind.DrainResist : 1; // M6 undrainable fills: the source's share of the take (TryPolicyFacts: DrainResistOf, DrainResist.StaminaOf)
         var staminaResist = fullestStamina >= 0 ? v.Foes[fullestStamina].Kind.StaminaDrainResist : 1;
+        var rules = LadderLoader.WarMage.VitalsPolicy;
         presses = [];
         var pressLevels = new List<FillLevel>();
         foreach (var p in v.Presses)
@@ -431,7 +457,7 @@ internal static class InFightRules
                 continue;
             }
 
-            pressLevels.Add(new FillLevel(presses.Count, p.Level, p.BaseMana, p.Power, p.Seconds, p.Row, p.CastChance));
+            pressLevels.Add(new FillLevel(presses.Count, p.Level, p.BaseMana, p.Power, rules.SelfSeconds(p.Level), p.Row, p.CastChance));
             presses.Add(p);
         }
 
@@ -444,11 +470,11 @@ internal static class InFightRules
                 continue;
             }
 
-            drainLevels.Add(new FillLevel(drains.Count, d.Level, d.BaseMana, d.Power, d.Seconds, d.Row, d.CastChance, healthLand, healthResist));
+            drainLevels.Add(new FillLevel(drains.Count, d.Level, d.BaseMana, d.Power, rules.OtherSeconds(d.Level), d.Row, d.CastChance, healthLand, healthResist));
             drains.Add(d);
         }
 
-        FillLevel[] staminaLevels = v.StaminaDrain is { } s ? [new FillLevel(0, s.Level, s.BaseMana, s.Power, s.Seconds, s.Row, s.CastChance, staminaLand, staminaResist)] : [];
+        FillLevel[] staminaLevels = v.StaminaDrain is { } s ? [new FillLevel(0, s.Level, s.BaseMana, s.Power, rules.OtherSeconds(s.Level), s.Row, s.CastChance, staminaLand, staminaResist)] : [];
         var elapsed = v.Clock;
         var read = v.Hits.Read(v.Clock);
         return new VitalsPolicyFacts
@@ -471,7 +497,7 @@ internal static class InFightRules
             BoltLevel = kind.Bolt.Level,
             BoltBaseMana = kind.Bolt.BaseMana,
             BoltPower = kind.Bolt.Power,
-            BoltSeconds = kind.Bolt.Seconds,
+            BoltSeconds = CastCycleMeter.BoltSeedAt(rules, kind.Bolt.Level), // offline no cast is measured: the meter's seed
             BoltMeanDamage = kind.BoltMeanLanded,
             BoltSpread = kind.BoltSpread,
             BoltLandChance = kind.BoltLand,
@@ -485,7 +511,9 @@ internal static class InFightRules
             Presses = pressLevels.ToArray(),
             StaminaDrains = staminaLevels,
             HealthDrains = drainLevels.ToArray(),
-            Revitalizes = v.Revitalizes.Select((r, i) => new BoostLevel(i, r.Spell.Level, r.Spell.BaseMana, r.Spell.Power, r.Spell.Seconds, r.Row, r.Spell.CastChance)).ToArray(), // M6 stamina dance: TryPolicyFacts' refill levels
+            Revitalizes = v.Revitalizes.Select((r, i) => new BoostLevel(i, r.Spell.Level, r.Spell.BaseMana, r.Spell.Power, rules.SelfSeconds(r.Spell.Level), r.Row, r.Spell.CastChance)).ToArray(), // TryPolicyFacts' refill levels
+            StaminaFullPercent = FightOptions.DefaultStaminaFullPercent, // the live refill's share (--fight-stamina-full)
+            TryChance = v.TryChance,
         };
     }
 }
@@ -519,7 +547,12 @@ internal enum FightEnd
 /// <param name="StaminaDrains">Her Drain Stamina Other casts.</param>
 /// <param name="EmergencyHeals">Of <paramref name="Heals"/>, the emergency's.</param>
 /// <param name="Kills">The creatures dead at its end.</param>
-internal readonly record struct FightResult(FightEnd End, double Seconds, double LowestHealth, double EndHealth, double ManaSpent, double ManaNet, int Heals, int Bolts, int Presses, int StaminaDrains, int EmergencyHeals, int Kills = 0);
+/// <param name="HealthDrains">Of <paramref name="Heals"/>, the Drain Health Other casts.</param>
+/// <param name="Openers">Her opener casts (the fight's decider's debuffs).</param>
+/// <param name="Shapes">Of <paramref name="Bolts"/>, the war pick's shapes thrown in place of the bolt.</param>
+/// <param name="Revitalizes">Her Revitalize Self casts.</param>
+internal readonly record struct FightResult(FightEnd End, double Seconds, double LowestHealth, double EndHealth, double ManaSpent, double ManaNet, int Heals, int Bolts, int Presses, int StaminaDrains, int EmergencyHeals, int Kills = 0,
+    int HealthDrains = 0, int Openers = 0, int Shapes = 0, int Revitalizes = 0);
 
 /// <summary>Many fights of one pack, summed up.</summary>
 /// <param name="Fights">How many.</param>
@@ -542,6 +575,18 @@ internal readonly record struct FightResult(FightEnd End, double Seconds, double
 internal sealed record PackVerdict(int Fights, double Dies, double OutOfMana, double Stalled, double LowestMean, double LowestP10, double HealsMean, double ManaSpentMean, double ClearSeconds, double EndHealthWon, double ManaNetWon,
     double BoltsMean, double PressesMean, double StaminaDrainsMean, double EmergencyShare, double OutOfManaSeconds = double.NaN, double OutOfManaKills = double.NaN)
 {
+    /// <summary>Drain Health Other casts a fight (in <see cref="HealsMean"/>).</summary>
+    public double HealthDrainsMean { get; init; }
+
+    /// <summary>Opener casts a fight.</summary>
+    public double OpenersMean { get; init; }
+
+    /// <summary>War shapes thrown a fight (in <see cref="BoltsMean"/>).</summary>
+    public double ShapesMean { get; init; }
+
+    /// <summary>Revitalize Self casts a fight.</summary>
+    public double RevitalizesMean { get; init; }
+
     /// <summary>The share of fights that did not end in a win: dead, out of mana or stalled.</summary>
     public double NotWon => Dies + OutOfMana + Stalled;
 
@@ -577,7 +622,13 @@ internal sealed record PackVerdict(int Fights, double Dies, double OutOfMana, do
             results.Average(r => (double)r.StaminaDrains),
             heals > 0 ? results.Sum(r => (double)r.EmergencyHeals) / heals : 0,
             dry.Count == 0 ? double.NaN : dry.Average(r => r.Seconds),
-            dry.Count == 0 ? double.NaN : dry.Average(r => (double)r.Kills));
+            dry.Count == 0 ? double.NaN : dry.Average(r => (double)r.Kills))
+        {
+            HealthDrainsMean = results.Average(r => (double)r.HealthDrains),
+            OpenersMean = results.Average(r => (double)r.Openers),
+            ShapesMean = results.Average(r => (double)r.Shapes),
+            RevitalizesMean = results.Average(r => (double)r.Revitalizes),
+        };
     }
 
     /// <summary>The value at <paramref name="share"/> of <paramref name="sorted"/> (ascending): the element at that share's rank, rounded down.</summary>

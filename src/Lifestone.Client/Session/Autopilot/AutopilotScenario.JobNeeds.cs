@@ -3,7 +3,9 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -42,14 +44,65 @@ public sealed partial class AutopilotScenario
     /// </summary>
     public const int LadderErrandWalkTries = 3;
 
-    private readonly Dictionary<string, int> _errandWalkFails = new(StringComparer.Ordinal);
+    /// <summary>
+    /// Each errand's failed walks, by its key, with the last one's stop (docs/session.md section 213.4). The move-on's hand-over and a re-seat carry them (<see cref="ErrandWalkCarry"/>); they count from nothing when the errand's
+    /// set-aside is handed back (<see cref="AsideWatch"/>) or the errand is done (<see cref="QuestEnded"/>).
+    /// </summary>
+    private readonly Dictionary<string, ErrandWalkCarry> _errandWalkFails = new(StringComparer.Ordinal);
+    private IReadOnlyList<ErrandWalkCarry>? _seatWalks; // a re-seat's walk counts, taken at the first tick with its set-asides (AsideSeated)
 
-    /// <summary>M6 14: true when a quest station's <c>fail=</c> names a walk step (a go: <c>go:...</c>, the travel, the hop, the retreat).</summary>
+    /// <summary>M6 14: true when a quest station's <c>fail=</c> names a walk step (a go: <c>go:...</c>, the travel, the hop, the retreat), except a portal whose quest she lacks (<see cref="QuestGated"/>).</summary>
     /// <param name="fail">The station's <c>fail=</c> token, or null.</param>
-    internal static bool ErrandWalkFailed(string? fail) => fail is not null && fail.StartsWith("go:", StringComparison.Ordinal);
+    internal static bool ErrandWalkFailed(string? fail) => fail is not null && fail.StartsWith("go:", StringComparison.Ordinal) && !QuestGated(fail);
 
-    /// <summary>Counts a failed walk of <paramref name="key"/>'s errand; true while the count is within <see cref="LadderErrandWalkTries"/>.</summary>
-    private bool ErrandWalkTry(string key) => (_errandWalkFails[key] = _errandWalkFails.GetValueOrDefault(key) + 1) <= LadderErrandWalkTries;
+    /// <summary>
+    /// True when a quest station's <c>fail=</c> names a portal that asks a quest she does not hold: <c>go:quest-gate:&lt;edge&gt;</c> from the trip's check before any walk, <c>go:hop:quest-gate:&lt;edge&gt;</c> from the server's refusal
+    /// (WeenieError 0x0474). No walk try changes it, so the errand is set aside at once.
+    /// </summary>
+    /// <param name="fail">The station's <c>fail=</c> token, or null.</param>
+    internal static bool QuestGated(string? fail) => fail is not null && fail.Contains(":" + TownNetworkTrip.QuestGatePrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// For an errand that ended on a portal whose quest she lacks (<see cref="QuestGated"/>): one line, and the story's sentence naming the portal (<see cref="AutopilotPlain.PortalNeedsQuest"/>); null for any other failure.
+    /// </summary>
+    /// <param name="key">The errand's key.</param>
+    /// <param name="stop">The errand's stop name.</param>
+    /// <param name="fail">The station's <c>fail=</c> token, or null.</param>
+    private Func<string, int, string>? QuestGatePlain(string key, string stop, string? fail)
+    {
+        if (fail is null || !QuestGated(fail))
+        {
+            return null;
+        }
+
+        var edgeKey = fail[(fail.IndexOf(TownNetworkTrip.QuestGatePrefix, StringComparison.Ordinal) + TownNetworkTrip.QuestGatePrefix.Length)..];
+        var edge = _context.Routes.Edges.FirstOrDefault(e => e.Key == edgeKey);
+        _log.Warn(LogCategory, $"autopilot quest: key={key}: {stop}: the portal {edge?.Name ?? edgeKey} asks the quest {edge?.QuestRestriction ?? "the travel file does not name"}, which she does not hold: no walk try changes that, so the errand is set aside at once");
+        return edge is null ? null : (what, minutes) => AutopilotPlain.PortalNeedsQuest(what, edge.Name, minutes);
+    }
+
+    /// <summary>Counts a failed walk of <paramref name="key"/>'s errand, ended by <paramref name="stop"/>; true while the count is within <see cref="LadderErrandWalkTries"/>.</summary>
+    private bool ErrandWalkTry(string key, string stop)
+    {
+        var fails = (_errandWalkFails.TryGetValue(key, out var was) ? was.Fails : 0) + 1;
+        _errandWalkFails[key] = new ErrandWalkCarry(key, fails, stop);
+        return fails <= LadderErrandWalkTries;
+    }
+
+    /// <summary>The walk counts a hand-over or a re-seat carries, or null when none failed.</summary>
+    private IReadOnlyList<ErrandWalkCarry>? ErrandWalksNow => _errandWalkFails.Count == 0 ? null : [.. _errandWalkFails.Values.OrderBy(c => c.Key, StringComparer.Ordinal)];
+
+    /// <summary>The walk counts a restart or a re-seat brought (<paramref name="carried"/>), one line each: the count goes on from them.</summary>
+    /// <param name="carried">The carried counts, or null.</param>
+    /// <param name="by">How they came (the hand-over, the re-seat), for the line.</param>
+    private void ErrandWalksCarried(IReadOnlyList<ErrandWalkCarry>? carried, string by)
+    {
+        foreach (var c in carried ?? [])
+        {
+            _errandWalkFails[c.Key] = c;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={c.Key}: {c.Fails} of {LadderErrandWalkTries} walk tries failed earlier in this process run, {by}, the last by {c.Stop}: the count goes on"));
+        }
+    }
 
     private int _errandHuntHeld;
     private readonly List<uint> _huntScratch = [];
@@ -206,6 +259,15 @@ public sealed partial class AutopilotScenario
             ? string.Create(CultureInfo.InvariantCulture, $" (with +{gain} from {best.Name}, cast before the roll)")
             : string.Empty;
 
+    /// <summary>
+    /// The gear keep's planned jobs (<see cref="GearKeepMemory.Jobs"/>): the skill of each roll the ladder errands of her band make (the Atlan wand's Alchemy, its recipe step's <see cref="QuestStep.RecipeSkill"/>), with the
+    /// errand's key; none while the level up job or its ladder errands are off.
+    /// </summary>
+    private IReadOnlyList<GearKeepJob> GearKeepJobs() =>
+        _session is { } session && _options.Job == AutopilotJob.LevelUp && _options.LadderQuests
+            ? [.. LadderJobs(session.State.Self.Qualities.Level).SelectMany(q => q.Steps.Where(s => s.RecipeSkill is not null).Select(s => new GearKeepJob(s.RecipeSkill!.Value, q.Key))).DistinctBy(j => j.Skill)]
+            : [];
+
     /// <summary>True when a job she will take needs <paramref name="skill"/> trained (the credit order's need, D136).</summary>
     private bool JobNeedsSkill(uint skill) => _jobSkills.Contains(skill);
 
@@ -245,7 +307,7 @@ public sealed partial class AutopilotScenario
         }
 
         var state = session.State;
-        if (!state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || ScrivenerLearnPlan.RungOf(ladder, _ground.Key, state.Self.Qualities.Level) is not { } rung)
+        if (!state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || ScrivenerLearnPlan.RungOf(ladder, _ground.Key, state) is not { } rung)
         {
             return false;
         }

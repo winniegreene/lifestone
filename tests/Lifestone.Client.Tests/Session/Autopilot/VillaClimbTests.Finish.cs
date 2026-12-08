@@ -312,8 +312,8 @@ public sealed partial class VillaClimbTests
         var held = AutopilotHudModel.Format(AutopilotHudFeed.Gather(host, w.Trip.View));
         Assert.Contains($"Reached level 17. Staying out to finish: the villa (0 of {VillaFacts.PriceWrits} writs).", held.Next, StringComparison.Ordinal);
         Assert.DoesNotContain("Stops at level", held.Next, StringComparison.Ordinal);
-        Assert.StartsWith("Reached level 17.", held.Goal, StringComparison.Ordinal);
-        foreach (var text in new[] { held.Next, held.Goal })
+        Assert.Contains("Reached her goal: level 17.", held.Progress, StringComparison.Ordinal);
+        foreach (var text in new[] { held.Next, held.Progress })
         {
             Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");
         }

@@ -85,8 +85,8 @@ public sealed class SurvivalRuleFightTests
         var decided = SurvivalRule.Decide(in input, Lines);
         Assert.Equal((SurvivalVerdict.Leave, SurvivalReason.NoMana, SurvivalRule.DieLeaves), (decided.Verdict, decided.Reason, decided.Why));
 
-        var overHealth = input with { HealthPercent = 55 }; // under the fight's emergency line 60, over the ladder's leave line 50: not the leave of the dying; her mana is its own question, and at 10% with nothing to take it is the mana's leave
-        Assert.Equal((SurvivalVerdict.Leave, SurvivalRule.ManaLeaves), (SurvivalRule.Decide(in overHealth, Lines).Verdict, SurvivalRule.Decide(in overHealth, Lines).Why));
+        var overHealth = input with { HealthPercent = 55 }; // under the fight's emergency line 60, over the ladder's leave line 50: not the leave of the dying; at 10% mana with nothing to take, mana alone never leaves (no mana reserve)
+        Assert.Equal((SurvivalVerdict.Go, SurvivalRule.ManaGoesOn), (SurvivalRule.Decide(in overHealth, Lines).Verdict, SurvivalRule.Decide(in overHealth, Lines).Why));
         var overBoth = overHealth with { ManaPercent = 30 }; // over the ladder's leave line for mana and its wait line: no leave of either kind
         Assert.Equal((SurvivalVerdict.Go, SurvivalRule.DieGoesOn), (SurvivalRule.Decide(in overBoth, Lines).Verdict, SurvivalRule.Decide(in overBoth, Lines).Why));
         var noLeave = input with { MayLeave = false }; // no way out is armed
@@ -123,12 +123,16 @@ public sealed class SurvivalRuleFightTests
         Assert.Equal((verdict, why, target), (decided.Verdict, decided.Why, decided.DrainTarget));
     }
 
+    /// <summary>
+    /// No mana reserve (docs/autopilot-rules.md, "Staying alive": no fight path leaves a fight on a mana line): short of the mana that finishes them, nothing to take and her mana under the ladder's leave line, she goes on with what she
+    /// has while her health is over its leave line, a way out armed or not; the one leave for want of mana is the dying one's (no heal payable, health under the ladder's leave line too).
+    /// </summary>
     [Fact]
-    public void Short_of_mana_with_nothing_to_take_she_leaves_under_the_ladders_leave_line_for_mana()
+    public void Short_of_mana_with_nothing_to_take_she_goes_on_with_what_she_has_while_her_health_holds()
     {
         var input = Fighting(Means() with { Mana = 20 }) with { ManaPercent = 14 };
         var decided = SurvivalRule.Decide(in input, Lines);
-        Assert.Equal((SurvivalVerdict.Leave, SurvivalReason.NoMana, SurvivalRule.ManaLeaves), (decided.Verdict, decided.Reason, decided.Why));
+        Assert.Equal((SurvivalVerdict.Go, SurvivalReason.None, SurvivalRule.ManaGoesOn), (decided.Verdict, decided.Reason, decided.Why));
 
         var noLeave = input with { MayLeave = false };
         Assert.Equal((SurvivalVerdict.Go, SurvivalRule.ManaGoesOn), (SurvivalRule.Decide(in noLeave, Lines).Verdict, SurvivalRule.Decide(in noLeave, Lines).Why));

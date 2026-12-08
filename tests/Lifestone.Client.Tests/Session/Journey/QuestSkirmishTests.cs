@@ -1,6 +1,7 @@
 using System.Numerics;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
@@ -72,28 +73,39 @@ public sealed class QuestSkirmishTests
     }
 
     /// <summary>
-    /// The 90 s wait. State: a Jungle Reaver bites her walk, her mana and stamina at 0 (nothing to cast, nothing to dance with), no regeneration. Before: the old loop waits up to 90 s for the mana, then the walk fails
-    /// <c>go:walk-fight:kill:no-mana</c>. After: the same failure, at once.
+    /// The 90 s wait and the mana line. State: a Jungle Reaver bites her walk, her mana and stamina at 0 (nothing to cast, nothing to dance with), no regeneration. The old loop (off by default, unchanged) waits up to 90 s for the
+    /// mana, then the walk fails <c>go:walk-fight:kill:no-mana</c>. Before, the skirmish failed by the same name at once. After: no fight path leaves on a mana line (docs/autopilot-rules.md, "Staying alive"): with the Reaver on
+    /// her there is no rest, so the skirmish leaves it at once and the same walk goes on.
     /// </summary>
     [Fact]
-    public void With_no_mana_and_no_dance_the_walk_fails_by_the_same_name_at_once_not_after_the_90_s_wait()
+    public void With_no_mana_and_no_dance_an_attacker_is_left_at_once_and_the_walk_goes_on()
     {
-        double FailedAfter(bool ownLoop)
+        QuestRig Attacked(bool ownLoop, out ScenarioStatus status, out double seconds)
         {
             var rig = Rig(ownLoop);
             rig.Caster.ManaRegenPerSecond = 0;
             rig.Caster.SetVitals(0, 0);
             FirstWalkAttacked(rig, () => rig.Attacker(Reaver, ReaverName, 3f));
             var start = rig.Now;
-            var (_, status) = rig.Run(GoRun(rig), maxSeconds: 900);
-            Assert.Equal(ScenarioStatus.Failed, status);
-            Assert.Contains(" fail=go:walk-fight:kill:no-mana", Assert.Single(rig.Lines("quest: key=test-go")), StringComparison.Ordinal);
+            (_, status) = rig.Run(GoRun(rig), maxSeconds: 900);
+            seconds = rig.Now - start;
             Assert.Equal(0, CastsAt(rig, Reaver));
-            return rig.Now - start;
+            return rig;
         }
 
-        Assert.True(FailedAfter(ownLoop: true) >= QuestStepLeg.RestSeconds); // before: the wait
-        Assert.True(FailedAfter(ownLoop: false) < 10); // after: at once
+        var old = Attacked(ownLoop: true, out var oldStatus, out var oldSeconds);
+        Assert.Equal(ScenarioStatus.Failed, oldStatus);
+        Assert.Contains(" fail=go:walk-fight:kill:no-mana", Assert.Single(old.Lines("quest: key=test-go")), StringComparison.Ordinal);
+        Assert.True(oldSeconds >= QuestStepLeg.RestSeconds); // the old loop's wait
+
+        var rig = Attacked(ownLoop: false, out var status, out var seconds);
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True(seconds < 10, $"{seconds:0.0} s"); // no wait: nothing rests under attack
+        Assert.Single(rig.Lines($"fight-back: mana 0 is under "), l => l.Contains($"with '{ReaverName}' 0x{Reaver:X8} attacking: no dance pays and no spare drink is held: left; the walk goes on", StringComparison.Ordinal));
+        Assert.Empty(rig.Lines("why=no-mana"));
+        Assert.Empty(rig.Lines("recovery=rest-for-mana: ")); // no rest taken
+        Assert.Contains(rig.Lines("recovery=rest-for-mana not taken: a creature attacks her: no rest under attack"), l => l.Contains("kill: ", StringComparison.Ordinal));
+        Assert.Contains(" fail=none", Assert.Single(rig.Lines("quest: key=test-go")), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -141,7 +153,7 @@ public sealed class QuestSkirmishTests
     }
 
     /// <summary>
-    /// Bolts of 0 points (the quest steps' rule, kept by the skirmish for this host). State: only the fire line, a Gout singed for 0 points by each bolt, no Harm Other in the book. After <see cref="FightScenario.WallHitsBeforeBlock"/>
+    /// Bolts of 0 points (the quest steps' rule, kept by the skirmish for this host). State: only the fire line, a Gout singed for 0 points by each bolt, no Harm Other in the book. After <see cref="ShotLedger.WastedBeforeDrop"/>
     /// bolts its bolts are given up, no life spell answers it, it is left, and the same walk goes on: never the kill's timeout.
     /// </summary>
     [Fact]
@@ -154,8 +166,8 @@ public sealed class QuestSkirmishTests
         var (_, status) = rig.Run(GoRun(rig));
 
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
-        Assert.True(FightScenario.WallHitsBeforeBlock == CastsAt(rig, Gout), Trace(rig));
-        Assert.Single(rig.Lines($"fight-back: 'Gout' 0x80007AA4: {FightScenario.WallHitsBeforeBlock} bolts in a row came to nothing"));
+        Assert.True(ShotLedger.WastedBeforeDrop == CastsAt(rig, Gout), Trace(rig));
+        Assert.Single(rig.Lines($"fight-back: 'Gout' 0x80007AA4: {ShotLedger.WastedBeforeDrop} bolts in a row came to nothing"));
         Assert.Single(rig.Lines("fight-back: 'Gout' 0x80007AA4: its bolts came to nothing"), l => l.Contains("left; the walk goes on", StringComparison.Ordinal));
         Assert.Empty(rig.Lines("way out is due"));
         Assert.Single(rig.Lines("walk fight-back: check after: the walk to to Brighteyes went on after 1 fight-back(s): it arrived"));
@@ -263,6 +275,97 @@ public sealed class QuestSkirmishTests
         Assert.Single(rig.Caster.ManaTincturesDrunk);
         Assert.Empty(rig.Lines("recovery=rest-for-mana"));
         Assert.Equal(1, CastsAt(rig, Prowler));
+    }
+
+    private const uint Sneaker = 0x80007EB7; // r7's lane creature (the sprint's one-window.log, 2026-12-08 03:30:09.563 UTC)
+    private const uint SneakerWcid = 940; // Drudge Sneaker (QuestWalkFightBackTests: the try 5 log's "weenie 940")
+    private const uint HarmOtherII = 1172; // HarmOtherRows: II is 1172
+
+    /// <summary>
+    /// The r7 shape (the sprint's one-window.log, 2026-12-08 03:30:05 to 03:30:10 UTC, Nen Ai's Pet Drudge, step 5 to the Greenmire Cider): a Drudge Sneaker that does not attack her stands where her walk cannot go round; her
+    /// bolts cost 15 (Flame Bolt III's, "mana 15 of up to 15" at 03:30:10.221) and come to nothing, so Life Magic takes it with Harm Other II (20 mana, "under Harm Other II's 20" at 03:30:09.563), and her mana is 15. Stamina 0
+    /// and no drink: no dance pays. No mana comes back while she bolts; from the Harm Other on it regenerates at <paramref name="manaRegen"/> a second. The Harm Other kills it.
+    /// </summary>
+    private static (QuestRig Rig, ScenarioStatus Status) SneakerInTheLane(double manaRegen)
+    {
+        var rig = new QuestRig { CasterVitals = true };
+        rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
+        var bolts = ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => b.Id).ToArray();
+        foreach (var id in bolts)
+        {
+            rig.Caster.Table[id] = rig.Caster.Table[id] with { BaseMana = 15 }; // whichever bolt her skill picks
+        }
+
+        rig.Caster.Table[HarmOtherII] = WorldActionRig.Spell(HarmOtherII, DatReaderWriter.Enums.SpellType.Boost) with
+        {
+            Name = "Harm Other II",
+            School = DatReaderWriter.Enums.MagicSchool.LifeMagic,
+            Power = 50, // the test's: the pick reads the rows' take, not the power
+            BaseMana = 20,
+            BaseRangeConstant = 20f,
+            BaseRangeMod = 0f,
+        };
+        rig.Armed([.. bolts.Select(id => (ushort)id), (ushort)HarmOtherII]);
+        var wasted = 0;
+        rig.CastAt = (spell, target) =>
+        {
+            if (spell == HarmOtherII)
+            {
+                rig.Kill(target);
+                return;
+            }
+
+            rig.MagicLine("You singe Drudge Sneaker for 0 points with Ilservian's Flame."); // a bolt that came to nothing
+            if (++wasted == ShotLedger.WastedBeforeDrop)
+            {
+                rig.Caster.ManaRegenPerSecond = manaRegen;
+            }
+        };
+        rig.Caster.ManaRegenPerSecond = 0;
+        rig.Caster.StaminaRegenPerSecond = 0;
+        rig.Caster.SetVitals(15, 0);
+        rig.Creature(Sneaker, "Drudge Sneaker", 7.9f, SneakerWcid); // 7.9 m, as at 03:30:09.563; hostile, not attacking
+        var walks = 0;
+        rig.Travel.Refuse = r => r.Destination.Name == "her room" && ++walks == 1 ? $"plan 2 rung 0: no path: npc-in-lane:0x{Sneaker:X8}: 0x{Sneaker:X8} (Drudge Sneaker) stands where the plan cannot go round" : null;
+        var (_, status) = rig.Run(GoRun(rig), maxSeconds: 400);
+        return (rig, status);
+    }
+
+    /// <summary>
+    /// r7 at 03:30:09.565 to 03:30:10.167 UTC. The rest for the mana waited for the bolt's cost, not the Harm Other's that was short ("the mana is back after 0.0 s: mana 15 -> 15 of 166, Flame Bolt III's 15 paid"); the next
+    /// Harm Other was short again, the skirmish set the way out due (<c>why=no-mana</c>) and the quest failed <c>go:walk-fight:kill:no-mana</c>. After: the rest waits for Harm Other II's 20, the Harm Other is cast, the Sneaker
+    /// dies and the same walk goes on.
+    /// </summary>
+    [Fact]
+    public void R7_short_of_a_harm_other_in_the_lane_she_rests_for_that_cast_and_fights_on()
+    {
+        var (rig, status) = SneakerInTheLane(manaRegen: 2.0);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig) + " | " + string.Join(" | ", rig.Lines("rest")));
+        Assert.Single(rig.Lines("recovery=rest-for-mana: mana "), l => l.Contains($" is under Harm Other II's 20 with 'Drudge Sneaker' 0x{Sneaker:X8} attacking;", StringComparison.Ordinal) && l.Contains("until she pays Harm Other II's 20", StringComparison.Ordinal));
+        Assert.Single(rig.Lines("check after: recovery=rest-for-mana: the mana is back after "), l => l.Contains("Harm Other II's 20 paid", StringComparison.Ordinal));
+        Assert.Contains($"cast:{HarmOtherII}@{Sneaker:X8}", rig.Events);
+        Assert.Empty(rig.Lines("why=no-mana"));
+        Assert.Single(rig.Lines($"walk fight-back 1: 'Drudge Sneaker' 0x{Sneaker:X8} is dead; the same walk to to Brighteyes goes on"));
+    }
+
+    /// <summary>
+    /// r7 at 03:30:10.165 UTC, the brief's shape: short of the Harm Other again after the fight's one rest. Before: <c>kill: the skirmish's way out is due in the fight in the lane (why=no-mana)</c> and the quest failed
+    /// <c>go:walk-fight:kill:no-mana</c>. After: no fight path leaves on a mana line (docs/autopilot-rules.md, "Staying alive"): the skirmish leaves the Sneaker and the same walk goes on; no regeneration here, so the rest ends at
+    /// its bound unpaid.
+    /// </summary>
+    [Fact]
+    public void R7_still_short_after_the_one_rest_the_creature_in_the_lane_is_left_and_the_walk_goes_on()
+    {
+        var (rig, status) = SneakerInTheLane(manaRegen: 0);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig) + " | " + string.Join(" | ", rig.Lines("rest")));
+        Assert.Single(rig.Lines("recovery=rest-for-mana: mana 15 is under Harm Other II's 20"));
+        Assert.Single(rig.Lines($"fight-back: mana 15 is under Harm Other II's 20 with 'Drudge Sneaker' 0x{Sneaker:X8} attacking: no dance pays and no spare drink is held: left; the walk goes on"));
+        Assert.DoesNotContain($"cast:{HarmOtherII}@{Sneaker:X8}", rig.Events);
+        Assert.Empty(rig.Lines("why=no-mana"));
+        Assert.Single(rig.Lines($"walk fight-back 1: 'Drudge Sneaker' 0x{Sneaker:X8} still stands (the fight left it); the same walk to to Brighteyes goes on"));
+        Assert.Contains(" fail=none", Assert.Single(rig.Lines("quest: key=test-go")), StringComparison.Ordinal);
     }
 
     /// <summary>The rest's refusals, in their order: one rest a fight, a held drink first, never under attack, and from level 36 or with Mana Conversion trained none (docs/autopilot-rules.md, "Her rest to recharge").</summary>

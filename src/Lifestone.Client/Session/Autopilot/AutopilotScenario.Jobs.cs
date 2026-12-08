@@ -18,7 +18,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// on the timer, so it is not made twice).</item>
 /// <item><b>An errand</b>: one forced logistics trip (<see cref="TripSpec"/>), then the recall home and stop <c>task-done:errand</c> (ok); a trip that fails stops <c>failed:errand:&lt;why&gt;</c>.</item>
 /// </list>
-/// The D58 trophy errand is the job's: a task never calls it (<c>_questTripTried</c> is held), so a task's way home goes straight to the recall.
+/// The D58 trophy errand is the job's: a task never calls it (the way's one errand is held, <see cref="ErrandSlotHoldForTask"/>), so a task's way home goes straight to the recall.
 /// </summary>
 public sealed partial class AutopilotScenario
 {
@@ -90,7 +90,7 @@ public sealed partial class AutopilotScenario
             return null; // the death arrow first; the task is decided at the next known state
         }
 
-        (_questTripTried, _trophyTripTried) = (true, true); // the D58 trophy errand is the job's: never called on a task's way home (the elsewhere arm's recall included)
+        ErrandSlotHoldForTask(); // the D58 trophy errand is the job's: never called on a task's way home (the elsewhere arm's recall included)
         if (place is not (AutopilotPlace.Home or AutopilotPlace.Ground))
         {
             _log.Info(LogCategory, $"autopilot task: {_options.Task.Name} waits: it is {PlaceName(place)} ({Cell(session)}): the known state's own arrow brings it home first, and the audit finishes before the task decides (6-M5)");
@@ -261,7 +261,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private ScenarioStatus? TaskFightBack(IGameSessionView session)
     {
-        if (_taskFightBackSpent || _hostiles is not { } watch || _clock - watch.LastHitAt >= HostileWatch.AttackQuietSeconds || Classify(session.State, _ground) != AutopilotPlace.Ground || !watch.Nearest(out var guid, out var creature, out var metres))
+        if (_taskFightBackSpent || _hostiles is not { } watch || watch.Lull(_clock).Quiet || Classify(session.State, _ground) != AutopilotPlace.Ground || !watch.Nearest(out var guid, out var creature, out var metres))
         {
             return null;
         }
@@ -349,7 +349,7 @@ public sealed partial class AutopilotScenario
     /// <summary>A task's stop: the D58 trophy errand held off (a task's way home is the recall alone), then <see cref="Stop"/> (which recalls home first when the mage is away).</summary>
     private ScenarioStatus TaskStop(string stop, bool ok, string why)
     {
-        (_questTripTried, _trophyTripTried) = (true, true);
+        ErrandSlotHoldForTask();
         return Stop(stop, ok, why);
     }
 

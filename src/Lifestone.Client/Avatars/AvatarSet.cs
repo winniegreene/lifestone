@@ -943,7 +943,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
         {
             var placeStart = Stopwatch.GetTimestamp();
             host.Create(
-                new ServerObjectDescription(create.Guid, create.SetupId, create.Scale, create.PhysicsState, create.IsCreature, create.IsSelf, create.DescriptionFlags),
+                new ServerObjectDescription(create.Guid, create.SetupId, create.Scale, create.PhysicsState, create.IsCreature, create.IsSelf, create.DescriptionFlags, create.MotionTableId),
                 body.InWorld ? body.Position : null);
             _createPlacementTicks += Stopwatch.GetTimestamp() - placeStart;
             _createPlacements++;

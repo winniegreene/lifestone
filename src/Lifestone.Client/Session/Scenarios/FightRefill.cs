@@ -38,6 +38,8 @@ internal sealed class FightRefill
     private int _inARow;
     private double _asideUntil = double.NegativeInfinity;
     private uint _staminaMin = uint.MaxValue;
+    private uint _expectFrom;
+    private BoostRow? _expectRow;
 
     /// <summary>The refill over the SpellTable's spells.</summary>
     /// <param name="spells">The SpellTable's spells.</param>
@@ -176,6 +178,14 @@ internal sealed class FightRefill
         _cast.Start(new CastRequest { Levels = VitalsMeans.RevitalizeSelf, Index = _index[level], Rules = _rules, Purpose = "fight revitalize", Proof = _proof }, clock);
     }
 
+    /// <summary>
+    /// The vitals policy's cast: the stamina before it and the roll of the level it casts, so the line after it reads what moved against the roll. Attacks in its seconds take a point each (<c>Player_Combat.cs</c> 331, 518 @95ef426d),
+    /// so it may move a little less than the roll's lowest.
+    /// </summary>
+    /// <param name="stamina">The stamina before it.</param>
+    /// <param name="row">The level's boost row (null: not known).</param>
+    public void Expect(uint stamina, BoostRow? row) => (_expectFrom, _expectRow) = (stamina, row);
+
     /// <summary>Notes the end of a cast: a landed one is counted and the run of casts is checked; one that did not land, or the run's end, sets the refill aside (named).</summary>
     /// <param name="end">The cast's end.</param>
     /// <param name="stamina">The stamina after it.</param>
@@ -184,10 +194,14 @@ internal sealed class FightRefill
     /// <param name="clock">The session clock.</param>
     public void Ended(CastEnd end, uint stamina, uint staminaMax, string why, double clock)
     {
+        var (from, row) = (_expectFrom, _expectRow);
+        _expectRow = null;
         if (end.Succeeded())
         {
             Revitalizes++;
-            _log.Info(FightScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: revitalize landed; stamina {stamina} of {staminaMax} now"));
+            _log.Info(FightScenario.LogCategory, row is { } roll
+                ? string.Create(CultureInfo.InvariantCulture, $"mana: revitalize landed; stamina {stamina} of {staminaMax} now, from {from} ({(long)stamina - from:+0;-0;0} against its roll of {roll.Boost} to {roll.Max})")
+                : string.Create(CultureInfo.InvariantCulture, $"mana: revitalize landed; stamina {stamina} of {staminaMax} now"));
             if (_inARow >= MaxCastsInARow && ManaOrder.StaminaUnder(stamina, staminaMax, Percent))
             {
                 _asideUntil = clock + AsideSeconds;

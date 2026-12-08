@@ -217,9 +217,10 @@ function Get-ClimbCommands {
       The three command lines as argument arrays: Create and Journey are dotnet's; LevelUp is pwsh's (tools\play.ps1). $PlayTimeoutSeconds is play.ps1's hard stop. Notes holds a line for each launcher switch that
       overrides the settings file. -File is the climber's settings file as Read-AutopilotSettingsFile read it (tools\lib\AutopilotSettings.psm1), or $null: a key the file holds decides, so its option is not passed,
       unless the switch was given (-Given names the switches given: TargetLevel, Minutes, NoLoot, NoBuffBot), which is passed and noted. -System picks the file's [Display] values (pc or mac). -Settings passes --settings.
+      -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild (docs/development.md, "The build stamp").
     #>
     param([int] $Minutes, [int] $TargetLevel, [int] $PlayTimeoutSeconds, [switch] $NoLoot, [switch] $NoQuests, [string] $Quests = '', [switch] $NoBuffBot, [switch] $DenRun, [switch] $DenRunRehearse, [string] $Climber = 'Winnie', [string] $SteerRun = '', [switch] $NoOrders, [switch] $Record,
-        $File = $null, [string] $System = 'pc', [string[]] $Given = @(), [string] $Resolution = '', [switch] $FullScreen, [int] $UiScale = 0, [string] $Settings = '')
+        $File = $null, [string] $System = 'pc', [string[]] $Given = @(), [string] $Resolution = '', [switch] $FullScreen, [int] $UiScale = 0, [string] $Settings = '', [switch] $AllowStaleBuild)
     $model = $Climber -eq 'Qwinnie'
     $account = if ($model) { 'qwinnie' } else { 'test' }
     $journey = if ($model) { 'qwinnie' } else { 'climber' }
@@ -275,7 +276,7 @@ function Get-ClimbCommands {
         Notes   = @($script:climbNotes)
         Create  = $headless + $createArgs
         Journey = $headless + @('--scenario=journey', "--journey=$journey", "--account=$account")
-        LevelUp = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', $account, '-Character', $Climber, '-Offscreen', '-IsolateUserData', '-KeepServer', '-NoBuild', '-TimeoutSeconds', "$PlayTimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
+        LevelUp = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', $account, '-Character', $Climber, '-Offscreen', '-IsolateUserData', '-KeepServer', '-NoBuild') + @(if ($AllowStaleBuild) { '-AllowStaleBuild' }) + @('-TimeoutSeconds', "$PlayTimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
     }
 }
 

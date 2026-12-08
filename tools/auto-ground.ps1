@@ -93,11 +93,30 @@
 .PARAMETER To
     With -Join: the join's end, "0xCELL@x,y,z", in the place it leads to: the point the hop walks to.
 
+.PARAMETER OutDir
+    For a ground: the folder the ground, its pointer file (last-<landblock>.txt) and its refused walks file go to, in place of
+    <main checkout>\cache\auto-ground; relative to the main checkout. The folder below it is <character>\<cache key>\<ground key>,
+    as there.
+
 .PARAMETER LandGraph
     The world routes file the walks plan by (the world walk's graph verb; docs/wayfinding.md, "The land graph"), as a run's
     --autopilot-land-graph: a walk whose way round leaves the tiles round her then arrives, and a run uses the proof only
     with the same option. The way in's search reads it too: a surface walk the land joins no way on foot for is taken out
     before any walk proof (docs/session.md section 217.1).
+
+.PARAMETER PlateCrossing
+    off (the default) or priced. With priced, the dungeon's walk proof prices each pressure plate on her sheet (the
+    dungeon-fit run's sheet.json) and may walk over a plate it can neither go round nor jump when its worst touch on her
+    is small, as a run with --plate-crossing=priced does (docs/session.md section 217.4, "Plate crossings"). A proof that
+    crossed a plate names it, and a run without that option refuses the ground. A re-prove reads no sheet, so it leaves
+    every plate a wall: make such a ground again with this switch.
+
+.PARAMETER WayInCreatures
+    Off by default. The way in's surface walks are judged by the outdoor creatures near their routes (docs/session.md
+    section 217.1, "Creatures on the way in"): the groups the world's encounters and outdoor generators may keep there,
+    rated on her sheet (the dungeon-fit run's sheet.json). A walk whose route enters the wake of a group she loses to is
+    taken out and the next-best chain searched; the walk proof judges the body's own path against the same discs
+    (<ground key>.creatures.json). The ground goes to a folder of its own (way_in_creatures in its cache key).
 
 .EXAMPLE
     pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Dungeon 5457 -Kit tusker-armory
@@ -125,7 +144,10 @@ param(
     [string]$Kit,
     [ValidateRange(1, 10)][int]$WayInChains = 3,
     [string]$LandGraph,
+    [string]$OutDir,
     [switch]$Rating,
+    [ValidateSet('off', 'priced')][string]$PlateCrossing = 'off',
+    [switch]$WayInCreatures,
     [string]$DotnetRoot
 )
 
@@ -153,7 +175,7 @@ function Say([string]$text) { Write-Host "[auto-ground] $text" }
 
 if ($Reprove) {
     # --- Re-prove: the walk proofs alone, on the grounds already made ----------------------------------------------------
-    foreach ($other in 'Her', 'Dungeon', 'Place', 'Join', 'Kit', 'Level', 'Rating') { if ($PSBoundParameters.ContainsKey($other)) { throw "-Reprove takes no -${other}: the grounds' own proofs say what they were made from" } }
+    foreach ($other in 'Her', 'Dungeon', 'Place', 'Join', 'Kit', 'Level', 'Rating', 'WayInCreatures') { if ($PSBoundParameters.ContainsKey($other)) { throw "-Reprove takes no -${other}: the grounds' own proofs say what they were made from" } }
     if (-not (Test-Path $Reprove -PathType Container)) { throw "-Reprove: no folder '$Reprove'" }
     $folder = (Resolve-Path $Reprove).Path
     if (-not $LandGraph) {
@@ -170,7 +192,10 @@ if ($Reprove) {
     }
     else { $env:LIFESTONE_AUTO_GROUND_LAND_GRAPH = '' }
     $env:LIFESTONE_AUTO_GROUND_REPROVE = $folder
+    $env:LIFESTONE_AUTO_GROUND_PLATE_CROSSING = $PlateCrossing
+    $env:LIFESTONE_AUTO_GROUND_FIT = ''  # a re-prove reads no sheet, so no plate is priced
     $env:LIFESTONE_AUTO_GROUND_REFUSED = ''  # a re-prove hands no refused walk to a generator
+    $env:LIFESTONE_AUTO_GROUND_WAY_IN_CREATURES = ''  # a re-prove judges the discs a ground's own .creatures.json holds
     $env:LIFESTONE_AUTO_GROUND = ''
     $env:LIFESTONE_AUTO_GROUND_COMMAND = ''
     $tests = Join-Path $checkout 'tests\Lifestone.Client.Tests\Lifestone.Client.Tests.csproj'
@@ -225,6 +250,7 @@ elseif ($To) { throw '-To is the end of a -Join' }
 if ($Place) {
     # --- A quest place or a join: the request, the generation, the walk proof (at most -WayInChains chains) ----------------------
     if ($Place -notmatch '^[a-z0-9][a-z0-9-]*$') { throw "-Place is a key of lower-case letters, digits and dashes, not '$Place'" }
+    if ($WayInCreatures) { throw '-WayInCreatures judges a ground''s way in; a place''s way is not judged by its creatures yet' }
     if ($Cell.Count -ne $Point.Count) { throw "-Cell and -Point name the goals pairwise: $($Cell.Count) cell(s), $($Point.Count) point(s)" }
     if ($Cell.Count -eq 0 -and -not $Landblock -and -not $Join) { throw '-Place needs -Landblock (a dungeon) or -Cell and -Point (the goals)' }
     function Xyz([string]$text) { $v = @($text -split ',' | ForEach-Object { [double]::Parse($_.Trim(), [cultureinfo]::InvariantCulture) }); if ($v.Count -ne 3) { throw "a point is x,y,z, not '$text'" }; return , $v }
@@ -285,7 +311,11 @@ $map = $found[0]
 Say "the dungeon: $($map.name) ($($map.id)), arrival 0x$($map.arrival)"
 
 $env:LIFESTONE_AUTO_GROUND = "0x$($map.arrival),$HomeLandblock,$Kit"
+$outRoot = if (-not $OutDir) { Join-Path $main 'cache\auto-ground' } elseif ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $main $OutDir }
+$env:LIFESTONE_AUTO_GROUND_OUT = if ($OutDir) { $outRoot } else { '' }
 $env:LIFESTONE_AUTO_GROUND_RATING = if ($Rating) { '1' } else { '' }  # her numbers from the rating on the run's sheet.json: kills.json and packs.json are not read
+$env:LIFESTONE_AUTO_GROUND_PLATE_CROSSING = $PlateCrossing  # priced: the walk proof prices each plate on the run's sheet.json and may walk over a cheap one
+$env:LIFESTONE_AUTO_GROUND_WAY_IN_CREATURES = if ($WayInCreatures) { '1' } else { '' }  # the way in's surface walks judged by the outdoor creatures near their routes, on the run's sheet.json
 $env:LIFESTONE_AUTO_GROUND_FIT = $fit.Folder.Substring($main.Length + 1).Replace('\', '/')
 $tests = Join-Path $checkout 'tests\Lifestone.Client.Tests\Lifestone.Client.Tests.csproj'
 
@@ -294,7 +324,7 @@ Say 'building the tool'
 if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
 
 # The walks the way-in walk proof refuses go to this file, and the generator's next run takes a chain without them.
-$refused = Join-Path $main ("cache\auto-ground\way-in-refused-{0}.json" -f $map.landblock.ToLowerInvariant())
+$refused = Join-Path $outRoot ("way-in-refused-{0}.json" -f $map.landblock.ToLowerInvariant())
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $refused) | Out-Null
 if (Test-Path $refused) { Remove-Item $refused }
 $env:LIFESTONE_AUTO_GROUND_REFUSED = $refused
@@ -313,7 +343,7 @@ for ($chain = 1; $chain -le $WayInChains; $chain++) {
     else { Say "the walk proof refused a walk of each of the $WayInChains chains tried: the way in stays refused" }
 }
 
-$pointer = Join-Path $main ("cache\auto-ground\last-{0}.txt" -f $map.landblock.ToLowerInvariant())
+$pointer = Join-Path $outRoot ("last-{0}.txt" -f $map.landblock.ToLowerInvariant())
 if (-not (Test-Path $pointer)) { throw 'the generator wrote no ground' }
 $folder = (Get-Content $pointer -Raw).Trim()
 $key = Split-Path -Leaf $folder
@@ -334,7 +364,8 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $picture)) { Say "the picture was no
 Say "the ground: $($folder.Substring($main.Length + 1))"
 Say "  $key.json (the profile), $key.travel.json (the way in), $key.proof.json, $key.txt (what was derived), $key.cuts.json (what the pack rule cut), $key.walk.txt (every leg)$(if (Test-Path $picture) { ", $key.svg (the walk on the dungeon's map)" })"
 if (@($proof.refusals).Count -eq 0) {
-    Say "a run may hunt it: pass --autopilot-grounds-dir=$((Split-Path -Parent $folder).Substring($main.Length + 1).Replace('\', '/')) and order a hunt on $key"
+    $recallOnly = if ($proof.PSObject.Properties['leave_by_recall']) { " and --leave-by-recall=on (she leaves it only by Lifestone Recall: the plate(s) $(@($proof.leave_by_recall.plates) -join ', ') stop the walk back to its arrival)" } else { '' }
+    Say "a run may hunt it: pass --autopilot-grounds-dir=$((Split-Path -Parent $folder).Substring($main.Length + 1).Replace('\', '/'))$recallOnly and order a hunt on $key"
 }
 else {
     Say 'refused:'

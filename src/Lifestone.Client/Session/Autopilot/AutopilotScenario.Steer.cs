@@ -16,6 +16,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="TripLoop">The trip loop guard's state.</param>
 /// <param name="SetAside">The quests and villa steps set aside after a failure, each with its time left and its count; null: none.</param>
 /// <param name="BuyTripTried">The buy-trip was queued once this run.</param>
+/// <param name="ErrandWalks">Each errand's failed walks; null: none.</param>
 public sealed record AutopilotSeatCarry(
     bool LadderChecked,
     int LadderSpentLevel,
@@ -28,7 +29,8 @@ public sealed record AutopilotSeatCarry(
     int WatchdogRecoveries,
     (int Idle, long HoldUntilKills, int Holds) TripLoop,
     IReadOnlyList<SetAsideCarry>? SetAside,
-    bool BuyTripTried);
+    bool BuyTripTried,
+    IReadOnlyList<ErrandWalkCarry>? ErrandWalks = null);
 
 /// <summary>The scenario's side of a re-seat: the two safe points, and what the fresh scenario must carry.</summary>
 public sealed partial class AutopilotScenario
@@ -58,7 +60,8 @@ public sealed partial class AutopilotScenario
         _watchdogs.Recoveries,
         _tripLoop.State,
         _seatAside ?? _aside.Carry(_clock),
-        _buyTripTried);
+        _buyTripTried,
+        _seatWalks ?? ErrandWalksNow);
 
     private void ApplySeat(AutopilotSeatCarry carry)
     {
@@ -68,6 +71,7 @@ public sealed partial class AutopilotScenario
         _watchdogs.RestoreRecoveries(carry.WatchdogRecoveries);
         _tripLoop.Restore(carry.TripLoop);
         _seatAside = carry.SetAside; // taken at the first tick, when the clock is read (AsideSeated)
+        _seatWalks = carry.ErrandWalks; // taken with them
         _buyTripTried = carry.BuyTripTried;
     }
 

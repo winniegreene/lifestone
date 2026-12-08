@@ -42,8 +42,7 @@ public sealed class PinTakeOffSitesTests
         ("Quartermaster/Wardrobe.Wield.cs", ": session.Actions.Unwield(blocker.Guid", Send),
         ("Quartermaster/CarriedDrop.cs", "var off = Wardrobe.SendTakeOff(session, new WieldBlocker(guid, name))", Reads), // the owner's discard of a worn piece: the pin is read before it comes off
         ("Autopilot/ControlDrill.cs", "MoveToPack(_caster, pack, 0, ActionSource.Ui)", Person),
-        ("BuffBot/BotBrainScenario.cs", "session.Actions.MoveToPack(guid, pack, 0, ActionSource.Host)", OtherPath),
-        ("BuffBot/BotBrainScenario.cs", "_tidy = session.Actions.MoveToPack(", OtherPath),
+        ("BuffBot/BotBrainScenario.cs", ": session.Actions.MoveToPack(step.Item, step.Container, 0, ActionSource.Host)", OtherPath),
         ("BuffBot/BotKitScenario.cs", "BotKitStepKind.Pack => actions.MoveToPack(", OtherPath),
         ("Scenarios/DoraBuildScenario.cs", "DoraStepKind.Unwield => actions.MoveToPack(", OtherPath),
         ("Fighter/CasterSwap.cs", "_actions.Unwield(ammo,", OtherPath),

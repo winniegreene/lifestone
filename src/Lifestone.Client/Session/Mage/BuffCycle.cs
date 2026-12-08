@@ -851,20 +851,9 @@ public sealed class BuffCycle
         var worn = CollectExpected();
         foreach (var w in _order)
         {
-            if (w.Armour && worn == 0)
+            if (!RebuffKeeps(w, now, worn))
             {
-                NoteNoArmour();
-                continue; // nothing is worn to enchant: an armour line is not wanted (review R4)
-            }
-
-            if (!Wants(w))
-            {
-                continue; // M5 7 P7j: a line learned by play is not due while the spellbook lacks it (logged once by Wants)
-            }
-
-            if (_climbing && ((now < _ledger.PassLeftUntil && _ledger.PassLeft.Contains(w.Line.Name)) || Grounds.LadderLoader.WarMage.Vitals.StartOnly(w.Line.Name)))
-            {
-                continue; // M6 7 AN: a line the last pass left at its mana limit waits; a start-only line (the ladder's data) is not kept up in a fight
+                continue;
             }
 
             ActiveState(w, now, out _, out var remaining);
@@ -875,6 +864,50 @@ public sealed class BuffCycle
         }
 
         return due;
+    }
+
+    /// <summary>
+    /// The seconds until the first wanted line comes under <paramref name="margin"/> (<see cref="RebuffDue"/>'s lines and rule), 0 when one is under it already; null when no line is kept up. Allocation-free. The caller reads
+    /// <see cref="SeedPending"/> first, as the rebuff trigger does.
+    /// </summary>
+    /// <param name="now">The session clock's time.</param>
+    /// <param name="margin">The margin in seconds.</param>
+    public double? NextRebuffIn(double now, double margin)
+    {
+        var worn = CollectExpected();
+        var least = double.PositiveInfinity;
+        var any = false;
+        foreach (var w in _order)
+        {
+            if (!RebuffKeeps(w, now, worn))
+            {
+                continue;
+            }
+
+            ActiveState(w, now, out _, out var remaining);
+            least = Math.Min(least, remaining - margin);
+            any = true;
+        }
+
+        return any ? Math.Max(0, least) : null;
+    }
+
+    /// <summary>The rebuff's per-line filter: true when the line <paramref name="w"/> is kept up at <paramref name="now"/>, <paramref name="worn"/> the pieces <see cref="CollectExpected"/> counted.</summary>
+    private bool RebuffKeeps(WantedLine w, double now, int worn)
+    {
+        if (w.Armour && worn == 0)
+        {
+            NoteNoArmour();
+            return false; // nothing is worn to enchant: an armour line is not wanted (review R4)
+        }
+
+        if (!Wants(w))
+        {
+            return false; // M5 7 P7j: a line learned by play is not due while the spellbook lacks it (logged once by Wants)
+        }
+
+        // M6 7 AN: a line the last pass left at its mana limit waits; a start-only line (the ladder's data) is not kept up in a fight
+        return !(_climbing && ((now < _ledger.PassLeftUntil && _ledger.PassLeft.Contains(w.Line.Name)) || Grounds.LadderLoader.WarMage.Vitals.StartOnly(w.Line.Name)));
     }
 
     /// <summary>True when the armour ledger still has to be seeded by the appraisal of the worn pieces and the restore of the saved store (<see cref="StartSeed"/>), so the armour lines cannot be counted due yet (review R2).</summary>

@@ -83,6 +83,9 @@ internal abstract class ItemMoveTracker(ActionHandle handle, uint item, double t
         }
     }
 
+    /// <summary>The session clock ACE's return stance began at: the own F74C after the confirmation, else the confirmation; NaN before the chain began.</summary>
+    internal double ChainStartAt => double.IsNaN(_returnAt) ? _chainAt : _returnAt;
+
     /// <inheritdoc/>
     internal override bool HoldsLane
     {

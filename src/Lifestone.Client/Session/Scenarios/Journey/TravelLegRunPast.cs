@@ -18,8 +18,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <see cref="RunPast.Judge"/> against her live run (<see cref="CreaturePace.Her"/>) through the leg's <see cref="RunPastReader"/>: its pace live or from its facts and the dats, the attacks its name lands after the reader first saw it,
 /// the farthest it attacked from (a thrower or a caster), and for a ranged one its measured damage a second over the seconds left in its range on her way to the walk's goal. Each verdict is logged when it changes (<c>run past: ...</c>;
 /// a creature she outruns is named with both speeds).</item>
-/// <item><b>The safety lines stand</b> (M6 6 E, M6 14 retreat attackers): her health under the derived retreat line of the attackers present, or her mana at the way out's reserve, stops the walk for the leg's retreat by recall
-/// (<see cref="Retreat"/>), as in a fight-back. The walk back never retreats again.</item>
+/// <item><b>The safety lines stand</b> (M6 6 E, M6 14 retreat attackers): her health under the derived retreat line of the attackers present stops the walk for the leg's retreat by recall (<see cref="Retreat"/>), as in a
+/// fight-back; no mana line stops it (docs/autopilot-rules.md, "Staying alive"). The walk back never retreats again.</item>
 /// <item><b>Act</b>: she stops only for the attackers the rule must fight (<c>caught</c>, <c>keeps-pace</c>, <c>blocked</c>, <c>ranged-line</c>): the fight-back takes those alone (<see cref="_fightOnly"/>). M6 14 caught on the run
 /// (the owner, 2026-11-15; live ladder25 04:07:39 to 04:09:43 UTC: she sheathed, ran, stopped and drew again with six tuskers at 2 to 3 m): when that set is spent the run past judges the attackers present again right there
 /// (<see cref="RunPastAgain"/>, the safety lines included), and while it names any to fight the same fight-back goes on, no peace and no new walk; the walk is planned again only when none must be fought, and the slower ones are left
@@ -43,6 +43,12 @@ internal abstract partial class TravelLeg
     /// </summary>
     private HashSet<uint>? _fightOnly;
 
+    /// <summary>
+    /// The set the run past last judged she must fight (<see cref="JudgeRunPast"/>, <see cref="ComingOnly"/>). While it is still <see cref="_fightOnly"/>, the fight-back's pick offers its members whatever the heard window says
+    /// (<see cref="HeldFromStop"/>): the stop and the fight read one set.
+    /// </summary>
+    private HashSet<uint>? _judgedFight;
+
     /// <summary>The attackers the run past left behind or passed on this leg (report-only).</summary>
     protected int RanPast => _runPast.RanPast;
 
@@ -61,7 +67,14 @@ internal abstract partial class TravelLeg
         _runRetreating = retreating;
         var goal = new CellFrame(cell, new AcFrame(at, Quaternion.Identity)).ToGlobal();
         _runGoal = new Vector2((float)goal.X, (float)goal.Y);
+        _runGoalCell = cell;
     }
+
+    private uint _runGoalCell;
+
+    /// <summary>The land's route metres left from her to the walk's goal (<see cref="Vitals.WalkStops.RouteLeft"/>); null when no route is known.</summary>
+    private double? RouteLeftNow() =>
+        WhereSheStands().At is { } at && HerPlanar() is { } her && _runGoal is { } goal ? Vitals.WalkStops.RouteLeft(Movement.Wayfinding.LandGraph.Routes, at.CellId, her, _runGoalCell, goal) : null;
 
     /// <summary>
     /// The run past's frame on a walk (see the class): null while she runs on; the stop's reason when an attacker must be fought, or when a safety line sets the retreat due (<see cref="_retreatWhy"/>). The attackers to fight are
@@ -86,8 +99,8 @@ internal abstract partial class TravelLeg
     {
         var side = HerSide(atGoal: false, blocked: false) with { Standing = inFight };
         HashSet<uint>? must = null;
-        var stop = AsTheyComeStops(her, side.Speed, side.SpeedWhy, ref must);
-        _fightOnly = must;
+        var stop = AsTheyComeStops(her, side.Speed, side.SpeedWhy, act: !inFight, ref must);
+        _fightOnly = _judgedFight = must;
         return stop;
     }
 
@@ -113,7 +126,7 @@ internal abstract partial class TravelLeg
     /// </summary>
     private string? JudgeRunPast(Vector2 her, bool blocked, AttackWatch watch, bool inFight)
     {
-        if (!_runRetreating && SafetyStops(inFight) is { } leave)
+        if (!_runRetreating && SafetyStops() is { } leave)
         {
             return leave;
         }
@@ -134,10 +147,15 @@ internal abstract partial class TravelLeg
             }
         }
 
+        if (stop is not null && must is not null && RunsIntoPortal((inFight ? "fight-on:" : "fight:") + string.Join(',', must.Order()), (inFight ? "fighting on: " : "stopping to fight: ") + stop, must))
+        {
+            (stop, must) = (null, null); // the walk's portal ends the chase (TravelLegPortalRun.cs)
+        }
+
         // M6 fight as they come (the owner's ruling of 2026-11-22): the ones chasing her that will catch her anyway, and whose race she wins, are fought as they come (TravelLegAsTheyCome.cs)
-        var come = AsTheyComeStops(her, side.Speed, side.SpeedWhy, ref must);
+        var come = AsTheyComeStops(her, side.Speed, side.SpeedWhy, act: !inFight && stop is null, ref must);
         stop ??= come;
-        _fightOnly = must;
+        _fightOnly = _judgedFight = must;
         return stop;
     }
 
@@ -158,6 +176,7 @@ internal abstract partial class TravelLeg
 
         var side = HerSide(atGoal: true, blocked: false);
         string? stop = null;
+        List<uint>? onHer = null;
         foreach (var p in _runPresent)
         {
             var a = _runPast.Read(S, watch, p, her, _runGoal, side.Speed, Paces, AttackTimes);
@@ -173,10 +192,11 @@ internal abstract partial class TravelLeg
             var v = RunPast.Judge(in side, in a);
             LogRunPast(p.Guid, v);
             stop ??= StopWord(p.Name, p.Guid, a.Metres, v);
+            (onHer ??= []).Add(p.Guid);
         }
 
         _fightOnly = null;
-        return stop;
+        return stop is not null && RunsIntoPortal("door:" + string.Join(',', onHer!.Order()), "the fight at the door: " + stop, onHer) ? null : stop;
     }
 
     /// <summary>
@@ -210,24 +230,13 @@ internal abstract partial class TravelLeg
         return _runPresent.Count > 0;
     }
 
-    /// <summary>
-    /// The safety lines on the run (M6 6 E, M6 14 retreat attackers): her health under the derived line, or her mana at the way out's reserve, sets the retreat due; the stop's reason, or null. <paramref name="inFight"/> (M6 14 caught on the
-    /// run: the fight-back's own judgement, <see cref="RunPastAgain"/>): the mana line is the fight-back's, the dance under fire holding the leaving while she is not losing (<see cref="Skirmish.LeavesAtTheLine"/>).
-    /// </summary>
-    private string? SafetyStops(bool inFight)
+    /// <summary>The safety line on the run (M6 6 E, M6 14 retreat attackers): her health under the derived line sets the retreat due; the stop's reason, or null. No mana line stops a walk (docs/autopilot-rules.md, "Staying alive").</summary>
+    private string? SafetyStops()
     {
         if (HealthUnderLine(out var healthWord) is { } under)
         {
             RetreatDue("health", $"{healthWord} is under the retreat line {under} on the run past (M6 14 run past, D137: the safety lines stand)");
             return $"retreat due: {healthWord} is under the retreat line";
-        }
-
-        if (ReserveLine(out var reserveWhy) is { } line && ManaNow() is { } held
-            && ManaWayOut.Decide(new WayOutInput(true, held, line, Attackers: true, KillPending: false, Press: false, Refused: false)) is { Yes: true }
-            && (!inFight || Skirmish.LeavesAtTheLine(in line, held, out _)))
-        {
-            RetreatDue(ManaWayOut.Leave, string.Create(CultureInfo.InvariantCulture, $"mana {held} is at the way out's reserve {reserveWhy} with attackers on her on the run past: Lifestone Recall is still paid, so she leaves (M6 14 run past, D137: the safety lines stand)"));
-            return string.Create(CultureInfo.InvariantCulture, $"retreat due: mana {held} is at the way out's reserve");
         }
 
         return null;

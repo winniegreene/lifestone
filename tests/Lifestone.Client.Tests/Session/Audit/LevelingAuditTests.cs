@@ -216,14 +216,16 @@ public sealed class LevelingAuditTests
     /// Finding "no spell plan on the kill task's ground": ScrivenerLearnPlan.RungOf matches a rung's own ground or its outdoor fallback only, so on
     /// the Tusker Barracks (the Quarters' second alternate, hunted for the kill task from level 40) it is null: the learn plan, the held-scroll
     /// read and the scroll keep rule are all off there (LogisticsCounters' ladder null, ScrollKeepRule.cs:242), for the task's hours. M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks is the rung of 40-49, so its
-    /// learn plan is found there at its band and for the kill task above it; the finding moves to the Quarters, now an alternate only (of the Barracks and the Armory), hunted only by a trial: no rung there.
+    /// learn plan is found there at its band and for the kill task above it; the finding moved to the Quarters, now an alternate only (of the Barracks and the Armory), hunted only by a trial: no rung there. FIXED: for the climber
+    /// a ground no rung names takes the rung of her level (docs/session.md section 68), so the Quarters at 45 plans the Barracks' lines; any other character still has none there.
     /// </summary>
     [Fact]
-    public void Audit_on_the_Barracks_the_learn_plan_finds_its_rung_and_on_the_Quarters_none()
+    public void Audit_on_the_Barracks_the_learn_plan_finds_its_rung_and_on_the_Quarters_the_climbers_rung_of_her_level()
     {
         Assert.Equal("barracks", Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-barracks", 45)?.Key);
         Assert.Equal("barracks", Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-barracks", 55)?.Key); // the kill task from the Armory's band
-        Assert.Null(Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-quarters", 45)); // a fix: the rung that sent her there
+        Assert.Equal("barracks", Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-quarters", 45, climber: true)?.Key);
+        Assert.Null(Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-quarters", 45));
     }
 
     /// <summary>

@@ -13,7 +13,7 @@ namespace Lifestone.Data.Physics.Objects;
 /// part's frame in the object at rest, its default scale and whether its first degrade level faces the camera.
 /// </summary>
 /// <param name="Shape">The level-0 GfxObj's bounds, spheres and physics shape.</param>
-/// <param name="RestFrame">The part's frame in the object, from the rest placement (Resting, else Default).</param>
+/// <param name="RestFrame">The part's frame in the object, from the rest placement (Resting, else Default), or from the animation frame of a <see cref="PhysicsSetup.Posed"/> Setup.</param>
 /// <param name="DefaultScale">The Setup's default scale of the part.</param>
 /// <param name="Always2D">Retail <c>CPhysicsPart::Always2D</c>.</param>
 public sealed record PhysicsSetupPart(GfxObjShape Shape, AcFrame RestFrame, Vector3 DefaultScale, bool Always2D);
@@ -113,6 +113,23 @@ public sealed class PhysicsSetup
 
     /// <inheritdoc/>
     public override string ToString() => $"PhysicsSetup 0x{Id:X8}";
+
+    /// <summary>
+    /// This Setup with its parts at <paramref name="pose"/>, the part frames of an animation frame in the object's space: a part array poses each part at its sequence's current animation frame, and at the placement only
+    /// when there is none (ACE <c>PartArray.UpdateParts</c>, Physics/PartArray.cs:594-606 @95ef426d). Parts past the pose keep their rest frames, as there.
+    /// </summary>
+    /// <param name="pose">The part frames.</param>
+    public PhysicsSetup Posed(IReadOnlyList<AcFrame> pose)
+    {
+        ArgumentNullException.ThrowIfNull(pose);
+        var parts = new PhysicsSetupPart[_parts.Length];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            parts[i] = i < pose.Count ? _parts[i] with { RestFrame = pose[i] } : _parts[i];
+        }
+
+        return new PhysicsSetup(Id, _spheres, _cylSpheres, Height, Radius, StepUpHeight, StepDownHeight, SortingSphere, AllowsFreeHeading, parts, DefaultMotionTableId);
+    }
 
     /// <summary>
     /// A Setup built in code (tests, and objects whose shape is known without the dats).

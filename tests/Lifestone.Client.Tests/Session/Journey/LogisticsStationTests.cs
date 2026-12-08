@@ -124,6 +124,11 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
         /// <summary>M6 16 E2b: the live positions the view answers with: the server's reports, until a test draws bodies.</summary>
         public LivePositions Live { get; set; } = LivePositions.ReportsOnly;
 
+        /// <summary>The spell table the view answers with; none unless a test gives one.</summary>
+        public Func<uint, Lifestone.Data.Magic.SpellInfo?>? Spells { get; set; }
+
+        public Lifestone.Data.Magic.SpellInfo? Spell(uint id) => Spells?.Invoke(id);
+
         /// <summary>The window's close, as the game session's (M5 7 P7n: the autopilot's audit closes a vendor left open).</summary>
         public void CloseVendorWindow() => rig.H.R.Reducer.CloseOpenVendor("the player closed the vendor window");
     }
@@ -394,12 +399,18 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
     private static Func<StockLine, int> AllLow(HuntingGround g) => l => g.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1);
 
     [Theory]
-    [InlineData(Den, "Archmage Cindrue", "Thelnoth Cort the Healer", "Archmage Cindrue")]
-    [InlineData(Temple, "Shopkeeper Yoshi Deshi", "Zisaha bint Jaidka the Mage", "Zisaha bint Jaidka the Mage")] // M6 8 I: Zisaha sells the purse notes, so the fort converts its coin too
-    public void The_forced_trip_recalls_home_walks_to_the_vendors_buys_spends_the_experience_and_recalls_back_with_no_grant_and_no_place(string key, string first, string second, string? notes)
+    [InlineData(Den, "Archmage Cindrue", "Thelnoth Cort the Healer", "Archmage Cindrue", 1)]
+    [InlineData(Temple, "Shopkeeper Yoshi Deshi", "Zisaha bint Jaidka the Mage", "Zisaha bint Jaidka the Mage", 2)] // M6 8 I: Zisaha sells the purse notes, so the fort converts its coin too
+    public void The_forced_trip_recalls_home_walks_to_the_vendors_buys_spends_the_experience_and_recalls_back_with_no_grant_and_no_place(string key, string first, string second, string? notes, int notesAt)
     {
-        // M5 7 D136 follow-up: the den's coin above the floor after the buys goes into notes at Cindrue, a walk of its own after the others (M6 8 I: the fort's Zisaha sells the purse notes too)
-        List<string> vendors = notes is null ? [first, second] : [first, second, notes];
+        // The coin above the floor goes into notes at the note vendor's counter right after the buy walk's last visit to him (CoinNoteFold; the den's Cindrue first, the fort's Zisaha second), keeping the buys after him as coin,
+        // so no walk back to him is made at the trip's end; the meet at his counter is a request with no walk
+        List<string> vendors = [first, second];
+        if (notes is not null)
+        {
+            vendors.Insert(notesAt, notes);
+        }
+
         var trip = Make(key, held: AllLow(GroundCatalog.Get(key)), sidePacks: 3); // M6 8 D: the layout is whole, so no pack is bought and the walk is the stock's
         var run = trip.Start(forced: true);
 

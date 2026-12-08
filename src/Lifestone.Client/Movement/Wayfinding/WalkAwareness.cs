@@ -16,6 +16,52 @@ public enum TravelAggroMode
     Pull,
 }
 
+/// <summary>What a walk does with a pressure plate it can neither go round nor jump (<c>--plate-crossing</c>, <see cref="WalkAwareness.PlateCrossing"/>; docs/session.md section 217.4, "Plate crossings").</summary>
+public enum PlateCrossingMode
+{
+    /// <summary>The default: every plate is a wall, and such a walk has no plan.</summary>
+    Off,
+
+    /// <summary>A plate whose worst touch on her is small (<c>PlateCrossingPrice</c>) is walked over when no plan keeps off it; the plan's crossing is logged with its price.</summary>
+    Priced,
+}
+
+/// <summary>What a walk's reroute does with a group she does not take at once (<c>--walk-losing-group</c>, <see cref="WalkAwareness.LosingGroup"/>; docs/session.md section 200.6).</summary>
+public enum LosingGroupMode
+{
+    /// <summary>The default: its discs cost the walker <see cref="WalkAwareness.AvoidWeight"/> times more, never a wall, and with no other way the run past stands for it.</summary>
+    Cost,
+
+    /// <summary>Its discs are a wall to the lattice planner (<see cref="NavCreature.Wall"/>); with no way round, or a route that still meets it, the travel leg leaves by its retreat.</summary>
+    Wall,
+}
+
+/// <summary>Whether the as-they-come rule reads the wake rule's one group verdict for a creature chasing her (<c>--walk-group</c>, <see cref="WalkAwareness.WalkGroup"/>; docs/session.md section 196.1).</summary>
+public enum WalkGroupMode
+{
+    /// <summary>The default: the as-they-come rule counts the creatures chasing her alone, as before.</summary>
+    Off,
+
+    /// <summary>The same decision as off, and a line (<c>walk-group-shadow:</c>) each time it stands her for a chaser whose group the verdict reads too many.</summary>
+    Report,
+
+    /// <summary>A chaser whose group the verdict reads too many is never stood for alone; the wake rule's answer to a group too many stands instead.</summary>
+    On,
+}
+
+/// <summary>Whether a travel walk whose portal is near runs on into it instead of stopping to fight (<c>--walk-portal-run</c>, <see cref="WalkAwareness.WalkPortalRun"/>; docs/session.md section 196.6).</summary>
+public enum WalkPortalRunMode
+{
+    /// <summary>Every stop to fight stands as before.</summary>
+    Off,
+
+    /// <summary>The same decisions as off, and a line (<c>walk-portal-run-shadow:</c>) each time on would run on into the portal instead.</summary>
+    Report,
+
+    /// <summary>The default: under the limit of the walk's route left to the portal, she runs on into it: no stop to fight, no fight on.</summary>
+    On,
+}
+
 /// <summary>Which awareness range a walk keeps off a hostile creature (<c>--walk-awareness</c>, <see cref="WalkAwareness"/>).</summary>
 public enum WalkAwarenessMode
 {
@@ -98,6 +144,9 @@ public sealed class WalkAwareness
     /// <summary>The travel legs' use of the wake discs (<c>--travel-aggro</c>; the session's bootstrap sets it). <see cref="TravelAggroMode.Pull"/> by default.</summary>
     public TravelAggroMode TravelAggro { get; set; } = TravelAggroMode.Pull;
 
+    /// <summary>The walks' plate crossings (<c>--plate-crossing</c>; the session's bootstrap sets it). <see cref="PlateCrossingMode.Off"/> by default: every plate is a wall.</summary>
+    public PlateCrossingMode PlateCrossing { get; set; } = PlateCrossingMode.Off;
+
     /// <summary>
     /// How much more a metre inside the wake disc of a creature of a group she cannot take costs the walker (<see cref="WeightOf"/>), so a plan takes another way where one is: a crossing through a disc's centre
     /// costs its chord plus three times its chord at weight 1 (<see cref="NavCreatures.CostPerMetre"/>'s mean along it), so at this weight a detour up to about 31 chords is the cheaper. Never a wall: a plan never fails for it. Not
@@ -105,7 +154,23 @@ public sealed class WalkAwareness
     /// </summary>
     public const float AvoidWeight = 10f;
 
+    /// <summary>
+    /// How far beyond a wake disc its wall stands, in metres (<see cref="Wall"/>): the planner keeps a line out of the wall's exact edge, and the wake rule reads the route by samples of
+    /// <see cref="NavCreatures.SampleMetres"/>, so a route round the wall is never read as meeting the disc by rounding. Not retail: Lifestone's own.
+    /// </summary>
+    public const float WallMarginMetres = NavCreatures.SampleMetres;
+
+    /// <summary>The walks' answer to a group she does not take at once (<c>--walk-losing-group</c>; the session's bootstrap sets it). <see cref="LosingGroupMode.Cost"/> by default.</summary>
+    public LosingGroupMode LosingGroup { get; set; } = LosingGroupMode.Cost;
+
+    /// <summary>The travel legs' group verdict for a creature chasing her (<c>--walk-group</c>; the session's bootstrap sets it). <see cref="WalkGroupMode.Off"/> by default.</summary>
+    public WalkGroupMode WalkGroup { get; set; } = WalkGroupMode.Off;
+
+    /// <summary>The travel walks' portal run (<c>--walk-portal-run</c>; the session's bootstrap sets it). <see cref="WalkPortalRunMode.On"/> by default.</summary>
+    public WalkPortalRunMode WalkPortalRun { get; set; } = WalkPortalRunMode.On;
+
     private readonly HashSet<uint> _harder = [];
+    private readonly Dictionary<uint, float> _walls = [];
     private object? _routeOwner;
 
     /// <summary>The walk's route as its runner plans it now (the runner's own path, never a copy kept apart), or null when no walk publishes one.</summary>
@@ -158,8 +223,33 @@ public sealed class WalkAwareness
         }
     }
 
-    /// <summary>No creature is avoided harder (a travel leg's guarded walk ends, or begins).</summary>
-    public void ClearHarder() => _harder.Clear();
+    /// <summary>The creatures whose discs are walls now (<see cref="Wall"/>).</summary>
+    public int Walls => _walls.Count;
+
+    /// <summary>The radius of the wall round <paramref name="guid"/> in metres, or 0 when it is none (<see cref="Wall"/>). Allocates nothing.</summary>
+    /// <param name="guid">The creature.</param>
+    public float WallOf(uint guid) => _walls.Count > 0 && _walls.TryGetValue(guid, out var metres) ? metres : 0f;
+
+    /// <summary>
+    /// The discs of <paramref name="discs"/> (a group she does not take at once, under <see cref="LosingGroupMode.Wall"/>), each widened by <see cref="WallMarginMetres"/>, are walls the walks' plans never enter until
+    /// <see cref="ClearHarder"/>.
+    /// </summary>
+    /// <param name="discs">Each creature and its wake disc's radius in metres.</param>
+    public void Wall(IEnumerable<(uint Guid, float DiscMetres)> discs)
+    {
+        ArgumentNullException.ThrowIfNull(discs);
+        foreach (var (guid, metres) in discs)
+        {
+            _walls[guid] = metres + WallMarginMetres;
+        }
+    }
+
+    /// <summary>No creature is avoided harder and none is a wall (a travel leg's guarded walk ends, or begins).</summary>
+    public void ClearHarder()
+    {
+        _harder.Clear();
+        _walls.Clear();
+    }
 
     private readonly HashSet<uint> _keptClear = [];
 

@@ -28,7 +28,10 @@ namespace Lifestone.Client.Session.Quartermaster;
 /// </list>
 /// <para><b>A read that moves nothing</b> (<see cref="Reading"/>). <see cref="LogisticsCounters.Check"/> writes what it counted, and releases a learn hold the purse has outgrown; the panel's read and the audit's went through
 /// the outer loop's own counters and moved them. They, and the fight's floor read, ask a reading twin: a second set built by the same line with the same statement, marked <see cref="LogisticsCounters.ReadOnly"/> (a hold is
-/// asked, never released), with no trip mark. It shares no count with the counters that decide, so no read changes what the trigger reads next.</para>
+/// asked, never released). It shares no count with the counters that decide, so no read changes what the trigger reads next. What the deciding set is told, the twin is told too, so its stock lines judge alike
+/// (<see cref="LogisticsCounters.OutlookOf"/>): the floor-only lines, the order lines and the kept potion's set-aside at each ask, and the spare keeps a visit sizes (<see cref="SizeSpares"/>), at the sizing and when the twin is
+/// built. Not told, by design: the trip mark (the twin never reads the schedule: no caller passes it a buff count), and the visit's cut and raised keeps, which end with the visit's buy list. The stamina dance's reading
+/// (<see cref="LogisticsCounters.DrinksOff"/>) each set reads for itself at its next counted check.</para>
 /// </summary>
 public sealed partial class TripDesk
 {
@@ -170,13 +173,34 @@ public sealed partial class TripDesk
     {
         var deciding = On(ground, floorOnly, null, note);
         var entry = _grounds[ground];
-        var reading = entry.Reading ??= Build(ground, entry.FloorOnly, entry.Holds, readOnly: true);
+        if (entry.Reading is not { } reading)
+        {
+            entry.Reading = reading = Build(ground, entry.FloorOnly, entry.Holds, readOnly: true);
+            reading.TakeSpares(deciding);
+        }
+
         if (!ReferenceEquals(reading.OrderLines, deciding.OrderLines))
         {
             reading.OrderLines = deciding.OrderLines;
         }
 
+        reading.KeptPotionAside = deciding.KeptPotionAside;
         return reading;
+    }
+
+    /// <summary>
+    /// A visit sizes the spare lines of the session's counters over <paramref name="ground"/> by her measured use (<see cref="LogisticsCounters.SizeSpares"/>), and the reading twin, now or when it is built, takes the same keeps.
+    /// Returns one line for each keep the deciding set raised, for the visit's log.
+    /// </summary>
+    /// <param name="ground">The ground.</param>
+    /// <param name="measure">The visit's measure, or null (the session's first visit).</param>
+    public IReadOnlyList<string> SizeSpares(HuntingGround ground, PackUseMeasure? measure)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        var deciding = On(ground);
+        var said = deciding.SizeSpares(measure, ground.Supplies.Stock);
+        _grounds[ground].Reading?.TakeSpares(deciding);
+        return said;
     }
 
     /// <summary>M6 16 E5c2: the session's counters over <paramref name="ground"/> when it has any, else null: a read that must make none (the pack budget read outside a trip, which reads their lines alone).</summary>

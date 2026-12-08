@@ -9,7 +9,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <summary>
 /// M6 16 Q8 (docs/automation-engine.md section 2, "one combat entry"; the one fight-back, part 2): the harm-heal station's pre-check is a host of the skirmish (<see cref="Skirmish"/>). The skirmish fights the one attacker the pre-check
 /// found; whatever ends the fight short of its death (the skirmish leaving it, a way out it sets due, a named failure of its own) is the station's refusal, named, and the pre-check's step away follows, as before. The station keeps no
-/// way-out reserve and no retreat line (its way out is the step away); its bolt pick judges the pack on the station's account (<see cref="ISkirmishHost.AccountName"/>), as the station's own pick did.
+/// way-out reserve and no retreat line (its way out is the step away); its bolt pick judges the pack on the station's account (<see cref="ISkirmishHost.AccountName"/>), as the station's own pick did. Short of the mana for a bolt it
+/// takes the attacker back for no wait (<see cref="ISkirmishHost.WaitsForMana"/>'s default): the skirmish leaves it (<c>given-up</c>) and the step away follows, the station's one answer to an attacker it does not fight.
 /// </summary>
 public sealed partial class HarmHealRun : ISkirmishHost
 {
@@ -108,7 +109,7 @@ public sealed partial class HarmHealRun : ISkirmishHost
     private IEnumerable<ActionHandle?> SkirmishFightBack(uint guid, string name)
     {
         (_fightBackGuid, _fightBackName, _fightBackFailed) = (guid, name, null);
-        using var run = Skirmish.Run("harm-heal", retreating: false, reserve: null, "none: the station's way out is the step away").GetEnumerator();
+        using var run = Skirmish.Run("harm-heal", retreating: false, "none: the station's way out is the step away").GetEnumerator();
         while (true)
         {
             bool more;

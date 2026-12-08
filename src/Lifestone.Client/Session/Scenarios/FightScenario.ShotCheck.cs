@@ -1,3 +1,4 @@
+using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
@@ -84,6 +85,53 @@ public sealed partial class FightScenario
         }
 
         _phase = Phase.Choose; // the misses in a row stand: they say this spot is bad, whichever target they were on
+        return true;
+    }
+
+    /// <summary>
+    /// A cast that ended with no bolt taken for hers (<see cref="ShotLedger.EndedWithNoBolt"/>) after her own line came since its send: her kill notice or damage line, or "it resists your spell" naming the target
+    /// (<see cref="NoteEarlyResist"/>). ACE sends those lines only to the caster of a projectile that reached its target (<c>SpellProjectile.DamageTarget</c>, SpellProjectile.cs 687-862; the resist, WorldObject_Magic.cs 192
+    /// @95ef426d), so her bolt flew, whether or not the tracker took its create for hers (docs/session.md section 150.2). The cast is read as the bolt it was: a kill or a hit through the hit wait, a resist as a resisted bolt.
+    /// Null when none came: the cast is one with no bolt (<see cref="NoBoltDrops"/>).
+    /// </summary>
+    private ScenarioStatus? AnsweredBeforeItsEnd(IGameSessionView session, double clock, double sentAt)
+    {
+        var resisted = _earlyResistTarget == _target && _earlyResistAt >= sentAt;
+        var line = _tally.Kills > _killMark ? "her kill notice" : _tally.DamageLinesDealt > _damageMark ? "her damage line" : resisted ? "its resist of her spell" : null;
+        if (line is null)
+        {
+            return null;
+        }
+
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"no-bolt end answered: the server ended the cast at 0x{_target:X8} with no projectile taken for hers, but {line} came {clock - sentAt:0.00} s after the send: her bolt flew, so it is read as the bolt it was, not as a cast with no bolt"));
+        if (_tally.Kills > _killMark || _tally.DamageLinesDealt > _damageMark)
+        {
+            return HitWait(session, clock);
+        }
+
+        _earlyResistAt = double.NaN;
+        return ResistEndsWait(session, clock);
+    }
+
+    /// <summary>
+    /// A cast that ended with no bolt and no line of hers (<see cref="AnsweredBeforeItsEnd"/>), booked once on the shot ledger (<see cref="ShotLedger.NoteNoBolt"/>); true when its count dropped the target and the pick goes on.
+    /// </summary>
+    private bool NoBoltDrops(IGameSessionView session, double clock, in ActionOutcome last)
+    {
+        if (_target == 0)
+        {
+            return false;
+        }
+
+        var name = NameOfTarget(session, _target);
+        var booked = Shots.NoteNoBolt(_target, name, Describe(last));
+        if (!booked.CountReached)
+        {
+            return false;
+        }
+
+        Shots.DropWasted(_target, name, clock, booked.Why, PlaceOf(session, _target));
+        _phase = Phase.Choose; // as WastedDrops: the misses in a row stand
         return true;
     }
 }

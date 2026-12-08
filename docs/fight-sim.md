@@ -39,9 +39,12 @@ pwsh -File tools\fight-sim.ps1 cast "Flame Bolt VI"       # one cast, timed piec
 pwsh -File tools\fight-sim.ps1 matchup 22593              # her against one creature
 pwsh -File tools\fight-sim.ps1 matchup 22593 --explain    # with ACE's working for its attacks
 pwsh -File tools\fight-sim.ps1 matchup 1628 --wield "Minor Smoldering Atlan Wand"   # as if she held that caster of her packs
+pwsh -File tools\fight-sim.ps1 matchup 11540 --wear "wcid:48"   # as if she wore a fresh Studded Leather Coat
 pwsh -File tools\fight-sim.ps1 matchup 11 --at-once 9     # the fight with her heals for nine on her too
 pwsh -File tools\fight-sim.ps1 matchup --pack "11x3,22510x2,236x1"   # a mixed pack on her at once, with her heals
 pwsh -File tools\fight-sim.ps1 matchup 11 --trace         # every cast and vital of the first fight with her heals
+pwsh -File tools\fight-sim.ps1 matchup 11540 --element pierce   # her bolt the pierce line's, as on a ground she casts pierce
+pwsh -File tools\fight-sim.ps1 matchup 11540 --in-hand pierce   # a tie between lines goes to pierce, the line in hand
 pwsh -File tools\fight-sim.ps1 rank --min-level 60        # every placed creature and ground, for her
 pwsh -File tools\fight-sim.ps1 bestiary --check           # the tracked creature tables, written again and compared
 dotnet <bin>\Lifestone.FightSim.dll kills --her <name> --wcid-list <maps run>\wcids.txt --kills-file <file>   # her numbers for the dungeon maps' spot ranking
@@ -57,8 +60,12 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   its heartbeats are, its Run skill, its scale, how near it sees a player
   and hears its kind call, its tolerance, its defences, the damage it takes by type, its attacks, its spell book and
   how often it casts. A name that fits several weenies is refused with the list; pick one by its id.
-- **`cast`** answers "how long does a cast take and can she cast it": the windup, the cast gesture and the return to
-  ready, and her chance the cast does not fizzle.
+- **`cast`** answers "how long does a cast take and can she cast it": the windup and the cast gesture (the spell
+  takes effect at its end), then the server's wait before she is free again, and her chance the cast does not fizzle.
+  That wait is ACE's `FinishCast` (Player_Magic.cs:982): a fixed 1.0 s for a player who is not `FastTick` (not a
+  player killer), whatever the gesture; the motion table's return to Ready only for one who is. The live log shows it:
+  an opener's "You cast ..." line comes 1.0 s before the server ends the cast (Dora, 2026-12-03 11:28:52.243 and
+  53.242, `cache/dora/b2612030744-10-auto-crater-caves-dungeon-019a-1`).
 - **`matchup`** answers "can she fight it":
   - her spells on it: the chance each lands, the hit sizes, casts, seconds and mana a kill;
   - its attacks on her: each attack's rate, land chance and hit size, sampled over separate fights that each start
@@ -109,6 +116,19 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   heals that are not won: she died, ran out of mana or stalled. These are 200 fights at each size by default
   (`--healed-fights`); `kills` plays one to six on her, and `packs` plays each mixed pack. The bolts-only figure stays
   beside it (`death_bolts_only`), and the file's `death_bar` becomes `rank`'s healed bar of 1 in 100.
+- **`--distance M`, `--hands-wait S`, `--send-wait S`, `--turn-degrees D`** (on `matchup`, `matchup --pack`, `rank`
+  and `kills`) are the inputs of a kill's two ends that only play knows ("The kill", below). Each defaults to 0: the
+  target at contact, no wait and no turn, and `matchup` says which were given.
+- **`--switch-degrees D`** (the same commands, and `packs`): the angle she turns through when a fight's cast goes at
+  another creature than the one she faces ("The clock", below). Default 0.
+- **`--contact-spans "S,S,..."`** (on `matchup`): the seconds from a creature's first damage line on her to its death
+  in each of her kills in contact, alone and in packs, as Dora's measure takes them for `live_dmg_s`. `matchup` then
+  prints its damage on her read over these spans the way the measure reads the log ("Damage on her as the measure
+  reads it", below).
+- **`--start-health N`, `--start-stamina N`, `--start-mana N`** (every command that plays the fights with her heals):
+  her vitals at a fight's first try, each at most her maximum. Default: her maxima ("The clock", below).
+- **`--starts "H/S/M,..."`** (the same commands, in place of the three above): her health, stamina and mana at the first
+  try of each fight in turn, one entry a pull as a live log gives it ("The clock", below). Giving both is refused.
 - **`--quests "A;B"`** (on `kills` and `sheet`) treats these quests as held. `kills` writes `quests` (and `sheet` writes `portal_quests`): the ones she
   holds and cannot solve again, which is ACE's portal check (Portal.cs:246-255), plus these. The spot ranking then
   opens the portals they gate.
@@ -122,7 +142,7 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   (`GetEffectiveMagicDefense`), and `land`, the chance her chosen bolt is not resisted. That chance is ACE's resist
   roll on her War Magic (WorldObject_Magic.cs `MagicDefenseCheck`). Resisted bolts are already counted in
   `seconds_per_kill` and `mana_per_kill`; fizzles are a separate roll. dungeon-fit's report shows both fields.
-- `kills` and `packs` take `--set`, `--enchant`, `--bars`, `--wield` and `--with` (bolts as if known). Both restore her afresh from
+- `kills` and `packs` take `--set`, `--enchant`, `--bars`, `--wield`, `--wear` and `--with` (bolts as if known). Both restore her afresh from
   the shard when a creature leaves her changed, and the file lists each restore under `her_restored`. `rank`'s own
   drift only reports (`TODO(fight-sim-rank-her-drift)`).
 - **`--enchant "Lightning Protection Self VI;Armor Self VI"`** (on every command; on a build, after its own buffs) answers "what if this level of
@@ -145,6 +165,29 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - First use (2026-11-18, level 82, a Tusker Slave): her fire line's level VII hits for a mean of 169.2 holding the
     Piercing Sceptre and 381.5 holding the Minor Smoldering Atlan Wand; a kill takes 2.93 casts and 9.9 s against
     1.58 casts and 5.3 s.
+- **`--wear "<piece>;<piece>"`** (on every command, after `--wield`) answers "what if she wore that outfit": each piece
+  goes on her in order, in memory only, by ACE's own calls (`tools/fight-sim/Wear.cs`). A piece is one of her items
+  (armour, clothing or jewellery) by its name, or by its object id as `0x...` when two share a name. It can also be
+  `wcid:N`, made fresh from the world weenie, for a piece that is banked, in the villa or not owned.
+  - Every worn piece ACE would refuse it over comes off first, with its spells and its set's. For clothing and armour
+    that is each piece whose ClothingPriority overlaps (`Creature.GetEquippedClothingArmor`): a coat takes off the
+    robe, not the shirt under it. For jewellery it is the piece at the slot; a ring or a bracelet goes on the free
+    hand first.
+  - The piece's spells are cast when it has mana and she meets its activation requirement, her Arcane Lore against
+    its ItemDifficulty (`WorldObject.CheckUseRequirements`). Its set's spells are cast by `Player.EquipItemFromSet`.
+    Its wield requirement is printed and not checked.
+  - One line a piece names what went on (its ArmorLevel and the parts it covers), what came off, and which spells
+    are lit or off and why.
+  - `her` lists the clothing she wears after the change, each with its ArmorLevel and its own armour enchantments.
+    It then gives each body part's armour level as a blow reads it (`Monster_Melee.cs` `GetArmorLayers` and
+    `GetArmorMod`): the pieces covering the part, then her Armor Self. Resistances by damage type are not in it.
+  - First use (2026-12-06, Qwinnie at level 60, the Armored Tusker, weenie 11540):
+    `pwsh -File tools\fight-sim.ps1 matchup 11540 --her Qwinnie --wear "wcid:48"`. The fresh coat (ArmorLevel 90)
+    takes off her Pathwarden Robe (ArmorLevel 50, +200 from her own Impenetrability). Her armour level falls from
+    725 to 565 on the chest and abdomen and from 525 to 365 on the arms, and her head, legs and feet lose the robe (head and feet 525 to 275, legs 725 to 475). The
+    Tusker's bludgeon hit goes from a mean of 4.7 (most 15) to 9.1 (most 36): 1.93 to 3.74 health a second. Without
+    heals, three on her kill her in 0.1 % of fights before and 46.2 % after. With her heals, six on her kill her in
+    0.0 % before and 6.6 % after.
 - **`kills`** answers "what is each placed creature to her", for the dungeon maps' spot ranking (docs/dungeon-maps.md):
   for every weenie class of the list, the rank's own evaluation (her fastest bolt, seconds a kill, her chance of
   dying with one to six on her at once), the experience a kill gives her, her cast range with that bolt (ACE's
@@ -240,11 +283,268 @@ win), or stalled (900 s with neither side won: Lifestone's own bound).
 | The heal | `HealPick.ChooseNow` over Heal Self and each Drain Health Other level | `FightScenario.Emergency.cs` `EmergencyStepOwn`, `FightHealPick` | the drain at the fullest creature a drain takes from (`FightEmergency.Fullest`: health share; a kind whose `ResistHealthDrain` is 0 left out), its heal by `BuffStatMods.Transfer` (ACE's transfer arithmetic) at its live health, chance = cast chance x its resist roll; a wound-up level only within `EmergencySecondsMargin`; Heal Self at the highest level cast at `BuffOptions.DefaultCastChance` (`VitalsMeans.Pick`), its heal `MeasuredHeals.SelfSeed` |
 | The fills | `VitalsPolicy.Decide` on `LadderLoader.WarMage.VitalsPolicy` | `FightScenario.VitalsPolicy.cs` `TryPolicyFacts` | presses she may try at the mana order's try chance (`ManaConversionModel.LandingChance`, `ManaOrderOptions.DefaultTryChance`); the health drains whose base mana she holds; one Drain Stamina Other level at `BuffOptions.DefaultCastChance`; each level's cast chance and a drain's share past its source's resist; the creatures on her (M6 heal spend, [session.md](session.md) section 119); the fight's own tally (attacks and damage a second, the burst, the biggest hit) |
 | The kill order | `TargetSwitch.Decide`, folded over the creatures on her | `Session/Vitals/TargetSwitch.cs` | each creature's damage a second on her (the race's sampled mean) and her bolt's damage a second on it |
-| The bolt | the war pick's price of a kill (`InFightRules.KillPrice`: casting seconds, each cast's `WarPickSettings.CastOverheadSeconds`, its mana at `WarPickSettings.DanceSecondsPerMana`) | `Session/Mage/WarSpellPicker.cs` (D89) | ACE's sampled kill of each of her single-projectile spells |
+| The bolt | the war pick's price of a kill (`InFightRules.KillPrice`: casting seconds, each cast's `WarPickSettings.CastOverheadSeconds`, its mana at `WarPickSettings.DanceSecondsPerMana`), over the spells the client's fight casts at the creature ("The war pick", below) | `Session/Mage/WarSpellPicker.cs` (D89) | ACE's sampled kill of each of her single-projectile spells |
 
-**What ACE plays.** Her bolt's damage is drawn from ACE's sampled strikes (as the race draws it). A heal, a drain, a
-press is `TryCastSpell` on her and on the creature with their vitals set to the fight's: a drain takes its share of
-what its target holds now. Every cast's mana is ACE's `CalculateManaUsage` (Mana Conversion rolled; a fizzle 5; a cost
+**The war pick.** The bolt the fights with her heals cast, `matchup --pack`'s bolts, and the bolts `rank`, `kills` and
+`packs` choose from are the spells the client's ladder fight casts at that creature (`tools/fight-sim/WarCap.cs`
+`LiveSpells`, the client's own functions called):
+
+- **The cap.** The highest level of the war line she casts at the ladder's plan chance (`Ladder.PlanCastChance`) on
+  her current War Magic, buffs in: `SpellPlan.LevelAt`, the live level `AutopilotScenario.BoltLevel` logs as
+  `ladder: bolt: ... cap=`, at most the fight's last level (`FightScenario.Levels`). A spell is cast when its level (the
+  client's `WarSpellData` row, else ACE's) is at most the cap and its own chance reaches the plan chance
+  (`FightScenario.ChooseOnLine`'s test): at War Magic 287 the level V, not VI (93 %).
+- **The line.** At each target the fight casts the bolt line of her book that hits that creature hardest
+  (`BoltElement.Lines`, as `CastElement.BestOn` asks it when a target is begun, `FightScenario.ElementFor`): each
+  element's highest level under the cap, times the creature's resistance to it (the client's `CreatureResists`) and the
+  caster in her hands (`CasterWar`; offline its factor on each element is ACE's own, `GetCasterElementalDamageModifier`,
+  `GetWeaponResistanceModifier` and the heritage bonus). A tie goes to the line in hand when the creature is begun:
+  the client passes it as `CastElement.BestOn`'s `current`. The fight starts on the ground's planned line
+  (`FightScenario.StartElement`) and keeps a line until a target's line hits that target harder. The simulator holds no
+  line, so `--in-hand E` names it (`matchup`, `matchup --pack`, `rank`, `kills` and `packs`), and it goes to the
+  client's own tie rule; matchup prints it beside the creature's line. Without it a tie goes to fire, the line a fight
+  starts on when no ground plan names another. `matchup --element E` forces that line. `fight-sim elements` prints the
+  vocabulary both take: each element, its line's name and its spell ids (the client's `SpellPlan.BoltLineNames` and
+  `WarSpellData.BoltLineIds`).
+- **The fire shapes.** While the line is fire, the fight also offers each war option line of the profile (the streak,
+  the volley, the blast, the ring) at its highest level under the cap she casts at that chance
+  (`FightScenario.WarBuildOptions`, `WarSpellData.HighestUnderCap`), and never an arc (`TODO(m5-war-pick-arc-line)`
+  there). With any other line the bolt is the one option. Two parts are not read offline: the kit's check of a shape's
+  components (every shape counts as carried), and a shape of several projectiles (the volley, the blast, the ring),
+  which the simulator does not throw; `matchup` names each shape left out under its table.
+- **The table.** `matchup`'s spell table lists every spell she holds (the highest of each name family) and the
+  client's own: a spell above the cap is marked `^`, one under it that the fight does not cast at this creature `~`,
+  and the line under the table names the creature's line. `her` prints the cap and each line's level under it.
+- **The pick.** Of the spells the fight casts there, the least `InFightRules.KillPrice` (the war pick's seconds all in,
+  `WarSpellPicker`): `her bolt here:`.
+- **Nothing under the cap.** When she holds no such spell the client's fight has nothing to cast and stops; `matchup`
+  names it (`TODO(fight-sim-no-capped-bolt)`) and its fights with her heals bolt with the uncapped pick, and `rank`
+  refuses to run.
+**The kill.** A kill's seconds (`matchup`'s `s a kill` and `s w/ opener`, `her bolt here`, `kills`' `seconds_per_kill`,
+`rank`) run from the client's first try at the creature to the strike that kills it (`Commands.Kills`, the pure parts in
+`tools/fight-sim/KillEnds.cs`). The fights with her heals and the race keep the same ends ("The clock", below):
+
+- **The casts between** are each ACE's whole cast: the windup and the cast gesture (`Strikes.ReleaseSeconds`), then
+  `FinishCast`'s wait before she is free (`Strikes.RecoilSeconds`: 1.0 s, "`cast`" above), plus `--cast-overhead`.
+- **The first cast** waits before the server starts it (`KillEndsOn.FirstSeconds`, `KillTiming.FirstCastSeconds`):
+  - the client's hands wait (`--hands-wait`): `MagicTrackers` `WaitReason` holds a cast until her body's links are
+    played. The live log states it on the session line `Cast spell=<id> target=0x<guid>: waits <s> s for her hands to
+    come back to Ready` at the first try at a creature (0 when that line is absent). After a walk it is 0.617 s, the
+    link from the walk's stop to Ready;
+  - the rest of the way to the server's turn order (`--send-wait`): the client's other waits before it sends and the
+    way to the server and back. The live log measures it as the `fight <kind>: try` line to the
+    `m6-live-position: order: the server turns the mage to <name> 0x<guid>` line, less the hands wait;
+  - ACE's turn (`--turn-degrees`): HandleActionCastTargetedSpell (Player_Magic.cs:158-185) turns her and starts the cast
+    after `Player.GetRotateDelay` of the angle (Player_Location.cs:801-804, Creature_Navigation.cs:186-193), called on
+    her: 0.70 s for 90 degrees at her motion table's turn speed. The log does not hold her heading before the cast (the
+    turn order line gives the target's heading by the record, not hers), so the angle is not measured. What the log
+    measures is the turn order line to the projectile's `CastSpell ... Confirmed` line less the simulator's windup and
+    gesture (`fight-sim cast`): that is the turn and any server tick between, so an angle read back from it is an upper
+    bound.
+- **The last cast** ends at its strike: its `FinishCast` wait is not counted (`KillTiming.KillSeconds`), and its
+  projectile's flight is (`Strikes.FlightSeconds`, `KillTiming.FlightSeconds`). ACE makes the projectile ahead of her by
+  the spell's own `CreateOffset`, plus twice her physics radius and twice its own (once each when the cylinder distance is
+  under 0.6 m: WorldObject_Magic.cs:1569-1600, `CalculateProjectileOrigins`), at its weenie's `MaximumVelocity`. It
+  strikes at the target's radius. The radii are ACE's: hers from her physics object, the creature's from one made on its
+  setup at its scale, and the projectile's by `GetProjectileRadius`. `--distance` is the centres' distance, which the
+  live log states on the `in flight: <spell> at 0x<guid>, ... (<kind>, <m> m at <speed> m/s)` line.
+- **Checked against the live log.** Dora's Flame Bolt V at level 40 (radii 0.48, 0.10 and the Risen Soldier's 0.51 m;
+  15 m/s) flies 0.04 s from 1.8 m, 0.11 s from 3.4 m, 0.45 s from 8.5 m, 0.62 s from 11.0 m, 1.58 s from 25.5 m and 2.20 s
+  from 34.7 m. The live log's projectile line to the hit or kill line read 0.03 to 0.08, 0.10, 0.48, 0.58 to 0.65, 1.55
+  to 1.60 and 2.18 s at those distances (`cache/dora-overnight/gap/parts-8672-40.csv` and `parts-8672-60.csv`).
+- **The simulator's kill is a mean.** The flight grows with the distance once she is past contact, so the mean
+  distance gives the mean flight; the median gives less where a few kills are far.
+- **`kills` for dungeon-fit** runs at contact: the spot ranking adds the last bolt's flight from each spot's own
+  distance (`SpotRanking`), and a `--distance` there would count it twice.
+
+**The finishers.** With the line the fight holds at a creature in hand (`matchup`'s row of that level), the decider is
+asked at each cast whether one of the war pick's shapes goes instead of the bolt (`OpenerPick.Choose`,
+`FightPlan.At`), as `FightScenario.PickerDecide` asks it:
+
+- **The options** are `FightScenario.WarBuildOptions`' with the fire line in hand: the line's level first, then each
+  fire shape the war pick casts there (`WarCap.LiveSpells`), made by `FightScenario.WarOptionOf`.
+- **The pick.** `WarSpellPicker.Choose` runs on the target alone at its distance and health share, with her mana full,
+  and fills the snapshot's war fields as `FillSnapshot` does. `FightPicker.Decide` then scores that shape against the
+  bolt. A streak is offered only as a finisher (`WarPickSettings.StreakFinisherFraction`, 15 % of its health).
+- **The cast** is ACE's strike of that spell (fast cast: the streak's 0.52 s gesture), through the opener when one
+  landed.
+- **Only shapes of one projectile are thrown.** A volley or a blast throws several, which needs the projectiles' paths
+  to the target (`TODO(fight-sim-multi-projectile)`): it is left out of the options and named under `matchup`'s table.
+  Live at level 40 she threw 0.65 finishers a kill, streaks, volleys and a blast (`cache/dora-overnight/gap/findings.md`);
+  the simulator throws its 0.23 streaks a kill.
+- **The price gate is not played.** `PricedPick` refuses a move the way out cannot pay for; her mana is full at each
+  offline decision, so it refuses nothing.
+- `matchup` prints the shapes the line in hand threw and their casts a kill under the table. The column `s a kill` has
+  the shapes and no opener; `s w/ opener` has both.
+
+**The opener.** The live fight may open a target with a vulnerability of her bolt's element when its decider scores it
+the faster kill. The simulator plays it in `matchup`'s kill seconds and pick and in `kills` (so `rank` and dungeon-fit
+count it), through the client's own functions (`tools/fight-sim/OpenerPick.cs`, ACE's side in `Openers.cs`):
+
+- **The decision.** `FightPicker.Decide` on a snapshot filled as `FightScenario.FillSnapshot` fills it, at each decision
+  of a kill until the opener is cast (`FightScenario.PickerDecide`): her current skills and full vitals, the creature's
+  maximum health, effective Magic Defense and health-drain resistance from ACE's objects, its health as the kill has
+  left it, the bolt in hand (a fire shape's decision is the fire line's bolt's, as the live snapshot's bolt is the line
+  in hand), the debuff rows of the client's SpellTable and her book (`FillDebuffBook`).
+- **The bolt's and a debuff's cast seconds** are their casts as the simulator plays them, which is what the live fight
+  measures. The bolt's is ACE's whole cast of the bolt in hand and `--cast-overhead`, with its flight added
+  (`Openers.PlanFor`, `OpenerFacts.BoltCastSeconds`); live, `CastCycleMeter` measures it from one send to the next. The
+  debuff's is the first cast's waits and turn (`KillEndsOn.FirstSeconds`), ACE's whole cast of the vulnerability of the
+  bolt's element at the level the fight casts, and `--cast-overhead` (`OpenerFacts.DebuffCastSeconds`); live,
+  `FightScenario.DebuffCastSeconds` reads the opener's seconds from its try to its proof (`NoteDebuffSeconds`), and after
+  three openers their cast cycle. With no such vulnerability the decider reads the client's seed
+  (`FightScenario.DebuffCastSeed`: the bolt's gesture and overhead, 2.70 s).
+- **One footing.** The decider weighs one opener cast against the bolts it saves, so both are counted the same way
+  (`FightScenario.DebuffCastOnBoltFooting`). A measured opener holds `FinishCast`'s 1.0 s wait, and the bolt's estimate
+  leaves it out, so a measured opener counts only beside a measured bolt: beside the estimate it reads the seed.
+  Mixed, Qwinnie's level-90 build at War Magic 407 dropped Inferno's Gift on the Armored Tusker (11540): the Gift at
+  3.73 s against bolts at 2.70 s, where ACE's whole cast of Ilservian's Flame is 3.36 s (`cast "Ilservian's Flame"`).
+  The decider's own figures were a saving of 5.50 s against a cost of 5.57 s. Played out, the opener takes the fight from
+  8.8 s to 6.7 s and the rate from 30.83 to 39.03 M xp/h (`matchup 11540 --her Qwinnie --build <qwinnie build>
+  --build-level 90 --set "War Magic=407"`, with her heals, one at once). The decider now scores the Gift 11.7 s all in,
+  against 12.7 s for the bolt.
+- **The other inputs the live fight measures** are the values it holds before it has measured anything: the dance's
+  seconds a mana point is `FightRates.SeedSecondsPerMana` (0.09); the damage taken a second is 0, so the heal's rate
+  multiplies nothing.
+  `matchup` prints them under its table. The target's distance is `--distance`
+  at every decision ("The kill", above), in the snapshot and in the bolt's cast seconds as its flight, as
+  `FillSnapshot` puts it (`FightPicker.FillBolt`'s formula). Live the fight reads the distance anew at each decision.
+- **What no ground gives offline:** the debuffs allowed are every one the opener's cast holds
+  (`FightScenario.CastableDebuffs`, the element vulnerabilities; the decider scores only the bolt's own element's), the
+  target's attributes and swing are unknown (the debuffs that read them are skipped), and no drain is offered (her
+  health is full at every decision, in the fights with her heals too).
+- **Where it opens.** Live on the Nubilous Golem (23082) at level 60, every decision at 8.6 m or less took the bolt,
+  and every vulnerability came at 9.6 m or more, with a median of 16.0 m (`cache/dora-overnight/gap/findings.md`). The
+  live opener took 4.51 s from its try to its proof: 0.478 s from the try to the server's turn order and 4.032 s from
+  there to the proof (`cache/dora-overnight/gap/castparts.txt`), where ACE's whole cast of Lightning Vulnerability
+  Other VI is 3.67 s, so `--send-wait 0.478 --turn-degrees 46.5` give the 4.51 s. `matchup 23082 --her-sheet
+  sheet-level-60.json --in-hand electric --send-wait 0.478 --turn-degrees 46.5`:
+
+  | `--distance` | Seed debuff seconds (2.70 s), bolt estimate | Modelled opener (4.51 s), bolt estimate | Modelled opener and bolt (one footing) | Live |
+  |---|---|---|---|---|
+  | 8.6 m | opens: vulnerability 9.4 s all in, bolt 9.7 s | bolt, 9.7 s all in | bolt, 11.1 s all in | bolt |
+  | 9.6 m | opens: 9.5 s, bolt 9.8 s | bolt, 9.8 s | bolt, 11.3 s | the least distance it opened at |
+  | 16 m | opens: 10.1 s, bolt 10.9 s | bolt, 10.9 s | bolt, 12.3 s | the median distance it opened at |
+
+  The modelled casts keep the bolt at 8.6 m as live does, and do not open at 9.6 m or 16 m where live did. The middle
+  column is the mixed footing the decider no longer reads ("One footing"). The other inputs differ: the live decider
+  reads its measured bolt cycle (Lightning Bolt VI 2.98 to 3.13 s, under the simulator's whole cast, since the next send
+  goes before the server frees her; the Crater Caves run of 2026-12-03 at level 60, `pick: ... measured cast cycle` lines from 11:08:39),
+  the measured opener cycle (Lightning Vulnerability Other VI 4.33 s over 3 casts, 11:07:41), the damage it takes and its
+  mana rate. At 10.2 m with health 145 of 236 and 0.8 a second incoming it scored Lightning Bolt VI 12.5 s and the
+  vulnerability 12.9 s (11:26:26). On the Drudge Ravener (1610) at level 40 the live decider opened at 30.7 m
+  (Fire Vulnerability Other V 17.2 s all in against Flame Bolt V 18.5 s, `b2612031654-02` 17:37:45.119) and at 16.3 m
+  (14.4 s against 14.8 s, 17:39:40.731), each a fresh Ravener's first pick; the simulator keeps the bolt at both
+  (16.0 s and 13.1 s all in: `matchup 1610 --her-sheet <level-40 sheet> --in-hand fire --hands-wait 0.380 --send-wait
+  0.428 --cast-overhead 0.175 --distance 30.7 --starts 183/296/177`, and `--distance 16.3 --starts 166/302/249`). Its
+  bolt scores 2.5 s and 1.7 s under the live decider's, whose inputs differ as above. `CastCycleMeter` measures a bolt from its send to the next send, and the next send
+  goes before the server frees her (Empyrean Ice: the server's turn order 0.035 s after `FinishCast`'s end, the try up
+  to 1 s before it), so the live bolt cycle reads under the 3.41 s from release to release.
+- **The cast.** The line and level are the fight's (`FightScenario.LineOf`, `VulnerabilityLineOf`,
+  `ChooseOpenerLevel` at the ladder's plan chance under the fight's cap; the kit's components are not read), its tries
+  `FightScenario.OpenerRules` at `FightOptions.DefaultOpenerTries` (3: a fizzle and a resist each cast again twice), and
+  a target under half its health is not opened (`FightScenario.OpenerMinHealthFraction`). Each cast's fizzle, resist,
+  seconds and mana are ACE's (`Strikes.CastChance`, `LandChance`, `CastSeconds`, `CalculateManaUsage`).
+- **Its wait for proof.** The client proves an opener by the server's end of the cast (the `CastSpell ... Sent: ... the
+  server ended the cast` line), which ACE sends at `FinishCast`'s end, 1.0 s after the spell takes effect. An opener's
+  cast is therefore its windup, its gesture and that 1.0 s, as every cast's is: 3.67 s for Lightning Vulnerability
+  Other VI at level 60. Live, its try to its proof took 4.51 s on the Golem; the first cast's waits and turn are the
+  rest ("The kill", above). The bolt after it starts with no hands wait and no turn. A landed
+  vulnerability is laid on the creature as ACE lays a cast's (`EnchantmentManager.Add`) and her bolt is sampled again
+  through it, so the bolts after it strike through its resistance mod.
+- **In `matchup`:** the spell table's last column, `s w/ opener`, is each spell's seconds a kill with the opener the
+  decider plays before it (its plain seconds when it plays none); the lines under the table name each opener, its casts
+  a kill and how often it lands; `her bolt here` is the least price with the opener in, and says the decider's word on
+  a fresh creature.
+- **In the fights with her heals:** each creature's bolt step asks the same decider ("The clock", below).
+
+**The clock.** The fights with her heals (`InFight.Fight`) run from the client's first try to the strike that kills the
+last creature, which is what `s to clear` and the measure's live clear seconds both read:
+
+- **Before each cast** the server waits as `FightFacing` says. The fight's first cast waits `--hands-wait` and
+  `--send-wait`. Her first cast at a creature turns her through `--turn-degrees`, and a later cast at another creature
+  than the one she faces turns her through `--switch-degrees`: a target switch, a drain at another creature, and the bolt
+  back. ACE turns her before every targeted cast (`HandleActionCastTargetedSpell`, Player_Magic.cs:158-185,
+  `GetRotateDelay`), and starts a cast at herself at once (Player_Magic.cs:151-157).
+- **Between a death and the next try** the client adds nothing: it tries the next creature at once, and the server
+  starts that cast when `FinishCast` frees her. On Empyrean Ice at level 60 the turn order came 0.035 s after the server
+  freed her (69 casts, `packparts-60.txt`). That and the server's tick are `--cast-overhead`: release to release on one target took 3.407 s
+  against ACE's 3.30 s cast (35 pairs).
+- **The effect** comes at the end of the cast gesture (`Strikes.ReleaseSeconds`): a heal, a drain, a press or an
+  opener's enchantment then, and a bolt's damage at its strike, its flight from `--distance` later (`KillEndsOn.Flight`).
+  The next cast starts `FinishCast`'s 1.0 s after the release. A creature stops attacking at the strike that kills it.
+- **The one-target hold** (`FightScenario.OneTarget.cs`): while the bolts in flight at a creature are expected to kill
+  it (their count times its kind's mean landed hit, the live model's "mean hit"), she casts nothing new and waits for
+  them to land. A projectile strikes within the 1.0 s recoil up to 15 m at 15 m/s, so this waits only on a far first cast.
+- **Her vitals at the first try** are `--start-health`, `--start-stamina` and `--start-mana` (default her maxima), or
+  with `--starts` the next of a list in turn (`HerFight.StartOf`: fight f takes entry f modulo the list's length). A list
+  is played, not its mean, because her vitals rules have edges: the emergency heals below its line, and a press is cast
+  only when its whole give fits her missing mana. Dora's lone Drudge Ravener kills at level 40 show it
+  (`b2612031654-02`, the decide line at each first cast, and for the two the emergency opened its potion check's
+  health and mana with the vitals policy line's stamina: 141/302/104 at 17:36:07.177 and 125/267/249 at 17:44:53.687):
+  from their median start (166 health, 297 stamina, 179 mana) the lone fight plays 0.01 presses, 0.00 stamina drains
+  and 0.12 health drains a kill in 10.1 s; from the 10 starts in turn 0.20, 0.23 and 0.57 in 11.9 s (`matchup 1610
+  --her-sheet <level-40 sheet> --in-hand fire --distance 5.7 --hands-wait 0.380 --send-wait 0.428 --cast-overhead
+  0.175`, with `--start-*` and with `--starts`). Live those kills took 0.30 presses, 0.50 stamina drains and 0.40
+  health drains in 15.41 s, and 0.30 openers the simulator does not play ("The opener"). Live
+  she starts packs below full: on Empyrean Ice at level 60 the medians at a pull's first try (the vitals policy's line at
+  that decision) were health 199, stamina 330, mana 277 of 236, 355 and 376 for the 4-packs (7), 199, 355 and 229 for
+  the 3-packs (3), and 224, 355 and 238 for the 2-packs (4).
+- **The decider** (`FoeFight.Plan`, `Openers.PlanFor`) is asked at each bolt step at a creature, as `Commands.Kills`
+  asks it ("The opener", "The finishers"): the opener until that creature's is settled, each cast settled by the
+  fight's tries (`OpenerPick.Step`, `CastAttempt`'s rules), the vulnerability laid on that creature alone through ACE's
+  `EnchantmentManager.Add` so her bolts at it strike through it, and the war pick's shapes. `bolts only` asks no decider.
+  `matchup --pack` prints the decider's word on a fresh one of each kind; `matchup`, `matchup --pack`, `packs --healed`,
+  `kills --healed` and `rank`'s healed columns all play it.
+- **The race** (`DeathChance`, `MixedDeathChance`, `ChainTiming`) keeps the same ends: each creature dies at its killing
+  strike, and the next one's first cast waits the switch's turn.
+
+**The vitals policy's inputs** are filled as the live fight fills them (`FightScenario.VitalsPolicy.cs`
+`TryPolicyFacts`):
+
+- **Each level's seconds** are the ladder's tables (`LadderVitalsPolicy.SelfSeconds`, `OtherSeconds`: the live logs'
+  send-to-proof means; the bolt's is the cast cycle meter's seed, `CastCycleMeter.BoltSeedAt`, the row live play reads
+  until her casts are measured), not ACE's cast the fight plays. Fed ACE's seconds the policy priced damage at
+  0.0238 s a point where the live line read 0.0283 (08:00:59 on Empyrean Ice).
+- **The level floor.** A level whose formula's components her pack lacks is not offered (`FightDrain.Fill`'s payable,
+  `VitalsMeans.Pick`, `ChooseOpenerLevel`'s `shortOf`): `LevelFloor.ShortOf` over what her pack holds
+  (`Player.GetAllPossessions`, by weenie class) on the account's formula. Dora's level-60 pack holds no Iron Scarab, so
+  every level II is left out, as live ("Stamina to Mana Self II needs Iron Scarab 689, which the pack does not hold;
+  skipped", 07:54:53). With Drain Health Other II offered, the policy's best-priced drain gave 77 and did not fit; live it
+  cast Drain Health Other I for its 60 at the last creature of a pack (08:00:59, "the health drain's whole give fits").
+  `her means` names the levels left out.
+
+**On Empyrean Ice at level 60** (`matchup --pack 214xN --her-sheet sheet-level-60.json --in-hand bludgeon`, 2,000
+fights; live: the run `b2612030744-02-auto-empyrean-ice-propylaeum-5272-1`, its cleared packs, taken apart by
+`cache/dora-overnight/gap/py/packparts.py` into `packparts-60.txt` over the measure's engagements, `packs-empyrean-60.csv`). The live inputs are `--distance 2.17` (the mean first
+bolt's `in flight` distance, 11 packs), `--hands-wait 0.521` and `--send-wait 0.106` (14 first tries), `--turn-degrees 61`
+(the first try to its release, 3.511 s, less those waits, ACE's 2.30 s gesture and the overhead), `--switch-degrees 108`
+(the turn order to the release at a new target, 3.216 s, against 2.375 s at the same one: 0.841 s of ACE's turn) and
+`--cast-overhead 0.107`, with the start vitals above:
+
+| At once | Before (985a90d1e) | Contact, full | Live inputs, full | Live inputs and start vitals | Live |
+|---|---|---|---|---|---|
+| 2 | 13.5 s | 12.5 s | 15.0 s | 15.0 s | 14.0 s (4) |
+| 3 | 20.2 s | 19.2 s | 22.7 s | 23.5 s | 24.5 s (3) |
+| 4 | 27.1 s | 26.3 s | 31.1 s | 33.1 s | 32.3 s (7) |
+
+Her casts a 4-pack fight: 7.8 bolts and 1.9 heals, 1.85 of them health drains (87 % of the heals the emergency's), with
+the start vitals; 8.0 bolts and 0.79 health drains from full; no press, stamina drain, opener or war shape in either. Live: 7.57 bolts, 0.71 health drains, 0.14 Heal Self, 0.14
+Stamina to Mana, 0.14 Revitalize Self and 0.14 openers. Two causes are named, not modelled:
+
+- **Arrival.** Every creature attacks from the first second, where live the four first swung 1.4 to 12.8 s after the
+  first try (1.71 a 4-pack more than 5 s after it). Her lowest health in a 4-pack is 137 offline with the start vitals
+  and 157 live (mean of 7; least 137), so the emergency's line (60 %, 142) drains more often. The client's doomed skip,
+  its switch to another creature when the bolt in flight is expected to kill a target that is not attacking her yet,
+  is part of arrival: 0.57 switches a 4-pack live.
+- **One distance for every decision.** The decider opens no Olthoi Soldier at 2.17 m; live it opened one of 7 4-packs
+  at its first target, 13.4 m away (08:00:36).
+
+The race and "ALL IN" keep the fastest killer of all her spells, the cap aside: a ceiling, not her play.
+
+**What ACE plays.** Her bolt's damage is drawn from ACE's sampled strikes (as the race draws it), through the opener
+on that creature once it landed. A heal, a drain, a press is `TryCastSpell` on her and on the creature with their vitals
+set to the fight's, at the end of its gesture: a drain takes its share of what its target holds then. Every cast's mana is ACE's `CalculateManaUsage` (Mana Conversion rolled; a fizzle 5; a cost
 over the mana held is refused, as the server refuses it). Her regeneration is ACE's `VitalHeartBeat` on her every 5 s
 (from a random phase); each creature regains health and stamina every 5 s. The creatures' attacks are the race's
 sampled fights (`Blows.Sample`) landing at their own times until the creature falls; past a sampled fight's end the
@@ -255,14 +555,15 @@ melee or missile attack thrown at her costs a point of stamina (`Player_Combat.c
 Endurance's chance when her defence is trained). Cast times are the server's (`fight-sim cast`), plus
 `--cast-overhead`.
 
-**Two differences from the live fight, named.** The vitals policy's seconds a kill are left unmeasured (its seed: a
-fresh pull), and its "damage a second over the fight" is this pull's own: at a long hunt's later pulls the client's
-mean includes walking and looting and is lower, so its health floor sits lower there. Her bars start full.
+**A difference from the live fight, named.** The vitals policy's seconds a kill are left unmeasured (its seed: a fresh
+pull), and its "damage a second over the fight" is this pull's own: at a long hunt's later pulls the client's mean
+includes walking and looting and is lower (live on Empyrean Ice: a kill 19.1 s, incoming 1.3 a second, 08:00:59), so
+its health floor sits lower there.
 
 **The tables.** `matchup` prints, for one to six on her (and `--at-once N`): dies, out of mana, stalled, her lowest
 health (the mean over every fight, a death counted 0, and the 10th percentile), the heals she casts, the mana her casts
-cost and the seconds to clear (won fights); then the casts a fight by kind, and when she runs out, when and with how
-many killed. `bolts only` is the same engine with no heal, no fill and no mana count: the race's model played again, a
+cost and the seconds to clear (won fights); then the casts a fight by kind (two decimals each), and when she runs out,
+when and with how many killed. `bolts only` is the same engine with no heal, no fill and no mana count: the race's model played again, a
 check of the engine (it reads a few points under the race: she regenerates, the race does not).
 
 **First readings (2026-11-19, Winnie at level 8: health 39, mana 160, stamina 63, no Mana Conversion; 2,000 fights a
@@ -305,12 +606,12 @@ row).** The death chance the race gave is mostly gone with her heals; what is le
 **What is not played** (printed under every table): the finishing bolt over the emergency's heal
 (`FightScenario.Emergency.cs` `FinishStep`: one attacker about to die, `TODO(fight-sim-finishing-bolt)`); the drain
 rule behind an emergency set aside after five casts that did not land; health and mana potions; the way out's mana
-reserve and the leave itself; the buffs' upkeep; the components' level floor; the refill's Revitalize Self (the live
-fight casts it between bolts outside the vitals policy, `ManaOrder`'s refill under `--fight-stamina-full`, hooked in
-`FightScenario.BoltNeedsMana`; here her Revitalize levels only price the stamina a press takes, `VitalsPolicy.RefillPrice`,
-[session.md](session.md) section 121); the fight picker's debuffs and its Drain Health Other as an attack (`FightPicker`:
+reserve and the leave itself; the buffs' upkeep; the components' level floor; the mana order's own steps after a
+Revitalize Self and at the vitals policy's hand-over under the mana floor (`ManaOrder.Decide`: its refill under
+`--fight-stamina-full` and its dance; here the vitals policy casts every Revitalize Self, `VitalsMove.Revitalize`, the
+next step is the policy's again, and its hand-over is the bolt; [session.md](session.md) section 119); the fight picker's debuffs and its Drain Health Other as an attack (`FightPicker`:
 the drain goes only when its whole give fits her missing health, [session.md](session.md) section 126; here the drains
-are the emergency's and the vitals policy's alone); walking and arrival (every creature attacks from the first second); the time between pulls, where the pull's
+are the emergency's and the vitals policy's alone); walking and arrival (every creature attacks from the first second, so the doomed skip's switch is not played); war shapes of several projectiles (`TODO(fight-sim-multi-projectile)`); the time between pulls, where the pull's
 rest and dance pay back what a fight ended without (`TODO(fight-sim-between-pulls)`: a rule that moves fills out of a
 fight shows its saving here and not its cost there).
 
@@ -448,6 +749,51 @@ One difference is the log's, not the simulator's: the game prints no damage line
 under-counts big hits and criticals. Her bolts are critical 5.2% of the time; the log shows 2.5%, and the simulator
 predicts 3.0% for the hits that are printed.
 
+### Damage on her as the measure reads it
+
+Dora's measure reads a creature's damage on her from the log over spans that start on its first hit and end at its
+death, the first hit left out (`live_dmg_s`, [session.md](session.md) section 221, "Damage on her over all the
+kills"). A span of a kill in a pack is still one creature's time on her: it starts on the first hit of its name after
+its own guid's first attack at her, and its pack's other creatures have spans of their own, so the simulator reads each
+span as one creature fought from contact. A span that starts on an attack
+holds, on average, half an attack interval less than its seconds. Her kills last a few of the creature's attacks, so
+that reading sits under the creature's rate in contact, which is what `all together` prints. With `--contact-spans`,
+`matchup` reads its own sample the same way (`MeasuredDamage.cs`). In each sampled fight it starts at the first damage
+line and counts the damage after it over each span. A damage line is a physical attack that struck (ACE prints one for
+0 too) or a spell's damage; an evade, a resisted spell and a debuff print none. A live kill's debuffs stay on her, so the
+reading uses the fights with its debuffs staying when it casts any. The measure passes the spans and judges `live_dmg_s`
+against this reading; its lone kills' spans alone give `sim_dmg_s_1_alone` beside `live_dmg_s_alone`.
+
+Checked against Dora's batches of 2026-12-03 at levels 40 to 100 (`cache/dora-overnight`, the kinds the join judged
+on damage). Each live attack order is the server's movement order for that creature: `sticky` to her for a swing
+(`Monster_Melee.cs` MeleeAttack's `stick_to_object`), `CastSpell` (0xD3) for a cast. The pieces of its damage match
+the sample:
+
+| Level, kind (weenie) | Attacks a minute, live / sample | Lands | Mean hit | `live_dmg_s` | `all together` | As the measure reads it |
+|---|---|---|---|---|---|---|
+| 40 Olthoi Soldier (214) | 34.1 / 33.8 | 100 / 100 % | 1.80 / 2.59 | 1.13 | 1.45 | 1.28 |
+| 40 Drudge Ravener (1610) | 33.3 / 29.5 | 97 / 100 % | 2.97 / 2.69 | 1.20 | 1.79 | 1.60 |
+| 40 Mosswart Muck Stalker (27864) | 46.1 / 45.1 | 100 / 100 % | 2.71 / 2.62 | 1.80 | 1.97 | 1.80 |
+| 60 Olthoi Soldier (214) | 33.1 / 33.9 | 100 / 100 % | 1.80 / 1.76 | 0.82 | 0.99 | 0.84 |
+| 60 Nubilous Golem (23082) | 20.5 / 21.2 | 94 / 93 % | 2.17 / 2.54 | 0.53 | 0.77 | 0.56 |
+| 80 Drudge Ballast (30647) | 38.8 / 39.9 | 100 / 100 % | 2.90 / 3.05 | 1.52 | 2.00 | 1.88 |
+| 80 Armored Tusker (11540) | 23.9 / 25.5 | 100 / 99 % | 3.95 / 4.67 | 1.43 | 1.96 | 1.63 |
+| 80 Olthoi Soldier (214) | 36.4 / 33.8 | 100 / 100 % | 1.43 / 1.64 | 0.78 | 0.92 | 0.73 |
+| 100 Enku Zefir (11534) | 33.0 / 34.5 | 100 / 100 % | 4.19 / 3.88 | 2.95 | 3.17 | 2.70 |
+
+Live attacks a minute are 60 over the mean gap between one creature's attack orders in its kills one at a time; the
+sample's are every attack of its table, spells and self-buffs in. The mean hit counts every landed blow, a hit for 0
+among them. The last three columns are the measure's join of those batches with this reading.
+
+What was left was the count. A kind's one-at-a-time kills hold a few dozen of its blows, and a spell hit of 30 or more
+moves its live figure by a quarter: the join of `cache/dora-overnight/remeasure-8` judged five of its six damage misses
+on 3 to 15 lone kills of kinds she killed 21 to 39 times (Olthoi Soldier (29956) at level 40 on
+`auto-crater-lair-018c`: 3 lone of 21, live 0.75 against 1.24). So the measure now reads `live_dmg_s` over all of a
+kind's kills in contact, alone and in packs, and passes those spans ([session.md](session.md) section 221, "Damage on
+her over all the kills"). Her sheet's banes were not the gap: ACE's `AddEnchantmentResult.SetStackType` reports
+Surpassed before Refresh, and every level-40 run logged "You cast Acid Bane V on Pathwarden Robe, refreshing Acid Bane
+V" from 16:58 UTC on, so she wore the level-V banes `sheet-level-40.json` holds.
+
 ### The samples
 
 Every figure the tool prints is a sample of ACE's own rolls. A sample is the same in every run, and big enough that
@@ -461,6 +807,10 @@ another draw moves a pack's verdict little more than its fights' count allows.
   (`Blows.Spawns`), each its own roll, and matchup's notes name what they held. Her bolts, its health and its defences
   are worked out on the first spawn.
 - **`--seed N`** draws every sample again, for measuring how far a figure moves with its draw.
+- **A kind of few outcomes moves most with the draw.** On Dora's level 100 build (2026-12-06), a Raider Juggernaut
+  (36836) read 23.73 to 38.45 a second over seeds 0 to 7. Seed 0's 20 spawns held an axe 11 times and nothing 3 times,
+  where `creature-arms.json` gives 0.291 and 0.288 ([rating.md](rating.md), "Accuracy", "Wielded treasure"). Set the
+  rating beside the mean of several seeds, not beside one.
 
 Before 2026-11-22 every sample was unseeded and drawn from one spawn over 100 fights. Measured that day, with
 `fight-sim packs --healed --healed-fights 2000` under four seeds (0 to 3), on her saved sheet with its debuffs off and
@@ -536,6 +886,16 @@ Each gap is named where it bites, in the output, never papered over.
   the kill times, the race and a creature's stamina and mana in its attacks still tick every 5 s, and `matchup` says so
   for such a creature (`TODO(fight-sim-heartbeat)`). The bestiary's table and the client's reader hold the real
   interval.
+- **The opener is played with the inputs the fight holds before it measures, the casts apart** ("The opener",
+  above): the bolt's and the opener's casts are ACE's whole casts, where the live bolt cycle reads a little under it;
+  the live fight measures its mana rate and the damage it takes, and decides on those.
+  The target's distance is one figure for every decision, where the live fight reads it anew, and her vitals are full
+  at every decision.
+- **War shapes of several projectiles are not thrown** ("The finishers", above; `TODO(fight-sim-multi-projectile)`).
+  ACE decides which projectiles of a volley or a blast strike by their physics collisions (`SpellProjectile.
+  OnCollideObject`, after `CalculateProjectileOrigins` spreads them), and that needs her, the projectiles and the
+  creatures in a landblock's physics world; the simulator builds its objects outside any landblock (`World.BuildCreature`),
+  so ACE cannot run those strikes offline, and a spread worked out by hand would be the simulator's own model.
 - **Cattle are not ranked.** `rank` and its census count `weenie.type` 10 (Creature) alone; a Cow (`weenie.type` 15: the
   Low B belt's cattle) is found by `creature` and `matchup` and is a row of the bestiary's tables, and is no row of the
   ranking yet (`TODO(fight-sim-rank-cattle)`).

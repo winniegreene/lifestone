@@ -156,6 +156,27 @@ public sealed class CasterWar
         return new CasterWar(guid, name, factors, true, !IsTough(a), note);
     }
 
+    /// <summary>
+    /// A caster whose whole factor on each element is given by the caller, who reads it from ACE's own objects (the fight simulator: <c>GetCasterElementalDamageModifier</c>, <c>GetWeaponResistanceModifier</c> and the heritage bonus).
+    /// <see cref="Whole"/> then returns <paramref name="whole"/> itself.
+    /// </summary>
+    /// <param name="guid">The caster.</param>
+    /// <param name="name">Its name.</param>
+    /// <param name="whole">Its whole factor on a bolt of each element, by the element's name (slash to electric).</param>
+    /// <param name="mastered">True when she has the mastery bonus with it.</param>
+    /// <param name="note">What was read, for a line.</param>
+    internal static CasterWar OfWhole(uint guid, string? name, Func<string, double> whole, bool mastered, string note)
+    {
+        ArgumentNullException.ThrowIfNull(whole);
+        var factors = new double[Elements.Length];
+        for (var i = 0; i < Elements.Length; i++)
+        {
+            factors[i] = whole(Elements[i]) / GearScore.MasteryBonus; // Whole multiplies the mastery bonus back in
+        }
+
+        return new CasterWar(guid, name, factors, true, mastered, note);
+    }
+
     private static readonly string[] Elements = ["slash", "pierce", "bludgeon", "cold", "fire", "acid", "electric"];
 
     private static int Index(string element)

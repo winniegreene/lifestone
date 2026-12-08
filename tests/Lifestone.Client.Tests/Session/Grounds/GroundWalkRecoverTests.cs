@@ -179,6 +179,37 @@ public sealed class GroundWalkRecoverTests(DatSetFixture fixture, ITestOutputHel
         Assert.Contains($"no walk joins the player's cell 0x{IndoorRoomKit.RingSouthWest:X8}", legs.Failure, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// <c>m6-cut-off-hold</c> (live 2026-12-06, Mount Lethe: every waypoint refused, then 41 minutes of holds in the arrival cell): fails before the rule (the hold stood). A tour that offers only cells no walk joins and then holds ends the
+    /// walk by name when no cell of the ground's tour is joined either; when one is, the hold stands.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_hold_after_waypoints_no_walk_joins_fails_by_name_only_when_no_tour_cell_is_joined(bool aTourCellJoins)
+    {
+        const uint Unjoined = 0x40409999u;
+        var rig = new IndoorRig(IndoorRoomKit.Ring(), 0f, IndoorRoomKit.RingSouthWest, RingStart, heading: 0f);
+        var ground = RingGround(legSeconds: 60) with { Tour = aTourCellJoins ? [Unjoined, IndoorRoomKit.RingNorthEast] : [Unjoined] };
+        var tour = new HoldAfterTour(Unjoined);
+        var legs = new RunnerLegs(ground, tour, rig.Graph, NullLogSink.Instance, RingCentre);
+
+        var begun = legs.Begin(rig.Runner, rig.Indoor.Position, rig.Body.Now, rig.Body.Now, out var description);
+
+        Assert.Equal([Unjoined], tour.Failed);
+        if (aTourCellJoins)
+        {
+            Assert.True(begun, legs.Failure);
+            Assert.True(legs.Holding, description);
+        }
+        else
+        {
+            Assert.False(begun);
+            Assert.StartsWith($"no walk joins the player's cell 0x{IndoorRoomKit.RingSouthWest:X8} at [", legs.Failure, StringComparison.Ordinal);
+            Assert.EndsWith("and any of the 1 cells of the ground's tour: the tour offered only cells no walk reaches and then held, so she is cut off where she stands (m6-cut-off-hold)", legs.Failure, StringComparison.Ordinal);
+        }
+    }
+
     [RequiresDatsFact]
     [Trait("Tier", "Exhaustive")]
     public void A_den_leg_of_the_walk_arrives_on_the_runner_with_its_turns_a_metre_logged()
@@ -272,6 +303,32 @@ public sealed class GroundWalkRecoverTests(DatSetFixture fixture, ITestOutputHel
         var status = legs.Step(rig.Indoor.Position, rig.Body.Now, rig.Body.Now);
         rig.H.Tick(S5Rig.Dt);
         return status;
+    }
+
+    /// <summary>A tour that offers <paramref name="cells"/> once each and then holds in the player's cell, as <see cref="GroundTour"/> does once every cell it offered rests after its failed leg.</summary>
+    private sealed class HoldAfterTour(params uint[] cells) : IGroundTour
+    {
+        private int _next;
+
+        public List<uint> Failed { get; } = [];
+
+        public int Waypoints => cells.Length + 4;
+
+        public TourPurpose Purpose { get; private set; }
+
+        public uint? Next(uint from, double now)
+        {
+            if (_next < cells.Length)
+            {
+                Purpose = TourPurpose.Presumed;
+                return cells[_next++];
+            }
+
+            Purpose = TourPurpose.Hold;
+            return from;
+        }
+
+        public void LegFailed(uint cell, double now) => Failed.Add(cell);
     }
 
     /// <summary>A tour over a list of cells, recording what it offered and which legs failed.</summary>

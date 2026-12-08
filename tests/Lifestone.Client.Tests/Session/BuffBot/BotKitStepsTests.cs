@@ -18,6 +18,9 @@ public sealed class BotKitStepsTests
     private const uint SidePack = 0x80000100;
     private static readonly XpTableData Xp = ScriptedMage.SyntheticTable();
 
+    // The Pack's 24 item slots: world weenie 136, PropertyInt 6 (a read-only SELECT).
+    private static readonly BotHeld ThePack = new(SidePack, BotKit.PackWcid, 1, false, Bot, 0, SidePack: true, Capacity: 24);
+
     private static BotKitPlan Plan(params BotGrant[] items)
     {
         var classes = Enumerable.Repeat(HeadlessCharacter.UntrainedSkill, CharacterCreateIntent.RequiredSkillCount).ToArray();
@@ -89,7 +92,7 @@ public sealed class BotKitStepsTests
         var first = BotKitSteps.Next(plan, Xp, Raised(plan));
         Assert.Equal((BotKitStepKind.Spawn, 6003u, 1L), (first.Kind, first.Wcid, first.Amount));
 
-        var some = Raised(plan, new BotHeld(0x80000001, 6003, 1, false, Bot, 0x200), new BotHeld(SidePack, BotKit.PackWcid, 1, false, Bot, 0, SidePack: true), new BotHeld(0x80000003, BuffBotWire.TaperWcid, 200, false, Bot, 0));
+        var some = Raised(plan, new BotHeld(0x80000001, 6003, 1, false, Bot, 0x200), ThePack, new BotHeld(0x80000003, BuffBotWire.TaperWcid, 200, false, Bot, 0));
         var taper = BotKitSteps.Next(plan, Xp, some);
         Assert.Equal((BotKitStepKind.Spawn, BuffBotWire.TaperWcid, 300L), (taper.Kind, taper.Wcid, taper.Amount));
     }
@@ -101,7 +104,7 @@ public sealed class BotKitStepsTests
         var topUp = Raised(
             plan,
             new BotHeld(0x80000001, 6003, 1, true, 0, 0x200),
-            new BotHeld(SidePack, BotKit.PackWcid, 1, false, Bot, 0, SidePack: true),
+            ThePack,
             new BotHeld(0x80000003, BuffBotWire.TaperWcid, 3, false, SidePack, 0, MaxStack: 1000),
             new BotHeld(0x80000004, BuffBotWire.TaperWcid, 497, false, Bot, 0, MaxStack: 1000));
         var merge = BotKitSteps.Next(plan, Xp, topUp);
@@ -113,10 +116,74 @@ public sealed class BotKitStepsTests
     }
 
     [Fact]
+    public void A_piece_goes_onto_a_stack_with_room_in_any_side_pack_then_into_one_with_a_free_slot_and_never_into_a_full_one()
+    {
+        // Koji's kit of 2026-12-07 09:56 UTC (koji-kit-20261207T0956Z.log): the item verb made 664 tapers in his main pack, and the pack step sent them to his Pack, 24 of 24 items, which the server
+        // refused, while his Sack held his 336-taper stack with 23 slots free. His packs and their items are his desk picture's and a read-only SELECT on the shard; the bank notebook held no pieces.
+        const uint Koji = 0x5000010C, Pack = 0x80006B54, Sack = 0x80006185, NewTapers = 0x80006FEA, SackTapers = 0x800078D6, Scarab = 0x80000B3A;
+        const uint Taper = BuffBotWire.TaperWcid, Fee = BuffBotWire.FeeWcid, Pyreal = BotKit.PyrealWcid;
+        var plan = Plan(
+            new(6003, 1, "worn", false),
+            new(BotKit.PackWcid, 1, "its side pack", false),
+            new(15268, 1, "the Foci of Enchantment", true),
+            new(Fee, 10, "Platinum Scarab", true),
+            new(Taper, 1000, "Prismatic Taper", true),
+            new(Pyreal, 50000, "its purse", true));
+        BotHeld In(uint container, uint guid, uint wcid, int stack, int max) => new(guid, wcid, stack, false, container, 0, MaxStack: max);
+        BotHeld[] packItems =
+        [
+            In(Pack, 0x800003AF, Fee, 1, 100), In(Pack, 0x80000408, Fee, 1, 100), In(Pack, 0x8000097D, Fee, 1, 100), In(Pack, 0x80000B4C, Fee, 1, 100), In(Pack, 0x80001905, Fee, 1, 100),
+            In(Pack, 0x80001CA4, Fee, 13, 100), In(Pack, 0x80002015, Fee, 1, 100), In(Pack, 0x80002BC7, Fee, 1, 100), In(Pack, 0x800037E6, Fee, 1, 100), In(Pack, 0x8000595F, 30985, 1, 0),
+            In(Pack, 0x80005A45, 20646, 1, 1), In(Pack, 0x80005A7A, 259, 1, 100), In(Pack, 0x80005A8B, Fee, 1, 100), In(Pack, 0x8000617A, 31000, 1, 1), In(Pack, 0x800061CA, Fee, 1, 100),
+            In(Pack, 0x80006301, 33613, 1, 100), In(Pack, 0x800063AB, Pyreal, 10000, 25000), In(Pack, 0x8000674E, Pyreal, 15000, 25000), In(Pack, 0x800067B4, 691, 10, 100), In(Pack, 0x80006807, 5084, 1, 1),
+            In(Pack, 0x80006A81, Fee, 10, 100), In(Pack, 0x80006D1D, Pyreal, 25000, 25000), In(Pack, 0x80007A97, Fee, 1, 100), In(Pack, 0x800165BC, Fee, 1, 100),
+        ];
+        BotKitSnapshot Live(int sackTapers, int sackFillers, bool newTapers, Func<BotHeld, BotHeld>? pack = null) => Raised(
+            plan,
+            [
+                .. newTapers ? [In(Koji, NewTapers, Taper, 664, 1000)] : Array.Empty<BotHeld>(),
+                In(Koji, Scarab, Fee, 1, 100),
+                In(Koji, 0x80009F75, Fee, 1, 100),
+                new BotHeld(0x80000001, 6003, 1, true, 0, 0x200),
+                new BotHeld(0x80005916, 15268, 1, false, Koji, 0, SidePack: true),
+                new BotHeld(Pack, BotKit.PackWcid, 1, false, Koji, 0, SidePack: true, Capacity: 24),
+                .. packItems.Select(pack ?? (h => h)),
+                new BotHeld(Sack, 166, 1, false, Koji, 0, SidePack: true, Capacity: 24),
+                In(Sack, SackTapers, Taper, sackTapers, 1000),
+                .. Enumerable.Range(0, sackFillers).Select(i => In(Sack, 0x8000F000 + (uint)i, 30985, 1, 0)),
+            ]) with { Self = Koji };
+
+        // Pyreals short by a stack and a half, his Pack 24 of 24 and his Sack too: only what his pyreal stacks still take is asked.
+        BotHeld Spent(BotHeld h) => h.Guid == 0x800063AB ? h : h.Wcid == Pyreal ? In(Pack, h.Guid, 30985, 1, 0) : h;
+        var noSlot = Live(1000, 23, newTapers: false, Spent);
+        var noRoom = Live(1000, 23, newTapers: false, h => h.Guid == 0x800063AB ? h with { Stack = 25000 } : Spent(h));
+
+        var table = new (string Case, BotKitSnapshot Bot, BotKitStepKind Kind, uint Wcid, uint Item, uint Container, long Amount)[]
+        {
+            ("the run: the new stack merges onto his Sack's", Live(336, 0, newTapers: true), BotKitStepKind.Merge, 0, NewTapers, SackTapers, 664),
+            ("his Sack's stack whole: into the Sack's free slot", Live(1000, 0, newTapers: true), BotKitStepKind.Pack, 0, NewTapers, Sack, 0),
+            ("both packs full: a fault before any move", Live(1000, 23, newTapers: true), BotKitStepKind.Fault, 0, 0, 0, 0),
+            ("the tapers in: a scarab in the bank merges onto a scarab stack", Live(1000, 0, newTapers: false), BotKitStepKind.Merge, 0, Scarab, 0x800003AF, 1),
+            ("before the spawn: the whole shortfall, for his Sack has room", Live(336, 0, newTapers: false), BotKitStepKind.Spawn, Taper, 0, 0, 664),
+            ("no free slot: only what his stacks take", noSlot, BotKitStepKind.Spawn, Pyreal, 0, 0, 15000),
+            ("no free slot and no stack with room: a fault before any spawn", noRoom, BotKitStepKind.Fault, 0, 0, 0, 0),
+        };
+        foreach (var row in table)
+        {
+            var step = BotKitSteps.Next(plan, Xp, row.Bot);
+            Assert.Equal((row.Case, row.Kind, row.Wcid, row.Item, row.Container, row.Amount), (row.Case, step.Kind, step.Wcid, step.Item, step.Container, step.Amount));
+            if (row.Kind == BotKitStepKind.Fault)
+            {
+                Assert.Contains("no side pack has room", step.Label, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
     public void Then_it_wears_its_armour_and_moves_its_materials_into_the_side_pack()
     {
         var plan = Plan();
-        var unworn = Raised(plan, new BotHeld(0x80000001, 6003, 1, false, Bot, 0x200), new BotHeld(SidePack, BotKit.PackWcid, 1, false, Bot, 0, SidePack: true), new BotHeld(0x80000003, BuffBotWire.TaperWcid, 500, false, Bot, 0));
+        var unworn = Raised(plan, new BotHeld(0x80000001, 6003, 1, false, Bot, 0x200), ThePack, new BotHeld(0x80000003, BuffBotWire.TaperWcid, 500, false, Bot, 0));
         var wear = BotKitSteps.Next(plan, Xp, unworn);
         Assert.Equal((BotKitStepKind.Wield, 0x80000001u, 0x200u), (wear.Kind, wear.Item, wear.Mask));
 
@@ -141,7 +208,7 @@ public sealed class BotKitStepsTests
         var bot = Raised(
             plan,
             new BotHeld(0x80000001, 6003, 1, true, 0, 0x200),
-            new BotHeld(SidePack, BotKit.PackWcid, 1, false, Bot, 0, SidePack: true),
+            ThePack,
             new BotHeld(0x80000003, BuffBotWire.TaperWcid, 500, false, SidePack, 0),
             new BotHeld(Sack, 166, 1, false, Bot, 0, SidePack: true),
             new BotHeld(Banked, 2367, 1, false, Bot, 0),
@@ -164,7 +231,7 @@ public sealed class BotKitStepsTests
     public void A_piece_with_no_place_to_be_worn_and_a_missing_or_unbought_stat_are_faults_by_name()
     {
         var plan = Plan();
-        var noPlace = Raised(plan, new BotHeld(0x80000001, 6003, 1, false, Bot, 0), new BotHeld(SidePack, BotKit.PackWcid, 1, false, Bot, 0, SidePack: true), new BotHeld(0x80000003, BuffBotWire.TaperWcid, 500, false, SidePack, 0));
+        var noPlace = Raised(plan, new BotHeld(0x80000001, 6003, 1, false, Bot, 0), ThePack, new BotHeld(0x80000003, BuffBotWire.TaperWcid, 500, false, SidePack, 0));
         Assert.Equal(BotKitStepKind.Fault, BotKitSteps.Next(plan, Xp, noPlace).Kind);
 
         var stats = Stats(plan, top: false);

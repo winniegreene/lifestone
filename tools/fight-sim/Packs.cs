@@ -24,29 +24,29 @@ internal static class Packs
         var lines = File.ReadLines(list).Select(l => l.Trim()).Where(l => l.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
         var kept = options.PacksReuse && File.Exists(path) ? KeptRows(path, options) : [];
         var her = World.RestoreHer(options);
-        var bolts = Strikes.BoltsOf(her, options.With);
         var herHealth = (int)her.Health.MaxValue;
         var herState = Ranking.HerState(her);
         var drift = new List<string>();
 
         // Each kind once: her bolts on it, its sampled attacks; every kind meets the same her (restored afresh after one that leaves her changed, as kills does).
-        var kinds = new Dictionary<uint, (Commands.PackMember Member, Creature Monster, Strike Pick, BlowReport Blows)?>();
-        (Commands.PackMember Member, Creature Monster, Strike Pick, BlowReport Blows)? KindOf(uint wcid)
+        var kinds = new Dictionary<uint, (Commands.PackMember Member, Creature Monster, Strike Pick, BlowReport Blows, FightPlan? Plan)?>();
+        (Commands.PackMember Member, Creature Monster, Strike Pick, BlowReport Blows, FightPlan? Plan)? KindOf(uint wcid)
         {
             if (kinds.TryGetValue(wcid, out var known))
             {
                 return known;
             }
 
-            (Commands.PackMember, Creature, Strike, BlowReport)? kind = null;
+            (Commands.PackMember, Creature, Strike, BlowReport, FightPlan?)? kind = null;
             try
             {
                 var monster = World.BuildCreature(wcid);
-                var (best, pick) = Ranking.ChooseBoth(her, monster, bolts, options);
+                var bolts = Strikes.ClientBolts(her, options.With, null, monster, options.InHand); // the client's war pick at this creature (WarCap.LiveSpells)
+                var (best, pick, plan) = options.Healed ? Ranking.ChooseWithPlan(her, monster, bolts, options) : Ranking.ChooseBoth(her, monster, bolts, options) is var (b, p) ? (b, p, (FightPlan?)null) : default;
                 if (best is { } chosen && pick is { } picked)
                 {
                     var blows = Blows.Sample(monster, her, options.Fights, options.FightSeconds, applyDebuffs: true);
-                    kind = (new Commands.PackMember(chosen.Strike, (int)monster.Health.MaxValue, Commands.RegenPerTick(monster), blows, chosen.Kill.MeanSeconds), monster, picked.Strike, blows);
+                    kind = (new Commands.PackMember(chosen.Strike, (int)monster.Health.MaxValue, Commands.RegenPerTick(monster), blows, chosen.Kill.MeanSeconds) { Ends = KillEndsOn.Of(her, monster, options.Ends) }, monster, picked.Strike, blows, plan);
                 }
                 else
                 {
@@ -64,7 +64,6 @@ internal static class Packs
             {
                 drift.Add(Line($"her state changed while weenie {wcid} was sampled: maximum health {herState.Health} -> {now.Health}, stamina {herState.Stamina} -> {now.Stamina}, mana {herState.Mana} -> {now.Mana}, enchantments {herState.Enchantments} -> {now.Enchantments}; restored afresh"));
                 her = World.RestoreHer(options);
-                bolts = Strikes.BoltsOf(her, options.With);
                 herState = Ranking.HerState(her);
             }
 
@@ -84,7 +83,7 @@ internal static class Packs
             KindOf(wcid);
         }
 
-        var herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)) : null;
+        var herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts) : null;
         var foes = new Dictionary<uint, FoeFight>();
         var rows = new List<object>(kept.Values);
         var done = 0;
@@ -115,7 +114,7 @@ internal static class Packs
                 if (!foes.TryGetValue(wcid, out var foe))
                 {
                     var kind = kinds[wcid]!.Value;
-                    foe = foes[wcid] = FoeFight.Of(herFight, kind.Monster, kind.Pick, kind.Blows);
+                    foe = foes[wcid] = FoeFight.Of(herFight, kind.Monster, kind.Pick, kind.Blows, kind.Plan);
                 }
 
                 pack.AddRange(Enumerable.Repeat(foe, count));
@@ -140,7 +139,7 @@ internal static class Packs
 
         var model = options.Healed ? Line($"healed: the share of {options.HealedFights} fights with her heals not won (InFight.Run), the bolts-only race (Commands.MixedDeathChance, 1000 fights) beside it") : "bolts only: Commands.MixedDeathChance, 1000 fights a pack";
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        File.WriteAllText(path, JsonSerializer.Serialize(new { character = her.Name, level = her.Level ?? 0, source = Line($"fight-sim packs --her {her.Name} ({model}; each creature's attacks over {options.Fights} fights of {options.FightSeconds:0} s on {Blows.Spawns} spawns, ACE's rolls seeded, seed {options.Seed})"), death_model = options.Healed ? "healed" : "bolts only", her_restored = drift, packs = rows }, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(path, JsonSerializer.Serialize(new { character = her.Name, level = her.Level ?? 0, source = Line($"fight-sim packs --her {her.Name}{(options.InHand is null ? string.Empty : " --in-hand " + options.InHand)} ({model}; each creature's attacks over {options.Fights} fights of {options.FightSeconds:0} s on {Blows.Spawns} spawns, ACE's rolls seeded, seed {options.Seed})"), death_model = options.Healed ? "healed" : "bolts only", her_restored = drift, packs = rows }, new JsonSerializerOptions { WriteIndented = true }));
         foreach (var line in drift)
         {
             Console.WriteLine("TODO(fight-sim-her-drift): " + line);

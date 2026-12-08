@@ -340,8 +340,9 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// Holds the items the order names out of the sale before its errand, while <paramref name="live"/> is true (<see cref="OrderSaleHolds"/>): a buy's or a get's ware, a give's or a use's item, an equip's weenie (an equip by guid:
-    /// its weenie, read from the object table). The hold is logged with what it holds.
+    /// Holds the items the order names out of every sale and drop through the verdict while <paramref name="live"/> is true (<see cref="OrderSaleHolds"/>, read by <see cref="Quartermaster.SaleContext.OrderKept"/>): a buy's or a
+    /// get's ware, a give's or a use's item, an equip's weenie (an equip by guid: its weenie, read from the object table). Set when the run accepts the order (<see cref="AskOrder"/>), and again for a trip first or the errand room's
+    /// sale. The hold is logged with what it holds.
     /// </summary>
     private void HoldForSale(string key, ErrandAsk ask, GameState state, Func<bool> live)
     {
@@ -371,7 +372,7 @@ public sealed partial class AutopilotScenario
         }
 
         OrderSaleHolds.For(state).Hold(key, held, live);
-        _log.Info(LogCategory, $"autopilot order: errand {key}: the sale before the errand holds the items the order names out of it: weenie(s) {string.Join(", ", held.Order().Select(w => w.ToString(CultureInfo.InvariantCulture)))}");
+        _log.Info(LogCategory, $"autopilot order: errand {key}: every sale before the errand holds the items the order names out of it: weenie(s) {string.Join(", ", held.Order().Select(w => w.ToString(CultureInfo.InvariantCulture)))}");
     }
 
     /// <summary>The hold of the errand <paramref name="key"/> is released (its sale is made, dropped, or its take reads every item again).</summary>

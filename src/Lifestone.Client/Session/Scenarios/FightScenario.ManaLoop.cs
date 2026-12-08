@@ -48,6 +48,9 @@ public sealed partial class FightScenario
     /// <summary>The mana loop's Drain Stamina Other casts sent (<c>loop_drains=</c>, report-only).</summary>
     public int ManaLoopDrains { get; private set; }
 
+    /// <summary>The vitals policy's Revitalize Self casts sent (<c>loop_revitalizes=</c>, report-only).</summary>
+    public int PolicyRevitalizes { get; private set; }
+
     /// <summary>
     /// One decision of the loop, before a bolt: true when it began a cast (the phase is the mana phase's). Check, act, check: the vitals are read now, the target's stamina is the appraisal's, the press's net is read before it is sent, and <see cref="StaminaDrainStep"/> reads what the drain gave.
     /// </summary>
@@ -280,8 +283,8 @@ public sealed partial class FightScenario
         }
     }
 
-    /// <summary>The fight's mana-loop fields (M6 8 H; report-only): the presses and drains sent, and the mana at the fight's end.</summary>
-    private string ManaLoopFields() => string.Create(CultureInfo.InvariantCulture, $"loop_presses={ManaLoopPresses} loop_drains={ManaLoopDrains} mana_end={(_manaEnd is { } m ? m.ToString(CultureInfo.InvariantCulture) : "n/a")} mana_end_pct={(_manaEnd is { } v && _manaEndMax > 0 ? (100 * v / _manaEndMax).ToString(CultureInfo.InvariantCulture) : "n/a")}");
+    /// <summary>The fight's mana-loop fields (M6 8 H; report-only): the presses, drains and the policy's Revitalize Self casts sent, and the mana at the fight's end.</summary>
+    private string ManaLoopFields() => string.Create(CultureInfo.InvariantCulture, $"loop_presses={ManaLoopPresses} loop_drains={ManaLoopDrains} loop_revitalizes={PolicyRevitalizes} mana_end={(_manaEnd is { } m ? m.ToString(CultureInfo.InvariantCulture) : "n/a")} mana_end_pct={(_manaEnd is { } v && _manaEndMax > 0 ? (100 * v / _manaEndMax).ToString(CultureInfo.InvariantCulture) : "n/a")}");
 
     private readonly record struct ManaLoopNote(bool IsDrain, uint Guid, string? Name, uint TargetStamina, int Give, double Net, uint Mana, uint Stamina);
 

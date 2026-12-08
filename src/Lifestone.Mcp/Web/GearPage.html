@@ -8,11 +8,11 @@
 <style>
 :root {
   --bg: #f4f1ea; --panel: #ffffff; --ink: #1f1d1a; --muted: #6b665d; --line: #d8d2c6;
-  --accent: #7a4b1c; --good: #2f6b2f; --bad: #9a2a1f; --slot: #ece6da; --figure: #b9b09f;
+  --accent: #7a4b1c; --ready: #1f5fa8; --wait: #8a5a00; --good: #2f6b2f; --bad: #9a2a1f; --slot: #ece6da; --figure: #b9b09f;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #17150f; --panel: #221f18; --ink: #ece6da; --muted: #a39b8c; --line: #3a352b;
-    --accent: #e0a35e; --good: #8fcf8f; --bad: #f08a7c; --slot: #2c2820; --figure: #5c5547; }
+    --accent: #e0a35e; --ready: #85b8f0; --wait: #e6c15a; --good: #8fcf8f; --bad: #f08a7c; --slot: #2c2820; --figure: #5c5547; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
@@ -22,9 +22,6 @@ h2 { font-size: 17px; margin: 18px 0 8px; color: var(--accent); }
 .muted { color: var(--muted); font-size: 13px; }
 .banner { padding: 8px 12px; border: 1px solid var(--line); background: var(--panel); margin: 8px 0; border-radius: 6px; }
 .banner.bad { border-color: var(--bad); color: var(--bad); }
-.grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
-.grid.solo { grid-template-columns: 1fr; }
-@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
 .doll { position: relative; width: 320px; height: 444px; margin: 0 auto; }
 .figure { position: absolute; left: 60px; top: 30px; width: 200px; height: 360px; }
 .figure svg { width: 100%; height: 100%; }
@@ -38,17 +35,8 @@ h2 { font-size: 17px; margin: 18px 0 8px; color: var(--accent); }
 table { border-collapse: collapse; width: 100%; background: var(--panel); font-size: 14px; }
 th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
 th { font-weight: 600; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-.card h3 { margin: 0 0 4px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
-.card h3 img { width: 32px; height: 32px; image-rendering: pixelated; }
-.card dl { margin: 4px 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 8px; font-size: 13px; }
-.card dt { color: var(--muted); }
-.card dd { margin: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .picks { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0 8px; font-size: 13px; }
-.card .pick { float: right; font-size: 13px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
-.card.picked { border-color: var(--bad); }
 button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button.danger { border-color: var(--bad); color: var(--bad); }
@@ -94,6 +82,80 @@ td.n, th.n { text-align: right; }
 .armourrow button { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; }
 .armourrow button.chosen { background: var(--accent); color: var(--panel); }
 .armourrow img { width: 32px; height: 32px; image-rendering: pixelated; }
+.marks { display: inline-flex; gap: 2px; align-items: center; vertical-align: middle; }
+.mark { width: 16px; height: 16px; display: block; flex: none; }
+.mark .edge { stroke: #1b1408; stroke-width: 1.2; stroke-linejoin: round; }
+.mark .shine { stroke: #ffffff; stroke-width: 1; fill: none; opacity: .85; }
+.mark.t1 .gem { fill: #7fb7a8; } .mark.t2 .gem { fill: #4f86d9; } .mark.t3 .gem { fill: #a35ad1; } .mark.t4 .gem { fill: #e8b52a; }
+.mark .flame { fill: #f08a24; } .mark .core { fill: #ffe08a; }
+.mark.unlit .flame { fill: #d9d4c8; stroke: #1b1408; stroke-width: 1.2; stroke-dasharray: 2 1.2; } .mark .strike { stroke: #b3261e; stroke-width: 2.2; stroke-linecap: round; }
+.mark .q { fill: #e8e2d4; } .mark text { font: bold 11px system-ui, sans-serif; fill: #1b1408; }
+.frame .badges { position: absolute; right: 0; top: 0; display: flex; flex-direction: column; gap: 1px; pointer-events: auto; }
+.frame .badges .mark, .slot .badges .mark { width: 13px; height: 13px; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.slot .badges { position: absolute; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 1px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; gap: 4px; align-items: center; }
+.frame .wtitle .marks { margin-left: 6px; }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 6px; padding: 6px 12px; min-width: 150px; flex: 1 1 150px; }
+.tile b { display: block; font-size: 28px; line-height: 1.1; }
+.tile.on { border-left-color: var(--good); } .tile.ready { border-left-color: var(--ready); } .tile.blocked { border-left-color: var(--wait); }
+.unlocks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; font-size: 13px; }
+.unlocks span.step { border: 1px solid var(--wait); border-radius: 12px; padding: 1px 9px; }
+.families { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-top: 8px; }
+.family { display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1.7fr); gap: 4px 14px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.family:first-child { border-top: none; }
+.family.head { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding-top: 6px; padding-bottom: 6px; }
+.family .name { display: flex; gap: 7px; align-items: flex-start; font-weight: 600; }
+.family .name .mark { margin-top: 2px; }
+.family .name small { display: block; font-weight: 400; color: var(--muted); }
+.hold { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 6px; }
+.hold:last-child { margin-bottom: 0; }
+.hold > img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+.hold .what { min-width: 0; flex: 1; }
+.hold .line { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
+.hold .sub { font-size: 12px; color: var(--muted); }
+.hold.spare { opacity: .6; }
+.link { border: none; padding: 0; background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font-size: 14px; text-align: left; }
+.chip { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid var(--line); color: var(--muted); }
+.chip.on { background: var(--good); border-color: var(--good); color: var(--panel); }
+.chip.ready { background: var(--ready); border-color: var(--ready); color: var(--panel); }
+.chip.blocked { border-color: var(--wait); color: var(--wait); }
+.chip.off { border-color: var(--bad); color: var(--bad); }
+.tier { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 4px; padding: 1px 7px 1px 4px; font-size: 13px; }
+.tier.t2, .tier.t3, .tier.t4 { font-weight: 600; }
+.tier.t2 { border-color: #4f86d9; } .tier.t3 { border-color: #a35ad1; } .tier.t4 { border-color: #e8b52a; }
+.tier.dark { opacity: .55; border-style: dashed; }
+details > summary { cursor: pointer; margin: 14px 0 6px; font-size: 15px; font-weight: 600; color: var(--accent); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 6px; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 4px 4px 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
+input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); min-width: 200px; }
+.list { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.thing { display: grid; grid-template-columns: 22px 34px minmax(130px, 220px) minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
+.thing:first-child { border-top: none; }
+.thing.picked { box-shadow: inset 3px 0 0 var(--bad); }
+.thing > img { width: 32px; height: 32px; image-rendering: pixelated; }
+.thing .spells { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.thing .rest { font-size: 12px; color: var(--muted); }
+.thing .note { font-size: 12px; }
+.thing .actions { margin-top: 0; justify-content: flex-end; }
+.thing .more { grid-column: 3 / -1; font-size: 13px; }
+.thing .more dl { margin: 2px 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
+.thing .more dt { color: var(--muted); } .thing .more dd { margin: 0; }
+.heat { overflow-x: auto; }
+.heat td, .heat th { text-align: right; font-variant-numeric: tabular-nums; }
+.heat td:first-child, .heat th:first-child { text-align: left; }
+@media (max-width: 760px) {
+  .family { grid-template-columns: 1fr; }
+  .family.head { display: none; }
+  .family .col::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .thing { grid-template-columns: 22px 34px minmax(0, 1fr); }
+  .thing .magic, .thing .actions, .thing .more { grid-column: 3 / -1; justify-content: flex-start; }
+}
 </style>
 </head>
 <body>
@@ -108,12 +170,15 @@ td.n, th.n { text-align: right; }
 </header>
 <main>
  <div id="gearview">
+  <h2>Her cantrips</h2>
+  <div id="cantrips"><span class="muted">Reading her cantrips...</span></div>
   <div class="dollview">
     <section>
-      <h2>Her doll</h2>
+      <h2>What she wears</h2>
       <div id="dollpanel"></div>
       <div id="armourpieces"></div>
       <div class="muted" id="dollnote">Reading her doll...</div>
+      <div class="legend" id="legend"></div>
     </section>
     <section>
       <h2>Inspection</h2>
@@ -121,38 +186,35 @@ td.n, th.n { text-align: right; }
       <div class="muted" id="inspectnote">Click a piece on her doll to inspect it.</div>
     </section>
   </div>
-  <div class="grid" id="lower">
-    <section id="olddoll">
-      <h2>What she wears</h2>
-      <div class="doll" id="doll">
-        <div class="figure">
-          <svg viewBox="0 0 200 360" aria-hidden="true">
-            <g class="outline">
-              <circle cx="100" cy="34" r="24"/>
-              <path d="M70 66 L130 66 L142 180 L58 180 Z"/>
-              <path d="M70 70 L40 130 L30 190"/><path d="M130 70 L160 130 L170 190"/>
-              <path d="M66 180 L70 340"/><path d="M134 180 L130 340"/><path d="M100 184 L100 330"/>
-            </g>
-          </svg>
-          <div class="tag">placeholder figure</div>
-        </div>
+  <section id="olddoll">
+    <div class="doll" id="doll">
+      <div class="figure">
+        <svg viewBox="0 0 200 360" aria-hidden="true">
+          <g class="outline">
+            <circle cx="100" cy="34" r="24"/>
+            <path d="M70 66 L130 66 L142 180 L58 180 Z"/>
+            <path d="M70 70 L40 130 L30 190"/><path d="M130 70 L160 130 L170 190"/>
+            <path d="M66 180 L70 340"/><path d="M134 180 L130 340"/><path d="M100 184 L100 330"/>
+          </g>
+        </svg>
+        <div class="tag">placeholder figure</div>
       </div>
-      <div class="muted" id="unplaced"></div>
-    </section>
-    <section>
-      <h2>Her armour on each part of the body</h2>
-      <div id="armour"></div>
-    </section>
+    </div>
+    <div class="muted" id="unplaced"></div>
+  </section>
+  <h2>Everything she holds</h2>
+  <div class="filters">
+    <span class="seg" id="wherefilter"></span>
+    <span class="seg" id="tierfilter"></span>
+    <input type="search" id="search" placeholder="Find a piece or a spell" aria-label="Find a piece or a spell">
   </div>
-  <h2>Worn pieces</h2>
-  <div class="cards" id="worn"></div>
-  <h2>What she carries</h2>
-  <div class="picks" id="carriedpicks"></div>
-  <div class="cards" id="carried"></div>
-  <h2>Put away: her villa and Koji</h2>
   <div class="muted" id="storenotes"></div>
-  <div class="picks" id="storedpicks"></div>
-  <div class="cards" id="stored"></div>
+  <div class="picks" id="picks"></div>
+  <div class="list" id="things"></div>
+  <details id="armourbox">
+    <summary>Her armour on each part of the body</summary>
+    <div id="armour"></div>
+  </details>
   <h2>Orders from this page</h2>
   <ul class="orders" id="orders"><li class="muted">None yet.</li></ul>
  </div>
@@ -353,11 +415,9 @@ function renderDollView() {
       ? "Her game does not give her doll yet, so the simple doll below stands in."
       : "Her doll could not be read. " + plainRefusal(missing).text + " The simple doll below stands in.";
     document.getElementById("olddoll").classList.remove("hidden");
-    document.getElementById("lower").classList.remove("solo");
     return;
   }
   document.getElementById("olddoll").classList.add("hidden");
-  document.getElementById("lower").classList.add("solo");
   const { holder, inner } = frame(w, h, panel);
   const fig = rect(sheet.figure);
   if (fig) {
@@ -376,7 +436,7 @@ function renderDollView() {
     if (s.shown === false) { if (guid) armour.push({ guid, named, icon: s.icon }); continue; }
     const r = rect(s);
     if (!r) continue;
-    const cell = place(el("div", { class: "at cell" + (guid ? " piece" : "") + (guid && guid === chosen ? " chosen" : ""),
+    const cell = place(el("div", { class: "at cell" + (guid ? " piece" : "") + (guid && guid === chosen ? " chosen" : ""), "data-guid": guid, "data-marks": "badges",
       title: guid ? named : (typeof s.slot === "string" ? s.slot + ": empty" : "empty") }), r);
     const bg = uiUrl(s.background);
     if (bg) cell.style.backgroundImage = 'url("' + bg + '")';
@@ -389,8 +449,9 @@ function renderDollView() {
   const row = document.getElementById("armourpieces");
   row.replaceChildren(...(armour.length ? [el("h3", { class: "muted" }, "Armour pieces"), el("div", { class: "armourrow" }, armour.map(a => {
     const url = iconUrl(iconOf(a.icon));
-    return el("button", { class: a.guid === chosen ? "chosen" : null, title: a.named, onclick: () => choose(a.guid, a.named) }, url ? el("img", { src: url, alt: "" }) : null, a.named);
+    return el("button", { class: a.guid === chosen ? "chosen" : null, "data-guid": a.guid, title: a.named, onclick: () => choose(a.guid, a.named) }, url ? el("img", { src: url, alt: "" }) : null, a.named);
   }))] : []));
+  markAll();
   fitFrames();
   note.textContent = shown || armour.length ? "Click a piece to inspect it." : "She wears nothing the doll shows.";
 }
@@ -465,7 +526,7 @@ function renderInspect() {
   const win = s.window || {};
   const w = num0(win.w) || 300, h = num0(win.h) || 400;
   const { holder, inner } = frame(w, h, win);
-  inner.append(el("div", { class: "at wtitle" }, typeof win.title === "string" && win.title ? win.title : s.name || "A piece"));
+  inner.append(el("div", { class: "at wtitle", "data-guid": GUID.test(String(exam.guid)) ? exam.guid : null }, typeof win.title === "string" && win.title ? win.title : s.name || "A piece"));
   const url = iconUrl(iconOf(s.icon));
   if (url) inner.append(el("img", { class: "at wicon", src: url, alt: "" }));
   const lines = el("div", { class: "at wlines" });
@@ -482,8 +543,232 @@ function renderInspect() {
   }
   inner.append(lines);
   box.replaceChildren(holder);
+  markAll();
   fitFrames();
   note.textContent = s.appraised === false ? "" : s.appraised_utc ? "Looked at closely " + new Date(s.appraised_utc).toLocaleString() + "." : "";
+}
+
+// ---- the marks: a piece's best cantrip tier, whether its spells work, and "not inspected yet", drawn by this page and told apart by shape as well as colour ----
+
+const TIERS = [null, "Minor", "Major", "Epic", "Legendary"];
+// Each tier's gem is a richer shape than the one below: Minor a triangle, Major a diamond, Epic a pentagon, Legendary a star.
+const GEMS = {
+  1: { d: "M8 2 L14.5 13.5 L1.5 13.5 Z", shine: "M8 5.5 L5.5 10.5" },
+  2: { d: "M8 1 L15 8 L8 15 L1 8 Z", shine: "M8 4 L4.5 8" },
+  3: { d: "M8 1 L15 6.2 L12.4 14.8 L3.6 14.8 L1 6.2 Z", shine: "M8 4 L4.2 6.8" },
+  4: { d: "M8 0.6 L10.1 5.4 L15.3 5.7 L11.3 9.1 L12.6 14.4 L8 11.6 L3.4 14.4 L4.7 9.1 L0.7 5.7 L5.9 5.4 Z", shine: "M8 3.2 L6.8 6.4" }
+};
+const FLAME = "M8 1 C10 4 13.2 6 13.2 10.2 A5.2 5 0 0 1 2.8 10.2 C2.8 7.4 4.6 6 5.6 3.4 C6.6 5 7.4 5.8 8 1 Z";
+
+function markSvg(cls, label, kids) {
+  return svg("svg", { class: "mark " + cls, viewBox: "0 0 16 16", role: "img", "aria-label": label }, svg("title", {}, label), kids);
+}
+function gemMark(tier, label) { const g = GEMS[tier]; return markSvg("t" + tier, label, [svg("path", { class: "gem edge", d: g.d }), svg("path", { class: "shine", d: g.shine })]); }
+function litMark(label) { return markSvg("lit", label, [svg("path", { class: "flame edge", d: FLAME }), svg("path", { class: "core", d: "M8 7.6 C9.2 9.2 10.6 10.2 10.1 12 A2.1 2 0 0 1 5.9 12 C5.9 10.4 7.4 9.8 8 7.6 Z" })]); }
+function unlitMark(label) { return markSvg("unlit", label, [svg("path", { class: "flame", d: FLAME }), svg("line", { class: "strike", x1: 2.2, y1: 14.2, x2: 13.8, y2: 1.8 })]); }
+function askMark(label) { return markSvg("ask", label, [svg("circle", { class: "q edge", cx: 8, cy: 8, r: 7 }), svg("text", { x: 8, y: 12, "text-anchor": "middle" }, "?")]); }
+
+// A piece of the armour sheet by its guid: worn first, then carried.
+function pieceOf(guid) {
+  const a = state && state.armour;
+  if (!a || !guid) return null;
+  const g = String(guid).toLowerCase();
+  for (const list of [a.worn, a.carried]) {
+    const p = Array.isArray(list) ? list.find(x => String(x.guid).toLowerCase() === g) : null;
+    if (p) return p;
+  }
+  return null;
+}
+
+// Why a piece's spells do not work, in plain words, from the sheet's reason; a reason the page cannot word goes to the console.
+function plainActivation(why) {
+  const t = String(why || "");
+  if (t === "out of mana") return "it is out of mana";
+  if (/^activation: attribute /.test(t)) return "one of her attributes is below what it needs";
+  if (/^activation: vital /.test(t)) return "one of her health, stamina or mana is below what it needs";
+  if (/^activation: heritage /.test(t)) return "it is made for another heritage";
+  let m = /^activation: level (\d+) < (\d+)/.exec(t);
+  if (m) return "it needs level " + m[2] + " and she is " + m[1];
+  m = /^activation: (.+?) (\d+|unread) < (\d+)/.exec(t);
+  if (m) return "it needs " + m[1] + " " + m[3] + (m[2] === "unread" ? "" : " and she has " + m[2]);
+  m = /^activation: (.+?) untrained/.exec(t);
+  if (m) return "it needs " + m[1] + " trained";
+  m = /^activation: (.+?) not specialised/.exec(t);
+  if (m) return "it needs " + m[1] + " specialised";
+  console.info("activation: " + t);
+  return "one of its needs is not met";
+}
+
+// Her cantrips as the server sorted them (state.cantrips), and each piece's own of them by guid.
+function families() { const c = state && state.cantrips; return c && Array.isArray(c.families) ? c.families : []; }
+function holdsOf(guid) {
+  const g = String(guid || "").toLowerCase();
+  return families().flatMap(f => f.holds.filter(h => String(h.guid).toLowerCase() === g));
+}
+
+// A piece's marks: "not inspected yet" alone, or its best cantrip's gem (its cantrips named in the tooltip) and, when it has spells, whether they work.
+function marksOf(p) {
+  if (!p) return [];
+  if (p.examined === false) return [askMark("Not inspected yet: its spells are not known.")];
+  const out = [];
+  const holds = holdsOf(p.guid);
+  const top = holds.reduce((t, h) => Math.max(t, h.tier), 0);
+  if (top) out.push(gemMark(top, holds.map(h => h.spell).join(", ")));
+  const spells = Array.isArray(p.spells) ? p.spells.length : 0;
+  const off = holds.some(h => h.state === "off");
+  const carried = typeof p.where === "string";
+  if (spells && p.activates && typeof p.activates.ok === "boolean") {
+    out.push(p.activates.ok
+      ? litMark(carried ? "Its spells would work if she wore it." : "Its spells work on her.")
+      : unlitMark((carried ? "Its spells would not work if she wore it: " : "Its spells are not working: ") + plainActivation(p.activates.why) + "."));
+  } else if (off) {
+    out.push(unlitMark("Its spells are not working."));
+  }
+  return out;
+}
+
+function marksBox(p, cls) { const m = marksOf(p); return m.length ? el("span", { class: cls || "marks" }, m) : null; }
+
+// Puts the marks on every element that names a piece (data-guid), as corner badges on a slot and inline elsewhere: again at each read of her state.
+function markAll() {
+  for (const node of document.querySelectorAll("[data-guid]")) {
+    for (const old of node.querySelectorAll(":scope > .badges, :scope > .marks")) old.remove();
+    const box = marksBox(pieceOf(node.dataset.guid), node.dataset.marks || "marks");
+    if (box) node.append(box);
+  }
+}
+
+function renderLegend() {
+  document.getElementById("legend").replaceChildren(
+    ...[1, 2, 3, 4].map(t => el("span", {}, gemMark(t, TIERS[t] + " cantrip"), TIERS[t] + " cantrip")),
+    el("span", {}, litMark("Its spells work"), "Its spells work"),
+    el("span", {}, unlitMark("Its spells do not work"), "Its spells do not work (point at it for why)"),
+    el("span", {}, askMark("Not inspected yet"), "Not inspected yet"),
+    el("span", {}, "A piece with several cantrips shows its best; point at the gem for their names."));
+}
+
+// ---- her cantrips: one row for each thing they boost, what is on her beside what else she holds ----
+
+const MAJOR = 2;
+
+function allHolds() { return families().flatMap(f => f.holds); }
+function capital(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+function partWords(parts) { return parts.map(p => String(p).replace(/_/g, " ")).join(", "); }
+
+// What a family boosts and how she holds it: "Run, a trained skill", "an attribute", "a ward".
+function boostWords(f) {
+  const named = f.boosts && f.boosts !== f.family ? f.boosts + ", " : "";
+  const held = { attribute: "an attribute", specialised: "a specialised skill", trained: "a trained skill", untrained: "a skill she has not trained" }[f.class];
+  if (held) return capital(named + held);
+  if (f.boosts) return f.boosts;
+  return /Ward$/.test(f.family) ? "A ward" : "Not an attribute or skill";
+}
+
+function chip(h) {
+  const spare = !h.better && (h.state === "ready" || h.state === "blocked" || h.state === "stored");
+  if (spare) return el("span", { class: "chip", title: "She already has one at least as good on." }, "Spare");
+  if (h.state === "blocked" || (h.state === "off" && h.need)) {
+    const n = h.need;
+    const short = n ? "Needs " + n.what + " " + n.need + " (" + (n.need - n.have) + " short)" : "Would stay off";
+    return el("span", { class: "chip " + (h.state === "off" ? "off" : "blocked"), title: capital(plainActivation(h.why)) + "." }, (h.state === "off" ? "Worn, off. " : "") + short);
+  }
+  const words = { on: "On", ready: "Ready to wear", off: "Worn, but off", covered: "Worn, but a better one counts", unwearable: "She cannot wear it", worn: "Worn",
+    stored: h.where === "koji" ? "With Koji" : "In her villa" }[h.state] || h.state;
+  return el("span", { class: "chip " + (h.state === "stored" || h.state === "covered" || h.state === "worn" || h.state === "unwearable" ? "" : h.state) }, words);
+}
+
+// A piece her game no longer knows is shown as it was last seen.
+function seenWords(utc) {
+  return utc ? "as seen at " + new Date(utc).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
+}
+
+function placeWords(where, place) {
+  if (where === "worn") return "worn";
+  if (where === "main") return "main pack";
+  if (where === "side") return "side pack";
+  if (where === "koji") return place || "Koji's bank";
+  return place ? "villa " + place : "her villa";
+}
+
+function inspect(guid, name) {
+  choose(guid, name);
+  document.getElementById("dollpanel").scrollIntoView({ behavior: "smooth" });
+}
+
+// One cantrip on one piece: where it is, whether it works, and what putting it on would cost her.
+function holdBox(h) {
+  const url = iconUrl(iconOf(h.icon));
+  const here = h.where === "worn" || h.where === "main" || h.where === "side";
+  const cost = [];
+  if (h.state !== "on" && h.state !== "covered" && h.takes_off && h.takes_off.length) cost.push("replaces " + h.takes_off.map(t => t.name || "a piece").join(" and "));
+  const lose = h.better && h.loses && h.loses.length ? el("div", { class: "sub bad" }, "She would lose " + h.loses.join(", ") + ".") : null;
+  const armour = h.better && h.less_armour && h.less_armour.length ? el("div", { class: "sub" }, "Less armour on her " + partWords(h.less_armour) + ".") : null;
+  const piece = pieceOf(h.guid);
+  return el("div", { class: "hold" + (!h.better && h.state !== "on" && h.state !== "off" ? " spare" : "") },
+    url ? el("img", { src: url, alt: "" }) : null,
+    el("div", { class: "what" },
+      el("div", { class: "line" }, gemMark(h.tier, TIERS[h.tier] + " cantrip"), el("b", {}, TIERS[h.tier] + (h.bonus ? " +" + fmt(h.bonus) : "")),
+        here ? el("button", { class: "link", title: "Inspect it", onclick: () => inspect(h.guid, h.piece) }, h.piece) : el("span", {}, h.piece), chip(h)),
+      el("div", { class: "sub" }, [placeWords(h.where, h.place), ...cost, seenWords(h.seen_utc)].filter(x => x).join(" · ")), lose, armour),
+    h.better && h.state === "ready" && piece ? el("button", { onclick: () => ask("wear", piece) }, "Wear...") : null);
+}
+
+function familyRow(f) {
+  const on = f.holds.filter(h => h.state === "on");
+  const rest = f.holds.filter(h => h.state !== "on");
+  return el("div", { class: "family" },
+    el("div", { class: "name" }, gemMark(f.tier, "The best she holds: " + TIERS[f.tier]), el("div", {}, f.family, el("small", {}, boostWords(f)))),
+    el("div", { class: "col", "data-label": "On her now" }, on.length ? on.map(holdBox) : el("span", { class: "muted" }, "Nothing")),
+    el("div", { class: "col", "data-label": "Also hers" }, rest.length ? rest.map(holdBox) : el("span", { class: "muted" }, "")));
+}
+
+function familyTable(list) {
+  return el("div", { class: "families" },
+    el("div", { class: "family head" }, el("div", {}, "Boosts"), el("div", {}, "On her now"), el("div", {}, "Also hers")),
+    list.map(familyRow));
+}
+
+function tile(cls, n, words) { return el("div", { class: "tile " + cls }, el("b", {}, n), words); }
+
+// The requirements that keep a better Major or higher cantrip off her, nearest first: "Arcane Lore 231: Major Mana Conversion Prowess".
+function unlockLine(holds) {
+  const waiting = holds.filter(h => h.tier >= MAJOR && h.better && h.need).sort((a, b) => (a.need.need - a.need.have) - (b.need.need - b.need.have));
+  if (!waiting.length) return null;
+  const whats = [...new Set(waiting.map(h => h.need.what))];
+  return whats.map(what => {
+    const rows = waiting.filter(h => h.need.what === what);
+    return el("div", { class: "unlocks" }, el("b", {}, "Next to open: " + what + " (she has " + rows[0].need.have + ")"),
+      rows.map(h => el("span", { class: "step" }, "at " + h.need.need + ": " + h.spell)));
+  });
+}
+
+function renderCantrips() {
+  const box = document.getElementById("cantrips");
+  const a = state.armour || {};
+  const c = state.cantrips || {};
+  if (a.missing) { box.replaceChildren(el("span", { class: "muted" }, "Not shown until her armour sheet can be read.")); return; }
+  const list = families();
+  const great = list.filter(f => f.tier >= MAJOR);
+  const minor = list.filter(f => f.tier < MAJOR);
+  const holds = allHolds();
+  const count = test => holds.filter(h => h.tier >= MAJOR && test(h)).length;
+  const away = count(h => h.state === "stored" && h.better);
+  const wasOpen = document.getElementById("minorbox");
+  const minorBox = el("details", { id: "minorbox", open: wasOpen ? wasOpen.open : false },
+    el("summary", {}, "Minor only: " + minor.length + (minor.length === 1 ? " boost" : " boosts") + ", " + minor.filter(f => f.on).length + " on her"),
+    familyTable(minor));
+  box.replaceChildren(...[
+    el("div", { class: "tiles" },
+      tile("on", count(h => h.state === "on"), "Major or better on her"),
+      tile("ready", count(h => h.state === "ready" && h.better), "more she could wear now"),
+      tile("blocked", count(h => h.state === "blocked" && h.better), "more held back by a requirement"),
+      away ? tile("", away, "more put away") : null),
+    ...[unlockLine(holds) || []].flat(),
+    great.length ? familyTable(great) : el("div", { class: "muted" }, "She holds no Major or better cantrip."),
+    minor.length ? minorBox : null,
+    c.unread ? el("div", { class: "muted" }, c.unread + (c.unread === 1 ? " piece has" : " pieces have") + " not been looked at closely, so any cantrips there are not counted.") : null,
+    c.judged ? null : el("div", { class: "muted" }, "Her game does not say which cantrips on worn pieces are working.")
+  ].filter(x => x));
 }
 
 function pins() {
@@ -542,13 +827,14 @@ function render() {
   if (state.offline) notes.push({ bad: true, text: "The game is not running: these are her last saved values, and no order can be sent." });
   if (state.status_missing) { const p = plainRefusal(state.status_missing); notes.push({ bad: true, text: "Her picture could not be read. " + p.text, detail: p.detail }); }
   banners(notes);
+  renderCantrips();
   renderDoll();
   renderArmour();
-  renderWorn();
+  renderStoreNotes();
   const listed = new Set([...((state.armour && state.armour.carried) || []), ...((state.storage && state.storage.items) || [])].map(p => String(p.guid).toLowerCase()));
   for (const k of [...picked.keys()]) if (!listed.has(k)) picked.delete(k);
-  renderCarried();
-  renderStored();
+  renderThings();
+  markAll();
 }
 
 function wornList() {
@@ -582,7 +868,8 @@ function renderDoll() {
     const cell = el("div", { class: "slot" + (item ? " full" : ""), title: slot.name + (item ? ": " + label : ": empty"),
       onclick: () => { if (item) { const c = document.getElementById("piece-" + item.guid); if (c) c.scrollIntoView({ behavior: "smooth" }); } } },
       url ? el("img", { src: url, alt: label }) : (item ? label.slice(0, 10) : slot.name),
-      item && pinned.has(item.guid.toLowerCase()) ? el("span", { class: "pin", title: "pinned" }, "P") : null);
+      item && pinned.has(item.guid.toLowerCase()) ? el("span", { class: "pin", title: "pinned" }, "P") : null,
+      detail ? marksBox(detail, "badges") : null);
     if (place) { cell.style.left = place[0] + "px"; cell.style.top = place[1] + "px"; doll.append(cell); }
     else unplaced.push(slot.name);
   }
@@ -605,107 +892,178 @@ function renderArmour() {
   }
   const parts = Array.isArray(a.parts) ? a.parts : [];
   const types = [...new Set(parts.flatMap(p => Object.keys(p.types || {})))];
+  const all = parts.flatMap(p => types.map(t => ((p.types || {})[t] || {}).now)).filter(v => typeof v === "number");
+  const low = Math.min(...all), high = Math.max(...all);
+  const cell = v => {
+    const td = el("td", { title: "Without her spells: " + fmt(v.bare) + ". She takes x" + fmt(v.factor) + " of the damage." }, typeof v.now === "number" ? Math.round(v.now) : "");
+    // The weaker the place, the stronger the tint, so her soft spots stand out.
+    if (typeof v.now === "number" && high > low) td.style.background = "rgba(200, 70, 50, " + (0.35 * (high - v.now) / (high - low)).toFixed(2) + ")";
+    return td;
+  };
   box.replaceChildren(
-    el("table", {},
-      el("tr", {}, el("th", {}, "Body part"), el("th", {}, "Share of hits"), types.map(t => el("th", {}, t))),
+    el("div", { class: "heat" }, el("table", {},
+      el("tr", {}, el("th", {}, "Body part"), el("th", {}, "Hit"), types.map(t => el("th", {}, capital(t)))),
       parts.map(p => el("tr", {},
-        el("td", {}, p.part),
+        el("td", {}, capital(partWords([p.part]))),
         el("td", {}, typeof p.share === "number" ? Math.round(p.share * 100) + "%" : ""),
-        types.map(t => {
-          const v = (p.types || {})[t] || {};
-          return el("td", { title: "damage she takes: x" + fmt(v.factor) }, fmt(v.now), el("span", { class: "muted" }, " (bare " + fmt(v.bare) + ")"));
-        })))),
-    el("div", { class: "muted" }, "Each cell: her armour there now with her spells, then bare. Hover a cell for the share of damage she takes."));
+        types.map(t => cell((p.types || {})[t] || {})))))),
+    el("div", { class: "muted" }, "Her armour with her spells; the redder, the weaker. Point at a number for it without spells."));
 }
 
-function facts(p) {
-  const rows = [];
+// ---- everything she holds: worn, carried and put away in one list, filtered and searched ----
+
+const openRows = new Set();
+let whereShown = "all", tierShown = "any", sought = "";
+
+// A worn piece's place in plain words, from the sheet's slot names; armour says the parts it covers.
+const SLOT_WORDS = { NeckWear: "neck", WristWearLeft: "wrist", WristWearRight: "wrist", FingerWearLeft: "finger", FingerWearRight: "finger", TrinketOne: "trinket",
+  Held: "in hand", MeleeWeapon: "weapon", MissileWeapon: "weapon", TwoHanded: "weapon", Shield: "shield", MissileAmmo: "ammunition", Cloak: "cloak" };
+function kindWords(p) {
+  const slots = String(p.slot || "").split("|").filter(s => s);
+  if (slots.length && SLOT_WORDS[slots[0]]) return SLOT_WORDS[slots[0]];
+  if (slots.length > 1 && slots.every(s => /Wear$/.test(s))) return slots.includes("ChestWear") ? "shirt" : "pants";
+  return Array.isArray(p.coverage) ? partWords(p.coverage) : "";
+}
+
+function things() {
+  const a = state.armour || {};
+  const worn = Array.isArray(a.worn) ? a.worn : wornList().map(w => ({ guid: w.guid, name: w.name }));
+  const out = worn.map(p => ({ p, kind: "worn", where: "worn" }));
+  for (const p of Array.isArray(a.carried) ? a.carried : []) out.push({ p, kind: "carried", where: p.where || "main" });
+  const s = state.storage || {};
+  for (const p of Array.isArray(s.items) ? s.items : []) { const kind = p.where === "koji" ? "koji" : "villa"; out.push({ p, kind, where: kind }); }
+  return out;
+}
+
+const WHERE_ORDER = ["worn", "main", "side", "villa", "koji"];
+const topTier = t => holdsOf(t.p.guid).reduce((m, h) => Math.max(m, h.tier), 0);
+
+function shownThings() {
+  const words = sought.trim().toLowerCase();
+  return things().filter(t =>
+    (whereShown === "all" || (whereShown === "worn" && t.kind === "worn") || (whereShown === "carried" && t.kind === "carried") || (whereShown === "away" && (t.kind === "villa" || t.kind === "koji"))) &&
+    (tierShown === "any" || topTier(t) >= (tierShown === "major" ? MAJOR : 1)) &&
+    (!words || [t.p.name, kindWords(t.p), ...(t.p.spells || [])].join(" ").toLowerCase().includes(words)))
+    .sort((a, b) => topTier(b) - topTier(a) || WHERE_ORDER.indexOf(a.where) - WHERE_ORDER.indexOf(b.where) || String(a.p.name).localeCompare(String(b.p.name)));
+}
+
+function protectionWords(p) { return p && typeof p === "object" ? Object.entries(p).map(([k, v]) => k + " " + fmt(v)).join(" · ") : ""; }
+
+// What wearing a carried piece would do to her armour, one line for each part: "hand: -646 to -873".
+function armourChange(parts) {
+  return Object.entries(parts || {}).map(([part, types]) => {
+    const v = Object.values(types).filter(x => typeof x === "number").map(Math.round);
+    if (!v.length) return null;
+    const lo = Math.min(...v), hi = Math.max(...v);
+    return partWords([part]) + " " + (lo === hi ? signed(lo) : signed(hi) + " to " + signed(lo));
+  }).filter(x => x).join("; ");
+}
+
+function moreOf(t) {
+  const p = t.p, rows = [];
   const add = (k, v) => { if (v !== undefined && v !== null && v !== "") rows.push(el("dt", {}, k), el("dd", {}, v)); };
-  add("Slot", p.slot);
-  add("Covers", describe(p.coverage));
-  if (p.al) add("Armour level", fmt(p.al.base) + (p.al.now !== undefined && p.al.now !== p.al.base ? " (now " + fmt(p.al.now) + ")" : ""));
-  add("Protections", describe(p.protections));
-  add("Spells", describe(p.spells));
-  if (p.part_share) add("Share of her armour", Object.entries(p.part_share).map(([k, v]) => k + " " + (typeof v === "number" ? Math.round(v * 100) + "%" : describe(v))).join(", "));
-  if (Array.isArray(p.effects) && p.effects.length) add("What it does to her", p.effects.map(e => e.stat + " " + signed(e.delta)).join(", "));
-  return rows;
+  if (p.al) add("Armour level", fmt(p.al.base) + (p.al.now !== undefined && p.al.now !== null && p.al.now !== p.al.base ? " (now " + fmt(p.al.now) + ")" : ""));
+  add("Protections", protectionWords(p.protections));
+  add("All spells", describe(p.spells));
+  if (p.part_share) add("Share of her armour", Object.entries(p.part_share).map(([k, v]) => partWords([k]) + " " + (typeof v === "number" ? Math.round(v * 100) + "%" : describe(v))).join(", "));
+  if (Array.isArray(p.effects) && p.effects.length) add("What it gives her", p.effects.map(e => e.stat + " " + signed(e.delta)).join(", "));
+  const w = t.kind === "carried" ? p.if_worn : null;
+  if (w) {
+    add("Wearing it takes off", (w.takes_off || []).map(g => { const x = pieceOf(g); return x ? x.name : "a piece"; }).join(", ") || "nothing");
+    add("Her armour would change", armourChange(w.parts) || "not at all");
+    add("Her stats would change", (w.effects || []).map(e => e.stat + " " + signed(e.delta)).join(", "));
+  }
+  return rows.length ? el("dl", {}, rows) : el("span", { class: "muted" }, "Nothing more is known about it.");
 }
 
-function card(p, kind) {
-  const pinned = pins().get(String(p.guid).toLowerCase());
-  const toDiscard = discards().has(String(p.guid).toLowerCase());
+function plainWield(why) {
+  const t = String(why || "");
+  if (t === "unexamined") return "it has not been looked at closely yet";
+  console.info("wield: " + t);
+  return "she does not meet what it needs to be worn";
+}
+
+function thingRow(t) {
+  const p = t.p, kind = t.kind;
+  const key = String(p.guid).toLowerCase();
+  const pinned = pins().get(key);
   const url = iconUrl(p.icon);
+  const holds = holdsOf(p.guid);
+  const named = new Set(holds.map(h => h.spell));
+  const rest = (p.spells || []).filter(s => !named.has(s)).map(spellName).join(", ");
   const notes = [];
-  if (p.examined === false) notes.push(el("div", { class: "muted" }, "Not looked at closely yet: some of its numbers are not known."));
-  if (pinned) notes.push(el("div", { class: "good" }, pinWords(pinned)));
-  if (toDiscard) notes.push(el("div", { class: "bad" }, "Set to be discarded."));
-  if (kind === "carried" && p.wearable && p.wearable.ok === false) notes.push(el("div", { class: "bad" }, "She cannot wear it: " + describe(p.wearable.why)));
-  const ifWorn = kind === "carried" && p.if_worn ? el("dl", {},
-    el("dt", {}, "If worn"), el("dd", {}, describe(p.if_worn.parts) || "no change to her armour"),
-    p.if_worn.effects && p.if_worn.effects.length ? [el("dt", {}, "It would do"), el("dd", {}, p.if_worn.effects.map(e => e.stat + " " + signed(e.delta)).join(", "))] : null,
-    p.if_worn.takes_off && p.if_worn.takes_off.length ? [el("dt", {}, "It takes off"), el("dd", {}, describe(p.if_worn.takes_off))] : null) : null;
-  const buttons = [];
+  if (p.examined === false) notes.push(el("div", { class: "note muted" }, "Not looked at closely yet."));
+  if (kind === "carried" && p.wearable && p.wearable.ok === false && p.wearable.why !== "unexamined") notes.push(el("div", { class: "note bad" }, "She cannot wear it: " + plainWield(p.wearable.why) + "."));
+  if (p.activates && p.activates.ok === false && (p.spells || []).length) notes.push(el("div", { class: "note bad" }, (kind === "worn" ? "Its magic is off: " : "Its magic would stay off: ") + plainActivation(p.activates.why) + "."));
+  if (pinned) notes.push(el("div", { class: "note good" }, pinWords(pinned)));
+  if (discards().has(key)) notes.push(el("div", { class: "note bad" }, "Set to be discarded."));
+  const buttons = [el("button", { "aria-expanded": String(openRows.has(key)), onclick: () => { if (!openRows.delete(key)) openRows.add(key); renderThings(); } }, openRows.has(key) ? "Less" : "More")];
   if (kind === "carried") buttons.push(el("button", { onclick: () => ask("wear", p), disabled: p.wearable && p.wearable.ok === false }, "Wear..."));
   if (kind === "worn" || kind === "carried") buttons.push(el("button", { onclick: () => ask("pin", p) }, "Pin..."));
   if (pinned) buttons.push(el("button", { onclick: () => send("/api/unpin", { guid: p.guid }, "Unpin " + p.name) }, "Unpin"));
   buttons.push(el("button", { class: "danger", onclick: () => discard(p, kind) }, "Discard"));
-  const key = String(p.guid).toLowerCase();
-  const tickable = kind === "carried" || kind === "villa" || kind === "koji";
-  const tick = tickable ? el("label", { class: "pick" },
-    el("input", { type: "checkbox", checked: picked.has(key), onchange: e => { if (e.target.checked) picked.set(key, { p, kind }); else picked.delete(key); render(); } }), "Tick") : null;
+  const tick = kind === "worn" ? el("span") : el("input", { type: "checkbox", checked: picked.has(key), "aria-label": "Tick " + (p.name || "this piece"),
+    onchange: e => { if (e.target.checked) picked.set(key, { p, kind }); else picked.delete(key); renderThings(); } });
   if (picked.has(key)) picked.set(key, { p, kind });
-  return el("div", { class: "card" + (picked.has(key) ? " picked" : ""), id: "piece-" + p.guid },
+  return el("div", { class: "thing" + (picked.has(key) ? " picked" : ""), id: "piece-" + p.guid },
     tick,
-    el("h3", {}, url ? el("img", { src: url, alt: "" }) : null, p.name || "A piece not seen yet"),
-    kind === "villa" || kind === "koji" ? el("div", { class: "muted" }, p.place || kind) : (p.where ? el("div", { class: "muted" }, p.where) : null),
-    el("dl", {}, facts(p)), ifWorn, notes, el("div", { class: "actions" }, buttons));
+    url ? el("img", { src: url, alt: "" }) : el("span"),
+    el("div", {},
+      el("div", {}, p.name || "A piece not seen yet"),
+      el("div", { class: "rest" }, [placeWords(t.where, p.place), kindWords(p), p.al ? "armour " + fmt(p.al.now ?? p.al.base) : "", seenWords(p.seen_utc)].filter(x => x).join(" · "))),
+    el("div", { class: "magic" },
+      el("div", { class: "spells" }, holds.map(h => el("span", { class: "tier t" + h.tier + (h.state === "off" || h.state === "blocked" ? " dark" : ""), title: h.state === "off" ? "Worn, but off" : h.state === "blocked" ? "Would stay off if worn" : null }, gemMark(h.tier, TIERS[h.tier] + " cantrip"), h.spell))),
+      rest ? el("div", { class: "rest" }, rest) : null,
+      notes),
+    el("div", { class: "actions" }, buttons),
+    openRows.has(key) ? el("div", { class: "more" }, moreOf(t)) : null);
 }
 
-function fill(id, list, kind, empty) {
-  const box = document.getElementById(id);
-  box.replaceChildren(...(list.length ? list.map(p => card(p, kind)) : [el("div", { class: "muted" }, empty)]));
+function segment(id, choices, current, set) {
+  document.getElementById(id).replaceChildren(...choices.map(([value, words]) =>
+    el("button", { "aria-pressed": String(value === current), onclick: () => { set(value); renderThings(); } }, words)));
 }
 
-function renderWorn() {
-  const a = state.armour;
-  if (a && Array.isArray(a.worn)) { fill("worn", a.worn, "worn", "She wears nothing."); return; }
-  fill("worn", wornList().map(w => ({ guid: w.guid, name: w.name })), "worn", "She wears nothing.");
+function renderThings() {
+  if (!state) return;
+  const all = things();
+  const n = test => all.filter(test).length;
+  segment("wherefilter", [["all", "All " + all.length], ["worn", "Worn " + n(t => t.kind === "worn")], ["carried", "Carried " + n(t => t.kind === "carried")], ["away", "Put away " + n(t => t.kind === "villa" || t.kind === "koji")]], whereShown, v => { whereShown = v; });
+  segment("tierfilter", [["any", "Any"], ["cantrip", "With a cantrip"], ["major", "Major or better"]], tierShown, v => { tierShown = v; });
+  const shown = shownThings();
+  document.getElementById("things").replaceChildren(...(shown.length ? shown.map(thingRow) : [el("div", { class: "thing" }, el("span"), el("span"), el("span", { class: "muted" }, "Nothing matches."))]));
+  picks("picks", shown.filter(t => t.kind !== "worn").map(t => ({ p: t.p, kind: t.kind })));
 }
 
-function renderCarried() {
-  const a = state.armour;
-  if (a && Array.isArray(a.carried)) {
-    fill("carried", a.carried, "carried", "She carries no armour, clothing or jewellery she does not wear.");
-    picks("carriedpicks", a.carried.map(p => ({ p, kind: "carried" })));
-    return;
-  }
-  document.getElementById("carried").replaceChildren(el("div", { class: "muted" }, "Not shown until her armour sheet is built."));
-  picks("carriedpicks", []);
-}
+document.getElementById("search").addEventListener("input", e => { sought = e.target.value; renderThings(); });
 
-function renderStored() {
+// What the storage list could not tell her, in plain words; a note the page cannot word goes to the console only.
+function renderStoreNotes() {
   const s = state.storage || {};
-  const notes = s.notes ? Object.entries(s.notes).map(([k, v]) => (k === "koji" ? "Koji: " : "Villa: ") + v).join(" ") : "";
-  document.getElementById("storenotes").textContent = s.missing ? plainRefusal(s.missing).text : notes;
-  const items = Array.isArray(s.items) ? s.items : [];
-  const box = document.getElementById("stored");
-  box.replaceChildren(...(items.length ? items.map(p => card(p, p.where === "koji" ? "koji" : "villa")) : [el("div", { class: "muted" }, "Nothing put away that her game has seen.")]));
-  picks("storedpicks", items.map(p => ({ p, kind: p.where === "koji" ? "koji" : "villa" })));
+  const a = state.armour || {};
+  const out = [];
+  if (s.missing) out.push(plainRefusal(s.missing).text);
+  if (a.missing) out.push("What she carries is not shown until her armour sheet can be read.");
+  for (const [k, v] of Object.entries(s.notes || {})) {
+    console.info(k + ": " + v);
+    if (k === "koji" && /stale/.test(v)) out.push("Koji's list may be old: his game may not be running.");
+    if (k === "villa" && /^no villa/.test(v)) out.push("She has no villa yet.");
+  }
+  document.getElementById("storenotes").textContent = out.join(" ");
 }
 
-// A section's tick controls: tick all of it, untick all of it, and discard everything ticked on the page.
+// The list's tick controls: tick all that is shown, untick it, and discard everything ticked on the page.
 function picks(id, list) {
   const box = document.getElementById(id);
-  if (!list.length) { box.replaceChildren(); return; }
   const keys = list.map(x => String(x.p.guid).toLowerCase());
+  if (!keys.length && !picked.size) { box.replaceChildren(); return; }
   const here = keys.filter(k => picked.has(k)).length;
-  const all = el("input", { type: "checkbox", checked: here === keys.length, onchange: e => {
+  const all = el("input", { type: "checkbox", checked: keys.length > 0 && here === keys.length, onchange: e => {
     for (const x of list) { const k = String(x.p.guid).toLowerCase(); if (e.target.checked) picked.set(k, x); else picked.delete(k); }
-    render();
+    renderThings();
   } });
   box.replaceChildren(
-    el("label", {}, all, " Tick all " + keys.length),
-    el("span", { class: "muted" }, here + " ticked here"),
+    el("label", {}, all, " Tick all " + keys.length + " shown that she is not wearing"),
     el("button", { class: "danger", disabled: picked.size === 0, onclick: discardTicked }, "Discard all ticked (" + picked.size + ")"));
 }
 
@@ -725,7 +1083,7 @@ function discardTicked() {
     send("/api/discard", { guids: part }, "Discard " + part.length + " ticked piece" + (part.length === 1 ? "" : "s"));
   }
   picked.clear();
-  render();
+  renderThings();
 }
 
 function discard(p, kind) {
@@ -1021,6 +1379,7 @@ function chart(points, o) {
   return svg("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": o.y + " over time" }, kids);
 }
 
+renderLegend();
 refresh();
 </script>
 </body>

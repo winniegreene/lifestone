@@ -76,14 +76,37 @@ public sealed class PlateSpellWitness : IJumpWitness, IDisposable
     /// <inheritdoc/>
     public void Dispose() => _chat.Dispose();
 
-    /// <summary>True when <paramref name="text"/> names the plate or one of its spells.</summary>
+    /// <summary>
+    /// True when <paramref name="text"/> names the plate or one of its spells as a whole name: a letter or digit on either side is another name, so Mount Lethe's Flame Bolt V is not her own Flame Bolt VI or VII (ACE's
+    /// lines name the spell as "with {Spell.Name}.", SpellProjectile.DamageTarget).
+    /// </summary>
     /// <param name="plates">The plates.</param>
     /// <param name="text">A chat line's text.</param>
     public static bool NamesPlate(GroundPlates plates, string text)
     {
         ArgumentNullException.ThrowIfNull(plates);
         ArgumentNullException.ThrowIfNull(text);
-        return text.Contains(plates.Name, StringComparison.Ordinal) || plates.Spells.Any(s => text.Contains(s.Name, StringComparison.Ordinal));
+        return HasWhole(text, plates.Name) || plates.Spells.Any(s => HasWhole(text, s.Name));
+    }
+
+    /// <summary>True when <paramref name="name"/> stands in <paramref name="text"/> with no letter or digit touching it on either side.</summary>
+    private static bool HasWhole(string text, string name)
+    {
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        for (var at = text.IndexOf(name, StringComparison.Ordinal); at >= 0; at = text.IndexOf(name, at + 1, StringComparison.Ordinal))
+        {
+            var end = at + name.Length;
+            if ((at == 0 || !char.IsLetterOrDigit(text[at - 1])) && (end == text.Length || !char.IsLetterOrDigit(text[end])))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void Heard(ChatLine line)

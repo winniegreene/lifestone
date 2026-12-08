@@ -90,7 +90,7 @@ public enum LogisticsCause
 /// <param name="Cause">The trigger.</param>
 /// <param name="Line">The stock line behind a stock trigger, else null.</param>
 /// <param name="Held">The count the line holds (a stock trigger), or the items not yet described (<see cref="LogisticsCause.ItemsUnsettled"/>), else 0.</param>
-/// <param name="Threshold">The line's <c>trip_under</c> or <c>stop_under</c> it is under (a stock trigger), else 0.</param>
+/// <param name="Threshold">For a stock trigger, the count the line was judged against (<see cref="StockOutlook.Under"/>: the higher of its trip and stop lines as the counters read them); for the others, the trigger's own line; else 0.</param>
 /// <param name="BurdenPercent">The load as a share of the capacity, rounded up (a burden trigger), else 0.</param>
 /// <param name="LinePercent">The supplies' burden line (a burden trigger), else 0.</param>
 /// <param name="Carried">True when the line is carried (no vendor of the ground sells it, so only its stop applies).</param>
@@ -168,6 +168,63 @@ public readonly record struct LogisticsVerdict(LogisticsKind Kind, LogisticsCaus
         _ => "unread",
     };
 }
+
+/// <summary>How the counters judge a stock line (<see cref="LogisticsCounters.OutlookOf"/>).</summary>
+public enum StockRule
+{
+    /// <summary>Under its line (the higher of its trip and stop lines) it calls a trip.</summary>
+    Normal,
+
+    /// <summary>The Prismatic Taper line while the counters fill tapers (<see cref="LogisticsCounters.FillsTapers"/>): its trip line is its keep.</summary>
+    Fills,
+
+    /// <summary>The way out's Mana Potion under the stamina dance's ditch (<see cref="LogisticsCounters.IsKeptPotionLine"/>): its line is the count the way out keeps.</summary>
+    KeptForRecall,
+
+    /// <summary>No vendor of the ground sells it: it calls no trip, and under its stop line it is named (<see cref="LogisticsCounters.UnderStop"/>).</summary>
+    Carried,
+
+    /// <summary>A carried line only the war options burn: under its stop line the spells that need it are dropped (<see cref="LogisticsCounters.AtFloor"/>).</summary>
+    FloorOnly,
+
+    /// <summary>A drink's line while the stamina dance covers her mana (<see cref="LogisticsCounters.DrinksDitched"/>): no stop, no trip, no buy.</summary>
+    DrinksCovered,
+
+    /// <summary>An account formula's line (<see cref="FociComponents.IsAccountOnly"/>): never bought, judged by nothing.</summary>
+    AccountOnly,
+
+    /// <summary>A component only buffs she may skip burn (<see cref="LogisticsCounters.IsSkipOnly"/>): short, it calls no trip of its own.</summary>
+    SkipOnly,
+}
+
+/// <summary>What the last counted <see cref="LogisticsCounters.Check"/> made of a stock line.</summary>
+public enum StockCall
+{
+    /// <summary>Not short, or judged by nothing.</summary>
+    None,
+
+    /// <summary>Short: it calls a trip (the verdict names the first such line).</summary>
+    Due,
+
+    /// <summary>Short, and the purse cannot pay the wares that lift it clear of its line (<see cref="LogisticsCounters.IsHeldBack"/>).</summary>
+    HeldBack,
+
+    /// <summary>Short, and only buffs she may skip burn it: those buffs wait for the next trip.</summary>
+    WaitsForTrip,
+
+    /// <summary>A floor-only line under its stop line: the spells that need it are dropped.</summary>
+    AtFloor,
+}
+
+/// <summary>One stock line as the last counted <see cref="LogisticsCounters.Check"/> judged it. A value: reading it allocates nothing.</summary>
+/// <param name="Line">The line as the check judged it (its keep raised or cut as it stood then).</param>
+/// <param name="Held">The count held.</param>
+/// <param name="Keep">The keep a visit buys to.</param>
+/// <param name="Under">The count a short is judged against: the higher of <see cref="LogisticsCounters.TripUnderOf"/> and <see cref="LogisticsCounters.StopUnderOf"/>; a floor-only line's stop line; 0 for a line that calls nothing (carried, suspended).</param>
+/// <param name="Rule">How the line is judged.</param>
+/// <param name="Call">What the check made of it.</param>
+/// <param name="CoinWanted">For <see cref="StockCall.HeldBack"/>, the purse in pyreals (coin and note faces) at which the trip goes (<see cref="LogisticsCounters.HeldBackCoin"/>); else 0.</param>
+public readonly record struct StockOutlook(StockLine Line, int Held, int Keep, int Under, StockRule Rule, StockCall Call, long CoinWanted);
 
 /// <summary>
 /// M6 item 1 d (slice c's loose end): the learn triggers held after a learn trip that bought nothing (a short purse, a refused buy), so the counters do not call the same trip again at once. A hold on a spell lasts until the purse
@@ -267,6 +324,8 @@ public sealed class LogisticsCounters
     private readonly StockLine[] _lines;
     private readonly StockLine[] _profile;
     private readonly bool[] _spare;
+    private readonly int[] _spareKeep;
+    private readonly StockOutlook[] _outlook;
     private readonly bool[] _skipOnly;
     private readonly bool[] _skipShort;
     private readonly int[] _keepBeforePlan;
@@ -298,6 +357,7 @@ public sealed class LogisticsCounters
     private bool _fillTapers;
     private readonly HuntingGround _ground;
     private readonly Ladder? _ladder;
+    private readonly bool _rungNamesGround;
     private object? _learnBook;
     private int _learnKey;
 
@@ -347,6 +407,8 @@ public sealed class LogisticsCounters
         _heldBackCoin = new long[stock.Count];
         _held = new int[stock.Count];
         _spare = new bool[stock.Count];
+        _spareKeep = new int[stock.Count];
+        _outlook = new StockOutlook[stock.Count];
         _skipOnly = new bool[stock.Count];
         _skipShort = new bool[stock.Count];
         _keepBeforePlan = new int[stock.Count];
@@ -361,8 +423,12 @@ public sealed class LogisticsCounters
             _spare[i] = !_carried[i] && IsSpare(stock[i]);
             if (_spare[i])
             {
-                _lines[i] = stock[i] with { Keep = SpareKeep(stock[i], 0, 0) }; // M6 sprint (m6-spare-burn): one burn over its lines before any use is measured
+                _spareKeep[i] = SpareKeep(stock[i], 0, 0);
+                _lines[i] = stock[i] with { Keep = _spareKeep[i] }; // M6 sprint (m6-spare-burn): one burn over its lines before any use is measured
             }
+
+            var rule = _floorOnly[i] ? StockRule.FloorOnly : _carried[i] ? StockRule.Carried : _accountOnly[i] ? StockRule.AccountOnly : StockRule.Normal;
+            _outlook[i] = new StockOutlook(_lines[i], 0, _lines[i].Keep, 0, rule, StockCall.None, 0);
         }
 
         _taperIndex = Array.FindIndex(_lines, l => l.Wcid == GearKit.PrismaticTaperWcid);
@@ -376,8 +442,8 @@ public sealed class LogisticsCounters
         _saleTripValue = ground.Loot?.SaleTripValue ?? 0;
         _buyers = [.. ground.LootBuyers];
         _tripSpendPercent = Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100);
-        var ladder = LadderLoader.WarMage;
-        _ladder = ground.Scriveners.Count > 0 && ladder.Rungs.Any(r => ScrivenerLearnPlan.RungOf(ladder, ground.Key, r.Band.From) is not null) ? ladder : null; // M6 1 c: the learn trigger only where a rung names the ground and the home town has scriveners
+        _ladder = ground.Scriveners.Count > 0 ? LadderLoader.WarMage : null; // M6 1 c: the learn trigger only where the home town has scriveners; its rung is the plan's (ScrivenerLearnPlan.RungOf) at each read
+        _rungNamesGround = _ladder is { } ladder && ladder.Rungs.Any(r => ScrivenerLearnPlan.RungOf(ladder, ground.Key, r.Band.From) is not null); // read once: RungOf answers null on any other ground for a character the ladder does not build
     }
 
     /// <summary>
@@ -390,7 +456,7 @@ public sealed class LogisticsCounters
     public LearnNeed? LearnDue(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown)
+        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !CharacterPolicy.For(state.Self.Name).WarLadder))
         {
             return null;
         }
@@ -409,7 +475,7 @@ public sealed class LogisticsCounters
         _learnCoinShort = false;
         _learnQueue.Clear();
         _learnFloor.Clear();
-        if (ScrivenerLearnPlan.RungOf(_ladder, _ground.Key, q.Level) is { } rung)
+        if (ScrivenerLearnPlan.RungOf(_ladder, _ground.Key, state) is { } rung)
         {
             // M6 7 AT (live, 2026-11-06: five trips in 25 minutes, one scroll each): a learn trip goes when the purse pays the next two scrolls due (the first the trip would buy and the one after it in the plan's order; the one alone when it is the last) or holds the ground's learn_trip_coin, not for each scroll.
             var casters = CasterGain.Of(state, rung.Element is { } element && SelfEquipJudge.ElementBits.TryGetValue(element, out var bits) ? bits : 0); // M6 14 (m6-caster): the caster auras pay only on a caster she holds
@@ -702,7 +768,9 @@ public sealed class LogisticsCounters
     /// <param name="buffCycles">The buff cycles counted so far.</param>
     public void MarkTrip(int buffCycles) => _cyclesAtTrip = buffCycles;
 
-    /// <summary>The main pack's free slots the last <see cref="Check"/> read (-1 before one reached the loads).</summary>
+    /// <summary>
+    /// The main pack's free slots the last <see cref="Check"/> that reached the loads read (-1 before one did). Stale after a check that returned before them: one that called a stock trip, or found the pack unread.
+    /// </summary>
     public int FreeSlots { get; private set; } = -1;
 
     /// <summary>True when the ground has stock lines to judge; false for the empty section (every check is <see cref="LogisticsKind.None"/>).</summary>
@@ -780,9 +848,8 @@ public sealed class LogisticsCounters
     public bool AtFloor(int index) => _atFloor[index];
 
     /// <summary>
-    /// M6 14 pack rules (components): true when the stock line <paramref name="index"/> is the account formula's alone (<see cref="FociComponents.IsAccountOnly"/>: a coloured taper, herb, powder, potion or talisman, the profiles' keep-2 lines) and the last counted
-    /// <see cref="Check"/> found the focus of every school she casts in the pack (<see cref="FociComponents.AllFociHeld"/>): no spell burns it then, so the line has no stop, no trip and no buy, and the sale sells what is held. A lost focus
-    /// brings the line back (the trip buys the focus back).
+    /// M6 14 pack rules (components): true when the stock line <paramref name="index"/> is the account formula's alone (<see cref="FociComponents.IsAccountOnly"/>: a coloured taper, herb, powder, potion or talisman): such a line has no
+    /// stop, no trip and no buy, whichever foci she holds (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only"), and the sale sells what is held.
     /// </summary>
     /// <param name="index">The line's index.</param>
     /// <remarks>
@@ -790,7 +857,7 @@ public sealed class LogisticsCounters
     /// (<see cref="DrinksDitched"/>, the rule's own read), never from the resupply's memory, which a new session holds empty until a resupply runs (run 8, 2026-11-20 18:34:30 UTC: the start audit called a trip for
     /// <c>Mana Potion 0&lt;2</c> with the dance covering her).
     /// </remarks>
-    public bool IsSuspended(int index) => _accountOnly[index] || (_drinksOff && _drinkLine[index] && !IsKeptPotionLine(index)); // the account formula's lines: never bought (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only")
+    public bool IsSuspended(int index) => _accountOnly[index] || (_drinksOff && _drinkLine[index] && !IsKeptPotionLine(index));
 
     /// <summary>
     /// The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out has no mana reserve"): while the potion rule keeps a Mana Potion for the recall (<see cref="Vitals.ManaWayOut.KeptManaPotions"/>), its line is exempt from the
@@ -1167,11 +1234,20 @@ public sealed class LogisticsCounters
         return -1;
     }
 
-    /// <summary>The load the last <see cref="Check"/> read (the <c>EncumbranceVal</c> quality).</summary>
+    /// <summary>
+    /// The load the last <see cref="Check"/> that reached it read (the <c>EncumbranceVal</c> quality). Stale after a check that returned before it: a stock trip, the schedule's trip, the slots' trip, or an unread pack.
+    /// </summary>
     public int Burden { get; private set; }
 
-    /// <summary>The capacity the last <see cref="Check"/> read.</summary>
+    /// <summary>The capacity the last <see cref="Check"/> that reached the load read; stale as <see cref="Burden"/>.</summary>
     public int Capacity { get; private set; }
+
+    /// <summary>The stock line <paramref name="index"/> as the last counted <see cref="Check"/> judged it: the one judgment the trip trigger acts on (an unread check keeps the last). Allocation-free.</summary>
+    /// <param name="index">The line's index.</param>
+    public StockOutlook OutlookOf(int index) => _outlook[index];
+
+    /// <summary>True once a check counted the pack and judged the lines (<see cref="OutlookOf"/> before it holds the profile's lines, nothing held and no call).</summary>
+    public bool OutlookCounted { get; private set; }
 
     /// <summary>
     /// Counts the stock and judges it. Allocation-free.
@@ -1258,42 +1334,16 @@ public sealed class LogisticsCounters
         var due = -1;
         for (var i = 0; i < _lines.Length; i++)
         {
-            var kept = IsKeptPotionLine(i); // the way out's potion under the ditch: a trip when she holds fewer than it keeps, a buy up to that
-            _skipShort[i] = false;
-            if (_carried[i] || _held[i] >= Math.Max(TripUnderOf(i), StopUnderOf(i)) || IsSuspended(i))
-            {
-                continue;
-            }
-
-            if (_skipOnly[i])
-            {
-                _skipShort[i] = true; // docs/session.md section 194.1 (m6-burn-skip): only buffs she may skip burn it: no trip of its own; the buff waits for the next trip, which buys it
-                continue;
-            }
-
-            // M6 7 V (r1h: level 10, 14 coin, the Mana Potion trip called again and again): a trip the purse cannot pay for is no trip. M6 14 T: nor is one that would leave the line on its trip line: the wares to lift it clear (ClearOf) at the
-            // vendor's price (the profile's), inside one trip's share of the purse; no price listed: the trip stands.
-            if (_ground.PriceOf(_lines[i].Wcid) is { } price && price > 0)
-            {
-                purse = purse < 0 ? PurseOf(state) : purse;
-                var cost = (long)price * ((kept ? _keptPotions : ClearOf(_lines[i])) - _held[i]);
-                if (TripShare(purse) < cost)
-                {
-                    _heldBack[i] = true;
-                    _heldBackCoin[i] = PurseFor(cost);
-                    continue;
-                }
-            }
-
-            if (due < 0)
+            if (JudgeLine(i, state, ref purse) == StockCall.Due && due < 0)
             {
                 due = i;
             }
         }
 
+        OutlookCounted = true;
         if (due >= 0)
         {
-            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], due == _taperIndex ? TripUnderOf(due) : _lines[due].TripUnder, 0, 0);
+            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _outlook[due].Under, 0, 0);
         }
 
         FreeSlots = PackView.MainPackFree(state);
@@ -1351,6 +1401,60 @@ public sealed class LogisticsCounters
         }
 
         return LogisticsVerdict.AllWell;
+    }
+
+    /// <summary>
+    /// The stock judgment of line <paramref name="i"/> in a counted <see cref="Check"/>: records its outlook (<see cref="OutlookOf"/>), its skip-short and held-back marks, and returns its call. The purse is read once a check, at the
+    /// first priced short line (<paramref name="purse"/> negative until then). Allocation-free.
+    /// </summary>
+    private StockCall JudgeLine(int i, GameState state, ref long purse)
+    {
+        var kept = IsKeptPotionLine(i); // the way out's potion under the ditch: a trip when she holds fewer than it keeps, a buy up to that
+        var rule = _floorOnly[i] ? StockRule.FloorOnly
+            : _carried[i] ? StockRule.Carried
+            : _accountOnly[i] ? StockRule.AccountOnly
+            : IsSuspended(i) ? StockRule.DrinksCovered
+            : kept ? StockRule.KeptForRecall
+            : _skipOnly[i] ? StockRule.SkipOnly
+            : i == _taperIndex && _fillTapers ? StockRule.Fills
+            : StockRule.Normal;
+        var under = Math.Max(TripUnderOf(i), StopUnderOf(i));
+        var call = StockCall.None;
+        _skipShort[i] = false;
+        if (_floorOnly[i])
+        {
+            under = _lines[i].StopUnder;
+            call = _atFloor[i] ? StockCall.AtFloor : StockCall.None;
+        }
+        else if (_carried[i] || IsSuspended(i))
+        {
+            under = 0;
+        }
+        else if (_held[i] < under)
+        {
+            call = StockCall.Due;
+            if (_skipOnly[i])
+            {
+                _skipShort[i] = true; // docs/session.md section 194.1 (m6-burn-skip): only buffs she may skip burn it: no trip of its own; the buff waits for the next trip, which buys it
+                call = StockCall.WaitsForTrip;
+            }
+            else if (_ground.PriceOf(_lines[i].Wcid) is { } price && price > 0)
+            {
+                // M6 7 V (r1h: level 10, 14 coin, the Mana Potion trip called again and again): a trip the purse cannot pay for is no trip. M6 14 T: nor is one that would leave the line on its trip line: the wares to lift it clear (ClearOf) at the
+                // vendor's price (the profile's), inside one trip's share of the purse; no price listed: the trip stands.
+                purse = purse < 0 ? PurseOf(state) : purse;
+                var cost = (long)price * ((kept ? _keptPotions : ClearOf(_lines[i])) - _held[i]);
+                if (TripShare(purse) < cost)
+                {
+                    _heldBack[i] = true;
+                    _heldBackCoin[i] = PurseFor(cost);
+                    call = StockCall.HeldBack;
+                }
+            }
+        }
+
+        _outlook[i] = new StockOutlook(_lines[i], _held[i], _lines[i].Keep, under, rule, call, _heldBackCoin[i]);
+        return call;
     }
 
     /// <summary>M6 14 T: true when the purse with <paramref name="payout"/> more pays a want the coin alone cannot: the next scrolls' batch (<see cref="PickLearn"/>), or a held-back stock line lifted clear of its trip line. Allocation-free.</summary>
@@ -1558,15 +1662,18 @@ public sealed class LogisticsCounters
         }
     }
 
-    /// <summary>The skip-only lines under their lines at the last counted <see cref="Check"/>: each line, the count held and the skippable buffs that burn it. Allocates: ask when <see cref="SkipShortMask"/> changes.</summary>
-    public IReadOnlyList<(StockLine Line, int Held, IReadOnlyList<string> Buffs)> SkipShort()
+    /// <summary>
+    /// The skip-only lines under their lines at the last counted <see cref="Check"/>: each line, the count held, the line it was judged against (<see cref="StockOutlook.Under"/>) and the skippable buffs that burn it. Allocates: ask
+    /// when <see cref="SkipShortMask"/> changes.
+    /// </summary>
+    public IReadOnlyList<(StockLine Line, int Held, int Under, IReadOnlyList<string> Buffs)> SkipShort()
     {
-        var list = new List<(StockLine, int, IReadOnlyList<string>)>();
+        var list = new List<(StockLine, int, int, IReadOnlyList<string>)>();
         for (var i = 0; i < _skipShort.Length; i++)
         {
             if (_skipShort[i])
             {
-                list.Add((_lines[i], _held[i], _needs.Plan.Components.TryGetValue(_lines[i].Wcid, out var c) ? c.SkippableLines : []));
+                list.Add((_lines[i], _held[i], _outlook[i].Under, _needs.Plan.Components.TryGetValue(_lines[i].Wcid, out var c) ? c.SkippableLines : []));
             }
         }
 
@@ -1630,21 +1737,49 @@ public sealed class LogisticsCounters
 
             var use = measure?.UseOf(stock[i].Wcid) ?? 0;
             var keep = SpareKeep(stock[i], use, measure?.Minutes ?? 0);
-            if (_keepBeforePlan[i] > 0)
+            var was = _lines[i].Keep;
+            if (RaiseSpare(i, keep))
             {
-                _keepBeforePlan[i] = Math.Max(_keepBeforePlan[i], keep); // the plan's raise stands over it; the spare's keep is what the line returns to when the plan leaves it
+                said.Add(string.Create(CultureInfo.InvariantCulture, $"stock: spare {stock[i].Name} ({stock[i].Wcid}): the profile keeps {stock[i].Keep} on its own lines (trip {stock[i].TripUnder}, stop {stock[i].StopUnder}), so one burn would call a trip; keep {was} -> {keep}: its line {Math.Max(stock[i].TripUnder, stock[i].StopUnder)} plus the larger of one burn ({OneBurn}) and {PackBudgetRule.SupplyMinutes:0} min of her use ({use} in {measure?.Minutes ?? 0:0.0} min) (m6-spare-burn)"));
             }
-
-            if (keep <= _lines[i].Keep)
-            {
-                continue;
-            }
-
-            said.Add(string.Create(CultureInfo.InvariantCulture, $"stock: spare {stock[i].Name} ({stock[i].Wcid}): the profile keeps {stock[i].Keep} on its own lines (trip {stock[i].TripUnder}, stop {stock[i].StopUnder}), so one burn would call a trip; keep {_lines[i].Keep} -> {keep}: its line {Math.Max(stock[i].TripUnder, stock[i].StopUnder)} plus the larger of one burn ({OneBurn}) and {PackBudgetRule.SupplyMinutes:0} min of her use ({use} in {measure?.Minutes ?? 0:0.0} min) (m6-spare-burn)"));
-            _lines[i] = _lines[i] with { Keep = keep };
         }
 
         return said;
+    }
+
+    /// <summary>
+    /// States on these counters every spare keep <paramref name="from"/> was sized to (<see cref="SizeSpares"/>), so a reading twin built or kept beside the deciding set judges the same keeps. The raise is a maximum, so stating the
+    /// highest keep once leaves what stating each keep in turn would.
+    /// </summary>
+    /// <param name="from">The counters over the same ground whose spare keeps stand.</param>
+    internal void TakeSpares(LogisticsCounters from)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        for (var i = 0; i < _lines.Length && i < from._spareKeep.Length; i++)
+        {
+            if (_spare[i])
+            {
+                RaiseSpare(i, from._spareKeep[i]);
+            }
+        }
+    }
+
+    /// <summary>A spare's keep raised to <paramref name="keep"/> (never lowered; the buff plan's raise stands over it, and the spare's keep is what the line returns to when the plan leaves it). True when the line's keep rose.</summary>
+    private bool RaiseSpare(int i, int keep)
+    {
+        _spareKeep[i] = Math.Max(_spareKeep[i], keep);
+        if (_keepBeforePlan[i] > 0)
+        {
+            _keepBeforePlan[i] = Math.Max(_keepBeforePlan[i], keep);
+        }
+
+        if (keep <= _lines[i].Keep)
+        {
+            return false;
+        }
+
+        _lines[i] = _lines[i] with { Keep = keep };
+        return true;
     }
 
     /// <summary>M6 7 AT: the noted components that no stock line of the ground carries (a trip cannot pay that pass: <c>TODO(m6-component-unstocked)</c>, named by the caller), by weenie class id.</summary>

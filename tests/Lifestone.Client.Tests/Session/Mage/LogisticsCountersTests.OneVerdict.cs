@@ -207,13 +207,21 @@ public sealed partial class LogisticsCountersTests
         desk.On(ground, ComponentFloor.FloorOnly(ground, FloorTable()).Keys).Check(state);
         desk.Reading(ground).Check(state); // warms the twin
 
+        var under = 0L;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 1000; i++)
         {
-            TripDesk.For(state).On(ground).Check(state);
-            TripDesk.For(state).Reading(ground).Check(state);
+            var deciding = TripDesk.For(state).On(ground);
+            deciding.Check(state);
+            var twin = TripDesk.For(state).Reading(ground);
+            twin.Check(state);
+            for (var line = 0; line < twin.LineCount; line++)
+            {
+                under += deciding.OutlookOf(line).Under + twin.OutlookOf(line).Under; // the outlook's read, the panel's
+            }
         }
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.True(under > 0);
     }
 }

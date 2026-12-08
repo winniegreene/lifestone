@@ -88,16 +88,17 @@ public sealed partial class FightScenario
 
     /// <summary>
     /// The way out's drink (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out": short of the recall's mana she drinks, then casts; M6 8, the climb's sixth death, 2026-11-11 21:07 UTC: the retreat found the recall not paid for, mana 1 of the 57 it needs, and she was killed standing).
-    /// True under the potion rule (<see cref="ManaWayOut.RuleOf"/>) when the mana does not pay the recall (<see cref="ArmRecall"/>) and a mana drink is held, the kept potion included (<see cref="ManaDrinks.FindForRecall"/>):
-    /// the fight then drinks before anything else, its heal included, until it does (<see cref="ReserveStep"/>), and the autopilot asks the stop when it is paid. False under the pound rule (the recall is recast until it lands),
-    /// with no need armed, the recall paid, or no drink held: the retreat is taken as before.
+    /// True when the mana does not pay what the recall station starts at (<see cref="ArmRecall"/>; its share holds under the pound rule too, so the pound's recasts never start under it) and a mana drink is held (<see cref="ManaDrinks.FindForRecall"/>,
+    /// the kept potion included): the fight drinks before anything else, its heal included, until it does (<see cref="ReserveStep"/>), and the autopilot asks the stop when it is paid. False with no need armed, the recall paid, or no
+    /// drink held: the autopilot's retreat decides (<c>AutopilotScenario.RetreatLeavesNow</c>).
     /// </summary>
     /// <param name="session">The session.</param>
     public bool DrinkForRecall(IGameSessionView session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (_recallNeed is not { } need || _potionsAside || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax)
-            || ManaWayOut.ForRecall(ManaWayOut.RuleOf(session.State), mana, need, ManaDrinks.FindForRecall(session.State, _potionScratch, out _, out _, out _)) != RecallMana.Drink)
+        var held = !_potionsAside && ManaDrinks.FindForRecall(session.State, _potionScratch, out _, out _, out _);
+        if (_recallNeed is not { } need || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax)
+            || ManaWayOut.ForStart(mana, need, held) != RecallMana.Drink)
         {
             _recallFirst = false;
             return false;
@@ -106,7 +107,7 @@ public sealed partial class FightScenario
         if (!_recallFirst)
         {
             _recallFirst = true;
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"way out: the retreat waits for the recall's mana: mana {mana} of {manaMax}, Lifestone Recall needs {need}; the potion rule: a mana drink is held (the kept Mana Potion included): drunk before anything else until the recall is paid ({ManaWayOut.RecallTag})"));
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"way out: the retreat waits for the recall's mana: mana {mana} of {manaMax}, the recall station starts at {need} ({ManaWayOut.RuleOf(session.State)} rule); a mana drink is held (the kept Mana Potion included): drunk before anything else until the recall is paid ({ManaWayOut.RecallTag})"));
         }
 
         return true;

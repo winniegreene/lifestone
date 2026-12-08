@@ -1,0 +1,162 @@
+using System.Globalization;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios.Journey;
+
+namespace Lifestone.Client.Session.Scenarios;
+
+/// <summary>
+/// The outfit's re-check in the field (<c>--outfit-field</c>; docs/session.md section 65, "The re-check in the field"): the loot step marks the outfit due for a piece the outfit search could weigh (<see cref="NoteFieldFinds"/>),
+/// and the choice between kills runs the wear pick alone at the next quiet moment (<see cref="BeginFieldWear"/>), by the combines' and the buff refresh's own rules for a move between kills (<see cref="FieldUnquiet"/>).
+/// The wear pick may leave the magic mode for a swap, so she enters it again after.
+/// </summary>
+public sealed partial class FightScenario
+{
+    /// <summary>Starts the field re-check over the journey (<see cref="OutfitFieldCheck.Start"/>), given the fight's quiet rule; null in a host with no journey, where the mark waits for the town visit.</summary>
+    public Func<Func<IGameSessionView, double, string?>, OutfitFieldCheck>? FieldWear { get; init; }
+
+    private OutfitFieldCheck? _fieldCheck;
+    private ActionHandle? _fieldMagic;
+    private double _fieldMagicAt;
+    private bool _fieldNoJourneyTold;
+
+    /// <summary>The field re-check asked for in a host whose fight has no journey to run the wear pick.</summary>
+    public const string FieldNoJourneyTodo = "TODO(outfit-field-no-journey): this fight runs outside a journey, so it has no wear pick to run; a looted piece waits for the next town visit";
+
+    /// <summary>After a corpse's pick-ups: each piece taken that the outfit search could weigh (<see cref="OutfitField.Weighs"/>) marks the outfit due, said once a piece. Nothing with <c>--outfit-field=off</c>.</summary>
+    private void NoteFieldFinds(IGameSessionView session, IEnumerable<uint> kept)
+    {
+        var state = session.State;
+        var mode = OutfitScoreDesk.For(state).FieldMode;
+        if (mode == GearJudgeMode.Off)
+        {
+            return;
+        }
+
+        var skills = new QualitiesSkills(state.Self.Qualities);
+        var mark = OutfitField.For(state);
+        foreach (var guid in kept)
+        {
+            var place = state.Self.Inventory.Find(guid);
+            if (!place.Held || place.Kind == InventoryPlaceKind.Equipped || !state.Objects.TryGet(guid, out var item) || item is null)
+            {
+                continue;
+            }
+
+            var piece = SelfEquipJudge.CandidateOf(state, item);
+            var name = string.Create(CultureInfo.InvariantCulture, $"'{item.Name}' 0x{guid:X8}");
+            if (!OutfitField.Weighs(piece, skills, out var why))
+            {
+                if (GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery && (piece.ItemType & SelfEquipJudge.CasterType) == 0)
+                {
+                    _log.Info(OutfitField.LogCategory, $"outfit field: {name} looted marks nothing: {why}");
+                }
+
+                continue;
+            }
+
+            if (mark.Mark(guid, item.Name ?? "piece"))
+            {
+                _log.Info(OutfitField.LogCategory, mode == GearJudgeMode.Report ? OutfitField.WouldLine(name) : $"outfit field: {name} looted ({why}): the outfit is due a re-check at the hunt's next quiet moment");
+            }
+        }
+    }
+
+    /// <summary>Why the moment is not quiet for the wear pick, or null: the fight's own reads (<see cref="OutfitField.Unquiet"/>).</summary>
+    private string? FieldUnquiet(IGameSessionView session, double clock)
+    {
+        var hostile = CombineUnsafe(session) ?? (RefreshHostileOwn(session, clock, out var what) ? what : null);
+        var busy = LootBusy || SplashPending || _killPendingAt >= 0;
+        return OutfitField.Unquiet(new OutfitFieldMoment(_attackers.Count, hostile, HealthUnderFloor(session, clock), busy, _stopRequest is not null || _spotRecall is not null, clock - _lootStepAt, CombineSettleSeconds));
+    }
+
+    /// <summary>At the choice, between kills: begins the field re-check when the outfit is due and the moment is quiet. Null when none begins (the choice goes on).</summary>
+    private ScenarioStatus? BeginFieldWear(IGameSessionView session, double clock)
+    {
+        var state = session.State;
+        var mark = OutfitField.For(state);
+        var mode = OutfitScoreDesk.For(state).FieldMode;
+        if (mark.Due.Count == 0 || mode == GearJudgeMode.Off || FieldUnquiet(session, clock) is not null)
+        {
+            return null;
+        }
+
+        var gone = DropGone(state, mark);
+        if (mark.Due.Count == 0)
+        {
+            _log.Info(OutfitField.LogCategory, $"outfit field: {OutfitField.Names(gone)} worn already or no longer in her packs: no re-check");
+            return null;
+        }
+
+        var quiet = $"a quiet moment between kills: no attacker, no hostile within {PackPeakReachMetres:0} m, no hit for {RefreshQuietSeconds:0} s, her health over the heal line, nothing in flight";
+        if (mode == GearJudgeMode.Report)
+        {
+            _log.Info(OutfitField.LogCategory, $"outfit field (report): would run the wear pick now ({quiet}) for {OutfitField.Names(mark.Due)}; nothing is worn");
+            mark.Clear();
+            return null;
+        }
+
+        if (FieldWear is null)
+        {
+            if (!_fieldNoJourneyTold)
+            {
+                _fieldNoJourneyTold = true;
+                _log.Warn(OutfitField.LogCategory, "outfit field: " + FieldNoJourneyTodo);
+            }
+
+            return null;
+        }
+
+        _log.Info(OutfitField.LogCategory, $"outfit field: {quiet}: the wear pick runs for {OutfitField.Names(mark.Due)}");
+        _fieldCheck = FieldWear(FieldUnquiet);
+        _phase = Phase.FieldWear;
+        return FieldWearStep(session, clock);
+    }
+
+    /// <summary>Drops from the mark the pieces worn already or no longer in her packs, and returns them. Its own method: a lambda over the caller's locals would allocate at every choice.</summary>
+    private static List<(uint Guid, string Name)> DropGone(GameState state, OutfitField mark)
+    {
+        var gone = mark.Due.Where(d => !state.Self.Inventory.Find(d.Guid).Held || state.Self.Inventory.Find(d.Guid).Kind == InventoryPlaceKind.Equipped).ToList();
+        mark.Retain(guid => !gone.Exists(g => g.Guid == guid));
+        return gone;
+    }
+
+    /// <summary>The field re-check's phase, one step a frame: the check's run, then the magic mode again if the wear pick left it (bounded by the stance's own wait).</summary>
+    private ScenarioStatus FieldWearStep(IGameSessionView session, double clock)
+    {
+        if (_fieldCheck is { } check)
+        {
+            if (check.Step(session, clock) == ScenarioStatus.Running)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _fieldCheck = null;
+            if (session.State.Self.Qualities.CombatMode != CombatModes.Magic)
+            {
+                _fieldMagic = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+                _fieldMagicAt = clock;
+                return ScenarioStatus.Running;
+            }
+
+            _phase = Phase.Choose;
+            return ScenarioStatus.Running;
+        }
+
+        if (_fieldMagic is { Outcome: null } && clock - _fieldMagicAt < StanceAskSeconds)
+        {
+            return ScenarioStatus.Running;
+        }
+
+        if (_fieldMagic is not { Outcome.Succeeded: true })
+        {
+            _log.Warn(OutfitField.LogCategory, string.Create(CultureInfo.InvariantCulture, $"outfit field: the magic mode was not entered again after the wear pick ({(_fieldMagic?.Outcome is { } o ? Describe(o) : $"no answer in {StanceAskSeconds:0} s")}); the fight's own stance ask takes over"));
+        }
+
+        _fieldMagic = null;
+        _phase = Phase.Choose;
+        return ScenarioStatus.Running;
+    }
+}

@@ -204,6 +204,18 @@ public sealed record GearContext(IGearSkills Skills, uint Element, IReadOnlyList
     /// <summary>M6 14 casterfair: the wear pick's terms, which weigh a caster's own skill cantrips (<see cref="WearScore.SkillPoints"/>), or null.</summary>
     public WearTerms? Wear { get; init; }
 
+    /// <summary>
+    /// The outfit score's terms (<c>--outfit-score</c>; docs/rating.md, "An outfit's score"), set only with the option on or in report: the wear judges then rank by her experience an hour on the ground with a survival floor in
+    /// place of the family order and cantrips first. Null: the judges of before, unchanged.
+    /// </summary>
+    public Quartermaster.OutfitTerms? Outfit { get; init; }
+
+    /// <summary>
+    /// Why the outfit score has no terms with <c>--outfit-score</c> on or in report (<see cref="Quartermaster.OutfitScoreDesk.Terms(Grounds.HuntingGround, out string?)"/>): the wear judges write it beside each verdict they
+    /// make by the rules of before, so every judgment shows the score's verdict or the reason it has none. Null with the option off or the terms at hand.
+    /// </summary>
+    public string? OutfitAbsent { get; init; }
+
     /// <summary>The character's level.</summary>
     public int Level => Skills.Level;
 

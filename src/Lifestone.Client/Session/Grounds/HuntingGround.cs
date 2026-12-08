@@ -1289,7 +1289,9 @@ public sealed record GroundPlates(uint Wcid, string Name, uint SetupId, IReadOnl
 /// <summary>M6 14 holding plates: a spell a plate casts.</summary>
 /// <param name="Id">The spell id.</param>
 /// <param name="Name">Its name (the dats').</param>
-public sealed record GroundPlateSpell(uint Id, string Name);
+/// <param name="Spellcraft">Its caster's ItemSpellcraft, which her Magic Defense resists (the generator writes it from <c>MapWorld.PlateFacts</c>), or null when the section does not say.</param>
+/// <param name="ResetSeconds">Its caster's ResetInterval, the least time between two casts, or null when the section does not say.</param>
+public sealed record GroundPlateSpell(uint Id, string Name, int? Spellcraft = null, float? ResetSeconds = null);
 
 /// <summary>M6 14 holding plates: one plate.</summary>
 /// <param name="Guid">Its world guid (landblock_instance).</param>

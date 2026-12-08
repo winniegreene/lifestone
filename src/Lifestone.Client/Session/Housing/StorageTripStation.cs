@@ -86,7 +86,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
         private readonly List<uint> _took = [], _takeNoRoom = [], _takeFailed = [];
         private List<uint> _takeMissing = [];
         private VillaHouse? _house;
-        private int _moved, _chests, _taken, _takeRefused, _armourStored, _armourTaken;
+        private int _moved, _chests, _taken, _takeRefused, _armourStored, _armourTaken, _keepStored;
         private List<KeepItem> _left = [];
         private bool _lined;
 
@@ -317,6 +317,11 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 Reason = rest.Count > 0 ? "chests-full" : planned.Count > 0 ? "stored" : _taken > 0 ? "fetched" : "looked";
                 var armour = ArmourSetMemory.For(S.State);
                 armour.Note(ArmourStoreEventKind.Stored, _armourStored);
+                if (_keepStored > 0)
+                {
+                    armour.Say(Autopilot.AutopilotPlain.GearToVilla(ServerTools.BuffBotWire.Name, _keepStored));
+                }
+
                 armour.Note(ArmourStoreEventKind.FetchedFromVilla, _armourTaken);
                 if (_armourTaken > 0 && armour.Plan.Wanted)
                 {
@@ -407,7 +412,9 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
 
                 _moved++;
                 Memory.Stored(chest.Guid, thing, S.Clock.Now);
-                if (record is not null && ArmourStore.IsCantripArmour(record, SpellName, CantripJudge.Of(S.State)))
+                var kept = GearKeepMemory.For(S.State).ToVilla.Remove(item.Guid); // the gear keep holds it and the bank could not take it: recorded so the outfit search counts it
+                _keepStored += kept ? 1 : 0;
+                if (record is not null && (kept || ArmourStore.IsCantripArmour(record, SpellName, CantripJudge.Of(S.State))))
                 {
                     Armour.Stored(chest.Guid, record);
                     _armourStored++;

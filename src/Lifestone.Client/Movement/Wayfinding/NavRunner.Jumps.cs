@@ -113,6 +113,9 @@ public sealed partial class NavRunner
     /// <summary>The body's full-bar running jump now (<see cref="INavBody.JumpReachMetres"/>), for a caller that plans on the same graph before the run does (the fight walk's leg choice).</summary>
     public float? BodyJumpReachMetres => _body.JumpReachMetres;
 
+    /// <summary>The body's run speed now (<see cref="INavBody.RunSpeedMetresPerSecond"/>), metres a second, for a caller that plans on the same graph before the run does: the plates' walls take her stop from it.</summary>
+    public float? BodyRunSpeedMetresPerSecond => _body.RunSpeedMetresPerSecond;
+
     /// <summary>
     /// M6 14 airborne (live 2026-11-13, the Tusker Abode's pit: self-defence paused the run in the air and the landing check never ran): true from the jump's take-off (the release, or the body leaving the ground on its run
     /// to the brink) until its landing check has run (<see cref="Land"/>: landed on the far floor, or failed by name). The body is then in the air on the jump's line and a player can do nothing useful: ACE refuses a cast

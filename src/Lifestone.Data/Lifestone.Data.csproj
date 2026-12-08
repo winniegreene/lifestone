@@ -8,6 +8,8 @@
   <PropertyGroup>
     <RootNamespace>Lifestone.Data</RootNamespace>
     <AssemblyName>Lifestone.Data</AssemblyName>
+    <!-- A launch with -NoBuild checks this assembly against the working tree (docs/development.md, "The build stamp"). -->
+    <LifestoneSourceStamp>true</LifestoneSourceStamp>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>

@@ -45,6 +45,16 @@ public sealed partial class AutopilotScenario
         _wardrobeState = session.State;
         var wardrobe = Wardrobe.For(session.State);
         wardrobe.StateGround(_ground, _context.Spells); // M6 16 E5e2: the job's ground, for a rearm with no ground at hand (the recovery table, the recall home)
+        var outfitDesk = OutfitScoreDesk.For(session.State);
+        outfitDesk.Arm(_options.OutfitScore, _log, () => _clock, _options.OutfitSearch, _options.GearKeep, _options.OutfitOutdoor, _options.OutfitArmour, _options.OutfitField); // --outfit-score, --outfit-search, --gear-keep, --outfit-outdoor, --outfit-armour and --outfit-field (docs/rating.md, sections 12 to 15; docs/session.md section 65)
+        outfitDesk.NextGrounds = NextGroundsOf;
+        outfitDesk.AroundGrounds = AroundGroundsOf;
+        GearKeepMemory.For(session.State).Jobs = GearKeepJobs; // the gear keep's utility lines: the rolls of the ladder errands she will take
+        foreach (var line in _options.GearJudgeLines())
+        {
+            _log.Info(LogCategory, line);
+        }
+
         if (FightCastChance(_options) is not var (chance, source))
         {
             return;

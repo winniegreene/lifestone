@@ -74,6 +74,9 @@ public sealed record AutopilotOptions
     /// </summary>
     public bool Villa { get; init; } = true;
 
+    /// <summary>True (the default): a gate's payable scrolls go first and the rung is read again at home after the pass (<see cref="GateScrollRule"/>, <c>--autopilot-gate-scrolls-first</c>).</summary>
+    public bool GateScrollsFirst { get; init; } = true;
+
     /// <summary>
     /// The end goals the level stop waits for (<c>--autopilot-finish</c>, <see cref="FinishRule"/>, docs/session.md section 213): while a named goal is open, <see cref="Level"/>
     /// does not stop the run. <see cref="FinishGoals.None"/> (the default): the level stops the run as it is reached. A stop request and <see cref="Minutes"/> are never held.
@@ -126,6 +129,12 @@ public sealed record AutopilotOptions
     public bool EverySpell { get; init; } = true;
 
     /// <summary>
+    /// True (the default): a town stop away from home is made only for a line under its trip line, and the coin goes into notes at the counter she already visits (<c>--autopilot-light-town-stock</c>;
+    /// docs/autopilot-rules.md, "A town stop away from home is made for a line that is low"). False: every line under its keep calls the stop, and the notes are bought on a walk of their own at the trip's end.
+    /// </summary>
+    public bool LightTownStock { get; init; } = true;
+
+    /// <summary>
     /// M6 14 hour load (the owner, 2026-11-16): the hour's rising load line and the hour's trip on a comfortable ground (<c>--autopilot-hour-load</c>, <c>--autopilot-hour-load-minutes</c>, <c>--autopilot-hour-load-top</c>; default on, 60 minutes,
     /// 150%; <see cref="Mage.CycleLoad"/>).
     /// </summary>
@@ -143,6 +152,47 @@ public sealed record AutopilotOptions
     /// today's play exactly; report logs the cut-over judge at each buff cycle and changes nothing; on acts on it and rules the Prismatic Taper line.
     /// </summary>
     public SelfBuffCutover SelfBuffCutover { get; init; } = SelfBuffCutover.On;
+
+    /// <summary>
+    /// The sale at every town visit (<c>--autopilot-town-sale</c>; docs/autopilot-rules.md, "She sells at every town visit"; docs/session.md section 149, "The town stop's sale"): on by default, flipped by Dora's report and acting proof (options-report, options-report-own, options-on). Off: only a logistics trip sells. Report: at each stop at home where she
+    /// would sell, one <see cref="Scenarios.Journey.TownSale.ShadowPrefix"/> line, and nothing is sold. On: she sells there, by the trip's own sale.
+    /// </summary>
+    public Scenarios.Journey.TownSaleMode TownSale { get; init; } = Scenarios.Journey.TownSaleMode.On;
+
+    /// <summary>The outfit score (<c>--outfit-score</c>; docs/rating.md, "An outfit's score"): on by default, flipped by Dora's report and acting proof (outfit-report-3, outfit-act-1). Report writes its verdict beside the wear judges' own and acts on theirs; on acts on it.</summary>
+    public Quartermaster.GearJudgeMode OutfitScore { get; init; } = Quartermaster.GearJudgeMode.On;
+
+    /// <summary>
+    /// The whole-outfit search (<c>--outfit-search</c>; docs/rating.md, "The outfit search"): on by default, flipped by the same proof; it needs <see cref="OutfitScore"/>, and without it logs <see cref="Quartermaster.OutfitScoreDesk.SearchNeedsScoreTodo"/> and
+    /// reads off. Report writes the search's plan beside the set rule's and acts on the set rule's; on acts on the search's.
+    /// </summary>
+    public Quartermaster.GearJudgeMode OutfitSearch { get; init; } = Quartermaster.GearJudgeMode.On;
+
+    /// <summary>
+    /// The bounded gear keep (<c>--gear-keep</c>; docs/rating.md, "The gear keep"): report by default until a run proves it acting; it needs <see cref="OutfitSearch"/>, and without it logs <see cref="Quartermaster.OutfitScoreDesk.KeepNeedsSearchTodo"/> and reads off.
+    /// Report writes the keep's lines with "would" and the bank, the villa and the sale keep gear as before; on, the keep decides what is banked, stored and sold.
+    /// </summary>
+    public Quartermaster.GearJudgeMode GearKeep { get; init; } = Quartermaster.GearJudgeMode.Report;
+
+    /// <summary>
+    /// The all-around outfit for an outdoor ground (<c>--outfit-outdoor</c>; docs/rating.md, "Outdoors: the all-around outfit"): off by default until Dora's report and acting runs prove it. An outdoor ground has no map to rate, so
+    /// the outfit score ranks her outfit there by the dungeon grounds of her ladder ahead of her. Report writes its verdicts with "would"; on acts. It needs <see cref="OutfitScore"/>.
+    /// </summary>
+    public Quartermaster.GearJudgeMode OutfitOutdoor { get; init; } = Quartermaster.GearJudgeMode.Off;
+
+    /// <summary>
+    /// The outfit order's health key (<c>--outfit-armour</c>; docs/rating.md, "An outfit's score"): off by default, as a new rule of play. It needs <see cref="OutfitSearch"/>, and without it logs
+    /// <see cref="Quartermaster.OutfitScoreDesk.ArmourNeedsSearchTodo"/> and reads off. Report logs the outfit the key would choose beside the search's own pick, which is acted on; on, the search orders by it.
+    /// </summary>
+    public Quartermaster.GearJudgeMode OutfitArmour { get; init; } = Quartermaster.GearJudgeMode.Off;
+
+    /// <summary>
+    /// The outfit's re-check in the field (<c>--outfit-field</c>; docs/session.md section 65, "The re-check in the field"): off by default, a new rule of play; it needs <see cref="OutfitSearch"/> on, and without it logs
+    /// <see cref="Quartermaster.OutfitScoreDesk.FieldNeedsSearchTodo"/> and reads off. Report logs the looted piece that would mark the outfit due and the quiet moment that would run the wear pick; on runs it.
+    /// </summary>
+    public Quartermaster.GearJudgeMode OutfitField { get; init; } = Quartermaster.GearJudgeMode.Off;
+
+    public const string OutfitScoreOption = "--outfit-score", OutfitSearchOption = "--outfit-search", GearKeepOption = "--gear-keep", OutfitOutdoorOption = "--outfit-outdoor", OutfitArmourOption = "--outfit-armour", OutfitFieldOption = "--outfit-field";
 
     /// <summary>
     /// M6 item 14 S3 (the owner's sprint, 2026-11-11): true (the default): the ladder runs its quest errands and its trophies as before (<c>--autopilot-ladder-quests</c>). False: the level up job runs no quest errand from home, turns in no trophy, wants no
@@ -498,6 +548,9 @@ public sealed record AutopilotOptions
                 case "--autopilot-buff-bot":
                     o = o with { BuffBot = OptionValues.Switch(argument, errors, o.BuffBot) };
                     break;
+                case "--autopilot-gate-scrolls-first": // GateScrollRule.Option
+                    o = o with { GateScrollsFirst = OptionValues.Switch(argument, errors, o.GateScrollsFirst) };
+                    break;
                 case "--autopilot-villa":
                     o = o with { Villa = OptionValues.Switch(argument, errors, o.Villa) };
                     break;
@@ -530,6 +583,9 @@ public sealed record AutopilotOptions
                 case "--autopilot-every-spell":
                     o = o with { EverySpell = OptionValues.Switch(argument, errors, o.EverySpell) };
                     break;
+                case "--autopilot-light-town-stock":
+                    o = o with { LightTownStock = OptionValues.Switch(argument, errors, o.LightTownStock) };
+                    break;
                 case SelfBuffCutoverOption:
                     switch (argument.Value)
                     {
@@ -547,6 +603,35 @@ public sealed record AutopilotOptions
                             break;
                     }
 
+                    break;
+                case TownSaleOption:
+                    if (Scenarios.Journey.TownSale.ModeOf(argument.Value) is { } townSale)
+                    {
+                        o = o with { TownSale = townSale };
+                    }
+                    else
+                    {
+                        errors.Add($"{argument.Name}: '{argument.Value}' is not off, report or on");
+                    }
+
+                    break;
+                case OutfitScoreOption:
+                    o = o with { OutfitScore = GearJudgeModeOf(argument, errors, o.OutfitScore) };
+                    break;
+                case OutfitSearchOption:
+                    o = o with { OutfitSearch = GearJudgeModeOf(argument, errors, o.OutfitSearch) };
+                    break;
+                case GearKeepOption:
+                    o = o with { GearKeep = GearJudgeModeOf(argument, errors, o.GearKeep) };
+                    break;
+                case OutfitOutdoorOption:
+                    o = o with { OutfitOutdoor = GearJudgeModeOf(argument, errors, o.OutfitOutdoor) };
+                    break;
+                case OutfitArmourOption:
+                    o = o with { OutfitArmour = GearJudgeModeOf(argument, errors, o.OutfitArmour) };
+                    break;
+                case OutfitFieldOption:
+                    o = o with { OutfitField = GearJudgeModeOf(argument, errors, o.OutfitField) };
                     break;
                 case "--autopilot-buff-bot-word":
                     if (BuffBotWire.ProfileOf(argument.Value) is { } botProfile)
@@ -739,8 +824,78 @@ public sealed record AutopilotOptions
     /// <summary>The words that make <see cref="RungHoldsReportOnly"/> true, for the log: the settings file's.</summary>
     public const string RungHoldsWords = "gates = ignore";
 
+    /// <summary>An <c>off|report|on</c> value of the gear judges' options; a bad value is an error and leaves <paramref name="held"/>.</summary>
+    private static Quartermaster.GearJudgeMode GearJudgeModeOf(CommandLineArgument argument, List<string> errors, Quartermaster.GearJudgeMode held)
+    {
+        switch (argument.Value)
+        {
+            case "off":
+                return Quartermaster.GearJudgeMode.Off;
+            case "report":
+                return Quartermaster.GearJudgeMode.Report;
+            case "on":
+                return Quartermaster.GearJudgeMode.On;
+            default:
+                errors.Add($"{argument.Name}: '{argument.Value}' is not off, report or on");
+                return held;
+        }
+    }
+
+    /// <summary>
+    /// The lines the gear judges' options log at a run's start: what each of <c>--outfit-score</c>, <c>--outfit-search</c>, <c>--gear-keep</c>, <c>--outfit-outdoor</c>, <c>--outfit-armour</c> and <c>--outfit-field</c> does, or the named
+    /// TODO of one asked for without the judge it needs.
+    /// </summary>
+    public IReadOnlyList<string> GearJudgeLines()
+    {
+        var lines = new List<string>();
+        if (OutfitScore != Quartermaster.GearJudgeMode.Off)
+        {
+            lines.Add($"gear: the outfit score is {OutfitScore.ToString().ToLowerInvariant()} ({OutfitScoreOption}): the wear judges rank a piece or a set by her experience an hour on the ground with the survival floor{(OutfitScore == Quartermaster.GearJudgeMode.Report ? ", written beside their own verdict, which is acted on" : ", and act on it")}");
+        }
+
+        if (OutfitSearch != Quartermaster.GearJudgeMode.Off)
+        {
+            lines.Add(OutfitScore == Quartermaster.GearJudgeMode.Off
+                ? Quartermaster.OutfitScoreDesk.SearchNeedsScoreTodo
+                : $"gear: the outfit search is {OutfitSearch.ToString().ToLowerInvariant()} ({OutfitSearchOption}): the town visit plans whole outfits, jewellery in, for her ground, the next two and the lore she reaches{(OutfitSearch == Quartermaster.GearJudgeMode.Report ? ", written beside the set rule's plan, which is acted on" : ", and acts on them")}");
+        }
+
+        if (GearKeep != Quartermaster.GearJudgeMode.Off)
+        {
+            lines.Add(OutfitSearch == Quartermaster.GearJudgeMode.Off || OutfitScore == Quartermaster.GearJudgeMode.Off
+                ? Quartermaster.OutfitScoreDesk.KeepNeedsSearchTodo
+                : $"gear: the gear keep is {GearKeep.ToString().ToLowerInvariant()} ({GearKeepOption}): what she banks, stores and sells is the keep of her outfits for her ground, the next two, the lore she reaches and her jobs{(GearKeep == Quartermaster.GearJudgeMode.Report ? ", written with 'would' while the rules of before act" : ", and it acts")}");
+        }
+
+        if (OutfitOutdoor != Quartermaster.GearJudgeMode.Off)
+        {
+            lines.Add(OutfitScore == Quartermaster.GearJudgeMode.Off
+                ? Quartermaster.OutfitScoreDesk.OutdoorNeedsScoreTodo
+                : $"gear: the all-around outfit is {OutfitOutdoor.ToString().ToLowerInvariant()} ({OutfitOutdoorOption}): on an outdoor ground the outfit score ranks her outfit by the dungeon grounds of her ladder ahead{(OutfitOutdoor == Quartermaster.GearJudgeMode.Report ? ", written with 'would' while the judges of before act" : ", and acts on it")}");
+        }
+
+        if (OutfitArmour != Quartermaster.GearJudgeMode.Off)
+        {
+            lines.Add(OutfitSearch == Quartermaster.GearJudgeMode.Off || OutfitScore == Quartermaster.GearJudgeMode.Off
+                ? Quartermaster.OutfitScoreDesk.ArmourNeedsSearchTodo
+                : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"gear: the outfit armour key is {OutfitArmour.ToString().ToLowerInvariant()} ({OutfitArmourOption}): where two outfits both survive and earn within the swap margin of each other, the one that loses at least {Quartermaster.OutfitHealthTie.Cut:0}% less health a fight wins{(OutfitArmour == Quartermaster.GearJudgeMode.Report ? ", written as 'outfit armour (report): would choose' beside the search's pick, which is acted on" : ", and the search acts on it")}"));
+        }
+
+        if (OutfitField != Quartermaster.GearJudgeMode.Off)
+        {
+            lines.Add(OutfitSearch != Quartermaster.GearJudgeMode.On || OutfitScore == Quartermaster.GearJudgeMode.Off
+                ? Quartermaster.OutfitScoreDesk.FieldNeedsSearchTodo
+                : $"gear: the re-check in the field is {OutfitField.ToString().ToLowerInvariant()} ({OutfitFieldOption}): a piece she loots that the outfit search could weigh runs the wear pick at the hunt's next quiet moment{(OutfitField == Quartermaster.GearJudgeMode.Report ? ", written with 'would' while nothing is worn" : ", and she wears what it picks")}");
+        }
+
+        return lines;
+    }
+
     /// <summary>The option that names <see cref="SelfBuffCutover"/>.</summary>
     public const string SelfBuffCutoverOption = "--autopilot-self-buff-cutover";
+
+    /// <summary>The option that names <see cref="TownSale"/>.</summary>
+    public const string TownSaleOption = "--autopilot-town-sale";
 
     /// <summary>M6 item 14: the trial's minutes of fight time from her first kill there (<c>--autopilot-trial-minutes</c>, default <see cref="LadderTrial.DefaultMinutes"/>).</summary>
     public const string TrialMinutesOption = "--autopilot-trial-minutes";
@@ -770,7 +925,7 @@ public sealed record AutopilotOptions
     /// <summary>The options as the run logs them, in invariant culture.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(Villa ? string.Empty : " villa=off")}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
+        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(Villa ? string.Empty : " villa=off")}{(GateScrollsFirst ? string.Empty : " gate_scrolls_first=off")}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
 
     /// <summary>The command-line name of <paramref name="job"/> (<see cref="JobNames"/>).</summary>
     /// <param name="job">A job.</param>

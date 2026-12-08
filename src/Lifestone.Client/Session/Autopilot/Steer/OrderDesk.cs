@@ -85,7 +85,6 @@ public sealed partial class OrderDesk
     private readonly Func<QuestTimers?> _timers;
     private readonly Action<string> _press;
     private readonly Action? _withdrawPress;
-    private readonly SteerHistory _history = new();
     private readonly bool _observeOnly;
     private readonly ISteerCamera? _camera;
     private (SteerOrder Order, SteerShot Shot)? _shot;
@@ -335,7 +334,6 @@ public sealed partial class OrderDesk
         TickCapture(session, logic, utc);
         TickDoll(session, logic, utc);
         TickAppraise(session, logic, utc);
-        _history.Tick(session, logic, utc);
         _events.Tick(session, logic, utc);
         ObserveRun(session, logic, utc);
         WriteStatusIfDue(session, logic, utc);
@@ -419,11 +417,14 @@ public sealed partial class OrderDesk
         }
     }
 
-    /// <summary>The run tally's and the stats record's feed, once a frame; the first desk of the process starts the tally.</summary>
+    /// <summary>
+    /// The dial's history and run tally (one for the HUD and the live picture) and the stats record, fed once a frame: the desk ticks before the dial in a frame, so its picture reads this frame's counts; the dial's own tick
+    /// after it adds nothing.
+    /// </summary>
     private void ObserveRun(IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc)
     {
-        _runTally ??= new SteerRunTally(utc);
-        _runTally.Observe(session, logic, utc);
+        logic.TickPace(session);
+        _runTally = logic.RunTally;
         _stats?.Observe(session, utc);
     }
 
@@ -1164,7 +1165,7 @@ public sealed partial class OrderDesk
 
     /// <summary>One section's sheet, built fresh: a probe's with its <c>since</c>, <c>limit</c> and <c>guid</c>, a save's with none (the newest rows of <c>chat</c> and <c>actions</c>).</summary>
     private string BuildSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, long? since = null, int? limit = null, uint? guid = null) =>
-        section == SteerPicture.RecentSection ? _history.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid));
+        section == SteerPicture.RecentSection ? logic.History.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid));
 
     private void SaveSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) =>
         _spool.Post(new SteerWrite(SteerWriteKind.Replace, SheetPath(section), BuildSheet(section, session, logic, utc)));

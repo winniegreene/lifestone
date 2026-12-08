@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
@@ -14,13 +15,17 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <list type="bullet">
 /// <item><b>Check before</b>: the creatures that will catch her anyway: alive, drawn within <see cref="FightBackReachMetres"/> of her, chasing her (the server's order to move to her, a MoveToObject naming her guid: ACE's
 /// <c>Monster_Navigation.StartTurn</c> sends it while a melee monster closes on its attack target, Monster_Navigation.cs 70-109 @95ef426d), and keeping pace with her run (<see cref="RunPast.KeepsPace"/>, its pace live or from its facts
-/// and the dats; a pace not known is not counted, its run past rule stands). The ones the run past already fights, and the ones a fight-back left, are not counted again. Then the vitals guard's own race now
+/// and the dats; a pace not known is not counted, its run past rule stands). The ones the run past already fights, and the ones a fight-back left, are not counted again; nor is one whose bolt her mana does not pay now
+/// (<see cref="Skirmish.BoltPaid"/>, the fight-back's own test: she never stands for a fight she cannot cast, and never waits for mana). Then the vitals guard's own race now
 /// (<see cref="JourneyFacts.Race"/>) and its read of each (<see cref="JourneyFacts.ComingRead"/>: the same derived incoming, health and kill seconds its race reads for an attacker on her).</item>
 /// <item><b>Act</b> (<see cref="AsTheyCome.Decide"/>): she stops and fights, nearest first, the ones the race with them reads won (the count follows the live numbers); the rest are left to the run as before. A race that reads lost
 /// stops her for none: she runs on, and the survival layer leaves as before. One line each time the decision changes (<c>run past: as-they-come: ...</c>).</item>
 /// <item><b>Check after</b>: the fight-back's own (each cast, each death, the safety lines); when its set is spent the run past judges again where she stands, these creatures included, and the fight-back goes on while any is to be
 /// fought (<see cref="RunPastAgain"/>); the walk is planned again only when none is. A creature in the set not yet heard attacking her is a target of the fight-back too (<see cref="NearestComing"/>).</item>
 /// </list>
+/// <b>The group verdict</b> (<c>--walk-group</c>, off by default; docs/session.md section 196.1): a creature chasing her that has not attacked is counted with the members its fight brings, by the wake rule's composition and
+/// judgement (<see cref="WakeReachWalk.ChaserGroup"/>). Under on, one whose group reads too many at once is never stood for alone, and the wake rule's answer to the group stands (<see cref="WakeReachWalk.ChaserTooMany"/>); under
+/// report, a line (<see cref="WalkGroupShadow"/>) says where the decision stands her for one.
 /// Not on the walk back of a retreat, and not on the run-only road (the den run). The loot: a travel leg's fight-back opens no corpse (docs/session.md section 141: a travel fight-back's loot is held by name; M5 D88: none under fire);
 /// these kills are left unlooted by a ruling of 2026-11-22 (no loot on a travel leg for now, the owner's; <c>m6-travel-no-loot</c>), said once a leg.
 /// </summary>
@@ -29,8 +34,13 @@ internal abstract partial class TravelLeg
     /// <summary>The seconds a decision stands while the same creatures are coming (Lifestone's own: the race is read again at least once a second, and at once when the set changes).</summary>
     private const double ComeReadSeconds = 1.0;
 
+    /// <summary>The token every line of the group verdict's report starts with (<c>--walk-group=report</c>).</summary>
+    internal const string WalkGroupShadow = "walk-group-shadow: ";
+
     private readonly List<(WorldObject O, double Metres, Pace Pace, bool Heard)> _coming = [];
     private readonly List<ComingCreature> _comingReads = [];
+    private readonly List<(WorldObject O, double Metres, WakeVerdict Verdict)> _tooMany = []; // the ones not yet heard whose group the one verdict reads too many at once, nearest first
+    private string? _groupLogged;
 
     /// <summary>The creatures the as-they-come rule stands her for that are not yet heard attacking her: the fight-back targets them too (<see cref="NearestComing"/>). Null: none.</summary>
     private HashSet<uint>? _comeOnly;
@@ -39,6 +49,7 @@ internal abstract partial class TravelLeg
     private double _comeAt = double.NegativeInfinity;
     private AsTheyComeAnswer? _comeAnswer;
     private string? _comeLogged;
+    private string? _comeUnpaidLogged;
     private bool _comeRaceUnreadLogged;
     private bool _comeLootLogged;
 
@@ -46,17 +57,20 @@ internal abstract partial class TravelLeg
     private void ResetAsTheyCome()
     {
         _comeOnly = null;
+        _comeUnpaidLogged = null;
         (_comeKey, _comeAnswer, _comeAt) = (null, null, double.NegativeInfinity);
     }
 
     /// <summary>
-    /// The rule's frame (see the class): adds the creatures she stands for to <paramref name="must"/> and the ones not yet heard to <see cref="_comeOnly"/>; the stop's words for the first, or null when she stands for none.
+    /// The rule's frame (see the class): adds the creatures she stands for to <paramref name="must"/> and the ones not yet heard to <see cref="_comeOnly"/>; the stop's words for the first, or null when she stands for none. Under
+    /// <c>--walk-group=on</c>, with <paramref name="act"/>, the wake rule's answer to a group too many one of which chases her comes first: its reroute's or its leave's words.
     /// </summary>
     /// <param name="her">Her planar position where the client draws her.</param>
     /// <param name="herSpeed">Her run speed (0: not read, every creature keeps pace).</param>
     /// <param name="speedWhy">Its sources.</param>
+    /// <param name="act">True on a walk's frame with no other stop: the wake rule may stop the walk for a group too many. False in a fight-back's judgement, where the walk is not running.</param>
     /// <param name="must">The run past's set to fight, made here when null.</param>
-    private string? AsTheyComeStops(Vector2 her, double herSpeed, string speedWhy, ref HashSet<uint>? must)
+    private string? AsTheyComeStops(Vector2 her, double herSpeed, string speedWhy, bool act, ref HashSet<uint>? must)
     {
         _comeOnly = null;
         if (_runRetreating)
@@ -65,15 +79,28 @@ internal abstract partial class TravelLeg
         }
 
         GatherComing(her, herSpeed, must);
+        var mode = S.State.Objects.WalkAwareness.WalkGroup;
+        string? groupStop = null;
+        if (GroupVerdicts(mode) && mode == WalkGroupMode.On)
+        {
+            NoteTooMany();
+            var (first, firstMetres, verdict) = _tooMany[0];
+            var g = verdict.Group;
+            groupStop = act && !RunsIntoPortal("group:" + g.Key, string.Create(CultureInfo.InvariantCulture, $"the wake rule's answer to the group of '{g.Waker.Name}' 0x{g.Waker.Guid:X8} ({g.Count}), '{first.Name}' 0x{first.Guid:X8} of it chasing her {firstMetres:0.0} m away: {Wake.ChaserTooManyWould(g)}"), [first.Guid])
+                ? Wake.ChaserTooMany(g, verdict.Answer, first.Guid)
+                : null;
+        }
+
+        var unpaid = DropUnpaid();
         if (_coming.Count == 0)
         {
-            if (_comeAnswer is not null)
+            if (_comeAnswer is not null && _tooMany.Count == 0 && !unpaid)
             {
                 Log("run past: as-they-come: check after: no creature is chasing her now that will catch her: the run past's own rule stands (M6 fight as they come)");
             }
 
             (_comeKey, _comeAnswer, _comeLogged) = (null, null, null);
-            return null;
+            return groupStop;
         }
 
         var now = S.Clock.Now;
@@ -104,9 +131,25 @@ internal abstract partial class TravelLeg
         }
 
         var answer = _comeAnswer!;
+        if (mode == WalkGroupMode.Report)
+        {
+            ShadowGroups(answer);
+        }
+
+        if (groupStop is not null)
+        {
+            return groupStop; // the wake rule's reroute or leave: no stand while one of a group too many comes
+        }
+
         if (!answer.Stops)
         {
             return null;
+        }
+
+        var nearest = _coming.First(c => c.O.Guid == answer.Stand[0]);
+        if (RunsIntoPortal("stand:" + key, string.Create(CultureInfo.InvariantCulture, $"'{nearest.O.Name}' 0x{nearest.O.Guid:X8} chasing her {nearest.Metres:0.0} m away, stood for as it comes ({answer.Why})"), answer.Stand))
+        {
+            return null; // the walk's portal ends the chase (TravelLegPortalRun.cs)
         }
 
         string? stop = null;
@@ -124,6 +167,36 @@ internal abstract partial class TravelLeg
         }
 
         return stop;
+    }
+
+    /// <summary>
+    /// The creatures of <see cref="_coming"/> whose bolt her mana does not pay now (<see cref="Skirmish.BoltPaid"/>) leave it: she does not stand for them, and the walk goes on under the run past's own rule. One line each time the
+    /// set of them changes (not each time her mana does). True when any left.
+    /// </summary>
+    private bool DropUnpaid()
+    {
+        List<(uint Guid, string Words)>? unpaid = null;
+        for (var i = _coming.Count - 1; i >= 0; i--)
+        {
+            var (o, metres, _, _) = _coming[i];
+            if (Skirmish.BoltPaid(o.Weenie.WeenieClassId, out var why))
+            {
+                continue;
+            }
+
+            _coming.RemoveAt(i);
+            _runVerdicts[o.Guid] = "no mana for a bolt: not stood for";
+            (unpaid ??= []).Add((o.Guid, string.Create(CultureInfo.InvariantCulture, $"'{o.Name}' 0x{o.Guid:X8} at {metres:0.0} m: {why}")));
+        }
+
+        var key = unpaid is null ? null : string.Join(',', unpaid.Select(u => u.Guid).Order());
+        if (unpaid is not null && !string.Equals(key, _comeUnpaidLogged, StringComparison.Ordinal))
+        {
+            Log($"run past: as-they-come: check before: no mana for a bolt: {string.Join("; ", unpaid.AsEnumerable().Reverse().Select(u => u.Words))}: she does not stand for it; the walk goes on and the run past's own rule stands (she never stands for a fight she cannot cast, nor waits for mana; M6 fight as they come)");
+        }
+
+        _comeUnpaidLogged = key;
+        return unpaid is not null;
     }
 
     /// <summary>The check before and the act in words, once a change of the decision; the loot's named TODO once a leg.</summary>
@@ -147,6 +220,86 @@ internal abstract partial class TravelLeg
             _comeLootLogged = true;
             Log("run past: as-they-come: no corpse is opened on a travel leg (m6-travel-no-loot: no loot on runs for now, by a ruling of 2026-11-22; docs/session.md section 141 holds a travel fight-back's loot by name; M5 D88: no loot under fire), so these kills are left unlooted");
         }
+    }
+
+    /// <summary>
+    /// The one group verdict for each creature of <see cref="_coming"/> not yet heard on her (see the class), under <c>--walk-group</c> report or on: the ones whose group reads too many at once into <see cref="_tooMany"/>, nearest
+    /// first; under on they leave <see cref="_coming"/>, as no such creature is stood for alone. True when there is any.
+    /// </summary>
+    private bool GroupVerdicts(WalkGroupMode mode)
+    {
+        _tooMany.Clear();
+        if (mode == WalkGroupMode.Off)
+        {
+            return false;
+        }
+
+        foreach (var (o, metres, _, heard) in _coming)
+        {
+            if (!heard && Wake.ChaserGroup(o.Guid, hold: mode == WalkGroupMode.On) is { Answer.Call: PullCall.TooMany } verdict)
+            {
+                _tooMany.Add((o, metres, verdict));
+            }
+        }
+
+        if (_tooMany.Count == 0)
+        {
+            _groupLogged = mode == WalkGroupMode.On ? null : _groupLogged;
+            return false;
+        }
+
+        _tooMany.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+        if (mode == WalkGroupMode.On)
+        {
+            _coming.RemoveAll(x => _tooMany.Exists(t => t.O.Guid == x.O.Guid));
+            foreach (var t in _tooMany)
+            {
+                _runVerdicts[t.O.Guid] = "of a group she does not take at once (--walk-group=on)";
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The creature's group in words: its name, the group's and the verdict's count.</summary>
+    private static string GroupWord((WorldObject O, double Metres, WakeVerdict Verdict) t)
+    {
+        var (g, a) = (t.Verdict.Group, t.Verdict.Answer);
+        return string.Create(CultureInfo.InvariantCulture, $"'{t.O.Name}' 0x{t.O.Guid:X8} at {t.Metres:0.0} m, of the group of '{g.Waker.Name}' 0x{g.Waker.Guid:X8} ({g.Count}): {a.Fits} of {a.Count} at once ({a.Why})");
+    }
+
+    /// <summary>Under <c>--walk-group=on</c>: the creatures left as members of a group too many, in words, once a change.</summary>
+    private void NoteTooMany()
+    {
+        var said = string.Join(',', _tooMany.Select(t => t.O.Guid.ToString("X8", CultureInfo.InvariantCulture) + "/" + t.Verdict.Group.Key));
+        if (string.Equals(said, _groupLogged, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _groupLogged = said;
+        Log(string.Create(CultureInfo.InvariantCulture, $"run past: as-they-come: group: {_tooMany.Count} creature(s) chasing her are of a group she does not take at once, so none of them is fought as it comes: {string.Join("; ", _tooMany.Select(GroupWord))}; the wake rule answers the group (--walk-group=on; M6 fight as they come)"));
+    }
+
+    /// <summary>Under <c>--walk-group=report</c>: one line each time the decision stands her for a creature whose group the one verdict reads too many at once, with what on would do; nothing decided by it.</summary>
+    private void ShadowGroups(AsTheyComeAnswer answer)
+    {
+        var differ = _tooMany.Where(t => answer.Stand.Contains(t.O.Guid)).ToList();
+        var said = differ.Count == 0 ? null : string.Join(',', differ.Select(t => t.O.Guid.ToString("X8", CultureInfo.InvariantCulture) + "/" + t.Verdict.Group.Key));
+        if (string.Equals(said, _groupLogged, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _groupLogged = said;
+        if (said is null)
+        {
+            return;
+        }
+
+        var each = string.Join("; ", differ.Select(t => GroupWord(t) + "; the call of '" + t.Verdict.Group.Waker.Name + "': " + WakeReachWalk.Calls(t.Verdict.Group)
+            + "; --walk-group=on would not stand for it, and the wake rule would " + Wake.ChaserTooManyWould(t.Verdict.Group)));
+        Log(string.Create(CultureInfo.InvariantCulture, $"{WalkGroupShadow}the as-they-come rule stands her for {differ.Count} creature(s) whose group she does not take at once ({answer.Stand.Count} of the {answer.Stand.Count + answer.Left.Count} that will catch her stood for): {each} (report only; M6 fight as they come)"));
     }
 
     /// <summary>The creatures that will catch her anyway (see the class) into <see cref="_coming"/>, the ones in <paramref name="must"/> and the ones left set aside. Allocates nothing for a creature that is not chasing her.</summary>

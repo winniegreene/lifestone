@@ -1662,7 +1662,11 @@ public sealed class CellRoutePlanner
 
         lock (world)
         {
-            return ClimbHole(world, corners, plane, lower, below, above, ramp) is { } stair ? stair with { Up = into.Z > 0f } : null;
+            // Over a static stair the probe's retries (GroundRetryLifts) are taken only when the search without them finds no stair: down the static 0x020003C4 under the slab 0xB131011C a probe started
+            // from the sample before found nothing at (110.525, 156.875) from z 33.83, and with the retries the descent runs on to 0xB131011D's floor at 29.6.
+            var stair = ClimbHole(world, corners, plane, lower, below, above, ramp, retry: ramp is not null)
+                ?? (ramp is null ? ClimbHole(world, corners, plane, lower, below, above, ramp, retry: true) : null);
+            return stair is { } found ? found with { Up = into.Z > 0f } : null;
         }
     }
 
@@ -1708,7 +1712,7 @@ public sealed class CellRoutePlanner
     private static float Cross(Vector2 a, Vector2 b) => (a.X * b.Y) - (a.Y * b.X);
 
     /// <summary>The search of <see cref="FindStair"/> (the world locked): the tops over the hole, then from each the shortest descent and climb.</summary>
-    private Stair? ClimbHole(PhysicsWorld world, Vector3[] corners, float plane, EnvCellData lower, HashSet<uint> below, HashSet<uint> above, Vector2? ramp)
+    private Stair? ClimbHole(PhysicsWorld world, Vector3[] corners, float plane, EnvCellData lower, HashSet<uint> below, HashSet<uint> above, Vector2? ramp, bool retry)
     {
         var (min, max) = (corners.Aggregate(Vector3.Min), corners.Aggregate(Vector3.Max));
         var tops = new List<(Vector3 Point, uint Cell)>();
@@ -1716,7 +1720,7 @@ public sealed class CellRoutePlanner
         {
             for (var y = min.Y + (StairSampleMetres * 0.5f); y < max.Y; y += StairSampleMetres)
             {
-                if (InPolygon2D(corners, x, y) && Ground(world, new Vector3(x, y, plane), lower.Id, retry: ramp is not null) is { } top && MathF.Abs(top.Point.Z - plane) <= StepUpMetres * 0.5f)
+                if (InPolygon2D(corners, x, y) && Ground(world, new Vector3(x, y, plane), lower.Id, retry) is { } top && MathF.Abs(top.Point.Z - plane) <= StepUpMetres * 0.5f)
                 {
                     tops.Add(top);
                 }
@@ -1747,10 +1751,10 @@ public sealed class CellRoutePlanner
                 // of 0x...0101 (0xC5800101: 0.80 m over it at (36.32, 107.98), 0.23 m at (40.82, 107.98) by the doorway into the portal room 0x...0102), so no sample rested on it. There the foot is the first sample in the
                 // cell below that lies the step-up under the hole's plane: the body has gone down through the hole and stands on the walkable ground the physics gives.
                 var down = rests
-                    ? Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is { } f && p.Z <= f + 0.05f, retry: overRamp)
+                    ? Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is { } f && p.Z <= f + 0.05f, retry: retry)
                         ?? (overRamp ? Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && p.Z <= plane - StepUpMetres, retry: true) : null)
-                    : Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && p.Z < plane - StepUpMetres && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is not null, retry: overRamp);
-                var up = Follow(world, top, stack, descend: false, (p, c) => above.Contains(c) && p.Z >= plane - 0.05f, retry: overRamp);
+                    : Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && p.Z < plane - StepUpMetres && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is not null, retry: retry);
+                var up = Follow(world, top, stack, descend: false, (p, c) => above.Contains(c) && p.Z >= plane - 0.05f, retry: retry);
                 if (down is { } foot && up is { } landing && (found is not { } known || foot.Run + landing.Run < known.Length))
                 {
                     var chain = foot.Samples.AsEnumerable().Reverse().Concat(landing.Samples.Skip(1)).ToList();
@@ -2906,7 +2910,9 @@ public sealed class CellRoutePlanner
     /// and the foot finds ground within the step-up nowhere on them (the pre-check's probe, every <see cref="LedgeSampleMetres"/> over each floor, <see cref="LedgeRimMetres"/> in from its edges). The world walk's rooms: a plinth 0.5 m wide and 0.5 m high along a room's walls
     /// (0x62440115 and 0118, in a layout repeated over hundreds of landblocks) had a floor and doorways, so legs were planned onto it, which no body stands on; 90% of the walks
     /// that failed with and without the check had a ledge at one end. A doorframe cell is as narrow but its floor holds the foot, so it stays, even where a static blocks its middle
-    /// (0x01680137: the mesh 0x01000A69 in its mouth, a lane open beside it). False without the dats.
+    /// (0x01680137: the mesh 0x01000A69 in its mouth, a lane open beside it). A cell a stair through its floor lands in (<see cref="StairOf"/>) is no ledge either: the body stands on the stair's top, which the
+    /// stair's own probe found, between floors that are only the stairwell's edging (the Defiled Temple's door cells 0xA8E00106, 010B, 0110 and 0115: two strips 0.5 m wide either side of the hole down to the rooms
+    /// at 23.2). False without the dats.
     /// </summary>
     public bool IsLedge(EnvCellData cell)
     {
@@ -2915,6 +2921,11 @@ public sealed class CellRoutePlanner
         {
             var floors = WalkableFloors(cell);
             if (floors.Count == 0 || floors.Any(f => FloorWidth(f) >= 2f * HumanHalfWidth) || World() is not { } world)
+            {
+                return false;
+            }
+
+            if (cell.Portals.Any(p => !p.LeadsOutside && StairOf(cell, p) is { } stair && (stair.PastLanding.CellId == cell.Id || stair.BeforeFoot.CellId == cell.Id)))
             {
                 return false;
             }

@@ -52,6 +52,35 @@ dotnet test Lifestone.slnx --disable-build-servers --filter 'Category!=Loopback&
   of the Exhaustive tier (the numbers are in that file only), which `slice-check` enforces unless `-MinTests` is given. Only
   a deletion that names where its behaviour is proved elsewhere lowers it.
 
+### The build stamp
+
+A launch with `-NoBuild` (or `dotnet run --no-build`) runs whatever build is in place, so a checkout can run code older
+than the commit its log names. Every assembly the game or the headless host loads (`Lifestone.Game`, `Lifestone.Headless`,
+`Lifestone.Client`, `Lifestone.Data`, `Lifestone.Net`; each sets `LifestoneSourceStamp` in its project file) embeds
+`Lifestone.SourceStamp.txt`: one `path=SHA-256` line for each file its build read, from its `Compile`, `EmbeddedResource`
+and `LifestoneWalkProofSource` items, its project file and `Directory.Build.props`, which holds the target. Files the
+build derives under `obj` are left out.
+
+`tools\lib\BuildStamp.psm1` reads the stamps from the built assemblies (System.Reflection.Metadata, a shared read, so a
+running game keeps its files) and hashes the same files in the working tree. `Test-LifestoneBuildStamp -Target game`
+checks `src/Lifestone.Game/.godot/mono/temp/bin/Debug`, and `-Target headless` checks
+`src/Lifestone.Headless/bin/Debug/net10.0`. The two values are SHA-256 over every assembly's lines; a build with no
+stamp reads `none`. Any difference refuses the launch with `stale-build:`. The refusal gives both values, up to five of
+the files that differ, and the command that builds it. Nothing builds by itself: in the main checkout the buff bot runs
+the headless host, so the lead builds on purpose.
+
+- `tools\godot.ps1 -Run -NoBuild` checks the game before it looks for Godot, so every no-build game launch is checked,
+  and prints `build stamp: the game build=<12 hex> matches the checkout`. `tools\play.ps1 -NoBuild` checks first when it
+  would start the backend, so the backend is not started for a game that will not run.
+- Dora's launcher and the climb launcher run the headless host with `--no-build`, which no other script checks. Before
+  anything starts, they check the headless host when their headless steps run and the game when a test or step 3 runs.
+  Each stamp goes in the run's log beside the commit (`dora.log`'s start line, the climb's `build stamp:` lines).
+- `-AllowStaleBuild` (godot.ps1, play.ps1, dora.ps1, climb.ps1) runs a stale build on purpose, for example to see a
+  fault on the code before its fix. The log still says stale.
+- `Get-LifestoneSourceStamp` reads only unconditioned includes and the SDK's default `**/*.cs` and `**/*.resx`. It refuses
+  by name a project that removes, excludes or conditions those items. `BuildStampScriptTests` checks it against this
+  test run's own build of Client, Data and Net.
+
 ## Live tests and the live gate
 
 The loopback tests and the live legs of `tools\smoke.ps1` play on the local backend

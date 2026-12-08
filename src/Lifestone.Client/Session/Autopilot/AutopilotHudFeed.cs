@@ -1,6 +1,5 @@
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
@@ -39,10 +38,11 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
         var scenario = logic.Scenario;
         string? targetName = null;
         float? targetHealth = null;
+        string? spellName = null;
+        var attackers = 0;
         var level = 0;
         long? xpToNext = null;
-        var packFree = 0;
-        long pyreals = 0;
+        HudProgress? progress = null;
         if (session is not null)
         {
             var q = session.State.Self.Qualities;
@@ -52,8 +52,6 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
                 xpToNext = SteerPicture.XpToNext(session.XpTable?.CharacterLevelXpList, l, q.TotalExperience);
             }
 
-            pyreals = PurseView.CoinUnreadAsZero(session.State);
-            packFree = session.State.Self.Inventory.IsKnown ? PackView.MainPackFree(session.State) : 0;
             var fight = scenario?.CurrentRun switch
             {
                 IStationInner { Scenario: FightScenario inner } => inner,
@@ -63,7 +61,11 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             {
                 targetName = target.Name;
                 targetHealth = target.Health;
+                spellName = fight.SpellId is not 0 and var spell ? session.Spell(spell)?.Name : null;
             }
+
+            attackers = SteerPicture.AttackersOnHer(session); // the one threat board's query, as status.json's threat.attackers
+            progress = logic.PlainProgress(session);
         }
 
         var story = logic.Story;
@@ -73,7 +75,7 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             lines[i] = story.Back(i);
         }
 
-        var next = logic.PlainNext(out var tapers);
+        var next = logic.PlainNext(out var supplies);
         return new AutopilotHudInput(
             logic.Mode,
             scenario?.Plain ?? new PlainNow("Waiting to start.", "The autopilot is not running.", null),
@@ -81,15 +83,14 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             targetHealth,
             next,
             logic.Options.Level,
-            scenario?.Rung?.MoveOn.Level,
             level,
             xpToNext,
-            packFree,
-            pyreals,
             lines,
             session?.Clock.Now ?? 0,
             scenario?.PlainSince,
-            tapers);
+            supplies,
+            progress,
+            spellName,
+            attackers);
     }
-
 }

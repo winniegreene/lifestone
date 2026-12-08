@@ -167,6 +167,12 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     /// </summary>
     public event Action<MovementNotice>? Notice;
 
+    /// <summary>
+    /// Raised after each AutonomousPosition any controller sends, with that controller and the position sent. Only the portal hop's hand-over log subscribes, and only while the
+    /// game's walk-to-use runs (<see cref="Wayfinding.UseHandOverPositions"/>). Handlers run synchronously on the controller's thread.
+    /// </summary>
+    public static event Action<PlayerMovementController, CellFrame>? PositionEventSent;
+
     /// <inheritdoc/>
     public CellFrame Position => _player.Position;
 
@@ -569,6 +575,7 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
         }
 
         _sink.AutonomousPosition(position, contact: true);
+        PositionEventSent?.Invoke(this, position);
         ExpectEcho(position);
         _lastSentPositionTime = ReportNow;
         _lastSentPosition = position;

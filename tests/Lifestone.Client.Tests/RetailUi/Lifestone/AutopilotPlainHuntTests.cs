@@ -13,7 +13,7 @@ public sealed class AutopilotPlainHuntTests
     private const string Ordered = "Tusker Quarters (the entrance a placeholder)";
 
     private static PlainFacts Facts(AutopilotState state, string? kind, PlainHunt? hunt, AutopilotState from = AutopilotState.KnownState, string? direction = null, string? stop = null, bool hunted = false, bool left = false) =>
-        new(state, from, kind, direction, null, false, false, false, false, stop, null, Ordered, Ordered, true, hunted, left, false, Hunt: hunt);
+        new(state, from, kind, direction, null, false, false, false, stop, null, Ordered, Ordered, true, hunted, left, false, Hunt: hunt);
 
     private static PlainHunt Running(bool chosen = false) => new(Ordered, AutopilotPlain.HuntUntilWords(new HuntUntil(HuntUntilKind.Kills, 200)), null, chosen);
 

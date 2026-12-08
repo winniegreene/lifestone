@@ -122,7 +122,7 @@ public sealed partial class AutopilotScenario
             return AutopilotQuestRule.SetAsideRefusal + ": " + AsideText(key); // an order asked again after its cut skips this once and reads the step grounds' fact alone (QuestOrderGroundFact)
         }
 
-        if (!order && _questHeldCycle.TryGetValue(key, out var held))
+        if (!order && QuestsHeld.TryGetValue(key, out var held))
         {
             return AutopilotQuestRule.HeldThisCycle + ": " + held; // the cycle's pacing of her own quest calls; an order is an explicit override, as with the selection (owner decision 4)
         }

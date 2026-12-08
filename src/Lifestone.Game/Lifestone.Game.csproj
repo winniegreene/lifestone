@@ -15,6 +15,8 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>Lifestone.Game</RootNamespace>
     <AssemblyName>Lifestone.Game</AssemblyName>
+    <!-- A launch with -NoBuild checks this assembly against the working tree (docs/development.md, "The build stamp"). -->
+    <LifestoneSourceStamp>true</LifestoneSourceStamp>
     <!--
       Wave-3 performance pass: server GC (dynamic heap count) with background GC, for exported builds, which read this
       project's runtimeconfig. The editor binary ignores it (it hosts .NET through its own GodotPlugins runtimeconfig);

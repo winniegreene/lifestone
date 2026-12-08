@@ -42,7 +42,10 @@ public sealed partial class RungChangeTests
     /// <summary>
     /// The rig with <paramref name="metres"/>' creatures (Armored Tuskers by their body) standing east of her at the run's start, each chasing her and none attacking; each priced by the guard's read at <paramref name="incoming"/> a second.
     /// </summary>
-    private static (RungRig Rig, JourneyContext Context) ChaseRig(double incoming, params float[] metres)
+    private static (RungRig Rig, JourneyContext Context) ChaseRig(double incoming, params float[] metres) => ChaseRig(incoming, null, metres);
+
+    /// <summary>As <see cref="ChaseRig(double, float[])"/>, her mana set to <paramref name="mana"/> as the creatures appear (null: the rig's).</summary>
+    private static (RungRig Rig, JourneyContext Context) ChaseRig(double incoming, uint? mana, params float[] metres)
     {
         var (t, context) = RunPastRig(anim: 3.0, seconds: 20);
         context.Facts.Race = (_, _) => WalkingRace();
@@ -52,6 +55,11 @@ public sealed partial class RungChangeTests
             if (ran != 0 || r.Destination.Name != "entry-front" || t.R.H.State.Objects.TryGet(Chaser, out _) || t.Lines("fight-back").Count > 0)
             {
                 return;
+            }
+
+            if (mana is { } held)
+            {
+                t.Caster.SetVitals(held, t.Caster.Stamina);
             }
 
             for (var i = 0; i < metres.Length; i++)
@@ -108,6 +116,29 @@ public sealed partial class RungChangeTests
         Assert.Empty(t.Lines("fight-back 1 on the run leg"));
         Assert.Equal(0, CastsAt(t, Chaser));
         Assert.Empty(t.Lines("no corpse is opened on a travel leg (m6-travel-no-loot"));
+        Assert.Single(t.Travel.Requests, r => r.Destination.Name == "entry-front"); // never stopped, never planned again
+    }
+
+    /// <summary>
+    /// A race she wins, but no mana for a bolt. The live case of <c>cache/m6/sprint/run-fresh-m6r7/one-window.log</c>, 2026-12-08 03:30:10.216 to 03:30:14.396 UTC: she stood for a Drudge Prowler 0x800078EC chasing her, her one
+    /// Flame Bolt III came to nothing, and at mana 2 under its 15 the fight-back set <c>why=no-mana</c>. Here the creature of the winning race above chases her with her mana at 2, under every bolt of the book: the skirmish's bolt read
+    /// says her mana does not pay it, so she does not stand for it; no fight-back, no cast and no retreat, and the run arrives.
+    /// </summary>
+    [Fact]
+    public void With_no_mana_for_a_bolt_she_does_not_stand_for_a_creature_chasing_her()
+    {
+        var (t, context) = ChaseRig(incoming: 14.8 / 5, mana: 2, 6f);
+        var (run, status) = t.RunStation(new RungChangeStation(), context);
+
+        var trace = string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("as-they-come", StringComparison.Ordinal) || l.Contains("fight-back", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal)).Take(16));
+        Assert.True(status == ScenarioStatus.Succeeded, trace);
+        Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+        var unpaid = Assert.Single(t.Lines("run past: as-they-come: check before: no mana for a bolt: 'Armored Tusker' 0x80001970 at 6.0 m: mana 2 is under "));
+        Assert.Contains("she does not stand for it; the walk goes on", unpaid, StringComparison.Ordinal);
+        Assert.Empty(t.Lines("run past: as-they-come: act: she stands"));
+        Assert.Empty(t.Lines("fight-back 1 on the run leg"));
+        Assert.Equal(0, CastsAt(t, Chaser));
+        Assert.Empty(t.Lines("why=no-mana"));
         Assert.Single(t.Travel.Requests, r => r.Destination.Name == "entry-front"); // never stopped, never planned again
     }
 

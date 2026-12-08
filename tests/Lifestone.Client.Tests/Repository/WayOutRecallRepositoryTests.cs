@@ -8,9 +8,10 @@ namespace Lifestone.Client.Tests.Repository;
 /// </summary>
 public sealed class WayOutRecallRepositoryTests
 {
-    /// <summary>The recall's steps: the fight's drink before a retreat, and the travel legs' drink before Lifestone Recall (the retreat's and the recall station's).</summary>
+    /// <summary>The recall's steps: the recall station's drink for its share before it starts, the fight's drink before a retreat, and the travel legs' drink before Lifestone Recall (the retreat's and the recall station's).</summary>
     private static readonly string[] RecallSteps =
     [
+        "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.RecallUnpaid.cs",
         "src/Lifestone.Client/Session/Scenarios/FightScenario.WayOut.cs",
         "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs",
     ];

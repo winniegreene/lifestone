@@ -3,6 +3,7 @@ using System.Numerics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Data.Magic;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
@@ -14,11 +15,13 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>What the step keeps</b> (<see cref="KillBySkirmish"/>): the step's creature found near the go step's point (or the respawn waited for), the mana first (the stamina dance, <see cref="DanceFor"/>), the walk into
 /// <see cref="CastRange"/>, the shot check before the creature is handed over and its one walk for a clear line, the victim's last place for the loot, and the kill's own bound (<see cref="KillSeconds"/>, the survival layer's holds
 /// excluded).</item>
-/// <item><b>What the skirmish decides</b>: the bolt for each target by its element, the reach of each spell (Life Magic beyond the bolt's, else a run past), bolts that come to nothing given way to Harm Other, the way out's reserve
-/// (<see cref="TravelLeg.ReserveLineFor"/>: Lifestone Recall and a heal) with the dance under fire, the components refused, the magic mode before each cast, the wait after a bolt ended by its line, and its own bound.</item>
-/// <item><b>Its way out on a quest step</b>: the step has no walk back, so a way out the skirmish sets due (no mana, the mana line, no components, its timeout) ends the step at once by name (<c>kill: no mana</c>, <c>kill: mana-line</c>,
-/// <c>kill: no components</c>, <c>kill: timeout</c>; on a walk, <c>go: walk-fight: ...</c>, the errand's walk rule). Short of mana with no dance to pay it, a held drink comes first and then one rest for the mana where nothing
-/// attacks her (<c>recovery=rest-for-mana</c>, QuestStepLeg.Lane.cs); only then does no mana end the step.</item>
+/// <item><b>What the skirmish decides</b>: the bolt for each target by its element, the reach of each spell (Life Magic beyond the bolt's, else a run past), bolts that come to nothing given way to Harm Other, the dance under fire
+/// and a spare drink when her mana is short, the components refused, the magic mode before each cast, the wait after a bolt ended by its line, and its own bound.</item>
+/// <item><b>Its way out on a quest step</b>: the step has no walk back, so a way out the skirmish sets due (no components, its timeout) ends the step at once by name (<c>kill: no components</c>, <c>kill: timeout</c>; on a walk,
+/// <c>go: walk-fight: ...</c>, the errand's walk rule).</item>
+/// <item><b>Short of mana</b>: none of these ways out is for mana (docs/autopilot-rules.md, "Staying alive"). Short of a cast's mana with no dance and no spare drink to pay it, the skirmish hands the creature back for the fight's one
+/// rest where nothing attacks her (<c>recovery=rest-for-mana</c>, QuestStepLeg.Lane.cs); with that rest taken or refused it leaves the creature, and the walk, the defence or the fight in the lane goes on
+/// (<see cref="ISkirmishHost.WaitsForMana"/>). The step's own creature is never left for mana: its kill keeps its wait (a held drink, the one rest) and, still short, ends the step <c>kill: no mana</c>.</item>
 /// </list>
 /// The old loop stays behind <see cref="JourneyFacts.QuestOwnKillLoop"/> (<c>--autopilot-quest-own-kill-loop on</c>) for the skirmish's first live gate on the errands.
 /// <c>TODO(engine-quest-skirmish-watch)</c>: the quest steps run no attack watch of their own (a new watch is a new detector, E2's ratchet), so the dance under fire reads no hits coming in (it never judges her losing) and the fight-back's
@@ -38,9 +41,14 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     private string? _retreatWhy;
     private string _retreatDetail = string.Empty;
     private string _fightTarget = string.Empty;
+    private ManaRest? _fightRest; // the one rest for mana of the kill, defence or fight in the lane running the skirmish (none in a pull)
+    private ShortOfMana? _short; // the creature the skirmish handed back short of its cast's mana
 
     /// <summary>A creature the skirmish left: for good, or (<c>ForRange</c>) until it attacks her again from within <c>Reach</c>.</summary>
     private readonly record struct LeftByFight(string Name, string Why, bool ForRange, double At, double Reach);
+
+    /// <summary>A creature the skirmish handed back short of the mana for <c>Spell</c> (<see cref="ISkirmishHost.WaitsForMana"/>).</summary>
+    private readonly record struct ShortOfMana(uint Guid, SpellInfo Spell, string Lacking);
 
     /// <summary>The leg's skirmish, made at its first use; what it learns (the bolts refused, the targets whose bolts came to nothing) is the leg's.</summary>
     private Skirmish Skirmish => _skirmish ??= new Skirmish(this);
@@ -52,6 +60,8 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     AttackWatch? ISkirmishHost.Watch => null; // TODO(engine-quest-skirmish-watch): see the class
 
     LegKindRead ISkirmishHost.Kinds => Kinds;
+
+    ShotLedger ISkirmishHost.Shots => _shots; // one ledger a leg: the step's checks, drops and the skirmish's counts
 
     bool ISkirmishHost.ZeroPointsComeToNothing => true; // M6 14 the quest kill: a bolt of 0 points did not hurt it (NoteHurt's rule), so its bolts give way to Life Magic, then the leaving
 
@@ -108,6 +118,22 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         Log($"kill: the skirmish's way out is due: why={why}: {detail}");
     }
 
+    bool ISkirmishHost.WaitsForMana(uint guid, SpellInfo spell, string lacking)
+    {
+        var own = KillsForTheStep(guid);
+        var refused = _fightRest is { } rest ? RestRefusedNow(rest) : "this fight takes no rest for the mana";
+        if (!own && refused is not null)
+        {
+            return false; // the skirmish leaves it and she goes on
+        }
+
+        _short = new ShortOfMana(guid, spell, lacking);
+        Log(own
+            ? $"kill: {lacking}: the step's own creature is never left for mana: the kill's own wait for it ({refused ?? "the fight's one rest"})"
+            : $"kill: {lacking}: nothing attacks her: the fight's one rest for the mana first, then the fight goes on; still short after it, the creature is left and she goes on");
+        return true;
+    }
+
     string? ISkirmishHost.HealthUnderLine(out string health)
     {
         // the quest steps keep no retreat line of their own, as before: whether she may stand here is the survival layer's, above the step
@@ -136,6 +162,9 @@ public abstract partial class QuestStepLeg : ISkirmishHost
 
     /// <summary>True for the step's creature: the one handed over, or (a kill running) any of the step's kind (an attacker of the step's own kind is the step's creature, as before).</summary>
     private bool StepsCreature(uint guid) => guid != 0 && (guid == _armed || (_killWcid != 0 && WcidOf(guid) == _killWcid));
+
+    /// <summary>True for the kill step's own creature, which is never left for mana; false in a defence, the fight in the lane and a pull, whose creature handed over is no kill's.</summary>
+    private bool KillsForTheStep(uint guid) => _killWcid != 0 && StepsCreature(guid);
 
     /// <summary>The last attack heard on her, in words (the steps' list: each name's last notice within <see cref="ForgetSeconds"/>).</summary>
     private string LastAttackWord()
@@ -214,7 +243,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         }
     }
 
-    /// <summary>The skirmish's cast: the steps' own (a targeted cast as automation, a busy answer waits a second), and the shot ledger's rule that a cast the server ended with no bolt counts toward the target's drop (M6 8 L).</summary>
+    /// <summary>The skirmish's cast: the steps' own (a targeted cast as automation, a busy answer waits a second). A cast the server ended with no bolt is booked by the skirmish, on this leg's ledger (<see cref="ISkirmishHost.Shots"/>).</summary>
     private IEnumerable<ActionHandle?> SkirmishCast(uint spell, uint target, TravelLeg.CastResult result)
     {
         var mark = S.State.Chat.Total;
@@ -226,18 +255,11 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         {
             foreach (var h in Pause(1)) { yield return h; }
         }
-
-        var aimName = NameOf(target);
-        if (cast.Outcome is { Kind: ActionOutcomeKind.ServerError, Reason: ActionReason.NoEffect } && Alive(target) && BoltLineSince(mark, aimName) == MagicLineKind.Unparsed)
-        {
-            _shots.NoteWasted(target, aimName, S.Clock.Now, "the cast ended with no bolt: " + Describe(cast)); // two drop it for the leg; the next pick skips it
-        }
     }
 
     /// <summary>The step's failure for a way out the skirmish set due (see the class).</summary>
     private static string KillFailure(string why) => why switch
     {
-        "no-mana" => "kill: no mana",
         "no-components" => "kill: no components",
         "timeout" => "kill: timeout",
         _ => "kill: " + why,
@@ -255,11 +277,10 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         Require(Verify(lack != BoltLack.NoComponents, $"kill: no-components: {bolt}"), "kill: no components");
         Require(Verify(spell is not null, "kill: the spellbook holds no War Magic projectile (TODO(m6-academy-war-spell))"), "kill: no war spell");
         Log($"kill: the war spell is {spell!.Name} ({spell.Id}): {bolt}; the skirmish casts (M6 16 Q8; the bolt is chosen again for each target)");
-        var reserve = TravelLeg.ReserveLineFor(S, Context, out var reserveWhy);
         var deadline = S.Clock.Now + KillSeconds;
         var heldAtStart = HeldSeconds; // M6 8 (m6-survival-kill-clock): a hold by the survival layer does not count against the kill's bound
         var restedForMana = new ManaRest(); // the one rest for mana this kill or defence may take
-        (_killWcid, _victim, _armed) = (wcid, wcid == 0 ? null : victim, 0);
+        (_killWcid, _victim, _armed, _fightRest) = (wcid, wcid == 0 ? null : victim, 0, restedForMana);
         try
         {
             var turned = false;
@@ -311,7 +332,8 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                     fight = target;
                 }
 
-                // M6 8 L: the mana comes before the walk (and before a defence): the stamina dance pays it; still short, the step ends now by name, no wait (M6 16 Q8)
+                // M6 8 L: the mana comes before the walk (and before a defence): the stamina dance pays it, then a held drink or the fight's one rest. Still short, the step's own creature ends the step now by name (its kill's
+                // wait, M6 16 Q8); any other goes to the skirmish, which leaves it short of the bolt: no fight path leaves on a mana line (docs/autopilot-rules.md, "Staying alive")
                 if (Skirmish.BoltFor(WcidOf(fight), out _, out _) is { } cost && !ManaFor(cost))
                 {
                     Log($"kill: mana {Mana()} is below {cost.Name}'s {cost.BaseMana}: the stamina dance first (target 0x{fight:X8}, {Distance(fight):0.0} m)");
@@ -328,7 +350,14 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                         }
                     }
 
-                    Require(Verify(ManaFor(cost), $"kill: mana {Mana()} is still below {cost.Name}'s {cost.BaseMana} after the dance: the step ends now (M6 16 Q8: the skirmish's way out; {restedForMana.Why})"), "kill: no mana");
+                    if (ManaFor(cost) || KillsForTheStep(fight))
+                    {
+                        Require(Verify(ManaFor(cost), $"kill: mana {Mana()} is still below {cost.Name}'s {cost.BaseMana} after the dance: the step ends now (M6 16 Q8: the step's own creature; {restedForMana.Why})"), "kill: no mana");
+                    }
+                    else
+                    {
+                        Log(string.Create(CultureInfo.InvariantCulture, $"kill: mana {Mana()} is still below {cost.Name}'s {cost.BaseMana} after the dance ({restedForMana.Why}): '{NameOf(fight)}' 0x{fight:X8} is not the step's own creature, so the skirmish leaves it short of the bolt and she goes on (no fight path leaves on a mana line)"));
+                    }
                 }
 
                 if (inSight)
@@ -366,19 +395,23 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                     Log($"kill: target {aimName} (0x{fight:X8}, wcid {WcidOf(fight)}) at {Distance(fight):0.0} m, health {KnownHealthOf(fight)}: handed to the skirmish (M6 16 Q8)");
                 }
 
-                (_retreatWhy, _retreatDetail) = (null, string.Empty);
-                foreach (var h in Skirmish.Run(SkirmishLeg, retreating: false, reserve, reserveWhy)) { yield return h; }
+                (_retreatWhy, _retreatDetail, _short) = (null, string.Empty, null);
+                foreach (var h in Skirmish.Run(SkirmishLeg, retreating: false, TravelLeg.NoReserveWords)) { yield return h; }
 
                 (_armed, _armedSeen) = (0, false);
-                if (_retreatWhy == NoManaWhy && Skirmish.BoltFor(WcidOf(fight), out _, out _) is { } need)
+                if (_short is { } handedBack)
                 {
-                    // no drink was held (the skirmish drinks before its way out) and no dance pays: the one named recovery, then the fight goes on (QuestStepLeg.Lane.cs)
-                    foreach (var h in RestForMana(need, _retreatDetail, restedForMana)) { yield return h; }
+                    // handed back short of its cast's mana (WaitsForMana): a held drink or the fight's one rest, until that cast is paid, then the fight goes on. The step's own creature still short ends the step by name; any
+                    // other is left by the skirmish at its next shortfall, its rest taken
+                    _short = null;
+                    foreach (var h in RestForMana(handedBack.Spell, handedBack.Lacking, restedForMana)) { yield return h; }
 
-                    if (restedForMana.Recovered)
+                    if (!restedForMana.Recovered && KillsForTheStep(handedBack.Guid))
                     {
-                        continue;
+                        Require(Verify(false, $"kill: {handedBack.Lacking}: the step's own creature is still short after the kill's wait for the mana ({restedForMana.Why}): the step ends now"), "kill: no mana");
                     }
+
+                    continue;
                 }
 
                 if (_retreatWhy is { } why)
@@ -403,7 +436,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         }
         finally
         {
-            (_killWcid, _victim, _armed, _armedSeen) = (0, null, 0, false);
+            (_killWcid, _victim, _armed, _armedSeen, _fightRest, _short) = (0, null, 0, false, null, null);
         }
     }
 }

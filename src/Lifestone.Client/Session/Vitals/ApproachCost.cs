@@ -13,7 +13,7 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="Row">Its projectile row (<see cref="WarSpellData"/>).</param>
 /// <param name="Power">Its power.</param>
 /// <param name="BaseMana">Its base mana.</param>
-/// <param name="Seconds">Its cast's seconds (the ladder's measured table, <see cref="LadderVitalsPolicy.BoltSeconds"/>).</param>
+/// <param name="Seconds">Its cast's seconds (the cast cycle meter's, <see cref="Casting.CastCycleMeter.BoltSecondsAt"/>).</param>
 public sealed record CrossingBolt(string Name, string Element, WarSpellRow Row, uint Power, uint BaseMana, double Seconds);
 
 /// <summary>What the crossing's cost reads of her (<see cref="ApproachCost.Judge"/>): every number live from her character or the ladder's facts.</summary>

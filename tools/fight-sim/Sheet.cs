@@ -67,6 +67,7 @@ internal static class Sheet
                 set = options.Set,
                 bars = options.Bars,
                 wield = options.Wield,
+                wear = options.Wear,
                 with = options.With,
                 quests = options.Quests,
                 build = options.Build is null ? null : new { name = Lifestone.Client.Session.Mage.CharacterBuild.Parse(File.ReadAllText(options.Build)).Name, start = Lifestone.Client.Session.Mage.CharacterBuild.Parse(File.ReadAllText(options.Build)).StartLine, level = her.Level, buffs = options.BuildBaseBuffs ? "base" : "self" },

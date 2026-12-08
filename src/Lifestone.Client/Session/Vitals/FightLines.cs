@@ -208,8 +208,8 @@ public static class FightLines
     private static (double PerSecond, double Largest) Priced(in AttackerRead a, CreatureFact fact)
     {
         var timing = TimingOrFallback(fact.Hitter, a.Timing);
-        var table = (MeanHit(fact.Hitter) * a.Factor * timing.HitsPerSecond * Math.Clamp(a.StrikesLand, 0, 1)) + Math.Max(0, a.SpellPerSecond); // M6 14 the derived incoming: the strikes that land (ACE's evade roll)
-        var tableLargest = Math.Max(CriticalHit(fact.Hitter) * a.Factor, a.LargestSpellHit);
+        var table = a.Armed?.PerSecond ?? ((MeanHit(fact.Hitter) * a.Factor * timing.HitsPerSecond * Math.Clamp(a.StrikesLand, 0, 1)) + Math.Max(0, a.SpellPerSecond)); // M6 14 the derived incoming: the strikes that land (ACE's evade roll)
+        var tableLargest = a.Armed?.LargestHit ?? Math.Max(CriticalHit(fact.Hitter) * a.Factor, a.LargestSpellHit);
         if (a.Measure is not { } m)
         {
             return (table, tableLargest);
@@ -357,7 +357,7 @@ public static class FightLines
 /// <param name="Ground">The ground's key, for the words.</param>
 /// <param name="HealthMax">Her maximum health now (0: unread, the line is then the top).</param>
 /// <param name="Hitter">The place's hardest hitter (<see cref="HuntingGround.HardestHitter"/>), or null when the place names no creature's attack facts.</param>
-/// <param name="Pack">The attackers at once, a fact of the place (the ladder rung's surveyed <c>health.pack</c>, else 1: <c>TODO(m6-pack-past-the-cave)</c>); the measured damage a second covers a larger pack live.</param>
+/// <param name="Pack">The attackers at once, a fact of the place (the ladder rung's surveyed <c>health.pack</c>, else 1: <c>TODO(m6-pack-past-the-cave)</c>), not a count of the attackers on her: the line from the attackers present counts those, and the caller takes the larger (<see cref="PlaceAndAttackersLine"/>).</param>
 /// <param name="ArmourFactor">What her armour leaves of an unarmoured hit, before any resistance (<see cref="Mage.ArmorReport.ArmourFactor"/>); NaN when not read (the unarmoured hit, the safe side).</param>
 /// <param name="Resistance">Her live resistance multiplier against the hitter's damage (<see cref="FightLines.ResistanceMod"/>): the protections under 1, a vulnerability such as Tusker's Gift over 1.</param>
 /// <param name="IncomingPerSecond">The damage a second the fight measures (<see cref="RecentHits"/>), 0 when nothing is measured.</param>
@@ -421,7 +421,38 @@ public readonly record struct DerivedLine(int Percent, bool Derived, double Loss
         var ignored = i.ProfilePercent is { } p ? string.Create(CultureInfo.InvariantCulture, $"; the profile's fight.retreat_health_percent {p} is ignored") : string.Empty;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"retreat {Percent}% derived on {i.Ground}: {Math.Max(1, i.Pack)} x {hitter.Name}'s hit {hitter.Hit} x factor {Factor:0.####} (armour {armour} on {i.ArmourPieces} piece(s), {i.ArmourUnread} unread, body armour {i.BodyArmour:0}, Impenetrability {i.Impenetrability:0}, bane {i.Bane:0.###}{(i.ArmourNote is null ? string.Empty : "; " + i.ArmourNote)}; resistance {i.Resistance:0.###}) at {FightLines.TimingOrFallback(hitter, i.Timing).Short()}{(i.SpellPerSecond > 0 ? string.Create(CultureInfo.InvariantCulture, $" and its spells' {i.SpellPerSecond:0.##}/s") : string.Empty)} is {ModelPerSecond:0.##}/s, measured {MeasuredPerSecond:0.##}/s; the larger for {FightLines.LeaveSeconds:0.##} s and a critical of {Critical:0.#}: {Loss:0.#} of {i.HealthMax} health ({share}){ignored}");
+            $"retreat {Percent}% derived on {i.Ground}: the place's pack of {Math.Max(1, i.Pack)} x {hitter.Name}'s hit {hitter.Hit} x factor {Factor:0.####} (armour {armour} on {i.ArmourPieces} piece(s), {i.ArmourUnread} unread, body armour {i.BodyArmour:0}, Impenetrability {i.Impenetrability:0}, bane {i.Bane:0.###}{(i.ArmourNote is null ? string.Empty : "; " + i.ArmourNote)}; resistance {i.Resistance:0.###}) at {FightLines.TimingOrFallback(hitter, i.Timing).Short()}{(i.SpellPerSecond > 0 ? string.Create(CultureInfo.InvariantCulture, $" and its spells' {i.SpellPerSecond:0.##}/s") : string.Empty)} is {ModelPerSecond:0.##}/s, measured {MeasuredPerSecond:0.##}/s; the larger for {FightLines.LeaveSeconds:0.##} s and a critical of {Critical:0.#}: {Loss:0.#} of {i.HealthMax} health ({share}){ignored}");
+    }
+}
+
+/// <summary>
+/// The retreat line on a derived place: the larger of the place's line (<see cref="FightLines.Derive"/>, its pack a fact
+/// of the place) and the line from the attackers on her (<see cref="FightLines.DeriveAttackers"/>, each counted by its own
+/// facts). The words name both, so a line the place's pack sets still says how many were on her.
+/// </summary>
+/// <param name="Place">The place's line.</param>
+/// <param name="Present">The line from the attackers on her, or null when none was read.</param>
+public readonly record struct PlaceAndAttackersLine(DerivedLine Place, AttackersLine? Present)
+{
+    /// <summary>The line in percent of her maximum health: the larger of the two.</summary>
+    public int Percent => Present is { } p && p.Percent > Place.Percent ? p.Percent : Place.Percent;
+
+    /// <summary>The line in words: the one that sets it with every number, then what the other read.</summary>
+    public string Why()
+    {
+        var c = CultureInfo.InvariantCulture;
+        if (Present is not { } p)
+        {
+            return Place.Why() + "; no attacker on her read";
+        }
+
+        if (p.Percent > Place.Percent)
+        {
+            return p.Why() + string.Create(c, $"; over the place's {Place.Percent}%");
+        }
+
+        var kinds = p.Attackers.GroupBy(a => a.Name, StringComparer.Ordinal).Select(g => string.Create(c, $"{g.Count()} {g.Key}"));
+        return Place.Why() + string.Create(c, $"; the {p.Attackers.Count} attacker(s) on her ({string.Join(", ", kinds)}) read {p.Percent}% at {p.ModelPerSecond:0.##}/s, not over it");
     }
 }
 
@@ -467,6 +498,9 @@ public readonly record struct AttackerRead(uint Guid, uint Wcid, string Name, Cr
 
     /// <summary>The ones of its kind present (its kind's measured hits are split among them); at least 1.</summary>
     public int KindPresent { get; init; } = 1;
+
+    /// <summary>Its damage on her over the outcomes of its arms (<see cref="LiveFightLine.ArmedOn"/>), or null for a kind that never holds anything: its table rate and largest hit are this read's.</summary>
+    public ArmedOnHer? Armed { get; init; }
 }
 
 /// <summary>
@@ -506,7 +540,9 @@ public readonly record struct AttackersLine(int Percent, int LossPercent, double
         var parts = new List<string>(Attackers.Count);
         foreach (var a in Attackers)
         {
-            parts.Add(a.Fact is { } f
+            parts.Add(a.Fact is not null && a.Armed is { } armed
+                ? string.Create(c, $"'{a.Name}' 0x{a.Guid:X8} ({armed.Words()}{MeasureWords(a)})")
+                : a.Fact is { } f
                 ? string.Create(c, $"'{a.Name}' 0x{a.Guid:X8} ({f.Where}: hit {f.Hitter.Hit}{CriticalWords(f.Hitter)}, damage 0x{a.DamageType:X} x armour {a.Armour:0.###} x resistance {a.Resistance:0.###} = {a.Factor:0.####}; {FightLines.TimingOrFallback(f.Hitter, a.Timing).Short()}{(a.SpellPerSecond > 0 ? string.Create(c, $", its spells {a.SpellPerSecond:0.##}/s") : string.Empty)}{MeasureWords(a)})")
                 : string.Create(c, $"'{a.Name}' 0x{a.Guid:X8} (weenie {a.Wcid}: in no ground profile and not in the world database's creature table, {FightLines.UnknownTodo}: the general fallback {FightLines.GeneralFallbackPercent}%)"));
         }

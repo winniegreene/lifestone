@@ -57,4 +57,36 @@
     <PackageReference Include="DotNet.Standard.Common" Version="2.0.1" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="ZLibDotNet" Version="0.1.1" ExcludeAssets="all" PrivateAssets="all" />
   </ItemGroup>
+
+  <!--
+    The source stamp of an assembly the game or the headless host runs (docs/development.md, "The build stamp"): a project
+    that sets LifestoneSourceStamp embeds Lifestone.SourceStamp.txt, one "path=SHA-256" line for each file the build read
+    into it (its Compile, EmbeddedResource and LifestoneWalkProofSource items, its project file and this file), the path
+    relative to the project's folder. Files the build derives under obj are left out. tools\lib\BuildStamp.psm1 reads the
+    lines back and checks them against the working tree before a launch with -NoBuild.
+  -->
+  <PropertyGroup>
+    <_LifestoneBuildProps>$(MSBuildThisFileFullPath)</_LifestoneBuildProps>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(LifestoneSourceStamp)' == 'true'">
+    <EmbeddedResource Include="$(IntermediateOutputPath)lifestone-source-stamp.txt" LogicalName="Lifestone.SourceStamp.txt" />
+  </ItemGroup>
+  <Target Name="LifestoneSourceStamp" BeforeTargets="BeforeBuild" Condition="'$(LifestoneSourceStamp)' == 'true'">
+    <PropertyGroup>
+      <_LifestoneStampObj>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)'))</_LifestoneStampObj>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LifestoneStampAll Include="@(Compile);@(EmbeddedResource);@(LifestoneWalkProofSource);$(MSBuildProjectFullPath);$(_LifestoneBuildProps)" />
+      <_LifestoneStampInput Include="@(_LifestoneStampAll)" Condition="!$([System.String]::Copy('%(_LifestoneStampAll.FullPath)').StartsWith('$(_LifestoneStampObj)'))" />
+    </ItemGroup>
+    <GetFileHash Files="@(_LifestoneStampInput)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_LifestoneStampHashed" />
+    </GetFileHash>
+    <ItemGroup>
+      <_LifestoneStampHashed>
+        <StampPath>$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)/', '%(FullPath)'))</StampPath>
+      </_LifestoneStampHashed>
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)lifestone-source-stamp.txt" Lines="@(_LifestoneStampHashed->'%(StampPath)=%(FileHash)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
 </Project>

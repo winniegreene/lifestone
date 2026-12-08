@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Tests;
 using Xunit;
@@ -171,7 +172,7 @@ public sealed class HerSheetTests(DatSetFixture fixture) : IClassFixture<DatSetF
         Assert.Equal(3.3174, tables.CastSeconds!(2073)!.Value, 4);
     }
 
-    /// <summary>Her book's war spells of one projectile are all read, by shape and level; a blast is not one. Her vulnerabilities are every level she can cast that another does not outdo, and her rest's casts are her book's.</summary>
+    /// <summary>Her book's war spells of one projectile are all read, by shape and level; a blast is not one. Her vulnerability is the level her fight opens with, and her rest's casts are her book's.</summary>
     [RequiresDatsFact]
     public void Her_whole_book_is_read()
     {
@@ -186,16 +187,61 @@ public sealed class HerSheetTests(DatSetFixture fixture) : IClassFixture<DatSetF
         Assert.Equal((her.Bolts[0].MinDamage, her.Bolts[0].MaxDamage), (her.Bolts[1].MinDamage, her.Bolts[1].MaxDamage));
         Assert.True(her.Bolts[2].CastSeconds < her.Bolts[0].CastSeconds); // a streak has no windup (FastCast)
 
-        // level VII is over her skill by more than 50, where ACE gives no cast chance (Player_Magic.cs GetCastingPreCheckStatus); V is weaker than VI but more likely to be cast, so both stand
+        // level VII is over her skill by more than 50, where ACE gives no cast chance (Player_Magic.cs GetCastingPreCheckStatus); VI is under the fight's bar, so the fight opens with V
         Assert.True(seven.Power > read.LifeMagic + 50);
-        Assert.Equal([five.Name, six.Name], her.Vulnerabilities.Select(v => v.Name));
-        Assert.True(her.Vulnerabilities[0].CastChance > her.Vulnerabilities[1].CastChance && her.Vulnerabilities[0].Magnitude < her.Vulnerabilities[1].Magnitude);
+        Assert.True(GearCasts.Chance(read.LifeMagic, six.Power) < tables.FightCastChance);
+        Assert.Equal([five.Name], her.Vulnerabilities.Select(v => v.Name));
 
         // her rest's casts are the levels she casts at the fight's bar: level VI, a point over her skill, is not offered to the fight's dance or its refill
         Assert.Equal((1, 1, 5, 5), (her.Presses.Length, her.Revitalizes.Length, her.Presses[0].Level, her.Revitalizes[0].Level));
         Assert.True(her.Rest.PressesPerSecond > 0 && her.Rest.Revitalizes > 0);
         Assert.DoesNotContain(HerSheet.ManaDrinksTodo, her.Todos);
         Assert.Contains(HerSheet.ManaDrinksTodo, HerSheet.Build(read with { Knows = id => id != 1680 && book.Contains(id) }, tables).Todos);
+    }
+
+    /// <summary>
+    /// Her vulnerability on an element is the one her fight opens with (<c>FightScenario.ChooseOpenerLevel</c>): the highest level under the fight's cap, the highest war level she casts at the fight's chance
+    /// (<c>FightScenario.PlanCap</c>'s live cap, <see cref="SpellPlan.LevelAt(uint, double)"/>), whose own chance reaches that chance. A level she casts less often opens no kill, however strong.
+    /// </summary>
+    /// <param name="lifeOverSeven">Her Life Magic less level VII's power: 32 is a chance of 0.904, Qwinnie's at level 60 (Life Magic 357, <c>fight-sim matchup 11540</c>), 43 one of 0.953.</param>
+    /// <param name="warMagic">Her War Magic: 371 casts war level VII at 0.95, 330 level VI, 280 level V.</param>
+    /// <param name="fightChance">The fight's chance: the level up job's 0.95, or a command line's <c>--buff-cast-chance</c>.</param>
+    /// <param name="level">The level the fight opens with.</param>
+    [RequiresDatsTheory]
+    [InlineData(43, 371u, 0.95, 7)]
+    [InlineData(32, 371u, 0.95, 6)] // Qwinnie at 60: Inferno's Gift at 90 %, so her fight casts Fire Vulnerability Other VI (live run m6r5, 2026-12-07 04:46:44.817 UTC: the opener's try names VI)
+    [InlineData(32, 371u, 0.90, 7)]
+    [InlineData(43, 330u, 0.95, 6)]
+    [InlineData(43, 280u, 0.95, 5)]
+    [InlineData(-20, 371u, 0.95, 5)] // VI under the bar too (its power is 25 under VII's)
+    public void Her_vulnerability_is_the_level_her_fight_opens_with(int lifeOverSeven, uint warMagic, double fightChance, int level)
+    {
+        var tables = HerTables.FromDats(fixture.Dats, string.Empty) with { FightCastChance = fightChance };
+        var levels = Enumerable.Range(5, 3).Select(l => tables.Debuffs.Find(DebuffKind.FireVulnerability, l)!.Value).ToArray();
+        HashSet<uint> book = [85, .. levels.Select(v => v.Id)];
+        var read = new HerRead("opener", 60) { WarMagic = warMagic, LifeMagic = (uint)(levels[2].Power + lifeOverSeven), ManaMax = 300, Knows = book.Contains };
+        var her = HerSheet.Build(read, tables);
+        var fire = Assert.Single(her.Vulnerabilities);
+        Assert.Equal((RatingElements.IndexOf("fire"), level), (fire.Element, fire.Level));
+        Assert.True(fire.CastChance >= fightChance);
+    }
+
+    /// <summary>Her heal, her dance's presses and her refill are the levels her fight casts at its chance (<c>FightDrain.Fill</c>'s <c>VitalsMeans.Pick</c>, <c>FightScenario.FillDanceLevels</c>, <c>FightRefill.Fill</c>).</summary>
+    /// <param name="lifeOverSeven">Her Life Magic less Heal Self VII's power: 35 is a chance of 0.92.</param>
+    /// <param name="fightChance">The fight's chance.</param>
+    /// <param name="level">The Heal Self level of her sheet.</param>
+    [RequiresDatsTheory]
+    [InlineData(35, 0.95, 6)]
+    [InlineData(35, 0.90, 7)]
+    [InlineData(45, 0.95, 7)]
+    public void Her_heal_is_the_level_her_fight_casts(int lifeOverSeven, double fightChance, int level)
+    {
+        var tables = HerTables.FromDats(fixture.Dats, string.Empty) with { FightCastChance = fightChance };
+        var seven = tables.Spell(VitalsMeans.HealSelf[6])!;
+        HashSet<uint> book = [85, VitalsMeans.HealSelf[5], VitalsMeans.HealSelf[6]];
+        var her = HerSheet.Build(new HerRead("heal", 60) { WarMagic = 371, LifeMagic = (uint)(seven.Power + lifeOverSeven), ManaMax = 300, Knows = book.Contains }, tables);
+        Assert.Equal(level, her.Heal.Level);
+        Assert.True(her.Heal.CastChance >= fightChance);
     }
 
     /// <summary>The world database's rows agree with the client's older table wherever both hold a spell of one projectile, and the table's count is the bound <see cref="KindRating.MostLines"/> is made of.</summary>

@@ -5,7 +5,7 @@ using Lifestone.Client.Session.Travel;
 namespace Lifestone.Client.Tests.Session.Grounds;
 
 /// <summary>
-/// M6 item 4 T1 (D28): every number of the travel routes against the pinned world SQL v0.9.296 (a read-only parse of the zip): each edge's wcid, guid, cell, origin, destination and gates (PropertyInt 86, 87 and 111; an absent row is no limit), the start lifestone's
+/// M6 item 4 T1 (D28): every number of the travel routes against the pinned world SQL v0.9.296 (a read-only parse of the zip): each edge's wcid, guid, cell, origin, destination and gates (PropertyInt 86, 87 and 111; an absent row is no limit; PropertyString 37, the quest restriction), the start lifestone's
 /// row, each run's entry portal row and every walk and run hint (the straight line on global x/y) recomputed from the rows; and that the Facility Hub holds no portal into the Town Network (the reason its way home goes by Eastham). Exhaustive tier, as
 /// <c>SupplyWeenieSqlTests</c>: it reads about 100 MB of text; skipped without the zip.
 /// </summary>
@@ -14,7 +14,7 @@ public sealed class TravelRoutesSqlTests
 {
     private const long DestinationPosition = 2;
     private const long MinLevel = 86, MaxLevel = 87, PortalBitmask = 111;
-    private const long SpellDid = 28, NameString = 1;
+    private const long SpellDid = 28, NameString = 1, QuestRestrictionString = 37;
 
     /// <summary>
     /// M6 4 t4b: the nine island dungeons' "Surface" exit portals (type 7, named Surface, placed in the dungeon's own landblock: Burrow 0x5748 22664, Lodge 0x5749 22689, Cave 0x5B46 22666, Cavern 0x5C43 22668, Abode 0x5C45 22655, Habitat 0x5B47 22679,
@@ -171,13 +171,14 @@ public sealed class TravelRoutesSqlTests
             ["weenie_properties_position"] = r => r.L("position_Type") == DestinationPosition && (wcids.Contains((uint)r.L("object_Id")) || (r.L("obj_Cell_Id") >> 16) == 0x0007),
             ["weenie_properties_int"] = r => r.L("type") is MinLevel or MaxLevel or PortalBitmask && wcids.Contains((uint)r.L("object_Id")),
             ["weenie_properties_d_i_d"] = r => r.L("type") == SpellDid && gemWcids.Contains((uint)r.L("object_Id")),
-            ["weenie_properties_string"] = r => r.L("type") == NameString && gemWcids.Contains((uint)r.L("object_Id")),
+            ["weenie_properties_string"] = r => (r.L("type") == NameString && gemWcids.Contains((uint)r.L("object_Id"))) || (r.L("type") == QuestRestrictionString && wcids.Contains((uint)r.L("object_Id"))),
             ["spell"] = r => gemSpells.Contains((uint)r.L("id")),
         });
 
         var instances = tables["landblock_instance"].View().ToLookup(r => (uint)r.L("guid"));
         var destinations = tables["weenie_properties_position"].View().ToLookup(r => (uint)r.L("object_Id"));
         var ints = tables["weenie_properties_int"].View().ToLookup(r => (uint)r.L("object_Id"));
+        var quests = tables["weenie_properties_string"].View().Where(r => r.L("type") == QuestRestrictionString).ToLookup(r => (uint)r.L("object_Id"));
 
         (uint Wcid, uint Cell, System.Numerics.Vector3 Origin) Row(uint guid)
         {
@@ -211,6 +212,8 @@ public sealed class TravelRoutesSqlTests
             Assert.True(Int(MinLevel) == e.MinLevel, $"{e.Key}: MinLevel {e.MinLevel} vs the SQL's {Int(MinLevel)}");
             Assert.True(Int(MaxLevel) == e.MaxLevel, $"{e.Key}: MaxLevel {e.MaxLevel} vs the SQL's {Int(MaxLevel)}");
             Assert.True(Int(PortalBitmask) == e.Bitmask, $"{e.Key}: PortalBitmask {e.Bitmask} vs the SQL's {Int(PortalBitmask)}");
+            var quest = quests[e.Wcid].Select(r => r.S("value")).SingleOrDefault();
+            Assert.True(quest == e.QuestRestriction, $"{e.Key}: QuestRestriction {e.QuestRestriction ?? "none"} vs the SQL's {quest ?? "none"}");
         }
 
         var stone = Row(routes.StartLifestone.Guid);
@@ -271,7 +274,7 @@ public sealed class TravelRoutesSqlTests
         var gemSpellRows = tables["spell"].View().ToLookup(r => (uint)r.L("id"));
         foreach (var gem in routes.Gems)
         {
-            Assert.Equal(gem.Name, Assert.Single(tables["weenie_properties_string"].View(), r => (uint)r.L("object_Id") == gem.Wcid).S("value"));
+            Assert.Equal(gem.Name, Assert.Single(tables["weenie_properties_string"].View(), r => (uint)r.L("object_Id") == gem.Wcid && r.L("type") == NameString).S("value"));
             Assert.Equal(gem.Spell, (uint)Assert.Single(tables["weenie_properties_d_i_d"].View(), r => (uint)r.L("object_Id") == gem.Wcid).L("value"));
             var spell = Assert.Single(gemSpellRows[gem.Spell]);
             Assert.Equal(gem.SpellName, spell.S("name"));

@@ -991,7 +991,7 @@ public static partial class SpotRanking
             var kinds = string.Join(", ", used.GroupBy(h => h.Slot.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
             var reason = string.Create(CultureInfo.InvariantCulture,
                 $"hits {used.Count} slots ({kinds}){(dropped > 0 ? $"; {dropped} more in line pay too little a second" : string.Empty)}; {c.Wakes.Count} notice her here; the largest pack she meets is {stand.Worst}, which she survives; {xpPerHour:N0} XP an hour, her time {100 * (Hour - left) / Hour:0}% busy{(stand.IdleSeconds > 0 ? $", her shots' packs judged after {stand.IdleSeconds:0} s idle a kill" : string.Empty)}; {walked:0} m from the arrival{(c.FromArrival >= 0 && walked > c.FromArrival + 1f ? $" ({walked - c.FromArrival:0} m more than the shortest, round packs she does not survive)" : string.Empty)}");
-            return new MapSpot(0, c.Id, c.Cell, c.Point, [.. used.Select(h => h.Slot.Id)], c.Wakes, Survives: true, Math.Round(xpPerHour), reason, RouteTo(c.Cell), walked);
+            return new MapSpot(0, c.Id, c.Cell, c.Point, [.. used.Select(h => h.Slot.Id)], c.Wakes, Survives: true, Math.Round(xpPerHour), reason, RouteTo(c.Cell), walked) { IdleSeconds = stand.IdleSeconds };
         }
 
         /// <summary>

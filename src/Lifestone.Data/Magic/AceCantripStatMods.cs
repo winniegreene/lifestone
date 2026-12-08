@@ -4,14 +4,15 @@ using System.Text.Json.Serialization;
 namespace Lifestone.Data.Magic;
 
 /// <summary>
-/// One cantrip's row of ACE's spell table: what the spell raises (<c>stat_Mod_Type</c>, ACE's <c>EnchantmentTypeFlags</c>; <c>stat_Mod_Key</c>, the attribute, skill or property id). The client dats' spell table holds no stat mod
+/// One cantrip's row of ACE's spell table: what the spell raises (<c>stat_Mod_Type</c>, ACE's <c>EnchantmentTypeFlags</c>; <c>stat_Mod_Key</c>, the attribute, skill or property id) and by how much (<c>stat_Mod_Val</c>). The client dats' spell table holds no stat mod
 /// (<see cref="SpellInfo"/>), so the server's table is the source.
 /// </summary>
 /// <param name="Id">The spell id.</param>
 /// <param name="Name">The spell's name in the world table (for the log; never read for the target).</param>
 /// <param name="Type">ACE's <c>stat_Mod_Type</c> (<c>EnchantmentTypeFlags</c>).</param>
 /// <param name="Key">ACE's <c>stat_Mod_Key</c>.</param>
-public readonly record struct CantripStatMod(uint Id, string Name, uint Type, uint Key)
+/// <param name="Value">ACE's <c>stat_Mod_Val</c>: the amount an additive row adds (Major War Magic Aptitude 15), or the factor a multiplicative row multiplies by (Major Frost Ward 0.85).</param>
+public readonly record struct CantripStatMod(uint Id, string Name, uint Type, uint Key, double Value)
 {
     /// <summary>ACE <c>EnchantmentTypeFlags.Attribute</c> (ACE.Entity/Enum/EnchantmentTypeFlags.cs @95ef426d).</summary>
     public const uint AttributeFlag = 0x1;
@@ -45,8 +46,8 @@ public readonly record struct CantripStatMod(uint Id, string Name, uint Type, ui
 }
 
 /// <summary>
-/// M6 14 (the owner, 2026-11-16: keep only the useful cantrips): the loader of <c>Magic/Data/ace-world-cantrip-stat-mods.json</c>, a small AGPL-3.0 extract of ACE's world database (ACE-World-Database v0.9.296, table <c>spell</c>): every
-/// Minor, Major, Epic and Legendary spell's <c>stat_Mod_Type</c> and <c>stat_Mod_Key</c>, by spell id. The file names the SELECT that made it. Embedded in this assembly (Lifestone.Data.csproj embeds <c>Magic/Data/*.json</c>).
+/// The loader of <c>Magic/Data/ace-world-cantrip-stat-mods.json</c>, a small AGPL-3.0 extract of ACE's world database (ACE-World-Database v0.9.296, table <c>spell</c>): every
+/// Minor, Major, Epic and Legendary spell's <c>stat_Mod_Type</c>, <c>stat_Mod_Key</c> and <c>stat_Mod_Val</c>, by spell id. The file names the SELECT that made it. Embedded in this assembly (Lifestone.Data.csproj embeds <c>Magic/Data/*.json</c>).
 /// </summary>
 public static class AceCantripStatMods
 {
@@ -73,7 +74,7 @@ public static class AceCantripStatMods
         var rows = new Dictionary<uint, CantripStatMod>();
         foreach (var s in doc.Spells ?? [])
         {
-            rows[s.Id] = new CantripStatMod(s.Id, s.Name ?? throw new InvalidDataException($"{FileName}: spell {s.Id} has no name."), s.Type, s.Key);
+            rows[s.Id] = new CantripStatMod(s.Id, s.Name ?? throw new InvalidDataException($"{FileName}: spell {s.Id} has no name."), s.Type, s.Key, s.Value ?? throw new InvalidDataException($"{FileName}: spell {s.Id} has no value."));
         }
 
         return rows;
@@ -113,5 +114,8 @@ public static class AceCantripStatMods
 
         [JsonPropertyName("key")]
         public uint Key { get; set; }
+
+        [JsonPropertyName("value")]
+        public double? Value { get; set; }
     }
 }

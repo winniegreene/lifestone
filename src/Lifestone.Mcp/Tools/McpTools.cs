@@ -16,7 +16,11 @@ namespace Lifestone.Mcp.Tools;
 /// <param name="InputSchema">Its arguments as a JSON Schema object.</param>
 /// <param name="ReadOnly">True when it changes nothing the character does.</param>
 /// <param name="Run">The handler: arguments in, JSON answer or refusal out.</param>
-public sealed record ToolSpec(string Name, string Description, JsonObject InputSchema, bool ReadOnly, Func<JsonObject, CancellationToken, Task<ToolAnswer>> Run);
+public sealed record ToolSpec(string Name, string Description, JsonObject InputSchema, bool ReadOnly, Func<JsonObject, CancellationToken, Task<ToolAnswer>> Run)
+{
+    /// <summary>The same call with its answer never cut into pages, for a caller in this process (the gear page); null: the tool does not page. The protocol calls <see cref="Run"/> only.</summary>
+    public Func<JsonObject, CancellationToken, Task<ToolAnswer>>? Whole { get; init; }
+}
 
 /// <summary>A tool's answer: a JSON body, or a refusal token with its reason (an <c>isError</c> result).</summary>
 /// <param name="Body">The answer.</param>
@@ -142,7 +146,7 @@ public sealed partial class McpTools
         [
             new("digest", string.Create(CultureInfo.InvariantCulture, $"Her state in key=value lines: who, her goals (target level, finish goals, the villa and the Atlan wand), where, what she is doing and why, the queue, vitals, coin and pack, low stock, buffs, the desk, threat, the last events, the cursors, since_last and the audit. Each free-text value is cut at {DigestValueChars} characters and each event's text at {DigestEventChars}; past {DigestMaxChars} characters the oldest events go first, and the fixed lines alone may pass that. since_last: changed and boot_changed against this server's previous digest (null when there is nothing to compare; this server's own sheet probes are no change), and truncated=true whenever a value or an event was cut or dropped or the text is still over {DigestMaxChars}. Start here."), Schema(), true, (_, _) => Task.FromResult(Digest())),
             new("status", "The desk's whole live picture (status.json), written every 2 s and when anything changes. Its goals block names the run's target level, its finish goals, and where the villa (owned, not-owned, unknown) and the Atlan wand (done, running at a step, resumable at a step, not-started) stand, read live.", Schema(), true, (_, _) => Task.FromResult(Status())),
-            new("sheet", "One section of her character sheet, read fresh from the game: " + string.Join(", ", SheetSections) + ". quests gives each quest's timer, whether this run's quest selection runs it, its ladder band and whether her level is in it, whether it is the errand running now, its progress (the step running, or the step a run would resume at from what she holds; a hunt-until step adds the held count and the target, the fight's own count) and the materials of it she holds. house adds the villa's chests as last seen open: each item by name, weenie class and count, the quest that uses it, and a note on a chest not seen this session; a chest seen only in an earlier session keeps its items from then, with from_earlier_session true and when it was last seen. armour gives each part of her body against each damage type: her armour now with her spells, bare, and the damage factor; each worn piece with its armour level, protections, spells, share of each part and the stat changes its own spells make; and each carried armour, clothing or jewellery piece with whether she can wear it, what it would take off and what wearing it would change (examined false: no numbers until she examines it). " + SheetDollWords + " Large sections come in pages. since and limit are optional whole numbers the desk reads: chat and actions answer the entries from since (pass the next value of the last answer) and at most limit of them.", Schema(("section", Enum(SheetSections), true), ("since", Integer("Where to start, from 0: the next value of the last answer (chat, actions)."), false), ("limit", Integer("At most this many entries, from 1."), false), ("page", Integer("Page, from 1."), false), ("guid", Text("For examine only: the piece's guid (0x and eight hex digits)."), false), ("appraise", Boolean("For examine only: ask the server to appraise the piece first (default false)."), false)), true, Sheet),
+            new("sheet", "One section of her character sheet, read fresh from the game: " + string.Join(", ", SheetSections) + ". quests gives each quest's timer, whether this run's quest selection runs it, its ladder band and whether her level is in it, whether it is the errand running now, its progress (the step running, or the step a run would resume at from what she holds; a hunt-until step adds the held count and the target, the fight's own count) and the materials of it she holds. house adds the villa's chests as last seen open: each item by name, weenie class and count, the quest that uses it, and a note on a chest not seen this session; a chest seen only in an earlier session keeps its items from then, with from_earlier_session true and when it was last seen. armour gives each part of her body against each damage type: her armour now with her spells, bare, and the damage factor; each worn piece with its armour level, protections, spells, share of each part and the stat changes its own spells make; and each carried armour, clothing or jewellery piece with whether she can wear it, what it would take off and what wearing it would change (examined false: no numbers until she examines it). " + SheetDollWords + " Large sections come in pages. since and limit are optional whole numbers the desk reads: chat and actions answer the entries from since (pass the next value of the last answer) and at most limit of them.", Schema(("section", Enum(SheetSections), true), ("since", Integer("Where to start, from 0: the next value of the last answer (chat, actions)."), false), ("limit", Integer("At most this many entries, from 1."), false), ("page", Integer("Page, from 1."), false), ("guid", Text("For examine only: the piece's guid (0x and eight hex digits)."), false), ("appraise", Boolean("For examine only: ask the server to appraise the piece first (default false)."), false)), true, Sheet) { Whole = (a, c) => ReadSheet(a, true, c) },
             new("events", "The desk's event stream (state changes, levels, deaths, retreats, trips, spends, orders, notices) after a cursor. Pass the cursor you got back to read only what is new.", Schema(("cursor", Text("From an earlier answer; omit for the newest events."), false), ("kinds", Array("Only these event kinds."), false), ("limit", Integer("At most 200; default 50."), false)), true, (a, _) => Task.FromResult(Events(a))),
             new("log", "The game's own log. mode=read: lines from a line or a time. mode=search: lines matching text, category or level. mode=digest: counts by level and category and the last warnings. Times are UTC ISO-8601.", Schema(("mode", Enum(["read", "search", "digest"]), true), ("from_line", Integer("First line (0-based)."), false), ("from_utc", Text("First time."), false), ("to_utc", Text("Last time (search)."), false), ("count", Integer("Lines to read, at most 200."), false), ("text", Text("Text to find, case-blind (search)."), false), ("category", Text("A log category such as autopilot, fight, journey (search)."), false), ("level", Enum(["INFO", "WARN", "ERROR"]), false), ("limit", Integer("Matches, at most 50."), false)), true, (a, _) => Task.FromResult(Log(a))),
             new("catalog", "The game's own lists, to name things exactly: " + string.Join(", ", Catalog.Kinds) + ". With key: one card. With query: a filtered list.", Schema(("kind", Enum(Catalog.Kinds), true), ("key", Text("One entry's key."), false), ("query", Text("Filter on key and name."), false), ("page", Integer("Page, from 1."), false)), true, (a, _) => Task.FromResult(CatalogAnswer(a))),
@@ -300,8 +304,9 @@ public sealed partial class McpTools
         above.Add(d.Line("buffs", ("up", S(F(s, "buffs", "up"))), ("due", S(F(s, "buffs", "due")))));
         if (F(s, "stock") is JsonArray stock)
         {
-            // Each name is cut on its own, so the line keeps every low entry and its counts; the joined line is not cut again.
-            var low = stock.OfType<JsonObject>().Where(x => Num(x["held"]) is { } h && Num(x["trip_under"]) is { } t && h <= t).Take(DigestStock).ToList();
+            // Each name is cut on its own, so the line keeps every low entry and its counts; the joined line is not cut again. Low is the trip trigger's own call (due, or held back for the purse); an older status file with
+            // no call is read by its counts against the line the trigger judged.
+            var low = stock.OfType<JsonObject>().Where(LowStock).Take(DigestStock).ToList();
             above.Add(LineText("low_stock", ("n", low.Count.ToString(CultureInfo.InvariantCulture)), ("lines", string.Join("; ", low.Select(x => $"{d.Value(S(x["name"]))} {d.Value(S(x["held"]))}/{d.Value(S(x["trip_under"]))}")))));
         }
 
@@ -454,7 +459,9 @@ public sealed partial class McpTools
 
     private static string NextKinds(JsonObject? queue) => queue?["next"] is JsonArray next ? next.Count == 0 ? "none" : string.Join(',', next.Select(x => S(F(x, "kind")))) : "null";
 
-    private async Task<ToolAnswer> Sheet(JsonObject args, CancellationToken cancel)
+    private Task<ToolAnswer> Sheet(JsonObject args, CancellationToken cancel) => ReadSheet(args, false, cancel);
+
+    private async Task<ToolAnswer> ReadSheet(JsonObject args, bool whole, CancellationToken cancel)
     {
         var section = Arg(args, "section");
         if (section is null || !SheetSections.Contains(section))
@@ -517,7 +524,7 @@ public sealed partial class McpTools
             var written = _run.SheetWrittenUtc(section);
             offline["copy_utc"] = written?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
             offline["copy_age_s"] = written is { } w ? Math.Round(Math.Max(0, (_clock.GetUtcNow() - w).TotalSeconds)) : null;
-            return SheetAnswer(section, saved, args, null, offline);
+            return SheetAnswer(section, saved, args, null, offline, whole);
         }
 
         // One call per section at a time, from the probe to the read: the desk writes sheets/<section>.json for every order, so two
@@ -553,25 +560,27 @@ public sealed partial class McpTools
             return ToolAnswer.Refused((refusal ?? "no-sheet: the desk wrote no examination") + $"; the examine sheet on file is of another piece, not {askedGuid}");
         }
 
-        return SheetAnswer(section, text, args, refusal, null);
+        return SheetAnswer(section, text, args, refusal, null, whole);
     }
 
     // A sheet's text as the answer: whole when it fits a page and is JSON, else the page asked for. offline, when given, rides along.
-    private ToolAnswer SheetAnswer(string section, string text, JsonObject args, string? refusal, JsonObject? offline)
+    // uncut makes the page as long as the sheet.
+    private ToolAnswer SheetAnswer(string section, string text, JsonObject args, string? refusal, JsonObject? offline, bool uncut)
     {
         // Redacted first, on the decoded strings of a JSON sheet; the pages are counted and cut on that cleaned text, never on the
         // file's, whose length differs once a rule has replaced something.
         var (node, clean) = CleanSheet(text);
-        var pages = Math.Max(1, (clean.Length + SheetPageChars - 1) / SheetPageChars);
+        var size = uncut ? Math.Max(1, clean.Length) : SheetPageChars;
+        var pages = Math.Max(1, (clean.Length + size - 1) / size);
         var page = Math.Clamp(IntArg(args, "page") ?? 1, 1, pages);
-        if (pages == 1 && refusal is null && node is JsonObject whole)
+        if (pages == 1 && refusal is null && node is JsonObject sheet)
         {
             if (offline is not null)
             {
-                whole["offline"] = offline;
+                sheet["offline"] = offline;
             }
 
-            return new ToolAnswer(whole);
+            return new ToolAnswer(sheet);
         }
 
         if (pages == 1 && refusal is null && offline is null && node is not null)
@@ -579,8 +588,8 @@ public sealed partial class McpTools
             return new ToolAnswer(node);
         }
 
-        var from = Math.Min((page - 1) * SheetPageChars, clean.Length);
-        var slice = clean.Substring(from, Math.Min(SheetPageChars, clean.Length - from));
+        var from = Math.Min((page - 1) * size, clean.Length);
+        var slice = clean.Substring(from, Math.Min(size, clean.Length - from));
         return new ToolAnswer(new JsonObject { ["section"] = section, ["page"] = page, ["pages"] = pages, ["stale"] = refusal, ["offline"] = offline, ["text"] = slice });
     }
 
@@ -899,6 +908,12 @@ public sealed partial class McpTools
     private static string Running(JsonNode? node) => node is JsonObject o ? S(o["id"]) : S(node);
 
     private static double? Num(JsonNode? node) => node is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
+
+    // status.json's stock entry carries the trip trigger's call (SteerPicture.CallWord): "due" and "held-back" are the low lines. Under the trip line is
+    // the trigger's own rule for a status file written before the call was.
+    private static bool LowStock(JsonObject x) => x["call"] is JsonValue c && c.TryGetValue<string>(out var call)
+        ? call is "due" or "held-back"
+        : Num(x["held"]) is { } h && Num(x["trip_under"]) is { } t && h < t;
 
     private static string Pair(JsonNode? node) => node is JsonArray { Count: 2 } a ? $"{S(a[0])}/{S(a[1])}" : "null";
 

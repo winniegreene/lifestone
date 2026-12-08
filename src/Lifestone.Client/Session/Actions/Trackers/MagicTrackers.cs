@@ -24,7 +24,7 @@ namespace Lifestone.Client.Session.Actions.Trackers;
 /// <c>NumProjectiles &gt; 0</c>) is confirmed by the projectile's CreateObject. The wire does not say who cast it (ACE keeps <c>ProjectileSource</c> server-side), so it is the first object
 /// in the Missile physics state created while the cast is in flight that <see cref="RefuseProjectile"/> lets through (M3 1.2 fix R2: its origin within <see cref="ProjectileRangeMetres"/> of the player, its Setup the
 /// spell's where the host knows it, and its heading: since M6 (docs/session.md section 150) at a known target from its own origin, within <see cref="ProjectileAimToleranceDegrees"/> and nearer the target than the
-/// player, as ACE aims it; untargeted, away from the player along her heading; an unknown player position refuses, and a self spell is never confirmed by a projectile, with or without a spell table):
+/// player, as ACE aims it, or along ACE's launch line from the player through its origin; untargeted, away from the player along her heading; an unknown player position refuses, and a self spell is never confirmed by a projectile, with or without a spell table):
 /// <c>TODO(m3-cast-projectile-attribution)</c>, named in the outcome with what is still not proved;</item>
 /// <item>a self spell (<c>MetaSpellType</c> Enchantment or FellowEnchantment, cast with no target, at the player, or with <c>SpellFlags.SelfTargeted</c>) is confirmed by the
 /// <see cref="EnchantmentChanged"/> that adds or replaces its spell id on the player (the 0x02C2);</item>
@@ -345,20 +345,24 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
         }
 
         CellFrame? targetAt = target != 0 && target != _self && api.State.Objects.TryGet(target, out var victim) ? victim.Position : null;
-        var refusal = RefuseProjectile(api.State.Self.Position, obj.Position, obj.Velocity, targetAt, api.ProjectileSetupLookup?.Invoke(spellId), obj.Physics.SetupId);
+        var refusal = JudgeProjectile(api.State.Self.Position, obj.Position, obj.Velocity, targetAt, api.ProjectileSetupLookup?.Invoke(spellId), obj.Physics.SetupId, out var offAim);
         if (refusal is not null)
         {
             _rejected.Add(ActionText.Hex(e.Guid) + ": " + refusal);
             return;
         }
 
+        var tolerance = ActionText.Count((long)ProjectileAimToleranceDegrees);
+        var how = offAim is { } degrees
+            ? " degrees of the line from the player through its origin, ACE's launch line (its heading reads " + degrees.ToString("F0", CultureInfo.InvariantCulture)
+                + " degrees off the target's last report, which can be seconds old)"
+            : " degrees of the target and nearer it than the player (ACE's aim from the spawn; an untargeted cast: away from the player along her heading)";
         Resolve(new ActionOutcome(
             ActionOutcomeKind.Confirmed,
             0,
             ProjectileDetailPrefix + e.Guid.ToString("X8", CultureInfo.InvariantCulture) + " created (TODO(m3-cast-projectile-attribution): the wire does not name the caster; taken for ours by its origin within "
-            + ActionText.Count((long)ProjectileRangeMetres) + " m of the player, its heading from there within " + ActionText.Count((long)ProjectileAimToleranceDegrees)
-            + " degrees of the target and nearer it than the player (ACE's aim from the spawn; an untargeted cast: away from the player along her heading), and its Setup where the spell's is known; not proved: a missile"
-            + " another creature launched from the same spot along the same line)"));
+            + ActionText.Count((long)ProjectileRangeMetres) + " m of the player, its heading from there within " + tolerance + how + ", and its Setup where the spell's is known; not proved: a missile"
+            + " another caster launched from the same spot along the same line)"));
     }
 
     /// <summary>The start of a projectile cast's Confirmed detail, <c>projectile 0x&lt;guid&gt; created (...)</c>: the outcome is where the tracker names the Missile object it took, and <see cref="TryReadProjectile"/> reads it back.</summary>
@@ -394,8 +398,22 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
     /// <param name="targetAt">The cast's target's position when it is known, else null (the aim is then the player's heading).</param>
     /// <param name="expectedSetup">The Setup the spell's projectile wears, or null when the host does not know it (not checked).</param>
     /// <param name="setup">The Setup the object wears.</param>
-    internal static string? RefuseProjectile(CellFrame? player, CellFrame? origin, Vector3 velocity, CellFrame? targetAt, uint? expectedSetup, uint? setup)
+    internal static string? RefuseProjectile(CellFrame? player, CellFrame? origin, Vector3 velocity, CellFrame? targetAt, uint? expectedSetup, uint? setup) =>
+        JudgeProjectile(player, origin, velocity, targetAt, expectedSetup, setup, out _);
+
+    /// <summary>
+    /// <see cref="RefuseProjectile"/>, and when the projectile was taken by its launch line alone, how many degrees its heading reads off the target (else null).
+    /// </summary>
+    /// <param name="player">The player's position, or null.</param>
+    /// <param name="origin">The projectile's position, or null.</param>
+    /// <param name="velocity">The projectile's velocity.</param>
+    /// <param name="targetAt">The cast's target's position, or null.</param>
+    /// <param name="expectedSetup">The spell's projectile Setup, or null.</param>
+    /// <param name="setup">The Setup the object wears.</param>
+    /// <param name="offAim">The heading's angle off the target when the launch line took it, else null.</param>
+    internal static string? JudgeProjectile(CellFrame? player, CellFrame? origin, Vector3 velocity, CellFrame? targetAt, uint? expectedSetup, uint? setup, out double? offAim)
     {
+        offAim = null;
         if (player is not { } mine)
         {
             return "the player's position is unknown";
@@ -426,7 +444,7 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
 
         if (targetAt is { } victim)
         {
-            return RefuseAimedAt(here, from, velocity, victim.ToGlobal());
+            return RefuseAimedAt(here, from, velocity, victim.ToGlobal(), out offAim);
         }
 
         var flat = new Vector2(offset.X, offset.Y);
@@ -452,12 +470,19 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
     internal const float OnTheOriginMetres = 0.1f;
 
     /// <summary>
-    /// M6 (section 150, <c>m6-own-bolt-aim</c>): a targeted projectile by ACE's aim (<see cref="RefuseProjectile"/>): from its own origin its flat heading points at the cast's target within
-    /// <see cref="ProjectileAimToleranceDegrees"/>, and more nearly at the target than at the player (ACE aims every spell projectile at its own target from its spawn, so a creature's bolt at her points
-    /// at her). Flat: ACE aims at the target's height times <c>ProjHeight</c> (1724), which the client does not hold, and at point-blank the pitch from a spawn above the feet is most of the angle.
+    /// A targeted projectile by ACE's aim (docs/session.md section 150.2): from its own origin its flat heading points at the cast's target within <see cref="ProjectileAimToleranceDegrees"/>, and more nearly at the target than
+    /// at the player (ACE aims every spell projectile at its own target from its spawn, so a creature's bolt at her points at her). Flat: ACE aims at the target's height times <c>ProjHeight</c> (1724), which the client does not
+    /// hold, and at point-blank the pitch from a spawn above the feet is most of the angle.
+    /// <para>Or, when that fails and the target's report stands within <see cref="ProjectileRangeMetres"/> of her, by ACE's launch line: the heading within the same tolerance of the line from her through the origin. ACE turns the
+    /// spawn offset toward the target's server position (<c>LaunchSpellProjectiles</c>, WorldObject_Magic.cs 1784-1792 @95ef426d) and aims from that spawn at the same position (<c>CalculateProjectileVelocity</c>, 1715-1726),
+    /// so her own bolt flies along the line from her through its spawn whatever the client last heard of the target. The target's report can be seconds old while it stands on her (a monster stuck to her is moved by the server with no position sent,
+    /// Monster_Tick.cs 118-119): her bolt 0x800082F4 (r6 10:44:40.878) was made 0.55 m from her and read 61 degrees off a report sent 9.9 s before (10:44:31.014), 4 degrees off her launch line. A creature's bolt at her flies at her,
+    /// 180 degrees off that line. Only near her: there her spawn can lie beside or past the target, and a stuck creature's report is the one that goes stale; the ten r5 to r7 drops whose last cast was "not taken for ours" had
+    /// the target's report 0.4 to 1.6 m from her, 10 to 65 s old. A far target's report says where ACE aims. <paramref name="offAim"/> is the angle off the target when the launch line took it.</para>
     /// </summary>
-    private static string? RefuseAimedAt(GlobalPosition player, GlobalPosition origin, Vector3 velocity, GlobalPosition target)
+    private static string? RefuseAimedAt(GlobalPosition player, GlobalPosition origin, Vector3 velocity, GlobalPosition target, out double? offAim)
     {
+        offAim = null;
         var heading = new Vector2(velocity.X, velocity.Y);
         var toTarget = new Vector2((float)(target.X - origin.X), (float)(target.Y - origin.Y));
         if (toTarget.Length() <= OnTheOriginMetres)
@@ -473,7 +498,22 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
         var offTarget = DegreesBetween(heading, toTarget);
         if (offTarget > ProjectileAimToleranceDegrees)
         {
-            return "its heading is " + offTarget.ToString("F0", CultureInfo.InvariantCulture) + " degrees off the aim (the target, from where it was made)";
+            var launch = new Vector2((float)(origin.X - player.X), (float)(origin.Y - player.Y));
+            var near = new Vector2((float)(target.X - player.X), (float)(target.Y - player.Y)).Length() <= ProjectileRangeMetres;
+            if (!near || launch.Length() <= OnTheOriginMetres)
+            {
+                return "its heading is " + offTarget.ToString("F0", CultureInfo.InvariantCulture) + " degrees off the aim (the target, from where it was made)";
+            }
+
+            var offLaunch = DegreesBetween(heading, launch);
+            if (offLaunch <= ProjectileAimToleranceDegrees)
+            {
+                offAim = offTarget;
+                return null;
+            }
+
+            return "its heading is " + offTarget.ToString("F0", CultureInfo.InvariantCulture) + " degrees off the aim (the target, from where it was made) and " + offLaunch.ToString("F0", CultureInfo.InvariantCulture)
+                + " off the line from the player through its origin";
         }
 
         var toPlayer = new Vector2((float)(player.X - origin.X), (float)(player.Y - origin.Y));

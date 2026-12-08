@@ -14,7 +14,7 @@ public enum LearnNeedKind
     /// <summary>The book lacks the target level, the character can read it (ACE's <c>CanReadScroll</c>) and a scrivener of the ground's home town sells it: a trip buys and reads it.</summary>
     Due,
 
-    /// <summary>The book holds the target level itself.</summary>
+    /// <summary>The book holds the target level, or a level over it that serves the line (<see cref="ScrivenerLearnPlan.HeldLevel{T}"/>).</summary>
     Known,
 
     /// <summary>The line's school is not trained.</summary>
@@ -48,6 +48,11 @@ public enum LearnNeedKind
     NoGain,
 }
 
+/// <summary>One level of a line the shops sell (<see cref="ScrivenerLearnPlan.ShopLevels"/>): its spell, and its power when a table the plan holds gives it.</summary>
+/// <param name="SpellId">The spell id.</param>
+/// <param name="Power">The spell's power (ACE's cast difficulty), or null when neither the catalog nor the climber's profile holds the spell.</param>
+public readonly record struct ShopLevel(uint SpellId, uint? Power);
+
 /// <summary>One line's answer of the plan: the line, the target level and its spell (null when none), the kind and the numbers, and the towns that sell the target.</summary>
 /// <param name="Line">The catalog line.</param>
 /// <param name="Target">The target level (0 when none).</param>
@@ -74,9 +79,8 @@ public sealed record LearnNeed(ScrivenerLine Line, int Target, ScrivenerSpell? S
 /// M6 item 1 c (D41, D40): the scrolls the spell plan learns on a ground's town trips, beside the ground's own <c>learn</c> list. The lines are the bolt line of the rung's element (<see cref="SpellPlan.BoltLineNames"/>) and the debuff lines the
 /// fight casts (<see cref="FightDebuffs"/>: the element's vulnerability and Imperil Other of Life Magic, Vulnerability Other and Magic Yield Other of Creature Enchantment), each only while its school is trained. A line's target is the highest
 /// level whose chance on the CURRENT skill (<see cref="GearCasts.TryCurrentSkill"/>, the buffs counted, as ACE reads it) is at least the ladder's <see cref="Ladder.PlanCastChance"/>, never below the rung's plan level for the bolt line
-/// (<see cref="LadderRung.SpellLevel"/>'s min), within the catalog's levels (I to VI; VII is the loot's, slice e). Only that level is bought, once the book lacks it itself (a higher level held does not count: M6 1 fix 1-R3) and ACE lets the character read it
-/// (<c>Player.CanReadScroll</c>, Player_Skills.cs 458-471 @95ef426d: <c>ResupplyRun.CanRead</c>); a scroll already in the pack is read, not bought again (the resupply's step). The plan applies on a ground some
-/// rung plays (<see cref="PlayedGround"/>); the rung is the one whose band holds the character's level, else the last that starts at or under it, else the first.
+/// (<see cref="LadderRung.SpellLevel"/>'s min), within the catalog's levels (I to VI; VII is the loot's, slice e). Only that level is bought, once the book holds no level that serves it (<see cref="HeldLevel{T}"/>) and ACE lets the character read it (<c>Player.CanReadScroll</c>, Player_Skills.cs 458-471 @95ef426d: <c>ResupplyRun.CanRead</c>); a scroll already in the pack is read, not bought again (the
+/// resupply's step). The rung is <see cref="RungOf(Ladder, string, int, bool)"/>'s.
 /// </summary>
 /// <remarks>
 /// M6 7 X (spells are the armor; r2b: level 10, 49 health, Armor Self I, dead to a Female Tusker in 5 s): the plan also learns the protective lines by the same rule: Armor Self, the protection line of each damage type the ground's targets carry
@@ -129,17 +133,31 @@ public static class ScrivenerLearnPlan
     public static IReadOnlyList<string> PlainDebuffLines { get; } = ["Imperil Other", "Vulnerability Other", "Magic Yield Other"];
 
     /// <summary>
-    /// The rung of <paramref name="ladder"/> that names <paramref name="groundKey"/> for a character of <paramref name="level"/>, or null when no rung names the ground. A rung names the ground it plays (<see cref="PlayedGround"/>) and,
-    /// M6 redoubt, its outdoor fallback ground (<see cref="RungFallback"/>: the outdoor ground of a rung whose own ground a level-limited portal guards), so a run that stands on the fallback keeps the band's learn plan.
+    /// The rung the spell plan plans for on <paramref name="groundKey"/> at <paramref name="level"/>: the one answer the trip's plan, the counters' learn trigger, the held scrolls, the every-spell step and the scroll keep all read
+    /// (docs/session.md section 68). A rung that names the ground first: the ground it plays (<see cref="PlayedGround"/>) or, M6 redoubt, its outdoor fallback (<see cref="RungFallback"/>), the one whose band holds the level when
+    /// several do. A ground no rung names (an alternate, a trial's or a job's ground) is, for a character the ladder builds (<paramref name="climber"/>, <see cref="CharacterPolicy.WarLadder"/>), the rung of her level, the rung
+    /// owner's (<see cref="Autopilot.RungOwner.LevelRung"/>): she hunts it on her way up, so that rung's lines are hers there. For any other character, or an unread level, it is null, and the ground's own list stands (BSD Mage's den).
     /// </summary>
     /// <param name="ladder">The ladder.</param>
     /// <param name="groundKey">The ground's profile key.</param>
     /// <param name="level">The character's level.</param>
-    public static LadderRung? RungOf(Ladder ladder, string groundKey, int level)
+    /// <param name="climber">True for a character the ladder builds; false (the default) for any other.</param>
+    public static LadderRung? RungOf(Ladder ladder, string groundKey, int level, bool climber = false)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         var naming = ladder.Rungs.Where(r => string.Equals(PlayedGround(r), groundKey, StringComparison.Ordinal) || RungFallback.Names(r, groundKey)).ToList();
-        return naming.FirstOrDefault(r => r.Band.Holds(level)) ?? naming.LastOrDefault(r => r.Band.From <= level) ?? naming.FirstOrDefault();
+        return naming.FirstOrDefault(r => r.Band.Holds(level)) ?? naming.LastOrDefault(r => r.Band.From <= level) ?? naming.FirstOrDefault()
+            ?? (climber && level >= 1 ? Autopilot.RungOwner.LevelRung(ladder, level, questDone: null) : null);
+    }
+
+    /// <summary><see cref="RungOf(Ladder, string, int, bool)"/> for the session's character: her level and her policy, read from <paramref name="state"/>.</summary>
+    /// <param name="ladder">The ladder.</param>
+    /// <param name="groundKey">The ground's profile key.</param>
+    /// <param name="state">The session's read model.</param>
+    public static LadderRung? RungOf(Ladder ladder, string groundKey, GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return RungOf(ladder, groundKey, state.Self.Qualities.Level, CharacterPolicy.For(state.Self.Name).WarLadder);
     }
 
     /// <summary>
@@ -243,7 +261,7 @@ public static class ScrivenerLearnPlan
 
     /// <summary>The plan's answer for every line of the rung (see the class remarks). Allocates: call it on a trip or when the inputs changed, not per frame.</summary>
     /// <param name="ground">The ground (its home town).</param>
-    /// <param name="rung">The rung (<see cref="RungOf"/>).</param>
+    /// <param name="rung">The rung (<see cref="RungOf(Ladder, string, int, bool)"/>).</param>
     /// <param name="chance">The plan's chance (<see cref="Ladder.PlanCastChance"/>).</param>
     /// <param name="q">The player's qualities.</param>
     /// <param name="book">The spellbook.</param>
@@ -289,12 +307,8 @@ public static class ScrivenerLearnPlan
             var steps = reach?.Steps.Where(s => s.Line == line.Name).ToList();
             if (steps is { Count: > 1 })
             {
-                // the bootstrap climbs by its own steps: each level it stands on is a scroll of its own
-                foreach (var step in steps.Where(s => !book.Knows(catalog.LineSpells(line.Name)[s.Level - 1].SpellId)))
-                {
-                    needs.Add(Need(ground, rung, chance, q, book, catalog, line, ladder, reach, step.Level, stable));
-                }
-
+                // the bootstrap climbs by its own steps: each level it stands on is a scroll of its own, unless a level she holds serves it on the skill that step is cast on (Need's held read)
+                needs.AddRange(steps.Select(s => Need(ground, rung, chance, q, book, catalog, line, ladder, reach, s.Level, stable)).Where(n => n.Kind != LearnNeedKind.Known));
                 continue;
             }
 
@@ -303,12 +317,12 @@ public static class ScrivenerLearnPlan
                 // M6 7 AN: every level up to the plan's is a scroll of its own, lowest first (Drain Health I and II): the top level alone would leave a fresh book without I.
                 // M6 sprint (live 2026-11-19 03:16-03:23 UTC, run 4, level 9, Life Magic 158 standing): every level the catalog holds was planned, capped only by what ACE lets her read, so the plan bought Heal Self IV (cast
                 // chance 0.636) and Drain Health Other IV (her level at the plan's 0.95 was II) and sent her by the Town Network to Dryreach for Heal Self V (chance 0.050, 10,000 pyreals, its Gold Scarabs not held). Now the
-                // levels stop at the plan's level on her skill (Need's target at the plan's chance), level I at the least.
+                // levels stop at the plan's level on her skill (Need's target at the plan's chance), level I at the least. Each level is a tool of its own (the fight takes the level that fits), so no other level serves it.
                 var top = Math.Max(1, Need(ground, rung, chance, q, book, catalog, line, ladder, reach, 0, stable).Target);
-                var missing = catalog.LineSpells(line.Name).Where(s => s.Level <= top && !book.Knows(s.SpellId)).ToList();
+                var missing = catalog.LineSpells(line.Name).Where(s => s.Level <= top).Select(s => Need(ground, rung, chance, q, book, catalog, line, ladder, reach, s.Level, stable, alone: true)).Where(n => n.Kind != LearnNeedKind.Known).ToList();
                 if (missing.Count > 0)
                 {
-                    needs.AddRange(missing.Select(s => Need(ground, rung, chance, q, book, catalog, line, ladder, reach, s.Level, stable)));
+                    needs.AddRange(missing);
                     continue;
                 }
             }
@@ -433,27 +447,8 @@ public static class ScrivenerLearnPlan
         return BuffReach.Walk(q, ladder.PlanBuffChance, (line, level) => BookHolds(book, catalog, line, level), botCovers);
     }
 
-    private static bool BookHolds(Spellbook book, ScrivenerCatalog catalog, string line, int level)
-    {
-        foreach (var spell in catalog.LineSpells(line))
-        {
-            if (spell.Level == level)
-            {
-                return book.Knows(spell.SpellId);
-            }
-        }
-
-        // M6 14 own buffs: a level the plan's catalog does not list (its self lines run to IV) is read from the whole shop (the every-spell rule buys V and VI of her own lines; the owner, 2026-11-17)
-        foreach (var spell in catalog.Stock.LineSpells(line))
-        {
-            if (spell.Level == level)
-            {
-                return book.Knows(spell.SpellId);
-            }
-        }
-
-        return false;
-    }
+    /// <summary>The walk's probe of one level (<see cref="BuffReach.Walk"/> takes the highest it casts at the bar itself), so the level alone is asked.</summary>
+    private static bool BookHolds(Spellbook book, ScrivenerCatalog catalog, string line, int level) => HeldLevel(book.Knows, ShopLevels(catalog, line), static l => l.SpellId, level, level) > 0;
 
     /// <summary>The line of the stamina's attribute buff, which she keeps standing as the others.</summary>
     public const string EnduranceLine = "Endurance Self";
@@ -486,13 +481,14 @@ public static class ScrivenerLearnPlan
 
     /// <summary>
     /// M6 7 AK (the owner: Armor Self IV and Bludgeoning Protection Self IV before any other level III or IV scroll, no question; on a short purse she saves for them): once every goal of <see cref="Ladder.FirstScrolls"/> casts at the bar on the skill the catalog's levels reach, its
-    /// missing goals stand right after the bolt and the dance, in the file's order, and every other due line waits (<see cref="LearnNeedKind.Saving"/>, named) until none is missing.
+    /// missing goals stand right after the bolt and the dance, in the file's order, and every other due line waits (<see cref="LearnNeedKind.Saving"/>, named) until none is missing. A goal is missing when its own need is not known: a level she
+    /// holds at or over it serves it as it serves any need (<see cref="HeldLevel{T}"/>).
     /// </summary>
     private static List<LearnNeed> SavedFor(IReadOnlyList<LearnNeed> sorted, HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, Ladder ladder, BuffReachResult reach, BuffBotProfile? botCovers = null, StableRead? stable = null)
     {
         // M6 item 14 S3: a first scroll the buff bot casts is no goal: nothing is saved for a scroll that is never bought (every goal covered: the list stands as sorted).
         var goals = ladder.FirstScrolls.Where(g => !(botCovers is not null && BuffBotCover.Covers(botCovers, g.Line))).Select(g => (Goal: g, Line: catalog.Line(g.Line), Spell: catalog.LineSpells(g.Line).FirstOrDefault(s => s.Level == g.Level))).Where(g => g.Line is not null && g.Spell is not null).ToList();
-        var missing = goals.Where(g => !book.Knows(g.Spell!.SpellId)).ToList();
+        var missing = goals.Select(g => (g.Spell, Need: Need(ground, rung, chance, q, book, catalog, g.Line!, ladder, reach, g.Goal.Level, stable))).Where(g => g.Need.Kind != LearnNeedKind.Known).ToList();
         var inReach = goals.Count > 0 && goals.All(g => SpellPlan.Chance(reach.SkillOf(g.Line!.School), g.Spell!.Power) >= ladder.PlanBuffChance);
         if (missing.Count == 0 || !inReach)
         {
@@ -504,7 +500,7 @@ public static class ScrivenerLearnPlan
         var note = string.Create(CultureInfo.InvariantCulture, $"saving for {string.Join(", ", missing.Select(g => g.Spell!.Name))}: {total:N0} pyreals, the owner's first scrolls");
         static bool Ahead(LearnNeed n) => n.Line.Kind is ScrivenerLineKind.Bolt or ScrivenerLineKind.Dance && n.Target <= 2; // the cheap lines she fights with; "any other level III or IV scroll" waits, Flame Bolt III among them
         var head = sorted.Where(Ahead).ToList();
-        head.AddRange(missing.Select(g => Need(ground, rung, chance, q, book, catalog, g.Line!, ladder, reach, g.Goal.Level, stable)));
+        head.AddRange(missing.Select(g => g.Need));
         head.AddRange(sorted.Where(n => !Ahead(n) && (n.Spell is null || !ids.Contains(n.Spell.SpellId))).Select(n => n.Kind == LearnNeedKind.Due ? n with { Kind = LearnNeedKind.Saving, Why = n.Why + ": " + note } : n));
         return head;
     }
@@ -701,16 +697,22 @@ public static class ScrivenerLearnPlan
         }
 
         var home = catalog.LineSpells(line.Name).LastOrDefault(s => s.Level < far.Level && s.Sellers.Any(seller => ground.VendorOf(seller.VendorWcid) is not null) && catalog.TownsSelling(s).Contains(ground.Home.Town, StringComparer.Ordinal));
-        if (home is null || book.Knows(home.SpellId))
+        if (home is null)
         {
             return own;
         }
 
         var stand = Need(ground, rung, chance, q, book, catalog, line, ladder, reach, home.Level, stable);
+        if (stand.Kind == LearnNeedKind.Known)
+        {
+            return own; // the home's level, or one she holds over it, is in the book: the off-home level is the Town Network's
+        }
+
         return stand with { Why = string.Create(CultureInfo.InvariantCulture, $"{stand.Why}; the plan's level {Numeral(far.Level)} is sold only at {string.Join(", ", own.Towns)}: the highest level {ground.Home.Town} sells is bought first") };
     }
 
-    private static LearnNeed Need(HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, ScrivenerLine line, Ladder? ladder = null, BuffReachResult? reach = null, int forced = 0, StableRead? stable = null)
+    /// <summary>One line's need. <paramref name="forced"/> above 0 asks for that level (a bootstrap step, a sustain level, a first scroll, a gate's or the home's level); <paramref name="alone"/> marks a level that is a tool of its own, which no other level serves.</summary>
+    private static LearnNeed Need(HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, ScrivenerLine line, Ladder? ladder = null, BuffReachResult? reach = null, int forced = 0, StableRead? stable = null, bool alone = false)
     {
         var c = CultureInfo.InvariantCulture;
         if (!GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(line.School), out var skill, out var noSkill))
@@ -765,7 +767,7 @@ public static class ScrivenerLearnPlan
 
         if (forced > 0)
         {
-            target = forced; // M6 7 AK: a bootstrap step or a first scroll: its own level
+            target = forced;
         }
 
         var numbers = string.Create(c, $"{line.School} skill {skill} ({read}), plan chance {chance:0.00}: level {Numeral(level)} at the chance{(floor > 0 ? $", rung {rung.Key}'s floor {Numeral(floor)}" : string.Empty)}{danceNote}");
@@ -776,11 +778,11 @@ public static class ScrivenerLearnPlan
 
         var spell = spells[target - 1];
         var why = string.Create(c, $"{numbers}: target {spell.Name} (power {spell.Power}, chance {SpellPlan.Chance(skill, spell.Power):0.000})");
-        if (book.Knows(spell.SpellId))
+        var levels = ShopLevels(catalog, line.Name);
+        var heldTop = alone ? target : stable?.Skills.LevelOf(line.Name) ?? TopAtChance(levels, skill, chance); // a bootstrap line's top is the level her own pass climbs to over her book (the pass sweeps the three again, BuffCycle.BootstrapSweep)
+        if (HeldLevel(book.Knows, levels, static l => l.SpellId, target, heldTop) is var held and > 0)
         {
-            // M6 1 fix (1-R3): Known only when the book holds the target level itself; a higher level held (a looted scroll) never hides the plan's own level from the buy, and the fight's cap (AutopilotScenario.BoltLevel: the highest level
-            // the book holds at or under the cap) casts the target once it is read.
-            return new LearnNeed(line, target, spell, LearnNeedKind.Known, why + ": the book holds it", []);
+            return new LearnNeed(line, target, spell, LearnNeedKind.Known, why + (held == target ? ": the book holds it" : string.Create(c, $": the book holds level {Numeral(held)}, over it and at the plan's chance: no lower level is bought")), []);
         }
 
         var towns = catalog.TownsSelling(spell);
@@ -793,6 +795,81 @@ public static class ScrivenerLearnPlan
         return towns.Contains(ground.Home.Town, StringComparer.Ordinal) && spell.Sellers.Any(s => ground.VendorOf(s.VendorWcid) is not null)
             ? new LearnNeed(line, target, spell, LearnNeedKind.Due, why + ": " + readable + "; sold at " + ground.Home.Town, towns)
             : new LearnNeed(line, target, spell, LearnNeedKind.OffHome, why + ": " + readable + "; sold only at " + string.Join(", ", towns) + ", not at the home " + ground.Home.Town, towns);
+    }
+
+    /// <summary>
+    /// The one read of "does she hold a level of this line, at or over <paramref name="from"/>, that serves": the lowest level from <paramref name="from"/> up to <paramref name="top"/> whose spell the book holds, else 0
+    /// (docs/session.md section 68). The level asked always counts; the caller's rule sets the top. The plan's is <see cref="TopAtChance"/>, and for a bootstrap line the level her own pass climbs to over her book
+    /// (<see cref="BuffReachResult.LevelOf"/>). A sustain level and the walk's probe are their own top. A gate's is the line's last level (<see cref="RungGateRule.BookKnows"/>).
+    /// </summary>
+    /// <typeparam name="T">The level's type.</typeparam>
+    /// <param name="knows">Whether the book holds a spell id.</param>
+    /// <param name="levels">The line's levels, I first (index = level less one).</param>
+    /// <param name="spellOf">A level's spell id.</param>
+    /// <param name="from">The level asked (1 or more; under 1 nothing is held).</param>
+    /// <param name="top">The highest level that serves it.</param>
+    public static int HeldLevel<T>(Func<uint, bool> knows, IReadOnlyList<T> levels, Func<T, uint> spellOf, int from, int top)
+    {
+        ArgumentNullException.ThrowIfNull(knows);
+        ArgumentNullException.ThrowIfNull(levels);
+        ArgumentNullException.ThrowIfNull(spellOf);
+        for (var level = from; from >= 1 && level <= Math.Max(from, top) && level <= levels.Count; level++)
+        {
+            if (knows(spellOf(levels[level - 1])))
+            {
+                return level;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// The levels of <paramref name="line"/> the shops sell, I first: the catalog's own levels with their pinned powers, then the scriveners' levels over them (<see cref="ScrivenerCatalog.Stock"/>: the catalog lists the self lines to IV, the
+    /// shops sell V and VI), each with the power of the climber's profile row of its spell (<see cref="BuffProfiles.Climber"/>, pinned against the SpellTable by <c>BsdProfileSpellsTests</c>).
+    /// </summary>
+    /// <param name="catalog">The scrivener catalog.</param>
+    /// <param name="line">The catalog line's name.</param>
+    public static IReadOnlyList<ShopLevel> ShopLevels(ScrivenerCatalog catalog, string line)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        var levels = new List<ShopLevel>(CatalogLevels);
+        foreach (var spell in catalog.LineSpells(line))
+        {
+            levels.Add(new ShopLevel(spell.SpellId, spell.Power));
+        }
+
+        foreach (var spell in catalog.Stock.LineSpells(line))
+        {
+            if (spell.Level == levels.Count + 1)
+            {
+                levels.Add(new ShopLevel(spell.SpellId, BuffProfiles.Climber.Spell(spell.SpellId)?.Power));
+            }
+        }
+
+        return levels;
+    }
+
+    /// <summary>
+    /// The plan's top for <see cref="HeldLevel{T}"/>: the highest of <paramref name="levels"/> she casts at <paramref name="chance"/> on <paramref name="skill"/>, 0 with none. M6 1 fix 1-R3: a level over it never stands in for the plan's own
+    /// level, so a looted scroll she cannot cast at the chance hides nothing, and the fight's cap casts the highest level the book holds at or under it. Under it a held level serves the line: the buff pass and the fight cast the best level
+    /// the book holds at the chance (<c>FightScenario.FillDanceLevels</c>). A level whose power no table here gives is never counted: nothing is judged castable on a guess.
+    /// </summary>
+    /// <param name="levels">The line's levels (<see cref="ShopLevels"/>).</param>
+    /// <param name="skill">The skill the level is cast on.</param>
+    /// <param name="chance">The plan's chance.</param>
+    public static int TopAtChance(IReadOnlyList<ShopLevel> levels, uint skill, double chance)
+    {
+        ArgumentNullException.ThrowIfNull(levels);
+        for (var level = levels.Count; level >= 1; level--)
+        {
+            if (levels[level - 1].Power is { } power && SpellPlan.Chance(skill, power) >= chance)
+            {
+                return level;
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>

@@ -83,9 +83,8 @@ Live 2026-11-14 10:59:18 UTC (`cache/m6/14/live/holdtrial1`): on the Holding's i
 - **Unknown attackers**: the general fallback, 50% (`FightLines.GeneralFallbackPercent`, the autopilot's old default), named.
 - **The measured floor**: the hits this fight or fight-back has seen over the seconds she needs to leave plus the largest
   (`FightLines.MeasuredPercent`); the travel legs' fight-backs feed it (`AttackWatch.Measured`).
-- **The retreat's own price**: a fight-back keeps Lifestone Recall's cost plus a heal's (`ManaWayOut`, the fight's way-out
-  rule): it leaves at that line with the recall paid (`mana-line`), refuses a bolt into it, and the vitals guard refuses a
-  heal that would take the mana under the recall's cost while it stands (`JourneyFacts.FightBackReserve`).
+- **The retreat's own price**: superseded by the owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out has
+  no mana reserve"). No fight-back keeps a reserve or leaves on a mana line, and the vitals guard refuses no heal for one.
 - **Approach facts**: the Holding's `approach` (eleven landblocks, eleven hostiles with level, health, damage types,
   `d_val`, `d_var`, Strength and camp size from the pinned world SQL) and the Barracks' three hostiles' facts.
 - **The approach check** (`ApproachCheck`): at the way out and the trial switch, a ground whose worst camp would take 95%

@@ -690,7 +690,7 @@ public static class EverySpellPlan
             _ => string.Empty,
         };
         var why = numbers + string.Create(c, $": target {top.Name} (power {power}, chance {SpellPlan.Chance(skill, power):0.000}){place}{(covered ? "; " + CoveredNote : string.Empty)}");
-        if (input.Knows(top.SpellId))
+        if (ScrivenerLearnPlan.HeldLevel(input.Knows, usable, static s => s.SpellId, target, target) > 0) // its target is the top at the bar, so only the target serves
         {
             return Say(EverySpellVerdict.Known, why + ": the book holds it", top);
         }

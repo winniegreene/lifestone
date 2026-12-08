@@ -353,6 +353,29 @@ public sealed partial class LadderErrandTests
     }
 
     /// <summary>
+    /// A settings file that runs the wand from a level above hers, inside the run: the start reads it open and waiting for that level, with no WARN, and the HUD names the level. Qwinnie's run read it off
+    /// (one-window.log, 2026-12-07T22:43:08.724Z: level 51, <c>atlan-wand = 65</c>, stop 126, <c>wand: off (quests-off)</c>).
+    /// </summary>
+    [Fact]
+    public void A_wand_the_settings_file_runs_from_a_later_level_waits_for_it_and_is_not_called_off_at_the_start()
+    {
+        const string File = "Autopilot-Test.ini";
+        var wand = Errand(from: 10, before: 30, key: FinishRule.WandKey);
+        var settings = AutopilotSettingsFile.Parse($"[Quests]\n{FinishRule.WandKey} = 20\n", null, AutopilotSettingsFile.QuestKeys()).Settings;
+        var live = new AutopilotSettingsLive(File, () => null, _ => { }, new HashSet<string>(StringComparer.Ordinal), s => AutopilotGroundRules.Of(File, s), AutopilotGroundRules.Of(File, settings));
+        var options = new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1, Level = 126, Finish = FinishGoals.Wand, Villa = false }.WithSettings(live);
+        var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, _ => throw new InvalidOperationException("the wand waits for level 20"), new QuestTimers("Winnie"), options: options);
+        autopilot.TrophyQuests = [wand];
+
+        w.Run(autopilot, a => a.Lines.Any(l => l.Contains("autopilot finish: start: ", StringComparison.Ordinal)), 4000);
+
+        var start = Assert.Single(w.Lines, l => l.Contains("autopilot finish: start: ", StringComparison.Ordinal));
+        Assert.EndsWith("autopilot finish: start: level 17, --autopilot-level=126, --autopilot-finish=wand: every asked goal is in reach of this run: wand=open villa=not-asked turn-ins=not-asked: wand: open (waits-for-level): the settings file runs atlan-wand from level 20 and she is level 17: it waits for that level", start, StringComparison.Ordinal);
+        Assert.Contains("Later in this climb: the Atlan wand waits for level 20.", Story(autopilot));
+        Assert.DoesNotContain(Story(autopilot), s => s.StartsWith("This run cannot finish", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// The rig's climber holds a Female Tusker Tusk that is due, and reaches her stop level in the fight. A held trophy alone holds nothing: the level stops the run, and the stop's own way home hands the tusk in.
     /// </summary>
     [Fact]

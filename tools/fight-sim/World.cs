@@ -127,10 +127,10 @@ internal static class World
     /// <summary>The ids of the spells <c>--with</c> names, for the fight with her heals (<see cref="HerFight.Of"/>), or null when the option is not given.</summary>
     public static IReadOnlyCollection<uint>? TriedIds(string? names) => names is null ? null : [.. SpellsNamed(names).Select(s => s.Id)];
 
-    /// <summary>The character the options name, with every in-memory stand-in they ask for (<c>--wield</c>, <c>--enchant</c>, <c>--set</c>, <c>--bars</c>), as <see cref="RestoreHer(string?, string?, string?, string?, string?)"/>.</summary>
+    /// <summary>The character the options name, with every in-memory stand-in they ask for (<c>--wield</c>, <c>--wear</c>, <c>--enchant</c>, <c>--set</c>, <c>--bars</c>), as <see cref="RestoreHer(string?, string?, string?, string?, string?, string?)"/>.</summary>
     public static Player RestoreHer(Options options)
     {
-        var her = options.Build is null ? RestoreHer(options.Her, options.Wield, bars: options.Bars, enchant: options.Enchant, set: options.Set) : RestoreBuild(options);
+        var her = options.Build is null ? RestoreHer(options.Her, options.Wield, bars: options.Bars, enchant: options.Enchant, set: options.Set, wear: options.Wear) : RestoreBuild(options);
         if (options.HerSheet is { } sheet)
         {
             Saves.CheckFigures(her, sheet);
@@ -143,7 +143,7 @@ internal static class World
     {
 
         // dungeon-fit: a build grown to a level on the base (Build.Apply), after her caster and before the stand-in enchantments, the what-if sheet and the bars, so each stands on the build (its own buffs take every other off).
-        var her = RestoreHer(options.Her, options.Wield);
+        var her = RestoreHer(options.Her, options.Wield, wear: options.Wear);
         Console.WriteLine(Build.Apply(her, options.Build!, options.BuildLevel ?? her.Level ?? 1, options.BuildBaseBuffs));
         if (options.Enchant is not null)
         {
@@ -168,7 +168,8 @@ internal static class World
     /// <param name="bars">Her maximum vitals as a stand-in (<c>--bars</c>, <see cref="SetBars"/>), set last, or null; what was done is printed.</param>
     /// <param name="enchant">Enchantments to stand on her (<c>--enchant</c>, <see cref="SetEnchantments"/>), set after the caster, or null; what was done is printed.</param>
     /// <param name="set">Her attributes, skills, vitals and level as a stand-in (<c>--set</c>, <see cref="SetSheet"/>), set after the enchantments, so its figures are read with them on, or null; what was done is printed.</param>
-    public static Player RestoreHer(string? name, string? wield = null, string? bars = null, string? enchant = null, string? set = null)
+    /// <param name="wear">Pieces to put on her after the caster (<c>--wear</c>, <see cref="Wear.PutOn(Player, string)"/>: in memory only), or null; what was done is printed, a line a piece.</param>
+    public static Player RestoreHer(string? name, string? wield = null, string? bars = null, string? enchant = null, string? set = null, string? wear = null)
     {
         name ??= Saves.SheetCharacter() ?? (Saves.DumpFile is not null ? throw new ArgumentException("--save-dump needs --her NAME: the backup holds every character") : null);
         if (name is null)
@@ -183,6 +184,14 @@ internal static class World
         if (wield is not null)
         {
             Console.WriteLine(Wield.Swap(her, wield));
+        }
+
+        if (wear is not null)
+        {
+            foreach (var line in Wear.PutOn(her, wear))
+            {
+                Console.WriteLine(line);
+            }
         }
 
         if (enchant is not null)

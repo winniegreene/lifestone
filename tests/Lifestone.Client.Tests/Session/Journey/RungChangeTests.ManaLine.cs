@@ -66,6 +66,7 @@ public sealed partial class RungChangeTests
             }
             else
             {
+                t.Resisted(target);
                 t.Attacker(target, "Tusker Slave", 3f);
             }
         };
@@ -132,17 +133,29 @@ public sealed partial class RungChangeTests
         Assert.Empty(t.Lines("why=no-mana"));
     }
 
-    /// <summary>The same with only the kept potion: no spare drink, so the no-mana way out runs (the retreat), and it is the way out that drinks the kept potion before Lifestone Recall.</summary>
+    /// <summary>
+    /// The live case of <c>cache/m6/sprint/run-fresh-m6r6/one-window.log</c>, 2026-12-07 18:19:17.527 UTC: on the run leg, health 189 of 201 (over the leg's line of 20% from the attackers present, 18:19:00.593), mana 14 under
+    /// Frost Bolt VI's 30 with a Reedshark Ravager attacking, no dance paid and no spare drink; the leg set <c>why=no-mana</c> and recalled at 18:21:02.554. Here the bolt's row costs the live 30, her mana is 14 and only the recall's
+    /// kept potion is held; her health is full, over this rig's line of 95% from its Tusker Slave, as hers was over the live line. No mana reserve on the way out (docs/autopilot-rules.md, "Staying alive"): she leaves the attacker
+    /// and the walk goes on; no retreat, the kept potion stays and no recall is cast.
+    /// </summary>
     [Fact]
-    public void Short_of_the_bolt_with_only_the_kept_potion_the_way_out_runs_and_drinks_it_for_the_recall()
+    public void Short_of_the_bolt_with_only_the_kept_potion_she_leaves_the_attacker_and_walks_on()
     {
-        var (t, ground, _) = LiveLineRig(mana: 30, potions: 1, healthShare: 84.0 / 88);
-        t.Caster.Table[FlameBoltThree] = t.Caster.Table[FlameBoltThree] with { BaseMana = 40 }; // a bolt her 30 cannot pay: the no-mana branch
-        t.RunStation(new RungChangeStation(), t.Context(ground));
+        var (t, ground, recall) = LiveLineRig(mana: 14, potions: 1, healthShare: 1);
+        t.Caster.Table[FlameBoltThree] = t.Caster.Table[FlameBoltThree] with { BaseMana = 30 };
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
         var trace = Trace(t);
-        Assert.True(t.Lines("retreat due on the walk: why=no-mana:").Count == 1, trace);
+        Assert.True(status == ScenarioStatus.Succeeded, trace);
+        Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.True(t.Lines("fire dance: mana 14 is under Flame Bolt III's 30 with 'Tusker Slave' 0x80001944 attacking: no dance pays").Count == 1, trace);
+        var left = Assert.Single(t.Lines("fight-back: mana 14 is under Flame Bolt III's 30 with 'Tusker Slave' 0x80001944 attacking"), l => l.Contains(": left; the walk goes on", StringComparison.Ordinal));
+        Assert.Contains("no fight path leaves on a mana line", left, StringComparison.Ordinal);
         Assert.Empty(t.Lines("a mana drink first"));
-        Assert.True(t.Lines("retreat on run: the way out's drink: check before: mana 30 of ").Count == 1, trace); // the kept potion, drunk by the way out
+        Assert.Empty(t.Lines("retreat due"));
+        Assert.Empty(t.Lines("retreat on run:"));
+        Assert.DoesNotContain(t.Events, e => e == "cast:" + recall || e.StartsWith("drink:", StringComparison.Ordinal));
+        Assert.Equal(1u, t.Caster.ManaPotions); // the recall's kept potion
     }
 
     /// <summary>The potion rule: a retreat comes (her health under the fight's line) at mana 30, under the recall's 50, with one Mana Potion held: she drinks it, the mana rises by its 25, and Lifestone Recall is cast.</summary>

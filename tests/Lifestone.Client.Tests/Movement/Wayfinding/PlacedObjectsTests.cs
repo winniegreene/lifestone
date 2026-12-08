@@ -58,24 +58,32 @@ public sealed class PlacedObjectsTests
 
     /// <summary>
     /// A door outdoors with no doorway within its extent is its own doorway when she can Use it, with or without the lever rule; one she cannot Use is only with the lever rule; one in a room never.
-    /// The first row is Stonehold's pedestal 0x764D5029 at (83.3536, 78.9561, 78) in 0x64D5001C, turned w -0.046671, z -0.99891: live it had no crossing and the walk pressed on it.
+    /// The rows are the two Pedestal Weak Spots (landblock_instance): Stonehold's 0x764D5029 at (83.3536, 78.9561, 78), turned w -0.046671, z -0.99891, and Kara's 0x7BA17021 at (66.4293, 70.4997, 132),
+    /// turned w -0.999988, z 0.00491. The way through is the frame's +Y, the same way as the outward of the doorway lane 1.40 m behind each (the dats' tile): (-0.09, -1.00) out of 0x64D50131 and
+    /// (0.01, 1.00) out of 0xBA170143.
     /// </summary>
     [Theory]
-    [InlineData(0x64D5001Cu, false, false, true)]
-    [InlineData(0x64D5001Cu, false, true, true)]
-    [InlineData(0x64D5001Cu, true, false, false)]
-    [InlineData(0x64D5001Cu, true, true, true)]
-    [InlineData(0x64D50131u, false, true, false)]
-    public void A_door_in_no_doorway_is_its_own_doorway_outdoors_when_she_can_use_it(uint cell, bool unusable, bool gates, bool crossing)
+    [InlineData(0x764D5029u, 0x64D5001Cu, false, false, true)]
+    [InlineData(0x764D5029u, 0x64D5001Cu, false, true, true)]
+    [InlineData(0x764D5029u, 0x64D5001Cu, true, false, false)]
+    [InlineData(0x764D5029u, 0x64D5001Cu, true, true, true)]
+    [InlineData(0x764D5029u, 0x64D50131u, false, true, false)]
+    [InlineData(0x7BA17021u, 0xBA170013u, false, false, true)]
+    [InlineData(0x7BA17021u, 0xBA170013u, true, false, false)]
+    [InlineData(0x7BA17021u, 0xBA170143u, false, false, false)]
+    public void A_door_in_no_doorway_is_its_own_doorway_outdoors_when_she_can_use_it(uint guid, uint cell, bool unusable, bool gates, bool crossing)
     {
-        var at = new CellFrame(cell, new AcFrame(new Vector3(83.3536f, 78.9561f, 78f), Quaternion.Normalize(new Quaternion(0f, 0f, -0.99891f, -0.046671f))));
-        var found = DoorCrossings.Map([new NavDoor(0x764D5029, at, 1.149f, Open: false, Locked: null, Unusable: unusable)], rooms: null, map: null, gates);
+        var (origin, turn, outward) = guid == 0x764D5029u
+            ? (new Vector3(83.3536f, 78.9561f, 78f), new Quaternion(0f, 0f, -0.99891f, -0.046671f), new Vector2(-0.0932f, -0.9956f))
+            : (new Vector3(66.4293f, 70.4997f, 132f), new Quaternion(0f, 0f, 0.00491f, -0.999988f), new Vector2(0.0098f, 1f));
+        var at = new CellFrame(cell, new AcFrame(origin, Quaternion.Normalize(turn)));
+        var found = DoorCrossings.Map([new NavDoor(guid, at, 1.149f, Open: false, Locked: null, Unusable: unusable)], rooms: null, map: null, gates);
         Assert.Equal(crossing, found.Count == 1);
         if (crossing)
         {
             Assert.Equal(at.Origin, found[0].Sill);
-            Assert.Equal(-0.0932f, found[0].Outward.X, 3); // the frame's +Y: the doorway's own outward, (-0.09, -1.00), into 0x64D50131
-            Assert.Equal(-0.9956f, found[0].Outward.Y, 3);
+            Assert.Equal(outward.X, found[0].Outward.X, 3);
+            Assert.Equal(outward.Y, found[0].Outward.Y, 3);
         }
     }
 

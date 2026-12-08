@@ -169,6 +169,30 @@ public sealed class WorldRoutes
         return best;
     }
 
+    /// <summary>The component of a point, from the land cell it stands in, or one beside that when its own holds no ground (a point on a building's footprint); -1 for none.</summary>
+    public int ComponentNear(NavPoint point)
+    {
+        var p = point.Normalized();
+        int cx = Math.Clamp((int)(p.Local.X / NavMap.LandCellNodes), 0, NavMap.LandCellsPerSide - 1);
+        int cy = Math.Clamp((int)(p.Local.Y / NavMap.LandCellNodes), 0, NavMap.LandCellsPerSide - 1);
+        for (int r = 0; r <= 1; r++)
+        {
+            for (int y = Math.Max(cy - r, 0); y <= Math.Min(cy + r, NavMap.LandCellsPerSide - 1); y++)
+            {
+                for (int x = Math.Max(cx - r, 0); x <= Math.Min(cx + r, NavMap.LandCellsPerSide - 1); x++)
+                {
+                    int component = ComponentAtCell(p.LandblockId, (y * NavMap.LandCellsPerSide) + x);
+                    if (component >= 0)
+                    {
+                        return component;
+                    }
+                }
+            }
+        }
+
+        return -1;
+    }
+
     /// <summary>The landblock of a component, 0xXXYY0000.</summary>
     public uint LandblockOf(int component) => (uint)_componentBlock[component] << 16;
 
@@ -239,5 +263,31 @@ public sealed class WorldRouteSearch(WorldRoutes routes)
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The metres of the land's route left from <paramref name="from"/> to <paramref name="goal"/>: from the point through the middles of the components between, to the goal. The first and last components' middles are left
+    /// out, so the length is a function of the two points alone and shrinks as she walks the route. Null when either point has no component or the land does not join them.
+    /// </summary>
+    /// <param name="from">Where she stands, an outdoor point.</param>
+    /// <param name="goal">The walk's goal, an outdoor point.</param>
+    public double? MetresLeft(NavPoint from, NavPoint goal)
+    {
+        var (a, b) = (Routes.ComponentNear(from), Routes.ComponentNear(goal));
+        if (a < 0 || b < 0 || Route(a, b) is not { } route)
+        {
+            return null;
+        }
+
+        var at = from.Global;
+        double metres = 0;
+        for (var i = 1; i < route.Count - 1; i++)
+        {
+            var next = Routes.CentreOf(route[i]);
+            metres += Vector2.Distance(at, next);
+            at = next;
+        }
+
+        return metres + Vector2.Distance(at, goal.Global);
     }
 }

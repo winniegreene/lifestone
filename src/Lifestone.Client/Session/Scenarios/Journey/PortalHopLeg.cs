@@ -22,7 +22,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// portal is 0x04A7 (136-155); <c>ActOnUse</c> teleports to the destination (269-290). A portal that takes the body on touch during the walk (ACE <c>OnCollideObject</c>, 103-106) is <c>taken=yes</c>: no Use is sent.</item>
 /// <item><b>Check</b>: a teleport began and the body is present in the portal's destination landblock, else named: <c>&lt;key&gt;:no-teleport</c>, <c>&lt;key&gt;:not-present</c>, <c>&lt;key&gt;:wrong-landblock</c>.</item>
 /// <item><b>One named recovery</b>: a Use with no teleport (or 0x04A7) walks up and uses the portal once more (<c>recovery=use-again</c>, as <c>AcademyStation.UseAndTeleport</c>); a second miss fails by name. A gate refusal read
-/// from the server's text is not retried.</item>
+/// from the server's text is not retried, nor the quest refusal 0x0474 (<c>quest-gate:&lt;key&gt;</c>, Portal.cs:246-257).</item>
 /// </list>
 /// </summary>
 internal abstract partial class TravelLeg
@@ -243,6 +243,7 @@ internal abstract partial class TravelLeg
         var keepOff = portal.KeepOffTheOthers(); // M6 7 AI: from level 15 a neighbour in the hub's ring takes a body on touch
         var frontKeep = portal.KeepOffForFront(); // M6 14: and the walk to the front keeps off the portal itself, by its touch and her stop
         _walkedIn = false;
+        _hopFront = null; // a hop that starts near its portal walks to no front, so its seek hands over from where it stands
         var touchMark = TravelMark;
         var touched = false;
         var near = from.CellId >> 16 == portalCell >> 16 && Vector2.Distance(new Vector2(from.Origin.X, from.Origin.Y), new Vector2(portal.Origin.X, portal.Origin.Y)) <= HopNearMetres;
@@ -416,6 +417,7 @@ internal abstract partial class TravelLeg
             HopStep = key + ":seek";
             var at = S.State.Objects.TryGet(found, out var o) && o.Position is { } op ? (op.CellId, op.Origin) : (portalCell, portal.Origin);
             var seekFailure = (string?)null;
+            BeginPortalRun(PortalGoalOf(portal, at.Item1, at.Item2)); // the last steps keep the route of the walk to the front until their own is planned (TravelLegPortalRun.cs)
             for (var ended = false; !ended;)
             {
                 // M6 8 G: the last steps to the portal are a walk too: an attacker stops them, she fights back, and the seek runs again (bounded by the fight-backs' cap, which retreats).
@@ -455,6 +457,8 @@ internal abstract partial class TravelLeg
                 ended = _walkEnded; // a portal took the body in the fight: the checks below read it
                 Log($"hop {key}: fight-back {FoughtBack} at the portal ended; {(ended ? "the walk is over" : "the seek runs again")} from {CellWord(S.State.Self.Position)}");
             }
+
+            EndPortalRun();
 
             foreach (var h in SettleAfterWalk(portal, touchMark, "the seek"))
             {
@@ -537,9 +541,11 @@ internal abstract partial class TravelLeg
             var nearestAt = S.Clock.Now;
             var walked = nearest > DenTravelStation.PortalRangeMetres;
             var stalled = false;
+            using var sent = walked ? WatchPositionsSent(key, found, portalFrame) : null;
             foreach (var h in Until(
                 () =>
                 {
+                    sent?.Drain((p, centre, cylinder, inside) => LogPositionSent(key, p, centre, cylinder, inside));
                     if (walked && S.State.Self.Position is { } now && MetresBetween(now, portalFrame) is var m && m < nearest - HandOverStallMetres)
                     {
                         (nearest, nearestAt) = (m, S.Clock.Now);
@@ -559,6 +565,14 @@ internal abstract partial class TravelLeg
             if (walked)
             {
                 Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: check after the game's walk: {(taken ? "taken" : stalled ? "stalled" : "not taken")}, {nearest:0.0} m from {portal.Name} at the nearest"));
+            }
+
+            if (sent is not null)
+            {
+                sent.Drain((p, centre, cylinder, inside) => LogPositionSent(key, p, centre, cylinder, inside));
+                sent.Dispose();
+                var answer = UseRefusalSince(mark) is var said and not 0 ? Named(said) : noticed ? "ITeleported (WeenieError 0x003C)" : Describe(use);
+                Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: position events during the game's walk to {portal.Name}: {(taken ? "taken" : stalled ? "stalled" : "not taken")}, the game's walk ended {S.Actions.Move.LastServerMoveToEnd ?? "how is not known"}, the server's answer {answer}; {sent.Summary()}"));
             }
 
             if (stalled && !taken)
@@ -584,6 +598,14 @@ internal abstract partial class TravelLeg
                 Fail(
                     RungRoute.GateRefusal(key, level, portal.MinLevel, portal.MaxLevel) ?? $"gate:{key}:{level}:server",
                     $"the server refused the Use: {(refusal != 0 ? $"WeenieError 0x{refusal:X4}" : "its text")} (ACE Portal.CheckUseRequirements, Portal.cs:166-176)");
+            }
+
+            if (refusal == RoutePlay.QuestRefusalWeenieError)
+            {
+                // Never used again: the refusal stands until the quest is stamped (ACE Portal.CheckUseRequirements, WorldObjects/Portal.cs:246-257, and QuestManager.HandlePortalQuestError @95ef426d)
+                Fail(
+                    TownNetworkTrip.QuestGatePrefix + key,
+                    $"the server refused the Use: WeenieError 0x{refusal:X4}, the portal asks the quest {portal.QuestRestriction ?? "the travel file does not name"} and she does not hold it");
             }
 
             if (taken)
@@ -641,17 +663,119 @@ internal abstract partial class TravelLeg
     }
 
     /// <summary>M6 8 G (<c>m6-hop-walk-fight-back</c>): the walk to a front point of <paramref name="portal"/>: the guarded walk (<see cref="WalkGuarded"/>: an attacker is fought back, M5 D88), with the hop's own life check; a touch of the portal is the hop's (<see cref="TookOnTouch"/>).</summary>
-    private IEnumerable<ActionHandle?> FrontWalk(RungPortal portal, uint cell, Vector3 at, string why, LifeMark life, PortalKeepOff? keepOff) =>
-        WalkGuarded(HopLegKind, "rung-change", portal.Key + "-front", cell, at, TravelPurpose.Cell, why, portal.DestLandblock, keepOff, knownLife: life, moveWhat: "hop " + portal.Key, use: HandOverTarget(portal.Guid, CellAt(portal.Cell, portal.Origin), portal.Origin));
+    private IEnumerable<ActionHandle?> FrontWalk(RungPortal portal, uint cell, Vector3 at, string why, LifeMark life, PortalKeepOff? keepOff)
+    {
+        _hopFront = (cell, at); // the walk's own goal: its hand-over and the seek's after it ask this front's side
+        return WalkGuarded(HopLegKind, "rung-change", portal.Key + "-front", cell, at, TravelPurpose.Cell, why, portal.DestLandblock, keepOff, knownLife: life, moveWhat: "hop " + portal.Key, use: HandOverTarget(portal.Guid, CellAt(portal.Cell, portal.Origin), portal.Origin), portal: PortalGoalOf(portal, cell, at));
+    }
+
+    /// <summary>
+    /// The log of the position events her controller sends while ACE's walk-to-use runs (<see cref="UseHandOverPositions"/>), with ACE's reach for this Use from the live data:
+    /// the portal's UseRadius and scale and her scale from what the server sent, each Setup's radius and height from the dats, her stance now. Log only.
+    /// </summary>
+    private UseHandOverPositions WatchPositionsSent(string key, uint portalGuid, CellFrame portalFrame)
+    {
+        var reach = ReachOf(portalGuid, out var why);
+        var stance = S.State.Self.Qualities.CombatMode;
+        if (reach is { } r)
+        {
+            Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: the Use's reach as ACE tests it: stance {StanceName(stance)}, use_radius_m={r.UseRadius:0.00}, portal radius {r.TargetRadius:0.000} m and height {r.TargetHeight:0.000} m, hers {r.BodyRadius:0.000} m and {r.BodyHeight:0.000} m; her centre within {r.UseRadius + r.TargetRadius + r.BodyRadius:0.000} m of the portal's on one level"));
+        }
+        else
+        {
+            Log($"hop {key}: TODO(hop-use-reach): the Use's reach is not known ({why}); stance {StanceName(stance)}; the position events are logged without it");
+        }
+
+        var p = NavMap.FromCellFrame(portalFrame);
+        return new UseHandOverPositions(new Vector3(p.Global, p.Z), reach, c => S.Actions.Move.IsBoundTo(c)).Attach();
+    }
+
+    private void LogPositionSent(string key, CellFrame at, float centre, double cylinder, bool? inside) =>
+        Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: position event sent: {at}, stance {StanceName(S.State.Self.Qualities.CombatMode)}, centre_m={centre:0.00}, cylinder_m={cylinder:0.00}, inside_reach={(inside is { } i ? (i ? "yes" : "no") : "not-known")}"));
+
+    /// <summary>ACE's reach for a Use of <paramref name="portalGuid"/> now (<see cref="UseReach.Of"/>), or null with <paramref name="why"/> when a piece is missing.</summary>
+    private UseReach? ReachOf(uint portalGuid, out string why)
+    {
+        if (Context.Dats is not { } dats)
+        {
+            why = "no dats";
+            return null;
+        }
+
+        if (!S.State.Objects.TryGet(portalGuid, out var portal) || !S.State.Objects.TryGet(S.State.Self.Guid, out var self))
+        {
+            why = "the portal or her own object is not known";
+            return null;
+        }
+
+        if (portal.Physics.SetupId is not { } portalSetup || self.Physics.SetupId is not { } selfSetup
+            || !dats.TryGetPortal<DatReaderWriter.DBObjs.Setup>(portalSetup, out var ps) || !dats.TryGetPortal<DatReaderWriter.DBObjs.Setup>(selfSetup, out var ss))
+        {
+            why = "a Setup is not known";
+            return null;
+        }
+
+        why = string.Empty;
+        var portalScale = portal.Physics.Scale ?? 1f;
+        var selfScale = self.Physics.Scale ?? 1f;
+        return UseReach.Of(portal.Weenie.UseRadius, S.State.Self.Qualities.CombatMode == CombatModes.Magic, ps.Radius * portalScale, ps.Height * portalScale, ss.Radius * selfScale, ss.Height * selfScale);
+    }
+
+    private static string StanceName(int combatMode) => combatMode switch
+    {
+        CombatModes.NonCombat => "peace",
+        CombatModes.Melee => "melee",
+        CombatModes.Missile => "missile",
+        CombatModes.Magic => "magic",
+        _ => string.Create(CultureInfo.InvariantCulture, $"not-known({combatMode})"),
+    };
 
     /// <summary>
     /// The hub walk (the owner's go-ahead of 2026-11-18: hand a portal walk to the game's own walk once the way is clear): the portal as a walk's Use target (<see cref="TravelRequest.Use"/>), so the walk hands over to ACE's walk-to-use once the straight line to it is
-    /// clear (<see cref="UseHandOver"/>); null once the hand-over stalled in this hop (<see cref="HandOverStallSeconds"/>: her own steering walks the rest, the one recovery).
+    /// clear (<see cref="UseHandOver"/>) and she stands on the side of the hop's front (<see cref="UseTargetOf"/>); null once the hand-over stalled in this hop (<see cref="HandOverStallSeconds"/>: her own steering walks the rest, the one recovery).
     /// <para>M6 redoubt (live 2026-11-18 23:06:51 UTC, the way home from the Holtburg Redoubt: `handing over to the game's walk: the line to the target is clear ... target=0x00000000 distance_m=8.4`, the run ended Arrived 8.4 m from the exit portal and the
     /// walk's check after failed `arrival-off-point`, twice; the last resort /lifestone covered it): a portal the plan knows by weenie only (a ground's exit: <see cref="RungPortal.Guid"/> 0) is no Use target, since no Use can be sent to it; the walk goes
     /// to its end and the seek, which has found the object, hands over.</para>
     /// </summary>
-    private NavUseTarget? HandOverTarget(uint guid, uint cell, Vector3 at) => _handOverStalled || guid == 0 ? null : new NavUseTarget(guid, new CellFrame(cell, new AcFrame(at, Quaternion.Identity)), (float)DenTravelStation.PortalRangeMetres);
+    private NavUseTarget? HandOverTarget(uint guid, uint cell, Vector3 at) => _handOverStalled || guid == 0 ? null : UseTargetOf(guid, cell, at, _hopFront);
+
+    /// <summary>The front point of this hop's last walk to a front (<see cref="HopFront"/>, or a recovery's side), or null when the hop walked to none.</summary>
+    private (uint Cell, Vector3 At)? _hopFront;
+
+    /// <summary>
+    /// The portal as a walk's Use target, handed over only from the side of <paramref name="front"/> (<see cref="HandOverSide"/>); with no front, from anywhere the line is clear. The one rule of from where a hop's Use goes.
+    /// </summary>
+    /// <param name="guid">The portal object.</param>
+    /// <param name="cell">The portal's cell.</param>
+    /// <param name="at">The portal's origin in that cell.</param>
+    /// <param name="front">The hop's front point, or null.</param>
+    internal static NavUseTarget UseTargetOf(uint guid, uint cell, Vector3 at, (uint Cell, Vector3 At)? front)
+    {
+        var target = new NavUseTarget(guid, new CellFrame(cell, new AcFrame(at, Quaternion.Identity)), (float)DenTravelStation.PortalRangeMetres);
+        if (front is not { } f)
+        {
+            return target;
+        }
+
+        var portal = new NavPoint(cell & 0xFFFF0000u, at).Global;
+        var point = new NavPoint(f.Cell & 0xFFFF0000u, f.At).Global;
+        return target with { NotFrom = here => HandOverSide(portal, point, here.Global) };
+    }
+
+    /// <summary>
+    /// Why the hop sends no Use from <paramref name="here"/>, or null: ACE's walk-to-use runs her straight at the portal (<c>CreateMoveToChain</c>: a portal's is <c>MoveToPosition(target.Location)</c>, <c>Player_Move.cs</c>:89-90 @95ef426d), so it goes only where that line comes in from her
+    /// front's side, nearer the front point than the portal. The front is the side the hop chose to come in from (<see cref="HopFront"/>); from the other side the line meets the portal from behind. A front at the portal itself refuses
+    /// nothing.
+    /// </summary>
+    /// <param name="portal">The portal, global metres.</param>
+    /// <param name="front">The hop's front point, global metres.</param>
+    /// <param name="here">Her body, global metres.</param>
+    internal static string? HandOverSide(Vector2 portal, Vector2 front, Vector2 here)
+    {
+        var toFront = Vector2.Distance(here, front);
+        var toPortal = Vector2.Distance(here, portal);
+        return toFront <= toPortal ? null : string.Create(CultureInfo.InvariantCulture, $"not-front-side: {toFront:0.0} m from the front point, {toPortal:0.0} m from the portal");
+    }
 
     /// <summary>
     /// How long the server's walk-to-use may bring her no nearer the portal (by <see cref="HandOverStallMetres"/>) before the hop stops waiting and her own steering walks up and uses it once more (recovery=own-steering), in seconds:
@@ -1089,7 +1213,7 @@ internal abstract partial class TravelLeg
     /// <summary>
     /// <see cref="FrontRoom"/>'s rule, pure: the room of <paramref name="cells"/> that holds <paramref name="at"/> (a body's middle, 0.5 m over it; <paramref name="cell"/> first), else the nearest point on
     /// rings round it every 0.25 m out to <see cref="FrontSnapMetres"/> (16 bearings) that a room holds; null when none does. Given the hop's own portal, no point within <see cref="FrontKeepMetres"/> of it at its
-    /// storey is taken: the walk to the front would refuse it.
+    /// storey is taken: the walk to the front would refuse it; and a point in the portal's own room that the room's doorways see only past the portal is turned to a doorway's side (<see cref="TowardTheWayIn"/>).
     /// </summary>
     /// <param name="cells">The landblock's cells.</param>
     /// <param name="cell">The cell the point was placed in.</param>
@@ -1103,7 +1227,7 @@ internal abstract partial class TravelLeg
         bool Clear(Vector3 p) => portal is not { } o || MathF.Abs(p.Z - o.Z) > PortalKeepOff.StoreyMetres || Vector2.Distance(new Vector2(p.X, p.Y), new Vector2(o.X, o.Y)) >= keep;
         if (Clear(at) && cells.FindCell(at + lift, cell) is { } room)
         {
-            return (room.Id, at, 0f);
+            return portal is { } own && TowardTheWayIn(cells, room, at, own, keep) is { } turned ? (room.Id, turned, Vector2.Distance(new Vector2(at.X, at.Y), new Vector2(turned.X, turned.Y))) : (room.Id, at, 0f);
         }
 
         for (var r = 0.25f; r <= FrontSnapMetres + 1e-3f; r += 0.25f)
@@ -1114,12 +1238,68 @@ internal abstract partial class TravelLeg
                 var p = at + new Vector3(r * MathF.Cos(a), r * MathF.Sin(a), 0f);
                 if (Clear(p) && cells.FindCell(p + lift, cell) is { } near)
                 {
-                    return (near.Id, p, r);
+                    return portal is { } own && TowardTheWayIn(cells, near, p, own, keep) is { } turned ? (near.Id, turned, Vector2.Distance(new Vector2(at.X, at.Y), new Vector2(turned.X, turned.Y))) : (near.Id, p, r);
                 }
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A front in the portal's own room that every doorway of the room sees only past the portal, turned to the side of a doorway; null for any other front, which stays. The walk to a front keeps off its own portal by
+    /// <paramref name="keep"/> (<see cref="FrontKeepMetres"/>), and a front 3 m from it on the far side from the room's only way in is no walk's end: the Aerlinthe Reservoir Portal (0xB5EA0102, (131.879, 67.007), facing north)
+    /// stands across its room from the doorway at y 60, so its facing front (131.88, 70.01) is planned with the keep-off by no way; the High Valley portal (0xB132010A, (88.10, 18.85)) faces north with its doorway to the west.
+    /// The front keeps its distance from the portal and is put on the line from the portal toward the doorway whose bearing lies nearest its own, the first one whose point a room holds. Each doorway is its portal polygon's
+    /// centre, seen from above. Not retail: Lifestone's own.
+    /// </summary>
+    private static Vector3? TowardTheWayIn(LandblockCellSet cells, EnvCellData room, Vector3 at, Vector3 portal, float keep)
+    {
+        var o = new Vector2(portal.X, portal.Y);
+        var front = new Vector2(at.X, at.Y);
+        var metres = Vector2.Distance(o, front);
+        if (MathF.Abs(at.Z - portal.Z) > PortalKeepOff.StoreyMetres || metres < 1e-3f || cells.FindCell(portal + new Vector3(0f, 0f, 0.5f), room.Id) is not { } portalRoom || portalRoom.Id != room.Id)
+        {
+            return null;
+        }
+
+        var doorways = new List<Vector2>();
+        var structure = cells.GetStructure(room);
+        foreach (var p in room.Portals)
+        {
+            if (structure.GetPortal(p.PolygonId) is { } polygon)
+            {
+                var centre = polygon.Vertices.Select(room.Frame.LocalToParent).Aggregate(Vector3.Zero, (sum, v) => sum + v) / polygon.Vertices.Length;
+                doorways.Add(new Vector2(centre.X, centre.Y));
+            }
+        }
+
+        if (doorways.Count == 0 || doorways.Exists(d => NearestOnSegment(d, front, o) >= keep))
+        {
+            return null;
+        }
+
+        var bearing = Vector2.Normalize(front - o);
+        foreach (var d in doorways.Where(d => Vector2.Distance(d, o) > 1e-3f).OrderByDescending(d => Vector2.Dot(Vector2.Normalize(d - o), bearing)))
+        {
+            var p = o + (Vector2.Normalize(d - o) * metres);
+            var turned = new Vector3(p.X, p.Y, at.Z);
+            if (cells.FindCell(turned + new Vector3(0f, 0f, 0.5f), room.Id) is not null)
+            {
+                return turned;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The planar distance from <paramref name="point"/> to the nearest point of the segment from <paramref name="a"/> to <paramref name="b"/>.</summary>
+    private static float NearestOnSegment(Vector2 a, Vector2 b, Vector2 point)
+    {
+        var ab = b - a;
+        var length2 = ab.LengthSquared();
+        var t = length2 <= 1e-8f ? 0f : Math.Clamp(Vector2.Dot(point - a, ab) / length2, 0f, 1f);
+        return Vector2.Distance(point, a + (ab * t));
     }
 
     private readonly Dictionary<uint, LandblockCellSet> _frontRooms = [];

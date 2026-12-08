@@ -65,6 +65,46 @@ public sealed partial class FightScenario
     internal void NoteInFlightHit(uint guid, string text) => _flight.NoteHit(guid, null, text, _lastClock, InFlightPicker);
 
     /// <summary>
+    /// The creature her damage line <paramref name="text"/> names, or 0. ACE's line names its victim by name alone (<paramref name="victim"/>), and the tuskers on her share one, so the cast's own target is the one meant, as a resist
+    /// line and a Harm Other's line are read. First the oldest cast in flight of the line's spell whose target bears the name and still expects a projectile there. Else the creature she casts at: at point-blank a bolt's line comes
+    /// before its confirmation enters it (section 150). A ring of the line's spell in flight strikes beside its target too, so its line past its target's hit names the nearest living creature of that name, as before.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="victim">The name the line gives.</param>
+    /// <param name="text">The line.</param>
+    internal uint DealtGuid(IGameSessionView session, string victim, string text)
+    {
+        var objects = session.State.Objects;
+        ProjectilesInFlight.Cast? oldest = null;
+        var ringInFlight = false;
+        foreach (var cast in _flight.Casts)
+        {
+            if (!cast.Active || _lastClock > cast.Until || !text.EndsWith(cast.LineEnd, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            ringInFlight |= cast.Option.Row.Kind == WarKind.Ring;
+            if ((oldest is null || cast.Until < oldest.Until) && cast.Seen(cast.Target) < ProjectilesAt(cast) && objects.TryGet(cast.Target, out var aimed) && string.Equals(aimed.Name, victim, StringComparison.Ordinal))
+            {
+                oldest = cast;
+            }
+        }
+
+        if (oldest is not null)
+        {
+            return oldest.Target;
+        }
+
+        if (!ringInFlight && _target != 0 && !_killed.Contains(_target) && objects.TryGet(_target, out var target) && string.Equals(target.Name, victim, StringComparison.Ordinal))
+        {
+            return _target;
+        }
+
+        return session.State.Self.Position is { } at && objects.NearestLivingCreatureNamed(victim, at, session.State.Self.Guid, out var guid, session.Live) ? guid : 0;
+    }
+
+    /// <summary>
     /// M6 7 AA: "<paramref name="victim"/> resists your spell": the oldest cast still expecting a hit on a creature of that name loses one (a resisted projectile is in flight no more: left in, the pick would hold for a kill that cannot come, and the finishing bolt would count it).
     /// The line names no guid: the cast's own target is the one meant, as two tuskers share a name. When the current target has every projectile of its cast answered, the hit wait has its answer (<c>ResistEndsWait</c>).
     /// </summary>

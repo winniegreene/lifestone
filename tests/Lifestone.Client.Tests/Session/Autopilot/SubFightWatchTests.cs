@@ -609,7 +609,7 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         x.W.Run(x.Autopilot, a => a.StopName is not null || a.SubFightLeaves == 2, 6000, _ => Beat());
         Assert.True(gave && x.Autopilot.SubFightLeaves == 2, $"gave {gave}, state {x.Autopilot.State}, stop {x.Autopilot.StopName}: {Tail(x, 0)}");
         Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the leave 2 of its fight on the fight line in cycle ", StringComparison.Ordinal)
-            && l.Contains("reached the ground fight's bound with its hunt gained in this call (0 -> 1 of its hunted items held): it is held for the rest of this cycle, not set aside", StringComparison.Ordinal));
+            && l.Contains("reached the ground fight's bound with its hunt gained in this call (0 -> 1 of its hunted items held): it is not set aside: held for the rest of this cycle, and " + ErrandAgain.AfterWayEndText, StringComparison.Ordinal));
         Assert.Single(x.W.Lines, l => l.StartsWith("survival: trip: leave: incoming-beats-heal: ", StringComparison.Ordinal) && l.EndsWith($"the quest station ends by name {Named}held:incoming-beats-heal; she goes home", StringComparison.Ordinal));
         Assert.DoesNotContain(x.W.Lines, l => l.Contains("is set aside for one buff cycle, the ground fight's bound", StringComparison.Ordinal));
 

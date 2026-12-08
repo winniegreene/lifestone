@@ -13,7 +13,8 @@ namespace Lifestone.Mcp.Web;
 /// <summary>
 /// The gear page's JSON endpoints (docs/gear-page.md, "Endpoints"). Each one calls the server's own tools in this process, the same
 /// <see cref="ToolSpec"/> list the stdio protocol serves, so the page has the tools' roles, checks, budgets and redactor and no path of its
-/// own. Every call is recorded in the call log as the protocol's are.
+/// own. A sheet is read whole (<see cref="ToolSpec.Whole"/>): its pages are for a model's context. Every call is recorded in the call log as the
+/// protocol's are; the page's own looks (<see cref="LookAsync"/>) without their answers.
 /// </summary>
 public sealed partial class GearApi
 {
@@ -36,7 +37,18 @@ public sealed partial class GearApi
     /// <summary>The newest outbox reports read for a picture of her when this process has seen none.</summary>
     public const int OutboxReportsRead = 50;
 
+    /// <summary>The longest a read of her skills is used again: they say only how she holds the skill a cantrip raises.</summary>
+    public static readonly TimeSpan SkillsKept = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// How often the page looks at her armour with nobody asking, so a piece is seen while her game still knows it. m6r7 sent 332 appraisals in the
+    /// 39 minutes from 15:05 UTC 2026-12-08 (its log), against the 256 the game keeps: a piece lasts many looks.
+    /// </summary>
+    public static readonly TimeSpan LookEvery = TimeSpan.FromMinutes(1);
+
+    private readonly GearSeen _seen = new();
     private readonly Func<string?> _runDirectory;
+    private (DateTimeOffset At, JsonObject Sheet)? _skills;
     private DateTimeOffset? _renderAsked;
     private JsonObject? _picture;
     private string? _pendingRender; // a doll_render not final when its call answered: its report is read from the outbox later
@@ -59,7 +71,19 @@ public sealed partial class GearApi
     [GeneratedRegex("^0x[0-9A-Fa-f]{8}$")]
     private static partial Regex GuidPattern();
 
-    /// <summary>Everything the page draws, in one answer: the armour and equipped sheets, her name, level, pins and discards from status, and the storage list.</summary>
+    /// <summary>Reads the armour sheet and remembers what its examined rows hold (<see cref="GearSeen"/>).</summary>
+    /// <param name="cancel">Ends the read.</param>
+    public async Task LookAsync(CancellationToken cancel)
+    {
+        var armour = Sheet(await CallAsync("sheet", new JsonObject { ["section"] = "armour" }, cancel).ConfigureAwait(false));
+        _seen.Apply(armour as JsonObject, null, null, _clock.GetUtcNow());
+    }
+
+    /// <summary>
+    /// Everything the page draws, in one answer: the armour and equipped sheets, her name, level, pins and discards from status, the storage list, and
+    /// <c>cantrips</c> (<see cref="GearCantrips"/>), from those and her skills sheet. A piece her game no longer knows is filled from an earlier look
+    /// (<see cref="GearSeen"/>). A game whose armour sheet lists no cantrips on her is asked for its buffs sheet too.
+    /// </summary>
     /// <param name="cancel">Ends the reads.</param>
     public async Task<JsonObject> StateAsync(CancellationToken cancel)
     {
@@ -69,11 +93,21 @@ public sealed partial class GearApi
         var storage = StorageAsync(cancel);
         await Task.WhenAll(armour, equipped, status, storage).ConfigureAwait(false);
 
+        var armourSheet = Sheet(await armour.ConfigureAwait(false));
+        var storageList = await storage.ConfigureAwait(false);
+        var buffs = armourSheet is JsonObject read && read["missing"] is null && read["cantrips_in_effect"] is null
+            ? Sheet(await CallAsync("sheet", new JsonObject { ["section"] = "buffs" }, cancel).ConfigureAwait(false)) as JsonObject
+            : null;
+        var skills = await SkillsAsync(cancel).ConfigureAwait(false);
+        _seen.Apply(armourSheet as JsonObject, storageList["items"] as JsonArray, skills, _clock.GetUtcNow());
+        var cantrips = GearCantrips.Of(armourSheet as JsonObject, storageList["items"] as JsonArray, buffs, skills);
+
         var state = new JsonObject
         {
-            ["armour"] = Sheet(await armour.ConfigureAwait(false)),
+            ["cantrips"] = cantrips,
+            ["armour"] = armourSheet,
             ["equipped"] = Sheet(await equipped.ConfigureAwait(false)),
-            ["storage"] = await storage.ConfigureAwait(false),
+            ["storage"] = storageList,
             ["slots"] = new JsonArray([.. GamePaperDoll.SlotTable.Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["mask"] = s.Mask, ["side"] = s.Side, ["armour"] = s.Armour })]),
         };
         var answer = await status.ConfigureAwait(false);
@@ -90,6 +124,31 @@ public sealed partial class GearApi
         }
 
         return state;
+    }
+
+    // Her skills sheet, read at most once in SkillsKept; null while it cannot be read.
+    private async Task<JsonObject?> SkillsAsync(CancellationToken cancel)
+    {
+        var now = _clock.GetUtcNow();
+        lock (_pictureGate)
+        {
+            if (_skills is { } kept && now - kept.At < SkillsKept)
+            {
+                return kept.Sheet;
+            }
+        }
+
+        if (Sheet(await CallAsync("sheet", new JsonObject { ["section"] = "skills" }, cancel).ConfigureAwait(false)) is not JsonObject sheet || sheet["skills"] is not JsonArray)
+        {
+            return null;
+        }
+
+        lock (_pictureGate)
+        {
+            _skills = (now, sheet);
+        }
+
+        return sheet;
     }
 
     /// <summary>The Stats tab: the <c>career</c> tool's answer as it stands, or <c>{missing}</c> with its refusal.</summary>
@@ -136,7 +195,7 @@ public sealed partial class GearApi
         var answer = await CallAsync("sheet", args, cancel).ConfigureAwait(false);
         return answer.Body is JsonObject body && body["pages"] is null
             ? (200, new JsonObject { ["ok"] = true, ["answer"] = body.DeepClone() })
-            : (200, new JsonObject { ["ok"] = false, ["refused"] = answer.Refusal ?? "the examination came in pages, which the page does not join" });
+            : (200, new JsonObject { ["ok"] = false, ["refused"] = answer.Refusal ?? Text((answer.Body as JsonObject)?["stale"]) ?? "the examination on file could not be read" });
     }
 
     /// <summary>An examine order from the page: <c>{guid, appraise:true}</c>.</summary>
@@ -201,7 +260,7 @@ public sealed partial class GearApi
             _renderAsked = now;
         }
 
-        var answer = await CallAsync("doll_render", args, cancel).ConfigureAwait(false);
+        var answer = await CallAsync("doll_render", args, cancel, keepAnswer: true).ConfigureAwait(false);
         if (answer.Body is JsonObject drawn)
         {
             var said = drawn["state"] is JsonValue state && state.TryGetValue<string>(out var text) ? text : null;
@@ -247,7 +306,7 @@ public sealed partial class GearApi
             return (path is "/api/wear" or "/api/pin" or "/api/unpin" or "/api/discard" ? 400 : 404, Refusal(problem));
         }
 
-        return (200, Answer(await CallAsync(tool!, call!, cancel).ConfigureAwait(false)));
+        return (200, Answer(await CallAsync(tool!, call!, cancel, keepAnswer: true).ConfigureAwait(false)));
     }
 
     /// <summary>Follows one order: the <c>wait</c> tool until it is final, for up to <see cref="WaitSeconds"/>.</summary>
@@ -261,7 +320,7 @@ public sealed partial class GearApi
         }
 
         var args = new JsonObject { ["ids"] = new JsonArray(id), ["until"] = "final", ["timeout_s"] = WaitSeconds };
-        return (200, Answer(await CallAsync("wait", args, cancel).ConfigureAwait(false)));
+        return (200, Answer(await CallAsync("wait", args, cancel, keepAnswer: true).ConfigureAwait(false)));
     }
 
     /// <summary>The <c>instruct</c> call of a wear: one <c>equip</c> item, with <c>pin=yes</c> and its lifetime when the body asks to keep it on.</summary>
@@ -523,8 +582,9 @@ public sealed partial class GearApi
         return new JsonObject { ["notes"] = notes, ["items"] = items };
     }
 
-    // One tool call, recorded in the call log with the page as its source.
-    private async Task<ToolAnswer> CallAsync(string name, JsonObject args, CancellationToken cancel)
+    // One tool call, recorded in the call log with the page as its source. A read's answer is not recorded: an open page reads every
+    // few seconds, and a sheet is tens of thousands of characters.
+    private async Task<ToolAnswer> CallAsync(string name, JsonObject args, CancellationToken cancel, bool keepAnswer = false)
     {
         if (!_tools.TryGetValue(name, out var tool))
         {
@@ -536,21 +596,22 @@ public sealed partial class GearApi
         ToolAnswer answer;
         try
         {
-            answer = await tool.Run(args, cancel).ConfigureAwait(false);
+            answer = await (tool.Whole ?? tool.Run)(args, cancel).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             answer = ToolAnswer.Refused("error: " + e.GetType().Name);
         }
 
-        var text = answer.Refusal is { } refused ? "refused:" + refused : answer.Body?.ToJsonString() ?? "null";
+        var text = answer.Refusal is { } refused ? "refused:" + refused : !keepAnswer ? "(not kept: a read)" : answer.Body?.ToJsonString() ?? "null";
         _calls?.Record(request, text, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return answer;
     }
 
+    // Read whole, a sheet still comes as text when it is an earlier order's (stale says why) or is not JSON.
     private static JsonNode Sheet(ToolAnswer answer) => answer.Body is JsonObject body && body["pages"] is null
         ? body.DeepClone()
-        : new JsonObject { ["missing"] = answer.Refusal ?? "the sheet came in pages, which the page does not join" };
+        : new JsonObject { ["missing"] = answer.Refusal ?? Text((answer.Body as JsonObject)?["stale"]) ?? "the sheet on file could not be read" };
 
     private static JsonObject Answer(ToolAnswer answer) => answer.Refusal is { } refused
         ? new JsonObject { ["ok"] = false, ["refused"] = refused }

@@ -276,11 +276,12 @@ public sealed class AutopilotSettingsFileTests
     }
 
     [Fact]
-    public void The_component_drops_are_every_component_but_scarabs_and_prismatic_tapers()
+    public void The_component_drops_are_every_component_but_scarabs_scarab_peas_and_prismatic_tapers()
     {
         var names = AutopilotComponentDrops.Names;
-        Assert.Equal(151, names.Count); // the SELECT in component-drops.json's sources.names: 152 rows, less Chorizite, which the owner kept
+        Assert.Equal(145, names.Count); // the SELECT in component-drops.json's sources.names: 152 rows, less Chorizite and the six scarab peas, which the owner kept
         Assert.DoesNotContain("Chorizite", names);
+        Assert.DoesNotContain(names, n => n is "Copper Pea" or "Gold Pea" or "Iron Pea" or "Lead Pea" or "Pyreal Pea" or "Silver Pea"); // recipes 1720 to 1725: 20 scarabs each
         Assert.Equal(names.Count, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(names, n => n.Contains("Scarab", StringComparison.OrdinalIgnoreCase) || n.StartsWith("Prismatic Taper", StringComparison.OrdinalIgnoreCase));
         Assert.Contains("Pink Taper", names);

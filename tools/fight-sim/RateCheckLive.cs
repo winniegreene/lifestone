@@ -151,7 +151,7 @@ internal static class RateCheckLive
 
                 var after = monster.GetResistanceMod(element, aceHer, null, 1.0f);
                 var strike = Strikes.Of(aceHer, monster, spell, options.Casts);
-                var kill = Commands.Kills(strike, (int)monster.Health.MaxValue, Commands.RegenPerTick(monster), options.CastOverhead);
+                var kill = Commands.Kills(strike, (int)monster.Health.MaxValue, Commands.RegenPerTick(monster), options.CastOverhead, KillEndsOn.Of(aceHer, monster, options.Ends));
                 monster.Destroy(false);
                 var attacker = World.BuildCreature(kind.Wcid);
                 var blows = Blows.Sample(attacker, aceHer, options.Fights, options.FightSeconds, applyDebuffs: true);

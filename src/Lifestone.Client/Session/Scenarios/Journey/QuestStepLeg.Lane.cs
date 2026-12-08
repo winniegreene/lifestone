@@ -14,15 +14,13 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <list type="bullet">
 /// <item><b>A hostile creature in the lane.</b> The walker's <c>npc-in-lane</c> failure names a living hostile creature (a fight-back left it standing, so it is a body on the plan, section 196.5): she fights it, as a travel leg fights one
 /// in her way (docs/autopilot-rules.md, "Travel legs"), then walks the same walk again. A peaceful NPC keeps the walker's wait. Each creature is fought once a walk.</item>
-/// <item><b>No mana in a fight.</b> A kill or a defence short of its cast's mana, with the dance unable to pay: a mana drink first (the skirmish's own drink rule, <see cref="ManaDrinks.Find"/>, the recall's kept potion held back); with none,
-/// one rest for the mana (<c>recovery=rest-for-mana</c>) where the rest rule lets her rest and nothing attacks her, then the fight goes on.</item>
+/// <item><b>No mana in a fight.</b> A kill, a defence or a fight in the lane short of its cast's mana, with the dance unable to pay: a mana drink first (the skirmish's own drink rule, <see cref="ManaDrinks.Find"/>, the recall's kept
+/// potion held back); with none, one rest for the mana (<c>recovery=rest-for-mana</c>) where the rest rule lets her rest and nothing attacks her, then the fight goes on. With that rest taken or refused, the skirmish leaves the
+/// creature and she goes on (no fight path leaves on a mana line); only the kill step's own creature ends the step <c>kill: no mana</c>.</item>
 /// </list>
 /// </summary>
 public abstract partial class QuestStepLeg
 {
-    /// <summary>The skirmish's way-out word for a cast she cannot pay.</summary>
-    private const string NoManaWhy = "no-mana";
-
     /// <summary>The walker's failure words before the guid of the body in the lane (<c>NavRunner</c>'s <c>no path: npc-in-lane:0x&lt;guid&gt;</c>).</summary>
     private const string LaneMarker = "npc-in-lane:0x";
 
@@ -100,27 +98,33 @@ public abstract partial class QuestStepLeg
         Log(string.Create(c, $"walk fight-back {fights + 1}: '{name}' 0x{guid:X8} {(Alive(guid) ? "still stands (the fight left it)" : "is dead")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
     }
 
-    /// <summary>The creature in the lane handed to the skirmish, as a pull's waker is (<see cref="PullFight"/>); a way out it sets due ends the walk by name, after the one rest for mana.</summary>
+    /// <summary>
+    /// The creature in the lane handed to the skirmish, as a pull's waker is (<see cref="PullFight"/>); a way out it sets due ends the walk by name. Short of a cast's mana it takes the fight's one rest, then the fight goes on;
+    /// still short, the skirmish leaves the creature and the walk goes on.
+    /// </summary>
     private IEnumerable<ActionHandle?> LaneFight(uint guid)
     {
         _killing++;
+        var (killWcid, victim, killRest) = (_killWcid, _victim, _fightRest); // a kill's own walk can meet a creature in the lane: the kill's step creature and its rest are its own again after this fight
         try
         {
             foreach (var h in ReadyMagic()) { yield return h; }
 
-            var reserve = TravelLeg.ReserveLineFor(S, Context, out var reserveWhy);
             var rest = new ManaRest();
+            _fightRest = rest;
             while (true)
             {
                 (_killWcid, _victim, _armed, _armedSeen, _laneTarget) = (0, null, guid, false, guid);
-                (_retreatWhy, _retreatDetail) = (null, string.Empty);
-                foreach (var h in Skirmish.Run(SkirmishLeg, retreating: false, reserve, reserveWhy)) { yield return h; }
+                (_retreatWhy, _retreatDetail, _short) = (null, string.Empty, null);
+                foreach (var h in Skirmish.Run(SkirmishLeg, retreating: false, TravelLeg.NoReserveWords)) { yield return h; }
 
-                if (_retreatWhy == NoManaWhy && Skirmish.BoltFor(WcidOf(guid), out _, out _) is { } need)
+                if (_short is { } handedBack)
                 {
-                    foreach (var h in RestForMana(need, _retreatDetail, rest)) { yield return h; }
+                    // handed back short of its cast's mana with nothing on her (WaitsForMana): the rest until that cast is paid, then the fight again; the rest is taken, so a shortfall after it leaves the creature
+                    _short = null;
+                    foreach (var h in RestForMana(handedBack.Spell, handedBack.Lacking, rest)) { yield return h; }
 
-                    if (rest.Recovered && Alive(guid))
+                    if (Alive(guid))
                     {
                         continue;
                     }
@@ -137,7 +141,8 @@ public abstract partial class QuestStepLeg
         finally
         {
             _killing--;
-            (_armed, _laneTarget) = (0, 0);
+            (_armed, _laneTarget, _short) = (0, 0, null);
+            (_killWcid, _victim, _fightRest) = (killWcid, victim, killRest);
         }
 
         foreach (var h in PeaceMode()) { yield return h; }
@@ -171,7 +176,7 @@ public abstract partial class QuestStepLeg
 
         var policy = RestPolicy.Applies(S.State);
         var mayLie = RestPolicy.MayLieDown(S.State);
-        if (ManaRestRefusal(rest.Taken, LiveAttacker() != 0, drinkHeld: false, policy, mayLie) is { } refused)
+        if (RestRefusedNow(rest) is { } refused)
         {
             rest.Why = "recovery=rest-for-mana not taken: " + refused;
             Log($"kill: {lacking}: {rest.Why}");
@@ -198,7 +203,7 @@ public abstract partial class QuestStepLeg
                 break;
             }
 
-            if (LiveAttacker() != 0)
+            if (AttackedNow())
             {
                 end = "a creature attacks her";
                 break;
@@ -234,6 +239,31 @@ public abstract partial class QuestStepLeg
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var manaAfter, out _);
         rest.Why = string.Create(c, $"recovery=rest-for-mana: {end} after {S.Clock.Now - started:0.0} s{(pressed ? ", then one press" : string.Empty)}: mana {mana} -> {manaAfter} of {manaMax}, {cost.Name}'s {cost.BaseMana} {(rest.Recovered ? "paid: the fight goes on" : "still short")}");
         Log("check after: " + rest.Why);
+    }
+
+    /// <summary>Why the fight's <paramref name="rest"/> is refused now (<see cref="ManaRestRefusal"/> on her live state; its caller tried a held drink first), or null.</summary>
+    private string? RestRefusedNow(ManaRest rest) => ManaRestRefusal(rest.Taken, AttackedNow(), drinkHeld: false, RestPolicy.Applies(S.State), RestPolicy.MayLieDown(S.State));
+
+    /// <summary>
+    /// True when a creature attacks her: a live attacker (<see cref="LiveAttacker"/>), or one the skirmish left that is heard attacking her since it was left (a creature left short of the mana still bites, and the live attacker read
+    /// sets it aside). No rest for mana begins, or goes on, under either.
+    /// </summary>
+    private bool AttackedNow()
+    {
+        if (LiveAttacker() != 0)
+        {
+            return true;
+        }
+
+        foreach (var (guid, left) in _left)
+        {
+            if (Alive(guid) && _attackers.TryGetValue(left.Name, out var heard) && heard.When > left.At && S.Clock.Now - heard.When <= ForgetSeconds)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>True when one press of Stamina to Mana Self now (<see cref="StaminaPress.NetNow"/>: the best level's net at the stamina and the mana held) would bring her mana to <paramref name="cost"/>'s.</summary>

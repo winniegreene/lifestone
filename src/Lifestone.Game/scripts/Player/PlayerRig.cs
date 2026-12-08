@@ -129,7 +129,7 @@ public sealed class PlayerRig
 
             var created = avatar.Created;
             host.Create(
-                new ServerObjectDescription(avatar.Guid, created.SetupId, created.Scale, avatar.Body.State, created.IsCreature, IsSelf: false, created.DescriptionFlags),
+                new ServerObjectDescription(avatar.Guid, created.SetupId, created.Scale, avatar.Body.State, created.IsCreature, IsSelf: false, created.DescriptionFlags, created.MotionTableId),
                 avatar.Body.InWorld ? avatar.Body.Position : null);
         }
     }

@@ -62,7 +62,7 @@ public sealed partial class AutopilotScenario
     /// What this run hands to the run the dial starts next in the same session (the move-on's restart): the bind's proof, the last whole buff pass and the last audit's kit finding, stamped with the character's guid and the session clock.
     /// The next run checks each part against the world before it uses it.
     /// </summary>
-    public AutopilotHandOver HandOver => new(_characterGuid, _ground.Key, StopName ?? "running", _clock, _bindProof, _passBookAny, _passEndedAt, _lastKit, MoveOnGateStands(), _startQuestAsked, _aside.Carry(_clock), RunRecordNow()); // the start quest's ask and the set-asides (the quests and villa steps that failed, each with its time left and its count) go with it
+    public AutopilotHandOver HandOver => new(_characterGuid, _ground.Key, StopName ?? "running", _clock, _bindProof, _passBookAny, _passEndedAt, _lastKit, MoveOnGateStands(), _startQuestAsked, _aside.Carry(_clock), RunRecordNow(), ErrandWalksNow, _townSaleAsked); // the start quest's ask, the set-asides (each with its time left and its count), the errands' walk counts and the stay's sale go with it
 
     /// <summary>
     /// The lines of the gate of the rung this run's stop names (<c>rung-moved:&lt;rung&gt;</c>) that it read met by another's standing spell and not by the book, as <see cref="AskRung"/> read them at the stop; null for any other stop.
@@ -124,11 +124,18 @@ public sealed partial class AutopilotScenario
 
         _handOver = given;
         AsideCarried(given.SetAside, "handed over", _clock - given.EndedAt); // one session clock: the time left runs on through the restart
+        ErrandWalksCarried(given.ErrandWalks, "handed over");
 
         if (given.StartQuestAsked && StartQuestKey is { } startKey)
         {
             _startQuestAsked = true; // M6 14 motes: asked once a process run; the errand's own retry rules (the ways home) still stand
             _log.Info(LogCategory, $"autopilot quest: start-quest: key={startKey}: not asked again: a run before this one in the same chain of restarts asked it (the hand-over); the ladder's own ways call its errand by their rules");
+        }
+
+        if (given.TownSaleAsked)
+        {
+            _townSaleAsked = true; // a restart is no new stay at home: the stay's sale is asked once (AutopilotScenario.TownSale.cs)
+            _townSaleAfter = "the run before the restart";
         }
 
         _log.Info(LogCategory, $"{HandOverLinePrefix}received {given.Line(_clock)}; each part is checked against the world before it is used (the bind against the ground's home lifestone, the buffs line by line, the stock from the pack)");

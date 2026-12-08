@@ -94,11 +94,34 @@
 .PARAMETER Tag
     The run's folder name under cache\dora (default dora-<UTC time>). An existing folder is refused.
 
+.PARAMETER LeaveByRecall
+    Pass --leave-by-recall=on: a generated ground she leaves only by Lifestone Recall may be hunted (docs/session.md section 217.4, "Leaving by recall"). Without it the launcher refuses such a ground by name.
+
+.PARAMETER OutfitScore
+    The game's --outfit-score: report or on (default: not passed, off). Her gear ranked by her experience an hour with a survival floor (docs/rating.md section 12).
+
+.PARAMETER OutfitSearch
+    The game's --outfit-search: report or on (default: not passed, off). Whole outfits planned at the town visit; needs -OutfitScore.
+
+.PARAMETER GearKeep
+    The game's --gear-keep: report or on (default: not passed, off). What she banks, stores and sells is the outfit keep's; needs -OutfitSearch.
+
+.PARAMETER GameOption
+    Other game options, each --<name>=<value>, appended to the game's arguments in the order given, for a rule with no switch here. Refused by name: a malformed entry, a space in a value, an option
+    this launcher sets (its switch is named where it has one), the same option twice, and an option the game does not register. From pwsh -File a list may be one word joined by commas.
+
+.PARAMETER AllowStaleBuild
+    Run the builds in place even when they were not built from this checkout (an older build run on purpose, to see a fault on the code before its fix). Without it the launcher refuses a stale
+    headless host or game by name (stale-build) before anything starts (docs/development.md, "The build stamp").
+
 .PARAMETER Plan
     Prints the command lines and the refusals, and runs nothing.
 
 .EXAMPLE
     pwsh -File tools\dora.ps1 -Level 40 -Hunt tusker-barracks -Plan
+
+.EXAMPLE
+    pwsh -File tools\dora.ps1 -Level 40 -Hunt tusker-barracks -GameOption '--walk-group=report','--autopilot-town-sale=report'
 #>
 [CmdletBinding()]
 param(
@@ -127,6 +150,12 @@ param(
     [ValidateRange(60, 7200)] [int] $BuildTimeoutSeconds = 1800,
     [ValidateRange(0, 600)] [int] $BindSavedSeconds = 30,
     [ValidatePattern('^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$')] [string] $Tag = '',
+    [switch] $AllowStaleBuild,
+    [switch] $LeaveByRecall,
+    [ValidateSet('', 'report', 'on')] [string] $OutfitScore = '',
+    [ValidateSet('', 'report', 'on')] [string] $OutfitSearch = '',
+    [ValidateSet('', 'report', 'on')] [string] $GearKeep = '',
+    [string[]] $GameOption = @(),
     [switch] $Plan
 )
 
@@ -136,6 +165,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $pwshExe = (Get-Process -Id $PID).Path
 Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/Dora.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -DisableNameChecking
 # CLAUDE.md, "Machine safety": every dotnet process gets these, and the per-user SDK need not be on PATH.
 $env:DOTNET_ROOT = Find-LifestoneDotnetRoot
@@ -185,8 +215,13 @@ $settingsFile = Read-AutopilotSettingsFile -Path $settingsPath
 if ($Settings -and -not $settingsFile.Found) { Stop-Dora "-Settings $Settings`: no file $settingsPath (the game would write a first file in its place)" }
 $systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
 Write-Host "[dora] settings file: $settingsPath $(if ($settingsFile.Found) { "(its [Settings] and [Display] decide where no switch was given; system $systemWord)" } else { '(none yet: the launcher''s own switches; the game writes her first file)' })"
+$GameOption = @(Split-GameOptionList -GameOption $GameOption)
 $commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -LandGraph $landGraphFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen `
-    -Resolution $Resolution -UiScale $UiScale -File $settingsFile -System $systemWord -Settings $Settings
+    -Resolution $Resolution -UiScale $UiScale -File $settingsFile -System $systemWord -Settings $Settings -AllowStaleBuild:$AllowStaleBuild -LeaveByRecall:$LeaveByRecall -OutfitScore $OutfitScore -OutfitSearch $OutfitSearch -GearKeep $GearKeep -GameOption $GameOption
+if ($GameOption.Count -gt 0) {
+    $why = Get-GameOptionRefusal -GameOption $GameOption -Own $commands.Own -Catalog (Get-GameCatalogOptions -RepoRoot $repoRoot) -Rule 'her build''s rules'
+    if ($why) { Stop-Dora $why }
+}
 foreach ($note in $commands.Notes) { Write-Host "[dora] override: $note" }
 if ($Graphics -and $settingsFile.Found -and $settingsFile.Display.ContainsKey('graphics')) { Write-Host "[dora] override: -Graphics $Graphics overrides $(Split-Path -Leaf $settingsPath)'s graphics = $($settingsFile.Display['graphics'])" }
 $ground = [string]$commands.Ground
@@ -197,11 +232,13 @@ if ($ground) {
     $known = Get-DoraGround -Key $ground -ProfilesDir $profilesDir -GroundsDir $groundsFull
     if (-not $known.Found) { Stop-Dora "'$ground' is not a hunting ground's key (no profile $ground.json$(if ($groundsFull) { ", and no generated ground $ground\$ground.json in $groundsFull" } else { '; a generated ground needs -GroundsDir' }))" }
     if ($known.Refusal) { Stop-Dora "'$ground' is a generated ground that may not be hunted yet: $($known.Refusal)" }
+    if ($known.RecallOnly.Count -gt 0 -and -not $LeaveByRecall) { Stop-Dora "'$ground' is a generated ground she leaves only by Lifestone Recall (the plate(s) $($known.RecallOnly -join ', ') stop the walk back to its arrival): give -LeaveByRecall (TODO(auto-ground-leave-by-recall))" }
     $landblocks = @($known.Landblocks)
     Write-Host "[dora] ground: $ground ($(if ($known.Generated) { "generated, from $groundsFull" } else { 'a hand profile' })), landblocks $(($landblocks | ForEach-Object { '0x{0:X4}' -f $_ }) -join ', ')"
 }
 
 Write-Host "[dora] rating in play: $(if ($Rating) { $Rating } else { 'off' })"
+Write-Host "[dora] outfit: score $(if ($OutfitScore) { $OutfitScore } else { 'off' }), search $(if ($OutfitSearch) { $OutfitSearch } else { 'off' }), keep $(if ($GearKeep) { $GearKeep } else { 'off' })"
 
 function Format-DoraLine([string[]] $Arguments) { return ($Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ' }
 Write-Host "[dora] out: $outDir"
@@ -209,6 +246,15 @@ Write-Host "[dora] step 1 build: dotnet $(Format-DoraLine $commands.Build)$(if (
 Write-Host "[dora] step 2 game:  pwsh $(Format-DoraLine $commands.Game)$(if ($tests.Count -eq 0) { '   (skipped: no test)' })"
 Write-Host "[dora] step 2 order: $(if ($commands.OrderLine) { "tools\order.ps1 -Run dora $($commands.OrderLine)" } else { 'none' })"
 if ($Plan) { Write-Host '[dora] -Plan: nothing was started'; exit 0 }
+
+# Her build runs the headless host with --no-build and her test the game with -NoBuild, so each build in place must be this checkout's (docs/development.md, "The build stamp").
+Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
+$buildStamps = @()
+foreach ($target in @(@($(if (-not $SkipBuild) { 'headless' }), $(if ($tests.Count -gt 0) { 'game' })) | Where-Object { $_ })) {
+    $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target $target
+    if (-not $stamp.Ok -and -not $AllowStaleBuild) { Stop-Dora "$($stamp.Refusal) (or give -AllowStaleBuild)" }
+    $buildStamps += "${target}_build=$($stamp.Build)$(if (-not $stamp.Ok) { "(stale,checkout=$($stamp.Tree),allowed)" })"
+}
 
 if (Test-Path -LiteralPath $outDir) { Stop-Dora "$outDir exists; pick another -Tag" }
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
@@ -225,7 +271,8 @@ Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1
 $cfg = Get-LsConfig
 $state = Get-LsBackendState $cfg
 if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Write-Dora '[dora] REFUSED: the backend is not up with the Lifestone mod ready; the lead starts it (this script never does)'; exit 1 }
-Write-Dora "[dora] start tag=$Tag level=$Level build=$(if ($Build) { $Build } else { 'default' }) test=$(if ($commands.OrderLine) { $commands.OrderLine } else { 'none' }) hop=$([bool]$Hop) commit=$((& git -C $repoRoot rev-parse HEAD).Trim())"
+Write-Dora "[dora] start tag=$Tag level=$Level build=$(if ($Build) { $Build } else { 'default' }) test=$(if ($commands.OrderLine) { $commands.OrderLine } else { 'none' }) hop=$([bool]$Hop) commit=$((& git -C $repoRoot rev-parse HEAD).Trim()) $($buildStamps -join ' ')"
+foreach ($note in $commands.Notes) { Write-Dora "[dora] override: $note" }
 
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'; $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 

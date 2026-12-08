@@ -30,6 +30,10 @@ public sealed class AutopilotF23Tests(ITestOutputHelper output)
         r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, WeenieClassId = w.Ground.TargetWcids()[0] } }, isUpdate: false);
     }
 
+    /// <summary>The guard hits her: the lull breaks (a creature that only stands near starts no fight-back).</summary>
+    private static void Hit(ApWorld w) =>
+        w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, "Tusker Guard", 4, 5, 0.1, false, 4, false, 0, "Tusker Guard grazes your lower arm for 5 points of bludgeoning damage!"));
+
     private static void Gone(ApWorld w, uint guid)
     {
         var r = w.Trip.Vendor.H.R;
@@ -147,16 +151,25 @@ public sealed class AutopilotF23Tests(ITestOutputHelper output)
         w.Run(autopilot, a => a.State == AutopilotState.Trip);
         var before = fights.Count;
         Hostile(w, Guard, 6);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
         var until = w.Now + 30;
-        w.Run(autopilot, _ => w.Now >= until);
+        var next = w.Now + 3;
+        w.Run(autopilot, _ => w.Now >= until, 8000, _ =>
+        {
+            if (w.Now >= next)
+            {
+                next = w.Now + 3;
+                Hit(w); // the guard fights on: no lull
+            }
+        });
 
         Assert.Contains(arrows, a => a.From == AutopilotState.Trip && a.To == AutopilotState.Fight && a.Why.Contains("she fights back (D88)", StringComparison.Ordinal));
         var back = Assert.Single(fights.Skip(before));
         var asked = Assert.Single(back.Asked);
         Assert.Contains("under the 300 s margin", asked.Detail, StringComparison.Ordinal);
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot fight: a buff line is due in the keeper's fight-back: ", StringComparison.Ordinal) && l.Contains("the fight-back is not stopped (M6 14 gate lapse)", StringComparison.Ordinal));
-        Assert.Null(back.StopReason); // a fight-back ends only when no hostile is in reach: never for a buff line
+        Assert.Null(back.StopReason); // a fight-back ends only at the lull: never for a buff line
         Assert.Equal(AutopilotState.Fight, autopilot.State);
     }
 

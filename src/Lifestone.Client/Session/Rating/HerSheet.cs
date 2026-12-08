@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
@@ -57,13 +58,29 @@ public readonly record struct HealLine(string Name, int Level, double Heal, doub
 /// <summary>The tables a sheet is built with: the dats' SpellTable and the server's seconds for a cast. None of them is a game number typed here.</summary>
 /// <param name="Spell">The SpellTable's spell of an id, or null.</param>
 /// <param name="CastSeconds">
-/// The server's seconds for one cast of a spell id (<see cref="ServerCastSeconds"/>), or null when the dats are not at hand; a spell with none takes <see cref="KillRate.DerivedBoltSeconds"/> and the sheet says so
+/// The server's seconds for one cast of a spell id (<see cref="ServerCastSeconds"/>), or null when the dats are not at hand; a spell with none takes <see cref="HerTables.BoltSeconds"/> and the sheet says so
 /// (<see cref="HerSheet.CastSecondsTodo"/>).
 /// </param>
 public sealed record HerTables(Func<uint, SpellInfo?> Spell, Func<uint, double?>? CastSeconds = null)
 {
+    /// <summary>
+    /// A bolt's seconds where the server's are not read: the cast cycle meter's seed (<see cref="CastCycleMeter.BoltSeed"/>), the answer offline; <see cref="WithBoltCycle"/> gives a session's measured cycle.
+    /// </summary>
+    public double BoltSeconds { get; init; } = CastCycleMeter.BoltSeed;
+
+    /// <summary>These tables with <see cref="BoltSeconds"/> read from the session's cast cycle meter for her War Magic (<see cref="CastCycleMeter.BoltSecondsOf"/>: measured once measured, else its seed).</summary>
+    /// <param name="state">The session's read model.</param>
+    public HerTables WithBoltCycle(GameState state) =>
+        this with { BoltSeconds = CastCycleMeter.BoltSecondsOf(state ?? throw new ArgumentNullException(nameof(state)), id => Spell(id) is { School: DatReaderWriter.Enums.MagicSchool.WarMagic }, out _) };
+
     /// <summary>The vulnerabilities' rows by level. Levels I to V are resolved from the SpellTable (<see cref="DebuffRows.FromSpellTable"/>); with no table at hand only VI and VII are held.</summary>
     public DebuffRows Debuffs { get; init; } = DebuffRows.Standard;
+
+    /// <summary>
+    /// The chance her fight casts at, and so the bar of her opener, her dance, her refill and her heal: the level up job's, the ladder's plan chance (<c>AutopilotScenario.FightCastChance</c>, D41). A caller whose fight casts at another chance (a command line's
+    /// <c>--buff-cast-chance</c>) gives it.
+    /// </summary>
+    public double FightCastChance { get; init; } = Grounds.LadderLoader.WarMage.PlanCastChance;
 
     /// <summary>
     /// The server's seconds for one cast: the windup gestures and the cast gesture at ACE's cast speed (<c>SpellFormula.GetCastTime</c>, SpellFormula.cs:319-338 @95ef426d; <see cref="CastGesturePlanner.Plan"/>), then the
@@ -107,7 +124,7 @@ public sealed record HerTables(Func<uint, SpellInfo?> Spell, Func<uint, double?>
 public sealed record HerSheet
 {
     /// <summary>The cast seconds are the client's derived estimate, not the server's (no dats at hand for <see cref="HerTables.CastSeconds"/>).</summary>
-    public const string CastSecondsTodo = "TODO(rating-cast-seconds): no server cast seconds read; the bolt's derived estimate (KillRate.DerivedBoltSeconds) stands in";
+    public const string CastSecondsTodo = "TODO(rating-cast-seconds): no server cast seconds read; a bolt's seconds (HerTables.BoltSeconds: the cast cycle meter's) stand in";
 
     /// <summary>Where her health drains are not read.</summary>
     public const string DrainHealsTodo = "TODO(rating-drain-heals): her health drains are played only in the fight with her heals (HealedFight): the heals her mana pays and a fight one hit can end do not read them";
@@ -170,7 +187,8 @@ public sealed record HerSheet
     public ImmutableArray<BoltLine> Bolts { get; init; } = [];
 
     /// <summary>
-    /// The vulnerabilities she holds, every level she can cast, by element and level. A level is left out when another of its element is at least as strong, as likely to be cast and as quick: it can open no faster kill.
+    /// The vulnerability her fight opens with on each element, by element: the level <c>FightScenario.ChooseOpenerLevel</c> takes, the highest under her bolt's level cap that she casts at
+    /// <see cref="HerTables.FightCastChance"/>. A higher level she casts less often is never cast, so it opens no kill.
     /// </summary>
     public ImmutableArray<VulnerabilityLine> Vulnerabilities { get; init; } = [];
 
@@ -355,11 +373,6 @@ public sealed record HerSheet
         };
     }
 
-    /// <summary>True when vulnerability <paramref name="other"/> opens a kill at least as fast as <paramref name="line"/> on every target: as strong, as likely to be cast and as quick, and not the same in all three unless it is the higher level.</summary>
-    private static bool Outdone(in VulnerabilityLine line, in VulnerabilityLine other) =>
-        other.Magnitude >= line.Magnitude && other.CastChance >= line.CastChance && other.CastSeconds <= line.CastSeconds
-        && (other.Magnitude > line.Magnitude || other.CastChance > line.CastChance || other.CastSeconds < line.CastSeconds || other.Level > line.Level);
-
     /// <summary>The sheet from what a reader read of her; the derivations both readers share.</summary>
     internal static HerSheet Build(in HerRead r, HerTables tables)
     {
@@ -389,51 +402,44 @@ public sealed record HerSheet
                 continue;
             }
 
-            bolts.Add((row.SpeedMetresPerSecond, new BoltLine(row.Element, LevelOf(info), row.Id, info.Name, row.MinDamage, row.MaxDamage, info.Power, chance, ManaConversionModel.ExpectedCost(info.BaseMana, info.Power, manaConversion), Seconds(row.Id, KillRate.DerivedBoltSeconds)) { BaseMana = info.BaseMana }));
+            bolts.Add((row.SpeedMetresPerSecond, new BoltLine(row.Element, LevelOf(info), row.Id, info.Name, row.MinDamage, row.MaxDamage, info.Power, chance, ManaConversionModel.ExpectedCost(info.BaseMana, info.Power, manaConversion), Seconds(row.Id, tables.BoltSeconds)) { BaseMana = info.BaseMana }));
         }
 
         bolts.Sort(static (a, b) => (a.Line.Element, a.Speed, a.Line.Level, a.Line.SpellId).CompareTo((b.Line.Element, b.Speed, b.Line.Level, b.Line.SpellId)));
 
+        // the fight's level cap (PlanCap's live cap: the highest war level at the fight's chance on her War Magic), and the opener it casts on each element (FightScenario.ChooseOpenerLevel under that cap at that chance)
         var vulnerabilities = ImmutableArray.CreateBuilder<VulnerabilityLine>();
-        var held = new List<VulnerabilityLine>();
+        var fightCap = Math.Min(SpellPlan.LevelAt(r.WarMagic, tables.FightCastChance), FightScenario.Levels);
         foreach (var kind in FightDebuffs.ElementVulnerabilities)
         {
             var element = RatingElements.IndexOf(FightDebuffs.ElementOf(kind)!);
-            held.Clear();
-            for (var level = 1; level <= 7 && element >= 0; level++)
+            for (var level = fightCap; level >= 1 && element >= 0; level--)
             {
-                if (tables.Debuffs.Find(kind, level) is { } v && r.Knows(v.Id) && GearCasts.Chance(r.LifeMagic, v.Power) is > 0 and var chance)
+                if (tables.Debuffs.Find(kind, level) is { } v && r.Knows(v.Id) && GearCasts.Chance(r.LifeMagic, v.Power) is var chance && chance >= tables.FightCastChance)
                 {
-                    held.Add(new VulnerabilityLine(element, v.Level, v.Id, v.Name, v.Magnitude, v.Power, chance, ManaConversionModel.ExpectedCost(v.BaseMana, v.Power, manaConversion), Seconds(v.Id, KillRate.DerivedBoltSeconds)));
-                }
-            }
-
-            foreach (var line in held)
-            {
-                if (!held.Exists(other => Outdone(in line, in other)))
-                {
-                    vulnerabilities.Add(line);
+                    vulnerabilities.Add(new VulnerabilityLine(element, v.Level, v.Id, v.Name, v.Magnitude, v.Power, chance, ManaConversionModel.ExpectedCost(v.BaseMana, v.Power, manaConversion), Seconds(v.Id, tables.BoltSeconds)));
+                    break;
                 }
             }
         }
 
-        // her rest's casts and her heal: the levels she holds whose cast chance reaches the fight's own bar, as the fight fills its dance, its refill and its heal (FightScenario's dance levels,
-        // FightRefill.Fill and VitalsMeans.Pick at BuffOptions.DefaultCastChance). The fight takes the highest level it is offered, so a level she casts one time in twenty is none of hers
+        // her rest's casts and her heal: the levels she holds whose cast chance reaches the fight's own bar, as the fight fills its dance and its refill under its cap (FightScenario.FillDanceLevels,
+        // FightRefill.Fill) and its heal (FightDrain.Fill's VitalsMeans.Pick), all at the fight's chance. The fight takes the highest level it is offered, so a level under that bar is none of hers
         var presses = ImmutableArray.CreateBuilder<FillLevel>();
-        for (var i = 0; i < BuffStatMods.StaminaToMana.Count; i++)
+        for (var i = 0; i < BuffStatMods.StaminaToMana.Count && i < fightCap; i++)
         {
             var row = BuffStatMods.StaminaToMana[i];
-            if (r.Knows(row.Id) && tables.Spell(row.Id) is { } info && GearCasts.Chance(r.LifeMagic, info.Power) is >= BuffOptions.DefaultCastChance and var chance)
+            if (r.Knows(row.Id) && tables.Spell(row.Id) is { } info && GearCasts.Chance(r.LifeMagic, info.Power) is var chance && chance >= tables.FightCastChance)
             {
                 presses.Add(new FillLevel(presses.Count, i + 1, info.BaseMana, info.Power, Seconds(row.Id, MeasuredHeals.SelfSecondsSeedOf(i + 1)), row, chance));
             }
         }
 
         var revitalizes = ImmutableArray.CreateBuilder<BoostLevel>();
-        for (var i = 0; i < BuffStatMods.Revitalize.Count; i++)
+        for (var i = 0; i < BuffStatMods.Revitalize.Count && i < fightCap; i++)
         {
             var row = BuffStatMods.Revitalize[i];
-            if (r.Knows(row.Id) && tables.Spell(row.Id) is { } info && GearCasts.Chance(r.LifeMagic, info.Power) is >= BuffOptions.DefaultCastChance and var chance)
+            if (r.Knows(row.Id) && tables.Spell(row.Id) is { } info && GearCasts.Chance(r.LifeMagic, info.Power) is var chance && chance >= tables.FightCastChance)
             {
                 revitalizes.Add(new BoostLevel(revitalizes.Count, i + 1, info.BaseMana, info.Power, Seconds(row.Id, MeasuredHeals.SelfSecondsSeedOf(i + 1)), row, chance));
             }
@@ -451,7 +457,7 @@ public sealed record HerSheet
             var id = DrainPicker.Ids[i];
             if (r.Knows(id) && tables.Spell(id) is { } info && DrainPicker.RowOf(id) is { } row && GearCasts.Chance(r.LifeMagic, info.Power) is > 0 and var chance)
             {
-                drains.Add(new FillLevel(drains.Count, i + 1, info.BaseMana, info.Power, Seconds(id, KillRate.DerivedBoltSeconds), row, chance));
+                drains.Add(new FillLevel(drains.Count, i + 1, info.BaseMana, info.Power, Seconds(id, tables.BoltSeconds), row, chance));
             }
         }
 
@@ -459,7 +465,7 @@ public sealed record HerSheet
         for (var i = VitalsMeans.HealSelf.Count - 1; i >= 0 && heal.Heal <= 0; i--)
         {
             var id = VitalsMeans.HealSelf[i];
-            if (r.Knows(id) && tables.Spell(id) is { } info && GearCasts.Chance(r.LifeMagic, info.Power) is >= BuffOptions.DefaultCastChance and var chance)
+            if (r.Knows(id) && tables.Spell(id) is { } info && GearCasts.Chance(r.LifeMagic, info.Power) is var chance && chance >= tables.FightCastChance)
             {
                 heal = new HealLine(info.Name, i + 1, MeasuredHeals.SelfSeed(i + 1), chance, ManaConversionModel.ExpectedCost(info.BaseMana, info.Power, manaConversion), Seconds(id, MeasuredHeals.SelfSecondsSeedOf(i + 1)));
             }

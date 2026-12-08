@@ -72,7 +72,7 @@ public sealed record BotKitPlan(CharacterCreateIntent Intent, IReadOnlyList<Mage
 /// and 90,000 at most, and every burden point past its own kit is room for the pieces she banks.</para>
 /// <para><b>Its creation.</b> A Sho (D126), heritage 3 of the dat's CharGen; the attributes of the traditional mage with Endurance for Coordination, as the model climber's (Strength, Quickness and Coordination 10; Endurance,
 /// Focus and Self 100: Endurance is the dance's stamina); the heritage's own skill classes, then Creature Enchantment and Life Magic specialised and Mana Conversion trained, by the heritage's SkillTable costs.</para>
-/// <para><b>Its materials</b> (<see cref="BotGrant.Own"/>), and whatever the creation put in its main pack, go in its side pack, one Pack (weenie 136, 24 slots: a read-only SELECT, 2026-11-21), so its main pack is all bank
+/// <para><b>Its materials</b> (<see cref="BotGrant.Own"/>), and whatever the creation put in its main pack, go in its side packs (its Pack, weenie 136, 24 slots: a read-only SELECT; and the creation's Sack), so its main pack is all bank
 /// (<see cref="BotKitSteps"/>). A focus is the one exception: it needs a pack slot (PropertyBool RequiresBackpackSlot, ACE WorldObject.cs 459-460 @95ef426d), so it sits beside the side packs, not in the bank's item
 /// slots, and stays. The materials are the two foci of the schools it casts (ACE
 /// <c>HasFoci</c>, Player_Spells.cs 460-486 @95ef426d: Enchantment 15268, Verdancy 15270), the foci formula's components of every spell it casts (<c>GearKit.FociFormulaCounts</c>) at the monarchy's outfit, and its purse.</para>

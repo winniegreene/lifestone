@@ -106,6 +106,7 @@ public sealed partial class ResupplyRun
     internal IEnumerable<ActionHandle?> GearPhase(HuntingGround ground)
     {
         Stage = "gear";
+        OutfitScoreDesk.For(S.State).Settle(ground); // --outfit-score: its reference pack is worked out while the gear phase appraises and sorts
         foreach (var h in AppraiseGear()) { yield return h; }
 
         foreach (var h in KeepGemBuffs()) { yield return h; } // M6 14 (the owner, 2026-11-15): keep Blackmoor's Favor active
@@ -121,6 +122,8 @@ public sealed partial class ResupplyRun
         foreach (var h in SortPacks(ground, "the visit's start")) { yield return h; }
 
         foreach (var h in WearShoes(skills)) { yield return h; }
+
+        foreach (var h in OutfitScoreReady(ground, "the gear phase")) { yield return h; } // the outfit score's reference pack before the wear pick asks for it (ResupplyStation.ArmourSet.cs)
 
         foreach (var h in SelfEquip(ground, judge, skills)) { yield return h; }
 
@@ -154,7 +157,7 @@ public sealed partial class ResupplyRun
         return _judge = judge;
     }
 
-    /// <summary>The held items the gear phase reads: the worn pieces, the side packs' items, the stones and the main pack's casters, wearables and magic items, that no appraisal of is held.</summary>
+    /// <summary>The held items the gear phase reads: the worn pieces, the side packs' items, the stones and the main pack's casters, wearables and magic items, that are not <see cref="Appraised"/>.</summary>
     private IEnumerable<ActionHandle?> AppraiseGear()
     {
         var asked = 0;
@@ -174,7 +177,7 @@ public sealed partial class ResupplyRun
 
         foreach (var guid in wanted)
         {
-            if (asked >= GearAppraisalCap || S.TryGetAppraisal(guid, out _))
+            if (asked >= GearAppraisalCap || Appraised(guid))
             {
                 continue;
             }
@@ -285,6 +288,10 @@ public sealed partial class ResupplyRun
             {
                 // M6 2 f (2-R2): a looted piece the judge would put on in place of a worn one is worn here, before the sale could offer it (check, act, check in ReplaceChecked)
                 foreach (var h in ReplaceChecked(choice, worn, candidate)) { yield return h; }
+            }
+            else if (choice.Kind == SelfEquipKind.Review && KeepDecides(candidate))
+            {
+                continue; // no review keep and no move to the review pack: the sale's verdict asks the keep (SaleVerdict.Of)
             }
             else if (choice.Kind == SelfEquipKind.Review && judge.Wear is not null && S.State.Self.Inventory.Find(candidate.Guid).Kind != InventoryPlaceKind.MainPack)
             {
@@ -962,7 +969,20 @@ public sealed partial class ResupplyRun
         foreach (var h in SwapBestCaster(ground, judge, skills)) { yield return h; }
 
         EquipWorn += SelfEquips - equipsBefore;
+        foreach (var h in OutfitScoreReady(ground, "the equip pass")) { yield return h; }
+
         judge = WithWearTerms(ground, judge, "the equip pass"); // M6 14 (m6-armour): her load read again after the sale
+        if (OutfitSearchModeOn(ground) == GearJudgeMode.On)
+        {
+            // --outfit-search=on: the plan first, so the single-piece pass wears what it names and nothing else (ResupplyStation.ArmourSet.cs)
+            foreach (var h in OutfitPlanPass(ground, judge, report: false)) { yield return h; }
+
+            if (_outfit is { } outfit)
+            {
+                judge = judge.WithOutfitNamed(outfit.Names);
+            }
+        }
+
         foreach (var candidate in HeldCandidates())
         {
             if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped || (candidate.ItemType & SelfEquipJudge.CasterType) != 0)
@@ -999,7 +1019,10 @@ public sealed partial class ResupplyRun
             else if (choice.Kind == SelfEquipKind.Review && judge.Wear is not null)
             {
                 Log("equip pass: " + choice);
-                KeepForReview(candidate, "the wear pick's review");
+                if (!KeepDecides(candidate))
+                {
+                    KeepForReview(candidate, "the wear pick's review");
+                }
             }
         }
 
@@ -1038,7 +1061,7 @@ public sealed partial class ResupplyRun
             Log(GearFloor.HandsCoveredBy(SelfEquipJudge.Worn(S.State)) ? "equip pass: check after: the hands are covered" : "equip pass: check after: the hands are still bare although the floor bought gauntlets (named: gauntlets-not-worn)");
         }
 
-        foreach (var h in ArmourSetPass(judge)) { yield return h; } // the whole-set search over everything she owns, and the swap when the set is in her packs (ResupplyStation.ArmourSet.cs)
+        foreach (var h in ArmourSetPass(ground, judge)) { yield return h; } // the whole-set search over everything she owns, and the swap when the set is in her packs (ResupplyStation.ArmourSet.cs)
 
         if (!HeldCaster.Held(S.State) && _noCaster is null)
         {
@@ -1276,12 +1299,33 @@ public sealed partial class ResupplyRun
     /// </summary>
     private bool KeepUnread(GearCandidate candidate)
     {
-        if (candidate.Appraisal is { IsNotFound: false } || GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is not (GearSlot.Armour or GearSlot.Jewellery))
+        if (Appraised(candidate.Guid) || GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is not (GearSlot.Armour or GearSlot.Jewellery))
         {
             return false;
         }
 
         KeepForReview(candidate, "not appraised this visit: not sold blind");
+        return true;
+    }
+
+    /// <summary>
+    /// True when the session holds an answer to an appraisal of <paramref name="guid"/> that read the object: the one test the gear phase's appraisals (<see cref="AppraiseGear"/>) and its not-sold-blind keep (<see cref="KeepUnread"/>) share.
+    /// ACE's not-found answer (<see cref="Appraisal.IsNotFound"/>, sent when <c>FindObject</c> finds no such object, Player.cs:265-271 @95ef426d) reads nothing, so the piece is asked again here.
+    /// </summary>
+    private bool Appraised(uint guid) => S.TryGetAppraisal(guid, out var appraisal) && !appraisal.IsNotFound;
+
+    /// <summary>
+    /// True when the gear keep acts and judged <paramref name="candidate"/> (<see cref="GearKeepMemory.Deciding"/>, the sale's own asker), logged: the keep alone keeps or sells it, so the wear pick's review keeps nothing. A caster is
+    /// never the keep's, as at the sale.
+    /// </summary>
+    private bool KeepDecides(GearCandidate candidate)
+    {
+        if ((candidate.ItemType & SelfEquipJudge.CasterType) != 0 || GearKeepMemory.Deciding(S.State)(candidate.Guid) is not { } keep)
+        {
+            return false;
+        }
+
+        Log(Text($"gear: wear pick: '{candidate.Name}' 0x{candidate.Guid:X8} is not kept for a review: the gear keep decides it ({(keep.Held ? "held, kept" : "not held, the sale takes it")}): {keep.Why}"));
         return true;
     }
 

@@ -28,10 +28,11 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     [
         StationKinds.DenFight, StationKinds.Logistics, StationKinds.BuyTrip, StationKinds.DenTravel, StationKinds.RecallHome, StationKinds.RungChange, StationKinds.Buff, StationKinds.BuffBot,
         StationKinds.HarmHeal, StationKinds.Bind, StationKinds.Death, StationKinds.Quest, StationKinds.Pathwarden, StationKinds.Academy, StationKinds.DenRun, StationKinds.Villa,
+        StationKinds.TownSale,
     ];
 
-    private static PlainFacts Facts(AutopilotState state, string? kind, AutopilotState from = AutopilotState.KnownState, string? direction = null, string? trip = null, bool retreating = false, bool mana = false, bool urgent = false, bool stopPending = false, string? stop = null, TripOrder? order = null, bool inGround = false, bool hunted = false, bool left = false, bool supplies = false, string? questName = null, QuestReason quest = default) =>
-        new(state, from, kind, direction, trip, retreating, mana, urgent, stopPending, stop, order, "Crater Caves", "Tusker Retreat", inGround, hunted, left, supplies, questName, quest);
+    private static PlainFacts Facts(AutopilotState state, string? kind, AutopilotState from = AutopilotState.KnownState, string? direction = null, string? trip = null, bool retreating = false, bool urgent = false, bool stopPending = false, string? stop = null, TripOrder? order = null, bool inGround = false, bool hunted = false, bool left = false, bool supplies = false, string? questName = null, QuestReason quest = default) =>
+        new(state, from, kind, direction, trip, retreating, urgent, stopPending, stop, order, "Crater Caves", "Tusker Retreat", inGround, hunted, left, supplies, questName, quest);
 
     private static readonly QuestReason[] Reasons =
     [
@@ -60,6 +61,59 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
                 yield return f with { Villa = VillaStep.Storage, Storage = new PlainStorage(discard, count) };
             }
         }
+    }
+
+    [Theory]
+    [InlineData(true, "Before she hunts on.")] // her buffs cast where she hunts, between two fights
+    [InlineData(false, "Before she heads out to hunt.")]
+    public void Casting_her_buffs_says_whether_she_is_already_where_she_hunts(bool inGround, string why) =>
+        Assert.Equal(new PlainNow("Casting her buffs.", why, "Cast her buffs."), AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff, inGround: inGround)));
+
+    [Fact]
+    public void The_town_stops_sale_says_why_first_with_her_load_and_the_burden_read_at_the_move()
+    {
+        // the numbers stand for what the stop read from the live state (as a live log read them at home, cache/m6/sprint/run-fresh-m6r6/one-window.log: 108% of her capacity at 18:14:05 UTC, 3,845 burden that sells at 18:11:32)
+        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Trip, StationKinds.TownSale) with { TownSale = new PlainTownSale("Holtburg", 108, 3_845) });
+
+        Assert.Equal(new PlainNow("Selling loot in Holtburg.", "Her pack is at 108% of what she can carry; 3,845 burden of it sells here before she heads out.", "Sold loot in Holtburg: her pack was at 108% of what she can carry."), plain);
+        foreach (var text in new[] { plain.Doing, plain.Why, plain.Story! })
+        {
+            Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");
+        }
+    }
+
+    [Fact]
+    public void The_outfit_search_says_why_first_with_the_ground_and_the_count()
+    {
+        // the counts and names stand for what the station reads from the live state
+        var lines = new[]
+        {
+            AutopilotPlain.OutfitWorn("Crater Caves", 3),
+            AutopilotPlain.OutfitWorn("Crater Caves", 1),
+            AutopilotPlain.OutfitFetched("Crater Caves", "Koji the Enchanter", 2),
+            AutopilotPlain.OutfitFetched("Crater Caves", null, 1),
+            AutopilotPlain.OutfitUndone("Crater Caves"),
+            AutopilotPlain.WardWorn("the Mite Maze", AutopilotPlain.DamageOfWard(68)!, "Frost Ward Ring"),
+            AutopilotPlain.ArmourStory(new ArmourStoreEvent(ArmourStoreEventKind.SetWorn, 2, 0, "Crater Caves")),
+            AutopilotPlain.ArmourStory(new ArmourStoreEvent(ArmourStoreEventKind.FetchedFromBot, 2, 0, "Crater Caves")),
+            AutopilotPlain.ArmourStory(new ArmourStoreEvent(ArmourStoreEventKind.SwapFailed, 1, 0, "Crater Caves")),
+            AutopilotPlain.GearKept(4, "Crater Caves", "Koji the Enchanter"),
+            AutopilotPlain.GearLetGo("Studded Leather Boots", "Koji the Enchanter"),
+            AutopilotPlain.GearNeverWorks("Kite Shield"),
+            AutopilotPlain.GearToVilla("Koji the Enchanter", 2),
+            AutopilotPlain.FoundPieceWorn("Gold Necklace", "Crater Caves"),
+            AutopilotPlain.GearTrimmed("Studded Leather Boots", "Koji the Enchanter", 80),
+        };
+        foreach (var line in lines)
+        {
+            Assert.True(AutopilotPlain.Jargon(line) is null, $"jargon '{AutopilotPlain.Jargon(line)}' in: {line}");
+        }
+
+        Assert.Equal("Her gear for Crater Caves earns more than what she wore: changed 3 pieces.", lines[0]);
+        Assert.Equal("Her best gear for Crater Caves was with Koji the Enchanter: took back 2 pieces.", lines[2]);
+        Assert.Equal("The creatures of the Mite Maze hit with cold: put on the Frost Ward Ring against it.", lines[5]);
+        Assert.Equal(lines[0].Replace("3 pieces", "2 pieces", StringComparison.Ordinal), lines[6]);
+        Assert.Equal("Put on the Gold Necklace she just found: her gear for Crater Caves earns more with it.", lines[^2]);
     }
 
     [Fact]
@@ -99,7 +153,6 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
                     Facts(state, kind, quest: quest),
                     Facts(state, kind, AutopilotState.Trip, direction: "out", inGround: true, quest: quest),
                     Facts(state, kind, AutopilotState.Fight, direction: "home", retreating: true, inGround: true, quest: quest),
-                    Facts(state, kind, retreating: true, mana: true, quest: quest),
                     Facts(state, kind, urgent: true, quest: quest),
                     Facts(state, kind, stopPending: true, quest: quest),
                 }.SelectMany(WithVilla))
@@ -125,7 +178,6 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal(new PlainNow("Hunting in Crater Caves.", "Back to hunting.", "Back in Crater Caves."), AutopilotPlain.Describe(Facts(AutopilotState.Fight, StationKinds.DenFight, AutopilotState.Buff, hunted: true, left: true)));
         Assert.Null(AutopilotPlain.Describe(Facts(AutopilotState.Fight, StationKinds.DenFight, AutopilotState.Upkeep, hunted: true)).Story); // a heal in place is no news
         Assert.Equal("Left Crater Caves: too dangerous to stay.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, retreating: true, inGround: true)).Story);
-        Assert.Equal("Left Crater Caves: low on mana with enemies close.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, retreating: true, mana: true, inGround: true)).Story);
         var tapers = Order(new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, new StockLine(0x1234, "Prismatic Taper", 500, 300, 50), 2, 300, 0, 0));
         Assert.Equal("Left Crater Caves: low on Prismatic Tapers (2 left).", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RungChange, direction: "home", retreating: true, order: tapers, inGround: true, supplies: true)).Story); // a quest's fight left for its trip
         Assert.Equal("Moving on to Tusker Retreat.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RungChange, direction: "out")).Story);
@@ -222,58 +274,6 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         }
     }
 
-    [Theory]
-    [InlineData(10, 4, 10, false, 0.0)] // the outskirts' Lead Scarab right after town: full, so never named
-    [InlineData(10, 4, 7, false, 0.5)] // half its room used: named from here
-    [InlineData(10, 4, 4, false, 1.0)] // at its trip line
-    [InlineData(10, 4, 3, false, 7 / 6.0)] // past it
-    [InlineData(60, 15, 20, false, 40 / 45.0)] // tapers near their line outrank a full small line
-    [InlineData(4, 4, 4, false, 0.0)] // no room: not named while held at the line
-    [InlineData(4, 4, 3, false, 1.0)] // and named once under it
-    [InlineData(10, 0, 0, false, 0.0)] // no trip line: never calls a trip
-    [InlineData(200, 4, 50, true, 150 / 196.0)] // a carried line reads its stop line
-    public void Up_next_names_a_supply_by_the_share_of_its_room_used_not_by_the_count_left(int keep, int line, int held, bool carried, double used)
-    {
-        var stock = new StockLine(1, "Lead Scarab", keep, carried ? 0 : line, carried ? line : 0);
-        Assert.Equal(used, AutopilotHostLogic.Used(stock, held, carried), 6);
-        Assert.Equal(used >= AutopilotHostLogic.ShownFrom, AutopilotHostLogic.Used(stock, held, carried) >= AutopilotHostLogic.ShownFrom);
-    }
-
-    [Theory]
-    [InlineData(480, false, false, 10, "Back to town when Prismatic Tapers drop under 300 (480 left).")] // tapers barely used: still named, with the count
-    [InlineData(480, false, false, 7, "Back to town when Prismatic Tapers drop under 300 (480 left).")] // a scarab half used does not take their place
-    [InlineData(480, false, false, 4, "Back to town when Lead Scarabs drop under 4 (4 left).")] // a scarab at its line calls the trip first
-    [InlineData(480, false, false, 3, "Back to town when Lead Scarabs drop under 4 (3 left).")] // and past it
-    [InlineData(300, false, false, 3, "Back to town when Prismatic Tapers drop under 300 (300 left).")] // tapers at their line too: they are named
-    [InlineData(290, false, false, 3, "Back to town when Prismatic Tapers drop under 300 (290 left).")]
-    [InlineData(391, true, false, 10, "Stops when Prismatic Tapers drop under 50 (391 left).")] // a carried taper line reads its stop line
-    [InlineData(480, false, true, 10, "Her supplies are stocked.")] // a taper line that calls nothing (floor-only, suspended): the old rule
-    [InlineData(480, false, true, 7, "Back to town when Lead Scarabs drop under 4 (7 left).")]
-    [InlineData(null, false, false, 10, "Her supplies are stocked.")] // no taper line (a fighter): the share of its room used, from half
-    [InlineData(null, false, false, 7, "Back to town when Lead Scarabs drop under 4 (7 left).")]
-    public void Up_next_names_the_tapers_unless_another_line_calls_the_trip_first(int? taperHeld, bool taperCarried, bool taperSkipped, int scarabHeld, string expected)
-    {
-        var lines = new List<StockReading> { new(new StockLine(691, "Lead Scarab", 10, 4, 1), scarabHeld, false, false) };
-        if (taperHeld is { } held)
-        {
-            lines.Add(new(new StockLine(FociComponents.PrismaticTaperWcid, "Prismatic Taper", 500, 300, 50), held, taperCarried, taperSkipped));
-        }
-
-        var line = AutopilotHostLogic.SupplyLine(lines);
-        Assert.Equal(expected, line);
-        Assert.Null(AutopilotPlain.Jargon(line));
-    }
-
-    [Fact]
-    public void Of_the_lines_past_their_own_the_one_most_used_is_named_and_the_first_on_a_tie()
-    {
-        StockReading Scarab(string name, int held) => new(new StockLine(1, name, 10, 4, 1), held, false, false);
-        var taper = new StockReading(new StockLine(FociComponents.PrismaticTaperWcid, "Prismatic Taper", 500, 300, 50), 480, false, false);
-        Assert.Equal(2, AutopilotHostLogic.NamedLine([taper, Scarab("Lead Scarab", 3), Scarab("Iron Scarab", 2)]));
-        Assert.Equal(1, AutopilotHostLogic.NamedLine([taper, Scarab("Lead Scarab", 3), Scarab("Iron Scarab", 3)]));
-        Assert.Equal(0, AutopilotHostLogic.NamedLine([taper, Scarab("Lead Scarab", 3) with { Skipped = true }]));
-    }
-
     [Fact]
     public void A_stop_and_every_place_name_read_plain()
     {
@@ -345,8 +345,8 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     [Theory]
     [InlineData(800, 600, 500, null, 20, 180, 476)] // the dat layout's chat at 800x600: (0,500); no timer
     [InlineData(800, 600, 500, 60, 64, 180, 432)] // the video timer under the indicators: the band starts under it
-    [InlineData(1280, 720, 620, null, 20, 180, 596)]
-    [InlineData(1920, 1080, 678, 60, 64, 180, 610)] // --video-chat at 1080: the chat's top at 678
+    [InlineData(1280, 720, 620, null, 20, 240, 596)] // 1280 wide: the widest panel
+    [InlineData(1920, 1080, 678, 60, 64, 240, 610)] // --video-chat at 1080: the chat's top at 678
     public void The_band_runs_from_the_timer_or_the_indicators_down_to_the_chat(int width, int height, int chatTop, int? timerBottom, int top, int panelWidth, int panelHeight)
     {
         var band = AutopilotHudPlace.Band(width, height, (4, 4, 120, 12), (0, chatTop, 410, height - chatTop), timerBottom, 150);
@@ -354,22 +354,28 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     }
 
     [Fact]
-    public void The_band_is_as_wide_as_the_indicators_or_the_timer_within_its_limits_and_hides_when_short()
+    public void The_band_is_as_wide_as_the_indicators_or_the_timer_within_its_limits_the_widest_from_1280_and_hides_when_short()
     {
         Assert.Equal(220, AutopilotHudPlace.Band(800, 600, (4, 4, 220, 12), null, null, 0)!.Value.Width);
         Assert.Equal(AutopilotHudPlace.MaxWidth, AutopilotHudPlace.Band(800, 600, (4, 4, 400, 12), null, null, 0)!.Value.Width);
         Assert.Equal(200, AutopilotHudPlace.Band(800, 600, (4, 4, 100, 12), null, null, 200)!.Value.Width);
+        Assert.Equal(AutopilotHudPlace.MinWidth, AutopilotHudPlace.Band(AutopilotHudPlace.WideFrom - 1, 720, (4, 4, 120, 12), null, null, 0)!.Value.Width);
+        Assert.Equal(AutopilotHudPlace.MaxWidth, AutopilotHudPlace.Band(AutopilotHudPlace.WideFrom, 720, (4, 4, 120, 12), null, null, 0)!.Value.Width);
         Assert.Equal(600 - 20 - 4, AutopilotHudPlace.Band(800, 600, (4, 4, 120, 12), (600, 300, 200, 300), null, 0)!.Value.Height); // a chat moved to the right is not under the band
         Assert.Null(AutopilotHudPlace.Band(800, 600, (4, 4, 120, 12), (0, 100, 410, 500), null, 0)); // 76 px: too short
     }
 
     [Fact]
-    public void The_view_times_the_task_puts_the_fight_target_under_it_and_says_when_a_person_has_the_controls()
+    public void Right_now_times_the_task_names_the_target_its_health_the_spell_and_who_attacks_her()
     {
         var input = Input(AutopilotMode.Running) with { TargetName = "Armored Tusker", TargetHealth = 0.62f };
         var view = AutopilotHudModel.Format(input);
         Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker (62%).", view.Now); // no start time read: no timer
         Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker.", AutopilotHudModel.Format(input with { TargetHealth = null }).Now); // no health read: no share
+        Assert.Equal(["Hunting in Crater Caves.", "Fighting an Armored Tusker (62%) with Flame Bolt VI.", "3 creatures are attacking her."], AutopilotHudModel.Format(input with { SpellName = "Flame Bolt VI", Attackers = 3 }).NowLines);
+        Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker with Flame Bolt VI.", AutopilotHudModel.Format(input with { TargetHealth = null, SpellName = "Flame Bolt VI", Attackers = 1 }).Now); // her target is the one attacker
+        Assert.Equal("Hunting in Crater Caves.\n1 creature is attacking her.", AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Attackers = 1 }).Now);
+        Assert.Equal("Hunting in Crater Caves.\n2 creatures are attacking her.", AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Attackers = 2, SpellName = "Flame Bolt VI" }).Now); // no target: no spell
         Assert.Equal("Right now", view.NowHeading); // no start time read: no timer
         var timed = AutopilotHudModel.Format(Input(AutopilotMode.Running) with { PlainSince = 1010 - 735 });
         Assert.Equal("Hunting in Crater Caves.", timed.Now); // the timer is in the heading, not the body
@@ -378,21 +384,158 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("Right now  00:00:10", AutopilotHudModel.Format(Input(AutopilotMode.Running) with { PlainSince = 1000 }).NowHeading);
         Assert.Equal("123:00:01", AutopilotHudModel.Clock((123 * 3600) + 1));
         Assert.Equal("00:00:00", AutopilotHudModel.Clock(-5));
-        Assert.Equal("Back to hunting.", view.Why);
-        Assert.Equal("Reach level 80 (now 38).\nHunting here until level 42.", view.Goal);
-        Assert.Equal("Reached level 80.", AutopilotHudModel.Format(input with { Level = 80, MoveOnLevel = null }).Goal);
-        Assert.Equal("Reached level 80 (now 81).", AutopilotHudModel.Format(input with { Level = 81, MoveOnLevel = null }).Goal);
-        Assert.Equal("Level 38: 1.2M xp to the next.\n71 free pack slots.\n48,210 pyreals.", view.Character); // no taper count read: no taper line
-        Assert.Equal("Level 38: 1.2M xp to the next.\n71 free pack slots.\n48,210 pyreals.\n1,391 Prismatic Tapers.", AutopilotHudModel.Format(input with { Tapers = new SupplyCount("Prismatic Tapers", 1_391) }).Character);
-        Assert.EndsWith("\n1 Prismatic Taper.", AutopilotHudModel.Format(input with { Tapers = new SupplyCount("Prismatic Taper", 1) }).Character, StringComparison.Ordinal);
-        Assert.Equal(["now  Back in Crater Caves.", "7m  Left Crater Caves: low on Prismatic Tapers (43 left)."], view.Story);
 
+        Assert.Equal("Back to hunting.", view.Why);
         var paused = AutopilotHudModel.Format(Input(AutopilotMode.Interrupted));
         Assert.Equal("Autopilot: paused", paused.Title);
         Assert.StartsWith("You have the controls.", paused.Why, StringComparison.Ordinal);
-        Assert.Equal("Keep hunting.", AutopilotHudModel.Format(Input(AutopilotMode.Running) with { StopLevel = 0, MoveOnLevel = null }).Goal);
+        Assert.Equal(["Back to town when Prismatic Tapers drop under 300 (412 left).", "Stops at level 80."], view.NextLines);
+        Assert.Equal("Nothing planned yet.", AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Next = [] }).Next);
+        Assert.Equal(["now  Back in Crater Caves.", "7m  Left Crater Caves: low on Prismatic Tapers (43 left)."], view.Story);
         Assert.Equal(["Nothing yet."], AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Story = [] }).Story);
     }
+
+    private static readonly HudProgress Run = new(LevelShare: 0.62, XpPerHour: 840_000, KillsPerHour: 95, Kills: 412, Deaths: 1, VitaePercent: 5, VitaeXpOwed: 120_000, RunSeconds: 7800);
+
+    [Fact]
+    public void Progress_says_only_what_was_read_most_telling_first_and_supplies_come_as_given()
+    {
+        var full = Input(AutopilotMode.Running) with { XpToNext = 1_190_000, Progress = Run };
+        Assert.Equal(
+            ["Level 38 (62%): 1.2M xp to go.", "840k xp an hour: level 39 in 1h 25m.", "412 kills (95 an hour), 1 death.", "Vitae 5%: 120k xp clears it.", "On for 2h 10m. Goal: level 80."],
+            AutopilotHudModel.Format(full).ProgressLines); // 1,190,000 xp at 840,000 an hour: 5,100 s
+
+        (AutopilotHudInput Input, string[] Lines)[] cases =
+        [
+            (Input(AutopilotMode.Running), ["Level 38: 1.2M xp to go.", "Goal: level 80."]), // nothing of the run read: what is known
+            (Input(AutopilotMode.Running) with { StopLevel = 0 }, ["Level 38: 1.2M xp to go."]),
+            (Input(AutopilotMode.Running) with { Level = 80 }, ["Level 80: 1.2M xp to go.", "Reached her goal: level 80."]),
+            (Input(AutopilotMode.Running) with { Level = 81, XpToNext = null }, ["Level 81.", "Reached her goal: level 80."]),
+            (Input(AutopilotMode.Running) with { Level = 0, XpToNext = null, StopLevel = 0 }, [AutopilotHudModel.ProgressUnread]),
+            (full with { XpToNext = null, Progress = Run with { VitaeXpOwed = null } }, ["Level 38 (62%).", "840k xp an hour.", "412 kills (95 an hour), 1 death.", "Vitae 5%.", "On for 2h 10m. Goal: level 80."]),
+            (full with { Progress = Run with { XpPerHour = null, KillsPerHour = null, Kills = 0, Deaths = 0, VitaePercent = null, RunSeconds = 30 } }, ["Level 38 (62%): 1.2M xp to go.", "Measuring her pace.", "No kills yet, no deaths.", "On for under a minute. Goal: level 80."]),
+            (full with { Mode = AutopilotMode.Interrupted, Progress = Run with { XpPerHour = null, Kills = 1, KillsPerHour = null, Deaths = 2, VitaePercent = null, RunSeconds = 720 } }, ["Level 38 (62%): 1.2M xp to go.", "1 kill, 2 deaths.", "On for 12m. Goal: level 80."]), // paused: no pace is being measured
+            (full with { StopLevel = 0, Progress = Run with { LevelShare = 0.999, XpPerHour = 0, Kills = 1_204, KillsPerHour = null, Deaths = 0, VitaePercent = null } }, ["Level 38 (99%): 1.2M xp to go.", "0 xp an hour.", "1,204 kills, no deaths.", "On for 2h 10m."]), // a level nearly done never reads 100%
+        ];
+        foreach (var (input, lines) in cases)
+        {
+            Assert.Equal(lines, AutopilotHudModel.Format(input).ProgressLines);
+        }
+
+        Assert.Equal([AutopilotHudModel.SuppliesUnread], AutopilotHudModel.Format(Input(AutopilotMode.Running)).SuppliesLines);
+        Assert.Equal(Supplies, AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Supplies = Supplies }).SuppliesLines);
+        Assert.Equal(string.Join("\n", Supplies), AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Supplies = Supplies }).Supplies);
+    }
+
+    [Fact]
+    public void Every_sentence_the_view_builds_passes_the_jargon_check()
+    {
+        var full = Busy();
+        var progress = new[]
+        {
+            Run, Run with { XpPerHour = null, KillsPerHour = null, VitaeXpOwed = null }, Run with { XpPerHour = 0, Kills = 0, Deaths = 0, VitaePercent = null, RunSeconds = 20 },
+            Run with { Kills = 1, Deaths = 3, RunSeconds = 400_000 },
+        };
+        var inputs = new List<AutopilotHudInput>();
+        foreach (var mode in Enum.GetValues<AutopilotMode>())
+        {
+            foreach (var p in progress)
+            {
+                inputs.Add(full with { Mode = mode, Progress = p });
+                inputs.Add(full with { Mode = mode, Progress = p, XpToNext = null, Level = 0, StopLevel = 0 });
+                inputs.Add(full with { Mode = mode, Progress = p, Level = 80 });
+            }
+
+            inputs.Add(full with { Mode = mode, Progress = null, TargetHealth = null, SpellName = null, Attackers = 1 });
+            inputs.Add(full with { Mode = mode, Progress = null, TargetName = null, Attackers = 1, Supplies = null, Next = [], Story = [] });
+            inputs.Add(full with { Mode = mode, Progress = null, Level = 0, XpToNext = null, StopLevel = 0, PlainSince = null });
+        }
+
+        foreach (var input in inputs)
+        {
+            var view = AutopilotHudModel.Format(input);
+            foreach (var text in new[] { view.Title, view.NowHeading }.Concat(Enumerable.Range(0, AutopilotHudFit.Sections).SelectMany(s => view.Lines(s))))
+            {
+                Assert.False(string.IsNullOrWhiteSpace(text));
+                Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");
+            }
+        }
+    }
+
+    [Fact]
+    public void The_fit_cuts_in_its_order_keeps_its_floors_and_never_keeps_less_with_more_room()
+    {
+        // Six sections of 10 px lines: right now 3, why 1, up next 3, progress 5, supplies 6, the story 8; headings 10, gaps 4. Everything: 6 headings, 26 lines and 5 gaps, 340 px.
+        int[] counts = [3, 1, 3, 5, 6, 8];
+        var even = counts.Select(n => (IReadOnlyList<int>)Enumerable.Repeat(10, n).ToArray()).ToArray();
+        (int Room, int[] Kept, int Height, bool Clipped)[] table =
+        [
+            (1000, [3, 1, 3, 5, 6, 8], 340, false),
+            (339, [3, 1, 3, 5, 6, 7], 330, false), // the story keeps its newest lines that fit
+            (290, [3, 1, 3, 5, 6, 3], 290, false),
+            (289, [3, 1, 3, 5, 5, 3], 280, false), // supplies lose a line at a time, down to 2
+            (259, [3, 1, 3, 5, 2, 3], 250, false),
+            (249, [3, 1, 3, 4, 2, 3], 240, false), // then progress, down to 2
+            (229, [3, 1, 3, 2, 2, 3], 220, false),
+            (219, [3, 1, 2, 2, 2, 3], 210, false), // up next to 2
+            (209, [3, 1, 2, 2, 2, 2], 200, false), // the story to 2, then 1
+            (199, [3, 1, 2, 2, 2, 1], 190, false),
+            (189, [2, 1, 2, 2, 2, 1], 180, false), // right now to 1
+            (179, [1, 1, 2, 2, 2, 1], 170, false),
+            (169, [1, 1, 2, 2, 2, 0], 146, false), // the story hidden, its heading and gap too
+            (145, [1, 1, 2, 2, 1, 0], 136, false), // supplies to 1, then hidden
+            (135, [1, 1, 2, 2, 0, 0], 112, false),
+            (111, [1, 1, 2, 1, 0, 0], 102, false), // progress to 1, then hidden
+            (101, [1, 1, 2, 0, 0, 0], 78, false),
+            (77, [1, 1, 2, 0, 0, 0], 78, true), // nothing left to cut: the window clips
+        ];
+        foreach (var (room, kept, height, clipped) in table)
+        {
+            var fit = AutopilotHudFit.Keep(even, 10, 4, room);
+            Assert.True(kept.SequenceEqual(fit.Kept), $"room {room}: kept {string.Join(",", fit.Kept)}, wanted {string.Join(",", kept)}");
+            Assert.Equal((height, clipped), (fit.Height, fit.Clipped));
+        }
+
+        // A wrapped line counts its whole height: the 30 px second story line does not fit the 19 px the first leaves.
+        Assert.Equal(1, AutopilotHudFit.Keep([[10], [10], [10], [10], [10], [10, 30]], 10, 4, 6 * 20 + 20 + 29).Kept[AutopilotHudFit.Story]);
+
+        // The floors and more-room-never-less, over the table's layout and seeded layouts of mixed heights.
+        var random = new Random(212);
+        var layouts = new List<IReadOnlyList<int>[]> { even };
+        for (var i = 0; i < 40; i++)
+        {
+            layouts.Add(Enumerable.Range(0, AutopilotHudFit.Sections).Select(_ => (IReadOnlyList<int>)Enumerable.Range(0, random.Next(1, 9)).Select(_ => 10 * random.Next(1, 4)).ToArray()).ToArray());
+        }
+
+        foreach (var layout in layouts)
+        {
+            int[]? before = null;
+            for (var room = 0; room <= 500; room++)
+            {
+                var fit = AutopilotHudFit.Keep(layout, 10, 4, room);
+                Assert.Equal(layout[AutopilotHudFit.Why].Count, fit.Kept[AutopilotHudFit.Why]); // why is never cut
+                Assert.InRange(fit.Kept[AutopilotHudFit.Now], 1, layout[AutopilotHudFit.Now].Count);
+                Assert.InRange(fit.Kept[AutopilotHudFit.Next], Math.Min(2, layout[AutopilotHudFit.Next].Count), layout[AutopilotHudFit.Next].Count);
+                Assert.Equal(AutopilotHudFit.Height(layout, fit.Kept, 10, 4), fit.Height);
+                Assert.True(fit.Clipped || fit.Height <= room, $"room {room}: {fit.Height} px kept");
+                if (before is not null)
+                {
+                    for (var s = 0; s < AutopilotHudFit.Sections; s++)
+                    {
+                        Assert.True(fit.Kept[s] >= before[s], $"room {room}, section {s}: {fit.Kept[s]} lines kept, {before[s]} with a pixel less");
+                    }
+                }
+
+                before = [.. fit.Kept];
+            }
+        }
+    }
+
+    private static readonly string[] Supplies =
+    [
+        "412 Prismatic Tapers (town under 25).", "Pack 62% (town over 85%), 31 slots free.", "1 Mana Potion (kept for her recall).", "50 Platinum Scarabs.", "48,210 pyreals.",
+        "Her spells refill her mana, so she buys no other potions.",
+    ];
 
     private static AutopilotHudInput Input(AutopilotMode mode) => new(
         mode,
@@ -401,11 +544,8 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         null,
         ["Back to town when Prismatic Tapers drop under 300 (412 left).", "Stops at level 80."],
         80,
-        42,
         38,
         1_234_567,
-        71,
-        48_210,
         [new StoryEntry(1000, "Back in Crater Caves."), new StoryEntry(580, "Left Crater Caves: low on Prismatic Tapers (43 left).")],
         1010);
 
@@ -424,21 +564,35 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         public void Raise() => Changed?.Invoke();
     }
 
+    /// <summary>A fight in progress with every field filled: layout test data only, not numbers of the game.</summary>
     private static AutopilotHudInput Busy()
     {
-        var story = new List<StoryEntry>();
-        for (var i = 0; i < 20; i++)
+        string[] lines =
+        [
+            "Back in Crater Caves.", "Left Crater Caves: low on Prismatic Tapers (18 left).", "Bought 1,000 Prismatic Tapers in Uziz.", "Reached level 38.",
+            "Started hunting in Crater Caves.", "Went to Uziz for Platinum Scarabs: 0 left to pay the buff bot.", "Her gear for Crater Caves earns more than what she wore: changed 3 pieces.", "Moving on to Crater Caves.",
+        ];
+        var story = lines.Select((text, i) => new StoryEntry(4000 - (i * 300), text)).ToList();
+        return Input(AutopilotMode.Running) with
         {
-            story.Add(new StoryEntry(4000 - (i * 300), i % 2 == 0 ? "Back in Crater Caves." : "Left Crater Caves: low on Prismatic Tapers (43 left)."));
-        }
-
-        return Input(AutopilotMode.Running) with { TargetName = "Armored Tusker", TargetHealth = 0.62f, Story = story, Now = 4010, PlainSince = 4010 - 735 };
+            TargetName = "Armored Tusker",
+            TargetHealth = 0.62f,
+            SpellName = "Flame Bolt VI",
+            Attackers = 3,
+            Next = ["A trip to town is due: low on Prismatic Tapers (18 left). She waits for a break in the fight.", "Stops at level 80."],
+            XpToNext = 1_190_000,
+            Progress = Run,
+            Supplies = Supplies,
+            Story = story,
+            Now = 4010,
+            PlainSince = 4010 - 735,
+        };
     }
 
     [RequiresLocalDatsTheory]
-    [InlineData(800, 600)]
-    [InlineData(1280, 720)]
-    public void Over_the_dats_the_window_shows_in_its_band_and_fits_as_much_story_as_there_is_room_for(int width, int height)
+    [InlineData(800, 600, new[] { 3, 1, 2, 2, 2, 1 })] // 180 px wide: the long lines wrap, so supplies, progress and the story are cut
+    [InlineData(1280, 720, new[] { 3, 1, 2, 2, 2, 2 })] // 240 px wide over the chat's default place, 266 tall here: a band of 416, so two lines each of progress, supplies and the story
+    public void Over_the_dats_the_window_shows_in_its_band_and_fits_its_sections_to_it(int width, int height, int[] kept)
     {
         var rig = new LoginRig(fixture, liveGame: true, window: width, windowHeight: height);
         rig.Run(2.5);
@@ -467,10 +621,28 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
             output.WriteLine($"the HUD's body font: 0x{bodyFont.Did:X8}, line height {bodyFont.MaxCharHeight}");
         }
 
-        Assert.InRange(hud.StoryShown, 1, 19); // the band holds some of the twenty lines, never all of them
-        Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker (62%).", (window.GetChildRecursive(AutopilotHud.FirstBodyId) as UiTextElement)!.Text);
+        output.WriteLine($"{width}x{height}: the HUD at ({window.Box.X0}, {window.Box.Y0}) {window.Box.Width}x{window.Box.Height}; kept {string.Join(",", hud.Kept)}; bodies {string.Join(",", hud.BodyHeights)} px");
+        Assert.False(hud.Clipped);
+        Assert.Equal(kept, hud.Kept);
+        for (var s = 0; s < AutopilotHud.Sections; s++)
+        {
+            var heading = (UiTextElement)window.GetChildRecursive(AutopilotHud.FirstHeadingId + (uint)s)!;
+            var body = (UiTextElement)window.GetChildRecursive(AutopilotHud.FirstBodyId + (uint)s)!;
+            Assert.Equal(kept[s] > 0, heading.Visible && body.Visible);
+            if (kept[s] == 0)
+            {
+                continue;
+            }
+
+            // The section's lines joined by hard breaks lay out as tall as their heights measured one by one.
+            Assert.Equal(string.Join("\n", hud.View!.Lines(s).Take(kept[s])), body.Text);
+            body.RecalculateGlyphList();
+            Assert.Equal(hud.BodyHeights[s], body.Glyphs.Lines.Sum(l => l.Height));
+            Assert.True(body.Box.Y0 + hud.BodyHeights[s] <= window.Box.Height - AutopilotHud.Pad, $"section {s} ends at {body.Box.Y0 + hud.BodyHeights[s]} in a window {window.Box.Height} tall");
+        }
+
+        Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker (62%) with Flame Bolt VI.\n3 creatures are attacking her.", (window.GetChildRecursive(AutopilotHud.FirstBodyId) as UiTextElement)!.Text);
         Assert.Equal("Right now  00:12:15", (window.GetChildRecursive(AutopilotHud.FirstHeadingId) as UiTextElement)!.Text);
-        output.WriteLine($"{width}x{height}: the HUD at ({window.Box.X0}, {window.Box.Y0}) {window.Box.Width}x{window.Box.Height}, {hud.StoryShown} story lines shown");
         if (UiReviewFrames.Save(rig, fixture, $"autopilot-hud-{width}x{height}", width, height) is { } frame)
         {
             output.WriteLine($"wrote {frame}");

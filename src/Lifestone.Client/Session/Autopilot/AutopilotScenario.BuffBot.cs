@@ -74,6 +74,25 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
+    /// The seconds until the bot's trip is wanted (<see cref="BuffBotTripWanted"/>): the least seconds any of the bot's lines had at its last read (each <see cref="BotTripReadSeconds"/>), less the time since that read and
+    /// <see cref="BuffBotRule.TripUnderSeconds"/>; 0 once due (the rule acts on it at its next read). Null while the bot's trip does not apply to her: the stop does not apply to the run, the host makes no bot station, or the rule is not armed (the lines have not read
+    /// fresh since its last trip, so no trip would be asked).
+    /// </summary>
+    internal double? BotTripInSeconds
+    {
+        get
+        {
+            var readAt = _botTripReadAt - BotTripReadSeconds; // the clock of the last read: the next is set this far after it
+            if (!BuffBotApplies() || _botStationKnown == false || !_botTripArmed || !double.IsFinite(readAt) || !double.IsFinite(_botTripLeast))
+            {
+                return null;
+            }
+
+            return Math.Max(0, _botTripLeast - (_clock - readAt) - BuffBotRule.TripUnderSeconds); // a line's seconds left run down with the session clock (_clock is session.Clock.Now)
+        }
+    }
+
+    /// <summary>
     /// True when the bot's trip goes now: in a lull, as every trip; or, with no lull and a line under <see cref="BuffBotRule.TripUrgentUnderSeconds"/>, by the urgent recall (<see cref="TripUrgent"/>: Lifestone Recall with the
     /// hostiles on her, when it is payable; the trip then runs from home, forced, and its stop at the bot renews the hour). The wait and the urgent leaving are each logged by name.
     /// </summary>

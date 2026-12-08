@@ -231,7 +231,7 @@ public partial class Main : Node3D
         }
 
         Diagnostics.VideoOptions.ApplyHideFloaties(); // --video-hide-floaties, for videos
-        Diagnostics.VideoOptions.ApplyVideoChat(); // --video-chat, for videos
+        Diagnostics.VideoOptions.ApplyVideoChat(); // --retail-chat-size and --video-chat
         if (Diagnostics.VideoTimer.Requested() is { } timerLevel)
         {
             Diagnostics.VideoTimer.Attach(this, timerLevel, options.Play.LoginCheck == LoginCheckKind.ClimberStart); // --video-timer: the clock since her creation, to the level (0:00:00 on the screens when this run creates her)

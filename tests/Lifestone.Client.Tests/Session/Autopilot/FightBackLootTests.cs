@@ -75,11 +75,9 @@ public sealed class FightBackLootTests(ITestOutputHelper output)
         r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, WeenieClassId = w.Ground.TargetWcids()[0] } }, isUpdate: false);
     }
 
-    private static void Gone(ApWorld w)
-    {
-        var r = w.Trip.Vendor.H.R;
-        r.Reducer.OnDeleteObject(r.Context, new DeleteObjectMsg(Guard, 1));
-    }
+    /// <summary>The guard hits her: the lull breaks, so the keeper gives way (a creature that only stands near holds no state).</summary>
+    private static void Hit(ApWorld w) =>
+        w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, "Tusker Guard", 4, 5, 0.1, false, 4, false, 0, "Tusker Guard grazes your lower arm for 5 points of bludgeoning damage!"));
 
     private static int LinesWith(ApWorld w, string text) => w.Lines.Count(l => l.Contains(text, StringComparison.Ordinal));
 
@@ -92,13 +90,13 @@ public sealed class FightBackLootTests(ITestOutputHelper output)
         autopilot.FightBackLootsOnGround = rule;
         w.Run(autopilot, a => a.State == AutopilotState.Buff);
         Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
         var until = w.Now + 5;
-        w.Run(autopilot, _ => w.Now >= until); // the fight-back's frames: the guard is still in reach
+        w.Run(autopilot, _ => w.Now >= until); // the fight-back's frames: inside the hit's quiet
         Assert.Equal(AutopilotState.Fight, autopilot.State);
         during?.Invoke(w);
         w.Run(autopilot, _ => w.Now >= until + 2);
-        Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Buff);
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot keeper: the fight-back is over after ", StringComparison.Ordinal));
         return (w, fights[0]); // the first fight is the fight-back's (the buff state came first)
@@ -151,10 +149,10 @@ public sealed class FightBackLootTests(ITestOutputHelper output)
         var autopilot = w.Autopilot(new AutopilotOptions());
         w.Run(autopilot, a => a.State == AutopilotState.Travel);
         Hostile(w);
+        Hit(w);
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
         var until = w.Now + 3;
         w.Run(autopilot, _ => w.Now >= until);
-        Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Travel);
 
         var fightBack = fights.Last();

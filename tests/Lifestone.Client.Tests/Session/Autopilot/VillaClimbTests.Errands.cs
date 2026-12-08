@@ -192,4 +192,120 @@ public sealed partial class VillaClimbTests
         Assert.Equal(3, autopilot.VillaFetches);
         Assert.Null(autopilot.HandOver.SetAside); // the cave is not set aside
     }
+
+    private const string Stinging = "minor-stinging-stone";
+
+    /// <summary>The Stinging Stone's fetch always ends <paramref name="fail"/>; each call's session clock goes in <paramref name="at"/>.</summary>
+    private static void StingingFails(ApWorld w, string fail, List<double> at)
+    {
+        var inner = w.Factory.Script;
+        w.Factory.Script = spec => spec.Kind == StationKinds.Quest && spec.Arguments[JourneyPlans.QuestArgument] == Stinging
+            ? new ScriptedRun(
+                spec.Name,
+                _ =>
+                {
+                    at.Add(w.Now);
+                    return ScenarioStatus.Failed;
+                },
+                () => $"key={Stinging} from=home steps=0/2 done=no xp=+0 reward_line=0 timer=none ok=no fail={fail}") { Failure = fail + ": the hop failed" }
+            : inner?.Invoke(spec);
+    }
+
+    /// <summary>
+    /// Live sprint m6r5 (2026-12-06): the fetch's walk failed at 18:10:20, 19:28:19 and 20:56:49 UTC, each logged "1 of 3": every rung move began a new run and the walk count with it, so the bound never set the cave aside. Now the
+    /// move-on's hand-over carries the count: each run of the chain fails one walk, the count goes on, and the fourth sets the cave aside for one buff cycle.
+    /// </summary>
+    [Fact]
+    public void A_fetchs_failed_walks_are_counted_on_down_the_chain_of_runs_and_the_bound_sets_its_cave_aside()
+    {
+        const string Walk = "go:hop:hop:facility-hub-to-blackmire:no-teleport"; // the live fail= at 18:10:20
+        var (w, run, _) = Climber(houseKnown: true);
+        var at = new List<double>();
+        StingingFails(w, Walk, at);
+        for (var n = 1; n <= AutopilotScenario.LadderErrandWalkTries + 1; n++)
+        {
+            w.Run(run, a => at.Count >= n && a.State == AutopilotState.Fight, 20000);
+            run.RequestStop("test");
+            w.Run(run, null, 20000);
+            Assert.Equal(n, at.Count); // one walk failed in each run of the chain
+            var handOver = run.HandOver;
+            var walks = Assert.Single(handOver.ErrandWalks!);
+            Assert.Equal((Stinging, n, $"failed:quest:{Stinging}:{Walk}"), (walks.Key, walks.Fails, walks.Stop));
+            Assert.Contains($"errand_walks={Stinging}({n})", handOver.Line(0), StringComparison.Ordinal);
+            if (n <= AutopilotScenario.LadderErrandWalkTries)
+            {
+                Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: failed:quest:{Stinging}:{Walk}: a walk step failed ({n} of {AutopilotScenario.LadderErrandWalkTries} this run)", StringComparison.Ordinal)); // before: "1 of 3" in every run
+                Assert.True(handOver.SetAside?.Any(a => a.Key == Stinging) != true, $"set aside within its tries at run {n}");
+            }
+            else
+            {
+                Assert.Equal(Stinging, Assert.Single(handOver.SetAside!).Key); // past the bound: set aside for one buff cycle
+                Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: ladder errand failed: key={Stinging} stop=failed:quest:{Stinging}:{Walk}", StringComparison.Ordinal) && l.Contains("set aside for one buff cycle", StringComparison.Ordinal));
+                break;
+            }
+
+            var previous = run;
+            run = new AutopilotScenario(new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1 }, w.Factory, w.Context(), handOver: handOver)
+            {
+                MinStintSeconds = w.MinStintSeconds,
+                MinSaleSeconds = w.MinSaleSeconds,
+                BuffsForTest = previous.BuffsForTest,
+                TrophyQuests = [],
+                VillaNowForTest = previous.VillaNowForTest,
+                VillaMinLevelForTest = previous.VillaMinLevelForTest,
+            };
+        }
+
+        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: {AutopilotScenario.LadderErrandWalkTries} of {AutopilotScenario.LadderErrandWalkTries} walk tries failed earlier in this process run, handed over, the last by failed:quest:{Stinging}:{Walk}: the count goes on", StringComparison.Ordinal));
+    }
+
+    /// <summary>A re-seat carries the walk count as the hand-over does, taken at the seated run's first tick.</summary>
+    [Fact]
+    public void A_re_seat_carries_a_fetchs_failed_walks()
+    {
+        const string Walk = "go:hop:retreat:hop:recall";
+        var (w, first, _) = Climber(houseKnown: true);
+        var at = new List<double>();
+        StingingFails(w, Walk, at);
+        w.Run(first, a => at.Count >= 1 && a.State == AutopilotState.Fight, 20000);
+        var carry = first.SeatCarry;
+        Assert.Equal((Stinging, 1), (Assert.Single(carry.ErrandWalks!).Key, carry.ErrandWalks![0].Fails));
+
+        var second = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1 }, seed: new AutopilotSeed(1, 0) { Seat = carry });
+        second.BuffsForTest = first.BuffsForTest;
+        second.TrophyQuests = [];
+        second.VillaNowForTest = first.VillaNowForTest;
+        second.VillaMinLevelForTest = first.VillaMinLevelForTest;
+        w.Run(second, a => at.Count >= 2 && a.State == AutopilotState.Fight, 20000);
+        second.RequestStop("test");
+        w.Run(second, null, 20000);
+
+        Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: 1 of {AutopilotScenario.LadderErrandWalkTries} walk tries failed earlier in this process run, carried by the re-seat", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.Contains($"a walk step failed (2 of {AutopilotScenario.LadderErrandWalkTries} this run)", StringComparison.Ordinal));
+        Assert.Equal(2, Assert.Single(second.HandOver.ErrandWalks!).Fails);
+    }
+
+    /// <summary>
+    /// A fetch that stopped on a portal whose quest she does not hold (<c>go:quest-gate:&lt;edge&gt;</c>, the quest station's check before any walk) is no walk try: its cave is set aside at once by name, with the portal's sentence
+    /// (before: counted as a walk, callable at every way home).
+    /// </summary>
+    [Fact]
+    public void A_fetch_stopped_by_a_portal_quest_sets_its_cave_aside_at_once_with_the_portals_sentence()
+    {
+        const string Gate = "go:quest-gate:facility-hub-to-blackmire";
+        var (w, autopilot, _) = Climber(houseKnown: true);
+        var at = new List<double>();
+        StingingFails(w, Gate, at);
+        w.Run(autopilot, a => (at.Count >= 1 && a.State == AutopilotState.Fight) || a.StopName is not null, 20000);
+        autopilot.RequestStop("test");
+        w.Run(autopilot, null, 20000);
+
+        Assert.Single(at);
+        Assert.Equal(Stinging, Assert.Single(autopilot.HandOver.SetAside!).Key);
+        Assert.Null(autopilot.HandOver.ErrandWalks); // no walk was counted
+        Assert.DoesNotContain(w.Lines, l => l.Contains("a walk step failed (", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: failed:quest:{Stinging}:{Gate}: the portal Facility Hub: Blackmire Temple asks the quest fachubblackmireportal_flag, which she does not hold", StringComparison.Ordinal));
+        Assert.Contains("Skipped a stone for the villa's writs: the Blackmire Temple portal in the Facility Hub needs a quest she has not done. Trying again in 45 minutes.", Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text));
+        Assert.DoesNotContain(Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text), s => s.StartsWith("Could not finish a stone", StringComparison.Ordinal)); // the portal's sentence, not the plain set-aside's
+    }
 }

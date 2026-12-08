@@ -175,7 +175,7 @@ public sealed class ScrollKeepRuleTests
     {
         var book = Book(true, FlameBoltI);
         var q = Mage(0);
-        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, Outskirts, null, () => book, () => q);
+        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, Outskirts, null, () => book, () => q, () => true);
         var vii = Scroll(13, "Scroll of Ilservian's Flame", FlameBoltVII);
 
         Assert.Contains("kept to be read", hook(vii), StringComparison.Ordinal);
@@ -187,6 +187,7 @@ public sealed class ScrollKeepRuleTests
         book = Book(true, FlameBoltI, FlameBoltVII);
         Assert.Null(hook(vii)); // the book of the time
 
-        Assert.Null(ScrollKeepRule.Hook(LadderLoader.WarMage, "no-such-ground", null, () => book, () => q)(Scroll(17, "Scroll of Ilservian's Flame", FlameBoltVII))); // no rung plays it
+        Assert.Null(ScrollKeepRule.Hook(LadderLoader.WarMage, "no-such-ground", null, () => book, () => q, () => false)(Scroll(17, "Scroll of Ilservian's Flame", FlameBoltVII))); // no rung plays it, and the ladder does not build this character
+        Assert.NotNull(ScrollKeepRule.Hook(LadderLoader.WarMage, "no-such-ground", null, () => Book(true, FlameBoltI), () => q, () => true)(Scroll(17, "Scroll of Ilservian's Flame", FlameBoltVII))); // the climber's: the rung of her level
     }
 }

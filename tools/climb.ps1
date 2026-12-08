@@ -30,7 +30,11 @@
     Where the step logs and the verdict go. Default cache\m6\climb\<UTC time>.
 
 .PARAMETER NoBuild
-    Skip the one `dotnet build` before step 1 (a build that was just made).
+    Skip the one `dotnet build` before step 1 (a build that was just made). The builds in place must then be this checkout's: the headless host of steps 1 and 2 and the game of step 3 are checked
+    against the working tree, and a stale one is refused by name (stale-build; docs/development.md, "The build stamp").
+
+.PARAMETER AllowStaleBuild
+    Run the builds in place even when they were not built from this checkout (an older build run on purpose). The log still names each build's stamp as stale.
 
 .PARAMETER HeadlessTimeoutSeconds
     Hard stop of each headless step (default 2400).
@@ -131,6 +135,10 @@
 .PARAMETER RecordSegmentSeconds
     The length of one recording file in seconds (default 3600, soak.ps1's). Read only with -Record.
 
+.PARAMETER TimerLevel
+    The level the on-screen clock (--video-timer) stops at, never above -TargetLevel. Default 80, M6's gate (M6 D151):
+    the sprint runs on to its target level while the clock shows the time to 80. Read only with -Record.
+
 .PARAMETER OneWindow
     M6 onscreen start (owner ruling 2026-11-19: the sprint's whole run in one game window, one process, recorded from its first frame): the three steps run as ONE tools\play.ps1 process with --login-check=climber-start. In the window the live
     climber is deleted on the character screen and the new one made through character creation's pages to the same template the headless creation sends (checked, the old copy purged: the same '[climber] verdict' line); the start-up
@@ -143,6 +151,11 @@
     With -OneWindow: --video-pace, the seconds each character-creation page and each step of the old climber's delete is held (and a quarter of it after each attribute and skill change), so a viewer can follow the delete and the creation (0 to 10; default 1.8, the M2 hero video's pace,
     docs/session.md). Read only with -OneWindow.
 
+.PARAMETER GameOption
+    Other game options, each --<name>=<value>, appended to the level up job's game arguments in the order given, for a rule with no switch here (for example --walk-group=report). Refused by name before
+    anything starts (tools\lib\GameOption.psm1, the check tools\dora.ps1 uses): a malformed entry, a space in a value, an option this launcher sets (its switch is named where it has one), the same
+    option twice, and an option the game does not register. From pwsh -File a list may be one word joined by commas.
+
 .PARAMETER PlanOnly
     Prints the three command lines (with -OneWindow, the one) and the rules and exits 0. Starts nothing, reads no backend state.
 
@@ -150,6 +163,8 @@
     pwsh -File tools\climb.ps1 -PlanOnly
 .EXAMPLE
     pwsh -File tools\climb.ps1 -Minutes 120 -TargetLevel 10
+.EXAMPLE
+    pwsh -File tools\climb.ps1 -Climber Qwinnie -GameOption '--walk-group=report'
 #>
 [CmdletBinding()]
 param(
@@ -160,6 +175,7 @@ param(
     [switch] $SkipCreate,
     [string] $OutDir = '',
     [switch] $NoBuild,
+    [switch] $AllowStaleBuild,
     [int] $HeadlessTimeoutSeconds = 2400,
     [switch] $NoDisplayHold,
     [switch] $NoLoot,
@@ -183,6 +199,8 @@ param(
     [string] $RecordDir = '',
     [ValidateRange(10, 86400)]
     [int] $RecordSegmentSeconds = 3600,
+    [ValidateRange(2, 275)]
+    [int] $TimerLevel = 80,
     [ValidateSet('Winnie', 'Qwinnie')]
     [string] $Climber = 'Winnie',
     [string] $SteerRun = '',
@@ -198,7 +216,8 @@ param(
     [ValidateRange(0, 16)]
     [int] $UiScale = 0,
     [ValidateSet('', 'pc', 'mac')]
-    [string] $System = ''
+    [string] $System = '',
+    [string[]] $GameOption = @()
 )
 
 Set-StrictMode -Version Latest
@@ -208,6 +227,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $pwshExe = (Get-Process -Id $PID).Path
 Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNameChecking
 $timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
 $playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
 $minutesText = if ($Minutes -gt 0) { "$Minutes" } else { 'none' }
@@ -238,7 +258,7 @@ if ($Climber -eq 'Qwinnie' -or $Settings) {
 $systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
 $given = @(foreach ($name in 'TargetLevel', 'Minutes', 'NoLoot', 'NoBuffBot') { if ($PSBoundParameters.ContainsKey($name)) { $name } })
 $commands = Get-ClimbCommands -Minutes $Minutes -TargetLevel $TargetLevel -PlayTimeoutSeconds $playTimeout -NoLoot:$NoLoot -NoQuests:$NoQuests -Quests $Quests -NoBuffBot:$NoBuffBot -Climber $Climber -SteerRun $SteerRun -NoOrders:$NoOrders -Record:$Record -DenRun:$DenRun -DenRunRehearse:$DenRunRehearse `
-    -File $settingsFile -System $systemWord -Given $given -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -Settings $Settings
+    -File $settingsFile -System $systemWord -Given $given -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -Settings $Settings -AllowStaleBuild:$AllowStaleBuild
 $fileDecides = { param([string] $Key) Test-AutopilotSettingDecides -File $settingsFile -Key $Key }
 if ($settingsFile) { Write-Host "[climb] settings file: $($settingsFile.Path)$(if (-not (Test-Path -LiteralPath $settingsFile.Path)) { ' (from the template, written before the run)' }): its [Settings] and [Display] decide where no switch was given; system $systemWord" }
 foreach ($note in $commands.Notes) { Write-Host "[climb] override: $note" }
@@ -311,6 +331,29 @@ if ($LandGraph) {
     $commands.LevelUp = $levelUp
     Write-Host "[climb] land graph: $LandGraph (-LandGraph: the walks follow the land's way round past the attached tiles)"
 }
+$GameOption = @(Split-GameOptionList -GameOption $GameOption)
+if ($GameOption.Count -gt 0) {
+    $levelUp = @($commands.LevelUp)
+    $at = -1
+    for ($i = 0; $i -lt $levelUp.Count; $i++) { if ($levelUp[$i] -like '-GameArgs:*') { $at = $i } }
+    if ($at -lt 0) { Write-Host '[climb] REFUSED: the level up command has no -GameArgs: to add -GameOption to'; exit 1 }
+    # The options this launcher sets itself: each a switch passes, given or not (-Record's and -OneWindow's are added below), then every other one on the level up line.
+    $own = [ordered]@{
+        '--settings' = '-Settings'; '--autopilot-minutes' = '-Minutes'; '--autopilot-level' = '-TargetLevel'; '--fight-loot' = '-NoLoot'; '--autopilot-climber' = '-Climber'; '--ui-scale' = '-UiScale'
+        '--autopilot-steer-dir' = '-SteerRun'; '--autopilot-steer-observe' = '-SteerRun'; '--autopilot-stop-file' = '-SteerRun'; '--autopilot-steer-orders' = '-SteerRun (-NoOrders)'
+        '--autopilot-ladder-quests' = '-NoQuests or -Quests'; '--autopilot-buff-bot' = '-NoBuffBot'; '--autopilot-den-run' = '-DenRun'; '--autopilot-den-run-rehearse' = '-DenRunRehearse'
+        '--autopilot-trial-ground' = '-TrialGround'; '--autopilot-trial-minutes' = '-TrialMinutes'; '--autopilot-start-quest' = '-StartQuest'; '--autopilot-hold-grounds' = '-HoldGrounds'
+        '--autopilot-villa' = '-NoVilla'; '--autopilot-grounds-dir' = '-GroundsDir'; '--autopilot-finish' = '-Finish'; '--autopilot-land-graph' = '-LandGraph'
+        '--video-sync-marker' = '-Record'; '--clean-hud' = '-Record'; '--video-chat' = '-Record'; '--video-timer' = '-Record'; '--video-cantrip-look' = '-Record'
+        '--login-check' = '-OneWindow'; '--video-pace' = '-CreationPace'; '--climber-start-wait-file' = '-OneWindow -Record'
+    }
+    foreach ($m in [regex]::Matches($levelUp[$at], '(?<=^-GameArgs:|\s)--[a-z0-9-]+')) { if (-not $own.Contains($m.Value)) { $own[$m.Value] = '' } }
+    $why = Get-GameOptionRefusal -GameOption $GameOption -Own $own -Catalog (Get-GameCatalogOptions -RepoRoot $repoRoot) -Rule 'the level up job''s rules'
+    if ($why) { Write-Host "[climb] REFUSED: $why"; exit 1 }
+    foreach ($option in $GameOption) { $levelUp[$at] += " $option" }
+    $commands.LevelUp = $levelUp
+    Write-Host "[climb] game options: $($GameOption -join ' ') (-GameOption: passed to the level up job as given)"
+}
 
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot ('cache/m6/climb/' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')) }
 if ($Record) {
@@ -322,7 +365,7 @@ if ($Record) {
     $at = -1
     for ($i = 0; $i -lt $levelUp.Count; $i++) { if ($levelUp[$i] -like '-GameArgs:*') { $at = $i } }
     if ($at -lt 0) { Write-Host '[climb] REFUSED: the level up command has no -GameArgs: to add --video-sync-marker to'; exit 1 }
-    $levelUp[$at] += ' --video-sync-marker --clean-hud --video-chat --video-timer=' + $TargetLevel + ' --video-cantrip-look' # the hero cut's screen: no diagnostic text, the taller chat, the clock to the target level, the cantrip looks
+    $levelUp[$at] += ' --video-sync-marker --clean-hud --video-chat --video-timer=' + [Math]::Min($TargetLevel, $TimerLevel) + ' --video-cantrip-look' # the hero cut's screen: no diagnostic text, the taller chat, the clock to -TimerLevel, the cantrip looks
     $commands.LevelUp = $levelUp
 }
 
@@ -358,8 +401,8 @@ if ($PlanOnly) {
     if ($TrialGround) { Write-Host "[climb] trial: ground=$TrialGround minutes=$TrialMinutes (-TrialGround: the level up job hunts it in place of the ladder's rung for $TrialMinutes minutes of fight time from her first kill there, then returns; the game refuses it by name if a rule fails)" }
     if ($Record) {
         $planArgs = Get-WindowRecordingArguments -Hwnd '<hwnd>' -LimitSeconds $recordLimitSeconds -SegmentSeconds $RecordSegmentSeconds -Folder $recordFolder
-        if ($OneWindow) { Write-Host "[climb] record: on (-Record), the one window from the character screen on: the game window itself by ffmpeg gfxcapture (tools\WindowCapture.psm1); dir=$recordFolder segment_s=$RecordSegmentSeconds; --video-sync-marker --clean-hud --video-chat --video-timer=$TargetLevel --video-cantrip-look in the game arguments; the game holds at the character list until the go file $goFile is written, right after the recording begins (<hwnd> is a placeholder)" }
-        else { Write-Host "[climb] record: on (-Record), step 3 only: the game window itself by ffmpeg gfxcapture (tools\WindowCapture.psm1); dir=$recordFolder segment_s=$RecordSegmentSeconds; --video-sync-marker --clean-hud --video-chat --video-timer=$TargetLevel --video-cantrip-look in the game arguments; the window is found after step 3 starts (<hwnd> is a placeholder)" }
+        if ($OneWindow) { Write-Host "[climb] record: on (-Record), the one window from the character screen on: the game window itself by ffmpeg gfxcapture (tools\WindowCapture.psm1); dir=$recordFolder segment_s=$RecordSegmentSeconds; --video-sync-marker --clean-hud --video-chat --video-timer=$([Math]::Min($TargetLevel, $TimerLevel)) --video-cantrip-look in the game arguments; the game holds at the character list until the go file $goFile is written, right after the recording begins (<hwnd> is a placeholder)" }
+        else { Write-Host "[climb] record: on (-Record), step 3 only: the game window itself by ffmpeg gfxcapture (tools\WindowCapture.psm1); dir=$recordFolder segment_s=$RecordSegmentSeconds; --video-sync-marker --clean-hud --video-chat --video-timer=$([Math]::Min($TargetLevel, $TimerLevel)) --video-cantrip-look in the game arguments; the window is found after step 3 starts (<hwnd> is a placeholder)" }
         Write-Host "[climb] record: ffmpeg $(ConvertTo-ClimbArgumentString $planArgs)"
     }
     else { Write-Host '[climb] record: off (no -Record)' }
@@ -494,6 +537,13 @@ try {
         Write-Climb '[climb] build: dotnet build Lifestone.slnx --disable-build-servers -nologo'
         $b = Invoke-ClimbProcess $dotnetExe @('build', (Join-Path $repoRoot 'Lifestone.slnx'), '--disable-build-servers', '-nologo') (Join-Path $OutDir 'build.log') 1200
         if ($b.ExitCode -ne 0) { throw "the build failed (exit code $($b.ExitCode)); see $(Join-Path $OutDir 'build.log')" }
+    }
+    # Steps 1 and 2 run the headless host with --no-build and step 3 the game with -NoBuild: each build in place must be this checkout's (docs/development.md, "The build stamp").
+    Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
+    foreach ($target in @(@($(if (-not $SkipCreate -and -not $OneWindow) { 'headless' }), 'game') | Where-Object { $_ })) {
+        $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target $target
+        Write-Climb "[climb] build stamp: $($stamp.Line)$(if (-not $stamp.Ok -and $AllowStaleBuild) { ' (run all the same: -AllowStaleBuild)' })"
+        if (-not $stamp.Ok -and -not $AllowStaleBuild) { throw "$($stamp.Refusal) (or give -AllowStaleBuild)" }
     }
 
     if ($OneWindow) {

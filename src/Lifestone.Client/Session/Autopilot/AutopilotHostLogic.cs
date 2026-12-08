@@ -980,13 +980,14 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         scenario.Dispose();
     }
 
-    /// <summary>One frame: halts at once when the kill switch is on, else steps the loop. Allocation-free while running unless a status is read.</summary>
+    /// <summary>One frame: feeds the pace (<see cref="TickPace"/>), then halts at once when the kill switch is on, else steps the loop. Allocation-free while running unless a status is read or the history takes a sample.</summary>
     /// <param name="session">The session.</param>
     /// <param name="now">The host's clock, passed to the scenario.</param>
     public void Tick(IGameSessionView session, double now)
     {
         ArgumentNullException.ThrowIfNull(session);
         Attach(session);
+        TickPace(session);
         if (_standDownCheck && _mode is not (AutopilotMode.Running or AutopilotMode.Stopping))
         {
             CheckStandDown(session);
@@ -1351,7 +1352,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         ChatNotice?.Invoke(line);
     }
 
-    /// <summary>The nearest things that will change the state: the stop rules, the forced trip, the stock line closest to its trip, the burden.</summary>
+    /// <summary>The nearest things that will change the state: the stop rules, the forced trip, the stock line closest to the count the trip trigger judges it against, with the trigger's call.</summary>
     private string NextTrigger()
     {
         var parts = new List<string>(3);
@@ -1373,10 +1374,9 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
             parts.Add($"trip at {_options.TripAfterKills} kills: {(_scenario?.CycleTally.Kills ?? 0) + FightKills()} so far");
         }
 
-        if (session is not null && (_scenario?.TripReader ?? (_stockGround is { } stockGround ? Quartermaster.TripDesk.For(session.State).Reading(stockGround) : null)) is { Active: true } counters) // M6 16 E5d: the session's reading twin: the panel's read moves nothing the trigger reads; it knows the floor-only lines a job stated (M5 7 P7s, D148)
+        if (session is not null && StockReader(session) is { } counters) // the reading twin's judgment, as the HUD reads it: the panel's read moves nothing the trigger reads
         {
-            var verdict = counters.Check(session.State);
-            if (verdict.Kind == LogisticsKind.Unread)
+            if (!counters.OutlookCounted)
             {
                 parts.Add("stock: not read yet");
             }
@@ -1386,23 +1386,19 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
                 var margin = int.MaxValue;
                 for (var i = 0; i < counters.LineCount; i++)
                 {
-                    var line = counters.LineAt(i);
-                    if (counters.IsSuspended(i))
+                    var o = counters.OutlookOf(i);
+                    if (o.Call == StockCall.AtFloor)
                     {
-                        continue; // M6 14 pack rules: no trip or stop while every focus is held
-                    }
-
-                    if (counters.IsFloorOnly(i))
-                    {
-                        if (counters.AtFloor(i))
-                        {
-                            parts.Add($"{line.Name} at its floor ({counters.HeldOf(i)} held): its spells are put away"); // M5 7 P7s (D148): no stop
-                        }
-
+                        parts.Add($"{o.Line.Name} at its floor ({o.Held} held): its spells are put away"); // M5 7 P7s (D148): no stop
                         continue;
                     }
 
-                    var m = counters.HeldOf(i) - (counters.IsCarried(i) ? line.StopUnder : line.TripUnder);
+                    if (o.Under <= 0 || (o.Rule is not (StockRule.Normal or StockRule.Fills or StockRule.KeptForRecall) && o.Call != StockCall.WaitsForTrip))
+                    {
+                        continue; // a line that calls no trip of its own: carried, floor-only, suspended, a skip-only line not short
+                    }
+
+                    var m = o.Held - o.Under;
                     if (m < margin)
                     {
                         (best, margin) = (i, m);
@@ -1411,10 +1407,15 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
                 if (best >= 0)
                 {
-                    var line = counters.LineAt(best);
-                    parts.Add(counters.IsCarried(best)
-                        ? $"stop at {line.StopUnder} {line.Name}: {counters.HeldOf(best)} held"
-                        : $"trip at {line.TripUnder} {line.Name}: {counters.HeldOf(best)} held");
+                    var o = counters.OutlookOf(best);
+                    var call = o.Call switch
+                    {
+                        StockCall.Due => " (due)",
+                        StockCall.HeldBack => string.Create(CultureInfo.InvariantCulture, $" (waits for {o.CoinWanted} pyreals)"),
+                        StockCall.WaitsForTrip => " (waits for the next trip)",
+                        _ => string.Empty,
+                    };
+                    parts.Add(string.Create(CultureInfo.InvariantCulture, $"trip at {o.Under} {o.Line.Name}: {o.Held} held{call}"));
                 }
             }
         }

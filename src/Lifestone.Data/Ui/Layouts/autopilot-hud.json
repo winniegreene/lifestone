@@ -172,7 +172,7 @@
             "UICore_Text_fonts": [ { "UICore_Text_font": "0x40000000" } ],
             "UICore_Text_font_colors": [ { "UICore_Text_font_color": "#FFC0B060" } ],
             "UICore_Text_entry": {
-              "literal": "Goal"
+              "literal": "Progress"
             }
           }
         },
@@ -208,7 +208,7 @@
             "UICore_Text_fonts": [ { "UICore_Text_font": "0x40000000" } ],
             "UICore_Text_font_colors": [ { "UICore_Text_font_color": "#FFC0B060" } ],
             "UICore_Text_entry": {
-              "literal": "Her character"
+              "literal": "Supplies"
             }
           }
         },

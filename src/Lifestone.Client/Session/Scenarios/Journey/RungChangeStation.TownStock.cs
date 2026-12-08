@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Actions;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -18,6 +19,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// leaves her in the town, fails the rung change by the hop's name, as any hop of a route does.</para>
 /// <para>M6 item 14 (m6-goldscarab): the vendors are tried in the profile's order, each from where the stop before it left her (the Town Network: Dryreach's healer, then Uziz's archmage for the Gold and the Pyreal Scarab). A component line no
 /// spell of the book burns is not bought and is said once a run (<c>reason=unused</c>, <see cref="TownStock.UnusedWhy"/>).</para>
+/// <para>The stop is a detour, so with the light rule on (<see cref="JourneyFacts.LightTownStock"/>) a scarab under its keep and over its trip line calls none; each such line is logged on every way out that passes the door
+/// (<c>reason=light</c>), and rides a stop another line calls.</para>
 /// One line a stop: <c>town_stock: town= vendor= wares= asked= bought= hops= ms= ok= reason=</c>.
 /// </summary>
 public sealed partial class RungChangeStation
@@ -63,57 +66,29 @@ public sealed partial class RungChangeStation
                 }
 
                 here = now;
-                var room = PackRoomMemory.For(S.State);
-                var scarabs = ScarabStock.Of(S.State.Self.Spellbook, Context.Spells);
-                for (var i = 0; i < lines.Count; i++)
+                var stop = TownStock.StopPlan(lines, ground, S.State, Context.Facts, Context.Spells, ditch, danceWhy); // the keeps the stop buys to and the rule's plan: the read the HUD's supplies make too
+                foreach (var cut in stop.PackCuts)
                 {
-                    if (ditch && DrinkDitch.IsDrink(lines[i].Wcid))
-                    {
-                        continue; // m6-drinks-ditched: the line is not bought at all (TownStock.NeedOf), so no keep is bought to
-                    }
-
-                    if (scarabs.Covers(lines[i].Wcid))
-                    {
-                        continue; // the scarab stock: the budget never cuts a scarab her book burns, and TownStock.Plan tops it up to its stock keep
-                    }
-
                     // M6 14 pack room (m6-pack-room): the last visit's burden budget cut this line's keep; the stop buys to it (never under the line's trip line), said once a run for each cut
-                    if (room.KeepOf(lines[i].Wcid) is { } cut && Math.Max(lines[i].TripUnder, cut) is var keep && keep < lines[i].Keep)
+                    if (Context.Facts.TownStockSayOnce(cut.Line.Wcid, string.Create(c, $"pack-budget:{cut.Keep}")))
                     {
-                        if (Context.Facts.TownStockSayOnce(lines[i].Wcid, string.Create(c, $"pack-budget:{keep}")))
-                        {
-                            Log(string.Create(c, $"town_stock: {lines[i].Name} at {seller.Name} in {town}: the pack budget of the last visit cut its keep {lines[i].Keep} -> {keep} (m6-pack-room): the stop buys to {keep}"));
-                        }
-
-                        lines[i] = lines[i] with { Keep = keep };
+                        Log(string.Create(c, $"town_stock: {cut.Line.Name} at {seller.Name} in {town}: the pack budget of the last visit cut its keep {cut.Line.Keep} -> {cut.Keep} (m6-pack-room): the stop buys to {cut.Keep}"));
                     }
                 }
 
-                FeeKeep? fee = null;
-                for (var i = 0; i < lines.Count; i++)
+                if (stop.Fee is { } fee)
                 {
-                    if (lines[i].Wcid != BuffBotWire.FeeWcid)
+                    Log(string.Create(c, $"town_stock: {fee.Line.Name} at {seller.Name} in {town}: {fee.Fee.Why}; the trip line {fee.Line.TripUnder}"));
+                    if (Context.Facts.TownStockSayOnce(fee.Line.Wcid, BuffBotFee.OwnBurnTodo))
                     {
-                        continue;
+                        Context.Log.Warn("journey", $"[live {StationName}] {BuffBotFee.OwnBurnTodo}: the {fee.Line.Name} line's trip line {fee.Line.TripUnder} is an hour of the buff bot's stops alone: her own level VII casts burn the ware too, and no rate of that burn an hour is measured apart from the fee's gives");
                     }
 
-                    // BuffBotFee: the keep is read at each buy, and a buy never spends into the villa's reserve
-                    fee = BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells);
-                    Log(string.Create(c, $"town_stock: {lines[i].Name} at {seller.Name} in {town}: {fee.Why}; the trip line {lines[i].TripUnder}"));
-                    if (Context.Facts.TownStockSayOnce(lines[i].Wcid, BuffBotFee.OwnBurnTodo))
-                    {
-                        Context.Log.Warn("journey", $"[live {StationName}] {BuffBotFee.OwnBurnTodo}: the {lines[i].Name} line's trip line {lines[i].TripUnder} is an hour of the buff bot's stops alone: her own level VII casts burn the ware too, and no rate of that burn an hour is measured apart from the fee's gives");
-                    }
-
-                    var profileKeep = ground.TownStock.First(l => l.Wcid == lines[i].Wcid && l.Vendor.Guid == vendor).Keep;
-                    var keep = lines[i].Keep < profileKeep ? Math.Min(lines[i].Keep, fee.Keep) : fee.Keep; // a cut of the pack budget above stands
-                    var held = GearInventory.CountOf(S.State, [], lines[i].Wcid);
-                    var lot = BuffBotFee.LotOf(keep, held);
-                    Log(string.Create(c, $"town_stock: {lines[i].Name}: one lot a visit: {lot} (at most {BuffBotFee.Lot}): she holds {held}, toward the keep {keep}"));
-                    lines[i] = lines[i] with { Keep = Math.Max(lines[i].TripUnder, keep) }; // the rule buys one lot of it at most (TownStock.Decide)
+                    Log(string.Create(c, $"town_stock: {fee.Line.Name}: one lot a visit: {fee.Lot} (at most {BuffBotFee.Lot}): she holds {fee.Held}, toward the keep {fee.Keep}"));
                 }
 
-                var plan = TownStock.Plan(lines, ground, S.State, Context.Facts.TownStockGivenUp, Context.Spells, ditch ? danceWhy : null, l => l.Wcid == BuffBotWire.FeeWcid && fee is { } f ? f.Budget : long.MaxValue); // M6 item 14 (m6-goldscarab): the spell table reads whether a component line is burned by a spell of the book; m6-drinks-ditched: a drink is not needed while the dance covers her mana
+                lines = [.. stop.Lines];
+                var plan = stop.Verdicts; // M6 item 14 (m6-goldscarab): the spell table reads whether a component line is burned by a spell of the book; m6-drinks-ditched: a drink is not needed while the dance covers her mana
                 var into = RungPortal.Of(edges.Into, routes);
                 var back = RungPortal.Of(edges.Back, routes);
                 var gate = into.Refusal(_level) ?? back.Refusal(_level);
@@ -129,6 +104,11 @@ public sealed partial class RungChangeStation
 
                 if (orders.Count == 0)
                 {
+                    foreach (var v in plan.Where(v => string.Equals(v.Token, TownStock.LightToken, StringComparison.Ordinal)))
+                    {
+                        Log(string.Create(c, $"town_stock: no stop at {seller.Name} in {town} for {v.Line.Name} (reason={TownStock.LightToken}): {v.Why}; the way out goes on"));
+                    }
+
                     continue;
                 }
 
@@ -156,6 +136,11 @@ public sealed partial class RungChangeStation
                     }
 
                     continue;
+                }
+
+                if (plan.FirstOrDefault(v => v.Kind == TownStockKind.Due && v.Held < v.Line.TripUnder) is { } caller)
+                {
+                    Say(AutopilotPlain.TownStockStop(town, caller.Line.Name, caller.Held, caller.Line.TripUnder, [.. plan.Where(v => v.Kind == TownStockKind.Due && !ReferenceEquals(v, caller)).Select(v => v.Line.Name)]));
                 }
 
                 var started = S.Clock.Now;
@@ -200,7 +185,7 @@ public sealed partial class RungChangeStation
                     for (var i = 0; i < orders.Count; i++)
                     {
                         bought[i] = Math.Max(0, GearInventory.CountOf(S.State, [], orders[i].Line.Wcid) - before[i]);
-                        room.BoughtAfterVisit(orders[i].Line.Wcid, bought[i]); // M6 14 pack room: the next visit's measure counts it as held from the departure, not as used
+                        PackRoomMemory.For(S.State).BoughtAfterVisit(orders[i].Line.Wcid, bought[i]); // M6 14 pack room: the next visit's measure counts it as held from the departure, not as used
                         if (bought[i] == 0)
                         {
                             failed ??= "shop: " + shop.VerdictFields();

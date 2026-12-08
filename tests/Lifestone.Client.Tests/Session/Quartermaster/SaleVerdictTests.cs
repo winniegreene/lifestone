@@ -45,6 +45,9 @@ public sealed class SaleVerdictTests
         /// <summary>The pieces the armour rule saves for a set, by guid, with why.</summary>
         public Dictionary<uint, string> ArmourSaved { get; } = [];
 
+        /// <summary>The pieces the outfit score's keep holds, by guid, with why (<see cref="SaleContext.OutfitHolds"/>).</summary>
+        public Dictionary<uint, string> OutfitHeld { get; } = [];
+
         /// <summary>The standing keeps' reasons by weenie class, as <see cref="OrderKeeps.ReasonOf"/> answers them.</summary>
         public Dictionary<uint, string> Keeps { get; } = [];
 
@@ -77,6 +80,7 @@ public sealed class SaleVerdictTests
             LeatherKeeps = (_, wcid) => Leather.Contains(wcid),
             DrinkSurplus = Surplus.Contains,
             ArmourSetSaves = g => ArmourSaved.GetValueOrDefault(g),
+            OutfitHolds = g => OutfitHeld.GetValueOrDefault(g),
             OrderKept = w => Keeps.GetValueOrDefault(w),
             OrderPinned = Pins.Contains,
             Component = (_, o) => FociComponents.Judge(o.Weenie.WeenieClassId, o.ItemType, AllFoci, new Dictionary<uint, int> { [LeadScarab] = 1 }, Den.Supplies.StockOf(o.Weenie.WeenieClassId) is not null),
@@ -129,6 +133,7 @@ public sealed class SaleVerdictTests
         new("gear-review", PackAction.Keep, SaleStep.KeptAside, t => { t.Packs.WearReview.Add(6); return Item(6, 9006, "Covenant Sollerets", Armor, 9000); }, Detail: "the wear pick keeps it for the next visit's review (pack rule gear-review)"),
         new("kept-aside-noted", PackAction.Keep, SaleStep.KeptAside, t => { t.Memory.KeptAside.Add(7); return Item(7, 9007, "Odd Find", Misc, 300); }, Detail: "noted by the loot step"),
         new("armour-set-saved", PackAction.Keep, SaleStep.KeptAside, t => { t.ArmourSaved[61] = "saved for a full set"; return Item(61, 9061, "Cantrip Girth", Armor, 900); }, Detail: "saved for a full set"),
+        new("outfit-held", PackAction.Keep, SaleStep.KeptAside, t => { t.OutfitHeld[62] = "kept: the outfit score wears it"; return Item(62, 9062, "Necklace", Jewelry, 900); }, Detail: "kept: the outfit score wears it"),
         new("mana-stones", PackAction.Keep, SaleStep.StoneKept, t => { t.StonesKept.Add(8); return Item(8, 2436, "Greater Mana Stone", Stone, 5000); }),
         new("gear-rotation", PackAction.Keep, SaleStep.Rotation, t => { t.Packs.Rotation.Add(9); return Item(9, 9009, "Old Helm", Armor, 800); }),
         new("gear-leather-set", PackAction.Keep, SaleStep.Leather, t => { t.Leather.Add(115); return Item(10, 115, "Leather Boots", Clothing, 1100); }),

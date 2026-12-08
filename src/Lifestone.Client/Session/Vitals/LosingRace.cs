@@ -96,6 +96,12 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
 
     /// <summary>The cast in flight and where its seconds came from, for the words; null with none.</summary>
     public string? BusyWhy { get; init; }
+
+    /// <summary>
+    /// The health the cast in flight gives her when it lands, when it is one of her heals (Heal Self, a health drain); 0 with none, or when the cast in flight heals nothing. The race is then read at its landing
+    /// (<see cref="LosingRace.Decide"/>; docs/session.md section 140).
+    /// </summary>
+    public double HealInFlight { get; init; }
 }
 
 /// <summary>What <see cref="LosingRace.Decide"/> answers.</summary>
@@ -161,6 +167,9 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
 
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
     public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
+
+    /// <summary>Her health when the heal in flight lands, the health this answer was read at (<see cref="LosingRaceInput.HealInFlight"/>); NaN when it was read now.</summary>
+    public double LandingHealth { get; init; } = double.NaN;
 }
 
 /// <summary>
@@ -183,9 +192,41 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
 /// </summary>
 public static class LosingRace
 {
-    /// <summary>The answer for <paramref name="i"/>.</summary>
+    /// <summary>
+    /// The answer for <paramref name="i"/>. With one of her heals in flight (<see cref="LosingRaceInput.HealInFlight"/>) it is read at that heal's landing (<see cref="AtLanding"/>): the recall cannot start before her hands are free of
+    /// it, so a leave decided now starts no sooner than one decided when it lands, and a heal that does not land is read at its end, when it is known.
+    /// </summary>
     /// <param name="i">The inputs.</param>
     public static LosingRaceAnswer Decide(in LosingRaceInput i)
+    {
+        if (AtLanding(in i) is { } landing)
+        {
+            return DecideNow(in landing) with { LandingHealth = landing.Health };
+        }
+
+        return DecideNow(in i);
+    }
+
+    /// <summary>
+    /// The inputs as they stand when the heal in flight lands, or null when no heal of hers is in flight or she cannot reach its landing (after a largest hit, the incoming takes her health before her hands are free).
+    /// At the landing her health is what the incoming leaves over the busy seconds plus the heal's health; the way out is the recall's alone, as no cast holds her hands; the death-risk read then asks the next heal
+    /// and the way out from there (docs/session.md section 140).
+    /// </summary>
+    /// <param name="i">The inputs.</param>
+    public static LosingRaceInput? AtLanding(in LosingRaceInput i)
+    {
+        var incoming = Math.Max(0, i.IncomingPerSecond);
+        var busy = Math.Max(0, i.BusySeconds);
+        if (!(i.HealInFlight > 0) || !(busy > 0) || incoming <= 0 || i.Health - Math.Max(0, i.BiggestHit) <= incoming * busy)
+        {
+            return null;
+        }
+
+        var health = (uint)Math.Floor(i.Health - (incoming * busy) + i.HealInFlight);
+        return i with { Health = health, WayOutSeconds = Math.Max(0, i.WayOutSeconds - busy), BusySeconds = 0, BusyWhy = null, HealInFlight = 0 };
+    }
+
+    private static LosingRaceAnswer DecideNow(in LosingRaceInput i)
     {
         var a = Read(in i);
         if (!a.Lost || i.Each.IsEmpty)
@@ -331,6 +372,18 @@ public static class LosingRace
     /// <param name="a">The answer for them.</param>
     public static string Words(in LosingRaceInput i, in LosingRaceAnswer a)
     {
+        if (double.IsNaN(a.LandingHealth) || AtLanding(in i) is not { } at)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{Verdict(in a)}: {Body(in i, in a)}");
+        }
+
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{Verdict(in a)}: read at the landing of the heal in flight ({i.BusyWhy ?? "its length not said"}), {i.BusySeconds:0.##} s from now, as her hands cannot cast the recall before it: her health {i.Health} less {i.IncomingPerSecond * i.BusySeconds:0} at the incoming, and its {i.HealInFlight:0}, make {at.Health}; a heal that does not land is read at its end; {Body(in at, in a)}");
+    }
+
+    private static string Body(in LosingRaceInput i, in LosingRaceAnswer a)
+    {
         var c = CultureInfo.InvariantCulture;
         var trend = i.TrendPerSecond is { } t
             ? t <= -HealthTrend.LeastChangePerSecond || t >= HealthTrend.LeastChangePerSecond
@@ -349,7 +402,7 @@ public static class LosingRace
             : string.Create(c, $"{i.Attackers} attacker(s) with {i.AttackersHealth:0} health left at her {i.KillPerSecond:0.#} damage a second: killed in {killed}{(string.IsNullOrEmpty(i.KillDetail) ? string.Empty : " (" + i.KillDetail + ")")}");
         var live = double.IsPositiveInfinity(a.LiveSeconds) ? "no incoming" : string.Create(c, $"{a.LiveSeconds:0.0} s");
         var left = double.IsPositiveInfinity(a.SecondsLeft) ? "no incoming" : string.Create(c, $"{a.SecondsLeft:0.0} s");
-        return string.Create(c, $"{Verdict(in a)}: {trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}{BusyWords(in i)}) need{(a.Losing && a.DeathRisk ? ": a death risk (a heal that does not land leaves her under the way out's need)" : string.Empty)}{HeldWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
+        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}{BusyWords(in i)}) need{(a.Losing && a.DeathRisk ? ": a death risk (a heal that does not land leaves her under the way out's need)" : string.Empty)}{HeldWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
     }
 
     /// <summary>The cast in flight's clause of the way out (empty with none).</summary>
