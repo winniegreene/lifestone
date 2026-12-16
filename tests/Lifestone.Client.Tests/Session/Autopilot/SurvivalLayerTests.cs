@@ -95,6 +95,35 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.NotEqual(SurvivalVerdict.Leave, SurvivalRule.Decide(in input, Lines).Verdict);
     }
 
+    [Theory]
+    [InlineData(LeaveWithoutManaMode.Off, 40, 20, false, false, false)] // mana over the line: today's rule stays, nothing logged
+    [InlineData(LeaveWithoutManaMode.Off, 40, 10, false, true, false)]
+    [InlineData(LeaveWithoutManaMode.Report, 40, 20, false, false, true)] // the rules differ: today's acts (stays), one line names both
+    [InlineData(LeaveWithoutManaMode.Report, 40, 10, false, true, false)] // they agree: no line
+    [InlineData(LeaveWithoutManaMode.Report, 60, 20, false, false, false)] // health over its line: both stay
+    [InlineData(LeaveWithoutManaMode.Report, 40, 20, true, false, false)] // a heal is payable: both stay
+    [InlineData(LeaveWithoutManaMode.Report, 40, 10, true, true, true)] // today's rule leaves on an unread payable, the new one would stay: a line
+    [InlineData(LeaveWithoutManaMode.On, 40, 20, false, true, false)] // the new rule acts whatever her mana
+    [InlineData(LeaveWithoutManaMode.On, 40, 10, false, true, false)]
+    [InlineData(LeaveWithoutManaMode.On, 40, 20, true, false, false)]
+    [InlineData(LeaveWithoutManaMode.On, 60, 20, false, false, false)]
+    public void The_leave_without_mana_setting_picks_the_rule_and_reports_where_the_two_differ(LeaveWithoutManaMode mode, double health, double mana, bool payableRead, bool leaves, bool reported)
+    {
+        // HealPayable is the mana line's own reading (payable unread at or over the line); HealPayableRead is the guard's read whatever her mana
+        var todaysPayable = mana >= Lines.LeaveMana || payableRead;
+        var odd = mode == LeaveWithoutManaMode.Report && payableRead && mana < Lines.LeaveMana; // a synthetic input: today's rule reads unpayable where the guard read payable
+        var input = Fine() with { HealthPercent = health, ManaPercent = mana, Attacked = true, HostileNear = true, HealPayable = odd ? false : todaysPayable, HealPayableRead = payableRead, LeaveMode = mode };
+        var decided = SurvivalRule.Decide(in input, Lines);
+        Assert.Equal(leaves, decided.Verdict == SurvivalVerdict.Leave);
+        Assert.Equal(reported, decided.Report is not null);
+        if (reported)
+        {
+            Assert.Contains("mana line says", decided.Report, StringComparison.Ordinal);
+            Assert.Contains("rule without it says", decided.Report, StringComparison.Ordinal);
+            Assert.Contains($"health {health:0}%", decided.Report, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void The_guards_own_line_counts_as_the_health_line_of_the_leave()
     {
@@ -106,7 +135,7 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
     [Fact]
     public void The_fights_inputs_are_carried_and_the_fight_gets_the_layers_own_answer()
     {
-        // M6 16 E3.0: the rule answers a fight (SurvivalRuleFightTests holds the rule); before, a fight got Go whatever its inputs (TODO(m6-survival-fight))
+        // M6 16 E3.0: the rule answers a fight (SurvivalRuleFightTests holds the rule); before, a fight got Go whatever its inputs (m6-survival-fight)
         var attackers = new[] { new SurvivalAttacker(0x80000739, "Drudge Skulker", 3.5, 0.4f, 120u), new SurvivalAttacker(0x8000073A, "Drudge Skulker", 9, null, null) };
         var input = Fine() with { InFight = true, HealthPercent = 5, ManaPercent = 1, Attacked = true, HostileNear = true, HealPayable = false, Attackers = attackers };
         var decided = SurvivalRule.Decide(in input, Lines);
@@ -436,6 +465,7 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => a.State == AutopilotState.Trip && run.Steps >= 2, 20000);
+        OutOnTheGround(w); // the errand began from home, where the way home first brought her; the leave comes out on its way
         var bars = new Bars(w);
 
         bars.Health(40);
@@ -460,9 +490,10 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, _ => run, prepare: ReadVitals);
         autopilot.TrophyQuests = [LadderErrandForTest()];
         var script = w.Factory.Script!;
-        w.Factory.Script = spec => spec.Kind == StationKinds.RungChange ? null : script(spec); // the climber's script walks every rung change home: here it fails
+        w.Run(autopilot, a => a.State == AutopilotState.Trip && run.Steps >= 2, 20000); // the way home the errand waited for is the climber's script
+        w.Factory.Script = spec => spec.Kind == StationKinds.RungChange ? null : script(spec); // the climber's script walks every rung change home: from here it fails
         w.Factory.FailWith = spec => spec.Name is "recall-home" or "rung-change-home" ? spec.Name + ": scripted: the way home failed" : null;
-        w.Run(autopilot, a => a.State == AutopilotState.Trip && run.Steps >= 2, 20000);
+        OutOnTheGround(w);
         var bars = new Bars(w);
 
         bars.Health(40);
@@ -476,6 +507,13 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.Single(w.Trip.Vendor.H.Net.Of(FakeSendKind.TeleToLifestone));
         Assert.Contains(w.Lines, l => l.StartsWith("survival: ", StringComparison.Ordinal) && l.Contains("leave: lifestone-recall: the walk ", StringComparison.Ordinal) && l.Contains("the ladder errand survival-test", StringComparison.Ordinal));
         Assert.Null(autopilot.StopName);
+    }
+
+    /// <summary>The errand's station begins at home and walks out: she stands on the ground when the survival layer leaves it.</summary>
+    private static void OutOnTheGround(ApWorld w)
+    {
+        var arrival = w.Ground.ArrivalDestination().Location.Position;
+        w.Trip.Vendor.StandAt(arrival.CellId, arrival.Local);
     }
 
     private static Lifestone.Client.Session.Quests.Quest LadderErrandForTest()

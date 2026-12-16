@@ -405,7 +405,7 @@ public sealed class TravelRoutesTests
     [Fact]
     public void The_Aphus_Lassel_Portal_Gem_is_in_the_file_with_its_spell_and_destination()
     {
-        // M6 4 T3a (closes TODO(m6-gem-in-travel-file)): the gem was a code constant; it is data with its SQL rows.
+        // M6 4 T3a: the gem was a code constant; it is data with its SQL rows.
         var gem = Assert.Single(Routes.Gems);
         Assert.Equal(("aphus-lassel", "Aphus Lassel Portal Gem", 22729u, 2936u, 0xF6820033u, "island"), (gem.Key, gem.Name, gem.Wcid, gem.Spell, gem.DestCell, gem.ReplacesHopsInto));
         Assert.Equal(0xF682u, gem.DestLandblock);

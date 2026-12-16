@@ -105,6 +105,7 @@ public readonly record struct ManaBuy(ManaOffer Offer, int Count, int Each, int 
 /// <param name="Skip">Worn items another rule owns (the held caster: <see cref="CasterManaRule"/>): never due here, though a use on the player reaches them.</param>
 /// <param name="Failed">The stones and loot items a use of this visit did nothing with: never picked again.</param>
 /// <param name="BuyPlanned">True once charges joined this trip's buy list.</param>
+/// <param name="ChargesAtOnce"><see cref="WornManaMemory.ChargesAtOnce"/>: a held charge is used as soon as it fits, and the buy takes the fewest pieces.</param>
 public sealed record ManaRefillInput(
     IReadOnlyList<WornMana> Worn,
     IReadOnlyList<HeldStone> Stones,
@@ -115,7 +116,8 @@ public sealed record ManaRefillInput(
     double MarginSeconds,
     IReadOnlySet<uint>? Skip = null,
     IReadOnlySet<uint>? Failed = null,
-    bool BuyPlanned = false);
+    bool BuyPlanned = false,
+    bool ChargesAtOnce = false);
 
 /// <summary>One step of the refill: what, with which stone, loot item or ware, and why with the numbers.</summary>
 /// <param name="Act">What.</param>
@@ -373,17 +375,61 @@ public static class WornManaRefill
     }
 
     /// <summary>
-    /// Picks the charges to buy: the cheapest a point on offer, as many as carry every due item through two horizons (never over its maximum), at most <see cref="MaxChargesATrip"/> and what the purse pays. Null with no charge on offer
-    /// or a purse short of one.
+    /// A held Mana Charge she uses now though nothing is due: the largest whose mana her worn items can take in full, used on the player (ACE's even ration, <see cref="PourOnPlayer"/>, loses none of it then). A charge is one
+    /// (a stone its one use destroys, ManaStoneDestroyChance 1); a stone that outlives its use is the reserve's. Null with none that fits.
+    /// </summary>
+    /// <param name="worn">Every worn item with mana.</param>
+    /// <param name="charged">The charged stones and charges held.</param>
+    public static ManaUse? ReadyCharge(IReadOnlyList<WornMana> worn, IReadOnlyList<HeldStone> charged)
+    {
+        ArgumentNullException.ThrowIfNull(worn);
+        ArgumentNullException.ThrowIfNull(charged);
+        var room = worn.Sum(w => (long)Math.Max(0, w.MaxMana - w.Mana));
+        var charge = charged.Where(s => s.Charged && s.DestroyChance >= 1 && s.Mana <= room).OrderByDescending(s => s.Mana).ThenBy(s => s.Guid).FirstOrDefault();
+        if (charge.Guid == 0)
+        {
+            return null;
+        }
+
+        var mana = charge.Mana ?? 0;
+        var gains = PourOnPlayer(mana, worn, out var left);
+        return new ManaUse(charge, 0, "the player", gains, left, Text($"'{charge.Name}' 0x{charge.Guid:X8} ({mana}) on the player: her worn items can take {room}, so none of it is lost, and a charge is not carried"));
+    }
+
+    /// <summary>The charge on offer that covers <paramref name="need"/> in the fewest pieces, then for the least pyreals, then the lower weenie; only wares the purse pays one of. Null with none.</summary>
+    private static (double PerPoint, ManaOffer Offer, int Each)? FewestCharge(IReadOnlyList<ManaOffer> offers, int need, long purse)
+    {
+        (int Pieces, long Total, ManaOffer Offer, int Each)? best = null;
+        foreach (var o in offers)
+        {
+            if (o.Price > 0 && o.Price <= purse && CasterManaRule.ChargeMana.TryGetValue(o.Wcid, out var each) && each > 0)
+            {
+                var pieces = (int)Math.Ceiling((double)need / each);
+                var total = (long)pieces * o.Price;
+                if (best is not { } b || pieces < b.Pieces || (pieces == b.Pieces && (total < b.Total || (total == b.Total && o.Wcid < b.Offer.Wcid))))
+                {
+                    best = (pieces, total, o, each);
+                }
+            }
+        }
+
+        return best is { } pick ? ((double)pick.Offer.Price / pick.Each, pick.Offer, pick.Each) : null;
+    }
+
+    /// <summary>
+    /// Picks the charges to buy: the cheapest a point on offer, or with <paramref name="fewest"/> the ware that covers the need in the fewest pieces; as many as carry every due item through two horizons (never over its
+    /// maximum), at most <see cref="MaxChargesATrip"/> and what the purse pays. Null with no charge on offer or a purse short of one.
     /// </summary>
     /// <param name="due">The due items.</param>
     /// <param name="offers">The wares the profile vendors list.</param>
     /// <param name="purse">The pyreals the trip can spend.</param>
     /// <param name="horizonSeconds">The next visit plus the margin.</param>
-    public static ManaBuy? PickCharges(IReadOnlyList<ManaDue> due, IReadOnlyList<ManaOffer> offers, long purse, double horizonSeconds)
+    /// <param name="fewest"><see cref="WornManaMemory.ChargesAtOnce"/>.</param>
+    public static ManaBuy? PickCharges(IReadOnlyList<ManaDue> due, IReadOnlyList<ManaOffer> offers, long purse, double horizonSeconds, bool fewest = false)
     {
         ArgumentNullException.ThrowIfNull(due);
-        if (due.Count == 0 || CheapestCharge(offers) is not { } cheapest || purse < cheapest.Offer.Price)
+        ArgumentNullException.ThrowIfNull(offers);
+        if (due.Count == 0)
         {
             return null;
         }
@@ -395,9 +441,14 @@ public static class WornManaRefill
             need += Math.Clamp(twoHorizons, 1, d.Need);
         }
 
+        if ((fewest ? FewestCharge(offers, need, purse) : CheapestCharge(offers)) is not { } cheapest || purse < cheapest.Offer.Price)
+        {
+            return null;
+        }
+
         var wanted = (int)Math.Ceiling((double)need / cheapest.Each);
         var count = (int)Math.Min(Math.Min(wanted, MaxChargesATrip), purse / cheapest.Offer.Price);
-        return new ManaBuy(cheapest.Offer, count, cheapest.Each, need, Text($"{count} x wcid {cheapest.Offer.Wcid} ({cheapest.Each} mana each for {cheapest.Offer.Price}: {cheapest.PerPoint:0.00} pyreals a point) at {cheapest.Offer.VendorName}: the due items need {need} to last two horizons of {horizonSeconds / 60:0} min{(count < wanted ? $"; {wanted} wanted, the purse {purse} and the cap {MaxChargesATrip} give {count}" : string.Empty)}"));
+        return new ManaBuy(cheapest.Offer, count, cheapest.Each, need, Text($"{count} x wcid {cheapest.Offer.Wcid} ({cheapest.Each} mana each for {cheapest.Offer.Price}: {cheapest.PerPoint:0.00} pyreals a point) at {cheapest.Offer.VendorName}: the due items need {need} to last two horizons of {horizonSeconds / 60:0} min{(fewest ? ", in the fewest pieces on offer" : string.Empty)}{(count < wanted ? $"; {wanted} wanted, the purse {purse} and the cap {MaxChargesATrip} give {count}" : string.Empty)}"));
     }
 
     /// <summary>The next step (see the class remarks).</summary>
@@ -411,6 +462,11 @@ public static class WornManaRefill
         var cheapest = CheapestCharge(input.Offers);
         if (due.Count == 0)
         {
+            if (input.ChargesAtOnce && ReadyCharge(input.Worn, charged) is { } ready)
+            {
+                return new ManaRefillStep(ManaRefillAct.Use, due, ready, null, null, ready.Why);
+            }
+
             var every = Text($"every worn item lasts past the next visit in {input.NextVisitSeconds / 60:0} min plus {input.MarginSeconds / 60:0} min; {charged.Count} charged stone(s) held");
             if (charged.Count < ReserveCharged && cheapest is { } price && PickDrain(input.Drains, input.Stones, input.Failed, decisions) is { } spare && spare.CostPerPoint <= price.PerPoint)
             {
@@ -433,7 +489,7 @@ public static class WornManaRefill
         }
 
         var drain = PickDrain(input.Drains, input.Stones, input.Failed, decisions);
-        var buy = PickCharges(due, input.Offers, input.Purse, input.NextVisitSeconds + input.MarginSeconds);
+        var buy = PickCharges(due, input.Offers, input.Purse, input.NextVisitSeconds + input.MarginSeconds, input.ChargesAtOnce);
         if (drain is { } d && (buy is null || cheapest is not { } bought || d.CostPerPoint <= bought.PerPoint))
         {
             return new ManaRefillStep(ManaRefillAct.Capture, due, null, d, null, Text($"{d.Why}{(cheapest is { } c ? (d.CostPerPoint <= c.PerPoint ? $", no dearer than a bought point ({c.PerPoint:0.00})" : $", dearer than a bought point ({c.PerPoint:0.00}) but no charge can be bought (purse {input.Purse})") : ", and no vendor here sells a charge")} (due: {dues})"));
@@ -487,7 +543,7 @@ public static class WornManaRefill
     }
 
     /// <summary>ACE's PropertyFloat ItemEfficiency (87), an assessment property.</summary>
-    public const uint ItemEfficiencyFloat = 87;
+    public const uint ItemEfficiencyFloat = AppraisalIds.ItemEfficiency;
 
     /// <summary>ACE's PropertyFloat ManaStoneDestroyChance (137), an assessment property.</summary>
     public const uint DestroyChanceFloat = 137;
@@ -496,11 +552,17 @@ public static class WornManaRefill
 }
 
 /// <summary>
-/// M6 item 14: what the refill remembers across the run's scenarios (the home step lives in the resupply, the field refill in the autopilot's <see cref="WornManaWatch"/>), shared as <see cref="PackMemory.Shared"/> is: when she was last
+/// M6 item 14: what the refill remembers across the run's scenarios (the home step lives in the resupply, the field refill in the autopilot's <see cref="WornManaWatch"/>), shared as <c>SaleDesk.Packs</c> is: when she was last
 /// home and the gaps between her visits (the time to her next one), and the worn pieces already worn again once to wake their spells.
 /// </summary>
 public sealed class WornManaMemory
 {
+    /// <summary>
+    /// <c>--mana-charges-at-once</c>: a held Mana Charge is used as soon as her worn items can take all of it (<see cref="WornManaRefill.ReadyCharge"/>), at home and in the field, and a buy takes the fewest pieces that cover
+    /// the need. Off: a charge waits for a due item, and the buy is the cheapest a point.
+    /// </summary>
+    public bool ChargesAtOnce { get; set; }
+
     /// <summary>The gaps kept: the next visit is expected after the longest of them.</summary>
     public const int GapsKept = 3;
 

@@ -7,7 +7,7 @@ using Lifestone.Client.Session.Quests;
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// M6 14 the Atlan wand (D132, D136; closes <c>TODO(m6-credit-need)</c> and <c>TODO(m7-atlan-alchemy-by-play)</c>): a recipe with a roll (<see cref="QuestStep.RecipeSkill"/>, <see cref="QuestStep.RecipeDifficulty"/>) gets its skill ready
+/// M6 14 the Atlan wand (D132, D136): a recipe with a roll (<see cref="QuestStep.RecipeSkill"/>, <see cref="QuestStep.RecipeDifficulty"/>) gets its skill ready
 /// before the first use, check, act, check, each one line:
 /// <list type="bullet">
 /// <item>trained: the strongest Mastery Self of the skill her book holds is cast first (<see cref="RollMastery"/>), because the server's roll reads the buffed skill; the raises below then buy only what is still missing;</item>
@@ -40,7 +40,7 @@ public sealed partial class QuestRun
             yield break;
         }
 
-        var wanted = LadderLoader.WarMage.PlanCastChance;
+        var wanted = S.State.OwnerFigures.PlanCastChance;
         var (raises, spent) = (0, 0L);
         for (var moves = 0; moves <= table.TrainedSkillXpList.Count + 1; moves++)
         {

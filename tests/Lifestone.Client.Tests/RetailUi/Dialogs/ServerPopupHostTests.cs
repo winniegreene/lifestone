@@ -43,7 +43,6 @@ public sealed class ServerPopupHostTests(DatSetFixture fixture) : IClassFixture<
         Assert.All(boxes, b => Assert.Equal("A dat warning", Assert.IsType<UiTextElement>(b.GetChildRecursive(UiDialog.TextElement)).Text));
         Assert.Equal(2, rig.Screens.PopupsShown);
         Assert.IsType<CharacterManagementScreen>(rig.Flow.CurrentScreen);
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(s19-popup-outside-world)", StringComparison.Ordinal));
         var chat = rig.Session.State.Chat;
         Assert.Equal(2, Enumerable.Range(0, chat.Count).Count(i => chat[i] is { Kind: ChatKind.Popup, Text: "A dat warning" }));
 

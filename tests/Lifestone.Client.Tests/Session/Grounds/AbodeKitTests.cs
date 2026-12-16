@@ -28,45 +28,41 @@ public sealed class AbodeKitTests(DatSetFixture fixture, ITestOutputHelper outpu
         var ground = GroundCatalog.Get(key);
 
         Assert.Equal(retreat, ground.FightRetreatHealthPercent); // over the Cave's 40: the Redeemer's 82 and the Liberator's 90 against the Crimsonback's 65, 4 s to leave by Lifestone Recall
-        Assert.Equal(new GroundPullRest(100, 70, 100, 20, 0, 100, Potions: true, PotionManaPercent: 75, PotionStaminaPercent: 15), ground.PullRest); // the Redeemers' and Liberators' VisualAwarenessRange 20
+        Assert.Equal(new GroundPullRest(100, 70, 100, 20, 0, 100), ground.PullRest); // the Redeemers' and Liberators' VisualAwarenessRange 20
         var cave = Cave.PullRest!;
-        Assert.Equal((cave.HealthPercent, cave.FullPercent, cave.Potions, cave.PotionManaPercent, cave.PotionStaminaPercent), (ground.PullRest!.HealthPercent, ground.PullRest.FullPercent, ground.PullRest.Potions, ground.PullRest.PotionManaPercent, ground.PullRest.PotionStaminaPercent));
+        Assert.Equal((cave.HealthPercent, cave.FullPercent), (ground.PullRest!.HealthPercent, ground.PullRest.FullPercent));
         Assert.True(ground.PullRest.UntilPercent >= ground.PullRest.ManaPercent);
     }
 
     [Theory]
     [MemberData(nameof(AbodeAndHabitat))]
-    public void The_drinks_and_the_scarab_lines_are_the_Caves(string key)
+    public void The_mana_potion_and_the_scarab_lines_are_the_Caves_and_there_is_no_Potion_of_Healing(string key)
     {
         var ground = GroundCatalog.Get(key);
 
-        foreach (var wcid in new uint[] { 377, 379, 688 }) // Potion of Healing, Mana Potion, Silver Scarab
+        foreach (var wcid in new uint[] { 377, 379, 688 }) // Potion of Healing (none), Mana Potion, Silver Scarab
         {
             Assert.Equal(Cave.Supplies.StockOf(wcid), ground.Supplies.StockOf(wcid));
         }
 
-        var stock = ground.Supplies.Stock.Select(s => s.Wcid).ToList();
-        Assert.True(stock.IndexOf(377) < stock.IndexOf(379), $"{key}: the Potion of Healing is listed before the Mana Potion, so a short trip budget fills it first");
-        Assert.Equal(new StockLine(377, "Potion of Healing", 30, 6, 0), ground.Supplies.StockOf(377));
-        Assert.Equal(new StockLine(379, "Mana Potion", 100, 10, 0), ground.Supplies.StockOf(379));
+        Assert.Null(ground.Supplies.StockOf(377)); // the owner, 2026-12-11: she buys no Potion of Healing
+        Assert.Null(ground.PriceOf(377));
+        Assert.Null(ground.Supplies.StockOf(379)); // the owner, 2026-12-14: no Mana Potion from level 15 on
         Assert.Equal(new StockLine(688, "Silver Scarab", 20, 5, 2), ground.Supplies.StockOf(688));
-        Assert.Equal(230, ground.PriceOf(377));
         Assert.Equal(338, ground.PriceOf(688));
         Assert.Equal(66_000, ground.Supplies.Purse.Coin);
     }
 
     [Theory]
     [MemberData(nameof(AbodeAndHabitat))]
-    public void The_tinctures_are_the_Caves_town_stock_and_the_Pyreal_Scarab_stays(string key)
+    public void There_is_no_tincture_line_and_the_Pyreal_Scarab_is_the_Caves_town_stock(string key)
     {
         var ground = GroundCatalog.Get(key);
 
-        foreach (var wcid in new uint[] { 27319, 27322 }) // Health Tincture, Mana Tincture (Ludora the Healer, Dryreach)
+        foreach (var wcid in new uint[] { 27319, 27322 }) // the Health and the Mana Tincture: the owner, 2026-12-11: she buys neither
         {
-            var cave = Cave.TownStockOf(wcid)!;
-            var here = ground.TownStockOf(wcid);
-            Assert.NotNull(here);
-            Assert.Equal((cave.Name, cave.Keep, cave.TripUnder, cave.Price, cave.Burden, cave.Town, cave.Vendor.Name, cave.Vendor.Wcid, cave.Vendor.Guid), (here.Name, here.Keep, here.TripUnder, here.Price, here.Burden, here.Town, here.Vendor.Name, here.Vendor.Wcid, here.Vendor.Guid));
+            Assert.Null(ground.TownStockOf(wcid));
+            Assert.Null(Cave.TownStockOf(wcid));
         }
 
         Assert.Equal((100, 40, 1550, "Uziz"), (ground.TownStockOf(690)!.Keep, ground.TownStockOf(690)!.TripUnder, ground.TownStockOf(690)!.Price, ground.TownStockOf(690)!.Town)); // the Pyreal Scarab: level VI's

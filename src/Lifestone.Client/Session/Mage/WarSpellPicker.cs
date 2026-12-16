@@ -51,7 +51,7 @@ public static class WarSpellData
 
     /// <summary>
     /// M6 14 the element line: the bolt line of each war element (the keys of <c>SpellPlan.BoltLineNames</c>), its spell ids I to VI, VII, VIII: the Flame Bolt's are the list's first rows (the profile's line, <c>ArenaProfile</c>), the
-    /// others the ids of M6 1 f's read (<see cref="OtherBolts"/>). Declared before <see cref="Rows"/>, whose initializer reads it. The fight casts, at each target, the line of these that hits it hardest (<see cref="BoltElement.Best"/>).
+    /// others the ids of M6 1 f's read (<see cref="OtherBolts"/>). Declared before <see cref="Rows"/>, whose initializer reads it. The fight casts, at each target, the line of these that hits it hardest (<c>CastElement.BestOn</c>).
     /// </summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<uint>> BoltLineIds { get; } = new Dictionary<string, IReadOnlyList<uint>>(StringComparer.Ordinal)
     {
@@ -171,7 +171,7 @@ public static class WarSpellData
 public sealed record WarPickSettings
 {
     /// <summary>The stamina-to-mana dance's seconds a mana point at level 80 (the owner's D89 figure, a registered estimate the rehearsal measures).</summary>
-    public double DanceSecondsPerMana { get; init; } = 0.09;
+    public double DanceSecondsPerMana { get; init; } = FightRates.SeedSecondsPerMana;
 
     /// <summary>The seconds a cast costs beyond its own gesture (the turn, the pick and the hit wait): 0.4, which with the Flame Bolt VI's 2.30 s and a 0.6 s mana share gives item 0's measured 2.9 s a bolt at 5 m.</summary>
     public double CastOverheadSeconds { get; init; } = 0.4;
@@ -408,10 +408,9 @@ public readonly record struct WarTarget(double Distance, double HealthFraction);
 public readonly record struct WarMage(uint WarSkill, uint ManaConversion, uint ManaHeld, double TargetMaxHealth, double DamageRating);
 
 /// <summary>
-/// D89 (M5 item 7 F9): the fight's war spell by situation. For each option it works out the seconds all in to clear what the option hits, per kill: the casts the cast target needs at the option's mean hit (ACE's
-/// <c>SpellProjectile.CalculateDamage</c>, SpellProjectile.cs 490-560 at 95ef426d: a uniform roll, plus the skill bonus <c>MinDamage x (skill - power) / 1000</c>, plus a critical's half of the maximum, times the rating
-/// and the resistance), each cast costing its gesture, the overhead and the dance's seconds for its mana (<see cref="ManaConversionModel.ExpectedCost"/>, the cast policy's formula), plus the last projectile's flight; the
-/// ring and the volley count the extra hits, and every target they hit counts the share of a kill the casts do (at most one). The least seconds a kill wins; a tie keeps the bolt (option 0).
+/// D89 (M5 item 7 F9): the fight's war spell by situation. For each option it works out the seconds all in to clear what the option hits, per kill: the casts the cast target is expected to need (<see cref="ExpectedCasts"/>: which
+/// projectiles land and what each rolls are both uncertain), each cast costing its gesture, the overhead and the dance's seconds for its mana (<see cref="ManaConversionModel.ExpectedCost"/>, the cast policy's formula), plus the
+/// last projectile's flight; the ring and the volley count the extra hits, and every target they hit counts the share of a kill the casts do (at most one). The least seconds a kill wins; a tie keeps the bolt (option 0).
 /// </summary>
 public sealed class WarSpellPicker(WarPickSettings settings)
 {
@@ -528,12 +527,12 @@ public sealed class WarSpellPicker(WarPickSettings settings)
     /// <param name="mage">The mage's numbers.</param>
     /// <param name="seconds">The seconds a kill, or NaN.</param>
     /// <param name="kills">The kills the casts make: each target hit counts the share of it cleared, at most one (the cast target included).</param>
-    /// <param name="casts">The casts to clear the cast target.</param>
+    /// <param name="casts">The casts the cast target is expected to need.</param>
     /// <returns>Why it could not be worked out, or <see cref="Unusable.None"/>.</returns>
-    public Unusable Evaluate(WarOption option, ReadOnlySpan<WarTarget> targets, in WarMage mage, out double seconds, out double kills, out int casts)
+    public Unusable Evaluate(WarOption option, ReadOnlySpan<WarTarget> targets, in WarMage mage, out double seconds, out double kills, out double casts)
     {
         ArgumentNullException.ThrowIfNull(option);
-        (seconds, kills, casts) = (double.NaN, 0.0, 0);
+        (seconds, kills, casts) = (double.NaN, 0.0, 0.0);
         if (targets.IsEmpty)
         {
             return Unusable.NoTarget;
@@ -579,7 +578,7 @@ public sealed class WarSpellPicker(WarPickSettings settings)
         var hit = MeanHit(option, mage.WarSkill, mage.DamageRating);
         var mana = ManaConversionModel.ExpectedCost(option.BaseMana, option.Power, mage.ManaConversion, option.IgnoresManaConversion);
         var perCast = option.EffectSeconds + _s.CastOverheadSeconds + (mana * _s.DanceSecondsPerMana);
-        casts = CastsToClear(targets[0].HealthFraction * mage.TargetMaxHealth, hit * Hits(option, targets[0].Distance, castTarget: true));
+        casts = ExpectedCasts(option, targets[0].HealthFraction * mage.TargetMaxHealth, targets[0].Distance, mage.WarSkill, mage.DamageRating);
         for (var i = 0; i < targets.Length; i++)
         {
             var perCastDamage = hit * Hits(option, targets[i].Distance, castTarget: i == 0);
@@ -593,6 +592,55 @@ public sealed class WarSpellPicker(WarPickSettings settings)
         var flight = option.Row.SpeedMetresPerSecond > 0 ? targets[0].Distance / option.Row.SpeedMetresPerSecond : 0.0;
         seconds = ((casts * perCast) + flight) / Math.Max(kills, 1.0);
         return Unusable.None;
+    }
+
+    /// <summary>
+    /// The casts of <paramref name="option"/> expected to take <paramref name="health"/> from the aimed target, never under one: the rating's count (<see cref="KindRating.HitsToKill"/>) on what one cast deals.
+    /// A cast's damage is uncertain twice over. ACE resists and collides each projectile on its own (<c>SpellProjectile.CalculateDamage</c>), so each lands at the cast's hits (<see cref="Hits"/>) over the projectiles that can strike
+    /// the target; and each rolls its own damage (<see cref="KindRating.Hit"/>). A mean taken as certain makes a volley's several chances to miss look like one sure hit.
+    /// </summary>
+    /// <param name="option">The option.</param>
+    /// <param name="health">The health to take.</param>
+    /// <param name="distance">The aimed target's distance in metres.</param>
+    /// <param name="warSkill">The current War Magic skill.</param>
+    /// <param name="damageRating">ACE's damage rating factor with the caster she holds.</param>
+    private double ExpectedCasts(WarOption option, double health, double distance, uint warSkill, double damageRating)
+    {
+        var line = BoltElement.LineOf(option.Row, option.Power);
+        var factor = damageRating * _s.ResistMod;
+        var (mean, variance) = KindRating.Hit(line, warSkill, _s.CritChance, factor);
+        var hits = Hits(option, distance, castTarget: true);
+
+        // The projectiles that can strike the target: all of a volley's; a ring's lines across the body; else the one.
+        var n = option.Row.Kind == WarKind.Volley ? option.Row.Projectiles : Math.Max(1, (int)Math.Ceiling(Math.Max(RawHits(option, distance, castTarget: true), hits) - 1e-9));
+        var p = Math.Clamp(hits / n, 0.0, 1.0);
+
+        // The chance one cast does not take it: over k, the chance k projectiles land (binomial) times the chance k rolls sum to less (one roll exact, more as normal).
+        var deviation = Math.Sqrt(variance);
+        var chance = Math.Pow(1 - p, n);
+        var oneCastShort = 0.0;
+        for (var k = 0; k <= n; k++)
+        {
+            if (p >= 1)
+            {
+                chance = k == n ? 1.0 : 0.0;
+            }
+
+            var under = k switch
+            {
+                0 => 1.0,
+                1 => KindRating.OneHitUnder(line, warSkill, _s.CritChance, factor, health),
+                _ => deviation > 0 ? RatingMath.UpperTail(((k * mean) - health) / (deviation * Math.Sqrt(k))) : k * mean < health ? 1.0 : 0.0,
+            };
+            oneCastShort += chance * under;
+            if (p < 1)
+            {
+                chance *= (n - k) * p / ((k + 1) * (1 - p));
+            }
+        }
+
+        var perCastVariance = (n * p * variance) + (n * p * (1 - p) * mean * mean);
+        return Math.Max(1.0, KindRating.HitsToKill(health, n * p * mean, perCastVariance, oneCastShort));
     }
 
     /// <summary>
@@ -633,8 +681,6 @@ public sealed class WarSpellPicker(WarPickSettings settings)
 
         return best;
     }
-
-    private static int CastsToClear(double health, double damagePerCast) => damagePerCast <= 0 ? int.MaxValue : Math.Max(1, (int)Math.Ceiling((health / damagePerCast) - 1e-9));
 }
 
 /// <summary>
@@ -703,7 +749,7 @@ public sealed class WarPicks(WarSpellPicker picker, ILogSink log, string categor
             _last = index;
             var chosen = _options[index];
             picker.Evaluate(chosen, targets, in mage, out _, out var kills, out var casts);
-            log.Info(category, string.Create(CultureInfo.InvariantCulture, $"war pick: {chosen.Name} (all-in s={seconds:0.0} vs bolt {boltSeconds:0.0}; {casts} cast(s) are {kills:0.0} kill(s) of {targets.Length} in view, {chosen.Row.Kind.ToString().ToLowerInvariant()} at {targets[0].Distance:0.#} m)"));
+            log.Info(category, string.Create(CultureInfo.InvariantCulture, $"war pick: {chosen.Name} (all-in s={seconds:0.0} vs bolt {boltSeconds:0.0}; {casts:0.0} cast(s) expected are {kills:0.0} kill(s) of {targets.Length} in view, {chosen.Row.Kind.ToString().ToLowerInvariant()} at {targets[0].Distance:0.#} m)"));
         }
 
         return index == 0 ? null : _options[index];

@@ -63,7 +63,7 @@ internal sealed class MapWorld
         {
             [Instances] = r => DungeonSplit.IsRoom((uint)r.L("obj_Cell_Id")),
             ["weenie_properties_string"] = r => r.L("type") is GroundDraft.NameProperty or QuestRestrictionProperty,
-            ["weenie_properties_float"] = r => r.L("type") is GroundDraft.RegenerationIntervalProperty or GroundDraft.SellPriceProperty or DefaultScaleProperty or PlacedObjects.ResetIntervalProperty or PlacedObjects.UseRadiusProperty,
+            ["weenie_properties_float"] = r => r.L("type") is GroundDraft.RegenerationIntervalProperty or GroundDraft.GeneratorRadiusProperty or GroundDraft.SellPriceProperty or DefaultScaleProperty or PlacedObjects.ResetIntervalProperty or PlacedObjects.UseRadiusProperty,
             ["weenie_properties_d_i_d"] = r => r.L("type") is SetupProperty or LinkedPortalOneProperty or LinkedPortalTwoProperty or SpellProperty,
             ["weenie_properties_bool"] = r => PlacedBools.Contains((int)r.L("type")),
             ["spell"] = _ => true, // every row, for a trap's spell by its id; the shared table keeps the rooms' rows alone (below)

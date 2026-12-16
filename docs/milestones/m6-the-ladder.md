@@ -8,9 +8,11 @@ renumber. M5's decisions are cited as "M5 D<n>" (m5-plan.md §7); this milestone
 ## 1. Goal
 
 **A war mage that starts at level 1 and climbs to 80 by itself, cheat-free, and a menu where the person asks it for
-a level or a quest.** M6 ends at level 80 (the owner, 2026-11-16; m6-plan.md D3 as amended), and the road from 80 to
-126 is M7's: where this spec still speaks of 126, of the Holding from 75 or of level 100, read it with that ruling
-(m6-plan.md section 0 lists what is not yet re-decided). M5 proved one mage in one dungeon at level 80 with a character the mod built. M6 takes the mod
+a level or a quest.** M6's gate is level 80 with the Atlan wand and the villa, reached by a fresh `Qwinnie`
+with no intervention (the owner, 2026-12-08; m6-plan.md D151, ruling R1 and R5). The sprint runs on to 126 and exits
+there, but the work that serves only levels above 80 is M7's: where this spec still speaks of 126, of the Holding from
+75 or of level 100, read it with that ruling. What is still open is [m6-finalization.md](m6-finalization.md), which
+overrules this spec. M5 proved one mage in one dungeon at level 80 with a character the mod built. M6 takes the mod
 out of the start of the story and runs the whole road: the autopilot creates a fresh mage on the test account with no
 grants (D7), runs it through the Training Academy and the Pathwarden chest, climbs the tusker dungeons of Aphus Lassel
 from level 10 to 80 (the island road, D17), buys its scrolls and scarabs, dresses itself, dies and recovers, and does
@@ -18,8 +20,9 @@ the quests of the first tranche when they are open: the kill tasks, the tusk tur
 fetches, the Atlan Wand, and the daily round from level 100. The person can take the keys at any moment (`/stop` and
 `/auto`, M5 D145). The ladder, every ground and every quest are data.
 
-- **The climber.** `Winnie` on the account `test` (D7): created by the autopilot at the start of each gate from the
-  creation template (no Alchemy, D34; no Melee Defense, D5), no grants: the retail creation and ACE's starter kit
+- **The climber.** `Qwinnie` on the account `qwinnie` is the M6 climber (D151, R2); the gates' `Winnie` on the account
+  `test` (D7) is the record of the earlier gates. The character is created by the autopilot at the start of each gate
+  from the creation template (no Alchemy, D34; no Melee Defense, D5), no grants: the retail creation and ACE's starter kit
   only. Quest gates above the ladder's reach run on a character built to the level (granting for testing continues,
   D10); the quest's own steps run cheat-free.
 - **The road.** The current rungs and bands are data, `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json`
@@ -50,7 +53,9 @@ fetches, the Atlan Wand, and the daily round from level 100. The person can take
 
 ## 2. Definition of done
 
-Each item names its check. A "rung" is one row of the ladder profile; a "climb" is the autopilot's `level up` job from
+Each item names its check. Read a proof that asks for a built character (items 9 and 10, the fetches and the wand) as made by the
+climber on her own climb (D118, D131, D151 with R2 and R5), and the parts of items 12 and 18 that reach past level 80 as M7's (R1).
+A "rung" is one row of the ladder profile; a "climb" is the autopilot's `level up` job from
 the character's creation; a "quest run" is one profile from its first step to its reward line; a "gate" is unattended,
 with no grants on the ladder's character, judged on the `[ladder]` line (level, rung, kills, XP an hour, deaths,
 scrolls bought, spent XP, quests done, `granted=`) and the frames. Every judged field reads the state it names (the
@@ -244,8 +249,8 @@ fight.** Tier 5 loot: every scroll drop is level VII. No portal leads in: the ro
 Spine: the outskirts and the Redoubt, Burrow, Lodge, Cave, the Temple 20-40, the Abode, the Quarters, the Temple 40+,
 the Holding. Alternations: Tusker Cavern (0x5C43), Tusker Habitat (0x5B47), Tusker Emporium (0xF784, outdoor), Mountain
 Keep (0x01D2; the trap and avoid-zone proof), Hills Citadel (0x02F0; lightning, the element-per-ground proof), Tusker
-Barracks (0x5A48), the Black Spawn Den (home and fallback), Phyntos Menace (0x0143; crowds, casters, the owner's
-dungeon), Plated Rifts (0x5B49), Rampage Bluff (0x5C48). Quest grounds: Crater Caves (0x019A; frost, the Atlan hunt),
+Barracks (0x5A48), the Black Spawn Den (home and fallback), Phyntos Menace (0x0143; crowds, casters; rated like
+any other ground, D152 C-4), Plated Rifts (0x5B49), Rampage Bluff (0x5C48). Quest grounds: Crater Caves (0x019A; frost, the Atlan hunt),
 Vengeance Caverns (0x5D46) and the Chapel of Mowen (0x594A) for the Silver and Armored tusks (item 0's SELECT puts those tusks' holders in the Tusker Pits 0x5A4A and the Tusker Armory 0x5948, the Plated tusk's in the Tusker Tunnels 0x5D45: §5.7). M7: the War Room (0x0010,
 level 115 drudges, about 25 M an hour computed), the Abhorrent Vault (0x02D4), the Crystalline Portal (0x8803), the
 Elemental Caverns (0x5F47), the Olthoi Horde Nest.

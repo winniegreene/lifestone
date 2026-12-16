@@ -1,6 +1,7 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Text;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Ui;
 using Lifestone.Data.World;
@@ -16,7 +17,7 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// <para><b>Built</b> (<c>PostInit</c> 0x004A1FA0): the date and time text 0x100001EB, the coordinates text 0x100001EF, the player marker 0x100001ED and the house marker 0x100001EE inside the map button 0x100001EC,
 /// whose integer properties 0x1000004E, 0x1000004F, 0x10000050 and 0x10000051 are the marker area's x0, x1, y0 and y1. Each town note is an instance of the map's tooltip template (the map's enum property 0x47,
 /// element 0x100001F0, of the layout in its property 0x48, 0x21000026), moved to the row's box, sized to it and given the row's name as its tooltip (<c>AddMapNote</c> 0x004A1EE0). The rows come from the user's
-/// own <c>acclient.exe</c> (<see cref="RetailMapNotes"/>): read on a worker when the controller is made, the notes are added in <see cref="Step"/> once it has finished.</para>
+/// own <c>acclient.exe</c> (<see cref="RetailMapNotes"/>): read on a thread of its own (<see cref="LowPriorityWork"/>) when the controller is made, the notes are added in <see cref="Step"/> once it has finished.</para>
 /// <para><b>Updates</b> (<c>Update</c> 0x004A21E0): each time the tab shows (its own visibility message) and every <see cref="UpdateSeconds"/> while it shows (<c>ListenToGlobalMessage</c> 0x004A2650 on the
 /// frame message). The date text is rewritten only when it changed. Outside (<see cref="MapRules.IsOutside"/> of the body the screen draws) the coordinates text is <see cref="MapCoordinateText"/> of the
 /// player's cell (<c>CPlayerSystem::InqPlayerCoords</c> 0x00560E00, <see cref="JournalRules.TryGetMapLocation"/>) and the player marker goes to that point; inside, the text is empty and the marker hides. The
@@ -151,7 +152,7 @@ public sealed class GameMapPage : IGamePanel, IUiElementListener, IDisposable
         }
         else if (_map is not null && notes is not null)
         {
-            _notesRead = Task.Run(notes);
+            _notesRead = LowPriorityWork.Run("map-notes", notes); // its own thread: a read queued on the thread pool waits as long as the pool is busy
         }
 
         _shown = tab.IsShown;

@@ -8,7 +8,7 @@ using Lifestone.Net.Messages;
 namespace Lifestone.Client.Session.StandIn;
 
 // M3 4.1 fix A (review finding R6): a wield of a held item sends the parent event, as ACE does, so the avatar set gets the item as the player's child and the first-person
-// fade is read against the real wand. Closes TODO(m3-standin-wield-parent).
+// fade is read against the real wand.
 internal sealed partial class StandInWorld
 {
     /// <summary>The parent location of a wielded weapon or caster in the hand (<c>ParentLocation.RightHand</c>).</summary>

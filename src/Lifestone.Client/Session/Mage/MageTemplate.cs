@@ -54,21 +54,18 @@ public sealed record MageLevelPlan(int Level, ulong TotalXp, int Credits, IReadO
     /// <summary>The ranks the plan buys in an attribute, vital or skill, or 0.</summary>
     public int RanksOf(MageStatKind kind, uint id) => Targets.FirstOrDefault(t => t.Kind == kind && t.Id == id)?.Ranks ?? 0;
 
-    /// <summary>The loud line for a plan that leaves a skill out (<c>TODO(m5-mage-level-credits)</c>), or an empty string when nothing is left out.</summary>
+    /// <summary>The warning line for a plan that leaves a skill out, or an empty string when nothing is left out.</summary>
     /// <remarks>
-    /// The tag stays open. It names a BUILT mage (<c>--mage-level</c>, <see cref="MageBuild.Gate126"/> asked below
-    /// <see cref="MageTemplate.FullTrainingLevel"/>) whose snapshot of the credits cannot pay for every later skill; no
-    /// build the host makes reaches it (<see cref="MageTemplate.BuildFor"/> gives the traditional mage below 126, which
-    /// trains its three later skills from level 32, under <see cref="MageTemplate.MinLevel"/>), and a CLIMBING
-    /// character's credits are <see cref="SkillCreditPlan"/>'s (trained at each level-up by
-    /// <see cref="LevelUpSpend"/>). The built mage's den job runs no level-up spend, so the line stays the build's own
-    /// record; retiring the tag (and the two tests that assert its text) is the doc pass's call.
+    /// It names a BUILT mage (<c>--mage-level</c>, <see cref="MageBuild.Gate126"/> asked below
+    /// <see cref="MageTemplate.FullTrainingLevel"/>) whose credits cannot pay for every later skill. The credits come
+    /// from the XpTable's per-level grants (<see cref="MageTemplate.PlanAt"/>). A climbing character's credits are
+    /// <see cref="SkillCreditPlan"/>'s, trained at each level-up by <see cref="LevelUpSpend"/>.
     /// </remarks>
     public string LeftOutLine => LeftOut.Count == 0
         ? string.Empty
         : string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"TODO(m5-mage-level-credits): level {Level} grants {Credits} skill credits after creation, enough to train {(Trained.Count == 0 ? "none of the later skills" : string.Join(", ", Trained.Select(MageTemplate.SkillName)))} but not {string.Join(", ", LeftOut.Select(MageTemplate.SkillName))}; the plan leaves {(LeftOut.Count == 1 ? "it" : "them")} untrained{(Build == MageBuild.Gate126 ? $" (all four are trained from level {MageTemplate.FullTrainingLevel})" : string.Empty)}");
+            $"mage-build: level {Level} grants {Credits} skill credits after creation, enough to train {(Trained.Count == 0 ? "none of the later skills" : string.Join(", ", Trained.Select(MageTemplate.SkillName)))} but not {string.Join(", ", LeftOut.Select(MageTemplate.SkillName))}; the plan leaves {(LeftOut.Count == 1 ? "it" : "them")} untrained{(Build == MageBuild.Gate126 ? $" (all four are trained from level {MageTemplate.FullTrainingLevel})" : string.Empty)}");
 }
 
 /// <summary>The template check of a character's read model: every check met or short.</summary>
@@ -524,32 +521,6 @@ public static class MageTemplate
     /// </summary>
     public const string ModelClimberName = "Qwinnie";
 
-    /// <summary>The characters that get climber behaviour: the one list, read through <see cref="IsClimber"/> and, for every policy, <see cref="CharacterPolicy.For"/>.</summary>
-    public static IReadOnlyList<string> ClimberNames => ClimberNameArray;
-
-    // The third is the live test character (docs/session.md section 219): she plays by the climber's rules, and her build is granted (CharacterPolicy.TestClimber).
-    private static readonly string[] ClimberNameArray = [ClimberName, ModelClimberName, Credentials.TestAccounts.DoraCharacter];
-
-    /// <summary>True for a character the ladder's rules and the cheat-free guards apply to (any name in <see cref="ClimberNames"/>, ignoring case).</summary>
-    /// <param name="name">The character's name, or null when it is not known.</param>
-    public static bool IsClimber(string? name)
-    {
-        if (name is null)
-        {
-            return false;
-        }
-
-        foreach (var climber in ClimberNameArray)
-        {
-            if (string.Equals(climber, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return true; // a loop over the array, not LINQ over the interface: per-frame callers (the buff cycle's waits) allocate nothing
-            }
-        }
-
-        return false;
-    }
-
     /// <summary>
     /// Alchemy's skill id. The climber's creation trains no Alchemy. Her level-up credits train it only when a job
     /// needs it (<see cref="ClimberCreditsOnNeed"/>): the credits bank meanwhile. No experience is raised into it
@@ -659,15 +630,13 @@ public static class MageTemplate
         public uint? ClassOf(uint skill) => Paid.FirstOrDefault(p => p.Skill == skill)?.Class;
 
         /// <summary>
-        /// The loud lines (<c>TODO(m6-climber-creation-credits)</c>, on the pattern of
-        /// <c>TODO(m5-mage-level-credits)</c>): one per skill or class the credits cannot pay for at creation; empty
-        /// when nothing is left. The trained lines are <see cref="SkillCreditPlan.OrderOf"/>'s order, trained from the
-        /// levels' credits at each level-up (<see cref="LevelUpSpend"/>); the tag's text stays until the doc pass
-        /// retires it with the tests that read it.
+        /// The loud lines: one per skill or class the credits cannot pay for at creation; empty when nothing is left.
+        /// The trained lines are <see cref="SkillCreditPlan.OrderOf"/>'s order, trained from the levels' credits at each
+        /// level-up (<see cref="LevelUpSpend"/>).
         /// </summary>
         public IReadOnlyList<string> LoudLines => [.. Unpaid.Select(u => string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"TODO(m6-climber-creation-credits): the heritage's {Credits} skill credits ({Spent} spent at creation, {Left} left) cannot pay {u.Cost} for {SkillName(u.Skill)} {(u.WantedClass == HeadlessCharacter.SpecializedSkill ? "specialised" : "trained")} at creation ({u.Left} left when the plan reached it); {(u.WantedClass == HeadlessCharacter.SpecializedSkill ? "the credit plan does not specialise after creation" : "the credit plan (SkillCreditPlan) trains it from the levels' credits at a level-up")}"))];
+            $"climber creation: the heritage's {Credits} skill credits ({Spent} spent at creation, {Left} left) cannot pay {u.Cost} for {SkillName(u.Skill)} {(u.WantedClass == HeadlessCharacter.SpecializedSkill ? "specialised" : "trained")} at creation ({u.Left} left when the plan reached it); {(u.WantedClass == HeadlessCharacter.SpecializedSkill ? "the credit plan does not specialise after creation" : "the credit plan (SkillCreditPlan) trains it from the levels' credits at a level-up")}"))];
     }
 
     /// <summary>
@@ -733,13 +702,15 @@ public static class MageTemplate
     /// <see cref="ClimberCreationValue"/>), the heritage's free skill classes (<paramref name="retailClasses"/>), the
     /// plan's picks and no Melee Defense (untrained). The character is created at level 1 and gains only what it earns.
     /// </summary>
-    /// <param name="name">The character's name (<see cref="ClimberName"/>).</param>
+    /// <param name="name">The character's name.</param>
     /// <param name="retailClasses"><see cref="HeadlessCharacter.RetailSkillClasses"/> of the dats.</param>
     /// <param name="plan">What the credits pay for (<see cref="PlanClimberCreation"/>).</param>
-    public static CharacterCreateIntent ClimberCreationIntent(string name, IReadOnlyList<uint> retailClasses, ClimberCreationPlan plan)
+    /// <param name="policy">How the character plays, from its settings file (<see cref="ClimberCreationValue"/>).</param>
+    public static CharacterCreateIntent ClimberCreationIntent(string name, IReadOnlyList<uint> retailClasses, ClimberCreationPlan plan, CharacterPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(retailClasses);
         ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(policy);
         var classes = new uint[retailClasses.Count];
         for (var i = 0; i < classes.Length; i++)
         {
@@ -754,31 +725,31 @@ public static class MageTemplate
         classes[MeleeDefense] = HeadlessCharacter.UntrainedSkill;
         return HeadlessCharacter.Intent(name, classes) with
         {
-            Strength = ClimberCreationValue(name, Strength),
-            Endurance = ClimberCreationValue(name, Endurance),
-            Quickness = ClimberCreationValue(name, Quickness),
-            Coordination = ClimberCreationValue(name, Coordination),
-            Focus = ClimberCreationValue(name, Focus),
-            Self = ClimberCreationValue(name, Self),
+            Strength = ClimberCreationValue(policy, Strength),
+            Endurance = ClimberCreationValue(policy, Endurance),
+            Quickness = ClimberCreationValue(policy, Quickness),
+            Coordination = ClimberCreationValue(policy, Coordination),
+            Focus = ClimberCreationValue(policy, Focus),
+            Self = ClimberCreationValue(policy, Self),
         };
     }
 
     /// <summary>
-    /// The creation value of an attribute for a climber by name. A character whose policy says so
-    /// (<see cref="CharacterPolicy.EnduranceForCoordination"/>: the model's climber) is created with Endurance 100 and
+    /// The creation value of an attribute for a climber. A character whose policy says so
+    /// (<see cref="CharacterPolicy.EnduranceForCoordination"/>: its file's <c>endurance_for_coordination</c>) is created with Endurance 100 and
     /// Coordination 10 (the traditional mage's two swapped; Strength and Quickness 10, Focus and Self 100: the same 330
     /// credits, each attribute inside the heritage's 10 to 100, CharGenState.AttributeMin and AttributeMax). Endurance
     /// is her health (Endurance / 2) and her stamina (Endurance) (GameAttributesTab's retail formulas; ACE
     /// AttributeFormula.GetFormula @95ef426d); Coordination's part of Melee Defense ((Coordination + Quickness) / 3)
-    /// and of Alchemy goes down. Every other character, Winnie included, keeps <see cref="CreationValue"/>. Nothing
+    /// and of Alchemy goes down. Every other character keeps <see cref="CreationValue"/>. Nothing
     /// after creation reads these values: the live health rule reads her Endurance's start from the character
     /// (XpSpendRule), and the plan's projection (ClimberHealthRule.ProjectedBuy) stays the traditional climber's, the
     /// lower bound the ladder's move-on compares against (SpellPlan.ProjectedWarBase).
     /// </summary>
-    /// <param name="name">The climber's name.</param>
+    /// <param name="policy">How the character plays.</param>
     /// <param name="attributeId">The attribute id (1 to 6).</param>
-    public static uint ClimberCreationValue(string? name, uint attributeId) =>
-        CharacterPolicy.For(name).EnduranceForCoordination && attributeId is Endurance or Coordination
+    public static uint ClimberCreationValue(CharacterPolicy policy, uint attributeId) =>
+        policy.EnduranceForCoordination && attributeId is Endurance or Coordination
             ? (attributeId == Endurance ? HighAttribute : LowAttribute)
             : CreationValue(attributeId);
 
@@ -786,18 +757,19 @@ public static class MageTemplate
     /// The climber's template check: level 1 (a fresh character that has earned nothing), the six attributes' creation
     /// values, each skill the plan bought in its class and Melee Defense untrained. It reads the model only.
     /// </summary>
-    /// <param name="name">The climber's name (its creation values, <see cref="ClimberCreationValue"/>).</param>
+    /// <param name="policy">How the character plays (its creation values, <see cref="ClimberCreationValue"/>).</param>
     /// <param name="qualities">The character's read model.</param>
     /// <param name="plan">What the credits paid for.</param>
-    public static TemplateCheck ClimberCheck(string? name, PlayerQualities qualities, ClimberCreationPlan plan)
+    public static TemplateCheck ClimberCheck(CharacterPolicy policy, PlayerQualities qualities, ClimberCreationPlan plan)
     {
+        ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(qualities);
         ArgumentNullException.ThrowIfNull(plan);
         var checks = new List<StatCheck> { new(null, "level", qualities.Level, 1, qualities.Level == 1) };
         for (uint id = Strength; id <= Self; id++)
         {
             long start = qualities.TryGetAttribute(id, out var attribute) ? attribute.Start : -1;
-            var want = ClimberCreationValue(name, id);
+            var want = ClimberCreationValue(policy, id);
             checks.Add(new StatCheck(null, $"attribute {id} start", start, want, start == want));
         }
 

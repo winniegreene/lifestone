@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.State;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Net.Dispatch;
@@ -56,7 +57,7 @@ internal sealed record StandInSalvageWeenie(uint Wcid, string Name, uint ItemTyp
 internal sealed partial class StandInWorld
 {
     /// <summary>The Ust's class id (ACE <c>WeenieClassName.W_TINKERINGTOOL_CLASS</c>, which <c>ToolIsValidUst</c> requires).</summary>
-    internal const uint UstWcid = 20646;
+    internal const uint UstWcid = SalvageMaterials.UstWcid;
 
     /// <summary>ACE's skill ids the salvage reads: Salvaging and the four tinkering skills (<c>Player_Crafting.TinkeringSkills</c>).</summary>
     internal const uint SalvagingSkill = 40, ItemTinkeringSkill = 18, WeaponTinkeringSkill = 28, ArmorTinkeringSkill = 29, MagicItemTinkeringSkill = 30;
@@ -93,7 +94,7 @@ internal sealed partial class StandInWorld
     /// </summary>
     internal static readonly FrozenDictionary<uint, SkillTableFormula> SalvageFormulas = new Dictionary<uint, SkillTableFormula>
     {
-        [SalvagingSkill] = new(AdditiveBonus: 0, Attribute1Multiplier: 0, Attribute2Multiplier: 0, Divisor: 1, Attribute1: 4, Attribute2: 0),
+        [SalvagingSkill] = SalvageMaterials.Formula,
         [ItemTinkeringSkill] = new(AdditiveBonus: 0, Attribute1Multiplier: 1, Attribute2Multiplier: 1, Divisor: 2, Attribute1: 5, Attribute2: 4),
         [WeaponTinkeringSkill] = new(AdditiveBonus: 0, Attribute1Multiplier: 1, Attribute2Multiplier: 1, Divisor: 2, Attribute1: 5, Attribute2: 1),
         [ArmorTinkeringSkill] = new(AdditiveBonus: 0, Attribute1Multiplier: 1, Attribute2Multiplier: 1, Divisor: 2, Attribute1: 5, Attribute2: 2),
@@ -106,8 +107,8 @@ internal sealed partial class StandInWorld
     /// <summary>How many CreateTinkeringTool the stand-in answered (tests and checks read it).</summary>
     internal int Salvages { get; private set; }
 
-    /// <summary>ACE's <c>CalcNumUnits</c> in single precision: <c>1 + floor(skill / 194 * workmanship * (1 + 0.25 * augs))</c>.</summary>
-    internal static int CalcNumUnits(int skill, float workmanship, int augs) => 1 + (int)Math.Floor(skill / 194.0f * workmanship * (1.0f + (0.25f * augs)));
+    /// <summary>ACE's units: the client's own reading of <c>CalcNumUnits</c> (<see cref="SalvageMaterials.CalcNumUnits"/>).</summary>
+    internal static int CalcNumUnits(int skill, float workmanship, int augs) => SalvageMaterials.CalcNumUnits(skill, workmanship, augs);
 
     /// <summary>The session's current value of a skill the salvage reads, by <see cref="SkillRules.TryCurrent"/> over the pinned formula (0 when the read model cannot say).</summary>
     internal uint SalvageSkillValue(uint skill) =>
@@ -116,7 +117,8 @@ internal sealed partial class StandInWorld
     /// <summary>
     /// GameAction 0x027D CreateTinkeringTool (ACE <c>HandleSalvaging</c>): the tool must be the Ust in the stand-in's pack (else WeenieError 0x052A NotASalvageTool; the stand-in has no foreign tools, so 0x04BD
     /// YouDoNotOwnThatSalvageTool needs a Ust it put on the ground, which it does not track); each item in order that the pack holds with a material and a workmanship is salvaged into bags of its material (a new bag per 100 units),
-    /// removed (0x0024) and the burden told (0x02CD); then each bag goes in (its CreateObject, 0x0022, 0x02CD), then one GameEvent 0x02B4 per skill.
+    /// removed (0x0024) and the burden told (0x02CD); then each bag goes in (0x0022, 0x02CD), then one GameEvent 0x02B4 per skill. The bags' CreateObjects arrive after all of that: ACE writes them on its Smartbox queue,
+    /// which a tick sends after its UI queue (<c>NetworkSession</c>, <c>GameMessageGroup</c>).
     /// </summary>
     internal OutboundTicket Salvage(uint tool, IReadOnlyList<uint> items)
     {
@@ -262,10 +264,8 @@ internal sealed partial class StandInWorld
             }
 
             var placement = (uint)Math.Max(0, _pack.Count - created.Count);
-            foreach (var (guid, message) in created)
+            foreach (var (guid, _) in created)
             {
-                AnswerLog.Add("F745"); // ACE's TryCreateInInventoryWithNetworking (Player_Inventory.cs 90-107): the CreateObject, then 0x0022, then the burden
-                sink.OnCreateObject(Context(sink), message, isUpdate: false);
                 AnswerLog.Add("0022");
                 sink.OnInventoryPutObjInContainer(Context(sink), Header(0x0022), new InventoryPutObjInContainerEvent(guid, owner, placement++, 0));
                 BurdenNow(sink, 0);
@@ -277,6 +277,15 @@ internal sealed partial class StandInWorld
                 AnswerLog.Add("02B4");
                 sink.OnSalvageResults(Context(sink), Header(GameEventTypes.SalvageOperationsResult), new SalvageResultsMsg(skill, [], lines, skill == SalvagingSkill ? augs * 25 : 0));
             }
+
+            Later(later =>
+            {
+                foreach (var (_, message) in created)
+                {
+                    AnswerLog.Add("F745");
+                    later.OnCreateObject(Context(later), message, isUpdate: false);
+                }
+            });
         });
         return Ticket();
     }

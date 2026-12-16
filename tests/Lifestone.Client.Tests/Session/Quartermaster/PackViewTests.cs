@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 
@@ -44,5 +45,16 @@ public sealed class PackViewTests
 
         Assert.Equal(0, PackView.MainPackFree(rig.State));
         Assert.Equal(-1, PackView.AllPacksLessFociFree(rig.State));
+    }
+
+    /// <summary>The one capacity read: the fighter kit asks the view, and the view is retail's (<c>EncumbranceCapacity</c>, 11.6096 0x004FD7A0: 150 x Strength, 0 for none), as the gear kit's own copy was.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(10, 1_500)]
+    [InlineData(GearKit.CapacityStrength, 19_650)]
+    public void The_kits_capacity_is_the_views_and_the_views_is_150_a_point_of_strength(int strength, int capacity)
+    {
+        Assert.Equal(capacity, PackView.Capacity(strength));
+        Assert.Equal(PackView.Capacity(strength), FighterKit.Capacity(strength));
     }
 }

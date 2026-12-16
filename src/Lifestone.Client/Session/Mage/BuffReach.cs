@@ -9,7 +9,7 @@ namespace Lifestone.Client.Session.Mage;
 
 /// <summary>One landed step of the bootstrap: the line, its level and the Creature Enchantment skill before and after it.</summary>
 /// <param name="Line">The line's name.</param>
-/// <param name="Level">The level chosen (1 to 4 from the catalog; to <see cref="BuffReach.BookTop"/> from her book).</param>
+/// <param name="Level">The level chosen (1 to <see cref="BuffReach.BookTop"/>).</param>
 /// <param name="Before">The Creature Enchantment skill the level was chosen on.</param>
 /// <param name="After">The skill the step leaves.</param>
 public sealed record BuffReachStep(string Line, int Level, uint Before, uint After);
@@ -58,15 +58,25 @@ public sealed record SkillPush(uint Skill, int Ranks, string Why);
 /// </summary>
 public static class BuffReach
 {
-    /// <summary>The highest level the catalog sells of the creature self lines, and the level the experience push brings her item lines under the bar for (<c>TODO(m6-self-buff-lines-v-vi)</c>). M6 14 (<c>m6-banes</c>): the catalog's item armor lines run to VI now and the plan buys V and VI once her standing skill casts them; the push still asks no ranks for them.</summary>
-    public const int TopLevel = 4;
+    private static readonly Lazy<int> CatalogTop = new(() => TopOf(ScrivenerCatalog.Default));
+
+    /// <summary>
+    /// The highest level the scrivener catalog sells of every bootstrap line (<see cref="TopOf"/> over <see cref="ScrivenerCatalog.Default"/>: VI, the Grand Master Scriveners of Creature Magic's), and the highest level the
+    /// plan's buff walk reads.
+    /// </summary>
+    public static int TopLevel => CatalogTop.Value;
+
+    /// <summary>
+    /// The highest level the experience push (<see cref="Push"/>) brings a school under the bar for. It stays at IV, under the catalog's <see cref="TopLevel"/>: past IV the push would move experience from War Magic to Item
+    /// Enchantment (<c>XpSpendAccountTests</c>' replay: 112,201 to Item and 22,458 to War Magic with a push to VI, against 35,023 and 34,961 at IV). The plan buys V and VI as her skill reaches them.
+    /// </summary>
+    public const int PushTop = 4;
 
     /// <summary>M6 item 14 S3: the level the buff bot's lines stand at (VII), as <see cref="Walk"/> reports the bootstrap when the bot covers it.</summary>
     public const int BotLevel = 7;
 
     /// <summary>
-    /// M6 14 own buffs: the highest level of a bootstrap or mastery line the walk reads from her book (VI: the scrivener stock's top; VII is the loot's). The every-spell rule buys V and VI of her own lines (the owner, 2026-11-17: she relies
-    /// on her self-buffs), so a book that holds them stands on them; the plan's catalog sells these lines to IV, so a plan's walk over the catalog is unchanged.
+    /// M6 14 own buffs: the highest level of a bootstrap or mastery line the walk reads from her book (VI: the scriveners' top; VII is the loot's).
     /// </summary>
     public const int BookTop = 6;
 
@@ -78,6 +88,14 @@ public static class BuffReach
 
     /// <summary>The bootstrap's lines, in cast order.</summary>
     public static IReadOnlyList<string> Bootstrap { get; } = ["Focus Self", "Willpower Self", "Creature Enchantment Mastery Self"];
+
+    /// <summary>The highest level <paramref name="catalog"/> sells of every bootstrap line (the lowest of the three lines' tops), at most <see cref="BookTop"/>; 0 when one is not sold.</summary>
+    /// <param name="catalog">The scrivener catalog.</param>
+    public static int TopOf(ScrivenerCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return Math.Min(BookTop, Bootstrap.Min(line => catalog.LineSpells(line).Select(s => s.Level).DefaultIfEmpty(0).Max()));
+    }
 
     /// <summary>The bootstrap on <paramref name="q"/>: its raw attributes, its ranks and vitae, never the buffs that stand now (a death leaves none, a pass rebuilds them).</summary>
     /// <param name="q">The player's qualities.</param>
@@ -154,7 +172,7 @@ public static class BuffReach
     /// <param name="knows">Whether the book holds a line's level.</param>
     /// <param name="bot">
     /// M6 item 14 S3: true while the buff bot covers its lines (<see cref="BuffBotCover.On"/>): her book holds no bootstrap, and with none the rule above asks nothing, so her item lines would never be pushed. The bot's level VII lines stand in
-    /// the bootstrap's place (<see cref="BuffBotCover.Boost"/> on Focus, on Self and on the mastery): Item Enchantment, the one buff school that is hers, is pushed to III and then to <see cref="TopLevel"/>; Creature Enchantment is never pushed
+    /// the bootstrap's place (<see cref="BuffBotCover.Boost"/> on Focus, on Self and on the mastery): Item Enchantment, the one buff school that is hers, is pushed to III and then to <see cref="PushTop"/>; Creature Enchantment is never pushed
     /// (the bot casts its lines). A skill not trained still asks nothing.
     /// </param>
     public static IReadOnlyList<SkillPush> Push(PlayerQualities q, double bar, Func<string, int, bool> knows, bool bot = false)
@@ -181,7 +199,7 @@ public static class BuffReach
                     over++;
                 }
 
-                foreach (var goal in new[] { 3, TopLevel })
+                foreach (var goal in new[] { 3, PushTop })
                 {
                     var want = (int)Math.Ceiling(((int)Powers[goal] + over - BuffBotCover.Boost) / scale) - lift - raw - rest;
                     if (want > (int)item.Ranks)
@@ -202,13 +220,13 @@ public static class BuffReach
         }
 
         // The bootstrap level the book holds whole: what a step counts on.
-        var trio = TopLevel;
+        var trio = PushTop;
         while (trio > 0 && !Bootstrap.All(l => knows(l, trio)))
         {
             trio--;
         }
 
-        var itemMastery = TopLevel;
+        var itemMastery = PushTop;
         while (itemMastery > 0 && !knows(MasteryOf(MagicSchool.ItemEnchantment), itemMastery))
         {
             itemMastery--;
@@ -217,7 +235,7 @@ public static class BuffReach
         int Attribute(int level) => Formula(focus.Start + focus.Ranks + Boost[level], self.Start + self.Ranks + Boost[level]) - formula;
         void Ask(uint id, int goal, int level, int mastery)
         {
-            if (level <= 0 || goal > TopLevel || !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < SkillRules.TrainedClass)
+            if (level <= 0 || goal > PushTop || !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < SkillRules.TrainedClass)
             {
                 return;
             }

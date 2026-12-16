@@ -16,7 +16,7 @@ Every formula below names the ACE function it re-expresses. ACE's source is `ven
 
 `HerSheet` is her numbers, built once and then only read.
 
-- **`HerSheetLive.FromState`** builds it from the live session state.
+- **`HerSheetLive.FromState`** builds it from the live session state, its fallback bolt seconds from the session's cast cycle meter (`HerTables.WithBoltCycle`).
 - **`OutfitSheet.With`** builds it for an outfit she is not wearing ("An outfit's sheet", below).
 - **`HerSheetFile.FromJson`** builds it from a `sheet.json`, the file `tools\fight-sim.ps1 sheet --sheet-file` writes
   and `--her-sheet` fights on ([fight-sim.md](fight-sim.md), "Her sheet as a file"). So the rating and the simulator
@@ -31,7 +31,7 @@ Every formula below names the ACE function it re-expresses. ACE's source is `ven
 | Her Melee Defense's modifier | the caster's WeaponDefense plus the enchantments on it and her aura | `GetWeaponMeleeDefenseModifier` (WorldObject_Weapon.cs:86-108) |
 | Her bolts | every War Magic spell of one projectile in her book (`WarProjectileRows`: the bolts, the streaks, the arcs and the named spells of their shapes), each with its damage row, its level, its cast chance (`GearCasts.Chance`), its mean mana (`ManaConversionModel.ExpectedCost`) and its cast seconds | `Spell.MinDamage`, `MaxDamage` (SpellProperties.cs:262-270); `SpellFormula.Level` (SpellFormula.cs:177-190) |
 | Her vulnerabilities | on each element, the level her fight opens with (`FightScenario.ChooseOpenerLevel`): the highest in her book (`DebuffRows.FromSpellTable`) under the fight's level cap that she casts at the fight's chance (below) | |
-| Her cast seconds | `HerTables.ServerCastSeconds`: the windup gestures and the cast gesture at ACE's cast speed, then the motion table's link from that gesture back to Ready | `SpellFormula.GetCastTime` (SpellFormula.cs:319-338), `Player.FinishCast` (Player_Magic.cs:935-971) |
+| Her cast seconds | `HerTables.ServerCastSeconds`: the windup gestures and the cast gesture at ACE's cast speed, then the fixed second of recoil ACE waits for a player who is not a PK type | `SpellFormula.GetCastTime` (SpellFormula.cs:319-338), `Player.FinishCast` (Player_Magic.cs:982) |
 | Her rest | `RestMana.Of`: her mana regeneration and her stamina dance (below) | |
 | Her upkeep | every enchantment she cast herself that still stands, on her and on the pieces she wears: its mean mana (`ManaConversionModel.ExpectedCost`) over its duration (below) | `EnchantmentManager` rows: `caster_Object_Id`, `duration` |
 | Her caster | `WarFactor` on each element: the elemental modifier, the cleaving, the mastery | `GetCasterElementalDamageModifier` (WorldObject_Weapon.cs:382-401), `GetWeaponResistanceModifier` (461-486), `heritageMod` (SpellProjectile.cs:735) |
@@ -70,12 +70,16 @@ Three of these rows are ACE's rules that the client's own reads leave out. The r
 **Her bolts' rows** are the world database's, in `WarProjectileRows` with their SELECT: the 422 spells that throw one projectile of a physical or elemental damage type, with the projectile weenie's speed. The dats say
 which of them are War Magic. A blast, a volley or a ring throws more than one and is not rated, as the simulator's kill does not cast them (`Strikes.BoltsOf`).
 
-**Her cast seconds.** The cast plan (`CastGesturePlanner`) ends a cast with a fixed second of recoil, ACE's older path. ACE ends it with the length of the link from the cast gesture to Ready, which differs by gesture:
-a bolt's is 1.00 s, a vulnerability VII's 0.57 s, Heal Self VII's 1.17 s. The rating reads the link.
+**Her cast seconds.** ACE frees a player who is not a PK type a fixed second after the cast's effect
+(`Player.FinishCast`, Player_Magic.cs:982: `FastTick` is `IsPKType`, Player_Tick.cs:154). The link from the cast
+gesture back to Ready, which differs by gesture (a vulnerability VII's 0.57 s, Heal Self VII's 1.17 s), frees only a PK.
+So the rating ends every cast with the cast plan's fixed second (`CastGesturePlanner.RecoilSeconds`): Inferno's Gift
+takes 3.73 s, as the simulator's fight plays the opener (`fight-sim matchup 14800`, "its debuff cast seconds 3.73 s").
+`fight-sim rate-check`'s `Strikes.CastSeconds` read the link on 2026-11-30 (3.30 s), against its own fight.
 
 **Her rest** (`RestMana`). Between fights her mana comes back by her regeneration and by the stamina dance, played at its means from a full stamina bar by the client's own rules, with the levels the fight is offered: those she casts at the fight's chance under its cap (above; section 8, "Dora at 30"):
 
-- Revitalize Self goes when the fight's refill would send it: the best level, once its top roll fits the stamina she is missing (`ManaOrder.RevitalizeLevelOf`). It restores its row's mean.
+- Revitalize Self goes when the fight's refill would send it: the best level, once its top roll fits the stamina she is missing (`VitalsPolicy.DanceRevitalize`). It restores its row's mean.
 - Else she presses the Stamina to Mana Self level that nets the most from the stamina she holds (`ManaOrder.BestNetLevel`, ACE's transfer in `BuffStatMods.Transfer`).
 - Each cast takes its server seconds, goes at its cast chance and costs its mean mana after her Mana Conversion, or a fizzle's 5.
 - Her stamina regenerates through every cast. With no Revitalize Self the presses are fed by that alone.
@@ -97,7 +101,7 @@ what she has now. `OutfitSheet` passes an outfit's:
   them a piece at a time (`GetArmorMod`). A piece carries the Impenetrability and bane the ledger holds on it. A piece
   with an armour level of its own that the ledger holds nothing for carries her lines (the highest the ledger holds on
   what she wears now), because her buff pass casts them on every piece of armour she wears, as
-  `WearScore.DamageFactor` prices them. A piece with no armour level carries only what the ledger holds on it.
+  `WearScore.DamageFactor` prices them. A piece of armour or clothing carries them at armour level 0 too (the pass enchants every worn piece of either, `BuffCycle.CollectExpected`); any other piece carries only what the ledger holds on it.
 - **Which spells count:** a piece lit on her now, or one ACE would light, at a given Arcane Lore when one is asked
   (`WearScore.SpellsCount`, the wear pick's own rule).
 - **The registry:** hers, less every row cast by a piece coming off, plus one row for each counted spell of a piece
@@ -106,6 +110,10 @@ what she has now. `OutfitSheet` passes an outfit's:
   Life spell goes on her; an Item spell goes on the piece (`Creature.CreateItemSpell`, Creature_Magic.cs:98-134),
   where the appraisal already holds it. ACE's duel keeps one layer of a line, so a second piece of the same line
   changes nothing.
+  An attribute cantrip (Major Quickness, Major Coordination, Focus) goes through the same formulas as her buffs: Melee
+  Defense (Coordination + Quickness) / 3, Missile Defense / 5, Magic Defense (Focus + Self) / 7, Run on Quickness
+  (`OutfitSheetTests`). On a pack of two Armored Tuskers it moves the hour by the rating's own figure, so a swap for it
+  alone must clear the swap margin like any other (`LoreWaitTests`: the lore spend reads the same terms).
 - **The skills and vitals:** `QualitiesSkills` and `PlayerQualities.TryGetVitalLevelsOver` over that registry, so an
   attribute cantrip reaches each skill and vital by the client's formula tables.
 
@@ -180,6 +188,7 @@ is made and lands on her Life Magic.
 | The fight's number | What it calls |
 |---|---|
 | `BoltElement.MeanHit`, `WarSpellPicker.MeanHit`, the vitals policy's bolt in hand | `KindRating.Hit`, on the spell's row (`BoltElement.LineOf`). The critical is in every one. |
+| the war pick's casts to clear a target (`WarSpellPicker.ExpectedCasts`) | `KindRating.Hit`, `KindRating.OneHitUnder` and `KindRating.HitsToKill`, on one cast's damage with each of its projectiles landing on its own ([session.md](session.md) section 56). |
 | her damage rating in the fight | `CasterWar.DamageRating`: the mastery bonus (`GearScore.MasteryBonus`) only with a caster she has mastered read in her hands, as `HerSheet.DamageRating`. No caster, one not appraised yet or one tough to master is 1. |
 | a line's hit on a kind (`BoltPick.Expected`) | the same mean on the kind's resistance and `CasterWar.Whole`, ACE's whole factor of the caster on the element. |
 | `ApproachCost.BoltKill` (the crossing's cost, a hunt's stock) | `KindRating.Hit`, `KindRating.OneHitUnder` and `KindRating.HitsToKill` over the chance a cast lands. The kind's regeneration is not counted there. |
@@ -191,7 +200,7 @@ Still apart from the rating:
 
 | Formula | Difference |
 |---|---|
-| `WarSpellPicker`'s hit in the fight | No resistance of its target and no element or cleaving of her caster (`WarPickSettings.ResistMod` stays 1): Ilservian's Flame through Qwinnie's wand is 167.2 to the picker and 394.6 to ACE on an Armored Tusker. The line's own pick (`BoltElement.Lines`) reads both. |
+| `WarSpellPicker`'s hit in the fight | No resistance of its target and no element or cleaving of her caster (`WarPickSettings.ResistMod` stays 1): Ilservian's Flame through Qwinnie's wand is 167.2 to the picker and 394.6 to ACE on an Armored Tusker. The line's own pick (`BoltElement.Lines`) reads both. It reads no Magic Defense either: a bolt and a streak are taken to land, while a volley's and a ring's measured hit factors hold the resists they were measured under. |
 | `VitalsPolicy.BoltsToKill` | The renewal form: health over the mean plus the mean overshoot. It is the limit of the sum for many hits and overstates a kill of one to three bolts (2.17 against the simulator's 2.05 for the fixture's two-bolt kill; the sum gives 2.08). The rating uses it past 64 hits a kill, and the fight's own plan still uses it. |
 | the fight's mana costs | Her Mana Conversion without the caster's modifier (her 274 is 283 with the level 81 fixture's wand). |
 
@@ -461,14 +470,23 @@ at its start.
   leaves the skew of a few large hits out.
 - **Her mana over the fight** is the bar she starts with and her regeneration less her upkeep over its seconds (`HerSheet.ManaNetRegen`, section 1), less the kills'.
 - **Her presses inside the fight** (`SessionStart.PressSeconds`). The mana the kills and the heals take beyond the bar
-  she starts with she presses for in the fight, from the pool of her stamina bar (`RestMana.PoolMana`): the press that
-  nets the most from the stamina she holds (`ManaOrder.BestNetLevel`), again and again until none nets, each at its cast
-  chance and its mean cost after her own Mana Conversion. The fight sends no Revitalize Self (the simulator's fight
-  plays none), so the pool is one bar and no more. No kill comes nearer while she presses: every creature of the group
-  is taken as alive through those seconds (the safe side), and what they take in them is health her heals must give
-  back. A sheet with no press that nets, a pool too small, or a start with no stamina (`FightStart.StaminaShare`) does
-  not pay, and the fight is lost. Each press is one more cast begun at the emergency's line, and the played fight casts
-  them before its first kill.
+  she starts with she presses for in the fight. First the stamina bar she holds (`FightStart.StaminaShare`), from the
+  pool of one bar (`RestMana.PoolMana`): the press that nets the most from the stamina she holds
+  (`ManaOrder.BestNetLevel`), again and again until none nets, each at its cast chance and its mean cost after her own
+  Mana Conversion. Past the bar, the dance at its rate (`RestMana.PressesPerSecond`, "Her rest" in section 1) when the
+  dance casts Revitalize Self. The fight's vitals policy casts it "for the press after it"
+  (`VitalsPolicy.RevitalizeFeedsWhy`), and so do the simulator's fights. `fight-sim matchup 14800 --her Qwinnie`
+  (`cache/m6/b31-scarabs/sim-q-14800.txt`) plays 1.74 Revitalize Self a fight with two Crystal Golems and 7.62 with
+  four, and none of 2,000 fights at one to four runs out of mana. Live, `cache/m6/sprint/run-fresh-m6r7o/step3-levelup.log`
+  at 02:00:45.067 shows one in a fight against four, mana 379 of 427, stamina 146 of 392. No kill comes nearer while
+  she presses: every creature of the group is taken as alive through those seconds (the safe side), and what they take
+  in them is health her heals must give back. Her regeneration over those seconds is not counted (the safe side). A
+  sheet with no press that nets and no dance does not pay, and the fight is lost. Each press is one more cast begun at
+  the emergency's line, and the played fight casts them before its first kill.
+- **Her drinks are not counted.** The simulator's fight plays no potion (its `matchup` lists "health and mana potions"
+  among what it does not play). Her kit holds none while the dance pays: the drinks rule sells them
+  (`cache/m6/sprint/run-fresh-m6r7p/step3-levelup.log` at 05:05:04.897, "no potion is bought or kept, and those held
+  are sold"). A fight lost for mana says so in its reason (`GroupRating.ManaReason`).
 - **A kind ACE lets nobody attack** (the bestiary's `attackable`) is no kill. One ACE wakes by its TargetingTactic
   fights her and the fight is lost; another never fights and is left out.
 - **The heals her mana pays.** A cast gives its mean heal and costs its seconds, in which every creature still hits
@@ -844,7 +862,7 @@ the fight's `vitals policy` line read as she began each cast at that creature. T
   with one, two, three and more on her (the rating 3.36 s; a kill's last bolt ends at the kill). A vulnerability took
   4.55 s and 4.73 s against the rating's 3.30 s: about 1.0 s from the fight's try to her words and 3.87 s from her
   words to the proof, in both runs (`TODO(rating-opener-seconds)`). The two errors offset in the kill's seconds.
-- **A defect of the fight's, not the rating's** (`TODO(m6-dealt-nearest-of-name)`): the fight credits a damage line,
+- **A defect of the fight's, not the rating's** (closed as `m6-dealt-by-name` in a6c8c14c6: her damage lines go to her cast's own target): the fight credits a damage line,
   which names no guid, to the nearest living creature of that name (`FightScenario.Emergency`,
   `NearestLivingCreatureNamed`). With several Tusker Guards near her, a bolt's hit on a farther one is taken off a
   nearer one, and the picker leaves the opener out of that one on a health it does not have. 4 kills in A and 9 in B
@@ -1074,7 +1092,7 @@ The rating's columns are `SpotRanking` on that run's map of the Retreat and her 
 (level 30, Life Magic 257); the in-game 85,027 was her live sheet's.
 
 - **The cause was her rest.** Her sheet offered the rest every level of Stamina to Mana Self and Revitalize Self she
-  holds at any cast chance. The refill's rule takes the highest level it is offered (`ManaOrder.RevitalizeLevelOf`),
+  holds at any cast chance. The refill's rule takes the highest level it is offered (`VitalsPolicy.DanceRevitalize`),
   so the dance played Revitalize Self VII at her 4.7 %: 102 of them to 26 presses, 0.08 mana a second. Her heal was
   Adja's Intervention at the same 4.7 %.
 - **The fight is offered the levels she casts at its bar,** read then as `BuffOptions.DefaultCastChance` and now as the fight's chance (section 1): its dance levels
@@ -1275,10 +1293,10 @@ the idle a place leaves her (section 6).
 
 **Open findings** (the lead and the owner decide each; no formula was changed to pass):
 
-1. **Survival is unsafe against the simulator** for 395 kinds and 1,990 packs. In 367 of the kinds and 1,738 of the
-   packs the rating's verdict is "won with heals"; in 355 and 1,731 of those most of the simulator's lost fights are her death. The likely
-   cause: the rating heals from her mean loss with her Heal Self cast at will, where the simulator plays the fight
-   (a heal's cast seconds under a pack's hits, her mana, the hits' bursts).
+1. **Survival was unsafe against the simulator** for 395 kinds and 1,990 packs at the first check (2026-11-30); the
+   later checks read 6 kinds and 1 pack (the table of L2 rows with "agree, the rating refuses, unsafe" at 19,533 and
+   6,180), and the last (the idle and the upkeep, 2026-12-01) reads 1 kind, the Falatacot Consort, and 0 packs. Each
+   unsafe case has its cause in the check's `-unsafe.tsv`.
 2. **Her rest is 5.7 % under the simulator's:** 35.85 mana a second against 38.01 (section 1, "Her rest"). The
    grounds' XP an hour is 0.8 % under at the median with it. Inside a fight her presses are still not counted
    (`TODO(rating-mana-dance)` in `GroupRating`).
@@ -1305,6 +1323,26 @@ the idle a place leaves her (section 6).
 15. **A creature's mana** is not read: its spells, heals and buffs are rated at a fight's opening rate.
 16. **The game's own calls** (`McpTools.Rate`, `Session/Rating/Play`) rate a kind with `KindRating.Of`, without what
     it casts on itself; `GroupMember.Of` rates with it.
+17. **Kinds her bolts cannot kill** (Qwinnie's sheet of 2026-12-09, level 81, War Magic 384, Life Magic 394; a
+    throwaway walk of `Bestiary.All` through `KindRating.Of` and `ResistRoll.LandChance`): of 4,372 kinds ACE lets be
+    attacked, 128 have no bolt that kills (`UnkillableReason`, a loss). 62 are no gap: neither school lands 1 % on their
+    Magic Defense (the Amploth Raider's 1,012: `fight-sim matchup 7550` reads 0.0 % for all four schools). In 66 a
+    school lands 1 % or more and no bolt kills, so what stops the bolt is its health or an element it shrugs off, and a
+    Life Magic strike is the open question; in 8 of those Life lands better than War (Mowen Udaun 28.3 % against 22.6 %,
+    the White Rabbit 45.5 % against 38.2 %, Asheron 62.5 % against 55.2 %). The Olthoi Hive Eviscerator (72418, Magic
+    Defense 486) lands War 4.5 % and Life 6.0 %, and the simulator's kill takes 15,207.3 s (`matchup 72418 --her
+    Qwinnie`) where the rating says no kill: they agree. The fall-back to Life Magic is not modelled; the loss is the
+    safe side.
+18. **The two survival disagreements reported against the simulator are two measures.** The rating's `tail` is her loss
+    reaching the retreat line with no heal, and its `healed` is her chance of dying with the heals her mana pays
+    (`GroupRating.DeathTail`, `DeathTailHealed`). Against the simulator's death with her heals
+    (`matchup --pack <wcid>xN --her Qwinnie`, 2,000 fights, 2026-12-09, level 81, `rate-check --weenie` on the same
+    save): Burrowing Grievver (43486) x4 tail 1.0 and healed 0.0013 against 0.0 % dies, and 99.8 % for its bolts-only
+    race (the 100 % is the no-heal tail); x3 healed 0.0031 against 0.0 %. Augmented Olthoi (14874) x1 healed 0.0487
+    against 5.1 % dies and tail 0.1717 against 3.7 % for its bolts-only race; both refuse it (Lose). On the level 73
+    sheet of run 19b7a034bf12 the Grievver x4 reads healed 0.004 against 0.1 % dies, and the Olthoi reads healed 0.0333
+    and tail 0.3397 against 18.2 % dies (8.0 % bolts-only): there the rating under-reads the Olthoi's death chance,
+    and its verdict (Lose) agrees.
 
 **Wielded treasure** (`IncomingArmsTests`, 2026-12-06). Three kinds whose weapon ACE rolls at spawn
 (`WorldObject.GenerateWieldedTreasureSets`, WorldObject_Equipment.cs:42-109; the wield pick,
@@ -1492,8 +1530,9 @@ cost 3.0 %), where the walk alone ran past 43 for 583 s with 3.
 ## 10. Calibration in play
 
 `Calibration` blends three measures of live play into the rating's inputs. It is an extra outside the owner's bar,
-which is judged with it off (ruling 8). `--rating-calibrate` is off by default. With no value, or `report`, every blend
-is logged and nothing changes; `apply` uses the blends. Nothing in the game asks it yet.
+which is judged with it off (ruling 8). Nothing in the game asks it: the option that was to switch it
+(`--rating-calibrate`) read nowhere, so it is taken out, and a caller will pass the `CalibrationMode`. `Off` logs
+nothing; `Report` logs every blend and changes nothing; `Apply` uses the blends.
 
 | Input | Derived | Measured | The rating's own error |
 |---|---|---|---|
@@ -1574,7 +1613,14 @@ dungeon"). Each ground's figure is the ranking's for her: the higher of its best
 rating-pick: mode=report buff_cycle=N today=<key> today_xp_h=<n> rated=<key> rated_xp_h=<n> gain=+x% bar=+20% survives=yes|no|unknown would=stay|leave acts=no|switch|switch-at-town why=<rule> at=run-start|buff-cycle|asked-again sums_ms= sheet_ms= grounds= rated_grounds= kinds= maps_built= maps_built_ms=
 rating-pick: ground=<key> xp_h=<n>|unrated open=yes|no generated=yes|no why=<the ranking's reason, or the named gap>
 rating-pick: candidates: buff_cycle=N at=<as above> level=<n> hand_written=<n> generated=<n> (<the grounds folder, or that none was given>); passed over: <key: why; ...>
+rating-targets: ground=<key> report-only: kinds=<n> agree=<n> differ=<n>: <name> (<wcid>): the list fights it, the rating would skip it: <why>; ... (the ground's own list stands; ...)
 ```
+
+**Targets on a hand-written ground** (ruling 6's report-only step, `RatingPlay.TargetLines`): at each pass, every
+hand-written ground whose map is read has its map's kinds chosen as a generated ground's are (`RatedTargets.Choose`
+below, the slots' mean respawn delay as the cycle), and the choice is set against the ground's own list
+(`RatedTargets.AgainstList`): a kind the list fights that the rating would skip, and a kind the list avoids or does not
+name that the rating would hunt, one clause each. The list stands; nothing changes.
 
 **The start pick** (`at=run-start`, `buff_cycle=0`). A run that starts in town has made no buff cycle, and its first
 one can be most of an hour away, so the run's start is rated too.
@@ -1704,8 +1750,11 @@ is not known yet. The gap scales both outfits' figures alike unless it depends o
   pack on the same sheet, with no tolerance between them (`OutfitScoreTests`). Its seconds are the fight's, her heal casts in it,
   then the mana it leaves owing at her rest's mana a second, and the health it leaves missing at her heal's rate and
   its mana, as the simulator's all in counts them. It allocates nothing beyond its reason line.
-- **The reference pack** of a ground is the kinds and counts that notice her at its best ranked spot on her sheet as she
-  stands (`MapSpot.Wakes`; the spot's hits, one of each, when none wakes), worked out once a ground and level on the
+- **The reference pack** of a ground is the kinds and counts of the pack the spot ranking judges where she stands at its best
+  ranked spot on her sheet as she stands: the creatures that notice her there and the friends they alert, of them the ones
+  that reach her (`SpotRanking.StandingPack`, the same `PackOf` that `StandWith` judges before it scores a hit; not
+  `MapSpot.Wakes`, which also counts the ones that do not reach her; the spot's hits, one of each, when none reaches her),
+  worked out once a ground and level on the
   map's below-normal thread (`OutfitScoreDesk`). The work is begun ahead: the autopilot asks `OutfitScoreDesk.Settle`
   for the ground she is on or setting off for every frame, and the town visit asks it at the gear phase's start. The
   visit's wear judges then wait for it up to `OutfitScoreDesk.WaitSeconds` (the outfit search's bound), before the
@@ -1772,10 +1821,26 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
   the margin and the filled one does not lower her score (`Compare` at or above zero), it is the pick
   (`OutfitProfileRun.Fills`), and the plan wears it. Nothing comes off, the swap puts on any new clothing, and the
   single-piece pass puts on the jewellery it names. The log says "for her empty places, which ask no margin".
-- **Finalists:** the best `Finalists` by `Fast`, and what she wears. Their `Exact` scores run as one job on the
-  thinking thread (`OutfitScoreDesk.Think`). The station waits up to `OutfitSearch.WaitSeconds`; past it, or when the
-  job throws, she keeps what she wears and the log names `TODO(outfit-search-late)` or `TODO(outfit-search-failed)`.
-  No retry. `Compare` picks, and the pick replaces what she wears only over the swap margin (her empty places above
+- **Finalists:** the best `Finalists` by `Fast`, and what she wears; their `Exact` scores follow.
+- **Off the game thread.** The game thread only freezes the inputs (`OutfitSearch.Begin`): what she owns and wears,
+  the pins, and her state as a sheet reads it (`OutfitScoreDesk.Freeze`, `HerFrame.Frozen`: her qualities copied,
+  the caster in her hands, what she wears now, and the ledger's armour lines on every piece she owns for every rated
+  damage type). The profiles' terms read their sheets from that frame (`OutfitTerms.Over`), and the pool reads its
+  skills. The pool, the search and the exact scores then run as one job on the thinking thread
+  (`OutfitSearchStart.Run`, `OutfitScoreDesk.Think`), reading nothing the game thread changes; a sheet that asks the
+  lines of a piece the frame did not list throws `TODO(outfit-frame-unlisted)`. The station begins the job
+  (`ResupplyRun.OutfitBegin`) and waits for it at the step that needs its answer (`ResupplyRun.OutfitAwait`), up to
+  `OutfitSearch.WaitSeconds` counted from that wait; past it, or when the job throws, she keeps what she wears and the
+  log names `TODO(outfit-search-late)` or `TODO(outfit-search-failed)`. No retry. `Finish` picks on the game thread.
+  The wait logs the overlap (`outfit: overlap at ...`): how long the visit went on after the job began, whether the
+  job was done by then, its own run on the thinking thread and the wait, in ms. A piece she came to own, or lost,
+  after the snapshot is named in a warning; the plan stands as made over the snapshot, with no rerun.
+- **On four cores** (`OutfitSearch.Cores`, the owner's ruling in docs/thinking-thread.md): the job shares its scores
+  with three below-normal helper threads (`BelowNormalGang`). The profiles run side by side, the fills of a profile
+  side by side, and each step's outfits (the covers to rank, a fill's candidates) are scored on the helpers before
+  the step reads them in order; the finalists' exact scores are shared the same way. Every order is read as one
+  thread reads it, so the picks, finalists, scores and sheet counts are those of one core
+  (`OutfitSearchTimingTests.Four_cores_pick_what_one_picks`). `Compare` picks, and the pick replaces what she wears only over the swap margin (her empty places above
   ask none).
 - **The health key** (section 12, `--outfit-armour`): at `on`, every order here (the covers, the fills, the
   finalists, the pick) and the gear keep's worths call `Compare` and `Gain` with `OutfitHealthTie`, and the plan's
@@ -1792,6 +1857,18 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
   ground's name. `ArmourSetSwap.Run` wears `Pieces` only. `Holds` and `At` read both lists, so the bot's ask-back and
   the villa fetch take the outfit's pieces. A plan that keeps what she wears becomes a lore plan (`ArmourSetKind.Lore`)
   when the reach outfit, with a piece dark now, beats it over the margin.
+- **Her buffs up** (`ResupplyRun.LinesUpForOutfit`, `OutfitLinesDown`). The search reads her sheet as it stands: her
+  qualities with the enchantments on her, and the armour lines the ledger holds on what she wears. With a line of her
+  own pass down it would pick, and the keep would sell, for a sheet she does not hunt with. So before a search begins
+  her lines are read (`IBotStopOwner.ReadOwnLines`: every line of her pass, the armour lines among them); with one
+  down, or the lines not readable yet (after a login no pass has read them), she makes her whole pass where she
+  stands, once a run, and the lines are read again. With one still down or unread `OutfitBegin` judges nothing (`outfit: not judged now: ...`): the visit's earlier answer stands, or with none the
+  last keep does and the sale holds what no search has weighed. A run with no owner of her pass reads nothing and
+  judges as before.
+- **Once a visit** (`ResupplyRun.OutfitStands`). The equip pass runs the search again only when she owns a piece the
+  visit's search did not have (a floor buy, a piece back from the bot under its own id), named in the log; otherwise
+  the visit's answer stands (`outfit: the visit's answer stands at the equip pass`). Its terms read her kept load
+  (`Wardrobe.WithWearTerms`, `keptBurden`), so the sale between two passes changes none of them.
 - **With `on`**, the visit plans before the single-piece pass. That pass wears a piece the plan names (in its free
   slot, or for jewellery in place of a worn piece the plan does not name) and nothing the plan does not name
   (`SelfEquipJudge.OutfitNamed`). A banked piece is named again by its name, type and coverage when it comes back with
@@ -1800,20 +1877,73 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
 - **The log** has one `outfit:` line a profile (pool, dominated, covers, finalists, the pick with its rate and floor,
   what she wears, the gain against the margin, the sheets scored), one `outfit: profile=<p> finalists` line a profile
   with each finalist's pieces and verdict (`xp_h`, `survives`, `death`, `health_lost_a_fight`; what she wears marked
-  `worn`), and one cost line (milliseconds on the game thread and on the thinking thread).
+  `worn`), and one cost line (the milliseconds of the freeze on the game thread, and of the search and the exact
+  scores on the thinking thread).
 - **The HUD** says `OutfitWorn`, `OutfitFetched`, `OutfitUndone`, `WardWorn` and, for a lore plan, `KeepsUntilLore`
   (`AutopilotPlain.Gear.cs`).
-- **Cost.** The game-thread part is the sheets it scores. One outfit sheet is 0.093 ms
-  (`OutfitSheetTests.An_outfit_sheet_is_timed_for_the_search`, 300 sheets). The 625-cover pool of
-  `The_bound_is_logged_when_reached` scores 257 sheets in 51 ms with the stand-in sheet and the real `Fast`. The exact
-  scores are at most four profiles of nine spot rankings.
+- **Weighed as she loots** (`OutfitWeighing`): after a corpse's pick-ups, with the search on or in report and a
+  rating desk, each appraised armour, clothing or jewellery piece taken (no caster) has its `OutfitVector` worked out
+  on the thinking thread, her skills frozen at the loot (`FightScenario.WeighFinds`; the log says `outfit weigh:`).
+  The pool reads a piece's vector from there while the piece, its appraisal and her numbers (`OutfitWeighing.StampOf`:
+  level, heritage, every skill and primary attribute) are the same, and weighs it again otherwise. Nothing waits for
+  it. Dominance and the scores are not weighed at loot: they depend on the whole pool and on each outfit
+  (`TODO(outfit-weigh-standing)`, docs/session.md).
+- **The memo** (`OutfitFastMemo`): `Fast` reads nothing but the sheet and its terms, so each sheet is scored once a
+  terms, keyed by the SHA-256 of its numbers (`HerSheetJson.Key`). Outfits that leave her numbers the same (a plain
+  ring for another, a cantrip another piece already gives) share a score, and the now and reach profiles share their
+  terms, so their outfits with no piece lit only at the reach lore share theirs. On the harness pack 1,454 sheets a
+  profile are 568 distinct (`OutfitSearchHarness`, now, next 1 and next 2; 602 for reach). The desk's terms carry
+  their reference pack and tables as `OutfitTerms.FastKey`, and the session's memo (`OutfitWeighing.Scores`) keeps
+  their scores from one visit to the next: a visit whose sheets are the last one's plays no fight. A search drops the
+  scores of every key it does not ask for (a pack her level left behind).
+- **Cost.** `OutfitSearchTimingTests.The_town_visit_s_search_is_timed` runs the whole search on
+  `OutfitSearchHarness` (66 pieces, the three Tusker grounds' packs, her drains and the dance): 12,294 ms before the
+  memo, 4,611 ms with it (Debug build, below-normal priority). The cost is the fights her heals win
+  (`HealedFight`, section 4): about 13 ms a sheet against the Tusker Guards, where her mana past the stamina bar is
+  paid by the dance (`SessionStart.PressSeconds`); a fight lost for mana costs 0.02 ms. Before the dance paid her
+  mana, the same search took 525 ms. `The_harness_pack_s_picks_are_the_recorded_ones` holds the picks and finalists
+  the search chose without the memo. The game-thread part on the harness is 0.38 ms
+  (`OutfitSearchTimingTests`; `The_game_thread_part_scores_nothing_and_the_run_reads_the_frozen_frame` proves it
+  scores no sheet). One outfit sheet is 0.093 ms
+  (`OutfitSheetTests.An_outfit_sheet_is_timed_for_the_search`, 300 sheets).
+- **The chain's arrays.** `HealedFight.Play` runs on per-thread arrays, its innermost loop written out with no call:
+  the game and the tests run a Debug build, where a span's index and `Math.Min` are calls. Same sums in the same
+  order, so every pick is unchanged. `OutfitSearchHarness.LiveSized` (every ground's fight one her heals win, the
+  Barracks' and the Armory's played by the chain), `OutfitSearchTimingTests.The_town_visit_s_search_is_timed`, Debug,
+  below-normal: one core 13,388 ms before, 7,996 ms after; four cores 4,323 ms before, 3,299 ms after; a second visit
+  with her numbers the same, 94 ms. `The_live_sized_search_takes_under_five_seconds_on_four_cores` holds the bound.
+- **On four cores, and against the live visit.** `OutfitSearchTimingTests.CloseFights` gives the harness a sheet
+  whose Tusker Armory fight the healed chain plays (700 health, heals of 200, War Magic 300, body armour 900). Debug,
+  below-normal: before the memo 74,789 ms; now 21,784 ms on one core and 8,785 ms on four. The plain harness: 10,248
+  ms before, 5,434 ms on one core, 2,007 ms on four. The live visit of run m6r13b
+  (`step3-levelup.log`, 2026-12-11T10:59:50.348Z: four profiles over the Tusker Abode, Barracks and Armory, pool 65,
+  1,919 to 1,949 sheets a profile) took 669,538 ms on the game thread before the memo: 86 ms a sheet against 11.8 in
+  `CloseFights`. The gap is her live sheet: every fight of the visit was won with heals, close enough that the chain
+  is played on every ground. It is not the report's second search (the visit ran `--outfit-armour=on`, no "outfit
+  armour (report)" line) nor the build (the game and the tests both run Debug). Whether her live search fits the
+  30 s wait is not known until a visit's cost line reads it; scaled by the harness's own ratio (74,789 to 8,785
+  ms), the visit's 669,538 ms would be 78,600 ms, past the wait, and she keeps what she wears that visit
+  (`TODO(outfit-search-late)`), with the game thread free throughout.
 
 ## 14. The gear keep
 
-`--gear-keep=off|report|on` (default report until a run proves it acting; it needs the outfit search, and without it logs
+`--gear-keep=off|report|on` (default on; it needs the outfit search, and without it logs
 `TODO(gear-keep-needs-search)` and reads off). The code is `Session/Quartermaster/GearKeep.cs`. The keep is made at the
 town visit right after the search (`ResupplyStation.ArmourSet.cs`, `KeepPass`) and kept for the trip in
 `GearKeepMemory`.
+
+It is the one rule for her armour, clothing and jewellery, wherever a piece is: worn, in any pack, in the buff bot's
+bank or in the villa's chests. Each town visit runs it in this order:
+
+1. **Rank.** Every piece she owns is held for an outfit or a job, kept as a spare, or let go, with its reason.
+2. **Take back.** With the answer in and before the sale's list is read, she stops at the bot for the bank alone
+   ("The visit", below): what the keep lets go comes back, and what this outfit wears comes back.
+3. **Sell.** The sale takes every piece the keep lets go, from the main pack and from the side packs.
+4. **Store.** At the stop for her buffs the kept pieces with a Major or better cantrip of use go to the bot; what his
+   bank cannot take goes to the villa. Both stores are kept at 80% of their slots or under.
+
+What is kept is bounded by the outfits she plans, not by the room there is: a spare is one stand-in for one planned
+piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (docs/session.md section 65).
 
 - **Held**, the first rule that names a piece being its reason: worn (in the pick for the ground she sets off for);
   next ground (in the pick of next 1 or next 2; a piece whose only lines are wards is logged as that ground's ward);
@@ -1826,9 +1956,49 @@ town visit right after the search (`ResupplyStation.ArmourSet.cs`, `KeepPass`) a
 - **Worth**, per profile a piece serves: `Fast` of the pick, less `Fast` with the piece replaced by the best other
   pool piece of its shape not in the pick, or by nothing; `OutfitScore.Gain`, never under 0; summed over the profiles.
   A utility piece ranks above worth 0 and under every positive worth (`TODO(gear-keep-utility-worth)`).
-- **The let-go order** (`GearKeep.LetGoOrder`): never lights, dominated, worth 0, utility whose job ended, growth
-  (the lowest worth a point of lore first), then the lowest worth; inside a class the balance comes first (below),
-  then that key, then a piece not held, then the guid. `RankOf` is 1 for the last let go.
+- **Spares** (`--gear-spares=off|report|on`, default report; `GearKeep.StandIns`, `SpareOf`). For each piece of each
+  planned outfit, the stand-in is the best other piece of its shape that is already kept or that the store may take
+  (`CantripRoom.IsUsefulGreatPiece`: no defence skill asked, a Major or better cantrip of use to her). Its share is what it recovers of
+  the planned piece: `OutfitScore.Gain` of the outfit with it over the outfit with the slot empty, against the same
+  for the planned piece (`GearKeep.Share`; 1 when it is as good). A stand-in is jewellery of the same slots, or armour
+  or clothing that covers the same parts or fewer (`GearKeep.StandsFor`), so a smaller piece may back up a larger one. An armour piece often gains nothing in the score's
+  own units: its burden costs the hour a little, and the health key reads a cut under 5% as none. The share is then
+  read on the health lost a fight, the planned piece's saving against the stand-in's; 0 when the planned piece saves
+  none there either. The
+  stand-in is a spare, and held, when its share is at least the bar. A piece is a spare for the planned piece it
+  recovers most of; one stand-in a planned piece, so the spares are never more than the pieces of the outfits she
+  plans.
+- **Which stand-ins.** Of a planned piece's stand-ins over the bar she takes the smaller first (fewer parts covered:
+  more pieces worn, so more cantrips), then the lower workmanship (a tinker's difficulty rises with the item's
+  workmanship, ACE `RecipeManager.GetTinkerChance`), then the higher share; two for a place, so four for a pair of
+  rings or bracelets.
+- **Two spares a slot** (`GearKeep.SparesPerSlot`, 2, the owner's policy; `GearKeep.SlotSpares`): of the spares of one
+  slot (`GearKeep.SlotKey`, the balance's slot) she keeps two, and four where the slot has two places (fingers,
+  wrists): the lower workmanship first, then the higher share. The others are let go, each naming the last spare
+  kept. The sale says `GearSpareOutdone`.
+- **Fantastic pieces** (`GearKeep.Fantastics`, the owner's policy): beside the spares she keeps up to
+  `GearKeep.FantasticCount` (10) pieces no other rule holds that her fight score rates as good as a piece she plans
+  to wear in their place (a share of 1). They are ranked by what they add to her fight: the higher gain over the
+  slot empty, then the more health saved a fight, then the lower workmanship. No cantrip, armour level or ward is
+  counted by itself; each counts through the score. A piece past the horizon is not weighed here (it is kept when
+  she would wear it at its lore, above). They are held as spares and are the last let go for room; the log says
+  `as a fantastic piece`.
+- **The bar** (`GearKeep.SpareBar`, 0.5): the cut for what a great piece is at her level (the owner, 2026-12-14). It rises with what she wears, so
+  it needs no table of levels. The number is a proposal: `TODO(gear-spare-bar)`, logged at every keep, until the owner
+  sets it from a report run's `gear-keep: stand-in for ...` lines, which print every stand-in's share.
+- **Too far off** (`GearKeep.HorizonLevels`, 30; the owner, 2026-12-14). A piece whose magic lights only past the
+  Arcane Lore she reaches in 30 levels is let go (`GearLetGo.TooFar`), unless at the lore it needs it beats the piece
+  of its shape she wears now by more than the swap margin; then it is kept as a spare above every stand-in. The lore
+  she reaches is `OutfitSearch.ReachLore` over 30 levels at her own share: the experience she has put in Arcane Lore
+  over the experience she has earned (`GearKeep.HorizonLore`). The reach profile's 10 levels are not changed.
+- **In report** (`--gear-spares=report`) a piece only the bar or the horizon lets go stays held as the lowest spare
+  (`GearKeepPiece.WouldLetGo`), and its line and the discard list say it would be let go; so does a spare the slot's
+  limit lets go. With `off` no stand-in is
+  kept.
+- **The let-go order** (`GearKeep.LetGoOrder`): never lights, too far off, dominated, worth 0, utility whose job
+  ended, spare (the lowest share first), growth (the lowest worth a point of lore first), then the lowest worth;
+  inside a class the balance comes first (below), then that key, then a piece not held, then the guid. `RankOf` is 1
+  for the last let go.
 - **The balance** (`GearKeep.Balanced`, `GearKeepPiece.Spare`): the bank never fills with one slot. The pieces
   counted are what the bank holds or takes: every banked piece and every held piece in her packs; a pin, an order's
   keep or a quest's material is not counted. A slot (`GearKeep.SlotKey`) is the kind (ItemType Armor or Clothing)
@@ -1837,36 +2007,64 @@ town visit right after the search (`ResupplyStation.ArmourSet.cs`, `KeepPass`) a
   a class the higher spare goes first, so the k-th spare of any slot goes before the (k-1)-th of every other: with n
   distinct slots the keep holds a first spare of each before a second of any. A piece not counted ranks as a first
   spare. There is one order: the balance is a term of it, not a second ranking.
-- **The bank** (`BankBook.Deposits` with a keep): a wearable is banked only when the keep holds it, as
-  `BankedKind.Kept`, the best rank first; a pin, a keep or a quest's material stays with her; casters keep their own
-  rule. At the stop (`BuffBotStation`), between the held list and the gives, the room plan (`GearKeep.Room`) runs on
-  the bot's free slots as read: the banked pieces not held are asked back, all of them when a vendor follows the stop,
-  else only as many as the deposits need; then the lowest-ranked banked piece is let go, only for a deposit ranked
-  above it; then the fill target (below); a deposit ranked under everything banked goes to the villa when a chest has room (body armour only:
-  `TODO(gear-keep-villa-jewellery)`), else the sale takes it. The bank stop runs at home after the town trip's sale
-  (`BuffBotStation.VendorAfterBank` is false), so a piece not held waits with the bot until the room needs it. The
-  asks go before the gives; `BotBankRoom` still offers nothing into a full pack. A piece asked back, and the guid it
-  comes back under, is let go (`GearKeepMemory.Released`) and the next sale takes it.
-- **The fill target** (`GearKeep.BankFillTarget`, 0.8, the owner's policy; `GearKeep.TargetSlots`): after the room
-  for the deposits is made, while the bank would fill more than 80% of the bot's slots after the stop (rounded down;
-  the slots and the free ones are the bot's as read, `BotBankRoom`), the next banked piece not held in the let-go
-  order is asked back for the sale, even when no deposit needs the room. A held piece (an outfit for now, next or
-  reach, a job's, a pin, an order's keep, a quest's) is never let go for the target; when what is left cannot meet it,
-  the log says how many slots are held, pinned, not judged and not hers. With the room not read there is no target.
-  A piece let go for it joins `GearKeepMemory.Trimmed`, and the sale says `GearTrimmed`.
+- **The bank** (`BankBook.Deposits`): a wearable is banked only when the keep holds it and it casts a Major or better
+  cantrip of use to her, as `BankedKind.Kept`, the best rank first; a pin, a keep or a quest's material stays with
+  her. With no keep acting (none planned yet this session, or the option off or in report) no wearable is banked or
+  asked back but the pieces of the set she puts on. At the stop (`BuffBotStation`), between the held list and the
+  gives, the room plan (`GearKeep.Room`) runs on the bot's free slots as read: the banked pieces not held are asked
+  back, all of them when a vendor follows the stop, else only as many as the deposits need; then the lowest-ranked
+  banked piece is let go, only for a deposit ranked above it; then the ceiling (below); a deposit the bank does not
+  take goes to the villa when a chest has room, else the sale takes it. The asks go before the gives, the pieces she
+  puts on first; an ask needs a free slot in any pack (`PackView.ReceiveRoom`; ACE's `Player.GiveObjectToPlayer` asks
+  `Container.CanAddToInventory`, which counts the side packs), and the asks that found none are asked again after the
+  gives freed some. `BotBankRoom` still offers nothing into a full pack. A piece asked back, and the guid it comes
+  back under, is let go (`GearKeepMemory.Released`) and the sale takes it.
+- **The visit** (`ResupplyRun.BankTouch`): the bank touch runs when his bank serves the run, the keep acts, he is in
+  view, and he holds a piece the keep lets go or one the outfit for now wears (or, on a run with no later stop at
+  him, she carries a piece to leave). It is a stop for the bank alone (`BuffBotStation` with `beforeSale`): no word,
+  no credit. A vendor follows it, so every banked piece not held is asked back, as far as the take-back's limits allow
+  (`GearKeep.TakesBack`, the owner's numbers: her packs keep `TakeBackFreeSlots`, 5, free, and she stays at
+  `TakeBackBurden`, 150%, of her burden capacity or under; a piece she puts on needs one free slot alone); the rest
+  wait for a later visit (`bank: <n> piece(s) the sale is to have stay with the bot for a later visit: <why>`). The stop for her buffs stays the visit's last step and banks what the visit kept.
+- **The ceiling** (`GearKeep.BankFillTarget`, 0.8, the owner's policy; `GearKeep.TargetSlots`): 80% is a ceiling,
+  never a goal. After the room for the deposits is made, while the bank would fill more than 80% of the bot's slots
+  after the stop (rounded down; the slots and the free ones are the bot's as read, `BotBankRoom`), the next banked
+  piece not held is asked back for the sale; then the spares, banked or offered at this stop, the lowest share first
+  (an offered spare is not banked). A held piece that is no spare is never let go for the ceiling; when what is left
+  cannot meet it, the log says how many slots are held, pinned, not judged and not hers. With the room not read there
+  is no ceiling. A piece let go for it joins `GearKeepMemory.Trimmed`, and the sale says `GearTrimmed`.
 - **The discard list**: every piece the stop sends to the sale (asked back for room, let go for a deposit, let go for
   the target, a deposit ranked under everything banked) is a row of the stop's list, which the host appends to
   `gear-discards.log` beside `lifestone.log` in `user://logs` (`GearDiscardStore`, the Godot host's
   `GearDiscardFolder`; the first list of a process moves the last run's file to `gear-discards.1.log`). The stop logs
   where it is. In report the rows say "would" and the header says nothing moved.
+- **The full record** (`GearLedger`): each keep writes `gear-ledger.json` beside the discard list, over the last one.
+  It lists every piece she owns, worn, in a pack, with the bot or in the villa: where it is, everything the server
+  said of it when she read it (`BotItemStats.Write`: workmanship, material, armour level, protections, mana, wield
+  requirements, spells by name, and every property table by id), the keep's answer with its reason, and its best
+  showing in her fight score (`FightShowing`: the share, the gain over the slot empty, the health saved a fight). A
+  question about her gear is answered from this file. The keep's log says where it is.
+- **A banked piece's record is whole** (`BankedPiece`, `BankBook.Record`): her book keeps the whole appraisal she read
+  before the give. A record made before it did (`BankedPiece.Whole` false) holds only the ints, the data ids and the
+  spells, so an armour piece's protections read 0 while the bot holds it (`GearScore.ModVs`). Such an armour piece
+  (`BankedPiece.ReadAgain`) is asked back at the bank touch, within the take-back limits, and is not the sale's on
+  that judgment: in her pack it is read again. The stop's wear pick then runs the outfit search and the keep over
+  what came back, so the visit's sale acts on whole records; where no pick runs, the sale holds the piece as one no
+  search has weighed, for the next visit's keep.
+- **The wear comes before the sale** (`ResupplyRun.WearBeforeSale`): the bank touch takes the visit's answer as the
+  set (`ArmourSetMemory.Plan`), so the bot gives its pieces back and she puts the set on there; then the equip pass
+  puts the rest of the outfit on before the sale's list is made, so a piece she takes off for it is sold in
+  the same sale.
 - **The sale** (`SaleContext.GearKeep`): a piece the keep judged is kept only when it holds it (`armour-set-saved`
-  with the keep's reason). The gear rows used with the option off are not asked for it: the keep-aside match, the
-  wear review, the loot step's note, the set's save, rotation and the leather set. A pin, an order's keep, a quest
-  item and a kept scroll come first, as with the option off. The wear pick asks the same answer
-  (`GearKeepMemory.Deciding`): a piece it would keep for review that the keep judged is not kept for review nor moved
-  to the review pack (`gear: wear pick: '<name>' 0x<guid> is not kept for a review: the gear keep decides it (not
-  held, the sale takes it): <why>`), so the visit's sale takes a piece the keep does not hold and keeps one it holds
-  (`armour-set-saved`). A piece the keep has not judged is kept for the review as with the option off.
+  with the keep's reason), and one it does not hold is sold where it lies: a side pack shields no gear the keep let go
+  (`SaleVerdict.Of`, the `side-pack-held` row). A pin, an order's keep, a rare, a quest item and a kept scroll come
+  first. The review pack holds what the keep holds (`ResupplyRun.ReviewPiece`); a piece no keep has judged yet stays
+  there by its great cantrip. The wear pick asks the same answer (`GearKeepMemory.Deciding`): a piece it would keep
+  for review that the keep judged is not kept for review (`gear: wear pick: '<name>' 0x<guid> is not kept for a
+  review: the gear keep decides it (not held, the sale takes it): <why>`). The gear rows of before the keep (the
+  keep-aside match, the wear review, the loot step's note, the set's save, rotation and the leather set) are asked
+  only of a piece no keep judged: on a session with no outfit search (the fighters, the gate characters), and for a
+  piece not appraised when the search began.
 - **The sale asks the score, whatever the mode** (`SaleContext.OutfitHolds`, `GearKeepMemory.OutfitHold`): with
   `--outfit-search` on and a keep made this session, a piece the last visit's keep holds as worn, next ground or
   growth is never sold, nor dropped by the field's make-room rule, with `--gear-keep` at report too (row
@@ -1875,23 +2073,30 @@ town visit right after the search (`ResupplyStation.ArmourSet.cs`, `KeepPass`) a
   or Life spell of a piece from the extract, and a ward's multiplier stands beside her protection because their spell
   categories differ (the dat's SpellTable: Major and Minor Bludgeoning Ward 401, Bludgeoning Protection Self 103;
   `FightLines.ResistanceMod` and ACE's `EnchantmentManager.GetProtectionResistanceMod` multiply the top layer of each
-  category, under her natural resistance as `Creature.GetResistanceMod` takes it). The sale runs before the visit's
-  search, so it reads the keep of the visit before. An armour or jewellery piece no search has had its turn at (looted
-  since the last visit's search, or any piece before the session's first) is kept for this visit's search
-  (`SaleContext.OutfitUnweighed`, `GearKeepMemory.Unweighed`, row `outfit-held`), and the next visit's sale asks that
-  search's keep. Every piece she owns when a search begins counts as weighed, whether the search finishes or not (late,
-  or its terms not at hand), so a piece is held for one search at most. A piece the keep released or trimmed for the
-  target is sold. Before a keep is made the sale says so once (`sale: the outfit search
-  has made no keep of her outfits this session yet`).
-- **Why the sale stays before the search.** The search weighs what she holds after the visit's buys, with her load
-  read after the sale (`EquipPass`, `WithWearTerms`), and runs on the thinking thread after the visit's wait for the
-  score's terms. A search before the sale would weigh a pack she is about to empty and need a second search after it.
-  Keeping an unweighed piece one visit costs its burden for one trip; selling it before it is weighed sold a whole
-  outfit in a Dora run (the visit's sale sold a found cuirass, kote, hood, bracers, pants, rings and bracelet; the
-  search after it saw 8 pieces).
-- **The villa** (`AutopilotScenario.VillaStoreList`): gear goes to the chests only when the keep holds it and the bank
-  cannot take it (off this trip's way, or the room plan sent it there). Villa pieces the keep does not hold join the
-  storage trip's take-back. A piece the keep stores is recorded in the villa's book.
+  category, under her natural resistance as `Creature.GetResistanceMod` takes it). The outfit search runs before every
+  sale (`ResupplyStation.SaleReads`, `OutfitBeforeSale`: the trip's visit and the town stop's sale alike), right after
+  the gear phase has appraised her pieces and readied the score's terms, so the sale asks this visit's keep: a piece
+  looted since the last visit that the keep does not want is sold in this visit. A piece that search did not have (no
+  search ran, or it was not appraised when the search began) is kept for the next search before a sale
+  (`SaleContext.OutfitUnweighed`, `GearKeepMemory.Unweighed`, row `outfit-held`). Every piece she owns when a search
+  begins counts as weighed, whether the search finishes or not (late, or its terms not at hand), so a piece is held for
+  one search at most. A piece the keep released or trimmed for the target is sold. Before a keep is made the sale says
+  so once (`sale: the outfit search has made no keep of her outfits this session yet`).
+- **Two searches a visit.** The search before the sale decides what she keeps. The equip pass searches again after the
+  sale and the buys, with her load read then (`EquipPass`, `WithWearTerms`), for what she wears. The first search reads
+  her load with the loot still in her pack. A search takes under a second, against a trip whose held pieces would wait
+  a whole visit: the sale of the first visit at level 11 of run m6r10 held 12 pieces for the next visit, and the Foci of
+  Artifice waited on the coin they would have brought.
+- **The villa** (`AutopilotScenario.VillaStoreList`, `KeepVillaTake`, `GearKeep.Villa`): gear goes to the chests only
+  when the keep holds it, it casts a Major or better cantrip of use to her (`GearKeep.VillaTakes`, the bank's own
+  test: a plainer piece the keep holds rides with her) and the bank cannot take it (off this trip's way, or the room
+  plan sent it there), jewellery too. The chests keep the same ceiling, 80% of their item slots (`VillaFacts.ChestItems` a chest): a held piece that
+  is no spare is always stored; a spare only while the chests stay at the ceiling or under, the highest share first,
+  and one the ceiling refuses is the sale's. Villa pieces the keep does not hold join the storage trip's take-back,
+  and over the ceiling the stored spares come out with them, the lowest share first. The fill is read only when every
+  chest was seen this session; until then nothing is refused or trimmed. A piece the keep stores is recorded in the
+  villa's book, and with the keep acting the trip records every weighed wearable it finds in an open chest, so the
+  keep judges what the chests hold. With the keep on, gear no keep has judged yet is not stored.
 - **The log:** `gear-keep: holds '<name>' <place> as <reason>, worth <w>% of the hour (<ground>)`, `gear-keep: not
   held '<name>' <place>: <why>; the sale takes it`, `gear-keep: let go '<name>' #<n> rank <r> (<w>% of the hour on
   <ground>) for '<name>' rank <r2>`, `gear-keep: let go '<name>' 0x<guid> #<n> for the fill target: worth <w>% of
@@ -1899,10 +2104,16 @@ town visit right after the search (`ResupplyStation.ArmourSet.cs`, `KeepPass`) a
   list's row), `gear-keep: room: <free> of <capacity> free with the bot, <d> to deposit, <k> let go, <m> to the villa,
   <s> to the sale; <q> not held asked back, <t> let go for the fill target; the bot's fill <b>% (<u> of <c>) before,
   <a>% (<v> of <c>) after, target 80% (<x> of <c>)`, `gear-keep: room: the fill target is not met: ...` and
-  `gear-keep: the discard list of this stop (<n> piece(s)) is in <path>`. With `report` every line says "would", and the bank, the villa and the sale
-  keep gear by the rules used with the option off, the sale also keeping what the keep holds for an outfit ("The sale
-  asks the score", above).
-- **The HUD** says `GearKept`, `GearLetGo`, `GearNeverWorks` and `GearToVilla` (`AutopilotPlain.GearKeep.cs`).
+  `gear-keep: the discard list of this stop (<n> piece(s)) is in <path>`. Spares add `gear-keep: holds '<name>' <place> as a spare[ (--gear-spares=report: it would be let
+  go)]: <why>`, `gear-keep: stand-in for '<planned>' 0x<guid> (<profile>, <ground>): <piece> recovers <n>% of it (the
+  bar 50%): already kept|a spare|under the bar`, `gear-keep: spares: <n> stand-in(s) weighed over <m> piece(s); the horizon: <lore and why>; TODO(gear-spare-bar)...`, `gear-keep: room: the spare <piece> not go to the bot`
+  and `gear-keep: villa: ...`. The visit adds `town visit: the bank touch before the sale: check before: ...` and its
+  check after. With `report` every line says "would", no gear is banked or stored, and the sale keeps what the keep
+  holds for an outfit ("The sale asks the score", above).
+- **The HUD** says `GearKept`, `GearLetGo`, `GearTrimmed`, `GearNeverWorks`, `GearTooFar`, `GearWeakSpare` and
+  `GearToVilla` (`AutopilotPlain.GearKeep.cs`).
+- **Not seen live yet:** the spare rule acting, a fantastic piece named, and the villa's ceiling; scripted tests
+  prove them. The bank touch, the asks into side packs, the read-again asks and the full record have run live.
 
 ## 15. Outdoors: the all-around outfit
 

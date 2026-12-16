@@ -21,7 +21,7 @@ internal abstract class HealLaneTracker : ActionTracker
     internal const uint NotTrainedCode = 0x04FC;
 
     /// <summary>ACE's <c>YoureTooBusy</c>: ACE is busy (capture C2: a repeat inside the previous use).</summary>
-    internal const uint TooBusyCode = 0x001D;
+    internal const uint TooBusyCode = WeenieErrorText.YoureTooBusy;
 
     /// <summary>ACE's <c>YouCantHealThat</c>: the kit's target is not a player.</summary>
     internal const uint CantHealThatCode = 0x04FE;

@@ -13,7 +13,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// <summary>
 /// The buff scenario (M3 2.1 s1, <see cref="BuffScenario"/>) on <see cref="ScriptedCaster"/>, a scripted ACE that answers casts as the real one does, with the gear already on (a ready mage: the gear scenario inside sends no step):
 /// the whole run (mode, cycle with its upgrade pass, the forced pass that recasts one line, non-combat) ends with <c>buffs=24/24 rebuffed=yes forced=yes</c>; a second run casts nothing, on the same cycle or on a new cycle object on the same session (the session's
-/// <see cref="ArmourBuffLedger"/>, M4 4.1 lane b; closes <c>TODO(m3-buff-armour-memory)</c>); a failure at any stage logs off before it is reported; the verdict line's field order; and the scenario allocates nothing while it waits.
+/// <see cref="ArmourBuffLedger"/>, M4 4.1 lane b); a failure at any stage logs off before it is reported; the verdict line's field order; and the scenario allocates nothing while it waits.
 /// </summary>
 public sealed class BuffScenarioTests
 {
@@ -170,8 +170,8 @@ public sealed class BuffScenarioTests
     public void The_autopilots_own_station_ends_within_a_second_of_its_last_cast_with_no_driver_wait()
     {
         // M5 7 F24 (soak round 3: the station sat idle 30 s at the lifestone waiting for the re-buff driver's first check): unattended, the ordered cycle's end is the station's end.
-        var t = new Rig(options: new BuffOptions { Auto = true, DriverUnattended = true });
-        var scenario = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false);
+        var t = new Rig(options: new BuffOptions { DriverUnattended = true });
+        var scenario = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false) { EndPass = BuffEndPass.Driver };
         var status = ScenarioStatus.Running;
         for (var i = 0; i < 40000 && status == ScenarioStatus.Running; i++)
         {
@@ -191,8 +191,8 @@ public sealed class BuffScenarioTests
     public void A_persons_buff_returns_to_peace_at_its_end_and_only_the_autopilots_own_station_holds_the_magic_mode()
     {
         // M5 7 F25 (D93): the stance holds only for the autopilot's own station (DriverUnattended); a person's buff (or the login check's) ends in peace as before
-        var t = new Rig(options: new BuffOptions { Auto = false });
-        var scenario = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false);
+        var t = new Rig();
+        var scenario = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false) { EndPass = BuffEndPass.Forced };
         var status = ScenarioStatus.Running;
         for (var i = 0; i < 40000 && status == ScenarioStatus.Running; i++)
         {
@@ -207,9 +207,9 @@ public sealed class BuffScenarioTests
     [Fact]
     public void With_the_driver_on_there_is_no_forced_pass_and_the_drivers_own_pass_recasts_from_the_margin_of_the_shortest_line()
     {
-        var t = new Rig(options: new BuffOptions { Auto = true });
+        var t = new Rig();
         var notices = new List<string>();
-        var scenario = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false) { Notice = notices.Add };
+        var scenario = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false) { EndPass = BuffEndPass.Driver, Notice = notices.Add };
         var status = t.Run(scenario);
         Assert.True(status == ScenarioStatus.Succeeded, scenario.Failure);
         Assert.Null(scenario.Failure);
@@ -233,6 +233,20 @@ public sealed class BuffScenarioTests
         Assert.Equal(2, notices.Count);
         Assert.StartsWith("[Lifestone] re-buffing ", notices[0], StringComparison.Ordinal);
         Assert.Matches(@"^\[Lifestone\] re-buffed [1-9]\d* lines?$", notices[1]);
+    }
+
+    [Fact]
+    public void The_play_hosts_driver_switch_does_not_choose_the_scenarios_pass()
+    {
+        // BuffOptions.Auto is the play host's driver start switch; the scenario's pass is its EndPass alone (the forced pass unless its caller names the driver's).
+        var t = new Rig(options: new BuffOptions { Auto = true });
+        var scenario = t.Scenario();
+        Assert.Equal(BuffEndPass.Forced, scenario.EndPass);
+        Assert.Equal(ScenarioStatus.Succeeded, t.Run(scenario));
+        Assert.False(scenario.DriverOn);
+        Assert.NotNull(scenario.ForcedResult);
+        Assert.Null(scenario.DriverResult);
+        Assert.Contains(" forced=yes ", scenario.VerdictFields(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -289,7 +303,7 @@ public sealed class BuffScenarioTests
         Assert.Contains(" forced=yes ", second.VerdictFields(), StringComparison.Ordinal);
         Assert.Matches(Verdict, second.VerdictFields());
 
-        // A new cycle object on the same session knows the earlier object's armour casts (M4 4.1 lane b, closes TODO(m3-buff-armour-memory)): the scenario hands every cycle it makes the session's ledger, so it casts
+        // A new cycle object on the same session knows the earlier object's armour casts (M4 4.1 lane b): the scenario hands every cycle it makes the session's ledger, so it casts
         // neither a self line nor an armour line; only the forced pass casts, one line.
         answered = t.BuffCasts();
         var third = t.Scenario();
@@ -311,8 +325,8 @@ public sealed class BuffScenarioTests
     [Fact]
     public void M6_one_home_pass_the_autopilots_second_station_at_home_casts_no_line_the_first_just_cast()
     {
-        var t = new Rig(options: new BuffOptions { Auto = true, DriverUnattended = true, StartMarginSeconds = BuffOptions.OneBuffCycleSeconds }, lineSeconds: BuffOptions.OneBuffCycleSeconds);
-        var recast = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false); // the gate recast's station
+        var t = new Rig(options: new BuffOptions { DriverUnattended = true, StartMarginSeconds = BuffOptions.OneBuffCycleSeconds }, lineSeconds: BuffOptions.OneBuffCycleSeconds);
+        var recast = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false) { EndPass = BuffEndPass.Driver }; // the gate recast's station
         Assert.True(t.Run(recast) == ScenarioStatus.Succeeded, recast.Failure);
         Assert.Equal(26, recast.CycleCast); // 24 lines and the two upgrades
         Assert.Equal(2, recast.CycleArmourCast);
@@ -321,7 +335,7 @@ public sealed class BuffScenarioTests
         t.R.Tick(37); // the gate between the two stations: her lines are 37 s old or more, as live (the first's last cast 14:42:23.731, the second's first read 14:42:24.744 of lines cast from 14:41:51 on)
 
         var logged = t.R.H.Log.Lines.Count;
-        var home = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false); // her own station at home
+        var home = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false) { EndPass = BuffEndPass.Driver }; // her own station at home
         Assert.True(t.Run(home) == ScenarioStatus.Succeeded, home.Failure);
         Assert.NotSame(recast.Cycle, home.Cycle);
         Assert.Same(recast.Cycle!.Ledger, home.Cycle!.Ledger); // the session's armour memory

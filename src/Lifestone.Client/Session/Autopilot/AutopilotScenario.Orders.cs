@@ -53,7 +53,8 @@ public enum ScenarioOrderKind
 /// <param name="Ground">The ground's key.</param>
 /// <param name="Until">What ends it.</param>
 /// <param name="Saved">The progress a restart saved in the order book, or null for a fresh order.</param>
-public sealed record HuntAsk(string Ground, HuntUntil Until, LeaseProgress? Saved);
+/// <param name="Tries">How many failures of the ground end it (<see cref="HuntLine.Tries"/>); 1 when the order names none.</param>
+public sealed record HuntAsk(string Ground, HuntUntil Until, LeaseProgress? Saved, int Tries = 1);
 
 /// <summary>What a villa order asks.</summary>
 /// <param name="Until">What ends it.</param>
@@ -130,8 +131,6 @@ public sealed class ScenarioOrder(string id, ScenarioOrderKind kind, string? arg
     internal int GiveUpsAt { get; set; }
 
     internal StationSpec? Spec { get; set; }
-
-    internal bool TripFirst { get; set; }
 
     /// <summary>
     /// M7 slice S4 (docs/instructions.md section 4, the one named recovery): true when it ended un-done because its work was cut while taken (a death in its errand or in the fight whose lull took it, its errand cut by a reconnect or a
@@ -282,7 +281,7 @@ public sealed partial class AutopilotScenario
         }
 
         _order = order;
-        _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: check before: asked in the {StateName(_state)} state; it waits for the next safe point (the known state, or a lull with no hostile in reach)");
+        _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: check before: asked in the {StateName(_state)} state; it waits for the next safe point (the known state, or a lull in a fight; {LastHitNow()})");
         if (order.Errand is { } errand && _session is { } session)
         {
             HoldForSale(errand.Key, errand, session.State, () => ReferenceEquals(_order, order) && order.State == ScenarioOrderState.Waiting); // a sale that runs before its safe point never takes what it names
@@ -443,7 +442,7 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        if (order.State != ScenarioOrderState.Taken || order.Kind != ScenarioOrderKind.Trip || order.TripFirst)
+        if (order.State != ScenarioOrderState.Taken || order.Kind != ScenarioOrderKind.Trip)
         {
             return;
         }
@@ -489,6 +488,7 @@ public sealed partial class AutopilotScenario
         var place = Classify(session.State, _ground);
         if (place is not (AutopilotPlace.Home or AutopilotPlace.Ground) || _hostiles?.InReach(_clock, out _) == true)
         {
+            SalvageAbort();
             return null;
         }
 
@@ -503,10 +503,15 @@ public sealed partial class AutopilotScenario
             return dropping; // her settings file's DROP words, one item at a time (AutopilotScenario.ItemDrops.cs)
         }
 
+        if (SalvageAtKnownState(session) is { } salvaging)
+        {
+            return salvaging; // her [Salvage] materials (AutopilotScenario.Salvage.cs)
+        }
+
         WayOutPotionAtStart(session, place == AutopilotPlace.Home); // the way out's start buy (AutopilotScenario.WayOutPotion.cs): an order it asks is taken below
         if (_order is not { State: ScenarioOrderState.Waiting } order)
         {
-            return ResumeCutErrand(place == AutopilotPlace.Home);
+            return ResumeCutErrand(place == AutopilotPlace.Home) ?? VillaFetchAtHome(place == AutopilotPlace.Home);
         }
 
         var home = place == AutopilotPlace.Home;
@@ -522,7 +527,7 @@ public sealed partial class AutopilotScenario
                 OrderTake(order, "known-state");
                 return OrderBegin(order, AutopilotState.Buff, BuffBotSpec, $"order {order.Id}: the buff bot's stop now");
             case ScenarioOrderKind.Quest when home:
-                return OrderQuestAtHome(session, order);
+                return OrderQuestAtHome(order);
             case ScenarioOrderKind.Errand when home || InPack(order.Errand):
                 return OrderErrandTake(session, order); // an errand on what she holds runs on the ground too
             case ScenarioOrderKind.Villa when home:
@@ -553,7 +558,10 @@ public sealed partial class AutopilotScenario
     private static bool OrderStartsFromHome(ScenarioOrderKind kind) =>
         kind is ScenarioOrderKind.RebuffBot or ScenarioOrderKind.Quest or ScenarioOrderKind.Errand or ScenarioOrderKind.Villa or ScenarioOrderKind.Retrieve or ScenarioOrderKind.Discard;
 
-    /// <summary>The fight's lull, its last arm (as <see cref="SeatAtLull"/>): the reason the fight is asked to stop for, or null.</summary>
+    /// <summary>
+    /// The fight's lull, its last arm (as <see cref="SeatAtLull"/>): the reason the fight is asked to stop for, or null. An order that takes her off the ground leaves in a lull, as every departure does; one that acts where she
+    /// stands also waits for no hostile in reach.
+    /// </summary>
     private FightStopReason? OrderAtLull(IStoppableFight fight)
     {
         if (_session is { } session)
@@ -566,13 +574,18 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        if (_hostiles is not { } watch || watch.InReach(_clock, out _))
+        if (_hostiles is null)
         {
             return null;
         }
 
-        _safePointAt = _clock;
-        if (_order is not { State: ScenarioOrderState.Waiting } order)
+        var clear = _inPlaceWait.Quiet(_hostiles, _clock);
+        if (clear)
+        {
+            _safePointAt = _clock;
+        }
+
+        if (_order is not { State: ScenarioOrderState.Waiting } order || !(OrderLeavesTheGround(order) ? _departureWait.Quiet(_hostiles, _clock) : clear))
         {
             return null;
         }
@@ -599,6 +612,16 @@ public sealed partial class AutopilotScenario
         OrderTake(order, "lull");
         return OrderStop;
     }
+
+    /// <summary>True for an order whose take in the fight sends her off the ground (<see cref="OrderAfterFight"/>'s arms); the others act where she stands.</summary>
+    private bool OrderLeavesTheGround(ScenarioOrder order) => order.Kind switch
+    {
+        ScenarioOrderKind.Trip or ScenarioOrderKind.RebuffBot or ScenarioOrderKind.Quest or ScenarioOrderKind.Villa or ScenarioOrderKind.Retrieve => true,
+        ScenarioOrderKind.Errand => !InPack(order.Errand),
+        ScenarioOrderKind.Discard => DiscardHere(order) is null,
+        ScenarioOrderKind.Hunt => !string.Equals(order.Hunt?.Ground, _ground.Key, StringComparison.Ordinal),
+        _ => false,
+    };
 
     /// <summary>
     /// M7 S3 (the review's scenario#5; it predates S3): the fight asked to stop for an order taken at its lull (<see cref="OrderAtLull"/>: taken, no station of its own yet) ended in a death or failed instead of by that stop, so
@@ -638,13 +661,13 @@ public sealed partial class AutopilotScenario
         switch (order.Kind)
         {
             case ScenarioOrderKind.Trip:
-                return OrderBegin(order, AutopilotState.Trip, TripSpec(forced: true), $"order {order.Id}: one logistics trip now, from the lull");
+                return OrderBegin(order, AutopilotState.Trip, TripSpec(forced: true), $"order {order.Id}: one logistics trip now, from the lull ({LastHitNow()})");
             case ScenarioOrderKind.Rebuff:
                 return OrderBegin(order, AutopilotState.Buff, GroundBuffSpec(start: true), $"order {order.Id}: her own pass now, in the ground, from her spell bar");
             case ScenarioOrderKind.Errand when InPack(order.Errand):
                 order.State = ScenarioOrderState.Waiting;
                 order.Detail = "taken where she stands: every item acts on what she holds";
-                return EnterKnown($"order {order.Id}: {Describe(order)} where she stands, at the lull");
+                return EnterKnown($"order {order.Id}: {Describe(order)} where she stands, at the lull ({LastHitNow()})");
             case ScenarioOrderKind.Discard when DiscardHere(order) is not null:
                 order.State = ScenarioOrderState.Waiting; // the known state that follows takes it where she stands, or refuses it there
                 return EnterKnown($"the fight stopped for the order {order.Id}: the pieces she carries are dropped where she stands");
@@ -685,12 +708,13 @@ public sealed partial class AutopilotScenario
         order.State = ScenarioOrderState.Waiting;
         order.WentHome = true;
         order.Detail = "the way home first; it is taken at home";
-        _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: at the {where} away from home: the way home first; the order is taken at the known state at home");
+        var heard = where == "lull" ? $" ({LastHitNow()})" : string.Empty;
+        _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: at the {where} away from home: the way home first; the order is taken at the known state at home{heard}");
         return BeginRun(AutopilotState.Travel, HomeSpec(), $"order {order.Id}: the way home for {Describe(order)}");
     }
 
-    /// <summary>A quest order at home: the start-quest path's checks again (the state moved since the ask), then the pack: over the load line or short of slots, a trip first; then the errand.</summary>
-    private ScenarioStatus? OrderQuestAtHome(IGameSessionView session, ScenarioOrder order)
+    /// <summary>A quest order at home: the start-quest path's checks again (the state moved since the ask), then the errand, which waits for the stay's town stop when it has not run (<see cref="ErrandHomeFirst"/>).</summary>
+    private ScenarioStatus? OrderQuestAtHome(ScenarioOrder order)
     {
         var key = order.Arg ?? string.Empty;
         if (QuestOrderRefusal(key, order.Retry, order.Steps) is { } refused)
@@ -698,15 +722,6 @@ public sealed partial class AutopilotScenario
             OrderTake(order, "known-state");
             OrderEnd(order, ok: false, "refused:" + refused, $"check before at home: the start-quest path refuses {key} ({refused})");
             return null;
-        }
-
-        if (!order.TripFirst && TryLoadShares(out var free, out var burden) && (burden > _counters.BurdenTripPercent || free < _counters.MinFreeSlots))
-        {
-            // TODO(m6-cmd-quest-sellfirst): the sell-first rule of m6/14-sellfirst is not merged; until it is, the order's own check runs the trip before the errand
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot order: {order.Id} quest {key}: check before: burden {burden:0}% (trip line {_counters.BurdenTripPercent}%), {free} free slots (floor {_counters.MinFreeSlots}): a trip first, then the errand (TODO(m6-cmd-quest-sellfirst): the order's own check stands in for the sell-first rule)"));
-            order.TripFirst = true;
-            order.Detail = "a trip first: the pack is at the load line or short of slots";
-            return BeginRun(AutopilotState.Trip, TripSpec(forced: true), $"order {order.Id}: the sale before the quest {key}");
         }
 
         if (QuestOf(key) is not { } quest)
@@ -725,8 +740,20 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        order.Detail = $"the quest {key}'s errand runs";
+        order.Detail = OrderWaitsForStop(order, key) ? TownStopWaitDetail : $"the quest {key}'s errand runs";
         return started;
+    }
+
+    /// <summary>The kept call of an order's errand started (<see cref="ErrandPendingStarts"/>): the order's detail says the errand runs, no longer that it waits for the town stop.</summary>
+    /// <param name="key">The errand's quest key.</param>
+    private void OrderErrandBegan(string key)
+    {
+        if (!QuestOrderInHand(key) || _order is not { Detail: TownStopWaitDetail } order)
+        {
+            return;
+        }
+
+        order.Detail = order.Kind == ScenarioOrderKind.Errand && _context.OrderQuests.Find(key) is { } booked ? ErrandRunsDetail(key, booked) : $"the quest {key}'s errand runs";
     }
 
     /// <summary>The quest station ended: a quest order of that key reads it as its check after.</summary>
@@ -788,8 +815,8 @@ public sealed partial class AutopilotScenario
     partial void OnErrandResults(ScenarioOrder order, IReadOnlyList<ErrandItemResult> results) => order.Results = results;
 
     /// <summary>
-    /// M7 S3 wave 2 (the sale before the errand, <see cref="ErrandSellsFirst"/>): the errand of a taken quest order for <paramref name="key"/> was dropped before its quest station began, so nothing starts it again for the order; left taken,
-    /// every later order would be refused <c>busy</c> until the run ends. Check before the end: no quest station runs (<c>_questTripActive</c>) and no sale waits for an errand (<c>_errandRoomPending</c>), so its work is truly gone; then
+    /// The errand of a taken quest order for <paramref name="key"/> was dropped before its quest station began (the stock trip before it, <see cref="ErrandStocksFirst"/>, was lost, or its own check held it), so nothing starts it again
+    /// for the order; left taken, every later order would be refused <c>busy</c> until the run ends. Check before the end: no quest station runs (<c>_questTripActive</c>) and no stock trip waits for an errand (<c>_errandPending</c>), so its work is truly gone; then
     /// the order ends by name, <c>failed:quest:&lt;key&gt;:&lt;token&gt;</c>. An order still waiting (for its own trip first, or the way home from a lull) is not taken and is never ended here.
     /// </summary>
     /// <param name="key">The errand's quest key.</param>
@@ -802,14 +829,14 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        if (_questTripActive || _errandRoomPending is not null)
+        if (_questTripActive || _errandPending is not null)
         {
-            _log.Warn(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: check before: {what}, but {(_questTripActive ? "a quest station runs (" + _questKey + ")" : "a sale still waits for the errand " + _errandRoomPending!.Key)}: the order stays taken");
+            _log.Warn(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: check before: {what}, but {(_questTripActive ? "a quest station runs (" + _questKey + ")" : "a stock trip still waits for the errand " + _errandPending!.Key)}: the order stays taken");
             return;
         }
 
-        order.Results = null; // a sale's drop names no item: the errand never began
-        OrderEnd(order, ok: false, "failed:" + order.KindToken + ":" + JourneyVerdict.Token(token), $"check after: {what}: the errand never began and nothing starts it again for the order (no quest station runs and no sale waits for it)");
+        order.Results = null; // a drop names no item: the errand never began
+        OrderEnd(order, ok: false, "failed:" + order.KindToken + ":" + JourneyVerdict.Token(token), $"check after: {what}: the errand never began and nothing starts it again for the order (no quest station runs and no stock trip waits for it)");
     }
 
     /// <summary>A station the order began ended: a buff order reads it as its check after.</summary>
@@ -826,19 +853,12 @@ public sealed partial class AutopilotScenario
         }
     }
 
-    /// <summary>A logistics trip ended well (counted): a trip order's check after, at once (the trip's end may start an errand in the same step); a quest order's sale lets the quest be taken at home.</summary>
+    /// <summary>A logistics trip ended well (counted): a trip order's check after, at once (the trip's end may start an errand in the same step).</summary>
     private void OrderTripEnded(string fields)
     {
         if (_order is { State: ScenarioOrderState.Taken, Kind: ScenarioOrderKind.Trip } trip && TripsMade > trip.TripsAt)
         {
             OrderEnd(trip, ok: true, "trip-done", string.Create(CultureInfo.InvariantCulture, $"check after: the trip's station ended well (trips this run {trip.TripsAt} -> {TripsMade}): sold {Int(fields, "sold")}, bought {Int(fields, "bought")}, scrolls {Int(fields, "scrolls_bought")}"));
-            return;
-        }
-
-        if (_order is { State: ScenarioOrderState.Waiting, TripFirst: true } order)
-        {
-            order.Detail = "the sale is made: the quest is taken at home";
-            _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: check after: the sale before the errand ended; the errand is taken at home");
         }
     }
 
@@ -862,16 +882,16 @@ public sealed partial class AutopilotScenario
         var held = HuntHeld(key);
         var name = _spec!.Name;
         OrderTake(order, "errand-lull");
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot order: {order.Id} trip: check before: the errand {key}'s fight is in a lull at {Cell(session)} with {held} of its hunted items held: act: the errand is cut, the trip runs, and the errand runs again from home from what she holds"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot order: {order.Id} trip: check before: the errand {key}'s fight is in a lull ({LastHitNow()}) at {Cell(session)} with {held} of its hunted items held: act: the errand is cut, the trip runs, and the errand runs again from home from what she holds"));
         var ladder = _questLadderErrand;
         FoldInFlight(clearFinal: false);
         _phase = RunPhase.Done;
         _context.Observer.StationEnded(name, false, _clock);
         _questTripActive = false;
         _questLadderErrand = false;
-        _errandAfterTrip = ladder; // a ladder errand: the trip's end calls it again by its own rule, from where the trip ends (the path a sale-first errand takes)
+        _errandAfterTrip = ladder; // a ladder errand: the trip's end calls it again by its own rule, from where the trip ends (the path the stock's errand takes)
         _resumeErrand = ladder ? null : (key, false, null); // any other errand: from home, at the next known state there
-        return OrderBegin(order, AutopilotState.Trip, TripSpec(forced: true), $"order {order.Id}: one logistics trip now, from the errand {key}'s lull");
+        return OrderBegin(order, AutopilotState.Trip, TripSpec(forced: true), $"order {order.Id}: one logistics trip now, from the errand {key}'s lull ({LastHitNow()})");
     }
 
     /// <summary>After an order's trip cut an errand that is not a ladder errand: at home, the errand runs again by its own start, from what she holds; on the ground, the way home first. Null when none was cut.</summary>

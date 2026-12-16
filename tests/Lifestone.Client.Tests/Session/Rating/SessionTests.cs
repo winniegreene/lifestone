@@ -49,11 +49,22 @@ public sealed class SessionTests
         Assert.Equal(100 / (rate - (2 * 0.5)), SessionStart.PressSeconds(untrained, 100, 2, 0.5), 9);
         Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(untrained, 100, 2, 20));
 
-        // the pool is one stamina bar: more than it holds, or what an earlier press of the fight has used, is not there
-        Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(untrained, pool.PoolMana + 1, 0, 0));
-        Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(untrained, 100, 0, 0, pool.PoolSeconds - 1));
-        Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(untrained, 100, 0, 0, 0, 0));
+        // with no Revitalize Self the pool is one stamina bar: more than it holds, or what an earlier press of the fight has used, is not there
+        var bare = untrained with { Revitalizes = [] };
+        Assert.Equal(pool.PoolMana, bare.Rest.PoolMana, 9);
+        Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(bare, pool.PoolMana + 1, 0, 0));
+        Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(bare, 100, 0, 0, pool.PoolSeconds - 1));
+        Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(bare, 100, 0, 0, 0, 0));
         Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(RatingFixtures.Synthetic(), 100, 0, 0));
+
+        // with it, past the bar she dances: Revitalize Self refills the stamina for the press after it, at the dance's rate
+        var dance = pool.PressesPerSecond;
+        Assert.True(pool.Revitalizes > 0 && dance > 0 && dance < rate);
+        Assert.Equal(pool.PoolSeconds + (50 / dance), SessionStart.PressSeconds(untrained, pool.PoolMana + 50, 0, 0), 9);
+        Assert.Equal(100 / dance, SessionStart.PressSeconds(untrained, 100, 0, 0, pool.PoolSeconds), 9);
+        Assert.Equal(100 / dance, SessionStart.PressSeconds(untrained, 100, 0, 0, 0, 0), 9);
+        Assert.Equal(100 / (dance - (2 * 0.5)), SessionStart.PressSeconds(untrained, 100, 2, 0.5, 0, 0), 9);
+        Assert.Equal(double.PositiveInfinity, SessionStart.PressSeconds(untrained, 100, 2, dance, 0, 0)); // the heals of what the group takes in those seconds cost all the dance gives
     }
 
     /// <summary>A fight that starts on a dry bar is paid by presses inside it, with every one of the group on her for their seconds; a sheet with no press does not pay it.</summary>

@@ -59,4 +59,22 @@ public sealed class J3bTravelDatTests(DatSetFixture fixture, ITestOutputHelper o
             }
         }
     }
+
+    /// <summary>
+    /// Primary Portal Tie 47 and Primary Portal Recall 48 against the dats: Item Enchantment, power 150 and 100, as the catalog says (scriveners.json), and neither carries SpellFlags.Beneficial, so the every-spell rule must judge
+    /// them by their travel line, never by the flag (<see cref="EverySpellTier.Travel"/>).
+    /// </summary>
+    [RequiresDatsFact]
+    public void Primary_Portal_Tie_47_and_Recall_48_are_Item_Enchantment_of_power_150_and_100_and_no_level_is_beneficial()
+    {
+        var spells = SpellTableData.Load(fixture.Dats).Spells;
+        foreach (var (id, name, power) in new[] { (47u, "Primary Portal Tie", 150u), (48u, "Primary Portal Recall", 100u) })
+        {
+            var spell = spells[id];
+            output.WriteLine($"{spell.Name}: school {spell.School}, power {spell.Power}, type {spell.MetaSpellType}, flags {spell.Flags}");
+            Assert.Equal((name, MagicSchool.ItemEnchantment, power), (spell.Name, spell.School, spell.Power));
+            Assert.Equal(0u, (uint)(spell.Flags & SpellFlags.Beneficial));
+            Assert.Contains(name, ScrivenerLearnPlan.TravelLines);
+        }
+    }
 }

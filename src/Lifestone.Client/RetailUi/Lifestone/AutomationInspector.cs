@@ -88,14 +88,22 @@ public sealed class AutomationInspector : IUiElementListener, IUiGlobalListener,
     private string _countersText = string.Empty;
     private string _stateText = string.Empty;
     private string _autopilotText = string.Empty;
+    private readonly UiElement? _parent;
 
-    /// <summary>An inspector over <paramref name="session"/>'s action log; nothing is made until <see cref="Open"/>.</summary>
-    public AutomationInspector(UiElementManager manager, IGameSessionView session)
+    /// <summary>
+    /// An inspector over <paramref name="session"/>'s action log; nothing is made until <see cref="Open"/>. With a <paramref name="parent"/> (the game screen's root) the window is its child, so a mouse
+    /// click reaches the window before the shell's world viewport; without one it is a manager root, over which the shell's root takes the clicks.
+    /// </summary>
+    /// <param name="manager">The element manager.</param>
+    /// <param name="session">The session whose action log it lists.</param>
+    /// <param name="parent">The element the window hangs from, or null for a root of its own.</param>
+    public AutomationInspector(UiElementManager manager, IGameSessionView session, UiElement? parent = null)
     {
         ArgumentNullException.ThrowIfNull(manager);
         ArgumentNullException.ThrowIfNull(session);
         _manager = manager;
         _session = session;
+        _parent = parent;
         _log = session.ActionLog;
         _log.Changed += OnLogChanged;
     }
@@ -438,7 +446,7 @@ public sealed class AutomationInspector : IUiElementListener, IUiGlobalListener,
             return false;
         }
 
-        _window = _manager.CreateRootElementByDataId(LayoutId, WindowId);
+        _window = _parent is { IsDeleted: false } parent ? _manager.CreateChildElement(parent, LayoutId, WindowId) : _manager.CreateRootElementByDataId(LayoutId, WindowId);
         if (_window is null)
         {
             _manager.LogOnce("inspector:window", LogSeverity.Error, $"TODO(g7-inspector-layout): the inspector's window 0x{WindowId:X8} did not build from layout 0x{LayoutId:X8}; it stays closed");

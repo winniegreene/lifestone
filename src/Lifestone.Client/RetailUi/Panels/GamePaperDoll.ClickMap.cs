@@ -18,7 +18,7 @@ public enum PaperDollDropRule
     FreeSide,
 }
 
-/// <summary>One entry of the paperdoll's click map (M4 2.2 s3, closes <c>TODO(m3-paperdoll-clickmap)</c> for the slots): the slot's element, the locations it holds, its side and the drop it accepts.</summary>
+/// <summary>One entry of the paperdoll's click map (M4 2.2 s3 for the slots): the slot's element, the locations it holds, its side and the drop it accepts.</summary>
 /// <param name="ElementId">The slot's item list (<c>gmPaperDollUI::GetLocationInfoFromElementID</c>, 11.6096 0x004A3B60).</param>
 /// <param name="Name">The slot's name (tests and logs).</param>
 /// <param name="Mask">The equip locations the slot holds.</param>
@@ -156,7 +156,7 @@ public sealed partial class GamePaperDoll
     private bool ExamineFigureAtMouse() => GameExaminePanel.Of(_context) is { } examine && MaskAtMouse() is { } mask && ExamineMask(mask, examine);
 
     /// <summary>
-    /// The left button over the figure (<c>ListenToElementMessage</c> 0x004A5FA0, message 28 with parameter 7; closes <c>TODO(m4-paperdoll-figure-select)</c>, M5 7 D122): the worn item under the mouse
+    /// The left button over the figure (<c>ListenToElementMessage</c> 0x004A5FA0, message 28 with parameter 7, M5 7 D122): the worn item under the mouse
     /// (<c>GetPaperDollItemUnderMouse</c>), or the player where no item covers the part, becomes the selected object (<c>ACCWeenieObject::SetSelectedObject</c>) through <see cref="SelectRequester"/>. With a target mode on,
     /// retail runs the mode on the player instead (<c>ClientUISystem::ExecuteTargetModeForItem(GetPlayerID(), mode)</c>, 11.6096 0x005658D0; closes <c>TODO(m5-paperdoll-target-mode)</c>): the
     /// player, not the item under the mouse, and nothing is selected. False when the click map is not ready, the mouse is over no part or nothing can select.
@@ -315,7 +315,7 @@ public sealed partial class GamePaperDoll
 
 /// <summary>
 /// A paperdoll slot as a drop target: an item whose valid locations include the slot's is wielded (<see cref="IActionApi.Wield"/>, <see cref="ActionSource.Ui"/>) at the mask <see cref="GameDrops.WieldMask"/> gives; a part of a stack is
-/// split to the slot (<see cref="IActionApi.SplitToWield"/>, GameAction 0x019B: <c>ACCWeenieObject::UIAttemptWield</c> 11.6096 0x0058E3C0). Retail-gap S10 (closes <c>TODO(m4-drag-wield-from-container)</c>): an item in the open
+/// split to the slot (<see cref="IActionApi.SplitToWield"/>, GameAction 0x019B: <c>ACCWeenieObject::UIAttemptWield</c> 11.6096 0x0058E3C0). Retail-gap S10: an item in the open
 /// container or on the ground is wielded straight from there, as retail's <c>gmPaperDollUI::AcceptDragObject</c> (0x004A3E80) tests no ownership (ACE walks to it and picks it up first, and refuses in a combat mode with "Cannot pick
 /// that up and wield it while not at peace!"); refused are an item another character wields, one worn at the slot already and, outside peace, one that cannot be held in combat (<see cref="GameInventoryPage.HoldRefused"/>).
 /// </summary>

@@ -43,7 +43,6 @@ public sealed partial class FightScenarioTests
         Assert.Equal(1, scenario.StruckProofs);
         Assert.Equal(1, LinesWith(r, "self-defence: Virindi 0x80002001 struck the mage "));
         Assert.Equal(1, LinesWith(r, $" s ago ({(evaded ? "evasion notice" : "damage notice")}): it stands at her, whatever the line test says of its last known position (0x01050303 [100 25 30], 5 m from her at 0x01050375 [100 20 30]; a monster in melee follows her with no position sent"));
-        Assert.Equal(1, LinesWith(r, "it is cast at (m6-struck-proof, TODO(m6-sticky-position))"));
         Assert.Equal(0, LinesWith(r, "self-defence: no attacker is in range with a clear line"));
         Assert.Equal(1, scenario.Defended);
     }

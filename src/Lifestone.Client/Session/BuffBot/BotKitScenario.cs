@@ -35,6 +35,8 @@ public sealed class BotKitScenario : IScenario
     private readonly Dictionary<uint, int> _spawns = [];
     private BotKitStep? _sent;
     private ActionHandle? _handle;
+    private BotTieRun? _tie;
+    private (uint One, uint Two)? _ties;
 
     /// <summary>A kit scenario.</summary>
     /// <param name="plan">The kit (<see cref="BotKit.Plan"/>).</param>
@@ -84,6 +86,24 @@ public sealed class BotKitScenario : IScenario
             Stage = "kit";
         }
 
+        if (_tie is { } tie)
+        {
+            if (tie.Step(session, now))
+            {
+                Stage = tie.Stage;
+                return ScenarioStatus.Running;
+            }
+
+            _tie = null;
+            if (tie.Failure is { } failure)
+            {
+                return Fail(failure);
+            }
+
+            _ties = tie.Ties;
+            _wait.Reset();
+        }
+
         if (_handle is { } handle)
         {
             if (handle.Outcome is not { } outcome)
@@ -98,6 +118,17 @@ public sealed class BotKitScenario : IScenario
             }
 
             _log.Info(LogCategory, _sent!.Label + ": confirmed" + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")"));
+            if (_sent.Kind == BotKitStepKind.ReadTies)
+            {
+                if (handle is not ToolHandle<PortalResult> { Result: { } ties })
+                {
+                    return Fail(_sent.Label + ": confirmed with no ties");
+                }
+
+                _ties = (ties.TieOne, ties.TieTwo);
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"its portal ties: Primary {ties.TieOne}, Secondary {ties.TieTwo}"));
+            }
+
             _wait.Reset();
         }
 
@@ -122,6 +153,16 @@ public sealed class BotKitScenario : IScenario
         {
             // The read model has not shown the last step's effect yet: wait, then fail by name.
             return Waiting(session, "the read model still asks: " + next.Label);
+        }
+
+        if (next.Kind == BotKitStepKind.Tie)
+        {
+            _tie = new BotTieRun(next.Portal!, _log, LogCategory);
+            _sent = next;
+            _sentLabels.Add(next.Label);
+            _log.Info(LogCategory, next.Label);
+            Stage = _tie.Stage;
+            return ScenarioStatus.Running;
         }
 
         if (next.Kind == BotKitStepKind.Spawn)
@@ -149,6 +190,8 @@ public sealed class BotKitScenario : IScenario
                 BotRaiseKind.Vital => actions.RaiseVital(step.Raise.Id, checked((uint)step.Amount), ActionSource.Host),
                 _ => actions.RaiseSkill(step.Raise.Id, checked((uint)step.Amount), ActionSource.Host),
             },
+            BotKitStepKind.Train => actions.TrainSkill(step.Train!.Skill, step.Train.Cost, ActionSource.Host),
+            BotKitStepKind.ReadTies => tools.ReadPortalTies(ActionSource.Host),
             BotKitStepKind.Learn => tools.LearnSpells(step.Spells!, ActionSource.Host),
             BotKitStepKind.Spawn => tools.SpawnItem(step.Wcid, checked((int)Math.Min(step.Amount, int.MaxValue)), ActionSource.Host),
             BotKitStepKind.Wield => actions.Wield(step.Item, (EquipMask)step.Mask, ActionSource.Host),
@@ -189,7 +232,7 @@ public sealed class BotKitScenario : IScenario
             }
         }
 
-        return new BotKitSnapshot(state.Self.Guid, q.AvailableExperience, stats, state.Self.Spellbook.Spells.Keys.ToHashSet(), Held(state), q.CharacterOptions1, _banked);
+        return new BotKitSnapshot(state.Self.Guid, q.AvailableExperience, stats, state.Self.Spellbook.Spells.Keys.ToHashSet(), Held(state), q.CharacterOptions1, _banked, q.AvailableSkillCredits, _ties);
     }
 
     /// <summary>Everything the bot holds as the read model has it: the main pack (its side packs and foci too), each side pack's items, and what it wears. A side pack's item slots are its ItemsCapacity as the server described it.</summary>
@@ -240,7 +283,7 @@ public sealed class BotKitScenario : IScenario
         var strength = q.TryGetAttribute(MageTemplate.Strength, out var a) ? string.Create(CultureInfo.InvariantCulture, $"Strength ranks {a.Ranks}") : "Strength unread";
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"level {q.Level}; {strength}; {Skill(MageTemplate.CreatureEnchantment)}; {Skill(MageTemplate.LifeMagic)}; {Skill(MageTemplate.ManaConversion)}; spells {state.Self.Spellbook.Count}; unspent experience {q.AvailableExperience:N0}; options1 0x{q.CharacterOptions1:X8}");
+            $"level {q.Level}; {strength}; {Skill(MageTemplate.CreatureEnchantment)}; {Skill(MageTemplate.LifeMagic)}; {Skill(MageTemplate.ManaConversion)}; {Skill(MageTemplate.ItemEnchantment)}; spells {state.Self.Spellbook.Count}; unspent experience {q.AvailableExperience:N0}; options1 0x{q.CharacterOptions1:X8}");
     }
 
     private ScenarioStatus Waiting(IGameSessionView session, string reason) =>

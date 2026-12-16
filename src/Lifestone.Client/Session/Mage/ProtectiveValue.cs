@@ -18,7 +18,7 @@ namespace Lifestone.Client.Session.Mage;
 public static class ProtectiveValue
 {
     /// <summary>ACE's <c>SkillFormula.ArmorMod</c>, 200 / 3.</summary>
-    public const double ArmorScale = 200.0 / 3.0;
+    public const double ArmorScale = ArmorReport.ArmorMod;
 
     /// <summary>ACE's <c>CalcArmorMod</c> for a positive armor level, 1 at none.</summary>
     /// <param name="armorLevel">The armor level.</param>

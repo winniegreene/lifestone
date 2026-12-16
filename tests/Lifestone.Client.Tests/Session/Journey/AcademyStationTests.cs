@@ -147,7 +147,7 @@ public sealed class AcademyStationTests(DatSetFixture fixture, ITestOutputHelper
         var plan = JourneyPlans.Climber;
         Assert.True(plan.CheatFree);
         Assert.Equal(0, plan.TeleportBudget);
-        Assert.Equal([StationKinds.Academy, StationKinds.BuffBot, StationKinds.Pathwarden], plan.Stations.Select(s => s.Kind)); // M6 sprint: the bot stop between them, only while the run's bot is on
+        Assert.Equal([StationKinds.Academy, StationKinds.Pathwarden], plan.Stations.Select(s => s.Kind)); // the bot's stop is the first trip's last step, not a station of the start journey
         Assert.Equal(AcademyStation.SkipKey, plan.Stations[0].Arguments[JourneyPlans.QuestArgument]); // M6 0 F7, D37: the climber takes the tutorial's own skip
         Assert.Equal(JourneyPlans.AcademySkipSeconds, plan.Stations[0].ExpectedSeconds);
         Assert.Contains(StationKinds.Academy, StationKinds.All);
@@ -380,16 +380,13 @@ public sealed class AcademyStationTests(DatSetFixture fixture, ITestOutputHelper
             output.WriteLine($"level {level}: {table.XpForLevel(level)} total experience");
         }
 
-        // The Training Master's AwardXP is 1,000 (cache/m6/0/sel-sentry-master.tsv); the Sentry's level-proportional award has the amount 5,000 (its percent is TODO(m6-academy-sentry-percent)); the kills' experience is not in the SELECT.
-        // ACE's level-proportional award is the span of the character's level times its percent, held between its minimum and maximum: at level 2 a whole span (1,777) lands on level 3's 2,777 exactly, and the 5,000 as the award reaches level 4; level 5 is 10,248.
-        var span = table.XpForLevel(3) - table.XpForLevel(2);
-        output.WriteLine($"1,000 reaches level {LevelOf(table, 1_000)}; 1,000 + one span ({span}) reaches level {LevelOf(table, 1_000 + span)}; 1,000 + 5,000 reaches level {LevelOf(table, 6_000)}; level 5 needs {table.XpForLevel(5)}");
+        // The Training Master's AwardXP is 1,000 and the Sentry's AwardNoShareXP a flat 5,000 (QuestCatalogSqlTests.The_academys_fixed_awards_are_the_masters_1000_and_the_sentrys_flat_5000); the kills' experience is not in the SELECT.
+        output.WriteLine($"1,000 reaches level {LevelOf(table, 1_000)}; 1,000 + 5,000 reaches level {LevelOf(table, 6_000)}; level 5 needs {table.XpForLevel(5)}");
         Assert.Equal(2, LevelOf(table, 1_000));
-        Assert.Equal(3, LevelOf(table, 1_000 + span));
         Assert.Equal(4, LevelOf(table, 6_000));
         Assert.True(table.XpForLevel(5) > 6_000); // the Academy's fixed awards do not reach DoD 2's level 5 on this server
 
-        // M6 0 F7 (D37): the skip's award is 11,000 (the W0 SELECT's amount of Jonathan's level-proportional award); what it reaches is the character's own property after the live run, this is only the table's reading of the amount.
+        // M6 0 F7 (D37): the skip's award is 11,000 (Jonathan's AwardNoShareXP, a flat amount); what it reaches is the character's own property after the live run, this is only the table's reading of the amount.
         output.WriteLine($"11,000 reaches level {LevelOf(table, 11_000)}; level 5 needs {table.XpForLevel(5)}, level 6 needs {table.XpForLevel(6)}");
         Assert.True(LevelOf(table, 11_000) >= 5);
     }

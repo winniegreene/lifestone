@@ -121,7 +121,7 @@ if ($Plan) {
     foreach ($t in $tests) {
         Write-Host "[batch] plan $($t.Id): settings file $(Join-Path $userData "Autopilot-Dora-$($t.Id).ini")"
         $text = New-DoraTrialSettingsText -BaseText $baseText -Ground $t.Ground -Range $t.Range -Minutes $t.Minutes -Overrides $t.Overrides
-        foreach ($l in ($text -split "`n" | Where-Object { $_ -match '^\s*(gates|restock|leave_after_retreats|stop_at_level|stop_after_minutes|loot|buff_bot|pick|graphics|pc_window|mac_window|pc_ui_scale|mac_ui_scale)\s*=' -or $_ -match "^\s*$([regex]::Escape($t.Ground))\s*=" })) { Write-Host "    $l" }
+        foreach ($l in ($text -split "`n" | Where-Object { $_ -match '^\s*(gates|restock|stop_at_level|stop_after_minutes|loot|buff_bot|pick|graphics|pc_window|mac_window|pc_ui_scale|mac_ui_scale)\s*=' -or $_ -match "^\s*$([regex]::Escape($t.Ground))\s*=" })) { Write-Host "    $l" }
         Write-Host "[batch] plan $($t.Id): pwsh $((Get-TestCommand $t @{ tag = '<run>' }) -join ' ')"
     }
     foreach ($n in $synced.Notes) { Write-Host "[batch] plan: at a start, $n" }

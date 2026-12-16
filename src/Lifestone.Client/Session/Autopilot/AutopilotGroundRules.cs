@@ -37,17 +37,20 @@ public sealed class AutopilotGroundRules
     private readonly IReadOnlySet<string>? _holdOverride;
     private readonly IReadOnlyDictionary<string, AutopilotQuestUse> _questDefaults;
 
-    private AutopilotGroundRules(string file, AutopilotSettings settings, Ladder committed, IReadOnlySet<string> catalog, IReadOnlySet<string>? holdOverride, bool cheatFree, string? questOverride)
+    private AutopilotGroundRules(string file, AutopilotSettings settings, Ladder committed, IReadOnlySet<string> catalog, IReadOnlySet<string>? holdOverride, Mage.CharacterPolicy policy, string? questOverride)
     {
         File = file;
         Settings = settings;
+        Policy = policy;
+        var cheatFree = policy.CheatFree;
         Restock = settings.Restock == AutopilotRestock.Grant && cheatFree ? AutopilotRestock.Trip : settings.Restock;
+        SalvageWants = settings.SalvageWants.Where(w => w.Value is not null).ToDictionary(w => w.Key, w => w.Value!);
         _committed = committed;
         _catalog = catalog;
         _holdOverride = holdOverride;
         _questDefaults = AutopilotSettingsFile.QuestDefaults().ToDictionary(q => q.Key, q => q.Value, StringComparer.Ordinal);
         var notes = new List<string>();
-        Ladder = Banded(committed, settings, catalog, notes);
+        Ladder = Banded(committed, settings, catalog, notes).WithPlanCastChance(settings.PlanCastChance); // her plan cast chance, the settings file's
         if (holdOverride is not null)
         {
             notes.Add($"{AutopilotOptions.HoldGroundsOption}={string.Join(",", holdOverride.Order(StringComparer.Ordinal))} overrides the settings file {file} for the ladder this run: the ladder holds the grounds it names, and no others");
@@ -72,11 +75,6 @@ public sealed class AutopilotGroundRules
             notes.Add(settings.Restock == AutopilotRestock.Grant
                 ? $"restock = grant in {file}: a supply line under its trip line is topped up in place by the server mod's item verb (check, ask, check; one recovery; then a stop by name), never by a town trip"
                 : $"restock = stop in {file}: a supply line under its trip line ends the run by name ({AutopilotRestockRule.StopPrefix}<line>) in place of a town trip");
-        }
-
-        if (settings.LeaveAfterRetreats > 0)
-        {
-            notes.Add(string.Create(CultureInfo.InvariantCulture, $"leave_after_retreats = {settings.LeaveAfterRetreats} in {file}: after {settings.LeaveAfterRetreats} retreats from one ground this session she gives it up for the session: an order's hunt there ends by name, and the ladder holds it as a launch hold"));
         }
 
         Notes = notes.AsReadOnly();
@@ -105,13 +103,19 @@ public sealed class AutopilotGroundRules
     /// <summary>The <c>restock</c> word in play: the file's, save <c>grant</c> for a cheat-free character, which is <c>trip</c> (<see cref="AutopilotRestockRule.GrantRefusedLine"/>).</summary>
     public AutopilotRestock Restock { get; }
 
+    /// <summary>The materials of <c>[Salvage]</c> not set to <c>off</c>, by ACE's material id.</summary>
+    public IReadOnlyDictionary<uint, Quartermaster.SalvageWant> SalvageWants { get; }
+
     /// <summary>The settings file's name, for the lines.</summary>
     public string File { get; }
+
+    /// <summary>How the character plays, as the file said when the run started (<see cref="Mage.CharacterPolicy.Of"/>): a line changed in play (the steer desk) does not change it until her next start.</summary>
+    public Mage.CharacterPolicy Policy { get; }
 
     /// <summary>The file's values.</summary>
     public AutopilotSettings Settings { get; }
 
-    /// <summary>The committed ladder with the bands of the file's ground ranges laid over its rungs' grounds (<see cref="Over"/>); the committed ladder itself when no band changes a rung.</summary>
+    /// <summary>The committed ladder with the bands of the file's ground ranges laid over its rungs' grounds (<see cref="Over"/>) and the file's <c>plan_cast_chance</c>; the committed ladder itself when neither changes it.</summary>
     public Ladder Ladder { get; }
 
     /// <summary>What the file asks that is not done, and what overrides it: each logged at WARN once at the start.</summary>
@@ -126,25 +130,25 @@ public sealed class AutopilotGroundRules
     /// <param name="committed">The committed ladder (<see cref="LadderLoader.WarMage"/>).</param>
     /// <param name="catalog">The keys of every ground with a profile (<see cref="GroundCatalog.All"/>).</param>
     /// <param name="holdOverride"><c>--autopilot-hold-grounds</c>'s grounds when it was given, else null.</param>
-    /// <param name="cheatFree">The character's <see cref="Mage.CharacterPolicy.CheatFree"/>: true refuses <c>restock = grant</c>.</param>
+    /// <param name="policy">How the character plays: its <see cref="Mage.CharacterPolicy.CheatFree"/> refuses <c>restock = grant</c>. Null: the file's own (<see cref="Mage.CharacterPolicy.Of"/>).</param>
     /// <param name="questOverride"><c>--autopilot-ladder-quests</c>'s value when it was given, else null: it decides her own quest picks for the run (<see cref="AutopilotOptions.QuestsByFile"/>), and a note says so.</param>
-    public static AutopilotGroundRules Of(string file, AutopilotSettings settings, Ladder committed, IEnumerable<string> catalog, IEnumerable<string>? holdOverride = null, bool cheatFree = true, string? questOverride = null)
+    public static AutopilotGroundRules Of(string file, AutopilotSettings settings, Ladder committed, IEnumerable<string> catalog, IEnumerable<string>? holdOverride = null, Mage.CharacterPolicy? policy = null, string? questOverride = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(file);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(committed);
         ArgumentNullException.ThrowIfNull(catalog);
-        return new AutopilotGroundRules(file, settings, committed, catalog.ToHashSet(StringComparer.Ordinal), holdOverride?.ToHashSet(StringComparer.Ordinal), cheatFree, questOverride);
+        return new AutopilotGroundRules(file, settings, committed, catalog.ToHashSet(StringComparer.Ordinal), holdOverride?.ToHashSet(StringComparer.Ordinal), policy ?? Mage.CharacterPolicy.Of(settings), questOverride);
     }
 
     /// <summary>The rules of the war mage's ladder and the ground catalog.</summary>
     /// <param name="file">The file's name.</param>
     /// <param name="settings">The file's values.</param>
     /// <param name="holdOverride"><c>--autopilot-hold-grounds</c>'s grounds when it was given, else null.</param>
-    /// <param name="cheatFree">The character's <see cref="Mage.CharacterPolicy.CheatFree"/>: true refuses <c>restock = grant</c>.</param>
+    /// <param name="policy">How the character plays: its <see cref="Mage.CharacterPolicy.CheatFree"/> refuses <c>restock = grant</c>. Null: the file's own (<see cref="Mage.CharacterPolicy.Of"/>).</param>
     /// <param name="questOverride"><c>--autopilot-ladder-quests</c>'s value when it was given, else null.</param>
-    public static AutopilotGroundRules Of(string file, AutopilotSettings settings, IEnumerable<string>? holdOverride = null, bool cheatFree = true, string? questOverride = null) =>
-        Of(file, settings, LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), holdOverride, cheatFree, questOverride);
+    public static AutopilotGroundRules Of(string file, AutopilotSettings settings, IEnumerable<string>? holdOverride = null, Mage.CharacterPolicy? policy = null, string? questOverride = null) =>
+        Of(file, settings, LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), holdOverride, policy, questOverride);
 
     /// <summary>
     /// The quest's word in force at <paramref name="level"/>: the file's (levels are <c>auto</c> there, <c>command</c> elsewhere), or today's word for a quest the file does not name (<see cref="AutopilotSettingsFile.QuestDefaults()"/>);

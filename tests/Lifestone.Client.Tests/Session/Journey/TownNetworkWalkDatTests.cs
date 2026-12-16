@@ -61,9 +61,6 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     private static readonly Dictionary<(string Edge, string Start), string> Known = new()
     {
         [("neydisa-castle-to-network", "drop of network-to-neydisa")] = "TODO(m6-neydisa-network-front)",
-
-        // m6-holding-walk (docs/session.md section 192.2): ("facility-hub-to-blackmire", "drop of network-to-facility-hub"), pinned TODO(villa-blackmire-portal-ground), now reaches (109.2 m): the seek inside the
-        // portal's room 0x8A020196 is planned round what its floor test meets instead of straight into it.
     };
 
     private DatSet Dats => fixture.Dats;
@@ -86,7 +83,7 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     [Fact]
     public void Every_edge_of_the_travel_file_has_a_start_in_its_from_place()
     {
-        Assert.Equal(58, Routes.Edges.Count); // M6 villa: the two of the purchase trip to villa 1423 (the Sawato Portal and the Mire Hill Portal); the four of the minor stones' runs (Holtburg Wilderness Settlement, Blackmire Temple, Mayoi and the West Mayoi Mountain Villas); M6 item 14 (m6-goldscarab): Uziz's two (the town stock's stop at Archmage Sammam al-Ashiz); M6 item 14: the den run's three (Danby's Outpost, the Desert March Portal, the Black Hill portal); M6 5 q6b: the 28 and the four Shoushi and Lin edges; M6 8 B1: the seven of the chains to Crater Lake and to Yinar; M6 8 B2a: the Holtburg Redoubt's way in and out; M6 8 B2c: the Stone Cathedral's two, and Yaraq's four
+        Assert.Equal(60, Routes.Edges.Count); // Kryst's two (the daily kill task's giver, Corporal Massein); M6 villa: the two of the purchase trip to villa 1423 (the Sawato Portal and the Mire Hill Portal); the four of the minor stones' runs (Holtburg Wilderness Settlement, Blackmire Temple, Mayoi and the West Mayoi Mountain Villas); M6 item 14 (m6-goldscarab): Uziz's two (the town stock's stop at Archmage Sammam al-Ashiz); M6 item 14: the den run's three (Danby's Outpost, the Desert March Portal, the Black Hill portal); M6 5 q6b: the 28 and the four Shoushi and Lin edges; M6 8 B1: the seven of the chains to Crater Lake and to Yinar; M6 8 B2a: the Holtburg Redoubt's way in and out; M6 8 B2c: the Stone Cathedral's two, and Yaraq's four
         Assert.All(Routes.Edges, e => Assert.NotEmpty(StartsIn(e.From)));
         Assert.Contains(StartsIn("holtburg"), s => s.Cell == 0xA9B40019u);
         Assert.Contains(StartsIn("holtburg"), s => s.Name == "lifestone");
@@ -220,11 +217,24 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     [RequiresDatsTheory]
     [InlineData("san-ming")]
     [InlineData("shoichi")]
+    [InlineData("zahir")]
+    [InlineData("rothe")]
+    [InlineData("massein")]
+    [InlineData("trophy-smith")]
     public void A_quest_giver_is_reached_from_his_towns_arrival(string name)
     {
-        var (arrival, giver) = name == "san-ming"
-            ? (new CellFrame(0xDA55001D, new AcFrame(new Vector3(84.8f, 99f, 20f), Quaternion.Identity)), (Guid: 0x7DA5504Bu, Cell: 0xDA55001Du, At: new Vector3(73.5787f, 98.2255f, 20.005f)))
-            : (new CellFrame(0xDC3C0011, new AcFrame(new Vector3(59.72f, 10.774f, 18.958f), Quaternion.Identity)), (Guid: 0x7DA3B03Au, Cell: 0xDA3B0116u, At: new Vector3(110.636f, 77.923f, 6.805f)));
+        // the daily givers (DailyQuests): the arrival is the Town Network portal's destination (travel-routes.json network-to-stonehold, network-to-dryreach, network-to-kryst); the giver is his landblock_instance row
+        // (Zahir guid 0x764D504B, Lieutenant Rothe 0x7DA75041, Corporal Massein 0x7E922029: the live world database, read-only SELECT). The Diamond Heart trade's Black Hill Trophy Smith (guid 0x74031005, weenie 24216,
+        // its row's cell 0x40310000) from the Black Hill drop (travel-routes.json desert-march-to-black-hill's dest_cell and dest_origin)
+        var (arrival, giver) = name switch
+        {
+            "trophy-smith" => (new CellFrame(0x3E310004, new AcFrame(new Vector3(11.8f, 93.1f, 238.6f), Quaternion.Identity)), (Guid: 0x74031005u, Cell: 0x40310000u, At: new Vector3(80.8736f, 135.185f, 163.205f))),
+            "san-ming" => (new CellFrame(0xDA55001D, new AcFrame(new Vector3(84.8f, 99f, 20f), Quaternion.Identity)), (Guid: 0x7DA5504Bu, Cell: 0xDA55001Du, At: new Vector3(73.5787f, 98.2255f, 20.005f))),
+            "shoichi" => (new CellFrame(0xDC3C0011, new AcFrame(new Vector3(59.72f, 10.774f, 18.958f), Quaternion.Identity)), (Guid: 0x7DA3B03Au, Cell: 0xDA3B0116u, At: new Vector3(110.636f, 77.923f, 6.805f))),
+            "zahir" => (new CellFrame(0x64D5000B, new AcFrame(new Vector3(30f, 50f, 78f), Quaternion.Identity)), (Guid: 0x764D504Bu, Cell: 0x64D50023u, At: new Vector3(106.703f, 65.3177f, 81.005f))),
+            "rothe" => (new CellFrame(0xDA75002B, new AcFrame(new Vector3(132f, 60f, 18.005f), Quaternion.Identity)), (Guid: 0x7DA75041u, Cell: 0xDA750032u, At: new Vector3(157.207f, 32.6797f, 18.005f))),
+            _ => (new CellFrame(0xE822002A, new AcFrame(new Vector3(132.7f, 37.9f, 20.1f), Quaternion.Identity)), (Guid: 0x7E922029u, Cell: 0xE922000Du, At: new Vector3(31.827f, 96.5109f, 0.005f))),
+        };
         using var rig = Rig(arrival);
         var clock = Stopwatch.StartNew();
         var cell = PortalCell(giver.Cell, giver.At);
@@ -244,18 +254,76 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     }
 
     /// <summary>
-    /// The quest walks no plan reaches on this base, each with its TODO and the cause named in the test's output (M6 5 q6b); the pin fails when the walk reaches, so a fix removes its row.
-    /// M6 5 w: <c>alabree</c> now plans whole (the cave's leaning mouth is a doorway at the buildings' lean, the holes over its ramp are a stair: <c>AlabreeEntryCaveDatTests</c>), 277 m of
-    /// horizons to the mouth, and a body walks down the ramp into the portal room, but the confirmer refuses the ramp: the physics' ground probe (<c>PhysicsWorld.TryFixedGroundZ</c>, retail's
-    /// step down) misses the ramp from most start heights where the foot sphere starts over the two stacked holes (x 101.5 to 102.3 at y 135.3), and the placement at (101.5, 135.3, 29.6)
-    /// is NoValidPosition (the physics port, not the planner: <c>TODO(m6-ramp-step-down)</c>, for the lead). The world walk's W8 closed it: where the foot meets a wall at every height, the confirmer
-    /// steps the body there from where it last stood and takes the ground it lands on (<c>RouteConfirmer.TryBodyStep</c>), so the run reaches the front point and its pin is gone. M6 14 guard task: <c>shoichi</c>
-    /// is reached (its pin is gone): his building's street door 0xDA3B0109 (sill z 8.00 at x 117.5) opens over the entry 0xDA3B0118 (floor z 6.80), and the room graph refused it as a pit edge; the three steps down
+    /// The way to the Mosswart holding (the daily <c>kryst-mosswart-holding</c>, travel-routes.json route <c>by-kryst</c>). The live walk of 2026-12-10 (01:46 to 01:50 UTC) stopped on Kryst's shore at 0xEA20 with no path. The
+    /// window it plans in follows the straight line from the drop, which crosses 0xEA1F, a landblock entirely under water: a wall to ACE (<c>LandCell.find_collisions</c>) and to the lattice. The only way goes back west round
+    /// that sea. The route's via points keep each leg's straight line off any such landblock, and each leg is walked here on its own, from a fresh map, as a live leg plans. The last leg ends on the island's dry ground.
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_walk_to_the_Mosswart_holding_goes_round_the_sea_by_its_via_points()
+    {
+        var routes = TravelRoutes.Default;
+        var route = routes.RoutesFor("kryst-mosswart-holding").Single();
+        var drop = routes.Edge("network-to-kryst");
+        var ground = Lifestone.Client.Session.Grounds.GroundCatalog.Get("kryst-mosswart-holding");
+        var goals = route.Via!.Points.Select(p => (p.Cell, p.Origin)).Append((ground.Arrival.Cell, ground.Arrival.Origin)).ToList();
+        var from = new CellFrame(drop.DestCell, new AcFrame(drop.DestOrigin, Quaternion.Identity));
+
+        Assert.NotEmpty(Sea(from.CellId, from.Origin, ground.Arrival.Cell, ground.Arrival.Origin)); // the straight walk's line meets the sea: the cause
+        var at = (Cell: from.CellId, Origin: from.Origin);
+        foreach (var goal in goals)
+        {
+            Assert.Empty(Sea(at.Cell, at.Origin, goal.Cell, goal.Origin));
+            at = goal;
+        }
+
+        foreach (var (cell, point) in goals)
+        {
+            using var rig = Rig(from);
+            var walk = Walk(rig, from, rig.PointGoal(cell, point));
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"leg to 0x{cell:X8}: ok={walk.Ok} metres={walk.Metres:0.0} end={walk.End} {walk.Why}"));
+            Assert.True(walk.Ok, walk.Why);
+            from = walk.End;
+        }
+
+        Assert.Equal(ground.Arrival.Cell, from.CellId);
+        Assert.True(from.Origin.Z > 10f, $"the arrival {from} stands on the island's dry ground, not in the shallows"); // the profile's spot is z 0: the height is read from the dats
+    }
+
+    /// <summary>The landblocks entirely under water (ACE's <c>LandblockStruct.CalcWater</c>, our <see cref="LandblockCollision.CalcWater"/>) on the straight line between two points, walked in 12 m steps.</summary>
+    private List<ushort> Sea(uint fromCell, Vector3 from, uint toCell, Vector3 to)
+    {
+        static Vector2 Global(uint cell, Vector3 p) => new(((cell >> 24) * 192f) + p.X, (((cell >> 16) & 0xFF) * 192f) + p.Y);
+        var a = Global(fromCell, from);
+        var b = Global(toCell, to);
+        var sea = new List<ushort>();
+        var steps = (int)Math.Ceiling(Vector2.Distance(a, b) / 12f);
+        for (var i = 0; i <= steps; i++)
+        {
+            var g = Vector2.Lerp(a, b, i / (float)steps);
+            var block = (ushort)(((int)(g.X / 192f) << 8) | (int)(g.Y / 192f));
+            var terrain = Dats.GetLandblockTerrain(LandblockCoord.FromId((uint)block << 16));
+            if (terrain is not null && LandblockCollision.CalcWater(terrain.TerrainWords).Block == WaterType.EntirelyWater && !sea.Contains(block))
+            {
+                sea.Add(block);
+            }
+        }
+
+        output.WriteLine($"line 0x{fromCell:X8} to 0x{toCell:X8}: sea {string.Join(' ', sea.Select(l => l.ToString("X4", CultureInfo.InvariantCulture)))}");
+        return sea;
+    }
+
+    /// <summary>
+    /// The quest walks no plan reaches on this base, each with its TODO and the cause named in the test's output; the pin fails when the walk reaches, so a fix removes its row.
+    /// <c>alabree</c> plans whole (the cave's leaning mouth is a doorway at the buildings' lean, the holes over its ramp are a stair: <c>AlabreeEntryCaveDatTests</c>); where the physics' ground probe
+    /// (<c>PhysicsWorld.TryFixedGroundZ</c>, retail's step down) misses the ramp, the confirmer steps the body there from where it last stood and takes the ground it lands on (<c>RouteConfirmer.TryBodyStep</c>).
+    /// <c>shoichi</c> is reached: his building's street door 0xDA3B0109 (sill z 8.00 at x 117.5) opens over the entry 0xDA3B0118 (floor z 6.80), and the room graph refused it as a pit edge; the three steps down
     /// are the room's statics, which the doorway rule now reads (<c>CellRoutePlanner</c>'s steps down past a doorway, <see cref="Shoichis_door_opens_over_three_static_steps_the_doorway_rule_walks"/>).
-    /// Both pins are gone, so the table is empty; a quest walk that stops reaching adds its row back with its TODO.
+    /// A quest walk that stops reaching adds its row back with its TODO. <c>trophy-smith</c>: the walk from the Black Hill drop (0x3E310004, z 238.6) down to the Black Hill Trophy Smith (z 163.2) is planned at 1,050.2 m and the
+    /// physics' ground probe refuses it at 267.4 m in 0x3C33003D (no walkable ground within 0.6 m up or 1.8 m down).
     /// </summary>
     private static readonly Dictionary<string, string> QuestKnown = new()
     {
+        ["trophy-smith"] = "TODO(m6-black-hill-smith-walk): the Black Hill drop's walk to the Trophy Smith stops at the ground probe 267.4 m along, in 0x3C33003D",
     };
 
     /// <summary>Shoichi's house in Lin (landblock 0xDA3B): the street door's cell, the entry past it and the room he stands in (the pinned world SQL v0.9.296: guid 0x7DA3B03A in 0xDA3B0116 at (110.636, 77.923, 6.805)).</summary>
@@ -352,9 +420,9 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     }
 
     /// <summary>
-    /// M6 5 w (<c>m6-alabree-way-home</c>): the cave's exit 4938 "Surface" drops at 0xA7B3001E (92.3, 136.1, 30.0) (the pinned world SQL v0.9.296, weenie_properties_position id 390,
+    /// M6 5 w: the cave's exit 4938 "Surface" drops at 0xA7B3001E (92.3, 136.1, 30.0) (the pinned world SQL v0.9.296, weenie_properties_position id 390,
     /// object 4938, PositionType 2), outside the cave's mouth; the way home is the run from there to Holtburg's lifestone point (the profile's <c>home.lifestone_point</c>, 0xA9B40019
-    /// (84, 7.7, 94)), planned whole over the streamer's tiles and confirmed. The travel file's ways home are portal hops only, so this run is not yet data (the lead's).
+    /// (84, 7.7, 94)), planned whole over the streamer's tiles and confirmed. The route plan takes it as exit-walk-home (RedoubtRungTests.The_cave_of_alabree_without_recall_leaves_by_its_surface_portal_and_walks_to_the_lifestone).
     /// </summary>
     [RequiresDatsFact]
     public void The_cave_of_alabrees_surface_exit_runs_home_to_holtburgs_lifestone()

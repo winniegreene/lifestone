@@ -49,7 +49,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// <summary>M6 14: how many times <see cref="Mode"/> asks for a mode another action undid after the server's answer (the first ask and two more).</summary>
     protected const int ModeAsks = 3;
 
-    /// <summary>The fizzles one cast retries, logged and counted (a named cap, Lifestone's own, as <see cref="RecallHome.MaxFizzles"/>); the next fizzle fails the cast.</summary>
+    /// <summary>The fizzles one script cast retries, logged and counted (a named cap, Lifestone's own); the next fizzle fails the cast. Lifestone Recall's is the way out's (<see cref="Vitals.ManaWayOut.RecallCastRules"/>).</summary>
     protected const int MaxFizzles = 3;
 
     /// <summary>
@@ -59,7 +59,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// </summary>
     protected (uint Cell, Vector3 At) HomeLifestone => (context.Dungeon.Home.LifestoneCell, context.Dungeon.Home.LifestonePoint);
 
-    /// <summary>The script legs' cast rules (M5 item 1 lane K4, D13): <see cref="CastRules.Travel(int)"/> of <see cref="MaxFizzles"/> same-level retries, sent at once, as the helper always did.</summary>
+    /// <summary>The script legs' cast rules for every spell but Lifestone Recall: <see cref="CastRules.Travel(int)"/> of <see cref="MaxFizzles"/> same-level retries, sent at once, as the helper always did.</summary>
     private static readonly CastRules FizzleRules = CastRules.Travel(MaxFizzles);
 
     private readonly uint[] _castIds = new uint[1];
@@ -161,16 +161,25 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// <summary>True when the player's travel changed since <paramref name="mark"/> (a teleport began).</summary>
     protected bool TeleportSince(int mark) => _travel.Count > mark;
 
-    /// <summary>A refusal in one phrase (ACE's name for it when <see cref="RecallHome.NameOfRefusal"/> knows it).</summary>
-    protected static string Named(uint code) => RecallHome.NameOfRefusal(code) ?? $"WeenieError 0x{code:X4}";
+    /// <summary>A refusal in one phrase (ACE's name for it when <see cref="RecallRefusal.Name"/> knows it).</summary>
+    protected static string Named(uint code) => RecallRefusal.Named(code);
 
     // ------------------------------------------------------------------------------------------------ steps
 
     /// <summary>
-    /// Casts <paramref name="spell"/> (untargeted when <paramref name="target"/> is 0) as automation through the cast policy (M5 D13, <see cref="CastRules.Travel(int)"/>): a fizzle is retried at once up to <see cref="MaxFizzles"/> times, logged and
-    /// counted; <paramref name="result"/> holds the last handle and the chat and travel marks before the last try. A cast the kill switch (or an end before any send) kept from being sent fails the leg, named.
+    /// Casts <paramref name="spell"/> (untargeted when <paramref name="target"/> is 0) as automation through the cast policy (<see cref="CastRules.Travel(int)"/>): a fizzle is retried at once up to <see cref="MaxFizzles"/> times, logged and
+    /// counted; <paramref name="result"/> holds the last handle and the chat and travel marks before the last try. Lifestone Recall is cast under the way out's rules whoever asks (<see cref="LifestoneRecallRules"/>). A cast the kill switch (or an end before any send) kept
+    /// from being sent fails the leg, named.
     /// </summary>
-    protected IEnumerable<ActionHandle?> Cast(uint spell, uint target, CastResult result) => CastWith(spell, target, result, FizzleRules);
+    protected IEnumerable<ActionHandle?> Cast(uint spell, uint target, CastResult result) =>
+        CastWith(spell, target, result, spell == RecallHome.LifestoneRecallSpell ? LifestoneRecallRules(Vitals.ManaWayOut.RuleOf(S.State), CastRules.DefaultBusyRetries) : FizzleRules);
+
+    /// <summary>
+    /// The rules of a Lifestone Recall cast from a script leg: <see cref="Vitals.ManaWayOut.RecallCastRules"/> under <paramref name="rule"/>, at the mana she holds.
+    /// </summary>
+    /// <param name="rule">The rule that applies now.</param>
+    /// <param name="maxBusy">The busy refusals the cast absorbs: a script cast has no retry of its own (<see cref="CastRules.DefaultBusyRetries"/>); the retreat's is the recall's own (0).</param>
+    private CastRules LifestoneRecallRules(Vitals.RecallRule rule, int maxBusy) => Vitals.ManaWayOut.RecallCastRules(rule, ManaNow() ?? 0, maxBusy);
 
     /// <summary>As <see cref="Cast(uint, uint, CastResult)"/> under <paramref name="rules"/> (the way out's recall: <see cref="Vitals.ManaWayOut.RecallCastRules"/>).</summary>
     /// <param name="spell">The spell's id.</param>
@@ -222,9 +231,6 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
         }
     }
 
-    /// <summary>The seconds a travel cast waits for the mana its spell costs (M6 7 BC: the station's 20% need is under the cost of a 185-mana climber's 50-mana recall or tie).</summary>
-    public const double SpellManaSeconds = 120;
-
     /// <summary>M6 7 BC: false when <see cref="RestForSpell"/> ended with the mana still under the spell's cost.</summary>
     protected bool SpellManaMet { get; private set; } = true;
 
@@ -234,11 +240,11 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
 
     /// <summary>
     /// M6 7 BC (live, gate A climb 19: Lifestone Tie refused at 45 mana for a 50 cost, then the recall at 47): check before a travel cast, the mana held against the spell's cost (<see cref="GearCasts.ManaCeiling"/>, what ACE's
-    /// 0x0401 reads); short, the leg rests in place up to <see cref="SpellManaSeconds"/> (the mana comes back by itself), then checks again. <see cref="SpellManaMet"/> says which. A spell the table does not hold, or a mana the state does not know, is no wait.
+    /// 0x0401 reads); short, the leg rests in place up to <see cref="Vitals.ManaWayOut.SpellManaSeconds"/> (the mana comes back by itself), then checks again. <see cref="SpellManaMet"/> says which. A spell the table does not hold, or a mana the state does not know, is no wait.
     /// </summary>
     /// <param name="spell">The spell's id.</param>
     /// <param name="seconds">The most seconds to wait.</param>
-    protected IEnumerable<ActionHandle?> RestForSpell(uint spell, double seconds = SpellManaSeconds)
+    protected IEnumerable<ActionHandle?> RestForSpell(uint spell, double seconds = Vitals.ManaWayOut.SpellManaSeconds)
     {
         SpellManaMet = true;
         if (!Context.Spells.TryGetValue(spell, out var info))
@@ -757,7 +763,7 @@ public sealed class BindStation : IStation
 
             if (!SpellManaMet)
             {
-                Context.Log.Warn("journey", $"[live {StationName}] tie: the mana did not come back for Lifestone Tie {LifestoneTieSpell} within {SpellManaSeconds:0} s: the bind stands, tied=no (TODO(m6-bind-tie-mana): the next trip's learn step or the recall's 0x049E ties again)");
+                Context.Log.Warn("journey", $"[live {StationName}] tie: the mana did not come back for Lifestone Tie {LifestoneTieSpell} within {Vitals.ManaWayOut.SpellManaSeconds:0} s: the bind stands, tied=no (the recall home's 0x049E refusal binds and ties again, JourneyTravel; the tie is not owed here)");
                 yield break;
             }
 
@@ -799,7 +805,7 @@ public sealed class BindStation : IStation
             else
             {
                 var refusal = Refusal(this, cast);
-                Context.Log.Warn("journey", $"[live {StationName}] tie: Lifestone Tie did not link ({(refusal != 0 ? Named(refusal) : Describe(cast.Handle!))}): the bind stands, tied=no (TODO(m6-bind-tie-mana))");
+                Context.Log.Warn("journey", $"[live {StationName}] tie: Lifestone Tie did not link ({(refusal != 0 ? Named(refusal) : Describe(cast.Handle!))}): the bind stands, tied=no (the recall home's 0x049E refusal binds and ties again)");
             }
 
             if (swap is not null)
@@ -953,7 +959,7 @@ public sealed class DenTravelStation : IStation
                 }
 
                 var refusal = Refusal(this, cast);
-                if (refusal == 0x04A3)
+                if (RecallRefusal.Of(refusal) == RecallRefusalKind.NoPortalTie)
                 {
                     Context.Facts.SetPortalTie(groundKey, PortalTie.Untied);
                     viaPortal = true;
@@ -1108,11 +1114,8 @@ public sealed class RecallHomeStation : IStation
     /// <inheritdoc />
     public string Name => StationName;
 
-    /// <summary>The least mana share the station starts at.</summary>
-    public const double MinManaPercent = 20;
-
     /// <inheritdoc />
-    public StationNeeds Needs { get; } = new(MinManaPercent: MinManaPercent);
+    public StationNeeds Needs { get; } = new(MinManaPercent: Vitals.ManaWayOut.MinManaPercent);
 
     /// <inheritdoc />
     public IStationRun Start(JourneyContext context)
@@ -1132,7 +1135,7 @@ public sealed class RecallHomeStation : IStation
         protected override IEnumerable<ActionHandle?> Body()
         {
             // M6 item 0 a6: a character whose spellbook is read and lacks Lifestone Recall (Winnie early in the climb) walks home from an outdoor ground the profile says is reachable on foot; any other case without the recall is a loud stop by name.
-            var way = WayHomeRule.Choose(Context.Dungeon, S.State.Self.Spellbook);
+            var way = WayHomeRule.Choose(Context.Dungeon, S.State.Self.Spellbook, Context.Routes);
             if (way.Kind != WayHomeKind.Recall)
             {
                 Log($"way home: {way.Kind.ToString().ToLowerInvariant()}: {way.Why}");
@@ -1199,16 +1202,13 @@ public sealed class RecallHomeStation : IStation
                 }
                 else
                 {
-                    if (_recall.Detail?.Contains("0x049E", StringComparison.Ordinal) == true)
-                    {
-                        Context.Facts.LifestoneTied = false;
-                    }
-
-                    if (_recall.RefusedForComponents)
+                    Context.Facts.NoteRecallRefused(_recall.Refusal, _recall.TeleportSeen);
+                    if (RecallRefusal.InText(_recall.Detail, RecallRefusalKind.Components))
                     {
                         // M6 7 AV: named, so the autopilot takes the way home without the recall for the rest of the run (the trip that follows buys the components).
-                        Context.Facts.LifestoneRecallUnavailable = true;
-                        Log("recall-unavailable:components: ACE refused Lifestone Recall for a missing component (0x0400): the recall counts as not available for the rest of this run");
+                        Log(Context.Facts.NoteRecallComponentsRefused(S.State, Context.Spells, RecallHome.LifestoneRecallSpell)
+                            ? "recall-unavailable:stock: ACE refused Lifestone Recall (0x0400) while the pack is short of a stock line she keeps: a supply shortage, the recall is the way home again once the buy has restocked it"
+                            : "recall-unavailable:components: ACE refused Lifestone Recall for a missing component (0x0400): the recall counts as not available for the rest of this run");
                     }
 
                     Require(false, $"recall-home: {_recall.Failure}: {_recall.Detail}");

@@ -536,7 +536,7 @@ public sealed class GameInventoryPageTests(DatSetFixture fixture, ITestOutputHel
     [RequiresLocalDatsFact]
     public void A_right_click_selects_the_item_and_examines_it_sending_the_Identify_and_no_use()
     {
-        // M4 3.2 s4c (closes TODO(m4-itemlist-examine); the old row answered the not-built dialog): the examine panel opens and asks the server, with the Ui source; nothing is used and no dialog opens.
+        // M4 3.2 s4c (the old row answered the not-built dialog): the examine panel opens and asks the server, with the Ui source; nothing is used and no dialog opens.
         using var g = Enter(populate: true);
         g.Open();
         var page = g.Page;

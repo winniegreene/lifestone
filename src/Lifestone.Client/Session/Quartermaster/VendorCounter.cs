@@ -160,7 +160,7 @@ public class VendorCounterHost
     /// <summary>The caller's line for a wire price (first) that differs from the catalogue's (second), or null for the default line.</summary>
     public Func<uint, int, string>? PriceLine { get; init; }
 
-    /// <summary>The main pack's free slots now.</summary>
+    /// <summary>The main pack's free slots now: the room a split-off note needs (ACE's main-pack-only <c>TryAddToInventory</c>), not a buy's.</summary>
     internal int MainRoom => _mainRoom();
 
     /// <summary>A wait on the session clock alone, for a caller that is no leg.</summary>
@@ -308,10 +308,24 @@ public sealed class VendorSaleResult
     public string Detail { get; set; } = "not sent";
 }
 
+/// <summary>What <see cref="VendorCounter.Open"/> found.</summary>
+public sealed class VendorOpenResult
+{
+    /// <summary>The open's handle, or null before the send.</summary>
+    public ActionHandle? Handle { get; internal set; }
+
+    /// <summary>True when the server confirmed the open and the read model holds this vendor's shop open.</summary>
+    public bool Opened { get; internal set; }
+
+    /// <summary>The server's answer in one phrase, for the caller's line.</summary>
+    public string Answer => Handle is { } handle ? ScriptLeg.Describe(handle) : "nothing sent";
+}
+
 /// <summary>
 /// M6 item 16, slice E5b (docs/automation-engine.md section 2.5; m6-plan.md D139): the vendor counter, the one buy for every caller. A buy from a vendor was written once a caller (the town trip, the quest step, the buy-trip, the
-/// lockpick buy), and only the town trip's changed a trade note when the coin was short. This is the town trip's buy, as one coroutine a caller yields from; the caller keeps what is its own: meeting the vendor, opening the
-/// shop, its plan, its counters, its refusal names and its lines.
+/// lockpick buy), and only the town trip's changed a trade note when the coin was short. This is the town trip's buy, as one coroutine a caller yields from; the caller keeps what is its own: meeting the vendor, its plan,
+/// its counters, its refusal names and its lines. Every vendor send of the session goes out here: the open (<see cref="Open"/>, its check after), the buy and the sale, and one send of each for a caller with its own checks
+/// (<see cref="SendOpen"/>, <see cref="SendBuy"/>, <see cref="SendSell"/>).
 /// <para><b>Check, act, check (M5 D141).</b></para>
 /// <list type="number">
 /// <item>Before (<see cref="CheckedBuy.Judge"/>, pure): the shop open and the vendor's, the row by weenie class, the stock, the purse (the coin and, when notes may be changed, the faces of every trade note she holds at a shop
@@ -341,6 +355,71 @@ public static class VendorCounter
 
     /// <summary>The most merges after one buy.</summary>
     public const int MergeRounds = 12;
+
+    /// <summary>
+    /// Opens <paramref name="vendor"/>'s shop: the one open send, its answer, then the check that the read model holds this vendor's shop open, waited for up to <paramref name="seconds"/> through
+    /// <paramref name="until"/> (none when 0). <paramref name="result"/> holds the handle and the check after.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="vendor">The vendor's id.</param>
+    /// <param name="result">Filled with the handle and whether the shop is open.</param>
+    /// <param name="until">The caller's wait, or null.</param>
+    /// <param name="seconds">How long the open shop may take to show after the server's answer.</param>
+    public static IEnumerable<ActionHandle?> Open(IGameSessionView session, uint vendor, VendorOpenResult result, Func<Func<bool>, double, IEnumerable<ActionHandle?>>? until = null, double seconds = 0)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(result);
+        var handle = SendOpen(session, vendor);
+        result.Handle = handle;
+        yield return handle;
+        if (until is not null && seconds > 0)
+        {
+            foreach (var h in until(() => IsOpen(session, vendor), seconds)) { yield return h; }
+        }
+
+        result.Opened = handle.Outcome is { Kind: ActionOutcomeKind.Confirmed } && IsOpen(session, vendor);
+    }
+
+    /// <summary>True when the read model holds <paramref name="vendor"/>'s shop open.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="vendor">The vendor's id.</param>
+    public static bool IsOpen(IGameSessionView session, uint vendor)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.State.Vendor is { } open && open.Vendor == vendor;
+    }
+
+    /// <summary>The one open send. A tick-driven caller that cannot yield sends it here, waits for the handle and reads the open shop itself; a coroutine takes <see cref="Open"/>.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="vendor">The vendor's id.</param>
+    /// <param name="source">Who asks.</param>
+    public static ActionHandle SendOpen(IGameSessionView session, uint vendor, ActionSource source = ActionSource.Automation)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Actions.OpenVendor(vendor, source);
+    }
+
+    /// <summary>The one buy send. <see cref="Buy"/> sends through it; a caller with its own checks before and after (the purse's note buy, the tick-driven shop stations) sends here.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="vendor">The open vendor's id.</param>
+    /// <param name="items">The shop rows and counts.</param>
+    /// <param name="source">Who asks.</param>
+    public static VendorTradeHandle SendBuy(IGameSessionView session, uint vendor, IReadOnlyList<(uint item, uint amount)> items, ActionSource source = ActionSource.Automation)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Actions.Buy(vendor, items, source);
+    }
+
+    /// <summary>The one sale send. <see cref="Sell"/> sends through it; a caller with its own checks before and after (the town trip's batches, the tick-driven shop stations) sends here.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="vendor">The open vendor's id.</param>
+    /// <param name="items">The pieces sold.</param>
+    /// <param name="source">Who asks.</param>
+    public static VendorTradeHandle SendSell(IGameSessionView session, uint vendor, IReadOnlyList<uint> items, ActionSource source = ActionSource.Automation)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Actions.Sell(vendor, items, source);
+    }
 
     /// <summary>Buys <paramref name="request"/> at the open shop (see the class): yields the handle to wait for, or null to wait a frame; <paramref name="result"/> holds the answer when it ends.</summary>
     /// <param name="session">The session.</param>
@@ -458,7 +537,7 @@ public static class VendorCounter
             request.Wcid,
             request.Count,
             purse.Coin,
-            host.MainRoom,
+            PackView.AllPacksLessFociFree(session.State) ?? host.MainRoom, // a buy's room is every pack's (PackView.ReceiveRoom), the host's main-pack read when a side pack's size is unknown
             request.ChangeNotes ? purse.NotesWorth : 0,
             request.PartialAllowed,
             request.ContainerSlot ? PackLayout.ContainerRoom(session.State) : null,
@@ -546,7 +625,7 @@ public static class VendorCounter
         result.CoinAfter = before;
         result.HeldBefore = heldBefore;
         result.HeldAfter = heldBefore;
-        var handle = session.Actions.Buy(request.Vendor, [(entry.Guid, (uint)count)], ActionSource.Automation);
+        var handle = SendBuy(session, request.Vendor, [(entry.Guid, (uint)count)]);
         yield return handle;
         result.Outcome = ScriptLeg.Describe(handle);
         result.Detail = handle.Outcome?.Detail;
@@ -724,7 +803,7 @@ public static class VendorCounter
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(result);
         result.CoinBefore = Coins(session);
-        var sell = session.Actions.Sell(vendor, [item], ActionSource.Automation);
+        var sell = SendSell(session, vendor, [item]);
         yield return sell;
         foreach (var h in host.Until(() => Coins(session) > result.CoinBefore, NoteSeconds)) { yield return h; }
 
@@ -805,7 +884,7 @@ public static class VendorCounter
     }
 
     /// <summary>The coin held, or -1 unread: the stations' one coin read.</summary>
-    private static long Coins(IGameSessionView session) => StationItems.CoinsOf(session.State);
+    private static long Coins(IGameSessionView session) => PurseView.Coin(session.State);
 
     private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 }

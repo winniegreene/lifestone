@@ -937,20 +937,6 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot stop=", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void M6_7_U_the_third_death_in_one_handling_stays_the_owners_named_stop()
-    {
-        // M5 D92: the rule (e) moves a corpse trip's failures, not this stop
-        var w = new ApWorld(Den, output, atHome: false);
-        w.Factory.FailWith = spec => spec.Kind == StationKinds.Death ? DeathHandler.ThirdDeathStop + ": a third death in one handling, during the respawn" : null;
-        var autopilot = w.Autopilot(new AutopilotOptions { TestDeath = true });
-
-        Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot, a => a.State == AutopilotState.Stopped));
-
-        Assert.StartsWith("failed:death:" + DeathHandler.ThirdDeathStop, autopilot.StopName, StringComparison.Ordinal);
-        Assert.Equal(0, autopilot.Totals.CorpsesLost);
-    }
-
     [Theory]
     [InlineData(null, DeathCorpse.NoneNeeded, "none-needed", true)] // a cut after the answer
     [InlineData(DeathAnswer.VerdictOnly, DeathCorpse.NoneNeeded, "none-needed", true)]
@@ -1106,7 +1092,7 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
     [Theory]
     [InlineData(Den)]
     [InlineData(Temple)]
-    public void A_failure_past_the_cycles_recoveries_stops_by_name_and_the_facts_a_recall_cannot_change_stop_at_once(string key)
+    public void A_failure_past_the_cycles_recoveries_stops_by_name(string key)
     {
         var w = new ApWorld(key, output);
         w.Factory.FailWith = spec => spec.Kind == StationKinds.Buff ? "scripted: no" : null;
@@ -1125,16 +1111,6 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
         Assert.StartsWith("failed:buff:kit:", kit.StopName, StringComparison.Ordinal);
         Assert.Equal(["bind", "buff", "buff", "buff"], Kinds(k)); // M5 7: the start-up audit binds at home first; M6 7 BC: no recall home from home
         Assert.Equal(1, k.Lines.Count(l => l.StartsWith("autopilot recovery after buff:", StringComparison.Ordinal)));
-
-        // the third death in a trip, the owner's stop: no recovery either
-        var c = new ApWorld(key, output, atHome: false);
-        c.Factory.FailWith = spec => spec.Kind == StationKinds.Logistics ? DeathHandler.ThirdDeathStop + ": scripted" : null;
-        var counters = c.Autopilot(new AutopilotOptions { TripAfterKills = 1 });
-        Assert.Equal(ScenarioStatus.Failed, c.Run(counters));
-        Assert.StartsWith("failed:trip:" + DeathHandler.ThirdDeathStop, counters.StopName, StringComparison.Ordinal);
-        Assert.Equal("recall-home", Kinds(c)[^1]); // no recovery recall; the one recall is the recall home before the stop (M5 7 F18)
-        Assert.Equal(1, Kinds(c).Count(k => k == "recall-home"));
-        Assert.DoesNotContain(c.Lines, l => l.StartsWith("autopilot recovery after", StringComparison.Ordinal));
     }
 
     [Theory]

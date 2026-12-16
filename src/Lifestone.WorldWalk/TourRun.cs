@@ -182,7 +182,7 @@ internal static class TourRun
                 }
             }
 
-            var refused = GeneratedGrounds.Check(key, profile, Beside(".proof.json"), out _);
+            var refused = GeneratedGrounds.Check(key, profile, Beside(".proof.json"), out var taken) ?? (taken is null ? null : GroundSwitches.Defaults.Refusal(taken)); // the tool runs with none of the switches a proof may ask for
             Console.WriteLine(refused is null ? $"{key}: its proof stands" : $"{key}: refused: {refused}");
             jobs.Add(new Job(ground, toursOut ?? dir, refused is null ? "its proof stands" : $"refused, see {key}.proof.json", cuts, notes));
         }

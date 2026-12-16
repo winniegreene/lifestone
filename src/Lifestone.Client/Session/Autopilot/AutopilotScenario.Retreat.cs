@@ -16,7 +16,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// (<c>f23-guard-nothing-paid</c>'s answer). Its inputs are what the run already reads: the health share, the <see cref="HostileWatch"/>'s incoming rate, the guard's payable heal a second (<see cref="AutopilotVitalsGuard.AssessHeal"/>),
 /// nothing payable, the guard's emergency set aside, and the ground's line (<see cref="RetreatLineFor"/>: the profile's <c>fight.retreat_health_percent</c>, 0 = never; without it the derived <see cref="HealthFloorPercent"/>, named).
 /// A retreat is the way home (the Travel state, <see cref="AutopilotTravelRule.Home"/>: Lifestone Recall or the way home by portals; the keeper is not run before it), then the keeper's pass at home, then the known state, which goes
-/// back out. The second retreat from one ground in one cycle (<c>retreat:again:&lt;ground&gt;</c>) goes home the same way and sets the ground aside for one buff cycle, so the ladder picks another ground; the run goes on.</item>
+/// back out, to the ground the ladder picks then: the one she retreated from is set aside for one buff cycle (<see cref="GroundFailed"/>), so the ladder picks another ground; the run goes on.</item>
 /// <item><b>The way out</b> (<see cref="ManaWayOut"/>; the owner's ruling of 2026-11-24, docs/autopilot-rules.md "Staying alive"): no mana reserve, so no retreat is for mana. On the ladder the fight is armed with what Lifestone Recall
 /// needs, for its drink before a retreat (<see cref="ArmFightWayOut"/>).</item>
 /// <item><b>The vitae.</b> One <see cref="VitaeLedger"/> a run: its <see cref="VitaeLedger.Fields"/> close the cycle and done lines.</item>
@@ -26,12 +26,6 @@ namespace Lifestone.Client.Session.Autopilot;
 /// </summary>
 public sealed partial class AutopilotScenario
 {
-    /// <summary>The prefix that names the second retreat from one ground in one cycle (<c>retreat:again:&lt;ground&gt;</c>), the ground's set-aside and a quest's failure at the same bound.</summary>
-    public const string RetreatAgainPrefix = "retreat:again:";
-
-    /// <summary>The retreats from one ground in one cycle at which the ground is set aside (Lifestone's own: one retreat is a bad pull; a second on the same ground says the ground is too hard for the mage today).</summary>
-    public const int RetreatsPerGroundCycle = 2;
-
     /// <summary>The cycle line's <c>why=</c> name of a retreat.</summary>
     public const string RetreatWhy = "retreat";
 
@@ -50,17 +44,13 @@ public sealed partial class AutopilotScenario
     private bool _retreating;
     private bool _retreatHeal;
     private bool _retreatUnder;
-    private bool _retreatAsideLogged;
     private string _retreatWhy = string.Empty;
-    private int _retreatCycle;
-    private string? _retreatGround;
-    private int _retreatsHere;
     private string _guardNoRetreatLogged = string.Empty;
     private uint? _recallNeed;
     private double _wayOutReadAt = double.NegativeInfinity;
     private string _wayOutArmed = string.Empty;
 
-    /// <summary>This run's worn memory (never <see cref="WornMemory.Shared"/>).</summary>
+    /// <summary>This run's worn memory.</summary>
     public WornMemory Worn => _worn;
 
     /// <summary>The retreats taken this run (the ended cycles and the one in progress).</summary>
@@ -210,7 +200,7 @@ public sealed partial class AutopilotScenario
         var line = RetreatLineNow(session, out var lineWhy, sub?.Ground);
         var share = health * 100.0 / max;
         var raceHeld = false;
-        var losing = raceLost || (inFight && FightRaceLost(session, health, out _, out raceHeld));
+        var losing = raceLost || (inFight && FightRaceLost(session, health, sub is null, out _, out raceHeld));
         var under = (line > 0 && share < line) || losing;
         if (!under && !_retreatUnder)
         {
@@ -229,20 +219,16 @@ public sealed partial class AutopilotScenario
                 nothing |= !payable;
             }
 
-            aside = guard.EmergencyAside(_clock);
-            if (inFight && !_retreatAsideLogged)
-            {
-                _retreatAsideLogged = true;
-                _log.Warn(LogCategory, "retreat: in the fight, aside= is the vitals guard's set-aside: the fight's own emergency drain does not say when it set itself aside (IStoppableFight has no such read; TODO(m6-retreat-fight-aside))");
-            }
+            aside = (inFight ? (IStoppableFight?)sub ?? StoppableFight() : null) is { } fight ? fight.EmergencyAside(_clock) : guard.EmergencyAside(_clock); // in a fight the drain's own set-aside, else the guard's
         }
 
         var read = _hostiles?.Read(_clock) ?? default; // M6 7 Y: the recent hits, the fight's emergency's number
-        var input = new RetreatInput(share, read.PerSecond, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = inFight && ((IStoppableFight?)sub ?? StoppableFight()) is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld };
+        var loss = Math.Max(read.PerSecond, _guard?.MeasuredLoss(_clock) ?? 0); // the larger of the modelled and the measured, as the race reads it (LosingRace.Loss)
+        var input = new RetreatInput(share, loss, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = inFight && ((IStoppableFight?)sub ?? StoppableFight()) is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld };
         var decided = _retreat.Decide(in input);
         if (_retreat.ChangedSince(in input, in decided))
         {
-            _log.Info(LogCategory, $"{RetreatRule.Line(in input, in decided)} ({where}; why {decided.Why}; line: {lineWhy}{(losing ? "; the race: " + (raceLost ? _guard?.RaceWhy : _fightRaceWhy) : string.Empty)})");
+            _log.Info(LogCategory, $"{RetreatRule.Line(in input, in decided)} ({where}; why {decided.Why}; line: {lineWhy}{(losing ? "; the race: " + (raceLost ? _guard?.RaceWhy : _fightRaceWhy) : input.RaceHeld && _raceHeldRead is { } h ? "; the race read held: " + LosingRace.Words(in h.Input, in h.Answer) : string.Empty)})");
         }
 
         _retreatUnder = under;
@@ -263,14 +249,15 @@ public sealed partial class AutopilotScenario
     }
 
     private string _fightRaceWhy = string.Empty;
+    private (LosingRaceInput Input, LosingRaceAnswer Answer)? _raceHeldRead; // the race read held at the last FightRaceLost, for the retreat line
     private string _fightRaceClosed = string.Empty;
     private string _retreatToken = string.Empty;
 
     /// <summary>
     /// M6 14 the losing race in the fight (FightScenario's own emergency heals under its line, F16/F19/F21, and never leaves; the retreat rule's arms waited for the ground's line and then held three seconds, the hole the travel guard had):
     /// the guard's read of the race (<see cref="AutopilotVitalsGuard.Race"/>: the heal she can sustain against the incoming rate, the way out after one more heal). Read only when the incoming could take her under the way out's need
-    /// within one more cast (a frame's check with no pick otherwise). Lost with Lifestone Recall paid (<see cref="UrgentRecallRead"/>): true, and the rule leaves at once (<see cref="RetreatRule"/>'s losing-race arm); lost with the recall
-    /// unpaid: said once a reason, and the old order stands.
+    /// within one more cast (a frame's check with no pick otherwise). Lost with Lifestone Recall paid (<see cref="UrgentRecallRead"/>), or in the ground fight short of mana alone where the owner's ruling of
+    /// 2026-12-09 presses it (<see cref="RecallPressAnswersUnpaid"/>): true, and the rule leaves at once (<see cref="RetreatRule"/>'s losing-race arm); lost with the recall unpaid otherwise: said once a reason, and the old order stands.
     /// </summary>
     /// <summary>
     /// M6 the dance before running on (the owner, 2026-11-21; docs/session.md section 123): the vitals guard's own race (<see cref="AutopilotVitalsGuard.Race"/>, the same read the guard's pick and the fight's retreat make) for a travel
@@ -295,6 +282,8 @@ public sealed partial class AutopilotScenario
     private (LosingRaceInput Input, LosingRaceAnswer Answer)? GuardWakeRace(IGameSessionView session, double clock) =>
         _state is AutopilotState.Travel or AutopilotState.Death or AutopilotState.Trip && _guard is { } guard && guard.Race(session, clock, out var input, out var answer) ? (input, answer) : null;
 
+    private Action<string>? _wallLog; // the walls' log line, kept so a frame allocates none
+
     /// <summary>The guard's read of one creature for the wake rule (<see cref="JourneyFacts.WakeRead"/>), in <see cref="GuardWakeRace"/>'s states.</summary>
     private ComingCreature? GuardWakeComing(IGameSessionView session, double clock, uint guid, double metres, bool heard, string chase) =>
         _state is AutopilotState.Travel or AutopilotState.Death or AutopilotState.Trip && _guard is { } guard ? guard.Coming(session, clock, guid, metres, heard, chase) : null;
@@ -302,12 +291,14 @@ public sealed partial class AutopilotScenario
     /// <summary>The fight's race read (<see cref="LosingRace"/>, through the vitals guard): true when it is lost and Lifestone Recall is paid.</summary>
     /// <param name="session">The session.</param>
     /// <param name="health">Her health now.</param>
+    /// <param name="ground">The ground fight, not a quest's sub-fight (whose leave asks <see cref="SubFightLeavesNow"/>): only there does a recall short of mana alone take the race (<see cref="RecallPressAnswersUnpaid"/>).</param>
     /// <param name="why">The race in words when it is lost.</param>
     /// <param name="held">The owner's ruling of 2026-11-22 (retreat on real danger only): true when the race is read and not lost, or the incoming cannot make it lost before her next cast (<see cref="RetreatInput.RaceHeld"/>).</param>
-    private bool FightRaceLost(IGameSessionView session, uint health, out string why, out bool held)
+    private bool FightRaceLost(IGameSessionView session, uint health, bool ground, out string why, out bool held)
     {
         why = string.Empty;
         held = false;
+        _raceHeldRead = null;
         if (_guard is not { } guard || _hostiles is not { } watch || !SurvivalOn())
         {
             return false; // the ladder's job only, as the survival layer: the den's fights keep their order
@@ -316,7 +307,7 @@ public sealed partial class AutopilotScenario
         var read = watch.Read(_clock);
         var biggest = Math.Max(read.BiggestHit, watch.LargestOfAttack(_clock));
         var busy = guard.HandsBusy(session, _clock, out _); // a cast in flight comes before the recall: ACE gives a non-PK player no way to cancel it (Player_Magic.cs DoCastSpell_Inner)
-        if (read.PerSecond <= 0 || health > biggest + (read.PerSecond * (RecallWayOut.Seconds + busy + MeasuredHeals.DrainSecondsSeed[^1])))
+        if (!RecallWayOut.MayMatter(health, Math.Max(read.PerSecond, guard.MeasuredLoss(_clock)), biggest, busy))
         {
             held = true;
             return false; // the incoming cannot make the race lost before the next cast: no pick is read
@@ -330,6 +321,7 @@ public sealed partial class AutopilotScenario
         if (!answer.Lost)
         {
             held = true;
+            _raceHeldRead = (input, answer); // its words are built only when the retreat line is logged
             return false;
         }
 
@@ -337,6 +329,13 @@ public sealed partial class AutopilotScenario
 
         var words = LosingRace.Words(in input, in answer);
         var (payable, paid) = UrgentRecallRead(session);
+        if (!payable && ground && RecallPressAnswersUnpaid(session, out var lack))
+        {
+            _fightRaceClosed = string.Empty;
+            why = _fightRaceWhy = $"{words}; Lifestone Recall is not paid for ({lack}): she leaves and presses it again ({ManaWayOut.RecallTag})";
+            return true;
+        }
+
         if (!payable)
         {
             if (!string.Equals(_fightRaceClosed, paid, StringComparison.Ordinal))
@@ -357,13 +356,12 @@ public sealed partial class AutopilotScenario
     private bool WayOutOn() => _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job && _rung is not null;
 
     /// <summary>
-    /// The way out on the ladder's job (the owner's ruling of 2026-11-24, <c>docs/autopilot-rules.md</c>, "Staying alive"): no mana reserve, so no retreat is for mana and the fight is armed with no line; it is given what the recall needs
+    /// The way out on the ladder's job (the owner's ruling of 2026-11-24, <c>docs/autopilot-rules.md</c>, "Staying alive"): no mana reserve, so no retreat is for mana; the fight is given what the recall needs
     /// (<see cref="ManaWayOut.RecallNeed"/>), for its drink before a retreat under the potion rule (<see cref="FightScenario.DrinkForRecall"/>). The book, the tie and the components are read each <see cref="WayOutReadSeconds"/>.
     /// </summary>
     private void ArmFightWayOut(IGameSessionView session, IStoppableFight fight)
     {
         var real = fight as FightScenario;
-        real?.ArmWayOut(null);
         if (!WayOutOn())
         {
             real?.ArmRecall(null);
@@ -389,7 +387,7 @@ public sealed partial class AutopilotScenario
         }
         else
         {
-            var (ready, why) = UrgentRecallPayable(session.State.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.LifestoneRecallUnavailable, _context.Facts.LifestoneTied, shortOf, manaRead: true, cost, cost);
+            var (ready, why) = ManaWayOut.RecallPayable(session.State.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.RecallUnavailable(session.State), _context.Facts.LifestoneTied, shortOf, manaRead: true, cost, cost);
             off = ready ? null : why;
         }
 
@@ -400,7 +398,7 @@ public sealed partial class AutopilotScenario
         }
 
         var rule = ManaWayOut.RuleOf(session.State);
-        NoteWayOutArmed(string.Create(CultureInfo.InvariantCulture, $"way out: no mana reserve (the owner's ruling of 2026-11-24): she spends her mana freely; Lifestone Recall needs {cost}; the {(rule == RecallRule.Pound ? "pound rule: no potion kept, the recall is recast until it lands" : "potion rule: one Mana Potion is kept for the recall, drunk before it when the mana is short")} ({ManaWayOut.RecallTag})"));
+        NoteWayOutArmed(string.Create(CultureInfo.InvariantCulture, $"way out: no mana reserve (the owner's ruling of 2026-11-24): she spends her mana freely; Lifestone Recall needs {cost}; the {(rule == RecallRule.Pound ? "pound rule: no potion held, the recall is recast until it lands" : $"potion rule: a Mana Potion is held and drunk before the recall when the mana is short")} ({ManaWayOut.RecallTag})"));
         return cost;
     }
 
@@ -414,51 +412,23 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// Takes the retreat: counted (<c>retreats=</c>), the rule reset, then the way home (<see cref="HomeSpec"/>) with no keeper's pass first; the second retreat from this ground in this cycle also sets the ground aside
-    /// (<see cref="RetreatAgainSetsGroundAside"/>).
+    /// Takes the retreat: counted (<c>retreats=</c>), the rule reset, then the way home (<see cref="HomeSpec"/>) with no keeper's pass first. The ground is set aside at once for one buff cycle
+    /// (<see cref="GroundFailed"/>), the way a retreating trip out sets it aside (<see cref="RetreatSetsGroundAside"/>), so the next way out holds it and the ladder picks another ground. No recovery is spent and the run goes
+    /// on; once the cycle has passed the ground is weighed again by its own rules (<see cref="StationAsideWatch"/>). A ground whose profile records no approach is held the same way (<see cref="ApproachCrossing.SetAside"/>).
+    /// With no other ground in reach she hunts the one the ladder gives her.
     /// </summary>
-    private ScenarioStatus TakeRetreat(string why)
+    /// <param name="why">The retreat's reason and numbers.</param>
+    /// <param name="kind">Which rule took it: the fight's own, or the survival layer's (<see cref="GuardRetreat"/>).</param>
+    private ScenarioStatus TakeRetreat(string why, GroundFailure kind = GroundFailure.FightRetreat)
     {
         _retreat.Reset();
         _retreatUnder = false;
         _tally.Retreats++;
-        if (_retreatCycle != _cycle || !string.Equals(_retreatGround, _ground.Key, StringComparison.Ordinal))
-        {
-            (_retreatCycle, _retreatGround, _retreatsHere) = (_cycle, _ground.Key, 0);
-        }
-
-        _retreatsHere++;
         _retreating = true;
-        RetreatCountsTowardLeave(why); // leave_after_retreats in her settings file
-        if (_retreatsHere >= RetreatsPerGroundCycle)
-        {
-            RetreatAgainSetsGroundAside(why);
-            return BeginRun(AutopilotState.Travel, HomeSpec(), "retreat: " + why);
-        }
-
-        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"retreat: taken from {_ground.Key} in the {StateName(_state)} state, cycle {_cycle} (retreat {_retreatsHere} of {RetreatsPerGroundCycle - 1} this cycle on this ground; {why}): the way home, the keeper's pass at home, then out again"));
-        return BeginRun(AutopilotState.Travel, HomeSpec(), "retreat: " + why);
-    }
-
-    /// <summary>
-    /// The <see cref="RetreatsPerGroundCycle"/>th retreat from the ground in one cycle (<c>retreat:again:&lt;ground&gt;</c>): she still goes home as for any retreat, and the ground is set aside for one buff cycle
-    /// (<see cref="SetAsides.CycleSeconds"/>) the way a retreating trip out sets it aside (<see cref="RetreatSetsGroundAside"/>), so the next way out holds it and the ladder picks another ground. No recovery is spent and the run
-    /// goes on; once the cycle has passed the ground is weighed again by its own rules (<see cref="StationAsideWatch"/>). A ground whose profile records no approach is held the same way (<see cref="ApproachCrossing.SetAside"/>).
-    /// With no other ground in reach she hunts the one the ladder gives her.
-    /// </summary>
-    private void RetreatAgainSetsGroundAside(string why)
-    {
         var ground = _ground.Key;
-        var c = CultureInfo.InvariantCulture;
-        var giveUp = string.Create(c, $"{RetreatAgainPrefix}{ground}: the retreat {_retreatsHere} from {ground} in cycle {_cycle} ({why})");
-        _context.Facts.SetAsideAfterRetreat(ground, giveUp, _options.RungHoldsReportOnly);
-        if (_context.Facts.ApproachAbandonedOf(ground) is null)
-        {
-            _log.Error(LogCategory, $"retreat: TODO(m6-retreat-sets-ground-aside): the run's facts do not read {ground} as set aside after the act: she goes home, and the next way out reads the ground as before: {giveUp}");
-            return;
-        }
-
-        _log.Warn(LogCategory, string.Create(c, $"retreat: again: taken from {ground} in the {StateName(_state)} state, cycle {_cycle} (retreat {_retreatsHere} this cycle on this ground; {why}): the way home, then {ground} is set aside for one buff cycle ({SetAsides.CycleSeconds / 60:0} min) and weighed again after it; the next way out holds it and the ladder picks another ground; no recovery is spent and the run goes on (recoveries used {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries})"));
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"retreat: taken from {ground} in the {StateName(_state)} state, cycle {_cycle} (the retreat from this ground; {why}): the way home, the keeper's pass at home; {ground} is set aside for one buff cycle ({SetAsides.CycleSeconds / 60:0} min) and weighed again after it, so the next way out holds it and the ladder picks another ground; no recovery is spent and the run goes on (recoveries used {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries})"));
+        GroundFailed(ground, kind, string.Create(CultureInfo.InvariantCulture, $"the retreat from {ground} in the {StateName(_state)} state, cycle {_cycle} ({why})"));
+        return BeginRun(AutopilotState.Travel, HomeSpec(), "retreat: " + why);
     }
 
     /// <summary>The way home of a retreat ended: the keeper's pass at home (the heal in place's needs), then the known state.</summary>
@@ -586,6 +556,6 @@ public sealed partial class AutopilotScenario
         }
 
         NoteWhy(RetreatWhy);
-        return TakeRetreat(_retreatWhy);
+        return TakeRetreat(_retreatWhy, GroundFailure.SurvivalLeave);
     }
 }

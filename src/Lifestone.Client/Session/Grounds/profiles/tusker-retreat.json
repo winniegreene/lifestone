@@ -9,13 +9,13 @@
     "storeys": "the dats (GroundDraft.Cells): every cell the arrival 0x5C490138 reaches over the doorways RoomGraph.IsPassable accepts at lean 0.3, grouped by origin z; 172 walkable cells in 4 storeys (z 12: 75, z 6: 48, z 0: 40, z -6: 9) of 252; 72 floorless and 8 unreached pocket cells left out (0x5C49010B, 0x5C49010F and 0x5C490113, three z 0 ledges over the z -6 rooms, are reached since the physics gives their doorways' floors: CellRoutePlanner.GroundAtSill)",
     "no_go": "the pinned world SQL v0.9.296: the exit portal's cell (a portal whose Destination is outside 0x5C49): 0x5C490100 (wcid 22695 'Surface' to 0xF97E0035); it holds two Tusker Kin slots (22510 and 22509, guids 0x75C49001 and 0x75C49002), so 69 slots stand outside it; and the three z 0 ledges it cuts off from the arrival (GroundDraft.CutOff: 0x5C49010B, 0x5C49010F, 0x5C490113); no other cell is held back here (the hunt's keep-out is in hunt)",
     "targets": "the pinned world SQL v0.9.296 through GroundDraft.World: the four weenies of the generator's 71 slots with Name and Level: Male Tusker 11 (level 20, 30 slots), Female Tusker 236 (15, 11), Tusker Kin 22509 (15, 7) and Tusker Kin 22510 (20, 23); none carries a tusk (no create-list row of 22423 or 22427 on these four weenies: the Female Tusk errand stays on tusker-burrow). Roles: all targets; 22510 kill-first: it casts (weenie_properties_spell_book: Flame, Frost, Acid Stream, Shock Wave, Lightning, Force and Whirling Blade I, Imperil Other I and Bludgeoning Vulnerability Other I) and the simulator puts its harm at 0.64 health a second against a Male Tusker's 0.60 for 1.14 casts of Flame Bolt III a kill against 2.12 (pwsh -File tools\\fight-sim.ps1 matchup 22510 --her Winnie and matchup 11 --her Winnie, 2026-11-19, Winnie at level 8), so a cast on it takes twice the harm off her a cast on a Male does; the level-15 Kin 22509 hits for 0 (its two body parts DVal 2; matchup 22509: 0.00 health a second over 4,777 attacks). The Kin are CreatureType 31 (Human) with FriendType 8 (Tusker), the tuskers CreatureType 8 with no FriendType (weenie_properties_int types 2 and 72): a woken Kin alerts the tuskers near it, a woken tusker no Kin (Monster_Awareness.cs AlertFriendly @95ef426d). Stats: max_health and magic_defence from the bestiary (from_bestiary, the same pinned rows: GroundCreatureNumbersTests); attributes and damage_types as GroundDraft drafted them (weenie_properties_attribute types 1 to 6, the OR of weenie_properties_body_part d_Type); swing_s not drafted (TODO(f11-swing-seconds))",
-    "level_band": "the pinned world SQL v0.9.296 through GroundDraft.World, the draft's rule (the targets' levels only, GroundDraft.LevelBandOf): the targets are level 15 to 20; the climber's band is the ladder rung's 10-14 (ladder/war-mage.json, rung burrow), and a dungeon's pick is not banded by the rung's margin (TODO(m6-dungeon-band))",
+    "level_band": "the pinned world SQL v0.9.296 through GroundDraft.World, the draft's rule (the targets' levels only, GroundDraft.LevelBandOf): the targets are level 15 to 20; the climber's band is the ladder rung's 10-14 (ladder/war-mage.json, rung burrow), and a dungeon's pick is banded by the rung's margin only under the indoor_target_band setting, off by default",
     "portal": "none: the entry portal, weenie 22694 Tusker Retreat (guid 0x7F97E000), has PortalBitmask 0x31 (PropertyInt 111; a read-only SELECT reads 49), which carries NoRecall (0x20, ACE.Entity/Enum/PortalBitmask.cs:15 @95ef426d), and ACE's Portal.NoTie is NoRecall (Portal_Properties.cs:14-16), so it cannot be tied and the ground has no tie record (the entry section holds its place)",
     "home": "Holtburg's lifestone in cell 0xA9B40019 and the known point (84, 7.7) off it, z 94, the Burrow's and the Lodge's home (tusker-burrow.json sources.home; D48: the island has no lifestone and the tusker portals are NoRecall); the draft's town half named the same lifestone, guid 0x7A9B404F at (81.3304, 11.7974, 94.005), 18,545 m from the portal; the point is the climber's standing point (TODO(m6-ground-live-facts))",
     "vendors": "the Burrow's rows verbatim (tusker-burrow.json sources.vendors has each row's source and price rule): the 10-14 rung's Holtburg shops, the same climber at the same levels; Oolutanga's Refuge's Mage 22721 and Healer 22725 are not vendors here (TODO(m6-island-vendors), D48)",
     "spell_plan": "the Burrow's rows verbatim (tusker-burrow.json sources.spell_plan): Flame Bolt II for 10-15 (the projected base War Magic 110 at level 10 and 133 at 14, II at 0.95; III needs 143: SpellPlan.LevelAt, ladder rung burrow sources.spell_level) and III for 16-21; the fight casts by the live cap on her buffed War Magic (D129), which these rows do not lower",
     "components": "the Burrow's lines verbatim (tusker-burrow.json sources.components): the foci formula of Flame Bolt II and III and the account test's formula beside it The owner, 2026-12-01 (M6 D148): the account formula's rows (the coloured tapers, herbs, powders, potions and talismans) are removed with their stock lines: with the school's focus ACE casts the foci formula (ACE.Server/Entity/SpellFormula.cs:385, GetCurrentFormula), so the rows are the foci formula's alone.",
-    "supplies": "the Burrow's stock, kit, burden line and purse verbatim (tusker-burrow.json sources.supplies has each line's sizing): the same rung (10-14), spells and shops. The lines were sized on the Burrow's kill rate; the Retreat's is not measured (the simulator's casting-only ceiling, 2.21 M XP an hour, pwsh -File tools\\fight-sim.ps1 rank --her Winnie --min-level 5 --max-level 40, cache/fight-sim/rank-Winnie-5-40.grounds.tsv, is no rate): TODO(m6-retreat-live) reads the burn on the first fresh climb The owner, 2026-12-01 (M6 D148): the account formula's stock lines (the coloured tapers, herbs, powders, potions and talismans) are removed: with a school's focus she never needs them, since ACE casts the foci formula then (ACE.Server/Entity/SpellFormula.cs:385, GetCurrentFormula), and a school whose focus she does not hold goes uncast until she buys it (docs/autopilot-rules.md, Components: Prismatic Tapers and scarabs only); her settings file drops any she holds (docs/session.md section 220). The scarabs, the Prismatic Taper and the drinks stay as sized above.",
+    "supplies": "the Burrow's stock, kit, burden line and purse verbatim (tusker-burrow.json sources.supplies has each line's sizing): the same rung (10-14), spells and shops. The lines were sized on the Burrow's kill rate; the Retreat's is not measured (the simulator's casting-only ceiling, 2.21 M XP an hour, pwsh -File tools\\fight-sim.ps1 rank --her Winnie --min-level 5 --max-level 40, cache/fight-sim/rank-Winnie-5-40.grounds.tsv, is no rate): TODO(m6-retreat-live) reads the burn on the first fresh climb The owner, 2026-12-01 (M6 D148): the account formula's stock lines (the coloured tapers, herbs, powders, potions and talismans) are removed: with a school's focus she never needs them, since ACE casts the foci formula then (ACE.Server/Entity/SpellFormula.cs:385, GetCurrentFormula), and a school whose focus she does not hold goes uncast until she buys it (docs/autopilot-rules.md, Components: Prismatic Tapers and scarabs only); her settings file drops any she holds (docs/session.md section 220). The scarabs, the Prismatic Taper and the drinks stay as sized above. The owner, 2026-12-11: she buys no Potion of Healing; its stock line and its ware are removed (the paragraphs above on it are the record of what it was). The owner, 2026-12-11: she buys no Health Tincture; its town stock line is removed (the paragraphs above on it are the record of what it was). The owner, 2026-12-11: she buys no Mana Tincture; its town stock line is removed (the paragraphs above on it are the record of what it was). Mana Potion line (the owner, 2026-12-14): removed from this profile. A vendor of this ground sells the potion, so the ground carries Vitals.ManaPotionRule's line (keep potions_to_carry, no trip line and no stop line) at or under potions_max_level only; the sizings above on it are the record of what it was.",
     "hold_spots": "none: the loop walks the tour and holds no spot",
     "respawn": "the pinned world SQL v0.9.296: the one generator instance of the landblock, guid 0x75C49013 (wcid 7932, the Lodge's generator weenie) in 0x5C490137, its delay 240 s from its first profile row (weenie_properties_generator) and its tick 60 s from RegenerationInterval (PropertyFloat 41); its 71 slots are its landblock_instance_link children (cell, wcid)",
     "tour": "a first draft (GroundDraft.FirstTour), as the Burrow's: the cells of the target slots in walkable cells but the exit's, storey by storey from the highest z down, nearest first by cell origin from the arrival",
@@ -697,11 +697,6 @@
       "buy_price": 0.9,
       "sells": [
         {
-          "wcid": 377,
-          "name": "Potion of Healing",
-          "price": 230
-        },
-        {
           "wcid": 379,
           "name": "Mana Potion",
           "price": 230
@@ -855,20 +850,6 @@
         "stop_under": 1
       },
       {
-        "wcid": 377,
-        "name": "Potion of Healing",
-        "keep": 30,
-        "trip_under": 6,
-        "stop_under": 0
-      },
-      {
-        "wcid": 379,
-        "name": "Mana Potion",
-        "keep": 100,
-        "trip_under": 10,
-        "stop_under": 0
-      },
-      {
         "wcid": 691,
         "name": "Lead Scarab",
         "keep": 2,
@@ -900,48 +881,6 @@
     }
   },
   "town_stock": [
-    {
-      "wcid": 27319,
-      "name": "Health Tincture",
-      "keep": 12,
-      "trip_under": 6,
-      "price": 775,
-      "burden": 50,
-      "town": "Dryreach",
-      "vendor": {
-        "name": "Ludora the Healer",
-        "wcid": 2229,
-        "guid": "0x7DA75026",
-        "cell": "0xDA75003C",
-        "point": {
-          "x": 177.166,
-          "y": 78.3451,
-          "z": 18.005
-        }
-      },
-      "source": "M6 14 T (the owner, 2026-11-11: carry health tinctures): Ludora the Healer 2229 of Dryreach, landblock_instance guid 0x7DA75026 at (177.166, 78.3451, 18.005) in landblock 0xDA75, outdoors (the row stores cell 0; the cell is the point's, x/24*8 + y/24 + 1 = 0x3C); her create list (destination 4) holds the Health Tincture 27319 (BoostValue 50 on Health, Value 500, burden 50) and her SellPrice is 1.55: 775 pyreals (max(1, ceil(1.55 x 500 - 0.1))); SELECTs on the world copy. Thelnoth of Holtburg does not sell it. The stop is made on the way out, from the Town Network (network-to-dryreach drops 48.8 m from her, dryreach-to-network stands 59.9 m from her: travel-routes.json). keep 12, trip_under 6: with a pack on her (8 to 11.6 health a second, 2026-11-11) a tincture a drink of 2.5 s is 20 health a second, the one drink that out-heals it; a stand of 20 to 30 s takes about 6, so the keep is two stands and the trip line one. The walk from the drop to her is not walked live yet (TODO(m6-town-stock-live))."
-    },
-    {
-      "wcid": 27322,
-      "name": "Mana Tincture",
-      "keep": 30,
-      "trip_under": 10,
-      "price": 775,
-      "burden": 50,
-      "town": "Dryreach",
-      "vendor": {
-        "name": "Ludora the Healer",
-        "wcid": 2229,
-        "guid": "0x7DA75026",
-        "cell": "0xDA75003C",
-        "point": {
-          "x": 177.166,
-          "y": 78.3451,
-          "z": 18.005
-        }
-      },
-      "source": "M6 14 T (the owner, 2026-11-11: Mana Tinctures too): Ludora's create list (destination 4) holds the Mana Tincture 27322 (BoostValue 50 on Mana, Value 500, burden 50): 775 pyreals at her SellPrice 1.55; a SELECT on the world copy. It is the main mana drink while held (ManaDrinks: the biggest drink that fits whole in the missing mana). keep 30, trip_under 10: the Tusker Cave drank about 4,000 mana an hour on 2026-11-11 between trips about 35 minutes apart, 2,333 mana a stretch; 30 tinctures are 1,500 mana and the 100 Mana Potions of the home walk 2,500, so the two cover a stretch and two thirds of the next, and the potions alone still cover one when the stop fails or the purse holds it back. The burden: 30 x 50 + 100 x 15 + 12 x 50 + 30 x 15 = 4,050 for the four drinks."
-    }
   ],
   "hold_spots": [],
   "respawn": {
@@ -1325,9 +1264,6 @@
     "pull_full_percent": 100,
     "pull_health_percent": 70,
     "pull_rest_until_percent": 90,
-    "pull_rest_potions": 1,
-    "pull_potion_mana_percent": 75,
-    "pull_potion_stamina_percent": 15,
     "pull_aggro_metres": 24,
     "source": "the Burrow's pull and rest lines verbatim (tusker-burrow.json fight's source: pull_full_percent 100 is the owner's, M6 7 AN; the rest lie, ACE GetStanceMod), the same rung and climber; pull_aggro_metres 24 is VisualAwarenessRange (PropertyFloat 31) of Male Tusker 11 and Female Tusker 236 (the Kin's is 15), a read-only SELECT. retreat_health_percent 0 (stand and fight, as the Lodge): the rung's band is 10-14, below Lifestone Recall (learned with Item Enchantment at 16, D43), so a retreat is the walk to the exit 0x5C490100, and the room graph's path there from the arrival (142 m by room middles) passes under the z 6 ring and through the Kin rooms: by ACE's CheckMonsters rule (a sleeping creature within its VisualAwarenessRange of her, in a cell her cell sees) it wakes slots 16 and 19 at the arrival, the eight Female Tuskers of the ring and the Kin 13 to 18 in the first 40 m, then 10 to 12 and the exit's 1 to 9 (the M6 retreat survey (a scratch dat read on m6/retreat, not committed: the room graph at lean 0.3 from the arrival, the slots' landblock_instance rows, ACE's AlertFriendly and CheckMonsters rules)). Under the vitals policy the line is derived live from the rung's pack and the hardest hitter (FightLines.Derive), which ignores this value and says so"
   },

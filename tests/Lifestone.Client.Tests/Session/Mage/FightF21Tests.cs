@@ -16,6 +16,10 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// </summary>
 public sealed class FightF21Tests
 {
+    // The drain seeds in force when these pins were taken from the live logs (before the seeds became ACE's own, 1.48 and 3.26 s).
+    private const double OldDrainSeedI = 1.6;
+    private const double OldDrainSeedVI = 3.0;
+
     private const double SecondsPerMana = FightRates.SeedSecondsPerMana; // the dance's seed
     private const double Weight = HealPick.DefaultDamageWeight;
 
@@ -28,7 +32,7 @@ public sealed class FightF21Tests
     }
 
     private static HealCandidate HealSelfVI(uint missing, double chance = 0.9, double mana = 45) =>
-        new("Heal Self VI", 0, Math.Min(missing, MeasuredHeals.SelfSeed(6)), 0, chance, mana, MeasuredHeals.DrainSeed(6));
+        new("Heal Self VI", 0, Math.Min(missing, MeasuredHeals.SelfSeed(6)), 0, chance, mana, OldDrainSeedVI);
 
     [Fact]
     public void Heal_Self_at_level_VI_is_ACEs_55_to_120_mean_87_5_cut_to_the_missing_health_and_scored_in_health_a_second()
@@ -67,8 +71,8 @@ public sealed class FightF21Tests
     public void A_full_Slave_with_the_mage_missing_60_picks_Drain_I_by_the_numbers()
     {
         // a 400-health Slave at full health, the mage missing 60: level I takes 60 (the cap) and gives min(60 x 2, 60) = 60 in one 1.6 s gesture; Heal Self VI's 87.5 is cut to 60 in 3.0 s
-        var one = Drain(1237, "Drain Health Other I", 400, 60, 0.9, 20, MeasuredHeals.DrainSeed(1));
-        var six = Drain(1242, "Drain Health Other VI", 400, 60, 0.9, 45, MeasuredHeals.DrainSeed(6));
+        var one = Drain(1237, "Drain Health Other I", 400, 60, 0.9, 20, OldDrainSeedI);
+        var six = Drain(1242, "Drain Health Other VI", 400, 60, 0.9, 45, OldDrainSeedVI);
         Assert.Equal(60, one.Heal);
         Assert.Equal(30, one.Damage); // ACE scales what the target loses with the cut: 60 taken doubled to 120, cut to 60, so 30 taken
         Assert.Equal(60, six.Heal);

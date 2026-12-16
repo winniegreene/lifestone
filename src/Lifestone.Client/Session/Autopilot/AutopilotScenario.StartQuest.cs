@@ -122,11 +122,6 @@ public sealed partial class AutopilotScenario
             return AutopilotQuestRule.SetAsideRefusal + ": " + AsideText(key); // an order asked again after its cut skips this once and reads the step grounds' fact alone (QuestOrderGroundFact)
         }
 
-        if (!order && QuestsHeld.TryGetValue(key, out var held))
-        {
-            return AutopilotQuestRule.HeldThisCycle + ": " + held; // the cycle's pacing of her own quest calls; an order is an explicit override, as with the selection (owner decision 4)
-        }
-
         return order ? QuestOrderGroundFact(quest, steps) : null;
     }
 
@@ -253,7 +248,7 @@ public sealed partial class AutopilotScenario
         return null;
     }
 
-    /// <summary>A step range's first and last index (<c>&lt;from&gt;-&lt;to&gt;</c>, 0-based, inclusive): the same reading as the errand room's (<see cref="ErrandRoomRule.GainOf"/>): null or malformed is every step.</summary>
+    /// <summary>A step range's first and last index (<c>&lt;from&gt;-&lt;to&gt;</c>, 0-based, inclusive): null or malformed is every step.</summary>
     private static (int First, int Last) StepRange(string? steps, int count)
     {
         var parts = steps?.Split('-');

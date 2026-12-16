@@ -195,6 +195,7 @@ public sealed partial class BuffBotStationTests
         // The den's ware is a home stock line: no fee stop, so the stop fails no-scarab, and a try again at once could not change the pack.
         var bot = new Bot { Dungeon = GroundCatalog.Get("black-spawn-den-aluvian") };
         bot.Level(74);
+        bot.T.Teleport(J3bRig.HoltburgCell); // the respawn at the lifestone, on the bot's landblock
         bot.T.View.Actions.Move.Bind(bot.Body, runByDefault: false);
         var context = bot.T.Context(f =>
         {
@@ -209,6 +210,28 @@ public sealed partial class BuffBotStationTests
         Assert.Equal(["credits"], bot.Heard.Select(h => h.Text)); // one stop, asked once
         Assert.Single(bot.Log, l => l.Contains("death: the buff bot's stop failed (", StringComparison.Ordinal) && l.Contains("with no scarab after the stop for them: no try again now, it cannot change the pack; the order goes on with her own whole pass (m6-buffbot-fallback)", StringComparison.Ordinal));
         Assert.DoesNotContain(bot.Log, l => l.Contains("death: the buff bot's stop failed", StringComparison.Ordinal) && l.Contains("m6-audit-bot-retry", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_deaths_stop_is_skipped_by_name_when_she_rose_off_the_bots_landblock()
+    {
+        // A cut's second entry leaves her in the den's cell, 25 km from Koji: the stop's find would run there and fail absent.
+        var bot = new Bot { Dungeon = GroundCatalog.Get("black-spawn-den-aluvian") };
+        bot.Level(74);
+        bot.T.Teleport(J3bRig.DenCell);
+        var context = bot.T.Context(f =>
+        {
+            f.BuffBotOn = () => true;
+            f.BuffBotProfile = Tusker;
+        }, bot.Dungeon);
+        using var death = new DeathScenario(GearKit.Bare, bot.T.Caster.Table, new DeathOptions { Journey = context }, null, bot.T.R.H.Log);
+
+        var (_, status) = bot.T.RunStation(new DeathBotStep(death), context, 600, perFrame: bot.Frame);
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Single(bot.Log, l => l.Contains("death: the buff bot is out of reach before the rebuff", StringComparison.Ordinal) && l.Contains("0x01050375", StringComparison.Ordinal));
+        Assert.Empty(bot.Heard); // no stop was run: nothing told to the bot
+        Assert.DoesNotContain(bot.Log, l => l.Contains("absent", StringComparison.Ordinal));
     }
 
     [Fact]

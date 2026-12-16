@@ -17,11 +17,12 @@ public sealed class PlayerToolsVitalsTests
 
     private static string IdOf(ActionHandle handle) => "a" + handle.Id.ToString(CultureInfo.InvariantCulture);
 
-    private static ActionHarness Ready(string name = "Someone Else")
+    private static ActionHarness Ready(string name = "Someone Else", CharacterPolicy? policy = null)
     {
         var h = new ActionHarness();
         h.Present();
         h.State.Self.Name = name;
+        h.State.Policy = policy ?? CharacterPolicy.Other;
         h.Tick();
         return h;
     }
@@ -29,7 +30,7 @@ public sealed class PlayerToolsVitalsTests
     [Fact]
     public void Filling_vitals_sends_the_mods_request_and_confirms_with_the_before_after_and_maximums()
     {
-        var h = Ready(TestAccounts.DoraCharacter);
+        var h = Ready(TestAccounts.DoraCharacter, Policies.TestClimber());
         var fill = h.Api.Tools.FillVitals(ActionSource.Host);
         h.Tick();
         Assert.Equal("@lifestone vitals #" + IdOf(fill), h.Net.ToolRequests()[^1]);
@@ -60,20 +61,24 @@ public sealed class PlayerToolsVitalsTests
     }
 
     [Theory]
-    [InlineData(MageTemplate.ClimberName, true)]
-    [InlineData(MageTemplate.ModelClimberName, true)]
-    [InlineData(TestAccounts.DoraCharacter, false)]
-    public void The_cheat_free_guard_refuses_a_climber_and_lets_Dora_through(string name, bool refused)
+    [InlineData(MageTemplate.ClimberName, "climber", true)]
+    [InlineData(MageTemplate.ModelClimberName, "model", true)]
+    [InlineData(TestAccounts.DoraCharacter, "test", false)] // the live test character's file has the guards off
+    [InlineData("Anyone At All", "climber", true)] // a climber's file refuses whatever the name
+    [InlineData(MageTemplate.ModelClimberName, "other", false)] // her name decides nothing: a file that does not say she plays the ladder lets the request through
+    [InlineData(TestAccounts.DoraCharacter, "climber", true)]
+    public void The_cheat_free_guard_refuses_a_character_whose_file_says_so_whatever_its_name(string name, string file, bool refused)
     {
-        var h = Ready(name);
+        var policy = file switch { "climber" => Policies.Climber(), "model" => Policies.ModelClimber(), "test" => Policies.TestClimber(), _ => CharacterPolicy.Other };
+        var h = Ready(name, policy);
         var sent = h.Net.ToolRequests().Count;
         var fill = h.Api.Tools.FillVitals(ActionSource.Host);
         h.Tick();
-        Assert.Equal(CharacterPolicy.For(name).CheatFree, refused);
+        Assert.Equal(policy.CheatFree, refused);
         if (refused)
         {
             Assert.Equal(ActionOutcomeKind.Refused, fill.Outcome!.Value.Kind);
-            Assert.Contains("TODO(m6-climber-no-grant)", fill.Outcome.Value.Detail, StringComparison.Ordinal);
+            Assert.Contains("is never granted or placed", fill.Outcome.Value.Detail, StringComparison.Ordinal);
             Assert.Equal(sent, h.Net.ToolRequests().Count);
             Assert.Equal(0, h.Api.Tools.Verbs.Of(ModVerb.Vitals));
         }

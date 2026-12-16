@@ -126,7 +126,7 @@ public sealed class AutoPlaceTests
         overlay["places"]![0]!["key"] = "holtburg";
         overlay["edges"]![0]!["to"] = "holtburg";
         var merged = TravelRoutes.Parse(TravelRoutes.FileName, Read(Files(Key, overlay)).TravelJson ?? TravelRoutes.ResourceText()!);
-        Assert.Equal(["0xA9B4", "0xABB1", "0xAAB1"], merged.PlaceOf("holtburg")!.Landblocks.Select(l => $"0x{l:X4}"));
+        Assert.Equal(["0xA9B4", "0xABB1", "0xAAB1", "0xA7B3"], merged.PlaceOf("holtburg")!.Landblocks.Select(l => $"0x{l:X4}"));
         Assert.Null(TownNetworkTrip.PlaceKeyOf(Goal >> 16, merged));
 
         var (extending, _) = Make(Key, Goal, GoalAt);

@@ -809,10 +809,10 @@ public sealed class GearScenarioTests(DatSetFixture fixture) : IClassFixture<Dat
 
         var seconds = rig.Session.Clock.Now - start;
         Assert.True(seconds < first.SpawnLimit, $"{seconds:0.#} s against a spawn limit of {first.SpawnLimit:0.#} s");
-        Assert.Equal("gear=wielded worn=2 kit=17/17 gear_steps=12 topup=12 cast=n/a", first.VerdictFields()); // M5 7 lead (3c10c079): two side packs, not seven, five requests fewer (gear_steps 17 -> 12); M5 7 G3: the kit line of seven side packs is one more line and seven more requests (gear_steps 10 -> 17); M5 7 F25 (D93): the Silver and Gold Scarab lines are two more requests, topup 10 -> 12 and kit 16; M5 7 F10: the Pyreal Scarab line of 400 is four requests and the Diamond Scarab line one more, so topup 7 -> 9 and kit 13;  M5 7 F3 (D87): the Pyreal Scarab line of 300 is three requests of 100, so topup 5 -> 7 and gear_steps 8 stays (the wand, the robe, the four foci, the wield and the wear); M5 7 F13 (D87): the gauntlets add a request and a wear, worn 2, kit 12, gear_steps 10); // M5 3 m1: 6 requests (the wand, the robe, the four foci) and 2 wields, and the 5 stock lines
+        Assert.Equal("gear=wielded worn=2 kit=16/16 gear_steps=12 topup=11 cast=n/a", first.VerdictFields()); // M5 7 lead (3c10c079): two side packs, not seven, five requests fewer (gear_steps 17 -> 12); M5 7 G3: the kit line of seven side packs is one more line and seven more requests (gear_steps 10 -> 17); M5 7 F25 (D93): the Silver and Gold Scarab lines are two more requests, topup 10 -> 12 and kit 16; M5 7 F10: the Pyreal Scarab line of 400 is four requests and the Diamond Scarab line one more, so topup 7 -> 9 and kit 13;  M5 7 F3 (D87): the Pyreal Scarab line of 300 is three requests of 100, so topup 5 -> 7 and gear_steps 8 stays (the wand, the robe, the four foci, the wield and the wear); M5 7 F13 (D87): the gauntlets add a request and a wear, worn 2, kit 12, gear_steps 10); // M5 3 m1: 6 requests (the wand, the robe, the four foci) and 2 wields, and the 5 stock lines
         var second = new GearScenario(spells, "gear-test-account", rig.Log, endSession: false);
         Assert.Equal(ScenarioStatus.Succeeded, rig.Run(second));
-        Assert.Equal("gear=wielded worn=2 kit=17/17 gear_steps=0 topup=0 cast=n/a", second.VerdictFields()); // M5 7 F25: the two buff scarab lines
+        Assert.Equal("gear=wielded worn=2 kit=16/16 gear_steps=0 topup=0 cast=n/a", second.VerdictFields()); // M5 7 F25: the two buff scarab lines
     }
 
     // ---------------------------------------------------------------- M4 P4 sess2: a session already in the world (one login, several scenarios)
@@ -923,6 +923,52 @@ public sealed class GearScenarioTests(DatSetFixture fixture) : IClassFixture<Dat
     }
 
     [Fact]
+    public void The_no_grant_verify_asks_the_server_about_a_held_entry_with_no_world_object_and_a_stale_one_is_released_and_the_pack_counts()
+    {
+        // Dora's 2-hour hunt (2026-12-09 06:43:40 UTC): "inventory-unsettled: 1 held items have no world object yet", three stations in a row, the run stopped. A held guid the server does not know is stale.
+        using var rig = new Rig();
+        var kit = SmallKit();
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(new GearScenario(kit, rig.Log, endSession: false, cast: false)));
+        const uint stale = 0x80FFF001;
+        rig.Inventory.PutInContainer(stale, 0, rig.Session.State.Self.Guid, 0);
+        Assert.False(rig.Session.State.Objects.Contains(stale));
+        Assert.Equal(1, Unsettled(rig));
+
+        var play = new GearScenario(kit, rig.Log, endSession: false, cast: false) { NoGrant = true };
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(play));
+
+        Assert.Equal(0, Unsettled(rig));
+        Assert.False(rig.Inventory.Contains(stale));
+        Assert.Contains(rig.Log.Lines, l => l.Contains("recovery held-item-ask: 1 held item(s) have no world object after", StringComparison.Ordinal) && l.Contains("0x80FFF001", StringComparison.Ordinal));
+        Assert.Contains(rig.Log.Lines, l => l.Contains("the server knows no such item: released", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_no_grant_verify_fails_by_name_when_the_server_does_not_answer_its_one_recovery_within_the_bounded_interval()
+    {
+        using var rig = new Rig();
+        var kit = SmallKit();
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(new GearScenario(kit, rig.Log, endSession: false, cast: false)));
+        const uint dangling = 0x80FFF002;
+        rig.Inventory.PutInContainer(dangling, 0, rig.Session.State.Self.Guid, 0);
+        rig.World.MuteIdentify = true;
+
+        var play = new GearScenario(kit, rig.Log, endSession: false, cast: false) { NoGrant = true };
+        Assert.Equal(ScenarioStatus.Failed, rig.Run(play));
+
+        Assert.Contains("verifying: the pack was not countable within 10 s, nor 5 s after the server was asked", play.Failure, StringComparison.Ordinal);
+        Assert.Contains("0x80FFF002: not asked or not answered", play.Failure, StringComparison.Ordinal);
+        Assert.Equal(1, Unsettled(rig));
+        Assert.Single(rig.Log.Lines, l => l.Contains("recovery held-item-ask", StringComparison.Ordinal)); // one recovery, not a loop
+    }
+
+    private static int Unsettled(Rig rig)
+    {
+        GearInventory.CountAll(rig.Session.State, out var unsettled);
+        return unsettled;
+    }
+
+    [Fact]
     public void M5_7_D146_grant_only_grants_exactly_the_one_item_counts_it_before_and_after_and_sends_nothing_else()
     {
         // The owner's exception for one test run (Diamond Scarabs, 2026-10-30): the one item, nothing of the kit, no wield.
@@ -958,6 +1004,53 @@ public sealed class GearScenarioTests(DatSetFixture fixture) : IClassFixture<Dat
         Assert.Equal(default, rig.Session.Tools.Verbs.Counts.Since(mark));
         Assert.DoesNotContain(play.SentWields, w => w.Contains(robe.Name, StringComparison.Ordinal));
         Assert.Contains(rig.Log.Lines, l => l.Contains("Dho War Master Robe (weenie 5910) is not in the pack: covered by the gear floor's robe rule", StringComparison.Ordinal));
+    }
+
+    private const uint PathwardenGauntlets = 33606, LeatherGauntlets = 56, PlatemailGauntlets = 57;
+
+    /// <summary>
+    /// One rule for a worn kit piece her outfit blocks (<see cref="DoraBuild.KitBlockerOf"/>), the one <c>DoraBuild.KitBlocked</c> and the play gear stage both read: the Pathwarden Gauntlets in the hand place block the kit's Leather
+    /// Gauntlets (live 2026-12-09 04:00:16 UTC: "gear: Leather Gauntlets (weenie 56) is not in the pack and play grants nothing"); a worn glove that is not her outfit's, or nothing worn there, blocks nothing.
+    /// </summary>
+    [Fact]
+    public void A_kit_piece_is_blocked_only_by_a_worn_outfit_piece_in_its_place()
+    {
+        var outfit = DoraBuild.PathwardenOutfit().Select(p => p.Wcid).ToHashSet();
+        var pathwarden = new PathwardenWear.WornPiece(0x80000001, PathwardenGauntlets, "Pathwarden Gauntlets", 0x20, 0x8000);
+        var platemail = new PathwardenWear.WornPiece(0x80000002, PlatemailGauntlets, "Platemail Gauntlets", 0x20, 0x8000);
+        var robe = new PathwardenWear.WornPiece(0x80000003, 40439, "Pathwarden Robe", 0x7F01, 0x17F00);
+
+        Assert.Equal(pathwarden, DoraBuild.KitBlockerOf(LeatherGauntlets, [pathwarden, robe], outfit, _ => null));
+        Assert.Null(DoraBuild.KitBlockerOf(LeatherGauntlets, [platemail, robe], outfit, _ => null));
+        Assert.Null(DoraBuild.KitBlockerOf(LeatherGauntlets, [robe], outfit, _ => null));
+        Assert.Null(DoraBuild.KitBlockerOf(LeatherGauntlets, [], outfit, _ => null));
+    }
+
+    /// <summary>Blocked and missing: the play gear stage goes on with one plain line; not blocked and missing: it fails by name as before (M5 DoD 6). The first fails on the code before the shared rule.</summary>
+    [Fact]
+    public void The_no_grant_mode_passes_a_kit_glove_her_outfit_blocks_and_still_fails_one_nothing_blocks()
+    {
+        var leather = GearKit.FloorWeenieOf(LeatherGauntlets)!;
+        var kit = GearKit.Of([Wand(), new GearItem(leather.Wcid, leather.Name, GearKind.Armour, leather.WeenieType, leather.ItemType, leather.ValidLocations, 1, null, leather.UnitBurden)]);
+
+        using var blocked = new Rig(items: new Dictionary<uint, StandInItemKind> { [PathwardenGauntlets] = new("Pathwarden Gauntlets", null) });
+        Assert.Equal(ScenarioStatus.Succeeded, blocked.Run(new GearScenario(GearKit.Of([Wand(), new GearItem(PathwardenGauntlets, "Pathwarden Gauntlets", GearKind.Armour, leather.WeenieType, leather.ItemType, EquipMask.HandWear, 1, null, 270)]), blocked.Log, endSession: false, cast: false)));
+
+        // The kit glove's coverage is its ClothingPriority (GearKit.SupplyWeenies: 0x8000, the hands), so the rule compares it with the worn glove's. ACE sends the worn Pathwarden Gauntlets theirs, 0x8000 (SELECT value FROM
+        // ace_world.weenie_properties_int WHERE object_Id = 33606 AND type = 4: 32768); the stand-in sends none (TODO(paperdoll-standin-priority)), so the test gives it as the server's int update.
+        var worn = Assert.Single(blocked.Inventory.Equipped, e => blocked.Session.State.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == PathwardenGauntlets);
+        blocked.Session.Reducer.OnPublicUpdatePropertyInt(new Lifestone.Net.Dispatch.InboundContext(0, Lifestone.Net.Types.MessageQueue.SmartBox, 0), new PublicUpdatePropertyIntMsg(200, worn.Guid, 4, 0x8000));
+        var play = new GearScenario(kit, blocked.Log, endSession: false, cast: false) { NoGrant = true };
+        Assert.Equal(ScenarioStatus.Succeeded, blocked.Run(play));
+        Assert.Null(play.Failure);
+        Assert.DoesNotContain(play.SentWields, w => w.Contains(leather.Name, StringComparison.Ordinal));
+        Assert.Contains(blocked.Log.Lines, l => l.Contains("Leather Gauntlets (weenie 56) is not in the pack: the worn 'Pathwarden Gauntlets' (weenie 33606) covers its place and does not come off; it is not worn here", StringComparison.Ordinal));
+
+        using var open = new Rig();
+        Assert.Equal(ScenarioStatus.Succeeded, open.Run(new GearScenario(GearKit.Of([Wand(), .. GearKit.Armour.Select(Armour)]), open.Log, endSession: false, cast: false)));
+        var fails = new GearScenario(kit, open.Log, endSession: false, cast: false) { NoGrant = true };
+        Assert.Equal(ScenarioStatus.Failed, open.Run(fails, 30));
+        Assert.Equal("gear: Leather Gauntlets is not in the pack and play grants nothing (M5 DoD 6)", fails.Failure);
     }
 
     [Fact]

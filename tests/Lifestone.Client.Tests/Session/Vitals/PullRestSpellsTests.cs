@@ -97,7 +97,7 @@ public sealed class PullRestSpellsTests
         AtShare = Press(StaminaToManaI, 10, 1, 45, 57, 133, 0, 1.74),
         Refill = refill,
         RefillNow = refill,
-        RestStaminaPerSecond = PullRestRule.StaminaPerSecondAtOne, // standing in peace
+        RestStaminaPerSecond = VitalsPolicy.StaminaAtOne, // standing in peace
         RestManaPerSecond = PullRestRule.SeedManaPerSecond,
         PressShare = PullRestRule.PressStaminaShare,
     };
@@ -212,10 +212,6 @@ public sealed class PullRestSpellsTests
     [Fact]
     public void A_stamina_line_targets_its_own_share_and_not_the_stamina_she_began_with()
     {
-        var inUse = GroundCatalog.Get("tusker-burrow").PullRest!.WithPotionsInUse(true); // the stamina line 15%
-        var plan = PullRestRule.Decide(new PullRestInput(40, 100, 100, 100, inUse, 0.25, 60, 100));
-
-        Assert.Equal(15u, plan.StaminaTarget); // a press inside the rest may take her to 30 and nothing holds her down for the 60 she began with
         var bar = GroundCatalog.Get("tusker-burrow").PullRest!; // the full bar: the line is the whole bar
         Assert.Equal(100u, PullRestRule.Decide(new PullRestInput(40, 100, 100, 100, bar, 0.25, 60, 100)).StaminaTarget);
     }

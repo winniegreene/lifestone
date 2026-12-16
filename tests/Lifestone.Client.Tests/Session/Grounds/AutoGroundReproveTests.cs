@@ -77,6 +77,28 @@ public sealed class AutoGroundReproveTests : IDisposable
     }
 
     [Fact]
+    public void A_profile_this_build_does_not_load_is_left_as_it_is_with_the_reason_and_the_command_to_make_it_again()
+    {
+        var retired = Profile.Replace("\"pull_aggro_metres\"", "\"pull_rest_potions\": 1, \"pull_aggro_metres\"", StringComparison.Ordinal);
+        Assert.NotEqual(Profile, retired);
+        Ground([], true, true);
+        File.WriteAllText(Path.Combine(Folder, Key + ".json"), retired);
+        var proof = JsonNode.Parse(File.ReadAllText(ProofPath))!;
+        proof["profile_sha256"] = GeneratedGrounds.Sha256(retired);
+        File.WriteAllText(ProofPath, proof.ToJsonString());
+        var before = File.ReadAllText(ProofPath);
+
+        var outcome = AutoGroundReprove.One(Folder, Scripted(true, true), null);
+
+        Assert.Equal(0, _walked);
+        Assert.False(outcome.Reproved);
+        Assert.Equal(before, File.ReadAllText(ProofPath));
+        Assert.Contains("not re-proved: this build does not load the profile (", outcome.Says, StringComparison.Ordinal);
+        Assert.Contains("pull_rest_potions", outcome.Says, StringComparison.Ordinal);
+        Assert.Contains("make it again: " + MadeBy, outcome.Says, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_ground_that_stood_and_now_fails_its_walk_is_written_with_its_refusal()
     {
         Ground([], true, true);

@@ -17,7 +17,8 @@ public sealed class HeadlessMageLevelOptionsTests
         var spec = Assert.Single(OptionCatalog.Headless().Options, o => o.Name == "--mage-level");
         Assert.Contains("--mage-level=80", spec.Help, StringComparison.Ordinal);
         Assert.Contains($"{MageTemplate.MinLevel} to {MageTemplate.TargetLevel}", spec.Help, StringComparison.Ordinal);
-        Assert.Contains("TODO(m5-mage-level-credits)", spec.Help, StringComparison.Ordinal);
+        Assert.Contains("named in a warning line", spec.Help, StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO(m5-mage-level-credits)", spec.Help, StringComparison.Ordinal);
     }
 
     [Fact]

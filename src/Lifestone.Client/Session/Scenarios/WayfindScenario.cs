@@ -9,6 +9,7 @@ using Lifestone.Client.Play;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Tools;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.CharacterCreation;
@@ -30,7 +31,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// human's keys through <see cref="IActionApi.Move"/>, then with <c>--wayfind-back</c> the run back to the start. Each leg prints one line and the run a final one (see <see cref="Lines"/>).
 /// </summary>
 /// <remarks>
-/// <para><b>An end may be indoors</b> (M5 item 2 k1 closed <c>TODO(wayfind-indoor)</c>): <c>--to</c>, <c>--from</c> (both with a position, <c>0xA9B4013F@x,y,z</c>: the scenario does not guess a room's floor,
+/// <para><b>An end may be indoors</b> (M5 item 2 k1): <c>--to</c>, <c>--from</c> (both with a position, <c>0xA9B4013F@x,y,z</c>: the scenario does not guess a room's floor,
 /// <c>TODO(wayfind-indoor-default)</c>) and the start the back leg runs to. The leg's path source is the journeys' own (<see cref="JourneyLegPlanner.SourceFor(uint, uint, NavMap?)"/>): the outdoor planner when both ends are outdoors, the
 /// landblock's room graph with its exit route (<see cref="IndoorOutdoorPathSource"/>) when either is indoors. A start in a room the graph cannot leave ends the leg Blocked, named by the planner
 /// (<c>indoor-start-unreachable</c>, <c>TODO(room-steps)</c>: Renald's back room 0xA9B40141); the shop's goal is its front room 0xA9B4013F.</para>
@@ -51,8 +52,11 @@ public sealed class WayfindScenario : IScenario, IDisposable
     /// <summary>How often the corridor is recomputed, in seconds of the session clock.</summary>
     public const double CorridorSeconds = 0.5;
 
-    /// <summary>The run speed the default time limit assumes (the fighters run at 4.8 m/s with Quickness 10 and Run 15).</summary>
-    public const double AssumedSpeedMetresPerSecond = 4.8;
+    /// <summary>The Run skill the default time limit assumes: the fighters' sheet (Quickness 10, Run 15).</summary>
+    public const int AssumedRunSkill = 15;
+
+    /// <summary>The run speed the default time limit assumes: <see cref="CreaturePace.RunSpeed"/> of <see cref="AssumedRunSkill"/>.</summary>
+    public static readonly double AssumedSpeedMetresPerSecond = CreaturePace.RunSpeed(AssumedRunSkill);
 
     /// <summary>How much longer than the straight line the default limit allows the route to be.</summary>
     public const double RouteFactor = 1.5;
@@ -78,9 +82,6 @@ public sealed class WayfindScenario : IScenario, IDisposable
 
     /// <summary>The longest the end of a leg waits for the body to rest, in seconds; past it the where-am-I is asked anyway and the line says so. Not retail: Lifestone's own.</summary>
     public const double RestMaxSeconds = 10.0;
-
-    /// <summary>The runner's confirmation budget per step, in milliseconds (the Godot host's figure), so a long confirmation never stalls the net pump.</summary>
-    public const double ConfirmBudgetMilliseconds = 2;
 
     private readonly LoginScenario _login;
     private readonly Play _play;
@@ -496,7 +497,7 @@ public sealed class WayfindScenario : IScenario, IDisposable
             _source = _planner.SourceFor(_body.Walker!.Position.CellId, JourneyLegPlanner.GoalCellOf(target), _body.Map, out var why);
             _log.Info(LogCategory, "the leg's path source", new LogField("leg", leg), new LogField("rooms", _source is INavRoomSource r ? $"0x{r.Rooms.LandblockId >> 16:X4}" : null), new LogField("why", why));
             _runner?.Dispose();
-            _runner = _body.NewRunner(_source, "wayfind-" + leg, ConfirmBudgetMilliseconds);
+            _runner = _body.NewRunner(_source, "wayfind-" + leg, WalkRunnerOptions.ConfirmBudgetMilliseconds);
             _runner.Doors = new SessionDoorFeed(session, _log, _setupExtent); // M5 5 d2: a closed door on a leg is opened (purpose=door), not walked into
             _runner.BodyFeed = new NpcBodyFeed(session.State.Objects, session.State.Self.Guid, _log, _setupRadius ??= HostileCreatureFeed.SetupRadii(_dats)); // the NPCs' bodies on the plan (M6 4 W2; the wayfind legs since M6 4 w6a)
             _runner.Start(target, session.Clock.Now);

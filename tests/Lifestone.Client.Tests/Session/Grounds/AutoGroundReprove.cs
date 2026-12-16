@@ -34,7 +34,7 @@ internal static class AutoGroundReprove
     }
 
     /// <summary>
-    /// Re-proves one ground's folder. It is walked again only when its proof is stale (made by other walk code), its profile's text is the one the proof was made for, its overlay stands beside it, and the run has a land
+    /// Re-proves one ground's folder. It is walked again only when its proof is stale (made by other walk code), its profile's text is the one the proof was made for and this build loads it, its overlay stands beside it, and the run has a land
     /// graph exactly when the proof's walks went by one. Then the proof is written again with this build's walk code, the generation's refusals, what the walks did now and the command that made the ground.
     /// </summary>
     /// <param name="folder">The ground's folder.</param>
@@ -63,6 +63,16 @@ internal static class AutoGroundReprove
         if (!stale)
         {
             return Left("not stale: its proof was made by this build's walk code, and it is left as it is");
+        }
+
+        // A walk proof cannot mend a profile this build does not load: it is made again, and its proof is left as it is.
+        try
+        {
+            GroundCatalog.Parse(key + ".json", profile);
+        }
+        catch (GroundProfileException e)
+        {
+            return Left($"not re-proved: this build does not load the profile ({e.Message}); make it again: {again}");
         }
 
         var overlayPath = Path.Combine(folder, key + ".travel.json");
@@ -99,7 +109,7 @@ internal static class AutoGroundReprove
     /// </summary>
     private static (string? Refusal, string Needs) Judge(string key, string profile, string proofText, int? landTileVersion)
     {
-        var refusal = GeneratedGrounds.Check(key, profile, proofText, landTileVersion, plateCrossing: true, leaveByRecall: true, out _);
+        var refusal = GeneratedGrounds.Check(key, profile, proofText, landTileVersion, out _);
         var proof = JsonNode.Parse(proofText)!;
         string[] options = [.. new[] { (PlateCrossingPrice.ProofField, PlateCrossingPrice.Option + "=" + PlateCrossingPrice.Priced), (LeaveByRecall.ProofField, LeaveByRecall.Option + "=" + LeaveByRecall.OnValue) }
             .Where(o => proof[o.Item1] is not null).Select(o => o.Item2)];

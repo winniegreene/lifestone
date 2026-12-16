@@ -146,6 +146,9 @@ Every brief cites this section instead of restating it. All of these are in forc
     `server\stop-server.ps1`), Koji, Qwinnie and Dora at will, saying so in chat (the owner, 2026-12-08). A restart of
     Qwinnie is a reload of the same character (`climb.ps1 -SkipCreate`); re-creating her, and so resetting Koji, stays
     the owner's word. Any `setup-server.ps1` run but `-ModOnly` still needs the owner's go-ahead.
+  - **A sprint runs with no intervention** (the owner, 2026-12-11). Once a fresh Qwinnie's sprint is launched, nothing
+    stops, reloads or restarts her, Koji or the backend until it ends or the owner says so in chat: not for a merged fix,
+    not for a rebuild. A fix lands on master and waits for the next fresh run.
   - Every build, test and simulator run starts at BelowNormal priority, beside a live run or not:
     `pwsh -NoProfile -Command "(Get-Process -Id $PID).PriorityClass = 'BelowNormal'; dotnet test ..."`. Test hosts
     also lower themselves and keep to cores 16 to 31 (`tests/Shared/TestHostLimits.cs`). While iterating, run the
@@ -164,7 +167,9 @@ Every brief cites this section instead of restating it. All of these are in forc
     `test` after the gate's lanes) and `Qwinnie` (on `qwinnie`; in no gate's lane; only she and her own tools run on
     that account). A gate above the ladder's reach runs on a character built to the level, never on a climber.
   - **The buff bot:** `Koji the Enchanter` (on `buffbot`) is a real character with a granted kit. Only its own
-    windowless client and its own tools run on that account, and it is in no gate's lane.
+    windowless client and its own tools run on that account, and it is in no gate's lane. A copy of a climber on
+    `dora` (`-CopyOf`) visits him as its source does: tells and gives from her own account, never a login to his
+    (the owner, 2026-12-10).
     - **Reset with Qwinnie** (the owner, 2026-12-07): when Qwinnie is re-created, Koji is reset before her new run
       starts. While he runs, `pwsh -File tools\koji-reset.ps1` drops every piece any Qwinnie banked with him. Then he
       is stopped, `tools\koji-reset.ps1 -Kit` tops his tapers back to a full stack, and he is started again on the
@@ -177,7 +182,10 @@ Every brief cites this section instead of restating it. All of these are in forc
       bot's kit is. No agent writes the database for her.
     - **Her build:** every player spell, each spell a scroll in the world teaches (her skill decides what she can
       cast; no spell is held back by her level), the
-      Pathwarden set a climber starts in for armour, under her own buffs, and no buff bot. She fights real spawns only, by the player's rules.
+      Pathwarden set a climber starts in for armour, under her own buffs, and no buff bot; or, with `-CopyOf <character>`,
+      an exact copy of that character's sheet, spellbook and worn items (the owner, 2026-12-10). With `-CopyOf`, she
+      also asks Koji for buffs and may use his summoned portals, but never his bank (the owner, 2026-12-10). She fights
+      real spawns only, by the player's rules.
     - **Beside Qwinnie:** she may run while Qwinnie's run goes, and may share her ground (the owner, 2026-12-02).
   - **Free to level or purge:** only `Lifestone Throwaway` (on `test-tools`) and `Dora`. `Lifestone Tools` (on
     `test-tools`) is the Throwaway's purge caller: created once when absent, never levelled or reset.
@@ -220,6 +228,10 @@ Every brief cites this section instead of restating it. All of these are in forc
 - **Visible results.** The owner judges progress by what is on screen, so get real visuals in early.
 - **Inspect every frame** before accepting it: name what the player holds and every creature shown. A frame that
   contradicts its log line is a fix, not a note.
+- **One rule for every path, never a special case** (the owner, 2026-12-10). A fix to how she fights, walks or counts
+  lands in the one place every caller shares: the ladder's hunt, a quest's or a daily's step, an order, a trip, the villa,
+  Dora's runs. No branch on which caller asked (`if (daily)`, `if (villa)`); a second copy of a rule is folded into the
+  one. Its tests prove it through at least two callers.
 - **Check, act, check.** Every automated action reads the state for what it needs, acts, then reads the state for the
   result. "Confirmed" or "no error" is not proof. A missing precondition is fixed first or fails at once by name; a
   failure gets one named recovery, then a safe stop.

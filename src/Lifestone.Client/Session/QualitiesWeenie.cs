@@ -1,5 +1,6 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Motion;
 using Lifestone.Data.Physics.Objects;
@@ -50,7 +51,7 @@ public readonly record struct SkillRule(SkillTableFormula Formula, uint MinLevel
 /// <item>Before the PlayerDescription arrives (<see cref="PlayerQualities.IsKnown"/> is false) the run rate and jump speed
 /// are unknown, so the interpreter runs at <see cref="MotionInterpreter.MyRunRate"/> and the stock jump speed.</item>
 /// </list>
-/// <para><b>Buffs</b> (M6 14 pits: <c>TODO(state-enchantments)</c> and <c>TODO(state-enlightenment)</c> are closed for the weenie). Retail's <c>InqRunRate</c> and <c>InqJumpVelocity</c> ask
+/// <para><b>Buffs</b> (M6 14 pits: <c>state-enchantments</c> and <c>state-enlightenment</c> are closed for the weenie). Retail's <c>InqRunRate</c> and <c>InqJumpVelocity</c> ask
 /// <c>CACQualities::InqSkill</c> with <c>raw</c> false, so the enchantment registry counts: Sprint Self and Quickness Self raise the run rate, Jumping Mastery Self, Strength Self and
 /// Coordination Self the jump (the skill is <see cref="SkillRules.TryCurrent"/>, the one rule the skills page and the cast planner read: the attributes enchanted, the skill's multiplicative and
 /// additive enchantments, the vitae, the augmentation and Enlightenment bonuses). The load's Strength is enchanted too (<see cref="EnchantmentRules.EnchantAttribute"/>; ACE's
@@ -75,7 +76,7 @@ public sealed class QualitiesWeenie : IPhysicsWeenie
     public const uint StrengthAttributeId = 1;
 
     /// <summary>The Max Stamina vital's id (the description keys a vital by its maximum; its record carries the current value).</summary>
-    public const uint StaminaVitalId = 3;
+    public const uint StaminaVitalId = MageTemplate.MaxStamina;
 
     /// <summary>PropertyInt <c>EncumbranceVal</c>: the burden carried.</summary>
     public const uint EncumbranceValueProperty = 5;
@@ -152,7 +153,7 @@ public sealed class QualitiesWeenie : IPhysicsWeenie
 
             _ = _qualities.TryGetInt(EncumbranceValueProperty, out var burden);
             var strength = (int)EnchantmentRules.EnchantAttribute(_qualities.Enchantments, StrengthAttributeId, (uint)Attribute(StrengthAttributeId));
-            return (float)EncumbranceSystem.Load(EncumbranceSystem.EncumbranceCapacity(strength, augmentations: 0), burden);
+            return (float)EncumbranceSystem.Load(Quartermaster.PackView.Capacity(strength), burden);
         }
     }
 

@@ -357,7 +357,7 @@ public sealed class J2aHuntSeamTests
     {
         var travel = new J2aRecordingTravel();
         var options = Base with { Recovery = RecoveryOptions.Default with { Enabled = false } };
-        using var rig = J2aRig(options, travel, keeper: (view, log) => Keeper(view, log, VitalsOptions.Default with { InFightPotion = true }));
+        using var rig = J2aRig(options, travel, keeper: (view, log) => Keeper(view, log));
         rig.StartHealth = 70; // 37% of 188: under the keeper's 40%, over the melee retreat's 30%
 
         var status = rig.Run(900);

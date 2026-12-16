@@ -38,6 +38,34 @@ public sealed class ServerPopupTests
         Assert.DoesNotContain(scene.Log.Lines, static l => l.Contains("Read this", StringComparison.Ordinal)); // the log has the length, never the text
     }
 
+    // The four pop-ups of a fresh character's intro and tutorial (ACE's first-login welcome and the Academy's three quest pop-ups; the sprint log's texts, one row each).
+    [Theory]
+    [InlineData("Welcome to Asheron's Call! To begin your training, speak to the Society Greeter.")]
+    [InlineData("If you wish to skip this tutorial, go talk to Jonathan in the next room.")]
+    [InlineData("Make sure you talk to Alcott to continue your journey.")]
+    [InlineData("Don't forget to talk to your fellow adventurers. Simply type /cg before your message in chat.")]
+    public void A_popup_closes_itself_at_ten_seconds_as_OK_does_and_a_message_of_another_kind_keeps_waiting(string text)
+    {
+        var r = new WorldActionRig();
+        var scene = DialogFactoryTests.Scene();
+        using var popups = new ServerPopup(scene.Manager, new View(r.H));
+        var other = scene.Manager.Dialogs.MakeDialog(UiDialogData.Of(UiDialogType.Message, UiStringRef.FromLiteral("Not a server pop-up"))); // the same box kind with no duration
+        scene.Frame(1);
+
+        Popup(r, text);
+        Assert.Single(popups.OpenContexts);
+        scene.Frame(9.9); // 9.9 s after it opened
+        Assert.Single(popups.OpenContexts);
+        Assert.Equal(2, scene.Manager.Dialogs.OpenDialogs.Count());
+
+        scene.Frame(0.101); // 10.001 s (single-precision clock)
+        Assert.Empty(popups.OpenContexts);
+        var left = Assert.IsType<UiMessageDialog>(Assert.Single(scene.Manager.Dialogs.OpenDialogs));
+        Assert.Equal(other, left.Context);
+        scene.Frame(60);
+        Assert.Single(scene.Manager.Dialogs.OpenDialogs);
+    }
+
     [Fact]
     public void Two_popups_show_at_once_and_OK_closes_each()
     {

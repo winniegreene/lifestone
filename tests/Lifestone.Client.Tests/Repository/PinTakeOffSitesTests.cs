@@ -49,7 +49,7 @@ public sealed class PinTakeOffSitesTests
         ("Fighter/CasterSwap.cs", "_actions.Unwield(launcher.Guid,", OtherPath),
         ("Fighter/CasterSwap.cs", "_actions.Unwield(inHand,", OtherPath),
         ("Fighter/CasterSwap.cs", "_actions.Unwield(caster,", OtherPath),
-        ("Fighter/GearRecharge.cs", "session.Actions.Unwield(read.Guid,", OtherPath),
+        ("Fighter/GearRecharge.cs", "Wardrobe.SendTakeOff(session, new Quartermaster.WieldBlocker(read.Guid, piece.Name))", OtherPath),
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, chest.Guid,", PackMove), // a pack item only: a worn one is refused by name before, and its list holds no pin or keep (VillaSchedule.StoreList)
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, 0, 0,", PackMove), // the take-back: a chest item into her main pack
         ("Mage/DeathHandler.cs", "SendTakeOff(session, new Quartermaster.WieldBlocker(other.Guid, other.Name))", Reads), // the kit wand's line meets a pinned caster in hand
@@ -59,10 +59,10 @@ public sealed class PinTakeOffSitesTests
         ("Scenarios/DeathScenario.LieDown.cs", "_undressPending = session.Actions.MoveToPack(", OtherPath),
         ("Scenarios/FightScenario.LootGear.cs", "MoveToPack(old.Guid, s.Pack,", Judge), // the WithWear copy carries the pins; a relight is off and back on
         ("Scenarios/FightScenario.LootGear.cs", "MoveToPack(s.Choice.Guid, pack,", PackMove),
-        ("Scenarios/FighterBuildScenario.cs", "session.Actions.Unwield(blocker, ActionSource.Host)", OtherPath),
-        ("Scenarios/FighterBuildScenario.cs", "session.Actions.Unwield(guid, ActionSource.Host)", OtherPath),
+        ("Scenarios/FighterBuildScenario.cs", "Wardrobe.SendTakeOff(session, new WieldBlocker(blocker, item.Name)", OtherPath),
+        ("Scenarios/FighterBuildScenario.cs", "Wardrobe.SendTakeOff(session, new WieldBlocker(guid, what)", OtherPath),
         ("Scenarios/FighterBuildScenario.cs", "session.Actions.MoveToPack(entry.Guid, target,", OtherPath),
-        ("Scenarios/GearScenario.cs", "_wield = session.Actions.Unwield(blocker,", OtherPath),
+        ("Scenarios/GearScenario.cs", "_wield = Wardrobe.SendTakeOff(session, new WieldBlocker(blocker,", OtherPath),
         ("Scenarios/HuntScenario.cs", "MoveToPack(mace, source:", OtherPath),
         ("Scenarios/HuntScenario.cs", "the other ammunition", OtherPath),
         ("Scenarios/HuntScenario.cs", "the other launcher", OtherPath),
@@ -102,6 +102,7 @@ public sealed class PinTakeOffSitesTests
         ("Scenarios/FightScenario.LootRoom.cs", "_pending = session.Actions.Drop(loot.Guid,", Verdict), // the field's room: CantripRoom.SellLoot
         ("Scenarios/Journey/PathwardenStation.cs", "var drop = S.Actions.Drop(g, ActionSource.Host)", ReadsBoth), // ShedOne: the shed-first's and the shed's
         ("Scenarios/Journey/ResupplyStation.cs", "var drop = S.Actions.Drop(cheapest,", Verdict), // the sale's offer
+        ("Scenarios/Journey/HoltburgStations.cs", "var drop = S.Actions.Drop(loot.Guid, ActionSource.Host)", Verdict), // the refused take's room (floor, corpse, chest, villa storage): CantripRoom.SellLoot
         ("Scenarios/Journey/ResupplyStation.cs", "var drop = S.Actions.Drop(guid, ActionSource.Automation)", Verdict), // DropRefused: the offer's refusals
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "var drop = S.Actions.Drop(stone.Guid,", ReadsBoth), // the gear stones' shed
         ("Scenarios/Journey/ResupplyStation.PackRules.cs", "var drop = S.Actions.Drop(guid, ActionSource.Automation)", Verdict), // the pack rules' drop

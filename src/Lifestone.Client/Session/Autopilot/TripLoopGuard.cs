@@ -3,6 +3,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <summary>
 /// M5 7 G1 (edge audit 12a): a guard against a trip that loops. When the free slots or the burden stay past their trip line after a trip that sold and bought nothing, the fight's counters (every second) would call the next trip at once, and the mage would
 /// recall, buff and return every few minutes with no kills. Two trips in a row that sold and bought nothing end the asking: trips are held back for <see cref="HoldKills"/> kills, by a named log line, and the run goes on fighting.
+/// Every kill count it is given is the run's (<c>AutopilotScenario.TripLoopKills</c>), so a hold lasts the same kills whatever cycles end inside it.
 /// </summary>
 public sealed class TripLoopGuard
 {

@@ -1,0 +1,175 @@
+{
+  "key": "rothe-tumerok-kill-task",
+  "name": "Lieutenant Rothe's Tumerok Gladiator Kill Task (Dryreach: 25 Tumerok Gladiators around the town; daily)",
+  "giver": {
+    "wcid": 32650,
+    "name": "Lieutenant Rothe"
+  },
+  "start": {
+    "cell": "0xDA750032",
+    "point": null,
+    "name": "Dryreach (Lieutenant Rothe's town, reached by the Town Network)"
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "to Lieutenant Rothe in Dryreach",
+      "place": {
+        "cell": "0xDA750032",
+        "point": [
+          157.207,
+          32.6797,
+          18.005
+        ],
+        "name": "Lieutenant Rothe, outdoors in Dryreach"
+      },
+      "target": {
+        "wcid": 32650,
+        "name": "Lieutenant Rothe"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): landblock_instance guid 0x7DA75041 (weenie_Class_Id 32650 Lieutenant Rothe): cell 0xDA750032, origin (157.207, 32.6797, 18.005); Dryreach is a travel place (travel-routes.json 'dryreach', landblock 0xDA75); the walk from its arrival to him (44 m) is planned on the dats and confirmed by the walker's physics (TownNetworkWalkDatTests.A_quest_giver_is_reached_from_his_towns_arrival)",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "ask Lieutenant Rothe for the task: the start sets the counter at 0",
+      "place": null,
+      "target": {
+        "wcid": 32650,
+        "name": "Lieutenant Rothe"
+      },
+      "item": null,
+      "expect": {
+        "reply": "of the Tumerok Gladiators for me, and I will reward you for your aid in the defense of Dryreach.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): weenie_properties_emote object 32650, Use set 52795 (InqQuest KilltaskTumerokGladiatorWait); its failure set 52800 (InqQuestSolves KilltaskTumerokGladiator@KillTaskInProgress), whose failure set 52802 is the start: Tells 'The Queen is concerned that the Tumerok siege here is growing...', 'Track down and slay %tqm of the Tumerok Gladiators for me, and I will reward you for your aid in the defense of Dryreach.', then SetQuestCompletions KilltaskTumerokGladiator (action 70); while it runs, set 52801 says 'You've killed %tqc out of %tqm Tumerok Gladiators.' (ACE EmoteManager.Replace: %tqc the solves, %tqm the quest's max_Solves 25)",
+      "todo": null,
+      "armed_reply": "out of 25 Tumerok Gladiators",
+      "wait_reply": "The Queen thanks you for your assistance in the defense of Dryreach."
+    },
+    {
+      "kind": "kill",
+      "what": "25 Tumerok Gladiators around Dryreach",
+      "place": null,
+      "target": {
+        "wcid": 227,
+        "name": "Tumerok Gladiator"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Your task is complete!",
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): KillQuest (weenie_properties_string type 45) 'KilltaskTumerokGladiator' on 227, 2483, 4102, 6010, 6011, 9691, 11965 and 15862 (all named Tumerok Gladiator); quest row KilltaskTumerokGladiator (id 3669) max_Solves 25; ACE QuestManager.HandleKillTask. Placed around Dryreach, outdoors: 227 (level 80) 12 in 0xDA74, 6 in 0xDA76, 7 in 0xDA77, 7 in 0xDB75, 11 in 0xDB76, 3 in 0xDB77, 13 in 0xDC74 and 2 in 0xDC75 (61). the simulator (pwsh -File tools/fight-sim.ps1 matchup <wcid>, her sheet at level 77, 2026-12-09): Tumerok Gladiator 227 0.0 % death alone from a full bar, 0.0 % with 6 on her and her heals, 3.6 s a kill: not Deadly",
+      "todo": null,
+      "count": 25,
+      "ground": "dryreach-tumerok-siege",
+      "counts": [
+        {
+          "wcid": 2483,
+          "name": "Tumerok Gladiator"
+        },
+        {
+          "wcid": 4102,
+          "name": "Tumerok Gladiator"
+        },
+        {
+          "wcid": 6010,
+          "name": "Tumerok Gladiator"
+        },
+        {
+          "wcid": 6011,
+          "name": "Tumerok Gladiator"
+        },
+        {
+          "wcid": 9691,
+          "name": "Tumerok Gladiator"
+        },
+        {
+          "wcid": 11965,
+          "name": "Tumerok Gladiator"
+        },
+        {
+          "wcid": 15862,
+          "name": "Tumerok Gladiator"
+        }
+      ]
+    },
+    {
+      "kind": "go",
+      "what": "back to Lieutenant Rothe in Dryreach",
+      "place": {
+        "cell": "0xDA750032",
+        "point": [
+          157.207,
+          32.6797,
+          18.005
+        ],
+        "name": "Lieutenant Rothe, outdoors in Dryreach"
+      },
+      "target": {
+        "wcid": 32650,
+        "name": "Lieutenant Rothe"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): as step 0",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "turn the task in: 1.33 times the next level's experience, at most 5,000,000",
+      "place": null,
+      "target": {
+        "wcid": 32650,
+        "name": "Lieutenant Rothe"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Excellent work, friend! You have slain many of those who lay siege to this fair town!",
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): weenie_properties_emote object 32650, QuestSuccess set 52797 (InqQuestSolves @KillTaskInProgress) runs InqQuest @KillTaskCompleted; its success set 52798: Tell 'Excellent work, friend! You have slain many of those who lay siege to this fair town! Allow me to reward you!', AwardLevelProportionalXP (type 49) min_64 1, max_64 5,000,000, percent 1.33, AddCharacterTitle 158, StampQuest KilltaskTumerokGladiatorWait, EraseQuest KilltaskTumerokGladiator, Tell 'In the name of Queen Elysa, I officially recognize you as a member of the Dryreach Militia...'",
+      "todo": null
+    }
+  ],
+  "done": {
+    "reply": "Excellent work, friend! You have slain many of those who lay siege to this fair town!",
+    "stamp": null,
+    "item": null
+  },
+  "timer_seconds": 72000,
+  "level": {
+    "min": 77,
+    "max": null
+  },
+  "experience": {
+    "amount": null,
+    "kind": "proportional",
+    "max": 5000000,
+    "percent": 1.33,
+    "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): weenie_properties_emote_action of emote 52798, type 49 AwardLevelProportionalXP: min_64 1, max_64 5,000,000, percent 1.33; ACE GrantLevelProportionalXp Player_Xp.cs (the next level's XP times 1.33, capped at 5,000,000, floored at 1), the line 'You've earned N experience.'"
+  },
+  "sources": [
+    "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): Lieutenant Rothe 32650 (Use set 52795 and the sets 52796-52802); quest rows KilltaskTumerokGladiator (id 3669, max_Solves 25) and KilltaskTumerokGladiatorWait (id 3670, min_Delta 72000 s = 20 h)",
+    "timer_seconds 72000: KilltaskTumerokGladiatorWait min_Delta (quest id 3670); while it runs, set 52796 says 'The Queen thanks you...', 'Return to me later...', 'The wind carries a strong odor of tumeroks.' and 'You may complete this quest again in %tqt.' (ACE EmoteManager.Replace: QuestManager.GetNextSolveTime, TimeSpanExtensions.GetFriendlyString), the server's own time left, which DailyQuests.TimeLeft reads",
+    "His give emote 52794 (Mark of the Overlord 87436) pays AwardLevelProportionalXP percent 1.0, max 18,000,000: not part of the task",
+    "--daily-quests (AutopilotOptions.DailyQuests) runs this file as a kill task; it is not a ladder quest the settings file picks",
+    "level {min 77, max null}: no emote of Lieutenant Rothe tests a level; the floor is the level of the sheet the simulator proved against the Tumerok Gladiator (not Deadly)",
+    "TODO(m6-daily-band-floor): the band's floor is the level of the one sheet the simulator was run on; a lower floor needs a matchup on a lower sheet"
+  ]
+}

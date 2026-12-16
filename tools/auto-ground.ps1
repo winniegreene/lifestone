@@ -15,6 +15,11 @@
       3. the picture (the world walk's tours verb): <ground key>.svg, the dungeon's map with the ground's walk and
          the cells its pack rule cut (docs/dungeon-maps.md, "The walk on the picture").
 
+    Every rating the generator makes reads one sheet: her own as last saved, the one the simulator reads
+    (tools\fight-sim.ps1 sheet --her, written to cache\auto-ground\sheets\<character>.sheet.json). Only when her save
+    cannot be read does the run's sheet.json stand in, said by a warning. The run's level-N folder may hold another
+    level's sheet (its manifest's sheet_level), so both levels are printed.
+
     It prints where the files went and whether a run may hunt the ground. Nothing here starts a server, opens a
     socket or writes a database. It runs at BelowNormal priority.
 
@@ -75,7 +80,7 @@
     With -Place: the goals' points, "x,y,z" each, in the cells' order.
 
 .PARAMETER Rating
-    Her numbers for the targets, the pack cuts and the kit come from the rating on the run's sheet.json (docs/rating.md); the run's
+    Her numbers for the targets, the pack cuts and the kit come from the rating on her sheet (docs/rating.md); the run's
     kills.json and packs.json are not read. Without it they are the simulator's, as before.
 
 .PARAMETER Name
@@ -105,16 +110,21 @@
     before any walk proof (docs/session.md section 217.1).
 
 .PARAMETER PlateCrossing
-    off (the default) or priced. With priced, the dungeon's walk proof prices each pressure plate on her sheet (the
-    dungeon-fit run's sheet.json) and may walk over a plate it can neither go round nor jump when its worst touch on her
+    off (the default) or priced. With priced, the dungeon's walk proof prices each pressure plate on her sheet and may walk over a plate it can neither go round nor jump when its worst touch on her
     is small, as a run with --plate-crossing=priced does (docs/session.md section 217.4, "Plate crossings"). A proof that
     crossed a plate names it, and a run without that option refuses the ground. A re-prove reads no sheet, so it leaves
     every plate a wall: make such a ground again with this switch.
 
+.PARAMETER ExitPortalCells
+    no-go (the default) or clearance. With clearance, an exit portal's cell is not closed: it and the cells the arrival
+    reaches only through it stay walkable, and the walk keeps off the portal by the pilot's portal clearance, as a run
+    with --exit-portal-cells=clearance expects (docs/session.md section 217.1, "Exit portals' cells").
+
 .PARAMETER WayInCreatures
-    Off by default. The way in's surface walks are judged by the outdoor creatures near their routes (docs/session.md
+    On unless -NoWayInCreatures (the owner, 2026-12-14); a -Place or -Join walk is not judged. The way in's surface walks
+    are judged by the outdoor creatures near their routes (docs/session.md
     section 217.1, "Creatures on the way in"): the groups the world's encounters and outdoor generators may keep there,
-    rated on her sheet (the dungeon-fit run's sheet.json). A walk whose route enters the wake of a group she loses to is
+    rated on her sheet. A walk whose route enters the wake of a group she loses to is
     taken out and the next-best chain searched; the walk proof judges the body's own path against the same discs
     (<ground key>.creatures.json). The ground goes to a folder of its own (way_in_creatures in its cache key).
 
@@ -147,7 +157,9 @@ param(
     [string]$OutDir,
     [switch]$Rating,
     [ValidateSet('off', 'priced')][string]$PlateCrossing = 'off',
+    [ValidateSet('no-go', 'clearance')][string]$ExitPortalCells = 'no-go',
     [switch]$WayInCreatures,
+    [switch]$NoWayInCreatures,
     [string]$DotnetRoot
 )
 
@@ -175,12 +187,13 @@ function Say([string]$text) { Write-Host "[auto-ground] $text" }
 
 if ($Reprove) {
     # --- Re-prove: the walk proofs alone, on the grounds already made ----------------------------------------------------
-    foreach ($other in 'Her', 'Dungeon', 'Place', 'Join', 'Kit', 'Level', 'Rating', 'WayInCreatures') { if ($PSBoundParameters.ContainsKey($other)) { throw "-Reprove takes no -${other}: the grounds' own proofs say what they were made from" } }
+    foreach ($other in 'Her', 'Dungeon', 'Place', 'Join', 'Kit', 'Level', 'Rating', 'WayInCreatures', 'NoWayInCreatures') { if ($PSBoundParameters.ContainsKey($other)) { throw "-Reprove takes no -${other}: the grounds' own proofs say what they were made from" } }
     if (-not (Test-Path $Reprove -PathType Container)) { throw "-Reprove: no folder '$Reprove'" }
     $folder = (Resolve-Path $Reprove).Path
     if (-not $LandGraph) {
         # The land graph the proofs' own commands named, when they all name one (a proof records only its tile version).
-        $named = @(Get-ChildItem $folder -Recurse -Filter '*.proof.json' | ForEach-Object { (Get-Content $_.FullName -Raw | ConvertFrom-Json).made_by } |
+        # A proof made before the field existed has no made_by: read it as a property that may be missing.
+        $named = @(Get-ChildItem $folder -Recurse -Filter '*.proof.json' | ForEach-Object { $p = (Get-Content $_.FullName -Raw | ConvertFrom-Json).PSObject.Properties['made_by']; if ($p) { [string]$p.Value } } |
                 Where-Object { $_ -match '-LandGraph ("[^"]+"|\S+)' } | ForEach-Object { ([regex]::Match($_, '-LandGraph ("[^"]+"|\S+)')).Groups[1].Value.Trim('"') } | Sort-Object -Unique)
         if ($named.Count -eq 1) { $LandGraph = $named[0]; Say "the land graph the proofs' commands name: $LandGraph" }
         elseif ($named.Count -gt 1) { Say "the proofs' commands name $($named.Count) land graphs ($($named -join ', ')): pass -LandGraph; a ground whose walks went by one is not re-proved without it" }
@@ -194,6 +207,7 @@ if ($Reprove) {
     $env:LIFESTONE_AUTO_GROUND_REPROVE = $folder
     $env:LIFESTONE_AUTO_GROUND_PLATE_CROSSING = $PlateCrossing
     $env:LIFESTONE_AUTO_GROUND_FIT = ''  # a re-prove reads no sheet, so no plate is priced
+    $env:LIFESTONE_AUTO_GROUND_SHEET = ''
     $env:LIFESTONE_AUTO_GROUND_REFUSED = ''  # a re-prove hands no refused walk to a generator
     $env:LIFESTONE_AUTO_GROUND_WAY_IN_CREATURES = ''  # a re-prove judges the discs a ground's own .creatures.json holds
     $env:LIFESTONE_AUTO_GROUND = ''
@@ -234,11 +248,27 @@ $runs = Join-Path $main "cache\dungeon-fit\runs\$Her"
 if (-not (Test-Path $runs)) { throw "no dungeon-fit run of '$Her' under cache\dungeon-fit\runs: run tools\dungeon-fit.ps1 -Her $Her first" }
 $manifests = @(Get-ChildItem $runs -Recurse -Filter manifest.json | Where-Object { $_.Directory.Name -match '^level-\d+$' } | ForEach-Object {
         $m = Get-Content $_.FullName -Raw | ConvertFrom-Json
-        [pscustomobject]@{ Folder = $_.Directory.FullName; Level = [int]$m.level; Finished = [datetime]$m.finished_utc; Maps = [string]$m.maps }
+        $sheetLevel = if ($m.PSObject.Properties['sheet_level']) { [int]$m.sheet_level } else { [int]$m.level }
+        [pscustomobject]@{ Folder = $_.Directory.FullName; Level = [int]$m.level; SheetLevel = $sheetLevel; Finished = [datetime]$m.finished_utc; Maps = [string]$m.maps }
     } | Where-Object { -not $Level -or $_.Level -eq $Level } | Sort-Object Finished -Descending)
 if ($manifests.Count -eq 0) { throw "no dungeon-fit run of '$Her'$(if ($Level) { " at level $Level" }) has a manifest.json: run tools\dungeon-fit.ps1 -Her $Her$(if ($Level) { " -Level $Level" })" }
 $fit = $manifests[0]
-Say "her run: $($fit.Folder.Substring($main.Length + 1)) (level $($fit.Level), finished $($fit.Finished.ToUniversalTime().ToString('u')))"
+Say "her run: $($fit.Folder.Substring($main.Length + 1)) (ranked at level $($fit.Level) on a level-$($fit.SheetLevel) sheet, finished $($fit.Finished.ToUniversalTime().ToString('u')))"
+
+# Her own sheet as last saved, the one the simulator reads: every rating of the generator reads it (LIFESTONE_AUTO_GROUND_SHEET). The run's sheet.json stands in only when her save cannot be read.
+$sheetFile = Join-Path $main "cache\auto-ground\sheets\$Her.sheet.json"
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $sheetFile) | Out-Null
+if (Test-Path $sheetFile) { Remove-Item $sheetFile }
+$sheetOut = & pwsh -NoProfile -File (Join-Path $checkout 'tools\fight-sim.ps1') sheet --her $Her --sheet-file $sheetFile 2>&1
+if ($LASTEXITCODE -eq 0 -and (Test-Path $sheetFile)) {
+    $env:LIFESTONE_AUTO_GROUND_SHEET = $sheetFile
+    Say "her sheet: $($sheetFile.Substring($main.Length + 1)), level $((Get-Content $sheetFile -Raw | ConvertFrom-Json).level) (fight-sim sheet --her ${Her}: her save as last saved)"
+}
+else {
+    $env:LIFESTONE_AUTO_GROUND_SHEET = ''
+    $sheetOut | Select-Object -Last 5 | ForEach-Object { Say "  $_" }
+    Write-Warning "her save could not be read (fight-sim sheet --her $Her): the run's level-$($fit.SheetLevel) sheet.json is rated in its place"
+}
 
 if ($Join) {
     if ($Place) { throw 'name -Place (a place) or -Join (a join), not both' }
@@ -314,8 +344,9 @@ $env:LIFESTONE_AUTO_GROUND = "0x$($map.arrival),$HomeLandblock,$Kit"
 $outRoot = if (-not $OutDir) { Join-Path $main 'cache\auto-ground' } elseif ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $main $OutDir }
 $env:LIFESTONE_AUTO_GROUND_OUT = if ($OutDir) { $outRoot } else { '' }
 $env:LIFESTONE_AUTO_GROUND_RATING = if ($Rating) { '1' } else { '' }  # her numbers from the rating on the run's sheet.json: kills.json and packs.json are not read
+$env:LIFESTONE_AUTO_GROUND_EXIT_PORTAL_CELLS = $ExitPortalCells  # clearance: an exit portal's cell stays walkable, the walk keeps off the portal by its clearance (--exit-portal-cells)
 $env:LIFESTONE_AUTO_GROUND_PLATE_CROSSING = $PlateCrossing  # priced: the walk proof prices each plate on the run's sheet.json and may walk over a cheap one
-$env:LIFESTONE_AUTO_GROUND_WAY_IN_CREATURES = if ($WayInCreatures) { '1' } else { '' }  # the way in's surface walks judged by the outdoor creatures near their routes, on the run's sheet.json
+$env:LIFESTONE_AUTO_GROUND_WAY_IN_CREATURES = if ($NoWayInCreatures) { '' } else { '1' }  # the way in's surface walks judged by the outdoor creatures near their routes, on the run's sheet.json
 $env:LIFESTONE_AUTO_GROUND_FIT = $fit.Folder.Substring($main.Length + 1).Replace('\', '/')
 $tests = Join-Path $checkout 'tests\Lifestone.Client.Tests\Lifestone.Client.Tests.csproj'
 

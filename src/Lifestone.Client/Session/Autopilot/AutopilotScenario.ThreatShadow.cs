@@ -62,7 +62,7 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// M6 16 Q2: the retreat line's attackers present into <c>_fightPresent</c>: the board's creatures for its own question (the creatures of a name that hit her within <see cref="HostileWatch.AttackQuietSeconds"/>, alive and
+    /// M6 16 Q2: the retreat line's attackers present into <c>_fightPresent</c>: the board's creatures for its own question (the creatures that hit her within <see cref="HostileWatch.AttackQuietSeconds"/>, alive and
     /// attackable within <see cref="Scenarios.HuntScenario.DefendReachMetres"/> of her server position), in the object table's order, as the old read through the outer loop's watch gave them. The one change of answer: a hit the
     /// board heard before the watch was built is known for its quiet. Allocation-free once the lists have their capacity.
     /// </summary>

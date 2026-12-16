@@ -28,7 +28,7 @@ public sealed class AutoTargetTriggers : IDisposable
     public const uint FreePkStatusFlag = 0x200000;
 
     // ItemType's creature bit (ACE ItemType.Creature 0x10).
-    private const uint CreatureItemType = 0x10;
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     private readonly IGameSessionView _session;
     private readonly ObjectSelection _selection;

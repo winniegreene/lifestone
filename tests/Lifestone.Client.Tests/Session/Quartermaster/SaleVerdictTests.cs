@@ -42,6 +42,9 @@ public sealed class SaleVerdictTests
 
         public HashSet<uint> Leather { get; } = [];
 
+        /// <summary>The rows her salvage keeps, by guid, as <see cref="SalvageGoals.Keeps"/> answers them.</summary>
+        public Dictionary<uint, (string Rule, string Why)> Salvage { get; } = [];
+
         /// <summary>The pieces the armour rule saves for a set, by guid, with why.</summary>
         public Dictionary<uint, string> ArmourSaved { get; } = [];
 
@@ -83,6 +86,7 @@ public sealed class SaleVerdictTests
             OutfitHolds = g => OutfitHeld.GetValueOrDefault(g),
             OrderKept = w => Keeps.GetValueOrDefault(w),
             OrderPinned = Pins.Contains,
+            SalvageKeeps = o => Salvage.TryGetValue(o.Guid, out var kept) ? kept : null,
             Component = (_, o) => FociComponents.Judge(o.Weenie.WeenieClassId, o.ItemType, AllFoci, new Dictionary<uint, int> { [LeadScarab] = 1 }, Den.Supplies.StockOf(o.Weenie.WeenieClassId) is not null),
         };
     }
@@ -93,14 +97,16 @@ public sealed class SaleVerdictTests
         return worn ? new WorldObject(o.Created with { Weenie = o.Created.Weenie with { Header = o.Created.Weenie.Header | WeenieHeaderFlags.Wielder, WielderId = 0x50000001 } }, isSelf: false, createdAt: 0) : o;
     }
 
-    internal static Appraisal Appraised(uint guid, int attuned = 0, bool retained = false, params uint[] spells) => new(
+    private static WorldObject Rare(WorldObject o) => new(o.Created with { Weenie = o.Created.Weenie with { IconUnderlayId = RareItems.Underlay } }, isSelf: false, createdAt: 0);
+
+    internal static Appraisal Appraised(uint guid, int attuned = 0, bool? retained = null, params uint[] spells) => new(
         new IdentifyResponseMsg(
             guid,
             IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.BoolStatsTable | IdentifyResponseFlags.SpellBook,
             true,
             attuned > 0 ? ImmutableDictionary<uint, int>.Empty.Add(114, attuned) : ImmutableDictionary<uint, int>.Empty,
             ImmutableDictionary<uint, long>.Empty,
-            retained ? ImmutableDictionary<uint, bool>.Empty.Add(91, true) : ImmutableDictionary<uint, bool>.Empty,
+            retained is { } bit ? ImmutableDictionary<uint, bool>.Empty.Add(91, bit) : ImmutableDictionary<uint, bool>.Empty,
             ImmutableDictionary<uint, double>.Empty,
             ImmutableDictionary<uint, string>.Empty,
             ImmutableDictionary<uint, uint>.Empty,
@@ -126,6 +132,7 @@ public sealed class SaleVerdictTests
         // part 1: the sale's rows, in their order
         new("side-pack-held", PackAction.Keep, SaleStep.SidePack, _ => Item(1, 9001, "Ruby", Gem, 500), InSidePack: true),
         new("order-protected", PackAction.Keep, SaleStep.OrderKept, t => { t.Keeps[2394] = "keep 2394 (3) by o1"; return Item(52, 2394, "Black Garnet", Gem, 373); }, Detail: "kept by an order: keep 2394 (3) by o1"), // the table would sell it as a trade good
+        new("order-protected", PackAction.Keep, SaleStep.OrderKept, _ => Rare(Item(53, 30233, "Zefir's Crystal", Gem, 0)), Detail: "kept by an order: a rare find"), // no value: the table would drop it
         new("gear-caster-kept", PackAction.Keep, SaleStep.KeptAside, t => { t.CasterNeeds[2] = "the floor's spare"; return Item(2, 2472, "Wand", Caster, 200); }, Detail: "her gear rules need it: the floor's spare"),
         new("kept-aside-match", PackAction.Keep, SaleStep.KeptAside, t => { t.Appraisals[3] = Appraised(3, spells: MajorFocus); return Item(3, 9003, "Ring of Focus", Jewelry, 700); }),
         new("quest-item", PackAction.Keep, SaleStep.KeptAside, _ => Item(4, QuestWcid, "Quest Thing", Misc, 100), Detail: "quest item: a hunt-until, expected or done item of a quest file"),
@@ -184,7 +191,39 @@ public sealed class SaleVerdictTests
 
         // part 4 (M6 sprint, m6-drop-refused): a drop row's guard: an item its appraisal reads attuned is never offered to ACE's drop, which refuses it
         new("attuned-no-drop", PackAction.Keep, SaleStep.Unsellable, t => { t.Appraisals[51] = Appraised(51, attuned: 1); return Item(51, 20646, "Ust", 0x20000000, 10); }, Detail: "attuned"),
+
+        // part 5: salvage on (docs/autopilot-rules.md, "Gear and supplies"): the Ust and the bags before the table; an item to salvage in place of its sale
+        new("salvage-ust", PackAction.Keep, SaleStep.Salvage, t => { t.Salvage[70] = ("salvage-ust", "salvage is on"); return Item(70, 20646, "Ust", 0x20000000, 10); }, Detail: "salvage is on"),
+        new("salvage-bag", PackAction.Keep, SaleStep.Salvage, t => { t.Salvage[71] = ("salvage-bag", "Peridot salvage"); return Item(71, 21066, "Salvage (40)", 0x40000000, 30); }, Detail: "Peridot salvage"),
+        new(SalvageGoals.HeldRow, PackAction.Keep, SaleStep.Salvage, t => { t.Salvage[72] = (SalvageGoals.HeldRow, "Steel to salvage"); return Item(72, 9072, "Steel Breastplate", Armor, 900); }, Detail: "Steel to salvage"),
     ];
+
+    /// <summary>D11: the sale and the drain read the bool or the bit; the vendor clause and salvage read the bit alone. A null bool is no appraisal at all.</summary>
+    [Theory]
+    [InlineData(false, null, false)]
+    [InlineData(true, null, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void Retained_is_one_reading(bool bit, bool? retainedBool, bool withAppraisal)
+    {
+        var trip = new Trip();
+        var item = Item(90, 9090, "Cap", Clothing, 50, flags: bit ? VendorStock.RetainedFlag : 0);
+        Appraisal? appraised = retainedBool is null ? null : Appraised(90, retained: retainedBool);
+        if (appraised is not null)
+        {
+            trip.Appraisals[90] = appraised;
+        }
+
+        Assert.Equal(withAppraisal, VendorStock.Retained(item, appraised));
+        Assert.Equal(bit, VendorStock.Retained(item, null));
+        Assert.Equal(withAppraisal ? "retained" : null, SaleVerdict.Unsellable(90, item, trip.Book));
+        Assert.Equal(bit ? SaleRefusal.Retained : SaleRefusal.None, VendorStock.UnsellableClause(item));
+
+        var bag = new WorldObject(item.Created with { Weenie = item.Created.Weenie with { Header = item.Created.Weenie.Header | WeenieHeaderFlags.MaterialType, MaterialType = 75 } }, isSelf: false, createdAt: 0);
+        Assert.Equal(!bit, SalvageRules.IsSuitable(bag, 0, false));
+    }
 
     public static TheoryData<int> CaseIndexes() => [.. Enumerable.Range(0, Cases.Length)];
 

@@ -155,7 +155,7 @@ public sealed class GameFightWalk : IFightWalk
             }
 
             _confirmer = new RouteConfirmer(walker.World, setup, _log);
-            var options = new NavRunnerOptions { Name = "ground-walk", ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true };
+            var options = WalkRunnerOptions.Live("ground-walk", WalkRunnerOptions.ConfirmBudgetMilliseconds);
             options = _runnerOptions?.Invoke(session, walker.Controller, options) ?? options; // TODO(pilot-fight-walks): a host that gives none (the fight and death leg runners outside the autopilot) keeps the steerings before the pilot
             _runner = new NavRunner(
                 session.Actions.Move,
@@ -179,9 +179,6 @@ public sealed class GameFightWalk : IFightWalk
 
         return null;
     }
-
-    /// <summary>The milliseconds a frame may spend confirming a route (the Godot journey host's figure).</summary>
-    public const double ConfirmBudgetMilliseconds = 2.0;
 
     /// <inheritdoc/>
     /// <remarks>

@@ -2,7 +2,10 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot.Instructions;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -16,6 +19,12 @@ public static partial class SteerPicture
 {
     /// <summary>The armour section's name.</summary>
     public const string ArmourSection = "armour";
+
+    /// <summary>The section that judges the pieces the order gives, which she does not hold, as the <c>armour</c> section judges a carried one.</summary>
+    public const string AwaySection = "away";
+
+    /// <summary>The order argument that lists the <c>away</c> section's pieces.</summary>
+    public const string AwayPiecesArg = "pieces";
 
     /// <summary>The carried spells whose effect was named unread once this process (<see cref="ArmourSheet.CarriedEffectsTodo"/> is logged once a spell).</summary>
     private static readonly ConcurrentDictionary<uint, byte> CarriedEffectsNamed = new();
@@ -67,7 +76,6 @@ public static partial class SteerPicture
         {
             w.WriteStartObject();
             WriteItemFacts(w, session, piece, lines);
-            w.WriteString("slot", string.Join('|', SlotsOf(piece.Location)));
             if (ArmourSheet.Examined(piece))
             {
                 WriteActivates(w, piece.Appraisal!, new QualitiesSkills(q));
@@ -131,7 +139,10 @@ public static partial class SteerPicture
         return table;
     }
 
-    /// <summary>The facts the worn and the carried rows share: the guid, the name, the coverage, the icon, and from the examination its armour level, protections and spells (null while it is not examined).</summary>
+    /// <summary>
+    /// The facts every row of a piece shares: the guid, the name, the coverage, the slot, the icon, and from the examination its armour level, protections and spells (null while it is not examined). The slot is where it is worn, or for
+    /// a piece off her where it may be worn.
+    /// </summary>
     private static void WriteItemFacts(Utf8JsonWriter w, IGameSessionView session, WornPiece piece, ArmourSheet.PieceLines lines)
     {
         w.WriteString("guid", SteerJson.Guid(piece.Guid));
@@ -143,6 +154,7 @@ public static partial class SteerPicture
         }
 
         w.WriteEndArray();
+        w.WriteString("slot", string.Join('|', SlotsOf(piece.Location)));
         if (session.State.Objects.TryGet(piece.Guid, out var item))
         {
             var icon = item.ItemFields();
@@ -339,6 +351,27 @@ public static partial class SteerPicture
         w.WriteStartObject();
         WriteItemFacts(w, session, piece, lines);
         w.WriteString("where", where);
+        WriteIfWorn(w, session, piece, worn, wornPlan, pinned, partsNow, lines, log);
+        w.WriteEndObject();
+    }
+
+    /// <summary>
+    /// What a piece off her would be on her, for a carried row and an <c>away</c> row alike: <c>wearable</c>, <c>activates</c> and <c>if_worn</c>. A piece whose valid locations are not known has no <c>if_worn</c>: what it takes off
+    /// cannot be said.
+    /// </summary>
+    private static void WriteIfWorn(
+        Utf8JsonWriter w,
+        IGameSessionView session,
+        WornPiece piece,
+        List<WornPiece> worn,
+        List<PathwardenWear.WornPiece> wornPlan,
+        HashSet<uint> pinned,
+        PartTypeArmour[][] partsNow,
+        ArmourSheet.PieceLines lines,
+        ILogSink? log)
+    {
+        var state = session.State;
+        var (guid, valid, coverage) = (piece.Guid, piece.Location, piece.Coverage);
         if (!ArmourSheet.Examined(piece))
         {
             w.WriteStartObject("wearable");
@@ -347,7 +380,6 @@ public static partial class SteerPicture
             w.WriteEndObject();
             w.WriteNull("activates");
             w.WriteNull("if_worn");
-            w.WriteEndObject();
             return;
         }
 
@@ -360,6 +392,11 @@ public static partial class SteerPicture
         w.WriteString("why", wieldUnmet ?? string.Empty);
         w.WriteEndObject();
         var lit = WriteActivates(w, a, skills);
+        if (valid == 0)
+        {
+            w.WriteNull("if_worn");
+            return;
+        }
 
         var plan = PathwardenWear.Plan(guid, wornPlan, coverage, valid, new HashSet<uint>(), pinned.Contains);
         var off = plan.TakeOff.Concat(plan.Pinned).Select(p => p.Guid).ToHashSet();
@@ -402,7 +439,7 @@ public static partial class SteerPicture
             w.WriteNumberValue(id);
             if (CarriedEffectsNamed.TryAdd(id, 0))
             {
-                log?.Warn(OrderDesk.LogCategory, string.Create(CultureInfo.InvariantCulture, $"armour sheet: {ArmourSheet.CarriedEffectsTodo}: spell {id} ({session.Spell(id)?.Name ?? "not in the SpellTable"}) on '{item.Name}' 0x{guid:X8} raises a stat the sheet reads, and no table here holds its value: its effect if worn is left out, not guessed"));
+                log?.Warn(OrderDesk.LogCategory, string.Create(CultureInfo.InvariantCulture, $"armour sheet: {ArmourSheet.CarriedEffectsTodo}: spell {id} ({session.Spell(id)?.Name ?? "not in the SpellTable"}) on '{piece.Name}' 0x{guid:X8} raises a stat the sheet reads, and no table here holds its value: its effect if worn is left out, not guessed"));
             }
         }
 
@@ -422,7 +459,59 @@ public static partial class SteerPicture
 
         w.WriteEndArray();
         w.WriteEndObject();
-        w.WriteEndObject();
+    }
+
+    /// <summary>The <c>away</c> section: each piece the order gives, with a carried row's facts and its judgement (<see cref="WriteIfWorn"/>) against what she wears now.</summary>
+    private static void WriteAwaySheet(Utf8JsonWriter w, IGameSessionView session, in SteerSheetArgs args)
+    {
+        var state = session.State;
+        var clock = session.Clock.Now;
+        var ledger = ArmourBuffLedger.For(state);
+        ArmourSheet.PieceLines lines = (piece, type) => LiveFightLine.PieceLines(ledger, piece, type, clock);
+        var worn = SelfEquipJudge.Worn(state);
+        var parts = PartTable(worn, state.Self.Qualities.Enchantments, lines);
+        var wornPlan = PathwardenWear.WornOf(state);
+        var pinned = args.Orders?.PolicyStore?.Pins.Select(p => p.Guid).ToHashSet() ?? [];
+        w.WriteStartArray("pieces");
+        foreach (var piece in args.Away ?? [])
+        {
+            w.WriteStartObject();
+            WriteItemFacts(w, session, piece, lines);
+            WriteIfWorn(w, session, piece, worn, wornPlan, pinned, parts, lines, args.Log);
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+    }
+
+    /// <summary>
+    /// The pieces of an <c>away</c> order: each <c>{guid, name, item_type, valid_locations, priority, stats}</c>, the stats in the buff bot's own form (<see cref="BotItemStats"/>). An entry with no guid is left out; one whose stats
+    /// cannot be read is kept as not examined.
+    /// </summary>
+    /// <param name="order">The sheet order.</param>
+    internal static IReadOnlyList<WornPiece> AwayPieces(SteerOrder order)
+    {
+        if (order.Args.ValueKind != JsonValueKind.Object || !order.Args.TryGetProperty(AwayPiecesArg, out var list) || list.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var pieces = new List<WornPiece>();
+        foreach (var entry in list.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("guid", out var id) || id.ValueKind != JsonValueKind.String || InstructionKinds.GuidArg(id.GetString()) is not { } guid)
+            {
+                continue;
+            }
+
+            var name = entry.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()! : "";
+            var appraisal = entry.TryGetProperty("stats", out var stats) && stats.ValueKind == JsonValueKind.Object && JsonNode.Parse(stats.GetRawText()) is JsonObject read ? BotItemStats.Read(read, guid) : null;
+            pieces.Add(new WornPiece(guid, name, Whole("item_type"), Whole("valid_locations"), Whole("priority"), appraisal));
+
+            uint Whole(string key) => entry.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetUInt32(out var value) ? value : 0;
+        }
+
+        return pieces;
     }
 
     private static void WriteDeltas(Utf8JsonWriter w, string name, List<StatDelta> deltas)

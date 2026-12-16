@@ -5,8 +5,8 @@ namespace Lifestone.Client.Session.BuffBot;
 /// <summary>
 /// M6 item 17 (m6-plan.md section 3.3, D141, D142): a tell to the real bot read as the hook the stand-in's emote sets stamp (<see cref="BuffBotHook"/>), so both bots hand the same asks to the one day (<see cref="BuffBotDesk"/>).
 /// The words are single words, never spaces (the owner, 2026-11-15), except a give-back's argument: its number, or the words of a piece's inscription (<see cref="BankInscription"/>; the owner's ruling of 2026-11-24). A give-back by words
-/// first, against the teller's pieces in the notebook; then a bank word (<see cref="BuffBotBankWire.TryParse"/>), then the credit word, then a profile's word (<see cref="BuffBotWire.ProfileOf"/>); anything else, the help word among
-/// them, is answered with the bot's help and its bank line, and asks nothing.
+/// first, against the teller's pieces in the notebook; then a bank word (<see cref="BuffBotBankWire.TryParse"/>), then a portal ask (<see cref="BuffBotPortalWire.TryParse"/>), then the credit word, then a profile's word
+/// (<see cref="BuffBotWire.ProfileOf"/>); anything else, the help word among them, is answered with the bot's help and its bank line, and asks nothing.
 /// </summary>
 public static class BotTells
 {
@@ -53,6 +53,12 @@ public static class BotTells
         if (BuffBotBankWire.TryParse(text, out var command, out var usage))
         {
             hook = usage is null ? new BuffBotHook(BuffBotHookKind.Bank, Bank: command) : new BuffBotHook(BuffBotHookKind.Bank, Usage: usage);
+            return true;
+        }
+
+        if (BuffBotPortalWire.TryParse(text, out var portal, out _))
+        {
+            hook = new BuffBotHook(BuffBotHookKind.Portal, Portal: portal);
             return true;
         }
 

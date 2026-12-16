@@ -132,7 +132,7 @@ public static class BindProofRule
 /// resume, so without these each rung change began them at 0 (live sprint 18, 2026-11-23 19:17:30 UTC: <c>rung-moved:armory</c>, then <c>her record holds 0 s of closed cycles</c>).
 /// </param>
 /// <param name="ErrandWalks">
-/// Each errand's failed walks the ended run (and the chain before it) counted, or null: none. The bound (<see cref="AutopilotScenario.LadderErrandWalkTries"/>) counts over the chain, so an errand whose walk always fails is set aside
+/// Each errand's failed walks the ended run (and the chain before it) counted, or null: none. The bound (her settings file's tries before she moves on) counts over the chain, so an errand whose walk always fails is set aside
 /// though each rung change starts a new run.
 /// </param>
 /// <param name="TownSaleAsked">
@@ -190,14 +190,12 @@ public sealed record ErrandWalkCarry(string Key, int Fails, string Stop);
 public sealed record GateStanding(string Line, int Level, string Read);
 
 /// <summary>
-/// M6 item 14: the staleness check of a handed-over buff pass: her own pass at the start is skipped only while the pass the ended run made still stands. It stands when it ended at most <see cref="FreshSeconds"/> ago, the spellbook is the
-/// size it stood on, the armour memory is seeded (the lines are read one by one from the server's enchantment list and the appraised pieces), every wanted line is up, and no line is under the re-buff margin. Anything else runs the pass, and the reason is named.
+/// M6 item 14: the staleness check of a handed-over buff pass: her own pass at the start is skipped only while the pass the ended run made still stands. It stands when it ended at most the re-buff margin ago (a pass run again could win
+/// back at most that much on each line), the spellbook is the size it stood on, the armour memory is seeded (the lines are read one by one from the server's enchantment list and the appraised pieces), every wanted line is up, and no
+/// line is under the re-buff margin. Anything else runs the pass, and the reason is named.
 /// </summary>
 public static class HandOverPassRule
 {
-    /// <summary>Lifestone's own: the seconds a handed-over pass is trusted (the re-buff margin's length: a pass run again could win back at most this much on each line).</summary>
-    public const double FreshSeconds = BuffOptions.DefaultRebuffMarginSeconds;
-
     /// <summary>Whether the handed-over pass stands; the sentence says what was read either way.</summary>
     /// <param name="handOver">The hand-over, or null.</param>
     /// <param name="now">The session clock.</param>
@@ -205,7 +203,7 @@ public static class HandOverPassRule
     /// <param name="seedPending">True while the armour memory is not seeded (the lines cannot be judged).</param>
     /// <param name="lines">Every wanted line as read now.</param>
     /// <param name="due">The lines under the re-buff margin now.</param>
-    /// <param name="margin">The re-buff margin in seconds.</param>
+    /// <param name="margin">The run's re-buff margin in seconds (<see cref="BuffOptions.RebuffMarginSeconds"/>).</param>
     public static (bool Stands, string Why) Decide(AutopilotHandOver? handOver, double now, int book, bool seedPending, IReadOnlyList<BuffCycle.LineState> lines, IReadOnlyList<string> due, double margin)
     {
         ArgumentNullException.ThrowIfNull(lines);
@@ -216,9 +214,9 @@ public static class HandOverPassRule
         }
 
         var age = now - handOver.PassEndedAt;
-        if (age < 0 || age > FreshSeconds)
+        if (age < 0 || age > margin)
         {
-            return (false, string.Create(CultureInfo.InvariantCulture, $"stale: the pass ended {age:0} s ago, over the {FreshSeconds:0} s a handed-over pass is trusted"));
+            return (false, string.Create(CultureInfo.InvariantCulture, $"stale: the pass ended {age:0} s ago, over the {margin:0} s a handed-over pass is trusted"));
         }
 
         if (book != passBook)

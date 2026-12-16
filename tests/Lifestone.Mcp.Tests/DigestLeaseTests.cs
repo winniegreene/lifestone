@@ -44,6 +44,17 @@ public sealed class DigestLeaseTests : IDisposable
     }
 
     [Fact]
+    public async Task A_lease_of_an_order_with_several_tries_names_them_before_due_and_one_try_names_none()
+    {
+        var withTries = Lease.Replace("\"phase\":\"on\"", "\"tries\":3,\"tries_failed\":1,\"phase\":\"on\"", StringComparison.Ordinal);
+        Write(Status(withTries));
+        Assert.Contains("\nlease id=g7.1 ground=tusker-barracks until=\"kills 200\" phase=on kills=37 fight_s=1260 tries=3 tries_failed=1 due=none\n", await Digest(), StringComparison.Ordinal);
+
+        Write(Status(Lease));
+        Assert.DoesNotContain(" tries=", await Digest(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task No_lease_writes_no_line()
     {
         Write(Status(null));

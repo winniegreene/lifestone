@@ -5,9 +5,9 @@ namespace Lifestone.Client.Session.Vitals;
 
 /// <summary>What <see cref="RetreatRule.Decide"/> reads (M6 6 F1).</summary>
 /// <param name="HealthPercent">The health now, a percentage of the vitae-reduced maximum.</param>
-/// <param name="IncomingPerSecond">The damage taken a second (the fight's measured rate).</param>
+/// <param name="IncomingPerSecond">The loss a second: the larger of the hostile watch's rate and her health trend's measured loss (<see cref="LosingRace.Loss"/>).</param>
 /// <param name="HealPerSecond">The health a second the payable heal gives (0 when nothing is payable).</param>
-/// <param name="NothingPayable">True when no heal is payable (the guard's <c>TODO(f23-guard-nothing-paid)</c> case).</param>
+/// <param name="NothingPayable">True when no heal is payable (the guard's <c>f23-guard-nothing-paid</c> case).</param>
 /// <param name="EmergencyAside">True when the fight's emergency drain set itself aside (<see cref="FightEmergency"/>).</param>
 /// <param name="RetreatPercent">The ground's retreat line (the profile's <c>fight.retreat_health_percent</c>; 0 is never; M6 14 holding safety: the line derived on her live state where the place's targets carry their attack's facts, <see cref="LiveFightLine"/>).</param>
 /// <param name="Now">The session clock, in seconds.</param>

@@ -51,7 +51,7 @@ internal sealed class WieldFromWorldTracker(ActionHandle handle, uint item, Equi
 internal static class ItemMoveVisibility
 {
     /// <summary>ItemType Creature (0x10) exactly: a creature or a character, never wielded from the world.</summary>
-    private const uint CreatureType = 0x10;
+    private const uint CreatureType = ItemTypeIds.Creature;
 
     /// <summary>True when <paramref name="item"/> is in the object table or among the viewed container's entries.</summary>
     internal static bool Visible(ActionApi api, uint item) => api.State.Objects.TryGet(item, out _) || InViewedContainer(api, item);

@@ -1887,7 +1887,7 @@ try {
                 }
             }
             'record-audio' {
-                # The audio check (M3 1.3 s3; TODO(record-audio-check) closed): the play checks with the game's own sound recorded. No --volume: an automated run is muted (M2 D8),
+                # The audio check (M3 1.3 s3): the play checks with the game's own sound recorded. No --volume: an automated run is muted (M2 D8),
                 # and the recording is taken before the Master bus's level, so it holds the full mix and nothing reaches the speakers; the levels line's muted=true is the proof.
                 # C3: with play-checks wanted too this row reads the run the play-checks row started (Get-PlayChecksRun) and judges the recording half; the play checks' own verdict still counts (a run that did not hold fails both rows, each naming its half).
                 $shared = Test-Wanted 'play-checks'

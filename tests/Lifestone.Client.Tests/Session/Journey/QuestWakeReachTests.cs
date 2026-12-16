@@ -28,7 +28,7 @@ public sealed class QuestWakeReachTests
 
     private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
 
-    private static (QuestRig Rig, QuestRun Run) Rig(double incoming, uint? indoors = null)
+    private static (QuestRig Rig, QuestRun Run) Rig(double incoming, uint? indoors = null, Action<QuestRig>? more = null)
     {
         var rig = new QuestRig();
         if (indoors is { } cell)
@@ -57,6 +57,7 @@ public sealed class QuestWakeReachTests
             var end = new CellFrame(here.CellId, new AcFrame(here.Origin + new Vector3(80f, 0, 0), Quaternion.Identity));
             rig.R.H.State.Objects.WalkAwareness.PublishRoute(owner, new NavPath(NavPathStatus.Found, [new NavWaypoint(here, false), new NavWaypoint(end, false)], null, []));
             rig.Creature(Tusker, "Armored Tusker", 40f, wcid: 11540);
+            more?.Invoke(rig);
             return 200; // a walk of 200 steps that the pull stops, else arrives
         };
 
@@ -80,6 +81,37 @@ public sealed class QuestWakeReachTests
         Assert.Single(rig.Lines("walk fight-back 1: the pull is over; the same walk to to Brighteyes goes on"));
         Assert.Contains("mode=pull bypassed=0 groups=1 pulls=1 splits=0 pull_kills=1", Assert.Single(rig.Lines("aggro: the quest walk to to Brighteyes: ")), StringComparison.Ordinal);
         Assert.Equal(CombatModes.NonCombat, rig.R.H.State.Self.Qualities.CombatMode); // the walk goes on in peace
+    }
+
+    /// <summary>
+    /// The quest walk keeps the walls' margin at her stand as the travel leg's guarded walk does (<see cref="WalkAwareness.WallMarginMetres"/>; <c>RungChangeTests.The_travel_legs_pull_spot_keeps_the_walls_margin_off_a_disc_still_asleep</c>):
+    /// a Kilif Zefir (weenie 2610: sight 26 m by the world database) sleeps 28.2 m north of her, 0.7 m outside its disc where she stands. On master the quest walk's spot is where she stands; here it is along the route where her
+    /// stand keeps 1.5 m off that disc. The rig does not move her, so the walk reads the spot and does not reach it.
+    /// </summary>
+    [Fact]
+    public void The_quest_walks_pull_spot_keeps_the_walls_margin_off_a_disc_still_asleep()
+    {
+        const uint Zefir = 0x80001991;
+        const float Off = 28.2f;
+        var (rig, run) = Rig(incoming: 14.8 / 5, more: r =>
+        {
+            var here = r.R.H.State.Self.Position!.Value;
+            var basis = Lifestone.Client.Tests.Session.ReducerHarness.Create(Zefir, Lifestone.Client.Tests.Session.ReducerHarness.Stamps(), new Lifestone.Net.Types.AcPosition(here.CellId, here.Origin + new Vector3(0, Off, 0), Quaternion.Identity), name: "Kilif Zefir");
+            r.R.H.R.Reducer.OnCreateObject(r.R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = "Kilif Zefir", WeenieClassId = 2610, ItemType = HostileReach.CreatureItemType, ObjectDescriptionFlags = HostileReach.AttackableFlag } }, isUpdate: false);
+        });
+        var (_, status) = rig.Run(run);
+
+        var trace = string.Join(" || ", rig.R.H.Log.Lines.Where(l => l.Contains("aggro", StringComparison.Ordinal) || l.Contains("fight-back", StringComparison.Ordinal)).Take(16));
+        Assert.True(status == ScenarioStatus.Succeeded, trace);
+        var group = rig.Lines("aggro: group: 'Armored Tusker' 0x80001990").ToList();
+        Assert.True(group.Count == 1, trace);
+        var m = System.Text.RegularExpressions.Regex.Match(group[0], @"the spot: (\d+(?:\.\d+)?) m along the route");
+        Assert.True(m.Success, group[0]);
+        var at = float.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var disc = 26f + NavCreatures.UnknownCreatureRadiusMetres + NavCreatures.PlayerRadiusMetres;
+        var from = MathF.Sqrt((at * at) + (Off * Off));
+        Assert.True(from > disc + NavCreatures.SampleMetres + NavRunner.CrossTrackMetres, $"her spot {at:0.0} m along, {from - disc:0.00} m outside the Zefir's disc: {trace}");
+        Assert.DoesNotContain(rig.Events, e => e.EndsWith("@80001991", StringComparison.Ordinal));
     }
 
     /// <summary>A tusker she does not take (30 a second against her heal of 9.4): walked round, no fight, not counted toward the walk's fight-back cap; the same walk goes on.</summary>

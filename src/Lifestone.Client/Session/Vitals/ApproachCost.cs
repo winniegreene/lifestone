@@ -21,14 +21,13 @@ public sealed record CrossingBolt(string Name, string Element, WarSpellRow Row, 
 /// <param name="ManaConversion">Her current Mana Conversion (0: untrained).</param>
 /// <param name="ManaStart">The mana she starts the run with: her maximum (the top-up before the hostile drop fills her where nothing is in reach, <c>RungChangeStation.Recharge</c>).</param>
 /// <param name="ManaRegen">Her mana regeneration a second (<see cref="VitalsPolicy.Regen"/>, her enchantments in it).</param>
-/// <param name="Reserve">The way out's reserve (<see cref="ManaWayOut.LineOf"/>: Lifestone Recall's cost and a heal's), the line the run leg's fight-back leaves at.</param>
 /// <param name="RunMetresPerSecond">Her run speed.</param>
 /// <param name="Bolt">Her bolt.</param>
 /// <param name="CycleSeconds">A cycle's seconds (the buffs' own cycle, <see cref="BuffOptions.OneBuffCycleSeconds"/>).</param>
 /// <param name="RatePrevious">The previous rung's planned experience an hour (<see cref="ApproachCost.RungRate"/>), or null when not known.</param>
 /// <param name="RateRung">The rung's own planned experience an hour, or null when not known.</param>
 /// <param name="RatesWhy">The rates' sources in words.</param>
-public sealed record CrossingInput(uint War, uint ManaConversion, uint ManaStart, double ManaRegen, uint Reserve, double RunMetresPerSecond, CrossingBolt Bolt, double CycleSeconds, double? RatePrevious, double? RateRung, string RatesWhy)
+public sealed record CrossingInput(uint War, uint ManaConversion, uint ManaStart, double ManaRegen, double RunMetresPerSecond, CrossingBolt Bolt, double CycleSeconds, double? RatePrevious, double? RateRung, string RatesWhy)
 {
     /// <summary>The held caster's damage on her bolts (its ElementalDamageMod and Spirit Drinker's add on the rung's element, as the caster pick scores it; 1: none or off element).</summary>
     public double CasterDamage { get; init; } = 1.0;
@@ -41,8 +40,8 @@ public sealed record CrossingInput(uint War, uint ManaConversion, uint ManaStart
     /// </summary>
     public Func<GroundApproachHostile, Pace?>? PaceOf { get; init; }
 
-    /// <summary>What reaches her of an unarmoured hit of the DamageType bits given (her armour times her live resistance, <see cref="LiveFightLine.FactorFor"/>); null: the hits are not priced.</summary>
-    public Func<uint, double>? DamageFactor { get; init; }
+    /// <summary>What reaches her of an unarmoured hit of the weenie and DamageType bits given (her armour times her live resistance, <see cref="LiveFightLine.FactorFor"/>); null: the hits are not priced.</summary>
+    public Func<uint, uint, double>? DamageFactor { get; init; }
 
     /// <summary>What reaches her of a war spell of the DamageType bits given (her live resistance only: a spell takes no armour); null: the spells are not priced.</summary>
     public Func<uint, double>? SpellFactor { get; init; }
@@ -130,10 +129,10 @@ public sealed record CrossingCost(bool Costly, string Reason, string Why, double
     /// <summary>The mana her heals of that damage are expected to cost (the regeneration over the crossing taken off first).</summary>
     public double HealMana { get; init; }
 
-    /// <summary>The expected meetings with a creature that keeps pace and that she cannot kill on a full bar over the reserve (each a recall).</summary>
+    /// <summary>The expected meetings with a creature that keeps pace and that she cannot kill on a full bar (each a recall).</summary>
     public double Unwinnable { get; init; }
 
-    /// <summary>The rounds of the stamina dance that make up the crossing's mana shortfall at the reserve (0: none needed, or the dance does not cover her).</summary>
+    /// <summary>The rounds of the stamina dance that make up the crossing's mana shortfall (0: none needed, or the dance does not cover her).</summary>
     public int DanceRounds { get; init; }
 
     /// <summary>Those rounds' seconds, in <see cref="CrossingCost.Seconds"/>.</summary>
@@ -212,15 +211,15 @@ public readonly record struct CrossingMeasureAnswer(bool Abandon, bool Judged, s
 /// (ACE's 0.03 roll, <see cref="ManaConversionModel.SkillChance(uint, uint, float)"/>; <c>WorldObject_Magic.cs:104-113</c> @95ef426d). The mana a kill is those casts at the bolt's expected cost after her Mana Conversion
 /// (<see cref="ManaConversionModel.ExpectedCost"/>); the seconds the casts at the ladder's measured bolt seconds.</item>
 /// <item><b>The fills</b>: she starts at her maximum mana (the rung change's top-up before the hostile drop) and regenerates over the crossing's seconds; the run leg presses nothing and its heals are the vitals guard's, not in this prior
-/// (the measured rule counts them). The way out's reserve is kept: the run leg's fight-back leaves at it (<see cref="ManaWayOut"/>).</item>
+/// (the measured rule counts them).</item>
 /// <item><b>The walk dance</b>: when the dance covers her (<see cref="CrossingInput.DanceNet"/>: <c>StaminaDance.Round</c> on her live state), the walk
-/// dances in its lulls, so a shortfall at the reserve is made up at the dance's rate, a round's net over a round's seconds; those seconds are added to the crossing's, and the crossing is costly for mana only when the dance does not
+/// dances in its lulls, so a shortfall below no mana is made up at the dance's rate, a round's net over a round's seconds; those seconds are added to the crossing's, and the crossing is costly for mana only when the dance does not
 /// cover her. With the dance it is held only for its time (or its health, or a creature she cannot kill). The line says <c>with N rounds of the stamina dance (S s)</c>.</item>
 /// <item><b>Run past</b>: with the creatures' paces read (<see cref="CrossingInput.PaceOf"/>: its facts and the dats, <see cref="CreaturePace"/>), only a kind as fast as her (or whose pace is not known) is a fight she cannot avoid; a
 /// slower melee kind is left behind for nothing; a slower thrower or caster is passed, its hits paid for her mean seconds in its range (<see cref="RunPast.MeanSecondsInRange"/>). A fight's hits are priced too (a camp hits while each of it
-/// dies), and every hit is healed by her best Heal Self at its expected mana and seconds, her regeneration taken off first. A kind that keeps pace and that she cannot kill on a full bar over the reserve is a recall when met
+/// dies), and every hit is healed by her best Heal Self at its expected mana and seconds, her regeneration taken off first. A kind that keeps pace and that she cannot kill on a full bar is a recall when met
 /// (<c>unwinnable</c>), out of the sums; at <see cref="UnwinnableMeetings"/> expected meetings the crossing is held.</item>
-/// <item><b>The verdict</b>: <c>mana</c> when the crossing is expected to bring her mana to the reserve line before the portal (a forced recall); <c>time</c> when its seconds exceed what the rung's experience rate allows within a cycle: moving
+/// <item><b>The verdict</b>: <c>mana</c> when the crossing is expected to bring her mana to nothing before the portal (a forced recall); <c>time</c> when its seconds exceed what the rung's experience rate allows within a cycle: moving
 /// pays when the rung's rate over the cycle less the crossing, plus the crossing's own kills' experience, at least matches the previous rung's rate over the whole cycle
 /// (<c>allowed = cycle x (1 - previous / rung) + crossing experience / rung</c>; not judged when a rate is not known).</item>
 /// </list>
@@ -275,9 +274,9 @@ public static class ApproachCost
             widest = Math.Max(widest, h.AwarenessMetres!.Value);
             var count = density * runMetres * 2 * h.AwarenessMetres.Value * h.PerRoll.Value;
             var kind = RunPastKind(h, Kill(h.Name, h.Wcid, h.MaxHealth!.Value, h.MagicDefence!.Value, resist, count, input), input);
-            if (kind.Way == "fight" && (!double.IsFinite(kind.Mana) || kind.Mana > (double)input.ManaStart - input.Reserve))
+            if (kind.Way == "fight" && (!double.IsFinite(kind.Mana) || kind.Mana > (double)input.ManaStart))
             {
-                // A creature that keeps pace and whose kill takes more mana than a full bar holds over the reserve (or never ends: its resistance to her element or its Magic Defense): meeting it is a recall
+                // A creature that keeps pace and whose kill takes more mana than a full bar holds (or never ends: its resistance to her element or its Magic Defense): meeting it is a recall
                 kind = kind with { Way = "unwinnable", Damage = 0 };
                 unwinnable += count;
             }
@@ -322,13 +321,13 @@ public static class ApproachCost
         var atPortal = input.ManaStart + (input.ManaRegen * seconds) - mana - heal.Mana;
         var (danceRounds, danceSeconds, afterDance) = (0, 0.0, atPortal);
         var dance = string.Empty;
-        if (atPortal < input.Reserve && double.IsFinite(atPortal))
+        if (atPortal < 0 && double.IsFinite(atPortal))
         {
             if (input.DanceCovers)
             {
-                // The shortfall at the reserve is made up in the lulls at the dance's rate (a round's net over a round's seconds), and those seconds are the crossing's; the regeneration over them is not
+                // The shortfall below no mana is made up in the lulls at the dance's rate (a round's net over a round's seconds), and those seconds are the crossing's; the regeneration over them is not
                 // counted (the safe side). The crossing is then costly for mana no more: only its time (or its health, or a creature she cannot kill) can hold it.
-                danceRounds = (int)Math.Ceiling((input.Reserve - atPortal) / input.DanceNet);
+                danceRounds = (int)Math.Ceiling(-atPortal / input.DanceNet);
                 danceSeconds = danceRounds * input.DanceSeconds;
                 afterDance = atPortal + (danceRounds * input.DanceNet);
                 seconds += danceSeconds;
@@ -340,7 +339,7 @@ public static class ApproachCost
             }
         }
 
-        var forced = afterDance < input.Reserve;
+        var forced = afterDance < 0;
         var unhealed = heal.Unhealed && input.HealthMax > 0 && heal.Points >= input.HealthMax;
         var allowed = double.NaN;
         var timeWhy = $"time not judged ({input.RatesWhy})";
@@ -363,13 +362,13 @@ public static class ApproachCost
         var unwon = listed.Where(k => k.Way == "unwinnable").Select(k => k.Name).ToList();
         if (unwon.Count > 0)
         {
-            hits += string.Create(c, $"; {unwinnable:0.###} expected meetings with one that keeps pace and that she cannot kill on a full bar over the reserve ({string.Join(", ", unwon)}): each a recall");
+            hits += string.Create(c, $"; {unwinnable:0.###} expected meetings with one that keeps pace and that she cannot kill on a full bar ({string.Join(", ", unwon)}): each a recall");
         }
 
         var held = unwinnable >= UnwinnableMeetings;
         var numbers = string.Create(
             c,
-            $"{runMetres:0} m of {ground}'s approach ({encounters} generators over {approach.Landblocks.Count} landblocks): {creatures:0.#} creatures expected, {casts:0} casts of {input.Bolt.Name} on War Magic {input.War} for {mana:0} mana, {seconds:0} s; {runPast}; {hits}; she starts at {input.ManaStart}, regenerates {input.ManaRegen:0.##}/s, keeps the reserve {input.Reserve}: {atPortal:0} at the portal{dance}; the dearest:{worst.Name} ({worst.Count:0.#} x {worst.Casts:0.#} casts, land {worst.Land:0.##}, {worst.Mean:0} a hit, {worst.Damage:0} damage each, {worst.Way}); {timeWhy}");
+            $"{runMetres:0} m of {ground}'s approach ({encounters} generators over {approach.Landblocks.Count} landblocks): {creatures:0.#} creatures expected, {casts:0} casts of {input.Bolt.Name} on War Magic {input.War} for {mana:0} mana, {seconds:0} s; {runPast}; {hits}; she starts at {input.ManaStart}, regenerates {input.ManaRegen:0.##}/s: {atPortal:0} at the portal{dance}; the dearest:{worst.Name} ({worst.Count:0.#} x {worst.Casts:0.#} casts, land {worst.Land:0.##}, {worst.Mean:0} a hit, {worst.Damage:0} damage each, {worst.Way}); {timeWhy}");
         var reason = held ? "unwinnable" : unhealed ? "health" : forced ? "mana" : slow ? "time" : string.Empty;
         var why = held
             ? $"the crossing more likely than not meets a creature she cannot outrun or kill, and a recall: {numbers}"
@@ -399,7 +398,7 @@ public static class ApproachCost
             // in the fight a caster's war spells take their share of its attacks, its melee the rest; a thrower stands in melee and swings its hardest attack. With its derived timing its physical hits come at
             // its own hits a second (the book's share of casts already out) and its spells at their own; without, the profile's share every fallback interval
             var timing = TimingOf(h, input);
-            var melee = h.Hitter is { } hitter ? PerSecondOn(hitter, h.DamageTypes, input, timing) : 0;
+            var melee = h.Hitter is { } hitter ? PerSecondOn(hitter, h.Wcid, h.DamageTypes, input, timing) : 0;
             var perSecond = timing.Derived
                 ? melee + (input.SpellFactor is { } resist ? timing.SpellPerSecond(resist) : 0)
                 : h.Ranged is { Spell: true } spell ? ((1 - spell.Share) * melee) + RangedPerSecond(h, spell, input, timing) : melee;
@@ -418,7 +417,7 @@ public static class ApproachCost
     private static AttackTiming TimingOf(GroundApproachHostile h, CrossingInput input) => input.TimingOf?.Invoke(h.Wcid, h.Name) ?? AttackTiming.Underived(h.Wcid, h.Name, "no timing read for the crossing");
 
     /// <summary>The damage a second one creature's hit deals her: its mean uncritical hit times what reaches her of its damage type at its hits a second (<see cref="AttackTiming.HitsPerSecond"/>); 0 when the hits are not priced.</summary>
-    private static double PerSecondOn(LadderHitter hitter, uint types, CrossingInput input, AttackTiming timing) => input.DamageFactor is { } factor ? hitter.Hit * factor(types) * timing.HitsPerSecond : 0;
+    private static double PerSecondOn(LadderHitter hitter, uint wcid, uint types, CrossingInput input, AttackTiming timing) => input.DamageFactor is { } factor ? hitter.Hit * factor(wcid, types) * timing.HitsPerSecond : 0;
 
     /// <summary>
     /// The damage a second of a creature's ranged attack: with its derived timing, a throw's hit through her armour and resistance at its hits a second, a caster's priced spells at their own (<see cref="AttackTiming.SpellPerSecond(Func{uint, double}?)"/>);
@@ -426,7 +425,7 @@ public static class ApproachCost
     /// </summary>
     private static double RangedPerSecond(GroundApproachHostile h, GroundRanged ranged, CrossingInput input, AttackTiming timing)
     {
-        var factor = ranged.Spell ? input.SpellFactor : input.DamageFactor;
+        Func<uint, double>? factor = ranged.Spell ? input.SpellFactor : input.DamageFactor is { } physical ? types => physical(h.Wcid, types) : null;
         if (factor is null)
         {
             return 0;

@@ -15,8 +15,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 public sealed partial class ResupplyStationTests
 {
     /// <summary>
-    /// A Black Garnet (weenie 2394, a gem: of Holtburg's vendors only Monyra's mask takes it) of <paramref name="burden"/> with a guid of this file's own range: the session's sale memory (<see cref="SaleMemory.Shared"/>, which the
-    /// catalog's stations and the session's verdict read) is one for the whole test run, and the rigs' guid counters give every test the same guids.
+    /// A Black Garnet (weenie 2394, a gem: of Holtburg's vendors only Monyra's mask takes it) of <paramref name="burden"/> with a guid of this file's own range: the rigs' guid counters give every test the same guids, so each test's gems keep to a range of this file's own.
     /// </summary>
     private static uint OwnGem(Home home, uint index, ushort burden)
     {
@@ -31,15 +30,50 @@ public sealed partial class ResupplyStationTests
     }
 
     /// <summary>
-    /// The catalog's town stop station with looting on, as the autopilot's run asks for it: the trip's own sale (the session's sale memory, gear and loot on) with the stop named by the spec. It runs with a sale memory of
-    /// the test's own: the session's is one for the whole test run, and an item this sale keeps aside would change another test's sale or villa step.
+    /// The catalog's town stop station with looting on, as the autopilot's run asks for it: the trip's own sale (the session's sale memory, gear and loot on) with the stop named by the spec. The test's session is its own,
+    /// so the memory the stop reads is the test's alone.
     /// </summary>
-    private static ResupplyRun TownStop(Home home)
+    private static ResupplyRun TownStop(Home home, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo>? spells = null)
     {
         var station = Assert.IsType<ResupplyStation>(JourneyStations.Create(JourneyPlans.Mage, ["--fight-loot=on"], null).Create(new StationSpec(StationKinds.TownSale, StationKinds.TownSale, null, 600)));
         Assert.Equal((StationKinds.TownSale, true, true, null), (station.Options.Stop, station.Options.Loot, station.Options.Gear, station.Options.Kit));
-        Assert.Same(SaleMemory.Shared, station.Options.Memory);
-        return home.Start(new ResupplyStation(station.Options with { Memory = new SaleMemory() }));
+        Assert.True(station.Options.SessionMemory);
+        Assert.Null(station.Options.Memory);
+        return spells is null ? home.Start(station) : home.Start(station.Options, spells);
+    }
+
+    [Theory]
+    [InlineData(StationKinds.Resupply)]
+    [InlineData(StationKinds.TownSale)]
+    [InlineData(StationKinds.Logistics)]
+    public void The_journeys_visits_share_the_sessions_memory(string kind)
+    {
+        var station = JourneyStations.Create(JourneyPlans.Mage, ["--fight-loot=on"], null).Create(new StationSpec(kind, kind, null, 600));
+        var options = station is LogisticsStation logistics ? logistics.Resupply : Assert.IsType<ResupplyStation>(station).Options;
+        Assert.True(options.SessionMemory);
+        Assert.Null(options.Memory);
+
+        var home = new Home(Barracks, 1_000);
+        var run = home.Start(new ResupplyStation(options));
+        home.Run(run, 1);
+
+        Assert.Same(Lifestone.Client.Session.Quartermaster.SaleDesk.For(home.Vendor.H.State).Memory, run.Memory);
+    }
+
+    [Fact]
+    public void A_visit_with_no_memory_and_no_flag_remembers_for_itself_alone_and_an_explicit_memory_wins()
+    {
+        var home = new Home(Barracks, 1_000);
+        var run = home.Start(new ResupplyOptions());
+        home.Run(run, 1);
+        Assert.NotSame(Lifestone.Client.Session.Quartermaster.SaleDesk.For(home.Vendor.H.State).Memory, run.Memory);
+        Assert.Same(run.Memory, run.Memory);
+
+        var own = new SaleMemory();
+        var explicitHome = new Home(Barracks, 1_000);
+        var explicitRun = explicitHome.Start(new ResupplyOptions(Memory: own, SessionMemory: true));
+        explicitHome.Run(explicitRun, 1);
+        Assert.Same(own, explicitRun.Memory);
     }
 
     [Fact]
@@ -64,6 +98,43 @@ public sealed partial class ResupplyStationTests
         Assert.True(home.Vendor.State.Self.Inventory.Contains(odd));
         Assert.True(home.Logged("town sale: town-sale: the trip's own sale at the vendors of Holtburg, with no count and no buys"));
         Assert.False(home.Logged("resupply: buy list"), "no stock is counted or planned");
+    }
+
+    /// <summary>
+    /// A town stop's coin over the float becomes notes after its sale, as a trip's does (<c>ResupplyRun.ConvertCoin</c>). Reload m6r16i (2026-12-14 22:44:27 UTC): a town stop sold 19 items for 303,467 pyreals and she
+    /// left with 332,241 in coin, 14 stacks of 25,000.
+    /// </summary>
+    [Fact]
+    public void A_town_stop_turns_the_coin_over_the_float_into_notes_after_its_sale()
+    {
+        var home = new Home(Barracks, 400_000, held: l => l.TripUnder - 1);
+        OwnGem(home, 0, 10);
+        var run = TownStop(home);
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Run(run, 1_200));
+
+        Assert.Equal(1, run.Sold);
+        Assert.True(run.NotesBought > 0, run.VerdictFields());
+        Assert.Equal(0, run.Bought); // no stock is bought at a town stop: the notes are the purse, not a buy
+        Assert.True(home.Logged("purse: done at "));
+    }
+
+    /// <summary>
+    /// Every stop that sells wears after its sale (<c>ResupplyRun.WearAfterSale</c>), the town stop as the trip's resupply (the trip's is proved by
+    /// <see cref="M6_2_b_a_one_caster_climber_buys_the_floor_Wand_at_Cindrue_beside_the_kit_and_the_equip_pass_reads_casters_2"/>). Run m6r11 (2026-12-11 02:07:53 UTC): the town stop's outfit search picked two rings for her
+    /// empty ring places, the keep held them "as worn", no equip pass followed, and the bot's stop banked them at 02:10:42.
+    /// </summary>
+    [Fact]
+    public void A_town_stop_runs_the_equip_pass_after_its_sale_as_the_trip_does()
+    {
+        var home = new Home(Barracks, 1_000, held: l => l.TripUnder - 1);
+        OwnGem(home, 0, 10);
+        var run = TownStop(home);
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Run(run, 1_200));
+
+        Assert.StartsWith("equip pass: worn=", run.EquipLine, StringComparison.Ordinal);
+        Assert.True(home.Logged("equip pass: worn="));
     }
 
     [Fact]

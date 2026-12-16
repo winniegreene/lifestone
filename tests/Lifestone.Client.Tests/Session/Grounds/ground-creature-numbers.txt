@@ -42,6 +42,9 @@ kind 199 health 455 from the world database's creature table defence 263 drain 1
 kind 7126 health 225 from the world database's creature table defence 285 drain 1 xp 30000 awareness 18 pinned False run none scale none
 kind 7607 health 220 from the world database's creature table defence 243 drain 1 xp 30000 awareness 18 pinned False run none scale none
 kind 23082 health 275 from the world database's creature table defence 187 drain 1 xp 30000 awareness 18 pinned False run none scale none
+[dryreach-tumerok-siege]
+outdoor 227 Tumerok Gladiator level 80 health 0 drain 1
+kind 227 health 223 from the world database's creature table defence 226 drain 1 xp 30000 awareness 18 pinned False run none scale none
 [holtburg-outskirts]
 outdoor 2566 Black Rabbit level 4 health 5 drain 1
 outdoor 24937 Chicken level 4 health 3 drain 1
@@ -76,6 +79,9 @@ kind 192 health 36 from the world database's creature table defence 12 drain 1 x
 kind 193 health 40 from the world database's creature table defence 13 drain 1 xp 1000 awareness 10 pinned True run none scale none
 kind 940 health 47 from the world database's creature table defence 15 drain 1 xp 1000 awareness 10 pinned True run none scale none
 kind 1468 health 38 from the world database's creature table defence 13 drain 1 xp 1000 awareness 18 pinned False run none scale none
+[kryst-mosswart-holding]
+outdoor 35389 Mosswart Townsfolk level 80 health 0 drain 1
+kind 35389 health 180 from the world database's creature table defence 250 drain 1 xp 30000 awareness 18 pinned False run none scale none
 [low-b-belt]
 outdoor 182 Auroch Yearling level 4 health 0 drain 1
 outdoor 26684 Blood Shrethlet level 7 health 0 drain 1

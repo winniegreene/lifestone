@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Net.Messages;
@@ -94,6 +96,28 @@ public sealed class BotItemStatsTests
         var tapers = inventory["items"]!.AsArray().Single(i => i!["wcid"]!.GetValue<uint>() == BuffBotWire.TaperWcid)!;
         Assert.False(tapers["appraised"]!.GetValue<bool>());
         Assert.Null(tapers["stats"]);
+    }
+
+    [Fact]
+    public void Stats_read_back_as_the_appraisal_they_were_written_from_and_draw_the_same_item_window_lines()
+    {
+        var files = new Files();
+        var original = Coat_(5, 850);
+        new BotOrderDesk(files, Start, _ => { }).Picture(Snapshot(new Dictionary<uint, Appraisal> { [Coat] = original }));
+        var stats = JsonNode.Parse(files.Written[BotPicture.InventoryFile])!["items"]!.AsArray().Single(i => i!["guid"]!.GetValue<string>() == "0x80007007")!["stats"]!.AsObject();
+
+        var read = BotItemStats.Read(stats, Coat)!;
+        Assert.Equal(original.Ints.OrderBy(p => p.Key), read.Ints.OrderBy(p => p.Key));
+        Assert.Equal(original.Strings.OrderBy(p => p.Key), read.Strings.OrderBy(p => p.Key));
+        Assert.Equal(original.Bools.OrderBy(p => p.Key), read.Bools.OrderBy(p => p.Key));
+        Assert.Equal(original.Floats.OrderBy(p => p.Key), read.Floats.OrderBy(p => p.Key));
+        Assert.Equal(original.SpellBook.ToArray(), read.SpellBook.ToArray());
+        Assert.Equal((original.Sequence, original.Success, original.Armor), (read.Sequence, read.Success, read.Armor));
+        Func<uint, Lifestone.Data.Magic.SpellInfo?> noSpells = _ => null;
+        Assert.Equal(GameExaminePanel.ItemLines(original, NullLogSink.Instance, noSpells), GameExaminePanel.ItemLines(read, NullLogSink.Instance, noSpells));
+
+        stats.Remove("raw");
+        Assert.Null(BotItemStats.Read(stats, Coat)); // no tables, no appraisal
     }
 
     [Fact]

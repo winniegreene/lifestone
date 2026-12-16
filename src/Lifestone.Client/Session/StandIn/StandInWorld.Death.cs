@@ -34,7 +34,7 @@ internal sealed partial class StandInWorld
     private const uint SanctuaryMotion = 0x10000057;
 
     /// <summary>ACE's <c>WeenieError.YoureTooBusy</c> (0x001D), the answer to a suicide while dead or teleporting.</summary>
-    internal const uint YoureTooBusy = 0x001D;
+    internal const uint YoureTooBusy = WeenieErrorText.YoureTooBusy;
 
     /// <summary>ACE's <c>WeenieError.YouKilledYourself</c> (0x004A).</summary>
     internal const uint YouKilledYourself = 0x004A;

@@ -237,7 +237,7 @@ public sealed class LoginCompleteWaitTests
     [Fact]
     public void A_delete_without_the_0024_releases_the_held_item_as_ACEs_death_drop_of_a_wielded_item_sends_it_and_LoginComplete_does_not_wait()
     {
-        // Closes TODO(m3-inventory-delete-alone) (M3 3.2 live): ACE's drop of a wielded item to the corpse is 02DA, 02CE, F74A, the sound and F747 with no 0024 (Player_Inventory.cs 397-441), so the F747 itself releases a held item.
+        // M3 3.2 live: ACE's drop of a wielded item to the corpse is 02DA, 02CE, F74A, the sound and F747 with no 0024 (Player_Inventory.cs 397-441), so the F747 itself releases a held item.
         var h = new ActionHarness();
         h.InWorld();
         h.Describe(Description());

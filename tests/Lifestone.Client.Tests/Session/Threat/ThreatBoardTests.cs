@@ -150,6 +150,10 @@ public sealed class ThreatBoardTests
         Assert.True(t.View.State.Objects.Contains(far));
     }
 
+    /// <summary>
+    /// The travel legs' question and the leg's old read through its watch, where each creature that attacks announces itself by a swing order that names her: the watch hears the names the notices carry, the board the creatures,
+    /// and the two say the same. Where a name stands for several creatures and only a notice came, the board names the one the notice came from (<c>ThreatByCreatureTests</c>).
+    /// </summary>
     [Fact]
     public void The_travel_legs_question_is_one_query_and_answers_as_its_watch_and_reach_do()
     {
@@ -157,12 +161,17 @@ public sealed class ThreatBoardTests
         _ = t.Board;
         using var watch = t.LegWatch();
         var near = t.Creature(Guard, t.Listed, 5);
-        t.Creature(Guard, t.Listed, 30);
-        t.Creature(Guard, t.Listed, 45); // beyond the 40 m
+        var far = t.Creature(Guard, t.Listed, 30);
+        var beyond = t.Creature(Guard, t.Listed, 45); // beyond the 40 m
         t.Creature("Stranger", ThreatRig.Unlisted, 10); // never attacks
-        t.Creature(Guard, t.Listed, 8, flags: 0); // of the name, and not one that may be attacked
+        var unattackable = t.Creature(Guard, t.Listed, 8, flags: 0); // of the name, and not one that may be attacked
         SameAsTravelLeg(t, watch, "creatures near and no attack heard");
         Assert.False(t.AskOnHer().Any);
+
+        foreach (var guard in new[] { near, far, beyond, unattackable })
+        {
+            t.Swing(guard); // each Guard swings at her: the board hears each, the leg's watch hears the name
+        }
 
         t.Evade(Guard); // an attack that took nothing is an attack heard: the leg's watch counts it
         SameAsTravelLeg(t, watch, "an evaded swing");
@@ -179,6 +188,8 @@ public sealed class ThreatBoardTests
         t.Magic("You resist the spell cast by Stranger");
         SameAsTravelLeg(t, watch, "a resisted spell from another kind");
         Assert.Equal("Stranger", t.AskOnHer().Name);
+        t.Swing(near);
+        t.Swing(far);
         t.Magic("Tusker Guard scorches you for 15 points with Flame Bolt III.");
         SameAsTravelLeg(t, watch, "two kinds heard");
         Assert.Equal((near, 3), (t.AskOnHer().Guid, t.AskOnHer().Count));
@@ -292,7 +303,7 @@ public sealed class ThreatBoardTests
     }
 
     [Fact]
-    public void A_swing_order_names_the_attackers_guid_and_its_death_or_removal_forgets_it()
+    public void A_swing_order_is_an_attack_by_its_creature_at_once_and_its_death_or_removal_forgets_it()
     {
         var t = new ThreatRig();
         var board = t.Board;
@@ -300,23 +311,31 @@ public sealed class ThreatBoardTests
         var two = t.Creature(Guard, t.Listed, 4);
         t.Swing(two);
         var guard = board.Find(Guard)!;
-        Assert.Equal((two, t.Now, 1, t.Listed, "seen"), (guard.Guid, guard.GuidAt, guard.Swings, guard.Wcid, guard.WcidSource));
-        Assert.Equal((0, double.NegativeInfinity), (guard.Attacks, guard.LastAttackAt)); // a swing order is no attack heard: no detector hears it as one
-        Assert.False(t.AskOnHer().Any);
+        var swinger = board.FindCreature(two)!;
+        Assert.Equal((t.Now, t.Now, double.NegativeInfinity, "swing order"), (swinger.SwingAt, swinger.AttackAt, swinger.HitAt, swinger.LastHow));
+        Assert.Equal((1, t.Listed, "seen"), (guard.Swings, guard.Wcid, guard.WcidSource));
+        Assert.Equal((0, t.Now), (guard.Attacks, guard.LastAttackAt)); // the kind's attacks count notices; the swing is the kind's last attack all the same
+        var onHer = t.AskOnHer();
+        Assert.Equal((ThreatAnswerKind.Standing, two, 1), (onHer.Kind, onHer.Guid, onHer.Count)); // the swinger alone, nearer neighbour of its name or none
+        Assert.Null(board.FindCreature(one));
+        Assert.False(t.Board.Ask(t.View, new ThreatQuery(ThreatRig.LegReach, ThreatRig.LegSeconds, ThreatHeard.Hits, ThreatStanding.Attackers), t.Now).Any); // a swing is no hit
 
-        t.Hit(Guard, 9); // the notice that follows names the name alone: the guid stands
-        Assert.Equal((two, 1, 1), (guard.Guid, guard.Hits, guard.Attacks));
+        t.Hit(Guard, 9); // the notice that follows names the name alone: it is the swinger's blow
+        Assert.Equal((1, 1), (guard.Hits, guard.Attacks));
+        Assert.Equal((t.Now, "damage notice"), (swinger.HitAt, swinger.LastHow));
+        Assert.Null(board.FindCreature(one));
         t.DeadMotion(one); // another of the name died
-        Assert.Equal(two, guard.Guid);
+        Assert.Same(swinger, board.FindCreature(two));
         t.DeadMotion(two);
-        Assert.Equal(0u, guard.Guid);
+        Assert.Null(board.FindCreature(two));
+        Assert.Equal(0, board.CreatureCount);
 
         t.Swing(one);
-        Assert.Equal(one, guard.Guid);
+        Assert.Equal(one, board.FindCreature(one)!.Guid);
         t.Gone(one);
-        Assert.Equal(0u, guard.Guid);
+        Assert.Null(board.FindCreature(one));
         t.Swing(0x80009999); // an object the table does not hold
-        Assert.Equal((0u, 2), (guard.Guid, guard.Swings));
+        Assert.Equal((0, 2), (board.CreatureCount, guard.Swings));
     }
 
     [Fact]
@@ -430,7 +449,8 @@ public sealed class ThreatBoardTests
         Assert.Equal(t.AskOnHer(), t.Board.Gather(t.View, in query, t.Now, list)); // nobody heard: the same nothing
         Assert.Empty(list); // cleared
 
-        t.Evade(Guard);
+        t.Swing(near);
+        t.Swing(far); // the two that attack her: a swing order names each by its guid
         var answer = t.Board.Gather(t.View, in query, t.Now, list);
 
         Assert.Equal(t.AskOnHer(), answer);
@@ -498,12 +518,12 @@ public sealed class ThreatBoardTests
 
                 if (query.Standing == ThreatStanding.Attackers)
                 {
-                    if (board.Find(o.Name) is not { } who)
+                    if (board.FindCreature(o.Guid) is not { } who)
                     {
                         continue;
                     }
 
-                    heard = query.Heard == ThreatHeard.Hits ? who.LastHitAt : who.LastAttackAt;
+                    heard = query.Heard == ThreatHeard.Hits ? who.HitAt : who.AttackAt;
                     if (!(heard >= query.Since && now - heard <= query.QuietSeconds))
                     {
                         continue;
@@ -575,6 +595,9 @@ public sealed class ThreatBoardTests
         Same("four creatures came");
         Assert.Equal(2, board.Ask(view, in queries[1], t.Now).Count);
 
+        t.Swing(near);
+        t.Swing(twin);
+        t.Swing(far);
         t.Hit(Guard, 9);
         t.Evade("Stranger");
         Same("two kinds heard, within the clock of the last answer");
@@ -597,6 +620,7 @@ public sealed class ThreatBoardTests
         var asCreature = ReducerHarness.Create(Thing, ReducerHarness.Stamps(), ReducerHarness.Position(here.CellId, here.Origin.X + 3, here.Origin.Y, here.Origin.Z), name: Guard);
         asCreature = asCreature with { Weenie = asCreature.Weenie with { ItemType = 0x10, WeenieClassId = t.Listed, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag } };
         h.Reducer.OnCreateObject(h.Context, asCreature, isUpdate: true);
+        t.Swing(Thing); // it attacks her: the board holds attackers by creature
         Same("the thing is a creature now (an update)");
         Assert.Equal(Thing, board.Ask(view, in queries[2], t.Now).Guid);
 

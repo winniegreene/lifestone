@@ -100,4 +100,26 @@ public sealed partial class WearWhatWorksTests
         Assert.Contains("great cantrips first", pick.Why, StringComparison.Ordinal);
         Assert.DoesNotContain("never taken off", pick.Why, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_find_whose_cantrips_can_never_light_for_her_is_not_kept_for_the_review_at_every_visit()
+    {
+        // engine section 6 (E5e5), engine-review-never: the Tenassa Breastplate asks Missile Defense 220 of a mage who neither trains nor plans it (hers 90), so no later visit can light it, and a piece that needs a defence skill is no keeper (KeepAsideRule.DefenceSkillNeeded); held in her pack beside plain armour of twice the level it was a Review at
+        // every visit and the sale never released it. A find the same but for a lore short of it (a "not yet") is still kept for the review: that is the lore spend's want.
+        var (ground, spells, terms) = (GroundCatalog.Get("tusker-abode"), Spells(), AbodeTerms());
+        var rig = Session();
+        _ = Piece(rig, "Plain Breastplate", ArmourType, Chest, ChestCoverage, Chest, Ints(armour: 800, difficulty: 0), null);
+        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, 0, LogInts((int)MissileDefense, 400), [MajorFocus]);
+        var skills = new QualitiesSkills(rig.State.Self.Qualities);
+        var set = SelfEquipJudge.Worn(rig.State);
+        var pick = Wardrobe.For(rig.State).JudgeOn(ground, spells).WithWear(terms).Judge(Held(rig, dead), set, skills);
+        Assert.True(pick.Kind == SelfEquipKind.None, pick.Why);
+        Assert.Contains("can never light for her", pick.Why, StringComparison.Ordinal);
+
+        var yet = Session();
+        _ = Piece(yet, "Plain Breastplate", ArmourType, Chest, ChestCoverage, Chest, Ints(armour: 800, difficulty: 0), null);
+        var later = Piece(yet, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: 400, difficulty: 300), [MajorFocus]);
+        var notYet = Wardrobe.For(yet.State).JudgeOn(ground, spells).WithWear(terms).Judge(Held(yet, later), SelfEquipJudge.Worn(yet.State), new QualitiesSkills(yet.State.Self.Qualities));
+        Assert.True(notYet.Kind == SelfEquipKind.Review, notYet.Why);
+    }
 }

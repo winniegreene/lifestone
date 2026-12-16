@@ -59,7 +59,7 @@ public sealed partial class PlayChecks : Node
     private const int ManaTopUpCount = 40;
 
     /// <summary>
-    /// The stand-in charges the mana of a cast now (<c>TODO(m3-standin-cast-mana)</c> closed) and does not regenerate it, so the checks' player, who casts a dozen spells in a run (the buff, the Revitalize Self VI wind-up, the bolts, the panel's casts, the fizzle),
+    /// The stand-in charges the mana of a cast now and does not regenerate it, so the checks' player, who casts a dozen spells in a run (the buff, the Revitalize Self VI wind-up, the bolts, the panel's casts, the fizzle),
     /// would run dry and be refused (UseDone 0x0401). A live server regenerates the vital and tells the client with PrivateUpdateAttribute2ndLevel; the stand-in's visit does the same: the mana is set to <see cref="ManaTopUpTo"/> every
     /// <see cref="ManaTopUpEverySeconds"/> seconds from <see cref="ManaTopUpFirstSeconds"/> after the unhide. A named fixture value of the checks, not a stand-in rule.
     /// </summary>

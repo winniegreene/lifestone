@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Grounds;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 using Xunit;
@@ -22,7 +23,7 @@ public sealed partial class TownStockStopTests
 
     private static GroundEntry BurrowEntry => new(22663, 0x7F981000, 0xF9810040, new Vector3(176.323f, 186.044f, 12.5f), 0xF9810040, new Vector3(176.3f, 183.0f, 12.5f), null, null, false);
 
-    /// <summary>The rung change tests' Burrow (the Temple 40+ profile re-keyed with the Burrow's entry) with the Tusker Cave's town stock.</summary>
+    /// <summary>The rung change tests' Burrow (the Temple 40+ profile re-keyed with the Burrow's entry) with the Tusker Cave's town stock and the test-made Mana Tincture line before it.</summary>
     private static HuntingGround Burrow => GroundCatalog.Get("tusker-temple-fort-tethana") with
     {
         Key = "tusker-burrow",
@@ -32,7 +33,7 @@ public sealed partial class TownStockStopTests
         Portal = null,
         Entry = BurrowEntry,
         Exit = new GroundExitSection(GroundExitKind.Portal, 42999, 0x01D40105, new Vector3(5, 5, 0), 0xF9810038, null),
-        TownStock = GroundCatalog.Get("tusker-cave").TownStock,
+        TownStock = [TestTownStock.ManaTincture, .. GroundCatalog.Get("tusker-cave").TownStock],
     };
 
     private static string Use(string edge) => "use:" + Routes.Edge(edge).Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
@@ -61,13 +62,12 @@ public sealed partial class TownStockStopTests
         // In line: Holtburg's portal once, then Dryreach and back, then the Facility Hub: no second trip from home.
         var uses = t.Events.Where(e => e.StartsWith("use:", StringComparison.Ordinal)).ToList();
         Assert.Equal([Use("holtburg-to-network"), Use("network-to-dryreach"), Use("dryreach-to-network"), Use("network-to-facility-hub"), Use("hub-burrow")], uses.Take(5));
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: check before: in town-network", StringComparison.Ordinal) && l.Contains("0 Health Tincture held, under the trip line 6: buys 12 of the 12", StringComparison.Ordinal)
-            && l.Contains("0 Mana Tincture held, under the trip line 10: buys 30 of the 30", StringComparison.Ordinal) && l.Contains("32550 pyreals in all; hops network-to-dryreach,dryreach-to-network", StringComparison.Ordinal));
-        // This rig holds no Ludora: the shop step fails by name, both lines are remembered, and the stop's line says so.
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Dryreach vendor=2229 wares=27319+27322 asked=12+30 bought=0+0 hops=network-to-dryreach,dryreach-to-network", StringComparison.Ordinal) && l.Contains("ok=no reason=shop", StringComparison.Ordinal)
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: check before: in town-network", StringComparison.Ordinal) && l.Contains("0 Mana Tincture held, under the trip line 10: buys 30 of the 30", StringComparison.Ordinal) && l.Contains("23250 pyreals in all; hops network-to-dryreach,dryreach-to-network", StringComparison.Ordinal));
+        Assert.Empty(t.Lines("Health Tincture")); // the owner, 2026-12-11: she buys no Health Tincture, so no line is weighed and none is named
+        // This rig holds no Ludora: the shop step fails by name, the line is remembered, and the stop's line says so.
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Dryreach vendor=2229 wares=27322 asked=30 bought=0 hops=network-to-dryreach,dryreach-to-network", StringComparison.Ordinal) && l.Contains("ok=no reason=shop", StringComparison.Ordinal)
             && l.Contains("the way out goes on without it; it is tried again on the next way out (at most 3 failed stops a ware a run)", StringComparison.Ordinal));
-        Assert.Null(context.Facts.TownStockGivenUp(HealthDrinks.TinctureWcid)); // one failed stop: the next way out tries again
-        Assert.StartsWith("shop: ", context.Facts.TownStockFailure(HealthDrinks.TinctureWcid), StringComparison.Ordinal);
+        Assert.Null(context.Facts.TownStockGivenUp(ManaDrinks.TinctureWcid)); // one failed stop: the next way out tries again
         Assert.StartsWith("shop: ", context.Facts.TownStockFailure(ManaDrinks.TinctureWcid), StringComparison.Ordinal);
         Assert.Contains("Ludora_the_Healer_0x7DA75026_was_not_met_in_reach", context.Facts.TownStockFailure(ManaDrinks.TinctureWcid), StringComparison.Ordinal); // the shop step's own failure, in its verdict fields
     }
@@ -82,11 +82,10 @@ public sealed partial class TownStockStopTests
 
         Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields());
         Assert.DoesNotContain(Use("network-to-dryreach"), t.Events);
-        Assert.Single(t.Lines("town_stock: no Health Tincture at Ludora the Healer in Dryreach (reason=purse)"));
         Assert.Single(t.Lines("town_stock: no Mana Tincture at Ludora the Healer in Dryreach (reason=purse)"));
-        Assert.Contains("held back for the purse; said once a run, the way out goes on", t.Lines("no Health Tincture")[0], StringComparison.Ordinal);
-        Assert.False(context.Facts.TownStockSayOnce(HealthDrinks.TinctureWcid, "purse")); // said: the next way out of this run stays silent
-        Assert.Null(context.Facts.TownStockFailure(HealthDrinks.TinctureWcid)); // held back is no failure: the next way out with the coin makes the stop
+        Assert.Contains("held back for the purse; said once a run, the way out goes on", t.Lines("no Mana Tincture")[0], StringComparison.Ordinal);
+        Assert.False(context.Facts.TownStockSayOnce(ManaDrinks.TinctureWcid, "purse")); // said: the next way out of this run stays silent
+        Assert.Null(context.Facts.TownStockFailure(ManaDrinks.TinctureWcid)); // held back is no failure: the next way out with the coin makes the stop
     }
 
     /// <summary>M6 item 14 (m6-purse; live 2026-11-12: 0 of 102 slots free): the shop step buys nothing into a full main pack, so the stop is not made: named once, no failed stop counted, the way out goes on.</summary>
@@ -111,9 +110,38 @@ public sealed partial class TownStockStopTests
         Assert.Equal(0x01D4u, t.Landblock); // the way out went on
         Assert.DoesNotContain(Use("network-to-dryreach"), t.Events);
         var said = Assert.Single(t.Lines("(reason=pack-full)"));
-        Assert.Contains("town_stock: no Health Tincture, Mana Tincture at Ludora the Healer in Dryreach (reason=pack-full): the main pack has no free slot and a ware bought needs one: no stop", said, StringComparison.Ordinal);
-        Assert.Null(context.Facts.TownStockFailure(HealthDrinks.TinctureWcid)); // no stop, so no failed stop: the next way out with room makes it
-        Assert.Null(context.Facts.TownStockFailure(ManaDrinks.TinctureWcid));
+        Assert.Contains("town_stock: no Mana Tincture at Ludora the Healer in Dryreach (reason=pack-full): no pack has a free slot and a ware bought needs one: no stop", said, StringComparison.Ordinal);
+        Assert.Null(context.Facts.TownStockFailure(ManaDrinks.TinctureWcid)); // no stop, so no failed stop: the next way out with room makes it
+    }
+
+    /// <summary>ACE counts every pack's slots for a buy (Vendor.BuyItems_ValidateTransaction, ItemsToReceive.cs 41): a full main pack with a side pack's room is no reason to skip the stop.</summary>
+    [Fact]
+    public void A_full_main_pack_with_room_in_a_side_pack_does_not_refuse_the_stop()
+    {
+        var t = Rig(coins: 60_000);
+        var pack = 0x80020000u;
+        var basis = ReducerHarness.Create(pack, ReducerHarness.Stamps(), null, name: "Pack");
+        t.R.H.R.Reducer.OnCreateObject(t.R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.ItemsCapacity, ContainerId = WorldActionRig.Player, WeenieClassId = 136, ItemType = 0x200, ItemsCapacity = 24 } }, isUpdate: false);
+        t.R.Server((p, seq) => AceM3Writers.PutObjInContainer(p, seq, pack, WorldActionRig.Player, 0, 1)); // a side pack (ContainerType 1)
+        t.R.Tick();
+        for (uint i = 0; Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(t.R.H.R.State) > 0; i++)
+        {
+            var filler = 0x80010000 + i;
+            var filling = ReducerHarness.Create(filler, ReducerHarness.Stamps(), null, name: "Malachite");
+            t.R.H.R.Reducer.OnCreateObject(t.R.H.R.Context, filling with { Weenie = filling.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = WorldActionRig.Player, WeenieClassId = 2416, ItemType = 0x800 } }, isUpdate: false);
+            t.R.Server((p, seq) => AceM3Writers.PutObjInContainer(p, seq, filler, WorldActionRig.Player, 0, 0));
+            t.R.Tick();
+        }
+
+        Assert.Equal(0, Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(t.R.H.R.State));
+        Assert.True(Lifestone.Client.Session.Quartermaster.PackView.ReceiveRoom(t.R.H.R.State) > 0);
+        var context = t.Context(Burrow);
+
+        var (run, status) = t.RunStation(new RungChangeStation(), context);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields());
+        Assert.Empty(t.Lines("(reason=pack-full)"));
+        Assert.Contains(Use("network-to-dryreach"), t.Events); // the stop is made
     }
 
     [Fact]
@@ -128,8 +156,7 @@ public sealed partial class TownStockStopTests
         Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields() + " | " + string.Join(" | ", t.Lines("town_stock").Select(l => l.Length > 400 ? l[..400] : l)));
         Assert.Equal(0x01D4u, t.Landblock);
         Assert.DoesNotContain(Use("dryreach-to-network"), t.Events); // she never left the Network
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Dryreach vendor=2229 wares=27319+27322 asked=12+30 bought=0+0", StringComparison.Ordinal) && l.Contains("ok=no reason=hop", StringComparison.Ordinal));
-        Assert.StartsWith("hop:", context.Facts.TownStockFailure(HealthDrinks.TinctureWcid), StringComparison.Ordinal);
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Dryreach vendor=2229 wares=27322 asked=30 bought=0", StringComparison.Ordinal) && l.Contains("ok=no reason=hop", StringComparison.Ordinal));
         Assert.StartsWith("hop:", context.Facts.TownStockFailure(ManaDrinks.TinctureWcid), StringComparison.Ordinal);
         Assert.Contains("route=by-facility-hub ", run.VerdictFields(), StringComparison.Ordinal); // the route itself did not fail or fall back
     }
@@ -139,9 +166,9 @@ public sealed partial class TownStockStopTests
     private const uint PyrealScarab = 690;
 
     /// <summary>M6 item 14 (m6-goldscarab): the rig with Uziz's two portals beside Dryreach's; with <paramref name="levelV"/> the book holds Flame Bolt V, whose formula in the rig's table is the Gold Scarab's (component 5).</summary>
-    private static RungRig UzizRig(int coins, bool levelV, int gold = 0)
+    private static RungRig UzizRig(int coins, bool levelV, int gold = 0, bool hubGem = false)
     {
-        var t = new RungRig(level: 38, spells: levelV ? [(ushort)FlameBoltV] : null);
+        var t = new RungRig(level: 38, spells: levelV ? [(ushort)FlameBoltV] : null, hubGem: hubGem);
         t.Caster.Table[FlameBoltV] = t.Caster.Table[FlameBoltV] with { Formula = [5, 0, 0, 0, 0, 0, 0, 0] };
         t.Portals(Routes, "holtburg-to-network", "network-to-facility-hub", "hub-burrow", "network-to-dryreach", "dryreach-to-network", "network-to-uziz", "uziz-to-network");
         t.Entry(BurrowEntry, Burrow);
@@ -267,7 +294,7 @@ public sealed partial class TownStockStopTests
         Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Uziz vendor=1824 wares=687 asked=100 bought=0", StringComparison.Ordinal) && l.Contains("ok=no reason=hop", StringComparison.Ordinal));
         Assert.StartsWith("hop:", context.Facts.TownStockFailure(GoldScarab), StringComparison.Ordinal);
         Assert.StartsWith("hop:", context.Facts.TownStockFailure(PyrealScarab), StringComparison.Ordinal); // the hop's failure is every line's of that vendor
-        Assert.StartsWith("shop: ", context.Facts.TownStockFailure(HealthDrinks.TinctureWcid), StringComparison.Ordinal); // Dryreach's stop was made before it (this rig holds no Ludora)
+        Assert.StartsWith("shop: ", context.Facts.TownStockFailure(ManaDrinks.TinctureWcid), StringComparison.Ordinal); // Dryreach's stop was made before it (this rig holds no Ludora)
     }
 
     [Fact]

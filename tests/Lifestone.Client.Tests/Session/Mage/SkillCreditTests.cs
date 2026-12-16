@@ -167,7 +167,7 @@ public sealed class SkillCreditTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal((CreditStepKind.Done, (uint?)null, 0), Kind(SkillCreditPlan.Next(banked, 2 + (int)table.SkillCreditsThroughLevel(60, 40), id => id is Item or Conversion or Creature))); // level 60's 6 credits bank
         Assert.Equal([(Item, 5, 0), (Conversion, 12, 0), (Creature, 32, 0)], SkillCreditPlan.Schedule(table, banked, creation.Left, 126));
 
-        var order = SkillCreditPlan.OrderOf(creation, id => id == MageTemplate.Alchemy); // a job needs it (the Atlan wand's Alchemy check, TODO(m6-credit-need))
+        var order = SkillCreditPlan.OrderOf(creation, id => id == MageTemplate.Alchemy); // a job needs it (the Atlan wand's Alchemy check, m6-credit-need)
         var schedule = SkillCreditPlan.Schedule(table, order, creation.Left, 126);
         output.WriteLine($"order: {string.Join(", ", order.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))}; schedule: {string.Join(", ", schedule.Select(s => $"{MageTemplate.SkillName(s.Skill)} at {s.Level} ({s.CreditsLeft} left)"))}");
         output.WriteLine("credits granted at levels 30-126: " + string.Join(" ", Enumerable.Range(30, 97).Where(l => SkillCreditPlan.GrantedAt(table, l) > 0).Select(l => $"{l}:{SkillCreditPlan.GrantedAt(table, l)}")));

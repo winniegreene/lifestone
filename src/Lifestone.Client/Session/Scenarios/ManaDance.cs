@@ -45,8 +45,8 @@ internal sealed class ManaDance
     /// </summary>
     public const double StaminaFloorShare = 0.25;
 
-    /// <summary>The seconds a mana potion's drink is waited for (Lifestone's own, the action's answer is well under it).</summary>
-    public const double PotionSeconds = 10;
+    /// <summary>The seconds a mana potion's drink is waited for.</summary>
+    public static readonly double PotionSeconds = DrinkWaits.Seconds(DrinkWait.ManaDance);
 
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
     private readonly HuntingGround _ground;
@@ -149,7 +149,7 @@ internal sealed class ManaDance
 
         var cap = CapAt(q.Level);
         var held = LevelFloor.HeldForAccount(session.State, DatReaderWriter.Enums.MagicSchool.LifeMagic, _buff.AccountName); // M6 1 h1
-        var transfer = TransferIndex(q, self.Spellbook, held, cap, mana, stamina, CharacterPolicy.For(self.Name).ManaBySum);
+        var transfer = TransferIndex(q, self.Spellbook, held, cap, mana, stamina, session.State.Policy.ManaBySum);
         _refill.Fill(q, self.Spellbook, held, _buff.CastChance, cap);
         var revitalize = -1;
         var revitalizeCost = 0u;
@@ -199,6 +199,18 @@ internal sealed class ManaDance
         }
 
         return _running;
+    }
+
+    /// <summary>
+    /// Follows a cast, a drink or a mode change in flight to its end and sends nothing after it: a caller whose time bound is over settles the dance with this, as <see cref="Step"/> sends the next step in the same call
+    /// and so keeps <see cref="Busy"/> true at every frame of a dance that never reaches its goal. Returns <see cref="Busy"/>.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="now">The session clock.</param>
+    public bool Settle(IGameSessionView session, double now)
+    {
+        Follow(session, now);
+        return Busy;
     }
 
     /// <summary>Stops a cast in flight (the caller is cut: a death, a trip abort).</summary>

@@ -1,0 +1,145 @@
+{
+  "key": "massein-mosswart-kill-task",
+  "name": "Corporal Massein's Mosswart Townsfolk Kill Task (Kryst: 40 Mosswart Townsfolk in the Mosswart holding; daily)",
+  "giver": {
+    "wcid": 35606,
+    "name": "Corporal Massein"
+  },
+  "start": {
+    "cell": "0xE922000D",
+    "point": null,
+    "name": "Kryst (Corporal Massein's post, reached by the Town Network)"
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "to Corporal Massein beside Kryst",
+      "place": {
+        "cell": "0xE922000D",
+        "point": [
+          31.827,
+          96.5109,
+          0.005
+        ],
+        "name": "Corporal Massein, outdoors beside Kryst"
+      },
+      "target": {
+        "wcid": 35606,
+        "name": "Corporal Massein"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): landblock_instance guid 0x7E922029 (weenie_Class_Id 35606 Corporal Massein): cell 0xE922000D, origin (31.827, 96.5109, 0.005); Kryst is a travel place (travel-routes.json 'kryst', landblock 0xE822, by the Town Network's Portal to Kryst 42850); his landblock 0xE922, the next one east, is the place's too; the walk from the Kryst arrival to him (115 m) is planned on the dats and confirmed by the walker's physics (TownNetworkWalkDatTests.A_quest_giver_is_reached_from_his_towns_arrival)",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "ask Corporal Massein for the task: the start sets the counter at 0",
+      "place": null,
+      "target": {
+        "wcid": 35606,
+        "name": "Corporal Massein"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Slay forty of the Mosswart Townsfolk who live in the Mosswart holding",
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): weenie_properties_emote object 35606, Use set 54498 (InqQuestSolves KilltaskMosswartTownsfolk_0507@1-39); its failure set 54502 (InqQuestSolves @40), whose failure set 54503 (InqQuest KilltaskMosswartTownsfolkWait_0507), whose failure set 54504 is the start: Tells 'Hail, warrior. Have you come to help the defense of Kryst?...', 'I have a specific way that you might help...', 'Slay forty of the Mosswart Townsfolk who live in the Mosswart holding, then return back to me.  Good luck, warrior.', then SetQuestCompletions KilltaskMosswartTownsfolk_0507 (action 70)",
+      "todo": null,
+      "armed_reply": "Return to me when you have fought fourty of these creatures.",
+      "wait_reply": "Some warriors have helped drive the Mosswarts back for now."
+    },
+    {
+      "kind": "kill",
+      "what": "40 Mosswart Townsfolk in the Mosswart holding",
+      "place": null,
+      "target": {
+        "wcid": 35389,
+        "name": "Mosswart Townsfolk"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Your task is complete!",
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): KillQuest (weenie_properties_string type 45) 'KilltaskMosswartTownsfolk_0507' on 35389 Mosswart Townsfolk alone (level 80); quest row KilltaskMosswartTownsfolk_0507 (id 3584) max_Solves 40; ACE QuestManager.HandleKillTask. Placed: landblock 0xEB1D holds 31 of 35389 (linked to generator 7924) and 40 'Mosswart Holding Generator' 87734, each one slot rolling 35389 at probability 0.77. the simulator (pwsh -File tools/fight-sim.ps1 matchup <wcid>, her sheet at level 77, 2026-12-09): Mosswart Townsfolk 35389 0.0 % death alone from a full bar, 0.0 % with 6 on her and her heals, 3.6 s a kill: not Deadly",
+      "todo": null,
+      "count": 40,
+      "ground": "kryst-mosswart-holding"
+    },
+    {
+      "kind": "go",
+      "what": "back to Corporal Massein beside Kryst",
+      "place": {
+        "cell": "0xE922000D",
+        "point": [
+          31.827,
+          96.5109,
+          0.005
+        ],
+        "name": "Corporal Massein, outdoors beside Kryst"
+      },
+      "target": {
+        "wcid": 35606,
+        "name": "Corporal Massein"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): as step 0",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "turn the task in: 15,000,000 experience",
+      "place": null,
+      "target": {
+        "wcid": 35606,
+        "name": "Corporal Massein"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Well done, warrior. You have slain all the Mosswarts that I requested of you.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): weenie_properties_emote object 35606, QuestSuccess set 54500 (KilltaskMosswartTownsfolk_0507@40): Tell 'Well done, warrior. You have slain all the Mosswarts that I requested of you.', AwardXP (type 2) amount_64 15,000,000, DirectBroadcast 'You have been granted the title Defender of Kryst', AddCharacterTitle 516, EraseQuest KilltaskMosswartTownsfolk_0507, StampQuest KilltaskMosswartTownsfolkWait_0507",
+      "todo": null
+    }
+  ],
+  "done": {
+    "reply": "Well done, warrior. You have slain all the Mosswarts that I requested of you.",
+    "stamp": null,
+    "item": null
+  },
+  "timer_seconds": 72000,
+  "level": {
+    "min": 77,
+    "max": null
+  },
+  "experience": {
+    "amount": 15000000,
+    "kind": "fixed",
+    "max": null,
+    "percent": null,
+    "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): weenie_properties_emote_action of emote 54500, type 2 AwardXP, amount_64 15,000,000; ACE EmoteManager (EarnXP with ShareType.All: shared with a fellowship; she runs alone, so all of it is hers), the line 'You've earned N experience.' Player_Xp.cs"
+  },
+  "sources": [
+    "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): Corporal Massein 35606 (Use set 54498 and the sets 54499-54504); quest rows KilltaskMosswartTownsfolk_0507 (id 3584, max_Solves 40) and KilltaskMosswartTownsfolkWait_0507 (id 3583, min_Delta 72000 s = 20 h)",
+    "timer_seconds 72000: KilltaskMosswartTownsfolkWait_0507 min_Delta (quest id 3583); the turn-in's StampQuest sets it, and while it runs he says 'Some warriors have helped drive the Mosswarts back for now...' (set 54501), with no time left in it",
+    "The in-progress reply (set 54499, 'fourty' as the server spells it) carries no count: the next kill line reads it",
+    "--daily-quests (AutopilotOptions.DailyQuests) runs this file as a kill task; it is not a ladder quest the settings file picks",
+    "level {min 77, max null}: no emote of Corporal Massein tests a level; the floor is the level of the sheet the simulator proved against Mosswart Townsfolk (not Deadly)",
+    "TODO(m6-daily-band-floor): the band's floor is the level of the one sheet the simulator was run on; a lower floor needs a matchup on a lower sheet"
+  ]
+}

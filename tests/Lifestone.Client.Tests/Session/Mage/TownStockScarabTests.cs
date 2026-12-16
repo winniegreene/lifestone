@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Client.Tests.Session.Grounds;
 using Lifestone.Data.Magic;
 using Xunit;
 
@@ -99,7 +100,7 @@ public sealed class TownStockScarabTests
         // A ware is bought at home or in a town, not both: the old carried line beside the town stock line is refused.
         var both = JsonNode.Parse(GroundCatalog.ResourceText(file)!)!;
         ((JsonArray)both["supplies"]!["stock"]!).Add(JsonNode.Parse("""{ "wcid": 687, "name": "Gold Scarab", "keep": 20, "trip_under": 2, "stop_under": 2 }"""));
-        Assert.Equal("$.town_stock[2].wcid", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(file, both.ToJsonString())).JsonPath); // M6 14: the tinctures, the Cave's rows, come first
+        Assert.Equal("$.town_stock[0].wcid", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(file, both.ToJsonString())).JsonPath); // the Gold Scarab is the Cave's first town stock row
 
         // A keep under the trip line is refused, as any town stock line's.
         var low = JsonNode.Parse(GroundCatalog.ResourceText(file)!)!;
@@ -126,7 +127,7 @@ public sealed class TownStockScarabTests
         Assert.Null(TownStock.UnusedWhy(PyrealLine, book, spells));
 
         // A drink is no spell component: always needed, whatever the book.
-        var tincture = GroundCatalog.Get("tusker-cave").TownStock.First(l => l.Town == "Dryreach");
+        var tincture = TestTownStock.ManaTincture; // a test-made drink line: no ground buys a tincture now (the owner, 2026-12-11)
         Assert.Null(TownStock.UnusedWhy(tincture, new Spellbook { IsKnown = true }, spells));
         Assert.Null(TownStock.UnusedWhy(tincture, new Spellbook(), spells));
 

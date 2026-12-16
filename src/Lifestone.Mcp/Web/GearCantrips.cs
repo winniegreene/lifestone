@@ -77,7 +77,7 @@ internal static partial class GearCantrips
         {
             foreach (var spell in Cantrips(piece))
             {
-                holds.Add(new Hold(spell, piece, Text(piece["where"]) ?? "villa", "stored"));
+                holds.Add(new Hold(spell, piece, Text(piece["where"]) ?? "villa", "stored") { Why = Flag(piece["activates"]?["ok"]) == false ? Text(piece["activates"]?["why"]) : null });
             }
         }
 

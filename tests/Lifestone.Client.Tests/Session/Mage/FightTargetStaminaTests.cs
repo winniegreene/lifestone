@@ -21,6 +21,7 @@ public sealed class FightTargetStaminaTests
     {
         var r = new FightManaTests.Rig(mana: mana, stamina: stamina, knowsStaminaDrain: true) { Fight = new FightOptions { Kills = 1, MaxLevel = 1, StaminaFullPercent = 0, Seconds = 3600, ManaPolicy = policy }, HitsToKill = 6 };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         r.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion); // the climber has none: the bases are the costs
         r.R.Tick();
         r.Caster.ManaRegenPerSecond = 0;

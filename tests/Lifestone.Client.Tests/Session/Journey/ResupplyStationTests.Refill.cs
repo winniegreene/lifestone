@@ -34,6 +34,11 @@ public sealed partial class ResupplyStationTests
         public RefillHome(int robeMana = 97, int coins = 10_000)
         {
             Home = new Home("holtburg-outskirts", coins);
+            foreach (var gateSpell in GateSpellsOf(10))
+            {
+                Home.Vendor.State.Self.Spellbook.Learn(gateSpell); // the gates' lines are held: the visit buys no gate scroll, which this test is not about
+            }
+
             var r = Home.Vendor.R;
             r.PrivateInt(25, 10);
             Training = Home.Own("Training Wand", 12748, 0x8000, 25);
@@ -409,7 +414,7 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void A_pin_does_not_stop_the_rewear_of_a_piece_that_ran_out_the_same_piece_off_and_back_on() => WithPackMemory(() =>
+    public void A_pin_does_not_stop_the_rewear_of_a_piece_that_ran_out_the_same_piece_off_and_back_on()
     {
         // docs/instructions.md section 4, "Pins and keeps": a pin means "stays worn", so the same piece off and back on is allowed
         var f = new RefillHome(robeMana: 0);
@@ -423,7 +428,7 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(["off:Pathwarden Robe", "on:Pathwarden Robe@0x7F00"], f.Ops);
         Assert.Equal(f.Robe, f.Inventory.EquippedAt(ChestSlot));
         Assert.Equal(1, run.ManaReworn);
-    });
+    }
 
     [Fact]
     public void M6_14_a_piece_that_ran_out_is_refilled_and_worn_again_and_a_marked_piece_is_worn_again_once_a_run()
@@ -442,7 +447,7 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(1, run.ManaReworn);
         Assert.True(f.Home.Logged("gear mana: rewear: check before: 'Pathwarden Robe' 0x" + Hex(f.Robe) + " is worn at 0x7F00 with 650/1000; it was out of mana at this visit's first read, so ACE had removed its spells"));
         Assert.True(f.Home.Logged("on again at 0x7F00 (Confirmed"));
-        Assert.True(f.Home.Logged("worn, its spells are cast again with its mana"));
+        Assert.True(f.Home.Logged("worn; held, its spells back with its mana"));
 
         // A refused wield leaves what the piece covered bare: the recovery is the wield once more.
         var r = new RefillHome(robeMana: 0) { RefuseWields = 1 };
@@ -458,6 +463,7 @@ public sealed partial class ResupplyStationTests
         // The watch's mark (mana held, none burned): worn again once; a second mark in the same run is named and left.
         var g = new RefillHome(robeMana: 400);
         var memory = new WornManaMemory();
+        using var isolated = CasterSpellsDropped.Isolate();
         CasterSpellsDropped.Shared.Mark("Pathwarden Robe", [g.Robe]);
         try
         {
@@ -491,6 +497,7 @@ public sealed partial class ResupplyStationTests
         var g = new RefillHome(robeMana: 400) { RobeSpells = [2581] }; // Minor Focus
         g.RobeInts[Lifestone.Client.Session.Mage.SelfEquipJudge.ItemSkillLevelLimitInt] = 144;
         g.RobeInts[Lifestone.Client.Session.Mage.SelfEquipJudge.AppraisalItemSkillInt] = 7; // Missile Defense, which this mage does not hold: unread, so unmet by name
+        using var isolated = CasterSpellsDropped.Isolate();
         CasterSpellsDropped.Shared.Mark("Pathwarden Robe", [g.Robe]);
         try
         {
@@ -552,6 +559,15 @@ public sealed partial class ResupplyStationTests
         Assert.Empty(calm.Uses);
         Assert.True(calm.Inventory.Contains(held));
         Assert.Equal(0, quiet.FieldRefills);
+
+        // with the charges used at once, the same charge goes on the player though nothing is due: her worn items can take all of it
+        var eager = new RefillHome(robeMana: 400);
+        var used = eager.TinyCharge();
+        var keen = new WornManaWatch(eager.Home.Vendor.H.Log, "autopilot") { Memory = new WornManaMemory { ChargesAtOnce = true }, Dropped = new CasterSpellsDropped() };
+        StepWatch(eager, keen, seconds: 80);
+        Assert.Equal([(used, VendorRig.Player, true)], eager.Uses);
+        Assert.Equal(1, keen.FieldRefills);
+        Assert.True(eager.Home.Logged("gear mana: field refill: check before: nothing is due; use 'Tiny Mana Charge' 0x" + Hex(used) + " (100) on the player"));
     }
 
     [Fact]

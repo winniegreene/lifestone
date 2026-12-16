@@ -120,7 +120,7 @@ public sealed class OrderTurn
     /// <summary>The journey's context: the spell table, the routes, the ground's home and the order quest book.</summary>
     public required JourneyContext Context { get; init; }
 
-    /// <summary>What the town trip's rule reads of the character now (<see cref="TownNetworkTrip.InputOf"/>).</summary>
+    /// <summary>What the town trip's rule reads of the character now (<see cref="TownNetworkTrip.InputOf(GameState, JourneyContext)"/>).</summary>
     public required TownTripInput Town { get; init; }
 
     /// <summary>The coin an ordered buy keeps at the counter: the trip's own reserve (decision E9).</summary>

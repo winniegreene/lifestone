@@ -163,7 +163,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The piece <paramref name="guid"/> in her packs, as a chest would list it, or null when she does not hold it.</summary>
     private static ChestThing? HeldThing(GameState state, uint guid) =>
-        state.Self.Inventory.Contains(guid) && state.Objects.TryGet(guid, out var o) ? new ChestThing(guid, o.Weenie.WeenieClassId, o.Name, o.Weenie.StackSize ?? 1) : null;
+        state.Self.Inventory.Contains(guid) && state.Objects.TryGet(guid, out var o) ? new ChestThing(guid, o.Weenie.WeenieClassId, o.Name, o.Weenie.StackSize ?? 1, o.ItemType) : null;
 
     /// <summary>A retrieve's or discard's refusal when it is asked: none with no ask (a fault in its owner, <c>no-villa</c>), or its check's refusal; null when it may wait for its safe point.</summary>
     private string? StorageAskRefusal(ScenarioOrder order)

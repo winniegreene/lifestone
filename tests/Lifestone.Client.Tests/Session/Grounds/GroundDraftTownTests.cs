@@ -435,7 +435,7 @@ public sealed class GroundDraftTownTests(DatSetFixture fixture, ITestOutputHelpe
         // The level band is the targets' levels only (not every slot's creature), inside the slot creatures' range.
         var targets = ground.Targets.Where(t => t.Role == GroundRole.Target).Select(t => t.Level).ToArray();
         Assert.Equal(ground.LevelBand, GroundDraft.LevelBandOf(targets));
-        var slotLevels = world.Creatures.Where(c => c.Level is not null).Select(c => c.Level!.Value).ToArray(); // M7 maps closed TODO(ground-draft-link-generator): the draft holds the placed Blood Shreth (8) and Hunter Shreth (15)
+        var slotLevels = world.Creatures.Where(c => c.Level is not null).Select(c => c.Level!.Value).ToArray(); // The draft holds the placed Blood Shreth (8) and Hunter Shreth (15)
         Assert.InRange(ground.LevelBand.Min, slotLevels.Min(), slotLevels.Max());
         Assert.InRange(ground.LevelBand.Max, slotLevels.Min(), slotLevels.Max());
 
@@ -450,7 +450,7 @@ public sealed class GroundDraftTownTests(DatSetFixture fixture, ITestOutputHelpe
         else
         {
             Assert.Equal(ground.Targets.Select(t => (t.Wcid, t.Role)).Order(), world.Creatures.Select(c => (c.Wcid, GroundDraft.ProposedRole(world, c.Wcid))).Order());
-            Assert.Equal(ground.LevelBand, proposed); // M7 maps closed TODO(ground-draft-link-generator): the Cave of Alabree's band holds its placed Shreths too
+            Assert.Equal(ground.LevelBand, proposed); // The Cave of Alabree's band holds its placed Shreths too
         }
     }
 

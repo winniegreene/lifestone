@@ -46,7 +46,6 @@ public sealed partial class LadderErrandTests
         QuestTimers? timers = null;
         var (w, autopilot, t) = Climber(quest, (spec, _) => Completes(spec, quest, timers!, () => world!.Trip.Vendor.StandAt(world.Ground.Home.LifestoneCell, world.Ground.Home.LifestonePoint)));
         (world, timers) = (w, t);
-        (autopilot.FreeSlotsForTest, autopilot.BurdenForTest) = (40, 30); // room for the errand: the sale is not what sends her
         Measured(w, burned: 50); // 2 tapers a corpse: 663 corpses burn 1326, over the Lodge's trip line 130 a target of 1456; she holds its keep, 400
         w.Trip.Vendor.StandAt(Shoushi, new Vector3(100, 100, 0));
         w.Run(autopilot, a => a.LadderErrands > 0 && a.State != AutopilotState.Trip, 20000);
@@ -56,7 +55,6 @@ public sealed partial class LadderErrandTests
         Assert.True(at > 0, string.Join(",", Kinds(w)));
         Assert.Same(AutopilotScenario.ErrandStockTripSpec, made[at - 1]); // the stock trip right before the quest
         Assert.Single(StockTrips(w));
-        Assert.Empty(RoomTrips(w));
         var before = Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: errand stock: check before: ", StringComparison.Ordinal));
         foreach (var part in new[]
                  {
@@ -71,7 +69,7 @@ public sealed partial class LadderErrandTests
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: errand stock: the trip that begins buys for the errand that comes next: ", StringComparison.Ordinal));
         var after = Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: errand stock: check after the trip (no kill since it ended): ", StringComparison.Ordinal));
         Assert.Contains("the errand goes with what she has, no second trip for it", after, StringComparison.Ordinal); // the scripted trip bought nothing: named, never a loop
-        Assert.Contains(w.Lines, l => l.Contains("after the sale trip (errand-stock): ", StringComparison.Ordinal) && l.Contains($"the ladder errand {Key} is due", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.Contains("after the stock trip (errand-stock): ", StringComparison.Ordinal) && l.Contains($"the ladder errand {Key} is due", StringComparison.Ordinal));
         Assert.Single(Quests(w));
         Assert.Equal(1, autopilot.LadderErrands);
         Assert.Equal(Key, HuntStockMemory.For(w.Trip.Vendor.State).Stated?.Quest);
@@ -85,7 +83,6 @@ public sealed partial class LadderErrandTests
         QuestTimers? timers = null;
         var (w, autopilot, t) = Climber(quest, (spec, _) => Completes(spec, quest, timers!, () => world!.Trip.Vendor.StandAt(world.Ground.Home.LifestoneCell, world.Ground.Home.LifestonePoint)));
         (world, timers) = (w, t);
-        (autopilot.FreeSlotsForTest, autopilot.BurdenForTest) = (40, 30);
         Measured(w, burned: 5); // 0.2 a corpse: 663 corpses burn 133, a target of 263 under the 400 she holds
         w.Trip.Vendor.StandAt(Shoushi, new Vector3(100, 100, 0));
         w.Run(autopilot, a => a.LadderErrands > 0 && a.State != AutopilotState.Trip, 20000);
@@ -105,7 +102,6 @@ public sealed partial class LadderErrandTests
         QuestTimers? timers = null;
         var (w, autopilot, t) = Climber(quest, (spec, _) => Completes(spec, quest, timers!, () => world!.Trip.Vendor.StandAt(world.Ground.Home.LifestoneCell, world.Ground.Home.LifestonePoint)));
         (world, timers) = (w, t);
-        (autopilot.FreeSlotsForTest, autopilot.BurdenForTest) = (40, 30);
         Measured(w, burned: 50);
         w.Trip.Vendor.StandAt(Shoushi, new Vector3(100, 100, 0));
         w.Run(autopilot, a => a.LadderErrands > 0 && a.State != AutopilotState.Trip, 20000);
@@ -122,25 +118,47 @@ public sealed partial class LadderErrandTests
         QuestTimers? timers = null;
         var (w, autopilot, t) = Climber(quest, (spec, _) => Completes(spec, quest, timers!));
         timers = t;
-        (autopilot.FreeSlotsForTest, autopilot.BurdenForTest) = (40, 30);
         Measured(w, burned: 50);
         NoLearnTrip(w);
         autopilot.TrophyQuests = [];
         w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight, 20000);
         Assert.Empty(Quests(w));
         autopilot.TrophyQuests = [quest];
+        TripSellsAndEndsAtHome(w, []);
         w.Run(autopilot, a => a.LadderErrands > 0 && a.State == AutopilotState.KnownState, 20000);
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 20000);
 
-        var kinds = Kinds(w);
-        var at = Array.IndexOf(kinds, "quest");
-        Assert.Equal("logistics", kinds[at - 1]); // the trip the fight stopped for buys first, then the errand
-        Assert.Equal("den-fight", kinds[at - 2]);
+        AssertTripThenErrand(w); // the trip the fight stopped for buys first, then the errand
         Assert.Empty(StockTrips(w)); // that trip is the stock's: no second one
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: errand stock: check before: ", StringComparison.Ordinal) && l.Contains("the trip the fight stopped for buys first; the errand from where it ends", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: errand stock: check after the trip (no kill since it ended): ", StringComparison.Ordinal));
         Assert.Single(Quests(w));
         Assert.Equal(1, autopilot.LadderErrands);
+    }
+
+    [Fact]
+    public void A_stock_trip_that_makes_no_visit_drops_the_errands_call_by_name_and_starts_no_errand_by_it()
+    {
+        var quest = StockErrand();
+        ApWorld? world = null;
+        QuestTimers? timers = null;
+        var (w, autopilot, t) = Climber(quest, (spec, _) => Completes(spec, quest, timers!, () => world!.Trip.Vendor.StandAt(world.Ground.Home.LifestoneCell, world.Ground.Home.LifestonePoint)));
+        (world, timers) = (w, t);
+        Measured(w, burned: 50);
+        var prior = w.Factory.Script!;
+        w.Factory.Script = spec => ReferenceEquals(spec, AutopilotScenario.ErrandStockTripSpec)
+            ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "skipped=no-trip-due sold=0 bought=0") // the counters found nothing due
+            : prior(spec);
+        w.Trip.Vendor.StandAt(Shoushi, new Vector3(100, 100, 0));
+        w.Run(autopilot, a => w.Lines.Any(l => l.Contains(": errand stock: the stock trip made no visit (skipped=no-trip-due): the errand is not started by it", StringComparison.Ordinal)) || a.StopName is not null, 20000);
+        autopilot.RequestStop("test");
+        w.Run(autopilot, null, 20000);
+
+        var kinds = Kinds(w);
+        var trip = w.Factory.Made.FindIndex(s => ReferenceEquals(s, AutopilotScenario.ErrandStockTripSpec));
+        Assert.True(trip >= 0, string.Join(",", kinds));
+        Assert.NotEqual("quest", kinds[trip + 1]); // the call was dropped: the trip's end started no errand
+        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: errand stock: the stock trip made no visit (skipped=no-trip-due): the errand is not started by it; the ordinary ways home ask it again", StringComparison.Ordinal));
     }
 }

@@ -22,7 +22,7 @@ internal static class StaminaPress
         var book = state.Self.Spellbook;
         var levels = new List<DanceLevel>();
         var ids = VitalsMeans.StaminaToManaSelf;
-        var held = CharacterPolicy.For(state.Self.Name).ManaBySum ? LevelFloor.HeldFor(state, DatReaderWriter.Enums.MagicSchool.LifeMagic) : null;
+        var held = state.Policy.ManaBySum ? LevelFloor.HeldFor(state, DatReaderWriter.Enums.MagicSchool.LifeMagic) : null;
         for (var i = 0; i < ids.Count && i < BuffStatMods.StaminaToManaBaseMana.Count; i++)
         {
             if (book.Knows(ids[i]) && spells.TryGetValue(ids[i], out var info) && BuffStatMods.TransferOf(ids[i]) is { } row && (held is null || !LevelFloor.ShortOf(held, info, out _)))

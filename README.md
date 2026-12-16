@@ -28,12 +28,15 @@ spell bar and drinking from her hotbar.
 
 - **Wander.** Fly or walk anywhere in Dereth at any time of day, into the buildings and down into the dungeons.
 - **Play.** Log in through the old character screens and play in the interface you remember, with its chat, vitals,
-  inventory, spellbook, map and vendors. Fight with magic, a sword or a bow, and loot what you kill.
-- **Watch.** Start a brand-new mage and let her set off from level 1 for level 80 by herself. If you want a say, type
-  her an order in the chat.
+  inventory, spellbook, map, fellowship and house tabs, and vendors. Fight with magic, a sword or a bow, and loot what
+  you kill.
+- **Watch.** Start a brand-new mage and let her set off from level 1 by herself. The goal of the current milestone is
+  level 80 with the Atlan wand and a villa of her own, reached with no help; the run goes on to level 126. If you want
+  a say, type her an order in the chat.
 
-It's still early days. Most quests and NPC conversations aren't in yet, and neither are fellowships, crafting or
-housing. A few windows still say "Not in Lifestone".
+It's still early days. Most quests and NPC conversations aren't in yet, and neither is crafting. Her villa purchase is built but not yet
+seen live, and the rest of fellowships and housing is not in. A few windows
+still say "Not in Lifestone".
 
 ## What you need
 

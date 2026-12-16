@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 
 namespace Lifestone.Client.Session.Vitals;
@@ -91,7 +92,7 @@ public sealed class CreatureFacts
     /// <summary>The named TODO of a creature the world database records no physical attack for: what it does to her is measured only (its spells, if it casts).</summary>
     public const string NoAttackTodo = "TODO(m6-creature-spell-attack)";
 
-    private static readonly Lazy<FrozenDictionary<uint, CreatureFact>> FromTable = new(() => Grounds.CreatureTable.All.Select(OfRow).ToFrozenDictionary(f => f.Wcid));
+    private static readonly Lazy<FrozenDictionary<uint, CreatureFact>> FromTable = new(() => Bestiary.AllTableRows.Select(OfRow).ToFrozenDictionary(f => f.Wcid));
 
     /// <summary>
     /// M6 14 the losing race: the facts of <paramref name="wcid"/> from the world database's creature table (<see cref="Grounds.CreatureTable"/>): its hardest physical attack as ACE deals it (<see cref="Grounds.CreatureRow.Attack"/>), its
@@ -126,7 +127,7 @@ public sealed class CreatureFacts
             return fact.MaxHealth;
         }
 
-        if (Grounds.CreatureTable.Find(wcid) is { } row)
+        if (Bestiary.TableRowOf(wcid) is { } row)
         {
             // M6 16 E1e: every row has a maximum health, ACE's; where the weenie does not state it whole, the source says which of ACE's rules stands in it
             source = row.MaxHealthNote is { } note ? "the world database's creature table; " + note : "the world database's creature table";

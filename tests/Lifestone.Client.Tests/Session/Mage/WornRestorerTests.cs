@@ -11,7 +11,7 @@ using Lifestone.Tests.Shared.Net;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// M5 7 S2d (closes <c>TODO(m5-self-equip-death-rewear)</c>): the live case of 2026-10-29. After the gate's scripted death, BSD Mage logged in wearing the robe, the gauntlets, the Wand, the compass and the ring, but with the Shirt 0x800048F5 and the
+/// M5 7 S2d: the live case of 2026-10-29. After the gate's scripted death, BSD Mage logged in wearing the robe, the gauntlets, the Wand, the compass and the ring, but with the Shirt 0x800048F5 and the
 /// Wide Breeches 0x800048F8 in the main pack and two Fire Sceptres in the review Sack. The restore (the start-up audit's, the death's) must end fully dressed with the best fire caster: from the worn set when one is remembered, else by
 /// the free coverage.
 /// </summary>
@@ -91,6 +91,7 @@ public sealed class WornRestorerTests
     public void M6_2_e_a_confirmed_caster_wield_clears_the_out_of_mana_flag_for_that_guid()
     {
         // slice b's CasterSpellsDropped: the "out of Mana" line marks a caster, its next wield gives its spells back (Player_Inventory.cs:313-315 @95ef426d), so the restore's wield clears it.
+        using var isolated = CasterSpellsDropped.Isolate();
         CasterSpellsDropped.Shared.Mark("Fire Sceptre (m6-2-e)", [Fire1]);
         Assert.True(CasterSpellsDropped.Shared.IsDropped(Fire1, "Fire Sceptre"));
         var r = Login();
@@ -267,6 +268,7 @@ public sealed class WornRestorerTests
         var spells = new Dictionary<uint, Lifestone.Data.Magic.SpellInfo> { [MajorFocus] = WorldActionRig.Spell(MajorFocus, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Major Focus" } };
         var r = Login();
         r.H.State.Self.Name = MageTemplate.ClimberName;
+        r.H.State.Policy = Policies.Climber();
         Obj(r, FocusRing, "Focus Ring", 9_005, 0x8, 0x000C0000, 0, Player);
         r.Raw(AceM3Writers.PutObjInContainer(Player, ++_seq, FocusRing, Player, 2, 0));
         r.H.R.Reducer.OnIdentifyResponse(r.H.R.Context, new GameEventHeader(Player, ++_seq, 0x00C9), new IdentifyResponseMsg(
@@ -290,7 +292,7 @@ public sealed class WornRestorerTests
     public void M5_7_D139_k_the_swap_pack_is_the_kit_pack_with_room_else_the_main_pack_else_the_review_pack_else_none()
     {
         const uint Me = 0x50000001, Comp = 0x80001001, KitPack = 0x80001002, Review = 0x80001003;
-        var rules = new PackRules(GroundCatalog.Get("black-spawn-den-aluvian"));
+        var rules = new PackRules(GroundCatalog.Get("black-spawn-den-aluvian"), new PackMemory());
         PackLayout Layout(int main, int kit, int review) => PackLayout.Assign(Me, 102, main, [new(Comp, "Pack", 24, 0), new(KitPack, "Pack", 24, kit), new(Review, "Sack", 24, review)], [], rules, _ => false, _ => false);
 
         Assert.Equal(KitPack, HeldCaster.SwapPack(Layout(10, 23, 0), out var why));

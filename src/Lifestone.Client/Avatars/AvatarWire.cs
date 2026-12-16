@@ -15,7 +15,7 @@ namespace Lifestone.Client.Avatars;
 public static class AvatarWire
 {
     /// <summary>The weenie item type of creatures (ItemType 0x10).</summary>
-    public const uint CreatureItemType = 0x10;
+    public const uint CreatureItemType = ItemTypeIds.Creature;
 
     /// <summary>
     /// Retail <c>ObjDesc::UnPack</c> of a decoded ModelData (<see cref="ObjDesc.FromWire"/>): the base palette (kept only

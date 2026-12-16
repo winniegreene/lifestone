@@ -329,6 +329,36 @@ public static class RungGateRule
         return any;
     }
 
+    /// <summary>
+    /// True when the town visit that buys and reads every scroll of <paramref name="gate"/> opens it: each condition unmet is a line of the gate "learned" (the visit's scrolls), or that line's "up" (her pass or the buff bot
+    /// casts it once it is learned). A skill untrained, a level or any other condition is no visit's to meet. The trip then plans its visit for the gate's ground (docs/autopilot-rules.md, "One visit, planned for where she goes").
+    /// </summary>
+    /// <param name="gate">The gate.</param>
+    /// <param name="conditions">Its conditions as read.</param>
+    public static bool VisitOpens(RungGate gate, IReadOnlyList<GateCondition> conditions)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        ArgumentNullException.ThrowIfNull(conditions);
+        var any = false;
+        foreach (var condition in conditions)
+        {
+            if (condition.Met)
+            {
+                continue;
+            }
+
+            var line = gate.Lines.FirstOrDefault(l => condition.Name == l.Line + " up" || condition.Name == string.Create(CultureInfo.InvariantCulture, $"{l.Line} {ScrivenerLearnPlan.Numeral(l.Level)} learned"));
+            if (line is null)
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
+    }
+
     /// <summary>The whole gate on the state: <see cref="Standing"/>, then each line up at its level (<paramref name="reach"/> gives the highest level she can cast now, for a line whose <see cref="GateLine.Highest"/> is set).</summary>
     /// <param name="gate">The gate.</param>
     /// <param name="q">The player's qualities.</param>

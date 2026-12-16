@@ -598,7 +598,6 @@ public sealed class GameSalvagePanelTests(DatSetFixture fixture, ITestOutputHelp
         g.Frames(1);
         Assert.Empty(g.Window.LastResultLines);
         Assert.DoesNotContain("You obtain", g.Screen.Chat!.Windows[0].LogText, StringComparison.Ordinal);
-        Assert.DoesNotContain(g.Rig.Log.Lines, static l => l.Contains("TODO(salvage-squelch)", StringComparison.Ordinal));
 
         g.SquelchGlobals(1u << 0x18, 0, 0, 0); // type 0x18 squelched, 0x19 not
         g.Frames(1);

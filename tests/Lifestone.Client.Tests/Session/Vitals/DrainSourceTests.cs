@@ -54,6 +54,7 @@ public sealed class DrainSourceTests(ITestOutputHelper output)
         const float TuskerMetres = 20;
         var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         r.Caster.ManaRegenPerSecond = 20;
         var drainIds = ScriptedCaster.DrainLine.Spells.Select(s => s.Id).ToHashSet();
         var levelI = ScriptedCaster.DrainLine.Spells[0].Id;

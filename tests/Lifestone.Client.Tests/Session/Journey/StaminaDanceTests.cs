@@ -62,6 +62,7 @@ public sealed class StaminaDanceTests(ITestOutputHelper output)
 
         var state = rig.R.H.State;
         state.Self.Name = MageTemplate.ClimberName; // the climber: the press's levels are those the pack pays too
+        state.Policy = Policies.Climber();
         var q = state.Self.Qualities;
         q.Ints[PlayerQualities.LevelProperty] = 68;
         q.Attributes[MageTemplate.Focus] = new AttributeDesc(MageTemplate.Focus, 0, 100, 0);

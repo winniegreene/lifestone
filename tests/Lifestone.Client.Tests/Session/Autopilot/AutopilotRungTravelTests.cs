@@ -1,9 +1,12 @@
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -60,6 +63,25 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
         Assert.Equal(TravelWay.DenTravel, AutopilotTravelRule.Out(In(GroundCatalog.Get("low-b-belt"), 5), bookRead: true, Routes).Way); // outdoor: the walk
     }
 
+    /// <summary>
+    /// The one travel rule says what the HUD tells: a way in whose plan ties at a tieable entry (the book holds Primary Portal Tie, the tie not known to stand) carries <see cref="TravelDecision.TiesPortal"/>; a book without the tie
+    /// plans no tie leg; a tie known to stand, or unknown with the recall in the book, is Primary Portal Recall (<see cref="TravelDecision.PortalRecall"/>), and a walk or a route is not.
+    /// </summary>
+    [Fact]
+    public void The_way_out_says_when_it_ties_at_the_portal_and_when_it_recalls_by_the_tie()
+    {
+        var ties = AutopilotTravelRule.Out(In(Temple40, 45, PortalTie.Untied, portalRecall: true, portalTie: true), bookRead: true, Routes);
+        Assert.Equal((TravelWay.RungChange, true, false), (ties.Way, ties.TiesPortal, ties.PortalRecall));
+        Assert.Contains("she ties at its portal on the way in", ties.Reason, StringComparison.Ordinal);
+
+        var noTie = AutopilotTravelRule.Out(In(Temple40, 45, PortalTie.Untied), bookRead: true, Routes);
+        Assert.Equal((TravelWay.RungChange, false), (noTie.Way, noTie.TiesPortal));
+
+        Assert.True(AutopilotTravelRule.Out(In(Temple40, 45, PortalTie.Tied, portalRecall: true), bookRead: true, Routes).PortalRecall);
+        Assert.True(AutopilotTravelRule.Out(In(Temple40, 45, portalRecall: true), bookRead: true, Routes).PortalRecall); // unknown: the recall is tried, and ACE's answer decides
+        Assert.False(AutopilotTravelRule.Out(In(GroundCatalog.Get("low-b-belt"), 5), bookRead: true, Routes).PortalRecall); // an outdoor walk
+    }
+
     [Fact]
     public void A_routed_or_untied_ground_goes_by_the_rung_change_and_an_untied_ground_no_route_reaches_is_the_gap()
     {
@@ -85,6 +107,32 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
     }
 
     // ------------------------------------------------------------------------------------------------ the rule home
+
+    [Theory]
+    [InlineData("at the ground", 0x016301ACu, RungWhere.AtGround, AutopilotPlace.Ground)]
+    [InlineData("in the start place", 0u, RungWhere.Home, AutopilotPlace.Home)] // the cell is the start place's first landblock
+    [InlineData("in the ground's home lifestone landblock", 0xA9B40019u, null, AutopilotPlace.Home)]
+    [InlineData("at a home shop's landblock", 0xA9B3003Cu, RungWhere.Elsewhere, AutopilotPlace.Home)] // no travel place holds 0xA9B3
+    [InlineData("unknown", 0x12340001u, RungWhere.Elsewhere, AutopilotPlace.Elsewhere)]
+    public void Home_is_one_reading_for_the_rung_change(string row, uint cell, RungWhere? rungWhere, AutopilotPlace classified)
+    {
+        var ground = GroundCatalog.Get("holtburg-redoubt");
+        cell = cell == 0 ? (uint)Routes.PlaceOf(Routes.StartPlace)!.Landblocks[0] << 16 | 1u : cell;
+        var key = Routes.PlaceAt((ushort)(cell >> 16))?.Key;
+        var state = new GameState();
+        state.Self.Position = new CellFrame(cell, new AcFrame(new Vector3(100, 100, 100), Quaternion.Identity));
+        output.WriteLine($"{row}: place {key ?? "none"}");
+        var where = AutopilotTravelRule.WhereOf(ground, cell, key, Routes);
+        Assert.Equal(classified, AutopilotScenario.Classify(state, ground)); // D24: Classify reads home more widely
+        if (rungWhere is { } expected)
+        {
+            Assert.Equal(expected, where);
+        }
+        else
+        {
+            Assert.Equal(key == Routes.StartPlace ? RungWhere.Home : RungWhere.Elsewhere, where); // the lifestone's landblock is home for Classify only unless the file's start place holds it
+        }
+    }
 
     [Fact]
     public void Home_is_lifestone_recall_when_the_book_holds_it_else_the_rung_change_by_portals_from_a_routed_place()
@@ -355,6 +403,7 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
         Assert.Equal(["recall-home", "rung-change-home"], Kinds(w).Take(2).ToArray());
         Assert.Equal(1, Kinds(w).Count(k => k == "recall-home")); // never repeated
         Assert.Contains(w.Lines, l => l.Contains("recall-unavailable:components", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.Contains("recall-unavailable:components: Lifestone Recall was refused for a missing component; the way home is taken without it; no line here buys the components:", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot recovery", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("autopilot done", StringComparison.Ordinal) && l.Contains("failed:travel:recall-home", StringComparison.Ordinal));
         Assert.Equal(AutopilotState.Fight, autopilot.State);

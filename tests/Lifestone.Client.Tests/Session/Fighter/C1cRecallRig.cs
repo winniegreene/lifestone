@@ -32,7 +32,7 @@ internal sealed class C1cRecallRig
         Spell = spell;
         if (template is not null)
         {
-            _swapRig = new C1bSwapRig(template);
+            _swapRig = new C1bSwapRig(template, manaPotions: 1);
             R = _swapRig.R;
             Caster = _swapRig.Caster;
             View = _swapRig.View;
@@ -41,7 +41,7 @@ internal sealed class C1cRecallRig
         else
         {
             R = new WorldActionRig();
-            Caster = new ScriptedCaster(R, 426, 275);
+            Caster = new ScriptedCaster(R, 426, 275, manaPotions: 1); // one Mana Potion held: the recall runs under the potion rule
             View = new MageView(R);
             Recall = new RecallHome(View, null, R.H.Log, homeLandblock, spell);
         }

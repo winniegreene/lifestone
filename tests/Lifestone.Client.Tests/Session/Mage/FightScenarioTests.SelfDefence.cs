@@ -106,7 +106,7 @@ public sealed partial class FightScenarioTests
         Assert.Equal(TuskerGuid, r.CastTargets[^1]);
         Assert.Equal(0, scenario.Defended);
         Assert.Equal(1, LinesWith(r, "self-defence: Virindi 0x80002001 has not attacked for 3 s; the targets resume"));
-        Assert.Equal(0, scenario.AttackersNow);
+        Assert.Empty(scenario.AttackerGuids);
     }
 
     [Fact]

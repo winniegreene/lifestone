@@ -76,7 +76,11 @@ public enum TravelStatus
 /// <param name="Use">The hub walk (2026-11-18): the object the walk ends by Using (<see cref="NavRunner.UseTarget"/>): the walk hands over to the server's walk-to-use once the line to it is clear. Null: walked to the end.</param>
 /// <param name="UseReach">For an object goal the caller then Uses, gives to or picks up: the distance from which it sends that act and lets the server's move-to walk the rest (<c>QuestStepLeg.UseReachMetres</c>). A walk on foot ends inside it once the straight line to the object is clear (<see cref="NavUseTarget.MaxMetres"/>). 0: walked to its range.</param>
 /// <param name="Person">M6 sprint (<c>m6-quest-person-reach</c>): for a point walk to a person not in view when it began, that person (<see cref="TravelPerson"/>): a walk on foot makes him its goal once he is in view, and a contact with him ends it as arrived. Null: none.</param>
-public sealed record TravelRequest(TeleportDestination Destination, TravelPurpose Purpose, uint ObjectGuid = 0, double Range = 0, bool NeedSight = false, PortalKeepOff? KeepOff = null, IReadOnlyList<CellFrame>? Way = null, NavUseTarget? Use = null, TravelPerson? Person = null, double UseReach = 0);
+public sealed record TravelRequest(TeleportDestination Destination, TravelPurpose Purpose, uint ObjectGuid = 0, double Range = 0, bool NeedSight = false, PortalKeepOff? KeepOff = null, IReadOnlyList<CellFrame>? Way = null, NavUseTarget? Use = null, TravelPerson? Person = null, double UseReach = 0)
+{
+    /// <summary>For a place to be rather than an exact spot (an outdoor cell visited to look for targets): the metres within which the walk may stand instead when a static covers the spot (<c>NavGoal.OpenWithin</c>); 0: exact.</summary>
+    public double OpenWithin { get; init; }
+}
 
 /// <summary>
 /// M6 sprint (<c>m6-quest-person-reach</c>; runs 6 and 11: the quest's walk to Shoichi in Lin, 0xDA3B0116, run 11 2026-11-21 14:45:08 to 14:45:44 UTC, and the Worcer heirlooms step in Holtburg, 0xA9B40169, run 6 2026-11-19

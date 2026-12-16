@@ -8,7 +8,7 @@ using Lifestone.Mcp.Web;
 
 // The Lifestone MCP server (M7, docs/instructions.md section 7). A model client starts it over stdio:
 //   dotnet cache/mcp/<build>/Lifestone.Mcp.dll --mcp-run-dir=cache/avatar/<run> | --mcp-runs-root=cache/avatar [--mcp-log=FILE] [--mcp-role=observer] [--mcp-hide-file=FILE]
-//     [--mcp-web=PORT [--mcp-web-only]] (the owner's gear page on 127.0.0.1, docs/gear-page.md)
+//     [--mcp-web=PORT [--mcp-web-only] [--mcp-live-script=FILE --mcp-live-match=TEXT]] (the owner's gear page on 127.0.0.1, docs/gear-page.md)
 // stdout carries only the protocol; anything else goes to stderr.
 if (McpOptions.TryParse(args, out var options) is { } refused)
 {
@@ -38,7 +38,8 @@ Console.CancelKeyPress += (_, e) =>
 };
 
 // The gear page, beside the protocol or alone: the same tools, in this process (docs/gear-page.md).
-await using var page = options.WebPort is { } port ? GearPage.Start(port, tools, calls, Console.Error, runDirectory: runSwitch is not null ? () => runSwitch.CurrentDirectory : () => run!.Directory) : null;
+ILiveSource? live = options.LiveScript is { } liveScript && options.LiveMatch is { } liveMatch ? new ScriptLiveSource(liveScript, liveMatch) : null;
+await using var page = options.WebPort is { } port ? GearPage.Start(port, tools, calls, Console.Error, runDirectory: runSwitch is not null ? () => runSwitch.CurrentDirectory : () => run!.Directory, live: live) : null;
 if (options.WebPort is not null && page is null)
 {
     return 2;

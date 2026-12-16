@@ -26,7 +26,7 @@ public sealed class OutfitSheetTests(Xunit.Abstractions.ITestOutputHelper output
     private const uint ArmourType = 0x2, JewelleryType = 0x8;
 
     // the extract's spell ids (ace-world-cantrip-stat-mods.json)
-    private const uint MinorWar = 2569, MajorWar = 2534, MajorFocus = 2574, MajorEndurance = 2573, MajorFrostWard = 2612, MinorArmor = 2578, MajorArmor = 2571;
+    private const uint MinorWar = 2569, MajorWar = 2534, MajorFocus = 2574, MajorEndurance = 2573, MajorFrostWard = 2612, MinorArmor = 2578, MajorArmor = 2571, MajorQuickness = 2575;
 
     // her own buffs in the live registry (ids and categories of this test's own table)
     private const ushort FocusSelf = 1428, ColdProtection = 1426, ArmorSelf = 1410;
@@ -48,6 +48,7 @@ public sealed class OutfitSheetTests(Xunit.Abstractions.ITestOutputHelper output
         [MajorFrostWard] = Spell(MajorFrostWard, 9004, 150, MagicSchool.LifeMagic),
         [MinorArmor] = Spell(MinorArmor, 9005, 50, MagicSchool.LifeMagic),
         [MajorArmor] = Spell(MajorArmor, 9005, 150, MagicSchool.LifeMagic),
+        [MajorQuickness] = Spell(MajorQuickness, 9006, 150, MagicSchool.CreatureEnchantment),
     };
 
     private static HerTables Tables() => new(id => Table.GetValueOrDefault(id));
@@ -204,6 +205,33 @@ public sealed class OutfitSheetTests(Xunit.Abstractions.ITestOutputHelper output
     }
 
     [Fact]
+    public void A_frozen_frame_reads_the_live_sheet_and_keeps_it_while_the_state_changes()
+    {
+        var gauntlets = GauntletsOf(120, MajorWar, MajorFrostWard);
+        var state = Mage((gauntlets, true));
+        var frame = HerFrame.Frozen(state, 0, [Ring, OtherRing, NewGauntlets]);
+        WornPiece[][] outfits = [[gauntlets], [], [RingOf(MajorWar)], [gauntlets, RingOf(MajorFocus), OtherRingOf(MinorWar)], [GauntletsOf(140, MajorArmor) with { Guid = NewGauntlets }]];
+        foreach (var lore in new int?[] { null, 400 })
+        {
+            foreach (var outfit in outfits)
+            {
+                Assert.Equal(Json(Wearing(state, lore, outfit)), Json(OutfitSheet.With(frame, Tables(), outfit, lore)));
+            }
+        }
+
+        var before = Json(OutfitSheet.With(frame, Tables(), [RingOf(MajorWar)], null));
+        var q = state.Self.Qualities;
+        q.Enchantments = [.. q.Enchantments, Row((ushort)MajorWar, 9001, 150, Her, 0x9010, MageTemplate.WarMagic, 30)];
+        q.Skills[MageTemplate.WarMagic] = new SkillDesc(MageTemplate.WarMagic, 250, 1, 3u, 0, 10u, 0, 0);
+        Assert.NotEqual(before, Json(Wearing(state, null, RingOf(MajorWar))));
+        Assert.Equal(before, Json(OutfitSheet.With(frame, Tables(), [RingOf(MajorWar)], null)));
+
+        // a piece the frame did not list is named, never read as holding no lines
+        var unlisted = Assert.Throws<InvalidOperationException>(() => OutfitSheet.With(frame, Tables(), [GauntletsOf(140) with { Guid = Gloves }], null));
+        Assert.StartsWith(HerFrame.UnlistedTodo, unlisted.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_second_piece_of_a_line_changes_no_number()
     {
         var state = Mage();
@@ -284,6 +312,23 @@ public sealed class OutfitSheetTests(Xunit.Abstractions.ITestOutputHelper output
     }
 
     [Fact]
+    public void A_Quickness_cantrip_reaches_the_defences_and_the_run_by_the_attribute_formulas()
+    {
+        var state = Mage();
+        var q = state.Self.Qualities;
+        var bare = Wearing(state, null);
+        var quick = Wearing(state, null, RingOf(MajorQuickness));
+
+        // the same row in her registry, read by the skill formulas: Melee Defense (Coordination + Quickness) / 3, Missile Defense / 5 (the dats' SkillTable), Run on Quickness; Magic Defense (Focus + Self) / 7 does not move
+        var over = q.Enchantments.Add(RowOf(MajorQuickness, Ring));
+        Assert.Equal(DefenceRead.Over(q, over), quick.Defence);
+        Assert.Equal(bare.Defence.Melee + 5, quick.Defence.Melee); // 15 / 3
+        Assert.Equal(bare.Defence.Missile + 3, quick.Defence.Missile); // 15 / 5
+        Assert.Equal(bare.Defence.Magic, quick.Defence.Magic);
+        Assert.True(quick.RunSpeed > bare.RunSpeed, $"run speed {bare.RunSpeed} to {quick.RunSpeed}");
+    }
+
+    [Fact]
     public void A_dark_piece_adds_its_armour_and_no_spell()
     {
         var state = Mage();
@@ -311,11 +356,28 @@ public sealed class OutfitSheetTests(Xunit.Abstractions.ITestOutputHelper output
         var hand = (RatingElements.IndexOfBits(Cold) * ArmorReport.HitShares.Count) + Part("hand");
         Assert.Equal(120 + impenetrability + 150, Wearing(state, null, worn).ArmourLevels[hand], 6); // the piece the ledger holds it on, Armor Self 150 beside
 
-        // a new armour piece carries her line as the one she wears does (WearScore.DamageFactor's rule); a piece with no armour level of its own carries none
+        // a new armour piece carries her line as the one she wears does (WearScore.DamageFactor's rule)
         var fresh = new WornPiece(NewGauntlets, "New Gauntlets", ArmourType, HandWear, Hands, Appraised(NewGauntlets, 120, []));
         Assert.Equal(120 + impenetrability + 150, Wearing(state, null, fresh).ArmourLevels[hand], 6);
-        var gloves = new WornPiece(Gloves, "Gloves", 0x4, HandWear, Hands, Appraised(Gloves, 0, []));
-        Assert.Equal(150, Wearing(state, null, gloves).ArmourLevels[hand], 6);
+    }
+
+    [Fact]
+    public void A_new_piece_of_clothing_carries_her_impenetrability_line_as_the_tunic_she_wears_does()
+    {
+        // her buff pass enchants every worn piece of armour or clothing (BuffCycle.CollectExpected), a level-0 tunic among them: the ledger holds her line on it. A shirt she does not wear yet is weighed against it
+        // with the same line, or the swap is scored against an outfit that lacks the armour the pass would give it (a Poet's Shirt over the Tunic: ClothingPriority 0x68 over 0x28, both ArmorLevel 0).
+        const uint Tunic = 0x800003E0, Shirt = 0x80006954, ChestWear = 0x2, Underwear = 0x28, ShirtUnderwear = 0x68, ClothingType = 0x4;
+        var tunic = new WornPiece(Tunic, "Tunic", ClothingType, ChestWear, Underwear, Appraised(Tunic, 0, []));
+        var state = Mage((tunic, true));
+        var line = ArenaProfile.LineNamed("Impenetrability")!.Spells[^1].Id;
+        var impenetrability = GearScore.StatOf(line)!.Value.Value;
+        ArmourBuffLedger.For(state).RecordPresent(Tunic, "Impenetrability", line);
+        var chest = (RatingElements.IndexOfBits(Cold) * ArmorReport.HitShares.Count) + Part("chest");
+        var worn = Wearing(state, null, tunic).ArmourLevels[chest];
+        Assert.Equal(impenetrability + 150, worn, 6);
+
+        var shirt = new WornPiece(Shirt, "Poet's Shirt", ClothingType, ChestWear, ShirtUnderwear, Appraised(Shirt, 0, []));
+        Assert.Equal(worn, Wearing(state, null, shirt).ArmourLevels[chest], 6);
     }
     [Fact]
     [Trait("Tier", "Timing")] // a wall-clock read: the outfit search's cost a sheet (OutfitSearch.WaitSeconds), reported, never asserted

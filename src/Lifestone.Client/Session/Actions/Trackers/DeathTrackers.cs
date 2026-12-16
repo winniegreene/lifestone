@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Net.Session;
 
@@ -21,10 +22,10 @@ namespace Lifestone.Client.Session.Actions.Trackers;
 internal sealed class SuicideTracker(ActionHandle handle) : ActionTracker(handle, ActionLane.Immediate, ActionPolicy.SuicideSeconds)
 {
     /// <summary>ACE's <c>WeenieError.YoureTooBusy</c> (0x001D), the answer to a suicide while dead or teleporting.</summary>
-    internal const uint YoureTooBusy = 0x001D;
+    internal const uint YoureTooBusy = WeenieErrorText.YoureTooBusy;
 
     /// <summary>The vital id of health's maximum, the key the state keeps the vital under (<see cref="PlayerQualities.TryGetVital"/>).</summary>
-    private const uint HealthVital = 1;
+    private const uint HealthVital = MageTemplate.MaxHealth;
 
     private int _deathsBefore;
     private bool _healthZero;

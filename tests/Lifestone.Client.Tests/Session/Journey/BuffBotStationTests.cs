@@ -419,7 +419,7 @@ public sealed partial class BuffBotStationTests
         Assert.Equal((N, N, 1, 0, "yes"), Counts(f));
         Assert.Equal("tusker", f.Groups["word"].Value);
         Assert.False(f.Groups["why"].Success);
-        Assert.InRange(Int(f, "min"), (int)BuffBotRule.FreshSeconds, 3600); // the line cast first has most of its hour when the last one lands
+        Assert.InRange(Int(f, "min"), (int)BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds), 3600); // the line cast first has most of its hour when the last one lands
         Assert.InRange(Int(f, "s"), N * 4, (N * 4) + 10); // a cast a line four seconds apart, read as they land: not the whole answer's allowance
         Assert.True(Int(f, "s") < BuffBotRule.AnswerSeconds(Tusker) / 2);
         Assert.Equal(bot.Now - started, Int(f, "s"), 1.0);
@@ -567,7 +567,7 @@ public sealed partial class BuffBotStationTests
         Assert.Equal(["tusker", "tusker"], bot.Heard.Select(h => h.Text));
         Assert.Single(bot.Log, l => l.Contains($"recovery=tell-again: 10 of {N} lines landed within {Allowance} s of the word; the word went unanswered, so it is told once more (a free round)", StringComparison.Ordinal));
         Assert.Equal(N, bot.LandedLines().Length); // a line renewed by the second answer is not logged twice
-        Assert.InRange(Int(f, "min"), (int)BuffBotRule.FreshSeconds, 3600);
+        Assert.InRange(Int(f, "min"), (int)BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds), 3600);
 
         // The bot said it was done after ten casts (42 s): the station gives the last cast its own time (8 s), not the whole answer's allowance, before it tells again.
         Assert.InRange(bot.Heard[1].At - bot.Heard[0].At, 42 + BuffBotStation.CastSeconds, 42 + BuffBotStation.CastSeconds + 2);
@@ -680,7 +680,7 @@ public sealed partial class BuffBotStationTests
         Assert.Equal("all", Assert.Single(bot.Heard).Text);
         Assert.Equal("all", f.Groups["word"].Value);
         Assert.Equal((28, 28, 1, 0, "yes"), Counts(f));
-        Assert.InRange(Int(f, "min"), (int)BuffBotRule.FreshSeconds, 3600); // the line cast first is still fresh when the 28th lands
+        Assert.InRange(Int(f, "min"), (int)BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds), 3600); // the line cast first is still fresh when the 28th lands
 
         // The log lines that show the word told and the lines landed.
         var lines = bot.Log.ToList();

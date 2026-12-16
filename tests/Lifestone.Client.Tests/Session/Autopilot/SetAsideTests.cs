@@ -146,4 +146,27 @@ public sealed class SetAsideTests
 
         Assert.Null(new SetAsides().Last(Key));
     }
+
+    [Fact]
+    public void A_gated_failure_stands_past_every_buff_cycle_until_released_and_is_carried_for_one_cycle()
+    {
+        var asides = new SetAsides();
+        var gated = asides.FailGated(Key, "failed:quest:atlan-wand:go:quest-gate:x", 1000);
+        Assert.True(gated.Gated);
+        foreach (var later in new[] { 1000.0, 1000 + Cycle, 1000 + (10 * Cycle) })
+        {
+            Assert.True(asides.Stands(Key, later), $"at +{later - 1000:0} s");
+        }
+
+        Assert.Empty(asides.TakeBack(1000 + (10 * Cycle))); // no buff cycle hands it back
+        Assert.Contains("until the quest its portal asks is held", gated.Text(2000), StringComparison.Ordinal);
+        Assert.Equal(Cycle, Assert.Single(asides.Carry(5000)!).SecondsLeft); // the checkpoint holds a finite time
+        Assert.False(asides.Release("another"));
+        Assert.True(asides.Release(Key));
+        Assert.False(asides.Stands(Key, 2000));
+        Assert.Empty(asides.TakeBack(2000)); // released by the caller's own line, not handed back as a passed cycle
+        Assert.Equal(1, asides.Failures(Key));
+        Assert.False(asides.Release(Key));
+        Assert.Equal(2, asides.Fail(Key, Stop, 3000).Failures); // a later ordinary failure counts on
+    }
 }

@@ -270,6 +270,44 @@ public sealed class PlayerQualities
         _effective = effective.MoveToImmutable();
     }
 
+    /// <summary>A copy no message changes, for a reader on another thread (an outfit's sheet off the game thread, <c>HerFrame.Frozen</c>). Its events are not raised.</summary>
+    internal PlayerQualities Copy()
+    {
+        var copy = new PlayerQualities
+        {
+            IsKnown = IsKnown,
+            _serverOptions1 = _serverOptions1,
+            _serverOptions2 = _serverOptions2,
+            _overrideMask1 = _overrideMask1,
+            _overrideMask2 = _overrideMask2,
+            _overrideValue1 = _overrideValue1,
+            _overrideValue2 = _overrideValue2,
+            _active = _active,
+            _enchantments = _enchantments,
+            _effective = _effective,
+        };
+        Into(Ints, copy.Ints);
+        Into(Int64s, copy.Int64s);
+        Into(Bools, copy.Bools);
+        Into(Floats, copy.Floats);
+        Into(Strings, copy.Strings);
+        Into(DataIds, copy.DataIds);
+        Into(InstanceIds, copy.InstanceIds);
+        Into(Attributes, copy.Attributes);
+        Into(Vitals, copy.Vitals);
+        Into(Skills, copy.Skills);
+        Into(Positions, copy.Positions);
+        return copy;
+
+        static void Into<T>(Dictionary<uint, T> from, Dictionary<uint, T> to)
+        {
+            foreach (var (key, value) in from)
+            {
+                to[key] = value;
+            }
+        }
+    }
+
     internal Dictionary<uint, int> Ints { get; } = [];
 
     internal Dictionary<uint, long> Int64s { get; } = [];

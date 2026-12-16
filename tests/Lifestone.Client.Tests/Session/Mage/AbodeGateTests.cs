@@ -76,7 +76,6 @@ public sealed class AbodeGateTests
         Assert.Same(L.GateOf(rung), RungGateRule.GateAt(L, level));
         Assert.Equal(held, RungGateRule.Walk(L, level, gate => gate.Rung == rung ? [Down] : []));
         Assert.Equal(level, RungGateRule.Walk(L, level, _ => []));
-        Assert.DoesNotContain("does not hold her past 59: TODO(m6-gate-past-the-cave)", L.Sources["rung_gate"], StringComparison.Ordinal);
     }
 
     [Fact]

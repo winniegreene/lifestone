@@ -423,6 +423,6 @@ public sealed partial class RungChangeTests
         Assert.False(AutopilotScenario.ErrandWalkFailed("go:hop:quest-gate:facility-hub-to-blackmire")); // the server's 0x0474
         Assert.True(AutopilotScenario.QuestGated("go:hop:quest-gate:facility-hub-to-blackmire"));
         Assert.False(AutopilotScenario.QuestGated("go:hop:hop:facility-hub-to-blackmire:no-teleport"));
-        Assert.Equal(3, AutopilotScenario.LadderErrandWalkTries);
+        Assert.Equal(3, AutopilotSettings.DefaultTriesBeforeMovingOn);
     }
 }

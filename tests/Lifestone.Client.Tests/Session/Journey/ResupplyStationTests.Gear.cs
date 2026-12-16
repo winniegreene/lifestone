@@ -274,36 +274,8 @@ public sealed partial class ResupplyStationTests
 
     // ---------------------------------------------------------------------------------------------- pins and keeps (docs/instructions.md section 4, "Pins and keeps")
 
-    /// <summary>
-    /// Runs <paramref name="body"/> on an empty process pack memory (<see cref="PackMemory.Shared"/>) and puts back what it held after: the rigs reuse guids, so a guid another test's trip marked (a shed stone, a rotation piece) would
-    /// change this test's sale, and this test's marks would change the next one's.
-    /// </summary>
-    private static void WithPackMemory(Action body)
-    {
-        var m = PackMemory.Shared;
-        HashSet<uint>[] sets = [m.Rotation, m.Interesting, m.Shed, m.WearReview];
-        var saved = sets.Select(s => s.ToList()).ToArray();
-        foreach (var s in sets)
-        {
-            s.Clear();
-        }
-
-        try
-        {
-            body();
-        }
-        finally
-        {
-            for (var i = 0; i < sets.Length; i++)
-            {
-                sets[i].Clear();
-                sets[i].UnionWith(saved[i]);
-            }
-        }
-    }
-
     [Fact]
-    public void A_pinned_held_caster_stays_in_the_hands_through_the_trips_caster_pick_with_a_better_caster_held() => WithPackMemory(() =>
+    public void A_pinned_held_caster_stays_in_the_hands_through_the_trips_caster_pick_with_a_better_caster_held()
     {
         var g = new GearHome(emptyStones: 0);
         Lifestone.Client.Session.Quartermaster.Wardrobe.For(g.Home.Vendor.State).StatePins(new HashSet<uint> { g.Wand }, 1);
@@ -313,10 +285,10 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(g.Wand, g.Inventory.EquippedAt(HeldSlot)); // without the pin the sceptre is wielded (M5_7_D139_d_k_m)
         Assert.Empty(g.Home.Vendor.R.H.Net.Of(FakeSendKind.GetAndWieldItem));
         Assert.True(g.Home.Logged($"gear: caster pick: the held caster 'Wand' 0x{g.Wand:X8} is pinned (policy): never swapped"));
-    });
+    }
 
     [Fact]
-    public void The_oil_is_never_used_on_a_pinned_Training_Wand_which_its_craft_would_destroy() => WithPackMemory(() =>
+    public void The_oil_is_never_used_on_a_pinned_Training_Wand_which_its_craft_would_destroy()
     {
         var g = new GearHome(emptyStones: 0);
         g.Home.Own("Oil of Rendering", ResupplyRun.OilOfRenderingWcid, 0x80, 0);
@@ -332,10 +304,10 @@ public sealed partial class ResupplyStationTests
         Assert.DoesNotContain(training, g.Home.Vendor.H.Net.Of(FakeSendKind.Sell).SelectMany(s => s.Items ?? []).Select(i => i.item)); // a pinned piece not worn is held from the sale as a kept weenie is
         Assert.True(g.Inventory.Contains(training));
         Assert.True(g.Home.Logged($"sale: 'Training Wand' 0x{training:X8} is kept by an order (pin 0x{training:X8}): not offered"));
-    });
+    }
 
     [Fact]
-    public void An_empty_mana_stone_an_order_keeps_is_not_shed() => WithPackMemory(() =>
+    public void An_empty_mana_stone_an_order_keeps_is_not_shed()
     {
         var g = new GearHome(emptyStones: 6);
         Lifestone.Client.Session.Quartermaster.OrderKeeps.For(g.Home.Vendor.State).State(new Dictionary<uint, string> { [2436] = "keep 2436 (6) by o1" }, 1);
@@ -344,10 +316,10 @@ public sealed partial class ResupplyStationTests
 
         Assert.Equal(6, g.Stones.Count(s => g.Inventory.Contains(s))); // without the keep, the two beyond the keep of 4 are sold
         Assert.True(g.Home.Logged("is kept by an order (keep 2436 (6) by o1): not shed"));
-    });
+    }
 
     [Fact]
-    public void The_mana_swap_of_a_pinned_caster_out_of_mana_is_held_and_the_trip_goes_on() => WithPackMemory(() =>
+    public void The_mana_swap_of_a_pinned_caster_out_of_mana_is_held_and_the_trip_goes_on()
     {
         static (FloorHome Home, uint Spare) OutOfMana()
         {
@@ -368,5 +340,5 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(f.Training, f.Inventory.EquippedAt(HeldSlot));
         Assert.NotEqual(InventoryPlaceKind.Equipped, f.Inventory.Find(spare).Kind);
         Assert.Single(f.Home.Vendor.H.Log.Entries, e => e.Severity == Lifestone.Client.Diagnostics.LogSeverity.Warning && e.Message.Contains($"gear: the mana swap of the pinned caster 'Training Wand' 0x{f.Training:X8} is held: the pin stands", StringComparison.Ordinal));
-    });
+    }
 }

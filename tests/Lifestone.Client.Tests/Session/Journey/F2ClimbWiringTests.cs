@@ -39,6 +39,7 @@ public sealed class F2ClimbWiringTests(DatSetFixture fixture) : IClassFixture<Da
     private static JourneyTravel TravelOver(J1JourneyRig rig, string character, HuntingGround? ground, IJourneyRunnerHost? runner)
     {
         rig.Facts.TeleportBudget = 1;
+        rig.R.H.State.Policy = character == "Winnie" ? Policies.Climber() : CharacterPolicy.Other; // the file the name stands for in this fixture: a climber's first file, or none
         return new JourneyTravel(character, rig.Facts, rig.Log, runner, rig.Place, ground);
     }
 
@@ -217,6 +218,16 @@ public sealed class F2ClimbWiringTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Equal("travel:place:over-budget", refused.Failure);
     }
 
+    /// <summary>The journey's fights keep great cantrips aside on every ground when the character's file says it plays the ladder, and keep nothing aside by default for any other character, whatever the plan's character is called.</summary>
+    [Fact]
+    public void The_factorys_keep_aside_default_is_the_policys_and_not_the_plans_names()
+    {
+        static FightOptions Fight(IStationFactory factory) => (FightOptions)factory.GetType().GetField("_fight", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(factory)!;
+        Assert.Same(KeepAsideRule.ClimberDefault, Fight(JourneyStations.Create(JourneyPlans.Mage, [], null, null, null, Policies.Climber())).KeepAsideDefault); // BSD Mage's plan, a climber's file
+        Assert.Null(Fight(JourneyStations.Create(JourneyPlans.Climber, [], null, null, null, CharacterPolicy.Other)).KeepAsideDefault); // Winnie's plan, a file that does not say so
+        Assert.Null(Fight(JourneyStations.Create(JourneyPlans.Climber, [], null, null, null)).KeepAsideDefault); // and with no file given
+    }
+
     /// <summary>M6 7 H: the plan's buff profile reaches the journey's fights (and through them the death station's rebuff), the factory's seam; no profile leaves each cycle's own choice by name.</summary>
     [Fact]
     public void M6_7_H_a_plans_buff_profile_reaches_the_factorys_fight_options()
@@ -282,7 +293,7 @@ public sealed class F2ClimbWiringTests(DatSetFixture fixture) : IClassFixture<Da
             }
             catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException)
             {
-                // The walk is chosen before the scenario's constructor builds the mage kit. For the den the rig's spell table lacks a fight extra. M6 0 F3 (closes TODO(m6-death-outdoor-kit)): an outdoor ground without a worn kit has the bare kit,
+                // The walk is chosen before the scenario's constructor builds the mage kit. For the den the rig's spell table lacks a fight extra. M6 0 F3: an outdoor ground without a worn kit has the bare kit,
                 // so the constructor no longer refuses it (ground-plan-gap); whatever else the rig's thin spell table stops it with, the walk was asked for (or not) first, which is what is counted.
                 Assert.DoesNotContain("ground-plan-gap", e.Message, StringComparison.Ordinal);
                 Assert.True(key == Outskirts || e is KeyNotFoundException, e.Message);
@@ -363,7 +374,7 @@ public sealed class F2ClimbWiringTests(DatSetFixture fixture) : IClassFixture<Da
     [Fact]
     public void A_mana_line_learned_by_play_is_picked_only_at_the_levels_the_spellbook_holds_and_a_missing_line_is_logged_once()
     {
-        var climber = BuffProfiles.For("Winnie")!;
+        var climber = BuffProfiles.For("Winnie", Policies.Climber())!;
         var transfer = climber.ManaTransferLine;
         var boost = climber.StaminaRestoreLine;
 
@@ -405,6 +416,7 @@ public sealed class F2ClimbWiringTests(DatSetFixture fixture) : IClassFixture<Da
         }
 
         rig.R.H.State.Self.Name = name;
+        rig.R.H.State.Policy = name == "Winnie" ? Policies.Climber() : CharacterPolicy.Other; // the file the name stands for in this fixture
         return rig.R.H.State;
     }
 

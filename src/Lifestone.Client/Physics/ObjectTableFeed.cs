@@ -21,7 +21,7 @@ namespace Lifestone.Client.Physics;
 /// </remarks>
 public sealed class ObjectTableFeed : IDisposable
 {
-    private const uint CreatureItemType = 0x10; // ACE ItemType.Creature
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     private readonly IServerObjectPhysics _host;
     private readonly WorldObjectTable _objects;

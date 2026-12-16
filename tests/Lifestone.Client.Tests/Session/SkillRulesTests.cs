@@ -14,7 +14,7 @@ namespace Lifestone.Client.Tests.Session;
 
 /// <summary>
 /// The one current-skill rule (<see cref="SkillRules"/>, M3 2.2 a2): the base and the current value of a skill, the attack and defence groups of a skill enchantment
-/// (<c>TODO(g4-enchantment-affects-skills)</c>, closed in <see cref="EnchantmentRules.AffectsKey"/>), the experience a raise costs, and the session's read-only lookups (the spell, the XpTable, the SkillTable).
+/// (<c>g4-enchantment-affects-skills</c>, closed in <see cref="EnchantmentRules.AffectsKey"/>), the experience a raise costs, and the session's read-only lookups (the spell, the XpTable, the SkillTable).
 /// </summary>
 [Collection(AllocationMeasurementCollection.Name)]
 public sealed class SkillRulesTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>

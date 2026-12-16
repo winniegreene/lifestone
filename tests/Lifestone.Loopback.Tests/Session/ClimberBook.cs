@@ -4,7 +4,7 @@ using Lifestone.Client.Session.Mage;
 namespace Lifestone.Loopback.Tests.Session;
 
 /// <summary>
-/// M6 7 B (<c>TODO(m6-lowrung-loopback-book)</c>, M6 6 live round 2): the book a Lifestone Throwaway is built with when it stands in for the climber at a low level. The den mage's build learns the arena profile's whole book (24 buff lines), whose 125 mana at level 6
+/// M6 7 B (<c>m6-lowrung-loopback-book</c>, M6 6 live round 2): the book a Lifestone Throwaway is built with when it stands in for the climber at a low level. The den mage's build learns the arena profile's whole book (24 buff lines), whose 125 mana at level 6
 /// cannot carry the buff station's 900 s (0 of 24); the climber at 6 knows only what its plan bought (<see cref="BuffProfiles.Climber"/>: every buff line is by play; item 0's climb: <c>buffs=1/1 levels=Armor:I</c>, the one buff the creation gives, Armor Self I 24).
 /// So the build withholds every buff spell but that one, and Lifestone Recall (D43) below <see cref="RecallLevel"/>, and teaches the rest (the war and life-drain lines, the mana lines, the extras: what the fights and the death station cast).
 /// Pure and tested offline (<c>ClimberBookTests</c>), so the live build's list is not first read at the round.

@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -93,7 +94,7 @@ public sealed record GearItem(uint Wcid, string Name, GearKind Kind, uint Weenie
 /// <c>HasFoci(school)</c> (<c>Player_Spells.cs:458-488</c>) is true: the school's infusion augmentation is above 0,
 /// <em>or the school's focus item is in the inventory</em> (<c>FociWCIDs[school]</c>, 485-486: the five items of
 /// <see cref="FociWcids"/>). The foci formula is the base formula's scarabs, chorizite (111) and 1 to 4 Prismatic
-/// Tapers by the spell's power (<see cref="FociFormulaCounts"/>). <c>TODO(m3-kit-foci)</c> is closed. The account name
+/// Tapers by the spell's power (<see cref="FociFormulaCounts"/>). The account name
 /// is an argument at run time and is never stored, logged or printed here.</para>
 /// <para><b>The stacks.</b> A cast burns each slot of its formula with the chance <c>ComponentLoss × CDM × min(1, Power
 /// / skill)</c> (<c>Spell.TryBurnComponents</c>, Entity/Spell.cs:157-189), at most one of each slot per cast, and needs
@@ -103,7 +104,7 @@ public sealed record GearItem(uint Wcid, string Name, GearKind Kind, uint Weenie
 /// into the held stack of its weenie afterwards (GameAction 0x0054, <see cref="IActionApi.MergeStack"/>), so a top-up
 /// leaves one stack per line.</para>
 /// <para><b>The burden.</b> A component's burden is 4 for every component weenie of the kit (a read-only SELECT of the
-/// world database, all 81 weenies; <c>TODO(m3-kit-burdens)</c> closed), so the kit's burden is exact.</para>
+/// world database, all 81 weenies), so the kit's burden is exact.</para>
 /// </remarks>
 public sealed class GearKit
 {
@@ -255,9 +256,6 @@ public sealed class GearKit
     /// </summary>
     public const int LeatherSetBurden = 2_560;
 
-    /// <summary>The capacity ACE gives <paramref name="strength"/> with no augmentations (<c>EncumbranceSystem.EncumbranceCapacity</c>: 150 × strength).</summary>
-    public static int EncumbranceCapacity(int strength) => strength <= 0 ? 0 : 150 * strength;
-
     private GearKit(IReadOnlyList<GearItem> items, IReadOnlyList<uint> componentIds)
     {
         Items = items;
@@ -339,7 +337,7 @@ public sealed class GearKit
     /// <c>FightLegRunner</c>, <c>DeathLegRunner</c>), <c>GearScenario</c>, <see cref="KitPlan"/> and the play-checks
     /// stay on the foci formula by design (the den's mage holds every focus). Null: the foci formula for every school.</param>
     /// <param name="stockOnly">True for a Throwaway loopback's grant on a ground with no vendor kit (the Burrow, the
-    /// Cave of Alabree; <c>TODO(m6-loopback-burrow-kit)</c> closed): the kit is the default ground's vendor wand (ACE's
+    /// Cave of Alabree): the kit is the default ground's vendor wand (ACE's
     /// magic mode needs a wielded caster), the four foci and the stock lines, with no robe; false (every play caller):
     /// a ground with no vendor kit fails by name.</param>
     /// <returns>The kit: the wielded line first, then the worn lines, the four foci, the stock lines in the profile's order.</returns>
@@ -573,7 +571,7 @@ public sealed class GearKit
     public static IReadOnlyList<uint> KitKeeperSpells { get; } = [2073];
 
     /// <summary>The coin weenie (pyreals) the purse is granted in (the pinned world SQL v0.9.296: WeenieType Coin, MaxStackSize 25,000).</summary>
-    public const uint PyrealWcid = 273;
+    public const uint PyrealWcid = WeenieIds.Pyreal;
 
     /// <summary>ACE's <c>ItemType.Clothing</c> (0x4): a robe.</summary>
     public const uint ItemTypeClothing = 0x4;
@@ -591,9 +589,9 @@ public sealed class GearKit
     /// Drain Health Other I (id 1237), which the fight's emergency drain always casts, so its Lead Scarab and tapers
     /// are in the kit although the spell plan casts no level under VI.
     /// </summary>
-    internal const uint EmergencyDrainSpellId = 1237;
+    internal const uint EmergencyDrainSpellId = DrainPicker.LevelI;
 
-    /// <summary>The Lead Scarab (wcid 691), the level I scarab: a ground whose supplies hold this line casts the emergency drain and the kit carries its components; a ground without it names the gap at the fight (TODO(f16-drain-one-supplies)).</summary>
+    /// <summary>The Lead Scarab (wcid 691), the level I scarab: a ground whose supplies hold this line casts the emergency drain and the kit carries its components; a ground without it names the gap at the fight (the emergency's warning).</summary>
     internal const uint EmergencyDrainScarabWcid = 691;
 
     /// <summary>
@@ -727,7 +725,8 @@ public sealed class GearKit
     /// <param name="MaxStack">The most one stack holds (PropertyInt 11), or null.</param>
     /// <param name="ItemDifficulty">The Arcane Lore the weenie needs (PropertyInt 109), or 0.</param>
     /// <param name="Value">The weenie's Value (PropertyInt 19): what a vendor's rates multiply.</param>
-    public sealed record SupplyWeenie(uint Wcid, string Name, uint WeenieType, uint ItemType, EquipMask ValidLocations, int UnitBurden, int? MaxStack, int ItemDifficulty = 0, int Value = 0);
+    /// <param name="ClothingPriority">The coverage the piece takes (PropertyInt 4, ACE's CoverageMask), or 0 when the row does not hold it (a robe then reads its ValidLocations).</param>
+    public sealed record SupplyWeenie(uint Wcid, string Name, uint WeenieType, uint ItemType, EquipMask ValidLocations, int UnitBurden, int? MaxStack, int ItemDifficulty = 0, int Value = 0, int ClothingPriority = 0);
 
     /// <summary>
     /// The weenies the profiles' supplies name beyond the spell components (<see cref="ComponentWeenies"/>): the vendor robes and wand, the four foci, the Mana Potion, the pyreal coin and the three trade notes; a profile naming another one fails
@@ -736,19 +735,19 @@ public sealed class GearKit
     /// <c>SupplyWeenieSqlTests</c> re-reads every field of every row against it when the zip is present): each row's
     /// weenie is the <c>weenie</c> table's <c>class_Id</c> (the WeenieType is its <c>type</c>), the ItemType is <c>weenie_properties_int</c> type 1, the burden type 5 (EncumbranceVal), the ValidLocations type 9 (absent: not worn), the
     /// MaxStack type 11 (MaxStackSize), the Arcane Lore type 109 (ItemDifficulty), the Value type 19. 6071 robesuckwaraluvian, 5910 robewargharundim (ValidLocations 32512 = 0x7F00), 2472 wand (ValidLocations 16777216 = 0x01000000,
-    /// Held; Value 200, the vendor wand: Cindrue sells it at 270, a 1.35 sell rate, so <c>TODO(m4-caster-value)</c> is read for this wand), 15268-15271 packcreatureessence, packitemessence, packlifeessence, packwaressence (the foci,
+    /// Held; Value 200, the vendor wand: Cindrue sells it at 270, a 1.35 sell rate, so the caster's Value is read for this wand), 15268-15271 packcreatureessence, packitemessence, packlifeessence, packwaressence (the foci,
     /// ValidLocations 0), 379 manapotion, 273 coinstack, 20630, 2625 and 2626 the 250,000, 10,000 and 50,000 trade notes.</para>
     /// </summary>
     public static IReadOnlyList<SupplyWeenie> SupplyWeenies { get; } =
     [
-        new(6071, "Faran War Apprentice Robe", WeenieTypeClothing, ItemTypeClothing, (EquipMask)0x7F00, 200, null, 20, 1120),
-        new(5910, "Dho War Master Robe", WeenieTypeClothing, ItemTypeClothing, (EquipMask)0x7F00, 200, null, 158, 8000),
+        new(6071, "Faran War Apprentice Robe", WeenieTypeClothing, ItemTypeClothing, (EquipMask)0x7F00, 200, null, 20, 1120, 81664),
+        new(5910, "Dho War Master Robe", WeenieTypeClothing, ItemTypeClothing, (EquipMask)0x7F00, 200, null, 158, 8000, 81664),
         // The kit's hooded robe and gloves: 5851 robealuvianhood sets ClothingPriority 98048 = 0x17F00 (upper and lower
         // legs, chest, abdomen, upper and lower arms, HEAD 0x4000, feet) and ValidLocations 32513 = 0x7F01 (the robe's
         // 0x7F00 and HeadWear); 56 gauntletsleather sets ClothingPriority 32768 = 0x8000 (hands), ValidLocations 32
         // (HandWear), ArmorLevel 130
-        new(5851, "Faran Robe with Hood", WeenieTypeClothing, ItemTypeClothing, (EquipMask)0x7F01, 200, null, 0, 50),
-        new(56, "Leather Gauntlets", WeenieTypeClothing, ItemTypeArmor, EquipMask.HandWear, 270, null, 0, 1100),
+        new(5851, "Faran Robe with Hood", WeenieTypeClothing, ItemTypeClothing, (EquipMask)0x7F01, 200, null, 0, 50, 98048),
+        new(56, "Leather Gauntlets", WeenieTypeClothing, ItemTypeArmor, EquipMask.HandWear, 270, null, 0, 1100, 32768),
         new(2472, "Wand", WeenieTypeCaster, ItemTypeCaster, EquipMask.Held, 50, null, 0, 200),
         new(15268, "Foci of Enchantment", 1, 0x80, EquipMask.None, 400, null, 0, 500),
         new(15269, "Foci of Artifice", 1, 0x80, EquipMask.None, 400, null, 0, 500),
@@ -836,7 +835,7 @@ public sealed class GearKit
         /// <summary>The burden of the kit and the purse.</summary>
         public int Load { get; }
 
-        /// <summary>The capacity the load is judged against (<see cref="EncumbranceCapacity"/> of <see cref="CapacityStrength"/>).</summary>
+        /// <summary>The capacity the load is judged against (<see cref="Quartermaster.PackView.Capacity"/> of <see cref="CapacityStrength"/>).</summary>
         public int Capacity { get; }
 
         /// <summary>The line <c>load: &lt;burden&gt; of &lt;capacity&gt;</c> the build logs.</summary>
@@ -892,7 +891,7 @@ public sealed class GearKit
                 purse.Add(new PurseGrant(note.Wcid, note.Name, [note.Count], w.UnitBurden));
             }
 
-            var capacity = EncumbranceCapacity(capacityStrength);
+            var capacity = Quartermaster.PackView.Capacity(capacityStrength);
             var load = kit.Burden + purse.Sum(p => p.Burden);
             var line = (long)capacity * ground.Supplies.BurdenTripPercent / 100;
             var plan = new KitPlan(ground, kit, purse, load, capacity) { StockOnly = stockOnly };
@@ -987,7 +986,7 @@ public sealed class GearKit
 
     /// <summary>
     /// The kit of a character whose profile has none (the climber on an outdoor ground: its gear is what the Academy
-    /// gave and what it wears, not a vendor plan; <c>TODO(m6-death-outdoor-kit)</c> closed). No line, no component: a
+    /// gave and what it wears, not a vendor plan). No line, no component: a
     /// death scenario over it has no gear stage and no gear to count; what comes back after a death is the worn set's
     /// (<see cref="Mage.WornRestorer"/>).
     /// </summary>
@@ -1021,7 +1020,7 @@ public sealed class GearKit
     public string Describe() =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"items={Items.Count} components={Items.Count(i => i.Kind == GearKind.Component)} customised_components={CustomisedComponentIds.Count} slots={Slots}/{PackCapacity} burden={Burden}/{EncumbranceCapacity(CapacityStrength)}");
+            $"items={Items.Count} components={Items.Count(i => i.Kind == GearKind.Component)} customised_components={CustomisedComponentIds.Count} slots={Slots}/{PackCapacity} burden={Burden}/{Quartermaster.PackView.Capacity(CapacityStrength)}");
 
     private static GearItem ItemOf(GearWeenie w) =>
         new(w.Wcid, w.Name, w.Wcid == Wand.Wcid ? GearKind.Wand : GearKind.Armour, w.WeenieType, w.ItemType, w.ValidLocations, 1, null, w.Burden, w.Palette, w.Shade);
@@ -1459,6 +1458,13 @@ internal static class GearInventory
         }
 
         return n;
+    }
+
+    /// <summary>The held guids that have no world object yet, cleared first.</summary>
+    internal static void UnsettledGuids(GameState state, List<uint> into)
+    {
+        Collect(state, into);
+        into.RemoveAll(guid => state.Objects.Contains(guid));
     }
 
     /// <summary>The count of every weenie held, and how many held guids have no world object yet (their weenie is unknown).</summary>

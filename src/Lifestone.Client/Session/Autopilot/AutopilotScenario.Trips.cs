@@ -131,13 +131,20 @@ public sealed partial class AutopilotScenario
     {
         get
         {
-            var kills = (long)_tally.Kills + (_state == AutopilotState.Fight && StoppableFight() is { } fight ? fight.Kills : 0); // the trigger's own count: the cycle's kills and the running fight's
+            var kills = TripLoopKills(_state == AutopilotState.Fight && StoppableFight() is { } fight ? fight.Kills : 0); // the trigger's own count
             return _tripLoop.Holding(kills) ? _tripLoop.State.HoldUntilKills - kills : null;
         }
     }
 
-    /// <summary>The seconds of fighting left before the hour's trip is due (<see cref="CycleLoad.HourLeft"/>), 0 once due; null when the hour's trip cannot come this cycle or there is no session.</summary>
-    internal double? HourTripInSeconds => HourLoad?.HourLeft(_clock);
+    /// <summary>
+    /// The one kill count the trip loop guard is fed, at every hold set and every read: the run's kills (the cycles ended, the open cycle's tally) and <paramref name="fightKills"/> of the running fight. The open cycle's tally
+    /// alone starts afresh at <c>EndCycle</c>, which a hold set before it and read after it would straddle.
+    /// </summary>
+    /// <param name="fightKills">The running fight's kills, not yet in the tally.</param>
+    private long TripLoopKills(int fightKills = 0) => (long)_total.Kills + _tally.Kills + fightKills;
+
+    /// <summary>The seconds of fighting left before the hour's clocked trip is due (<see cref="CycleLoad.HourLeft"/>), 0 once due; null unless that trip is asked (<c>--autopilot-hour-trip on</c>), when it cannot come this cycle, or with no session.</summary>
+    internal double? HourTripInSeconds => _options.HourTrip ? HourLoad?.HourLeft(_clock) : null;
 
     /// <summary>The buff cycles counted since the last trip ended: the schedule's count, against <see cref="LogisticsCounters.TripEveryBuffCycles"/> (0 there: no schedule).</summary>
     internal int CyclesSinceTrip => BuffCycles - _counters.CyclesAtTrip;
@@ -208,18 +215,20 @@ public sealed partial class AutopilotScenario
     /// <summary>The trigger's read of the deciding counters: the check, and the check again without the sale's triggers while the sale's floor holds them (M6 safe load). The fight's trigger and the way out read it.</summary>
     private LogisticsVerdict CountersVerdict(IGameSessionView session)
     {
-        _counters.KeptPotionAside = _keptPotionAsideCycle == _cycle; // the way out's potion, set aside for this cycle after a trip that did not bring it
         StateBurnPlan(session.State);
-        var verdict = _counters.Check(session.State, BuffCycles);
+        var verdict = _counters.Check(session.State, BuffCycles, cycleClock: CycleFullClock);
         _saleFloorHeld = null;
         if (SaleFloorHolds(verdict))
         {
             _saleFloorHeld = verdict;
-            verdict = _counters.Check(session.State, BuffCycles, skipSale: true); // M6 safe load: the other reasons are not held to the sale's floor
+            verdict = _counters.Check(session.State, BuffCycles, skipSale: true, cycleClock: CycleFullClock); // M6 safe load: the other reasons are not held to the sale's floor
         }
 
         return verdict;
     }
+
+    /// <summary>The clock the counters read the cycle's full-pack trip at; null when the hour's clocked trip is asked instead (<c>--autopilot-hour-trip on</c>).</summary>
+    private double? CycleFullClock => _options.HourTrip ? null : _clock;
 
     private int _burnPlanKey;
     private ulong _skipShortNoted;
@@ -245,7 +254,7 @@ public sealed partial class AutopilotScenario
         }
 
         _burnPlanKey = key;
-        var plan = BurnPlan.Of(state, _context.Spells, FormulaAccountName);
+        var plan = BurnPlan.Of(state, _context.Spells, FormulaAccountName, _context.Facts.Buff.RebuffMarginSeconds);
         if (_counters.Needs.StatePlan(plan))
         {
             _log.Info(LogCategory, plan.Components.Count == 0
@@ -291,7 +300,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     /// <remarks>A gate's payable scroll (<see cref="GateScrollRule.Unholds"/>) is held by neither the minimum stint nor the bot's hour.</remarks>
     private TripHold TripHeldBy(IGameSessionView session, LogisticsVerdict verdict, int kills, bool inFight) =>
-        _tripLoop.Holding(_tally.Kills + kills) ? TripHold.Loop
+        _tripLoop.Holding(TripLoopKills(kills)) ? TripHold.Loop
         : GateScrollGoes(session, verdict, inFight) ? (inFight && TripWaitsForLull(verdict.Reason) ? TripHold.Lull : TripHold.None)
         : StintHolds(verdict) ? TripHold.Stint
         : BotHourHolds(session, verdict) ? TripHold.BotHour
@@ -305,8 +314,21 @@ public sealed partial class AutopilotScenario
     private (string Gate, int Level)? _gateWayOutAsked;
 
     /// <summary>The rung whose gate wants a scroll the trip would buy now (<see cref="GateScrollRule.GateOf"/>), or null.</summary>
-    private string? GateScrollDue(IGameSessionView session, LogisticsVerdict verdict) =>
-        GateScrollRule.GateOf(verdict, verdict.IsTrip && verdict.Cause != LogisticsCause.Learn ? _counters.LearnDue(session.State) : null);
+    private string? GateScrollDue(IGameSessionView session, LogisticsVerdict verdict)
+    {
+        var due = verdict.IsTrip && verdict.Cause != LogisticsCause.Learn ? _counters.LearnDue(session.State) : null;
+        var gate = GateScrollRule.GateOf(verdict, due);
+        var need = verdict.Cause == LogisticsCause.Learn ? verdict.Learn : due;
+        if (gate is not null && need is not null && _gateMissedLogged != (gate, need.Spell?.SpellId ?? 0))
+        {
+            _gateMissedLogged = (gate, need.Spell?.SpellId ?? 0);
+            _log.Warn(LogCategory, $"autopilot: TODO(gate-scroll-missed): the {gate} gate wants {need.Spell?.Name ?? need.Line.Name} (target level {need.Target}) and she does not know it: {need.Why}. The town visit buys every gate scroll she lacks, readable or not, so a trip called for it means the last visit did not (its buys were planned before the level, the skills or the purse reached it); the gate-scroll trip runs as before and the visit it makes buys it");
+        }
+
+        return gate;
+    }
+
+    private (string Gate, uint Spell)? _gateMissedLogged;
 
     /// <summary>True when the gate's rule lets a held trip go now (<see cref="GateScrollRule.Unholds"/>); said once a trigger, with a sentence for the player when the trip leaves the field.</summary>
     private bool GateScrollGoes(IGameSessionView session, LogisticsVerdict verdict, bool inFight)

@@ -11,6 +11,7 @@ using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
+using Lifestone.Data.Motion;
 using Lifestone.Data.World;
 using Lifestone.Net.Session;
 using Lifestone.ServerTools;
@@ -28,6 +29,9 @@ public interface IBotFiles
     /// <summary>Writes the ledger's text.</summary>
     /// <param name="json">The text.</param>
     void SaveLedger(string json);
+
+    /// <summary>His settings' text (<see cref="KojiSettings"/>), or null when there is no file: no portals.</summary>
+    string? LoadSettings() => null;
 
     /// <summary>The bank's notebook's text (<see cref="BotBank.ToJson"/>), or null.</summary>
     string? LoadBank();
@@ -57,10 +61,11 @@ public interface IBotFiles
 /// <item><b>The bank's gives</b> (<see cref="BotBankClerk"/>) go one at a time, never during a cast: told, given, checked (the item left the pack), then the walk back.</item>
 /// <item><b>The taper trip</b> is <c>TODO(m6-real-bot-trip-counter)</c>: its trade goes through the quartermaster's vendor counter, the one owner of a vendor send (its count rule is built: <see cref="TapersToBuy"/>). Until then the
 /// desk's leave is answered as a failed trip by name, it is not tried again for <see cref="BuffBotWire.RetryTripSeconds"/>, and the rounds go on while the tapers last.</item>
+/// <item><b>Portals.</b> A portal tell opens one of the two portals his settings name, by the desk's order rules (<see cref="BotPortals"/>, BotBrainScenario.Portal.cs; docs/session.md section 172).</item>
 /// <item><b>Its own materials</b> found in the main pack (a fee, a supply of tapers, its purse) are filed into its side packs by the kit's pack rule, one checked step at a time while it is free (<see cref="FileStep"/>).</item>
 /// </list>
 /// </remarks>
-public sealed class BotBrainScenario : IScenario
+public sealed partial class BotBrainScenario : IScenario
 {
     /// <summary>The scenario's token.</summary>
     public const string ScenarioName = "bot-brain";
@@ -122,7 +127,7 @@ public sealed class BotBrainScenario : IScenario
     private const uint NoComponentsCode = 0x0400;
     private const uint OutOfRangeCode = 0x0550;
     private const uint TargetGoneCode = 0x042C;
-    private const uint BusyCode = 0x001D;
+    private const uint BusyCode = WeenieErrorText.YoureTooBusy;
 
     private readonly HeadlessJourneyRunnerHost _host;
     private readonly IBotFiles _files;
@@ -277,6 +282,7 @@ public sealed class BotBrainScenario : IScenario
         }
 
         DepositsRead(session);
+        TiesRead();
 
         if (now >= _nextSecond)
         {
@@ -310,6 +316,12 @@ public sealed class BotBrainScenario : IScenario
         if (_job is not null || _round is not null)
         {
             CastStep(session, now);
+            return ScenarioStatus.Running;
+        }
+
+        if (_portal is not null)
+        {
+            PortalStep(session, now);
             return ScenarioStatus.Running;
         }
 
@@ -405,6 +417,7 @@ public sealed class BotBrainScenario : IScenario
         }
 
         Stage = "post";
+        PortalsBegin(session);
         if (_deskFiles is not null)
         {
             _bootUtc = Utc();
@@ -726,7 +739,9 @@ public sealed class BotBrainScenario : IScenario
             }
 
             var w = o.Weenie;
-            return new BotCarried(guid, w.WeenieClassId, o.Name, w.StackSize is { } s and > 0 ? s : 1, where, container, isPack, w.Burden, w.Value);
+            var look = o.ItemFields();
+            var face = new BotItemFace(o.ItemType, look.ValidLocations, w.Priority ?? 0, look.IconId, look.UnderlayId, look.OverlayId, look.UiEffects);
+            return new BotCarried(guid, w.WeenieClassId, o.Name, w.StackSize is { } s and > 0 ? s : 1, where, container, isPack, w.Burden, w.Value, face);
         }
 
         foreach (var e in inv.Pack)
@@ -758,13 +773,27 @@ public sealed class BotBrainScenario : IScenario
     {
         _places++;
         _log.Info(LogCategory, $"placed at its post by the mod's place (a granted kit, D143): {why}");
-        _placing = session.Tools.Place(PostDestination(_post), ActionSource.Host);
+        _placing = session.Tools.Place(PostDestination(_post, LifestoneHeading(session.State, _post) ?? 0), ActionSource.Host);
         Stage = "post";
         return ScenarioStatus.Running;
     }
 
-    private static TeleportDestination PostDestination(CellFrame post) =>
-        new("Koji's post", [], new WorldLocation("Koji's post", new CellPosition(post.CellId, post.Origin), HasHeight: true, HeadingDegrees: 0), "BotBrainScenario.PostFor: the stand-in's post, or 2.5 m east of it while the stand-in stands there (BuffBotWire)");
+    /// <summary>Its post as a place's destination, facing <paramref name="heading"/> (the lifestone's, read live; 0 when it is not in view).</summary>
+    /// <param name="post">The post.</param>
+    /// <param name="heading">The compass heading.</param>
+    internal static TeleportDestination PostDestination(CellFrame post, float heading = 0) =>
+        new("Koji's post", [], new WorldLocation("Koji's post", new CellPosition(post.CellId, post.Origin), HasHeight: true, HeadingDegrees: heading), "BotBrainScenario.PostFor: the stand-in's post, or 2.5 m east of it while the stand-in stands there (BuffBotWire)");
+
+    /// <summary>The compass heading from <paramref name="post"/> to the nearest lifestone in view within <see cref="PlaceMetres"/>, read live, or null when none is in view.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="post">The post.</param>
+    internal static float? LifestoneHeading(GameState state, CellFrame post)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Objects.NearestWithFlags(WorldObjectTable.LifestoneFlag, in post, (float)PlaceMetres, out var guid) && state.Objects.TryGet(guid, out var stone) && stone.Position is { } at
+            ? PositionFrames.HeadingTo(post, at)
+            : null;
+    }
 
     // ------------------------------------------------------------------------------------------------ its ears
 
@@ -928,6 +957,9 @@ public sealed class BotBrainScenario : IScenario
                     break;
                 case BuffBotActKind.Deposit:
                     Deposit(session, act);
+                    break;
+                case BuffBotActKind.Portal:
+                    StartPortal(session, act, now);
                     break;
             }
         }

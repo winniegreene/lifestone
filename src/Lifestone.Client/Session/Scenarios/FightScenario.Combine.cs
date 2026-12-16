@@ -89,11 +89,12 @@ public sealed partial class FightScenario
     }
 
     /// <summary>Why it is not safe to combine now, or null: an attacker on her, or a living hostile within the awake reach.</summary>
-    private string? CombineUnsafe(IGameSessionView session)
+    private string? CombineUnsafe(IGameSessionView session, double clock)
     {
-        if (_attackers.Count > 0)
+        var attackers = AttackersNow(session, clock);
+        if (attackers > 0)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"{_attackers.Count} attacker(s) on her");
+            return string.Create(CultureInfo.InvariantCulture, $"{attackers} attacker(s) on her");
         }
 
         if (session.State.Self.Position is { } here && session.State.Objects.NearestCreature(PickWcids(session, in here), in here, (float)PackPeakReachMetres, null, _killed, out var target, session.Live))
@@ -115,7 +116,7 @@ public sealed partial class FightScenario
 
         var state = session.State;
         var link = PairLink(state, until.Chain);
-        if (link < 0 || CombineUnsafe(session) is not null)
+        if (link < 0 || CombineUnsafe(session, clock) is not null)
         {
             return null;
         }
@@ -157,7 +158,7 @@ public sealed partial class FightScenario
     {
         var until = _options.Until!;
         var state = session.State;
-        if (_combineStage != CombineStage.ToMagic && CombineUnsafe(session) is { } why)
+        if (_combineStage != CombineStage.ToMagic && CombineUnsafe(session, clock) is { } why)
         {
             _log.Info(LogCategory, $"combine: {why}: the combines stop, back to the fight");
             _combineRetryAt = clock + CombineRetrySeconds;
@@ -217,7 +218,7 @@ public sealed partial class FightScenario
                     return ScenarioStatus.Running;
                 }
 
-                if (_combineHandle is { Outcome: { Succeeded: false, Code: 0x001D } } && _combineBusy < CombineBusyRetries)
+                if (_combineHandle is { Outcome: { Succeeded: false, Code: WeenieErrorText.YoureTooBusy } } && _combineBusy < CombineBusyRetries)
                 {
                     _combineBusy++;
                     _combineRetryUseAt = clock + CombineSettleSeconds;

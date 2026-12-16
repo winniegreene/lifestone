@@ -36,8 +36,8 @@ public sealed class BurnPlanTests
     }
 
     /// <summary>The plan of a book holding <paramref name="spell"/> alone, with no focus of its school, at a skill every level reaches.</summary>
-    internal static BurnPlan PlanOf(SpellInfo spell, IReadOnlySet<string>? gates = null, IReadOnlyCollection<uint>? fight = null) =>
-        BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [spell.Id] = spell }, id => id == spell.Id, _ => false, Account, _ => 400, 0.75, gates ?? new HashSet<string>(), fight ?? []));
+    internal static BurnPlan PlanOf(SpellInfo spell, IReadOnlySet<string>? gates = null, IReadOnlyCollection<uint>? fight = null, double margin = BuffOptions.DefaultRebuffMarginSeconds) =>
+        BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [spell.Id] = spell }, id => id == spell.Id, _ => false, Account, _ => 400, 0.75, gates ?? new HashSet<string>(), fight ?? [], margin));
 
     [Fact]
     public void A_buff_of_a_school_without_its_focus_keeps_every_planned_cast_of_its_full_formula_until_the_next_planned_trip()
@@ -58,7 +58,7 @@ public sealed class BurnPlanTests
         Assert.False(plan.SkipOnly(686)); // the Copper Scarab: a foci slot, which a bolt's formula burns too
         Assert.Equal(slots[CopperScarabId] * casts, plan.FloorOf(686));
 
-        var held = BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [link.Id] = link }, id => id == link.Id, school => school == MagicSchool.ItemEnchantment, Account, _ => 400, 0.75, new HashSet<string>(), []));
+        var held = BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [link.Id] = link }, id => id == link.Id, school => school == MagicSchool.ItemEnchantment, Account, _ => 400, 0.75, new HashSet<string>(), [], BuffOptions.DefaultRebuffMarginSeconds));
         Assert.Empty(held.Components); // the Foci of Artifice held: the foci formula, no herb
     }
 
@@ -73,11 +73,11 @@ public sealed class BurnPlanTests
         Assert.Equal(BurnUse.Needed, PlanOf(impen).Components[MandrakeWcid].Lines.Single().Use);
 
         var debuff = WorldActionRig.Spell(900_001, SpellType.Enchantment) with { School = MagicSchool.ItemEnchantment, Formula = [CopperScarabId, MandrakeId], FormulaVersion = 1 };
-        var both = BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [link.Id] = link, [debuff.Id] = debuff }, _ => true, _ => false, Account, _ => 400, 0.75, new HashSet<string>(), [debuff.Id]));
+        var both = BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [link.Id] = link, [debuff.Id] = debuff }, _ => true, _ => false, Account, _ => 400, 0.75, new HashSet<string>(), [debuff.Id], BuffOptions.DefaultRebuffMarginSeconds));
         Assert.False(both.SkipOnly(MandrakeWcid));
         Assert.Equal(PlanOf(link).FloorOf(MandrakeWcid), both.FloorOf(MandrakeWcid)); // the fight's casts are the measure's, not the floor's
 
-        var weak = BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [link.Id] = link }, id => id == link.Id, _ => false, Account, _ => 0, 0.75, new HashSet<string>(), []));
+        var weak = BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [link.Id] = link }, id => id == link.Id, _ => false, Account, _ => 0, 0.75, new HashSet<string>(), [], BuffOptions.DefaultRebuffMarginSeconds));
         Assert.Empty(weak.Components); // no level her skill casts at the bar: the pass casts none of it
     }
 
@@ -85,7 +85,7 @@ public sealed class BurnPlanTests
     public void With_no_account_name_the_plan_names_its_unknown_and_burns_nothing_on_a_guess()
     {
         var link = LevelThree("Hermetic Link");
-        var plan = BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [link.Id] = link }, id => id == link.Id, _ => false, null, _ => 400, 0.75, new HashSet<string>(), []));
+        var plan = BurnPlan.Read(new BurnPlanInput(Her, new Dictionary<uint, SpellInfo> { [link.Id] = link }, id => id == link.Id, _ => false, null, _ => 400, 0.75, new HashSet<string>(), [], BuffOptions.DefaultRebuffMarginSeconds));
 
         Assert.Empty(plan.Components);
         Assert.StartsWith("TODO(m6-burn-plan-account)", plan.Unknown, StringComparison.Ordinal);
@@ -103,9 +103,28 @@ public sealed class BurnPlanTests
     public void A_scroll_learned_on_the_full_formula_buys_the_stretchs_casts_and_on_the_foci_formula_two_passes()
     {
         var link = LevelThree("Hermetic Link");
-        Assert.Equal(BurnPlan.CastsPerCycle(link.Duration, BuffOptions.DefaultRebuffMarginSeconds, PackBudgetRule.SupplyMinutes), ScrollSupply.PassesOf(link, holdsFocus: false));
-        Assert.Equal(ScrollSupply.Passes, ScrollSupply.PassesOf(link, holdsFocus: true));
-        Assert.Equal(ScrollSupply.Passes, ScrollSupply.PassesOf(link with { Duration = 0 }, holdsFocus: false));
+        Assert.Equal(BurnPlan.CastsPerCycle(link.Duration, BuffOptions.DefaultRebuffMarginSeconds, PackBudgetRule.SupplyMinutes), ScrollSupply.PassesOf(link, holdsFocus: false, BuffOptions.DefaultRebuffMarginSeconds));
+        Assert.Equal(ScrollSupply.Passes, ScrollSupply.PassesOf(link, holdsFocus: true, BuffOptions.DefaultRebuffMarginSeconds));
+        Assert.Equal(ScrollSupply.Passes, ScrollSupply.PassesOf(link with { Duration = 0 }, holdsFocus: false, BuffOptions.DefaultRebuffMarginSeconds));
+    }
+
+    /// <summary>
+    /// The run's re-buff margin (<c>--buff-rebuff-margin-s</c>) sets the casts a stretch schedules, through both of its readers: the plan's floor and the scroll's passes. Level III lasts 1800 s (the profile's pin of the SpellTable) and the
+    /// stretch is 75 minutes: a 300 s margin renews every 1500 s (1 + 4500 / 1500 = 4 casts), a 900 s margin every 900 s (1 + 4500 / 900 = 6).
+    /// </summary>
+    [Fact]
+    public void The_runs_rebuff_margin_sets_the_casts_of_the_plan_and_of_the_scrolls_passes()
+    {
+        var link = LevelThree("Hermetic Link");
+        const double Wide = 900;
+        var slots = AccountFormula.Counts(link, holdsFocus: false, Account)[MandrakeId];
+
+        Assert.Equal(4, BurnPlan.CastsPerCycle(link.Duration, BuffOptions.DefaultRebuffMarginSeconds, PackBudgetRule.SupplyMinutes));
+        Assert.Equal(slots * 4, PlanOf(link).Components[MandrakeWcid].Floor);
+        Assert.Equal(slots * 6, PlanOf(link, margin: Wide).Components[MandrakeWcid].Floor);
+
+        Assert.Equal(4, ScrollSupply.PassesOf(link, holdsFocus: false, BuffOptions.DefaultRebuffMarginSeconds));
+        Assert.Equal(6, ScrollSupply.PassesOf(link, holdsFocus: false, Wide));
     }
 
     [Fact]

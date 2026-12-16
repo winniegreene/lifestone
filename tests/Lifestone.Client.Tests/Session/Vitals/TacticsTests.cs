@@ -13,6 +13,10 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// </summary>
 public sealed class TacticsTests
 {
+    // The drain seeds in force when these pins were taken from the live logs (before the seeds became ACE's own, 1.48 and 3.26 s).
+    private const double OldDrainSeedI = 1.6;
+    private const double OldDrainSeedVI = 3.0;
+
     private const uint Life = 392; // her Life Magic: fight-sim's saved sheet (the brief's "about 390"); the log's 20.762 for the drain needs its 96.1 % landing
     private const uint WispMagicDefence = 285; // fight-sim: Cursed Wisp, Magic Defense 285
     private const uint DrainOnePower = 38; // fight-sim cast: Drain Health Other I, power 38, base mana 10
@@ -36,7 +40,7 @@ public sealed class TacticsTests
     [Fact]
     public void The_08_33_08_drain_is_ACEs_transfer_48_for_24_off_a_94_health_wisp_and_its_landing_is_fight_sims_96_percent()
     {
-        var drain = DrainOn(94, 219 - 73, MeasuredHeals.DrainSeed(1));
+        var drain = DrainOn(94, 219 - 73, OldDrainSeedI);
         Assert.Equal((48.0, 24.0), (drain.Heal, drain.Damage)); // the log: "gave 48 (the formula said 48): it took 24 from it"
         Assert.InRange(DrainChance, 0.960, 0.962); // fight-sim: her Life Magic lands on a Cursed Wisp 96.1 % of the time
 
@@ -49,8 +53,8 @@ public sealed class TacticsTests
     {
         // The cause: HealPick.PerSecond charged each cast its ceiling mana at the seed 0.09 s a point (70 for Heal Self VI: 6.3 s; ACE takes 12.2 after her Mana Conversion and she held 379), gave the drain a quarter of its
         // take, and put Heal Self on the drain's level-VI seed of 3.0 s.
-        var self = HealSelfSix(MeasuredHeals.DrainSeed(6));
-        var drain = DrainOn(94, 146, MeasuredHeals.DrainSeed(1));
+        var self = HealSelfSix(OldDrainSeedVI);
+        var drain = DrainOn(94, 146, OldDrainSeedI);
         Assert.Equal(9.408, HealPick.PerSecond(in self, FightRates.SeedSecondsPerMana, HealPick.DefaultDamageWeight), 2); // the log: "Heal Self h/s=9.408"
         Assert.Equal(20.762, HealPick.PerSecond(in drain, FightRates.SeedSecondsPerMana, HealPick.DefaultDamageWeight), 1); // the log: "Drain Health Other I h/s=20.762"
     }
@@ -61,7 +65,7 @@ public sealed class TacticsTests
         // Heal Self VI at ACE's own cast (3.26 s): mean 87.5 a cast, 26.8 a second; Drain Health Other I off the 94-health wisp: 96 % of 48 in 1.6 s, 28.8 a second. The drain is the faster heal there; fight-sim agrees (29.8 at its 1.55 s).
         var self = HealSelfSix(MeasuredHeals.SelfSecondsSeedOf(6));
         Assert.Equal(3.26, self.CastSeconds);
-        var drains = new[] { DrainOn(94, 146, MeasuredHeals.DrainSeed(1)) };
+        var drains = new[] { DrainOn(94, 146, OldDrainSeedI) };
         var choice = HealPick.ChooseNow(in self, true, drains, out var selfRate, out var best, out var bestRate);
         Assert.Equal(0, choice);
         Assert.Equal(87.5 * self.Chance / 3.26, selfRate, 9);
@@ -76,7 +80,7 @@ public sealed class TacticsTests
     {
         // The drain took 24: the next one off a 70-health wisp takes 18 (ACE rounds 17.5 to even) and gives 36, 21.6 a second, under Heal Self VI's 26.8 (and its measured 3.17 s live makes it 27.6).
         var self = HealSelfSix(MeasuredHeals.SelfSecondsSeedOf(6));
-        var drains = new[] { DrainOn(70, 219 - 85, MeasuredHeals.DrainSeed(1)) };
+        var drains = new[] { DrainOn(70, 219 - 85, OldDrainSeedI) };
         Assert.Equal((36.0, 18.0), (drains[0].Heal, drains[0].Damage));
         Assert.Equal(HealPick.HealSelf, HealPick.ChooseNow(in self, true, drains, out var selfRate, out _, out var bestRate));
         Assert.True(selfRate > bestRate);
@@ -104,10 +108,11 @@ public sealed class TacticsTests
     [Fact]
     public void Heal_Self_takes_ACEs_cast_seconds_for_its_level_until_its_own_are_measured_not_the_drains_seed()
     {
-        Assert.Equal([1.48, 2.02, 2.49, 2.92, 3.32, 3.26, 3.6], MeasuredHeals.SelfSecondsSeed); // fight-sim cast on her, 2026-11-17 (VII not in her book: the drain's seed)
+        Assert.Equal([1.48, 2.02, 2.49, 2.92, 3.32, 3.26, 3.15], MeasuredHeals.SelfSecondsSeed); // fight-sim cast on her, 2026-11-17 and, for VII, 2026-12-09
+        Assert.Equal([1.48, 2.02, 2.49, 2.92, 3.32, 3.26, 3.32], MeasuredHeals.DrainSecondsSeed); // fight-sim cast on Drain Health Other I to VI and the Incantation, 2026-12-09
         Assert.Equal(3.26, MeasuredHeals.SelfSecondsSeedOf(6));
         Assert.Equal(1.48, MeasuredHeals.SelfSecondsSeedOf(0)); // clamped
-        Assert.NotEqual(MeasuredHeals.DrainSeed(6), MeasuredHeals.SelfSecondsSeedOf(6));
+        Assert.NotEqual(MeasuredHeals.DrainSeed(7), MeasuredHeals.SelfSecondsSeedOf(7)); // the gestures differ at VII
 
         var heals = new MeasuredHeals();
         Assert.Equal(3.26, heals.Seconds("Heal Self VI", MeasuredHeals.SelfSecondsSeedOf(6)));

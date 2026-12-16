@@ -73,13 +73,18 @@ public sealed record AttackTiming(uint Wcid, string Name, double Seconds, double
     /// <param name="factor">What reaches her of it.</param>
     /// <param name="resistance">Her multiplier against a spell's element, or null.</param>
     /// <param name="her">Her defences, or null.</param>
-    public double PerSecondOn(double meanHit, double factor, Func<uint, double>? resistance, DefenceRead? her) =>
-        (Math.Max(0, meanHit) * Math.Max(0, factor) * HitsPerSecond * StrikesLand(her is { } h ? Ranged ? h.Missile : h.Melee : null)) + SpellPerSecond(resistance, her?.Magic);
+    /// <param name="standing">The vulnerability on her now against the DamageType bits given (<see cref="Laid"/>), or null: none.</param>
+    public double PerSecondOn(double meanHit, double factor, Func<uint, double>? resistance, DefenceRead? her, Func<uint, double>? standing = null) =>
+        (Math.Max(0, meanHit) * Math.Max(0, factor) * HitsPerSecond * StrikesLand(her is { } h ? Ranged ? h.Missile : h.Melee : null)) + SpellPerSecond(resistance, her?.Magic, standing);
 
-    /// <summary>The damage a second its priced spells deal her, each landing at its share on her Magic Defense <paramref name="magicDefense"/> (<see cref="SpellAttack.LandsOn"/>); null: every spell lands.</summary>
+    /// <summary>
+    /// The damage a second its priced spells deal her, each landing at its share on her Magic Defense <paramref name="magicDefense"/> (<see cref="SpellAttack.LandsOn"/>; null: every spell lands), through her resistance and
+    /// the vulnerability its own book lays on her (<see cref="Laid"/>).
+    /// </summary>
     /// <param name="resistance">Her multiplier against the DamageType bits given, or null.</param>
     /// <param name="magicDefense">Her Magic Defense, or null.</param>
-    public double SpellPerSecond(Func<uint, double>? resistance, double? magicDefense)
+    /// <param name="standing">The vulnerability on her now against the DamageType bits given, or null: none.</param>
+    public double SpellPerSecond(Func<uint, double>? resistance, double? magicDefense, Func<uint, double>? standing = null)
     {
         if (Seconds <= 0 || Spells.IsDefaultOrEmpty)
         {
@@ -91,11 +96,43 @@ public sealed record AttackTiming(uint Wcid, string Name, double Seconds, double
         {
             if (s.MeanDamage > 0)
             {
-                sum += s.Share * s.MeanDamage * (resistance?.Invoke(s.Element) ?? 1.0) * s.LandsOn(magicDefense);
+                var laid = Laid(s.Element, magicDefense, standing, out var lands);
+                sum += s.Share * s.MeanDamage * (resistance?.Invoke(s.Element) ?? 1.0) * (1 + (lands * (laid - 1))) * s.LandsOn(magicDefense);
             }
         }
 
         return sum / Seconds;
+    }
+
+    /// <summary>
+    /// What a vulnerability of its own book adds against <paramref name="element"/>: the largest of its book's vulnerabilities to that type (<see cref="SpellFact.IsVulnerability"/>, <c>creature-arms.json</c>), over the one on her now
+    /// (<paramref name="standing"/>; ACE keeps the top one of a category, <c>EnchantmentManager.GetVulnerabilityResistanceMod</c>), 1 when it lays none or a larger one stands. <paramref name="lands"/> is the chance one cast of it
+    /// lands on her Magic Defense (ACE's <c>TryResistSpell</c>; 1 when not read). The rate reads it standing from the first second at that chance and a largest hit reads it whole: the safe side, as the rating reads a kind with no fight
+    /// given (<c>Rating.Incoming.Laid</c>). Live 2026-12-09 19:47 UTC: a Mosswart Cynic's Lightning Bolt hit her for 167 under its Lightning Vulnerability, where her protection alone left 62.
+    /// </summary>
+    /// <param name="element">The DamageType bits of its spell.</param>
+    /// <param name="magicDefense">Her Magic Defense, or null.</param>
+    /// <param name="standing">The vulnerability on her now against the bits given, or null: none.</param>
+    /// <param name="lands">The chance a cast of the vulnerability lands on her.</param>
+    public double Laid(uint element, double? magicDefense, Func<uint, double>? standing, out double lands)
+    {
+        lands = 0;
+        if (element == 0 || Spells.IsDefaultOrEmpty)
+        {
+            return 1;
+        }
+
+        var most = 1.0;
+        foreach (var s in Spells)
+        {
+            if (s.Share > 0 && CreatureArms.SpellFactOf(s.Id) is { } fact && (fact.VulnerableBit & element) != 0 && fact.StatModValue > most)
+            {
+                (most, lands) = (fact.StatModValue, fact.Resistable ? s.LandsOn(magicDefense) : 1.0);
+            }
+        }
+
+        var now = Math.Max(1, standing?.Invoke(element) ?? 1);
+        return most > now ? most / now : 1;
     }
 
     /// <summary>Its PowerupTime (ACE's 1 s when the weenie records none): the most of the random delay after a physical attack.</summary>
@@ -120,16 +157,20 @@ public sealed record AttackTiming(uint Wcid, string Name, double Seconds, double
     /// <param name="resistance">Her multiplier against the DamageType bits given, or null.</param>
     public double SpellPerSecond(Func<uint, double>? resistance) => SpellPerSecond(resistance, null);
 
-    /// <summary>The largest single spell hit on her without a critical (a projectile's top, times her resistance), 0 with none priced (<see cref="AttackTimings.SpellMargin"/>).</summary>
+    /// <summary>
+    /// The largest single spell hit on her without a critical (a projectile's top, times her resistance and the whole of the vulnerability its own book lays, <see cref="Laid"/>), 0 with none priced
+    /// (<see cref="AttackTimings.SpellMargin"/>).
+    /// </summary>
     /// <param name="resistance">Her multiplier against the DamageType bits given, or null.</param>
-    public double LargestSpellHit(Func<uint, double>? resistance)
+    /// <param name="standing">The vulnerability on her now against the DamageType bits given, or null: none.</param>
+    public double LargestSpellHit(Func<uint, double>? resistance, Func<uint, double>? standing = null)
     {
         var most = 0.0;
         foreach (var s in Spells.IsDefault ? [] : Spells)
         {
             if (s.LargestDamage > 0)
             {
-                most = Math.Max(most, s.LargestDamage * (resistance?.Invoke(s.Element) ?? 1.0));
+                most = Math.Max(most, s.LargestDamage * (resistance?.Invoke(s.Element) ?? 1.0) * Laid(s.Element, null, standing, out _));
             }
         }
 
@@ -770,12 +811,8 @@ public static class AttackTimings
 
         uint? id = school switch
         {
-            DatReaderWriter.Enums.MagicSchool.CreatureEnchantment => CreatureSkills.CreatureEnchantment,
-            DatReaderWriter.Enums.MagicSchool.ItemEnchantment => CreatureSkills.ItemEnchantment,
-            DatReaderWriter.Enums.MagicSchool.LifeMagic => CreatureSkills.LifeMagic,
-            DatReaderWriter.Enums.MagicSchool.WarMagic => CreatureSkills.WarMagic,
             DatReaderWriter.Enums.MagicSchool.VoidMagic => VoidMagicSkill,
-            _ => null,
+            _ => Bestiary.SchoolSkillId(school),
         };
         return id is { } skill && Bestiary.SkillOf(wcid, skill, f.Attributes, skillOf(skill)) is { } current
             ? (uint)Math.Max(0, Math.Round(current + CreatureArms.WornAdd(f.WornSpells, SpellFact.Skill, skill)))

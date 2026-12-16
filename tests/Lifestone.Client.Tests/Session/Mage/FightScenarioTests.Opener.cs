@@ -1,4 +1,4 @@
-using Lifestone.Client.Options;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -11,7 +11,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
 /// M5 item 7 F8 (D89): the fight's opener (FightScenario.Opener.cs) over the scripted ACE: a Tusker Slave, whose ground-profile entry names Fire Vulnerability Other, gets the opener once and then bolts; a Tusker Guard, which names none,
-/// gets bolts only; a resisted or fizzled opener is pressed again up to the bound (<c>--fight-opener-tries</c>); a target under half its health skips it; the level follows the plan cap and the pack's scarabs. Nothing here needs the dats or a server.
+/// gets bolts only; a resisted or fizzled opener is pressed again up to her settings file's tries before she moves on; a target under half its health skips it; the level follows the plan cap and the pack's scarabs. Nothing here needs the dats or a server.
 /// </summary>
 public sealed partial class FightScenarioTests
 {
@@ -78,7 +78,7 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
-    public void A_resist_then_a_landing_is_two_casts_and_the_bound_follows_the_option()
+    public void A_resist_then_a_landing_is_two_casts()
     {
         var r = new Rig(openers: true);
         r.Add(TuskerGuid, TuskerSlave, FloorCell, 40);
@@ -86,26 +86,29 @@ public sealed partial class FightScenarioTests
         var scenario = r.Scenario(new FakeWalk());
         Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
         Assert.Equal((2, 1, 0), (scenario.OpenersSent, scenario.OpenersLanded, scenario.OpenersResisted));
+    }
 
-        var two = new Rig(fight: new FightOptions { OpenerTries = 2 }, openers: true);
-        two.Add(TuskerGuid, TuskerSlave, FloorCell, 40);
-        two.Script(Shot.Resist, Shot.Resist, Shot.Resist);
-        var bounded = two.Scenario(new FakeWalk());
-        Assert.Equal(ScenarioStatus.Succeeded, two.Run(bounded));
-        Assert.Equal(2, two.CastSpells.Count(id => OpenerIds.Contains(id))); // two casts, not three
-        Assert.Equal(1, bounded.OpenersResisted);
+    /// <summary>
+    /// The opener's casts a target are her settings file's <c>tries_before_moving_on</c>, read from the state: the first cast and the rest after a resist, so 1 casts once and 5 casts five times, the same as the default 3 does at its own.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(5)]
+    public void The_openers_casts_a_target_are_the_tries_before_moving_on_in_her_settings_file(int tries)
+    {
+        var r = new Rig(openers: true);
+        r.R.H.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse($"[Settings]\ntries_before_moving_on = {tries}\n").Settings);
+        r.Add(TuskerGuid, TuskerSlave, FloorCell, 40);
+        r.Script([.. Enumerable.Repeat(Shot.Resist, tries + 1)]); // one resist more than the tries: the cast after the last try is a bolt
+        var scenario = r.Scenario(new FakeWalk());
 
-        var off = new Rig(fight: FightOptions.FromArguments(CommandLineArgument.ParseAll(["--fight-opener-tries=0"])), openers: true);
-        off.Add(TuskerGuid, TuskerSlave, FloorCell, 40);
-        Assert.Equal(ScenarioStatus.Succeeded, off.Run(off.Scenario(new FakeWalk())));
-        Assert.DoesNotContain(off.CastSpells, id => OpenerIds.Contains(id)); // 0 turns openers off
+        Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
 
-        Assert.Equal(3, FightOptions.FromArguments(CommandLineArgument.ParseAll([])).OpenerTries);
-        foreach (var bad in new[] { "-1", "11", "x" })
-        {
-            var parsed = FightOptions.FromArguments(CommandLineArgument.ParseAll(["--fight-opener-tries=" + bad]));
-            Assert.Equal(FightOptions.DefaultOpenerTries, parsed.OpenerTries);
-        }
+        Assert.Equal(tries, r.CastSpells.Count(id => OpenerIds.Contains(id)));
+        Assert.Equal((tries, 0, 1), (scenario.OpenersSent, scenario.OpenersLanded, scenario.OpenersResisted));
+        Assert.Equal(1, LinesWith(r, $" on Tusker Slave 0x80001001: resisted after {tries}"));
     }
 
     [Fact]

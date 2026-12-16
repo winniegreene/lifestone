@@ -13,8 +13,8 @@ namespace Lifestone.Client.Session.Mage;
 /// <remarks>The caller runs it at the level up job's cycle start and, M6 7 R, in the fight soon after a level-up: a raise's lane is its own, ACE takes a raise at any time, and the fight's Choose reads the raised skills (<c>AutopilotScenario.LadderMidRunSpend</c>). Its bounds are <see cref="XpSpendRule"/>'s (60 raises and 120 s a call) and the calls' cap.</remarks>
 public sealed class LevelUpSpend
 {
-    /// <summary>The experience calls one spend makes at most (the trip's own cap, <c>LogisticsStation.MaxXpCalls</c>: 180 raises).</summary>
-    public const int MaxCalls = 3;
+    /// <summary>The experience calls one spend makes at most: <see cref="XpSpendRule.MaxCallsPerSpend"/>.</summary>
+    public const int MaxCalls = XpSpendRule.MaxCallsPerSpend;
 
     private readonly XpSpendRule _rule;
     private readonly IReadOnlyList<CreditLine>? _order;

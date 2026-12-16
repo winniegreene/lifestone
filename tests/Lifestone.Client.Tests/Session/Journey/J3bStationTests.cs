@@ -123,30 +123,30 @@ public sealed class J3bStationTests(DatSetFixture fixture) : IClassFixture<DatSe
         Assert.True(ctx.Facts.Bound);
         Assert.Null(ctx.Facts.LifestoneTied);
         Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal));
-        Assert.Contains(t.R.H.Log.Entries, e => e.Message.Contains("TODO(m6-bind-tie-mana)", StringComparison.Ordinal) && e.Message.Contains("the bind stands", StringComparison.Ordinal));
+        Assert.Contains(t.R.H.Log.Entries, e => e.Message.Contains("the bind stands", StringComparison.Ordinal) && e.Message.Contains("ties again", StringComparison.Ordinal) && !e.Message.Contains("TODO(", StringComparison.Ordinal));
         Assert.Contains(t.R.H.Log.Entries, e => e.Message.Contains(": not met (check after)", StringComparison.Ordinal));
     }
 
-    /// <summary>M6 7 BC (live: the recall at 47 mana for a 50 cost, the station's own need being 20% of the pool): the recall rests in place for its cost first, then casts.</summary>
+    /// <summary>The recall at 47 mana for a 50 cost, no Mana Potion held: the pound rule casts at once (no rest in place), and the cast is recast on a refusal for mana (ManaWayOut.RecallCastRules).</summary>
     [Fact]
-    public void A_recall_home_short_of_mana_rests_in_place_then_casts_BC()
+    public void A_recall_home_short_of_mana_with_no_potion_casts_under_the_pound_rule_with_no_rest()
     {
         var t = new J3bRig();
-        t.Caster.Table[RecallHome.LifestoneRecallSpell] = WorldActionRig.Spell(RecallHome.LifestoneRecallSpell, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
-        t.Caster.SetVitals(47, 275);
         t.ManaPerSecond = 0.5;
-        var ctx = t.Context();
-        var (run, status) = t.RunStation(new RecallHomeStation(), ctx);
+        var waits = new HashSet<string>(StringComparer.Ordinal);
+        var (run, status) = t.RunStation(new RecallHomeStation(), t.Context(), perFrame: r =>
+        {
+            if (((IStationWait)r).Waiting is { } wait)
+            {
+                waits.Add(wait);
+            }
+        });
 
         Assert.True(status == ScenarioStatus.Succeeded && run.Ok, run.Failure + " / " + run.VerdictFields());
-        Assert.Equal(1, ctx.Facts.Recalls);
-        Assert.Single(t.R.H.Log.Entries, e => e.Message.Contains("mana 47 of", StringComparison.Ordinal) && e.Message.Contains("under Lifestone Recall's 50", StringComparison.Ordinal));
+        Assert.Empty(waits);
+        Assert.Contains(t.R.H.Log.Entries, e => e.Message.Contains("Pound", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// M6 item 14 (m6-recall-waits-arrival; live 2026-11-13: the recovery's recall began 40 ms into a portal space and ended recall:present, three times, a second before she arrived): a recall begun in portal space waits for the
-    /// arrival and then casts; one whose arrival never comes ends recall:present after the bounded wait.
-    /// </summary>
     [Fact]
     public void A_recall_home_begun_in_portal_space_waits_for_the_arrival_and_then_casts()
     {
@@ -173,34 +173,6 @@ public sealed class J3bStationTests(DatSetFixture fixture) : IClassFixture<DatSe
         Assert.Equal(ScenarioStatus.Failed, failed);
         Assert.Contains("present", stuck.Failure, StringComparison.Ordinal);
         Assert.Single(never.R.H.Log.Entries, e => e.Message.Contains("still not present", StringComparison.Ordinal));
-    }
-
-    /// <summary>M6 7 BD: the recall's rest for its mana says it waits (the autopilot's one rule reads it), and the cast does not.</summary>
-    [Fact]
-    public void A_recall_homes_rest_for_its_mana_is_a_wait_by_name_and_the_cast_is_not()
-    {
-        var t = new J3bRig();
-        t.Caster.Table[RecallHome.LifestoneRecallSpell] = WorldActionRig.Spell(RecallHome.LifestoneRecallSpell, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
-        t.Caster.SetVitals(47, 275);
-        t.ManaPerSecond = 0.5;
-        var waits = new HashSet<string>(StringComparer.Ordinal);
-        var unwaited = 0;
-        var (run, status) = t.RunStation(new RecallHomeStation(), t.Context(), perFrame: r =>
-        {
-            if (((IStationWait)r).Waiting is { } wait)
-            {
-                waits.Add(wait);
-            }
-            else
-            {
-                unwaited++;
-            }
-        });
-
-        Assert.True(status == ScenarioStatus.Succeeded && run.Ok, run.Failure + " / " + run.VerdictFields());
-        Assert.Equal("the rest in place for Lifestone Recall's mana", Assert.Single(waits));
-        Assert.True(unwaited > 0);
-        Assert.Null(((IStationWait)run).Waiting);
     }
 
     [Fact]
@@ -264,7 +236,7 @@ public sealed class J3bStationTests(DatSetFixture fixture) : IClassFixture<DatSe
         Assert.True(refusedCtx.Facts.Bound);
         Assert.Null(refusedCtx.Facts.LifestoneTied);
         Assert.StartsWith("bound=yes tied=no ", refusedRun.VerdictFields(), StringComparison.Ordinal);
-        Assert.Contains(refused.R.H.Log.Entries, e => e.Message.Contains("YouDontHaveAllTheComponents 0x0400", StringComparison.Ordinal) && e.Message.Contains("TODO(m6-bind-tie-mana)", StringComparison.Ordinal));
+        Assert.Contains(refused.R.H.Log.Entries, e => e.Message.Contains("YouDontHaveAllTheComponents 0x0400", StringComparison.Ordinal) && e.Message.Contains("ties again", StringComparison.Ordinal) && !e.Message.Contains("TODO(", StringComparison.Ordinal));
         Assert.Equal(0, refused.Places);
     }
 

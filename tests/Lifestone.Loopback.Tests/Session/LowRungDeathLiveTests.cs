@@ -61,7 +61,7 @@ public sealed class LowRungDeathLiveTests(ITestOutputHelper output)
     /// <summary>The fight station's name in this loopback's journeys (the autopilot's own, <see cref="AutopilotScenario.FightSpec"/>).</summary>
     private const string FightName = "den-fight";
 
-    /// <remarks>M6 7 B (TODO(m6-lowrung-loopback-book) closed, M6 6 live round 2's finding): the build teaches the climber's book at the level (<see cref="ClimberBook"/>), not the den mage's 24 buff lines, whose mana the buff station's 900 s could not carry at level 6.</remarks>
+    /// <remarks>M6 7 B (m6-lowrung-loopback-book closed, M6 6 live round 2's finding): the build teaches the climber's book at the level (<see cref="ClimberBook"/>), not the den mage's 24 buff lines, whose mana the buff station's 900 s could not carry at level 6.</remarks>
     [LoopbackFact]
     public void The_Throwaway_at_level_6_dies_at_the_outskirts_and_the_climb_resumes()
     {
@@ -173,7 +173,7 @@ public sealed class LowRungDeathLiveTests(ITestOutputHelper output)
         // Live round 1 (the lead): the climber below 16 holds no Lifestone Recall (withheld below), so the kit carries no travel spell's components: an outdoor ground's supplies stock none (ground-plan-gap on Copper Scarab at the outskirts).
         var spells = SpellTableData.Load(dats).Spells;
         var kit = GearKit.KitPlan.For(ground, spells, account, stockOnly: true, withheld: [.. ClimberBook.WithheldAt(level), BindStation.LifestoneTieSpell]); // live round 2: the withheld recall, and the tie the bind then skips (tied=skipped), burn no Copper Scarab (no outskirts stock line)
-        var build = new MageBuildScenario(table, HeadlessCharacter.RetailSkillClasses(dats), buildLog, freshCharacter: false, kitPlan: kit, level: level, characterName: Throwaway, withheldSpells: ClimberBook.WithheldAt(level)); // M6 7 B (TODO(m6-lowrung-loopback-book)): the climber's book at the level, not the den mage's 24 buff lines
+        var build = new MageBuildScenario(table, HeadlessCharacter.RetailSkillClasses(dats), buildLog, freshCharacter: false, kitPlan: kit, level: level, characterName: Throwaway, withheldSpells: ClimberBook.WithheldAt(level)); // M6 7 B (m6-lowrung-loopback-book): the climber's book at the level, not the den mage's 24 buff lines
         Assert.Equal(MageBuild.Traditional, build.Plan.Build);
         output.WriteLine($"[mage] the climber's build at {level}: {build.Plan.Build}, shares {MageTemplate.SharesAt(level).Name}; the ground's supplies {kit.LoadLine}");
         var built = Run("build", build, dats, buildLog, account, null, 1800);

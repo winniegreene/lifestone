@@ -108,7 +108,7 @@ public sealed record WearTerms(LadderWearScore Weights, CasterTerms Caster, int 
     public int? KeptBurden { get; init; }
 
     /// <summary>
-    /// M6 16 Q10d (<c>TODO(engine-keeper-burden)</c> closed): true for a worn piece that stays in her pack once it is taken off, because the sale keeps it (a great-cantrip piece, a noted or review piece, rotation gear, a leather-set
+    /// M6 16 Q10d: true for a worn piece that stays in her pack once it is taken off, because the sale keeps it (a great-cantrip piece, a noted or review piece, rotation gear, a leather-set
     /// piece, a caster her gear rules need): its burden is not saved by the swap. Null: none stays (an attuned piece still stays, by its own rule).
     /// </summary>
     public Func<WornPiece, bool>? StaysInPack { get; init; }
@@ -250,7 +250,7 @@ public sealed record WearPick(SelfEquipKind Kind, GearCandidate Candidate, uint 
 public static class WearScore
 {
     private const double Eps = 1e-6;
-    private const uint MaxManaVital = 5;
+    private const uint MaxManaVital = MageTemplate.MaxMana;
 
     /// <summary>Judges <paramref name="candidate"/> against the worn set (see the class remarks).</summary>
     /// <param name="candidate">The piece, with its appraisal.</param>
@@ -391,14 +391,14 @@ public static class WearScore
             }
 
             var lifted = SelfEquipJudge.WithLore(context.Skills, lore, difficulty);
-            if (SpellsOff(a, lifted) is not null || JudgeOne(candidate, worn, context with { Skills = lifted }, terms) is not { Kind: SelfEquipKind.Wear or SelfEquipKind.Replace } at)
+            if (SpellsOff(a, lifted) is not null || JudgeOne(candidate, worn, context with { Skills = lifted }, terms) is not { } at || !WouldWear(at, context, terms))
             {
                 return null;
             }
 
             var atMargin = at.Displaced.Count == 0 ? 0 : terms.Weights.SwapMargin;
             return Pick(SelfEquipKind.Review, lead + string.Create(CultureInfo.InvariantCulture, $"its spells would stay off ({spellsOff}); with Arcane Lore {difficulty} (its ItemDifficulty) the wear pick would {(at.Kind == SelfEquipKind.Wear ? "wear" : "replace with")} it, gain {at.Gain:0.###}% of the hour over the margin {atMargin:0.##}: kept for the review at the next visit while the experience spend raises Arcane Lore"))
-                with { LoreNeed = difficulty, LoreKind = at.Kind, LoreGain = at.Gain, LoreMargin = atMargin };
+                with { LoreNeed = difficulty, LoreKind = at.Kind == SelfEquipKind.Wear ? SelfEquipKind.Wear : SelfEquipKind.Replace, LoreGain = at.Gain, LoreMargin = atMargin };
         }
 
         if (context.Outfit is { Mode: Quartermaster.GearJudgeMode.On } outfit)
@@ -467,6 +467,13 @@ public static class WearScore
         if (LoreReview(string.Empty) is { } review)
         {
             return review;
+        }
+
+        // A piece whose spells can never light for her (a skill she neither trains nor plans, another heritage; GreatOnBody.NeverActivates) has nothing for a later visit to find: a review would hold it at every visit
+        // and keep the sale from ever releasing it. A keeper (a useful great cantrip) keeps its review: the owner's keeper rule is not touched here
+        if (spellsOff is not null && cantripsAsIf > terms.Weights.SwapMargin + Eps && context.UsefulGreat?.Invoke(candidate.Guid) != true && GreatOnBody.NeverActivates(a, context.Skills) is { } neverWhy)
+        {
+            return Pick(SelfEquipKind.None, "its spells can never light for her (" + neverWhy + "): no review, no credit for them");
         }
 
         if (spellsOff is not null && cantripsAsIf > terms.Weights.SwapMargin + Eps)
@@ -617,6 +624,14 @@ public static class WearScore
 
         return Pick(SelfEquipKind.None, string.Create(CultureInfo.InvariantCulture, $"no gain over the margin {(displaced.Count == 0 ? 0 : margin):0.##}"));
     }
+
+    /// <summary>
+    /// Whether the pick, judging the piece with her lore lifted to its ItemDifficulty, wants it on: a Wear or Replace; and, by the outfit score, a swap that beats the margin too (<see cref="JudgeOneByOutfit"/> returns that as a Review
+    /// for the gear keep, never as a Replace), so the lore the spend buys for it is the lore the outfit's own judgement would then wear it at.
+    /// </summary>
+    private static bool WouldWear(WearPick at, GearContext context, WearTerms terms) =>
+        at.Kind is SelfEquipKind.Wear or SelfEquipKind.Replace
+        || (context.Outfit is { Mode: Quartermaster.GearJudgeMode.On } && at.Kind == SelfEquipKind.Review && at.Displaced.Count > 0 && at.Gain > terms.Weights.SwapMargin + Eps);
 
     /// <summary>
     /// The outfit score of <paramref name="after"/> against <paramref name="before"/> (<see cref="Quartermaster.OutfitScore.Gain"/>), each on her sheet in that outfit with her Arcane Lore as the context reads it: the exact score when
@@ -992,7 +1007,7 @@ public static class WearScore
         tops.TryGetValue((type, key), out var row) ? row.Mod.Value : (type == 0x5008 ? 1.0 : 0.0);
 
     /// <summary>ACE's <c>SkillCheck.GetSkillChance</c> (SkillCheck.cs:9-22 @95ef426d) on a fractional skill: 1 - 1 / (1 + e^(factor x (skill - difficulty))).</summary>
-    private static double Chance(double skill, double difficulty, double factor) => 1.0 - (1.0 / (1.0 + Math.Exp(factor * (skill - difficulty))));
+    private static double Chance(double skill, double difficulty, double factor) => ManaConversionModel.SkillChanceAt(skill, difficulty, factor);
 
     private static GearScorePart War(double delta, GearContext context, WearTerms terms)
     {
@@ -1111,7 +1126,7 @@ public static class WearScore
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(lines);
-        var types = context.DamageTypes is { Count: > 0 } given ? given : GearScore.StubDamageTypes;
+        var types = context.DamageTypes is { Count: > 0 } given ? given : throw new InvalidOperationException("wear score: the ground gives no damage types: the damage factor is not read");
         var body = 0.0;
         var pieces = new List<(uint Coverage, int Level, double Impen, Appraisal A)>();
         foreach (var w in set)
@@ -1181,6 +1196,11 @@ public static class WearScore
 
     private static GearScorePart Armour(IReadOnlyList<WornPiece> before, IReadOnlyList<WornPiece> after, GearContext context, WearTerms terms)
     {
+        if (context.DamageTypes is not { Count: > 0 })
+        {
+            return new("armour", 0, "the ground gives no damage types: armour not weighed");
+        }
+
         var f0 = DamageFactor(before, context, terms.Lines);
         var f1 = DamageFactor(after, context, terms.Lines);
         if (Math.Abs(f1 - f0) < 1e-9)

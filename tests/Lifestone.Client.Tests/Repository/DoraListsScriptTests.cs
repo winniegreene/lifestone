@@ -12,7 +12,7 @@ namespace Lifestone.Client.Tests.Repository;
 /// </summary>
 public sealed class DoraListsScriptTests : IDisposable
 {
-    private const string Overrides = "gates=ignore restock=grant leave_after_retreats=3 loot=on pick=file";
+    private const string Overrides = "gates=ignore restock=grant loot=on pick=file";
     private static readonly string ListsScript = RepositoryFiles.PathOf("tools", "dora-lists.ps1");
     private static readonly string JoinScript = RepositoryFiles.PathOf("tools", "dora-join.ps1");
     private static readonly string ListsModule = RepositoryFiles.PathOf("tools", "lib", "DoraLists.psm1").Replace('\\', '/');

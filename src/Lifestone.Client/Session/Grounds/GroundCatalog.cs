@@ -373,15 +373,7 @@ public static class GroundCatalog
                 throw Fail("$.fight.pull_rest_until_percent", $"{until} is under a floor (pull_mana_percent {mana}, pull_health_percent {health}, pull_stamina_percent {stamina})");
             }
 
-            var potions = fight.OptionalInt("pull_rest_potions", 1, 1) == 1; // M6 8: a held Mana Potion is drunk before a rest for mana
-            var potionMana = fight.OptionalInt("pull_potion_mana_percent", 1, 100); // M6 8 (the owner, 2026-11-11): the mana's line while potions are in use
-            var potionStamina = fight.OptionalInt("pull_potion_stamina_percent", 1, 100); // M6 8: the stamina's floor in the bar's place
-            if (!potions && (potionMana != 0 || potionStamina != 0))
-            {
-                throw Fail("$.fight.pull_potion_mana_percent", "a potion line needs pull_rest_potions 1");
-            }
-
-            return new Vitals.GroundPullRest(mana, health, until, fight.Number("pull_aggro_metres", 1, 100), stamina, full, potions, potionMana, potionStamina);
+            return new Vitals.GroundPullRest(mana, health, until, fight.Number("pull_aggro_metres", 1, 100), stamina, full);
         }
 
         public HuntingGround Read(JsonElement root)
@@ -578,6 +570,44 @@ public static class GroundCatalog
                 reachedThrough = new GroundReachedThrough(crossed, through.Text("source"));
                 through.End();
             }
+            IReadOnlyList<uint> recallPlates = [];
+            if (top.Has("leave_by_recall"))
+            {
+                // A hand profile left only by Lifestone Recall: the plates whose wall cuts the walk back to the arrival (optional; GroundSwitches.Refusal)
+                var recall = top.Object("leave_by_recall")!;
+                recallPlates = recall.List("plates", (e, p) => Hex(e, p));
+                if (recallPlates.Count == 0)
+                {
+                    throw Fail("$.leave_by_recall.plates", "is empty (a ground left only by recall names the plate that cuts the walk back)");
+                }
+
+                _ = recall.Text("source");
+                recall.End();
+            }
+
+            var exitCellsClearance = false;
+            if (top.Has("exit_portal_cells"))
+            {
+                // A hand profile whose exit portals' cells stay walkable, the walk keeping off each portal by its clearance (optional; ExitPortalCells)
+                var exitCells = top.Object("exit_portal_cells")!;
+                var mode = exitCells.Text("mode");
+                if (!ExitPortalCells.IsClearance(mode))
+                {
+                    throw Fail("$.exit_portal_cells.mode", $"'{mode}' is not {ExitPortalCells.ClearanceValue} (a profile that closes its exits' cells has no exit_portal_cells)");
+                }
+
+                exitCellsClearance = true;
+                _ = exitCells.Text("source");
+                exitCells.End();
+            }
+
+            Lifestone.ServerTools.BuffBotPortalSide? wayIn = null;
+            if (top.OptionalText(KojiWayIn.Field) is { } wayInWord)
+            {
+                // The buff bot's portal her way out may take (optional; docs/autopilot-rules.md, "Koji's portals")
+                wayIn = KojiWayIn.Parse(wayInWord) ?? throw Fail("$." + KojiWayIn.Field, KojiWayIn.Refusal(wayInWord));
+            }
+
             GroundGalleries? galleries = null;
             if (top.Has("galleries"))
             {
@@ -739,7 +769,7 @@ public static class GroundCatalog
             Unique(purse.Notes.Select(n => n.Wcid), "$.supplies.purse.notes", "wcid");
             purseSection.End();
             suppliesSection.End();
-            var supplies = new GroundSupplies(stock, kit, burdenTripPercent, purse);
+            var supplies = new GroundSupplies(Vitals.ManaPotionRule.WithLine(stock, vendors.Any(v => v.Sells.Any(w => w.Wcid == Vitals.ManaPotionRule.Wcid))), kit, burdenTripPercent, purse); // a vendor that sells the Mana Potion gives the ground its line (Vitals.ManaPotionRule), not the profile
 
             var holds = top.List("hold_spots", (e, p) =>
             {
@@ -1212,6 +1242,9 @@ public static class GroundCatalog
                 Galleries = galleries,
                 Plates = plates,
                 ReachedThrough = reachedThrough,
+                LeaveByRecallPlates = recallPlates,
+                ExitPortalCellsClearance = exitCellsClearance,
+                WayIn = wayIn,
                 Scriveners = [.. ScrivenerCatalog.Default.VendorsIn(home.Town).Where(c => !vendors.Any(v => v.Wcid == c.Wcid))], // M6 1 c (D40): the home town's catalog scriveners join the vendor view (additive; a profile's own wins)
             };
             for (var i = 0; i < jumps.Count; i++)

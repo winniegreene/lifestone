@@ -107,6 +107,12 @@ public sealed class RatingPlay
     /// <summary>Why a ground may not be picked now, by its key and her level (<see cref="GroundPickRule.Decide"/>'s <c>held</c>), read on the game thread when a pass starts; null: none is held.</summary>
     public Func<string, int, string?>? Held { get; init; }
 
+    /// <summary>Why <paramref name="ground"/> may not be picked: the host's reason (<see cref="Held"/>), else the run's switches' (<see cref="GroundSwitches.Refusal"/>), or null.</summary>
+    /// <param name="held">The host's reasons, or null.</param>
+    /// <param name="ground">The ground.</param>
+    /// <param name="level">Her level.</param>
+    internal static string? HeldWhy(Func<string, int, string?>? held, HuntingGround ground, int level) => held?.Invoke(ground.Key, level) ?? GroundSwitches.Laid.Refusal(ground);
+
     /// <summary>Her settings file's <c>gates = ignore</c> (<see cref="GroundPickRule.Decide"/>'s <c>gatesIgnored</c>): no survive verdict and no portal limit passes a ground over.</summary>
     public bool GatesIgnored { get; init; }
 
@@ -221,7 +227,7 @@ public sealed class RatingPlay
             var held = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var g in grounds)
             {
-                if (Held?.Invoke(g.Key, sheet.Level) is { } why)
+                if (HeldWhy(Held, g, sheet.Level) is { } why)
                 {
                     held[g.Key] = why;
                 }
@@ -292,6 +298,11 @@ public sealed class RatingPlay
             _log.Info(LogCategory, "rating-pick: " + todo);
         }
 
+        foreach (var line in TargetLines(pass.Maps, her, _embedded))
+        {
+            _log.Info(LogCategory, line);
+        }
+
         _steer?.Write(SheetFileName, HerSheetJson.Write(pass.Sheet));
         _steer?.Write(PickFileName, PickJson(pick, rated, pass, _clock.GetUtcNow()).ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
@@ -306,6 +317,33 @@ public sealed class RatingPlay
         var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, gatesIgnored ? GroundPickRule.IgnoredDeathBar : GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }) with { Pace = SpotPace.MeasuredLive };
         var rated = maps.Select(m => GroundPickRule.Rate(m.Ground, m.Map, her, !embedded.Contains(m.Ground.Key))).ToArray();
         return (GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored), rated, her);
+    }
+
+    /// <summary>
+    /// Ruling 6's report-only step (docs/rating.md, "In play"): on each hand-written ground whose map is read, the kinds the rating would hunt (<see cref="RatedTargets.Choose"/> over the map's slots, her live numbers and
+    /// the slots' mean respawn delay) against the ground's own list (<see cref="RatedTargets.AgainstList"/>). One line a ground; the list stands and nothing changes.
+    /// </summary>
+    /// <param name="maps">The grounds with their maps.</param>
+    /// <param name="her">Her numbers on the maps' kinds.</param>
+    /// <param name="embedded">The hand-written grounds' keys.</param>
+    public static IEnumerable<string> TargetLines(IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)> maps, SpotHer her, IReadOnlySet<string> embedded)
+    {
+        ArgumentNullException.ThrowIfNull(maps);
+        ArgumentNullException.ThrowIfNull(her);
+        ArgumentNullException.ThrowIfNull(embedded);
+        foreach (var (ground, read) in maps)
+        {
+            if (!embedded.Contains(ground.Key) || read.Map is not { Slots.Count: > 0 } map)
+            {
+                continue;
+            }
+
+            var delays = map.Slots.Select(s => s.DelaySeconds ?? map.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds).OfType<double>().ToArray();
+            var cycle = delays.Length > 0 ? delays.Average() : 0;
+            var roles = RatedTargets.Choose(RatedTargets.KindsOf(map.Slots.Select(s => s.Wcid), her), cycle, her.Pace.StandSecondsPerKill, her.DeathBar);
+            var differ = RatedTargets.AgainstList(ground, roles, wcid => map.Slots.FirstOrDefault(s => s.Wcid == wcid)?.Name ?? "creature");
+            yield return string.Create(CultureInfo.InvariantCulture, $"rating-targets: ground={ground.Key} report-only: kinds={roles.Count} agree={roles.Count - differ.Count} differ={differ.Count}{(differ.Count == 0 ? string.Empty : ": " + string.Join("; ", differ))} (the ground's own list stands; the rating over her live sheet, a respawn cycle of {cycle:0} s)");
+        }
     }
 
     /// <summary>Who she is beside her fight numbers, from the live state: her level, her Run and her War Magic's start level plus ranks (ACE's cast range reads it, <see cref="Scenarios.FightScenario.CastRange"/>).</summary>

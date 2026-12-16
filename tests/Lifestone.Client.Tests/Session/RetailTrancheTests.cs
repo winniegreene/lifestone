@@ -460,6 +460,19 @@ public sealed class RetailTrancheActionTests
     }
 
     [Fact]
+    public void An_afk_message_alone_sends_0x0010_only_and_leaves_the_mode()
+    {
+        var r = new WorldActionRig();
+        var set = r.Api.SetAfkMessage("at lunch", ActionSource.Ui);
+        r.Tick();
+
+        var send = Assert.Single(r.H.Net.Sends, s => s.Kind is FakeSendKind.SetAfkMessage or FakeSendKind.SetAfkMode);
+        Assert.Equal((FakeSendKind.SetAfkMessage, "at lunch"), (send.Kind, send.Text));
+        Assert.Equal(ActionOutcomeKind.Sent, set.Outcome!.Value.Kind); // ACE answers nothing to 0x0010
+        Assert.False(r.H.State.Self.Qualities.Afk);
+    }
+
+    [Fact]
     public void Back_from_afk_sends_0x000F_alone_and_times_out_without_0x02D1()
     {
         var r = new WorldActionRig();

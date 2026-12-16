@@ -144,7 +144,7 @@ public interface INavDoorFeed
 }
 
 /// <summary>
-/// Doors on the wayfinder's routes (M5 item 5, d1; closes the wayfinding half of <c>TODO(d25-server-object-host)</c>, docs/milestones/m4-hero-visual-bugs.md section 3):
+/// Doors on the wayfinder's routes (M5 item 5, d1, docs/milestones/m4-hero-visual-bugs.md section 3):
 /// maps each door of the object table to the doorway it stands in and finds where a planned path crosses one. Not retail: Lifestone's own. ACE rules at @95ef426d.
 /// </summary>
 /// <remarks>
@@ -536,7 +536,7 @@ public sealed class SessionDoorFeed(IGameSessionView session, ILogSink? log = nu
     /// <inheritdoc/>
     public void ReadLock(uint guid) => _ = session.Actions.Identify(guid, ActionSource.Automation);
 
-    /// <summary>Whether the session's walks work levers (<see cref="WalkAwareness.LeverDoors"/>, <c>--lever-doors</c>; off by default).</summary>
+    /// <summary>Whether the session's walks work levers (<see cref="WalkAwareness.LeverDoors"/>, <c>--lever-doors</c>; on by default).</summary>
     private bool LeverRule => session.State.Objects.WalkAwareness.LeverDoors;
 
     /// <inheritdoc/>

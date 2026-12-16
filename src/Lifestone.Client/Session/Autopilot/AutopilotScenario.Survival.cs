@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// M6 8 K (the owner, 2026-11-09): the survival layer, above every activity but the fight. Each frame of a running station it decides first (<see cref="SurvivalFrame"/>): the station is stepped only when the layer says go, so nothing runs underneath it.
 /// <list type="bullet">
 /// <item><b>Wait.</b> The vitals guard's heal pick under its line (every run), then on the ladder a bar under its line with no hostile on her (<see cref="SurvivalRule"/>, <see cref="LadderSurvival"/>): the walk in flight lets go of the keys (<see cref="IJourneyTravel.HoldWalk"/>), the keeper's pass runs to the back lines, the mode she was in comes back, and the same walk goes on. The station is a coroutine that was not stepped, so it resumes where it stopped; its own waits do not count the hold (<see cref="IStationHeld"/>) and neither does the state's watchdog.</item>
-/// <item><b>Leave.</b> In a Trip on the ladder (an errand too), attacked, health and mana under their lines and no heal payable: the station ends by name (<c>failed:quest:&lt;key&gt;:retreat:no-mana</c>, or the activity's own) and she goes home by the retreat's way. It does not count toward <c>retreat:again</c>: she was not on the rung's ground.</item>
+/// <item><b>Leave.</b> In a Trip on the ladder (an errand too), attacked, health and mana under their lines and no heal payable: the station ends by name (<c>failed:quest:&lt;key&gt;:retreat:no-mana</c>, or the activity's own) and she goes home by the retreat's way. It sets no ground aside: she was not on the rung's ground.</item>
 /// <item><b>Leave, the losing race</b> (M6 14, live 2026-11-15 04:13:27 UTC: the guard drained a losing race on the Holding's approach until she died): in a Trip, or a Travel that is not her way home (the rung change's way out), when the
 /// vitals guard found the race lost with Lifestone Recall paid (<see cref="AutopilotVitalsGuard.RaceLost"/>): the station ends by name (<c>failed:&lt;state&gt;:&lt;station&gt;:retreat:losing-race</c>) and she goes home by Lifestone Recall
 /// (<see cref="RecallHomeSpec"/>), the guard holding off its heals while the recall is cast.</item>
@@ -25,8 +25,8 @@ namespace Lifestone.Client.Session.Autopilot;
 /// </summary>
 public sealed partial class AutopilotScenario
 {
-    /// <summary>How long the layer starts no new wait after one ended with nothing done (the keeper blocked, or its pass found the needs met), in seconds (Lifestone's own: long enough not to loop, short against a walk).</summary>
-    public const double SurvivalAsideSeconds = 30;
+    /// <summary>How long the layer starts no new wait after one ended with nothing done (the keeper blocked, or its pass found the needs met), in seconds: the settings file's <c>survival_aside_seconds</c>.</summary>
+    internal double SurvivalAsideSeconds => _options.GroundRules?.Settings.SurvivalAsideSeconds ?? AutopilotSettings.DefaultSurvivalAsideSeconds;
 
     /// <summary>How long the mode she was in is waited for after a keeper's pass, in seconds (Lifestone's own, the guard's and the peace's order).</summary>
     public const double SurvivalModeSeconds = 5;
@@ -84,6 +84,11 @@ public sealed partial class AutopilotScenario
         // The leave comes first: the guard waits for the lanes to be free before it picks a heal, and someone else's action in flight must not keep her among attackers with nothing to pay for a heal. Never under the guard's own cast, which may yet land.
         var read = _guard is not { CastRunning: true } && SurvivalRead(session, out input);
         var decided = read ? SurvivalRule.Decide(in input, SurvivalLines) : default;
+        if (decided.Report is { } report)
+        {
+            _log.Info(LogCategory, $"survival: {StateName(_state)}: {report}");
+        }
+
         if (decided.Verdict == SurvivalVerdict.Leave)
         {
             return SurvivalLeave(session, in decided);
@@ -138,11 +143,14 @@ public sealed partial class AutopilotScenario
         var attacked = watch is not null && !watch.Lull(_clock).Quiet;
         var lines = SurvivalLines;
         var manaPercent = mana * 100.0 / manaMax;
-        var payable = true;
-        if (attacked && manaPercent < lines.LeaveMana && _guard is { } guard && guard.AssessHeal(session, out _, out var canPay))
+        var leaveMode = _options.GroundRules?.Settings.LeaveWithoutMana ?? LeaveWithoutManaMode.Off;
+        var payableRead = true;
+        if (attacked && (leaveMode != LeaveWithoutManaMode.Off || manaPercent < lines.LeaveMana) && _guard is { } guard && guard.AssessHeal(session, out _, out var canPay))
         {
-            payable = canPay;
+            payableRead = canPay;
         }
+
+        var payable = manaPercent < lines.LeaveMana ? payableRead : true; // the mana line's own reading: a heal is assumed payable at or over the line
 
         if (attacked)
         {
@@ -163,6 +171,8 @@ public sealed partial class AutopilotScenario
             HostileNear = near,
             Attacked = attacked,
             HealPayable = payable,
+            LeaveMode = leaveMode,
+            HealPayableRead = payableRead,
             GuardNothingPaid = _guard is { NothingPaid: true },
             GuardRaceLost = _guard is { RaceLost: true },
             RaceWhy = _guard?.RaceWhy,
@@ -290,7 +300,7 @@ public sealed partial class AutopilotScenario
         }
 
         var lines = SurvivalLines;
-        if (_context.Keeper!.NeedsFor(new VitalsNeeds(lines.BackHealth, lines.BackStamina, lines.BackMana)))
+        if (_context.Keeper!.NeedsFor(lines.BackNeeds))
         {
             _survivalAsideUntil = _clock + SurvivalAsideSeconds;
             SurvivalEnd(string.Create(CultureInfo.InvariantCulture, $"the keeper finds its needs met ({decided.Why}): no new wait for {SurvivalAsideSeconds:0} s"));
@@ -329,6 +339,11 @@ public sealed partial class AutopilotScenario
                 _survivalKeeper = false;
                 if (keeper.WentOn is { } wentOn)
                 {
+                    if (keeper.RevitalizeMissing)
+                    {
+                        _counters.NoteRevitalizeWanted();
+                    }
+
                     // RestPolicy: nothing fills the stamina and she may not rest for it: the activity goes on, and no new wait starts at once for the same bar
                     _survivalAsideUntil = _clock + SurvivalAsideSeconds;
                     _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"survival: {StateName(_state)}: go: nothing restores her stamina and she rests for none ({wentOn}); no new wait for {SurvivalAsideSeconds:0} s"));
@@ -427,13 +442,13 @@ public sealed partial class AutopilotScenario
     /// <param name="word">The reason's word in the line.</param>
     /// <param name="why">The reason and the numbers.</param>
     /// <param name="race">The leave is a lost race's: Lifestone Recall, now.</param>
-    /// <param name="callable">M6 16 E3.1: the quest is not failed by this leave (a station fight's leave within the ground fight's bound, <c>AutopilotScenario.SubFightWatch.cs</c>); false, the layer's own leave: a failure, set aside for one buff cycle.</param>
+    /// <param name="callable">M6 16 E3.1: the quest is not failed by this leave (a station fight's leave for a trip, <c>AutopilotScenario.SubFightWatch.cs</c>); false, the leave of a failure: set aside for one buff cycle.</param>
     private ScenarioStatus LeaveByName(IGameSessionView session, string token, string word, string why, bool race, bool callable = false)
     {
         var station = _spec?.Name ?? "?";
         if (race && _state == AutopilotState.Travel && string.Equals(station, RungChangeStation.StationName, StringComparison.Ordinal))
         {
-            RaceLostOnRoute(session, why); // m6-race-lost-route: the race lost on this way out is a fact of its route, read by the next attempt
+            RaceLostOnRoute(session, why);
         }
 
         token = "retreat:" + token;
@@ -481,7 +496,7 @@ public sealed partial class AutopilotScenario
             _questTripActive = false;
             _questLadderErrand = false;
             _tripPending = _questThen == QuestThen.Trip;
-            ErrandRoomOutlived(_questKey); // M7 S3 (scenario#2)
+            ErrandPendingOutlived(_questKey);
         }
 
         NoteWhy(RetreatWhy);
@@ -515,32 +530,29 @@ public sealed partial class AutopilotScenario
         return BeginRun(AutopilotState.Travel, way is { Way: TravelWay.RungChange } ? RungHomeSpec : RecallHomeSpec, $"retreat: {name}: {why}");
     }
 
+    /// <summary>The loud name of a race lost on a rung change out whose route is not known, so no ground can be set aside for it.</summary>
+    public const string RaceLostUnknownTodo = "TODO(m6-race-lost-route-unknown)";
+
     /// <summary>
-    /// m6-race-lost-route (sprint run 10, 2026-11-21: three races lost to Reapers on the Holding's approach by the same route): a race lost on a rung change out is a fact of its route (<see cref="RaceLostRoute.Note"/>, the rule and its
-    /// lines): the next way out takes another admitted route, or keeps this one when every other passes where she stood, or, with none left, the ground's crossing is given up for the run and the rung stays where it was.
+    /// A race lost on a rung change out is a failure of the ground the trip was taking her to (<see cref="GroundFailure.LostRace"/>): <see cref="GroundFailed"/> sets it aside for one buff cycle at the first. The ground is the
+    /// route under way's (<see cref="JourneyFacts.RouteOut"/>); with none known the loss is said by <see cref="RaceLostUnknownTodo"/> and nothing is set aside.
     /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="why">The race's numbers in words.</param>
     private void RaceLostOnRoute(IGameSessionView session, string why)
     {
-        var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var l) ? l : 0;
-        var at = session.State.Self.Position is { } here ? new CellPosition(here.CellId, here.Origin) : (CellPosition?)null;
-        var decided = RaceLostRoute.Note(_context.Facts, _context.Routes, level, _options.RungHoldsReportOnly, why, at);
-        if (decided.Plain is { } plain)
+        if (_context.Facts.RouteOut is not { } under)
         {
-            _story.Add(_clock, plain);
+            _log.Warn(LogCategory, $"{RaceLostUnknownTodo}: survival: the race is lost on a rung change out whose route is not known: no ground is set aside for it ({why})");
+            return;
         }
 
-        foreach (var (warn, line) in decided.Lines)
-        {
-            if (warn)
-            {
-                _log.Warn(LogCategory, line);
-            }
-            else
-            {
-                _log.Info(LogCategory, line);
-            }
-        }
+        var where = session.State.Self.Position is { } here ? string.Create(CultureInfo.InvariantCulture, $" at 0x{here.CellId:X8} [{here.Origin.X:0.#} {here.Origin.Y:0.#} {here.Origin.Z:0.#}]") : string.Empty;
+        GroundFailed(under.Ground, GroundFailure.LostRace, $"the race was lost on route {under.Route} of the trip out{where}: {why}");
     }
+
+    /// <summary>A scripted test's survival-layer leave for a lost race (<see cref="LeaveByName"/>), as the layer takes it in a rung change out.</summary>
+    internal ScenarioStatus RaceLeaveForTest(IGameSessionView session, string why) => LeaveByName(session, RaceToken, RaceToken, why, race: true);
 
     /// <summary>M6 14 the losing race: the token of its leave (<c>retreat:losing-race</c>) and of the retreat rule's arm (<see cref="RetreatRule"/>).</summary>
     public const string RaceToken = RetreatRule.LosingToken;

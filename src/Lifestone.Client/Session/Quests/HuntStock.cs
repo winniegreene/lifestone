@@ -40,7 +40,7 @@ public sealed record HuntStockNeed(
     /// <summary>The count still to find.</summary>
     public int Missing => Count - Held;
 
-    /// <summary>The burden the errand's own steps add at their peak, from the copies she holds (the errand-room rule's read): room the stock leaves under the load line.</summary>
+    /// <summary>The burden the errand's own steps add at their peak, from the copies she holds (<c>ErrandGainRule.GainOf</c>): room the stock leaves under the load line.</summary>
     public int GainBurden { get; init; }
 
     /// <summary>The items the errand gains whose burden no held copy gives, or null: no room can be kept for them.</summary>

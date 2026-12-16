@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Grounds;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
 
@@ -28,12 +29,10 @@ public sealed partial class ResupplyStationTests
             IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 66),
             Attributes = [new AttributeDesc(1, 0, 119, 0)],
         };
-        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description);
-        home.Own("Potion of Healing", FighterKit.PotionWcid, MiscType, 33 * 170, stack: 33, maxStack: 100);
+        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description, ground: TestTownStock.WithTincture(GroundCatalog.Get(Barracks))); // the test-made Mana Tincture line: no ground buys one now
         manaPotions = home.Own("Mana Potion", FighterKit.ManaPotionWcid, MiscType, 100 * 170, stack: 100, maxStack: 100);
-        oneTincture = home.Own("Health Tincture", HealthDrinks.TinctureWcid, MiscType, 500, stack: 1, maxStack: 100);
-        tinctures = home.Own("Health Tincture", HealthDrinks.TinctureWcid, MiscType, 20 * 500, stack: 20, maxStack: 100);
-        home.Own("Mana Tincture", ManaDrinks.TinctureWcid, MiscType, 29 * 500, stack: 29, maxStack: 100);
+        oneTincture = home.Own("Mana Tincture", ManaDrinks.TinctureWcid, MiscType, 500, stack: 1, maxStack: 100); // 29 Mana Tinctures in two stacks, as she held them
+        tinctures = home.Own("Mana Tincture", ManaDrinks.TinctureWcid, MiscType, 28 * 500, stack: 28, maxStack: 100);
         elixirs = home.Own("Health Elixir", HealthElixirWcid, MiscType, 9 * 300, stack: 9, maxStack: 100);
         home.Own("Gold Scarab", 687, MiscType, 100, stack: 100, maxStack: 100);
         home.Own("Pyreal Scarab", 690, MiscType, 95, stack: 95, maxStack: 100);
@@ -42,8 +41,6 @@ public sealed partial class ResupplyStationTests
         var room = PackRoomMemory.For(home.Vendor.State);
         var departed = home.Ground.Supplies.Stock.ToDictionary(l => l.Wcid, l => l.Keep);
         departed[GearKit.PrismaticTaperWcid] = 850;
-        departed[FighterKit.PotionWcid] = 33;
-        departed[HealthDrinks.TinctureWcid] = 21;
         departed[ManaDrinks.TinctureWcid] = 29;
         departed[687] = 100;
         departed[690] = 95;
@@ -53,6 +50,48 @@ public sealed partial class ResupplyStationTests
     }
 
     private static WorldObject Held(GameState state, uint guid) => state.Objects.TryGet(guid, out var o) ? o : throw new InvalidOperationException($"0x{guid:X8} is not in the object table");
+
+    /// <summary>
+    /// The drink surplus read asks the rule book's guards (<see cref="SaleVerdict.Unsellable"/>) over <see cref="ResupplyRun.DrinkBook"/>, and the answer is what the pack room's own copy of those guards gave: a worn piece,
+    /// a value of 0, an attuned piece and a retained one are refused, a Bread and an Arrow (the classes ACE refuses by weenie) and an ordinary stack are not, and no stack is a floor caster.
+    /// </summary>
+    [Fact]
+    public void The_drink_surplus_read_asks_the_rule_books_guards_and_refuses_what_its_own_copy_refused()
+    {
+        var home = new Home(Barracks, 2_000_000);
+        var run = home.Start(new ResupplyOptions(true, () => [], Memory: home.Memory));
+        home.Run(run, 1); // the first step gives the run its session
+        var state = home.Vendor.State;
+
+        var attuned = home.Own("Attuned Tincture", 9_301, MiscType, 500, stack: 5, maxStack: 100);
+        Appraise(home, attuned, ints: new() { [114] = 1 }); // PropertyInt 114 Attuned
+        var valueless = home.Own("Valueless Tincture", 9_302, MiscType, 0, stack: 5, maxStack: 100);
+        var retained = home.Own("Retained Tincture", 9_303, MiscType, 500, stack: 5, maxStack: 100);
+        Appraise(home, retained, bools: new() { [91] = true }); // PropertyBool 91 Retained
+        var bread = home.Own("Bread", VendorStock.BreadWcid, MiscType, 5, stack: 5, maxStack: 100);
+        var arrow = home.Own("Arrow", VendorStock.ArrowWcid, MiscType, 5, stack: 5, maxStack: 100);
+        var ordinary = home.Own("Health Tincture", HealthDrinks.TinctureWcid, MiscType, 500, stack: 5, maxStack: 100);
+        const uint wornGuid = 0x80009F01;
+        var basis = ReducerHarness.Create(wornGuid, ReducerHarness.Stamps(), null, name: "Worn Tincture", itemType: MiscType);
+        var worn = new WorldObject(basis with { Weenie = basis.Weenie with { WeenieClassId = 9_304, Value = 500, WielderId = VendorRig.Player } }, isSelf: false, createdAt: 0);
+
+        var book = run.DrinkBook(home.Ground);
+        string? Guard(uint guid) => SaleVerdict.Unsellable(guid, Held(state, guid), book);
+
+        Assert.Equal("worn", SaleVerdict.Unsellable(wornGuid, worn, book));
+        Assert.Equal("attuned", Guard(attuned));
+        Assert.Equal("value 0", Guard(valueless));
+        Assert.Equal("retained", Guard(retained));
+        Assert.Null(Guard(bread));
+        Assert.Null(Guard(arrow));
+        Assert.Null(Guard(ordinary));
+        Assert.False(book.FloorCaster(ordinary));
+
+        // the session's own context refuses those two classes by weenie: the drink read does not, as the trip's sale does not
+        var session = SaleContext.For(state, home.Ground, "BSD Mage", NoSpellTable, home.Memory);
+        Assert.Equal("unsellable class", SaleVerdict.Unsellable(bread, Held(state, bread), session));
+        Assert.Equal("unsellable class", SaleVerdict.Unsellable(arrow, Held(state, arrow), session));
+    }
 
     [Fact]
     public void M6_16_E5c2_outside_a_trip_the_rule_book_reads_the_drink_stacks_the_trips_budget_sells_whole_and_the_trip_then_sells_them()
@@ -64,11 +103,11 @@ public sealed partial class ResupplyStationTests
         var book = SaleContext.For(state, home.Ground, "BSD Mage", NoSpellTable, home.Memory);
         SaleAnswer Of(uint guid) => SaleVerdict.Of(guid, Held(state, guid), false, book);
 
-        // the budget the trip plans (AtNeeds: every drink at its need) sells 9 elixirs, 14 Health Tinctures and 89 Mana Potions: the whole stacks that fit are sale loot now; the rest is a split only a trip makes
+        // the budget the trip plans (AtNeeds: every drink at its need) sells 9 elixirs, 18 Mana Tinctures and 89 Mana Potions: the whole stacks that fit are sale loot now; the rest is a split only a trip makes
         Assert.Equal(("drinks-surplus", PackAction.Sell), (Of(elixirs).Rule, Of(elixirs).Action));
         Assert.Equal(("drinks-surplus", PackAction.Sell), (Of(oneTincture).Rule, Of(oneTincture).Action));
-        Assert.Equal(("drinks-in-use", PackAction.Keep), (Of(tinctures).Rule, Of(tinctures).Action)); // 13 more of its 20 are over: no stack of 13 exists until the trip splits it
-        Assert.Equal(("drinks-in-use", PackAction.Keep), (Of(manaPotions).Rule, Of(manaPotions).Action)); // 89 of its 100
+        Assert.Equal(("drinks-in-use", PackAction.Keep), (Of(tinctures).Rule, Of(tinctures).Action)); // 17 more of its 28 are over: no stack of 17 exists until the trip splits it
+        Assert.Equal(("drinks-surplus", PackAction.Sell), (Of(manaPotions).Rule, Of(manaPotions).Action)); // level 66 is over the potion rule's max level: none is kept
         Assert.Equal(PackAction.Sell, Of(loot).Action);
         Assert.True(SaleVerdict.WillSell(elixirs, Held(state, elixirs), false, book));
 
@@ -82,8 +121,8 @@ public sealed partial class ResupplyStationTests
         Assert.False(state.Self.Inventory.Contains(elixirs));
         Assert.False(state.Self.Inventory.Contains(oneTincture));
         Assert.True(state.Self.Inventory.Contains(tinctures));
-        Assert.True(state.Self.Inventory.Contains(manaPotions));
-        Assert.Equal(89 + 26 + 14 + 18 + 9, run.DrinksOverBudget);
+        Assert.False(state.Self.Inventory.Contains(manaPotions)); // over the max level: sold
+        Assert.Equal(100 + 18 + 9, run.DrinksOverBudget);
     }
 
     [Fact]
@@ -130,9 +169,10 @@ public sealed partial class ResupplyStationTests
         var held = SaleVerdict.Of(bought, Held(state, bought), false, SaleContext.For(state, home.Ground, "BSD Mage", spells, home.Memory));
         Assert.Equal(("scrolls-kept", "the every-spell rule bought it this session: read on the trip"), (held.Rule, held.Detail));
 
-        facts!.EverySpell = false; // the switch is read at each ask: off, the rule keeps nothing outside a trip, as on a trip, and the scroll is the table's to sell
+        facts!.EverySpell = false; // the switch is read at each ask: off, the rule keeps nothing outside a trip, as on a trip, and the scroll stays kept as a scroll carried unread (the owner, 2026-12-11), never the table's to sell
         var off = SaleVerdict.Of(scroll.Guid, scroll, false, SaleContext.For(state, home.Ground, "BSD Mage", spells, home.Memory));
-        Assert.Equal(("scrolls", PackAction.Sell), (off.Rule, off.Action));
+        Assert.Equal(("scrolls-kept", PackAction.Keep), (off.Rule, off.Action));
+        Assert.Contains("carried unread", off.Detail, StringComparison.Ordinal);
     }
 
     [Fact]

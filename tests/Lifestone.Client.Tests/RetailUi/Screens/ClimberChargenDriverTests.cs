@@ -26,8 +26,11 @@ public sealed class ClimberChargenDriverTests(DatSetFixture fixture) : IClassFix
         return (op, lines);
     }
 
+    // The two characters of the theory: the sprint's file (swapped attributes, her look) and the first file of a climber (the traditional mage's).
+    private static CharacterPolicy PolicyOf(string climber) => climber == "Qwinnie" ? Policies.ModelClimber() : Policies.Climber();
+
     private ClimberChargenPlan Plan(string climber, bool buffBot) =>
-        ClimberChargenPlan.From(climber, Lifestone.Client.Session.Scenarios.HeadlessCharacter.RetailSkillClasses(fixture.Dats), ClimberCreateScenario.PlanFromDats(fixture.Dats, buffBot));
+        ClimberChargenPlan.From(climber, Lifestone.Client.Session.Scenarios.HeadlessCharacter.RetailSkillClasses(fixture.Dats), ClimberCreateScenario.PlanFromDats(fixture.Dats, buffBot), PolicyOf(climber));
 
     [RequiresLocalDatsTheory]
     [InlineData("Qwinnie", true, 7)]
@@ -48,9 +51,9 @@ public sealed class ClimberChargenDriverTests(DatSetFixture fixture) : IClassFix
         Assert.Empty(plan.Mismatches(built));
 
         // the intent the headless climber-create sends, field by field: one source of truth
-        var intent = MageTemplate.ClimberCreationIntent(climber, Lifestone.Client.Session.Scenarios.HeadlessCharacter.RetailSkillClasses(fixture.Dats), ClimberCreateScenario.PlanFromDats(fixture.Dats, buffBot));
+        var intent = MageTemplate.ClimberCreationIntent(climber, Lifestone.Client.Session.Scenarios.HeadlessCharacter.RetailSkillClasses(fixture.Dats), ClimberCreateScenario.PlanFromDats(fixture.Dats, buffBot), PolicyOf(climber));
         Assert.Equal(intent.Heritage, built.Heritage);
-        var look = ClimberLooks.Of(climber);
+        var look = PolicyOf(climber).Look;
         Assert.Equal(look?.Gender ?? intent.Gender, built.Gender); // the owner, 2026-11-28: Qwinnie is a woman; her face is her look's (ClimberLooks)
         if (look is not null)
         {

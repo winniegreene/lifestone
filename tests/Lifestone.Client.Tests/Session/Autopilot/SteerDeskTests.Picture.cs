@@ -75,7 +75,6 @@ public sealed partial class SteerDeskTests
         Assert.Contains("buy", built); // a town errand, built
         Assert.Contains("hunt", built); // the hunt's lease, built
         Assert.Contains("villa", built); // the villa order, built
-        Assert.DoesNotContain("heal", built); // a stub is not built
     }
 
     [Fact]

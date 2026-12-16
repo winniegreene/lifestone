@@ -16,9 +16,9 @@ namespace Lifestone.Client.Session.Contracts;
 /// <para><b>Current</b> (<c>InqSkill</c> with <c>raw</c> false): the same over the attributes with their enchantments (<see cref="EnchantmentRules.EnchantAttribute"/>), scaled by the multiplicative skill
 /// enchantments and the vitae, then the additive ones added, each truncated to an int (ACE <c>EnchantmentManager.GetSkillMod_Additives</c>, <c>EnchantmentManager.cs</c> 759-765), rounded half away from zero and
 /// floored at 0 (retail <c>CEnchantmentRegistry::EnchantSkill</c>, 11.6096 0x00595620, keeps 0 below 0.5). A skill enchantment counts when the skill kind bit (0x10) is set and either it names several stats,
-/// has the skill's key, or belongs to the attack or defence group the key is in (<see cref="EnchantmentRules.AffectsKey"/>, which closes <c>TODO(g4-enchantment-affects-skills)</c>); of the enchantments of
+/// has the skill's key, or belongs to the attack or defence group the key is in (<see cref="EnchantmentRules.AffectsKey"/>); of the enchantments of
 /// one spell category only the strongest counts (higher power level, at equal power the later start, on a tie the first of the registry).</para>
-/// <para><b>The augmentation bonuses</b> (4.2 x4, closing <c>TODO(m3-skill-aug-bonus)</c>) are ACE's <c>CreatureSkill.GetAugBonus_Base</c> and <c>GetAugBonus_Current</c> (<c>CreatureSkill.cs</c> 154-195 and the
+/// <para><b>The augmentation bonuses</b> (4.2 x4) are ACE's <c>CreatureSkill.GetAugBonus_Base</c> and <c>GetAugBonus_Current</c> (<c>CreatureSkill.cs</c> 154-195 and the
 /// two methods below <c>Current</c>), read from the description's int qualities (<see cref="AugBonusBase"/>, <see cref="AugBonusCurrent"/>). Retail folds them into <c>CACQualities::InqSkill</c> (11.6096 0x00592AF0; the
 /// 11.6096 table has no separate names for them). The base bonus joins the base and is scaled by the multipliers and the vitae; the current bonus is added after the vitae. BSD Mage has none, so its numbers do not change.</para>
 /// <para><b>No allocation.</b> The skill enchantments are walked in place (the strongest-of-a-category test is a scan of the registry, which holds a few dozen entries at most). The one allocation left is the

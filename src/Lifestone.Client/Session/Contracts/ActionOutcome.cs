@@ -151,7 +151,7 @@ public static class ActionReasons
     /// <param name="code">The WeenieError (an outcome's <see cref="ActionOutcome.Code"/>).</param>
     public static ActionReason FromCode(uint code) => code switch
     {
-        0x001D => ActionReason.Busy, // YoureTooBusy
+        WeenieErrorText.YoureTooBusy => ActionReason.Busy,
         0x002A => ActionReason.Overloaded, // YouAreTooEncumbered
         0x0038 => ActionReason.TargetGone, // NoObject
         0x0400 => ActionReason.NoComponents, // YouDontHaveAllTheComponents

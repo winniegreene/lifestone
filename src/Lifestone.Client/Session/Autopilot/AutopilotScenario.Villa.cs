@@ -32,7 +32,7 @@ public sealed class VillaMemory
 /// (<c>Session/Housing</c>); this file only calls them, by rule:
 /// <list type="number">
 /// <item>Each tick (<see cref="VillaWatch"/>): with the house status unread, one HouseQuery a session (the steps need it read before they weigh anything).</item>
-/// <item>At the logistics trip's end, after a ladder errand that waited for the sale (<see cref="VillaErrand"/>): the schedule's one step, logged with every step it weighed; a station step runs in the Trip state (<c>_villaActive</c>), a stone fetch is
+/// <item>At the logistics trip's end, after a ladder errand that waited for its trip (<see cref="VillaErrand"/>): the schedule's one step, logged with every step it weighed; a station step runs in the Trip state (<c>_villaActive</c>), a stone fetch is
 /// a ladder errand of the quest station on the cave's file (<see cref="StartErrand"/>: from home, ready and buffed as an errand starts). Each step at most once a boundary; after each, the schedule is asked again, so a fetch can be followed
 /// by its hand-in and the lockpick by the purchase.</item>
 /// <item>A step's end (<see cref="VillaStepEnded"/>): check after by the station's own verdict line; a failure sets the step aside for one buff cycle (never a loop) and she goes home by the recovery's way, as after a failed ladder errand.</item>
@@ -50,6 +50,7 @@ public sealed partial class AutopilotScenario
     private bool _villaActive; // the Trip state runs a villa station
     private VillaStep _villaStep;
     private string? _villaFetchKey; // the quest errand running is the villa's stone fetch
+    private bool _villaFetchHome; // the way home for the next stone fetch runs: the known state at home asks the schedule again
     private Func<ScenarioStatus?>? _villaThenErrand; // the errand that waits for the chests' quest materials to be fetched (VillaFetchFirst)
     private int _villaFetchStonesBefore = -1; // the minor stones held when that fetch began
     private int _villaBoundaryFetches; // the fetches this boundary started (open or behind: one a walkable cave)
@@ -89,6 +90,13 @@ public sealed partial class AutopilotScenario
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(ask);
+        if (ask.Until == VillaUntil.Walk)
+        {
+            return VillaVerdictSay(id, !_options.VillaWalkOnly
+                ? new(VillaOrderAnswer.Refuse, VillaOrderRule.WalkOnlyOff, "/villa walk is a test line, refused while --villa-walk-only is off (its default)", VillaStep.None)
+                : new(VillaOrderAnswer.Run, "walk-only", "the purchase's walk to the guardian, never the purchase (--villa-walk-only=on)", VillaStep.Purchase));
+        }
+
         if (!_options.Villa)
         {
             return VillaVerdictSay(id, new(VillaOrderAnswer.Refuse, VillaOrderRule.Off, "the villa schedule is off (--autopilot-villa=off)", VillaStep.None));
@@ -168,6 +176,11 @@ public sealed partial class AutopilotScenario
         }
 
         _villaOrder = order;
+        if (order.Villa!.Until == VillaUntil.Walk)
+        {
+            return VillaWalkOnlyTake(order);
+        }
+
         var started = VillaErrand("order " + order.Id, boundary: false);
         if (order.Ended)
         {
@@ -184,6 +197,31 @@ public sealed partial class AutopilotScenario
 
         _villaOrderFetch = _villaFetchKey;
         order.Detail = $"the villa step {VillaSchedule.Name(_villaFetchKey is null ? _villaStep : VillaStep.WritFetch)} runs";
+        return started;
+    }
+
+    /// <summary>
+    /// <c>/villa walk</c> taken under <c>--villa-walk-only=on</c>: the purchase station walk-only (<see cref="VillaStations.WalkOnlySpec"/>), with no schedule read; it ends the order by the station's result as a step does
+    /// (<see cref="VillaStepEnded"/>), and the station never queries the house, uses the guardian or buys.
+    /// </summary>
+    private ScenarioStatus? VillaWalkOnlyTake(ScenarioOrder order)
+    {
+        var spec = VillaStations.WalkOnlySpec();
+        _log.Info(LogCategory, $"villa: order {order.Id}: walk-only: the {spec.Name} station walk-only, no purchase (--villa-walk-only=on)");
+        _villaActive = true;
+        _villaStep = VillaStep.Purchase;
+        _tripPending = false;
+        var started = BeginRun(AutopilotState.Trip, spec, $"order {order.Id}: the villa walk-only test");
+        if (_spec is null || !ReferenceEquals(_spec, spec))
+        {
+            _villaActive = false;
+            _villaOrder = null;
+            order.Again = true;
+            OrderEnd(order, ok: true, VillaOrderRule.HoldName(VillaOrderRule.NotStarted), "check after at home: the walk-only station did not start (a stop due, or the run taken by another; the lines above name it)");
+            return started;
+        }
+
+        order.Detail = "the villa walk-only test runs";
         return started;
     }
 
@@ -291,7 +329,7 @@ public sealed partial class AutopilotScenario
             VillaMemory.For(state).HalfPending,
             _context.QuestTimersInUse,
             [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey))],
-            VillaStoreList(state).Count,
+            VillaStoreList(state, act: false).Count,
             PackTally.FreeReview,
             StorageTripStation.WalkEstablished(owned is null ? null : VillaFacts.HouseAt(owned.Position.CellId >> 16)),
             VillaAside(),
@@ -304,14 +342,18 @@ public sealed partial class AutopilotScenario
             LockpickNotesSay = PurseView.CounterSays(notes, "the Merchant", NoteMasks.Of(LockpickFacts.Merchant.Wcid)),
             ChestFetch = StorageRule.FetchDue(OwnedVilla(state), VillaChestMemory.For(state), VillaQuestMaterials(), lookUnread: false) is { May: true } fetch ? fetch.Why : null,
             SetFetch = [.. ArmourSetMemory.For(state).Plan.At(ArmourPlace.Villa).Select(p => p.Guid)],
+            TakeBack = VillaTakeBack(state),
+            ChestLook = VillaChestLook(state),
         };
     }
 
     /// <summary>
-    /// The storage trip's items: held, not worn, not a pack or a focus, not rotation gear; a great-cantrip piece or a kept-aside find (the owner, 2026-11-16: the review pack holds the great-cantrip pieces). A pinned piece and
-    /// a kept weenie stay with her (<see cref="VillaSchedule.StoreList"/>), each named once in the log.
+    /// The storage trip's items: held, not worn, not a pack, a trade note or a focus (<see cref="VillaSchedule.NeverStored"/>), not rotation gear; a great-cantrip piece or a kept-aside find (the owner, 2026-11-16: the review pack holds the great-cantrip pieces). A pinned piece and
+    /// a kept weenie stay with her (<see cref="VillaSchedule.StoreList"/>), each named once in the log. With the gear keep acting, gear is stored by the keep alone, under the chests' ceiling (<see cref="GearKeep.Villa"/>).
     /// </summary>
-    private IReadOnlyList<uint> VillaStoreList(GameState state)
+    /// <param name="state">The session's read model.</param>
+    /// <param name="act">True when a storage trip starts on this list: a spare the ceiling refuses is let go for the sale, and the keep's lines are logged. False only counts.</param>
+    private IReadOnlyList<uint> VillaStoreList(GameState state, bool act)
     {
         var held = new List<uint>();
         GearInventory.Collect(state, held);
@@ -322,52 +364,59 @@ public sealed partial class AutopilotScenario
         var robe = ArmourSetRule.Robe(SelfEquipJudge.Worn(state)) is not null;
         var keep = GearKeepMemory.For(state);
         var keepActs = keep.Acts(OutfitScoreDesk.For(state).KeepMode);
-        var bankOnWay = _context.Facts.BuffBotOn?.Invoke() == true || _context.Facts.BuffBotBankOn?.Invoke() == true;
+        var bankOnWay = (_context.Facts.BuffBotOn?.Invoke() == true || _context.Facts.BuffBotBankOn?.Invoke() == true) && state.Policy.BanksWithBuffBot;
+        var packs = SaleDesk.For(state).Packs;
+        var memory = SaleDesk.For(state).Memory;
         var rows = new List<(uint, bool, bool, bool, string?)>();
+        var keptRows = new List<(uint, bool, bool, bool, string?)>();
+        var kept = new List<(uint Guid, bool Worn, string? HeldBack)>();
         foreach (var guid in held)
         {
-            if (!state.Objects.TryGet(guid, out var o) || (o.ItemType & StoreContainerType) != 0 || GearKit.FociWcids.Contains(o.Weenie.WeenieClassId) || PackMemory.Shared.Rotation.Contains(guid))
+            if (!state.Objects.TryGet(guid, out var o) || VillaSchedule.NeverStored(o.ItemType) || GearKit.FociWcids.Contains(o.Weenie.WeenieClassId) || packs.Rotation.Contains(guid))
             {
                 continue;
             }
 
             // TODO(villa-useful-cantrips): the owner, 2026-11-16, keeps only the useful cantrips; m6/14-useful-cantrips routes CantripRoom.IsGreatPiece to that rule, so this call takes it with no change here
             var quest = materials.QuestOf(o.Weenie.WeenieClassId);
-            var heldBack = pins.IsPinned(guid) ? string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8}") : keeps.ReasonOf(o.Weenie.WeenieClassId) ?? (quest is null ? null : $"the quest {quest} uses it");
+            var heldBack = RareItems.Is(o) ? SaleVerdict.RareKept : pins.IsPinned(guid) ? string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8}") : keeps.ReasonOf(o.Weenie.WeenieClassId) ?? (quest is null ? null : $"the quest {quest} uses it");
             var worn = state.Self.Inventory.TryGetEquipped(guid, out _);
             if (set.Holds(guid))
             {
                 continue; // a piece of the armour set she is putting on stays with her
             }
 
+            if (SalvageGoals.For(state).StoresBag(o))
+            {
+                // a full bag of salvage goes to the bank first: into the chests when the bot is off this trip's way, or its room rule sent it here
+                if (!bankOnWay || keep.ToVilla.Contains(guid))
+                {
+                    rows.Add((guid, worn, false, true, heldBack));
+                }
+
+                continue;
+            }
+
             if (keepActs && keep.Answer(guid) is { } answer)
             {
                 // --gear-keep=on (docs/rating.md, "The gear keep"): gear goes to the villa only when the keep holds it and the bank cannot take it (off this trip's way, or full of better pieces); the rest is the sale's
-                var candidate = SelfEquipJudge.CandidateOf(state, o);
-                var jewellery = GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) == GearSlot.Jewellery;
-                if (!answer.Held || !(keep.ToVilla.Contains(guid) || !bankOnWay))
+                if (GearKeep.VillaTakes(answer.Held, keep.ToVilla.Contains(guid), bankOnWay, CantripRoom.IsUsefulGreatPiece(state, guid, _context.Spells)))
                 {
-                    continue;
+                    kept.Add((guid, worn, heldBack));
                 }
 
-                if (jewellery)
-                {
-                    if (_villaStoreHeldNoted.Add(string.Create(CultureInfo.InvariantCulture, $"{guid:X8}|jewellery")))
-                    {
-                        _log.Info(LogCategory, $"villa: storage: '{o.Name}' stays with her: {GearKeep.VillaJewelleryTodo}");
-                    }
-
-                    continue;
-                }
-
-                rows.Add((guid, worn, true, true, heldBack));
                 continue;
+            }
+
+            if (OutfitScoreDesk.For(state).KeepMode == GearJudgeMode.On && ArmourStore.IsWeighed(state, o))
+            {
+                continue; // armour, clothing or jewellery no keep has judged yet: it waits for a town visit's keep, which alone stores gear
             }
 
             var great = CantripRoom.IsGreatPiece(state, guid, _context.Spells);
 
             // docs/autopilot-rules.md, "Gear and supplies": while she wears a robe the cantrip armour she keeps is saved, in the bot's bank first; what the bank did not take this trip goes into the chests
-            var keptAside = SaleMemory.Shared.KeptAside.Contains(guid) || (robe && ArmourStore.IsCantripArmour(SelfEquipJudge.CandidateOf(state, o), id => _context.Spells.TryGetValue(id, out var spell) ? spell.Name : null, CantripJudge.Of(state)));
+            var keptAside = memory.KeptAside.Contains(guid) || (robe && ArmourStore.IsCantripArmour(SelfEquipJudge.CandidateOf(state, o), id => _context.Spells.TryGetValue(id, out var spell) ? spell.Name : null, CantripJudge.Of(state)));
             if (heldBack is not null && !worn && (great || keptAside) && _villaStoreHeldNoted.Add(string.Create(CultureInfo.InvariantCulture, $"{guid:X8}|{heldBack}")))
             {
                 _log.Info(LogCategory, quest is not null && !pins.IsPinned(guid) && keeps.ReasonOf(o.Weenie.WeenieClassId) is null
@@ -378,21 +427,102 @@ public sealed partial class AutopilotScenario
             rows.Add((guid, worn, great, keptAside, heldBack));
         }
 
-        return VillaSchedule.StoreList(rows);
+        if (kept.Count > 0 && keep.Plan is { } plan)
+        {
+            // the chests' ceiling: a held piece that is no spare is always stored; a spare only while the chests stay at the ceiling or under
+            var villa = KeepVilla(state, plan, [.. kept.Where(k => !k.Worn && k.HeldBack is null).Select(k => k.Guid)]);
+            var stores = villa.Store.ToHashSet();
+            keptRows.AddRange(kept.Where(k => stores.Contains(k.Guid) || k.Worn || k.HeldBack is not null).Select(k => (k.Guid, k.Worn, true, true, k.HeldBack)));
+            if (act)
+            {
+                foreach (var line in villa.Lines)
+                {
+                    _log.Info(LogCategory, line);
+                }
+
+                keep.Released.UnionWith(villa.Refused);
+                keep.VillaTrimmed.UnionWith(villa.Refused);
+            }
+        }
+
+        return VillaSchedule.Fits(VillaSchedule.StoreList(keptRows), VillaSchedule.StoreList(rows), ChestsUsed(state), (OwnedVilla(state)?.Chests.Count ?? 0) * VillaFacts.ChestItems);
     }
 
-    private const uint StoreContainerType = 0x200;
+    /// <summary>The item slots in use over every chest of her house as last seen, or null while a chest is unread this session (or no house is owned).</summary>
+    private static int? ChestsUsed(GameState state)
+    {
+        var memory = VillaChestMemory.For(state);
+        var chests = OwnedVilla(state)?.Chests ?? [];
+        return chests.Count > 0 && chests.All(ch => memory.Read(ch.Guid)) ? chests.Sum(ch => memory.Holding(ch.Guid).Count) : null;
+    }
 
-    /// <summary>The villa pieces the gear keep let go (<c>--gear-keep=on</c>): a storage trip takes them out, and the sale takes them at the next visit.</summary>
-    private static IReadOnlyList<uint> KeepVillaTake(GameState state)
+    /// <summary>
+    /// Why a storage trip goes to read her chests, or null: a chest is unread this session, and the last views (this session's, else an earlier session's) show the chests over <see cref="GearKeep.BankFillTarget"/> of their item
+    /// slots. The trip reads them and takes back what is never kept there (<see cref="VillaSchedule.ComesBack"/>); a view of an earlier session carries no item kinds, so nothing is counted before the look.
+    /// </summary>
+    private static string? VillaChestLook(GameState state)
+    {
+        var memory = VillaChestMemory.For(state);
+        var chests = OwnedVilla(state)?.Chests ?? [];
+        if (chests.Count == 0 || chests.All(ch => memory.Read(ch.Guid)) || PackView.MainPackFree(state) <= GearKeep.TakeBackFreeSlots)
+        {
+            return null;
+        }
+
+        var slots = chests.Count * VillaFacts.ChestItems;
+        var seen = chests.Sum(ch => memory.Read(ch.Guid) ? memory.Holding(ch.Guid).Count : memory.Earlier(ch.Guid)?.Things.Count ?? 0);
+        var ceiling = (int)Math.Floor(slots * GearKeep.BankFillTarget);
+        return seen > ceiling
+            ? string.Create(CultureInfo.InvariantCulture, $"its chests were last seen holding {seen} of {slots} item slots, over the ceiling {ceiling}, and are unread this session: the trip reads them and takes back what is never kept there (trade notes and casters)")
+            : null;
+    }
+
+    /// <summary>
+    /// The things last seen in her chests that are never kept there (<see cref="VillaSchedule.ComesBack"/>: a trade note, a caster), as many as her main pack takes while it keeps <see cref="GearKeep.TakeBackFreeSlots"/> free:
+    /// the storage trip brings them back, the notes to her purse and the casters to her gear rules.
+    /// </summary>
+    private static IReadOnlyList<uint> VillaTakeBack(GameState state)
+    {
+        var memory = VillaChestMemory.For(state);
+        var room = Math.Max(0, PackView.MainPackFree(state) - GearKeep.TakeBackFreeSlots);
+        return [.. (OwnedVilla(state)?.Chests ?? []).SelectMany(ch => memory.Holding(ch.Guid)).Where(t => VillaSchedule.ComesBack(t.ItemType)).Select(t => t.Guid).Take(room)];
+    }
+
+    /// <summary>The keep's answer for the villa's chests as they were last seen (<see cref="GearKeep.Villa"/>): the chests' fill is read only when every chest of her house is read this session.</summary>
+    private static GearKeepVilla KeepVilla(GameState state, GearKeepPlan plan, IReadOnlyCollection<uint> toStore)
+    {
+        var memory = VillaChestMemory.For(state);
+        var chests = OwnedVilla(state)?.Chests ?? [];
+        return GearKeep.Villa(plan, [.. VillaArmourBook.For(state).Pieces(memory).Select(p => p.Piece.Guid)], toStore, ChestsUsed(state), chests.Count * VillaFacts.ChestItems, GearKeepMemory.For(state).Released);
+    }
+
+    /// <summary>
+    /// The villa pieces the gear keep lets go (<c>--gear-keep=on</c>): those it does not hold, and the lowest spares while the chests are over their ceiling (<see cref="GearKeep.Villa"/>). A storage trip takes them out, and
+    /// the sale takes them at the next visit.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="act">True when a storage trip starts on this list: a spare that comes out for the ceiling is let go, and the keep's lines are logged.</param>
+    private IReadOnlyList<uint> KeepVillaTake(GameState state, bool act)
     {
         var keep = GearKeepMemory.For(state);
-        if (!keep.Acts(OutfitScoreDesk.For(state).KeepMode))
+        if (!keep.Acts(OutfitScoreDesk.For(state).KeepMode) || keep.Plan is not { } plan)
         {
             return [];
         }
 
-        return [.. VillaArmourBook.For(state).Pieces(VillaChestMemory.For(state)).Where(p => keep.Answer(p.Piece.Guid) is { Held: false }).Select(p => p.Piece.Guid)];
+        var villa = KeepVilla(state, plan, []);
+        if (act)
+        {
+            foreach (var line in villa.Lines)
+            {
+                _log.Info(LogCategory, line);
+            }
+
+            keep.Released.UnionWith(villa.Trimmed);
+            keep.VillaTrimmed.UnionWith(villa.Trimmed);
+        }
+
+        return villa.TakeOut;
     }
 
     /// <summary>
@@ -479,8 +609,15 @@ public sealed partial class AutopilotScenario
 
         if (boundary)
         {
+            _villaFetchHome = false;
             _villaBoundary.Clear();
             _villaBoundaryFetches = 0;
+            foreach (var gated in _aside.GatedNow)
+            {
+                _log.Info(LogCategory, $"villa: {why}: {gated.Key} stays passed by this trip ({gated.Stop}): its portal asks a quest she does not hold ({(_gateFlags.TryGetValue(gated.Key, out var flag) ? flag : "unnamed")}), seen when `quest has` says it is held");
+            }
+
+            GateWatch(ask: true);
         }
 
         if (StopDue() is not null)
@@ -530,6 +667,11 @@ public sealed partial class AutopilotScenario
         if (call.Step == VillaStep.WritFetch)
         {
             var key = call.Cave!.QuestKey;
+            if (!boundary && _villaOrder is null && VillaFetchHomeFirst(why, key) is { } homeFirst)
+            {
+                return homeFirst;
+            }
+
             _log.Info(LogCategory, $"villa: {why}: step {VillaSchedule.Name(call.Step)} ({call.Token}): the quest station on {key} from={JourneyPlans.FromHome}: {call.Why}");
             _villaFetchKey = key;
             _villaFetchStonesBefore = VillaReads.Stones(session.State, _villaScratch); // the fetch's check after reads the stones risen (m6-villa-held-stone)
@@ -546,7 +688,7 @@ public sealed partial class AutopilotScenario
         }
 
         var storage = call.Step == VillaStep.Storage;
-        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && input.ChestFetch is not null, storage && input.SetFetch.Count + KeepVillaTake(session.State).Count > 0 ? [.. input.SetFetch.Union(KeepVillaTake(session.State))] : null);
+        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State, act: true) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && (input.ChestFetch is not null || input.TakeBack.Count > 0 || input.ChestLook is not null), storage && KeepVillaTake(session.State, act: true) is var take && input.SetFetch.Count + take.Count > 0 ? [.. input.SetFetch.Union(take)] : null);
         _log.Info(LogCategory, $"villa: {why}: step {VillaSchedule.Name(call.Step)} ({call.Token}): the {spec.Name} station: {call.Why}");
         _villaActive = true;
         _villaStep = call.Step;
@@ -558,6 +700,58 @@ public sealed partial class AutopilotScenario
         }
 
         return started;
+    }
+
+    /// <summary>
+    /// A fetch that chains after another in one trip starts from home (<c>from=home</c>), but she stands where the last one ended. When the travel file has no way on from there (Qwinnie, near Yinar, 2026-12-09 04:31:26 UTC in
+    /// <c>cache/m6/sprint/run-fresh-m6r7c/step3-levelup.log</c>: no edge leads from yinar to west-mayoi-villas) she goes home first, and the known state at home asks the schedule again. Null: the fetch starts where she stands.
+    /// </summary>
+    private ScenarioStatus? VillaFetchHomeFirst(string why, string key)
+    {
+        if (_session is not { } session || QuestOf(key) is not { } quest || Classify(session.State, _ground) == AutopilotPlace.Home || session.State.Self.Position is null
+            || TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(quest).Cell >> 16, _context.Routes) is not { } cavePlace)
+        {
+            return null;
+        }
+
+        if (TownNetworkTrip.Reaches(TownNetworkTrip.InputOf(session.State, _context), cavePlace, _context.Routes))
+        {
+            return null;
+        }
+
+        if (HomeDecision() is { Way: TravelWay.AtHome })
+        {
+            return null;
+        }
+
+        _villaFetchHome = true;
+        _log.Info(LogCategory, $"villa: {why}: the fetch {key} starts from home, and no way of travel-routes.json leads on from where she stands to {cavePlace}: the way home first, then the schedule is asked again");
+        return BeginRun(AutopilotState.Travel, HomeSpec(), $"{why}: the way home for the stone fetch {key}");
+    }
+
+    /// <summary>At home after the way home for a stone fetch (<see cref="VillaFetchHomeFirst"/>): the schedule is asked again, from home. Null when none waits.</summary>
+    /// <param name="home">She stands at home.</param>
+    private ScenarioStatus? VillaFetchAtHome(bool home)
+    {
+        if (!_villaFetchHome || !home)
+        {
+            return null;
+        }
+
+        _villaFetchHome = false;
+        return VillaErrand("at home for the next stone fetch", boundary: false);
+    }
+
+    /// <summary>
+    /// The villa's stone fetch of <paramref name="key"/> stopped at a portal's quest she lacks, before any walk (<c>go:quest-gate:</c>): she stands where the fetch began, so the schedule is asked again at once and
+    /// takes the next writ cave (<see cref="WritRule.NextFetch"/> never sees the gated one: it is set aside until its quest is held). Null when nothing more runs, and the way home is the failure's own.
+    /// </summary>
+    private ScenarioStatus? VillaGatedNext(string key)
+    {
+        FoldInFlight();
+        _villaBoundaryFetches = Math.Max(0, _villaBoundaryFetches - 1); // it fetched nothing: the trip's count of caves still to try goes by the caves left
+        _log.Info(LogCategory, $"villa: the fetch {key} stopped at its portal's quest before any walk: it is passed by until the quest is held, and this trip asks the schedule for the next cave");
+        return VillaErrand("after the gated fetch " + key, boundary: false);
     }
 
     /// <summary>A villa station ended (the Trip state with <c>_villaActive</c>): check after by its line; well, the schedule is asked again; failed, the step is set aside for one buff cycle and she goes home by the recovery's way.</summary>
@@ -771,5 +965,5 @@ public sealed partial class AutopilotScenario
             : null;
 
     /// <summary>M6 14 (the every-spell rule): the cycle line's <c>every_spell=</c>: <c>off</c>, or the switch and the last trip's numbers (<see cref="EverySpellMemory.Marker"/>), from the trips' session memory.</summary>
-    private string EverySpellMarker() => EverySpellMemory.For(SaleMemory.Shared).Marker(_context.Facts.EverySpell);
+    private string EverySpellMarker() => (_session is { } s ? EverySpellMemory.For(SaleDesk.For(s.State).Memory) : new EverySpellMemory()).Marker(_context.Facts.EverySpell);
 }

@@ -407,7 +407,7 @@ public sealed class CantripRoomTests
         var state = r.H.State;
         state.Appraisals.Add(KeepAsideRuleTests.Answer(NoGain), 0);
         state.Appraisals.Add(KeepAsideRuleTests.Answer(Review), 0);
-        // The test's own pack memory, not the session's: ResupplyStation's wear pick clears PackMemory.Shared.WearReview at every visit, and a test of it
+        // The test's own pack memory, not the desk's: ResupplyStation's wear pick clears the session's WearReview at every visit, and a test of it
         // running beside this one could empty the review mid-sale (one failure in a full suite, 2026-11-21; not reproduced in three reruns).
         var packs = new PackMemory();
         packs.WearReview.Add(Review);

@@ -15,7 +15,7 @@ should come from. Already derived (the pattern): the mana policy (`VitalsPolicy`
 | `pull_health 70`, `until 90/100`, `full 100`, `pull_rest_potions 1`, `potion mana 75`, `potion stamina 15`, `posture lie`, outskirts' `stamina 30` and `until 80` | every fight block | the owner's rules for the climber (M6 7 AN, M6 8), copied per ground | one general constant each (not per ground); the policy's lines override the numbers live |
 | `fight.pull_aggro_metres` | seven grounds | none: the creatures' VisualAwarenessRange | stays: a fact of the place |
 | `fight.ring_min_targets 4` | den, Holding | BSD Mage at 80 (M5 F22) | the Ring's mana against the bolt's at her live Mana Conversion |
-| stock keep / trip / stop (Prismatic Taper 200 to 1,000; scarabs; Mana Potion 5 to 100; Potion of Healing 30) | every profile | the rung's modelled kills an hour x the move-on ceiling's casts a kill, worst-case burn, for ten minutes (climber); the den's for BSD Mage's 3-hour read | the measured burn an hour (the logistics counters over time) x the hours to the next trip (the buff bot's line length) x a margin; stop = one cast's need |
+| stock keep / trip / stop (Prismatic Taper 200 to 1,000; scarabs; Mana Potion 5 to 100; no Potion of Healing since 2026-12-11) | every profile | the rung's modelled kills an hour x the move-on ceiling's casts a kill, worst-case burn, for ten minutes (climber); the den's for BSD Mage's 3-hour read | the measured burn an hour (the logistics counters over time) x the hours to the next trip (the buff bot's line length) x a margin; stop = one cast's need |
 | account-formula lines 2/2/2 | climber grounds | a backup she does not burn | general: one line |
 | `town_stock` keeps (tinctures 12/6, 30/10; Gold and Pyreal Scarab 100/40) | Cave, Abode, Habitat, Burrow, Lodge, Quarters, Barracks, Cavern | the Cave's 2026-11-11 drink and cast rates | the measured burn as above |
 | `components` per-level rows | every profile | the spell levels the plan named for one projected skill | the formulas of the spells she will cast (`GearKit.FociFormulaCounts` over the live cap's bolt and her book) |
@@ -119,7 +119,7 @@ Reaper alone 21 bolts, 11 resisted), and the mana line recalled her at 111 of 38
 - **During the crossing** (`ApproachCost.Measured`, rule 2, check, act, check on a rung change's run out): after the fight's
   seed kills (3), the run's measured kills a metre and net mana a kill project the rest of the run; when that ends under the
   reserve she recalls (`why=approach-abandoned`) before the mana line, and the crossing is held for the rest of the run
-  (`JourneyFacts.AbandonApproach`; the next way out holds `approach-abandoned:<rung>` and she hunts the previous rung).
+  (`ApproachHolds.GiveUp`; the next way out holds `approach-abandoned:<rung>` and she hunts the previous rung).
 - For her at 62 (War Magic 352, Mana Conversion 254, 387 mana, regenerating about 0.6 a second, Flame Bolt VI because her
   pack holds no Platinum Scarab for Ilservian's Flame): 28.9 creatures, 227 casts, 1,554 mana, 1,131 s over the 1,507 m run;
   -488 at the portal against the reserve 120: held. No War Magic up to 752 passes with Flame Bolt VI; a held fire caster of

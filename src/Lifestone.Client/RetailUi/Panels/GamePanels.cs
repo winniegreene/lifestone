@@ -283,6 +283,9 @@ public sealed partial class GamePanels : IDisposable
     /// <summary>Report-only: the slowest controller's build unit so far and its type (the live gate's 12 ms UI-step rule names the shell build's slow unit by it).</summary>
     public double LongestControllerMilliseconds { get; private set; }
 
+    /// <summary>The clock the build units are timed with (Stopwatch ticks); the tests script it.</summary>
+    public Func<long> Timestamp { get; set; } = System.Diagnostics.Stopwatch.GetTimestamp;
+
     /// <summary>The type name of the controller behind <see cref="LongestControllerMilliseconds"/>.</summary>
     public string LongestControllerName { get; private set; } = string.Empty;
 
@@ -336,12 +339,12 @@ public sealed partial class GamePanels : IDisposable
             {
                 while (panel is null)
                 {
-                    var unitStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                    var unitStart = Timestamp();
                     steps ??= _queue[i](this).GetEnumerator();
                     var more = steps.MoveNext();
                     step++;
                     panel = more ? steps.Current : null;
-                    var unitMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(unitStart).TotalMilliseconds;
+                    var unitMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(unitStart, Timestamp()).TotalMilliseconds;
                     if (unitMilliseconds > LongestControllerMilliseconds)
                     {
                         LongestControllerMilliseconds = unitMilliseconds;

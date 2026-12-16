@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
@@ -301,34 +300,4 @@ public sealed class RestockGrant
         Asks++;
         State = RestockGrantState.Waiting;
     }
-}
-
-/// <summary>
-/// The retreats taken from each ground in this process (<c>retreat: taken from</c>), for <c>leave_after_retreats</c>. One object a process, as <see cref="ApproachHolds"/>: every run's options are copies, so the count outlives the
-/// host's restarts.
-/// </summary>
-public sealed class GroundRetreats
-{
-    private readonly ConcurrentDictionary<string, int> _counts = new(StringComparer.Ordinal);
-
-    /// <summary>The retreats counted from <paramref name="ground"/>.</summary>
-    public int Of(string ground) => _counts.GetValueOrDefault(ground);
-
-    /// <summary>
-    /// Counts one retreat from <paramref name="ground"/> and returns the line that gives the ground up when this one is the <paramref name="leaveAfter"/>th (<see cref="LeftLine"/>), else null. 0 gives nothing up.
-    /// </summary>
-    /// <param name="ground">The ground's key.</param>
-    /// <param name="leaveAfter">The file's <c>leave_after_retreats</c>.</param>
-    public string? Note(string ground, int leaveAfter)
-    {
-        ArgumentNullException.ThrowIfNull(ground);
-        var n = _counts.AddOrUpdate(ground, 1, static (_, v) => v + 1);
-        return leaveAfter > 0 && n == leaveAfter ? LeftLine(ground, n) : null;
-    }
-
-    /// <summary>The name of the give-up: <c>left &lt;ground&gt; after N retreats</c>.</summary>
-    public static string LeftLine(string ground, int retreats) => string.Create(CultureInfo.InvariantCulture, $"left {ground} after {retreats} retreats");
-
-    /// <summary>The lease's end name when an order's ground is given up.</summary>
-    public const string LeaseOutcome = "left-after-retreats";
 }

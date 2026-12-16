@@ -19,6 +19,9 @@ public sealed class GearSite
     /// <summary>The largest picture of her served, in bytes: a 400 by 600 RGBA picture unpacked is under 1 MB.</summary>
     public const int DollPictureMaxBytes = 4 * 1024 * 1024;
 
+    /// <summary>The longest one write of the live view may take.</summary>
+    public static readonly TimeSpan LiveWriteTimeout = TimeSpan.FromSeconds(10);
+
     private const string TokenMark = "{{TOKEN}}";
     private const string NonceMark = "{{NONCE}}";
 
@@ -28,6 +31,7 @@ public sealed class GearSite
     private readonly string _token;
     private readonly string _page;
     private readonly Func<string?> _runDirectory;
+    private readonly GearLive? _live;
 
     /// <summary>Creates the routes.</summary>
     /// <param name="guard">The checks.</param>
@@ -35,9 +39,11 @@ public sealed class GearSite
     /// <param name="icons">The icons.</param>
     /// <param name="token">This process's token, written into the page it serves.</param>
     /// <param name="runDirectory">The run folder read now, or null when there is none; null: none ever.</param>
-    public GearSite(PageGuard guard, GearApi api, GearIcons icons, string token, Func<string?>? runDirectory = null)
+    /// <param name="live">The live view of her game, or null when the server has none.</param>
+    public GearSite(PageGuard guard, GearApi api, GearIcons icons, string token, Func<string?>? runDirectory = null, GearLive? live = null)
     {
         _runDirectory = runDirectory ?? (() => null);
+        _live = live;
         _guard = guard ?? throw new ArgumentNullException(nameof(guard));
         _api = api ?? throw new ArgumentNullException(nameof(api));
         _icons = icons ?? throw new ArgumentNullException(nameof(icons));
@@ -83,6 +89,10 @@ public sealed class GearSite
                 return PageResponse.Json(renderStatus, rendered);
             case ("GET", "/doll.png"):
                 return DollPng();
+            case ("GET", "/api/live"):
+                return PageResponse.Json(200, new JsonObject { ["ok"] = true, ["available"] = _live is not null, ["max_viewers"] = GearLive.MaxViewers });
+            case ("GET", "/live.mp4"):
+                return await LiveAsync(request, cancel).ConfigureAwait(false);
             case ("GET", _) when request.Path.StartsWith("/ui/", StringComparison.Ordinal):
                 if (!GearIcons.TryParseUi(request.Path["/ui/".Length..], out var did))
                 {
@@ -103,6 +113,45 @@ public sealed class GearSite
             default:
                 return PageResponse.Json(404, new JsonObject { ["ok"] = false, ["refused"] = "not-found: " + request.Method + " " + request.Path + " is not served here" });
         }
+    }
+
+    // Her game's window as fragmented H.264 for the page's Media Source, until the client leaves (docs/gear-page.md, "The live view"). The token is asked
+    // of this GET as of a POST: only the page this process served holds it.
+    private async Task<PageResponse> LiveAsync(PageRequest request, CancellationToken cancel)
+    {
+        if (_live is null)
+        {
+            return PageResponse.Text(404, "no live view: the server was started without --mcp-live-script and --mcp-live-match");
+        }
+
+        if (!_guard.HasToken(request))
+        {
+            return PageResponse.Text(403, "refused: token: the live view needs the token of the page this server served (reload the page)");
+        }
+
+        var opening = await _live.OpenAsync(cancel).ConfigureAwait(false);
+        if (opening.Viewer is not { } viewer)
+        {
+            return PageResponse.Text(opening.Status, opening.Why);
+        }
+
+        return PageResponse.Streaming("video/mp4", new PageStream(async (stream, token) =>
+        {
+            await WriteFragmentAsync(stream, viewer.Init, token).ConfigureAwait(false);
+            await foreach (var fragment in viewer.Fragments.ReadAllAsync(token).ConfigureAwait(false))
+            {
+                await WriteFragmentAsync(stream, fragment, token).ConfigureAwait(false);
+            }
+        }, new Dictionary<string, string> { ["X-Video-Codec"] = viewer.Codec }, viewer));
+    }
+
+    // A client that stops reading must not hold the viewer for ever: a write that takes this long ends the stream.
+    private static async Task WriteFragmentAsync(Stream stream, byte[] bytes, CancellationToken cancel)
+    {
+        using var writing = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        writing.CancelAfter(LiveWriteTimeout);
+        await stream.WriteAsync(bytes, writing.Token).ConfigureAwait(false);
+        await stream.FlushAsync(writing.Token).ConfigureAwait(false);
     }
 
     // The latest picture of her from the run folder: the bytes as the game wrote them, never kept (each answer is no-store), or a plain 404.
@@ -143,7 +192,7 @@ public sealed class GearSite
     {
         var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
         var html = _page.Replace(TokenMark, _token, StringComparison.Ordinal).Replace(NonceMark, nonce, StringComparison.Ordinal);
-        var policy = $"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        var policy = $"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self'; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
         return new PageResponse(200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(html), policy);
     }
 }

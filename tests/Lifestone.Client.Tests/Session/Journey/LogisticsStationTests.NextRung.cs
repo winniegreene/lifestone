@@ -105,29 +105,52 @@ public sealed partial class LogisticsStationTests
         Assert.Equal("tusker-retreat", Field(run.VerdictFields(), "next_rung"));
     }
 
-    [Fact]
-    public void A_move_found_only_after_the_buys_gets_a_second_visit_that_plans_again_and_sells_nothing()
+    [Theory]
+    [InlineData("the burrow gate, which the visit's scrolls and casts can open")] // a gate ground the rung read found
+    [InlineData("the ladder errand's ground, on the way to holtburg-redoubt")] // an errand ground the rung read found
+    public void A_move_found_only_after_the_buys_makes_no_second_walk_because_its_ground_was_in_the_visits_union(string why)
     {
-        // m6-trip-sale-once: the trip's sale is the first visit's. A move the visit's own buys opened (the read after the buys) still buys the next ground's lines and plans its new scrolls, and walks to no shop to sell.
+        // The next rung's resupply waited on the union: the gate or errand ground the read found is bought for in the trip's one walk (JourneyFacts.ReachGrounds), so the read after the buys finds nothing owed and walks to no vendor.
         var next = GroundCatalog.Get(Burrow);
+        var taper = next.Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
         var trip = Make(Redoubt);
         StockShopsFor(trip, next);
         var context = trip.Context();
         var asked = 0;
         context.Facts.NextRungGround = _ => ++asked == 1 ? null : next; // the read before the buys keeps her; the read after them moves her
+        context.Facts.ReachGrounds = () => [new ReachGround(next, why)];
         var run = new LogisticsStation(forced: true, new ResupplyOptions(Loot: true)).Start(context);
 
         Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
 
         var lines = trip.Lines.ToList();
         Assert.Equal(2, asked);
-        Assert.True(trip.Logged("logistics: the next rung's ground is tusker-burrow: check before:"));
-        Assert.Equal(2, lines.Count(l => l.Contains("] resupply: done: ", StringComparison.Ordinal)));
-        Assert.Single(lines, l => l.Contains("sale: the trip's one sale, by the keep of holtburg-redoubt (m6-trip-sale-once)", StringComparison.Ordinal));
-        Assert.Single(lines, l => l.Contains("sale: none again: the trip's sale was made in the visit over holtburg-redoubt", StringComparison.Ordinal));
-        Assert.Single(lines, l => l.Contains("learn: plan: again: the rung moved to tusker-burrow after the trip's plan for holtburg-redoubt", StringComparison.Ordinal));
-        Assert.True(trip.Logged("logistics: check after the visit: the next rung's counters (tusker-burrow) say"));
+        Assert.Single(lines, l => l.Contains("] resupply: done: ", StringComparison.Ordinal)); // one visit, one walk
+        Assert.True(trip.Logged($"town visit: the buys are for the union of 2 ground(s): holtburg-redoubt"));
+        Assert.True(trip.Logged($"{next.Key} ({why})"));
+        Assert.True(GearInventory.CountOf(trip.Vendor.State, [], GearKit.PrismaticTaperWcid) >= taper.TripUnder, "the Burrow's taper line is bought in the one visit");
+        Assert.True(trip.Logged("logistics: the next rung's ground is tusker-burrow: check: its counters say"));
+        Assert.True(trip.Logged("no line stands under its keep: the one visit's union stocked it, no second walk"));
+        Assert.False(trip.Logged("TODO(next-rung-owed)"));
         Assert.Equal("tusker-burrow", Field(run.VerdictFields(), "next_rung"));
+    }
+
+    [Fact]
+    public void A_move_found_after_the_buys_whose_ground_the_union_did_not_cover_is_named_and_waits_for_the_next_visit()
+    {
+        var next = GroundCatalog.Get(Burrow);
+        var trip = Make(Redoubt);
+        StockShopsFor(trip, next);
+        var context = trip.Context();
+        var asked = 0;
+        context.Facts.NextRungGround = _ => ++asked == 1 ? null : next;
+        var run = new LogisticsStation(forced: true, new ResupplyOptions(Loot: true)).Start(context);
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
+
+        Assert.Single(trip.Lines, l => l.Contains("] resupply: done: ", StringComparison.Ordinal)); // never a second walk to a vendor
+        Assert.True(trip.Logged("WARNING: logistics: the next rung's ground is tusker-burrow: check:"));
+        Assert.True(trip.Logged("no second walk is made, they wait for the next visit (TODO(next-rung-owed))"));
     }
 
     [Fact]

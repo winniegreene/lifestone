@@ -1,7 +1,10 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Net.Messages;
 using static Lifestone.Client.Tests.Session.Grounds.TwoStoreyGround;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
@@ -13,8 +16,17 @@ namespace Lifestone.Client.Tests.Session.Grounds;
 /// </summary>
 public sealed class GroundTourWalkWorthTests
 {
+    /// <summary>A live Run skill of 278 (Run is Quickness over 1, <c>CreaturePace.RunFormula</c>: 278 Quickness, trained, no ranks), which the tour measures its walks at: 10.4 m/s.</summary>
+    private static PlayerQualities RunsAt278()
+    {
+        var q = new PlayerQualities { IsKnown = true };
+        q.Attributes[MageTemplate.Quickness] = new AttributeDesc(MageTemplate.Quickness, 0, 278, 0);
+        q.Skills[MageTemplate.Run] = new SkillDesc(MageTemplate.Run, 0, 1, 2u, 0, 0u, 0, 0);
+        return q;
+    }
+
     private static GroundTour Tour(WalkWorthMode mode, ILogSink? log = null) =>
-        new(Build(), Metres, log ?? NullLogSink.Instance, visible: cell => cell == L(1) ? [L(3)] : null) { WalkWorth = mode };
+        new(Build(), Metres, log ?? NullLogSink.Instance, visible: cell => cell == L(1) ? [L(3)] : null) { WalkWorth = mode, Her = RunsAt278() };
 
     /// <summary>L(1)'s and L(3)'s guards killed at 0 (due at 330 s with the phase unknown: the death, the delay 300 s and one tick 30 s); L(5)'s stands, 40 m off (3.8 s at the tour's default 10.4 m/s).</summary>
     private static GroundTour TwoDeadInView(WalkWorthMode mode, ILogSink? log = null)
@@ -158,7 +170,7 @@ public sealed class GroundTourWalkWorthTests
     {
         var log = new RecordingLogSink();
         var tour = TwoDeadInView(WalkWorthMode.Off, log);
-        var plain = new GroundTour(Build(), Metres, NullLogSink.Instance, visible: cell => cell == L(1) ? [L(3)] : null);
+        var plain = new GroundTour(Build(), Metres, NullLogSink.Instance, visible: cell => cell == L(1) ? [L(3)] : null) { Her = RunsAt278() };
         plain.Killed(Guard, L(1), 0);
         plain.Killed(Guard, L(3), 0);
 

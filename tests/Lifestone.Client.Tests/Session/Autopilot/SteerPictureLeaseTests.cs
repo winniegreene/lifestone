@@ -89,6 +89,25 @@ public sealed class SteerPictureLeaseTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_lease_of_an_order_that_asked_for_several_tries_writes_them_and_the_failed_ones_and_no_other_lease_does()
+    {
+        var rig = new Rig(output);
+        var leases = rig.Climb.Logic.Options.Leases;
+        var lease = new HuntLease("g7.3", Quarters, new HuntUntil(HuntUntilKind.Kills, 200), DateTimeOffset.UnixEpoch, null, 3);
+        leases.Arm(lease);
+        Assert.False(lease.TryFailed("fight-retreat", NullLogSink.Instance));
+
+        var written = rig.Status().GetProperty("queue").GetProperty("lease");
+        Assert.Equal((3, 1), (written.GetProperty("tries").GetInt32(), written.GetProperty("tries_failed").GetInt32()));
+
+        leases.Clear();
+        leases.Arm(new HuntLease("g7.4", Quarters, new HuntUntil(HuntUntilKind.Kills, 200), DateTimeOffset.UnixEpoch));
+        var one = rig.Status().GetProperty("queue").GetProperty("lease");
+        Assert.False(one.TryGetProperty("tries", out _)); // one try is every order's: a picture of an earlier build reads as before
+        Assert.False(one.TryGetProperty("tries_failed", out _));
+    }
+
+    [Fact]
     public void A_kills_lease_writes_no_weenie()
     {
         var rig = new Rig(output);

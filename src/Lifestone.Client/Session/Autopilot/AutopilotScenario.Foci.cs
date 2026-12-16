@@ -20,7 +20,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The climber's starter foci the pack lacks now, by name and school; empty for any other character, for a pack not read, or with every one held.</summary>
     private List<(string Focus, string School)> StarterFociLost(GameState state) =>
-        CharacterPolicy.For(state.Self.Name).StarterFoci && AccountFormula.FociHeld(state, _fociScratch) is { } held ? AccountFormula.StarterFociLost(held) : [];
+        state.Policy.StarterFoci && AccountFormula.FociHeld(state, _fociScratch) is { } held ? AccountFormula.StarterFociLost(held) : [];
 
     /// <summary>The lost foci in a log's words: <c>Foci of Strife (War Magic)</c>.</summary>
     private static string FociWords(List<(string Focus, string School)> lost) => string.Join(", ", lost.Select(l => $"{l.Focus} ({l.School})"));

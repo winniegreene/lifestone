@@ -54,7 +54,7 @@ public sealed class BotKitDatTests(DatSetFixture fixture, ITestOutputHelper outp
             {
                 BotRaiseKind.Attribute => xp.AttributeXpList,
                 BotRaiseKind.Vital => xp.VitalXpList,
-                _ => raise.Id == MageTemplate.ManaConversion ? xp.TrainedSkillXpList : xp.SpecializedSkillXpList,
+                _ => raise.Id is MageTemplate.ManaConversion or MageTemplate.ItemEnchantment ? xp.TrainedSkillXpList : xp.SpecializedSkillXpList,
             };
             Assert.Equal(list.Count - 1, raise.Ranks);
             Assert.Equal((long)list[^1], raise.Xp);

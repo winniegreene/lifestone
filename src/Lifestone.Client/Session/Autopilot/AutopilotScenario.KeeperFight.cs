@@ -32,11 +32,22 @@ public sealed partial class AutopilotScenario
     private string _keeperHaltHostile = string.Empty;
     private string _keeperHaltWait = string.Empty;
     private bool _tripLullLogged; // the trip's wait for the lull, logged once a wait
+    private bool _tripUnpayableLogged; // the urgent recall that was asked and cannot be paid, logged once a wait
     private bool _tripUrgent; // the fight stops for a stop line with a hostile on her: the recall, then the trip
     private bool _urgentAsked; // the next BeginRun is the urgent recall
     private bool _urgentRecall; // the urgent recall's run: no keeper's pass, and the rule stands down
     private bool _urgentNoLullAsked; // the next urgent recall leaves a fight-back that owed a trip and got no lull
     private bool _urgentNoLull; // the urgent recall's run is that one, for the HUD
+
+    // Who waits for the lull, on what read and for how long at most (LullWait).
+    private readonly LullWait _stopWait = new(LullRead.Clear, StopLullSeconds); // a stop: its way home stands the keeper's fight-back down
+    private readonly LullWait _departureWait = new(LullRead.NoHit); // an end of a ground fight that takes her off the ground: a departure leaves in a lull
+    private readonly LullWait _inPlaceWait = new(LullRead.Clear); // an end or an act where she stands
+    private readonly LullWait _tripWait = new(LullRead.NoHit); // an owed trip; its bound is her settings file's trip_wait_seconds (TripWaitLimit)
+    private readonly LullWait _fightBackWait = new(LullRead.NoHit); // the keeper's fight-back; the bound for a trip she owes is TripWaitLimit, else KeeperTripLullSeconds
+
+    /// <summary>Her settings file's <c>trip_wait_seconds</c>: the most a trip she owes waits for a lull before she leaves by Lifestone Recall; null is <c>none</c>.</summary>
+    internal double? TripWaitLimit => _options.GroundRules?.Settings.TripWaitSeconds;
 
     /// <summary>Clears what a fight-back and a halt hold: every run's start and the known state (a run that begins for any other reason owes nothing to the state before it).</summary>
     private void KeeperForget()
@@ -49,7 +60,7 @@ public sealed partial class AutopilotScenario
     private bool KeeperGivesWay(IGameSessionView session, out string hostile)
     {
         hostile = string.Empty;
-        if (_hostiles is not { } watch || watch.Lull(_clock) is not { Quiet: false } lull
+        if (_fightBackWait.Quiet(_hostiles, _clock)
             || _retreating || _urgentRecall || _finalStop is not null || _deathSeen || (_state == AutopilotState.Fight && _fightBack) || GuardStandsDown(_state, _unscripted, SawDeath(_deathTally))
             || _options.Task.Kind != AutopilotTaskKind.Job || (_healOnly && UnderRetreatLine(session))
             || session.State.Self.Travel != SelfTravel.Present || Classify(session.State, _ground) != AutopilotPlace.Ground)
@@ -57,7 +68,7 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        hostile = HostileWatch.LastHit(lull, _clock);
+        hostile = _fightBackWait.Holding(_hostiles, _clock);
         return true;
     }
 
@@ -118,7 +129,7 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// M6 7 finish, closes <c>keeper-fight-fix-phase</c>: the recovery's mana dance is a keeper's pass too, so the rule holds there: with a hostile on her the dance stops at once, the fix and its retry are dropped by name, she fights back, and the state resumes from its start. Only the dance: the other fixes
+    /// M6 7 finish: the recovery's mana dance is a keeper's pass too, so the rule holds there: with a hostile on her the dance stops at once, the fix and its retry are dropped by name, she fights back, and the state resumes from its start. Only the dance: the other fixes
     /// are single actions that end in seconds, and a fight-back before the caster is wielded would have nothing to fight with. Null: nothing stands against the fix.
     /// </summary>
     private ScenarioStatus? ManaDanceGivesWay(IGameSessionView session)
@@ -194,12 +205,12 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool KeeperFightOver()
     {
-        if (_keeperBack is not { } back || _hostiles is not { } watch || watch.Lull(_clock) is not { Quiet: true } lull)
+        if (_keeperBack is not { } back || _hostiles is null || !_fightBackWait.Quiet(_hostiles, _clock))
         {
             return false;
         }
 
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot keeper: the fight-back is over after {_clock - back.At:0.#} s: the lull: no hit for {HostileWatch.AttackQuietSeconds:0} s ({HostileWatch.LastHit(lull, _clock)}): the {StateName(back.State)} state resumes"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot keeper: the fight-back is over after {_clock - back.At:0.#} s: the lull: no hit for {HostileWatch.AttackQuietSeconds:0} s ({LastHitNow()}): the {StateName(back.State)} state resumes"));
         return true;
     }
 
@@ -286,95 +297,97 @@ public sealed partial class AutopilotScenario
     /// <summary>The seconds a stop request or an ordered hunt's end waits for a lull at most: a pack that never lets up does not hold it for ever.</summary>
     public const double StopLullSeconds = 120;
 
-    /// <summary>A wait for the lull: the clock at its start (negative when none runs) and whether the bound ended it.</summary>
-    private (double Since, bool Over) _stopLull = (-1, false);
-
     /// <summary>
     /// M6 8 (live 2026-11-11 15:22 UTC, the climb's second death): a stop request (the stop file, the minutes, the level) reached a fight with tuskers on her. The fight ended at once, the way home's needs healed the mana away and
     /// rested her standing among them, and she died 55 s later with the recall never cast. A stop does not leave a fight with attackers on her: she fights on until no hostile is in reach, at most <see cref="StopLullSeconds"/>
     /// (logged when it begins and when the bound ends it). The retreats, for health and for mana, are read after it as ever.
     /// </summary>
-    private bool StopWaitsForLull(string stop) => WaitsForLull(ref _stopLull, stop);
+    private bool StopWaitsForLull(string stop) => LullHolds(_stopWait, stop);
 
     /// <summary>
-    /// The one wait of everything that ends a ground fight for good: a stop (<see cref="StopWaitsForLull"/>) and an ordered hunt's end (<see cref="LeaseOverAtLull"/>). True while a hostile is in reach and
-    /// <see cref="StopLullSeconds"/> have not passed since the wait began; each asker keeps its own <paramref name="wait"/>. It asks "is she clear?" (<see cref="HostileWatch.InReach"/>), stricter than the lull, as the other
-    /// ends of a ground fight do (the move-on, the trial, the kill task, the errand): the stop's way home stands the keeper's fight-back down, so nothing would answer a creature that wakes. Being stricter, it never leaves while the
-    /// keeper would refuse. Its lines name the last hit heard.
+    /// A bounded wait with its lines: a stop's (<see cref="StopWaitsForLull"/>) and an ordered hunt's end (<see cref="LeaseOverAtLull"/>). True while it holds. Both wait until she is clear (<see cref="LullRead.Clear"/>), stricter
+    /// than the lull: the way home after a stop stands the keeper's fight-back down, so nothing would answer a creature that wakes. Being stricter, it never leaves while the keeper would refuse.
     /// </summary>
-    private bool WaitsForLull(ref (double Since, bool Over) wait, string stop)
+    private bool LullHolds(LullWait wait, string stop)
     {
-        if (wait.Over || _hostiles is not { } watch || !watch.InReach(_clock, out var hostile))
+        var step = wait.Step(_hostiles, _clock);
+        switch (step)
         {
-            if (wait.Since >= 0 && !wait.Over)
-            {
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waited {_clock - wait.Since:0} s for the lull: no hostile is in reach now ({LastHitNow()}), the fight is asked to stop"));
-            }
-
-            wait.Since = -1;
-            return false;
+            case LullStep.Came:
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waited {wait.Waited:0} s for the lull: no hostile is in reach now ({LastHitNow()}), the fight is asked to stop"));
+                break;
+            case LullStep.Began:
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waits for the lull, at most {StopLullSeconds:0} s: {wait.Holding(_hostiles, _clock)} (M6 8: a stop does not leave a fight with attackers on her)"));
+                break;
+            case LullStep.Bound:
+                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waited {StopLullSeconds:0} s and a hostile is still in reach ({wait.Holding(_hostiles, _clock)}): the fight is asked to stop now"));
+                break;
         }
 
-        if (wait.Since < 0)
-        {
-            wait.Since = _clock;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waits for the lull, at most {StopLullSeconds:0} s: {hostile}; {LastHitNow()} (M6 8: a stop does not leave a fight with attackers on her)"));
-        }
-
-        if (_clock - wait.Since < StopLullSeconds)
-        {
-            return true;
-        }
-
-        wait.Over = true;
-        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waited {StopLullSeconds:0} s and a hostile is still in reach ({hostile}; {LastHitNow()}): the fight is asked to stop now"));
-        return false;
+        return step is LullStep.Began or LullStep.Holds;
     }
 
     /// <summary>
     /// M6 7 BD: true while a logistics trip asked in the fight waits for the lull (<see cref="HostileWatch.Lull"/>): a trip never leaves a fight with attackers on her (the live death began with a trip asked with tuskers on her).
     /// A creature that only stands in reach does not hold it: sprint 20 held a trip 3 min for a tusker she could not hit that never attacked (docs/autopilot-rules.md, "A lull means no hits"). The keeper's check before the trip's
     /// station reads the same lull, so a trip this lets go is not turned into a fight-back there. The wait is logged once. The check repeats with the counters'.
+    /// With <c>trip_wait_seconds</c> in her settings file (<see cref="TripWaitLimit"/>) the wait ends at that limit too, by <see cref="LeavesAtTheLimit"/>. Every caller asks this one method, so the limit is the same for each.
     /// </summary>
     /// <param name="what">The trip, for the line.</param>
     private bool TripWaitsForLull(string what)
     {
-        if (_hostiles is not { } watch || watch.Lull(_clock) is not { Quiet: false } lull)
+        if (_tripWait.Step(_hostiles, _clock) is LullStep.Free or LullStep.Came)
         {
-            _tripLullLogged = false;
+            (_tripLullLogged, _tripUnpayableLogged) = (false, false);
             return false;
         }
 
         if (!_tripLullLogged)
         {
             _tripLullLogged = true;
-            _log.Info(LogCategory, $"autopilot fight: the trip waits for the lull: {what}: {HostileWatch.LastHit(lull, _clock)} (M6 7 BD: a trip does not leave a fight with attackers on her)");
+            var limit = TripWaitLimit is { } seconds ? string.Create(CultureInfo.InvariantCulture, $", at most {seconds:0} s ({AutopilotSettingsFile.TripWaitSecondsKey})") : string.Empty;
+            _log.Info(LogCategory, $"autopilot fight: the trip waits for the lull: {what}: {_tripWait.Holding(_hostiles, _clock)}{limit} (M6 7 BD: a trip does not leave a fight with attackers on her)");
         }
 
+        return !(TripWaitLimit is { } cap && _tripWait.Waited >= cap && LeavesAtTheLimit(what, cap));
+    }
+
+    /// <summary>
+    /// The owed trip's wait ran its limit with no lull: she leaves by the urgent recall (<see cref="TripUrgent"/>) when it is payable, and fights on, by name, when it is not. True when the trip goes, by the recall:
+    /// the leave is the one a stop line takes, with no keeper's pass and no leave refresh, and the HUD tells the player why (<see cref="AutopilotPlain.NoLullRecall"/>).
+    /// </summary>
+    private bool LeavesAtTheLimit(string what, double limit)
+    {
+        if (_session is not { } session || !TripUrgent(session, string.Create(CultureInfo.InvariantCulture, $"{what}: no lull came in {limit:0} s ({AutopilotSettingsFile.TripWaitSecondsKey})")))
+        {
+            return false;
+        }
+
+        _urgentNoLullAsked = _tripUrgent;
         return true;
     }
 
     /// <summary>
     /// M6 7 BD: the stop line's trip (she is out of a needed component, so a lull may never serve her): in the lull (<see cref="HostileWatch.Lull"/>), the trip as ever; with a hit on her, the urgent recall when it is payable, by name
-    /// (<see cref="UrgentRecallPayable"/>), else she fights on and the trip waits for the lull, by name. True when the fight stops for the trip.
+    /// (<see cref="ManaWayOut.RecallPayable"/>), else she fights on and the trip waits for the lull, by name. True when the fight stops for the trip.
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="what">The stop line, for the line.</param>
     private bool TripUrgent(IGameSessionView session, string what)
     {
-        if (_hostiles is not { } watch || watch.Lull(_clock) is not { Quiet: false } lull)
+        if (_tripWait.Quiet(_hostiles, _clock))
         {
-            _tripLullLogged = false;
+            (_tripLullLogged, _tripUnpayableLogged) = (false, false);
             return true;
         }
 
-        var hostile = HostileWatch.LastHit(lull, _clock);
+        var hostile = _tripWait.Holding(_hostiles, _clock);
         var (payable, why) = UrgentRecallRead(session);
         if (!payable)
         {
-            if (!_tripLullLogged)
+            if (!_tripUnpayableLogged)
             {
-                _tripLullLogged = true;
+                _tripUnpayableLogged = true;
                 _log.Warn(LogCategory, $"autopilot fight: urgent-trip: {what}: {hostile}: Lifestone Recall is not payable ({why}): she fights on and the trip waits for the lull");
             }
 
@@ -420,7 +433,7 @@ public sealed partial class AutopilotScenario
         }
 
         var ran = _clock - back.At;
-        if (!stop && ran < KeeperTripLullSeconds)
+        if (!stop && !_fightBackWait.Past(back.At, _clock, TripWaitLimit ?? KeeperTripLullSeconds))
         {
             return false;
         }
@@ -443,11 +456,14 @@ public sealed partial class AutopilotScenario
     {
         (_tripPending, _tripForced, _tripCutWork, _tripStartedAt) = (true, true, false, _clock);
         _urgentAsked = true;
-        return BeginRun(AutopilotState.Travel, RecallHomeSpec, "urgent-trip: a stop line with a hostile on her: Lifestone Recall, then the trip");
+        var owed = _urgentNoLullAsked ? "a trip she owes got no lull" : "a stop line";
+        return BeginRun(AutopilotState.Travel, RecallHomeSpec, $"urgent-trip: {owed} with a hostile on her: Lifestone Recall, then the trip");
     }
 
     /// <summary>What the urgent recall reads from the session, as <c>TravelLeg.Retreat</c> judges it: the book, the tie, the pack's components, the mana for the cast and the station's need.</summary>
-    private (bool Payable, string Why) UrgentRecallRead(IGameSessionView session)
+    /// <param name="session">The session.</param>
+    /// <param name="manaAside">The mana is taken as paid, so the answer names every lack but the mana.</param>
+    private (bool Payable, string Why) UrgentRecallRead(IGameSessionView session, bool manaAside = false)
     {
         if (!RecallNeeds(session, out var cost, out var shortOf))
         {
@@ -456,7 +472,7 @@ public sealed partial class AutopilotScenario
 
         var self = session.State.Self;
         var manaRead = self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
-        return UrgentRecallPayable(self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.LifestoneRecallUnavailable, _context.Facts.LifestoneTied, shortOf, manaRead, mana, cost);
+        return ManaWayOut.RecallPayable(self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.RecallUnavailable(session.State), _context.Facts.LifestoneTied, shortOf, manaRead || manaAside, manaAside ? cost : mana, cost);
     }
 
     /// <summary>What Lifestone Recall needs now, from the spell table and the live numbers: <paramref name="cost"/>, the cast's ceiling or the station's share of the mana, whichever is more; <paramref name="shortOf"/>, the component the pack lacks. False: the table does not hold it.</summary>
@@ -478,25 +494,5 @@ public sealed partial class AutopilotScenario
         self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max);
         cost = ManaWayOut.RecallNeed(info, max);
         return true;
-    }
-
-    /// <summary>Whether Lifestone Recall can be paid now, and why, each condition by its name (the same checks as <c>TravelLeg.Retreat</c>, with the station's own mana need). An unread mana is no payment.</summary>
-    /// <param name="known">The book holds it.</param>
-    /// <param name="unavailable">It was refused for components this run (<see cref="JourneyFacts.LifestoneRecallUnavailable"/>).</param>
-    /// <param name="tied">The lifestone tie: false is known untied, null unknown.</param>
-    /// <param name="shortOf">The component the pack is short of, or null.</param>
-    /// <param name="manaRead">The mana was read.</param>
-    /// <param name="mana">The mana held.</param>
-    /// <param name="cost">The mana the cast and the station need.</param>
-    internal static (bool Payable, string Why) UrgentRecallPayable(bool known, bool unavailable, bool? tied, string? shortOf, bool manaRead, uint mana, uint cost)
-    {
-        var c = CultureInfo.InvariantCulture;
-        return !known ? (false, "not in the book")
-            : unavailable ? (false, "refused for components this run")
-            : tied == false ? (false, "the lifestone tie is known false")
-            : shortOf is not null ? (false, "the pack is short: " + shortOf)
-            : !manaRead ? (false, "the mana is unread")
-            : mana < cost ? (false, string.Create(c, $"mana {mana} under {cost}"))
-            : (true, string.Create(c, $"mana {mana} of {cost} needed, the components held"));
     }
 }

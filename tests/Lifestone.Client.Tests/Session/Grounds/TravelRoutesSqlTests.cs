@@ -35,7 +35,7 @@ public sealed class TravelRoutesSqlTests
     private static readonly uint[] StoneGuids = [0x7A66C000, 0x7BDB4001, 0x7BA60011, 0x7DD34002];
 
     /// <summary>M6 8 B2c: Nen Ai (Shoushi's 0xD853) and Lubziklan al-Luq (Yaraq's 0x7D63) stand in landblocks no portal row holds.</summary>
-    private static readonly uint[] QuestGiverGuids = [0x7D853001, 0x77D6300C];
+    private static readonly uint[] QuestGiverGuids = [0x7D853001, 0x77D6300C, 0x7E922029, 0x74031005]; // 0x7E922029: Corporal Massein (35606), the daily kill task's giver beside Kryst; 0x74031005: the Black Hill Trophy Smith (24216), the Diamond Heart trade's
 
     private static (double X, double Y) Global(uint cell, System.Numerics.Vector3 p) => (((cell >> 24) & 0xFF) * 192.0 + p.X, ((cell >> 16) & 0xFF) * 192.0 + p.Y);
 
@@ -270,7 +270,7 @@ public sealed class TravelRoutesSqlTests
             }
         }
 
-        // M6 4 T3a (closes TODO(m6-gem-in-travel-file)): the gem's weenie, its spell (PropertyDataId 28) and the spell row's destination position.
+        // M6 4 T3a: the gem's weenie, its spell (PropertyDataId 28) and the spell row's destination position.
         var gemSpellRows = tables["spell"].View().ToLookup(r => (uint)r.L("id"));
         foreach (var gem in routes.Gems)
         {
@@ -340,6 +340,11 @@ public sealed class TravelRoutesSqlTests
         foreach (var guid in FortTethanaGuids)
         {
             rowLandblocks.Add((ushort)(Row(guid).Cell >> 16));
+        }
+
+        foreach (var cell in routes.DangerCells.SelectMany(t => t.Cells)) // an island landblock stood on is an encounter row of its generators (checked by Every_danger_table_is_what_the_pinned_world_SQL_holds)
+        {
+            rowLandblocks.Add(cell.Landblock);
         }
 
         foreach (var place in routes.Places)

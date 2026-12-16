@@ -66,6 +66,9 @@ internal enum WakeStop
 
     /// <summary>A group she does not take at once that no way goes round, under <c>--walk-losing-group=wall</c>: the host's walk leaves by its own retreat (<see cref="WakeReachWalk.TakeLeave"/>).</summary>
     Leave,
+
+    /// <summary>A creature she cannot beat (<see cref="PullCall.Deadly"/>) whose disc the route still enters after its reroute: the walk stops before the disc and fails by <see cref="WakeReachWalk.DeadlyOnRoute"/> (<see cref="WakeReachWalk.TakeDeadly"/>).</summary>
+    Deadly,
 }
 
 /// <summary>The one group verdict for a creature chasing her (<see cref="WakeReachWalk.ChaserGroup"/>): the members its fight brings and the judgement of them all on her at once.</summary>
@@ -96,6 +99,9 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     /// <summary>The retreat's why for a leg that leaves a group no way goes round (<see cref="TakeLeave"/>, <see cref="NoWayRound"/>).</summary>
     internal const string NoWayRoundWhy = "no-way-round";
 
+    /// <summary>The failure's name of a walk stopped before a creature she cannot beat (<see cref="WakeStop.Deadly"/>): the stop's words begin <c>aggro: deadly-on-route:</c>.</summary>
+    public const string DeadlyOnRoute = "deadly-on-route";
+
     private readonly List<WakePoint> _route = [];
     private readonly List<WakeCreature> _creatures = [];
     private readonly HashSet<uint> _bypassSaid = [];
@@ -122,6 +128,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     private Func<uint, float?>? _setupRadius;
     private string? _rerouteStop;
     private string? _leaveStop;
+    private string? _deadlyStop;
     private (WakeGroup Group, string Sentence)? _wall;
     private (WakeGroup Group, uint Waker, int Casts, int Kills, double At, string? Of)? _pull;
     private Tally _tally;
@@ -138,6 +145,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         public int Reroutes;
         public int Walls;
         public int Left;
+        public int Deadly;
         public int RanPast;
         public int WokeInside;
         public int WokeCalled;
@@ -162,7 +170,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     public void Begin(string what)
     {
         _leg = Mode == TravelAggroMode.Off ? null : what;
-        (_plan, _planAt, _routeVersion, _rerouteStop, _leaveStop, _wall, _pull, _lastHer, Stop) = (null, double.NegativeInfinity, -1, null, null, null, null, null, WakeStop.None);
+        (_plan, _planAt, _routeVersion, _rerouteStop, _leaveStop, _deadlyStop, _wall, _pull, _lastHer, Stop) = (null, double.NegativeInfinity, -1, null, null, null, null, null, null, WakeStop.None);
         _bypassSaid.Clear();
         _said.Clear();
         _judged.Clear();
@@ -178,7 +186,9 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         _lines.Clear();
         _line = null;
         _tally = new Tally { Clearance = float.PositiveInfinity, Name = string.Empty };
-        S.State.Objects.WalkAwareness.ClearHarder();
+        var board = S.State.Objects.WalkAwareness;
+        board.ClearHarder();
+        Context.Facts.Walls.Install(S, Context.Dats, host.Log); // the run's walls (one reader for every walk); a run with no autopilot gets them here
     }
 
     /// <summary>The end of the walk (also when it fails): its line when it met any creature, and no creature avoided harder after it.</summary>
@@ -190,7 +200,8 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         }
 
         _leg = null;
-        S.State.Objects.WalkAwareness.ClearHarder();
+        var board = S.State.Objects.WalkAwareness;
+        board.ClearHarder();
         var t = _tally;
         if (t.Bypassed == 0 && t.Groups == 0 && t.WokeInside + t.WokeCalled + t.WokePulled + t.WokeOutside == 0)
         {
@@ -198,7 +209,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         }
 
         var c = CultureInfo.InvariantCulture;
-        host.Log(string.Create(c, $"aggro: {what}: bypassed {t.Bypassed} creature(s){(t.Bypassed > 0 ? string.Create(c, $" (the closest pass '{t.Name}' {t.Clearance:0.0} m clear of its disc)") : string.Empty)}; met {t.Groups} group(s) it could not keep out of: {t.Pulls} pulled on purpose ({t.Splits} of them a piece of a larger group; {t.Kills} kill(s)), {t.Reroutes} rerouted ({t.Walls} of them round a wall), {t.Left} she left by her retreat, {t.RanPast} left to the run past; woke: {t.WokeInside} inside their disc, {t.WokeCalled} called by a kin, {t.WokePulled} of her pulls, {t.WokeOutside} outside the plan; mode={ModeWord()} bypassed={t.Bypassed} groups={t.Groups} pulls={t.Pulls} splits={t.Splits} pull_kills={t.Kills} reroutes={t.Reroutes} ran_past={t.RanPast} woke_inside={t.WokeInside} woke_called={t.WokeCalled} woke_pulled={t.WokePulled} woke_outside={t.WokeOutside} walls={t.Walls} left={t.Left} (M6 aggro reach)"));
+        host.Log(string.Create(c, $"aggro: {what}: bypassed {t.Bypassed} creature(s){(t.Bypassed > 0 ? string.Create(c, $" (the closest pass '{t.Name}' {t.Clearance:0.0} m clear of its disc)") : string.Empty)}; met {t.Groups} group(s) it could not keep out of: {t.Pulls} pulled on purpose ({t.Splits} of them a piece of a larger group; {t.Kills} kill(s)), {t.Reroutes} rerouted ({t.Walls} of them round a wall), {t.Left} she left by her retreat, {t.Deadly} she stopped short of as one she cannot beat, {t.RanPast} left to the run past; woke: {t.WokeInside} inside their disc, {t.WokeCalled} called by a kin, {t.WokePulled} of her pulls, {t.WokeOutside} outside the plan; mode={ModeWord()} bypassed={t.Bypassed} groups={t.Groups} pulls={t.Pulls} splits={t.Splits} pull_kills={t.Kills} reroutes={t.Reroutes} ran_past={t.RanPast} woke_inside={t.WokeInside} woke_called={t.WokeCalled} woke_pulled={t.WokePulled} woke_outside={t.WokeOutside} walls={t.Walls} left={t.Left} deadly={t.Deadly} (M6 aggro reach)"));
     }
 
     private string ModeWord() => Mode switch { TravelAggroMode.Pull => "pull", TravelAggroMode.Report => "report", _ => "off" };
@@ -257,6 +268,8 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
                 return PullAtSpot(plan, group, her, of: null);
             case PullCall.TooMany:
                 return TooMany(plan, group, answer, her);
+            case PullCall.Deadly:
+                return Deadly(group, answer);
             default:
                 if (Once("ran-past:" + key, $"aggro: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} is not pulled ({CallWord(answer.Call)}: {answer.Why}): the run past stands for it, as before (M6 aggro reach)"))
                 {
@@ -277,6 +290,19 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         }
 
         _rerouteStop = null;
+        return true;
+    }
+
+    /// <summary>True when <paramref name="stopped"/> is the stop before a creature she cannot beat (consumed): the host fails the walk by these words, whose name is <see cref="DeadlyOnRoute"/>.</summary>
+    /// <param name="stopped">The walk's stop words.</param>
+    public bool TakeDeadly(string stopped)
+    {
+        if (_deadlyStop is not { } words || !string.Equals(words, stopped, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        _deadlyStop = null;
         return true;
     }
 
@@ -683,6 +709,86 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         return null;
     }
 
+    /// <summary>
+    /// A group with a member she cannot beat (<see cref="PullCall.Deadly"/>): never pulled, never split. Another way while it holds a member not walked round on this leg and the leg's <see cref="MaxLegReroutes"/> are not spent, its discs
+    /// walls; when the route still enters a disc of it, the walk stops before the disc by <see cref="DeadlyOnRoute"/> and the host fails the walk by it, so the step is set aside rather than walked into the same fight. docs/session.md section 200.6.
+    /// </summary>
+    private string? Deadly(WakeGroup group, PullAnswer answer)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var key = group.Key;
+        var w = group.Waker;
+        var level = Bestiary.Find(w.Wcid)?.Identity.Level;
+        var levelWords = level is { } l ? string.Create(c, $"level {l}") : "level unread";
+        if (Mode != TravelAggroMode.Pull)
+        {
+            Once("report-deadly:" + key, $"aggro: report: the group of '{w.Name}' 0x{w.Guid:X8} ({levelWords}) holds one she cannot beat ({answer.Why}): she would walk round it, else stop before its disc; --travel-aggro=report decides nothing (M6 aggro reach)");
+            return null;
+        }
+
+        var alike = group.Members.All(m => string.Equals(m.Name, w.Name, StringComparison.Ordinal));
+        var fresh = group.Members.Any(m => !_reroutedMembers.Contains(m.Guid));
+        if (fresh && _tally.Reroutes < MaxLegReroutes)
+        {
+            // a group that shares a member with one walked round before is still walked round: live, the Mire Hill walk's second camp held one Cynic of the first, and the walk failed after one reroute (F-1172)
+            foreach (var m in group.Members)
+            {
+                _reroutedMembers.Add(m.Guid);
+            }
+
+            _tally.Reroutes++;
+            var board = S.State.Objects.WalkAwareness;
+            board.AvoidHarder(group.Members.Select(m => m.Guid));
+            var herRadius = NavCreatures.PlayerRadiusMetres;
+            board.Wall(group.Members.Select(m => (m.Guid, m.Disc(herRadius))));
+            Stop = WakeStop.Reroute;
+            _rerouteStop = string.Create(c, $"aggro: reroute: the group of '{w.Name}' 0x{w.Guid:X8} ({group.Count}, {levelWords}) holds one she cannot beat ({answer.Why}): its discs are walls to the walker's planner, as is every other one she cannot beat the server has sent, and the walk is planned again for another way (reroute {_tally.Reroutes} of at most {MaxLegReroutes} on this leg; M6 aggro reach)");
+            host.Say(Autopilot.AutopilotPlain.GoesRoundGroup(w.Name, group.Count, alike));
+            return _rerouteStop;
+        }
+
+        var after = fresh ? string.Create(c, $"the leg's {MaxLegReroutes} reroutes are spent ({_tally.Reroutes} made)") : "after its reroute";
+        Stop = WakeStop.Deadly;
+        _deadlyStop = string.Create(c, $"aggro: {DeadlyOnRoute}: '{w.Name}' 0x{w.Guid:X8} (class {w.Wcid}, {levelWords}) and its group of {group.Count}: the route enters its disc of {group.DiscMetres:0.0} m {Math.Max(0, group.EntryArcMetres):0.0} m ahead {after}, and she cannot beat it: {answer.Why}; she stops before the disc and the walk fails by this name (M6 aggro reach)");
+        if (Once("deadly:" + key, _deadlyStop))
+        {
+            _tally.Deadly++;
+            host.Say(Autopilot.AutopilotPlain.DeadlyOnRoute(w.Name, level));
+        }
+
+        return _deadlyStop;
+    }
+
+    /// <summary>
+    /// The words of a walk that found no plan while the wake discs of creatures she cannot beat are walls on it (<see cref="WalkAwareness.Reader"/>), logged and told once a leg: she does not walk in, and the host fails the walk by
+    /// <see cref="DeadlyOnRoute"/> with the walled creatures named. Null for any other failure, or with no such wall.
+    /// </summary>
+    /// <param name="failure">The walk's failure (a runner that found no plan ends <c>travel:run:blocked: no path: ...</c>).</param>
+    /// <param name="walk">The walk in words (<c>the walk to entry-front</c>).</param>
+    public string? DeadlyNoWay(string failure, string walk)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        var walled = Context.Facts.Walls.WalledNow();
+        if (_leg is null || walled.Count == 0 || !failure.Contains("no path", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        const int named = 8;
+        var list = string.Join(", ", walled.Take(named).Select(w => string.Create(c, $"'{w.Name}' 0x{w.Guid:X8} (class {w.Wcid})")));
+        var more = walled.Count > named ? string.Create(c, $" and {walled.Count - named} more") : string.Empty;
+        var words = string.Create(c, $"aggro: {DeadlyOnRoute}: {walk} has no plan that keeps out of the wake discs of the {walled.Count} creature(s) she cannot beat ({failure}): {list}{more}; she does not walk in, and the walk fails by this name (M6 aggro reach)");
+        if (Once("deadly-no-way", words))
+        {
+            _tally.Deadly++;
+            var first = walled[0];
+            host.Say(Autopilot.AutopilotPlain.DeadlyOnRoute(first.Name, Bestiary.Find(first.Wcid)?.Identity.Level));
+        }
+
+        return words;
+    }
+
     /// <summary>True when <paramref name="group"/> may be walked round: none of its members was walked round on this leg (<paramref name="rerouted"/> false), and the leg's <see cref="MaxLegReroutes"/> are not spent.</summary>
     private bool RerouteOpen(WakeGroup group, out bool rerouted)
     {
@@ -732,7 +838,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         var key = group.Key;
         var now = S.Clock.Now;
         var judged = hold ? _judged : _shadowJudged;
-        if (!again && judged.TryGetValue(key, out var held) && (held.Answer.Call is PullCall.Pull or PullCall.TooMany || now - held.At < ReadSeconds))
+        if (!again && judged.TryGetValue(key, out var held) && (held.Answer.Call is PullCall.Pull or PullCall.TooMany or PullCall.Deadly || now - held.At < ReadSeconds))
         {
             return held.Answer;
         }
@@ -749,7 +855,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
             reads.Add(read?.Invoke(S, now, m.Guid, metres, false, asleep) ?? new ComingCreature(m.Guid, m.Name, metres, false, null, 0, null, null, asleep + "; the vitals guard does not read it here"));
         }
 
-        var answer = PullOnPurpose.Decide(live, reads);
+        var answer = PullOnPurpose.Decide(live, reads, S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var full) ? full : null);
         var known = judged.TryGetValue(key, out var before);
         var changed = !known || before.Answer.Call != answer.Call || before.Answer.Fits != answer.Fits;
         judged[key] = (answer, now);
@@ -800,6 +906,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         PullCall.Pull => "pull",
         PullCall.TooMany => "too-many",
         PullCall.Losing => "losing",
+        PullCall.Deadly => "deadly",
         _ => "unread",
     };
 

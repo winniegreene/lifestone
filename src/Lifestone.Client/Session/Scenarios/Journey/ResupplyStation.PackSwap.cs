@@ -54,7 +54,7 @@ public sealed partial class ResupplyRun
     /// The sack's swap at the home, after the sale and the buys (check, act, check): the plan reads her foci, her side packs, the slots, the purse and the home's seller of the Pack; due, it runs in the plan's order
     /// (<see cref="PackSwapOrder"/>), each move checked; the check after reads the Sack gone and one more Pack in her side column. What cannot be done is set aside for one buff cycle, named; the trip goes on.
     /// </summary>
-    private IEnumerable<ActionHandle?> PackSwapPass(HuntingGround ground)
+    private IEnumerable<ActionHandle?> PackSwapPass(HuntingGround ground, GroundVendor at)
     {
         var desk = PackSwapDesk.For(S.State);
         if (desk.Standing(Context.Facts.Clock()) is { } standing)
@@ -64,8 +64,8 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        var seller = ground.VendorSelling(PackSwap.PackWcid);
-        var buyer = ground.Vendors.FirstOrDefault(v => v.Buys(PackSwap.ContainerType));
+        var seller = at.Sells.Any(w => w.Wcid == PackSwap.PackWcid) ? at : null;
+        var buyer = at.Buys(PackSwap.ContainerType) ? at : null; // the stop's own vendor: no second walk to a store that only buys the Sack
         var plan = PackSwap.Plan(PackSwap.Read(S.State, PackView.MainPackFree(S.State), seller?.Name, ground.PriceOf(PackSwap.PackWcid), FloorPurse(), buyer?.Name));
         if (plan.Kind == PackSwapKind.NotDue)
         {
@@ -156,6 +156,45 @@ public sealed partial class ResupplyRun
         PackSwapDesk.For(S.State).Note(new PackNews(PackNewsKind.Swapped, seller.Name));
     }
 
+    /// <summary>
+    /// The vendor at whose stop the visit swaps the Sack, or null: asked when the route is planned, from the facts the visit will have after its buys (a focus bought this visit counts as held and takes a container slot),
+    /// through the swap's own plan (<see cref="PackSwap.Plan"/>). A visit that sells is not held to the purse on arrival: the stop reads the purse it has then. The swap is a task of that vendor's stop (<see cref="TownStop.Swap"/>) and never a walk of its own.
+    /// </summary>
+    private GroundVendor? SwapVendor(HuntingGround ground, bool saleExpected)
+    {
+        if (!_options.Gear || _options.Kit is not null)
+        {
+            return null;
+        }
+
+        if (PackSwapDesk.For(S.State).Standing(Context.Facts.Clock()) is { } standing)
+        {
+            SackSwap = "aside";
+            Log("town visit: the Sack's swap is not planned: " + standing);
+            return null;
+        }
+
+        var seller = ground.VendorSelling(PackSwap.PackWcid);
+        var scratch = new List<uint>();
+        var bought = _buyList.Where(b => ResupplyPlanner.FociWcids.Value.Contains(b.Line.Wcid) && GearInventory.CountOf(S.State, scratch, b.Line.Wcid) == 0).Select(b => b.Line.Wcid).Distinct().ToList();
+        var all = FociComponents.AllFociHeld(w => GearInventory.CountOf(S.State, scratch, w) > 0 || bought.Contains(w));
+        var facts = new PackSwapFacts(all, PackLayout.SidePacks(S.State), Math.Max(0, PackLayout.ContainerRoom(S.State) - bought.Count), PackView.MainPackFree(S.State), seller?.Name, seller is null ? null : ground.PriceOf(PackSwap.PackWcid), saleExpected ? long.MaxValue : FloorPurse(), seller is not null && seller.Buys(PackSwap.ContainerType) ? seller.Name : null);
+        var plan = PackSwap.Plan(facts);
+        if (plan.Kind != PackSwapKind.Due)
+        {
+            if (plan.Sack is not null)
+            {
+                SackSwap = plan.Kind == PackSwapKind.Aside ? "aside" : "not-due";
+                Log("town visit: the Sack's swap is not planned: " + plan.Why);
+            }
+
+            return null;
+        }
+
+        Log(Text($"town visit: the Sack's swap is planned at {seller!.Name}, after the focus buys ({bought.Count} focus/foci bought this visit): {plan.Why}"));
+        return seller;
+    }
+
     /// <summary>The pin on the Sack, or the keep on its weenie, by name (docs/instructions.md section 4, "Pins and keeps"), or null: a held Sack is never parted with.</summary>
     private string? HeldByPolicy(SidePack sack) =>
         Wardrobe.For(S.State).IsPinned(sack.Guid) ? Text($"pin 0x{sack.Guid:X8}") : OrderKeeps.For(S.State).ReasonOf(sack.Wcid == 0 ? PackSwap.SackWcid : sack.Wcid);
@@ -170,20 +209,13 @@ public sealed partial class ResupplyRun
     /// <summary>The Pack bought at its seller: met, opened, then the trip's one buy (<see cref="BuyLine"/>, with its own checks).</summary>
     private IEnumerable<ActionHandle?> BuySwapPack(HuntingGround ground, ResupplyBuy buy)
     {
-        uint guid = 0;
-        foreach (var h in Meet(buy.Vendor, g => guid = g)) { yield return h; }
+        var guid = buy.Vendor.Guid; // the swap is a task of the vendor's own stop: she stands at him, no walk
+        var open = new VendorOpenResult();
+        foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
 
-        if (guid == 0)
+        if (!open.Opened)
         {
-            Log(Text($"packs: swap: {buy.Vendor.Name} was not reached{(_unreachable is { } why ? $" ({why})" : string.Empty)}: no Pack bought"));
-            yield break;
-        }
-
-        var open = OpenShop(guid);
-        yield return open;
-        if (open.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || S.State.Vendor is not { } opened || opened.Vendor != guid)
-        {
-            Log(Text($"packs: swap: {buy.Vendor.Name} did not open: {Describe(open)}: no Pack bought"));
+            Log(Text($"packs: swap: {buy.Vendor.Name} did not open: {open.Answer}: no Pack bought"));
             yield break;
         }
 
@@ -227,16 +259,11 @@ public sealed partial class ResupplyRun
     {
         if (buyer is not null)
         {
-            uint guid = 0;
-            foreach (var h in Meet(buyer, g => guid = g)) { yield return h; }
+            var guid = buyer.Guid; // the swap is a task of the vendor's own stop: she stands at him, no walk
+            var open = new VendorOpenResult();
+            foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
 
-            var open = guid == 0 ? null : OpenShop(guid);
-            if (open is not null)
-            {
-                yield return open;
-            }
-
-            if (open?.Outcome is { Kind: ActionOutcomeKind.Confirmed } && S.State.Vendor is { } opened && opened.Vendor == guid && HeldByPolicy(sack) is null)
+            if (open.Opened && HeldByPolicy(sack) is null)
             {
                 var sale = new VendorSaleResult();
                 foreach (var h in VendorCounter.Sell(S, guid, sack.Guid, new VendorCounterHost("packs: swap: ", Log, Until, () => PackView.MainPackFree(S.State)), sale)) { yield return h; }
@@ -245,7 +272,7 @@ public sealed partial class ResupplyRun
             }
             else
             {
-                Log(Text($"packs: swap: {buyer.Name} was not reached or did not open{(_unreachable is { } why ? $" ({why})" : string.Empty)}: the empty Sack is dropped at home"));
+                Log(Text($"packs: swap: {buyer.Name} did not open: {open.Answer}: the empty Sack is dropped at home"));
             }
         }
 

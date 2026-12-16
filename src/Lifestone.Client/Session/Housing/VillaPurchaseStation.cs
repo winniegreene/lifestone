@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Housing;
 
@@ -11,7 +12,8 @@ namespace Lifestone.Client.Session.Housing;
 /// <item>Before: the house status read (a HouseQuery when unknown); <see cref="VillaPurchaseRule.Decide"/>: the account's opening (<c>too-early</c>), a house owned (<c>owns-house</c>), the level, and the whole price in the packs
 /// (<c>price-short</c>, every short line named). A refusal is a named stop.</item>
 /// <item>For each dwelling of the block in order: the way to its guardian's place (<see cref="HouseLeg.TripToPlaceOf"/>: for 1423 at Mire Hill, the Town Network, Sawato and the Mire Hill Portal), the walk to the guardian
-/// and the Use (the window opens); an owned dwelling is passed by (<c>recovery=next-house</c>), all owned is the stop <c>block-owned</c> (<c>TODO(villa-more-houses)</c>: the file lists three of the block's houses). The pane
+/// and the Use (the window opens); an owned dwelling is passed by (<c>recovery=next-house</c>), and so is one whose way a creature she cannot beat stands on (the walk's <c>deadly-on-route</c>; on the last dwelling it fails the
+/// step by that name, <c>hop:aggro:deadly-on-route</c>); all owned is the stop <c>block-owned</c> (<c>TODO(villa-more-houses)</c>: the file lists three of the block's houses). The pane
 /// filled from the packs, its lines logged; Buy pressed.</item>
 /// <item>After: the server's line ("Congratulations!  You now own this dwelling."), then within <see cref="HouseLeg.AfterSeconds"/> the HouseData (else one HouseQuery, <c>recovery=query-after-buy</c>): owned, a villa, at the
 /// dwelling's landblock; the writs fell by the price's and the lockpick is gone. Then Lifestone Recall home unless <c>back</c> is false.</item>
@@ -21,8 +23,12 @@ namespace Lifestone.Client.Session.Housing;
 /// <param name="block">The block to buy in (<see cref="VillaFacts.Block1401"/> for the climber).</param>
 /// <param name="opensAt">The first instant the account may buy (<see cref="VillaFacts.ClimberAccountOpensVillas"/> for the climber's account).</param>
 /// <param name="back">False to end the step at the guardian.</param>
-public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensAt, bool back = true) : IStation
+/// <param name="walkOnly">True for the walk-only test (<c>/villa walk</c> under <c>--villa-walk-only=on</c>): the walk to the block's first house's guardian, ended in his reach, with no house query, no Use and no purchase.</param>
+public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensAt, bool back = true, bool walkOnly = false) : IStation
 {
+    /// <summary>The walk-only test's line when she stands in the guardian's reach.</summary>
+    public const string WalkOnlyReached = "villa: walk-only: reached";
+
     /// <summary>The station's name.</summary>
     public const string StationName = "villa-purchase";
 
@@ -37,16 +43,16 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
 
     /// <inheritdoc />
     /// <remarks>In peace (a Use of the guardian), with the mana for the recall home.</remarks>
-    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: 20);
+    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: ManaWayOut.MinManaPercent);
 
     /// <inheritdoc />
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return new Run(context, Block, opensAt, back);
+        return new Run(context, Block, opensAt, back, walkOnly);
     }
 
-    private sealed class Run(JourneyContext context, VillaBlock block, DateTimeOffset opensAt, bool back) : HouseLeg(StationName, context)
+    private sealed class Run(JourneyContext context, VillaBlock block, DateTimeOffset opensAt, bool back, bool walkOnly) : HouseLeg(StationName, context)
     {
         private PriceHeld? _before, _after;
         private VillaHouse? _house;
@@ -54,6 +60,34 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
         private bool _lined;
 
         protected override string Prefix => "villa";
+
+        /// <summary>The walk-only test: the trip and the walk to the first house's guardian, the same as the purchase's, then a line; nothing is used, opened or bought.</summary>
+        private IEnumerable<ActionHandle?> WalkOnly()
+        {
+            var house = block.Houses[0];
+            _house = house;
+            _tried = 1;
+            Stage = "guardian";
+            Log($"villa: walk-only: the walk to house {house.HouseId}'s guardian 0x{house.Guardian.Guid:X8} in 0x{house.Guardian.Cell:X8}, ended in his reach: no house query, no Use and no purchase (--villa-walk-only)");
+            foreach (var h in TripToPlaceOf(house.Guardian)) { yield return h; }
+
+            if (Failure is not null)
+            {
+                yield break;
+            }
+
+            var reached = 0u;
+            foreach (var h in Meet(house.Guardian, TravelPurpose.Cell, PathwardenRun.UseRange, QuestStepLeg.UseReachMetres, g => reached = g)) { yield return h; }
+
+            if (reached == 0 || DistanceTo(reached) is not { } metres)
+            {
+                Fail("guardian-unreached", $"the guardian 0x{house.Guardian.Guid:X8} was not met in reach: {LastTravelFailure ?? "not seen in reach"} (the body at {Where()})");
+                yield break;
+            }
+
+            Log(string.Create(CultureInfo.InvariantCulture, $"{WalkOnlyReached}: house {house.HouseId}'s guardian 0x{reached:X8} is {metres:0.0} m away (the body at {Where()}); nothing was bought"));
+            Reason = "walk-only";
+        }
 
         protected override string Fields() => string.Create(
             CultureInfo.InvariantCulture,
@@ -63,6 +97,13 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
         {
             try
             {
+                if (walkOnly)
+                {
+                    foreach (var h in WalkOnly()) { yield return h; }
+
+                    yield break;
+                }
+
                 Stage = "status";
                 if (S.State.HouseStatus == HouseOwnership.Unknown)
                 {
@@ -86,10 +127,21 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
                 }
 
                 Stage = "guardian";
-                foreach (var house in block.Houses)
+                string? deadly = null;
+                for (var n = 0; n < block.Houses.Count; n++)
                 {
+                    var house = block.Houses[n];
                     _tried++;
-                    foreach (var h in TripToPlaceOf(house.Guardian)) { yield return h; }
+                    deadly = null;
+                    var last = n == block.Houses.Count - 1;
+                    foreach (var h in TripToPlaceOf(house.Guardian, last ? null : words => deadly = words)) { yield return h; }
+
+                    if (deadly is not null)
+                    {
+                        // a creature she cannot beat stands on the only way to this house (docs/session.md section 200.6): the next house of the block, by its own way
+                        Log($"villa: recovery=next-house: house {house.HouseId} (guardian 0x{house.Guardian.Guid:X8}) is not reached: {deadly}; the next house of {block.Key} is tried");
+                        continue;
+                    }
 
                     if (Failure is not null)
                     {

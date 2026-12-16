@@ -1,4 +1,5 @@
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.Magic;
 using Xunit;
@@ -56,6 +57,28 @@ public sealed class AutoKitTests
         Assert.False(AutoKit.Castable("fire", Her(FlameVii), 6)); // the book's level VII is over a cap of VI
     }
 
+    /// <summary>
+    /// <see cref="AutoKit.Castable"/> and the generator's raised top test the line at one chance, <see cref="AutoKitHer.CastChance"/>: her settings file's <c>plan_cast_chance</c>, 0.95 by default. A level that casts at 0.9
+    /// and not 0.95 is not castable at the default and is at 0.9. Chances are <c>GearCasts.Chance</c> (skill 400).
+    /// </summary>
+    [Theory]
+    [InlineData(365u, 0.95, false, 0)] // chance 0.92: under the default bar
+    [InlineData(365u, 0.90, true, 7)] // and over a bar of 0.9 the file may name
+    [InlineData(300u, 0.95, true, 7)] // chance 0.999: both
+    [InlineData(480u, 0.95, false, 0)] // chance 0.0: neither
+    public void Castable_and_the_raised_top_take_her_one_cast_chance(uint power, double chance, bool castable, int top)
+    {
+        var spells = new[] { Spell(FlameVii, "Made Flame") with { Power = power } }.ToDictionary(s => s.Id);
+        var her = new AutoKitHer(400, new HashSet<uint> { FlameVii }, spells, _ => 3.0, "a made-up sheet");
+        Assert.Equal(Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultPlanCastChance, her.CastChance);
+        her = her with { CastChance = chance };
+        Assert.Equal(castable, AutoKit.Castable("fire", her, 7));
+
+        var ids = Lifestone.Client.Session.Mage.WarSpellData.BoltLineIds["fire"];
+        var raised = Lifestone.Client.Session.Scenarios.Journey.WarBoltPick.TopLevel(ids, Lifestone.Client.Session.Scenarios.FightScenario.Levels, id => her.Book.Contains(id) ? her.Spells.GetValueOrDefault(id) : null, her.WarMagic, her.CastChance) + 1;
+        Assert.Equal(top, raised);
+    }
+
     [Fact]
     public void The_burn_is_the_kills_an_hour_by_slots_times_the_casts_a_kill_times_the_foci_formula()
     {
@@ -84,10 +107,10 @@ public sealed class AutoKitTests
     [Fact]
     public void The_taper_line_is_the_owner_s_with_the_bot_and_after_the_cut_over()
     {
-        Assert.Equal((750, 25, 5), AutoKit.TaperLine(4));
-        Assert.Equal((1500, 25, 5), AutoKit.TaperLine(4, selfBuffed: true));
-        Assert.Equal((750, 25, 2), AutoKit.TaperLine(1)); // the stop line is one over a cast's slots
-        Assert.Equal((750, 25, 25), AutoKit.TaperLine(40)); // keep >= trip_under >= stop_under, the loader's rule
+        Assert.Equal((750, 25, 5), AutoKit.TaperLine(4, TaperFigures.Defaults));
+        Assert.Equal((1500, 25, 5), AutoKit.TaperLine(4, TaperFigures.Defaults, selfBuffed: true));
+        Assert.Equal((750, 25, 2), AutoKit.TaperLine(1, TaperFigures.Defaults)); // the stop line is one over a cast's slots
+        Assert.Equal((750, 25, 25), AutoKit.TaperLine(40, TaperFigures.Defaults)); // keep >= trip_under >= stop_under, the loader's rule
     }
 
     [Fact]
@@ -106,5 +129,25 @@ public sealed class AutoKitTests
         Assert.False(AutoKit.Bot(Sheet(400, 101, 201), lines, 0.75)!.CutOver);
         Assert.Equal(0, AutoKit.Bot(Sheet(300, 101, 201, 301, 401), lines, 0.75)!.Hers); // a skill at the spell's power casts it half the time
         Assert.Null(AutoKit.Bot(Sheet(400), [new Lifestone.ServerTools.BuffBotLine(999, "E", "E Self")], 0.75)); // a spell the table does not hold: not read
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, 5)]
+    [InlineData(false, 24)]
+    [InlineData(false, 25)]
+    [InlineData(false, 30)]
+    [InlineData(true, 1)]
+    [InlineData(true, 25)]
+    [InlineData(true, 30)]
+    public void Taper_figures_are_the_rulings(bool selfBuffed, int slots)
+    {
+        var (keep, trip, stop) = AutoKit.TaperLine(slots, TaperFigures.Defaults, selfBuffed);
+        var rule = selfBuffed ? Lifestone.Client.Session.Mage.TaperRule.SelfBuffs : Lifestone.Client.Session.Mage.TaperRule.WithBot;
+        var ruled = Lifestone.Client.Session.Mage.TaperRuling.Line(new StockLine(PrismaticTaper, "Prismatic Taper", 100, 100, slots + 1), rule, TaperFigures.Defaults);
+        Assert.Equal(Lifestone.Client.Session.Mage.TaperRuling.KeepOf(rule, TaperFigures.Defaults), keep);
+        Assert.Equal(TaperFigures.Defaults.TripUnder, trip);
+        Assert.Equal(Math.Min(TaperFigures.Defaults.TripUnder, slots + 1), stop);
+        Assert.Equal((ruled.Keep, ruled.TripUnder, ruled.StopUnder), (keep, trip, stop)); // equal while the stop is under the trip line and no plan raises the keep (the two differ beyond: the owner's rows)
     }
 }

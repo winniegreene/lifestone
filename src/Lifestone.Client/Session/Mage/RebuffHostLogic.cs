@@ -15,20 +15,23 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public static class BuffProfiles
 {
-    /// <summary>True when the character named <paramref name="characterName"/> has a buff profile (the cycle and the driver know how to buff it).</summary>
+    /// <summary>True when the character named <paramref name="characterName"/>, which plays by <paramref name="policy"/>, has a buff profile (the cycle and the driver know how to buff it).</summary>
     /// <param name="characterName">The character's name as the read model holds it, or null before it is known.</param>
-    public static bool Has(string? characterName) => For(characterName) is not null;
+    /// <param name="policy">How the character plays (<see cref="Contracts.GameState.Policy"/>).</param>
+    public static bool Has(string? characterName, CharacterPolicy policy) => For(characterName, policy) is not null;
 
-    /// <summary>The buff profile of the character named <paramref name="characterName"/> (case-insensitive), or null for a character without one.</summary>
+    /// <summary>The buff profile of the character named <paramref name="characterName"/> (case-insensitive), which plays by <paramref name="policy"/>, or null for a character without one.</summary>
     /// <param name="characterName">The character's name as the read model holds it, or null before it is known.</param>
-    public static IBuffProfile? For(string? characterName)
+    /// <param name="policy">How the character plays (<see cref="Contracts.GameState.Policy"/>).</param>
+    public static IBuffProfile? For(string? characterName, CharacterPolicy policy)
     {
         if (string.Equals(characterName, MageTemplate.CharacterName, StringComparison.OrdinalIgnoreCase))
         {
             return ArenaProfile.Buffs;
         }
 
-        if (CharacterPolicy.For(characterName).BuffsByPlay)
+        ArgumentNullException.ThrowIfNull(policy);
+        if (policy.BuffsByPlay)
         {
             return Climber;
         }
@@ -37,13 +40,13 @@ public static class BuffProfiles
     }
 
     /// <summary>
-    /// Winnie's buff profile (M6 item 0 a6, <c>m6-ladder-buff-profile</c>): the arena profile's lines (the level VI-VII plan) with every line learned by play (<see cref="ProfileLine.ByPlay"/>): Winnie is built by what she earns, never by a
+    /// The buff profile of every character that plays the ladder (<see cref="CharacterPolicy.BuffsByPlay"/>; M6 item 0 a6, <c>m6-ladder-buff-profile</c>): the arena profile's lines (the level VI-VII plan) with every line learned by play (<see cref="ProfileLine.ByPlay"/>): Winnie is built by what she earns, never by a
     /// grant, so her spellbook holds only the levels she has learned. The buff cycle then wants a line only while the book holds a level of it, casts only the levels the book holds, and logs each line the book lacks once, by name
     /// (<c>BuffCycle.Wants</c>, <c>Choose</c>). M6 14 (<c>m6-banes</c>): with the six other armour banes (<see cref="ArmourBanes.Lines"/>: Piercing, Blade, Lightning, Flame, Frost and Acid Bane), cast in the pass at home and, in the
     /// field, only where the ground's creatures deal their damage type (<see cref="BuffCycle.FieldDamageTypes"/>). The cast order, the mana lines and the extras are the arena profile's; the profile teaches nothing (no <see cref="IBuffProfile.SpellsToLearn"/> line, only the fight extras, which no scenario sends for Winnie).
     /// </summary>
     public static IBuffProfile Climber { get; } = new BuffProfile(
-        MageTemplate.ClimberName,
+        "climber", // a label for the one profile all the climbers share: nothing reads it as a character's name (BuffProfiles.For finds the profile by the policy)
         [.. ArenaProfile.Lines.Select(l => l with { ByPlay = true }), .. ArmourBanes.Lines, .. OwnCoverLines.Lines], // M6 14 (m6-banes): the six other armour banes are hers alone (BSD Mage's profile, build and kit are the arena's, unchanged); the owner, 2026-11-22: and the bot's eight other lines
         ["Focus Self", "Willpower Self", "Creature Enchantment Mastery Self", "Life Magic Mastery Self", "War Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Mastery Self", "Mana Renewal Self", "Rejuvenation Self", "Regeneration Self", "Armor Self", "Bludgeon Protection Self", "Impenetrability", "Bludgeon Bane", .. ArmourBanes.Names, "Endurance Self", "Strength Self", "Quickness Self", "Coordination Self", "Invulnerability Self", .. OwnCoverLines.Names], // M6 7 AK, the owner's order: the bootstrap, the school masteries, the attributes, Invulnerability; last the protections and the armor lines, at the highest level the buffed skill allows; M6 14 (m6-banes, the owner's order of 2026-11-12): the six other banes right after Impenetrability and Bludgeon Bane, so the pass at home casts all eight armour lines together; the owner, 2026-11-22: then every other line of the bot's she knows (OwnCoverLines)
         ArenaProfile.FightExtras);
@@ -176,7 +179,7 @@ public sealed class RebuffPassNotices
 /// and the driver stays off. Turning it on or off says so in the chat. The driver is made when the character is in the world, has a profile, the switch is on and the SpellTable is in (<see cref="SetSpells"/>; <see cref="NeedsSpells"/>
 /// tells the shell to load it). Turning it off lets a pass already under way finish.</para>
 /// <para><b>The ledger.</b> The cycle and the driver share <c>ArmourBuffLedger.For(state)</c>; the <see cref="IArmourLedgerStore"/> (a file per character guid) is read by the cycle's seed after a login and written by <see cref="Save"/>
-/// when the phase leaves the world (and from the shell's exit) (closed <c>TODO(m4-buff-armour-relog-time)</c>): ACE stops an item enchantment's clock while the owner is offline, so the seconds left at log-off are the seconds left at the
+/// when the phase leaves the world (and from the shell's exit): ACE stops an item enchantment's clock while the owner is offline, so the seconds left at log-off are the seconds left at the
 /// next login.</para>
 /// <para><b>One-shot.</b> (M4 4.1 fix, review R3.) The saved seconds are read and cleared at the login of a profile character, whether or not the switch is on, and handed to the cycle's seed once; the ledger records the login's clock
 /// (<see cref="ArmourBuffLedger.LoggedInAt"/>) so a restore counts the seconds played since. <see cref="Save"/> writes only when the driver was made this login and its ledger was seeded or cast into, so time played without the driver is never counted as kept.</para>
@@ -229,7 +232,7 @@ public sealed class RebuffHostLogic : IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(log);
-        _options = options with { Auto = true }; // the driver is made enabled; the host's switch decides
+        _options = options;
         _log = log;
         _store = store;
         _want = options.Auto;
@@ -419,7 +422,7 @@ public sealed class RebuffHostLogic : IDisposable
 
         _bound = true;
         _guid = self.Guid;
-        _profile = BuffProfiles.For(self.Name);
+        _profile = BuffProfiles.For(self.Name, session.State.Policy);
         _characterName = self.Name;
         _hasProfile = _profile is not null;
         _cycleStore = _store;
@@ -459,8 +462,8 @@ public sealed class RebuffHostLogic : IDisposable
     private void Make(IGameSessionView session)
     {
         _ledger = ArmourBuffLedger.For(session.State);
-        _cycle = new BuffCycle(session, _spells!, _options, _log, _ledger, _cycleStore, _profile);
-        _driver = new RebuffDriver(_cycle, session.Actions, session, _options, _log, Fighter.CasterSwap.ForCharacter(_characterName, session.Actions, session.State, _log)); // M4 P5a C1b: a fighter swaps its weapon for the caster around a pass; the mage gets none
+        _cycle = BuffPasses.Pass(session, _spells!, _options, _log, _cycleStore, _profile);
+        _driver = new RebuffDriver(_cycle, session.Actions, session, _options, _log, Fighter.CasterSwap.ForCharacter(_characterName, session.Actions, session.State, _log)); // M4 P5a C1b: a fighter swaps its weapon for the caster around a pass; the mage gets none. Made enabled: the host's switch (_want) sets it on every tick.
         _notices = new RebuffPassNotices(_driver, _cycle, _options.RebuffMarginSeconds, _notice ?? LifestoneNotices.ChatSink(session));
     }
 

@@ -19,7 +19,7 @@ public sealed record HuntBurnKind(string Name, int Slots, string Bolt, double Ca
 
 /// <summary>
 /// What a looted carrier corpse costs her of a spell component before she has hunted the ground (docs/session.md section 131, "The hunt's stock"): the bolts at the carrier and at the other kinds the hunt's walk reaches, each
-/// kind by the line that hits it hardest from her book (<see cref="CastElement.BestOn"/>), the casts a kill of the crossing's kill model (<see cref="ApproachCost.BoltKill"/>) and the component a cast burns on the foci
+/// kind by the line that hits it hardest from her book (<c>CastElement.BestOn</c>), the casts a kill of the crossing's kill model (<see cref="ApproachCost.BoltKill"/>) and the component a cast burns on the foci
 /// formula (<see cref="GearCasts.FociBurnPerCast"/>). The other kinds count by their spawn slots against the carrier's.
 /// <para>Not in it, named <see cref="OtherCasts"/>: her heals, drains, openers and rebuffs in the hunt, and the carriers she kills and cannot loot. Her own measure replaces the model once a hunt has made one
 /// (<see cref="HuntStockMemory.Measured"/>).</para>

@@ -10,7 +10,7 @@ using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Session.StandIn;
 
-// M4 2.1 s3: the item moves the stand-in answers (TODO(m4-standin-item-moves), closed): the pick-up from the ground and from an open container, the drop, the three splits and the give.
+// M4 2.1 s3: the item moves the stand-in answers: the pick-up from the ground and from an open container, the drop, the three splits and the give.
 internal sealed partial class StandInWorld
 {
     /// <summary>The pick-up motion's length from the ground and from the 3D split (capture.md C4: 0.74 s; ACE picks the motion by the item's height).</summary>

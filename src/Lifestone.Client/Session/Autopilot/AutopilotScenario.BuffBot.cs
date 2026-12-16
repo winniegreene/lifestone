@@ -176,7 +176,7 @@ public sealed partial class AutopilotScenario
     {
         (_botTripArmed, _botTripWanted, _botTrip) = (false, false, true);
         BuffBotTrips++;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: a trip home is due: a line of '{BotProfile.Key}' has {_botTripLeast:0} s left (under {BuffBotRule.TripUnderSeconds:0}): the fight ends in this lull, the trip stops at the bot and comes back (m6-buffbot-trip)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: a trip home is due: a line of '{BotProfile.Key}' has {_botTripLeast:0} s left (under {BuffBotRule.TripUnderSeconds:0}): the fight ends in this lull ({LastHitNow()}), the trip stops at the bot and comes back (m6-buffbot-trip)"));
     }
 
     /// <summary>The stops at the bot this run that ended with every line up.</summary>
@@ -189,7 +189,7 @@ public sealed partial class AutopilotScenario
     private bool BuffBotApplies() => _options.BuffBot && _options.Job == AutopilotJob.LevelUp && _ground.Home.LifestoneCell >> 16 == BuffBotWire.Landblock && !_selfBuffs; // the owner, 2026-11-23: not while she casts every spell the bot does (SelfBuffSync); no rung asked: live 2026-11-12 00:12 UTC the start-up trip ran before the ladder's first decision, the bot "did not apply", and the strength floor bought ranks the bot's line already gave
 
     /// <summary>True while the bot's bank serves this run: <see cref="BuffBotApplies"/> without the self-buff cut-over (her pieces stay in his bank after she buffs herself).</summary>
-    private bool BuffBotBankApplies() => _options.BuffBot && _options.Job == AutopilotJob.LevelUp && _ground.Home.LifestoneCell >> 16 == BuffBotWire.Landblock;
+    private bool BuffBotBankApplies() => _options.BuffBot && _options.Job == AutopilotJob.LevelUp && _ground.Home.LifestoneCell >> 16 == BuffBotWire.Landblock && _session?.State.Policy.BanksWithBuffBot == true;
 
     /// <summary>
     /// M6 item 14 S3 (the build that leans on the bot): keeps the session's <see cref="BuffBotCover"/> in step with the run, each frame in the world, and logs each change once. The cover is on while the stop applies to the run
@@ -349,7 +349,7 @@ public sealed partial class AutopilotScenario
         var rule = _options.SelfBuffCutover != SelfBuffCutover.On ? TaperRule.Ground : _selfBuffs ? TaperRule.SelfBuffs : TaperRule.WithBot;
         if (BuffBotCover.For(state).SetTapers(rule))
         {
-            _log.Info(LogCategory, "stock: the Prismatic Taper line is " + TaperRuling.Words(rule) + (rule == TaperRule.Ground ? string.Empty : "; it stands while she holds all four foci, and no pack budget cuts its keep"));
+            _log.Info(LogCategory, "stock: the Prismatic Taper line is " + TaperRuling.Words(rule, state.OwnerFigures.Taper) + (rule == TaperRule.Ground ? string.Empty : "; it stands while she holds all four foci, and no pack budget cuts its keep"));
         }
     }
 
@@ -444,11 +444,11 @@ public sealed partial class AutopilotScenario
         }
 
         BuffBotFailures++;
-        if (++_botStopTry < BuffBotRule.StopTries && !BuffBotRule.NoScarab(why))
+        if (++_botStopTry < TriesBeforeMovingOn && !BuffBotRule.NoScarab(why))
         {
-            // M6 audit (fix 1, the owner's decision of 2026-11-19): a stop that failed is asked again at once, up to BuffBotRule.StopTries, before her own pass takes its place
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}): try {_botStopTry + 1} of {BuffBotRule.StopTries} now (m6-audit-bot-retry)"));
-            return BeginRun(AutopilotState.Buff, BuffBotSpec, string.Create(CultureInfo.InvariantCulture, $"home: the buff bot's stop failed: try {_botStopTry + 1} of {BuffBotRule.StopTries}"));
+            // M6 audit (fix 1, the owner's decision of 2026-11-19): a stop that failed is asked again at once, up to her settings file's tries before she moves on, before her own pass takes its place
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}): try {_botStopTry + 1} of {TriesBeforeMovingOn} now (m6-audit-bot-retry)"));
+            return BeginRun(AutopilotState.Buff, BuffBotSpec, string.Create(CultureInfo.InvariantCulture, $"home: the buff bot's stop failed: try {_botStopTry + 1} of {TriesBeforeMovingOn}"));
         }
 
         _botStopTry = 0;
@@ -460,8 +460,6 @@ public sealed partial class AutopilotScenario
             _log.Info(LogCategory, "buff bot: her own pass after the failed stop: check before: " + ReadBotLines(session, BotProfile).Words() + " (m6-bot-fail-own-pass)");
         }
 
-        var pass = BeginRun(AutopilotState.Buff, BuffSpec, "home: the buff bot's stop failed: her own pass");
-        _botFallbackPass = 1; // the pass's end reads the bot's lines she knows (BotFallbackCheckAfter)
-        return pass;
+        return BotFallbackPass(1, "home: the buff bot's stop failed: her own pass");
     }
 }

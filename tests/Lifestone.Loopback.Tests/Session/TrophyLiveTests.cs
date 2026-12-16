@@ -175,7 +175,7 @@ public sealed partial class TrophyLiveTests(ITestOutputHelper output)
 
         // (1) the build (D39, D10): the climber's creation and shares, raised to the level, the arena spells, the ground's supplies; then the vitals refilled by one level-up.
         var buildLog = new RecordingLogSink();
-        var kit = GearKit.KitPlan.For(ground, SpellTableData.Load(dats).Spells, account, stockOnly: true); // a kit-less ground: the foci and the stock (TODO(m6-loopback-burrow-kit) closed, M6 5)
+        var kit = GearKit.KitPlan.For(ground, SpellTableData.Load(dats).Spells, account, stockOnly: true); // a kit-less ground: the foci and the stock (m6-loopback-burrow-kit closed, M6 5)
         var build = new MageBuildScenario(table, HeadlessCharacter.RetailSkillClasses(dats), buildLog, freshCharacter: false, kitPlan: kit, level: level, characterName: Throwaway, withheldSpells: withheld);
         Assert.Equal(MageBuild.Traditional, build.Plan.Build);
         output.WriteLine($"[mage] the climber's build at {level}: {build.Plan.Build}, shares {MageTemplate.SharesAt(level).Name}; the ground's supplies {kit.LoadLine}");

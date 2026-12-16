@@ -25,6 +25,45 @@ public sealed partial class FightScenario
     /// <summary>The field re-check asked for in a host whose fight has no journey to run the wear pick.</summary>
     public const string FieldNoJourneyTodo = "TODO(outfit-field-no-journey): this fight runs outside a journey, so it has no wear pick to run; a looted piece waits for the next town visit";
 
+    /// <summary>
+    /// After a corpse's pick-ups, with the outfit search on or in report and a rating desk: each appraised armour, clothing or jewellery piece taken (no caster) is weighed for the search's pool on the thinking thread
+    /// (<see cref="OutfitWeighing"/>), her skills frozen here, so the town visit's pool reads it ready. Nothing waits for it: a piece not weighed yet is weighed in the pool.
+    /// </summary>
+    private void WeighFinds(IGameSessionView session, IEnumerable<uint> kept)
+    {
+        var state = session.State;
+        var desk = OutfitScoreDesk.For(state);
+        if (desk.SearchMode == GearJudgeMode.Off || desk.Rating is not { } rating)
+        {
+            return;
+        }
+
+        var pieces = new List<GearCandidate>();
+        foreach (var guid in kept)
+        {
+            if (!state.Self.Inventory.Find(guid).Held || !state.Objects.TryGet(guid, out var item) || item is null)
+            {
+                continue;
+            }
+
+            var piece = SelfEquipJudge.CandidateOf(state, item);
+            if (piece.Appraisal is { IsNotFound: false } && (piece.ItemType & SelfEquipJudge.CasterType) == 0 && GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery)
+            {
+                pieces.Add(piece);
+            }
+        }
+
+        if (pieces.Count == 0)
+        {
+            return;
+        }
+
+        var skills = new QualitiesSkills(state.Self.Qualities.Copy());
+        var weighing = OutfitWeighing.For(state);
+        _log.Info(OutfitScoreDesk.LogCategory, string.Create(CultureInfo.InvariantCulture, $"outfit weigh: {pieces.Count} looted piece(s) go to the thinking thread to be weighed for the outfit search: {string.Join(", ", pieces.Select(p => $"'{p.Name}' 0x{p.Guid:X8}"))}"));
+        _ = rating.Think("outfit weigh: looted pieces", () => weighing.Weigh(pieces, skills));
+    }
+
     /// <summary>After a corpse's pick-ups: each piece taken that the outfit search could weigh (<see cref="OutfitField.Weighs"/>) marks the outfit due, said once a piece. Nothing with <c>--outfit-field=off</c>.</summary>
     private void NoteFieldFinds(IGameSessionView session, IEnumerable<uint> kept)
     {
@@ -67,9 +106,9 @@ public sealed partial class FightScenario
     /// <summary>Why the moment is not quiet for the wear pick, or null: the fight's own reads (<see cref="OutfitField.Unquiet"/>).</summary>
     private string? FieldUnquiet(IGameSessionView session, double clock)
     {
-        var hostile = CombineUnsafe(session) ?? (RefreshHostileOwn(session, clock, out var what) ? what : null);
+        var hostile = CombineUnsafe(session, clock) ?? (RefreshHostileOwn(session, clock, out var what) ? what : null);
         var busy = LootBusy || SplashPending || _killPendingAt >= 0;
-        return OutfitField.Unquiet(new OutfitFieldMoment(_attackers.Count, hostile, HealthUnderFloor(session, clock), busy, _stopRequest is not null || _spotRecall is not null, clock - _lootStepAt, CombineSettleSeconds));
+        return OutfitField.Unquiet(new OutfitFieldMoment(AttackersNow(session, clock), hostile, HealthUnderFloor(session, clock), busy, _stopRequest is not null || _spotRecall is not null, clock - _lootStepAt, CombineSettleSeconds));
     }
 
     /// <summary>At the choice, between kills: begins the field re-check when the outfit is due and the moment is quiet. Null when none begins (the choice goes on).</summary>

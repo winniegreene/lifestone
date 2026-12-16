@@ -6,7 +6,7 @@ using Lifestone.Data.Ui;
 namespace Lifestone.Client.RetailUi.Panels;
 
 /// <summary>
-/// The slots' tooltips (M5 item 7 D122, closes <c>TODO(m3-paperdoll-tooltips)</c>): <c>gmPaperDollUI::UpdateItemSlotTooltip</c>
+/// The slots' tooltips (M5 item 7 D122): <c>gmPaperDollUI::UpdateItemSlotTooltip</c>
 /// (11.6096 0x004A5200), called by <c>SetUIItemIntoLocation</c> (0x004A6300) for each slot it fills or empties, sets the slot
 /// cell's tooltip: an empty slot names what it takes ("Drag rings here to wear them"); a filled one names its item, worn or
 /// wielded, and how to take it off ("Wand (wielded)" over "Double-click to unwield"). The weapon, ammunition, shield, trinket,

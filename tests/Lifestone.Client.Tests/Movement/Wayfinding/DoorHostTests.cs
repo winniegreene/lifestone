@@ -16,7 +16,7 @@ namespace Lifestone.Client.Tests.Movement.Wayfinding;
 
 /// <summary>
 /// M5 item 5, d2: the doors' leftovers. Every runner a journey or the fight builds gets the session's door feed (<see cref="SessionDoorFeed"/>): the two journey hosts hand it the doors' Setup extents
-/// (<see cref="IJourneyLegBody.SetupExtent"/>, closing <c>TODO(door-extent-host)</c>), and <c>FightWalk</c>, <c>GameFightWalk</c> and <c>WayfindScenario</c> set it where they build their runner. The scripted case
+/// (<see cref="IJourneyLegBody.SetupExtent"/>), and <c>FightWalk</c>, <c>GameFightWalk</c> and <c>WayfindScenario</c> set it where they build their runner. The scripted case
 /// below is that wiring on the scripted body: the same feed over the session's object table, a door that stays shut until the Use goes out, and the station's <see cref="DoorWatch"/> reading it.
 /// </summary>
 public sealed class DoorHostTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>

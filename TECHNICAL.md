@@ -6,9 +6,10 @@ the controls, how it's put together, how to build and test it, and the licences.
 **Asheron's Call, rebuilt for one player: a new Godot client that draws Dereth from your own game files and plays
 against a local ACEmulator server.**
 
-> **Early development.** Milestones 1 to 5 are done and milestone 6 is at its candidate. You can fly or walk anywhere
+> **Early development.** Milestones 1 to 5 are done and milestone 6 is under way. You can fly or walk anywhere
 > in Dereth, log in through the retail interface, fight, loot and trade, and hand a mage to the autopilot, which
-> plays her by itself: a brand-new mage climbs from level 1 to 80 on her own, cheat-free.
+> plays her by itself: a brand-new mage climbs from level 1 on her own, cheat-free. Milestone 6's goal is level 80
+> with the Atlan wand and a villa, reached with no help; the run goes on to 126.
 
 Lifestone is a new client for Asheron's Call as it stood when the official servers closed in January 2017 (client
 11.6096). It's written in C# on Godot 4.7.2 .NET and reads the `.dat` files from your own copy of the game. The game
@@ -28,14 +29,17 @@ client: everything runs on your computer, the server listens on 127.0.0.1 only, 
 | [M3: Fights and sound](docs/milestones/m3-lights-and-sound.md) | Done | Magic in all three schools, projectiles, lights and the game's own sound |
 | [M4: Fights and loot](docs/milestones/m4-fights-and-loot.md) | Done | Melee and missile, looting, kits and potions, vendors, auto-buff, a wayfinder |
 | [M5: The first dungeon](docs/milestones/m5-first-dungeon.md) | Done | A mage that plays the Black Spawn Den by itself for hours (one run: ten hours, 1,910 kills, no deaths) |
-| [M6: The level ladder](docs/milestones/m6-the-ladder.md) | Candidate | A fresh mage climbs from 1 to 80 by herself; it ends with a recorded sprint from creation to 80 |
+| [M6: The level ladder](docs/milestones/m6-the-ladder.md) | Under way | A fresh mage climbs from 1 to 80 by herself and gets the Atlan wand and a villa; the sprint run goes on to 126 |
 | Next | Planned | More quests and NPCs, the remaining panels, more automation, larger windows, packaging |
 
 **What you can do today:** explore Dereth at any time of day, inside buildings and down into dungeons; cast any spell
 in the spell viewer; log in to the local server through retail's character screens; and play in the retail
-interface, with its chat, vitals, inventory, spellbook, map, combat window, vendors and shortcut bar.
+interface, with its chat, vitals, inventory, spellbook, map, combat window, vendors and shortcut bar; and use the
+fellowship tab and the house tab with their chat commands. The autopilot's villa purchase is built, but not yet seen
+live.
 
-**The climb.** The level up job takes a new mage from the character screen to level 80 with no help from the server.
+**The climb.** The level up job takes a new mage from the character screen to level 80, with the Atlan wand and a
+villa, and on to 126, with no help from the server.
 She starts at the Training Academy, then works up a ladder of hunting grounds: the Holtburg outskirts first, then
 the tusker dungeons up to the Tusker Holding. She moves to the next ground only when its portal lets her in and her
 own skill says she's ready. She goes home to sell and to buy spells and supplies, does quests along the way (kill
@@ -43,8 +47,8 @@ tasks, tusk turn-ins, fetches and the Atlan wand's whole chain), and uses a buff
 her spell bar and drinks only from her hotbar, as a player would. If she dies, she re-arms, re-buffs, and works off
 her vitae one ground down before going back for her corpse. You can steer her by typing orders in the chat.
 
-**Not there yet:** most quests and NPC conversations, fellowships, crafting, housing, and some of retail's panels,
-which say "Not in Lifestone" for now. Creatures that crowd you can still jump back to where the server has them
+**Not there yet:** most quests and NPC conversations, crafting, the rest of fellowships and housing beyond those two
+tabs, and some of retail's panels, which say "Not in Lifestone" for now. Creatures that crowd you can still jump back to where the server has them
 ([physics](docs/physics.md)).
 
 ## Highlights
@@ -204,7 +208,7 @@ local server, the long soaks, the full dat sweeps, the lead-run tools, the wall-
 (`[Trait("Tier","Timing")]`, run alone on a quiet machine) and any known failure (`[Trait("Status","KnownFailure")]`,
 none today). `pwsh -File tools\smoke.ps1` runs the whole integration suite off-screen.
 
-**Layout:** `src/` holds the six projects, `tests/` their tests, `server/` the local backend and the mod, `tools/` the
+**Layout:** `src/` holds the seven projects, `tests/` their tests, `server/` the local backend and the mod, `tools/` the
 launcher and scripts, and `docs/` the design notes, milestones and [third-party sources](docs/third-party/). Start with
 the [goals](docs/goals.md), the [session model](docs/session.md) and the [automation engine](docs/automation-engine.md).
 
@@ -230,8 +234,8 @@ engine, retail visuals without retail's glitches, a client you can read and chan
 ## License
 
 Lifestone is free software under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)) and comes
-with **no warranty**. Whether that's "AGPL-3.0-only" or "or-later" isn't decided yet; the two data files taken from
-ACE's world database are AGPL-3.0-only. The same notices are in the game's About panel (`F1`).
+with **no warranty**. The grant is "AGPL-3.0-or-later" and the copyright holder is the Lifestone authors;
+the two data files taken from ACE's world database are AGPL-3.0-only. The same notices are in the game's About panel (`F1`).
 
 Lifestone builds on these works, which keep their own licenses:
 

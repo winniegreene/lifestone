@@ -8,7 +8,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>The dial's side of the steer desk: the person hold, a stop by an order, leaving, the claim on a run's end and the re-seat.</summary>
 public sealed partial class AutopilotHostTests
 {
-    private static AutopilotSeatCarry SeatCarryOf(bool ladderChecked) => new(ladderChecked, 7, true, 12, true, 3, "den", 1, 2, (1, 40, 1), new SetAsideCarry[] { new("q", "failed:x", 1200, 1) }, true);
+    private static AutopilotSeatCarry SeatCarryOf(bool ladderChecked) => new(ladderChecked, 7, true, 12, true, 2, (1, 40, 1), new SetAsideCarry[] { new("q", "failed:x", 1200, 1) }, true);
 
     [Fact]
     public void A_persons_stop_holds_in_any_mode_until_their_own_press_and_an_orders_press_does_not_clear_it()

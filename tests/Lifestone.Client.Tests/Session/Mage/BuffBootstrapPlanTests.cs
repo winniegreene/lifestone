@@ -80,6 +80,40 @@ public sealed class BuffBootstrapPlanTests
     }
 
     [Fact]
+    public void The_V_and_VI_scrolls_the_Creature_Master_and_Grand_Master_sell_are_read_by_the_top_level_and_the_plan()
+    {
+        // The read-only SELECT of 2026-12-10 (scriveners.json sources.lines): V at the Master Scriveners of Creature Magic 20207 and 30023 (Value 200), VI at the Grand Masters 20208 and 30024 (Value 1000).
+        string[] lines = ["Focus Self", "Willpower Self", "Creature Enchantment Mastery Self", "Life Magic Mastery Self", "War Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Conversion Mastery Self"];
+        foreach (var line in lines)
+        {
+            var spells = C.LineSpells(line);
+            Assert.Equal([1, 2, 3, 4, 5, 6], spells.Select(s => s.Level));
+            Assert.Equal((20207u, 10_000), (spells[4].Sellers[0].VendorWcid, C.ScrivenerOf(20207)!.PriceOf(spells[4].ScrollValue)));
+            Assert.Equal((20208u, 50_000), (spells[5].Sellers[0].VendorWcid, C.ScrivenerOf(20208)!.PriceOf(spells[5].ScrollValue)));
+        }
+
+        Assert.Equal(6, BuffReach.TopLevel);
+        Assert.Equal(6, BuffReach.TopOf(C));
+
+        // The plan: with Creature Enchantment 280 the walk over the catalog stands the bootstrap on VI, so a book that holds the trio at IV is sent for VI at a Grand Master's town.
+        var q = Winnie(itemTrained: true, level: 60, creature: 280);
+        var reach = BuffReach.Walk(q, L.PlanBuffChance, (line, level) => C.LineSpells(line).Any(s => s.Level == level))!;
+        Assert.Equal((6, 6, 6), (reach.Focus, reach.Willpower, reach.CreatureMastery));
+        var book = Book(("Focus Self", 4), ("Willpower Self", 4), ("Creature Enchantment Mastery Self", 4));
+        var vi = Needs(q, book, 60).Where(n => n.Spell is { Level: 6 } && BuffReach.Bootstrap.Contains(n.Line.Name)).ToList();
+        Assert.Equal(["Creature Enchantment Mastery Self VI", "Focus Self VI", "Willpower Self VI"], vi.Select(n => n.Spell!.Name).Order(StringComparer.Ordinal));
+        Assert.All(vi, n => Assert.Contains("Fort Tethana", n.Towns));
+
+        // The shop's levels the held-level read and the walk share come from the catalog itself, with its pinned powers.
+        Assert.Equal([1u, 50u, 100u, 150u, 200u, 250u], ScrivenerLearnPlan.ShopLevels(C, "Focus Self").Select(l => l.Power ?? 0u));
+
+        // The experience push stays at IV (BuffReach.PushTop): a book with the trio at V asks no ranks for VI.
+        var trioV = new[] { "Focus Self", "Willpower Self", "Creature Enchantment Mastery Self" };
+        var pushes = BuffReach.Push(Winnie(itemTrained: true, level: 60, creature: 200), L.PlanBuffChance, (line, level) => level <= 5 && trioV.Contains(line));
+        Assert.DoesNotContain(pushes, p => p.Why.Contains("brings level V", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_bootstrap_climbs_as_the_owner_ordered_and_reads_each_step_on_the_skill_the_last_one_left()
     {
         var reach = BuffReach.Walk(Winnie(itemTrained: true), L.PlanBuffChance, (line, level) => level <= 3)!;
@@ -204,36 +238,36 @@ public sealed class BuffBootstrapPlanTests
         Book(("Focus Self", 2), ("Willpower Self", 2), ("Life Magic Mastery Self", 3), ("Armor Self", 4), ("Bludgeoning Protection Self", 4));
 
     [Fact]
-    public void M6_7_AS_Lifestone_Recall_then_Tie_are_due_right_after_the_first_scrolls_and_before_the_drains()
+    public void M6_7_AS_The_travel_lines_are_due_right_after_the_first_scrolls_and_before_the_drains()
     {
         var needs = Needs(Winnie(itemTrained: true, level: 16, item: 150), FirstScrollsBook(), 16);
 
         var travel = needs.Where(n => n.Line.Kind == ScrivenerLineKind.Travel).ToList();
-        Assert.Equal(["Lifestone Recall", "Lifestone Tie"], travel.Select(n => n.Line.Name));
-        Assert.All(travel, n => Assert.Equal(LearnNeedKind.Due, n.Kind)); // sold by the Journeyman Scrivener of Item Magic in Holtburg, 0.75 on the live Item skill
-        Assert.Equal((1635u, 2644u), (travel[0].Spell!.SpellId, travel[1].Spell!.SpellId));
+        Assert.Equal(ScrivenerLearnPlan.TravelLines, travel.Select(n => n.Line.Name));
+        Assert.All(travel, n => Assert.Equal(LearnNeedKind.Due, n.Kind)); // sold by the Journeyman Scrivener of Item Magic in Holtburg, 0.75 on the live Item skill (Primary Portal Tie, power 150: 0.891)
+        Assert.Equal([1635u, 2644u, 48u, 47u], travel.Select(n => n.Spell!.SpellId));
         var names = needs.Select(n => n.Line.Name).ToList();
         Assert.True(names.IndexOf("Lifestone Recall") < names.IndexOf("Drain Health Other"));
         Assert.True(names.IndexOf("Bludgeoning Protection Self") < names.IndexOf("Lifestone Recall"));
     }
 
     [Fact]
-    public void M6_7_AS_The_travel_lines_save_for_the_first_scrolls_and_no_portal_line_is_planned()
+    public void M6_7_AS_The_travel_lines_save_for_the_first_scrolls_and_only_the_primary_portal_lines_are_planned()
     {
         var needs = Needs(Winnie(itemTrained: true, level: 16, item: 150), Book(), 16);
 
         Assert.All(needs.Where(n => n.Line.Kind == ScrivenerLineKind.Travel), n => Assert.Equal(LearnNeedKind.Saving, n.Kind));
-        Assert.DoesNotContain(needs, n => n.Line.Name.Contains("Portal", StringComparison.Ordinal));
+        Assert.Equal(["Primary Portal Recall", "Primary Portal Tie"], needs.Where(n => n.Line.Name.Contains("Portal", StringComparison.Ordinal)).Select(n => n.Line.Name)); // Portal Recall and the secondary lines: no rule of hers casts them
     }
 
     [Fact]
     public void M6_7_AS_An_Item_skill_under_the_bar_buys_nothing_and_says_why_and_a_held_spell_is_known()
     {
-        var held = Needs(Winnie(itemTrained: true, level: 16, item: 150), Book(("Focus Self", 2), ("Willpower Self", 2), ("Life Magic Mastery Self", 3), ("Armor Self", 4), ("Bludgeoning Protection Self", 4), ("Lifestone Recall", 0), ("Lifestone Tie", 0)), 16);
+        var held = Needs(Winnie(itemTrained: true, level: 16, item: 150), Book(("Focus Self", 2), ("Willpower Self", 2), ("Life Magic Mastery Self", 3), ("Armor Self", 4), ("Bludgeoning Protection Self", 4), ("Lifestone Recall", 0), ("Lifestone Tie", 0), ("Primary Portal Recall", 0), ("Primary Portal Tie", 0)), 16);
         Assert.All(held.Where(n => n.Line.Kind == ScrivenerLineKind.Travel), n => Assert.Equal(LearnNeedKind.Known, n.Kind));
 
         var low = Needs(Winnie(itemTrained: true, level: 16, item: 70), FirstScrollsBook(), 16).Where(n => n.Line.Kind == ScrivenerLineKind.Travel).ToList();
-        Assert.Equal(2, low.Count);
+        Assert.Equal(ScrivenerLearnPlan.TravelLines.Count, low.Count);
         Assert.All(low, n => Assert.NotEqual(LearnNeedKind.Due, n.Kind)); // under the 0.75 bar: not bought, the plan says why, the way home stays on foot
         Assert.All(low, n => Assert.Contains("Item", n.Why, StringComparison.Ordinal));
 

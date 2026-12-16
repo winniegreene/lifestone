@@ -13,21 +13,19 @@ namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
 /// M6 16 E3.0 (docs/automation-engine.md E3 and section 3, "shadow first"; m6-plan.md D119, D139): the survival layer asked inside the fight, report-only. The fight's emergency, its drain rule and heal, its mana loop and
-/// its way out decide exactly as before: each keeps its body under the name that ends in <c>Own</c>, and the old name is a wrapper here that calls it and then, beside it, asks the layer (<see cref="Survival"/>) the same
+/// its mana loop decide exactly as before: each keeps its body under the name that ends in <c>Own</c>, and the old name is a wrapper here that calls it and then, beside it, asks the layer (<see cref="Survival"/>) the same
 /// question and compares the two answers. Nothing here sends, casts, walks or changes a field the fight decides by.
 /// <list type="bullet">
-/// <item><c>emergency</c>: <see cref="EmergencyStep"/> (the emergency's heal, its finishing bolt, its refusal for the way out).</item>
+/// <item><c>emergency</c>: <see cref="EmergencyStep"/> (the emergency's heal and its finishing bolt).</item>
 /// <item><c>drain</c>: <see cref="DrainDecide"/> and <see cref="HealDecide"/> (D95's drain rule and its Heal Self).</item>
 /// <item><c>mana-loop</c>: <see cref="ManaLoopStep"/> (the press, the stamina drain, the policy's fills).</item>
-/// <item><c>way-out</c>: <see cref="WayOutHoldsCast"/> (the bolt's gate: the press or the potion in its place, or the refusal by which the fight asks to leave), only while a way out is armed.</item>
 /// </list>
 /// <para><b>The ask</b> (<see cref="SurvivalAskNow"/>), once a decision of the fight: her bars; who is attacking her from the session's threat board (<see cref="ThreatBoard.Gather"/>: the living creatures of a name heard
 /// attacking her within <see cref="HostileWatch.AttackQuietSeconds"/> that stand within <see cref="HostileReach.DefaultMetres"/>, the guard's picture of "on her", the fight's killed set aside), each with its health from the
 /// session's one health picture (<see cref="HealthPicture"/>) and its stamina from its appraisal; the fight's own lines; and the means, priced with the shared rules the fight's own deciders use (<see cref="FightHealPick"/>,
 /// <see cref="HealPick.Sustained(in HealCandidate)"/>, <see cref="ManaOrder.BestNetLevel"/>, <see cref="BuffStatMods.Transfer"/>) on the LAYER's picks (<see cref="SurvivalRule.FullestHealth"/>,
 /// <see cref="SurvivalRule.FullestStamina"/>): a pick whose kind lets no drain through, whose drain yield is set aside or whose line is blocked is left out and the next is asked, as the emergency tries the next best.</para>
-/// <para><b>The comparison</b> is each site's own question: at the two heal sites the layer's heal (and on whom) or leave against the fight's; at the mana loop its take of mana (and from whom); at the way out its leave or
-/// its take of mana. A difference is one line when it appears or changes and one when it ends, at most one line a site a second:
+/// <para><b>The comparison</b> is each site's own question: at the two heal sites the layer's heal (and on whom) or leave against the fight's; at the mana loop its take of mana (and from whom). A difference is one line when it appears or changes and one when it ends, at most one line a site a second:
 /// <c>survival-shadow: &lt;site&gt;: the fight &lt;move&gt;, the layer says &lt;verdict&gt; (&lt;why&gt;; the numbers)</c>. At the fight's end one line carries the counts, beside the threat shadow's:
 /// <c>survival-shadow: fight: its asks: survival_shadow_agree=&lt;n&gt; survival_shadow_differ=&lt;n&gt; (...)</c>. The verdict line keeps its pinned shape.</para>
 /// <para>Allocation-free while the two agree or a difference stands (a line allocates; the Drain Stamina Other level the layer's sum is priced at is read again only when the fight reads its own drain levels,
@@ -41,7 +39,7 @@ public sealed partial class FightScenario
     /// <summary>The least seconds between two lines of one site.</summary>
     public const double SurvivalShadowLineSeconds = 1.0;
 
-    private static readonly string[] SurvivalSiteWords = ["emergency", "drain", "mana-loop", "way-out"];
+    private static readonly string[] SurvivalSiteWords = ["emergency", "drain", "mana-loop"];
 
     private readonly SurvivalLane[] _survivalLanes = new SurvivalLane[SurvivalSiteWords.Length];
     private readonly List<ThreatStander> _survivalStanders = [];
@@ -56,7 +54,6 @@ public sealed partial class FightScenario
     private SurvivalDecision _survivalDecision;
     private SurvivalInput _survivalInput;
     private int _survivalDepth;
-    private int _survivalHealRefusals;
     private int _survivalStaminaFills = -1;
     private DebuffSpell? _survivalStaminaRow;
     private float _survivalStaminaRange;
@@ -66,7 +63,6 @@ public sealed partial class FightScenario
         Emergency,
         Drain,
         ManaLoop,
-        WayOut,
     }
 
     private enum SurvivalMove : byte
@@ -103,10 +99,10 @@ public sealed partial class FightScenario
     public SurvivalAsk? Survival { get; set; }
 
     /// <summary>The asks where the fight's move and the layer's verdict agreed, all sites.</summary>
-    public long SurvivalShadowAgree => _survivalLanes[0].Agree + _survivalLanes[1].Agree + _survivalLanes[2].Agree + _survivalLanes[3].Agree;
+    public long SurvivalShadowAgree => _survivalLanes[0].Agree + _survivalLanes[1].Agree + _survivalLanes[2].Agree;
 
     /// <summary>The asks where they differed, all sites.</summary>
-    public long SurvivalShadowDiffer => _survivalLanes[0].Differ + _survivalLanes[1].Differ + _survivalLanes[2].Differ + _survivalLanes[3].Differ;
+    public long SurvivalShadowDiffer => _survivalLanes[0].Differ + _survivalLanes[1].Differ + _survivalLanes[2].Differ;
 
     /// <summary>One site's counts (a test reads them): <c>emergency</c>, <c>drain</c>, <c>mana-loop</c>, <c>way-out</c>.</summary>
     internal (long Agree, long Differ) SurvivalShadowOf(string site)
@@ -138,9 +134,8 @@ public sealed partial class FightScenario
             return EmergencyStepOwn(session, clock, in here);
         }
 
-        var refusals = _survivalHealRefusals;
         var began = EmergencyStepOwn(session, clock, in here);
-        SurvivalCompare(session, clock, in here, SurvivalSite.Emergency, HealMoveOf(began, refusals, out var target), target);
+        SurvivalCompare(session, clock, in here, SurvivalSite.Emergency, HealMoveOf(began, out var target), target);
         return began;
     }
 
@@ -152,11 +147,10 @@ public sealed partial class FightScenario
             return DrainDecideOwn(session, clock, in here, guid);
         }
 
-        var refusals = _survivalHealRefusals;
         _survivalDepth++; // its Heal Self for a target that lets no drain through is this site's one move, not a second ask
         var began = DrainDecideOwn(session, clock, in here, guid);
         _survivalDepth--;
-        SurvivalCompare(session, clock, in here, SurvivalSite.Drain, HealMoveOf(began, refusals, out var target), target);
+        SurvivalCompare(session, clock, in here, SurvivalSite.Drain, HealMoveOf(began, out var target), target);
         return began;
     }
 
@@ -168,9 +162,8 @@ public sealed partial class FightScenario
             return HealDecideOwn(session, clock, why);
         }
 
-        var refusals = _survivalHealRefusals;
         var began = HealDecideOwn(session, clock, why);
-        SurvivalCompare(session, clock, in here, SurvivalSite.Drain, HealMoveOf(began, refusals, out var target), target);
+        SurvivalCompare(session, clock, in here, SurvivalSite.Drain, HealMoveOf(began, out var target), target);
         return began;
     }
 
@@ -194,40 +187,8 @@ public sealed partial class FightScenario
         return began;
     }
 
-    /// <summary>The way out's gate of a cast in a bolt's place (<see cref="WayOutHoldsCastOwn"/> decides, as ever); the layer is asked beside it while a way out is armed.</summary>
-    private bool WayOutHoldsCast(IGameSessionView session, double clock, uint cost, bool kill, string what)
-    {
-        if (Survival is null || _wayOut is null || session.State.Self.Position is not { } here)
-        {
-            return WayOutHoldsCastOwn(session, clock, cost, kill, what);
-        }
-
-        var held = WayOutHoldsCastOwn(session, clock, cost, kill, what);
-        var move = !held ? SurvivalMove.GoesOn
-            : _wayOutRefused ? SurvivalMove.AsksToLeave
-            : _manaPhase == ManaPhase.Dancing ? SurvivalMove.TakesPress
-            : SurvivalMove.TakesPotion;
-        SurvivalCompare(session, clock, in here, SurvivalSite.WayOut, move, 0);
-        return held;
-    }
-
-    /// <summary>The way out's refusal of a heal (<see cref="WayOutRefusesHealOwn"/> decides, as ever); a refusal is counted so the heal sites read "the fight asks to leave".</summary>
-    private bool WayOutRefusesHeal(IGameSessionView session, double clock, uint mana, uint cost, bool nextHitKills)
-    {
-        var refused = WayOutRefusesHealOwn(session, clock, mana, cost, nextHitKills);
-        _survivalHealRefusals += refused ? 1 : 0;
-        return refused;
-    }
-
-    /// <summary>The emergency found no heal it may pay for the recall (<see cref="WayOutNoHealOwn"/>, as ever); counted as a refusal.</summary>
-    private void WayOutNoHeal(uint mana)
-    {
-        _survivalHealRefusals++;
-        WayOutNoHealOwn(mana);
-    }
-
-    /// <summary>What a heal site did: a cast under way (her own spell or a drain and on whom), a heal still coming (a health drink, a corpse closed first, its target's health asked first), the finishing bolt, a refusal for the way out, or nothing.</summary>
-    private SurvivalMove HealMoveOf(bool began, int refusalsBefore, out uint target)
+    /// <summary>What a heal site did: a cast under way (her own spell or a drain and on whom), a heal still coming (a health drink, a corpse closed first, its target's health asked first), the finishing bolt, or nothing.</summary>
+    private SurvivalMove HealMoveOf(bool began, out uint target)
     {
         target = 0;
         if (began && _phase == Phase.Drain)
@@ -247,7 +208,7 @@ public sealed partial class FightScenario
             return SurvivalMove.Finishes;
         }
 
-        return _survivalHealRefusals != refusalsBefore ? SurvivalMove.AsksToLeave : SurvivalMove.GoesOn;
+        return SurvivalMove.GoesOn;
     }
 
     /// <summary>
@@ -315,7 +276,7 @@ public sealed partial class FightScenario
                 var a = _survivalAttackers[at];
                 var wcid = _survivalStanders[at].Wcid;
                 var resist = DrainResist.Of(wcid);
-                if (resist <= 0 || _live.DrainOff(pick, out _) || !(_options.IgnoreLine || LineIsClear(session, in here, pick)))
+                if (resist <= 0 || _live.DrainOff(pick, out _) || !DrainLineOpen(session, in here, pick))
                 {
                     _survivalAttackers[at] = a with { HealthShare = null }; // left out of the pick: its kind lets no drain through, its yield is set aside, or its line is blocked; the next is asked
                     continue;
@@ -359,7 +320,7 @@ public sealed partial class FightScenario
                 }
 
                 var a = _survivalAttackers[at];
-                if (StaminaDrainSetAside(pick) || !(_options.IgnoreLine || LineIsClear(session, in here, pick)))
+                if (StaminaDrainSetAside(pick) || !DrainLineOpen(session, in here, pick))
                 {
                     _survivalAttackers[at] = a with { Stamina = null };
                     continue;
@@ -383,7 +344,7 @@ public sealed partial class FightScenario
             Attacked = AttackerOn(session, clock),
             HealPayable = selfPayable || drainPayable,
             MayWait = false, // a fight keeps its own bars (SurvivalRule.KeepsItsOwnBars): the layer's rest is not for it
-            MayLeave = _wayOut is not null, // a leave from a fight is the autopilot's retreat by Lifestone Recall, which the armed way out stands for
+            MayLeave = false, // a fight's own leave is the autopilot's retreat; the fight keeps no mana line to leave on
             InFight = true,
             Attackers = _survivalAttackers,
             Fight = new SurvivalFight
@@ -551,7 +512,7 @@ public sealed partial class FightScenario
         if (!_survivalLinesSaid)
         {
             _survivalLinesSaid = true;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{SurvivalShadowToken}fight: the survival layer is asked beside the fight's emergency, its drain rule and heal, its mana loop and its way out, and decides nothing (report-only): the fight's lines: emergency floor {_emergency.FloorPercent}%, safe {_emergency.SafePercent}%, margin {_emergency.MarginPercent}%; drain under {_drain.UnderPercent}%, until {_drain.UntilPercent}%; way out {(_wayOut is { } armed ? ManaWayOut.Named(in armed) : "not armed")}"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{SurvivalShadowToken}fight: the survival layer is asked beside the fight's emergency, its drain rule and heal and its mana loop, and decides nothing (report-only): the fight's lines: emergency floor {_emergency.FloorPercent}%, safe {_emergency.SafePercent}%, margin {_emergency.MarginPercent}%; drain under {_drain.UnderPercent}%, until {_drain.UntilPercent}%"));
         }
 
         ref var lane = ref _survivalLanes[(int)site];
@@ -609,7 +570,7 @@ public sealed partial class FightScenario
     /// <summary>What the fight's own heal deciders hold now, in words (the autopilot's line of the vitals guard over a quest's sub-fight reads it). Allocates: asked once a sub-fight.</summary>
     public string HealDecidersWords() => string.Create(
         CultureInfo.InvariantCulture,
-        $"its emergency line is {_emergency.LineHealth:0} health (floor {_emergency.FloorPercent}%, safe {_emergency.SafePercent}%; a run {(_emergency.Active ? "stands" : "does not stand")}, {_emergency.Landed} landed), its drain rule is under {_drain.UnderPercent}% until {_drain.UntilPercent}% (a run {(_drain.Active ? "stands" : "does not stand")}, {_drain.Drains} drain(s) and {_drain.Heals} heal(s) landed), {(_drain.Cast is { IsRunning: true } ? "its own " + _drain.LastName + " is in flight" + (_drain.IsHeal ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" at 0x{_drain.TargetGuid:X8}")) : "no heal of its own is in flight")}, its way out is {(_wayOut is { } line ? ManaWayOut.Named(in line) : "not armed")}");
+        $"its emergency line is {_emergency.LineHealth:0} health (floor {_emergency.FloorPercent}%, safe {_emergency.SafePercent}%; a run {(_emergency.Active ? "stands" : "does not stand")}, {_emergency.Landed} landed), its drain rule is under {_drain.UnderPercent}% until {_drain.UntilPercent}% (a run {(_drain.Active ? "stands" : "does not stand")}, {_drain.Drains} drain(s) and {_drain.Heals} heal(s) landed), {(_drain.Cast is { IsRunning: true } ? "its own " + _drain.LastName + " is in flight" + (_drain.IsHeal ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" at 0x{_drain.TargetGuid:X8}")) : "no heal of its own is in flight")}");
 
     /// <summary>The fight ends: its line with its asks of the survival layer, when it asked at all.</summary>
     private void EndSurvivalShadow()

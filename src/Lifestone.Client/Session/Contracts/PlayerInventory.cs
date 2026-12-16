@@ -97,6 +97,9 @@ public sealed class PlayerInventory
     /// <summary>The side packs (containers and foci held in the main pack), in slot order.</summary>
     public IReadOnlyList<InventoryEntry> SidePacks => _sidePacks;
 
+    /// <summary>Everything carried unworn: the main pack's items, the side packs and foci themselves, and what is in them.</summary>
+    public IEnumerable<InventoryEntry> Carried => _main.Concat(_sidePacks).Concat(_sidePacks.SelectMany(p => ItemsIn(p.Guid)));
+
     /// <summary>The wielded and worn items, in the order they were wielded (the description's order first).</summary>
     public IReadOnlyList<EquippedItem> Equipped => _equipped;
 

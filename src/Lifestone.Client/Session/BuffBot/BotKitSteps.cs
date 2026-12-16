@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
+using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.BuffBot;
 
@@ -31,7 +32,9 @@ public readonly record struct BotStat(int Ranks, uint Spent, bool Untrained);
 /// <param name="Held">Everything it holds.</param>
 /// <param name="Options1">Its first character option word.</param>
 /// <param name="Banked">The items the bank's notebook holds for players (<see cref="BotBank"/>): they stay in the main pack; null or empty when there are none.</param>
-public sealed record BotKitSnapshot(uint Self, long AvailableXp, IReadOnlyDictionary<(BotRaiseKind Kind, uint Id), BotStat> Stats, IReadOnlySet<uint> Known, IReadOnlyList<BotHeld> Held, uint Options1, IReadOnlySet<uint>? Banked = null);
+/// <param name="Credits">The skill credits it holds unspent (PropertyInt AvailableSkillCredits).</param>
+/// <param name="Ties">Its portal ties as ACE holds them (LinkedPortalOneDID, LinkedPortalTwoDID: the mod's <c>portal ties</c>), or null when unread.</param>
+public sealed record BotKitSnapshot(uint Self, long AvailableXp, IReadOnlyDictionary<(BotRaiseKind Kind, uint Id), BotStat> Stats, IReadOnlySet<uint> Known, IReadOnlyList<BotHeld> Held, uint Options1, IReadOnlySet<uint>? Banked = null, int Credits = 0, (uint One, uint Two)? Ties = null);
 
 /// <summary>What the kit step does next.</summary>
 public enum BotKitStepKind
@@ -60,6 +63,15 @@ public enum BotKitStepKind
     /// <summary>Set the first option word to <see cref="BotKitStep.Mask"/> (the allow-gives bit on).</summary>
     AllowGive,
 
+    /// <summary>Train <see cref="BotKitStep.Train"/> with its credits.</summary>
+    Train,
+
+    /// <summary>Read its portal ties (the mod's <c>portal ties</c>).</summary>
+    ReadTies,
+
+    /// <summary>Tie <see cref="BotKitStep.Portal"/>: the mod gives the tie in place, the ties read and checked (<see cref="BotTieRun"/>).</summary>
+    Tie,
+
     /// <summary>The kit is whole.</summary>
     Done,
 
@@ -77,12 +89,14 @@ public enum BotKitStepKind
 /// <param name="Item">The item to wear or move.</param>
 /// <param name="Container">The side pack, or the stack a <see cref="BotKitStepKind.Merge"/> goes onto.</param>
 /// <param name="Mask">The wear's mask, or the new option word.</param>
-public sealed record BotKitStep(BotKitStepKind Kind, string Label, long Amount = 0, BotRaise? Raise = null, IReadOnlyList<uint>? Spells = null, uint Wcid = 0, uint Item = 0, uint Container = 0, uint Mask = 0);
+/// <param name="Train">The skill to train.</param>
+/// <param name="Portal">The portal to tie.</param>
+public sealed record BotKitStep(BotKitStepKind Kind, string Label, long Amount = 0, BotRaise? Raise = null, IReadOnlyList<uint>? Spells = null, uint Wcid = 0, uint Item = 0, uint Container = 0, uint Mask = 0, BotTrain? Train = null, KojiPortal? Portal = null);
 
 /// <summary>
 /// M6 item 17 R2: the real bot's kit, one step at a time, from what it holds now (check, act, check: the scenario sends the step, waits for its outcome, reads the bot again and asks for the next). Each step is asked only while
-/// still needed, so a whole kit is only verified and a half-made one gets the rest, in order: the experience the raises still cost, the raises, the spells, the items, the wear, its materials into its side packs, the
-/// allow-gives option. Pure, so <c>BotKitStepsTests</c> runs it. Its main pack is the bank (D141): its side packs take everything in the main pack that is not banked (its own materials, the creation's letter,
+/// still needed, so a whole kit is only verified and a half-made one gets the rest, in order: a skill to train, the experience the raises still cost, the raises, the spells, the items, the wear, its materials into its side packs, the
+/// allow-gives option, its portal ties. Pure, so <c>BotKitStepsTests</c> runs it. Its main pack is the bank (D141): its side packs take everything in the main pack that is not banked (its own materials, the creation's letter,
 /// training wand, food and tokens among them), so the bank has every slot. docs/session.md section 171 has the placement rule.
 /// </summary>
 public static class BotKitSteps
@@ -100,6 +114,24 @@ public static class BotKitSteps
         ArgumentNullException.ThrowIfNull(xp);
         ArgumentNullException.ThrowIfNull(bot);
         var c = CultureInfo.InvariantCulture;
+
+        // A skill to train with the credits the creation left comes before its raise.
+        foreach (var t in plan.Trains)
+        {
+            if (!bot.Stats.TryGetValue((BotRaiseKind.Skill, t.Skill), out var trained))
+            {
+                return new(BotKitStepKind.Fault, $"{t.Name} is not in the character's description");
+            }
+
+            if (!trained.Untrained)
+            {
+                continue;
+            }
+
+            return bot.Credits >= t.Cost
+                ? new(BotKitStepKind.Train, string.Create(c, $"train {t.Name} for {t.Cost} credits ({bot.Credits} unspent)"), t.Cost, Train: t)
+                : new(BotKitStepKind.Fault, string.Create(c, $"{t.Name} costs {t.Cost} credits to train and it holds {bot.Credits}"));
+        }
 
         // The experience the raises still cost, then each raise in order.
         long still = 0;
@@ -213,7 +245,24 @@ public static class BotKitSteps
             return new(BotKitStepKind.AllowGive, string.Create(c, $"allow gives (options 0x{bot.Options1:X8} -> 0x{bot.Options1 | AllowGiveOption:X8})"), Mask: bot.Options1 | AllowGiveOption);
         }
 
-        return new(BotKitStepKind.Done, string.Create(c, $"the kit is whole: {plan.Raises.Count} raises at their top ranks, {plan.Spells.Count} spells, {plan.Items.Count} item lines, gives allowed"));
+        // Its portal ties last: they need the spells, the foci and the scarabs above. A tie is given only while ACE's tie of the side names another portal, so a changed setting ties again and an unchanged one never does.
+        if (plan.Ties.Count > 0)
+        {
+            if (bot.Ties is not { } ties)
+            {
+                return new(BotKitStepKind.ReadTies, string.Create(c, $"read its portal ties ({plan.Ties.Count} set)"));
+            }
+
+            foreach (var portal in plan.Ties)
+            {
+                if (BotPortals.TieMismatch(portal, ties.One, ties.Two) is { } why)
+                {
+                    return new(BotKitStepKind.Tie, string.Create(c, $"tie the {BuffBotPortalWire.SideWord(portal.Side)} portal to {portal.Name} (weenie {portal.Wcid}): {why}"), Wcid: portal.Wcid, Portal: portal);
+                }
+            }
+        }
+
+        return new(BotKitStepKind.Done, string.Create(c, $"the kit is whole: {plan.Raises.Count} raises at their top ranks, {plan.Spells.Count} spells, {plan.Items.Count} item lines, gives allowed, {plan.Ties.Count} portal tie(s)"));
     }
 
     /// <summary>

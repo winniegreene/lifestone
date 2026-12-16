@@ -13,6 +13,7 @@ public sealed class FightManaLoopBySumTests
     {
         var r = new FightManaTests.Rig(mana: mana, stamina: stamina, knowsStaminaDrain: true) { Fight = new FightOptions { Kills = 1, MaxLevel = 1, StaminaFullPercent = 0, Seconds = 3600, ManaPolicy = false }, HitsToKill = 6 }; // M6 14: the sum rule, which the policy replaced for the climber (FightVitalsPolicyTests)
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         r.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion); // the climber has none: the bases are the costs
         r.R.Tick();
         r.Caster.ManaRegenPerSecond = 0;
@@ -118,6 +119,7 @@ public sealed class FightManaLoopBySumTests
     {
         var r = Climber(mana: 300, stamina: 10);
         r.R.H.State.Self.Name = "BSD Mage";
+        r.R.H.State.Policy = CharacterPolicy.Other;
         var tusker = r.AddTusker(y: 28);
         TargetHolds(r, tusker, 290);
         var scenario = r.Scenario();

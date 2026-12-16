@@ -290,7 +290,7 @@ public sealed class ReplayTests(ITestOutputHelper output, DatSetFixture fixture)
         }
 
         // The SpellTable, when the dats are here: a recording made before M4 P5b F4 does not carry the "<spell> has expired." lines the live client
-        // composed from it (TODO(m4-replay-vitae-digest): the mage journey's vitae line), so its replay composes them from the same table.
+        // composed from it (m4-replay-vitae-digest: the mage journey's vitae line), so its replay composes them from the same table.
         var spells = DatSet.Exists() ? SpellTableData.Load(fixture.Dats).Spells : null;
         Func<uint, SpellInfo?>? lookup = spells is null ? null : id => spells.GetValueOrDefault(id);
         foreach (var path in RealRecordings.Find())

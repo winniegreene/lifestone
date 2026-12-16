@@ -70,7 +70,7 @@ public sealed class QuestThreatShadowTests
         var lines = rig.Lines(ThreatShadowLane.Token);
         Assert.Contains("threat-shadow: quest-steps: none (its watch hears since ", lines[0], StringComparison.Ordinal);
         Assert.Contains("the board says Jungle Reaver 0x80001950 at ", lines[0], StringComparison.Ordinal);
-        Assert.Contains(" m (1 within 40 m), its name heard attacking ", lines[0], StringComparison.Ordinal);
+        Assert.Contains(" m (1 within 40 m), the creature was heard attacking ", lines[0], StringComparison.Ordinal);
         var lane = ThreatBoard.For(rig.Session).Lane(QuestStepLeg.StepsDetector);
         Assert.True(lane.Differ > 0, lines[0]);
         Assert.Contains($"threat-shadow: quest-leg: its asks: threat_shadow_agree={lane.Agree} threat_shadow_differ={lane.Differ} ", lines[^1], StringComparison.Ordinal);

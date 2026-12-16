@@ -27,8 +27,6 @@ public sealed class ClimberCreateScenario : IScenario
     /// <summary>The log category of the scenario's lines (<c>[climber] ...</c>).</summary>
     public const string LogCategory = "climber";
 
-    /// <summary>The character this scenario creates, purges and enters: the ladder's (<see cref="MageTemplate.ClimberName"/>), named once; its identity, not a policy.</summary>
-
     /// <summary>How long any one wait (the list, the arrival, the model) may take, in seconds on the session clock.</summary>
     public const double WaitSeconds = 30;
 
@@ -49,6 +47,7 @@ public sealed class ClimberCreateScenario : IScenario
     private string? _how;
     private TemplateCheck? _check;
     private readonly string _name;
+    private readonly CharacterPolicy _policy;
     private readonly IClimberScreens? _screens;
     private readonly ClimberChargenPlan? _chargen;
     private ScreenOp? _op;
@@ -62,21 +61,23 @@ public sealed class ClimberCreateScenario : IScenario
     /// <param name="retailClasses"><see cref="HeadlessCharacter.RetailSkillClasses"/> of the dats.</param>
     /// <param name="plan">What the creation credits pay for (<see cref="PlanFromDats"/>).</param>
     /// <param name="log">Where the scenario logs.</param>
+    /// <param name="climber">Which climber to create: the character the caller was asked for (its journey plan's, <see cref="Journey.JourneyPlans.ClimberOn"/>).</param>
+    /// <param name="policy">How the character plays, from its settings file (<see cref="CharacterPolicy.Of"/>): the creation's attributes (<c>endurance_for_coordination</c>) and look.</param>
     /// <param name="arrivalSeconds">The limit on the arrival.</param>
-    /// <param name="climber">Which climber to create; null: Winnie.</param>
     /// <param name="orderLine">M6 item 14 S3: the line that says which skill order the plan was made in and why (<see cref="MageTemplate.ClimberOrderLine"/>), logged once at the start; null: none is logged.</param>
     /// <param name="screens">M6 onscreen start: the retail screens the delete and the creation go through (the game window); null: the Action API (the headless host), as before.</param>
-    public ClimberCreateScenario(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan plan, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, string? climber = null, string? orderLine = null, IClimberScreens? screens = null)
+    public ClimberCreateScenario(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan plan, ILogSink log, string climber, CharacterPolicy policy, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, string? orderLine = null, IClimberScreens? screens = null)
     {
+        _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         _orderLine = orderLine;
         _retailClasses = retailClasses ?? throw new ArgumentNullException(nameof(retailClasses));
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _arrivalSeconds = arrivalSeconds;
-        _name = climber ?? MageTemplate.ClimberName;
+        _name = climber ?? throw new ArgumentNullException(nameof(climber));
         _purge = new FreshPurge(_name, log, LogCategory);
         _screens = screens;
-        _chargen = screens is null ? null : ClimberChargenPlan.From(_name, retailClasses, plan); // the screens are set to the very intent the Action API would send
+        _chargen = screens is null ? null : ClimberChargenPlan.From(_name, retailClasses, plan, policy); // the screens are set to the very intent the Action API would send
     }
 
     /// <summary>
@@ -415,7 +416,7 @@ public sealed class ClimberCreateScenario : IScenario
         }
 
         _log.Info(LogCategory, "absent; creating " + _name + " with the climber's creation intent");
-        _pending = session.Actions.CreateCharacter(MageTemplate.ClimberCreationIntent(_name, _retailClasses, _plan), ActionSource.Host);
+        _pending = session.Actions.CreateCharacter(MageTemplate.ClimberCreationIntent(_name, _retailClasses, _plan, _policy), ActionSource.Host);
         return Go(session, "creating");
     }
 
@@ -433,7 +434,7 @@ public sealed class ClimberCreateScenario : IScenario
         }
 
         _level = self.Qualities.Level;
-        _check = MageTemplate.ClimberCheck(_name, self.Qualities, _plan);
+        _check = MageTemplate.ClimberCheck(_policy, self.Qualities, _plan);
         _log.Info(LogCategory, "template check: " + _check.Summary);
         if (!_check.AllMet)
         {

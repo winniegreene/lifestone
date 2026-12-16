@@ -6,7 +6,7 @@ using Lifestone.Tests.Shared.Net;
 namespace Lifestone.Client.Tests.Session;
 
 /// <summary>
-/// <c>UseManaStone</c> (closes <c>TODO(m4-gear-mana)</c>) over the order ACE sends (<c>ManaStone.HandleActionUseOnTarget</c>, ACE 95ef426d <c>ManaStone.cs:59-233</c>; read from the source, not captured live): the "gives" line, the destroy roll's 0x0024 and
+/// <c>UseManaStone</c> over the order ACE sends (<c>ManaStone.HandleActionUseOnTarget</c>, ACE 95ef426d <c>ManaStone.cs:59-233</c>; read from the source, not captured live): the "gives" line, the destroy roll's 0x0024 and
 /// "The Mana Stone is destroyed.", then UseDone 0. Confirmed on the UseDone 0 with the line or the stone removed; a UseDone with a code, or an "already full" line before a UseDone 0, is a ServerError naming it.
 /// </summary>
 public sealed class ManaStoneTrackerTests

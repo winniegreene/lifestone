@@ -97,6 +97,9 @@ public sealed class XpSpendRule
     /// <summary>The seconds, on the session clock, after which one call sends no further raise. Lifestone's own bound.</summary>
     public const double MaxSecondsPerCall = 120;
 
+    /// <summary>The calls one spend makes at most, each call ending <see cref="XpSpendEnd.RaiseCap"/> while experience is left (Lifestone's own bound: <see cref="MaxRaisesPerCall"/> times this many raises), so a long-neglected pool does not hold the mage at home or in the fight for the whole of it. The level-up's spend and the logistics station's both make this many.</summary>
+    public const int MaxCallsPerSpend = 3;
+
     private readonly XpTableData _table;
     private readonly ILogSink? _log;
     private IGameSessionView? _view;
@@ -356,7 +359,7 @@ public sealed class XpSpendRule
         // M6 item 14: the Strength that stands beside the ranks (a worn piece's own lasting line; the buff bot's while its stop applies) carries burden too: the floor wants the base Strength whose capacity WITH it carries the burden.
         var standingWhy = string.Empty;
         var standing = _standingBot is { } bot ? StandingStrength.Points(q.Enchantments, (uint)current, bot(), out standingWhy) : 0;
-        var capacity = Lifestone.Data.Motion.EncumbranceSystem.EncumbranceCapacity(current + standing, augmentations);
+        var capacity = Quartermaster.PackView.Capacity(current + standing, augmentations);
         var percent = capacity > 0 ? (100.0 * b / capacity).ToString("0", CultureInfo.InvariantCulture) : "?";
         var sell = _sellLootBurden is { } read && _view is { } view ? Math.Clamp(read(view.State), 0, b) : 0; // M6 14 hour load: the loot the trip sells is no load the floor carries
         var counted = (int)(b - sell);
@@ -457,7 +460,7 @@ public sealed class XpSpendRule
     /// </summary>
     private SpendingPlan PlanFor(PlayerQualities q)
     {
-        _ladder = _healthLadder ?? (_followLevel && CharacterPolicy.For(_view?.State.Self.Name).WarLadder ? Grounds.LadderLoader.WarMage : null);
+        _ladder = _healthLadder ?? (_followLevel && _view?.State.Policy.WarLadder == true ? Grounds.LadderLoader.WarMage : null);
         if (_allocation < 0)
         {
             _allocation = Math.Max(0, q.AvailableExperience); // M6 item 14: the allocation is the unassigned experience its first call found

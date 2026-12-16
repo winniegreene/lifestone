@@ -168,7 +168,7 @@ public sealed class DeathLegVerdictTests
     [Fact]
     public void The_line_names_no_account_or_character_and_a_stub_run_prints_a_failed_line()
     {
-        var line = DeathLegVerdict.Compose("TODO(m3-death-leg)", default).Line;
+        var line = DeathLegVerdict.Compose("the death leg did not run", default).Line;
 
         Assert.DoesNotContain("BSD Mage", line, StringComparison.OrdinalIgnoreCase);
         Assert.Matches(Shape, line);

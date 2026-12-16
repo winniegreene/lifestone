@@ -4,8 +4,8 @@ using Lifestone.Client.Session.Contracts;
 namespace Lifestone.Client.Session.Mage;
 
 /// <summary>
-/// M6 16 Q4 (closes <c>TODO(m6-bolt-element-caster-mod)</c>): the one factor ACE multiplies her war bolt of an element by for a caster in her hands, against a plain caster she has mastered. The caster score's war term
-/// (<see cref="GearScore.Caster"/>) and the fight's line for a target (<see cref="BoltElement.Lines"/> through <see cref="CastElement.BestOn"/>) both read it:
+/// M6 16 Q4: the one factor ACE multiplies her war bolt of an element by for a caster in her hands, against a plain caster she has mastered. The caster score's war term
+/// (<see cref="GearScore.Caster"/>) and the fight's line for a target (<see cref="BoltElement.Lines"/> through <c>CastElement.BestOn</c>) both read it:
 /// <list type="bullet">
 /// <item>the elemental bonus: the caster's own ElementalDamageMod plus the enchantments on it and the wielder's Spirit Drinker, only when its DamageType is the spell's element (<c>GetCasterElementalDamageModifier</c>,
 /// WorldObject_Weapon.cs:382-401 @95ef426d);</item>

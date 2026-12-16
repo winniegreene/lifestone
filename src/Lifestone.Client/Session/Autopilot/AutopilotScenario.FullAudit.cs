@@ -499,7 +499,7 @@ public sealed partial class AutopilotScenario
         var state = session.State;
         var (rate, rateWhy) = MeasuredXpPerHour();
         var ground = _ground;
-        return LoreSpend.Facts(state.Self.Qualities, state.Self.Spellbook.Knows, WearPick(), () => Quartermaster.Wardrobe.For(state).JudgeWithTerms(ground, _context.Spells, out _), LoreSpend.HeldPieces(state), SelfEquipJudge.Worn(state), rate, rateWhy, Quartermaster.ArmourSetMemory.For(state).Plan);
+        return LoreSpend.Facts(state.Self.Qualities, state.Self.Spellbook.Spells.Keys, WearPick(), () => Quartermaster.Wardrobe.For(state).JudgeWithTerms(ground, _context.Spells, out _), LoreSpend.HeldPieces(state), SelfEquipJudge.Worn(state), rate, rateWhy, Quartermaster.ArmourSetMemory.For(state).Plan);
     }
 
     /// <summary>
@@ -710,7 +710,7 @@ public sealed partial class AutopilotScenario
         var self = state.Self.Position is { } p ? p.ToGlobal() : (GlobalPosition?)null;
         foreach (var o in state.Objects.All)
         {
-            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || o.Name is not { } name || !name.StartsWith("Corpse of ", StringComparison.Ordinal) || string.Equals(name, mine, StringComparison.Ordinal))
+            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || o.Name is not { } name || MageLootRules.CorpsePrefixLength(name) == 0 || string.Equals(name, mine, StringComparison.Ordinal))
             {
                 continue;
             }

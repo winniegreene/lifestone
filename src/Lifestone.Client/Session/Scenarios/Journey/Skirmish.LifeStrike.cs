@@ -13,7 +13,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// created 1.8 m from her and deleted 5.1 s later 3.2 to 3.4 m from her, no damage or resist line, until the fight-back's 180 s timeout recalled her). ACE destroys a spell projectile 5.0 s after it impacts
 /// (<c>SpellProjectile.ProjectileImpact</c>, SpellProjectile.cs:209-243 @95ef426d, called by <c>OnCollideEnvironment</c>, :250-261), so each bolt struck the world about 1.5 m out: the creature stood behind a wall from her.
 /// The travel fight-back counts the bolts at one target that resolve with no line (no damage, drain or resist line within the wait) on the shared ledger (<see cref="ShotLedger.CountWasted(uint, string, string)"/>); at <see cref="ShotLedger.WastedBeforeDrop"/> in a row,
-/// the count that drops a target in the other fights, its bolts are given up and Harm Other takes it (<see cref="LifeStrike.Choose"/>, no projectile, no line asked), one line with the reason; <see cref="FightScenario.LifeThroughMissesBeforeAside"/>
+/// the count that drops a target in the other fights, its bolts are given up and Harm Other takes it (<see cref="LifeStrike.Choose"/>, no projectile, no line asked), one line with the reason; her settings file's tries before she moves on (<see cref="Contracts.OwnerFigures.TriesBeforeMovingOn"/>)
 /// life casts in a row that come to nothing, or no Harm Other to cast, leave it (the walk goes on; the safety lines still read its hits). A line resets both counts.
 /// <para>M6 16 E1e: the target's maximum health and Magic Defense are the bestiary's, read through the host's named read (<see cref="LegKindRead"/>): where the bestiary holds no maximum health for the kind, or does not hold
 /// the kind, the life cast still takes a large target (<see cref="FightScenario.LifeThroughUnknownHealth"/>) and a Magic Defense of 0, and one warning a kind a leg says so. Before, both were taken without a word.</para>
@@ -23,12 +23,12 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// </summary>
 internal sealed partial class Skirmish
 {
-    private readonly HashSet<uint> _boltBlocked = [];
     private readonly Dictionary<uint, int> _lifeMissRun = [];
     private string _lifeWhy = string.Empty;
+    private readonly HashSet<string> _sharedSaid = [];
 
     /// <summary>The attackers whose bolts came to nothing on this leg (the tests read it).</summary>
-    internal IReadOnlyCollection<uint> BoltBlocked => _boltBlocked;
+    internal IReadOnlyCollection<uint> BoltBlocked => _lineShots.GivenUpBolts;
 
     /// <summary>The Harm Other to cast at <paramref name="guid"/>, or null with <see cref="_lifeWhy"/> naming why none.</summary>
     private LifeStrikePick? LifeStrikeAt(uint guid, uint wcid, double metres)
@@ -47,7 +47,15 @@ internal sealed partial class Skirmish
         var read = ThreatBoard.For(S).Health.Read(guid, S.Clock.Now); // M6 16 Q5: the one picture
         var health = read.Known ? (uint)Math.Ceiling(read.Health) : seen && o!.Health is { } share ? (uint)Math.Ceiling(share * max) : (uint)max;
         var book = S.State.Self.Spellbook;
-        var pick = LifeStrike.Choose(Context.Spells, book.Knows, _boltsRefused, life, initPlusRanks, WarBoltPick.FightChance(S.State), in kind, metres, Math.Max(1u, health), out _lifeWhy);
+        var mode = Context.Facts.SharedFightAnswers;
+        var floor = mode == Autopilot.SharedFightAnswersMode.Off ? null : WarBoltPick.ComponentFloor(LevelFloor.HeldForAccount(S.State, DatReaderWriter.Enums.MagicSchool.LifeMagic, host.AccountName), host.AccountName);
+        var chance = WarBoltPick.FightChance(S.State);
+        var asked = kind;
+        var pick = WarBoltPick.HarmOtherByMode(mode, floor, f =>
+        {
+            var p = LifeStrike.Choose(Context.Spells, book.Knows, _boltsRefused, life, initPlusRanks, chance, in asked, metres, Math.Max(1u, health), out var w, f);
+            return (p, w);
+        }, Log, _sharedSaid, out _lifeWhy);
         return pick;
     }
 
@@ -80,18 +88,21 @@ internal sealed partial class Skirmish
         }
 
         var misses = _lifeMissRun[guid] = _lifeMissRun.GetValueOrDefault(guid) + 1;
-        Log(string.Create(c, $"fight-back: {spell} at '{name}' 0x{guid:X8} came to nothing ({misses} in a row, {FightScenario.LifeThroughMissesBeforeAside} leave it)"));
+        Log(string.Create(c, $"fight-back: {spell} at '{name}' 0x{guid:X8} came to nothing ({misses} in a row, {LifeTries} leave it)"));
     }
 
     /// <summary>At the shot ledger's count (<see cref="ShotLedger.WastedBeforeDrop"/> wasted in a row) the bolts at <paramref name="guid"/> are given up for the leg and Life Magic takes it; <paramref name="why"/> says how the last came to nothing.</summary>
     private void GiveUpBolts(uint guid, string name, string why)
     {
-        if (_boltBlocked.Add(guid))
+        if (_lineShots.GiveUpBolts(guid))
         {
             Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: '{name}' 0x{guid:X8}: {ShotLedger.WastedBeforeDrop} bolts in a row came to nothing ({why}): its bolts are given up and Life Magic takes it, Harm Other needing no line (M6 14 the Zefir, the owner's rule: m6-life-through on the road)"));
         }
     }
 
-    /// <summary>True when the life casts at <paramref name="guid"/> have come to nothing <see cref="FightScenario.LifeThroughMissesBeforeAside"/> times in a row.</summary>
-    private bool LifeSpent(uint guid) => _lifeMissRun.GetValueOrDefault(guid) >= FightScenario.LifeThroughMissesBeforeAside;
+    /// <summary>Her settings file's tries before she moves on (<see cref="Contracts.OwnerFigures.TriesBeforeMovingOn"/>): the life casts in a row that leave a target.</summary>
+    private int LifeTries => S.State.OwnerFigures.TriesBeforeMovingOn;
+
+    /// <summary>True when the life casts at <paramref name="guid"/> have come to nothing <see cref="LifeTries"/> times in a row.</summary>
+    private bool LifeSpent(uint guid) => _lifeMissRun.GetValueOrDefault(guid) >= LifeTries;
 }

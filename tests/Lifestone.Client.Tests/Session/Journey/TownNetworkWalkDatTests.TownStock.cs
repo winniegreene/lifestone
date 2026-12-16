@@ -15,7 +15,7 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
-/// M6 item 14 (m6-goldscarab) on the retail dats: the walks of a town stock stop (<c>RungChangeStation.TownStockStops</c>), for every vendor a profile's <c>town_stock</c> names (Ludora the Healer of Dryreach; Archmage Sammam al-Ashiz of Uziz,
+/// M6 item 14 (m6-goldscarab) on the retail dats: the walks of a town stock stop (<c>RungChangeStation.TownStockStops</c>), for every vendor a profile's <c>town_stock</c> names (Archmage Sammam al-Ashiz of Uziz,
 /// who sells the Gold and the Pyreal Scarab). From the drop of the Town Network's portal into the town, the shop step's walk to the vendor (<c>ResupplyRun.RoomRequest</c>: his own cell and point, the unseen vendor's reach as the stop);
 /// from where that walk ends, the hop back: the walk to the front of the town's own Portal to Town Network and the seek to it, as the main theory walks a hop. Every plan is the journeys' own and is confirmed by the walker's physics.
 /// The Network's own legs of a stop (from a Network drop to the town's portal, and from the stop's drop back in the Network on to the route's next portal) are the main theory's cases of the two edges.
@@ -26,11 +26,11 @@ public sealed partial class TownNetworkWalkDatTests
     public static IEnumerable<object[]> TownStockVendors() =>
         GroundCatalog.All.SelectMany(g => g.TownStock).GroupBy(l => l.Vendor.Guid).Select(g => new object[] { g.First().Town, g.Key });
 
-    /// <summary>The profiles name two town stock vendors today; a third is a new row of this theory by itself.</summary>
+    /// <summary>The profiles name one town stock vendor today; another is a new row of this theory by itself.</summary>
     [Fact]
-    public void The_town_stock_vendors_are_Ludora_of_Dryreach_and_Sammam_of_Uziz()
+    public void The_town_stock_vendor_is_Sammam_of_Uziz()
     {
-        Assert.Equal([("Dryreach", 0x7DA75026u), ("Uziz", 0x7A260006u)], TownStockVendors().Select(v => ((string)v[0], (uint)v[1])).OrderBy(v => v.Item1, StringComparer.Ordinal));
+        Assert.Equal([("Uziz", 0x7A260006u)], TownStockVendors().Select(v => ((string)v[0], (uint)v[1])));
     }
 
     /// <summary>

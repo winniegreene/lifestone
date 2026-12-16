@@ -111,7 +111,7 @@ public static class PackRuleBook
     [
         // M6 16 E5c: the sale's own rows, tried before the table (they were the filters of ResupplyRun.SaleItems)
         new("side-pack-held", PackClass.Containers, PackAction.Keep, "inside a side pack and not a component, a healing kit or an essence: the sale reads the main pack and, in the side packs, those three kinds alone; the kit pack's and the review pack's pieces stay where the layout put them"),
-        new("order-protected", PackClass.Quest, PackAction.Keep, "a weenie a standing keep protects (an order fetched or bought it, or the owner keeps it: docs/instructions.md section 4, Pins and keeps): every stack is kept, never offered, dropped for room or banked while the keep stands"),
+        new("order-protected", PackClass.Quest, PackAction.Keep, "a rare find (RareItems), or a weenie a standing keep protects (an order fetched or bought it, or the owner keeps it: docs/instructions.md section 4, Pins and keeps): every stack is kept, never offered, dropped for room or banked while the keep stands"),
         new("gear-caster-kept", PackClass.Gear, PackAction.Keep, "a caster her gear rules need (CasterKeep: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one): never offered; any other caster is loot"),
         new("kept-aside-match", PackClass.KeptAside, PackAction.Keep, "the keep-aside rule matches its appraisal (KeepAsideRule: a useful great cantrip, or the bonus the rule names): worth a look, never offered"),
         new("scrolls-kept", PackClass.Scrolls, PackAction.Keep, "a scroll the scroll rule keeps (ScrollKeepRule: her book can use it at her rung; the every-spell rule's bought, refused and wanted scrolls)"),
@@ -144,13 +144,16 @@ public static class PackRuleBook
         new("essences", PackClass.Essences, PackAction.Sell, "a summoning essence: she has no Summoning: sold to Shopkeeper Renald the Elder (Misc 0x80)"),
         new("mana-stones", PackClass.ManaStones, PackAction.Keep, "the mana stones' keep (ItemManaKeeper): charged stones refill her items, and the keep's empty ones capture mana from junk"),
         new("mana-stones-shed", PackClass.ManaStones, PackAction.Sell, "an empty mana stone beyond the keep (ItemManaKeeper.Shed): sold to Archmage Cindrue (ManaStone 0x80000)"),
+        new("salvage-ust", PackClass.Tinkering, PackAction.Keep, "with salvage = on, her Ust (weenie 20646): the tool a salvage needs"),
+        new("salvage-bag", PackClass.Tinkering, PackAction.Keep, "with salvage = on, a bag of a material [Salvage] names: never sold; a full one goes to the bank or the villa"),
+        new("salvage-held", PackClass.Tinkering, PackAction.Keep, "with salvage = on and her Ust held, an item of a material she is short of, at or over its workmanship, on a row that would sell it: salvaged instead"),
         new("tinkering-tool", PackClass.Tinkering, PackAction.Drop, "a tinkering tool (Ust, TinkeringTool 0x20000000): she does not salvage and no Holtburg vendor's mask takes the type (a read-only SELECT of the world copy finds none in Holtburg's landblocks): dropped at the home"),
         new("tinkering-salvage", PackClass.Tinkering, PackAction.Sell, "salvage (TinkeringMaterial 0x40000000): she does not tinker: sold to Shopkeeper Renald the Elder (the type is in his mask)"),
         new("scrolls", PackClass.Scrolls, PackAction.Sell, "a scroll her book cannot use at her rung (ScrollKeepRule keeps the ones it can, first): sold to the Grocer or Archmage Cindrue (Writable 0x2000)"),
         new("gear-review", PackClass.Gear, PackAction.Keep, "armour, clothing or jewellery the wear pick keeps for the next visit's review (WearScore): not appraised yet (never sold blind), its cantrips worth wearing behind a requirement she does not meet yet, or a swap that waits for peace mode; judged again at the next gear phase, then worn, kept again or sold"),
         new("gear-loot", PackClass.Gear, PackAction.Sell, "loot gear the gear score does not keep (the floor's casters, the worn set, an attuned piece for its NPC, a kept-aside find and the rotation stay first): sold to the buyer whose mask takes it"),
         new("trade-goods", PackClass.TradeGoods, PackAction.Sell, "a gem or other good a home buyer's mask takes: sold (Monyra the Jeweler for gems and jewellery, the Grocer for food and flasks, Renald for the rest)"),
-        new("unknown", PackClass.Unknown, PackAction.Keep, "TODO(m6-pack-rule-unknown): no rule names it and no home buyer's mask takes its type: kept and named once a trip, never dropped on a guess"),
+        new("unknown", PackClass.Unknown, PackAction.Keep, "no rule names it and no home buyer's mask takes its type: kept and named once a trip, never dropped on a guess"),
 
         // M6 16 E5c: the guards that stand on a row that would sell (they were ResupplyRun.NotSellable): the item stays
         new("value-zero-kept", PackClass.ValueZero, PackAction.Keep, "no value, on a row that would sell it (a component the rule sells): ACE refuses the sale of an item without a value (Player_Commerce.cs:275-280 @95ef426d): it stays, and no rule drops it"),
@@ -159,6 +162,10 @@ public static class PackRuleBook
         new("retained-kept", PackClass.Gear, PackAction.Keep, "retained (PropertyBool 91, or the description's Retained bit), on a row that would sell it: ACE refuses its sale (Player_Commerce.cs:268-273 @95ef426d)"),
         new("unsellable-class", PackClass.TradeGoods, PackAction.Keep, "a weenie class ACE answers 'is unsellable' whatever the vendor's mask (IsSellable 0, WorldObject_Properties.cs:1460-1464; the sale's check, Player_Commerce.cs:268-273 @95ef426d: Bread 259 and Arrow 31717, VendorStock.UnsellableClass), on a row that would sell it: no sale takes it, so it is no sale value; it stays"),
     ];
+
+    /// <summary>True for a portal gem: the name ends "Portal Gem" (the Facility Hub's, wcid 49563, and the Aphus Lassel gem of each tusk quest, wcid 22729). The one test of the table's <c>travel-gem</c> row and of the pack placement (<see cref="PackRules.JobOf"/>).</summary>
+    /// <param name="name">The item's name.</param>
+    public static bool IsPortalGem(string name) => name.EndsWith("Portal Gem", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The rule named <paramref name="name"/> (a table row; the components rows are <see cref="FociComponents"/>'s constants).</summary>
     /// <param name="name">The rule's name.</param>
@@ -202,7 +209,7 @@ public static class PackRuleBook
             return Row("quest-item");
         }
 
-        if (name.EndsWith("Portal Gem", StringComparison.OrdinalIgnoreCase))
+        if (IsPortalGem(name))
         {
             return Row("travel-gem");
         }

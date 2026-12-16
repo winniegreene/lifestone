@@ -17,6 +17,9 @@ public sealed partial class LogisticsCountersTests
 {
     private const string Quarters = "tusker-quarters";
 
+    /// <summary>The checks before a measured window: past the 30 calls after which the runtime queues a method for its optimised version.</summary>
+    private const int WarmChecks = 200;
+
     /// <summary>Run 8's shape: the Quarters' stock at its keeps but no Mana Potion, the dance's casts paid in the pack; with <paramref name="dance"/> her book, Mana Conversion and the session's SpellTable stated.</summary>
     private static Pack RunEight(bool dance, bool manaConversion = true)
     {
@@ -32,54 +35,6 @@ public sealed partial class LogisticsCountersTests
         return pack;
     }
 
-    [Fact]
-    public void M6_sprint_a_new_sessions_counters_read_the_dance_live_so_the_start_audit_calls_no_trip_for_a_Mana_Potion()
-    {
-        var ground = Ground(Quarters);
-        var line = ground.Supplies.Stock.Single(l => l.Wcid == ManaPotion);
-        Assert.Equal((5, 2, 0), (line.Keep, line.TripUnder, line.StopUnder)); // the profile's line, run 8's "Mana Potion 0<2"
-
-        var pack = RunEight(dance: true);
-        Assert.True(StaminaDance.Covers(pack.State, SaleDesk.For(pack.State).Spells, out var why), why);
-        Assert.Null(PackRoomMemory.For(pack.State).DrinksDitched); // a new session: no resupply has read the dance yet
-        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
-
-        var verdict = counters.Check(pack.State);
-        var kit = StartupAudit.ReadKit(pack.State, ground, counters);
-
-        Assert.NotEqual(ManaPotion, verdict.Line?.Wcid ?? 0); // no stop, no trip for it
-        Assert.True(counters.IsSuspended(IndexOf(counters, ManaPotion)));
-        Assert.True(counters.DrinksDitched);
-        Assert.StartsWith("the stamina dance pays: Revitalize Self VI restores 120 stamina", counters.DrinksWhy, StringComparison.Ordinal);
-        Assert.DoesNotContain(kit.Short.Concat(kit.Low), l => l.StartsWith("Mana Potion", StringComparison.Ordinal)); // run 8's audit listed "Mana Potion 0<2" and made the trip for it
-        Assert.True(kit.DrinksDitched);
-        Assert.Equal(counters.DrinksWhy, kit.DrinksWhy);
-    }
-
-    /// <summary>
-    /// When the dance stops covering her (here Mana Conversion untrained: a skill lost; a lower level, a level the pack no longer pays and a new character read the same), the drink line calls its trip again at the next check, whatever the
-    /// resupply's memory says; trained again, it is suspended again.
-    /// </summary>
-    [Fact]
-    public void M6_sprint_when_the_dance_stops_covering_her_the_drink_line_calls_its_trip_again_whatever_the_memory_says()
-    {
-        var ground = Ground(Quarters);
-        var pack = RunEight(dance: true, manaConversion: false);
-        PackRoomMemory.For(pack.State).DrinksDitched = "the stamina dance pays (a reading from before the skill was lost)";
-        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
-
-        var lost = counters.Check(pack.State);
-
-        Assert.Equal((LogisticsKind.Trip, LogisticsCause.StockLow, ManaPotion), (lost.Kind, lost.Cause, lost.Line?.Wcid ?? 0));
-        Assert.False(counters.DrinksDitched);
-        Assert.StartsWith("Mana Conversion is not trained", counters.DrinksWhy, StringComparison.Ordinal);
-        Assert.Contains(StartupAudit.ReadKit(pack.State, ground, counters).Low, l => l == "Mana Potion 0<2");
-
-        DrinksDitchedShape.Qualities(pack.State); // trained again
-        Assert.NotEqual(ManaPotion, counters.Check(pack.State).Line?.Wcid ?? 0);
-        Assert.True(counters.DrinksDitched);
-    }
-
     /// <summary>The counted check's read of the dance is whole once, then reused while its inputs stand (no allocation, as every check), and whole again when one changes.</summary>
     [Fact]
     public void M6_sprint_the_checks_read_of_the_dance_allocates_nothing_while_its_inputs_stand()
@@ -87,16 +42,25 @@ public sealed partial class LogisticsCountersTests
         var ground = Ground(Quarters);
         var pack = RunEight(dance: true);
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
-        counters.Check(pack.State); // warms every path
+
+        // A full collection first trims the runtime's pools and caches, which the warm-up then refills, and gives gen 0 its whole budget, so no collection is due inside the window.
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        for (var i = 0; i < WarmChecks; i++)
+        {
+            counters.Check(pack.State);
+        }
+
         Assert.Equal(1, counters.DrinkReads);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var window = AllocationWindow.Open();
         for (var i = 0; i < 1000; i++)
         {
             counters.Check(pack.State);
         }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        var (bytes, gcInside) = window.Close();
+        Assert.True(bytes == 0, $"1,000 checks after {WarmChecks} warm ones allocated {bytes:N0} bytes on the test's thread ({(gcInside ? "a collection ran inside the window" : "no collection ran inside the window")})");
         Assert.Equal(1, counters.DrinkReads);
         Assert.True(counters.DrinksDitched);
 

@@ -21,6 +21,9 @@ public sealed partial class AutopilotScenario
     /// <summary>What the fight's upkeep read when it last stopped the fight: the buff lines under the margin, or her health in percent. The next move takes it.</summary>
     private (int? RebuffDue, int? HealthPercent) _plainUpkeep;
 
+    /// <summary>The last way out the travel rule chose (<see cref="AutopilotTravelRule.Out"/>): whether it recalls by her portal tie or ties on the way in.</summary>
+    private TravelDecision? _plainOut;
+
     private static QuestReason LadderReason(Quest quest, bool early = false) =>
         quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel, Early: early) : new QuestReason(QuestPurpose.Ladder);
 
@@ -85,8 +88,7 @@ public sealed partial class AutopilotScenario
         (_plainFightBack, _plainResumed) = (false, null);
         var spec = state is AutopilotState.KnownState or AutopilotState.Stopped ? null : _spec;
         // The trip and the direction by the specs the scenario made (the forced flag BeginRun read): no argument is read again here.
-        var tripArgument = ReferenceEquals(spec, ErrandRoomTripSpec) ? JourneyPlans.TripErrandRoom
-            : ReferenceEquals(spec, ErrandStockTripSpec) ? JourneyPlans.TripErrandStock
+        var tripArgument = ReferenceEquals(spec, ErrandStockTripSpec) ? JourneyPlans.TripErrandStock
             : ReferenceEquals(spec, TopUpTripSpec) ? JourneyPlans.TripTopUp
             : spec?.Kind == StationKinds.Logistics && _tripForced ? JourneyPlans.TripForced
             : null;
@@ -127,7 +129,11 @@ public sealed partial class AutopilotScenario
             (_buffOptions ?? _options.Buff)?.RebuffMarginSeconds ?? 0,
             ReferenceEquals(spec, HealSpec) ? _plainUpkeep.HealthPercent : null,
             ReferenceEquals(spec, TownSaleSpec) ? _townSalePlain : null,
-            spec?.Kind == StationKinds.Quest && _questKey is { } errandKey ? PlainErrandNow(errandKey) : null);
+            spec?.Kind == StationKinds.Quest && _questKey is { } errandKey ? PlainErrandNow(errandKey) : null,
+            _villaFetchHome && (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)),
+            ReferenceEquals(spec, DenTravelSpec) && _plainOut is { PortalRecall: true },
+            ReferenceEquals(spec, RungOutSpec) && _plainOut is { TiesPortal: true },
+            (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && _errandPending is { Wait: ErrandWait.Home } waiting ? QuestPlain(waiting.Key) : null);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         var plain = AutopilotPlain.Describe(facts);
         if (fightBack)

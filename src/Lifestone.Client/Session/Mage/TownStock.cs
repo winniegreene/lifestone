@@ -60,7 +60,7 @@ public sealed record TownStockVerdict(TownStockKind Kind, TownStockLine Line, in
 public readonly record struct TownStockInput(int Held, long Budget, int Burden, int Capacity, int LoadLinePercent, string? Failed, bool Riding = false, (string Token, string Why)? Unused = null, long Cap = long.MaxValue, bool TopUp = false, bool Detour = false);
 
 /// <summary>
-/// M6 14 T (the owner, 2026-11-11: carry health tinctures, and Mana Tinctures too; closes <c>TODO(m6-health-tincture-trip)</c>): the stock a ground buys in another town, on the way out. A line of the profile's <c>town_stock</c> (the
+/// M6 14 T (the owner, 2026-11-11: carry health tinctures, and Mana Tinctures too): the stock a ground buys in another town, on the way out. A line of the profile's <c>town_stock</c> (the
 /// Health Tincture and the Mana Tincture at Ludora the Healer of Dryreach) is no stock line of the home walk: no home vendor sells it, it never stops the loop and it calls no trip of its own. It rides the way out: when the rung change's
 /// hop drops her in the place the vendor's town is reached from (the Town Network), and a line is under its trip line, the stop is made there and back before the route goes on (<c>RungChangeStation</c>), so a supply trip, a way back
 /// after a death and the first way out all restock it, and no round trip is added to a trip already going out.
@@ -261,7 +261,7 @@ public static partial class TownStock
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(state);
         var load = LootContext.Of(state);
-        var loadLine = ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent;
+        var loadLine = MageLootThresholds.LoadLineOf(ground, trip: true);
         var budget = PurseOf(state) * Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100) / 100;
         var level = state.Self.Qualities.Level;
         return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs), cap, ScarabStock.Of(state.Self.Spellbook, spells), detour);

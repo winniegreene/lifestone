@@ -101,7 +101,6 @@ public sealed class GameKeyboardWindowTests(DatSetFixture fixture) : IClassFixtu
         OpenKeyboard(r);
         Assert.True(r.Screen.Root!.GetChildRecursive(UiKeyboardPage.WindowId)!.IsShown);
         Assert.Empty(r.Login.Manager.Dialogs.OpenDialogs);
-        Assert.DoesNotContain(r.Login.Log.Lines, static l => l.Contains("TODO(g6-options-buttons)", StringComparison.Ordinal));
 
         var plan = KeyboardConfigRules.Plan(r.Session.Actions);
         Assert.Equal(r.Session.Actions.Actions.Count(static a => a.IsUserBindable), r.Page.Rows.Count);

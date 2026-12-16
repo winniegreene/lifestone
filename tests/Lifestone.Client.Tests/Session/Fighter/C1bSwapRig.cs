@@ -35,7 +35,7 @@ internal sealed class C1bSwapRig
         R = new WorldActionRig();
         var profile = fighterProfile ? FighterProfile.For(template) : null;
         Caster = new ScriptedCaster(R, profile is null ? 426u : 224u, profile is null ? 275u : 312u, lines: profile?.Lines.Where(l => l.IsBuff || l.IsManaLine).ToList(), fighter: profile is null ? null : template, manaPotions: manaPotions);
-        Options = new BuffOptions { RebuffMarginSeconds = 10, Auto = true };
+        Options = new BuffOptions { RebuffMarginSeconds = 10 };
         View = new SwapView(R);
         Cycle = new BuffCycle(R.Api, R.H.State, Caster.Table, Options, R.H.Log, profile: profile);
         Swap = withSwap ? new CasterSwap(R.Api, R.H.State, template.Kit, R.H.Log) : null;

@@ -49,6 +49,23 @@
           }
         },
         {
+          "id": "0x7F000403",
+          "base": {
+            "layout": "0x21000040",
+            "element": "0x100002CA"
+          },
+          "x": 88,
+          "y": 8,
+          "width": 100,
+          "height": 16,
+          "properties": {
+            "UICore_Text_one_line": true,
+            "UICore_Text_horizontal_justification": 3,
+            "UICore_Text_fonts": [ { "UICore_Text_font": "0x40000000" } ],
+            "UICore_Text_font_colors": [ { "UICore_Text_font_color": "#FFD890FF" } ]
+          }
+        },
+        {
           "id": "0x7F000410",
           "base": {
             "layout": "0x21000040",

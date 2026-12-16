@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Tests.Session.Journey;
@@ -30,6 +31,22 @@ public sealed class J1JourneyPlansTests
         Assert.Equal(60, OwnNeeds(JourneyPlans.Mage, "buff").MinManaPercent);
         Assert.Equal(50, OwnNeeds(JourneyPlans.Archer, "buff").MinManaPercent);
         Assert.Equal(StationWhere.Holtburg, OwnNeeds(JourneyPlans.Archer, "shortcuts").Where);
+    }
+
+    /// <summary>
+    /// The fighter's buff pass needs its vitals from one owner (<see cref="FighterBuffGate"/>): the buff station's mana share is the gate's, and it is never under the mana the scenario's precondition restores, so a journey's pass never finds
+    /// that floor unmet when it begins (the scenario's own is read by <c>FighterBuffScenarioTests</c>).
+    /// </summary>
+    [Fact]
+    public void A_fighters_buff_station_starts_on_the_gates_mana_share_which_is_over_the_passs_own_floor()
+    {
+        foreach (var plan in new[] { JourneyPlans.Melee, JourneyPlans.Archer })
+        {
+            Assert.Equal(FighterBuffGate.FighterBuffManaPercent, OwnNeeds(plan, "buff").MinManaPercent);
+        }
+
+        Assert.True(FighterBuffGate.FighterBuffManaPercent >= FighterBuffGate.Pass.MinManaPercent);
+        Assert.Equal(60, OwnNeeds(JourneyPlans.Mage, "buff").MinManaPercent); // the mage's is its own (JourneyStations.MageBuffManaPercent)
     }
 
     [Fact]

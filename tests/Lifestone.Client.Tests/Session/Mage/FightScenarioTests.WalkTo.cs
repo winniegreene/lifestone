@@ -112,7 +112,7 @@ public sealed partial class FightScenarioTests
         var r = new Rig(fight: LootRetryFight(kills: 3, defendForget: 5)) { Corpses = true };
         StockCorpse(r);
         var a = r.Add(SlaveA, TuskerSlave, Den, 30);
-        r.Add(VirindiGuid, Virindi, Den, 40, "Virindi", hitsToKill: 100_000); // 20 m off, 10 m from the corpse: not beside it, in range with a line
+        r.Add(VirindiGuid, Virindi, Den, 40, "Virindi", hitsToKill: 100_000, flags: Attackable); // 20 m off, 10 m from the corpse: not beside it, in range with a line
         var scenario = r.Scenario(new FakeWalk());
         var hit = false;
 
@@ -150,7 +150,7 @@ public sealed partial class FightScenarioTests
     {
         var r = new Rig(fight: LootRetryFight(kills: 3, defendForget: 5)) { Corpses = true, DeathDelay = 2, CorpseAtDeletion = true, HealthZeroAtKill = true }; // the kill is settled before the body is gone, so its corpse is sought before it is made
         var a = r.Add(SlaveA, TuskerSlave, Den, 30);
-        r.Add(VirindiGuid, Virindi, Den, 40, "Virindi", hitsToKill: 100_000);
+        r.Add(VirindiGuid, Virindi, Den, 40, "Virindi", hitsToKill: 100_000, flags: Attackable);
         var scenario = r.Scenario(new FakeWalk());
         var hit = false;
         var attackAt = double.NaN;

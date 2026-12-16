@@ -155,11 +155,17 @@ internal sealed record HeadlessOptions
     /// <summary><c>--mage-level</c> (M5 7 F3, D87): the level <c>--scenario=mage-build</c> builds the mage to; <see cref="MageTemplate.TargetLevel"/> (126) by default.</summary>
     internal int MageLevel { get; init; } = MageTemplate.TargetLevel;
 
+    /// <summary><c>--settings-file</c>: the character's settings file this run plays by (the host reads no store); null: none, so the policy of a character with no file.</summary>
+    internal string? SettingsFile { get; init; }
+
     /// <summary><c>--dora-level</c>: the level <c>--scenario=dora-build</c> grants; 0 when not given (the scenario needs it).</summary>
     internal int DoraLevel { get; init; }
 
     /// <summary><c>--dora-build</c>: the build file; null: <c>DoraBuild.Default</c>.</summary>
     internal string? DoraBuildFile { get; init; }
+
+    /// <summary><c>--dora-copy</c>: the copy sheet of the climber she is built as a copy of (tools\lib\DoraCopy.psm1 writes it); null: her own build.</summary>
+    internal string? DoraCopyFile { get; init; }
 
     /// <summary><c>--dora-hop</c>: the ground she is placed at before the log off; null: none.</summary>
     internal string? DoraHop { get; init; }
@@ -296,6 +302,9 @@ internal sealed record HeadlessOptions
                     break;
                 case "--summary":
                     o = o with { SummaryPath = Required(argument, errors, "a file path") ?? o.SummaryPath };
+                    break;
+                case "--settings-file":
+                    o = o with { SettingsFile = Required(argument, errors, "a file path") ?? o.SettingsFile };
                     break;
                 case "--dat-dir":
                     o = o with { DatDirectory = Required(argument, errors, "a folder") ?? o.DatDirectory };
@@ -540,11 +549,11 @@ internal sealed record HeadlessOptions
         }
 
         var doraLevel = 0;
-        string? doraBuild = null, doraHop = null, doraGrounds = null;
+        string? doraBuild = null, doraHop = null, doraGrounds = null, doraCopy = null;
         var doraSheets = DefaultDoraSheetDir;
         foreach (var argument in arguments)
         {
-            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir"))
+            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-copy" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir"))
             {
                 continue;
             }
@@ -563,6 +572,9 @@ internal sealed record HeadlessOptions
                 case "--dora-build":
                     doraBuild = argument.Value;
                     break;
+                case "--dora-copy":
+                    doraCopy = string.IsNullOrWhiteSpace(argument.Value) ? null : argument.Value;
+                    break;
                 case "--dora-hop":
                     doraHop = argument.Value;
                     break;
@@ -580,6 +592,11 @@ internal sealed record HeadlessOptions
         {
             errors.Add($"--dora-hop: '{doraHop}' is not a hunting ground's key");
             doraHop = null;
+        }
+
+        if (doraCopy is not null && doraBuild is not null)
+        {
+            errors.Add("--dora-copy and --dora-build: a copy is created with its source's innate attributes; give one of them");
         }
 
         if (doraGrounds is not null && doraHop is null)
@@ -607,7 +624,7 @@ internal sealed record HeadlessOptions
             }
         }
 
-        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
+        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraCopyFile = doraCopy, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
     }
 
     private static string? Required(CommandLineArgument argument, List<string> errors, string what)

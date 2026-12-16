@@ -245,7 +245,7 @@ public sealed partial class ResupplyStationTests
         Assert.True(run.Visits.Count > 1, string.Join(", ", run.Visits.Select(v => v.Vendor.Name)));
         Assert.Equal(Scrivener, run.Visits[0].Vendor.Wcid);
         Assert.True(home.Logged("resupply: the walk's order: the walk starts outdoors"), string.Join(" | ", home.Lines.Where(l => l.StartsWith("resupply: the walk", StringComparison.Ordinal))));
-        Assert.True(home.Logged("the stops outdoors (Scrivener of Item Magic) first"));
+        Assert.True(home.Logged("the stops outdoors (Scrivener of Item Magic)"));
         Assert.Equal(home.Ground.VendorOf(Scrivener)!.Name, home.Travel.Requests.First(r => r.Purpose == TravelPurpose.Vendor).Destination.Name); // the first vendor walk is hers
         Assert.True(run.Learned == 1, "the scroll bought first is read after the walk");
     }

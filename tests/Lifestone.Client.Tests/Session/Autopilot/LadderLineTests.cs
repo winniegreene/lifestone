@@ -115,7 +115,7 @@ public sealed class LadderLineTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// M6 3 F1 (review 3-R3), re-based in M6 4 R1: the Cave's walk works now (278 cells, all 81 slots hunted), so the rung is on tusker-cave and the Cavern is its alternate (TODO(m6-cave-rung-swap) closed). No shipped dungeon hunts 0 slots, so the loud
+    /// M6 3 F1 (review 3-R3), re-based in M6 4 R1: the Cave's walk works now (278 cells, all 81 slots hunted), so the rung is on tusker-cave and the Cavern is its alternate. No shipped dungeon hunts 0 slots, so the loud
     /// stop is shown through the fight's ground refusal (the same <c>rung-unfightable:cave</c> stop and the same non-Ok step); the hunted-0 branch itself needs a profile that hunts nothing (none ships: the lead's note).
     /// </summary>
     [Fact]
@@ -320,7 +320,7 @@ public sealed class LadderLineTests(ITestOutputHelper output)
         Assert.Equal(SpellPlan.LevelAt(skill, WarMage.PlanCastChance).ToString(CultureInfo.InvariantCulture), Field(bolt, "live"));
         Assert.Equal("0.95", Field(bolt, "plan_chance"));
         Assert.Equal("0", Field(bolt, "cap")?.TrimEnd(':')); // the rig's spellbook holds no Flame Bolt: the fight stops by its own rule
-        Assert.Contains(w.Lines, l => l.Contains("ladder: the fight's cast chance: 0.95 (cast-chance=0.95, the ladder's plan_cast_chance, D41)", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.Contains("ladder: the fight's cast chance: 0.95 (cast-chance=0.95, her settings file's plan_cast_chance)", StringComparison.Ordinal));
     }
 
     [Fact]

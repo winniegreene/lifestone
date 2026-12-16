@@ -5,11 +5,12 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Mage;
 
-/// <summary>The every-spell rule's order (<see cref="EverySpellPlan"/>): the gates' armour lines first, then her bootstrap, then the damage lines, then her buffs and the protections the fights read, then the rest.</summary>
+/// <summary>The every-spell rule's order (<see cref="EverySpellPlan"/>): the gates' armour lines first, then her bootstrap, then the damage lines, then her buffs and the protections the fights read, then the travel spells her travel rule casts, then the rest.</summary>
 public enum EverySpellTier
 {
     /// <summary>
@@ -31,8 +32,14 @@ public enum EverySpellTier
     /// <summary>Her buffs and the protections the fights read: the armour, protection and defence lines first (her profile's protection group: Armor, Bludgeon Protection, Invulnerability, Impregnability, Magic Resistance), then the rest of her buffs.</summary>
     Buff = 3,
 
+    /// <summary>
+    /// The catalog's travel lines (<see cref="ScrivenerLineKind.Travel"/>), in <see cref="ScrivenerLearnPlan.TravelLines"/>' order: a travel spell is neither a buff nor a weakening, and is judged at the buff bar as the spell plan
+    /// judges it (<see cref="ScrivenerLearnPlan.IsBuffLine"/>). A travel line her travel rule does not cast is <see cref="EverySpellVerdict.NotCast"/>.
+    /// </summary>
+    Travel = 4,
+
     /// <summary>Every other line a catalog scrivener sells (the bot's lines that are no line of her own profile among them: Sprint, Jumping Mastery).</summary>
-    Rest = 4,
+    Rest = 5,
 }
 
 /// <summary>What the every-spell rule says of one line.</summary>
@@ -75,8 +82,8 @@ public enum EverySpellVerdict
     Room,
 
     /// <summary>
-    /// A spell that only weakens (no level of it is beneficial) and that no rule of hers casts: neither a damage line nor a debuff the fight's picker scores (<see cref="EverySpellPlan.CastDebuffLines"/>). Not bought (the owner,
-    /// 2026-11-20: buy every spell she might cast, not the ones that make a target or its armour weaker).
+    /// A spell no rule of hers casts: one that only weakens (no level of it is beneficial) and is neither a damage line nor a debuff the fight's picker scores (<see cref="EverySpellPlan.CastDebuffLines"/>), or a travel line her
+    /// travel rule does not cast (<see cref="ScrivenerLearnPlan.TravelLines"/>). Not bought (the owner, 2026-11-20: buy every spell she might cast, not the ones that make a target or its armour weaker).
     /// </summary>
     NotCast,
 }
@@ -131,10 +138,14 @@ public sealed record EverySpellInput
     public required Func<uint, bool> AtHome { get; init; }
 
     /// <summary>The combat bar (<see cref="Ladder.PlanCastChance"/>).</summary>
-    public double CastChance { get; init; } = 0.95;
+    public double CastChance { get => _castChance ?? Autopilot.AutopilotSettings.DefaultPlanCastChance; init => _castChance = value; }
+
+    private double? _castChance;
 
     /// <summary>The buff bar (<see cref="Ladder.PlanBuffChance"/>), read for a beneficial spell.</summary>
-    public double BuffChance { get; init; } = 0.75;
+    public double BuffChance { get => _buffChance ?? LadderLoader.WarMage.PlanBuffChance; init => _buffChance = value; }
+
+    private double? _buffChance;
 
     /// <summary>The spell plan's lines on this trip, by the shop's name (<see cref="EverySpellPlan.StockLine(ScrivenerCatalog, string)"/>).</summary>
     public IReadOnlyDictionary<string, EverySpellPlanLine> PlanLines { get; init; } = new Dictionary<string, EverySpellPlanLine>(StringComparer.Ordinal);
@@ -254,7 +265,7 @@ public sealed record EverySpellResult(IReadOnlyList<EverySpellPick> Picks, long 
 /// book holds, or that the plan leaves to the buff bot or to no caster, is the rule's like any other.</item>
 /// <item><b>The order.</b> First the armour lines the ladder's gates read (<see cref="GateArmourLines"/>; M6 14 gate lines: the buff bot's cover does not move them), then her bootstrap (<see cref="BootstrapLines"/>: Focus Self, Willpower Self and her trained schools' masteries; M6 14 own buffs), then the damage lines
 /// (<see cref="DamageLines"/>: each element's bolt, Harm Other, Drain Health Other, the war shapes the picker offers); then her buffs and the protections the fights read (<see cref="BuffLines"/>: the armour, protection and defence lines, then the
-/// rest of her buffs); then the rest, the cheapest scroll first. M6 14 own buffs (the owner, 2026-11-17: she relies on her self-buffs, she does not need the bot): a line the buff bot casts for her keeps its own place; the bot stays a
+/// rest of her buffs); then the travel spells her travel rule casts (<see cref="ScrivenerLearnPlan.TravelLines"/>, at the buff bar); then the rest, the cheapest scroll first. M6 14 own buffs (the owner, 2026-11-17: she relies on her self-buffs, she does not need the bot): a line the buff bot casts for her keeps its own place; the bot stays a
 /// convenience whose stronger casts still stand over hers.</item>
 /// <item><b>What she pays.</b> The purse (her coin and the faces of her trade notes: a scrivener takes a note at its face, <c>TownTripPurse</c>) above the reserve (<see cref="ReserveOf"/>); in the order, each scroll while the purse
 /// above the reserve still pays it, else it waits; a combat line's reserve leaves the villa's part out (<see cref="IsCombatLine"/>); the price is the vendor's (<see cref="Scrivener.PriceOf"/>: the scroll's Value times his sell rate, ACE <c>Vendor.GetSellCost</c>). Nothing of her kit is sold to pay.</item>
@@ -273,9 +284,6 @@ public static class EverySpellPlan
     /// shop's names. With the damage lines (<see cref="DamageLines"/>) they are the spells that weaken which she may cast; any other line that only weakens is <see cref="EverySpellVerdict.NotCast"/>.
     /// </summary>
     public static IReadOnlySet<string> CastDebuffLines { get; } = FightDebuffs.Spells.Where(s => s.Level == 6 && s.Name.EndsWith(" VI", StringComparison.Ordinal)).Select(s => s.Name[..^3]).ToHashSet(StringComparer.Ordinal);
-
-    /// <summary>The scroll level the rule keeps, a VI: the catalog's highest (VII is the loot's, D4).</summary>
-    private const int TopLevel = 6;
 
     /// <summary>The protection line of each war element (the SpellTable's names: "Fire Protection Self" cuts fire), the fights' when the ground's targets deal that element.</summary>
     private static readonly Dictionary<string, string> ProtectionOf = new(StringComparer.Ordinal)
@@ -445,8 +453,11 @@ public static class EverySpellPlan
     /// <param name="plannedWhy">What they are.</param>
     /// <param name="drinksDitched">M6 audit (fix 6): true while the stamina dance replaced the drinks (<see cref="PackRoomMemory.DrinksDitched"/>): the drink lines are left out.</param>
     /// <param name="feeCount">The count of the fee's ware the next lot buys (<see cref="BuffBotFee.LotOf"/>), or null for one whole <see cref="BuffBotFee.Lot"/>, never over the line's keep.</param>
-    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null)
+    /// <param name="potions">The Mana Potion rule's two figures (<see cref="ManaPotionRule"/>), or null for the defaults: over <c>MaxLevel</c> the line is left out, at or under it the line is the count to carry.</param>
+    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null, PotionFigures? potions = null)
     {
+        var figures = potions ?? PotionFigures.Defaults;
+        bool Out(uint wcid) => LogisticsCounters.IsDitchedDrink(wcid, drinksDitched) || (wcid == ManaPotionRule.Wcid && !ManaPotionRule.Carries(level, figures));
         ArgumentNullException.ThrowIfNull(ground);
         var c = CultureInfo.InvariantCulture;
         long home = 0, town = 0, fee = 0;
@@ -459,7 +470,7 @@ public static class EverySpellPlan
                 continue; // carried: no home vendor sells it, no coin buys it
             }
 
-            if (drinksDitched && PackBudgetRule.DrinkBurdens.ContainsKey(line.Wcid))
+            if (Out(line.Wcid))
             {
                 ditched++; // M6 audit (fix 6, the owner's decision of 2026-11-19): the stamina dance replaced the drinks: no coin is held back for a line no trip buys (LogisticsCounters.IsSuspended)
                 continue;
@@ -473,13 +484,13 @@ public static class EverySpellPlan
                 continue;
             }
 
-            home += (long)price * line.Keep;
+            home += (long)price * (line.Wcid == ManaPotionRule.Wcid ? Math.Max(1, figures.ToCarry) : line.Keep);
             homeLines++;
         }
 
         foreach (var line in ground.TownStock)
         {
-            if (drinksDitched && PackBudgetRule.DrinkBurdens.ContainsKey(line.Wcid))
+            if (Out(line.Wcid))
             {
                 ditched++;
                 continue;
@@ -618,7 +629,18 @@ public static class EverySpellPlan
         }
 
         var b = Index(buffs, line);
-        return b >= 0 ? (EverySpellTier.Buff, b, covered) : (EverySpellTier.Rest, 0, covered);
+        if (b >= 0)
+        {
+            return (EverySpellTier.Buff, b, covered);
+        }
+
+        if (input.Catalog.Line(line) is { Kind: ScrivenerLineKind.Travel })
+        {
+            var t = Index(ScrivenerLearnPlan.TravelLines, line);
+            return (EverySpellTier.Travel, t >= 0 ? t : ScrivenerLearnPlan.TravelLines.Count, covered);
+        }
+
+        return (EverySpellTier.Rest, 0, covered);
     }
 
     private static int Index(IReadOnlyList<string> list, string line)
@@ -643,7 +665,7 @@ public static class EverySpellPlan
             return Say(EverySpellVerdict.PlanLine, string.Create(c, $"the spell plan's line ({ResupplyRun.LearnNeedToken(plan.Kind)}, target {ScrivenerLearnPlan.Numeral(plan.Target)}): its rule decides"));
         }
 
-        var usable = levels.Where(s => s.Level <= TopLevel).ToList();
+        var usable = levels.Where(s => s.Level <= BuffReach.BookTop).ToList();
         if (usable.Count == 0)
         {
             return Say(EverySpellVerdict.Unsold, "no level of it is sold");
@@ -660,6 +682,11 @@ public static class EverySpellPlan
             facts.Add(fact);
         }
 
+        if (tier == EverySpellTier.Travel && Index(ScrivenerLearnPlan.TravelLines, line) < 0)
+        {
+            return Say(EverySpellVerdict.NotCast, "a travel spell her travel rule does not cast (it casts " + string.Join(", ", ScrivenerLearnPlan.TravelLines) + "); not bought (the owner, 2026-11-20)", usable[^1]);
+        }
+
         if (tier == EverySpellTier.Rest && !facts.Any(f => f.Beneficial) && !CastDebuffLines.Contains(line))
         {
             return Say(EverySpellVerdict.NotCast, "it only weakens (no level is beneficial) and no rule of hers casts it: neither a damage line nor a debuff the fight's picker scores; not bought (the owner, 2026-11-20)", usable[^1]);
@@ -672,7 +699,7 @@ public static class EverySpellPlan
             return Say(EverySpellVerdict.Untrained, string.Create(c, $"{school} is not trained"));
         }
 
-        var buff = facts.Any(f => f.Beneficial);
+        var buff = tier == EverySpellTier.Travel || facts.Any(f => f.Beneficial); // a travel spell is cast out of a fight, at the buff bar as the spell plan reads it (ScrivenerLearnPlan.IsBuffLine)
         var chance = buff ? input.BuffChance : input.CastChance;
         var target = SpellPlan.LevelAt(skill, chance, [.. facts.Select(f => f.Power)]);
         var numbers = string.Create(c, $"{school} skill {skill} ({(own ? "standing on her own bootstrap, the bot's lines not counted" : "standing")}), the {(buff ? "buff" : "combat")} bar {chance:0.00}");

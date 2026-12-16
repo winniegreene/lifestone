@@ -129,6 +129,16 @@ public sealed record OrderBookData(int Schema, string Character, uint CharacterG
                 Time(w, "first_kill_utc", lease.FirstKillUtc);
                 Time(w, "armed_utc", lease.ArmedUtc);
                 w.WriteString("end_asked", lease.EndAsked);
+                if (lease.TapersLow is { } low)
+                {
+                    w.WriteNumber("tapers_low", low); // only a tapers hunt's end read: a book with none reads as an earlier build wrote it
+                }
+
+                if (lease.TriesFailed is { } failed)
+                {
+                    w.WriteNumber("tries_failed", failed); // only once a try failed: a book with none reads as an earlier build wrote it
+                }
+
                 w.WriteEndObject();
             }
 
@@ -589,7 +599,7 @@ public sealed record OrderBookData(int Schema, string Character, uint CharacterG
                 return null;
             }
 
-            var progress = new LeaseProgress(Int(lease, "kills"), Long(lease, "fight_s"), Time(lease, "first_kill_utc"), Time(lease, "armed_utc"), Text(lease, "end_asked"));
+            var progress = new LeaseProgress(Int(lease, "kills"), Long(lease, "fight_s"), Time(lease, "first_kill_utc"), Time(lease, "armed_utc"), Text(lease, "end_asked"), lease.TryGetProperty("tapers_low", out var low) && low.ValueKind != JsonValueKind.Null ? Int(lease, "tapers_low") : null, lease.TryGetProperty("tries_failed", out var failed) && failed.ValueKind != JsonValueKind.Null ? Int(lease, "tries_failed") : null);
             return Fault is null ? progress : null;
         }
 

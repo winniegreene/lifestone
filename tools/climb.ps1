@@ -98,7 +98,9 @@
 
 .PARAMETER GroundsDir
     Passes --autopilot-grounds-dir=<full path> to the level up job: the folder of generated grounds a hunt order may name
-    (docs/session.md section 217.6; toolsuto-ground.ps1 prints it). The ladder still hunts its own rungs' grounds. The folder must exist.
+    (docs/session.md section 217.6; tools\auto-ground.ps1 prints it). The ladder still hunts its own rungs' grounds. The folder must exist.
+    The word 'ready' names the main checkout's gathered grounds of -Climber (cache\auto-ground\ready\<Climber>): they are
+    brought up to date before the run (tools\grounds-ready.ps1), which re-proves each stale walk proof.
 
 .PARAMETER Finish
     The end goals the level stop waits for (default none): passes --autopilot-finish=<list> to the level up job. The list names wand (the Atlan wand's errand), villa (the purchase of her house) and turn-ins (a held trophy
@@ -246,7 +248,7 @@ $oneWindowTimeout = $playTimeout + $HeadlessTimeoutSeconds   # -OneWindow: the c
 $settingsTemplate = Join-Path (Join-Path $PSScriptRoot 'templates') "Autopilot-$Climber.ini"
 if ($Resolution -and $FullScreen) { Write-Host '[climb] REFUSED: -FullScreen draws at the screen''s own size: give it or -Resolution, not both'; exit 1 }
 # The climber's settings file (docs/session.md section 220): Qwinnie's, or the one -Settings names, decides the run's switches and her window; a file not written yet is read from the template that will be copied.
-# Winnie's file is the game's own first file, written in the run, so her switches stay the launcher's (the game logs that they override her file).
+# Winnie's file is her template's first file (a climber's, copied before the run), so her switches stay the launcher's (the game logs that they override her file).
 $settingsFile = $null
 if ($Climber -eq 'Qwinnie' -or $Settings) {
     $settingsName = if ($Settings) { $Settings } else { $Climber }
@@ -257,8 +259,10 @@ if ($Climber -eq 'Qwinnie' -or $Settings) {
 }
 $systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
 $given = @(foreach ($name in 'TargetLevel', 'Minutes', 'NoLoot', 'NoBuffBot') { if ($PSBoundParameters.ContainsKey($name)) { $name } })
+# The headless steps (the creation, the journey) have no store for her settings file: they read the one the game plays her by (--settings-file), written from the template before they run (Set-ClimbSettingsFile below), by its repository-relative path.
+$playFile = [IO.Path]::GetRelativePath($repoRoot, (Join-Path (Get-ClimbUserDataFolder -RepoRoot $repoRoot) "Autopilot-$(if ($Settings) { $Settings } else { $Climber }).ini")).Replace('\', '/')
 $commands = Get-ClimbCommands -Minutes $Minutes -TargetLevel $TargetLevel -PlayTimeoutSeconds $playTimeout -NoLoot:$NoLoot -NoQuests:$NoQuests -Quests $Quests -NoBuffBot:$NoBuffBot -Climber $Climber -SteerRun $SteerRun -NoOrders:$NoOrders -Record:$Record -DenRun:$DenRun -DenRunRehearse:$DenRunRehearse `
-    -File $settingsFile -System $systemWord -Given $given -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -Settings $Settings -AllowStaleBuild:$AllowStaleBuild
+    -File $settingsFile -System $systemWord -Given $given -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -Settings $Settings -AllowStaleBuild:$AllowStaleBuild -SettingsFile $playFile
 $fileDecides = { param([string] $Key) Test-AutopilotSettingDecides -File $settingsFile -Key $Key }
 if ($settingsFile) { Write-Host "[climb] settings file: $($settingsFile.Path)$(if (-not (Test-Path -LiteralPath $settingsFile.Path)) { ' (from the template, written before the run)' }): its [Settings] and [Display] decide where no switch was given; system $systemWord" }
 foreach ($note in $commands.Notes) { Write-Host "[climb] override: $note" }
@@ -294,11 +298,19 @@ if ($NoVilla) {
     $commands.LevelUp = $levelUp
     Write-Host '[climb] villa: off (-NoVilla: no villa steps at the town trips)'
 }
+$refreshGrounds = $GroundsDir -eq 'ready'
 if ($GroundsDir) {
     if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -GroundsDir is the level up job''s own loop; the den run is a task of its own'; exit 1 }
-    $groundsFull = [IO.Path]::GetFullPath((Join-Path $repoRoot $GroundsDir))
-    if ([IO.Path]::IsPathRooted($GroundsDir)) { $groundsFull = [IO.Path]::GetFullPath($GroundsDir) }
-    if (-not (Test-Path -LiteralPath $groundsFull -PathType Container)) { Write-Host "[climb] REFUSED: -GroundsDir $groundsFull is not a folder"; exit 1 }
+    if ($refreshGrounds) {
+        # The gathered grounds of the main checkout, brought up to date before the run (tools\grounds-ready.ps1).
+        $common = (& git -C $repoRoot rev-parse --path-format=absolute --git-common-dir).Trim()
+        $groundsFull = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $common) "cache\auto-ground\ready\$Climber"))
+    }
+    else {
+        $groundsFull = [IO.Path]::GetFullPath((Join-Path $repoRoot $GroundsDir))
+        if ([IO.Path]::IsPathRooted($GroundsDir)) { $groundsFull = [IO.Path]::GetFullPath($GroundsDir) }
+        if (-not (Test-Path -LiteralPath $groundsFull -PathType Container)) { Write-Host "[climb] REFUSED: -GroundsDir $groundsFull is not a folder"; exit 1 }
+    }
     $levelUp = @($commands.LevelUp)
     $at = -1
     for ($i = 0; $i -lt $levelUp.Count; $i++) { if ($levelUp[$i] -like '-GameArgs:*') { $at = $i } }
@@ -388,6 +400,7 @@ if ($PlanOnly) {
     $lootText = if ((& $fileDecides 'loot') -and -not $NoLoot) { "the settings file ($($settingsFile.Settings['loot']))" } elseif ($NoLoot) { 'off (-NoLoot)' } else { 'on' }
     Write-Host "[climb] plan: character $Climber, minutes=$minutesPlan target_level=$levelText loot=$lootText quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
     if (-not $NoBuild) { Write-Host '[climb] build: dotnet build Lifestone.slnx --disable-build-servers -nologo' }
+    if ($refreshGrounds) { Write-Host "[climb] grounds: brought up to date first: tools\grounds-ready.ps1 -Her $Climber" }
     Write-Host "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -PlanOnly)"
     if ($OneWindow) {
         Write-Host "[climb] one window: pwsh $(ConvertTo-ClimbArgumentString $commands.OneWindow)"
@@ -544,6 +557,12 @@ try {
         $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target $target
         Write-Climb "[climb] build stamp: $($stamp.Line)$(if (-not $stamp.Ok -and $AllowStaleBuild) { ' (run all the same: -AllowStaleBuild)' })"
         if (-not $stamp.Ok -and -not $AllowStaleBuild) { throw "$($stamp.Refusal) (or give -AllowStaleBuild)" }
+    }
+
+    if ($refreshGrounds) {
+        Write-Climb "[climb] grounds: bringing $groundsFull up to date (tools\grounds-ready.ps1 -Her $Climber); stale walk proofs take some seconds each"
+        $g = Invoke-ClimbProcess $pwshExe @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'grounds-ready.ps1'), '-Her', $Climber) (Join-Path $OutDir 'grounds-ready.log') 21600
+        if ($g.ExitCode -ne 0) { throw "the grounds could not be brought up to date (exit code $($g.ExitCode)); see $(Join-Path $OutDir 'grounds-ready.log')" }
     }
 
     if ($OneWindow) {

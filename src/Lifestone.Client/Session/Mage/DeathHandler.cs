@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
@@ -72,9 +73,6 @@ public sealed partial class DeathHandler : IDisposable
     /// <summary>The limit on the corpse's open, a wield and the close, each, in seconds.</summary>
     public const double ActionSeconds = 15;
 
-    /// <summary>ACE's WeenieError 0x04A3 <c>YouMustLinkToPortalToRecall</c>: the mage holds no portal tie (@95ef426d <c>WorldObject_Magic.cs</c> 1107-1119, the Primary Portal Recall case: <c>LinkedPortalOneDID</c> null; the arrival: the 2 s delay and the teleport, 1166-1175).</summary>
-    public const uint UntiedRefusal = 0x04A3;
-
     /// <summary>
     /// M6 6 C2 (the lead's live round 1: the corpse route's rung change failed once at the Town Network walk, "moved 24.9 m in one step", and the corpse was never gone back for): the retries of a failed route travel (the rung change, the
     /// leg's cut rung change, the corpse walk, the way back to the rung) in one death's handling, each logged <c>handler: route retry &lt;n&gt; of &lt;max&gt; after &lt;failure&gt;</c>, made only while the player is present, alive and not
@@ -87,25 +85,13 @@ public sealed partial class DeathHandler : IDisposable
     /// fighter's Quickness 10 and Run 15), over its <see cref="WayfindScenario.RouteFactor"/> (1.5, the route against the straight line), about 3.2 m/s. A leg death's trip starts its clock at the corpse's travel place (the island run's
     /// drop, up to the run's own length from the corpse), so <see cref="DeathOptions.AbortSeconds"/> counts from there plus that line at this pace; no new world fact, only the wayfinder's two numbers.
     /// </summary>
-    public const double LegCorpseMinMetresPerSecond = WayfindScenario.AssumedSpeedMetresPerSecond / WayfindScenario.RouteFactor;
+    public static readonly double LegCorpseMinMetresPerSecond = WayfindScenario.AssumedSpeedMetresPerSecond / WayfindScenario.RouteFactor;
 
     /// <summary>M6 6 C2: the <c>trip_abort=</c> of a leg death whose corpse no travel place holds (<see cref="RungRoute.PlaceHolding"/>; with <c>corpse_recovered=no</c>).</summary>
     public const string CorpseOffRouteAbort = "corpse-off-route";
 
     /// <summary>The pre-trip heal's limit, in seconds (four casts and the regeneration of <see cref="DeathScenario.PreTripRegenSeconds"/>).</summary>
     public const double HealSeconds = 120;
-
-    /// <summary>
-    /// M5 4 G1: the limit on the corpse recall's wait for the mana its cast needs, in seconds (Lifestone's own; the buff cycle's mana wait is 180 s too). The respawned mage's mana is spent by the rebuff (live: 1 of 415), the recall costs its
-    /// base mana, and the mana regenerates in seconds to a minute; past the limit the cast goes out and ACE's refusal is the existing failure.
-    /// </summary>
-    public const double RecallManaSeconds = 180;
-
-    /// <summary>M5 7 F19 (D92): the deaths in one handling (the first and its restarts) at which the run stops by name: a third death before the corpse is recovered.</summary>
-    public const int MaxDeathsInCycle = 3;
-
-    /// <summary>M5 7 F19: the failure's name at the third death; the autopilot stops on it (no recovery can cure it).</summary>
-    public const string ThirdDeathStop = "third-death";
 
     /// <summary>M5 7 F19 (D92, rule 4): the top-up's goal before the corpse trip, in percent of each vital's maximum (Lifestone's own: "full" with a little room for ACE's rounding and the regeneration ticks).</summary>
     public const double TopUpPercent = 95;
@@ -142,10 +128,10 @@ public sealed partial class DeathHandler : IDisposable
     private readonly IFightWalk? _walk;
     private readonly GearKit _kit;
 
-    /// <summary>The worn set of before the death the take-back wears again (the autopilot's snapshot while the mage lived): <see cref="DeathOptions.Worn"/>, else <see cref="WornMemory.Shared"/> (M6 6 C1: set in the constructor).</summary>
+    /// <summary>The worn set of before the death the take-back wears again (the autopilot's snapshot while the mage lived): <see cref="DeathOptions.Worn"/>, else the handler's own (set in the constructor).</summary>
     private WornMemory _worn;
 
-    /// <summary>The worn set of before the death (M6 0 F3: the tests' own; M6 6 C1: <see cref="DeathOptions.Worn"/> when the caller gives one, else <see cref="WornMemory.Shared"/>; this init overrides both).</summary>
+    /// <summary>The worn set of before the death (M6 0 F3: the tests' own; M6 6 C1: <see cref="DeathOptions.Worn"/> when the caller gives one, else the handler's own; this init overrides both).</summary>
     public WornMemory WornSet { get => _worn; init => _worn = value ?? throw new ArgumentNullException(nameof(value)); }
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
     private readonly BuffOptions _buff;
@@ -215,6 +201,7 @@ public sealed partial class DeathHandler : IDisposable
     private int _topupHeals;
     private bool _topupHealOver;
     private bool _healNoWait;
+    private bool _healWindDown;
     private bool _tripFighting;
     private double _tripFightStart;
     private double _tripFightRetryAt = double.NaN;
@@ -269,7 +256,7 @@ public sealed partial class DeathHandler : IDisposable
     {
         (_ground, _tally, _travel, _factory) = (ground ?? throw new ArgumentNullException(nameof(ground)), tally ?? throw new ArgumentNullException(nameof(tally)), travel ?? throw new ArgumentNullException(nameof(travel)), fightFactory ?? throw new ArgumentNullException(nameof(fightFactory)));
         (_walk, _kit, _spells, _buff, _fight, _options, _log, _arrivalSeconds) = (walk, kit ?? throw new ArgumentNullException(nameof(kit)), spells ?? throw new ArgumentNullException(nameof(spells)), buff ?? throw new ArgumentNullException(nameof(buff)), fight ?? throw new ArgumentNullException(nameof(fight)), options ?? throw new ArgumentNullException(nameof(options)), log ?? throw new ArgumentNullException(nameof(log)), arrivalSeconds);
-        _worn = options.Worn ?? WornMemory.Shared; // M6 6 C1: the caller's memory (the contract); null is today's process-wide one
+        _worn = options.Worn ?? new WornMemory(); // the caller's memory (M6 6 C1, the contract); none given, the handler's own (the standalone death leg's)
     }
 
     /// <summary>The step the handler is in: <c>idle</c>, <c>respawn</c>, <c>rearm</c> (only when a caster is to be wielded or bought), <c>rebuff</c>, <c>heal</c>, <c>route</c>, <c>recall</c>, <c>runner</c>, <c>corpse-walk</c>, <c>trip-heal</c>, <c>corpse-seek</c>, <c>corpse-open</c>, <c>corpse-loot</c>, <c>corpse-close</c>, <c>wear</c>, <c>relines</c>, <c>fight</c>, <c>second-death</c>, <c>done</c>.</summary>
@@ -386,7 +373,7 @@ public sealed partial class DeathHandler : IDisposable
     {
         ArgumentNullException.ThrowIfNull(session);
         (_facts, _bound, _lastNow, _respawnRead) = (facts, boundLifestone, now, respawnRead);
-        Deaths = respawnRead ? Math.Max(1, _tally.Deaths) : 1; // M6 7 AG: a cut's second entry keeps the handling's deaths (the server's count since the station began): one death stays one, and a third still stops the run
+        Deaths = respawnRead ? Math.Max(1, _tally.Deaths) : 1; // M6 7 AG: a cut's second entry keeps the handling's deaths (the server's count since the station began): one death stays one
         _verbs = session.Tools.Verbs;
         (_verbMark, _verbEnd) = (_verbs.Counts, null); // vitae_grants= (3-R1): the xp verbs sent from here to the handler's end
         Mark();
@@ -481,12 +468,6 @@ public sealed partial class DeathHandler : IDisposable
         }
 
         Deaths++;
-        if (Deaths >= MaxDeathsInCycle)
-        {
-            _log.Error(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: a death during {during} is death {Deaths} of this handling (the corpse 0x{_facts.CorpseGuid:X8} not yet recovered): the run stops by name, {ThirdDeathStep(during)} (M5 7 F19, D92: a third death in one cycle)"));
-            return Fail(ThirdDeathStep(during));
-        }
-
         _log.Warn(
             LogCategory,
             string.Create(
@@ -615,7 +596,7 @@ public sealed partial class DeathHandler : IDisposable
         var wands = _ground.Supplies.Kit.Where(k => k.Slot == KitSlot.Wielded).ToList();
         if (wands.Count == 0 && _kit.Items.Count == 0)
         {
-            // M6 0 F3 (closes TODO(m6-death-outdoor-kit)): a character whose profile has no kit has no wand to buy and none to wield from the pack: the wand it wielded (if any) lies on the corpse. No walk, no buy, no cast without a caster:
+            // M6 0 F3: a character whose profile has no kit has no wand to buy and none to wield from the pack: the wand it wielded (if any) lies on the corpse. No walk, no buy, no cast without a caster:
             // the corpse trip goes first (the lifestone to the corpse on foot) and the wear step wields the best caster held again; the rebuff follows the items back (the item lines).
             Rearm = DeathRearm.Corpse;
             Rebuffed = RebuffedPretrip = DeathLegVerdict.RebuffedSkipped;
@@ -943,6 +924,11 @@ public sealed partial class DeathHandler : IDisposable
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: {what} cast ended {end.Name()}{(landed ? $" (heal {casts} of {DeathScenario.PreTripMaxHeals})" : " (not counted as a heal)")} fizzles={report.Fizzles} busy={report.Busy}; health {Share(session, 1):0}%"));
         }
 
+        if (_healWindDown)
+        {
+            return HealOutcome.GaveUp; // the top-up's bound is over: the cast that ended was the last
+        }
+
         var health = Share(session, 1);
         if (double.IsNaN(health) || health >= goal)
         {
@@ -1094,7 +1080,7 @@ public sealed partial class DeathHandler : IDisposable
         var portal = _ground.Portal;
         var tied = _options.Facts?.TieOf(_ground) ?? PortalTie.Unknown; // the tie of THIS ground (M5 3 p1, 2-R12); M6 4 F1 (4-R2): untied when the one slot holds another
         string why;
-        if (portal is null && WayHomeRule.HomeOnFoot(_ground))
+        if (portal is null && WayHomeRule.HomeOnFoot(_ground, _options.Journey?.Routes ?? TravelRoutes.Default))
         {
             // M6 0 F3: an outdoor ground hunted from its home on foot (the climber's rung): the lifestone is in the town beside it and the corpse lies in the ground's cells, so the way is the corpse leg's own walk (an object goal through the travel seam);
             // there is no portal to recall to and no portal to walk to.
@@ -1188,7 +1174,7 @@ public sealed partial class DeathHandler : IDisposable
 
     /// <summary>
     /// M5 4 G1: true while the corpse recall waits for the mana its cast needs (the live gate: the rebuff spent the respawned mage's mana to 1 of 415 and the recall was refused 0x0401, failing the station). The wait is bounded by
-    /// <see cref="RecallManaSeconds"/> from the step's start; a cost the maximum mana cannot pay is named and not waited for. The mana regenerates by itself (mana has no stance factor), so nothing is cast meanwhile.
+    /// <see cref="ManaWayOut.RecallManaSeconds"/> from the step's start; a cost the maximum mana cannot pay is named and not waited for. The mana regenerates by itself (mana has no stance factor), so nothing is cast meanwhile.
     /// </summary>
     private bool WaitsForRecallMana(IGameSessionView session, double now, uint recallSpell)
     {
@@ -1218,21 +1204,28 @@ public sealed partial class DeathHandler : IDisposable
             return false;
         }
 
-        if (Dance.Step(session, now, cost, 0, "the recall") is not (DanceStep.Wait or DanceStep.Done))
+        if (now - _stepStart > ManaWayOut.RecallManaSeconds)
+        {
+            if (Dance.Settle(session, now))
+            {
+                return true; // the bound is over: the transfer in flight ends and no new step starts
+            }
+        }
+        else if (Dance.Step(session, now, cost, 0, "the recall") is not (DanceStep.Wait or DanceStep.Done))
         {
             return true; // M5 7 F19 (D92): never wait for mana: the dance brings the recall's mana
         }
 
-        if (now - _stepStart > RecallManaSeconds)
+        if (now - _stepStart > ManaWayOut.RecallManaSeconds)
         {
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: the recall's mana did not come in {RecallManaSeconds:0.#} s ({mana} of {max}, {cost} needed for {info.Name}): the cast goes out and ACE's answer decides"));
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: the recall's mana did not come in {ManaWayOut.RecallManaSeconds:0.#} s ({mana} of {max}, {cost} needed for {info.Name}): the cast goes out and ACE's answer decides"));
             _logged.Remove("recall-mana");
             return false;
         }
 
         if (_logged.Add("recall-mana"))
         {
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: the recall waits for mana ({mana} of {max}, {cost} needed for {info.Name}; the last resort, D92: no transfer, no Revitalize Self and no mana potion can be cast): it goes when the mana regenerates, at most {RecallManaSeconds:0.#} s (the rebuff spends the respawned mage's mana)"));
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: the recall waits for mana ({mana} of {max}, {cost} needed for {info.Name}; the last resort, D92: no transfer, no Revitalize Self and no mana potion can be cast): it goes when the mana regenerates, at most {ManaWayOut.RecallManaSeconds:0.#} s (the rebuff spends the respawned mage's mana)"));
         }
 
         return true;
@@ -1285,7 +1278,7 @@ public sealed partial class DeathHandler : IDisposable
                 var refusal = recall.Refusal;
                 recall.Dispose();
                 _recall = null;
-                if (refusal == UntiedRefusal)
+                if (RecallRefusal.Of(refusal) == RecallRefusalKind.NoPortalTie)
                 {
                     if (_options.Facts is { } untied)
                     {
@@ -1581,7 +1574,7 @@ public sealed partial class DeathHandler : IDisposable
 
         _corpseRunAsked = true;
         var state = session.State;
-        var ladder = _options.CorpseLadder ?? (CharacterPolicy.For(state.Self.Name).WarLadder ? LadderLoader.WarMage : null);
+        var ladder = _options.CorpseLadder ?? (state.Policy.WarLadder ? LadderLoader.WarMage : null);
         if (ladder is null || !state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
         {
             return null;
@@ -1610,9 +1603,10 @@ public sealed partial class DeathHandler : IDisposable
         // M6 7 BB: an item is owed; the walk is for what she needs, and only when the corpse's cell is safe (the coin gate's data) and the gate is open. M6 7 finish: the coin counts, when the server leaves it on the corpse
         var owed = ReadDrops(session);
         var lost = owed.LostLine;
-        var trip = new CorpseTripAsk(ladder.CorpseCoin, owed.WornMissing, owed.CasterKept, lost is not null && lost.Contains("Healing Kit", StringComparison.OrdinalIgnoreCase), false, null, !owed.LinesRead, at.CellId, ground, gate, CorpseCoinRule.CoinLost(lost));
+        var trip = new CorpseTripAsk(ladder.CorpseCoin, owed.WornMissing, owed.CasterKept, lost is not null && lost.Contains("Healing Kit", StringComparison.OrdinalIgnoreCase), CorpseCoinRule.QuestItemNamed(lost, QuestCatalog.All), null, !owed.LinesRead, at.CellId, ground, gate, CorpseCoinRule.CoinLost(lost));
         var tripAnswer = CorpseCoinRule.DecideTrip(in trip);
         _log.Info(LogCategory, "handler: " + CorpseCoinRule.TripLine(in trip, tripAnswer));
+
         if ((tripAnswer.Fetch || tripAnswer.Reason == "cell-unsafe") && CorpseApproachShut(session, at.CellId, ground, level, now) is { } shutForItems)
         {
             return shutForItems; // M6 14 retreat attackers (rule 7): a corpse she needs, in an approach she cannot survive, is left by that name, the rot's time with it
@@ -1626,7 +1620,7 @@ public sealed partial class DeathHandler : IDisposable
 
         if (tripAnswer.Reason is "nothing-needed" or "cell-unsafe")
         {
-            _log.Warn(LogCategory, "handler: TODO(corpse-item-value): the drop line names items but not their Value, and no quest item is known (TODO(corpse-quest-item)); only worn gear, the caster, a kit and an unread diff count as needed");
+            _log.Warn(LogCategory, "handler: TODO(corpse-item-value): the drop line names items but not their Value, and no quest item is named; only worn gear, the caster, a kit, a catalog quest's item and an unread diff count as needed");
             return NoCorpse(now, DeathCorpse.No, tripAnswer.Reason == "cell-unsafe" ? DeathLegVerdict.TripAbortCellUnsafe : DeathLegVerdict.TripAbortNoneNeeded, tripAnswer.Reason == "cell-unsafe"
                 ? $"the corpse holds something she needs but lies on cell 0x{at.CellId:X8}, which the ground's corpse_fetch data does not call safe: the handler leaves the corpse and goes on"
                 : "the corpse holds nothing she needs (no worn gear, caster or kit; no item value is read): the handler leaves the corpse and goes on");
@@ -1643,11 +1637,11 @@ public sealed partial class DeathHandler : IDisposable
     private ScenarioStatus? CorpseApproachShut(IGameSessionView session, uint cell, HuntingGround? ground, int level, double now)
     {
         var place = ground?.Approach is not null ? ground : ApproachCheck.ApproachOf(GroundCatalog.All, cell);
-        // M6 14 approach cost (rule 3): the corpse trip reads the way out's verdict: the approach check, the crossing's cost on her state after the rebuff, and a crossing given up this run
+        // M6 14 approach cost (rule 3): the corpse trip reads the way out's verdict: the approach check, the crossing's cost on her state after the rebuff, and a ground given up
         var facts = _options.Facts ?? _options.Journey?.Facts;
         var costWhy = string.Empty;
         _approachLine.Times = CreatureAttackTimes.For(_options.Journey?.Dats); // M6 14 attack timing: the camps' hits at their own timing from the dats
-        var verdict = place is null ? null : ApproachCrossing.Judge(session.State, place, _approachLine, now, _options.CorpseLadder ?? LadderLoader.WarMage, _spells, _options.Journey?.Routes ?? TravelRoutes.Default, facts?.ApproachAbandonedOf(place.Key), out costWhy, CreaturePaces.For(_options.Journey?.Dats)); // M6 14 run past (D137): the corpse trip reads the crossing priced as a run past
+        var verdict = place is null ? null : ApproachCrossing.Judge(session.State, place, _approachLine, now, _options.CorpseLadder ?? LadderLoader.WarMage, _spells, _options.Journey?.Routes ?? TravelRoutes.Default, facts?.Holds.GivenUpOfBeforeCorpse(place.Key), out costWhy, CreaturePaces.For(_options.Journey?.Dats)); // M6 14 run past (D137): the corpse trip reads the crossing priced as a run past
         if (verdict is { Cost: null, Abandoned: null } && costWhy.Length > 0)
         {
             _log.Info(LogCategory, $"handler: corpse approach: the crossing's cost is not judged: {costWhy}");
@@ -1673,7 +1667,7 @@ public sealed partial class DeathHandler : IDisposable
 
     private RungBuffRead LiveBuffs(IGameSessionView session, double now)
     {
-        var cycle = new BuffCycle(session, _spells, _buff, _log, ArmourBuffLedger.For(session.State));
+        var cycle = BuffPasses.Reading(session, _spells, _buff, _log); // the outer loop's reads, so the two agree
         return new RungBuffRead(name => cycle.ActiveLevel(name, now), cycle.ReachLevel);
     }
 
@@ -1961,9 +1955,7 @@ public sealed partial class DeathHandler : IDisposable
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ M5 7 F19 (D92): the top-up, the trip fight and the third death
-
-    private static string ThirdDeathStep(string during) => ThirdDeathStop + ": a third death in one handling, during " + during;
+    // ------------------------------------------------------------------------------------------------ M5 7 F19 (D92): the top-up and the trip fight
 
     /// <summary>
     /// M5 7 F19 (D92, rule 4): before the trip the mage tops up: Heal Self to <see cref="TopUpPercent"/> of the health (the handler's heal, its mana danced for), the dance to that share of the mana, Revitalize Self to that share of the
@@ -1976,8 +1968,25 @@ public sealed partial class DeathHandler : IDisposable
             return Enter("route", now);
         }
 
-        if (now - _stepStart > TopUpSeconds && !Dance.Busy && !_healOpen && _healCast is null)
+        if (now - _stepStart > TopUpSeconds)
         {
+            // the bound is over: the cast in flight ends and nothing new starts (Dance.Step sends the next step in the same call, so waiting for the dance to be idle never ends)
+            if (Dance.Settle(session, now))
+            {
+                return ScenarioStatus.Running;
+            }
+
+            if (_healOpen || _healCast is not null)
+            {
+                _healWindDown = true;
+                var winding = Heal(session, now, TopUpPercent, ref _topupHeals, "top-up heal");
+                _healWindDown = false;
+                if (winding == HealOutcome.Running)
+                {
+                    return ScenarioStatus.Running;
+                }
+            }
+
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: top-up: not full after {TopUpSeconds:0} s (health {Share(session, 1):0}%, mana {Share(session, MageTemplate.MaxMana):0}%, stamina {Share(session, MageTemplate.MaxStamina):0}%); the trip goes as the mage is ({DanceFields})"));
             return Enter("route", now);
         }
@@ -2112,6 +2121,8 @@ public sealed partial class DeathHandler : IDisposable
 
     private AttackWatch? _legWatch;
     private readonly RunPastReader _legRunPast = new();
+    private Action<string>? _legLogLine;
+    private Action<string> LegLog => _legLogLine ??= line => _log.Info(LogCategory, "handler: corpse leg: " + line);
     private readonly List<PresentAttacker> _legPresent = [];
 
     /// <summary>
@@ -2140,13 +2151,10 @@ public sealed partial class DeathHandler : IDisposable
             return false;
         }
 
-        var q = session.State.Self.Qualities;
-        var speed = CreaturePace.Her(q, out var speedWhy);
         var g = at.ToGlobal();
         var her = new System.Numerics.Vector2((float)g.X, (float)g.Y);
         System.Numerics.Vector2? goal = _facts.CorpsePosition is { } corpse ? new System.Numerics.Vector2((float)corpse.ToGlobal().X, (float)corpse.ToGlobal().Y) : null;
-        var above = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) ? health - (_options.AbortHealthPercent / 100.0 * max) : 0;
-        var side = new RunPastHer(speed ?? 0, speed is null ? speedWhy + ": every creature keeps pace" : speedWhy, false, CurrentStep != "corpse-walk", above, string.Create(CultureInfo.InvariantCulture, $"the trip's health line {_options.AbortHealthPercent:0}%"));
+        var side = RunPastHer.Of(session.State.Self.Qualities, _options.AbortHealthPercent, string.Create(CultureInfo.InvariantCulture, $"the trip's health line {_options.AbortHealthPercent:0}%"), false, CurrentStep != "corpse-walk");
         var paces = CreaturePaces.For(_options.Journey?.Dats);
         var wcids = FightTargets.Wcids(_ground);
         foreach (var p in _legPresent)
@@ -2157,11 +2165,7 @@ public sealed partial class DeathHandler : IDisposable
             }
 
             var a = _legRunPast.Read(session, _legWatch, p, her, goal, side.Speed, paces, CreatureAttackTimes.For(_options.Journey?.Dats));
-            var v = RunPast.Judge(in side, in a);
-            if (_legRunPast.Note(p.Guid, in v) is { } line)
-            {
-                _log.Info(LogCategory, "handler: corpse leg: " + line);
-            }
+            var v = _legRunPast.Judge(p.Guid, in side, in a, LegLog);
 
             if (v.Call == RunPastCall.Fight && a.Metres < reach)
             {
@@ -2573,7 +2577,7 @@ public sealed partial class DeathHandler : IDisposable
             return ScenarioStatus.Running;
         }
 
-        // M5 7 S2d (closes TODO(m5-self-equip-death-rewear)): the take-back put every piece into a pack and the loop above wore the kit's lines only; the worn set of before the death (the shirt, the breeches, the cantrip pieces),
+        // M5 7 S2d: the take-back put every piece into a pack and the loop above wore the kit's lines only; the worn set of before the death (the shirt, the breeches, the cantrip pieces),
         // the clothing whose coverage is free and the best caster held go back on now.
         _wornBefore ??= new Dictionary<uint, uint>(_worn.Set);
         _restorer ??= new WornRestorer(_ground, session.State.Self.Qualities.Level, _spells, _log, LogCategory, "the death's take-back", _worn);

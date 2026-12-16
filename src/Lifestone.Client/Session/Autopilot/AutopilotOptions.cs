@@ -69,6 +69,15 @@ public sealed record AutopilotOptions
     public bool BuffBot { get; init; } = true;
 
     /// <summary>
+    /// <c>--koji-portals</c>: on or off for this run, overriding her settings file's <c>koji_portals</c> (<see cref="AutopilotSettings.KojiPortals"/>); null when not given, so the file decides
+    /// (docs/autopilot-rules.md, "Koji's portals").
+    /// </summary>
+    public bool? KojiPortals { get; init; }
+
+    /// <summary><c>--hub-gem</c>: the Facility Hub Portal Gem leg of the planner (<see cref="Scenarios.Journey.HubGemRule"/>); true by default (the owner, 2026-12-13).</summary>
+    public bool HubGem { get; init; } = true;
+
+    /// <summary>
     /// M6 villa (the owner's ruling, 2026-11-15: packs first, and then ideally a villa): true (the default): the level up job's villa schedule runs at each town trip's boundary (<c>--autopilot-villa</c>; <see cref="Housing.VillaSchedule"/>): the writ run
     /// paced to the account's opening, the Crude Lockpick, the purchase, the rent and the storage trip. The cycle line's <c>villa=</c> says it and the run's progress.
     /// </summary>
@@ -76,6 +85,18 @@ public sealed record AutopilotOptions
 
     /// <summary>True (the default): a gate's payable scrolls go first and the rung is read again at home after the pass (<see cref="GateScrollRule"/>, <c>--autopilot-gate-scrolls-first</c>).</summary>
     public bool GateScrollsFirst { get; init; } = true;
+
+    /// <summary>False (the default): a quest walks out of a dungeon by its exit portal. True: by <c>/lifestone</c> when that is faster (<see cref="Scenarios.Journey.QuestExitRecallRule"/>, <c>--quest-exit-recall</c>).</summary>
+    public bool QuestExitRecall { get; init; }
+
+    /// <summary>False (the default): a held Mana Charge waits for a due item. True: <see cref="Mage.WornManaMemory.ChargesAtOnce"/> (<c>--mana-charges-at-once</c>).</summary>
+    public bool ManaChargesAtOnce { get; init; }
+
+    /// <summary>The option that names <see cref="ManaChargesAtOnce"/>.</summary>
+    public const string ManaChargesAtOnceOption = "--mana-charges-at-once";
+
+    /// <summary>False (the default): the gate first (<see cref="GateFirstRule"/>, <c>--autopilot-gate-first</c>): at home the next rung's payable gate scrolls are bought before any ladder errand, and a ladder errand runs only while the next rung is shut.</summary>
+    public bool GateFirst { get; init; }
 
     /// <summary>
     /// The end goals the level stop waits for (<c>--autopilot-finish</c>, <see cref="FinishRule"/>, docs/session.md section 213): while a named goal is open, <see cref="Level"/>
@@ -108,6 +129,15 @@ public sealed record AutopilotOptions
 
     private readonly AutopilotGroundRules? _groundRules;
 
+    /// <summary>
+    /// How the character the run plays plays, made from its own settings file when the run started (<see cref="Mage.CharacterPolicy.Of"/>; the file's rules carry it, <see cref="AutopilotGroundRules.Policy"/>), or the one a host without a store was given
+    /// (the headless host's <c>--settings-file</c>). The scenario lays it on the session's state (<see cref="Contracts.GameState.Policy"/>). Null: none was read, and the state keeps what its host laid; the level up job refuses to start with none that says <c>plays_as = climber</c>
+    /// (<see cref="AutopilotHostLogic.PolicyRefusal"/>).
+    /// </summary>
+    public Mage.CharacterPolicy? CharacterPolicy { get => GroundRules?.Policy ?? _characterPolicy; init => _characterPolicy = value; }
+
+    private readonly Mage.CharacterPolicy? _characterPolicy;
+
     /// <summary>The settings file while she plays (<see cref="AutopilotSettingsLive"/>): changed by the steer desk's <c>settings</c> order and read again at her safe point; null: the rules, if any, are fixed for the run.</summary>
     public AutopilotSettingsLive? SettingsLive { get; init; }
 
@@ -117,6 +147,9 @@ public sealed record AutopilotOptions
     /// <see cref="Housing.VillaFacts.ClimberAccountOpensVillasRetail"/>.
     /// </summary>
     public bool VillaAccountAge { get; init; }
+
+    /// <summary>True (<c>--villa-walk-only=on</c>; default off): <c>/villa walk</c> runs the purchase's walk to the guardian and never the purchase, a test line for the walk alone (docs/commands.md).</summary>
+    public bool VillaWalkOnly { get; init; }
 
     /// <summary>The first instant the villa schedule and the purchase let the account buy (<see cref="VillaAccountAge"/>).</summary>
     public DateTimeOffset VillaOpensAt => VillaAccountAge ? Housing.VillaFacts.ClimberAccountOpensVillasRetail : Housing.VillaFacts.ClimberAccountOpensVillas;
@@ -141,6 +174,12 @@ public sealed record AutopilotOptions
     public Mage.CycleLoadSettings HourLoad { get; init; } = new();
 
     /// <summary>
+    /// False (the default; the owner, 2026-12-13): the trip home comes when the pack is full at the cycle's top line (<see cref="Mage.LogisticsCause.CycleFull"/>), not at the hour. True (<c>--autopilot-hour-trip on</c>) restores the
+    /// clocked trip at <see cref="Mage.CycleLoadSettings.Minutes"/>.
+    /// </summary>
+    public bool HourTrip { get; init; }
+
+    /// <summary>
     /// M6 item 14 (the owner, 2026-11-12: she says <c>all</c>): the profile the character asks the buff bot for (<c>--autopilot-buff-bot-word</c>, any word the bot knows; the default <see cref="BuffBotWire.Default"/>, <c>all</c>;
     /// <c>tusker</c> is the profile of before). Every rule of the stop reads this profile: the stop is due and done by its lines, the trip home is called by the least seconds any of them has left, and the bot's cover is its lines.
     /// The word told is the profile's key.
@@ -159,6 +198,12 @@ public sealed record AutopilotOptions
     /// </summary>
     public Scenarios.Journey.TownSaleMode TownSale { get; init; } = Scenarios.Journey.TownSaleMode.On;
 
+    /// <summary>
+    /// The daily kill tasks (<see cref="DailyQuestsOption"/>; docs/session.md section 115, "The daily kill tasks"): off by default. Report: at each home pass, one line a daily, nothing done. On: a daily the rule takes is armed
+    /// by the kill task's errand; one whose hunt has a ground is carried in <see cref="KillTasks"/>.
+    /// </summary>
+    public DailyQuestMode DailyQuests { get; init; } = DailyQuestMode.Off;
+
     /// <summary>The outfit score (<c>--outfit-score</c>; docs/rating.md, "An outfit's score"): on by default, flipped by Dora's report and acting proof (outfit-report-3, outfit-act-1). Report writes its verdict beside the wear judges' own and acts on theirs; on acts on it.</summary>
     public Quartermaster.GearJudgeMode OutfitScore { get; init; } = Quartermaster.GearJudgeMode.On;
 
@@ -169,10 +214,16 @@ public sealed record AutopilotOptions
     public Quartermaster.GearJudgeMode OutfitSearch { get; init; } = Quartermaster.GearJudgeMode.On;
 
     /// <summary>
-    /// The bounded gear keep (<c>--gear-keep</c>; docs/rating.md, "The gear keep"): report by default until a run proves it acting; it needs <see cref="OutfitSearch"/>, and without it logs <see cref="Quartermaster.OutfitScoreDesk.KeepNeedsSearchTodo"/> and reads off.
-    /// Report writes the keep's lines with "would" and the bank, the villa and the sale keep gear as before; on, the keep decides what is banked, stored and sold.
+    /// The gear keep (<c>--gear-keep</c>; docs/rating.md, "The gear keep"): on by default; it needs <see cref="OutfitSearch"/>, and without it logs <see cref="Quartermaster.OutfitScoreDesk.KeepNeedsSearchTodo"/> and reads off.
+    /// On, the keep alone decides what gear is banked, stored and sold. Report writes its lines with "would", and no gear is banked or stored.
     /// </summary>
-    public Quartermaster.GearJudgeMode GearKeep { get; init; } = Quartermaster.GearJudgeMode.Report;
+    public Quartermaster.GearJudgeMode GearKeep { get; init; } = Quartermaster.GearJudgeMode.On;
+
+    /// <summary>
+    /// The gear keep's spare rule (<c>--gear-spares</c>; docs/rating.md, "The gear keep", "Spares"): report by default until a run proves it acting. Off keeps no stand-in; report holds the pieces the bar or the horizon
+    /// would let go and says so; on lets them go.
+    /// </summary>
+    public Quartermaster.GearJudgeMode GearSpares { get; init; } = Quartermaster.GearJudgeMode.Report;
 
     /// <summary>
     /// The all-around outfit for an outdoor ground (<c>--outfit-outdoor</c>; docs/rating.md, "Outdoors: the all-around outfit"): off by default until Dora's report and acting runs prove it. An outdoor ground has no map to rate, so
@@ -192,7 +243,7 @@ public sealed record AutopilotOptions
     /// </summary>
     public Quartermaster.GearJudgeMode OutfitField { get; init; } = Quartermaster.GearJudgeMode.Off;
 
-    public const string OutfitScoreOption = "--outfit-score", OutfitSearchOption = "--outfit-search", GearKeepOption = "--gear-keep", OutfitOutdoorOption = "--outfit-outdoor", OutfitArmourOption = "--outfit-armour", OutfitFieldOption = "--outfit-field";
+    public const string OutfitScoreOption = "--outfit-score", OutfitSearchOption = "--outfit-search", GearKeepOption = "--gear-keep", GearSparesOption = "--gear-spares", OutfitOutdoorOption = "--outfit-outdoor", OutfitArmourOption = "--outfit-armour", OutfitFieldOption = "--outfit-field";
 
     /// <summary>
     /// M6 item 14 S3 (the owner's sprint, 2026-11-11): true (the default): the ladder runs its quest errands and its trophies as before (<c>--autopilot-ladder-quests</c>). False: the level up job runs no quest errand from home, turns in no trophy, wants no
@@ -239,10 +290,14 @@ public sealed record AutopilotOptions
     public AutopilotOptions WithSettings(AutopilotSettingsLive? live)
     {
         var o = this with { SettingsLive = live, RungHoldsReportOnly = live?.Rules.GatesIgnored ?? false };
-        return o.QuestsByFile && o.Job == AutopilotJob.LevelUp && o.Task.Kind == AutopilotTaskKind.Job && o.KillTasks.Count == 0
-            ? o with { KillTasks = [.. QuestCatalog.All.Where(AutopilotSettingsFile.IsKillTask).Select(q => new LadderKillTask(q))] }
+        return o.QuestsByFile && o.Job == AutopilotJob.LevelUp && o.Task.Kind == AutopilotTaskKind.Job && o.KillTasks.All(t => Autopilot.DailyQuests.Is(t.Key))
+            ? o with { KillTasks = [.. QuestCatalog.All.Where(AutopilotSettingsFile.IsKillTask).Select(q => new LadderKillTask(q)), .. o.KillTasks] }
             : o;
     }
+
+    /// <summary><paramref name="tasks"/> with a kill task for each daily whose kill step has a ground and is not carried yet.</summary>
+    private static IReadOnlyList<LadderKillTask> WithDailies(IReadOnlyList<LadderKillTask> tasks) =>
+        [.. tasks, .. Autopilot.DailyQuests.All.Where(q => q.Steps.Any(s => s.Kind == QuestStepKind.Kill && s.Ground is not null) && tasks.All(t => t.Key != q.Key)).Select(q => new LadderKillTask(q) { DailyOn = true })];
 
     /// <summary>
     /// M6 14 guard task: the kill tasks the selection names (<see cref="LadderKillTask"/>: each selected quest with a kill step), one object each for the process (the options are parsed once and every run's options are copies, so every run
@@ -252,9 +307,6 @@ public sealed record AutopilotOptions
 
     /// <summary>M6 item 14: the den run's order is a rehearsal (<see cref="DenRunRehearseOption"/>): the road as far as the Desert March Portal's approach at Danby's Outpost, then home; off by default.</summary>
     public bool DenRunRehearse { get; init; }
-
-    /// <summary>M6 16 Q8: the quest steps' kill and their walks' defence run their own old loop (<see cref="QuestOwnKillLoopOption"/>), the fallback for the skirmish's first live gate on the errands; off by default (the skirmish).</summary>
-    public bool QuestOwnKillLoop { get; init; }
 
     /// <summary>
     /// M6 item 14 (the owner, 2026-11-13): the trial of a later rung's ground (<see cref="TrialGroundOption"/> with <see cref="TrialMinutesOption"/>), or null (the default: off). The one object of the process: the options are
@@ -272,9 +324,6 @@ public sealed record AutopilotOptions
     /// The ordered hunt of the process (<see cref="OrderLeases"/>). One object, as <see cref="ApproachHolds"/>: every run's options are copies, so the lease outlives the rung moves and the host's restarts it causes.
     /// </summary>
     public OrderLeases Leases { get; init; } = new();
-
-    /// <summary>The retreats taken from each ground in this process, for the settings file's <c>leave_after_retreats</c> (<see cref="GroundRetreats"/>). One object, as <see cref="Leases"/>.</summary>
-    public GroundRetreats Retreats { get; init; } = new();
 
     /// <summary>The wait of the first departure from town for the rating's start pick (<see cref="Rating.FirstPickGate"/>). One object, as <see cref="Leases"/>; unarmed it holds nothing.</summary>
     public Rating.FirstPickGate FirstPick { get; init; } = new();
@@ -305,7 +354,7 @@ public sealed record AutopilotOptions
 
     /// <summary>
     /// The parsed buff options the host passes (M5 4 F1, 4-R4's scenario half): the autopilot's upkeep reads the rebuff margin (<see cref="BuffOptions.RebuffMarginSeconds"/>) and the buff cycle's other settings from it, as the rebuff driver does,
-    /// so <c>--buff-auto</c>'s margin and the upkeep's agree. Null (the default): the driver's defaults (<c>new BuffOptions()</c>).
+    /// so the driver's margin and the upkeep's agree. Null (the default): the driver's defaults (<c>new BuffOptions()</c>).
     /// </summary>
     public BuffOptions? Buff { get; init; }
 
@@ -324,7 +373,7 @@ public sealed record AutopilotOptions
     /// <summary>M6 6 MA: the task inside the install job (<c>--autopilot-task job|quest:&lt;key&gt;|errand</c>, default <see cref="AutopilotTask.Job"/>: the job's own loop).</summary>
     public AutopilotTask Task { get; init; } = AutopilotTask.Job;
 
-    /// <summary><c>--autopilot-climber=NAME</c>: which climber the level up job plays (default <see cref="LadderCharacter"/>).</summary>
+    /// <summary><c>--autopilot-climber=NAME</c>: the character the level up job plays, and whose settings file it reads (default <see cref="LadderCharacter"/>). Any name: the file's <c>plays_as</c> decides whether she plays the ladder.</summary>
     public string Climber { get; init; } = LadderCharacter;
 
     /// <summary>The parse errors (empty when every option parsed).</summary>
@@ -446,7 +495,7 @@ public sealed record AutopilotOptions
                     }
 
                     break;
-                case "--autopilot-watchdog-recoveries":
+                case WatchdogRecoveriesOption:
                     var recoveries = OptionValues.Int(argument, errors, o.WatchdogRecoveries);
                     if (errors.Count == known && recoveries is >= 0 and <= MaxWatchdogRecoveries)
                     {
@@ -490,13 +539,13 @@ public sealed record AutopilotOptions
 
                     break;
                 case "--autopilot-climber":
-                    if (Mage.MageTemplate.IsClimber(argument.Value))
+                    if (!string.IsNullOrWhiteSpace(argument.Value))
                     {
-                        o = o with { Climber = Mage.MageTemplate.ClimberNames.First(n => string.Equals(n, argument.Value, StringComparison.OrdinalIgnoreCase)) };
+                        o = o with { Climber = argument.Value.Trim() };
                     }
                     else
                     {
-                        errors.Add($"{argument.Name}: '{argument.Value}' is not a climber ({string.Join(", ", Mage.MageTemplate.ClimberNames)})");
+                        errors.Add($"{argument.Name}: '{argument.Value}' is not a character's name");
                     }
 
                     break;
@@ -518,8 +567,11 @@ public sealed record AutopilotOptions
                     }
 
                     break;
-                case "--autopilot-hour-load":
+                case HourLoadOption:
                     o = o with { HourLoad = o.HourLoad with { On = OptionValues.Switch(argument, errors, o.HourLoad.On) } };
+                    break;
+                case HourTripOption:
+                    o = o with { HourTrip = OptionValues.Switch(argument, errors, o.HourTrip) };
                     break;
                 case "--autopilot-hour-load-minutes":
                     var hourMinutes = OptionValues.Double(argument, errors, o.HourLoad.Minutes);
@@ -548,11 +600,29 @@ public sealed record AutopilotOptions
                 case "--autopilot-buff-bot":
                     o = o with { BuffBot = OptionValues.Switch(argument, errors, o.BuffBot) };
                     break;
+                case HubGemOption:
+                    o = o with { HubGem = OptionValues.Switch(argument, errors, true) };
+                    break;
+                case KojiPortalsOption:
+                    o = o with { KojiPortals = OptionValues.Switch(argument, errors, false) };
+                    break;
                 case "--autopilot-gate-scrolls-first": // GateScrollRule.Option
                     o = o with { GateScrollsFirst = OptionValues.Switch(argument, errors, o.GateScrollsFirst) };
                     break;
-                case "--autopilot-villa":
+                case ManaChargesAtOnceOption:
+                    o = o with { ManaChargesAtOnce = OptionValues.Switch(argument, errors, false) };
+                    break;
+                case "--quest-exit-recall": // QuestExitRecallRule.Option
+                    o = o with { QuestExitRecall = OptionValues.Switch(argument, errors, false) };
+                    break;
+                case "--autopilot-gate-first": // GateFirstRule.Option
+                    o = o with { GateFirst = OptionValues.Switch(argument, errors, false) };
+                    break;
+                case VillaOption:
                     o = o with { Villa = OptionValues.Switch(argument, errors, o.Villa) };
+                    break;
+                case "--villa-walk-only":
+                    o = o with { VillaWalkOnly = OptionValues.Switch(argument, errors, o.VillaWalkOnly) };
                     break;
                 case FinishOption:
                     if (FinishRule.Parse(argument.Value, out var finishError) is { } finish)
@@ -580,10 +650,10 @@ public sealed record AutopilotOptions
                     }
 
                     break;
-                case "--autopilot-every-spell":
+                case EverySpellOption:
                     o = o with { EverySpell = OptionValues.Switch(argument, errors, o.EverySpell) };
                     break;
-                case "--autopilot-light-town-stock":
+                case LightTownStockOption:
                     o = o with { LightTownStock = OptionValues.Switch(argument, errors, o.LightTownStock) };
                     break;
                 case SelfBuffCutoverOption:
@@ -601,6 +671,17 @@ public sealed record AutopilotOptions
                         default:
                             errors.Add($"{argument.Name}: '{argument.Value}' is not off, report or on");
                             break;
+                    }
+
+                    break;
+                case DailyQuestsOption:
+                    if (Autopilot.DailyQuests.ModeOf(argument.Value) is { } daily)
+                    {
+                        o = o with { DailyQuests = daily };
+                    }
+                    else
+                    {
+                        errors.Add($"{argument.Name}: '{argument.Value}' is not off, report or on");
                     }
 
                     break;
@@ -623,6 +704,9 @@ public sealed record AutopilotOptions
                     break;
                 case GearKeepOption:
                     o = o with { GearKeep = GearJudgeModeOf(argument, errors, o.GearKeep) };
+                    break;
+                case GearSparesOption:
+                    o = o with { GearSpares = GearJudgeModeOf(argument, errors, o.GearSpares) };
                     break;
                 case OutfitOutdoorOption:
                     o = o with { OutfitOutdoor = GearJudgeModeOf(argument, errors, o.OutfitOutdoor) };
@@ -665,7 +749,7 @@ public sealed record AutopilotOptions
                             QuestsGiven = true,
                             LadderQuests = !selection.IsOff,
                             QuestSelection = selection.IsOn || selection.IsOff ? null : selection,
-                            KillTasks = selection.Keys is { } keys ? [.. QuestCatalog.All.Where(q => keys.Contains(q.Key, StringComparer.Ordinal) && q.Steps.Any(s => s.Kind == QuestStepKind.Kill)).Select(q => new LadderKillTask(q))] : [],
+                            KillTasks = selection.Keys is { } keys ? [.. QuestCatalog.All.Where(q => keys.Contains(q.Key, StringComparer.Ordinal) && AutopilotSettingsFile.IsKillTask(q)).Select(q => new LadderKillTask(q))] : [],
                         };
                     }
                     else
@@ -680,14 +764,11 @@ public sealed record AutopilotOptions
                 case DenRunRehearseOption:
                     rehearse = OptionValues.Switch(argument, errors, rehearse);
                     break;
-                case QuestOwnKillLoopOption:
-                    o = o with { QuestOwnKillLoop = OptionValues.Switch(argument, errors, o.QuestOwnKillLoop) };
-                    break;
                 case "--autopilot-test-death":
                     o = o with { TestDeath = OptionValues.Switch(argument, errors, o.TestDeath) };
                     break;
                 case TrialGroundOption:
-                    if (Scenarios.FightOptions.GroundError(argument.Value) is { } groundError)
+                    if (Scenarios.FightOptions.GroundError(argument.Value, Grounds.GroundSwitches.Of(all)) is { } groundError)
                     {
                         errors.Add($"{argument.Name}: {groundError}");
                     }
@@ -702,7 +783,7 @@ public sealed record AutopilotOptions
                     holdGrounds ??= [];
                     foreach (var key in (argument.Value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
-                        if (Scenarios.FightOptions.GroundError(key) is { } holdError)
+                        if (Scenarios.FightOptions.GroundError(key, Grounds.GroundSwitches.Of(all)) is { } holdError)
                         {
                             errors.Add($"{argument.Name}: {holdError}");
                         }
@@ -779,6 +860,11 @@ public sealed record AutopilotOptions
             errors.Add($"{DenRunOption}: the den run is the level up job's order (--autopilot-job {JobName(AutopilotJob.LevelUp)}); the job is {JobName(o.Job)}");
         }
 
+        if (o.DailyQuests == DailyQuestMode.On && o.Job == AutopilotJob.LevelUp && o.Task.Kind == AutopilotTaskKind.Job)
+        {
+            o = o with { KillTasks = WithDailies(o.KillTasks) }; // a daily whose hunt has no ground yet stays out: the home pass names it
+        }
+
         if (o.KillTasks.Count > 0 && (o.Job != AutopilotJob.LevelUp || o.Task.Kind != AutopilotTaskKind.Job))
         {
             // M6 14 guard task: a kill task is the level up job's own loop's (its hunt takes the place of her rung's ground)
@@ -804,9 +890,6 @@ public sealed record AutopilotOptions
 
     /// <summary>M6 item 14: the den run's rehearsal, off by default (<c>--autopilot-den-run-rehearse</c>): the order with its road cut short of the Desert March Portal (<see cref="DenRunRehearse"/>).</summary>
     public const string DenRunRehearseOption = "--autopilot-den-run-rehearse";
-
-    /// <summary>M6 16 Q8: the quest steps' own old kill loop, off by default (<c>--autopilot-quest-own-kill-loop</c>; <see cref="QuestOwnKillLoop"/>).</summary>
-    public const string QuestOwnKillLoopOption = "--autopilot-quest-own-kill-loop";
 
     /// <summary>M6 item 14 (the owner, 2026-11-13): the trial's ground, off by default (<c>--autopilot-trial-ground</c>): a later rung's ground the level up job hunts for a while in place of its own rung (<see cref="Trial"/>).</summary>
     public const string TrialGroundOption = "--autopilot-trial-ground";
@@ -864,7 +947,12 @@ public sealed record AutopilotOptions
         {
             lines.Add(OutfitSearch == Quartermaster.GearJudgeMode.Off || OutfitScore == Quartermaster.GearJudgeMode.Off
                 ? Quartermaster.OutfitScoreDesk.KeepNeedsSearchTodo
-                : $"gear: the gear keep is {GearKeep.ToString().ToLowerInvariant()} ({GearKeepOption}): what she banks, stores and sells is the keep of her outfits for her ground, the next two, the lore she reaches and her jobs{(GearKeep == Quartermaster.GearJudgeMode.Report ? ", written with 'would' while the rules of before act" : ", and it acts")}");
+                : $"gear: the gear keep is {GearKeep.ToString().ToLowerInvariant()} ({GearKeepOption}): what she banks, stores and sells is the keep of her outfits for her ground, the next two, the lore she reaches and her jobs{(GearKeep == Quartermaster.GearJudgeMode.Report ? ", written with 'would' while no gear is banked, stored or sold by it" : ", and it acts")}");
+        }
+
+        if (GearSpares != Quartermaster.GearJudgeMode.Off && GearKeep != Quartermaster.GearJudgeMode.Off && OutfitSearch != Quartermaster.GearJudgeMode.Off && OutfitScore != Quartermaster.GearJudgeMode.Off)
+        {
+            lines.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"gear: the spare rule is {GearSpares.ToString().ToLowerInvariant()} ({GearSparesOption}): the keep holds the best stand-in for each piece of a planned outfit that recovers {Quartermaster.GearKeep.SpareBar * 100:0}% of it or more, and lets go a piece whose magic waits past the Arcane Lore she reaches in {Quartermaster.GearKeep.HorizonLevels} levels{(GearSpares == Quartermaster.GearJudgeMode.Report ? "; a piece only the bar or the horizon lets go stays as the lowest spare, written with 'would'" : ", and it acts")}"));
         }
 
         if (OutfitOutdoor != Quartermaster.GearJudgeMode.Off)
@@ -894,8 +982,35 @@ public sealed record AutopilotOptions
     /// <summary>The option that names <see cref="SelfBuffCutover"/>.</summary>
     public const string SelfBuffCutoverOption = "--autopilot-self-buff-cutover";
 
+    /// <summary>The option that names <see cref="DailyQuests"/>.</summary>
+    public const string DailyQuestsOption = "--daily-quests";
+
+    /// <summary>The option that names <see cref="HubGem"/>.</summary>
+    public const string HubGemOption = "--hub-gem";
+
+    /// <summary>The option that names <see cref="KojiPortals"/>.</summary>
+    public const string KojiPortalsOption = "--koji-portals";
+
     /// <summary>The option that names <see cref="TownSale"/>.</summary>
     public const string TownSaleOption = "--autopilot-town-sale";
+
+    /// <summary>The option that names <see cref="EverySpell"/>.</summary>
+    public const string EverySpellOption = "--autopilot-every-spell";
+
+    /// <summary>The option that names <see cref="LightTownStock"/>.</summary>
+    public const string LightTownStockOption = "--autopilot-light-town-stock";
+
+    /// <summary>The option that names <see cref="Villa"/>.</summary>
+    public const string VillaOption = "--autopilot-villa";
+
+    /// <summary>The option that names whether <see cref="HourLoad"/> is on.</summary>
+    public const string HourLoadOption = "--autopilot-hour-load";
+
+    /// <summary>The option that names <see cref="HourTrip"/>.</summary>
+    public const string HourTripOption = "--autopilot-hour-trip";
+
+    /// <summary>The option that names <see cref="WatchdogRecoveries"/>.</summary>
+    public const string WatchdogRecoveriesOption = "--autopilot-watchdog-recoveries";
 
     /// <summary>M6 item 14: the trial's minutes of fight time from her first kill there (<c>--autopilot-trial-minutes</c>, default <see cref="LadderTrial.DefaultMinutes"/>).</summary>
     public const string TrialMinutesOption = "--autopilot-trial-minutes";
@@ -925,7 +1040,7 @@ public sealed record AutopilotOptions
     /// <summary>The options as the run logs them, in invariant culture.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(Villa ? string.Empty : " villa=off")}{(GateScrollsFirst ? string.Empty : " gate_scrolls_first=off")}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
+        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(KojiPortals is { } koji ? " koji_portals=" + (koji ? "on" : "off") : string.Empty)}{(Villa ? string.Empty : " villa=off")}{(GateScrollsFirst ? string.Empty : " gate_scrolls_first=off")}{(QuestExitRecall ? " quest_exit_recall=on" : string.Empty)}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
 
     /// <summary>The command-line name of <paramref name="job"/> (<see cref="JobNames"/>).</summary>
     /// <param name="job">A job.</param>

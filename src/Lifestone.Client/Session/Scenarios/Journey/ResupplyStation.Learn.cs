@@ -61,7 +61,7 @@ public sealed partial class ResupplyRun
     public const uint ScrollSkillMargin = 50;
 
     /// <summary>WeenieError 0x001D, ACE's "You're too busy!" (<c>Scroll.ActOnUse</c>, Scroll.cs 58-62 @95ef426d).</summary>
-    private const uint YoureTooBusy = 0x001D;
+    private const uint YoureTooBusy = WeenieErrorText.YoureTooBusy;
 
     /// <summary>The longest wait for the spellbook to gain the spell after the use (ACE's reading motion, the 1 s read and the ready motion take about 4 s).</summary>
     public const double LearnSeconds = 15;
@@ -128,6 +128,9 @@ public sealed partial class ResupplyRun
     /// <summary>M6 sprint (<c>m6-gate-learn-floor</c>): the spells of this trip's plan lines a gate due at her level wants learned (<see cref="LearnNeed.Gate"/>): their scrolls are paid from the whole purse.</summary>
     private readonly HashSet<uint> _gateLearns = [];
 
+    /// <summary>The gate scrolls bought though ACE will not let her read them yet (<see cref="LearnReason.SkillShort"/>): carried unread, never in <see cref="_toRead"/>.</summary>
+    private readonly HashSet<uint> _carryGate = [];
+
     /// <summary>The spells learned on this trip.</summary>
     public int Learned { get; private set; }
 
@@ -190,7 +193,7 @@ public sealed partial class ResupplyRun
     /// <summary>
     /// The learn list's scrolls to buy on this trip (each a one-ware buy at its vendor), every decision logged; the spells to read after the walk are kept. M6 item 1 c (D41, D40): the ground's own <c>learn</c> lines first, then the spell
     /// plan's (<see cref="ScrivenerLearnPlan"/>: the rung's bolt line and the fight's debuff lines, the target level by the plan's chance on the current skill, only the level the book lacks); a target no scrivener of the home town sells goes
-    /// by the Town Network (M6 4 t4a, closes <c>TODO(m6-scrivener-town-network)</c>): <see cref="TownNetworkTrip.Choose"/> picks the town, and the trip after the home walk (<see cref="TownLearnTrip"/>) hops there, buys, reads and comes home;
+    /// by the Town Network (M6 4 t4a): <see cref="TownNetworkTrip.Choose"/> picks the town, and the trip after the home walk (<see cref="TownLearnTrip"/>) hops there, buys, reads and comes home;
     /// no town admitted is a loud stop logged once a session with the towns and the spell.
     /// </summary>
     /// <summary>
@@ -219,6 +222,7 @@ public sealed partial class ResupplyRun
         _everySpellIds.Clear();
         _everySpellKeep = null;
         _gateLearns.Clear();
+        _carryGate.Clear();
         PlanFoci(ground, buys); // M6 7 AU: first in the list, so the plan's order puts it right after what the Burrow's gate names
         foreach (var learn in ground.Learn)
         {
@@ -239,19 +243,20 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// M6 7 AU (the owner: acquire the foci of the other schools): a lost starter focus first, then the Foci of Enchantment, then of Artifice, one a trip by name (<see cref="FociPlan.Next"/>: the Burrow gate's conditions met but for a lost starter focus, the school trained, not held, sold at home). Check before: the purse (coin and
-    /// note faces, <see cref="FloorPurse"/>) pays the price and the load stays under the burden line with its burden; a short purse or a full load names the fallback and buys nothing (the full formula's components at two passes' keep, AT's stock rule). The buy is
+    /// M6 7 AU (the owner: acquire the foci of the other schools): a lost starter focus first, then the Foci of Enchantment, then of Artifice, one a trip by name (<see cref="FociPlan.Next"/>: the school trained, not held, sold at home; the Burrow gate does not wait it). Check before: the purse (coin and
+    /// note faces, <see cref="FloorPurse"/>) pays the price and the load stays under the burden line with its burden; a short purse or a full load buys nothing, and the school's spells wait: no full-formula component is bought (the owner, 2026-12-10). The buy is
     /// <see cref="BuyLine"/>, which changes a note at the scrivener when the coin is short; its check after is the focus in the pack, logged.
     /// </summary>
     private void PlanFoci(HuntingGround ground, List<ResupplyBuy> buys)
     {
+        _restFocus = null;
         var q = S.State.Self.Qualities;
-        if (!S.State.Self.Spellbook.IsKnown || !q.IsKnown || !CharacterPolicy.For(S.State.Self.Name).StarterFoci)
+        if (!S.State.Self.Spellbook.IsKnown || !q.IsKnown || !S.State.Policy.StarterFoci)
         {
             return; // the climber's plan only
         }
 
-        var need = FociPlan.Next(ground, LadderLoader.WarMage, ScrivenerCatalog.Default, q, RungGateRule.BookKnows(BuffProfiles.Climber, S.State.Self.Spellbook.Knows), w => GearInventory.CountOf(S.State, [], w), _memory.FociRefused, out var why, BuffBotCover.For(S.State).Covering); // M6 7 AX: a focus is a type-2 entry beside the side packs, which ScrollsHeld does not read
+        var need = FociPlan.Next(ground, ScrivenerCatalog.Default, q, w => GearInventory.CountOf(S.State, [], w), Memory.FociRefused, out var why); // M6 7 AX: a focus is a type-2 entry beside the side packs, which ScrollsHeld does not read
         if (need is null)
         {
             Log(Text($"foci: not due: {why}"));
@@ -260,16 +265,24 @@ public sealed partial class ResupplyRun
 
         var purse = FloorPurse();
         var load = Fighter.LootContext.Of(S.State);
-        var burdenLine = ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent;
-        if (purse < need.Price)
+        var burdenLine = MageLootThresholds.LoadLineOf(ground, trip: true);
+        if (load.Capacity > 0 && (long)(load.Burden + need.Focus.Burden) * 100 > (long)load.Capacity * burdenLine)
         {
-            Log(Text($"foci: {need.Focus.Name} waits: the purse {purse} does not pay {need.Price}; fallback=full-formula-components-two-passes"));
+            Log(Text($"foci: {need.Focus.Name} waits: the load {load.Burden} and the focus' {need.Focus.Burden} are over {burdenLine}% of the capacity {load.Capacity}: the {need.Focus.School} spells wait, no full-formula component is bought"));
             return;
         }
 
-        if (load.Capacity > 0 && (long)(load.Burden + need.Focus.Burden) * 100 > (long)load.Capacity * burdenLine)
+        if (purse < need.Price)
         {
-            Log(Text($"foci: {need.Focus.Name} waits: the load {load.Burden} and the focus' {need.Focus.Burden} are over {burdenLine}% of the capacity {load.Capacity}; fallback=full-formula-components-two-passes"));
+            if (_stockSaleExpected && _options.Kit is null && _options.Stop is null)
+            {
+                // the focus is a rest buy like the stock lines: the sale's coin pays it after the trip lines and before any keep or scroll (Allot)
+                _restFocus = new ResupplyBuy(new StockLine(need.Focus.Wcid, need.Focus.Name, 1, 1, 1), need.Vendor, 0, 1) { Rest = true };
+                Log(Text($"foci: {need.Focus.Name} waits for the sales: the purse {purse} does not pay {need.Price}: it is bought at {need.Vendor.Name} after the sales once the coin pays it, after the stock lines' trip lines and before any keep or scroll (TODO(town-visit-rest-buys)); until then the {need.Focus.School} spells wait, no full-formula component is bought"));
+                return;
+            }
+
+            Log(Text($"foci: {need.Focus.Name} waits: the purse {purse} does not pay {need.Price}: the {need.Focus.School} spells wait, no full-formula component is bought"));
             return;
         }
 
@@ -278,7 +291,7 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// M6 item 1 e (D4, the VII rule; closes the learn half of <c>TODO(m6-scroll-read)</c> and <c>TODO(m6-vii-loot-rule)</c>): a scroll the pack holds that <see cref="ScrollKeepRule"/> keeps (looted, so no learn line named it: the plan's next level of the rung's bolt or debuff line that the book lacks and ACE lets the character read, a VII always) is read after the walk like a bought one. Check: the scroll is held and the rule keeps it on the live book and skills; act and after-check:
+    /// M6 item 1 e (D4, the VII rule; closes the learn half of <c>TODO(m6-scroll-read)</c>): a scroll the pack holds that <see cref="ScrollKeepRule"/> keeps (looted, so no learn line named it: the plan's next level of the rung's bolt or debuff line that the book lacks and ACE lets the character read, a VII always) is read after the walk like a bought one. Check: the scroll is held and the rule keeps it on the live book and skills; act and after-check:
     /// <see cref="ReadScrolls"/>. A scroll the rule does not keep is logged and left; a spell refused earlier this session is not tried again (no loop).
     /// </summary>
     private void PlanHeldScrolls(HuntingGround ground)
@@ -298,8 +311,21 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
-            var verdict = ScrollKeepRule.Evaluate(scroll, lines, book, q, LadderLoader.WarMage.PlanCastChance, Context.Spells); // M6 sprint: every unknown scroll she can read (the owner's rule of 2026-11-19)
-            if (!verdict.Keep || verdict.Level is not { } level)
+            var verdict = LadderLoader.For(S.State).KeepVerdict(scroll, lines, book, q, Context.Spells); // M6 sprint: every unknown scroll she can read (the owner's rule of 2026-11-19)
+            var level = verdict.Keep ? verdict.Level : null;
+            var reason = verdict.Reason;
+            if (level is null && CarriedScrolls.Judge(scroll, book, q, Context.Spells, out var carried, out var carriedWhy) is { } carriedRead)
+            {
+                if (carriedRead != LearnReason.None)
+                {
+                    Log(Text($"learn: held scroll {scroll.Name} (0x{scroll.Guid:X8}) is carried unread: {carriedWhy}: kept, read once a raise reaches the threshold"));
+                    continue;
+                }
+
+                (level, reason) = (new ScrollLevel(0, carried!.Id, carried.Name, carried.Power), $"carried unread and ACE lets her read it now ({carriedWhy})");
+            }
+
+            if (level is null)
             {
                 Log(Text($"learn: held scroll {scroll.Name} (0x{scroll.Guid:X8}, spell {scroll.Weenie.SpellId?.ToString(CultureInfo.InvariantCulture) ?? "none"}): left in the pack, {verdict.Kind}: {verdict.Reason}"));
                 continue;
@@ -310,14 +336,14 @@ public sealed partial class ResupplyRun
                 continue; // the plan or the list named it already: one read
             }
 
-            if (_memory.LearnRefused.TryGetValue(level.SpellId, out var before))
+            if (Memory.LearnRefused.TryGetValue(level.SpellId, out var before))
             {
                 Log(Text($"learn: held scroll {scroll.Name} (0x{scroll.Guid:X8}): {level.Name} ({level.SpellId}) was refused earlier this session ({Token(before)}): not tried again"));
                 continue;
             }
 
             _toRead.Add(new LearnLine(level.SpellId, level.Name, scroll.Weenie.WeenieClassId, 0));
-            Log(Text($"learn: held scroll {scroll.Name} (0x{scroll.Guid:X8}, weenie {scroll.Weenie.WeenieClassId}): {verdict.Reason}; no buy, read after the walk"));
+            Log(Text($"learn: held scroll {scroll.Name} (0x{scroll.Guid:X8}, weenie {scroll.Weenie.WeenieClassId}): {reason}; no buy, read after the walk"));
         }
     }
 
@@ -371,17 +397,22 @@ public sealed partial class ResupplyRun
     private void PlanLearn(HuntingGround ground, LearnLine learn, List<ResupplyBuy> buys, bool kit = true)
     {
         var reason = LearnBefore(learn, out var why);
-        if (reason != LearnReason.None)
+        var carry = reason == LearnReason.SkillShort && _carryGate.Contains(learn.SpellId); // a trained school's scroll the skill cannot read yet; an untrained school's is never carried (the owner, 2026-12-12)
+        if (reason != LearnReason.None && !carry)
         {
             Log(Text($"learn: {learn.Name} ({learn.SpellId}): {Token(reason)}: {why}"));
             return;
         }
 
-        _toRead.Add(learn);
+        if (!carry)
+        {
+            _toRead.Add(learn);
+        }
+
         var held = ScrollsHeld(learn.ScrollWcid).Count;
         if (held > 0)
         {
-            Log(Text($"learn: {learn.Name} ({learn.SpellId}): not in the spellbook, {why}; a scroll (weenie {learn.ScrollWcid}) is in the pack already: no buy, read after the walk"));
+            Log(Text($"learn: {learn.Name} ({learn.SpellId}): not in the spellbook, {why}; a scroll (weenie {learn.ScrollWcid}) is in the pack already: no buy, {(carry ? "carried unread" : "read after the walk")}"));
             return;
         }
 
@@ -408,7 +439,7 @@ public sealed partial class ResupplyRun
         var walk = ScrivenerCatalog.Default.ScrivenerOf(vendor.Wcid)?.Places.FirstOrDefault(p => p.Guid == vendor.Guid) is { CellFromPoint: true } place
             ? Text($"; his row's cell 0x{place.RowCell:X8} has the low word 0, so the walk goes to the outdoor cell 0x{place.Cell:X8} under his point and reads him live by guid before the last metres")
             : string.Empty;
-        Log(Text($"learn: {learn.Name} ({learn.SpellId}): not in the spellbook, {why}: buy its scroll (weenie {ware.Wcid}, {ware.Price} pyreals) at {vendor.Name} (0x{vendor.Guid:X8}) on the walk, read it after{walk}"));
+        Log(Text($"learn: {learn.Name} ({learn.SpellId}): not in the spellbook, {why}: buy its scroll (weenie {ware.Wcid}, {ware.Price} pyreals) at {vendor.Name} (0x{vendor.Guid:X8}) on the walk, {(carry ? "carry it unread" : "read it after")}{walk}"));
     }
 
     /// <summary>The spell plan's lines for this trip (<see cref="ScrivenerLearnPlan"/>), each decision logged; an off-home stop logged once a session (<see cref="OffHomeLogged"/>).</summary>
@@ -429,7 +460,7 @@ public sealed partial class ResupplyRun
             return lines;
         }
 
-        var logged = OffHomeLogged.GetOrCreateValue(_memory);
+        var logged = OffHomeLogged.GetOrCreateValue(Memory);
         if (ScrivenerLearnPlan.IncomingElements(ground).Count == 0)
         {
             Log(Text($"learn: plan: rung {rung.Key}: TODO(m6-outskirts-damage-types): no target of {ground.Key} names its damage types: Armor Self only, no protection line"));
@@ -437,13 +468,13 @@ public sealed partial class ResupplyRun
 
         foreach (var element in ScrivenerLearnPlan.UncoveredElements(ground, ScrivenerCatalog.Default))
         {
-            Log(Text($"learn: plan: rung {rung.Key}: TODO(m6-protection-line-other-types): the targets of {ground.Key} deal {element} damage and the catalog and the climber's buff profile hold no protection line of it"));
+            Log(Text($"learn: plan: rung {rung.Key}: the targets of {ground.Key} deal {element} damage and the scrivener catalog holds no protection line of it: none is learned for it"));
         }
 
         var cover = BuffBotCover.For(S.State);
         var covered = 0;
         var casters = CasterGain.Of(S.State, rung.Element is { } rungElement && SelfEquipJudge.ElementBits.TryGetValue(rungElement, out var bits) ? bits : 0); // M6 14 (m6-caster): the caster auras pay only on a caster she holds
-        _planNeeds = [.. ScrivenerLearnPlan.Needs(ground, rung, ladder.PlanCastChance, q, S.State.Self.Spellbook, ScrivenerCatalog.Default, ladder, cover.Covering, Context.Facts.LearnTravelLines, casters)]; // M6 14: the every-spell step defers to these
+        _planNeeds = [.. ladder.LearnNeeds(ground, rung, q, S.State.Self.Spellbook, ScrivenerCatalog.Default, cover.Covering, Context.Facts.LearnTravelLines, casters)]; // M6 14: the every-spell step defers to these
         var gateFloor = GateLevels(ground, rung, q.Level); // M6 sprint (m6-gate-learn-floor): the gates' plan levels, or their own when only those are paid
         foreach (var need in _planNeeds.Select(n => gateFloor && n is { Kind: LearnNeedKind.Due, Gate: not null, GateSpell: { } g } ? n with { Target = g.Level, Spell = g } : n))
         {
@@ -479,13 +510,60 @@ public sealed partial class ResupplyRun
             }
         }
 
+        PlanGateScrolls(ground, ladder, q, lines);
         if (covered > 0)
         {
             Log(Text($"learn: plan: rung {rung.Key} level {q.Level}: {covered} line(s) are the buff bot's ({cover.Why}): the plan calls no trip for them; the every-spell step buys her own level of each ({EverySpellPlan.CoveredNote}); each was named once"));
         }
 
         // M6 sprint (m6-gate-learn-floor): the gates' scrolls are bought first, so the whole purse they are paid from is theirs before the plan's other scrolls take the trip's share
-        return [.. lines.Where(l => _gateLearns.Contains(l.SpellId)), .. lines.Where(l => !_gateLearns.Contains(l.SpellId))];
+        return [.. lines.Where(l => _gateLearns.Contains(l.SpellId)), .. lines.Where(l => !_gateLearns.Contains(l.SpellId) && !_carryGate.Contains(l.SpellId)), .. lines.Where(l => _carryGate.Contains(l.SpellId))];
+    }
+
+    /// <summary>
+    /// The town visit buys every scroll a gate due at her level wants and her book lacks (<see cref="ScrivenerLearnPlan.GateWant"/>), readable now or not (docs/autopilot-rules.md, "Scrolls she carries"): a line the plan has no need
+    /// for at the gate's level, or whose scroll ACE will not let her read yet (<see cref="CanRead(PlayerQualities, MagicSchool, uint, out string)"/>), is added here from the whole purse. A readable one is read after the walk; an unreadable
+    /// one is carried unread (<see cref="_carryGate"/>), read once a raise reaches the threshold. One sold only off home is named and left to the Town Network.
+    /// </summary>
+    private void PlanGateScrolls(HuntingGround ground, Ladder ladder, PlayerQualities q, List<LearnLine> lines)
+    {
+        var catalog = ScrivenerCatalog.Default;
+        foreach (var line in catalog.Lines)
+        {
+            if (ScrivenerLearnPlan.GateWant(ladder, q.Level, catalog, line, S.State.Self.Spellbook) is not { } want || catalog.LineSpells(line.Name).FirstOrDefault(sp => sp.Level == want.Level) is not { } spell)
+            {
+                continue;
+            }
+
+            if (lines.Any(l => catalog.LineSpells(line.Name).Any(sp => sp.SpellId == l.SpellId && sp.Level >= want.Level)))
+            {
+                continue; // the plan buys this line at or over the gate's level already
+            }
+
+            if (spell.Sellers.FirstOrDefault(sl => ground.VendorOf(sl.VendorWcid) is not null) is not { } seller)
+            {
+                Log(Text($"learn: plan: the {want.Gate} gate wants {spell.Name} ({spell.SpellId}) and no scrivener of {ground.Home.Town} sells it: left to the Town Network trip"));
+                continue;
+            }
+
+            if (!FociPlan.Trained(line.School, q))
+            {
+                Log(Text($"learn: plan: the {want.Gate} gate wants {spell.Name} ({spell.SpellId}), not in her book: {line.School} is not trained, so no scroll is bought; the gate waits for the school's training (the owner, 2026-12-12)"));
+                continue;
+            }
+
+            var read = CanRead(q, line.School, spell.Power, out var why);
+            Log(Text($"learn: plan: the {want.Gate} gate wants {spell.Name} ({spell.SpellId}), not in her book: bought at {ground.Home.Town}, {(read == LearnReason.None ? "readable now: from the whole purse, read after the walk" : $"not readable yet ({why}): after the plan's scrolls, from what the budget leaves, carried unread, read once a raise reaches the threshold")} (create-list row {seller.CreateListId} of {seller.VendorWcid})"));
+            lines.Add(new LearnLine(spell.SpellId, spell.Name, spell.ScrollWcid, seller.VendorWcid));
+            if (read == LearnReason.None)
+            {
+                _gateLearns.Add(spell.SpellId);
+            }
+            else
+            {
+                _carryGate.Add(spell.SpellId); // bought after the plan's scrolls, from what the budget leaves: nothing she can read yet comes before the lines she casts with
+            }
+        }
     }
 
     /// <summary>
@@ -570,7 +648,7 @@ public sealed partial class ResupplyRun
             .SelectMany(s => s.Places.Select(p => new TownTripCandidate(p.Town, s.Name, s.Wcid, p)))
             .OrderBy(k => k.Town, StringComparer.Ordinal) // the towns as the plan names them (ScrivenerCatalog.TownsSelling)
             .ToList();
-        var choice = TownNetworkTrip.Choose(candidates, TownInput(ground), Context.Routes, LeverDoors.Default);
+        var choice = TownNetworkTrip.Choose(candidates, TownNetworkTrip.InputOf(S.State, Context.Routes, ground.Home.LifestoneCell, RecallRead().Castable, fromBody: false), Context.Routes, LeverDoors.Default);
         if (choice.Chosen is not { } plan)
         {
             if (logged.Add(far.SpellId))
@@ -588,13 +666,6 @@ public sealed partial class ResupplyRun
         Log(Text($"learn: plan: rung {rung.Key} level {level}: {name}: off-home ({need.Why}): by the Town Network to {plan.Candidate.Town} (travel={TownNetworkTrip.TravelWord}), {price} pyreals at {plan.Candidate.Name} (0x{plan.Candidate.Vendor.Guid:X8}); {choice.Why}"));
     }
 
-    /// <summary>The trip rule's input for this character: the home lifestone's travel place, the level, Lifestone Recall in the book, and whether the ground's home is the travel file's start.</summary>
-    private TownTripInput TownInput(HuntingGround ground) => new(
-        TownNetworkTrip.PlaceKeyOf(ground.Home.LifestoneCell >> 16, Context.Routes),
-        S.State.Self.Qualities.Level,
-        RecallRead().Castable, // M6, the recall's components: a recall the pack is short for is no way home (the plan then needs the portals home)
-        Context.Routes.StartLifestone.Cell >> 16 == ground.Home.LifestoneCell >> 16);
-
     /// <summary>
     /// M6, the recall's components: whether Lifestone Recall can be the trip's way home now (<see cref="RecallReadiness"/>). A journey whose facts hold no formula account (no autopilot set it) takes this station's
     /// (<see cref="ResupplyOptions.AccountName"/>, the same login name), so the rung change the way home starts (<see cref="RungChangeStation"/>, which reads the facts) judges the pack on the same formula and never plans the recall this read refused.
@@ -606,7 +677,7 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// M6 4 t4a (D40, D43; closes <c>TODO(m6-scrivener-town-network)</c>): the trip by the Town Network for the lines sold only off home, after the home walk and its reads. One town a trip (the first town of the plan's order that the purse and the pack admit, M6 item 14; a line of another town
+    /// M6 4 t4a (D40, D43): the trip by the Town Network for the lines sold only off home, after the home walk and its reads. One town a trip (the first town of the plan's order that the purse and the pack admit, M6 item 14; a line of another town
     /// waits for the next trip, logged). Check, act, check (M5 D141) at each step, a failure named and remembered for the session (<see cref="LearnReason.TownTrip"/>, no loop):
     /// <list type="number">
     /// <item>before: the purse covers the scrolls at the catalog's price and the pack has the room (M6 item 14, m6-purse: <see cref="TownTripPurse"/>: the coin and the faces of the trade notes a buy would change at the scrivener's counter; the
@@ -754,12 +825,13 @@ public sealed partial class ResupplyRun
                     continue;
                 }
 
-                var open = S.Actions.OpenVendor(guid, ActionSource.Automation);
-                yield return open;
-                if (open.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || S.State.Vendor is not { } opened || opened.Vendor != guid)
+                var open = new VendorOpenResult();
+                foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
+
+                if (!open.Opened)
                 {
                     reason = "vendor-closed";
-                    TownTripRefused(lines, Text($"{vendor.Name}'s shop did not open: {Describe(open)}"));
+                    TownTripRefused(lines, Text($"{vendor.Name}'s shop did not open: {open.Answer}"));
                     continue;
                 }
 
@@ -775,7 +847,7 @@ public sealed partial class ResupplyRun
             Log(Text($"learn: town trip: check after the buys: {ScrollsBought - boughtBefore} of {trip.Count} scroll(s) bought in {town}, {NotesSold - notesBefore} note(s) changed at the counter, the coin {coins} -> {Coins()}"));
             foreach (var t in trip)
             {
-                if (!_memory.LearnRefused.ContainsKey(t.Learn.SpellId))
+                if (!Memory.LearnRefused.ContainsKey(t.Learn.SpellId))
                 {
                     foreach (var h in ReadOne(t.Learn)) { yield return h; }
                 }
@@ -915,7 +987,7 @@ public sealed partial class ResupplyRun
             return LearnReason.Known;
         }
 
-        if (_memory.LearnRefused.TryGetValue(learn.SpellId, out var before))
+        if (Memory.LearnRefused.TryGetValue(learn.SpellId, out var before))
         {
             why = "refused earlier this session (" + Token(before) + "): not tried again";
             return LearnReason.RefusedBefore;
@@ -925,6 +997,12 @@ public sealed partial class ResupplyRun
         {
             why = "TODO(m5-learn-spell-data): neither the SpellTable given to the trip, the profile nor the scrivener catalog holds the spell's school and power";
             return LearnReason.UseRefused;
+        }
+
+        if (!FociPlan.Trained(school, S.State.Self.Qualities))
+        {
+            why = Text($"{school} is not trained: no scroll of an untrained school is bought, picked up or kept, and a gate that wants one waits for the school's training (the owner, 2026-12-12)");
+            return LearnReason.Untrained;
         }
 
         return CanRead(S.State.Self.Qualities, school, power, out why);
@@ -986,7 +1064,11 @@ public sealed partial class ResupplyRun
         // M6 redoubt (live 2026-11-18 22:29:09 UTC): the tie comes before the trip by the Town Network, so its way home, and every way home after it, may be the recall the walk at home just taught her; it ran only after the trip,
         // whose own recall home was then refused 0x049E.
         foreach (var h in TieAfterLearn()) { yield return h; }
+    }
 
+    /// <summary>The learn trip to another town and the tie after it, run once the visit's notes are bought (<see cref="ConvertCoin"/> keeps back the coin the trip pays).</summary>
+    private IEnumerable<ActionHandle?> LearnTripAfterNotes()
+    {
         foreach (var h in TownLearnTrip(Context.Dungeon)) { yield return h; }
 
         foreach (var h in TieAfterLearn()) { yield return h; }
@@ -1038,7 +1120,7 @@ public sealed partial class ResupplyRun
 
         Stage = "learn:tie";
         Log(Text($"learn: tie: Lifestone Recall and Lifestone Tie are in the book, the tie is not proven this session: binding and tying at Holtburg's lifestone (check after: the link line)"));
-        var run = new BindStation().Start(Context);
+        var run = VisitPreface.StartBind(Context);
         while (run.Step(S, S.Clock.Now) == ScenarioStatus.Running)
         {
             yield return null;
@@ -1170,7 +1252,7 @@ public sealed partial class ResupplyRun
 
     private void RefuseLearn(LearnLine learn, LearnReason reason, string why)
     {
-        _memory.LearnRefused[learn.SpellId] = reason;
+        Memory.LearnRefused[learn.SpellId] = reason;
         LearnRefusals.Add(Text($"{learn.SpellId}:{Token(reason)}"));
         Refuse("learn", Text($"{learn.Name} ({learn.SpellId}): {Token(reason)}: {why}; not tried again this session (no loop)"));
         EverySpellRead(learn, reason, why); // M6 14: a read the every-spell rule planned and ACE refused: kept, named loud, never bought again

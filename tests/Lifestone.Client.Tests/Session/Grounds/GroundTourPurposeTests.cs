@@ -141,6 +141,32 @@ public sealed class GroundTourPurposeTests
         Assert.NotEqual(b, far);
     }
 
+    /// <summary>The seen target is where its body stands, not where the server last reported it: the fight's and the death wait's look hand the tour the session's live positions.</summary>
+    [Theory]
+    [MemberData(nameof(Dungeons))]
+    public void A_seen_target_is_walked_to_where_it_stands_now_not_where_it_was_reported(string key)
+    {
+        var ground = GroundCatalog.Get(key);
+        var (a, _) = Neighbours(ground);
+        var far = FarthestHuntedCell(ground, a);
+        var wcid = ground.Respawn.Slots.First(s => s.Cell == far && ground.RoleOf(s.Wcid) == GroundRole.Target).Wcid;
+        var stands = ground.Respawn.Slots.Where(s => s.Cell != far && s.Cell != a && ground.IsTarget(wcid, s.Cell)).Select(s => s.Cell).Order().First();
+        const uint Tusker = 0x80000F03;
+        var table = Table(Creature(Tusker, wcid, far, "Tusker")); // reported in the far cell
+        var live = new Contracts.ScriptedBodies().Stand(Tusker, new CellFrame(stands, new AcFrame(Vector3.Zero, Quaternion.Identity))).Over(new SessionClock(new SimulatedTime()));
+
+        var reportsOnly = new GroundTour(ground, StandIn(ground), NullLogSink.Instance);
+        reportsOnly.Look(a, table, 0);
+        Assert.Equal(far, reportsOnly.Next(a, 1)); // no bodies drawn: the report answers
+
+        var tour = new GroundTour(ground, StandIn(ground), NullLogSink.Instance);
+        tour.Look(a, table, 0, live);
+        Assert.Equal(stands, tour.Next(a, 1)); // the body answers
+        Assert.Equal(TourPurpose.Seen, tour.Purpose);
+        Assert.Contains($"a living Tusker 0x{Tusker:X8} in 0x{stands:X8}", tour.PurposeNote, StringComparison.Ordinal);
+        Assert.True(live.BodyAnswers > 0);
+    }
+
     [Fact]
     public void A_create_after_seen_empty_makes_the_slot_standing_and_its_looked_at_cell_offerable_again()
     {

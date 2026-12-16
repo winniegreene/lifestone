@@ -13,7 +13,7 @@ public sealed class VitalsOptionsTests
     {
         var o = Parse();
         Assert.Empty(o.Errors);
-        Assert.Equal((30, 80, 15, 600.0, RestPosture.Stand, false, 40, 0.9), (o.StaminaBelowPercent, o.StaminaUntilPercent, o.AttackStaminaPercent, o.RestCapSeconds, o.Posture, o.InFightPotion, o.InFightPotionBelowPercent, o.CastChance));
+        Assert.Equal((30, 80, 15, 600.0, true, 40, 0.9), (o.StaminaBelowPercent, o.StaminaUntilPercent, o.AttackStaminaPercent, o.RestCapSeconds, o.InFightPotion, o.InFightPotionBelowPercent, o.CastChance));
         Assert.Equal((75, 90), (o.Recovery.BelowPercent, o.Recovery.UntilPercent));
     }
 
@@ -21,21 +21,19 @@ public sealed class VitalsOptionsTests
     public void Every_option_is_read()
     {
         var o = Parse(
-            "--vitals-stamina-below=25", "--vitals-stamina-until=70", "--vitals-attack-stamina=10", "--vitals-rest-cap-s=120", "--vitals-rest-posture=lie", "--vitals-infight-potion=on",
+            "--vitals-stamina-below=25", "--vitals-stamina-until=70", "--vitals-attack-stamina=10", "--vitals-rest-cap-s=120", "--vitals-infight-potion=off",
             "--vitals-infight-potion-below=35", "--vitals-cast-chance=0.8", "--heal-below=60", "--heal-until=85");
         Assert.Empty(o.Errors);
-        Assert.Equal((25, 70, 10, 120.0, RestPosture.Lie, true, 35, 0.8), (o.StaminaBelowPercent, o.StaminaUntilPercent, o.AttackStaminaPercent, o.RestCapSeconds, o.Posture, o.InFightPotion, o.InFightPotionBelowPercent, o.CastChance));
+        Assert.Equal((25, 70, 10, 120.0, false, 35, 0.8), (o.StaminaBelowPercent, o.StaminaUntilPercent, o.AttackStaminaPercent, o.RestCapSeconds, o.InFightPotion, o.InFightPotionBelowPercent, o.CastChance));
         Assert.Equal((60, 85), (o.Recovery.BelowPercent, o.Recovery.UntilPercent));
-        Assert.Equal(RestPosture.Sit, Parse("--vitals-rest-posture=sit").Posture);
     }
 
     [Fact]
     public void Bad_values_are_reported_and_keep_the_default()
     {
-        var o = Parse("--vitals-stamina-below=120", "--vitals-rest-cap-s=0", "--vitals-rest-posture=kneel", "--vitals-cast-chance=2", "--vitals-infight-potion=maybe", "--heal-below=0");
-        Assert.Equal(6, o.Errors.Count);
+        var o = Parse("--vitals-stamina-below=120", "--vitals-rest-cap-s=0", "--vitals-cast-chance=2", "--vitals-infight-potion=maybe", "--heal-below=0");
+        Assert.Equal(5, o.Errors.Count);
         Assert.Equal(VitalsOptions.Default with { Errors = o.Errors }, o);
-        Assert.Contains(o.Errors, e => e.StartsWith("--vitals-rest-posture: 'kneel' is not one of stand, sit, lie", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -49,7 +47,7 @@ public sealed class VitalsOptionsTests
     [Fact]
     public void Every_vitals_option_is_registered_for_the_main_scene_and_the_headless_host()
     {
-        string[] names = ["--vitals-stamina-below", "--vitals-stamina-until", "--vitals-attack-stamina", "--vitals-rest-cap-s", "--vitals-rest-posture", "--vitals-infight-potion", "--vitals-infight-potion-below", "--vitals-cast-chance"];
+        string[] names = ["--vitals-stamina-below", "--vitals-stamina-until", "--vitals-attack-stamina", "--vitals-rest-cap-s", "--vitals-infight-potion", "--vitals-infight-potion-below", "--vitals-cast-chance"];
         var group = Assert.Single(OptionCatalog.Registry.Groups, g => g.Feature == "Vitals keeper");
         Assert.Equal(names, group.Options.Select(o => o.Name));
         Assert.All(names, n => Assert.Equal(OptionScenes.Main | OptionScenes.Headless, OptionCatalog.Registry.ScenesOf(n)));

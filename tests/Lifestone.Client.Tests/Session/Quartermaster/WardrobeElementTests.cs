@@ -54,6 +54,25 @@ public sealed class WardrobeElementTests
     }
 
     [Fact]
+    public void The_caster_terms_bolt_is_the_level_the_gear_keeps_count_when_the_job_states_a_chance()
+    {
+        var quarters = GroundCatalog.Get("tusker-quarters");
+        var rig = MageOf(82, 379, Book(6, fireSeven: true));
+        var spells = Spells();
+        var wardrobe = Wardrobe.For(rig.State);
+        var weights = LadderLoader.WarMage.CasterScore;
+
+        wardrobe.JudgeOn(quarters, spells, out var unstated);
+        Assert.Equal(CasterTerms.Read(rig.State, spells, Fire, weights, 0.95, out _).Bolt, unstated.Caster.Bolt);
+
+        wardrobe.StateKeepCastChance(1.0, "the test's command line");
+        wardrobe.JudgeOn(quarters, spells, out var stated);
+
+        Assert.Equal(CasterTerms.Read(rig.State, spells, Fire, weights, 1.0, out _).Bolt, stated.Caster.Bolt); // before: always the settings file's chance
+        Assert.NotEqual(unstated.Caster.Bolt, stated.Caster.Bolt);
+    }
+
+    [Fact]
     public void At_level_82_on_the_Quarters_the_pick_takes_the_Atlan_wand_over_the_piercing_sceptre_she_held()
     {
         var quarters = GroundCatalog.Get("tusker-quarters");

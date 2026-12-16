@@ -59,9 +59,8 @@ public interface IAmbientTerrain
 /// weighted volume every min-rate seconds.</para>
 /// <para><b>Lifestone's differences, each named.</b> Retail's scan covers the loaded full-detail landblocks; the radius is 120 m, so
 /// this scans the 3 x 3 landblocks around the listener's, which cover it whatever the load radius is. Retail's listener position
-/// is the camera; the host passes it. A cell the listener is in is "outdoors" only if it is an outdoor land cell:
-/// <c>TODO(ambient-seen-outside)</c> — retail also counts an EnvCell that <c>seen_outside</c> (a doorway), which Lifestone does not
-/// know. <c>ConstantSound</c> has no <c>PlayNow</c> or <c>GetSoundPos</c> of its own in the symbol table; the base class's are
+/// is the camera; the host passes it. A cell the listener is in is "outdoors" when it is an outdoor land cell or an EnvCell
+/// that is <c>seen_outside</c> (a doorway; <see cref="ListenerOutdoors"/>). <c>ConstantSound</c> has no <c>PlayNow</c> or <c>GetSoundPos</c> of its own in the symbol table; the base class's are
 /// taken as "always" and "none" (<c>TODO(ambient-constant-defaults)</c>). The sink plays an ambient sound through its ambient entry point
 /// (<see cref="ISoundSink.PlayAmbientFromTable"/>: the ambient enable flag and slider of <see cref="AudioLevels"/>, set on the options page's Config tab) on the effects bus, and it
 /// uses its own probability roll. The dice are this player's own (seeded by the host), as <see cref="RetailSoundPlayer"/>'s are.</para>
@@ -202,6 +201,14 @@ public sealed class AmbientSoundPlayer
 
     /// <summary>The sum of the weights the last scan found (retail <c>total_sound_count</c>); 0 indoors.</summary>
     public float TotalWeight => _totalWeight;
+
+    /// <summary>
+    /// Whether the listener's cell counts as outdoors for the ambient scan: an outdoor land cell, or an EnvCell that sees outside (a doorway), as
+    /// <c>CellManager::ChangePosition</c> (0x00455AD0) tests the viewer's cell before <c>LScape::add_ambient_sounds</c>.
+    /// </summary>
+    /// <param name="viewerCellId">The viewer's EnvCell id, or 0 outdoors.</param>
+    /// <param name="seenOutside">The EnvCell's seen_outside flag; null outdoors.</param>
+    public static bool ListenerOutdoors(uint viewerCellId, bool? seenOutside) => viewerCellId == 0 || !Lifestone.Client.World.AcCoordinates.IsEnvCell(viewerCellId) || seenOutside == true;
 
     /// <summary>
     /// One frame: when the listener's cell changed (<c>CellManager::ChangePosition</c>'s new-cell branch) re-weights the sounds around

@@ -139,10 +139,10 @@ public static class SpellPageData
     /// <summary>The category of the SpellComponentTable id <paramref name="componentId"/> (see <see cref="CategoryOf"/>).</summary>
     public static int CategoryOfComponent(uint componentId) => componentId switch
     {
-        >= 1 and <= 6 or 110 or 112 or 193 => 0,
-        >= 7 and <= 24 => 1,
+        >= 1 and <= 6 or 110 or 112 or 192 or 193 => 0,
+        >= 7 and <= 24 or (>= 194 and <= 196) => 1,
         >= 25 and <= 36 => 2,
-        >= 37 and <= 48 or 111 or 187 => 3, // 111 Chorizite and 187 Moo Juice are potions in the dat
+        >= 37 and <= 48 or 111 or 187 or 197 or 198 => 3, // 111 Chorizite, 187 Moo Juice, 197 Bottled Rage and 198 Essence of Kemeroi are potions in the dat; 194 to 196 are herbs
         >= 49 and <= 62 or 190 => 4,
         >= 63 and <= 74 or 188 => 5,
         _ => 6,

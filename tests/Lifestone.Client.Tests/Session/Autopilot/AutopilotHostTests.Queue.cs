@@ -291,8 +291,6 @@ public sealed partial class AutopilotHostTests
         Assert.Equal(("same-intent:h.1", 2), (twice.Refusal, twice.FailedItem)); // two equal items refuse the whole group
         var control = runner.SubmitGroup(QueueItems("c", "trip", "status"), "c", "director", "desk", dryRun: false, CommandRunner.OnFailStopGroup, front: false, lifeUtc: null);
         Assert.Equal(("not-an-item", 2), (control.Refusal, control.FailedItem));
-        var stub = runner.SubmitGroup(QueueItems("s", "trip", "heal"), "s", "director", "desk", dryRun: false, CommandRunner.OnFailStopGroup, front: false, lifeUtc: null);
-        Assert.Equal(("not-built", 2), (stub.Refusal, stub.FailedItem)); // a stub command refuses its whole group
         var villa = runner.SubmitGroup(QueueItems("v", "villa sometimes"), "v", "director", "desk", dryRun: false, CommandRunner.OnFailStopGroup, front: false, lifeUtc: null);
         Assert.Equal(("bad-args", 1), (villa.Refusal, villa.FailedItem)); // the villa row's line check: step or owned
         var until = runner.SubmitGroup(QueueItems("u", "trip", "hunt " + Den), "u", "director", "desk", dryRun: false, CommandRunner.OnFailStopGroup, front: false, lifeUtc: null);

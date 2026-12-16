@@ -119,6 +119,7 @@ public sealed class FightF19Tests
         // The owner, 2026-11-11: assume a tusker is full, track it as she fights, and correct the count only when told (a drain that returns less tells her). The same rig as the test above, with the ladder's name.
         var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         r.Caster.ManaRegenPerSecond = 20;
         var tusker = r.AddTusker(40); // no health answer yet
         r.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);

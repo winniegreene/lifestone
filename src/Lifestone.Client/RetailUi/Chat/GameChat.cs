@@ -90,7 +90,7 @@ public sealed partial class GameChat : IDisposable
     private const uint StringTableEnum = 0x10000001;
 
     /// <summary>ITEM_TYPE creature: what <c>PublicWeenieDesc::IsTalkable</c> (11.4186) accepts.</summary>
-    private const uint CreatureItemType = 0x10;
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     private readonly UiLoginContext _context;
     private readonly List<GameChatWindow> _windows = [];

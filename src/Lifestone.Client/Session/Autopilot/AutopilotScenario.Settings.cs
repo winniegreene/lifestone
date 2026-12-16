@@ -8,8 +8,8 @@ using Lifestone.Client.Session.Scenarios.Journey;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// What her settings file's <c>[Settings]</c> make the run do (docs/session.md section 220, "In play"): <c>restock</c> over the counters' stock verdicts (<see cref="RestockInPlace"/>, <see cref="RestockGrantFrame"/>) and
-/// <c>leave_after_retreats</c> over the retreats (<see cref="RetreatCountsTowardLeave"/>). <c>gates</c> is read by the rung owner and the rating (<see cref="AutopilotGroundRules.GatesIgnored"/>).
+/// What her settings file's <c>[Settings]</c> make the run do (docs/session.md section 220, "In play"): <c>restock</c> over the counters' stock verdicts (<see cref="RestockInPlace"/>, <see cref="RestockGrantFrame"/>).
+/// <c>gates</c> is read by the rung owner and the rating (<see cref="AutopilotGroundRules.GatesIgnored"/>).
 /// </summary>
 public sealed partial class AutopilotScenario
 {
@@ -49,7 +49,7 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        var move = AutopilotRestockRule.Decide(rules.Restock, verdict, CharacterPolicy.For(session.State.Self.Name).CheatFree, out var line);
+        var move = AutopilotRestockRule.Decide(rules.Restock, verdict, session.State.Policy.CheatFree, out var line);
         if (move == RestockMove.Trip)
         {
             if (line is not null && _restockSaid != line)
@@ -131,7 +131,7 @@ public sealed partial class AutopilotScenario
 
         var state = session.State;
         var counters = TripReader;
-        var start = AutopilotRestockRule.AtStart(rules.Restock, CharacterPolicy.For(state.Self.Name).CheatFree, kit.Verdict, AutopilotRestockRule.StartLines(counters), topUp.Applies ? topUp.Short : [], kit.FloorShort, PackBudgetRead.Fit(state, _ground, counters, StockFitRule.GameSlowsPercent));
+        var start = AutopilotRestockRule.AtStart(rules.Restock, state.Policy.CheatFree, kit.Verdict, AutopilotRestockRule.StartLines(counters), topUp.Applies ? topUp.Short : [], kit.FloorShort, PackBudgetRead.Fit(state, _ground, counters, StockFitRule.GameSlowsPercent));
         if (start is null)
         {
             return null;
@@ -150,36 +150,5 @@ public sealed partial class AutopilotScenario
 
         RestockGrantFrame(session);
         return start;
-    }
-
-    /// <summary>
-    /// A retreat from the ground (<c>retreat: taken from</c>) counted for the process (<see cref="AutopilotOptions.Retreats"/>). At the file's <c>leave_after_retreats</c>th from one ground she gives it up for the session: an order's
-    /// lease on it ends by name (<see cref="GroundRetreats.LeaseOutcome"/>), and the ground is held as a launch hold is (<see cref="ApproachHolds.NoteLaunch"/>), so every way out holds it and the rung's next alternate or the rung
-    /// below takes over.
-    /// </summary>
-    private void RetreatCountsTowardLeave(string why)
-    {
-        var ground = _ground.Key;
-        var n = _options.GroundRules?.Settings.LeaveAfterRetreats ?? 0;
-        if (_options.Retreats.Note(ground, n) is not { } left)
-        {
-            return;
-        }
-
-        var file = _options.GroundRules!.File;
-        var detail = string.Create(CultureInfo.InvariantCulture, $"{left} (leave_after_retreats = {n} in {file}; the last: {why})");
-        if (_options.Leases.Current is { Steers: true } lease && string.Equals(lease.Ground, ground, StringComparison.Ordinal))
-        {
-            lease.AskEnd(GroundRetreats.LeaseOutcome, detail);
-            _log.Warn(LogCategory, $"autopilot order: {lease.Id} hunt {ground}: {GroundRetreats.LeaseOutcome} is asked: {detail}");
-        }
-
-        if (_options.ApproachHolds.LaunchHeldOf(ground) is null)
-        {
-            _options.ApproachHolds.NoteLaunch(ground, detail);
-        }
-
-        _log.Warn(LogCategory, $"retreat: {detail}: {ground} is given up for the session: every way out holds it, and the ladder hunts the rung's next allowed ground or the rung below");
-        _story.Add(_clock, AutopilotPlain.LeftAfterRetreats(GroundCatalog.TryGet(ground)?.Name ?? ground, n));
     }
 }

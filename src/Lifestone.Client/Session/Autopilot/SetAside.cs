@@ -9,7 +9,8 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="At">The session clock when it was set aside, in seconds.</param>
 /// <param name="Until">The session clock from which it is weighed again, in seconds.</param>
 /// <param name="Failures">The times it has failed this run, this one counted.</param>
-public sealed record SetAside(string Key, string Stop, double At, double Until, int Failures)
+/// <param name="Gated">True when a portal on its way asks a quest she does not hold: it stands until <see cref="SetAsides.Release"/>, not for a buff cycle (ACE Portal.CheckUseRequirements, Portal.cs:246-257).</param>
+public sealed record SetAside(string Key, string Stop, double At, double Until, int Failures, bool Gated = false)
 {
     /// <summary>True while it is set aside at <paramref name="now"/>.</summary>
     public bool Stands(double now) => now < Until;
@@ -18,10 +19,12 @@ public sealed record SetAside(string Key, string Stop, double At, double Until, 
     public double SecondsLeft(double now) => Math.Max(0, Until - now);
 
     /// <summary>The whole minutes left at <paramref name="now"/>, rounded up.</summary>
-    public int MinutesLeft(double now) => (int)Math.Ceiling(SecondsLeft(now) / 60);
+    public int MinutesLeft(double now) => Gated ? int.MaxValue : (int)Math.Ceiling(SecondsLeft(now) / 60);
 
     /// <summary>The set-aside in a log's words at <paramref name="now"/>: the stop name, the failure's count and the minutes left.</summary>
-    public string Text(double now) => string.Create(CultureInfo.InvariantCulture, $"{Stop}, failure {Failures} of this run; set aside for one buff cycle and weighed again in {MinutesLeft(now)} min");
+    public string Text(double now) => Gated
+        ? string.Create(CultureInfo.InvariantCulture, $"{Stop}, failure {Failures} of this run; set aside until the quest its portal asks is held")
+        : string.Create(CultureInfo.InvariantCulture, $"{Stop}, failure {Failures} of this run; set aside for one buff cycle and weighed again in {MinutesLeft(now)} min");
 }
 
 /// <summary>A set-aside as a restart or a re-seat carries it: the time left, not a clock reading, so the next run counts it on its own clock.</summary>
@@ -61,6 +64,33 @@ public sealed class SetAsides
         _back.Remove(key);
         return aside;
     }
+
+    /// <summary>Sets <paramref name="key"/> aside after a portal on its way refused for a quest she does not hold: no buff cycle hands it back, only <see cref="Release"/>.</summary>
+    public SetAside FailGated(string key, string stop, double now)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        ArgumentNullException.ThrowIfNull(stop);
+        var aside = new SetAside(key, stop, now, double.PositiveInfinity, Failures(key) + 1, Gated: true);
+        _all[key] = aside;
+        _back.Remove(key);
+        return aside;
+    }
+
+    /// <summary>Ends a gated set-aside of <paramref name="key"/> now (its quest is seen held): the next <see cref="TakeBack"/> hands it back; false when none stands.</summary>
+    public bool Release(string key)
+    {
+        if (!_all.TryGetValue(key, out var aside) || !aside.Gated)
+        {
+            return false;
+        }
+
+        _all[key] = aside with { Until = 0, Gated = false };
+        _back.Add(key); // the caller says so in its own line: no buff-cycle hand-back follows
+        return true;
+    }
+
+    /// <summary>The gated set-asides standing now, by key.</summary>
+    public IReadOnlyList<SetAside> GatedNow => [.. _all.Values.Where(a => a.Gated)];
 
     /// <summary>The set-aside of <paramref name="key"/> standing at <paramref name="now"/>, or null.</summary>
     public SetAside? Standing(string key, double now) => _all.TryGetValue(key, out var aside) && aside.Stands(now) ? aside : null;
@@ -106,7 +136,7 @@ public sealed class SetAsides
 
     /// <summary>What a restart or a re-seat carries at <paramref name="now"/>: every set-aside with its time left and its count; null when nothing ever failed.</summary>
     public IReadOnlyList<SetAsideCarry>? Carry(double now) =>
-        _all.Count == 0 ? null : [.. _all.Values.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => new SetAsideCarry(a.Key, a.Stop, a.SecondsLeft(now), a.Failures))];
+        _all.Count == 0 ? null : [.. _all.Values.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => new SetAsideCarry(a.Key, a.Stop, Math.Min(a.SecondsLeft(now), CycleSeconds), a.Failures))];
 
     /// <summary>
     /// Takes <paramref name="carried"/> at <paramref name="now"/>: each key this memory does not hold yet gets its time left and its count. The time left is the carry's less <paramref name="elapsed"/>, the seconds

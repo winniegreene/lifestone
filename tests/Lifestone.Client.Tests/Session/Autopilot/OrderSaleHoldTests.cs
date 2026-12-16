@@ -90,7 +90,9 @@ public sealed class OrderSaleHoldTests(ITestOutputHelper output)
         Assert.Contains(w.Lines, l => l.Contains($"sale: 'Third Ring' 0x{RingGuid:X8} is kept by an order ({OrderSaleHolds.ReasonPrefix}the errand {Key} names it", StringComparison.Ordinal)); // the trip's own sale says why
         Assert.True(state.Self.Inventory.Contains(RingGuid));
         Assert.True(order.State == ScenarioOrderState.Taken, $"{order.State} {order.Outcome}: {order.Detail}"); // the equip's take finds the ring held: no refused:not-held
-        Assert.Null(OrderSaleHolds.For(state).HolderOf(RingWcid)); // taken: the hold ends with the wait
+        Assert.Equal(Key, OrderSaleHolds.For(state).HolderOf(RingWcid)); // taken, its call waits for her way out of town: the ring stays held until the errand starts
+        w.Run(autopilot, _ => order.Ended);
+        Assert.Null(OrderSaleHolds.For(state).HolderOf(RingWcid));
     }
 
     [Fact]

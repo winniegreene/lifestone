@@ -1,6 +1,8 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.World;
@@ -21,6 +23,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// the run, the gate, the tie and the enter say <c>taken=touch</c>, no Use is sent and the arrival is checked as a Use's; a move anywhere else keeps <c>travel:run:moved</c>, a death stays a death. The way out of a ground is a <c>hop</c> (<c>exit:&lt;ground&gt;</c>) and has F5's rule itself.</item>
 /// <item><c>gate</c>: the entry's gate read again at run time; <c>tie</c>: Primary Portal Tie 47 on the entry portal, "linked with the portal" read before the Use (a tie that does not link is logged and the trip goes on, <c>tied=no</c>).</item>
 /// </list>
+/// <para>Koji's portals (<see cref="KojiPortalRule"/>, <c>--koji-portals</c>, off by default): after the first plan of a way out, where the ground's <c>way_in</c> names one of the buff bot's portals and she stands in his landblock, she asks
+/// him for it, walks in, checks where she arrived and plans again from there; no portal after one more ask, and the plan she had stands (<c>koji=</c> on the verdict).</para>
 /// Lines: one <c>rung_change_leg: n= kind= edge= from= to= metres= ms= ok=</c> a leg, and the verdict <c>rung_change: ground= level= route= hops= walked_m= gem= tied= gate= ok= fail= direction=</c> (report-only in its first gate, D27); the
 /// station's verdict fields are the same. The autopilot's Travel state runs the station (T3b), and the logistics station's buy-trip and learn-trip run it for their hops (T4b).
 /// </summary>
@@ -72,7 +76,7 @@ public sealed partial class RungChangeStation : IStation
     /// <summary>
     /// M6 8 I (the live round 1, 18:53 UTC, level 11: a retreat with no mana was stopped by <c>precondition:mana</c> and she stood while a Young Mosswart killed her). The mana need is real only where a leg casts: the way out (Primary Portal Recall, the Tie and
     /// the recharge at the door). The way home is a walk or portals: <c>AutopilotTravelRule.Home</c> sends the autopilot to this station only where the way home is on foot (the recall is no leg of it) or the book holds no Lifestone Recall, so no home plan casts and a
-    /// mana need would only keep a body with no mana from walking out of danger. A recall home keeps its own need (<c>recall-home</c>, <c>RecallHomeStation.MinManaPercent</c>).
+    /// mana need would only keep a body with no mana from walking out of danger. A recall home keeps its own need (<c>recall-home</c>, <c>ManaWayOut.MinManaPercent</c>).
     /// </summary>
     /// <param name="direction">The station's direction.</param>
     public static StationNeeds NeedsOf(RungDirection direction) => direction == RungDirection.Out ? new StationNeeds(MinManaPercent: 20) : StationNeeds.None;
@@ -105,6 +109,8 @@ public sealed partial class RungChangeStation : IStation
         private bool _replan;
         private bool _finished;
         private bool _fellBack;
+        private bool _shortcutRefused;
+        private bool _replanWithoutShortcut;
         private FailedHop? _pendingFallback;
         private FailedHop? _failedOver;
         private string? _routeFallback;
@@ -112,7 +118,7 @@ public sealed partial class RungChangeStation : IStation
         private int? _takenMark; // M6 7 N: the travel mark of the run leg the entry portal took the body on: the gate, the tie and the enter have nothing to do
 
         public override string VerdictFields() =>
-            string.Create(CultureInfo.InvariantCulture, $"ground={Context.Dungeon.Key} level={_level} route={_plan?.RouteKey ?? RungRoute.NoRoute} hops={_hops} walked_m={_walked:0} gem={_gem} tied={_tied} gate={_gate} ok={(_finished && Failure is null ? "yes" : "no")} fail={FailOf()} direction={(direction == RungDirection.Home ? "home" : "out")}{(stopAt is null ? string.Empty : " stop_at=" + stopAt)}{(_routeFallback is null ? string.Empty : " route_fallback=" + _routeFallback)}");
+            string.Create(CultureInfo.InvariantCulture, $"ground={Context.Dungeon.Key} level={_level} route={_plan?.RouteKey ?? RungRoute.NoRoute} hops={_hops} walked_m={_walked:0} gem={_gem} tied={_tied} gate={_gate} ok={(_finished && Failure is null ? "yes" : "no")} fail={FailOf()} direction={(direction == RungDirection.Home ? "home" : "out")}{(stopAt is null ? string.Empty : " stop_at=" + stopAt)}{(_routeFallback is null ? string.Empty : " route_fallback=" + _routeFallback)}{(_koji is null ? string.Empty : " koji=" + _koji)}");
 
         private string FailOf() => _finished && Failure is null ? "none" : (FailName ?? HopStep ?? Stage).Replace(' ', '_');
 
@@ -123,6 +129,20 @@ public sealed partial class RungChangeStation : IStation
                 foreach (var h in Plan())
                 {
                     yield return h;
+                }
+
+                foreach (var h in KojiPortal())
+                {
+                    yield return h;
+                }
+
+                if (_kojiTook)
+                {
+                    // Koji's portals: the way goes on from where his gateway put her
+                    foreach (var h in Plan())
+                    {
+                        yield return h;
+                    }
                 }
 
                 foreach (var h in Legs())
@@ -143,6 +163,21 @@ public sealed partial class RungChangeStation : IStation
                     }
 
                     _failedOver = null;
+                    foreach (var h in Legs())
+                    {
+                        yield return h;
+                    }
+                }
+
+                if (_replanWithoutShortcut)
+                {
+                    Log("recovery=route-without-gem: the shortcut gem failed; planning the portals' route from where the body stands");
+                    _replanWithoutShortcut = false;
+                    foreach (var h in Plan())
+                    {
+                        yield return h;
+                    }
+
                     foreach (var h in Legs())
                     {
                         yield return h;
@@ -201,12 +236,15 @@ public sealed partial class RungChangeStation : IStation
 
             var landblock = here.CellId >> 16;
             var place = routes.PlaceOf(RungRoute.Hex(landblock));
-            var where = ground.InLandblocks(here.CellId) ? RungWhere.AtGround : place?.Key == routes.StartPlace ? RungWhere.Home : RungWhere.Elsewhere;
+            var where = AutopilotTravelRule.WhereOf(ground, here.CellId, place?.Key, routes);
             var book = S.State.Self.Spellbook;
             var recallSpell = ground.Portal?.RecallSpell ?? DenTravelStation.PortalRecallSpell;
             var tieSpell = ground.Portal?.TieSpell ?? DenTravelStation.PortalTieSpell;
             var holdsGem = gem is not null && HeldOf(gem.Wcid).Count > 0;
+            var shortcut = direction == RungDirection.Out && !_shortcutRefused ? routes.ShortcutGems.FirstOrDefault() : null;
+            var shortcutReady = HubGemRule.Ready(Context.Facts.HubGem, shortcut, shortcut is not null && HeldOf(shortcut.Wcid).Count > 0, S.Clock.Now, shortcut is null ? null : Context.Facts.GemUsedAt(shortcut.Key));
             var recallRead = RecallReadiness.Of(S.State, Context.Facts, Context.Spells);
+            var portalRead = RecallReadiness.PortalRecall(S.State, Context.Facts, Context.Spells, recallSpell);
             var input = new RungRouteInput(
                 ground,
                 direction,
@@ -214,23 +252,26 @@ public sealed partial class RungChangeStation : IStation
                 place?.Key ?? RungRoute.Hex(landblock),
                 _level,
                 recallRead.Castable, // M6 7 AV: a recall refused for components is not available this run; M6, the recall's components: nor is one the pack is short for (RecallReadiness)
-                book.Knows(recallSpell),
+                portalRead.Castable,
                 book.Knows(tieSpell),
                 Context.Facts.TieOf(ground), // M6 4 F1 (4-R2): the one slot holding another ground is untied here
                 holdsGem,
                 where == RungWhere.Elsewhere ? RungRoute.BodyGroundOf(here.CellId, ground, Context.Grounds) : null, // M6 4 F1 (4-R3): the way home from the ground that holds the body
                 stopAt, // M6 6 C2: the plan cut at the corpse's place
                 Context.Facts.FailedRoutesOf(ground.Key), // M6 7 M: a route that failed on a hop this run is planned last
-                recallRead.WhyNot);
+                recallRead.WhyNot,
+                PortalRecallWhyNot: portalRead.WhyNot,
+                ShortcutGem: shortcutReady ? shortcut : null,
+                DueTownStops: shortcutReady && stopAt is null ? TownStockDue.Now(ground, _level, S.State, Context.Facts, Context.Spells, routes) : null); // the gem is not planned past a door whose stop is due
             _plan = RungRoute.Decide(input, routes);
-            if (direction == RungDirection.Home && input.KnowsLifestoneRecall && RungRoute.Decide(input with { KnowsLifestoneRecall = false }, routes) is { Stop: null, Legs.Count: > 0, Hops: 0 } onFoot)
+            if (direction == RungDirection.Home && input.KnowsLifestoneRecall && RungRoute.Decide(RungRoute.WithoutRecall(input), routes) is { Stop: null, Legs.Count: > 0, Hops: 0 } onFoot)
             {
                 // M6 7 AV: the same rule as AutopilotTravelRule.Home: where the way home is a walk, the station walks (the recall is no leg of it).
                 Log($"rung_change: the way home from {input.Place} is on foot (route {onFoot.RouteKey}), so the recall is not planned");
                 _plan = onFoot;
             }
 
-            Context.Facts.RouteOut = direction == RungDirection.Out && _plan.RouteKey != RungRoute.NoRoute ? (ground.Key, RouteOf(_plan)) : null; // m6-race-lost-route: the route a lost race on this way out is a fact of
+            Context.Facts.RouteOut = direction == RungDirection.Out && _plan.RouteKey != RungRoute.NoRoute ? (ground.Key, RouteOf(_plan)) : null; // the ground a retreat, a lost race or a death on this way out is a failure of
             _tied = _plan.Tied;
             _gem = _gem == "used" ? _gem : _plan.Gem;
             _gate = _plan.Gate;
@@ -332,12 +373,38 @@ public sealed partial class RungChangeStation : IStation
                         case RungLegKind.Enter when _takenMark is { } takenMark:
                             Log($"hop {leg.Portal!.Key}: {leg.Portal.Name} took the player on touch during the run (taken=touch): no Use is sent; the arrival is checked as a Use's");
                             extra = " taken=touch";
-                            foreach (var h in ArriveNamed(leg.Portal.DestLandblock, takenMark, "hop:" + leg.Portal.Key))
+                            foreach (var h in ArriveNamed(leg.Portal.DestLandblock, takenMark, "hop:" + leg.Portal.Key, leg.Portal.Drop))
                             {
                                 yield return h;
                             }
 
                             _hops++;
+                            break;
+                        case RungLegKind.GemUse:
+                            var shortcutGem = Context.Routes.ShortcutGems.First(g => g.Key == leg.Label);
+                            string? gemFailed = null;
+                            foreach (var h in Catching(UseGem(shortcutGem), f => gemFailed = f))
+                            {
+                                yield return h;
+                            }
+
+                            if (gemFailed is not null)
+                            {
+                                if (FailName is { } named && (IsDeath(named) || EndsTheRun(named)))
+                                {
+                                    throw new InvalidOperationException(gemFailed);
+                                }
+
+                                Log($"gem: the {shortcutGem.Name} failed ({gemFailed}); one recovery: the portals' route from where the body stands (check after: the plan is made again)");
+                                FailName = null;
+                                _shortcutRefused = true;
+                                _replanWithoutShortcut = true;
+                                extra = " recovery=route-without-gem";
+                                HopStep = null;
+                                yield break;
+                            }
+
+                            extra = " gem=used";
                             break;
                         case RungLegKind.LifestoneRecall:
                             foreach (var h in LifestoneRecall(leg))
@@ -426,7 +493,7 @@ public sealed partial class RungChangeStation : IStation
                                 var skipped = plan.Legs.Skip(n + 1).Take(intoIsland - n).Select(l => l.Label);
                                 Log($"hop {leg.Label} failed by name ({name}: {hop.Failure}); the {gem!.Name} is held and the route's next place is {gem.ReplacesHopsInto}: it replaces the hops from here to {plan.Legs[intoIsland].Label} (gem=used; skipped=[{string.Join(",", skipped)}])");
                                 extra += " gem=used";
-                                foreach (var h in UseGem())
+                                foreach (var h in UseGem(gem!))
                                 {
                                     yield return h;
                                 }
@@ -496,6 +563,10 @@ public sealed partial class RungChangeStation : IStation
                             if (direction == RungDirection.Out)
                             {
                                 BeginCrossing(Context.Dungeon, leg.Cell, leg.At); // M6 14 approach cost (rule 2): the crossing of the ground's approach is measured on the way
+                                if (entryPortal is null && Context.Dungeon is { Kind: GroundKind.Outdoor, Outdoor: { } outdoor })
+                                {
+                                    ArrivesInCells = outdoor.Cells.Select(c => c.Cell).ToHashSet(); // an outdoor ground: in its own cells she has arrived, and its creatures are the hunt's
+                                }
                             }
 
                             try
@@ -509,6 +580,7 @@ public sealed partial class RungChangeStation : IStation
                             {
                                 extra = FightWord(fightsBefore);
                                 EndCrossing();
+                                ArrivesInCells = null;
                             }
 
                             if (WalkTakenFrom is not null)
@@ -643,11 +715,10 @@ public sealed partial class RungChangeStation : IStation
 
         private bool GemPlaceHolds(uint landblock) => gem is not null && Context.Routes.PlaceOf(gem.ReplacesHopsInto) is { } place && place.Landblocks.Contains((ushort)landblock);
 
-        private IEnumerable<ActionHandle?> UseGem()
+        private IEnumerable<ActionHandle?> UseGem(TravelGem g)
         {
             Stage = "gem";
             HopStep = "gem:use";
-            var g = gem ?? throw new InvalidOperationException("the gem is used only when the travel file has one");
             var held = HeldOf(g.Wcid);
             if (held.Count == 0)
             {
@@ -662,8 +733,9 @@ public sealed partial class RungChangeStation : IStation
             var guid = held.Min();
             var travelMark = TravelMark;
             var use = S.Actions.Use(guid, ActionSource.Automation);
+            Context.Facts.MarkGemUsed(g.Key, S.Clock.Now);
             Log($"gem: use {g.Name} 0x{guid:X8} (check after: arrival in landblock 0x{g.DestLandblock:X4})");
-            foreach (var h in ArriveNamed(g.DestLandblock, travelMark, "gem"))
+            foreach (var h in ArriveNamed(g.DestLandblock, travelMark, "gem", g.DestOrigin))
             {
                 yield return h;
             }
@@ -701,11 +773,7 @@ public sealed partial class RungChangeStation : IStation
             var refusal = Refusal(this, cast);
             if (refusal != 0)
             {
-                if (refusal == 0x049E)
-                {
-                    Context.Facts.LifestoneTied = false;
-                }
-
+                Context.Facts.NoteRecallRefused(refusal, TeleportSince(cast.TravelMark));
                 Fail("recall:lifestone:refused", "Lifestone Recall was refused: " + Named(refusal));
             }
 
@@ -750,7 +818,7 @@ public sealed partial class RungChangeStation : IStation
             }
 
             var refusal = Refusal(this, cast);
-            if (refusal == 0x04A3)
+            if (RecallRefusal.Of(refusal) == RecallRefusalKind.NoPortalTie)
             {
                 Context.Facts.SetPortalTie(key, PortalTie.Untied);
                 Log($"Primary Portal Recall refused: {Named(refusal)}; {key} is untied");

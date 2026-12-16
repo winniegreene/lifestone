@@ -14,7 +14,7 @@ namespace Lifestone.Client.Session.Mage;
 /// of the ground within that reach of her. The path is no parameter of a board query: a creature near the path ahead and farther than the reach from her is a difference, and is named as one; the creature the read
 /// names is the nearest to the path, the board's the nearest to her, so the two are compared on whether one answers.</item>
 /// </list>
-/// M6 16 Q2 (docs/automation-engine.md E2, <c>TODO(engine-threat-flip)</c>): the corpse leg's read on a travel leg (<c>LegRunPast</c>: the creatures of a name heard attacking her within <see cref="HuntScenario.DefendHeardSeconds"/>,
+/// M6 16 Q2 (docs/automation-engine.md E2, <c>TODO(engine-threat-flip)</c>): the corpse leg's read on a travel leg (<c>LegRunPast</c>: the creatures heard attacking her within <see cref="HostileReach.HeardSeconds"/>,
 /// alive within <see cref="HostileReach.DefaultMetres"/> of her server position) asks the board itself (<see cref="LegPresent"/>), so its lane (<c>death-corpse-leg</c>) is gone. The one change of answer: an attack the board
 /// heard before the leg's watch began is known for its window. The leg's watch keeps its own hearing for the run past's reads.
 /// When the handler is disposed, and it asked at all, one line with its counts (<c>threat-shadow: death: its asks: threat_shadow_agree=&lt;n&gt; threat_shadow_differ=&lt;n&gt; (...)</c>).
@@ -70,11 +70,11 @@ public sealed partial class DeathHandler
 
     /// <summary>
     /// The corpse leg's attackers present into <c>_legPresent</c> (M6 16 Q2): the board's creatures for the leg's own question (<see cref="ThreatQuery.OnHer"/>: <see cref="HostileReach.DefaultMetres"/>,
-    /// <see cref="HuntScenario.DefendHeardSeconds"/>, every attack heard, from her server position), in the object table's order, as the old read through the leg's watch gave them. Allocation-free once the lists have their capacity.
+    /// <see cref="HostileReach.HeardSeconds"/>, every attack heard, from her server position), in the object table's order, as the old read through the leg's watch gave them. Allocation-free once the lists have their capacity.
     /// </summary>
     private void LegPresent(IGameSessionView session)
     {
-        var query = ThreatQuery.OnHer(HostileReach.DefaultMetres, HuntScenario.DefendHeardSeconds);
+        var query = ThreatQuery.OnHer(HostileReach.DefaultMetres, HostileReach.HeardSeconds);
         ThreatBoard.For(session).Gather(session, in query, session.Clock.Now, _legStanders);
         _legPresent.Clear();
         for (var i = 0; i < _legStanders.Count; i++)

@@ -45,7 +45,7 @@ public static partial class BotEars
     public const uint BroadcastChatType = 0;
 
     /// <summary>ACE's Magic chat type (the cast line's).</summary>
-    public const uint MagicChatType = 7;
+    public const uint MagicChatType = ChatTypeIds.Magic;
 
     /// <summary>The lines added since <paramref name="mark"/> (a <see cref="ChatLog.Total"/>), read; <paramref name="mark"/> moves to the log's total.</summary>
     /// <param name="chat">The chat log.</param>

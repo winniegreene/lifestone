@@ -42,6 +42,22 @@ public sealed class WieldSpendTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Single(QuestCatalog.All, q => q.Ladder?.Wield is not null);
     }
 
+    [Fact]
+    public void No_ladder_errand_is_a_rung_quest()
+    {
+        var stationQuests = new[] { "academy", "academy-skip", "pathwarden" }; // the quests whose stations mark JourneyFacts.QuestDone
+        var rungQuests = LadderLoader.WarMage.Rungs.Where(r => r.Kind == LadderRungKind.Quest).SelectMany(r => r.QuestKeys).ToHashSet(StringComparer.Ordinal);
+        var errands = QuestCatalog.All.Where(q => q.Ladder is not null).Select(q => q.Key).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(
+            ["atlan-wand", "burun-history", "diamond-heart-trade", "lubziklan-stolen-goods", "minor-smoldering-stone", "nen-ai-pet-drudge", "worcer-heirlooms"],
+            errands);
+        Assert.All(errands, key =>
+        {
+            Assert.DoesNotContain(key, rungQuests);
+            Assert.DoesNotContain(key, stationQuests);
+        });
+    }
+
     [RequiresDatsFact]
     public void The_projection_reaches_the_wands_wield_at_60_and_the_levels_under_the_path_stand()
     {

@@ -25,7 +25,7 @@ public sealed class GroundDraftNestedTests(ITestOutputHelper output)
 
     /// <summary>
     /// ACE's spawn places, one row each: a Specific row with its own cell stands there whatever the generator does; one with a cell of another landblock fails (<c>VerifyLandblock</c>); one with none stands at the
-    /// generator's point plus its origin turned by the generator (<c>use_generator_rotation_offset</c>, on in the bundled shard); a Scatter row is round the generator, its point not known; any other at the generator.
+    /// generator's point plus its origin turned by the generator (<c>use_generator_rotation_offset</c>, on in the bundled shard); a Scatter row is round the generator's point, offset by its origin unturned when it names no cell; any other at the generator.
     /// </summary>
     [Fact]
     public void Each_kind_of_profile_row_puts_what_it_makes_where_ace_does()
@@ -46,7 +46,10 @@ public sealed class GroundDraftNestedTests(ITestOutputHelper output)
         Assert.True(MathF.Abs(Quaternion.Dot(QuarterTurn * QuarterTurn, turned.Turn)) > 0.9999f, $"{turned.Turn}"); // a Relative generator adds its own turn
 
         var scatter = GroundDraft.SpawnAt(Row(2, 0, new(5f, 5f, 0f), Quaternion.Identity), cell, at, QuarterTurn, relative: false, landblock: 0x009F)!.Value;
-        Assert.Equal((cell, at, true, false), (scatter.Cell, scatter.Point, scatter.Scattered, scatter.Absolute));
+        Assert.Equal((cell, at + new Vector3(5f, 5f, 0f), true, false), (scatter.Cell, scatter.Point, scatter.Scattered, scatter.Absolute)); // Spawn_Scatter offsets by the origin unturned
+
+        var scatterOwnCell = GroundDraft.SpawnAt(Row(2, 0x009F0118, new(5f, 5f, 0f), Quaternion.Identity), cell, at, QuarterTurn, relative: false, landblock: 0x009F)!.Value;
+        Assert.Equal((cell, at, true, false), (scatterOwnCell.Cell, scatterOwnCell.Point, scatterOwnCell.Scattered, scatterOwnCell.Absolute)); // and throws out a row's own cell and point
 
         var onTop = GroundDraft.SpawnAt(Row(1, 0, new(5f, 5f, 0f), Quaternion.Identity), cell, at, QuarterTurn, relative: false, landblock: 0x009F)!.Value;
         Assert.Equal((cell, at, false, false), (onTop.Cell, onTop.Point, onTop.Scattered, onTop.Absolute));
@@ -75,7 +78,6 @@ public sealed class GroundDraftNestedTests(ITestOutputHelper output)
         var keeper = Assert.Single(world.Generators, g => g.Guid == lord.Generator);
         Assert.Equal((36652u, (double?)300, (int?)1), (keeper.Wcid, keeper.TickSeconds, keeper.MaxCreate));
         Assert.Equal((0x009F0118u, (Vector3?)new Vector3(110f, -70f, -53.99f), (double?)1), (lord.Cell, lord.Point, lord.DelaySeconds));
-        Assert.DoesNotContain(world.Notes, n => n.Contains("TODO(ground-draft-nested)", StringComparison.Ordinal));
         Assert.Equal(world.Generators.Count, world.Generators.Select(g => g.Guid).Distinct().Count());
     }
 

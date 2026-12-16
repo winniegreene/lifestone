@@ -22,7 +22,7 @@ public static class FociComponents
     public const uint ComponentType = 0x1000;
 
     /// <summary>The Prismatic Taper's weenie (component 188): every foci formula burns 1 to 4.</summary>
-    public const uint PrismaticTaperWcid = 20631;
+    public const uint PrismaticTaperWcid = GearKit.PrismaticTaperWcid;
 
     /// <summary>The schools the mage casts and whose foci she holds (<see cref="GearKit.MageFociWcids"/>): Creature, Item, Life and War. Void is not cast.</summary>
     private static readonly MagicSchool[] CastSchools = [MagicSchool.CreatureEnchantment, MagicSchool.ItemEnchantment, MagicSchool.LifeMagic, MagicSchool.WarMagic];
@@ -152,7 +152,7 @@ public static class FociComponents
 
         if (!ComponentWeenies.TryGetByWcid(wcid, out _))
         {
-            return new PackVerdict(PackAction.Keep, RuleUnknown, "TODO(m6-pack-rule-unknown): a component outside the component map and no pea: kept and named, never sold on a guess");
+            return new PackVerdict(PackAction.Keep, RuleUnknown, "a component outside the component map and no pea: kept and named, never sold on a guess");
         }
 
         return new PackVerdict(PackAction.Sell, IsFociSlot(wcid) ? RuleScarabUnused : RuleAccountOnly, IsFociSlot(wcid)

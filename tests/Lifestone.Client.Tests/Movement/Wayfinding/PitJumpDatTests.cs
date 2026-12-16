@@ -104,7 +104,7 @@ public sealed class PitJumpDatTests(DatSetFixture fixture, ITestOutputHelper out
 
     /// <summary>
     /// Qwinnie at level 47 (the shard's rows, read-only, 2026-11-13): Strength 75, Quickness 15, Coordination 105, Run and Jump trained with 8 ranks each, and the buff bot's level VII set on her (Might of the 5 Mules, Boon of
-    /// Refinement, Ogfoot: +40 Strength, Coordination and Quickness; Saladur's Boon and Jahannan's Boon: +40 Run and Jump; their stat_Mod_Type 0x9001 and 0x9010). The weenie counts them now (<c>TODO(state-enchantments)</c> closed
+    /// Refinement, Ogfoot: +40 Strength, Coordination and Quickness; Saladur's Boon and Jahannan's Boon: +40 Run and Jump; their stat_Mod_Type 0x9001 and 0x9010). The weenie counts them now (<c>state-enchantments</c> closed
     /// for Run and Jump): Run 103 and Jump 178, a full-bar running jump of 11.54 m; bare, Run 23 and Jump 98, 5.88 m.
     /// </summary>
     [RequiresDatsFact]

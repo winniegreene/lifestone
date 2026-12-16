@@ -2,6 +2,7 @@ using System.Globalization;
 using Godot;
 using Lifestone.Client.Interiors;
 using Lifestone.Client.Movement;
+using Lifestone.Client.Movement.Checks;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Motion;
@@ -39,13 +40,6 @@ public sealed partial class PlayerFramesRunner : Node
 
     /// <summary>How long the character must have held RunForward before the running frame is taken (a stride or two, not the first step of a run).</summary>
     private const double RunHeldSeconds = 1.0;
-
-    /// <summary>
-    /// The speed (metres a second, over the last half second) the running frame needs: above a walk (3.12 m/s, plus the tick-sized jitter of a half-second
-    /// measurement) and well below the stand-in's run (about 7.7).
-    /// </summary>
-    private const double RunningMetresPerSecond = 4.0;
-
     private const int SettleFrames = 30;
     private const double WaitTimeoutSeconds = 30.0;
     private const double SlowFrameMilliseconds = 50.0;
@@ -188,7 +182,7 @@ public sealed partial class PlayerFramesRunner : Node
             driver.Tick(_now);
             pose = _player.Camera!.Pose;
             runningSince = _player.Walker.Motion.Interpreted.ForwardCommand == MotionCommands.RunForward ? (double.IsNaN(runningSince) ? _now : runningSince) : double.NaN;
-            running = !double.IsNaN(runningSince) && _now - runningSince >= RunHeldSeconds && RunSpeed() >= RunningMetresPerSecond && _player.Walker.OnGround && !_player.Position.IsEnvCell && !model.InHead && pose.PlayerTranslucency <= 0f && !_player.Placing;
+            running = !double.IsNaN(runningSince) && _now - runningSince >= RunHeldSeconds && RunSpeed() >= RouteWalk.RunningMetresPerSecond && _player.Walker.OnGround && !_player.Position.IsEnvCell && !model.InHead && pose.PlayerTranslucency <= 0f && !_player.Placing;
             if (running || Timed(ref timeout, "the character did not reach a run in the open"))
             {
                 break;
@@ -203,7 +197,7 @@ public sealed partial class PlayerFramesRunner : Node
         }
         else
         {
-            Fail($"frame 1 (chase camera, running): not running (RunForward for {RunHeldSeconds:F0} s at {RunningMetresPerSecond:F0} m/s or more) in the open with the chase camera and the body drawn (speed {RunSpeed():F1} m/s, forward command 0x{_player.Walker.Motion.Interpreted.ForwardCommand:X8}, on the ground {_player.Walker.OnGround}, cell 0x{_player.Position.CellId:X8})");
+            Fail($"frame 1 (chase camera, running): not running (RunForward for {RunHeldSeconds:F0} s at {RouteWalk.RunningMetresPerSecond:F0} m/s or more) in the open with the chase camera and the body drawn (speed {RunSpeed():F1} m/s, forward command 0x{_player.Walker.Motion.Interpreted.ForwardCommand:X8}, on the ground {_player.Walker.OnGround}, cell 0x{_player.Position.CellId:X8})");
         }
 
         yield return true;

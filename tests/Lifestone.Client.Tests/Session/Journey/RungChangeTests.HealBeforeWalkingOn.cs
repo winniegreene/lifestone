@@ -17,29 +17,29 @@ public sealed partial class RungChangeTests
     private static HealLevel[] HealSelfOneToSix() =>
         [.. Enumerable.Range(0, 6).Select(i => new HealLevel(i, "Heal Self " + LevelFloor.Roman[i], i < 5 ? (uint)(10 * (i + 1)) : 70u, BuffStatMods.HealSelf[i].Boost, BuffStatMods.HealSelf[i].Max))];
 
-    /// <summary>The heal plan from the live case's health: Heal Self VI first, then a lower level for the rest, then full within the least heal of Heal Self I; under the reserve the mana comes first.</summary>
+    /// <summary>The heal plan from the live case's health: Heal Self VI first, then a lower level for the rest, then full within the least heal of Heal Self I; short of a heal's mana the mana comes first.</summary>
     [Fact]
-    public void From_187_of_266_the_top_off_plans_heals_to_full_and_keeps_the_reserve()
+    public void From_187_of_266_the_top_off_plans_heals_to_full_and_takes_the_mana_first()
     {
         var levels = HealSelfOneToSix();
         Assert.Equal((55, 120), (BuffStatMods.HealSelf[5].Boost, BuffStatMods.HealSelf[5].Max)); // the SELECT's row for Heal Self VI
 
-        var first = HealTopOff.Next(187, 266, 368, 120, levels);
+        var first = HealTopOff.Next(187, 266, 368, levels);
         Assert.Equal(HealMove.Heal, first.Move);
         Assert.Equal("Heal Self VI", levels[first.Level].Name); // 79 missing: its least roll 55 fits
-        Assert.Contains("health 187 of 266: Heal Self VI (55 to 120) for the 79 missing, up to 70 mana of 368 over the reserve 120", first.Why, StringComparison.Ordinal);
+        Assert.Contains("health 187 of 266: Heal Self VI (55 to 120) for the 79 missing, up to 70 mana of 368", first.Why, StringComparison.Ordinal);
 
-        var low = HealTopOff.Next(242, 266, 298, 120, levels); // the least roll of VI landed
+        var low = HealTopOff.Next(242, 266, 298, levels); // the least roll of VI landed
         Assert.Equal(HealMove.Heal, low.Move);
         Assert.Equal("Heal Self III", levels[low.Level].Name); // 24 missing: III's least 20 fits, IV's 30 does not
 
-        var full = HealTopOff.Next(257, 266, 268, 120, levels);
+        var full = HealTopOff.Next(257, 266, 268, levels);
         Assert.Equal(HealMove.Full, full.Move); // 9 missing, under Heal Self I's least 10
-        Assert.Equal(HealMove.Full, HealTopOff.Next(266, 266, 268, 120, levels).Move);
+        Assert.Equal(HealMove.Full, HealTopOff.Next(266, 266, 268, levels).Move);
 
-        var reserve = HealTopOff.Next(187, 266, 150, 120, levels);
-        Assert.Equal(HealMove.ManaFirst, reserve.Move); // 70 would take 150 under the reserve 120
-        Assert.Equal(HealMove.Full, HealTopOff.Next(187, 266, 368, 120, []).Move); // no Heal Self: nothing to cast
+        var reserve = HealTopOff.Next(187, 266, 60, levels);
+        Assert.Equal(HealMove.ManaFirst, reserve.Move); // 70 is more than the 60 held
+        Assert.Equal(HealMove.Full, HealTopOff.Next(187, 266, 368, []).Move); // no Heal Self: nothing to cast
     }
 
     /// <summary>

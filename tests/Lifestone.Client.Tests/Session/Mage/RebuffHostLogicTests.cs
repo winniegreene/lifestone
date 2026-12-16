@@ -164,10 +164,10 @@ public sealed class RebuffHostLogicTests
     [Fact]
     public void Only_bsd_mage_has_a_buff_profile()
     {
-        Assert.True(BuffProfiles.Has("BSD Mage"));
-        Assert.True(BuffProfiles.Has("bsd mage"));
-        Assert.False(BuffProfiles.Has("Holtburg Hunter"));
-        Assert.False(BuffProfiles.Has(null));
+        Assert.True(BuffProfiles.Has("BSD Mage", CharacterPolicy.Other));
+        Assert.True(BuffProfiles.Has("bsd mage", CharacterPolicy.Other));
+        Assert.False(BuffProfiles.Has("Holtburg Hunter", CharacterPolicy.Other));
+        Assert.False(BuffProfiles.Has(null, CharacterPolicy.Other));
     }
 
     [Fact]

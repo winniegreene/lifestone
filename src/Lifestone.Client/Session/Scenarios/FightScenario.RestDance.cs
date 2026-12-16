@@ -56,8 +56,8 @@ public sealed partial class FightScenario
         var now = PressAt(presses, stamina, mana, manaMax, out var pressIndex);
         var shareStamina = Math.Max(stamina, (uint)Math.Ceiling(PullRestRule.PressStaminaShare * staminaMax));
         var atShare = PressAt(presses, shareStamina, mana, manaMax, out _);
-        var refill = RefillAt(clock, now.Net > 0 ? mana + (uint)Math.Floor(now.Net) : mana, staminaMax, out _);
-        var refillNow = RefillAt(clock, mana, staminaMax, out var refillIndex);
+        var refill = now.Net > 0 ? RefillAt(clock, mana + (uint)Math.Floor(now.Net), stamina > now.Taken ? stamina - now.Taken : 0, staminaMax, out _) : RefillAt(clock, mana, stamina, staminaMax, out _);
+        var refillNow = RefillAt(clock, mana, stamina, staminaMax, out var refillIndex);
         var floor = rule.FullPercent > 0 ? rule.FullPercent : rule.StaminaPercent;
         var restRate = RestStaminaRate(q, out var restSource);
         var facts = new PullRestSpellInput
@@ -208,10 +208,10 @@ public sealed partial class FightScenario
     }
 
     /// <summary>
-    /// Revitalize Self as the fight's refill casts it (<see cref="ManaOrder.RevitalizeLevelOf(ReadOnlySpan{RevitalizeLevel}, uint, uint)"/>: the highest level payable at <paramref name="mana"/> with the bolt's target in hand, as
-    /// <c>BoltNeedsMana</c>'s hook keeps it), its mean and top rolls (<see cref="BuffStatMods.BoostOf"/>), its expected mana and its seconds; none while the refill is off or set aside.
+    /// Revitalize Self as the fight's refill casts it (<see cref="VitalsPolicy.DanceRevitalize"/> at <paramref name="mana"/> and <paramref name="stamina"/> with the bolt's target in hand, as <c>BoltNeedsMana</c>'s hook asks it:
+    /// none while its whole roll does not fit what she is missing over D88's floor), its mean and top rolls (<see cref="BuffStatMods.BoostOf"/>), its expected mana and its seconds; none while the refill is off or set aside.
     /// </summary>
-    private RefillMeans RefillAt(double clock, uint mana, uint staminaMax, out int index)
+    private RefillMeans RefillAt(double clock, uint mana, uint stamina, uint staminaMax, out int index)
     {
         index = -1;
         if (_refill.PercentAt(clock) <= 0)
@@ -220,7 +220,7 @@ public sealed partial class FightScenario
         }
 
         var levels = _refill.Levels;
-        var at = ManaOrder.RevitalizeLevelOf(levels, mana, ManaOrder.TargetOf(new ManaNeed(_manaNeeded, _manaFloor), _triesSpent));
+        var at = VitalsPolicy.DanceRevitalize(levels, new RevitalizeAsk(mana, ManaOrder.TargetOf(new ManaNeed(_manaNeeded, _manaFloor), _triesSpent), stamina, staminaMax, _staminaFloor), out _);
         if (at < 0)
         {
             return default;

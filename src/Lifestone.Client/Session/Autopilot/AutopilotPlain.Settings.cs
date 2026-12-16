@@ -8,12 +8,6 @@ public static partial class AutopilotPlain
     /// <summary>The start of a run whose settings file says <c>gates = ignore</c>.</summary>
     public const string GatesIgnored = "Your settings let her go wherever her level reaches, ready or not: she still falls back from any fight she is losing.";
 
-    /// <summary>She gave a ground up for the session after <paramref name="retreats"/> retreats from it (<c>leave_after_retreats</c>).</summary>
-    /// <param name="ground">The ground's name.</param>
-    /// <param name="retreats">The retreats counted.</param>
-    public static string LeftAfterRetreats(string ground, int retreats) =>
-        string.Create(CultureInfo.InvariantCulture, $"Fell back from {ground} {retreats} times: giving it up for the rest of this session, as your settings ask.");
-
     /// <summary>The run ends for a supply under its line, in place of a trip (<c>restock = stop</c>).</summary>
     /// <param name="supply">The supply's name.</param>
     public static string RestockStops(string supply) => $"Low on {Plural(supply)}, and your settings say not to go to town for more: stopping here.";

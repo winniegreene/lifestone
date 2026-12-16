@@ -93,7 +93,7 @@ public static class JourneyStations
     /// <param name="dats">The dats (the hunt's follower, the walker, the build's tables), or null in a test without them.</param>
     public static IStationFactory Create(JourneyPlan plan, IReadOnlyList<string> arguments, DatSet? dats) => Create(plan, arguments, dats, null);
 
-    /// <summary>The journey's vitals keeper for <paramref name="plan"/>'s character (a fighter's casts through its CasterSwap; the in-fight potion on in a journey), from the <c>--vitals-*</c> and <c>--heal-*</c> options.</summary>
+    /// <summary>The journey's vitals keeper for <paramref name="plan"/>'s character (a fighter's casts through its CasterSwap), from the <c>--vitals-*</c> and <c>--heal-*</c> options.</summary>
     /// <param name="plan">The journey's plan.</param>
     /// <param name="session">The session.</param>
     /// <param name="spells">The spell table.</param>
@@ -110,10 +110,6 @@ public static class JourneyStations
         var parsed = CommandLineArgument.ParseAll(arguments);
         var options = VitalsOptions.FromArguments(parsed);
         Refuse(options.Errors, "--vitals-* / --heal-*");
-        if (!parsed.Any(a => a.Name == InFightPotionOption))
-        {
-            options = options with { InFightPotion = true }; // the owner's call (m4-hunt-infight-heal): on in a journey unless the command line says otherwise
-        }
 
         // The fighters cast their heals and transfers through their caster swap (P5a C1b); the mage (no fighter template) casts with its own wand: null.
         var swap = CasterSwap.ForCharacter(plan.Character, session.Actions, session.State, log);
@@ -365,7 +361,7 @@ public static class JourneyStations
             errors.Add("until=item needs loot on (want= the item, or --fight-loot): the fight would never open a corpse");
         }
 
-        return errors.Count == 0 ? fight : fight with { SpecError = "TODO(m6-fight-spec-argument) malformed den-fight argument: " + string.Join("; ", errors) };
+        return errors.Count == 0 ? fight : fight with { SpecError = "malformed den-fight argument: " + string.Join("; ", errors) };
     }
 
     /// <summary>
@@ -386,9 +382,6 @@ public static class JourneyStations
             : baseline;
     }
 
-    /// <summary>The keeper's in-fight potion option; absent from the command line, a journey turns the potion on.</summary>
-    public const string InFightPotionOption = "--vitals-infight-potion";
-
     /// <summary>
     /// What the headless host cannot measure and the buff leg's verdict judges (M4 P5b J4): the server-sound counter of D27 (a Godot measure). Each problem
     /// left out of a station's ok is logged as not judged.
@@ -397,9 +390,6 @@ public static class JourneyStations
 
     /// <summary>The least mana share the mage's buff starts with (its two passes cast 24 lines).</summary>
     public const double MageBuffManaPercent = 60;
-
-    /// <summary>The least mana share a fighter's buff starts with (12 lines).</summary>
-    public const double FighterBuffManaPercent = 50;
 
     /// <summary>The gear fields of a fighter's buff leg: it has no gear step (M4 P5a C4), so the verdict line prints these.</summary>
     public const string FighterGearFields = "gear=n/a worn=n/a";
@@ -531,11 +521,12 @@ public static class JourneyStations
     /// <param name="dats">The dats, or null in a test without them.</param>
     /// <param name="kitAccount">The login name, or null.</param>
     /// <param name="ground">The run's ground, or null for the command line's (<c>--fight-ground</c>, default the den).</param>
-    public static IStationFactory Create(JourneyPlan plan, IReadOnlyList<string> arguments, DatSet? dats, string? kitAccount, Grounds.HuntingGround? ground)
+    /// <param name="policy">How the journey's character plays (its settings file's, <see cref="CharacterPolicy.Of"/>); null: <see cref="CharacterPolicy.Other"/>.</param>
+    public static IStationFactory Create(JourneyPlan plan, IReadOnlyList<string> arguments, DatSet? dats, string? kitAccount, Grounds.HuntingGround? ground, CharacterPolicy? policy = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(arguments);
-        return new Factory(plan, CommandLineArgument.ParseAll(arguments), dats, kitAccount, ground);
+        return new Factory(plan, CommandLineArgument.ParseAll(arguments), dats, kitAccount, ground, policy ?? CharacterPolicy.Other);
     }
 
     /// <summary>
@@ -667,8 +658,11 @@ public static class JourneyStations
         private bool _denWalkLogged;
         private FightScenario? _denFight;
 
-        /// <summary>The guids the den fight's loot step kept (M5 3 c2a, closes <c>TODO(m5-resupply-kept-list)</c>): the list the factory's logistics and resupply stations hand the resupply. The den-fight station of this journey sets it; null when no fight ran.</summary>
+        /// <summary>The guids the den fight's loot step kept (M5 3 c2a): the list the factory's logistics and resupply stations hand the resupply. The den-fight station of this journey sets it; null when no fight ran.</summary>
         private IReadOnlyCollection<uint> KeptLoot() => _denFight?.LootKeptGuids ?? [];
+
+        /// <summary>The resupply, town sale and logistics visits share the session's sale memory.</summary>
+        private ResupplyOptions SessionVisit => new(Loot: _fight.Loot, Kept: KeptLoot, Gear: _fight.Loot, AccountName: _kitAccount, SessionMemory: true);
 
         /// <summary>The death station's den walk: the host's (<see cref="IJourneyWalks.FightWalk"/>: the headless body's or, since M4 P5b J5b, the Godot player's), else none (a scripted host), logged once.</summary>
         private IFightWalk? DeathGroundWalk(JourneyContext c)
@@ -699,7 +693,7 @@ public static class JourneyStations
             return null;
         }
 
-        public Factory(JourneyPlan plan, IReadOnlyList<CommandLineArgument> arguments, DatSet? dats, string? kitAccount, Grounds.HuntingGround? ground = null)
+        public Factory(JourneyPlan plan, IReadOnlyList<CommandLineArgument> arguments, DatSet? dats, string? kitAccount, Grounds.HuntingGround? ground, CharacterPolicy policy)
         {
             (_plan, _arguments, _dats, _kitAccount) = (plan, arguments, dats, kitAccount);
             _buff = BuffOptions.FromArguments(arguments);
@@ -712,7 +706,7 @@ public static class JourneyStations
             }
 
             _fight = _fight with { BuffProfile = plan.BuffProfile }; // M6 7 H: the den fight's, the quest's sub-fights' and the death station's composed fight's cycles run the plan's profile
-            _fight = _fight with { KeepAsideDefault = Mage.KeepAsideRule.DefaultFor(plan.Character) }; // M6 14 (m6-lore-cantrips): the climber keeps great cantrips on every ground, a profile's own block first
+            _fight = _fight with { KeepAsideDefault = policy.KeepAsideDefault }; // M6 14 (m6-lore-cantrips): the climber keeps great cantrips on every ground, a profile's own block first
             _death = DeathOptions.FromArguments(arguments);
             Refuse(_death.Errors, "--death-*");
             _mageLevel = MageLevelOf(arguments);
@@ -758,12 +752,12 @@ public static class JourneyStations
                 StationKinds.Shortcuts => new ShortcutsStation(),
                 StationKinds.Hotbar => new HotbarStation(),
                 StationKinds.Corpses => new CorpsesStation(spec.Arguments.ContainsKey(JourneyPlans.NoItemWaitArgument)),
-                StationKinds.Resupply => new ResupplyStation(new ResupplyOptions(Loot: _fight.Loot, Kept: KeptLoot, Memory: SaleMemory.Shared, Gear: _fight.Loot, AccountName: _kitAccount)),
-                StationKinds.TownSale => new ResupplyStation(new ResupplyOptions(Loot: _fight.Loot, Kept: KeptLoot, Memory: SaleMemory.Shared, Gear: _fight.Loot, AccountName: _kitAccount, Stop: spec.Name)),
+                StationKinds.Resupply => new ResupplyStation(SessionVisit),
+                StationKinds.TownSale => new ResupplyStation(SessionVisit with { Stop = spec.Name }),
                 StationKinds.Pathwarden => new PathwardenStation(),
                 StationKinds.Academy => new AcademyStation(spec.Arguments.TryGetValue(JourneyPlans.QuestArgument, out var quest) ? quest : AcademyStation.FullRouteKey),
                 StationKinds.Quest => QuestStation.Of(spec, Create), // M6 5 Q3: the quest station, its kill and hunt-until fights this factory's own den-fight
-                StationKinds.Logistics => new LogisticsStation(forced: TripForced(spec), trigger: TripTrigger(spec), resupply: new ResupplyOptions(Loot: _fight.Loot, Kept: KeptLoot, Memory: SaleMemory.Shared, Gear: _fight.Loot, AccountName: _kitAccount), accountName: _kitAccount), // M6 1 w: the login name, not the key
+                StationKinds.Logistics => new LogisticsStation(forced: TripForced(spec), trigger: TripTrigger(spec), resupply: SessionVisit, accountName: _kitAccount), // M6 1 w: the login name, not the key
                 StationKinds.BuyTrip => new BuyTripStation(back: !spec.Arguments.ContainsKey(BuyTripStation.NoBackArgument), accountName: _kitAccount, fee: spec.Arguments.ContainsKey(BuyTripStation.FeeArgument)),
                 StationKinds.RungChange => RungChangeStation.FromArguments(spec.Arguments), // M6 4 t2; M6 6 C2: the direction and stop_at=
                 StationKinds.Villa => Housing.VillaStations.Create(spec), // M6 villa: the villa's steps, called by the level up job's villa schedule
@@ -773,7 +767,7 @@ public static class JourneyStations
         }
 
         /// <summary>
-        /// M5 4 a1: the logistics spec's trip: forced by <see cref="JourneyPlans.TripForced"/> (M6 14 sell first: or <see cref="JourneyPlans.TripErrandRoom"/>, forced under its own trigger), by the counters with no argument or
+        /// M5 4 a1: the logistics spec's trip: forced by <see cref="JourneyPlans.TripForced"/> (or <see cref="JourneyPlans.TripErrandStock"/>, forced under its own trigger), by the counters with no argument or
         /// <see cref="TripByCounters"/>; any other value is refused by name.
         /// </summary>
         private static bool TripForced(StationSpec spec)
@@ -783,14 +777,14 @@ public static class JourneyStations
                 return false;
             }
 
-            return trip is JourneyPlans.TripForced or JourneyPlans.TripErrandRoom or JourneyPlans.TripErrandStock or JourneyPlans.TripTopUp
+            return trip is JourneyPlans.TripForced or JourneyPlans.TripErrandStock or JourneyPlans.TripTopUp
                 ? true
-                : throw new ArgumentException($"journey: the logistics station '{spec.Name}' has trip={trip}: the trip is {JourneyPlans.TripForced}, {JourneyPlans.TripErrandRoom}, {JourneyPlans.TripErrandStock}, {JourneyPlans.TripTopUp} or {TripByCounters}");
+                : throw new ArgumentException($"journey: the logistics station '{spec.Name}' has trip={trip}: the trip is {JourneyPlans.TripForced}, {JourneyPlans.TripErrandStock}, {JourneyPlans.TripTopUp} or {TripByCounters}");
         }
 
-        /// <summary>The forced trip's trigger name (<c>trigger=errand-room</c>, <c>trigger=errand-stock</c>, <c>trigger=session-top-up</c>), or null for <c>trigger=forced</c>.</summary>
+        /// <summary>The forced trip's trigger name (<c>trigger=errand-stock</c>, <c>trigger=session-top-up</c>), or null for <c>trigger=forced</c>.</summary>
         private static string? TripTrigger(StationSpec spec) =>
-            spec.Arguments.TryGetValue(JourneyPlans.TripArgument, out var trip) && trip is JourneyPlans.TripErrandRoom or JourneyPlans.TripErrandStock or JourneyPlans.TripTopUp ? trip : null;
+            spec.Arguments.TryGetValue(JourneyPlans.TripArgument, out var trip) && trip is JourneyPlans.TripErrandStock or JourneyPlans.TripTopUp ? trip : null;
 
         private string KitAccount(ILogSink? log)
         {
@@ -809,7 +803,7 @@ public static class JourneyStations
         private ScenarioStation Gear(StationSpec spec) => new(
             spec.Name,
             spec.NeedsOverride ?? new StationNeeds(StationWhere.Holtburg),
-            c => new GearScenario(GearKit.Build(c.Spells, KitAccount(c.Log), spec.Arguments.ContainsKey(JourneyPlans.RingArgument), _fight.GroundProfile, holdsFocus: KitHoldsFocus), c.Log, endSession: false, spells: c.Spells) { NoGrant = !spec.Arguments.ContainsKey(JourneyPlans.RingArgument), Account = _kitAccount }, // M6 1 w: the first cast's floor on the account's formula; M5 3 c2a (DoD 6): play grants nothing; the hero ring's plan keeps its grant (TODO(m5-hero-ring-diamond)); M5 3 F2: the kit of the journey's --fight-ground, as the buff and the den fight have it
+            c => new GearScenario(GearKit.Build(c.Spells, KitAccount(c.Log), spec.Arguments.ContainsKey(JourneyPlans.RingArgument), _fight.GroundProfile, holdsFocus: KitHoldsFocus), c.Log, endSession: false, spells: c.Spells) { NoGrant = !spec.Arguments.ContainsKey(JourneyPlans.RingArgument), Account = _kitAccount }, // M6 1 w: the first cast's floor on the account's formula; M5 3 c2a (DoD 6): play grants nothing; the hero ring's plan keeps its grant; M5 3 F2: the kit of the journey's --fight-ground, as the buff and the den fight have it
             s => ((GearScenario)s).VerdictFields(),
             (s, status) => status == ScenarioStatus.Succeeded && Token(((GearScenario)s).VerdictFields(), "gear") == "wielded");
 
@@ -817,11 +811,9 @@ public static class JourneyStations
         {
             var fighter = _fighter;
             var options = _buff;
-            if (fighter is null && !_arguments.Any(a => a.Name == "--buff-auto"))
-            {
-                options = options with { Auto = true }; // the mage's journey: the buff and the driver's pass (design 3.4: rebuffed=yes buffs=24/24)
-            }
 
+            // The pass that closes the station is the character's, whatever the command line says: a mage's is the re-buff driver's own pass (rebuffed=yes buffs=24/24, BuffLegVerdict), a fighter's the forced pass (forced=yes swapped=yes).
+            var endPass = fighter is null ? BuffEndPass.Driver : BuffEndPass.Forced;
             if (spec.Arguments.ContainsKey(UnattendedArgument))
             {
                 options = options with { DriverUnattended = true }; // M5 7 F23: the autopilot's own station; the driver's fight guard holds only a person's driver
@@ -854,15 +846,15 @@ public static class JourneyStations
             var judgesReported = string.Empty;
             return new ScenarioStation(
                 spec.Name,
-                spec.NeedsOverride ?? new StationNeeds(StationWhere.Holtburg, MinManaPercent: fighter is null ? MageBuffManaPercent : FighterBuffManaPercent),
+                spec.NeedsOverride ?? new StationNeeds(StationWhere.Holtburg, MinManaPercent: fighter is null ? MageBuffManaPercent : FighterBuffGate.FighterBuffManaPercent),
                 c =>
                 {
                     log = c.Log;
                     sounds = c.Runners as IJourneyServerSounds; // D27's judge: the Godot host counts the F750 sounds as the retired login-buff leg did (P5b-R4)
                     soundsBefore = sounds?.ServerSounds ?? 0;
                     return fighter is not null
-                        ? new BuffScenario(fighter, c.Spells, options, c.Log, endSession: false)
-                        : new BuffScenario(c.Spells, KitAccount(c.Log), options, c.Log, endSession: false, bars: new MageSpellBars(c.Log), noGrant: true, ground: _fight.GroundProfile, profile: _plan.BuffProfile); // M5 3 F2 (closes 3-R3, DoD 6): the buff's gear stage verifies the journey ground's kit and sends no grant
+                        ? new BuffScenario(fighter, c.Spells, options, c.Log, endSession: false) { EndPass = endPass }
+                        : new BuffScenario(c.Spells, KitAccount(c.Log), options, c.Log, endSession: false, bars: new MageSpellBars(c.Log), noGrant: true, ground: _fight.GroundProfile, profile: _plan.BuffProfile) { EndPass = endPass }; // M5 3 F2 (closes 3-R3, DoD 6): the buff's gear stage verifies the journey ground's kit and sends no grant
                 },
                 s => ((BuffScenario)s).VerdictFields() + judgesReported,
                 (s, status) =>
@@ -900,7 +892,10 @@ public static class JourneyStations
                     stages: FightStages.Place | FightStages.Mode)
                 {
                     AttackTimes = Vitals.CreatureAttackTimes.For(dats), // M6 14 tactics: the target switch's derived rates at ACE's attack timing, as the vitals guard's
-                    WearJudge = () => c.Facts.WearJudge, // M6 14 capacity: the loot step judges a find as the gear phase does and carries out its replace
+                    WearJudge = () => c.Facts.WearJudge,
+                    PackSlotsKeptFree = () => c.Facts.PackSlotsKeptFree,
+                    IndoorTargetBand = () => c.Facts.IndoorTargetBand,
+                    SharedFightAnswers = () => c.Facts.SharedFightAnswers, // the shared answers' mode (docs/autopilot-rules.md) // M6 14 capacity: the loot step judges a find as the gear phase does and carries out its replace
                     LoreWanted = why => c.Facts.LoreWanted?.Invoke(why), // M6 14 own lore: a find or worn piece waiting on her lore asks the spend now
                     FieldWear = unquiet => OutfitFieldCheck.Start(c, unquiet), // --outfit-field: the wear pick alone at a quiet moment, on this station's ground
                     Survival = static (in Lifestone.Client.Session.Autopilot.SurvivalInput asked) => Lifestone.Client.Session.Autopilot.SurvivalRule.Decide(in asked, Lifestone.Client.Session.Grounds.LadderLoader.WarMage.Survival), // M6 16 E3.0: the survival layer asked beside the fight's own deciders, under the ladder's lines; report-only (FightScenario.SurvivalShadow.cs)

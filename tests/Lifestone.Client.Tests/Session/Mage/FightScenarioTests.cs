@@ -530,6 +530,9 @@ public sealed partial class FightScenarioTests
         /// <summary>M5 3 m2: a kill leaves a corpse named for the creature where it lay (its guid is the creature's plus <see cref="CorpseOffset"/>).</summary>
         public bool Corpses { get; set; }
 
+        /// <summary>What stands before the creature's name on what it leaves: ACE's <c>Treasure of </c> for a wisp or a gout.</summary>
+        public string CorpsePrefix { get; set; } = "Corpse of ";
+
         /// <summary>M5 7 P7b (D139 i): when a target dies, the creature named here for it dies too (the ring's or a stray bolt's splash): its corpse, its own 0x01AD and its deletion follow the target's.</summary>
         public Dictionary<uint, Creature> Splash { get; } = [];
 
@@ -702,7 +705,21 @@ public sealed partial class FightScenarioTests
         /// <summary>M6 14 combine2: the next this-many recipe uses are answered "You're too busy!" (UseDone 0x001D, nothing used), as ACE answers one while a pick-up's return animation runs.</summary>
         public int BusyRecipes { get; set; }
 
+        /// <summary>Combine wait: the seconds after a recipe's UseDone its created item reaches the client (0 is at once, as the other tests).</summary>
+        public double RecipeResultDelaySeconds { get; set; }
+
+        private readonly Queue<(double Due, uint Made)> _madeLater = new();
+
         private uint _nextMade = 0x8C0F0001;
+
+        private void CreateMade(uint made)
+        {
+            var guid = _nextMade++;
+            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Made " + made);
+            R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, WeenieClassId = made, ContainerId = WorldActionRig.Player, ItemType = 0x80 } }, isUpdate: false);
+            R.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, guid, WorldActionRig.Player, 0, 0));
+        }
+
 
         /// <summary>M6 14 keep every great cantrip: the next this-many drops are answered "You're too busy!" (WeenieError 0x001D and 0x00A0, Player_Inventory.cs:1373-1377 @95ef426d).</summary>
         public int BusyDrops { get; set; }
@@ -757,12 +774,12 @@ public sealed partial class FightScenarioTests
             }
         }
 
-        public Creature Add(uint guid, uint wcid, uint cell, float y, string name = "Tusker Slave", int hitsToKill = 2, float x = PlayerX, int health = 0)
+        public Creature Add(uint guid, uint wcid, uint cell, float y, string name = "Tusker Slave", int hitsToKill = 2, float x = PlayerX, int health = 0, uint flags = 0)
         {
             var creature = new Creature(guid, wcid, name, hitsToKill) { Cell = cell, Y = y, Health = health, MaxHealth = health };
             _creatures[guid] = creature;
             var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), ReducerHarness.Position(cell, x, y, 30), name: name);
-            R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, WeenieClassId = wcid } }, isUpdate: false);
+            R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, WeenieClassId = wcid, ObjectDescriptionFlags = flags } }, isUpdate: false);
             return creature;
         }
 
@@ -920,10 +937,15 @@ public sealed partial class FightScenarioTests
                         {
                             R.Raw(AceM3Writers.InventoryRemoveObject(send.Guid)); // both consumed (the recipe's destroy chances 1)
                             R.Raw(AceM3Writers.InventoryRemoveObject(recipeTarget));
-                            var guid = _nextMade++;
-                            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Made " + made);
-                            R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, WeenieClassId = made, ContainerId = WorldActionRig.Player, ItemType = 0x80 } }, isUpdate: false);
-                            R.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, guid, WorldActionRig.Player, 0, 0));
+                            if (RecipeResultDelaySeconds > 0)
+                            {
+                                _madeLater.Enqueue((Now + RecipeResultDelaySeconds, made));
+                            }
+                            else
+                            {
+                                CreateMade(made);
+                            }
+
                             R.UseDone();
                         }
 
@@ -934,6 +956,11 @@ public sealed partial class FightScenarioTests
                         R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, send.Guid, c.MaxHealth > 0 ? (float)c.Health / c.MaxHealth : Math.Max(0f, 1f - ((float)c.Hits / c.HitsToKill))));
                         break;
                 }
+            }
+
+            while (_madeLater.Count > 0 && _madeLater.Peek().Due <= now)
+            {
+                CreateMade(_madeLater.Dequeue().Made);
             }
 
             while (_keyAnswers.Count > 0 && _keyAnswers.Peek() <= now)
@@ -1025,7 +1052,7 @@ public sealed partial class FightScenarioTests
         {
             var guid = creature.Guid + CorpseOffset;
             _corpses[guid] = creature;
-            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), ReducerHarness.Position(creature.Cell, PlayerX, creature.Y, 30), name: "Corpse of " + creature.Name);
+            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), ReducerHarness.Position(creature.Cell, PlayerX, creature.Y, 30), name: CorpsePrefix + creature.Name);
             R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { ObjectDescriptionFlags = WorldObjectTable.CorpseFlag } }, isUpdate: false);
         }
 

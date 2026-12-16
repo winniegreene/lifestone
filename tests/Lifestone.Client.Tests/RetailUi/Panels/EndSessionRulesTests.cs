@@ -144,7 +144,6 @@ public sealed class EndSessionRulesTests
 
         Assert.Equal(sent, LogOffsSent(r));
         Assert.Equal(refusals, notices.Lines.Count);
-        Assert.DoesNotContain(r.H.Log.Lines, static l => l.Contains("TODO(s19-logoff-unplaced)", StringComparison.Ordinal));
     }
 
     [Fact]

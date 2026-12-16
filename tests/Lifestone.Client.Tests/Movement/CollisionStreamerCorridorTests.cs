@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement;
 using Lifestone.Client.Scheduling;
@@ -20,7 +21,11 @@ public sealed class CollisionStreamerCorridorTests
 
     private static uint Cell(LandblockCoord coord) => ((uint)coord.X << 24) | ((uint)coord.Y << 16) | 0x01;
 
-    private static CollisionStreamer Make(PhysicsWorld world, WorkerPool workers, List<LandblockCoord>? builds = null) =>
+    /// <summary>
+    /// A streamer over flat landblocks. <paramref name="builds"/> records each build. The builds run on several workers at once, so the record is
+    /// thread-safe: a plain List's racing Add can throw inside a build, and the streamer then counts that landblock failed.
+    /// </summary>
+    private static CollisionStreamer Make(PhysicsWorld world, WorkerPool workers, ConcurrentBag<LandblockCoord>? builds = null) =>
         new(world, (c, _) => { builds?.Add(c); return Flat(c); }, workers, NullLogSink.Instance);
 
     [Fact]
@@ -80,17 +85,18 @@ public sealed class CollisionStreamerCorridorTests
     {
         var world = new PhysicsWorld();
         using var workers = new WorkerPool(2);
-        var builds = new List<LandblockCoord>();
+        var builds = new ConcurrentBag<LandblockCoord>();
         using var streamer = Make(world, workers, builds);
         streamer.SetCorridor([Block(5)], 0); // no focus yet: nothing requested
         Assert.Equal(0, streamer.RequestedCount);
         streamer.SetFocus(Cell(Centre));
         Assert.Equal(10, streamer.RequestedCount);
         streamer.PumpSynchronously();
-        var count = builds.Count;
+        Assert.Equal(0, streamer.FailureCount);
+        Assert.Equal(10, builds.Count);
         streamer.SetCorridor([Block(5)], 0);
         streamer.PumpSynchronously();
-        Assert.Equal(count, builds.Count);
+        Assert.Equal(10, builds.Count);
         Assert.Equal(10, world.AttachedCount);
     }
 

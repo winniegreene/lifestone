@@ -28,6 +28,7 @@ public static partial class OptionCatalog
         new("--rating-sheet", "FILE", "For spots (docs/rating.md, \"The ground rating\"): her sheet.json; her numbers come from the rating in place of --kills and --packs. Needs --dat-dir."),
         new("--rated-kills-out", "FILE", "For spots with --rating-sheet: write her rated numbers in the kills file's shape, for dungeon-fit's report."),
         new("--death-bar", "P", "For spots with --rating-sheet: the death chance, above 0 and under 1, at or under which a pack is one she survives (default 0.01, the simulator's healed bar, tools/fight-sim/Kills.cs HealedBar)."),
+        new("--pack-reach", "line|rooms", "For spots: which woken or called creatures a pack counts (default line, a straight sweep to her clear; rooms counts any the map's rooms join to hers within 96 m, which over-counts the live peak, F-1196). Every spot's reason prints both."),
         new("--svg-top", "N", "For spots with --spots-out: draw the pictures of the N best dungeons open to her, by their best spot's experience an hour (default 25; 0: none)."),
         new("--quests", "A;B", "For spots (docs/dungeon-fit.md): the quests whose portals let her through, in place of the kills file's list (an empty value: none). Optional."),
         new("--level", "N","For spots (docs/dungeon-fit.md): rank as if she were this level, which opens or shuts the portals' level limits; her fight numbers do not read it (ACE reads a killer's level only for the rare-drop rule, Creature_Death.cs:593-601). Default: the kills file's level."),

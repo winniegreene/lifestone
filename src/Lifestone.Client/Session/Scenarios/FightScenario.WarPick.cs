@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.World;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
@@ -15,7 +16,7 @@ namespace Lifestone.Client.Session.Scenarios;
 public sealed partial class FightScenario
 {
     private const int WarTargetCap = 16;
-    private const uint WarCreatureItemType = 0x10; // ACE ItemType.Creature, as WorldObjectTable filters
+    private const uint WarCreatureItemType = ItemTypeIds.Creature;
     private const float WarSeeMetres = 12f;
 
     private readonly WarTarget[] _warTargets = new WarTarget[WarTargetCap];
@@ -227,7 +228,7 @@ public sealed partial class FightScenario
     /// </summary>
     private void ReadFoci(GameState state, double clock)
     {
-        if (_options.ArenaHere || clock - _fociReadAt < FloorCheckSeconds || !CharacterPolicy.For(state.Self.Name).StarterFoci)
+        if (_options.ArenaHere || clock - _fociReadAt < FloorCheckSeconds || !state.Policy.StarterFoci)
         {
             return; // any other character keeps its kit's foci, which its own kit audit names when one is missing
         }
@@ -399,7 +400,7 @@ public sealed partial class FightScenario
             var bestRow = WarSpellData.HighestUnderCap(
                 line.Spells.Select(spell => spell.Id),
                 cap,
-                id => _spells.TryGetValue(id, out var info) && !_droppedSpells.Contains(id) && (book is not { IsKnown: true } || book.Knows(id)) && GearCasts.Chance(warSkill, info.Power) >= _buffOptions.CastChance,
+                id => _spells.TryGetValue(id, out var info) && !_droppedSpells.Contains(id) && (book is not { IsKnown: true } || book.Knows(id)) && WarBoltPick.Reaches(warSkill, info.Power, _buffOptions.CastChance),
                 out var capped);
             var best = bestRow is not null && _spells.TryGetValue(bestRow.Id, out var bestInfo) ? bestInfo : null;
             var short_ = line.Name.EndsWith("Ring of Fire", StringComparison.Ordinal) ? "ring" : line.Name;

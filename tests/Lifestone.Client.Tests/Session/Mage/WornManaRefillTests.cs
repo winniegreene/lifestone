@@ -278,6 +278,32 @@ public sealed class WornManaRefillTests
     }
 
     [Fact]
+    public void With_charges_at_once_the_buy_takes_the_fewest_pieces_and_a_held_charge_is_used_as_soon_as_it_fits()
+    {
+        var due = WornManaRefill.Due([new WornMana(Trinket, "Pathwarden Trinket", 0, 6000, -0.049)], HalfHour, HalfHour); // two horizons burn 353
+
+        // one High charge (500) covers it, where the cheapest a point is four Tiny ones
+        var buy = WornManaRefill.PickCharges(due, Cindrue, 50_000, 3600, fewest: true)!.Value;
+        Assert.Equal((4615u, 1, 500), (buy.Offer.Wcid, buy.Count, buy.Each));
+        Assert.Contains("in the fewest pieces on offer", buy.Why, StringComparison.Ordinal);
+        Assert.Equal((4613u, 1), (WornManaRefill.PickCharges(due, Cindrue, 1000, 3600, fewest: true)!.Value.Offer.Wcid, WornManaRefill.PickCharges(due, Cindrue, 1000, 3600, fewest: true)!.Value.Count)); // the purse pays a Small one, three wanted
+        Assert.Null(WornManaRefill.PickCharges(due, Cindrue, 472, 3600, fewest: true));
+
+        // her worn items can take 1,624 (the Robe 100, the Vest 182, the Trinket 1,342): the largest charge that fits goes on the player, a stone never, a charge too large never
+        var worn = Worn(robe: 900);
+        HeldStone tiny = new(0x20, "Tiny Mana Charge", 100, 1, 1, 350), high = new(0x21, "High Mana Charge", 500, 1, 1, 2500), titan = new(0x22, "Titan Mana Charge", 5000, 1, 1, 9000);
+        var use = WornManaRefill.ReadyCharge(worn, [tiny, high, titan, ManaStone(0x13, 650)])!.Value;
+        Assert.Equal((0x21u, 0u, 0, 500), (use.Stone.Guid, use.Target, use.Waste, use.Predicted.Values.Sum()));
+        Assert.Null(WornManaRefill.ReadyCharge(worn, [titan, ManaStone(0x13, 650)]));
+        Assert.Null(WornManaRefill.ReadyCharge(Worn(robe: 1000, vest: 400, trinket: 5950), [tiny])); // 50 of room: 50 of it would be lost
+
+        // the home step: nothing is due, and the charge is used with the rule on, kept with it off
+        var on = WornManaRefill.Next(new ManaRefillInput(worn, [tiny], [], Cindrue, 50_000, HalfHour, HalfHour, ChargesAtOnce: true));
+        Assert.Equal((ManaRefillAct.Use, 0x20u, 0u), (on.Act, on.Use!.Value.Stone.Guid, on.Use.Value.Target));
+        Assert.Equal(ManaRefillAct.None, WornManaRefill.Next(new ManaRefillInput(worn, [tiny], [], Cindrue, 50_000, HalfHour, HalfHour)).Act);
+    }
+
+    [Fact]
     public void The_memory_expects_the_next_visit_after_the_longest_of_her_last_gaps()
     {
         var memory = new WornManaMemory();

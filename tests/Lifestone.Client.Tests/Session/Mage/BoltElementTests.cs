@@ -77,30 +77,30 @@ public sealed class BoltElementTests
         Assert.Equal(0.0, lines.Single(l => l.Element == "fire").Expected);
 
         // her book today: level I of the six others and fire VI and VII: Lightning Bolt I (fight-sim: 31.1 a plain hit, the best she holds)
-        var today = BoltElement.Best(Nubilous, Spell, Book(), War, 0.95, 7)!;
+        var today = CastElement.BestOn(Nubilous, Spell, Book(), War, 0.95, 7)!;
         Assert.Equal(("electric", 0), (today.Element, today.Index));
     }
 
     [Fact]
     public void A_wisp_takes_the_blade_and_a_gout_the_frost_and_the_tie_keeps_the_line_in_hand()
     {
-        Assert.Equal("slash", BoltElement.Best(Wisp, Spell, Book(Level("slash", 6), Level("pierce", 6), Level("cold", 6)), War, 0.95, 7)!.Element);
-        Assert.Equal("cold", BoltElement.Best(Gout, Spell, Book(Level("cold", 6), Level("electric", 6)), War, 0.95, 7)!.Element);
-        Assert.Equal("cold", BoltElement.Best(Gout, Spell, Book(), War, 0.95, 7)!.Element); // Frost Bolt I, the one she holds: fight-sim 10.1 s a kill
-        Assert.Equal("cold", BoltElement.Best(Ember, Spell, Book(Level("cold", 6)), War, 0.95, 7)!.Element);
+        Assert.Equal("slash", CastElement.BestOn(Wisp, Spell, Book(Level("slash", 6), Level("pierce", 6), Level("cold", 6)), War, 0.95, 7)!.Element);
+        Assert.Equal("cold", CastElement.BestOn(Gout, Spell, Book(Level("cold", 6), Level("electric", 6)), War, 0.95, 7)!.Element);
+        Assert.Equal("cold", CastElement.BestOn(Gout, Spell, Book(), War, 0.95, 7)!.Element); // Frost Bolt I, the one she holds: fight-sim 10.1 s a kill
+        Assert.Equal("cold", CastElement.BestOn(Ember, Spell, Book(Level("cold", 6)), War, 0.95, 7)!.Element);
 
         // a creature that records nothing takes every line whole: the fire VII in hand stays, and a tie keeps the line in hand
-        Assert.Equal("fire", BoltElement.Best(NoRow, Spell, Book(), War, 0.95, 7, current: "fire")!.Element);
-        Assert.Equal("cold", BoltElement.Best(NoRow, Spell, Book(Level("cold", 7), Level("fire", 7)), War, 0.95, 7, current: "cold")!.Element);
+        Assert.Equal("fire", CastElement.BestOn(NoRow, Spell, Book(), War, 0.95, 7, current: "fire")!.Element);
+        Assert.Equal("cold", CastElement.BestOn(NoRow, Spell, Book(Level("cold", 7), Level("fire", 7)), War, 0.95, 7, current: "cold")!.Element);
     }
 
     [Fact]
     public void The_cap_and_the_chance_are_the_fights()
     {
-        var capped = BoltElement.Best(Gout, Spell, Book(Level("cold", 6), Level("cold", 7)), War, 0.95, 6)!;
+        var capped = CastElement.BestOn(Gout, Spell, Book(Level("cold", 6), Level("cold", 7)), War, 0.95, 6)!;
         Assert.Equal(5, capped.Index); // the cap VI: never VII
-        Assert.Null(BoltElement.Best(Gout, Spell, _ => false, War, 0.95, 7)); // nothing in the book
-        Assert.Equal(0, BoltElement.Best(Gout, Spell, Book(Level("cold", 6)), 200, 0.95, 7)!.Index); // War 200 does not reach VI's power 250 at 0.95: Frost Bolt I
+        Assert.Null(CastElement.BestOn(Gout, Spell, _ => false, War, 0.95, 7)); // nothing in the book
+        Assert.Equal(0, CastElement.BestOn(Gout, Spell, Book(Level("cold", 6)), 200, 0.95, 7)!.Index); // War 200 does not reach VI's power 250 at 0.95: Frost Bolt I
     }
 
     [Fact]

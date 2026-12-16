@@ -20,6 +20,12 @@ namespace Lifestone.Client.RetailUi.Dialogs;
 /// </remarks>
 public sealed class ServerPopup : IDisposable
 {
+    /// <summary>
+    /// Seconds a server pop-up stays before it closes itself, as its OK would (the owner's ruling, F-1124). The dialog's duration (property 0xC6) counts it down and ends in
+    /// <see cref="UiDialog.CancelDialog"/>, which for a message box is the OK path. No other dialog gets a duration.
+    /// </summary>
+    public const float LifetimeSeconds = 10f;
+
     // The absolute chat-log index of the last pop-up shown, per chat log and world entry.
     private static readonly ConditionalWeakTable<ChatLog, Seen> Shown_ = [];
 
@@ -63,7 +69,11 @@ public sealed class ServerPopup : IDisposable
     {
         ArgumentNullException.ThrowIfNull(text);
         uint context = 0;
-        context = MakeBox(_manager, text, _ => _open.Remove(context));
+        context = MakeBox(_manager, text, _ =>
+        {
+            _open.Remove(context);
+            _manager.Services.Log.Info("retailui", "a server pop-up closed (OK, or its 10 s ran out)");
+        });
         if (context == 0)
         {
             return;
@@ -86,7 +96,8 @@ public sealed class ServerPopup : IDisposable
         ArgumentNullException.ThrowIfNull(text);
         // Retail escapes the literal (SetLiteralValue with escape 1) because its InqString unescapes it again; the text element here shows a literal as it is, so the text goes in as is.
         var data = UiDialogData.Of(UiDialogType.Message, UiStringRef.FromLiteral(text))
-            .WithQueue(DialogFactory.ImmediateQueue); // property 0xC3 = 1; no 0xAC (not modal)
+            .WithQueue(DialogFactory.ImmediateQueue) // property 0xC3 = 1; no 0xAC (not modal)
+            .WithDuration(LifetimeSeconds);
         var context = closed is null ? manager.Dialogs.MakeDialog(data) : manager.Dialogs.MakeCallbackDialog(data, closed);
         var length = new LogField("length", text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (manager.Dialogs.Find(context) is null)

@@ -204,6 +204,9 @@ public sealed class CommandEntry
     /// <summary>The steps of <see cref="InstructionLimits.LeaseProgressStep"/> of fight time its last chat line had seen.</summary>
     internal long LeaseSaidStep { get; set; }
 
+    /// <summary>The failed tries its last chat line had seen (<see cref="HuntLease.FailedTries"/>).</summary>
+    internal int LeaseSaidFailed { get; set; }
+
     /// <summary>The warnings its take ran past (said in its report once armed and again at its end; logged once).</summary>
     internal IReadOnlyList<string> TakeWarnings { get; set; } = [];
 }
@@ -1260,15 +1263,15 @@ public sealed partial class CommandRunner
             CommandAction.Ladder => "ladder",
             CommandAction.DenRun => "den",
             CommandAction.Errand => ErrandIntent(spec.Name, args),
-            CommandAction.Hunt => HuntUntilOf(args) is { } until ? "hunt|" + args[0] + "|" + until.Key : null,
-            CommandAction.Villa => VillaOrderRule.UntilOf(args) switch { VillaUntil.Step => "villa|step", VillaUntil.Owned => "villa|owned", _ => null },
+            CommandAction.Hunt => HuntLineOf(args) is { } hunt ? "hunt|" + args[0] + "|" + hunt.Key : null,
+            CommandAction.Villa => VillaOrderRule.UntilOf(args) switch { VillaUntil.Step => "villa|step", VillaUntil.Owned => "villa|owned", VillaUntil.Walk => "villa|walk", _ => null },
             CommandAction.Retrieve or CommandAction.Discard => StorageAskOf(spec.Action, args) is { } ask ? spec.Name + "|" + StorageOrderRule.ItemsText(ask.Guids.Order()) : null,
             _ => null,
         };
     }
 
-    /// <summary>A hunt line's end (the words after its ground), or null when it does not read.</summary>
-    private static HuntUntil? HuntUntilOf(IReadOnlyList<string> args) => args.Count < 2 ? null : HuntUntil.Parse([.. args.Skip(1)], out _);
+    /// <summary>A hunt line's end and tries (the words after its ground), or null when they do not read.</summary>
+    private static HuntLine? HuntLineOf(IReadOnlyList<string> args) => args.Count < 2 ? null : HuntLine.Parse([.. args.Skip(1)], out _);
 
     /// <summary>
     /// A town errand's dedupe key: <c>get|&lt;wcid&gt;|&lt;have&gt;|&lt;source&gt;</c> and <c>buy|&lt;wcid&gt;|&lt;have&gt;|&lt;vendor&gt;</c> (every argument, so another count or vendor is another order),
@@ -1872,9 +1875,9 @@ public sealed partial class CommandRunner
                 return null;
             case CommandAction.Rebuff when scenario?.RebuffLinesDue() == 0:
                 return "none of her buff lines is under the re-buff margin";
-            case CommandAction.Hunt when HuntUntilOf(args) is { } until:
+            case CommandAction.Hunt when HuntLineOf(args) is { } hunt:
                 // kills and minutes from the saved progress (their only record), her level and her pack from the world; the scenario's take reads the same through the lease
-                return new HuntLease(entry.Id, args[0], until, _dial.Utc, entry.SavedLease).Met(_dial.Level, HeldOf, out var met) ? met : null;
+                return new HuntLease(entry.Id, args[0], hunt.Until, _dial.Utc, entry.SavedLease, hunt.Tries).Met(_dial.Level, HeldOf, out var met, scenario?.TaperTripUnder) ? met : null;
             case CommandAction.Villa when scenario is not null && VillaAskOf(entry) is { } villa:
                 return scenario.VillaVerdict(entry.Id, villa) is { Answer: VillaOrderAnswer.Done } done ? done.Detail : null;
             case CommandAction.Retrieve or CommandAction.Discard when StorageAskOf(spec.Action, args) is { } storage:
@@ -2046,7 +2049,7 @@ public sealed partial class CommandRunner
                 AskOrder(entry, storage);
                 break;
             case CommandAction.Hunt:
-                _ = HuntUntil.Parse([.. entry.Request!.Args.Skip(1)], out var refusal); // the row's line check refuses it first: here only a line its check let through
+                _ = HuntLine.Parse([.. entry.Request!.Args.Skip(1)], out var refusal); // the row's line check refuses it first: here only a line its check let through
                 var at = refusal!.IndexOf(": ", StringComparison.Ordinal);
                 Finish(entry, CommandEntryState.Refused, refusal[..at], refusal[(at + 2)..]);
                 break;
@@ -2069,7 +2072,7 @@ public sealed partial class CommandRunner
             CommandAction.Trip => new ScenarioOrder(entry.Id, ScenarioOrderKind.Trip) { Retry = retry },
             CommandAction.Rebuff => new ScenarioOrder(entry.Id, args.Count == 1 && args[0].Equals("bot", StringComparison.OrdinalIgnoreCase) ? ScenarioOrderKind.RebuffBot : ScenarioOrderKind.Rebuff) { Retry = retry },
             CommandAction.Quest => QuestOrder(entry, retry),
-            CommandAction.Hunt when HuntUntilOf(args) is { } until => new ScenarioOrder(entry.Id, ScenarioOrderKind.Hunt, args[0]) { Hunt = new HuntAsk(args[0], until, entry.SavedLease), Retry = retry },
+            CommandAction.Hunt when HuntLineOf(args) is { } hunt => new ScenarioOrder(entry.Id, ScenarioOrderKind.Hunt, args[0]) { Hunt = new HuntAsk(args[0], hunt.Until, entry.SavedLease, hunt.Tries), Retry = retry },
             CommandAction.Villa when VillaAskOf(entry) is { } villa => new ScenarioOrder(entry.Id, ScenarioOrderKind.Villa) { Villa = villa, Retry = retry },
             CommandAction.Retrieve or CommandAction.Discard when StorageAskOf(entry.Spec.Action, args) is { } storage =>
                 new ScenarioOrder(entry.Id, storage.Discard ? ScenarioOrderKind.Discard : ScenarioOrderKind.Retrieve) { Storage = storage, Retry = retry },
@@ -2586,7 +2589,7 @@ public sealed partial class CommandRunner
             Set(entry, CommandEntryState.Waiting, "waiting", order.Detail); // the way home first, or a cut take: it is taken again
             MembersBack(entry, $"its lead {entry.Id}'s order waits again ({order.Detail})");
         }
-        else if (order.State == ScenarioOrderState.Waiting && !order.WentHome && !order.TripFirst && _dial.Now - entry.Since > MaxWaitSeconds)
+        else if (order.State == ScenarioOrderState.Waiting && !order.WentHome && _dial.Now - entry.Since > MaxWaitSeconds)
         {
             entry.AskedOf?.CancelOrder("no safe point");
             Finish(entry, CommandEntryState.Failed, "no-safe-point", string.Create(CultureInfo.InvariantCulture, $"no safe point came in {MaxWaitSeconds:0} s"));
@@ -2657,8 +2660,13 @@ public sealed partial class CommandRunner
         var name = lease.EndAsked is { } asked
             ? "lease-ending:" + (asked.StartsWith(CancelledPrefix, StringComparison.Ordinal) ? asked[CancelledPrefix.Length..] : asked)
             : (lease.Phase == LeasePhase.On ? "lease-on:" : LeaseArmedPrefix) + lease.Ground;
-        _ = lease.Met(_dial.Level, HeldOf, out var evidence);
+        _ = lease.Met(_dial.Level, HeldOf, out var evidence, _dial.Scenario?.TaperTripUnder);
         var detail = string.Create(CultureInfo.InvariantCulture, $"{evidence}; kills {lease.Kills} and fight {Math.Floor(lease.FightSeconds):0} s on {lease.Ground}");
+        if (lease.Tries > 1)
+        {
+            detail += string.Create(CultureInfo.InvariantCulture, $"; tries {lease.Tries}, {lease.FailedTries} failed");
+        }
+
         if (lease.EndAsked is { } end)
         {
             detail += $"; its end is asked ({end}: {lease.EndAskedWhy}): it ends at the next lull";
@@ -2666,10 +2674,10 @@ public sealed partial class CommandRunner
 
         var said = entry.TakeWarnings.Concat(lease.Warnings).Distinct(StringComparer.Ordinal).ToList();
         var (warnings, steps) = (SaidWarnings(entry, lease), FightSteps(lease));
-        var speak = name != entry.Name || warnings != entry.LeaseSaidWarnings || steps > entry.LeaseSaidStep;
+        var speak = name != entry.Name || warnings != entry.LeaseSaidWarnings || steps > entry.LeaseSaidStep || lease.FailedTries > entry.LeaseSaidFailed;
         if (speak)
         {
-            (entry.LeaseSaidWarnings, entry.LeaseSaidStep) = (warnings, steps);
+            (entry.LeaseSaidWarnings, entry.LeaseSaidStep, entry.LeaseSaidFailed) = (warnings, steps, lease.FailedTries);
         }
 
         Set(entry, CommandEntryState.Running, name, said.Count == 0 ? detail : detail + "; " + string.Join("; ", said.Select(w => "warning " + w)), say: speak);

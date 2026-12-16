@@ -25,6 +25,9 @@ public sealed class GameMapPageTests(DatSetFixture fixture) : IClassFixture<DatS
     /// <summary>Three made-up notes (not retail's rows).</summary>
     private static readonly MapNote[] MadeUpNotes = [new(10, 20, 5, 6, "First Place"), new(100, 120, 9, 8, "Second Place"), new(200, 40, 7, 7, "Third Place")];
 
+    /// <summary>The longest a test waits, in real time, for the notes' read: it takes milliseconds, so the bound only decides when a read that never finishes is reported.</summary>
+    private static readonly TimeSpan NotesReadBound = TimeSpan.FromSeconds(120);
+
     private sealed class Map(LoginRig rig, GamePlayScreen screen) : IDisposable
     {
         public LoginRig Rig { get; } = rig;
@@ -158,8 +161,8 @@ public sealed class GameMapPageTests(DatSetFixture fixture) : IClassFixture<DatS
         map.Player = At(LandDefs.LandCoordToCellId(1024, 1024), 1, 1);
         map.Open();
 
-        // The read runs on a worker, which a loaded thread pool may start late (the full suite failed it once on frames alone): wait for it in real time, then let the frames add the notes.
-        Assert.True(SpinWait.SpinUntil(() => map.Page.NotesSettled, TimeSpan.FromSeconds(30)), "the notes' read did not finish");
+        // The read runs on a thread of its own, which a loaded machine may start late (the frames alone failed it once): wait for it in real time, then let the frames add the notes.
+        Assert.True(SpinWait.SpinUntil(() => map.Page.NotesSettled, NotesReadBound), $"the notes' read did not finish in {NotesReadBound.TotalSeconds:0} s");
         Assert.True(map.Rig.RunUntil(() => map.Page.Notes.Count == MadeUpNotes.Length, 5), "the notes were not made");
         var page = map.Page;
         for (var i = 0; i < MadeUpNotes.Length; i++)
@@ -169,6 +172,20 @@ public sealed class GameMapPageTests(DatSetFixture fixture) : IClassFixture<DatS
             Assert.Equal((MadeUpNotes[i].X, MadeUpNotes[i].Y, MadeUpNotes[i].Width, MadeUpNotes[i].Height), (note.Box.X0, note.Box.Y0, note.Box.Width, note.Box.Height));
             Assert.Equal(MadeUpNotes[i].Name, note.TooltipText?.Literal);
         }
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_notes_read_runs_on_a_thread_of_its_own_and_never_on_the_thread_pool()
+    {
+        // A read queued on the thread pool waits as long as the pool is busy.
+        (bool OnPool, string? Name)? ranOn = null;
+        using var map = Enter(() =>
+        {
+            ranOn = (Thread.CurrentThread.IsThreadPoolThread, Thread.CurrentThread.Name);
+            return RetailMapNotesFor(MadeUpNotes);
+        });
+        Assert.True(SpinWait.SpinUntil(() => map.Page.NotesSettled, NotesReadBound), $"the notes' read did not finish in {NotesReadBound.TotalSeconds:0} s");
+        Assert.Equal((false, "lifestone-map-notes"), ranOn);
     }
 
     [RequiresLocalDatsFact]

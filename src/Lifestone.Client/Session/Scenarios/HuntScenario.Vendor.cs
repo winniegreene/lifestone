@@ -274,7 +274,7 @@ public sealed partial class HuntScenario
     }
 
     /// <summary>Renald the Elder's front room (inside the shop's door, in front of his counter): the shop goal on foot, never his room 0xA9B40141 behind the counter (TODO(room-steps): its floor is a metre above).</summary>
-    public const uint RenaldFrontRoomCell = 0xA9B4013F;
+    public const uint RenaldFrontRoomCell = ShopLeg.RenaldFrontRoomCell;
 
     /// <summary>
     /// The radius the walk ends in: Renald 6.5 m (from his front room: no standable front-room floor lies within 5 m of him,
@@ -500,7 +500,7 @@ public sealed partial class HuntScenario
             return VendorEnd(session);
         }
 
-        _coinsBefore = session.State.Self.Qualities.CoinValue;
+        _coinsBefore = Quartermaster.PurseView.CoinUnreadAsZero(session.State);
         _sellSent = 0;
         _sellErrors = 0;
         _sellFirstError = null;
@@ -589,7 +589,7 @@ public sealed partial class HuntScenario
             }
         }
 
-        var pyreals = session.State.Self.Qualities.CoinValue - _coinsBefore;
+        var pyreals = Quartermaster.PurseView.CoinUnreadAsZero(session.State) - _coinsBefore;
         _tally.AddSale(sold, pyreals);
         if (sold == 0)
         {
@@ -656,7 +656,7 @@ public sealed partial class HuntScenario
             return VendorEnd(session);
         }
 
-        _coinsBefore = session.State.Self.Qualities.CoinValue;
+        _coinsBefore = Quartermaster.PurseView.CoinUnreadAsZero(session.State);
         var amount = (uint)missing;
         while (amount > 0 && (!row.IsBuyable(amount) || stock.PriceToBuy(row, amount) > _coinsBefore))
         {
@@ -706,7 +706,7 @@ public sealed partial class HuntScenario
     private ScenarioStatus VendorBuySettled(IGameSessionView session)
     {
         var bought = Math.Max(0, KitsHeld(session) - _kitsBefore);
-        _buyCost = Math.Max(0, _coinsBefore - session.State.Self.Qualities.CoinValue);
+        _buyCost = Math.Max(0, _coinsBefore - Quartermaster.PurseView.CoinUnreadAsZero(session.State));
         _tally.AddBought(bought);
         _buyOutcome = bought == 0 ? "failed:no kit arrived" : bought == _buyAsked ? "ok" : "partial";
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buy: done bought={bought} of {_buyAsked} cost={_buyCost} pyreals ({_buyOutcome}); {_kitsBefore + bought} kit(s) held"));

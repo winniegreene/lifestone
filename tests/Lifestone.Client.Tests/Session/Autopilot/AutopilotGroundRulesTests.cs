@@ -1,3 +1,4 @@
+using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
@@ -59,16 +60,59 @@ public sealed class AutopilotGroundRulesTests
     private static RungChoice Dial(int level, AutopilotGroundRules? rules, ApproachHolds holds, OrderedHunt? ordered = null) =>
         RungOwner.Decide(L, new RungAsk(level, HomeCell, Her(), static (_, _) => true, null) { AheadHeld = holds.IsHeld, HoldsReportOnly = true, Grounds = rules, Ordered = ordered });
 
-    /// <summary>The way out's read with every line up and each ground's approach survivable, a launch hold carried as the run's own read carries it.</summary>
-    private static RungChoice WayOut(int level, string runGround, AutopilotGroundRules? rules, ApproachHolds holds) =>
+    /// <summary>The way out's read with every line up and each ground's approach survivable (but <paramref name="deadly"/>'s), a launch hold carried as the run's own read carries it.</summary>
+    private static RungChoice WayOut(int level, string runGround, AutopilotGroundRules? rules, ApproachHolds holds, string? deadly = null) =>
         RungOwner.Decide(L, new RungAsk(level, HomeCell, Her(), static (_, _) => true, AllUp)
         {
             RunGround = runGround,
             Leaving = true,
             AheadHeld = holds.IsHeld,
             Grounds = rules,
-            Approach = ground => GroundCatalog.TryGet(ground) is { Approach: not null } ? new ApproachVerdict(true, ground, ground + "'s approach is survivable", null, []) { Abandoned = holds.AbandonedOf(ground) } : null,
+            Approach = ground => GroundCatalog.TryGet(ground) is { Approach: not null } ? new ApproachVerdict(ground != deadly, ground, ground + "'s approach, scripted", null, []) { Abandoned = holds.AbandonedOf(ground) } : null,
         });
+
+    /// <summary>The grounds the ladder may take at <paramref name="level"/>, in order: the rung's own and its live alternates, less those its rules refuse or the process holds.</summary>
+    private static string Takable(AutopilotGroundRules rules, ApproachHolds holds, int level)
+    {
+        var rung = rules.Ladder.RungFor(level);
+        var grounds = rung.Alternates.Where(a => !a.Pending).Select(a => a.GroundKey).Prepend(rung.GroundKey!);
+        return rung.Key + ": " + string.Join(", ", grounds.Where(g => rules.Refusal(g, GroundTaker.Ladder) is null && holds.LaunchHeldOf(g) is null));
+    }
+
+    /// <summary>
+    /// The sprint file holds the Holding by its command word. At every level 40 to 126 that gives what the Holding ranged and held by <c>--autopilot-hold-grounds</c> gives: the same launch hold, the same grounds in the same
+    /// order, the same choice at the start and at the way out, with the rung's own approach survivable or not, and an ordered hunt of the Holding steered by the same gate.
+    /// </summary>
+    [Fact]
+    public void The_sprint_files_command_word_holds_the_Holding_as_the_hold_option_does()
+    {
+        var options = AutopilotOptions.FromArguments(CommandLineArgument.ParseAll([$"{AutopilotOptions.HoldGroundsOption}={Holding}"]));
+        var ranged = AutopilotSettingsFile.Sprint();
+        ranged.SetRange(Holding, 50, AutopilotSettingsFile.SprintTopLevel);
+        var optionRules = AutopilotGroundRules.Of(File, ranged, holdOverride: options.HoldGrounds);
+        var optionHolds = options.ApproachHolds;
+        var (wordRules, wordHolds) = Started(AutopilotSettingsFile.Sprint());
+        Assert.Equal([Holding], wordRules.LadderHeld);
+        Assert.Equal([Holding], L.Rungs.SelectMany(r => r.Alternates.Select(a => a.GroundKey).Prepend(r.GroundKey)).OfType<string>().Distinct().Where(g => wordHolds.LaunchHeldOf(g) is not null));
+        Assert.Equal([Holding], L.Rungs.SelectMany(r => r.Alternates.Select(a => a.GroundKey).Prepend(r.GroundKey)).OfType<string>().Distinct().Where(g => optionHolds.LaunchHeldOf(g) is not null));
+        Assert.Equal($"armory: {Armory}, {Quarters}, {Temple}, {Den}", Takable(wordRules, wordHolds, 89));
+
+        static (int, string?, string?, string?, string?) Choice(int level, RungChoice c) => (level, c.Decision.Rung?.Key, c.Decision.Rung?.GroundKey, c.Ground?.Key, c.Alternate);
+        for (var level = 40; level <= AutopilotSettingsFile.SprintTopLevel; level++)
+        {
+            Assert.Equal((level, Takable(optionRules, optionHolds, level)), (level, Takable(wordRules, wordHolds, level)));
+            Assert.Equal(Choice(level, Dial(level, optionRules, optionHolds)), Choice(level, Dial(level, wordRules, wordHolds)));
+            var own = L.RungFor(level).GroundKey!;
+            Assert.Equal(Choice(level, WayOut(level, own, optionRules, optionHolds)), Choice(level, WayOut(level, own, wordRules, wordHolds)));
+            Assert.Equal(Choice(level, WayOut(level, own, optionRules, optionHolds, own)), Choice(level, WayOut(level, own, wordRules, wordHolds, own)));
+
+            var ordered = new OrderedHunt("o1", Holding, false);
+            var (byOption, byWord) = (Dial(level, optionRules, optionHolds, ordered), Dial(level, wordRules, wordHolds, ordered));
+            Assert.Equal((level, byOption.Ordered!.Steers, byOption.Ordered.Refused, byOption.Ground?.Key), (level, byWord.Ordered!.Steers, byWord.Ordered.Refused, byWord.Ground?.Key));
+        }
+
+        Assert.Equal(OrderGate.Of(optionRules.Ladder, Holding, out _)!.Rung, OrderGate.Of(wordRules.Ladder, Holding, out _)!.Rung);
+    }
 
     [Theory]
     [InlineData(AutopilotGroundUse.Never, GroundTaker.Ladder, "settings:never:")]
@@ -344,10 +388,8 @@ public sealed class AutopilotGroundRulesTests
 
     /// <summary>
     /// A fresh climber's file (tools/templates/Autopilot-Qwinnie.ini, the climb launcher's copy) is exactly <see cref="AutopilotSettingsFile.SprintText"/>; it reads with no problem; its ladder is the first file's to 126
-    /// (M6 D149: the sprint's goal is 126 again, so no range is cut at 80), every other ground command, its settings today's but loot on, and its items the drop list; and it gives the committed ladder's choice and reasons
-    /// at every level 1 to 126. On a
-    /// mismatch the expected text
-    /// is written under cache/ to copy over the template.
+    /// (M6 D149: the sprint's goal is 126 again, so no range is cut at 80) less the Holding, which with every other ground is command; its items are the drop list; and it gives the committed ladder's choice and reasons
+    /// at every level 1 to 126. On a mismatch the expected text is written under cache/ to copy over the template.
     /// </summary>
     [Fact]
     public void The_sprint_template_is_the_first_file_to_126_and_gives_todays_choice_at_every_level()
@@ -367,21 +409,21 @@ public sealed class AutopilotGroundRulesTests
         var read = AutopilotSettingsFile.Parse(text, catalog);
         Assert.Empty(read.Problems);
         var s = read.Settings;
-        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip, 0), (s.Gates, s.Restock, s.LeaveAfterRetreats));
+        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip), (s.Gates, s.Restock));
         Assert.Equal(AutopilotComponentDrops.Names.Order(StringComparer.Ordinal), s.Items.Where(i => i.Value == AutopilotItemKeep.Drop).Select(i => i.Key).Order(StringComparer.Ordinal));
         Assert.Equal(s.Items.Count, AutopilotComponentDrops.Names.Count);
         var first = AutopilotSettingsFile.First();
         Assert.Equal(first.Ladder.Take(first.Ladder.Count - 1).Select(b => (b.From, b.To, string.Join(",", b.Grounds))), s.Ladder.Take(s.Ladder.Count - 1).Select(b => (b.From, b.To, string.Join(",", b.Grounds))));
-        Assert.Equal((50, AutopilotSettingsFile.SprintTopLevel, string.Join(",", first.Ladder[^1].Grounds)), (s.Ladder[^1].From, s.Ladder[^1].To, string.Join(",", s.Ladder[^1].Grounds)));
+        Assert.Equal((50, AutopilotSettingsFile.SprintTopLevel, string.Join(",", first.Ladder[^1].Grounds.Where(g => g != Holding))), (s.Ladder[^1].From, s.Ladder[^1].To, string.Join(",", s.Ladder[^1].Grounds)));
         var ladderGrounds = s.Ladder.SelectMany(b => b.Grounds).ToHashSet(StringComparer.Ordinal);
         Assert.All(s.Grounds, g => Assert.Equal(ladderGrounds.Contains(g.Key) ? AutopilotGroundUse.Auto : AutopilotGroundUse.Command, g.Value));
         Assert.Subset(s.Grounds.Keys.ToHashSet(StringComparer.Ordinal), ladderGrounds);
         Assert.All(ladderGrounds, g => Assert.True(s.RangeOf(g)!.To <= AutopilotSettingsFile.SprintTopLevel, g));
 
         var (rules, holds) = Started(s);
-        Assert.Same(L, rules.Ladder); // the ranges are the committed rungs' own (M6 D149: to 126): nothing is laid over
+        Assert.Equal(["armory"], rules.Ladder.Rungs.Zip(L.Rungs).Where(p => !ReferenceEquals(p.First, p.Second)).Select(p => p.First.Key)); // only the Armory's alternates differ: the Holding is not ranged
         Assert.Empty(rules.Notes);
-        Assert.Empty(rules.LadderHeld);
+        Assert.Equal([Holding], rules.LadderHeld);
         for (var level = 1; level <= AutopilotSettingsFile.SprintTopLevel; level++)
         {
             var own = L.RungFor(level).GroundKey ?? "academy-and-chest";

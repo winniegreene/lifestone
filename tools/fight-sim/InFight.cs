@@ -130,7 +130,7 @@ internal sealed class HerFight
 
     /// <summary>
     /// Her spells and figures, read once from the player. The levels the fight offers are the client's own lists, each level's number its place in the list: Drain Health Other I to VII (<see cref="DrainPicker.Ids"/>, its rows;
-    /// the incantation has no row and is not offered, <c>TODO(m5-drain-viii-row)</c>), Stamina to Mana Self I to VIII (<see cref="BuffStatMods.StaminaToMana"/>), Heal Self I to VII (<see cref="VitalsMeans.HealSelf"/>, the highest
+    /// the incantation is a name-only row and is not offered), Stamina to Mana Self I to VIII (<see cref="BuffStatMods.StaminaToMana"/>), Heal Self I to VII (<see cref="VitalsMeans.HealSelf"/>, the highest
     /// cast at <see cref="BuffOptions.DefaultCastChance"/>, as <c>FightDrain.Fill</c> reads it); Drain Stamina Other by the spell table (a target source and a caster destination, stamina to stamina), the highest cast at that chance.
     /// </summary>
     /// <param name="her">The player.</param>
@@ -394,7 +394,7 @@ internal static class InFight
     /// <summary>What the fights do not play, said under every table of them.</summary>
     public const string Gaps =
         "not played: the finishing bolt over the emergency's heal (FightScenario.Emergency.cs FinishStep: one attacker, about to die; TODO(fight-sim-finishing-bolt)), the drain rule behind an emergency set aside after five casts "
-        + "that did not land, health and mana potions, the way out's mana reserve and the leave, the buffs' upkeep, the components' level floor, the mana order's "
+        + "that did not land, health and mana potions, the Mana Potion rule (ManaPotionRule) and the leave, the buffs' upkeep, the components' level floor, the mana order's "
         + "own steps after a Revitalize Self and at the vitals policy's hand-over under the mana floor (ManaOrder.Decide: its refill at --fight-stamina-full and its dance; here the next step is the policy's again, and its "
         + "hand-over is the bolt), the fight picker's debuffs and its Drain Health Other as an attack "
         + "(FightPicker; the drain only when its whole give fits her missing health, docs/session.md section 126), walking and arrival "

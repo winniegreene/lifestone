@@ -22,7 +22,7 @@ public sealed class ClimberCreatePurgeTests
         public Run(bool existing, Action<ScriptedPurge>? purge = null)
         {
             var table = ScriptedMage.SyntheticTable();
-            Scenario = new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), Plan, Log, climber: Climber);
+            Scenario = new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), Plan, Log, climber: Climber, policy: Policies.ModelClimber());
             Runner = HeadlessRunner.StartWith(
                 new HeadlessRunOptions { Session = new SessionOptions { Account = "test" }, QuitAfterSeconds = 600 },
                 Scenario,
@@ -43,7 +43,7 @@ public sealed class ClimberCreatePurgeTests
                         Server.Characters.Insert(0, new Lifestone.Tests.Shared.Net.AceCharacter(OldGuid, Climber));
                     }
 
-                    Mage = ScriptedMage.Fresh(table, Server, Climber, MageBuild.Traditional);
+                    Mage = ScriptedMage.Fresh(table, Server, Climber, MageBuild.Traditional, Policies.ModelClimber());
                     Mage.Attach();
                     Server.AnswerDeletes = true;
                     Purge = new ScriptedPurge(Server);

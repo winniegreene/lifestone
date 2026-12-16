@@ -654,7 +654,7 @@ public static class StrengthFloor
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(linePercent);
         var strength = 1;
-        while ((long)burden * 100 > (long)EncumbranceSystem.EncumbranceCapacity(strength, augmentations) * linePercent)
+        while ((long)burden * 100 > (long)Quartermaster.PackView.Capacity(strength, augmentations) * linePercent)
         {
             strength++;
         }
@@ -682,7 +682,7 @@ public static class StrengthFloor
     public static int CureWant(int burden, int augmentations)
     {
         var strength = 1;
-        while (CannotRun(burden, EncumbranceSystem.EncumbranceCapacity(strength, augmentations)))
+        while (CannotRun(burden, Quartermaster.PackView.Capacity(strength, augmentations)))
         {
             strength++;
         }

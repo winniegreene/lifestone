@@ -230,7 +230,7 @@ public sealed class LifestoneBindLeg : ScriptLeg
 
         var refusal = RefusalSince(mark) is not 0 and var code ? code : handle.Outcome is { Kind: ActionOutcomeKind.ServerError, Code: var server } ? server : 0u;
         _tieFailure = refusal != 0
-            ? $"Lifestone Tie {BindStation.LifestoneTieSpell} was refused: {RecallHome.NameOfRefusal(refusal) ?? string.Create(CultureInfo.InvariantCulture, $"WeenieError 0x{refusal:X4}")}"
+            ? $"Lifestone Tie {BindStation.LifestoneTieSpell} was refused: {RecallRefusal.Named(refusal)}"
             : $"Lifestone Tie {BindStation.LifestoneTieSpell} did not link: no \"{LinkedText}\" text within {TextSeconds:0} s (cast ended {end.Name()}, {Describe(handle)})";
     }
 

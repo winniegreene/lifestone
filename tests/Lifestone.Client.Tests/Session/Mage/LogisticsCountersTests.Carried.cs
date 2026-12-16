@@ -128,6 +128,11 @@ public sealed partial class LogisticsCountersTests
         desk.Void(); // the fight went on and asked nothing, or she died
         Assert.Null(desk.Take(ground));
 
+        desk.Call(ground, verdict, 5);
+        Assert.NotNull(desk.Take(ground));
+        desk.Void(); // she died mid-trip: the station's close never ran, and no order stays in hand for the next town trip
+        Assert.Null(desk.InHand);
+
         desk.Call(ground, verdict, 3);
         Assert.Null(desk.Take(fort)); // another ground's station takes nothing, and the call is gone
         Assert.Null(desk.Called);

@@ -75,7 +75,7 @@ public sealed class QualityFilterData
         ArgumentNullException.ThrowIfNull(dats);
         var did = dats.EnumMaps.Resolve(QualityFilterGroup, EnchantableEnum);
         var raw = dats.TryGetPortalBytes(did)
-            ?? throw new InvalidDataException($"TODO(g4-quality-filter): the quality filter 0x{did:X8} (enum 0x{EnchantableEnum:X8}) is not in {DatSet.PortalFileName}.");
+            ?? throw new InvalidDataException($"the quality filter 0x{did:X8} (enum 0x{EnchantableEnum:X8}) is not in {DatSet.PortalFileName}.");
         return Decode(raw, did);
     }
 
@@ -87,7 +87,7 @@ public sealed class QualityFilterData
         var id = U32(raw, ref at);
         if (id != expectedId)
         {
-            throw new InvalidDataException($"TODO(g4-quality-filter): the file id is 0x{id:X8}, not 0x{expectedId:X8}.");
+            throw new InvalidDataException($"the file id is 0x{id:X8}, not 0x{expectedId:X8}.");
         }
 
         var intCount = U32(raw, ref at);
@@ -111,14 +111,14 @@ public sealed class QualityFilterData
         var skills = List(raw, ref at, skillCount);
         return at == raw.Length
             ? new QualityFilterData(id, ints, attributes, attribute2nds, skills)
-            : throw new InvalidDataException($"TODO(g4-quality-filter): {raw.Length - at} bytes follow the filter's lists.");
+            : throw new InvalidDataException($"{raw.Length - at} bytes follow the filter's lists.");
     }
 
     private static uint[] List(ReadOnlySpan<byte> raw, ref int at, uint count)
     {
         if (count > (uint)((raw.Length - at) / 4))
         {
-            throw new InvalidDataException($"TODO(g4-quality-filter): a list of {count} ids does not fit the {raw.Length - at} bytes left.");
+            throw new InvalidDataException($"a list of {count} ids does not fit the {raw.Length - at} bytes left.");
         }
 
         var list = new uint[count];
@@ -134,7 +134,7 @@ public sealed class QualityFilterData
     {
         if (raw.Length - at < 4)
         {
-            throw new InvalidDataException($"TODO(g4-quality-filter): the file ends at byte {at}, mid-field.");
+            throw new InvalidDataException($"the file ends at byte {at}, mid-field.");
         }
 
         var value = BinaryPrimitives.ReadUInt32LittleEndian(raw[at..]);

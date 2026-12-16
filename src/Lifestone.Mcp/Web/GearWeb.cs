@@ -101,6 +101,23 @@ public sealed class GearWeb : IAsyncDisposable
         }
     }
 
+    private static async Task WatchAsync(Stream stream, CancellationTokenSource writing)
+    {
+        try
+        {
+            var one = new byte[1];
+            while (await stream.ReadAsync(one, writing.Token).ConfigureAwait(false) > 0)
+            {
+            }
+
+            await writing.CancelAsync().ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The client is gone, or the stream ended first.
+        }
+    }
+
     private async Task ServeAsync(TcpClient client)
     {
         try
@@ -148,8 +165,25 @@ public sealed class GearWeb : IAsyncDisposable
                 }
 
                 using var writing = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-                writing.CancelAfter(ReadTimeout);
-                await response.WriteAsync(stream, writing.Token).ConfigureAwait(false);
+                if (response.Live is null)
+                {
+                    writing.CancelAfter(ReadTimeout);
+                    await response.WriteAsync(stream, writing.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    // A stream has no time limit. A client sends nothing more after its request, so a read that ends is the client leaving.
+                    var watching = WatchAsync(stream, writing);
+                    try
+                    {
+                        await response.WriteAsync(stream, writing.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        await writing.CancelAsync().ConfigureAwait(false);
+                        await watching.ConfigureAwait(false);
+                    }
+                }
             }
         }
         catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or ObjectDisposedException)

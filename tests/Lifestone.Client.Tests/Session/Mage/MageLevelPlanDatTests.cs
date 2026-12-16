@@ -42,7 +42,8 @@ public sealed class MageLevelPlanDatTests(DatSetFixture fixture, ITestOutputHelp
         var plan = MageTemplate.PlanAt(xp, MageTemplate.FullTrainingLevel - 1, MageBuild.Gate126);
         output.WriteLine($"level {plan.Level}: credits {plan.Credits}, trained {string.Join(",", plan.Trained)}, left out {string.Join(",", plan.LeftOut)}; {plan.LeftOutLine}");
         Assert.Equal([MageTemplate.ItemEnchantment], plan.LeftOut);
-        Assert.StartsWith("TODO(m5-mage-level-credits)", plan.LeftOutLine, StringComparison.Ordinal);
+        Assert.StartsWith("mage-build: level", plan.LeftOutLine, StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO(", plan.LeftOutLine, StringComparison.Ordinal);
         Assert.Contains("Item Enchantment", plan.LeftOutLine, StringComparison.Ordinal);
         Assert.Equal(MageTemplate.TrainedLater.Except(plan.LeftOut), plan.Trained);
         Assert.All(plan.LeftOut, id => Assert.DoesNotContain(plan.Targets, t => t.Kind == MageStatKind.Skill && t.Id == id));
@@ -225,7 +226,8 @@ public sealed class MageLevelPlanDatTests(DatSetFixture fixture, ITestOutputHelp
         Assert.True(MageTemplate.PlanAt(xp, full - 1).Credits < 22);
         var below = MageTemplate.PlanAt(xp, full - 1);
         Assert.NotEmpty(below.LeftOut);
-        Assert.StartsWith("TODO(m5-mage-level-credits)", below.LeftOutLine, StringComparison.Ordinal);
+        Assert.StartsWith("mage-build: level", below.LeftOutLine, StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO(", below.LeftOutLine, StringComparison.Ordinal);
         Assert.DoesNotContain("(all four", below.LeftOutLine, StringComparison.Ordinal);
         Assert.All(below.LeftOut, id => Assert.DoesNotContain(below.Targets, t => t.Kind == MageStatKind.Skill && t.Id == id));
 

@@ -33,6 +33,9 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
         [MageTemplate.WarMagic] = 28, [Life] = 20, [Creature] = 16, [Item] = 16, [Conversion] = 12,
     };
 
+    /// <summary>The six protection lines past bludgeon: the profile 'all' casts them, the tuskers' does not, and the catalog sells them.</summary>
+    private static readonly string[] OtherProtections = ["Blade Protection Self", "Piercing Protection Self", "Fire Protection Self", "Cold Protection Self", "Acid Protection Self", "Lightning Protection Self"];
+
     private static Ladder L => LadderLoader.WarMage;
 
     private static ScrivenerCatalog C => ScrivenerCatalog.Default;
@@ -154,12 +157,14 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
         Assert.True(BuffBotCover.Covers(Tusker, "Mana Mastery Self") && BuffBotCover.Covers(Tusker, "Mana Conversion Mastery Self"));
         Assert.Equal(BuffBotWire.Tusker.Lines.Count + 2, BuffBotCover.LinesOf(Tusker).Count); // a name a line, two of them with a second name
 
-        // Every buff line the catalog sells that is not an item or a travel line is the bot's; her armour lines, her recall, her bolts and what she fights with are her own.
-        var hers = C.Lines.Where(l => !BuffBotCover.Covers(Tusker, l.Name)).Select(l => l.Kind).Distinct().ToList();
-        Assert.DoesNotContain(ScrivenerLineKind.SelfBuff, hers);
-        Assert.DoesNotContain(ScrivenerLineKind.Armor, hers);
-        Assert.DoesNotContain(ScrivenerLineKind.Protection, hers);
-        Assert.DoesNotContain(ScrivenerLineKind.Recovery, hers);
+        // Every buff line the catalog sells that is not an item or a travel line is the bot's, but the six other protection lines, which only the profile 'all' casts; her armour lines, her recall, her bolts and what she fights
+        // with are her own.
+        var hers = C.Lines.Where(l => !BuffBotCover.Covers(Tusker, l.Name)).ToList();
+        Assert.DoesNotContain(ScrivenerLineKind.SelfBuff, hers.Select(l => l.Kind));
+        Assert.DoesNotContain(ScrivenerLineKind.Armor, hers.Select(l => l.Kind));
+        Assert.DoesNotContain(ScrivenerLineKind.Recovery, hers.Select(l => l.Kind));
+        Assert.Equal(OtherProtections.Order(StringComparer.Ordinal), hers.Where(l => l.Kind == ScrivenerLineKind.Protection).Select(l => l.Name).Order(StringComparer.Ordinal));
+        Assert.All(OtherProtections, n => Assert.True(BuffBotCover.Covers(BuffBotWire.All, n), n));
         Assert.All(new[] { "Impenetrability", "Bludgeon Bane", "Lifestone Recall", "Lifestone Tie", "Flame Bolt", "Stamina to Mana Self", "Heal Self", "Imperil Other" }, n => Assert.False(BuffBotCover.Covers(Tusker, n), n));
 
         // The boost the plans count for a level VII line is the spell table's: the Self spell of a line is one id over the bot's Other spell.
@@ -184,8 +189,10 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
         Assert.Same(BuffBotCover.LinesOf(all), BuffBotCover.LinesOf(all)); // made once a profile
         Assert.All(new[] { "Impenetrability", "Bludgeon Bane", "Lifestone Recall", "Flame Bolt", "Deception Mastery Self" }, n => Assert.False(BuffBotCover.Covers(all, n), n)); // her armour lines stay her own in every profile
 
-        // What she learns and buys does not change with the word: the catalog sells none of the nine (one protection line, the tuskers'), and her plan's lines are the same under both covers.
-        Assert.All(more, n => Assert.True(C.Line(n) is null && !L.FirstScrolls.Any(g => g.Line == n) && !L.Gates.SelectMany(g => g.Lines).Any(g => g.Line == n), n));
+        // What she learns and buys on the tuskers' ground does not change with the word. The catalog sells six of the nine, the other protection lines, and none is a first scroll or a gate's line; the ground's plan
+        // holds none of them, so her plan's lines are the same under both covers.
+        Assert.All(more, n => Assert.True(!L.FirstScrolls.Any(g => g.Line == n) && !L.Gates.SelectMany(g => g.Lines).Any(g => g.Line == n), n));
+        Assert.Equal(OtherProtections.Order(StringComparer.Ordinal), more.Where(n => C.Line(n) is not null).Order(StringComparer.Ordinal));
         var q = Winnie(16);
         Assert.Equal(Needs(q, botCovers: true).Select(n => (n.Line.Name, n.Kind, n.Target)), Needs(q, botCovers: true, profile: all).Select(n => (n.Line.Name, n.Kind, n.Target)));
         Assert.All(Needs(q, botCovers: true, profile: all).Where(n => n.Kind == LearnNeedKind.BotCovers), n => Assert.Contains("the profile 'all'", n.Why, StringComparison.Ordinal));
@@ -340,7 +347,7 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
 
         // The hook reads the cover at each call: the same scroll is kept, then left, then kept again.
         var on = false;
-        var hook = ScrollKeepRule.Hook(L, Burrow, null, () => book, () => q, () => true, C, () => on ? Tusker : null);
+        var hook = ScrollKeepRule.Hook(L, Burrow, null, () => book, () => q, () => true, () => 0.95, C, () => on ? Tusker : null);
         Assert.NotNull(hook(scroll));
         on = true;
         Assert.Null(hook(scroll));
@@ -354,26 +361,16 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
     }
 
     [Fact]
-    public void The_foci_do_not_wait_for_a_gate_scroll_the_bot_casts()
+    public void The_foci_do_not_wait_for_any_gate_scroll_the_bot_casts_or_not()
     {
         var ground = GroundCatalog.Get(Outskirts);
         var q = Winnie(16);
-        static bool HerOwn(string line, int level) => line is "Impenetrability" or "Bludgeon Bane"; // the book of the bot's build: her item lines, none of the bot's
-        static int StarterHeld(uint wcid) => wcid is 15270 or 15271 ? 1 : 0; // her starter foci are in the pack: a lost one would come before the gate
+        static int StarterHeld(uint wcid) => wcid is 15270 or 15271 ? 1 : 0; // her starter foci are in the pack
 
-        // Before: the Burrow gate's Focus Self II, Willpower Self II, Life Magic Mastery III, Armor Self IV and Bludgeon Protection IV are never learned, so no focus was ever bought.
-        Assert.Null(FociPlan.Next(ground, L, C, q, HerOwn, StarterHeld, new HashSet<uint>(), out var waits));
-        Assert.Contains("Focus Self II learned", waits, StringComparison.Ordinal);
-
-        // With the cover: only her own conditions are waited for; Creature Enchantment is untrained, so the first focus is Item Enchantment's.
-        var need = FociPlan.Next(ground, L, C, q, HerOwn, StarterHeld, new HashSet<uint>(), out var why, botCovers: Tusker);
+        // The owner's ruling (2026-12-10): the focus is bought before the gate's scrolls, so no gate condition waits it; Creature Enchantment is untrained, so the first focus is Item Enchantment's.
+        var need = FociPlan.Next(ground, C, q, StarterHeld, new HashSet<uint>(), out var why);
         Assert.NotNull(need);
         Assert.Equal(DatReaderWriter.Enums.MagicSchool.ItemEnchantment, need.Focus.School);
-        Assert.Contains("the burrow gate's conditions are met", why, StringComparison.Ordinal);
-
-        // Her own lines are still waited for.
-        Assert.Null(FociPlan.Next(ground, L, C, q, static (_, _) => false, StarterHeld, new HashSet<uint>(), out var own, botCovers: Tusker));
-        Assert.Contains("Impenetrability III learned", own, StringComparison.Ordinal);
-        Assert.DoesNotContain("Focus Self", own, StringComparison.Ordinal);
+        Assert.Contains("bought before anything else", why, StringComparison.Ordinal);
     }
 }

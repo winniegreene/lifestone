@@ -1,6 +1,7 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Flow;
+using Lifestone.Client.RetailUi.Input;
 using Lifestone.Client.RetailUi.LifestonePanels;
 using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.Session;
@@ -192,7 +193,7 @@ public sealed class AutomationInspectorTests(DatSetFixture fixture, ITestOutputH
             }
 
             Assert.DoesNotContain(rig.Log.Entries, e => e.Severity >= LogSeverity.Error);
-            Assert.Equal(window, Assert.Single(rig.Manager.Roots, r => ReferenceEquals(r, window)));
+            Assert.Same(screen.Root, window.Parent); // a child of the shell's root, so a real click reaches it (A_real_mouse_click_on_the_hide_button_closes_the_window)
         }
     }
 
@@ -470,6 +471,34 @@ public sealed class AutomationInspectorTests(DatSetFixture fixture, ITestOutputH
             rig.Actions.DryRun = false;
             rig.Frame();
             Assert.Equal("Kill switch: off | Dry run: off | read-only here", inspector.StateText);
+        }
+    }
+
+    /// <summary>The inspector is its own root: a person's real click (a hit test, then press and release) reaches its hide button and not the shell behind it.</summary>
+    [RequiresLocalDatsFact]
+    public void A_real_mouse_click_on_the_hide_button_closes_the_window()
+    {
+        var (rig, _, inspector) = EnterGame();
+        using (rig)
+        {
+            inspector.Open();
+            rig.Frame();
+            var button = inspector.Window!.GetChildRecursive(AutomationInspector.CloseId)!;
+            var box = button.ScreenBox;
+            var (x, y) = ((box.X0 + box.X1) / 2, (box.Y0 + box.Y1) / 2);
+            var chain = new List<UiElement>();
+            for (var e = rig.Manager.HitTest(x, y); e is not null; e = e.Parent)
+            {
+                chain.Add(e);
+            }
+
+            Assert.True(chain.Contains(button), "the button's point hits " + string.Join("<", chain.Select(e => e.ElementId.ToString("X8", System.Globalization.CultureInfo.InvariantCulture))) + ", not the hide button");
+            rig.Manager.Input.MouseMove(x, y);
+            rig.Frame();
+            rig.Manager.Input.MouseButton(UiMouseButton.Left, down: true);
+            rig.Manager.Input.MouseButton(UiMouseButton.Left, down: false);
+            rig.Frame();
+            Assert.False(inspector.IsOpen);
         }
     }
 

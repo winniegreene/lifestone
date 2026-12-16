@@ -51,8 +51,16 @@ public static class ManaConversionModel
     /// </summary>
     public static double SkillChance(double skill, double difficulty) => Curve(DefaultFactor * (float)(skill - difficulty));
 
+    /// <summary>
+    /// The same curve with its exponent worked in double precision: a score's sum over fractional skills (the wear score's, at 0.07 and 0.03), where no roll is made and the float product's rounding would only move ties.
+    /// </summary>
+    /// <param name="skill">The skill.</param>
+    /// <param name="difficulty">The difficulty.</param>
+    /// <param name="factor">The check's factor.</param>
+    public static double SkillChanceAt(double skill, double difficulty, double factor) => Curve(factor * (skill - difficulty));
+
     /// <summary>The one copy of the curve, on its single-precision exponent <c>factor x (skill - difficulty)</c> (<c>SkillCheck.cs</c> 9-11).</summary>
-    private static double Curve(float exponent) => Math.Min(1.0, Math.Max(0.0, 1.0 - (1.0 / (1.0 + Math.Exp(exponent)))));
+    private static double Curve(double exponent) => Math.Min(1.0, Math.Max(0.0, 1.0 - (1.0 / (1.0 + Math.Exp(exponent)))));
 
     /// <summary>ACE's <c>SkillCheck.GetSkillChance(uint, uint, float)</c> (lines 16-19): the unsigned arguments cast to int.</summary>
     public static double SkillChance(uint skill, uint difficulty, float factor = DefaultFactor) => SkillChance((int)skill, (int)difficulty, factor);

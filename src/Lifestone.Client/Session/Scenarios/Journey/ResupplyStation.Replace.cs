@@ -53,14 +53,6 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        _visits = ResupplyPlanner.Order(_buyList, [], ResupplyPlanner.WorldMetres(here.CellId, here.Origin));
-        if (_visits.Count > 1)
-        {
-            _visits = ResupplyPlanner.OutdoorStopsFirst(_visits, here.CellId, out var orderWhy);
-            Log("resupply: the walk's order: " + orderWhy);
-        }
-
-        Log("resupply: the replace walk " + string.Join(" -> ", _visits.Select(v => v.Vendor.Name)));
         if (S.State.Self.Position is { } standing && S.State.Objects.NearestWithFlags(WorldObjectTable.LifestoneFlag, in standing, RecallHomeStation.OnLifestoneMetres, out var lifestone))
         {
             Stage = "step-off";
@@ -69,11 +61,7 @@ public sealed partial class ResupplyRun
             foreach (var h in TravelTo(new TravelRequest(Destination("home-lifestone-point", ground.Home.LifestoneCell, ground.Home.LifestonePoint), TravelPurpose.Bind), "off the lifestone")) { yield return h; }
         }
 
-        var none = new List<(uint Guid, WorldObject Object)>();
-        foreach (var visit in _visits)
-        {
-            foreach (var h in VisitVendor(ground, visit, none)) { yield return h; }
-        }
+        foreach (var h in TownVisitLate(ground, buys, [], "the replace walk")) { yield return h; }
 
         foreach (var h in EquipPass(ground)) { yield return h; }
 

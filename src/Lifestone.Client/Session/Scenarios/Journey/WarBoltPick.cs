@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 using DatReaderWriter.Enums;
 
@@ -22,6 +23,107 @@ public static class WarBoltPick
     /// </summary>
     /// <param name="state">The session's read model.</param>
     public static double FightChance(GameState state) => Wardrobe.For(state).KeepCastChance;
+
+    /// <summary>The cap that lets every level of a line count, level VIII included.</summary>
+    public const int NoCap = int.MaxValue;
+
+    /// <summary>The one bar: a level is cast when its chance on the skill reaches the bar (<see cref="GearCasts.Chance"/>, ACE's pre-check logistic).</summary>
+    /// <param name="skill">The current skill.</param>
+    /// <param name="power">The spell's power.</param>
+    /// <param name="minChance">The bar.</param>
+    public static bool Reaches(uint skill, uint power, double minChance) => GearCasts.Chance(skill, power) >= minChance;
+
+    /// <summary>
+    /// The one level rule over a line: the highest index under <c>min(cap, ids.Count)</c> whose spell <paramref name="usable"/> gives (null: not usable), which <see cref="Reaches"/> the bar, and which then passes
+    /// <paramref name="fits"/> (checked after the bar); -1 when none. The callers that want a bolt anyway use <see cref="Choose"/>, which casts the lowest power instead.
+    /// </summary>
+    /// <param name="ids">The line's spell ids, lowest level first.</param>
+    /// <param name="cap">The highest level count considered, or <see cref="NoCap"/>.</param>
+    /// <param name="usable">The spell of an id she may cast, or null.</param>
+    /// <param name="skill">The current skill.</param>
+    /// <param name="minChance">The bar.</param>
+    /// <param name="fits">An extra test of a level that reached the bar, or null.</param>
+    /// <param name="under">Told each usable level the walk passes that misses the bar, with its chance, or null.</param>
+    public static int TopLevel(IReadOnlyList<uint> ids, int cap, Func<uint, SpellInfo?> usable, uint skill, double minChance, Func<SpellInfo, bool>? fits = null, Action<SpellInfo, double>? under = null)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        ArgumentNullException.ThrowIfNull(usable);
+        for (var i = Math.Min(cap, ids.Count) - 1; i >= 0; i--)
+        {
+            if (usable(ids[i]) is not { } info)
+            {
+                continue;
+            }
+
+            if (!Reaches(skill, info.Power, minChance))
+            {
+                under?.Invoke(info, GearCasts.Chance(skill, info.Power));
+            }
+            else if (fits is null || fits(info))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// The Harm Other level (<see cref="VitalsMeans.HarmOther"/>, I to VII): the one pick of the Life Magic strike and the drain's harm cast, <see cref="TopLevel"/> over the whole line, with no cap.
+    /// </summary>
+    /// <param name="usable">The spell of an id she may cast, or null.</param>
+    /// <param name="skill">Her current Life Magic.</param>
+    /// <param name="minChance">The bar.</param>
+    /// <param name="fits">An extra test of a level that reached the bar (the components floor, the range), or null.</param>
+    /// <param name="under">Told each usable level the walk passes that misses the bar, or null.</param>
+    internal static int TopHarmOther(Func<uint, SpellInfo?> usable, uint skill, double minChance, Func<SpellInfo, bool>? fits = null, Action<SpellInfo, double>? under = null) =>
+        TopLevel(VitalsMeans.HarmOther, NoCap, usable, skill, minChance, fits, under);
+
+    /// <summary>
+    /// The components floor of a level pick (<see cref="LevelFloor.ShortOf"/>, ACE's <c>HasComponentsForSpell</c>, Player_Magic.cs:1227-1248 @95ef426d) as the <c>fits</c> of <see cref="TopLevel"/> reads it: the first component the
+    /// pack is short of for a spell, or null when it holds them all. Null when <paramref name="held"/> is null (the pack not read): no floor.
+    /// </summary>
+    /// <param name="held">What the pack holds by weenie class (<see cref="LevelFloor.HeldForAccount"/>), or null.</param>
+    /// <param name="accountName">The account's name, for a school the pack holds no focus of; null: the foci formula.</param>
+    public static Func<SpellInfo, string?>? ComponentFloor(IReadOnlyDictionary<uint, int>? held, string? accountName) =>
+        held is null ? null : info => LevelFloor.ShortOf(held, info, out var need, accountName) ? need : null;
+
+    /// <summary>
+    /// The Harm Other level of the Life Magic strike under <c>shared_fight_answers</c>: <paramref name="choose"/> runs with no floor (today's pick) or with <paramref name="floor"/> (the shared rule: the top level she can cast and holds the
+    /// components for, as the drain's pick reads it). Off and a null floor give today's; report gives today's and says once, through <paramref name="log"/>, where the two differ; on gives the shared one.
+    /// </summary>
+    /// <param name="mode">The setting.</param>
+    /// <param name="floor">The components floor, or null (not read: today's pick).</param>
+    /// <param name="choose">The pick under a floor (null: none) and its words.</param>
+    /// <param name="log">The fight's log.</param>
+    /// <param name="said">The differences already said.</param>
+    /// <param name="why">The pick's words, or why none.</param>
+    internal static LifeStrikePick? HarmOtherByMode(Autopilot.SharedFightAnswersMode mode, Func<SpellInfo, string?>? floor, Func<Func<SpellInfo, string?>?, (LifeStrikePick? Pick, string Why)> choose, Action<string> log, HashSet<string> said, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(choose);
+        var today = choose(null);
+        if (mode == Autopilot.SharedFightAnswersMode.Off || floor is null)
+        {
+            why = today.Why;
+            return today.Pick;
+        }
+
+        var shared = choose(floor);
+        if (mode == Autopilot.SharedFightAnswersMode.On)
+        {
+            why = shared.Why;
+            return shared.Pick;
+        }
+
+        var (a, b) = (today.Pick?.Spell.Name ?? "none", shared.Pick?.Spell.Name ?? "none");
+        if (a != b && said.Add(a + ">" + b))
+        {
+            log($"shared fight answers (report): the Harm Other level for the strike: today {a}; the shared rule (the top level she can cast and holds the components for) {b} ({shared.Why})");
+        }
+
+        why = today.Why;
+        return today.Pick;
+    }
 
     /// <summary>Picks the bolt; <paramref name="why"/> says which rule chose it (logged by the caller), <c>none</c> with no War Magic projectile known.</summary>
     /// <param name="table">The SpellTable (the journey's <c>Spells</c>).</param>
@@ -47,7 +149,7 @@ public static class WarBoltPick
                 lowest = info;
             }
 
-            if (warSkill is { } s && GearCasts.Chance(s, info.Power) >= minChance && (best is null || info.Power > best.Power || (info.Power == best.Power && info.Id < best.Id)))
+            if (warSkill is { } s && Reaches(s, info.Power, minChance) && (best is null || info.Power > best.Power || (info.Power == best.Power && info.Id < best.Id)))
             {
                 best = info;
             }
@@ -172,7 +274,7 @@ public static class WarBoltPick
         }
 
         bool Usable(uint id) => knownSet.Contains(id) && !refused.Contains(id) && table.TryGetValue(id, out var info) && (held is null || !LevelFloor.ShortOf(held, info, out _, accountName));
-        var lines = BoltElement.Lines(wcid, id => table.TryGetValue(id, out var info) ? info : null, Usable, skill, minChance, Scenarios.FightScenario.Levels, BoltElement.ElementOfSpell(pick.Id)); // reads no caster in her hands: TODO(m6-caster-line-pair)
+        var lines = CastElement.LinesOn(wcid, id => table.TryGetValue(id, out var info) ? info : null, Usable, skill, minChance, Scenarios.FightScenario.Levels, BoltElement.ElementOfSpell(pick.Id)); // reads no caster in her hands: TODO(m6-caster-line-pair)
         if (lines.Count == 0 || lines[0].SpellId == pick.Id)
         {
             return pick;

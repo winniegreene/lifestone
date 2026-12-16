@@ -277,7 +277,6 @@ public sealed partial class GameVendorPanelTests(DatSetFixture fixture) : IClass
         Assert.Equal(PotionRow, g.Window.ShopRow!.SelectedItemId); // the right click selects the row too
         Assert.Equal(ActionKind.Identify, Assert.IsAssignableFrom<IdentifyHandle>(examine.LastIdentify).Kind);
         Assert.Empty(g.Rig.Manager.Dialogs.OpenDialogs); // not the old "The examine panel is built in M4 3.2"
-        Assert.DoesNotContain(g.Rig.Log.Lines, static l => l.Contains("TODO(m4-itemlist-examine)", StringComparison.Ordinal));
 
         g.Feed(AceVendorWriters.IdentifyResponse(Player, 900, PotionRow, new AceAppraisal { Success = true, Ints = new Dictionary<uint, int> { [AppraisalIds.Value] = 170 } }));
         g.Frames(1);

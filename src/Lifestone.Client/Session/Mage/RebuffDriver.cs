@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Net.Session;
 
 namespace Lifestone.Client.Session.Mage;
@@ -10,7 +11,7 @@ namespace Lifestone.Client.Session.Mage;
 /// <summary>Where a <see cref="RebuffDriver"/> is.</summary>
 public enum RebuffDriverState
 {
-    /// <summary>Not enabled (<c>--buff-auto off</c>, or <see cref="RebuffDriver.Enabled"/> cleared): the driver does nothing.</summary>
+    /// <summary>Not enabled (constructed so, or <see cref="RebuffDriver.Enabled"/> cleared): the driver does nothing.</summary>
     Off,
 
     /// <summary>Enabled and no line is due (or none was due at the last check).</summary>
@@ -27,7 +28,7 @@ public enum RebuffDriverState
 }
 
 /// <summary>
-/// The re-buff driver (M4 4.1 lane a; closes <c>TODO(m3-buff-rebuff-driver)</c>, M3 review 2.1-R10): the caller of <see cref="BuffCycle.RebuffDue"/> and <see cref="BuffCycle.StartRebuff"/> that the auto-buff goal needs.
+/// The re-buff driver (M4 4.1 lane a, M3 review 2.1-R10): the caller of <see cref="BuffCycle.RebuffDue"/> and <see cref="BuffCycle.StartRebuff"/> that the auto-buff goal needs.
 /// While <see cref="Enabled"/> it asks, every <see cref="BuffOptions.AutoCheckSeconds"/> of the session clock, which lines have less than <see cref="BuffOptions.RebuffMarginSeconds"/> left; when a line is due and no
 /// guard holds it back it starts one <b>unforced</b> re-buff pass (<c>StartRebuff(now, forced: false)</c>: the forced pass is the check's, never the driver's) and ticks the cycle to the pass's end, the way <c>BuffScenario</c> does.
 /// </summary>
@@ -58,7 +59,7 @@ public sealed class RebuffDriver : IDisposable
     public const double GuardWarnSeconds = 120;
 
     /// <summary>The seconds after a defender notice during which the player counts as in a fight.</summary>
-    public const double FightQuietSeconds = 10;
+    public const double FightQuietSeconds = HostileReach.HeardSeconds;
 
     /// <summary>The waiting reason before the world is entered.</summary>
     public const string GuardNotInWorld = "not in the world yet";
@@ -78,7 +79,7 @@ public sealed class RebuffDriver : IDisposable
     /// <summary>The waiting reason in a fight.</summary>
     public const string GuardFight = "in a fight";
 
-    private const uint HealthMaxId = 1;
+    private const uint HealthMaxId = MageTemplate.MaxHealth;
 
     private enum Phase
     {
@@ -116,10 +117,11 @@ public sealed class RebuffDriver : IDisposable
     /// <param name="cycle">The buff cycle it drives (no other host steps it while a pass of the driver runs).</param>
     /// <param name="actions">The Action API the combat mode change goes through (the cycle has its own).</param>
     /// <param name="session">The session view: the read model for the guards and the bus for the damage notices.</param>
-    /// <param name="options">The buff options: the margin, <see cref="BuffOptions.Auto"/> (the initial <see cref="Enabled"/>) and <see cref="BuffOptions.AutoCheckSeconds"/>.</param>
+    /// <param name="options">The buff options: the margin and <see cref="BuffOptions.AutoCheckSeconds"/>.</param>
     /// <param name="log">Where the driver logs (<c>[buff] ...</c>).</param>
     /// <param name="swap">The fighter's caster swap (M4 P5a C1b), or null for the mage, who wields its wand: with one, a pass that finds no caster in the hand wields it first (the weapon and its ammunition to the pack) and puts the weapon back after the pass, instead of the plain combat-mode change.</param>
-    public RebuffDriver(BuffCycle cycle, IActionApi actions, IGameSessionView session, BuffOptions options, ILogSink log, CasterSwap? swap = null)
+    /// <param name="enabled">The initial <see cref="Enabled"/>: true for a driver that makes its pass (the buff station's) or that its host switches (the play host's); false for one that starts off.</param>
+    public RebuffDriver(BuffCycle cycle, IActionApi actions, IGameSessionView session, BuffOptions options, ILogSink log, CasterSwap? swap = null, bool enabled = true)
     {
         ArgumentNullException.ThrowIfNull(cycle);
         ArgumentNullException.ThrowIfNull(actions);
@@ -132,7 +134,7 @@ public sealed class RebuffDriver : IDisposable
         _options = options;
         _log = log;
         _swap = swap;
-        _enabled = options.Auto;
+        _enabled = enabled;
         State = _enabled ? RebuffDriverState.Idle : RebuffDriverState.Off;
         _damageSubscription = session.Events.Subscribe<CombatEvent>(OnCombat);
         _log.Info(BuffCycle.LogCategory, string.Create(CultureInfo.InvariantCulture, $"re-buff driver: {(_enabled ? "on" : "off")}, check every {options.AutoCheckSeconds:0.#} s, margin {options.RebuffMarginSeconds:0.#} s{(options.DriverUnattended ? " (the autopilot's own: the fight guard does not hold it, M5 7 F23)" : string.Empty)}"));
@@ -144,7 +146,7 @@ public sealed class RebuffDriver : IDisposable
     /// <summary>The buff profile the driver's cycle casts (M4 P5a: the mage's <see cref="ArenaProfile.Buffs"/>, or a fighter's <c>FighterProfile</c>).</summary>
     public IBuffProfile Profile => _cycle.Profile;
 
-    /// <summary>True while the driver starts passes (<c>--buff-auto on</c>). Clearing it lets a pass already under way finish and starts no other.</summary>
+    /// <summary>True while the driver starts passes. Clearing it lets a pass already under way finish and starts no other.</summary>
     public bool Enabled
     {
         get => _enabled;

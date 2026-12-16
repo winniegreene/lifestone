@@ -110,7 +110,7 @@ public sealed partial class ResupplyStationTests
     private static PlayerDescriptionMsg BurrowClimber(params uint[] known)
     {
         var spells = ImmutableDictionary<uint, float>.Empty.Add(FlameBoltII, 2f).Add(24, 2f).Add(82, 2f); // M6 7 AR: the Burrow is a rung again, so its bolt line is planned: Flame Bolt III (82) is held and the test reads the lines after it
-        foreach (var spell in known)
+        foreach (var spell in (uint[])[.. GateSpellsOf(15).Where(id => id is not (1310 or 1021)), .. known]) // the gates' lines she is asked for are held, but the two armour lines the test is about: the visit buys no gate scroll before the plan's
         {
             spells = spells.SetItem(spell, 2f);
         }
@@ -338,7 +338,7 @@ public sealed partial class ResupplyStationTests
         Assert.Null(choice.Stop);
         Assert.Equal(("Dryreach", "Master Scrivener of War Magic", 0x7DA75035u), (plan.Candidate.Town, plan.Candidate.Name, plan.Candidate.Vendor.Guid));
         Assert.Equal(["holtburg-to-network", "network-to-dryreach"], plan.Hops.Select(h => h.Key));
-        Assert.Equal([(ushort)0xA9B4, (ushort)0xABB1, (ushort)0xAAB1], plan.Hops[0].FromLandblocks); // the hop leg's place: Holtburg's (0xAAB1, M6 8 B2a: the Redoubt portal's block), then the Network's
+        Assert.Equal([(ushort)0xA9B4, (ushort)0xABB1, (ushort)0xAAB1, (ushort)0xA7B3], plan.Hops[0].FromLandblocks); // the hop leg's place: Holtburg's (0xAAB1: the Redoubt portal's block; 0xA7B3: the Alabree cave's surface exit, whose way home is the walk to Holtburg's lifestone), then the Network's
         Assert.Equal([(ushort)0x0007], plan.Hops[1].FromLandblocks);
         Assert.Equal((0x0007u, 0xDA75u), (plan.Hops[0].DestLandblock, plan.Hops[1].DestLandblock));
         Assert.Equal((0xDA75002Bu, "dryreach"), (plan.DropCell, plan.Place.Key));

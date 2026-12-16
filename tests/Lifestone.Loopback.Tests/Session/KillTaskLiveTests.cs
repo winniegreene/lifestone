@@ -161,7 +161,7 @@ public sealed partial class KillTaskLiveTests(ITestOutputHelper output)
         var buildLog = new RecordingLogSink();
         // M6 7 K (round 1c: the cave's plan stops at level 20, so the fight at 33 chose Flame Bolt IV by its skill alone, and the stock held no scarab for it): the rig's kit carries that level beside the stock.
         var offPlan = new GearKit.OffPlanBolts([ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells[OffPlanBoltLevel - 1].Id], OffPlanCasts);
-        var kit = GearKit.KitPlan.For(ground, SpellTableData.Load(dats).Spells, account, stockOnly: true, offPlan: offPlan); // a kit-less ground: the foci and the stock (TODO(m6-loopback-burrow-kit) closed, M6 5)
+        var kit = GearKit.KitPlan.For(ground, SpellTableData.Load(dats).Spells, account, stockOnly: true, offPlan: offPlan); // a kit-less ground: the foci and the stock (m6-loopback-burrow-kit closed, M6 5)
         var build = new MageBuildScenario(table, HeadlessCharacter.RetailSkillClasses(dats), buildLog, freshCharacter: false, kitPlan: kit, level: level, characterName: Throwaway, withheldSpells: ClimberBook.WithheldAt(level)); // M6 7 H: the climber's book at the level (the recall kept: D60)
         Assert.Equal(MageBuild.Traditional, build.Plan.Build);
         output.WriteLine($"[mage] the climber's build at {level}: {build.Plan.Build}, shares {MageTemplate.SharesAt(level).Name}; the ground's supplies {kit.LoadLine}");

@@ -2,6 +2,7 @@ using DatReaderWriter.Enums;
 using System.Collections.Immutable;
 using System.Text.Json;
 using Lifestone.Client.Session.Autopilot.Steer;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Tests.Session.Journey;
@@ -16,6 +17,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>
 /// The steer sheet's <c>armour</c> section (docs/instructions.md section 16, "2026-11-26, the armour sheet") over the desk world. What this proves: the JSON shape the gear page reads, each part's armour from the worn pieces' examinations,
 /// a worn piece's effects from the registry entries it cast, and for each carried armour, clothing or jewellery piece whether she can wear it, what it takes off and what the swap changes; an item never examined carries no number.
+/// The <c>away</c> section says the same of a piece she does not hold, given by the order.
 /// </summary>
 public sealed class SteerArmourSheetTests(ITestOutputHelper output)
 {
@@ -99,7 +101,7 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
 
         // worn: the coat with its facts and the Strength its own enchantment gives her
         var coat = Assert.Single(root.GetProperty("worn").EnumerateArray(), w => w.GetProperty("guid").GetString() == SteerJson.Guid(Coat));
-        Assert.Equal(["guid", "name", "coverage", "icon", "examined", "al", "protections", "protections_base", "spells", "spell_ids", "cantrips", "slot", "activates", "part_share", "effects"], Names(coat));
+        Assert.Equal(["guid", "name", "coverage", "slot", "icon", "examined", "al", "protections", "protections_base", "spells", "spell_ids", "cantrips", "activates", "part_share", "effects"], Names(coat));
         Assert.Equal(["chest", "upper_arm"], coat.GetProperty("coverage").EnumerateArray().Select(c => c.GetString()));
         Assert.Equal("ChestArmor|UpperArmArmor", coat.GetProperty("slot").GetString());
         Assert.Equal(["id", "underlay", "overlay", "type", "effects"], Names(coat.GetProperty("icon")));
@@ -145,6 +147,7 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
         // the ring covers no part: no armour level, and with both rings free it takes nothing off
         var ring = carried[SteerJson.Guid(Ring)];
         Assert.True(ring.GetProperty("examined").GetBoolean());
+        Assert.Equal("FingerWearLeft|FingerWearRight", ring.GetProperty("slot").GetString()); // where a carried piece may be worn
         Assert.Equal(JsonValueKind.Null, ring.GetProperty("al").ValueKind);
         Assert.Empty(ring.GetProperty("coverage").EnumerateArray());
         Assert.Empty(ring.GetProperty("if_worn").GetProperty("takes_off").EnumerateArray());
@@ -251,6 +254,59 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
         var from = root.GetProperty("cantrips_in_effect")[1].GetProperty("from");
         Assert.Equal(["guid", "name", "slot"], Names(from));
         Assert.Equal("WristWearLeft", from.GetProperty("slot").GetString());
+    }
+
+    [Fact]
+    public void A_piece_held_elsewhere_is_judged_as_the_same_piece_carried_is()
+    {
+        const uint Banked = 0x8000A0F2, NoStats = 0x8000A0F3, NoPlace = 0x8000A0F4;
+        var world = new AutopilotRig.ApWorld(AutopilotRig.Den, output);
+        var v = world.Trip.Vendor;
+        var state = world.Trip.View.State;
+
+        v.Arrive(Coat, "Leather Coat", 42, ArmorType, 30, validLocations: ChestUpperArm, priority: 0x400 | 0x1000);
+        v.Put(Coat);
+        v.R.Server((p, s) => AceM3Writers.WieldObject(p, s, Coat, (int)ChestUpperArm));
+        v.Arrive(Plate, "Breastplate", 43, ArmorType, 30, validLocations: (uint)EquipMask.ChestArmor, priority: 0x400);
+        v.Put(Plate);
+        v.R.Tick();
+        state.Appraisals.Add(Answer(Coat, 100), 0);
+        state.Appraisals.Add(Answer(Plate, 200), 0);
+        state.Self.Qualities.Attributes.TryAdd(1, new AttributeDesc(1, 0, 100, 0));
+        state.Self.Qualities.Enchantments = [new EnchantmentDesc(1, 1, 1, 0, 100, 0, -1, Coat, 0, 0, 0, 0x9001, 1, 10, 0, EnchantmentBucket.Additive)];
+
+        using var mine = JsonDocument.Parse(SteerPicture.Sheet(SteerPicture.ArmourSection, world.Trip.View, null));
+        var carried = Assert.Single(mine.RootElement.GetProperty("carried").EnumerateArray());
+
+        // the same breastplate as the buff bot records it, under a guid her game has never seen; one he has not examined; one whose record does not say where it is worn
+        Assert.True(state.Appraisals.TryGet(Plate, out var appraisal));
+        var stats = SteerJson.Text(w => BotItemStats.Write(w, appraisal, _ => null));
+        var args = $$"""
+            {"section":"away","pieces":[
+              {"guid":"{{SteerJson.Guid(Banked)}}","name":"Breastplate","item_type":{{ArmorType}},"valid_locations":{{(uint)EquipMask.ChestArmor}},"priority":1024,"stats":{{stats}}},
+              {"guid":"{{SteerJson.Guid(NoStats)}}","name":"Cap","item_type":{{ArmorType}},"valid_locations":{{(uint)EquipMask.HeadWear}},"priority":16384},
+              {"guid":"{{SteerJson.Guid(NoPlace)}}","name":"Old Record","stats":{{stats}}},
+              {"name":"no guid"}]}
+            """;
+        var order = new SteerOrder("away-1", SteerKinds.Sheet, JsonDocument.Parse(args).RootElement.Clone(), "test", "", DateTimeOffset.UnixEpoch, 30, new SteerGuard(null, null, null, null), false);
+
+        using var doc = JsonDocument.Parse(SteerPicture.Sheet(SteerPicture.AwaySection, world.Trip.View, null, new SteerSheetArgs(Away: SteerPicture.AwayPieces(order))));
+        output.WriteLine(doc.RootElement.GetRawText());
+        var pieces = doc.RootElement.GetProperty("pieces").EnumerateArray().ToList();
+        Assert.Equal(new[] { Banked, NoStats, NoPlace }.Select(SteerJson.Guid), pieces.Select(p => p.GetProperty("guid").GetString()));
+
+        var banked = pieces[0];
+        Assert.Equal(Names(carried).Where(n => n != "where"), Names(banked));
+        foreach (var key in new[] { "name", "coverage", "slot", "examined", "al", "protections", "protections_base", "spells", "spell_ids", "cantrips", "wearable", "activates", "if_worn" })
+        {
+            Assert.Equal(carried.GetProperty(key).GetRawText(), banked.GetProperty(key).GetRawText());
+        }
+
+        Assert.Equal([SteerJson.Guid(Coat)], banked.GetProperty("if_worn").GetProperty("takes_off").EnumerateArray().Select(g => g.GetString()));
+        Assert.Equal((false, "unexamined"), (pieces[1].GetProperty("wearable").GetProperty("ok").GetBoolean(), pieces[1].GetProperty("wearable").GetProperty("why").GetString()));
+        Assert.Equal(JsonValueKind.Null, pieces[1].GetProperty("if_worn").ValueKind);
+        Assert.True(pieces[2].GetProperty("wearable").GetProperty("ok").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, pieces[2].GetProperty("if_worn").ValueKind); // what it would take off cannot be said
     }
 
     private static List<(string, long)> Effects(JsonElement effects) => [.. effects.EnumerateArray().Select(e => (e.GetProperty("stat").GetString()!, e.GetProperty("delta").GetInt64()))];

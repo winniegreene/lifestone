@@ -35,20 +35,20 @@ public sealed partial class FightScenarioTests
         }
 
         var board = ThreatBoard.For(r.View);
-        var defence = board.Lane(FightScenario.DefenceDetector);
-        Assert.True(defence.Agree > 0, $"agree {defence.Agree} differ {defence.Differ}: {string.Join(" | ", ShadowLines(r))}");
+        var attackers = board.Lane(FightScenario.AttackersDetector);
+        Assert.True(attackers.Agree > 0, $"agree {attackers.Agree} differ {attackers.Differ}: {string.Join(" | ", ShadowLines(r))}");
         Assert.DoesNotContain(ShadowLines(r), l => l.Contains(": its asks: ", StringComparison.Ordinal)); // nothing before the end
 
         scenario.Dispose();
 
         var end = Assert.Single(ShadowLines(r), l => l.Contains("threat-shadow: fight: its asks: ", StringComparison.Ordinal));
         var (agree, differ) = (0L, 0L);
-        foreach (var detector in new[] { FightScenario.DefenceDetector, FightScenario.RefreshDetector, FightScenario.PullRestDetector })
+        foreach (var detector in new[] { FightScenario.AttackersDetector, FightScenario.RefreshDetector, FightScenario.PullRestDetector })
         {
             (agree, differ) = (agree + board.Lane(detector).Agree, differ + board.Lane(detector).Differ);
         }
 
-        Assert.Contains($"threat-shadow: fight: its asks: threat_shadow_agree={agree} threat_shadow_differ={differ} (agreed/differed by detector: fight-defence {defence.Agree}/{defence.Differ}", end, StringComparison.Ordinal);
+        Assert.Contains($"threat-shadow: fight: its asks: threat_shadow_agree={agree} threat_shadow_differ={differ} (agreed/differed by detector: fight-attackers {attackers.Agree}/{attackers.Differ}", end, StringComparison.Ordinal);
         Assert.DoesNotContain("threat_shadow", scenario.VerdictFields(), StringComparison.Ordinal); // the verdict line keeps its pinned shape
     }
 }

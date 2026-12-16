@@ -184,7 +184,6 @@ public static class ApproachCrossing
         var regen = VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, VitalsPolicy.RegenMultipliers(q).Mana);
         var run = SkillRules.TryCurrent(q, MageTemplate.Run, RunFormula, SkillRules.TrainedClass, out var runSkill) ? (int)runSkill : 0; // unread: Run 0, the slowest run (4 m/s)
         var speed = MovementSystem.GetRunRate(0f, run, 1f) * MotionInterpreter.RunAnimSpeed;
-        const uint reserve = 0; // no mana reserve (the owner's ruling of 2026-11-24): the crossing is paid down to her last mana, and the way out is the recall (ManaWayOut)
         var previous = ladder.Rungs.LastOrDefault(r => r.Kind == LadderRungKind.Ground && r.Band.To < rung.Band.From);
         var previousWhy = $"no ground rung before {rung.Key}";
         double? previousRate = null;
@@ -196,7 +195,7 @@ public static class ApproachCrossing
         var rungRate = ApproachCost.RungRate(rung, ground, out var rungWhy);
         var (casterDamage, casterWhy) = CasterDamage(state, element);
         why = string.Empty;
-        var input = new CrossingInput(war, manaConversion, manaMax, regen, reserve, speed, bolt, BuffOptions.OneBuffCycleSeconds, previousRate, rungRate, $"the previous rung: {previousWhy}; the rung: {rungWhy}") { CasterDamage = casterDamage, DamageRating = CasterWar.DamageRatingOf(state) };
+        var input = new CrossingInput(war, manaConversion, manaMax, regen, speed, bolt, BuffOptions.OneBuffCycleSeconds, previousRate, rungRate, $"the previous rung: {previousWhy}; the rung: {rungWhy}") { CasterDamage = casterDamage, DamageRating = CasterWar.DamageRatingOf(state) };
         input = RunPastInput(state, input, ladder, spells, manaConversion, reader, now, paces);
         input = DanceInput(state, spells, input, ladder);
         var book = state.Self.Spellbook;
@@ -242,7 +241,7 @@ public static class ApproachCrossing
         return input with
         {
             PaceOf = paces is null ? null : h => CreaturePace.Of(h, paces.AnimOf),
-            DamageFactor = reader is null ? null : types => reader.FactorFor(state, types, now, out _),
+            DamageFactor = reader is null ? null : (wcid, types) => reader.FactorFor(state, wcid, types, now, out _),
             SpellFactor = types => LiveFightLine.Resistance(q.Enchantments, types),
             TimingOf = reader is null ? null : reader.Times.Of,
             HealthMax = healthMax,
@@ -288,7 +287,7 @@ public static class ApproachCrossing
     /// </summary>
     private static CrossingBolt? BoltAt(GameState state, Spellbook book, IReadOnlyDictionary<uint, SpellInfo> spells, Dictionary<uint, int>? held, Ladder ladder, LadderRung rung, IReadOnlyList<ProfileSpell> line, string element, uint skill, out string why)
     {
-        var cap = AutopilotScenario.BoltLevel(rung, line, book.Knows, skill, ladder.PlanCastChance, out _, out var capWhy);
+        var cap = ladder.BoltLevel(rung, line, book.Knows, skill, out _, out var capWhy);
         var skipped = new List<string>();
         for (var level = cap; level >= 1; level--)
         {

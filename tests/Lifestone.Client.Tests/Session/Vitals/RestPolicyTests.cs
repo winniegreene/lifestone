@@ -28,6 +28,7 @@ public sealed class RestPolicyTests
             MaxMana = 166,
         });
         rig.R.H.State.Self.Name = MageTemplate.ClimberName;
+        rig.R.H.State.Policy = Policies.Climber();
         return rig;
     }
 
@@ -176,13 +177,31 @@ public sealed class RestPolicyTests
     }
 
     [Fact]
-    public void Going_on_without_Revitalize_Self_at_36_warns_by_name_and_never_stops()
+    public void Going_on_without_Revitalize_Self_at_36_marks_it_missing_for_the_learn_pick_and_never_stops()
     {
         var rig = Live(3, 36);
+        Assert.False(rig.Keeper.RevitalizeMissing);
 
         rig.Keeper.NeedsFor(TravelWait);
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd(60));
-        Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("TODO(m6-revitalize-by-36)", StringComparison.Ordinal));
+        Assert.True(rig.Keeper.RevitalizeMissing);
+        Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("asked for that scroll alone", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_leg_of_three_jumps_needs_three_times_one_jumps_stamina_and_the_keeper_rests_to_it()
+    {
+        var rig = Live(10, 10);
+        Assert.Equal(6u, RestPolicy.StaminaNeed(rig.R.H.State, 1)); // ACE MovementSystem.JumpStaminaCost at no load: ceil(0.5 x 8 + 2)
+        Assert.Equal(18u, RestPolicy.StaminaNeed(rig.R.H.State, 3)); // HandleActionJump takes the cost once per jump
+        Assert.Equal(6u, RestPolicy.StaminaNeed(rig.R.H.State, 0));
+
+        rig.Keeper.NeedsFor(TravelWait with { LegJumps = 3 });
+        Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd(120));
+
+        Assert.Equal(1, rig.Keeper.Rests);
+        Assert.InRange(rig.Stamina, 18u, 30u);
+        Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("3 full jumps", StringComparison.Ordinal));
     }
 
     [Fact]

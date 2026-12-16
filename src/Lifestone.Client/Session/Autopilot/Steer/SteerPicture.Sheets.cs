@@ -21,7 +21,8 @@ namespace Lifestone.Client.Session.Autopilot.Steer;
 /// <param name="Log">The desk's log, for a section's named TODO (<c>armour</c>); null: not logged.</param>
 /// <param name="Ui">The game's paper doll and examination window, for the <c>doll</c> and <c>examine</c> sections; null: their layout fields are null and the lines empty.</param>
 /// <param name="Guid">The item the <c>examine</c> section is about; null: none (the desk refuses that order <c>no-guid</c>).</param>
-public readonly record struct SteerSheetArgs(CommandRunner? Orders = null, long? Since = null, int? Limit = null, SteerRun? Run = null, Lifestone.Client.Diagnostics.ILogSink? Log = null, ISteerDollUi? Ui = null, uint? Guid = null);
+/// <param name="Away">The pieces the <c>away</c> section judges (<see cref="SteerPicture.AwayPieces"/>); null: none.</param>
+public readonly record struct SteerSheetArgs(CommandRunner? Orders = null, long? Since = null, int? Limit = null, SteerRun? Run = null, Lifestone.Client.Diagnostics.ILogSink? Log = null, ISteerDollUi? Ui = null, uint? Guid = null, IReadOnlyList<Lifestone.Client.Session.Mage.WornPiece>? Away = null);
 
 /// <summary>
 /// The sections M7 slice S2 adds (docs/instructions.md section 6). Read-only over the session's read model, on the game thread; nothing here sends anything. Every section gives a full body with no

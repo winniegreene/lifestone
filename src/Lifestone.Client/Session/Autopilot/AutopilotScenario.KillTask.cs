@@ -16,7 +16,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <item>The hunt. While the counter is armed and under its count, the rung choice takes the kill step's ground in place of her rung's (<see cref="RungOwner"/>, <c>kill-task:&lt;key&gt;</c>); the run on that ground is the ladder's own loop with
 /// the same fight, and every counter line the server sends is read (<see cref="KillTaskWatch"/>). Supply trips, the buff bot's trips and deaths are the loop's own: a trip goes home and back to the task's ground (its gate read at each way
 /// out), a death's recovery comes back to it, and a gate read shut at a way out holds the task until the next stop at the bot (<see cref="LadderKillTask.GateHeld"/>).</item>
-/// <item>The turn-in. When the counter reads complete, the fight ends in the next lull (<see cref="KillTaskDone"/>), the cycle ends, and the turn-in starts from there (<see cref="LadderKillTask.TurnInSteps"/>): home by the rung change, the
+/// <item>The turn-in. When the counter reads complete and the errand can start, the fight ends in the next lull (<see cref="KillTaskDone"/>), the cycle ends, and the turn-in starts from there (<see cref="LadderKillTask.TurnInSteps"/>): home by the rung change, the
 /// Town Network to the giver, his talk; the experience line and his done reply are the check, and the station records the quest's timer.</item>
 /// <item>The way back. After each talk the rung is read again (<c>_ladderCycle</c>): an armed task moves her to its ground (<c>rung-moved</c>), a task turned in or on its timer leaves her rung's own ground to the ladder.</item>
 /// </list>
@@ -33,11 +33,39 @@ public sealed partial class AutopilotScenario
     private long _killTaskChatMark = -1;
     private readonly Dictionary<string, int> _killTaskTries = new(StringComparer.Ordinal);
     private readonly HashSet<string> _killTaskNoted = new(StringComparer.Ordinal);
+    private string? _killTaskDoneFor; // the task the fight last ended for
 
     /// <summary>True when the run carries a kill task to run: the level up job's own loop with a selection that names one.</summary>
     private bool KillTasksOn => _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job && _options.KillTasks.Count > 0;
 
-    /// <summary>The kill task that steers the rung choice now (its counter armed, no hold), or null.</summary>
+    /// <summary>
+    /// A station failed while a kill task steers her to its ground (the way there, or the hunt there), for every kill task alike: the ground is set aside for one buff cycle at the first failure (<see cref="GroundFailed"/>), the task's
+    /// counter kept, and the recovery takes her home with none of the cycle's recoveries spent; the next rung read gives her own ground, the task's steer leaving the ground alone while its give-up stands. A kill task never ends the
+    /// climb. Null when no kill task steers to the run's ground, or after a death.
+    /// </summary>
+    /// <param name="stop">The station's stop name.</param>
+    /// <param name="why">The failure.</param>
+    private ScenarioStatus? KillTaskSetsGroundAside(string stop, string why)
+    {
+        if (_deathPending || _deathAnsweredCut || _options.KillTasks.FirstOrDefault(t => t.Steers && string.Equals(t.Ground, _ground.Key, StringComparison.Ordinal)) is not { } task)
+        {
+            return null;
+        }
+
+        var onTheWay = _state == AutopilotState.Travel;
+        var giveUp = $"the kill task {task.Key}'s {(onTheWay ? "way to" : "hunt on")} {_ground.Key} failed ({stop}): {why}";
+        if (!GroundFailed(_ground.Key, onTheWay ? GroundFailure.TripOutFailed : GroundFailure.HuntFailed, giveUp))
+        {
+            _log.Warn(LogCategory, $"TODO(m6-kill-task-set-aside): the holds do not read {_ground.Key} as set aside after the act: the usual recovery follows: {giveUp}");
+            return null;
+        }
+
+        FoldInFlight();
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{LadderKillTask.LinePrefix}key={task.Key} set-aside: the task's {(onTheWay ? "way to" : "hunt on")} {_ground.Key} failed ({stop}): the ground is set aside for one buff cycle ({SetAsides.CycleSeconds / 60:0} min), the counter kept; no recovery is spent (cycle {_cycle}, recoveries used {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries}); her rung's ground next"));
+        return RecoverTo($"the kill task {task.Key} set aside: {stop}");
+    }
+
+    /// <summary>The kill task that steers the rung choice now (its counter armed, no shut gate), or null.</summary>
     private LadderKillTask? SteeringKillTask() => KillTasksOn ? _options.KillTasks.FirstOrDefault(t => t.Steers) : null;
 
     /// <summary>
@@ -140,29 +168,38 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// True when a kill task's counter reads complete while she fights on its ground and no hostile is in reach (the upkeep's lull, as the move-on's): the fight ends with <see cref="KillTaskDone"/>. The wait for the lull is logged once.
+    /// True in a lull when a kill task of her ground can be turned in (<see cref="TurnInCanStart"/>): the fight ends with <see cref="KillTaskDone"/>. The wait for the lull is logged once.
     /// </summary>
     private bool LadderKillTaskDone(IGameSessionView session)
     {
-        if (!KillTasksOn || _options.KillTasks.FirstOrDefault(t => t.Phase == KillTaskPhase.Complete && string.Equals(t.Ground, _ground.Key, StringComparison.Ordinal)) is not { } task)
+        if (!KillTasksOn || _options.KillTasks.FirstOrDefault(t => string.Equals(t.Ground, _ground.Key, StringComparison.Ordinal) && TurnInCanStart(session, t, _finishWorkHeld)) is not { } task)
         {
             return false;
         }
 
-        if (_hostiles is { } watch && watch.InReach(_clock, out var what))
+        if (!_departureWait.Quiet(_hostiles, _clock))
         {
             if (_killTaskNoted.Add(task.Key + ":lull"))
             {
-                _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: the counter reads complete: the fight ends in the next lull ({what})");
+                _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: the counter reads complete: the fight ends in the next lull ({_departureWait.Holding(_hostiles, _clock)})");
             }
 
             return false;
         }
 
         _killTaskNoted.Remove(task.Key + ":lull");
-        _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: the counter reads complete and no hostile is in reach: the fight ends; the turn-in follows");
+        _killTaskDoneFor = task.Key;
+        _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: the counter reads complete and the lull came ({LastHitNow()}): the fight ends; the turn-in follows");
         return true;
     }
+
+    /// <summary>
+    /// True when the task's turn-in can start, so a fight may end for it: the counter reads complete, nothing refuses the talk, no death's vitae holds it back and its tries are not spent. Spent tries are left to the way home's own call, which sets the task aside.
+    /// <paramref name="held"/> is the work that started nothing, left to the next town trip. A fight that ended for a talk that cannot start would end again at every lull.
+    /// </summary>
+    private bool TurnInCanStart(IGameSessionView session, LadderKillTask task, IReadOnlySet<string> held) =>
+        task.Phase == KillTaskPhase.Complete && !held.Contains(task.Key) && _killTaskTries.GetValueOrDefault(task.Key) < KillTaskTriesARun
+        && KillTaskErrandRefusal(task, session.State.Self.Qualities.Level) is null && AsideWaitsForVitae(session, task.Key) is null;
 
     /// <summary>
     /// The refusal of a kill task's errand that stands whichever talk is owed, or null: it is set aside after a failure (<see cref="SetAsideNow"/>; <see cref="KillTaskTriesARun"/> starts without a read are one), or her
@@ -201,7 +238,14 @@ public sealed partial class AutopilotScenario
             }
 
             var picks = Picks(session.State.Self.Qualities.Level);
-            if (steps == task.ArmSteps && !picks.Names(task.Key))
+            if (steps == task.ArmSteps && DailyQuests.Is(task.Key))
+            {
+                if (!DailyGoAhead(task.Key))
+                {
+                    continue; // a daily's round is the daily rule's (DailyPass), which logged its read at the home pass
+                }
+            }
+            else if (steps == task.ArmSteps && !picks.Names(task.Key))
             {
                 // the settings file decides a new round: a round already armed or complete is finished whatever its word now
                 if (_killTaskNoted.Add(task.Key + ":not-picked:" + session.State.Self.Qualities.Level.ToString(CultureInfo.InvariantCulture)))
@@ -236,7 +280,7 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
-            if (steps == task.ArmSteps && RungOwner.KillTaskRefusal(_ladder ??= LadderLoader.WarMage, task.Ground, session.State.Self.Qualities.Level, out _, _options.GroundRules?.GatesIgnored == true) is { } notYet)
+            if (steps == task.ArmSteps && RungOwner.KillTaskRefusal(_ladder ??= LadderLoader.WarMage, task.Ground, session.State.Self.Qualities.Level, out _, _options.GroundRules?.GatesIgnored == true, task.DailyOn && DailyGoAhead(task.Key)) is { } notYet)
             {
                 // M6 sprint (live 2026-11-18 20:07 UTC: a level 6 climber went to Lin through the Town Network to arm the Tusker Guard task, whose ground she could not enter for decades of levels): the arm waits until the
                 // task's own ground would let her in, by the rule its hunt reads (RungOwner.KillTaskRefusal: the ladder, the profile, the entry portal's level range, the fight's ground rule)
@@ -257,11 +301,6 @@ public sealed partial class AutopilotScenario
                 }
 
                 continue;
-            }
-
-            if (then == QuestThen.Trip && ErrandWaitsForSale(task.Key))
-            {
-                return null; // the sale first, as a ladder errand's (m6-errand-after-sale): the trip's end asks again from where it ends
             }
 
             var what = steps == task.ArmSteps

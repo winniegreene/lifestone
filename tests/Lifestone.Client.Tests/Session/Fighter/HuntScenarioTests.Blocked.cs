@@ -1,4 +1,6 @@
 using Lifestone.Client.Session;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
 
@@ -37,6 +39,24 @@ public sealed partial class HuntScenarioTests
         Assert.True(rig.Logged("shot 3: environment"), rig.Tail());
         Assert.True(rig.Logged("shot 4: hit"), rig.Tail());
         Assert.True(rig.LineAt("walking on") < rig.LineAt($"acquire: target '{Belt}' wcid 7990 level 8 0x{FirstCreature + 1:X8}"), "the walk-on comes before the second target is picked");
+    }
+
+    /// <summary>The walk-on count is her settings file's <c>tries_before_moving_on</c> read from the state: 2 walks on after two environment misses, 5 after five.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void The_environment_misses_in_a_row_that_walk_on_are_her_settings_files_tries_before_moving_on(int tries)
+    {
+        using var rig = TwoTargets(Hunt(HuntWeapon.Missile));
+        rig.Session.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse($"[Settings]\ntries_before_moving_on = {tries}\n").Settings);
+        rig.BlockedTargets.Add(FirstCreature);
+
+        var reached = rig.RunUntil(() => rig.Scenario.Tally.Hits >= 1);
+
+        Assert.True(reached, rig.Scenario.Failure + rig.Tail());
+        Assert.Equal(1, rig.Scenario.BlockedWalks);
+        Assert.Equal(tries, rig.Scenario.Tally.Blocked);
+        Assert.True(rig.Logged($"{tries} environment misses in a row"), rig.Tail());
     }
 
     [Fact]

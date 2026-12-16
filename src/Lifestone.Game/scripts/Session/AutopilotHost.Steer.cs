@@ -661,7 +661,9 @@ public sealed partial class AutopilotHost
             System.IO.File.Move(source, target);
         }
 
-        public IReadOnlyList<string> ReportIds() => [.. System.IO.Directory.EnumerateFiles(_outbox, "*.json").Select(p => System.IO.Path.GetFileNameWithoutExtension(p)!)];
+        public IReadOnlyList<SteerReportStamp> ReportStamps() => [.. new System.IO.DirectoryInfo(_outbox).EnumerateFiles("*.json").Select(f => new SteerReportStamp(System.IO.Path.GetFileNameWithoutExtension(f.Name), new DateTimeOffset(f.LastWriteTimeUtc, TimeSpan.Zero)))];
+
+        public void DeleteReport(string id) => System.IO.File.Delete(System.IO.Path.Combine(_outbox, id + ".json"));
 
         public string ReadReport(string id) => System.IO.File.ReadAllText(System.IO.Path.Combine(_outbox, id + ".json"));
 

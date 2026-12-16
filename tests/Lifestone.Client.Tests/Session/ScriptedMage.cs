@@ -44,14 +44,16 @@ internal sealed class ScriptedMage
     private readonly SortedDictionary<uint, SkillState> _skills = [];
     private readonly TeleportDestination _holtburg = TeleportCatalog.FromAce(AcePointsOfInterest.All.Single(p => p.DisplayName == "Holtburg"));
     private readonly MageBuild _build;
+    private readonly CharacterPolicy _policy; // the creation values come from the character's file: its endurance_for_coordination
     private byte _sequence;
     private uint _oldGuid;
     private bool _teleportDue;
     private ushort _teleportStamp = 5;
     private ushort _positionStamp = 30;
 
-    private ScriptedMage(XpTableData table, ScriptedAceSession server, string name, MageBuild build = MageBuild.Gate126)
+    private ScriptedMage(XpTableData table, ScriptedAceSession server, string name, MageBuild build = MageBuild.Gate126, CharacterPolicy? policy = null)
     {
+        _policy = policy ?? CharacterPolicy.Other;
         _build = build;
         _table = table;
         _server = server;
@@ -142,9 +144,9 @@ internal sealed class ScriptedMage
     }
 
     /// <summary>A character as the creation leaves it: the template's start values, its specialised skills specialised, the later-trained ones untrained, no experience, no spells.</summary>
-    public static ScriptedMage Fresh(XpTableData table, ScriptedAceSession server, string name, MageBuild build = MageBuild.Gate126)
+    public static ScriptedMage Fresh(XpTableData table, ScriptedAceSession server, string name, MageBuild build = MageBuild.Gate126, CharacterPolicy? policy = null)
     {
-        var mage = new ScriptedMage(table, server, name, build);
+        var mage = new ScriptedMage(table, server, name, build, policy);
         mage.InitSkills();
         return mage;
     }
@@ -265,7 +267,7 @@ internal sealed class ScriptedMage
         {
             Ints = [.. baseline.Ints.Where(p => p.Key is not (CreditsKey or LevelKey)), (CreditsKey, Credits), (LevelKey, Level)],
             Int64s = [(TotalExperienceKey, Total), (AvailableExperienceKey, Available)],
-            Attributes = [.. Enumerable.Range(0, 6).Select(i => (_attributeRanks[i], MageTemplate.ClimberCreationValue(Name, (uint)i + 1), _attributeExperience[i]))],
+            Attributes = [.. Enumerable.Range(0, 6).Select(i => (_attributeRanks[i], MageTemplate.ClimberCreationValue(_policy, (uint)i + 1), _attributeExperience[i]))],
             Vitals = [.. Enumerable.Range(0, 3).Select(i => (_vitalRanks[i], 0u, _vitalExperience[i], CurrentOf(i)))],
             Skills = [.. _skills.Select(s => new AceSkill(s.Key, s.Value.Ranks, s.Value.Class, s.Value.Experience, 0))],
             Spells = [.. Known.Select(id => (int)id)],
@@ -293,7 +295,7 @@ internal sealed class ScriptedMage
     /// </summary>
     private uint VitalMax(int vital)
     {
-        uint Attribute(uint id) => MageTemplate.ClimberCreationValue(Name, id) + _attributeRanks[id - 1];
+        uint Attribute(uint id) => MageTemplate.ClimberCreationValue(_policy, id) + _attributeRanks[id - 1];
         var bonus = vital switch
         {
             0 => (Attribute(PlayerQualities.EnduranceAttributeId) + 1) / 2,
@@ -347,7 +349,7 @@ internal sealed class ScriptedMage
                 _attributeRanks[a] = (uint)RankFor(_table.AttributeXpList, _attributeExperience[a]);
                 Available -= amount;
                 Send(AceWireWriters.PrivateUpdatePropertyInt64(++_sequence, AvailableExperienceKey, Available));
-                Send(AceWireWriters.PrivateUpdateAttribute(++_sequence, id, _attributeRanks[a], MageTemplate.ClimberCreationValue(Name, id), _attributeExperience[a]));
+                Send(AceWireWriters.PrivateUpdateAttribute(++_sequence, id, _attributeRanks[a], MageTemplate.ClimberCreationValue(_policy, id), _attributeExperience[a]));
                 break;
             case GameActionTypes.RaiseVital when id is MageTemplate.MaxHealth or MageTemplate.MaxStamina or MageTemplate.MaxMana:
                 if (Dropped.Contains((MageStatKind.Vital, id)) || amount == 0 || amount > Available)

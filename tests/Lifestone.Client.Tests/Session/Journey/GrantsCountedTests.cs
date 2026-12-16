@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -61,10 +62,11 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
     }
 
     [Fact]
-    public void The_climber_is_refused_every_grant_and_place_by_name_unless_the_session_opted_in_M6_0_F5()
+    public void The_climber_is_refused_every_grant_and_place_by_its_policy_unless_the_session_opted_in_M6_0_F5()
     {
         var rig = new J3aStationRig();
         rig.R.H.State.Self.Name = MageTemplate.ClimberName;
+        rig.R.H.State.Policy = Policies.Climber();
         var tools = rig.View.Tools;
 
         var handles = new[]
@@ -80,22 +82,44 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
         Assert.All(handles, o =>
         {
             Assert.Equal(ActionOutcomeKind.Refused, o!.Value.Kind);
-            Assert.Contains("TODO(m6-climber-no-grant)", o.Value.Detail, StringComparison.Ordinal);
+            Assert.Contains("is never granted or placed", o.Value.Detail, StringComparison.Ordinal);
         });
         Assert.Equal(default, tools.Verbs.Counts); // refused at the gate: nothing is sent and nothing is counted
-        Assert.Contains(rig.R.H.Log.Entries, e => e.Message.Contains("TODO(m6-climber-no-grant)", StringComparison.Ordinal));
+        Assert.Contains(rig.R.H.Log.Entries, e => e.Message.Contains("is never granted or placed", StringComparison.Ordinal));
 
         // The requests that change nothing are not refused, and any other character is not either.
         tools.Status(ActionSource.Host);
         rig.R.H.State.Self.Name = "Someone Else";
+        rig.R.H.State.Policy = CharacterPolicy.Other;
         tools.SpawnItem(628, null, ActionSource.Host);
         Assert.Equal(1, tools.Verbs.Counts.Item);
+    }
 
-        // The named opt-in (--allow-climber-grant) lets the one Alchemy grant of item 8 through.
-        rig.R.H.State.Self.Name = MageTemplate.ClimberName;
-        rig.R.H.Api.AllowClimberGrant = true;
-        tools.SpawnItem(628, null, ActionSource.Host);
-        Assert.Equal(2, tools.Verbs.Counts.Item);
+    /// <summary>
+    /// The name decides nothing: a character called anything whose file says <c>plays_as = climber</c> is refused every grant and place by the grant gate, is the recall's and the mage scenarios' character and has the climber's buff profile; a character
+    /// called Qwinnie whose file does not say so is granted as any other character is, and has none of them. Four callers read the one policy on the state.
+    /// </summary>
+    [Fact]
+    public void The_name_decides_nothing_the_characters_own_file_does_at_the_grant_gate_the_recall_the_mage_scenarios_and_the_buff_profile()
+    {
+        var rig = new J3aStationRig();
+        var tools = rig.View.Tools;
+
+        rig.R.H.State.Self.Name = "Mary Jane";
+        rig.R.H.State.Policy = Policies.Climber();
+        Assert.Equal(ActionOutcomeKind.Refused, tools.SpawnItem(628, null, ActionSource.Host).Outcome!.Value.Kind);
+        Assert.NotNull(RecallHome.ForCharacter(rig.View, "Mary Jane", rig.R.H.Log));
+        Assert.Null(GearScenario.WrongCharacter(rig.View));
+        Assert.Same(BuffProfiles.Climber, BuffProfiles.For("Mary Jane", rig.R.H.State.Policy));
+        Assert.Equal(0, tools.Verbs.Counts.Item);
+
+        rig.R.H.State.Self.Name = MageTemplate.ModelClimberName;
+        rig.R.H.State.Policy = Policies.Of("plays_as = other", "cheat_free = on");
+        Assert.NotEqual(ActionOutcomeKind.Refused, tools.SpawnItem(628, null, ActionSource.Host).Outcome?.Kind);
+        Assert.Null(RecallHome.ForCharacter(rig.View, MageTemplate.ModelClimberName, rig.R.H.Log));
+        Assert.NotNull(GearScenario.WrongCharacter(rig.View));
+        Assert.Null(BuffProfiles.For(MageTemplate.ModelClimberName, rig.R.H.State.Policy));
+        Assert.Equal(1, tools.Verbs.Counts.Item);
     }
 
     [Fact]
@@ -103,6 +127,7 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
     {
         var rig = new J3aStationRig();
         rig.R.H.State.Self.Name = MageTemplate.ModelClimberName;
+        rig.R.H.State.Policy = Policies.ModelClimber();
         var tools = rig.View.Tools;
         var handles = new[]
         {
@@ -117,7 +142,7 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
         Assert.All(handles, o =>
         {
             Assert.Equal(ActionOutcomeKind.Refused, o!.Value.Kind);
-            Assert.Contains("TODO(m6-climber-no-grant)", o.Value.Detail, StringComparison.Ordinal);
+            Assert.Contains("is never granted or placed", o.Value.Detail, StringComparison.Ordinal);
         });
         Assert.Equal(default, tools.Verbs.Counts);
     }

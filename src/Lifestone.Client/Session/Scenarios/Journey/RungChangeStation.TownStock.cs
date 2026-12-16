@@ -50,7 +50,7 @@ public sealed partial class RungChangeStation
             foreach (var vendor in ground.TownStock.Select(l => l.Vendor.Guid).Distinct().ToList())
             {
                 var lines = ground.TownStock.Where(l => l.Vendor.Guid == vendor).ToList();
-                if (TownStock.EdgesOf(lines[0], place.Key, routes) is not { } edges)
+                if (TownStockDue.Read(lines, place.Key, _level, ground, S.State, Context.Facts, Context.Spells, ditch, danceWhy, routes) is not { } read)
                 {
                     continue; // not this town's door
                 }
@@ -66,7 +66,7 @@ public sealed partial class RungChangeStation
                 }
 
                 here = now;
-                var stop = TownStock.StopPlan(lines, ground, S.State, Context.Facts, Context.Spells, ditch, danceWhy); // the keeps the stop buys to and the rule's plan: the read the HUD's supplies make too
+                var stop = read.Stop; // the keeps the stop buys to and the rule's plan: the read the HUD's supplies make too, and the gem's rule (TownStockDue)
                 foreach (var cut in stop.PackCuts)
                 {
                     // M6 14 pack room (m6-pack-room): the last visit's burden budget cut this line's keep; the stop buys to it (never under the line's trip line), said once a run for each cut
@@ -89,10 +89,10 @@ public sealed partial class RungChangeStation
 
                 lines = [.. stop.Lines];
                 var plan = stop.Verdicts; // M6 item 14 (m6-goldscarab): the spell table reads whether a component line is burned by a spell of the book; m6-drinks-ditched: a drink is not needed while the dance covers her mana
-                var into = RungPortal.Of(edges.Into, routes);
-                var back = RungPortal.Of(edges.Back, routes);
-                var gate = into.Refusal(_level) ?? back.Refusal(_level);
-                var orders = gate is null ? plan.Where(v => v.Kind == TownStockKind.Due).Select(v => new TownStockOrder(v.Line, v.Count)).ToList() : [];
+                var into = read.Into;
+                var back = read.Back;
+                var gate = read.Gate;
+                var orders = read.Orders.ToList();
                 foreach (var v in plan)
                 {
                     var token = v.Kind is TownStockKind.HeldBack or TownStockKind.Failed or TownStockKind.NotNeeded ? v.Token : v.Kind == TownStockKind.Due && gate is not null ? gate : null;
@@ -112,13 +112,13 @@ public sealed partial class RungChangeStation
                     continue;
                 }
 
-                // M6 item 14 (m6-purse; live 2026-11-12: a main pack with 0 of 102 slots free): check before, the pack. The shop step refuses every ware with no free slot of the main pack (ResupplyRun.BuyLine: "the main pack is full"),
-                // so the stop would pass two portals, buy nothing and count as a failed stop. Named once a run, no try counted; the next way out with room makes the stop.
-                if (Quartermaster.PackView.MainPackFree(S.State) <= 0)
+                // M6 item 14 (m6-purse; live 2026-11-12: a main pack with 0 of 102 slots free): check before, the pack. The shop step refuses every ware when no pack has a free slot (ResupplyRun.BuyLine: pack-full; ACE counts the main pack and every
+                // side pack: Vendor.BuyItems_ValidateTransaction, ItemsToReceive.cs 41, Container.cs 214), so the stop would pass two portals, buy nothing and count as a failed stop. Named once a run, no try counted; the next way out with room makes the stop.
+                if (Quartermaster.PackView.ReceiveRoom(S.State) <= 0)
                 {
                     if (Context.Facts.TownStockSayOnce(orders[0].Line.Wcid, "pack-full"))
                     {
-                        Log(string.Create(c, $"town_stock: no {string.Join(", ", orders.Select(o => o.Line.Name))} at {seller.Name} in {town} (reason=pack-full): the main pack has no free slot and a ware bought needs one: no stop; said once a run, the way out goes on and the next way out with room makes the stop"));
+                        Log(string.Create(c, $"town_stock: no {string.Join(", ", orders.Select(o => o.Line.Name))} at {seller.Name} in {town} (reason=pack-full): no pack has a free slot and a ware bought needs one: no stop; said once a run, the way out goes on and the next way out with room makes the stop"));
                     }
 
                     continue;
@@ -126,7 +126,7 @@ public sealed partial class RungChangeStation
 
                 // Check before: the first chunk of the first order fits her packs (BuyChunks: the coin pays one, or a note's payout of 25,000 a coin stack and the ware's stack fit; ACE refuses a sale that does not, Player_Commerce.cs
                 // 176-191 @95ef426d). Named once a run, no try counted: the stop would pass two portals and buy nothing.
-                var freeAll = Quartermaster.PackView.AllPacksLessFociFree(S.State) ?? Quartermaster.PackView.MainPackFree(S.State);
+                var freeAll = Quartermaster.PackView.ReceiveRoom(S.State);
                 var firstChunk = Quartermaster.BuyChunks.Next(1, _ => orders[0].Line.Price, Quartermaster.PurseView.CoinUnreadAsZero(S.State), [.. PurseNotes.Read(S.State).Notes.Select(n => (long)n.Note.Value)], freeAll, 1);
                 if (firstChunk.Count == 0)
                 {

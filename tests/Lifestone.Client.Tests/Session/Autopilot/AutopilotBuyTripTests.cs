@@ -1,4 +1,7 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -40,6 +43,32 @@ public sealed class AutopilotBuyTripTests(ITestOutputHelper output)
 
     private static BuyTripCall Call(BuyTripDecision decision, JourneyFacts facts, ushort? landblock, TownTripInput trip, LeverDoors? doors = null) =>
         AutopilotBuyTripRule.Call(decision, facts, landblock, ScrivenerCatalog.Default, Routes, trip, doors ?? LeverDoors.Default);
+
+    [Theory]
+    [InlineData(0xA9B4, true, true, 60, "holtburg", true)] // the body in a place: that place
+    [InlineData(0x1234, true, true, 60, "holtburg", true)] // the body in no place: the home lifestone's
+    [InlineData(null, true, true, 60, "holtburg", true)] // an unread position: the home lifestone's
+    [InlineData(0xA9B4, false, false, 12, "holtburg", true)] // from the home's place always (the resupply's trips), the recall not castable
+    [InlineData(0x2780, true, true, 60, "fort-tethana", true)] // the body in another town's place
+    [InlineData(0x2780, false, true, 60, "holtburg", true)] // the resupply's trip from there: the home's
+    public void One_town_trip_input(int? landblock, bool fromBody, bool castable, int level, string expectStart, bool homeIsStart)
+    {
+        var home = GroundCatalog.All.First(g => g.Home.Town == "Holtburg").Home;
+        var state = new GameState();
+        state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = level;
+        if (landblock is { } block)
+        {
+            state.Self.Position = new CellFrame(((uint)block << 16) | 0x0019u, new AcFrame(System.Numerics.Vector3.Zero, System.Numerics.Quaternion.Identity));
+        }
+
+        var input = TownNetworkTrip.InputOf(state, Routes, home.LifestoneCell, castable, fromBody);
+        Assert.Equal(expectStart, input.StartPlace);
+        Assert.Equal(level, input.Level);
+        Assert.Equal(castable, input.KnowsLifestoneRecall);
+        Assert.Equal(Routes.StartLifestone.Cell >> 16 == home.LifestoneCell >> 16, input.HomeIsTravelStart);
+        Assert.Equal(homeIsStart, input.HomeIsTravelStart);
+        Assert.Empty(input.AlsoStart);
+    }
 
     [Fact]
     public void The_call_queues_the_station_when_the_seller_is_in_reach_and_says_why_when_not()

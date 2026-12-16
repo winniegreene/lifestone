@@ -61,7 +61,7 @@ public sealed class RestPose(ILogSink log, string category, string prefix)
             return Holds(state, actions, now);
         }
 
-        if (_failed || !quiet || RestPolicy.PostureOf(state, RestPosture.Stand) != RestPosture.Lie || state.Self.Qualities.CombatMode is not (0 or CombatModes.NonCombat))
+        if (_failed || !quiet || RestPolicy.PostureOf(state) != RestPosture.Lie || state.Self.Qualities.CombatMode is not (0 or CombatModes.NonCombat))
         {
             return false;
         }

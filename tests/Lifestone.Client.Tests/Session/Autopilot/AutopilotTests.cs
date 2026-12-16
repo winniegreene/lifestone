@@ -298,7 +298,6 @@ public sealed class AutopilotTests(ITestOutputHelper output)
         Assert.StartsWith("autopilot cycle n=2 state=stopped why=stop-rule:1 ", lines[1], StringComparison.Ordinal);
         Assert.StartsWith("autopilot done ok=yes cycles=1 stop=request:test ", lines[2], StringComparison.Ordinal);
         Assert.Contains(w.Lines, l => l.Contains("the death station is entered after the respawn", StringComparison.Ordinal));
-        Assert.DoesNotContain(w.Lines, l => l.Contains("TODO(m5-autopilot-death-unscripted)", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -565,8 +564,6 @@ public sealed class AutopilotTests(ITestOutputHelper output)
             () => two.Run(b, s => s.State == AutopilotState.Fight && two.Now > 120));
 
         Assert.NotSame(a.Worn, b.Worn);
-        Assert.NotSame(WornMemory.Shared, a.Worn);
-        Assert.NotSame(WornMemory.Shared, b.Worn);
         Assert.Same(a.Worn, contextOne.Facts.Worn);
         Assert.Same(b.Worn, contextTwo.Facts.Worn);
     }

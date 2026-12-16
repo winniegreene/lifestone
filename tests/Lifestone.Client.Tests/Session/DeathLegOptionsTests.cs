@@ -58,7 +58,6 @@ public sealed class DeathLegOptionsTests
     }
 
     [Theory]
-    [InlineData("--death-decoys=on", "--death-decoys")] // the retired option: refused by name, so the game's leg fails at its first frame (M5 3 d3, D51)
     [InlineData("--death-fight-kills=0", "--death-fight-kills")]
     [InlineData("--death-fight-seconds=0", "--death-fight-seconds")]
     [InlineData("--buff-cast-chance=0", "--buff-cast-chance")]
@@ -75,6 +74,14 @@ public sealed class DeathLegOptionsTests
         Assert.Equal(180.0, o.Fight.Seconds);
         Assert.True(o.Death.Rebuff);
         Assert.True(o.Death.Fight);
+    }
+
+    [Fact]
+    public void The_retired_death_decoys_option_is_refused_by_the_catalog_as_unknown_and_names_it()
+    {
+        var problem = Assert.Single(OptionCatalog.Registry.Problems(CommandLineArgument.ParseAll(["--death-decoys=on"]), OptionScenes.Main));
+
+        Assert.Contains("unknown argument '--death-decoys", problem, StringComparison.Ordinal);
     }
 
     [Fact]

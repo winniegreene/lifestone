@@ -41,6 +41,16 @@ internal static class Packs
             try
             {
                 var monster = World.BuildCreature(wcid);
+                monster.GetCombatTable(); // as Blows.SampleSpawn loads it
+                if (monster.CombatTable is null)
+                {
+                    // ACE's Creature.GetCombatManeuver logs "CombatTable is null" and returns nothing for it: it has no attacks to fight with (a Storage Crate, weenie 87150).
+                    Console.Error.WriteLine(Line($"TODO(fight-sim-creature-{wcid}): weenie {wcid} '{monster.Name}' has no combat table, so it cannot fight; every pack that holds it is left out of the packs file"));
+                    monster.Destroy(false);
+                    kinds[wcid] = null;
+                    return null;
+                }
+
                 var bolts = Strikes.ClientBolts(her, options.With, null, monster, options.InHand); // the client's war pick at this creature (WarCap.LiveSpells)
                 var (best, pick, plan) = options.Healed ? Ranking.ChooseWithPlan(her, monster, bolts, options) : Ranking.ChooseBoth(her, monster, bolts, options) is var (b, p) ? (b, p, (FightPlan?)null) : default;
                 if (best is { } chosen && pick is { } picked)

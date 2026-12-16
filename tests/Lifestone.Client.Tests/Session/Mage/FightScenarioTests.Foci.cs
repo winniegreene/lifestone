@@ -24,6 +24,7 @@ public sealed partial class FightScenarioTests
         var bolts = ArenaProfile.Lines.Where(l => l.Role == ProfileRole.WarBolt).SelectMany(l => l.Spells).Select(s => s.Id);
         var r = new Rig(known: [.. bolts, ring], characterLevel: 80, buff: new BuffOptions { AccountName = FociAccount });
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         var info = WorldActionRig.Spell(ring, SpellType.Projectile, SpellFlags.Projectile) with { Name = "Cassius' Ring of Fire", School = MagicSchool.WarMagic, Power = 200, BaseMana = 40, BaseRangeConstant = 4.5f, Formula = [5, 7, 25, 37, 49, 0, 0, 0] };
         r.Table[ring] = info;
         var ground = r.Fight.GroundProfile;

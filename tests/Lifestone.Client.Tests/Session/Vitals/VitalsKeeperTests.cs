@@ -26,6 +26,20 @@ public sealed partial class VitalsKeeperTests
 
     private static readonly uint[] HealSelfToIII = [6, 1157, HealSelfIII];
 
+    /// <summary>
+    /// The ladder's character under level 36 with no Mana Conversion, the one who lies down to rest (<see cref="RestPolicy.PostureOf"/>); the posture tests run on her. The rig's load is 0, so a full jump costs 6 stamina
+    /// (<c>RestPolicy.StaminaNeed</c>) and <see cref="TwentyOneJumps"/> is a need of 126: from stamina 6 a rest gains 120 points.
+    /// </summary>
+    private static C2VitalsRig Lying(C2Character character, bool bindController = true)
+    {
+        var rig = new C2VitalsRig(character, bindController: bindController);
+        rig.R.H.State.Self.Name = MageTemplate.ClimberName;
+        rig.R.H.State.Policy = Policies.Climber();
+        return rig;
+    }
+
+    private static readonly VitalsNeeds TwentyOneJumps = new(LegJumps: 21);
+
     [GeneratedRegex(@"^vitals_min=(\d+|-)/(\d+|-)/(\d+|-) heals=\d+ kits=\d+ potions=\d+ rests=\d+ rest_s=\d+ transfers=\d+ mana_potions=\d+ stamina_potions=\d+( mana_tries=\d+ mana_refusals=\d+ mana_landed=\d+ busy=\d+ resists=\d+ proved=\d+)?( mana_presses=\d+ dances=\d+ dances_landed=\d+)?$")] // M5 1 K5: the cast policy's fields once the keeper cast, the dance's where one ran
     private static partial Regex VerdictShape();
 
@@ -192,9 +206,9 @@ public sealed partial class VitalsKeeperTests
     [Fact]
     public void Lying_down_sends_the_emote_key_rests_three_times_faster_and_stands_up_with_the_stop_key()
     {
-        var rig = new C2VitalsRig(new C2Character { Stamina = 40 }, new VitalsOptions { Posture = RestPosture.Lie });
+        var rig = Lying(new C2Character { Level = 10, Stamina = 6 });
 
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        rig.Keeper.NeedsFor(TwentyOneJumps);
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
 
         Assert.Equal(["0x8000003D down", "0x41000014 down", "0x41000014 up", "0x41000003 down"], rig.Spy.Calls); // M6 7 AN: the walker's stance first
@@ -206,9 +220,9 @@ public sealed partial class VitalsKeeperTests
     private const uint Town = 0xA9B30034;
 
     /// <summary>A rig whose player stands in the town with a creature 10 m off.</summary>
-    private static C2VitalsRig WithNeighbour(uint descriptionFlags, uint stamina = 40)
+    private static C2VitalsRig WithNeighbour(uint descriptionFlags, uint stamina = 6)
     {
-        var rig = new C2VitalsRig(new C2Character { Stamina = stamina }, new VitalsOptions { Posture = RestPosture.Lie });
+        var rig = Lying(new C2Character { Level = 10, Stamina = stamina });
         var h = rig.R.H.R;
         h.Reducer.OnPlayerTeleport(h.Context, new PlayerTeleportMsg(2));
         h.Reducer.OnUpdatePosition(h.Context, ReducerHarness.Move(WorldActionRig.Player, 1, 2, 2, 1, cell: Town, x: 100));
@@ -225,7 +239,7 @@ public sealed partial class VitalsKeeperTests
         // Stretch 4: "0x7A9B301B is within 24 m: she rests standing": the Scrivener of Item Magic, whom ACE sends with the attackable bit clear (weenie 20214, bool 19 = 0)
         var rig = WithNeighbour(descriptionFlags: 0);
 
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        rig.Keeper.NeedsFor(TwentyOneJumps);
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
 
         Assert.Contains("0x41000014 down", rig.Spy.Calls);
@@ -238,7 +252,7 @@ public sealed partial class VitalsKeeperTests
     {
         var rig = WithNeighbour(descriptionFlags: WorldObjectTable.AttackableFlag);
 
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        rig.Keeper.NeedsFor(TwentyOneJumps);
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
 
         Assert.Empty(rig.Spy.Calls);
@@ -249,9 +263,9 @@ public sealed partial class VitalsKeeperTests
     [Fact]
     public void The_rest_checks_the_servers_motion_after_the_key_and_ends_with_the_posture_and_the_rate_reached()
     {
-        var rig = new C2VitalsRig(new C2Character { Stamina = 40 }, new VitalsOptions { Posture = RestPosture.Lie });
+        var rig = Lying(new C2Character { Level = 10, Stamina = 6 });
 
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        rig.Keeper.NeedsFor(TwentyOneJumps);
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
 
         Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("vitals: lying down (0x41000014", StringComparison.Ordinal) && l.Contains("check before: peace", StringComparison.Ordinal));
@@ -264,9 +278,10 @@ public sealed partial class VitalsKeeperTests
     [Fact]
     public void With_no_echo_the_lie_down_is_a_named_failure_and_she_rests_on_her_feet()
     {
-        var rig = new C2VitalsRig(new C2Character { Stamina = 40 }, new VitalsOptions { Posture = RestPosture.Lie }) { EchoesPosture = false };
+        var rig = Lying(new C2Character { Level = 10, Stamina = 6 });
+        rig.EchoesPosture = false;
 
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        rig.Keeper.NeedsFor(TwentyOneJumps);
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
 
         Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("vitals: check after: failed=no-echo: she was asked to lie down, but the server's motion shows", StringComparison.Ordinal) && l.Contains("TODO(m6-rest-lie-echo)", StringComparison.Ordinal));
@@ -278,8 +293,8 @@ public sealed partial class VitalsKeeperTests
     [Fact]
     public void A_posture_lost_after_its_echo_is_named_and_she_lies_down_again_a_named_number_of_times()
     {
-        var rig = new C2VitalsRig(new C2Character { Stamina = 40 }, new VitalsOptions { Posture = RestPosture.Lie });
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        var rig = Lying(new C2Character { Level = 10, Stamina = 6 });
+        rig.Keeper.NeedsFor(TwentyOneJumps);
         for (var i = 0; i < 40 && !rig.R.H.Log.Lines.Any(l => l.Contains("vitals: check after: the server's motion", StringComparison.Ordinal)); i++)
         {
             rig.Frame(0.25);
@@ -295,8 +310,8 @@ public sealed partial class VitalsKeeperTests
     [Fact]
     public void A_hit_after_the_regeneration_stands_her_at_once_though_the_health_stays_over_the_rests_start()
     {
-        var rig = new C2VitalsRig(new C2Character { Health = 100, Stamina = 40 }, new VitalsOptions { Posture = RestPosture.Lie });
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        var rig = Lying(new C2Character { Level = 10, Health = 100, Stamina = 6 });
+        rig.Keeper.NeedsFor(TwentyOneJumps); // the health rest regenerates to 75% and ends; the stamina rest that follows keeps her down
         for (var i = 0; i < 40 && !rig.Keeper.PostureDown; i++)
         {
             rig.Frame(0.25);
@@ -310,7 +325,7 @@ public sealed partial class VitalsKeeperTests
         rig.Frame(0.25);
         rig.Frame(0.25);
 
-        Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("vitals: the health fell from 150 to 140 at rest: she stands (M5 D88)", StringComparison.Ordinal));
+        Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("vitals: the health fell from 150 to 140 at rest: she stands and the rest ends", StringComparison.Ordinal));
         Assert.Equal(0u, rig.Spy.Posture);
     }
 
@@ -318,7 +333,7 @@ public sealed partial class VitalsKeeperTests
     [Fact]
     public void A_halted_pass_stands_her_up_decides_nothing_more_and_the_next_needs_start_a_new_pass()
     {
-        var rig = new C2VitalsRig(new C2Character { Health = 100, Stamina = 40 }, new VitalsOptions { Posture = RestPosture.Lie });
+        var rig = Lying(new C2Character { Level = 10, Health = 100, Stamina = 40 });
         Assert.False(rig.Keeper.Halt(0, "no pass yet")); // Idle: the check before
         rig.Keeper.NeedsFor(new VitalsNeeds());
         for (var i = 0; i < 40 && !rig.Keeper.PostureDown; i++)
@@ -359,22 +374,10 @@ public sealed partial class VitalsKeeperTests
     }
 
     [Fact]
-    public void Sitting_is_the_other_posture()
-    {
-        var rig = new C2VitalsRig(new C2Character { Stamina = 40 }, new VitalsOptions { Posture = RestPosture.Sit });
-
-        rig.Keeper.NeedsFor(new VitalsNeeds());
-        Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
-
-        Assert.Equal(["0x8000003D down", "0x41000013 down", "0x41000013 up", "0x41000003 down"], rig.Spy.Calls);
-        Assert.InRange(rig.Keeper.RestSeconds, 78, 84); // 0.6 x 2.5 a second: 80 s
-    }
-
-    [Fact]
     public void The_keeper_stands_up_before_any_other_action()
     {
         // Lying down for health with no means; once the mana covers Heal Self it stands first, then enters the magic mode and casts.
-        var rig = new C2VitalsRig(new C2Character { HealingClass = 1, Spells = HealSelfToIII, Health = 100, Mana = 0 }, new VitalsOptions { Posture = RestPosture.Lie });
+        var rig = Lying(new C2Character { Level = 10, HealingClass = 1, Spells = HealSelfToIII, Health = 100, Mana = 0 });
 
         rig.Keeper.NeedsFor(new VitalsNeeds());
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
@@ -387,9 +390,9 @@ public sealed partial class VitalsKeeperTests
     [Fact]
     public void Unbound_movement_rests_standing_and_says_why()
     {
-        var rig = new C2VitalsRig(new C2Character { Stamina = 40 }, new VitalsOptions { Posture = RestPosture.Lie }, bindController: false);
+        var rig = Lying(new C2Character { Level = 10, Stamina = 6 }, bindController: false);
 
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        rig.Keeper.NeedsFor(TwentyOneJumps);
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
 
         Assert.False(rig.Keeper.PostureDown);
@@ -418,6 +421,7 @@ public sealed partial class VitalsKeeperTests
     {
         var rig = new C2VitalsRig(new C2Character { Spells = [1676, 1677], Mana = 30, Stamina = stamina });
         rig.R.H.State.Self.Name = name;
+        rig.R.H.State.Policy = name == MageTemplate.ClimberName ? Policies.Climber() : CharacterPolicy.Other; // the row's file: the first file of a climber, or none
 
         rig.Keeper.NeedsFor(new VitalsNeeds(NextCastMana: 60));
         rig.RunToEnd();
@@ -432,6 +436,7 @@ public sealed partial class VitalsKeeperTests
     {
         var rig = new C2VitalsRig(new C2Character { Spells = [1676, 1677], Mana = 30, Stamina = 71 });
         rig.R.H.State.Self.Name = name;
+        rig.R.H.State.Policy = name == MageTemplate.ClimberName ? Policies.Climber() : CharacterPolicy.Other; // the row's file: the first file of a climber, or none
         var dance = new ManaDance(rig.Table, GroundCatalog.Get("black-spawn-den-aluvian"), new FightOptions(), new BuffOptions(), rig.R.H.Log, "test");
 
         for (var i = 0; i < 40 && dance.Transfers == 0; i++)
@@ -511,9 +516,9 @@ public sealed partial class VitalsKeeperTests
     }
 
     [Fact]
-    public void The_in_fight_potion_is_off_by_default()
+    public void The_in_fight_potion_is_off_when_the_option_says_off()
     {
-        var rig = new C2VitalsRig(new C2Character { Potions = 5, Health = 60 });
+        var rig = new C2VitalsRig(new C2Character { Potions = 5, Health = 60 }, new VitalsOptions { InFightPotion = false });
 
         Assert.False(rig.Keeper.TryInFightPotion(targetInReach: false));
         rig.Frame();
@@ -523,7 +528,7 @@ public sealed partial class VitalsKeeperTests
     [Fact]
     public void The_in_fight_potion_is_drunk_only_under_its_share_with_the_target_out_of_reach()
     {
-        var rig = new C2VitalsRig(new C2Character { Potions = 5, Health = 60, Mode = CombatModes.Melee }, new VitalsOptions { InFightPotion = true });
+        var rig = new C2VitalsRig(new C2Character { Potions = 5, Health = 60, Mode = CombatModes.Melee });
 
         Assert.False(rig.Keeper.TryInFightPotion(targetInReach: true));
         Assert.True(rig.Keeper.TryInFightPotion(targetInReach: false));

@@ -459,8 +459,8 @@ public static class ArenaProfile
             S(1239, "Drain Health Other III", 138, 0),
             S(1240, "Drain Health Other IV", 188, 0),
             S(1241, "Drain Health Other V", 238, 0),
-            S(1242, "Drain Health Other VI", 288, 0),
-            S(2328, "Vitality Siphon", 325, 0),
+            S(Vitals.DrainPicker.LevelVI, "Drain Health Other VI", 288, 0),
+            S(Vitals.DrainPicker.LevelVII, "Vitality Siphon", 325, 0),
             S(4643, "Incantation of Drain Health Other", 400, 0)),
         // M5 7 F10 (the owner's addition to D88): the stamina floor's other refill, cast at the target in reach when it gives more stamina an all-in second than Revitalize Self (FightPicker.StaminaDrainWins). Ids, names and powers are the
         // SpellTable's (pinned by ArenaProfileTests); VII is "Vigor Siphon" (2330), as Drain Health's VII is "Vitality Siphon" (2328).

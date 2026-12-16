@@ -7,7 +7,7 @@ namespace Lifestone.Client.Camera;
 /// so the 90 is a nominal width, and a 4:3 window (800x600) is drawn 73 degrees tall and about 89 wide. Lifestone's own default (<c>--fov</c>, 60 vertical) is narrower: the same camera shows less and the player sits lower in the window.
 /// </summary>
 /// <remarks>
-/// <b>The aspect</b> (closes <c>TODO(cam-aspect-unverified)</c>, read from the retail function, not pasted): <c>RenderDevice::SetViewport</c> (11.6096 0x0054FDD0) stores <c>m_ViewportAspectRatio</c> from <c>RenderDevice::ComputeAspectForViewport</c> (11.6096 0x0054FD60),
+/// <b>The aspect</b> (read from the retail function, not pasted): <c>RenderDevice::SetViewport</c> (11.6096 0x0054FDD0) stores <c>m_ViewportAspectRatio</c> from <c>RenderDevice::ComputeAspectForViewport</c> (11.6096 0x0054FD60),
 /// which returns the viewport's width over its height; with its auto-aspect argument off it multiplies that by the display's aspect ratio and 0.75, which is 1 on a 4:3 display (11.4186 0x0054F150). That is the window's width over its height here.
 /// The angle is the vertical one: <c>PrimD3DRender::SetFOVInternal</c> (11.6096 0x0059BB50) hands it with that aspect to the D3DX perspective-FOV builder as the vertical angle, and <c>Render::SetFOVInternal</c> (11.6096 0x0054BF50) divides by the half-height.
 /// </remarks>

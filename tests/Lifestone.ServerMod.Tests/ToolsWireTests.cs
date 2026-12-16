@@ -43,6 +43,10 @@ public sealed class ToolsWireTests
 
     internal static readonly VitalsData VitalsFilled = new(300, 40, 92, 300, 250, 400, 300, 250, 400);
 
+    internal static readonly PortalData PortalTied = new(ToolVerbs.PortalTie, 22657, 1955);
+
+    internal static readonly PortalData PortalTies = new(ToolVerbs.PortalTies, 1955, 0);
+
     internal static readonly ItemData ItemCreated = new(0x7A000123, 273, "Pyreal", 25, 25, 25000, false);
 
     internal static readonly NetData Net = new(123_456, 234_567, 2, 17, 4);
@@ -102,6 +106,11 @@ public sealed class ToolsWireTests
         Assert.Contains("\"data\":{\"healthBefore\":300,\"staminaBefore\":40,\"manaBefore\":92,\"health\":300,\"stamina\":250,\"mana\":400,\"maxHealth\":300,\"maxStamina\":250,\"maxMana\":400}", ToolsWire.Reply(ToolReply.Success(null, ToolVerbs.Vitals, VitalsFilled), VitalsFilled.Describe()), StringComparison.Ordinal);
         AssertSame(Net, RoundTrip(Net, ToolVerbs.Net, Net.Describe()));
         AssertSame(Places, RoundTrip(Places, ToolVerbs.Places, Places.Describe()));
+        AssertSame(PortalTied, RoundTrip(PortalTied, ToolVerbs.Portal, PortalTied.Describe()));
+        Assert.Equal("portal tie set: primary 22657, secondary 1955", PortalTied.Describe());
+        AssertSame(PortalTies, RoundTrip(PortalTies, ToolVerbs.Portal, PortalTies.Describe()));
+        Assert.Contains("\"data\":{\"kind\":\"ties\",\"tieOne\":1955,\"tieTwo\":0}", ToolsWire.Reply(ToolReply.Success(null, ToolVerbs.Portal, PortalTies), PortalTies.Describe()), StringComparison.Ordinal);
+        Assert.Equal("portal ties: primary 1955, secondary 0", PortalTies.Describe());
     }
 
     [Theory]
@@ -120,7 +129,7 @@ public sealed class ToolsWireTests
     }
 
     /// <summary>The code is an opaque string on the wire: one with a hyphen and the last of the list stand for all (The_error_codes_are_the_contracts pins the list).</summary>
-    public static TheoryData<string> ErrorCodes => [ToolErrors.BadArgs, ToolErrors.NoRoom];
+    public static TheoryData<string> ErrorCodes => [ToolErrors.BadArgs, ToolErrors.NotTheirs];
 
     [Fact]
     public void The_error_codes_are_the_contracts()
@@ -129,7 +138,7 @@ public sealed class ToolsWireTests
             [
                 "bad-args", "unknown-verb", "not-found", "invalid-cell", "busy", "not-in-world", "not-loopback", "needs-player", "failed",
                 "graduated", "own-character", "unknown-character", "character-online", "not-pending-deletion",
-                "unknown-wcid", "not-creatable", "no-room",
+                "unknown-wcid", "not-creatable", "no-room", "not-clone-target", "not-theirs", "not-tie-target",
             ],
             ToolErrors.All);
     }

@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Housing;
 
@@ -32,7 +33,7 @@ public sealed class WritHandInStation(bool halfPending = false) : IStation
 
     /// <inheritdoc />
     /// <remarks>In peace (a give to an NPC), with the mana for the recall home.</remarks>
-    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: 20);
+    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: ManaWayOut.MinManaPercent);
 
     /// <inheritdoc />
     public IStationRun Start(JourneyContext context)

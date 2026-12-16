@@ -20,14 +20,14 @@ internal sealed class RebuffRig
 
     private ushort _teleport = 1;
 
-    public RebuffRig(BuffOptions? options = null, bool magic = true, bool auto = true, bool present = true)
+    public RebuffRig(BuffOptions? options = null, bool magic = true, bool enabled = true, bool present = true)
     {
         R = new WorldActionRig(present);
         Caster = new ScriptedCaster(R, 426, 275);
-        Options = (options ?? new BuffOptions { RebuffMarginSeconds = Margin }) with { Auto = auto };
+        Options = options ?? new BuffOptions { RebuffMarginSeconds = Margin };
         View = new RebuffView(R);
         Cycle = new BuffCycle(R.Api, R.H.State, Caster.Table, Options, R.H.Log);
-        Driver = new RebuffDriver(Cycle, R.Api, View, Options, R.H.Log);
+        Driver = new RebuffDriver(Cycle, R.Api, View, Options, R.H.Log, enabled: enabled);
         if (!magic)
         {
             R.CombatModeIs(CombatModes.NonCombat);

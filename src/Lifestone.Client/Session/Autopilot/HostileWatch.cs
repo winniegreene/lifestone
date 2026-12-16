@@ -19,7 +19,7 @@ public sealed class HostileWatch : IDisposable
     /// <summary>The seconds after an attack notice during which the mage counts as attacked (as the re-buff driver's <see cref="RebuffDriver.FightQuietSeconds"/>).</summary>
     public const double AttackQuietSeconds = RebuffDriver.FightQuietSeconds;
 
-    private const uint CreatureItemType = 0x10; // ACE ItemType.Creature
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     private readonly IGameSessionView _session;
     private readonly IReadOnlyList<uint> _targets;
@@ -57,13 +57,7 @@ public sealed class HostileWatch : IDisposable
     /// <summary>Who hit the mage last (the notice's attacker), or empty.</summary>
     public string LastAttacker { get; private set; } = string.Empty;
 
-    /// <summary>
-    /// M6 16 Q2: the session time of the last hit on her as the threat board heard it (hits only, the board's whole hearing: a hit from before this watch was built included), or negative infinity: the hit <see cref="InReach"/>
-    /// answers "attacked" by. The outer loop's readers of "was she attacked, and when" read this, so they agree with <see cref="InReach"/>; <see cref="LastAttackAt"/> stays the watch's own hearing for its rings.
-    /// </summary>
-    public double LastHitAt => _board.LastHitAt;
-
-    /// <summary>M6 16 Q2: who landed that hit (<see cref="LastHitAt"/>), as the notice named it, or empty.</summary>
+    /// <summary>Who landed the last hit on her as the threat board heard it (<see cref="Lull"/>'s <see cref="ThreatLull.LastBy"/>), as the notice named it, or empty; <see cref="LastAttacker"/> stays the watch's own hearing.</summary>
     public string LastHitBy => _board.LastHitBy;
 
     /// <summary>M6 7 Y: what the recent hits say at <paramref name="now"/>: the read the fight's emergency answers from its own ring of the same notices (<see cref="RecentHits"/>).</summary>

@@ -106,7 +106,7 @@ A dungeon is listed as one she can run when all of these hold:
   - for a quest-gated portal, she holds the quest and cannot solve it again (Portal.cs:246-255 @95ef426d), or
     `-Quests` names it. The list is read from her sheet each run, and the report prints it.
 - **She can walk in.** The walk from the arrival to the spot is the spot ranking's own: the shortest walk over ways
-  she can take, past packs she survives (docs/dungeon-maps.md).
+  she can take, past packs she survives (docs/dungeon-maps.md), through doors she can open ("Doors" below).
 - **She survives every pack at the spot.** With her heals (the default), a pack counts as safe when at most 1 fight
   in 100 is not won. "Not won" means she died, ran out of mana with some still alive, or stalled.
   - Those fights are the simulator's fights with her heals (`InFight.cs`). Every cast is chosen by the client's own
@@ -136,6 +136,42 @@ the kills file's `land` and `magic_defense`; fizzles are a separate roll. For ex
 Magic at 386, `fight-sim matchup "Bronze Statue of a Shadow" --her Qwinnie` gave Magic Defense 377, and 56.7% of her
 bolts landed. The cell reads "not known" when no kind at the spot has a land figure. Numbers worked out before these
 fields existed are never reused, because the simulator's code is part of the run's key.
+
+## Doors
+
+The ranking walks only through doors she can open (`SpotRanking.ShutDoors`, `SpotDoors.cs`). The command passes
+the world SQL, her Lockpick and her sheet to the spots verb (`--world-sql`, `--lockpick`, `--sheet`). The door facts
+are read once a run (`SpotDoorFacts`): each placed row's facing, and the weenie's lock, use, key code and reset.
+
+- **The walk.** Her walk starts at the arrival. It goes from each room's entry to the start of each way and each
+  inner portal, and along the way's line. A straight step that crosses a door's plane passes that door. The plane
+  is square to the door's heading, the row's facing turning +Y, and the crossing must be within 1.5 m of the door
+  (the route's `DoorReachMetres`) and a storey of its height. The door must open to her from the side she comes from.
+  A door that stands mid-room splits the room in two: Mount Lethe Magma Tubes' Door 0x70146056 stands halfway
+  along the corridor 0x01460201.
+- **ACE's rule** (`SpotRanking.DoorOpens`):
+  - **Open or locked.** ACE places a door open when its weenie has DefaultOpen 34. It places it locked when the
+    weenie has Locked 3 or DefaultLocked 35 (Door.cs `SetEphemeralValues`).
+  - **A use.** Using a door opens it when it is unlocked, or when she stands behind it, in the Quadrant.Back of its
+    facing (`Door.ActOnUse`).
+  - **A key** unlocks it when her item's KeyCode 13 matches the door's LockCode 12 and that code is not empty, or
+    when the item opens any lock (`Lock.Unlock`). Her keys are read from her save in the sheet.
+  - **Her Lockpick** unlocks it when she is trained, the door's ResistLockpick is under 9999 (`Lock.IsPickable`),
+    and her tries open it within the bar. This is the route's rule ("Routes"): `SkillCheck.GetSkillChance`, 20
+    tries of a Plain pick, failing at most 1 time in 100. The Lockpick is her sheet's when trained, else
+    untrained, so she cannot pick; `-Lockpick` gives a what-if.
+  - **A door she may not use** (ItemUseable No) opens only when a lever or plate linked to it fires
+    (landblock_instance_link). Its activation calls the door's `ActOnUse` with her as the user
+    (`WorldObject.OnActivate`), so the door must also be unlocked or she behind it. A lever or plate opens its door
+    once her walk reaches it, and the walk is then redone.
+- **Behind a door.** A room, slot or place that the walk reaches with every door open, and not with her doors, is
+  behind a door. The ranking leaves out its slots: they bring no shot and no pack. It leaves out its places too, and
+  the walk takes none of the ways shut to her. `spots.json` gives each dungeon's `behind_doors`: the rooms, the doors
+  and why each stays shut, and the kinds behind them. `fit.md` names them for the dungeons it lists ("Behind a
+  locked door").
+- **Not modelled.** A door opened by an emote is not modelled: an NPC's or a lever's emote that unlocks it
+  (`TODO(dungeon-fit-door-emotes)`). The ranking does not time a lever door's reset either; the route does. Without
+  `--world-sql`, the spots verb names `TODO(dungeon-fit-doors)` and walks every door as open.
 
 ## Between kills
 
@@ -474,7 +510,7 @@ gitignored: the maps are dat-derived and never committed.
 | Path | What it holds |
 |---|---|
 | `maps/<key>/` | the world's dungeon maps (about 600 MB); `maps/<key>.complete.json` beside it once built |
-| `runs/<name>/<key>/` | one sheet's fight numbers: `sheet.json` (the sheet they are for), `run.json` (the simulator code, model and time, which `-Nearest` matches by), `kills.json`, `packs.json`, the logs |
+| `runs/<name>/<key>/` | one sheet's fight numbers: `sheet.json` (the sheet they are for), `run.json` (the simulator code, model and time, which `-Nearest` matches by), `kills.json`, `packs.json`, the logs. The game reads none of these files at run time: `tools\auto-ground.ps1` reads `kills.json` and `packs.json` offline, unless it is given `-Rating` |
 | `runs/<name>/<key>/level-<N>/route-<route>/` | one route check at level N: `route.md`, `route.json`, `kills.json` (the run's with the route's kinds), `packs.txt`, the rounds' logs |
 | `routes/<route>.json` | a route's leg list, written by hand from the quest's notes, for a quest with no file of its own yet |
 | `runs/<name>/<key>/level-<N>/` | one ranking of them at level N: `sheet.json` (the sheet it was asked for), `spots/` (`spots.json`, `best-spots.json`, the best `-SvgTop` pictures with her spots drawn), `fit.md`, `fit.tsv`, `manifest.json` |
@@ -526,9 +562,9 @@ portal quest alone does not change it either.
   her time is full, and one more stop adds walking and no kills an hour.
 - **`TODO(dungeon-fit-pack-rounds)`:** after 10 rounds the ranking may still ask about packs that have no verdict.
   It then judges them by its share rule, and the run says how many: 13 for Qwinnie at level 80 on 2026-11-22.
-- **Generator rows with no cell.** Some dungeons' generator rows name no cell (`TODO(ground-draft-scatter)`), so
-  their slots stand at the generator. For example, the Black Spear Temple's 126 ruschk slots stand at 42 generators.
-  Those dungeons' spots are not trustworthy until the scatter is modelled.
+- **Generator rows with no cell** stand where ACE puts them ([dungeon-maps.md](dungeon-maps.md), "Generators that make
+  generators"); a scattered slot stands at the middle of its scatter. Maps built before that are made again with
+  `-Refresh`.
 - **A change outside the key's folders that alters a number is not seen.** Pass `-Refresh` after one.
 - **A verdict near the bar is a 200-fight sample.** Every sample is seeded and drawn over 20 spawns
   ([fight-sim.md](fight-sim.md), "The samples"), so a rerun of the same sheet gives the same verdicts. Two builds meet
@@ -541,5 +577,7 @@ portal quest alone does not change it either.
   `TODO(route-trap-sheet)`, `TODO(route-trap-kind)`, `TODO(route-dispel-items)` (the sheet does not say which enchantments are an item's),
   `TODO(route-lever-above)` and `TODO(route-events)` are what a route cannot judge yet
   ("Routes").
+- **`TODO(dungeon-fit-door-emotes)`:** the ranking opens a door by its lock, her key, her Lockpick and its linked
+  levers and plates ("Doors"), not by an emote that unlocks it, and it does not time a lever door's reset.
 - **Quest steps are not modelled.** A quest-gated dungeon is listed as shut, with the quest named. `-Quests` shows what
   it would pay; what the quest takes is a separate question.

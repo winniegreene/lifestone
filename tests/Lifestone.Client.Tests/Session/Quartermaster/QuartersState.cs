@@ -68,6 +68,7 @@ internal static class QuartersState
             Spells = book,
         });
         rig.State.Self.Name = MageTemplate.ClimberName;
+        rig.State.Policy = Policies.Climber();
         return rig;
     }
 

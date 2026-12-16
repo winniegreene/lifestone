@@ -60,6 +60,9 @@ public sealed record NavPath(NavPathStatus Status, IReadOnlyList<NavWaypoint> Wa
     /// <summary>m6-long-walk-horizon: on a horizon planned for a goal whose tile is attached but whose way is not, the tiles missing between (<see cref="NavPlanResult.HorizonNote"/>); else null.</summary>
     public string? HorizonNote { get; init; }
 
+    /// <summary>The open point the plan went to instead of the goal's blocked one (<see cref="NavPlanResult.MovedGoal"/>), or null.</summary>
+    public NavPoint? MovedGoal { get; init; }
+
     /// <summary>A failed plan named <paramref name="reason"/>.</summary>
     public static NavPath Fail(string reason) => new(NavPathStatus.Failed, [], reason, []);
 
@@ -211,6 +214,7 @@ public sealed class OutdoorPathSource(PathPlanner planner) : INavPathSource
         {
             Corridor = result.Corridor,
             HorizonNote = result.HorizonNote,
+            MovedGoal = result.MovedGoal,
         };
     }
 }
@@ -640,7 +644,11 @@ public sealed record RoomWayOut(string Key, IReadOnlySet<uint> Rooms, IReadOnlyL
     /// <summary>A way out keeps a point unless the body stands on it, in metres (Lifestone's own).</summary>
     public const float OnPointMetres = 0.1f;
 
-    /// <summary>A named way as waypoints from where the body stands: the body first, then the way from the point nearest it on, a point within <paramref name="passedMetres"/> being passed (M6 8 B1, the rule of a file's way). So a body stopped on the way goes on from there.</summary>
+    /// <summary>
+    /// A named way as waypoints from where the body stands: the body first, then the way from the point nearest it on. The nearest point is passed when the body is within
+    /// <paramref name="passedMetres"/> of it and stands on it or past it along the way's next leg. A body beside a point it has not walked keeps it: from beside the head of
+    /// Nen Ai's stair, the line to the landing cut through the stair's side wall (live m6r7 one-window.log 04:05:17.421 UTC).
+    /// </summary>
     /// <param name="way">The points in order.</param>
     /// <param name="from">Where the body stands.</param>
     /// <param name="passedMetres">How near a point counts as passed; a way out keeps its points (<see cref="OnPointMetres"/>: the physics confirms it point to point, so a stair's samples stay the file's).</param>
@@ -659,7 +667,7 @@ public sealed record RoomWayOut(string Key, IReadOnlySet<uint> Rooms, IReadOnlyL
             }
         }
 
-        var next = best <= passedMetres ? Math.Min(nearest + 1, way.Count - 1) : nearest;
+        var next = best <= passedMetres && (best <= OnPointMetres || Past(way, nearest, from.Frame.Origin)) ? Math.Min(nearest + 1, way.Count - 1) : nearest;
         var points = new List<NavWaypoint> { new(from, false) };
         for (var i = next; i < way.Count; i++)
         {
@@ -667,6 +675,19 @@ public sealed record RoomWayOut(string Key, IReadOnlySet<uint> Rooms, IReadOnlyL
         }
 
         return points;
+    }
+
+    /// <summary>Whether <paramref name="body"/> stands at or past point <paramref name="i"/> along the way's next leg, on the ground plane; the last point has no next leg and is never past.</summary>
+    private static bool Past(IReadOnlyList<CellFrame> way, int i, Vector3 body)
+    {
+        if (i + 1 >= way.Count)
+        {
+            return false;
+        }
+
+        var at = way[i].Frame.Origin;
+        var leg = way[i + 1].Frame.Origin - at;
+        return (leg.X * (body.X - at.X)) + (leg.Y * (body.Y - at.Y)) >= 0f;
     }
 }
 

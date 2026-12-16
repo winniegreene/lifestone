@@ -283,12 +283,12 @@ public sealed class BuffPassMathTests
     }
 
     [Fact]
-    public void The_lines_kept_up_in_a_fight_are_data_and_by_default_all_of_them()
+    public void The_lines_kept_up_in_a_fight_are_her_settings_files_and_by_default_all_of_them()
     {
-        var vitals = LadderLoader.WarMage.Vitals;
-        Assert.Empty(vitals.StartOnlyLines!);
-        Assert.False(vitals.StartOnly("Armor Self"));
-        Assert.True((vitals with { StartOnlyLines = ["Coordination Self"] }).StartOnly("Coordination Self"));
+        var figures = OwnerFigures.Defaults;
+        Assert.Empty(figures.StartOnlyLines);
+        Assert.False(figures.StartOnly("Armor Self"));
+        Assert.True((figures with { StartOnlyLines = ["Coordination Self"] }).StartOnly("Coordination Self"));
     }
 
     [Fact]
@@ -299,7 +299,7 @@ public sealed class BuffPassMathTests
         Assert.Contains("Regeneration Self", names);
         Assert.Contains("Rejuvenation Self", names);
         Assert.Contains("Mana Renewal Self", names);
-        Assert.False(LadderLoader.WarMage.Vitals.StartOnly("Rejuvenation Self"));
+        Assert.False(OwnerFigures.Defaults.StartOnly("Rejuvenation Self"));
         Assert.Equal(ManaLoopMove.None, ManaLoopRule.Decide(45, 57, 57, LadderLoader.WarMage.Vitals, 0));
     }
 }

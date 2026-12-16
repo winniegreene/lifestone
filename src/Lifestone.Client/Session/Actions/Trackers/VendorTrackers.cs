@@ -102,7 +102,7 @@ internal abstract class VendorLaneTracker : ActionTracker
     {
         var name = code switch
         {
-            0x001D => "YoureTooBusy",
+            WeenieErrorText.YoureTooBusy => "YoureTooBusy",
             0x0038 => "NoObject",
             0x0506 => "CantDoThatTradeInProgress",
             _ => null,
@@ -234,7 +234,7 @@ internal abstract class TradeTracker : VendorLaneTracker
         _removedGuids.Clear();
         _failed = false;
         _result = null;
-        _coinsBefore = api.State.Self.Qualities.CoinValue;
+        _coinsBefore = Quartermaster.PurseView.CoinUnreadAsZero(api.State);
         _currency = 0;
         _currencyName = "pyreals";
         if (IsBuy && api.State.Vendor is { AlternateCurrencyWcid: not 0 } stock && stock.Vendor == Vendor)
@@ -368,7 +368,7 @@ internal abstract class TradeTracker : VendorLaneTracker
     private void Settle(ActionApi api, int arrived)
     {
         var predicted = SettledPrediction(out var refusedNote);
-        var after = api.State.Self.Qualities.CoinValue;
+        var after = Quartermaster.PurseView.CoinUnreadAsZero(api.State);
         long actual = _currency != 0 ? _currencyBefore - VendorStock.HeldCurrency(api.State, _currency) : IsBuy ? (long)_coinsBefore - after : (long)after - _coinsBefore;
         var warn = new List<string>();
         if (predicted < 0)
@@ -467,7 +467,7 @@ internal sealed class BuyTracker(VendorTradeHandle handle, uint vendor, IReadOnl
             }
         }
 
-        if (stock.AlternateCurrencyWcid == 0 && api.State.Self.Qualities.TryGetInt(PlayerQualities.CoinValueProperty, out var coins) && price > coins)
+        if (stock.AlternateCurrencyWcid == 0 && Quartermaster.PurseView.Coin(api.State) is >= 0 and var coins && price > coins)
         {
             return Refuse(ActionReason.NotEnoughCoin, "not enough pyreals: the buy costs " + ActionText.Count(price) + " at the 0062's rates and the player holds " + ActionText.Count(coins));
         }

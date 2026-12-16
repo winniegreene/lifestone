@@ -85,12 +85,6 @@ public sealed partial class HarmHealRun : ISkirmishHost
 
     void ISkirmishHost.RetreatDue(string why, string detail) => _fightBackRefusal ??= why + ": " + detail;
 
-    string? ISkirmishHost.HealthUnderLine(out string health)
-    {
-        health = "health " + HealthText(); // the station keeps no retreat line: its way out is the step away
-        return null;
-    }
-
     void ISkirmishHost.Counted(SkirmishTally what, double netted)
     {
         if (what == SkirmishTally.Cast)

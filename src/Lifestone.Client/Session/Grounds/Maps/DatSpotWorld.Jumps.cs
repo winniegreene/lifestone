@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Grounds.Maps;
 public sealed partial class DatSpotWorld
 {
     /// <summary>
-    /// The Run skill of the body the jumps up and across are searched with: Qwinnie at level 80 with her buffs, the ladder's top (cache/dungeon-fit/runs/Qwinnie/afd34c43070b, kills.json). The plate body
+    /// The Run skill of the body the jumps up and across are searched with: Qwinnie at level 80 with her buffs, the ladder's top (cache/dungeon-fit/runs/Qwinnie/afd34c43070b, sheet.json, skill Run, current 322). The plate body
     /// (<see cref="DungeonMapBuilder.PlateBodyRunSkill"/>) does not make the Lower Reservoir's jump through the window (LowerReservoirExitDatTests). A way it finds is proved again by her own body on her walk.
     /// </summary>
     public const int ReachBodyRunSkill = 322;

@@ -209,8 +209,12 @@ public sealed partial class TripDesk
         return _called;
     }
 
-    /// <summary>A trip that was called and not taken is no longer due: the fight went on, or she died. Allocation-free.</summary>
-    public void Void() => _called = null;
+    /// <summary>A trip that was called and not taken is no longer due: the fight went on, or she died. A trip cut by her death leaves no order in hand either. Allocation-free.</summary>
+    public void Void()
+    {
+        _called = null;
+        InHand = null;
+    }
 
     /// <summary>
     /// The logistics station takes the trip the trigger called for <paramref name="ground"/>: it is in hand until <see cref="Close"/>. Null when the trigger called none (a forced trip, a plan's): the station's own count is

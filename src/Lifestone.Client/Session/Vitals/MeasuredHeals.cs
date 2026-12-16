@@ -151,10 +151,11 @@ public sealed class MeasuredHeals
         TryMeasured(spell, target, out var mean, out _) ? Math.Min(mean, formula) : formula;
 
     /// <summary>
-    /// The drain's cast seconds by level I to VII before one is measured (Lifestone's own, <c>TODO(f19-drain-wind-up-seconds)</c>): level I is one gesture, measured live at 1.57 to 1.58 s (the rehearsal of 2026-10-28); each higher pair of
-    /// levels adds a wind-up. The measured mean replaces the seed once a cast of the level has landed.
+    /// The drain's cast seconds by level I to VII before one is measured, ACE's own: fight-sim <c>cast</c> on Drain Health Other I to VI and Incantation of Drain Health Other (the windup, the MagicTransfer gesture
+    /// at 0.479 s and FinishCast's fixed 1.0 s, <c>Player_Magic.cs</c> @95ef426d): I 1.48, II 2.02, III 2.49, IV 2.92, V 3.32, VI 3.26, VII 3.32 (I to VI equal Heal Self's: the same windups). Level I measured live at 1.57
+    /// to 1.58 s (the rehearsal of 2026-10-28), the proof's wait in it. The measured mean replaces the seed once a cast of the level has landed.
     /// </summary>
-    public static readonly double[] DrainSecondsSeed = [1.6, 1.6, 2.4, 2.4, 3.0, 3.0, 3.6];
+    public static readonly double[] DrainSecondsSeed = [1.48, 2.02, 2.49, 2.92, 3.32, 3.26, 3.32];
 
     private readonly Dictionary<string, Mean> _ratios = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Mean> _seconds = new(StringComparer.Ordinal);
@@ -258,11 +259,11 @@ public sealed class MeasuredHeals
 
     /// <summary>
     /// M6 14 tactics: Heal Self's cast seconds by level I to VII before one is measured, ACE's own (fight-sim <c>cast</c> on the climber at level 80, 2026-11-17: the windup, the MagicSelfHeart gesture and the return to ready at
-    /// the server's speed): I 1.48, II 2.02, III 2.49, IV 2.92, V 3.32, VI 3.26. Level VII was not in her book to time: its seed stays the drain table's 3.6 (<c>TODO(m6-heal-self-vii-seconds)</c>). Until now Heal Self took the
-    /// drain's seed of its level (<see cref="DrainSecondsSeed"/>, Lifestone's own), 3.0 s at VI: the live 08:33:08 pick rated it on a cast 0.26 s short of ACE's. The measured mean replaces the seed once a cast has landed
+    /// the server's speed): I 1.48, II 2.02, III 2.49, IV 2.92, V 3.32, VI 3.26, VII 3.15 (Incantation of Heal Self, the MagicSelfHeart gesture at 0.313 s, fight-sim <c>cast</c> 2026-12-09). Until now Heal Self took the
+    /// drain's seed of its level (<see cref="DrainSecondsSeed"/>, then Lifestone's own), 3.0 s at VI: the live 08:33:08 pick rated it on a cast 0.26 s short of ACE's. The measured mean replaces the seed once a cast has landed
     /// (live 3.17 s at VI, the proof's wait in it).
     /// </summary>
-    public static readonly double[] SelfSecondsSeed = [1.48, 2.02, 2.49, 2.92, 3.32, 3.26, 3.6];
+    public static readonly double[] SelfSecondsSeed = [1.48, 2.02, 2.49, 2.92, 3.32, 3.26, 3.15];
 
     /// <summary>The seed seconds of a Heal Self level (1 to 7) from <see cref="SelfSecondsSeed"/>.</summary>
     /// <param name="level">The level.</param>

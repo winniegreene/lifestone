@@ -20,27 +20,23 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <list type="bullet">
 /// <item><b>The recharge goes by its rule</b> (<see cref="RechargeRule"/>): presses (Stamina to Mana Self, the levels the book holds and the pack pays, priced by the ladder's measured cast seconds and ACE's transfer and cost), the mana
 /// drinks (the pack's pick, under the floor or the ground's potion line), Revitalize Self and Stamina Potions; never a rest (the owner, 2026-11-23: she never sits or lies down to recharge), and a target none of them fills is gone on
-/// from. Its mana target is the ground's rule as the fight's pull reads it (<see cref="GroundPullRest.WithPotionsInUse"/>): the fullness bar (M6 7 AN), or, while Mana Potions are held on a ground that drinks for its rests, the potions'
-/// lines (the owner's M6 8). Its stamina target is the need of the fight behind the door (<c>Run.TargetsNow</c>). Every cast and drink is the Action API's, as automation, so the player's rules (the spell bar, the shortcut bar) hold for
+/// from. Its mana target is the ground's fullness bar (M6 7 AN). Its stamina target is the need of the fight behind the door (<c>Run.TargetsNow</c>). Every cast and drink is the Action API's, as automation, so the player's rules (the spell bar, the shortcut bar) hold for
 /// it as for the fight.</item>
 /// <item><b>An attack is fought back, then the recharge runs again</b> (M5 D88): a creature heard attacking in reach, or the health falling, stops it; she stands, fights back by the walk's own rule
-/// (<see cref="TravelLeg.FightBackStanding"/>: its retreat and its death check included), and recharges again, at most <see cref="MaxRechargeFightBacks"/> times; the next attack fails the entry by name,
+/// (<see cref="TravelLeg.FightBackStanding"/>: its retreat and its death check included), and recharges again, at most <see cref="Skirmish.FightBackCap"/> times; the next attack fails the entry by name,
 /// <c>enter-recharge:attacked</c>. The bar not met in <see cref="PullRestRule.CapSeconds"/> of recharging (the fight-backs and the survival layer's holds not counted) is <c>enter-recharge:not-full</c>.</item>
 /// <item><b>The top-up before a hostile drop</b>: before a hop whose drop is an outdoor cell of a ground's approach (the profile's facts, <see cref="HuntingGround.ApproachAt"/>), where she stands is the last place before it; with nothing
 /// attackable within <see cref="TravelLeg.FightBackReachMetres"/> of it (what the client sees) the same recharge runs there. A top-up never fails the hop: one that falls short is said by name and the
 /// entry's recharge stays the door's guard; a creature in reach means no safe place, said by name.</item>
 /// <item><b>M6 14 walk dance</b> (the owner, 2026-11-15: at her level the stamina dance replaces the potions): the walk's dance in a lull on the run out (<see cref="TravelLeg.DanceOnTheWalk"/>) is this recharge in its walk-dance mode: the
 /// line is her full bars (the owner, 2026-11-24: her health first, by Heal Self, <c>Run.HealCast</c>; M6 14 top-off: mana to her maximum, stamina within one Revitalize of its maximum, its last round for the stamina and not judged by its mana), the casts are the dance's (<see cref="StaminaDance.TopOff"/>: each round Revitalize Self at the level the dance reads, then
-/// the best-net press; no drink and no rest), each checked after it lands; an attack is fought back by the walk's own fight-back (its kills measured; a retreat it sets is the walk's), at most <see cref="MaxRechargeFightBacks"/> times.
+/// the best-net press; no drink and no rest), each checked after it lands; an attack is fought back by the walk's own fight-back (its kills measured; a retreat it sets is the walk's), at most <see cref="Skirmish.FightBackCap"/> times.
 /// Its bounds, each named: <see cref="WalkDanceAttacked"/>, <see cref="WalkDanceNotLanding"/>, <see cref="WalkDanceNoNet"/>, <see cref="WalkDanceNotFull"/>, <see cref="WalkDanceCannot"/>; a stop never fails the walk: it tells the
 /// crossing's measure the dance cannot keep pace.</item>
 /// </list>
 /// </summary>
 public sealed partial class RungChangeStation
 {
-    /// <summary>The attacks one recharge answers by a fight-back before the next fails it by name (Lifestone's own bound: a wave and two stragglers; a fourth attack says the place is not quiet enough to fill at).</summary>
-    public const int MaxRechargeFightBacks = 3;
-
     /// <summary>The drinks in a row that leave the mana unchanged after which the drinks stand aside for the recharge (Lifestone's own, as the keeper's one miss with a margin for a busy answer).</summary>
     public const int RechargeDrinkMisses = 2;
 
@@ -56,7 +52,7 @@ public sealed partial class RungChangeStation
     /// <summary>The failure of an entry whose recharge was attacked once more than it answers.</summary>
     public const string RechargeAttacked = "enter-recharge:attacked";
 
-    /// <summary>M6 14 walk dance: the dance's stop when attackers never leave the lull (attacked once more than <see cref="MaxRechargeFightBacks"/> answers).</summary>
+    /// <summary>M6 14 walk dance: the dance's stop when attackers never leave the lull (attacked once more than <see cref="Skirmish.FightBackCap"/> answers).</summary>
     public const string WalkDanceAttacked = "walk-dance:attacked";
 
     /// <summary>M6 14 walk dance: the dance's stop when its casts do not land (<see cref="RechargePressMisses"/> in a row raised neither the stamina nor the mana).</summary>
@@ -67,9 +63,6 @@ public sealed partial class RungChangeStation
 
     /// <summary>M6 14 walk dance: the dance's stop when the line is not met in <see cref="PullRestRule.CapSeconds"/> of dancing (its fight-backs and the survival layer's holds not counted).</summary>
     public const string WalkDanceNotFull = "walk-dance:not-full";
-
-    /// <summary>The share of her maximum mana under which a walk stops for its dance (the ruling of 2026-11-26 in docs/autopilot-rules.md, "No top-off above 75%"); at or above it the walk goes on, and a heal still stops it.</summary>
-    public const int WalkDanceStartPercent = 75;
 
     /// <summary>M6 14 walk dance: the dance's stop when it does not cover her any more (her live state read again at its start).</summary>
     public const string WalkDanceCannot = "walk-dance:cannot";
@@ -142,16 +135,9 @@ public sealed partial class RungChangeStation
             }
 
             var held = !_drinksAside && ManaDrinks.Find(S.State, _rechargeScratch, out _, out _, out _, out var count) && count > 0;
-            var rule = ground.WithPotionsInUse(held);
-            var drink = ground.Potions && ground.PotionManaPercent > 0 ? ground.PotionManaPercent : 0;
-            if (rule.FullPercent > 0)
-            {
-                return (rule.FullPercent, rule.FullPercent, drink, string.Create(CultureInfo.InvariantCulture, $"the bar {rule.FullPercent}%"));
-            }
-
-            return rule.ToFloors && (rule.ManaPercent > 0 || rule.StaminaPercent > 0)
-                ? (rule.ManaPercent, rule.StaminaPercent, rule.ManaPercent, string.Create(CultureInfo.InvariantCulture, $"the potions' lines (mana {rule.ManaPercent}%, stamina {rule.StaminaPercent}%: mana drinks held, the bar does not stand, M6 8)"))
-                : null;
+            var rule = ground;
+            var drink = held && ManaPotionRule.Carries(S.State) ? Math.Max(rule.FullPercent, rule.ManaPercent) : 0;
+            return rule.FullPercent > 0 ? (rule.FullPercent, rule.FullPercent, drink, string.Create(CultureInfo.InvariantCulture, $"the bar {rule.FullPercent}%")) : null;
         }
 
         private static uint Share(uint max, int percent) => (uint)Math.Ceiling(max * (double)percent / 100);
@@ -187,12 +173,12 @@ public sealed partial class RungChangeStation
             Bars(out var mana, out var manaMax, out var stamina, out var staminaMax);
             var (manaTarget, staminaTarget) = (targets.Mana, targets.Stamina);
             var healFirst = dance is not null && !_healsAside && HealDue(out _) is { Move: not HealMove.Full } due ? due : (HealStep?)null; // the owner, 2026-11-24: she heals to full before she walks on
-            var startLine = Share(manaMax, WalkDanceStartPercent);
+            var startLine = Share(manaMax, VitalsPolicy.WalkManaStopPercent);
             var under = dance is not null
                 ? mana < startLine || healFirst is not null // the walk stops for mana only under its start line, then tops off as before (docs/autopilot-rules.md, "No top-off above 75%")
                 : mana < manaTarget || stamina < staminaTarget;
             var healthWord = dance is null ? string.Empty : $", health {HealthWord()}{(healFirst is { } first ? $" (the heal first: {first.Why})" : string.Empty)}";
-            Log(string.Create(c, $"{check}: {where}: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}{healthWord}, {targets.Why} (mana {manaTarget}, stamina {staminaTarget}){(dance is null ? string.Empty : string.Create(c, $"; it starts under mana {startLine} ({WalkDanceStartPercent}%)"))}: {(under ? dance is null ? "the recharge first, by the vitals policy" : "the dance first, a round at a time" : goes)}"));
+            Log(string.Create(c, $"{check}: {where}: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}{healthWord}, {targets.Why} (mana {manaTarget}, stamina {staminaTarget}){(dance is null ? string.Empty : string.Create(c, $"; it starts under mana {startLine} ({VitalsPolicy.WalkManaStopPercent}%)"))}: {(under ? dance is null ? "the recharge first, by the vitals policy" : "the dance first, a round at a time" : goes)}"));
             if (!under)
             {
                 yield break;
@@ -244,16 +230,17 @@ public sealed partial class RungChangeStation
                         break;
                     }
 
-                    if (++fights > MaxRechargeFightBacks)
+                    var cap = Skirmish.FightBackCap(S.State.OwnerFigures, station: true);
+                    if (++fights > cap)
                     {
                         _enterShort = dance is null
-                            ? string.Create(c, $"attacked again after {MaxRechargeFightBacks} fight-backs at {leg?.Label} ({attack}): the place is not quiet enough to fill at")
-                            : string.Create(c, $"attacked again after {MaxRechargeFightBacks} fight-backs in the dance {where} ({attack}): the attackers never leave the lull");
+                            ? string.Create(c, $"attacked again after {cap} fight-backs at {leg?.Label} ({attack}): the place is not quiet enough to fill at")
+                            : string.Create(c, $"attacked again after {cap} fight-backs in the dance {where} ({attack}): the attackers never leave the lull");
                         _rechargeFail = dance is null ? RechargeAttacked : WalkDanceAttacked;
                         break;
                     }
 
-                    Log(string.Create(c, $"{act}: attack {fights} of at most {MaxRechargeFightBacks}: {attack}; health {HealthWord()}: she stands and fights back (M5 D88), then the {(dance is null ? "recharge" : "dance")} runs again"));
+                    Log(string.Create(c, $"{act}: attack {fights} of at most {cap}: {attack}; health {HealthWord()}: she stands and fights back (M5 D88), then the {(dance is null ? "recharge" : "dance")} runs again"));
                     foreach (var h in RechargeStand())
                     {
                         yield return h;
@@ -633,7 +620,7 @@ public sealed partial class RungChangeStation
         /// </summary>
         private bool StaminaNeedless(out string why)
         {
-            if (LadderLoader.WarMage.VitalsPolicy.On && CharacterPolicy.For(S.State.Self.Name).ManaBySum)
+            if (LadderLoader.WarMage.VitalsPolicy.On && S.State.Policy.ManaBySum)
             {
                 why = "none needed: the fight's pull holds her to no stamina line under the vitals policy, and her presses refill it by Revitalize Self";
                 return true;
@@ -1011,7 +998,7 @@ public sealed partial class RungChangeStation
         private uint EnterConversion()
         {
             var conversion = 0u;
-            if (CharacterPolicy.For(S.State.Self.Name).ManaBySum)
+            if (S.State.Policy.ManaBySum)
             {
                 ManaOrder.TryManaConversion(S.State.Self.Qualities, out conversion);
             }

@@ -48,6 +48,9 @@ public sealed record RungAsk(int Level, uint? Cell, PlayerQualities Qualities, F
     /// <summary>The ground of the run asking, or null for a host (no run yet). A run's own ground's gate is not read at a cycle's check or in a fight: it was read when she left for it, and <see cref="Leaving"/> reads it again each time she does.</summary>
     public string? RunGround { get; init; }
 
+    /// <summary>The minutes she has hunted on <see cref="RunGround"/> this session, or null when unread: a rung's minimum stay reads it (<see cref="LadderRung.MinMinutes"/>, <see cref="RungOwner.MinStay"/>).</summary>
+    public double? MinutesOnGround { get; init; }
+
     /// <summary>True on the way out: she is leaving for <see cref="RunGround"/>, so its gate is read.</summary>
     public bool Leaving { get; init; }
 
@@ -81,6 +84,9 @@ public sealed record RungAsk(int Level, uint? Cell, PlayerQualities Qualities, F
     /// </summary>
     public Func<string, bool>? AheadHeld { get; init; }
 
+    /// <summary>Why a ground failed her and is set aside for one buff cycle (<see cref="ApproachHolds.GivenUpOf"/>), or null: a kill task's ground that is set aside is not steered to (<see cref="RungOwner.Decide"/>); null: none is.</summary>
+    public Func<string, string?>? SetAsideOf { get; init; }
+
     /// <summary>
     /// M6 sprint (the owner's decision of 2026-11-18: the vitae burnt first, the corpse after): why a rung's key or a ground's key is held for the vitae burn after a death (<see cref="VitaeBurn.HeldWhy"/>), or null: none. Every check reads it, a way out
     /// too: a held rung is never chosen, and she hunts the rung below it (<c>vitae-held:&lt;rung&gt;</c>), a ground she has climbed through.
@@ -92,6 +98,9 @@ public sealed record RungAsk(int Level, uint? Cell, PlayerQualities Qualities, F
     /// nothing: the band decides. The caller leaves <see cref="Approach"/> and <see cref="VitaeHeld"/> unread for the same switch.
     /// </summary>
     public bool HoldsReportOnly { get; init; }
+
+    /// <summary>True under <c>--autopilot-gate-first</c>: the shut gate of the rung ahead of the band is named on the choice (<see cref="RungChoice.AheadShut"/>), so the cycle's check buys its scrolls before the band's lower level is reached.</summary>
+    public bool GateFirst { get; init; }
 
     /// <summary>
     /// M6 14 guard task: the kill task whose counter is armed (<see cref="LadderKillTask.Steers"/>), or null. While it steers, its kill step's ground is chosen in place of her rung's (<see cref="RungOwner.Decide"/>, after a trial); the choice
@@ -188,6 +197,12 @@ public sealed record RungChoice(LadderDecision Decision, HuntingGround? Ground, 
 
     /// <summary>M6 item 14 (the trial switch): the trial's part of the choice (<see cref="TrialRead"/>), or null when the ask carried no trial that steers.</summary>
     public TrialRead? Trial { get; init; }
+
+    /// <summary>
+    /// Under <see cref="RungAsk.GateFirst"/>: the rung ahead of the band (<see cref="RungOwner.Ahead"/>: portal and strength pass) whose gate reads shut, so she stays on her band's rung; null otherwise. It holds nothing; the
+    /// cycle's check reads it to buy the gate's scrolls before the band's lower level.
+    /// </summary>
+    public string? AheadShut { get; init; }
 
     /// <summary>M6 14 guard task: the kill task's part of the choice (<see cref="KillTaskRead"/>), or null when the ask carried no kill task that steers.</summary>
     public KillTaskRead? KillTask { get; init; }
@@ -365,7 +380,7 @@ public static class RungOwner
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(ask);
         ladder = ask.Grounds?.Over(ladder) ?? ladder;
-        var own = ApproachHold(ladder, ask, SessionHold(ladder, ask, DecideOwn(ladder, ask)));
+        var own = ApproachHold(ladder, ask, SessionHold(ladder, ask, MinStay(ladder, ask, DecideOwn(ladder, ask))));
         if (ask.Trial is { Steers: true } trial)
         {
             return Loud(ask, EntryFallback(ask, VitaeHold(ladder, ask, Trial(ladder, ask, trial, own)))); // an explicit test of a later rung's ground comes first: the kill task waits while it lasts
@@ -415,6 +430,35 @@ public static class RungOwner
             EntryRefused = refusal,
             Why = $"the rung {rung.Key}'s own ground {own} is entered by a portal that does not admit level {live} ({refusal}), so she hunts its outdoor ground {fallback.GroundKey} in its place; {decision.Why}",
         };
+    }
+
+    /// <summary>The <c>reason=</c> of a choice the rung's minimum stay held (<see cref="MinStay"/>), before the rung's key.</summary>
+    public const string MinStayPrefix = "min-stay:";
+
+    /// <summary>
+    /// A rung's minimum stay (<see cref="LadderRung.MinMinutes"/>): while the run stands on a rung's own ground and has hunted there fewer minutes than the rung's <c>min_minutes</c>, a choice of the ladder's own that would take her
+    /// off it (another rung, another ground, the top) is held on that rung, named <c>min-stay:&lt;rung&gt;</c>. A rung with no <c>min_minutes</c>, an unread clock and a stay already served change nothing; the vitae hold, an order, a
+    /// trial and a kill task are read after it, as before.
+    /// </summary>
+    /// <param name="ladder">The ladder.</param>
+    /// <param name="ask">What is known.</param>
+    /// <param name="choice">The ladder's own choice.</param>
+    internal static RungChoice MinStay(Ladder ladder, RungAsk ask, RungChoice choice)
+    {
+        ArgumentNullException.ThrowIfNull(ladder);
+        ArgumentNullException.ThrowIfNull(ask);
+        ArgumentNullException.ThrowIfNull(choice);
+        if (ask.RunGround is not { } run || ask.Leaving || ask.MinutesOnGround is not { } minutes
+            || ladder.Rungs.FirstOrDefault(r => r.MinMinutes is not null && string.Equals(r.GroundKey, run, StringComparison.Ordinal)) is not { MinMinutes: { } least } stay
+            || minutes >= least
+            || (choice.Decision.Kind == LadderStepKind.Hunt && choice.Decision.Rung?.Key == stay.Key))
+        {
+            return choice;
+        }
+
+        var why = string.Create(CultureInfo.InvariantCulture, $"the rung {stay.Key}'s minimum stay: {minutes:0.#} of its {least} minutes on {run} are served, so she hunts on there; the ladder's own choice waits: {choice.Why}");
+        var decision = new LadderDecision(LadderStepKind.Hunt, stay, choice.Decision.Level, null, true, why, MinStayPrefix + stay.Key);
+        return choice with { Decision = decision, Ground = GroundCatalog.TryGet(run), Reason = MinStayPrefix + stay.Key, Why = why };
     }
 
     /// <summary>
@@ -606,7 +650,12 @@ public static class RungOwner
             return own with { KillTask = new KillTaskRead(task.Key, task.Ground, null, settings, null, false) };
         }
 
-        if (KillTaskRefusal(ladder, task.Ground, ask.Level, out var gate, GatesIgnored(ask)) is { } refused)
+        if (ask.SetAsideOf?.Invoke(task.Ground) is { } aside)
+        {
+            return own with { KillTask = new KillTaskRead(task.Key, task.Ground, null, $"set-aside: {task.Ground} failed her and is set aside for one buff cycle: {aside}", null, false) };
+        }
+
+        if (KillTaskRefusal(ladder, task.Ground, ask.Level, out var gate, GatesIgnored(ask), task.DailyOn) is { } refused)
         {
             return own with { KillTask = new KillTaskRead(task.Key, task.Ground, gate?.Rung, refused, null, false) };
         }
@@ -673,17 +722,26 @@ public static class RungOwner
     /// <summary>
     /// M6 14 guard task: why the kill task's hunt on <paramref name="ground"/> at <paramref name="level"/> is refused, by its rule's name (<c>&lt;rule&gt;: &lt;why&gt;</c>), or null when she can enter it, read in order: <c>level</c>: the level is on
     /// the ladder; <c>unknown</c>: the ground has a profile; <c>portal</c>: its entry portal's level range admits her; <c>unfightable</c>: the fight can hunt it (<see cref="AutopilotScenario.GroundRefusal"/>); <c>gate</c>: a gate guards it
-    /// (<see cref="KillTaskGate"/>, returned in <paramref name="gate"/>), read whole, live, at the way out to the ground, as every gate is.
+    /// (<see cref="OrderGate.Of"/>: the rung's own, else the trial gate of the rung whose band holds its entry portal's least level; returned in <paramref name="gate"/>), read whole, live, at the way out to the ground, as every gate is.
     /// </summary>
     /// <param name="ladder">The ladder.</param>
     /// <param name="ground">The kill step's ground key.</param>
     /// <param name="level">The character's level.</param>
     /// <param name="gate">The gate of the ground, or null.</param>
     /// <param name="gatesIgnored">Her settings file's <c>gates = ignore</c>: the portal's level range is not read.</param>
-    public static string? KillTaskRefusal(Ladder ladder, string ground, int level, out RungGate? gate, bool gatesIgnored = false)
+    /// <param name="dailyArmed">
+    /// True only for a daily kill task the daily rule took under <c>--daily-quests=on</c> (<see cref="LadderKillTask.DailyOn"/>, docs/session.md section 115, "The daily kill tasks"): an outdoor ground away from home is admitted with no
+    /// entry portal (the daily's own level band stands in for its range), and a ground no rung names takes the trial gate of the rung whose band holds her level.
+    /// </param>
+    public static string? KillTaskRefusal(Ladder ladder, string ground, int level, out RungGate? gate, bool gatesIgnored = false, bool dailyArmed = false)
     {
         ArgumentNullException.ThrowIfNull(ladder);
-        gate = KillTaskGate(ladder, ground);
+        gate = OrderGate.Of(ladder, ground, out var noGate);
+        if (gate is null && dailyArmed && ladder.Rungs.FirstOrDefault(r => r.Band.Holds(level)) is { } own && TrialGate(ladder, own) is { } ownGate)
+        {
+            gate = ownGate; // a daily's ground no rung names: she hunts it by the gate of her own band
+        }
+
         if (level < 1 || level > ladder.TopLevel)
         {
             return string.Create(CultureInfo.InvariantCulture, $"level: the level {level} is not on the ladder (1 to {ladder.TopLevel}): her rung cannot be read");
@@ -696,10 +754,12 @@ public static class RungOwner
 
         if (profile.Entry is not { } entry)
         {
-            return $"portal: {ground}'s profile has no entry portal, so the level range it admits cannot be read";
+            if (!(dailyArmed && profile.Kind == GroundKind.Outdoor))
+            {
+                return $"portal: {ground}'s profile has no entry portal, so the level range it admits cannot be read";
+            }
         }
-
-        if (!gatesIgnored && !entry.Admits(level))
+        else if (!gatesIgnored && !entry.Admits(level))
         {
             var range = entry.MaxLevel is { } max ? string.Create(CultureInfo.InvariantCulture, $"{entry.MinLevel ?? 1} to {max}") : string.Create(CultureInfo.InvariantCulture, $"{entry.MinLevel ?? 1} and up");
             return string.Create(CultureInfo.InvariantCulture, $"portal: the entry portal {entry.Wcid} of {ground} admits levels {range}; level {level} is not admitted");
@@ -710,8 +770,16 @@ public static class RungOwner
             return "unfightable: " + unfightable;
         }
 
-        return gate is null ? $"gate: TODO(m6-kill-task-gate): no rung of the ladder names {ground} as its ground or an alternate, so no gate guards it and the hunt would go ungated" : null;
+        return gate is null ? $"gate: no gate guards {ground}, so the hunt would go ungated: {noGate}" : null;
     }
+
+    /// <summary>
+    /// Why a hunt on <paramref name="ground"/> may not run, or null: the catalog does not hold it (<see cref="NoProfileRefusal"/>), or it needs a switch the run does not have (<see cref="GroundSwitches.Refusal"/>, the laid
+    /// ones). Every walk that names a ground by its key asks this, as the fight's ground rule does.
+    /// </summary>
+    /// <param name="ground">The ground's key.</param>
+    internal static string? UnusableGround(string ground) =>
+        GroundCatalog.TryGet(ground) is { } profile ? GroundSwitches.Laid.Refusal(profile) : NoProfileRefusal(ground, GeneratedGrounds.Refused);
 
     /// <summary>The refusal of an ordered hunt on a ground the catalog does not hold: <c>generated</c> with the named reasons for a generated ground that was not taken, else <c>unknown</c>.</summary>
     /// <param name="ground">The ground's key.</param>
@@ -837,8 +905,12 @@ public static class RungOwner
             return own with { Ordered = new OrderedRead(order.Id, order.Ground, refused, warnings, null, false) };
         }
 
-        // a due trophy job's rung is a rung below her band, entered for the job alone: the order fights by the rung her own choice gives with no job, and the job stays shown as the reason it displaced
-        var basis = own.Reason.StartsWith(JobPrefix, StringComparison.Ordinal) ? ApproachHold(ladder, ask, SessionHold(ladder, ask, DecideOwn(ladder, ask with { TrophyDue = null }))) : own;
+        // a due trophy job's rung is a rung below her band, entered for the job alone: the order fights by the rung her own choice gives with no job, and the job stays shown as the reason it displaced.
+        // A ground set aside is held for the ladder, not for the order that goes back to it: she fights it by the rung her level plays, as at the first try.
+        var asked = ask.SetAsideOf?.Invoke(order.Ground) is null ? ask : PastHolds(ask, order.Ground);
+        var basis = own.Reason.StartsWith(JobPrefix, StringComparison.Ordinal) ? ApproachHold(ladder, asked, SessionHold(ladder, asked, DecideOwn(ladder, asked with { TrophyDue = null })))
+            : ReferenceEquals(asked, ask) ? own
+            : ApproachHold(ladder, asked, SessionHold(ladder, asked, MinStay(ladder, asked, DecideOwn(ladder, asked))));
         var past = ask.Level > ladder.TopLevel;
         var fightRung = past ? ladder.Rungs[^1] : basis.Decision is { Kind: not (LadderStepKind.Top or LadderStepKind.LevelUnknown), Rung: { } ownRung } ? ownRung : LevelRung(ladder, ask.Level, questDone);
         var heldLevel = past ? ladder.TopLevel : basis.HeldLevel;
@@ -875,6 +947,23 @@ public static class RungOwner
         var why = string.Create(CultureInfo.InvariantCulture, $"the ordered hunt {order.Id} hunts {order.Ground} by her rung {fightRung.Key} (levels {fightRung.Band.From}-{fightRung.Band.To}) at level {ask.Level}{stop}");
         var steerRung = fightRung with { GroundKey = order.Ground, Landblock = LandblockOf(ladder, order.Ground), Pending = false, PendingReason = null };
         return SteerTo(ask, own, steerRung, heldLevel, OrderedReason(order.Id), why, string.Empty, gateRead) with { Ordered = new OrderedRead(order.Id, order.Ground, null, warnings, gateRead, true) };
+    }
+
+    /// <summary>The ask as the order on <paramref name="ground"/> reads her own choice: no hold of the ground's key binds it (<see cref="RungAsk.AheadHeld"/>), and its way-out verdict is no give-up's (<see cref="ApproachVerdict.Abandoned"/>), whatever its real judgement says.</summary>
+    private static RungAsk PastHolds(RungAsk ask, string ground)
+    {
+        var (held, judge) = (ask.AheadHeld, ask.Approach);
+        ApproachVerdict? Judged(string key)
+        {
+            var verdict = judge!(key);
+            return string.Equals(key, ground, StringComparison.Ordinal) && verdict is { Abandoned: not null } ? verdict with { Abandoned = null } : verdict;
+        }
+
+        return ask with
+        {
+            AheadHeld = held is null ? null : key => !string.Equals(key, ground, StringComparison.Ordinal) && held(key),
+            Approach = judge is null ? null : Judged,
+        };
     }
 
     /// <summary>
@@ -1183,15 +1272,23 @@ public static class RungOwner
             decision = AutopilotScenario.DecideOnGround(playedOn, held, ask.RunGround ?? playedOn.GroundKey!);
         }
 
+        string? aheadShut = null;
         if (ahead is not null && named is null && job is null && held == ask.Level && decision.Kind is LadderStepKind.Hunt or LadderStepKind.Moved
-            && decision.Rung?.Key == ladder.RungFor(ask.Level).Key && AheadGate(ladder, ask, ahead, read, ref standing))
+            && decision.Rung?.Key == ladder.RungFor(ask.Level).Key)
         {
-            decision = AutopilotScenario.DecideAhead(ahead, ask.Level, ask.RunGround ?? ahead.GroundKey ?? string.Empty);
+            if (AheadGate(ladder, ask, ahead, read, ref standing))
+            {
+                decision = AutopilotScenario.DecideAhead(ahead, ask.Level, ask.RunGround ?? ahead.GroundKey ?? string.Empty);
+            }
+            else if (ask.GateFirst)
+            {
+                aheadShut = ahead.Key;
+            }
         }
 
         var built = decision.Kind == LadderStepKind.Hunt && decision.Rung?.GroundKey is { } groundKey2 ? GroundCatalog.TryGet(groundKey2) : null;
         var why = ask.RunGround is null ? BandWhy(ladder, held, decision, built) : decision.Why;
-        var choice = new RungChoice(decision, built, held, string.Empty, why, read) { RunGuardUnread = guardUnread, LapseUnheld = lapseUnheld };
+        var choice = new RungChoice(decision, built, held, string.Empty, why, read) { RunGuardUnread = guardUnread, LapseUnheld = lapseUnheld, AheadShut = aheadShut };
         return choice with { Reason = job is { } j && held == from ? JobPrefix + j.Stand.Quest : ReasonOf(choice, named, standing) };
     }
 

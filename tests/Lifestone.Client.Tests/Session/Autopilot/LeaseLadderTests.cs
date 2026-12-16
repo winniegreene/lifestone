@@ -104,6 +104,47 @@ public sealed class LeaseLadderTests(ITestOutputHelper output)
         Assert.Single(c.Lines, l => l.StartsWith("ladder: move-on: level 39: the ordered hunt on tusker-quarters is over: back to her own rung: ", StringComparison.Ordinal));
     }
 
+    /// <summary>The take of an order that asked for tries arms a lease that holds them, and its report says so (the order's tries are the lease's, read at the one take every route reaches).</summary>
+    [Fact]
+    public void A_hunt_order_that_asks_tries_is_taken_into_a_lease_that_holds_them_and_says_them()
+    {
+        var c = Climb(output);
+        c.Press();
+        c.Run(x => x.FightsOn(Abode));
+        var order = new ScenarioOrder("h4", ScenarioOrderKind.Hunt) { Hunt = new HuntAsk(Quarters, new HuntUntil(HuntUntilKind.Kills, 3), null, 3) };
+        Assert.Null(c.Logic.Scenario!.AskOrder(order));
+
+        c.Run(x => x.FightsOn(Quarters), frames: 4000);
+
+        var lease = c.Options.Leases.Current!;
+        Assert.Equal(("lease-armed:" + Quarters, 3, 0), (order.Outcome, lease.Tries, lease.FailedTries));
+        Assert.Contains(" until kills 3 tries 3 (", order.Detail, StringComparison.Ordinal);
+        Assert.Single(c.Lines, l => l.StartsWith("autopilot order: h4 hunt tusker-quarters: lease on: she fights on its ground until kills 3 tries 3 (", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A death is one try of the order (docs/autopilot-rules.md, "A ground that fails her is set aside once for a buff cycle"): with a try left the lease goes on through the death's recovery and the cycle's check takes its ground
+    /// again, so she fights on the same ground and no rung change is made. The death's set-aside is proved over the scripted ACE in <see cref="GroundFailureTests"/>.
+    /// </summary>
+    [Fact]
+    public void A_death_before_the_last_try_leaves_the_lease_on_and_the_order_sends_her_back_to_its_ground_while_the_ladder_holds_it()
+    {
+        var c = Climb(output, o => o with { TestDeath = true }); // the scripted death after the first kill (--autopilot-test-death)
+        var lease = new HuntLease("h2", Quarters, new HuntUntil(HuntUntilKind.Kills, 50), DateTimeOffset.UnixEpoch, null, tries: 2);
+        c.Options.Leases.Arm(lease);
+
+        c.Press();
+        c.Run(x => Count(x, "autopilot fight: station den-fight starts") >= 2, frames: 12000); // the fight of the first cycle, then the fight of the cycle after the death's recovery
+        c.Print();
+
+        Assert.Equal((AutopilotState.Fight, Quarters), (c.Logic.Scenario!.State, c.Ground.Key)); // she fights on the order's ground again after the death's recovery
+        Assert.Equal([Quarters], c.Grounds); // no rung change: the order took her back, as the ladder's rung would not
+        Assert.Empty(c.Stopped);
+        Assert.Equal((LeasePhase.On, null, null, 1, 1), (lease.Phase, lease.Outcome, lease.EndAsked, lease.FailedTries, lease.TriesLeft));
+        Assert.Single(c.Lines, l => l == "autopilot order: h2 hunt " + Quarters + ": try 1 of 2 failed (death)");
+        Assert.DoesNotContain(c.Lines, l => l.StartsWith("ladder: move-on: level 39: the ordered hunt on tusker-quarters is over", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void An_end_asked_while_a_hostile_is_in_reach_waits_for_the_lull()
     {

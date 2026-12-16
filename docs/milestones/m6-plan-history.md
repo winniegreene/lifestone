@@ -967,6 +967,324 @@ Mod installs: one, the coin rule, `-ModOnly` from the worktree (DLL b93f9853). L
 - **The climb (the sprint, reroll 3):** a fresh Qwinnie from 2026-11-12 00:42 UTC; level 40 at 2026-11-13 01:00:56 UTC, two deaths (the Cave at 28, the Temple's road at 32). The Cave from level 22: 1.16 to 1.44 M XP an hour, 222 to 277 kills an hour. The Abode's first 21 minutes at level 40 (2026-11-13 04:09-04:30 UTC, Flame Bolt V): 58 kills, about 2.9 M XP an hour, hits on her 1 to 4 (the largest 10), health never under 104 of 156.
 - **Spend:** the week of 2026-11-09 read 50% at 2026-11-13 04:40 UTC (the stop line 90%, reset 2026-11-16 10:00 UTC).
 
+### As run after 2026-11-13 (F-0911)
+
+One line per merge to master from 2026-11-13 to 2026-12-09, oldest first, from `git log --first-parent master --merges
+--since=2026-11-13` (the subject, shortened). Where the work sits:
+
+- **Item 14 (the buff bot; S4 and S5 with the hub walk, the quest kill and the plan's walks):** its branch merged inside
+  `m6/long-run` (2026-11-18, `929199707`, 719 commits; the `M6 14` commits are in that range).
+- **Item 16 (the one engine):** the same merge (the queue E0 to Q13), then the fixes through 2026-11-27 (`m6/fight-walks`,
+  `m6/pilot-*`, `m6/no-give-up`).
+- **Item 17 (the real buff bot and its bank):** the `m6/real-bot` merges of 2026-11-22.
+- **Sprints:** the `sprintNN-fixes`, `wave*`, `audit-fixes`, `fresh-fixes` and `walk-sprint20` merges (2026-11-19 to 2026-11-25).
+- **Mod installs:** none is a merge; they are `setup-server.ps1 -ModOnly` runs by the lead, recorded in `docs/session-log.md`
+  by section. A merge that changes `server/` is listed below under its own subject.
+- **The finalization:** the `m6/fin-*` merges of 2026-12-08 and 2026-12-09, in the batches the subjects name.
+
+- 2026-11-18 `929199707` m6/long-run into master: M6 item 16 the one engine (the queue E0 to Q13), the Atlan wand's chain, the command system, Koji's bot dance, the hub walk and the portal hand-over, climb.ps1 -Record; no quoted spe...
+- 2026-11-18 `1a3e8c14c` m6/redoubt: the rung of levels 5 to 9 hunts the Holtburg Redoubt (M6 D140)
+- 2026-11-19 `4cc7fe3b2` m6/audit-fixes into master: the leveling audit's fixes
+- 2026-11-19 `6dfdb30b2` m6/audit-fixes into master: tusks timed from the pickup, sought at their carriers, turned in only on trips home
+- 2026-11-19 `cd9525d94` m6/audit-fixes into master: run 5's four faults (stuck walks, a person on the route, components, a second tusk)
+- 2026-11-19 `34f83fc6f` m6/audit-fixes into master: a looted scroll she does not know is kept and read on the spot
+- 2026-11-19 `e9b0dca68` m6/audit-fixes into master: no non-retail server errors, busy reads at the server's time, learned spells on the bar, the Academy Wand, ladder errands at the cycle's check
+- 2026-11-19 `4dd6b22a5` m6/onscreen-start into master: the climber's re-creation through the screens, her start-up with the bot first, and the climb in one recorded window
+- 2026-11-19 `982623c71` m6/audit-fixes into master: the fight's magic stance after a scroll read and on a stance refusal
+- 2026-11-19 `96582f24b` m6/sim-heals into master: the fight simulator plays her own in-fight rules (heals, drains, Stamina to Mana, the kill order), --with for life spells and --bars for a climber's vitals
+- 2026-11-19 `5b5575fba` m6/retreat into master: the Tusker Retreat is the 10-14 rung's ground, the Burrow its alternate
+- 2026-11-19 `161b6f3ae` m6/heal-spend into master: the fight's fills cast only when they pay (expected give and cost, the incoming priced, a health top-up waits for the next kill)
+- 2026-11-19 `69ebd6fdf` docs/friendly-readme into master: a short, friendly README; the technical content in TECHNICAL.md
+- 2026-11-20 `4aba3671f` m6/delete-pace into master: the on-screen delete held for the video; the stance check line says what its number measures
+- 2026-11-20 `4d0e88adb` m6/wear-score-impen into master: armour is scored on a piece's own numbers (the enchantments on it are taken out of its appraisal before her lines are added)
+- 2026-11-20 `511eb3f84` m6/trip-fixes into master: lifestones on the walk plan, the Foci of Artifice seller's stop, no weakening scrolls, component lines that outlast a burn, the hourly rule's reason when a trip goes
+- 2026-11-20 `3db0db30d` m6/drop-unsellable into master: the sale drops at the home what ACE marks unsellable and no rule keeps, on the first refusal
+- 2026-11-20 `00bc1c5ee` m6/holding-at-60 into master: the Tusker's Friend plates' walls take the box ACE fires on, and the ladder sends the climber into the Tusker Holding at 60
+- 2026-11-20 `5509bb0a4` m6/approach-report into master: --autopilot-rung-holds=report (climb.ps1 -RungHoldsReport): only her level holds a rung
+- 2026-11-20 `5ce04d3bd` m6/cantrips-first into master: great cantrips first, in the owner's order; an item's built-in spells that are no cantrip are ignored
+- 2026-11-21 `daec61e38` m6/undrainable-fills into master: the fight's drains priced at the source's drain resistance, and no stamina drain at a kind that lets none through (the Armory's 9-group: dies 70% -> 0.2%)
+- 2026-11-21 `70f9a55a5` m6/safe-load into master: up to 150% in a known dungeon on the level-up job (held to what her jump clears), no trip to sell before 40 minutes, full-pack trips only for great cantrips and quest wants, no defe...
+- 2026-11-21 `afccecd32` m6/fight-stamina into master: a blow pinned only on a creature that can have struck her, a line sought before Harm Other, a shot drop held to where it was measured; the upkeep press and the buff reserve wait...
+- 2026-11-21 `b4bee9444` m6/profile-prose into master: three ground-file source sentences corrected against the world copy (Fort Tethana's Worshippers take fire at 1.0, the outskirts' Shreth cold 1.42, the forest generator nests thr...
+- 2026-11-21 `042bc28b1` m6/villa-comments into master: three villa comment counts corrected against the world copy (the Agent placed 34 times, 82.0 m from the lifestone, fourteen trade notes); comments only
+- 2026-11-21 `53f22e165` m6/revitalize-hook into master: the fight's Revitalize only when its whole roll fits what she is missing (or under D88's floor); the hook before the bolt and the mana order agree on one target (closes TODO(m...
+- 2026-11-21 `18a240997` m6/run11-fixes into master: a walk to a person arrives at reach (the Stonehold scrivener), the dance before running on (chip hits the race holds, an owed dance at the lull), one target at a time (the kill or...
+- 2026-11-21 `3140f7bd3` m6/run12-fixes into master: the Barracks from 40 and the Armory from 50; a drain as an attack only when its whole give fits; the quest's person and the refresh's one gate; no walk inside an action; the walk'...
+- 2026-11-21 `d229b7afb` m6/scroll-spell-comments into master: a scroll's spell is PropertyDataId 28 (Spell), not int property 28, in the scrivener catalog's comment and note; comments only
+- 2026-11-21 `d885445d8` m6/solid-objects into master: every solid object is a body on the plan, outdoors and in rooms (docs/session.md section 130)
+- 2026-11-21 `6f7af5ebe` m6/solid-objects into master: the touches were bumps, not stops; monsters are solid to her (comments and docs/session.md section 130 only)
+- 2026-11-21 `306903faa` m7/maps into master: the dungeon maps, so the live bot's pack judgement can use the maps' reach and tick rules (DatSpotWorld.Chases, SpotRanking.Burst) with one owner
+- 2026-11-21 `3da37ac86` master into m6/maps-into-master: the wand roll's Alchemy spend and the race against the kills (96751d84), before the maps go into master
+- 2026-11-22 `9505393bc` master into m6/live-packs: the run 13 fixes and the sale in place (74c2cbb8), before the live packs and the hold go into master; their sections renumbered 141 -> 155 and 142 -> 156 (master took 141 to 154)
+- 2026-11-22 `b75e9a960` m6/gate-prices-pick into master: the pick at its own price, docs/session.md section 163
+- 2026-11-22 `de0438fa5` m6/want-over-line into master: a quest's wanted item no drop can bring under the load line is taken over it, docs/session.md section 157
+- 2026-11-22 `30af99a6c` m6/steer-check-fix into master: the steer play check expects orders-off for a trip order
+- 2026-11-22 `de8dd6c3a` m6/quest-ui into master: retail's quest page, contracts, journal and page list, docs/session.md section 158
+- 2026-11-22 `3cce774f6` m6/real-bot into master: the real buff bot Koji and the bank, docs/session.md sections 170-175
+- 2026-11-22 `9a3cc9912` m6/real-bot into master: the bot asks for tapers, she hands them over and buys hers back, the stand-in retired, docs/session.md sections 176-177
+- 2026-11-22 `9035b4c46` m6/real-bot into master: the first live bank stop's two fixes, docs/session.md section 178
+- 2026-11-22 `dcdfd147c` m7/instr-3 into master: M7 S0-S3, the model's instructions through the in-repo MCP
+- 2026-11-22 `057f08a5a` m6/wave3 into master: five fixes from the sprint fault review and the owner's rulings of 2026-11-22, docs/session.md sections 190, 191, 192, 195 and 196
+- 2026-11-22 `1d75aa96c` m6/wave5 into master: turns on the run and door run-through on by default; corner arcs fixed and still off, docs/session.md section 193
+- 2026-11-22 `da7a93fbc` m6/wave6 into master: the fresh climb's trips, docs/session.md section 194
+- 2026-11-22 `19dcba5dc` m6/retail-oracle into master: the retail oracle (the user's own client's collision functions called offline; the first two ports fixed to its precision) and the 231 ACE differences traced to ACE's own deviat...
+- 2026-11-22 `42ba133ff` ui/map-page into master: the in-game map (F10, panel 16, gmMapUI): the map, the player and house markers, the coordinates, the sky's date and the 53 town notes read from the user's own exe and one retail date f...
+- 2026-11-22 `889ba1a05` m7/bot-orders into master: the buff bot in the MCP (bot_status, bot_inventory with every item's full stats from his own examine, bot_report, and the owner role's bot_order: credit a character, drop any one i...
+- 2026-11-22 `2c1dd4c8e` ui/map-page into master: the house query at login (the Action API asks once per world entry at the player's setup, as retail's CPlayerSystem::InitializePlayer does; the house tab no longer asks for itself) (...
+- 2026-11-22 `64b672066` docs/notes-streamline into master: the notes for agents, audited and cut
+- 2026-11-22 `fa679d10a` m7/instr-4 into master: M7 S4, the saved queue and restarts, docs/instructions.md section 16 S4
+- 2026-11-22 `3cb14f586` docs/rules-refs into master: docs/autopilot-rules.md cites session.md sections 191, 194, 195 and 196 (it pointed twenty low); docs only, no build
+- 2026-11-22 `7143dfb2e` m6/villa-survey into master: she buys villa 1423 at Mire Hill (the Town Network, the Sawato Portal and the Mire Hill Portal), the storage walk pinned per house, and the villa survey's harness
+- 2026-11-22 `8a84d6b8d` m6/real-bot into master: master's two repository failures fixed (the bot's word a typed StationSpec.BesideBot, one comment reworded), docs/session.md section 201
+- 2026-11-22 `e68edd63f` m6/real-bot into master: at the bot she stands back 10 m and turns her body to face just left of it, so the camera behind her shows it (interim framing; the owner's request in chat, 2026-11-22), docs/session...
+- 2026-11-22 `5f10c46ce` m7/instr-5 into master: compiled town errands (go, get, buy, use, give, equip as one compiled quest per group segment), the owner's ruling 5 (a risk-only refusal becomes a named warning for an order), docs/i...
+- 2026-11-22 `07c8e2277` m6/autopilot-hud into master: the autopilot HUD down the left of the screen, what she is doing and why in a player's words (right now, why, up next, goal, character, what happened), no jargon on screen, the...
+- 2026-11-22 `596d92d05` m6/oracle-sweep into master: the retail oracle, and Lifestone's collision and motion the retail client's own bit for bit (docs/retail-oracle.md, docs/session.md section 197)
+- 2026-11-22 `24df61b1c` m6/autopilot-hud into master: CLAUDE.md's rule for player-facing text (no jargon on the autopilot HUD, a plain sentence for every new move)
+- 2026-11-22 `bc30143d7` m6/sprint16-fixes into master: sprint 16's two stops fixed, test hosts in the owner's light mode, and the four ready branches
+- 2026-11-23 `32e0894e7` m6/autopilot-hud into master: the HUD names each quest and why it runs, up next stops calling a full supply short, and the task's time so far (docs/session.md section 212)
+- 2026-11-23 `95a98ed08` m7/instr-6 into master: the hunt lease (an order to hunt a named ground until minutes of fight, kills, a level or a held count, then back to her own rung), docs/instructions.md section 16 S6
+- 2026-11-23 `14367f3e8` m6/oracle-sweep into master: one collision, phase B done
+- 2026-11-23 `368eed1fb` m6/sprint17-fixes into master: she never leaves home unbuffed, the fee's Platinum Scarabs bought at Uziz one lot a visit, and Run and Quickness weighed by the walking time they save
+- 2026-11-23 `fc233bef8` m6/climb-no-cap into master: no time rule in the climb unless -Minutes is given
+- 2026-11-23 `2742ee0de` m6/finish-before-stop into master: the level stop waits for the wand, the villa and the turn-ins a climb names, and a failed objective is set aside for one buff cycle instead of the run
+- 2026-11-23 `ee1b2c761` m7/instr-7 into master: pins and keeps (the owner pins a piece so neither her own gear choices nor a model's order take it off; what an order buys or fetches, or the owner keeps, is never sold, dropped for r...
+- 2026-11-23 `42412c54e` m6/ghost-pilot into master: one collision, phases C and D (the ghost of her body, the pilot that plans on it and plays the plan back, and an arrival at rest on the spot)
+- 2026-11-23 `8d7d4f917` m7/instr-8 into master: the villa kind (a villa order runs the villa schedule's own next step at its own pace, never chains, waits by name while no step is due, and a model's order is never the one that buys...
+- 2026-11-23 `c9c73a091` m6/retry-rest into master: the roll's Mastery Self is cast before the wand's roll, and a failed supply stop, the bot's fee stop and a lost crossing are tried again after one buff cycle
+- 2026-11-23 `be5c36532` fix/villa-death-aside into master: a villa step a death took waits for her vitae
+- 2026-11-23 `760df1c06` m6/record-size into master: a recorded climb plays at 1920x1080, as a watched one does
+- 2026-11-23 `3b5314721` fix/villa-storage-pins into master: the villa storage trip leaves a pinned piece and a kept weenie with her
+- 2026-11-23 `905c800d1` m6/cast-timing into master: automation casts wait for her hands to come back to Ready, so each spell lands at the end of its own hand raise
+- 2026-11-23 `d48c1412f` ui/retail-gaps into master: the retail UI gaps
+- 2026-11-23 `7dad169ba` m6/ghost-pilot into master: the pilot live (the ghost leashed as she is, long frames caught up a step at a time, a spot against a wall stopped short of)
+- 2026-11-23 `a0d896849` m6/road-line into master: a line before every bolt on the road (a step for one, else no bolt paid into a hill), and the aggro-aware walk outdoors only
+- 2026-11-23 `03d15beb9` m6/sprint18-fixes into master: she backs off from the bot after paying, the bot's casts wait for his hands, the villa's Sawato front clears its portal, her walking record and minutes survive a rung change, e...
+- 2026-11-23 `c6aa459e0` m6/storage-batch into master: quest materials stay in her packs and come back from the villa chest before their errand, and the emitter-id cut is kept as retail (M5 D100) with its proof
+- 2026-11-23 `d2bd3c4cd` m6/live-goals-batch into master: her goals, her quests' selection and progress and her villa chests' contents read live through the MCP
+- 2026-11-23 `e936d9e5f` m6/batch-3 into master: the wand resumes from motes held in any form, a chest trip only when she is short, a stop cuts a hunt between kills, a door crossed on plain land is a doorway, a body blocks only at a...
+- 2026-11-23 `7603ea66b` m6/batch-4 into master: the loot table per ground and the loot rule's floor from it, and her own buffing once she casts every spell the bot does
+- 2026-11-23 `fdf39cc7f` m6/batch-5 into master: Arcane Lore spend agrees on worn pieces, heal to full in a travel lull, the race counts kills about to land, Mana Scarabs on the shopping list
+- 2026-11-23 `dd63ab6af` m6/batch-6 into master: every trained skill gets at least 0.5% of the experience earned
+- 2026-11-24 `7deb2da37` m6/walk-stall-winning into master: a walk held back while she wins goes on; a trip out that retreats sets its ground aside, not the run
+- 2026-11-24 `fba844e78` m6/mcp-call-log into master: the MCP server logs every call and its answer
+- 2026-11-24 `31658df8b` m6/hud-now-timer into master: the HUD times the current move in its heading; the heal before walking on leaves the HUD
+- 2026-11-24 `f1517a175` m7/mcp-stats-storage into master: the MCP's stats and storage tools and tools/mcp-publish.ps1
+- 2026-11-24 `1d99c1e20` m7/mcp-stats-storage into master: the help names the bot's folder by its option
+- 2026-11-24 `e3fe276bb` m6/sprint20-fixes into master: the six sprint 20 faults (tour weighs seen targets, a blocked line holds one cast, a picked piece is kept from the sale, only a hit holds the trip, the pull needs a line, the n...
+- 2026-11-24 `fbcf69fdf` m7/mcp-stats-storage into master: run stats in status.json and the MCP, storage reading and orders
+- 2026-11-24 `98a046d6c` m7/mcp-stats-storage into master: stats names an unknown level
+- 2026-11-24 `4ccc5e9eb` m7/mcp-stats-storage into master: the MCP reads the newest run and answers offline
+- 2026-11-24 `d02e19139` m7/mcp-stats-storage into master: offline, the MCP reads her last picture in the world
+- 2026-11-24 `b14bcfcee` m7/mcp-stats-storage into master: the evergreen MCP launcher
+- 2026-11-24 `d26563d6c` m7/mcp-stats-storage into master: the desk keeps every sheet and her last in-world picture
+- 2026-11-24 `55c6cfae0` m6/bank-inscribe into master: she inscribes what she banks, and Koji gives back by its words
+- 2026-11-24 `2918260e5` m6/bot-short-goes-on into master: the climber's first bot stop goes on from a failure, and Koji's kit is a full stack of tapers
+- 2026-11-24 `212ec51af` m6/bot-kit-merge into master: Koji's kit merges a top-up onto its stack in the side pack
+- 2026-11-24 `99137eec3` m6/goes-on-typed into master: a station's going on after a failure is a typed field of its spec
+- 2026-11-24 `bdb762f6f` m6/one-rung-ask into master: every request to the rung's owner carries the run's holds setting
+- 2026-11-24 `9c2e42c4b` m6/fresh-fixes into master: the Worcer hunt and hold, her rest by the owner's rule, the villa from level 50, and no mana reserve
+- 2026-11-25 `d6ae01ee7` m6/supply-hud into master: fifty of every scarab topped up at every shop, and the HUD in Prismatic Tapers
+- 2026-11-25 `370f8b1bd` m6/walk-sprint20 into master: sprint 20's walking faults, the turn in place's strict rules and a shop walks' bench
+- 2026-11-25 `ee124a106` m6/pilot-doors into master: the pilot at doors, the turn back to the line on the land, a shorter standing lead
+- 2026-11-25 `e79623a18` m6/no-give-up into master: a run never ends for doing badly
+- 2026-11-25 `ed07eab67` m6/pilot-doors-2 into master: the land carries no height in the pilot's line, short-reach doors, wall-side spots
+- 2026-11-25 `8a779a1c2` m6/owner-batch into master: a lost focus bought back, the Pack swap and side column, cantrip armour stored and weighed as whole suits, looting that keeps only what she keeps
+- 2026-11-25 `8b4f2ce2f` m6/try4-fixes into master: the pilot's shortcut check on an authored way, a home job before the walk out, a focus-less school's components kept for the stretch, a floor crossing beside a body
+- 2026-11-26 `e45b914c0` m6/pilot-stairs into master: the pilot's line keeps its height on a raised door's stairs and deck
+- 2026-11-26 `c06db960d` m6/try5-fixes into master: the cast waits for her hands, a stalled walk to a portal is ended, a hostile in a quest's lane is fought, a quest fight short of mana drinks or rests, a quest a level early before...
+- 2026-11-26 `ec7608845` m6/fightback-supplies into master: a fight-back reads her supplies and leaves by the recall; combat scrolls are not held back for the villa
+- 2026-11-26 `84ae2b1fc` m6/picker-levels into master: debuffs by their score on every creature at the level she holds, a failed way home that leaves her home stops at home, the Atlan wand from 60
+- 2026-11-26 `f9a936309` m6/set-giveback into master: the set swap at the bot waits for the pieces given back, and a stale set plan is dropped
+- 2026-11-26 `8af744554` m6/outdoor-fights into master: no top-off above 75% on a walk
+- 2026-11-26 `dbbc6c4a3` m6/cast-cycles into master: each spell's cast seconds are its measured cast cycle
+- 2026-11-26 `3f5f9ebfd` m6/pilot-agent-hall into master: the pilot's line ends in range of a goal that is a person
+- 2026-11-26 `37659e952` m6/use-hand-over-people into master: a walk to a person hands over to the server's walk inside the station's use reach
+- 2026-11-26 `f795a4b25` m6/approach-line into master: the way in counts only the creatures that turned on her; a first retreat out is tried once more
+- 2026-11-26 `564eae1b9` m6/cantrip-keep into master: only useful great cantrips keep a piece; a Minor keeps nothing, and Loyalty and Salvaging never count
+- 2026-11-26 `896b13b25` m6/stones-tusks into master: no more mana stones than the kit keeps; every held due tusk goes in on one visit
+- 2026-11-26 `db53460c0` m6/line-approach into master: with no spot near for a line, she walks toward the target round the wall until her bolt has one
+- 2026-11-26 `898375c1a` m6/element-vuln into master: the picker casts the vulnerability of the bolt's element
+- 2026-11-26 `045d8c2d7` m6/wand-keep into master: a caster the experience spend works toward is not sold for sharing an element with the one she wields
+- 2026-11-26 `4c26fa23f` m6/equip-in-place into master: an errand order that only equips what she holds runs where she stands
+- 2026-11-27 `aac2436ff` m6/gear into master: the owner's gear page, pins with a lifetime and discards of what she carries
+- 2026-11-27 `8074609ad` m6/wand-hunt into master: the Atlan wand's hunt waits for her base War Magic 290 and brings the tapers for all 16 motes
+- 2026-11-27 `1c9aa7ec4` m6/doll into master: the gear page's Stats tab and doll view
+- 2026-11-27 `c7a0e9492` m6/fight-walks into master: the fight's walk in the autopilot's game runs on the ghost pilot
+- 2026-11-27 `8e6b1fa21` m7/walk-pictures into master: the dungeon picture draws a ground's walk, and the world walk's tours verb draws every dungeon ground
+- 2026-11-27 `9fe0b07c0` m7/auto-ground into master: the dungeon solver, its generated grounds and the ranking's walked round
+- 2026-11-27 `6a7355e07` m6/bank-held-wait into master: she waits for the buff bot's whole held list, not one fixed ten seconds
+- 2026-11-28 `07b8c15a1` m7/derived-all into master: the fight's walk plans without holding the fight, the solver's longer way in and kit, and the self-buff cut-over (default off)
+- 2026-11-28 `c8669653e` m6/climb-grounds-dir into master: climb.ps1 passes the generated grounds' folder to the game
+- 2026-11-28 `d83105db6` m6/gear-storage into master: the gear page shows the put-away pieces' armour, with tickboxes and Discard all ticked
+- 2026-11-28 `945adab36` m6/cutover-default into master: the taper rule on every ground (the self-buff cut-over on by default)
+- 2026-11-28 `028c9842c` m6/minor-armour-store into master: no piece is kept for a Minor cantrip
+- 2026-11-28 `eeea43c93` m6/doc-generated-hunt into master: instructions.md documents hunting a generated dungeon
+- 2026-11-28 `f86a9f141` m6/hunt-until-tapers into master: a hunt until her tapers run low
+- 2026-11-28 `f16e9814d` m7/derived-2 into master: ways in through other dungeons, the stair search's entrance caves, and the way-in proof walking each portal as the live hop does
+- 2026-11-28 `2c1ed706a` m6/qwinnie-look into master: Qwinnie is created a woman with auburn pigtails
+- 2026-11-28 `5a8db0ce6` m6/look-comment into master: no chat quote in ClimberLooks
+- 2026-11-28 `dc5d7bc63` m6/look-policy into master: her look is data on her character policy
+- 2026-11-28 `add601df8` m6/shot-entry into master: a bolt that would start inside a dungeon wall is blocked
+- 2026-11-28 `2dde7648f` m6/lady-aerfalle into master: the Lady Aerfalle quest (easy) on demand, Lockpick on order, downgrade orders, the quest route check
+- 2026-11-28 `d60d2a985` m6/macos-support into master: the tools and the backend also run on macOS (PR #1, Windows PowerShell kept working)
+- 2026-11-29 `1b9d112d2` m6/fixes-1129 into master: the Atlan wand's hand-in, armour by useful cantrips with fillers at three Majors, and the Stinging Stone's cave
+- 2026-11-30 `3c7c1dda6` m6/filler-bank into master: kept fillers go to Koji's bank, and only the kept ones
+- 2026-11-30 `c7da6d377` m6/fixes-1130 into master: out of the robe at three lit Majors, and quest walks judged by progress and kills
+- 2026-11-30 `5137f8006` m6/leather-keep-cap into master: one carried copy of each leather-set piece while the robe is worn
+- 2026-11-30 `7f4b12cc0` m6/chat-answers-portal into master: typed commands answer in the chat under --clean-hud too
+- 2026-11-30 `8cb7144f7` m6/robe-lore into master: out of the robe once her reachable lore lights three great lines, the lore bought
+- 2026-11-30 `08c194ea2` m6/holtburg-front into master: the walk presses its keys again after a lost window focus
+- 2026-11-30 `942242796` m6/bank-only-stop into master: a bank-only stop at the bot past the cut-over
+- 2026-11-30 `5949b8ad8` m6/tapers-only into master: Prismatic Tapers and scarabs are the only components she buys
+- 2026-11-30 `f80601b7c` m6/defence-loop into master: the walk phase's self-defence check answers as the pick does about a shot-dropped attacker
+- 2026-11-30 `316465cd7` m6/lease-end into master: an ordered hunt's end waits for the lull as a stop does, 120 s at most
+- 2026-11-30 `ef186e03f` m6/dungeon-fit-ways-in into master: generators that make generators, and empty maps say why
+- 2026-12-01 `0dc464b7c` m6/one-rfw into master: one rating, Dora the live test character, and the rulings of M6 D146
+- 2026-12-01 `8728ae736` m6/order-in-place-move into master: an order taken in place makes no top-up trip home
+- 2026-12-01 `beecb271b` m6/launch-hold-binds into master: a ground held at launch binds at the way out under report-mode rung holds
+- 2026-12-01 `eb00ec3ce` m6/dora-hop-supplies into master: Dora on any machine (the hopped ground's supplies and kit, her window on screen, full screen, high graphics, portable paths)
+- 2026-12-01 `bdc9459e3` m6/ui-screen-scale into master: the UI scale follows the screen's own scale (D147)
+- 2026-12-01 `b40fbde40` m6/t-lever-doors into master: the walk works a lever door (--lever-doors, off by default), and the walk proof sees them
+- 2026-12-01 `353b6d6cb` m6/t-way-in-legs into master: the walk-in legs' causes (an entry front off the tile, a null facing in a short dead-end room, the land graph in the way-in search)
+- 2026-12-01 `a67aa607e` m6/t-entry-use into master: a portal off her level (--hop-use-reach, off by default; the generator refuses such an entry), and a proof made by other walk code is refused as stale
+- 2026-12-02 `2f1f2afde` m6/rule-fixes into master
+- 2026-12-02 `3b0c17fba` m6/reprove into master
+- 2026-12-02 `ed5145a60` m6/autopilot-ini into master
+- 2026-12-02 `eb104395a` m6/merge-fix-recharge into master
+- 2026-12-02 `da6f802c2` m6/qwinnie-quests-file into master
+- 2026-12-02 `b40e0fa01` m6/d149-goal-126 into master
+- 2026-12-02 `970c58e1d` m6/ini-display into master: stop level, time limit, loot, buff bot and pick in [Settings]; [Display] per system; --settings=<name>; quest word now; --autopilot-rung-holds removed
+- 2026-12-02 `f82893973` m6/merge-fix-d149-test into master
+- 2026-12-02 `cab8fa7a9` m6/dora-batch into master: Dora's batch tests (template, list, resumable runner, measure tool)
+- 2026-12-02 `02297b47f` m6/dora-lists into master: Dora's level templates 40-120, the list generator (pc generated, mac hand grounds), the join, the trial's stop cap, fight-sim's portable paths
+- 2026-12-02 `8fbf9ef39` m6/dora-vitals into master: Dora gets what she needs at the build's end (supplies at every keep after her buff pass, the game's start check run before the hand-off, the mod's vitals verb at the tie and the h...
+- 2026-12-02 `448f2da66` m6/dora-vitals into master: Dora's second grant pass reads the experience her play earned as hers
+- 2026-12-02 `34de12f8c` m6/dora-vitals into master: the fresh-character purge's bound is a backstop above a real backlog
+- 2026-12-02 `99aad253c` m6/dora-vitals into master: Dora's build notes reworded
+- 2026-12-02 `490572b20` m6/dora-measure-kills into master: Dora's measure reads the live log's wording
+- 2026-12-02 `d82811544` m6/trip-home-town into master: a ground whose home is not Holtburg recalls to, and is at home in, its own town
+- 2026-12-02 `bf2c08cc1` m6/dora-grant-start into master: under restock = grant the run's start tops up in place; Dora's build fits her stock under the burden line and grants her buff pass's needs
+- 2026-12-02 `141281bfb` m6/dora-clear-pack into master: Dora's build clears what the pack rules would not keep before the supply fit, and grants no kit piece she cannot wear
+- 2026-12-02 `d059fc363` m6/dora-fit-ace-line into master: Dora's granted start fits under the line where the game slows her
+- 2026-12-02 `0241cac24` m6/dora-clear-pack into master: Dora's build trims supply held above a later fit's target
+- 2026-12-02 `2d9bb86f5` m6/gear-kit-covered into master: the play gear stage reads the start audit's robe cover
+- 2026-12-02 `a351fd797` m6/dora-portal-tie into master: Dora's build ties her Primary Portal Recall at her hop ground's portal
+- 2026-12-03 `0070c0970` m6/race-busy-hands into master: the losing race's way out waits for the cast in flight
+- 2026-12-03 `dad5e98e4` m6/dora-land-graph into master: Dora's launcher and batch runner pass the land graph to the game
+- 2026-12-03 `09500ef12` m6/proof-server-objects into master: the way in's walk proof stands the server's placed objects, and a usable outdoor door in no doorway is its own doorway
+- 2026-12-03 `ce2df63f4` m6/building-legs into master: jump and drop legs for walks into a building's rooms, behind --building-legs (off)
+- 2026-12-03 `9360b7d44` m6/keep-scarab-peas into master: the six scarab peas are never dropped and leave the first file's drop list
+- 2026-12-03 `f23f192b1` m6/keep-scarab-peas into master: the scarab-pea guard backed out; her settings file decides
+- 2026-12-04 `6c95f95dc` m6/dora-measure-kind-bar into master: Dora's measure gains seconds a kill and damage a second per kind, each kill counted once
+- 2026-12-04 `f321924d5` m6/sim-plays-her-picks into master: the simulator's war pick under the client's level cap, and --element for a ground's one line
+- 2026-12-04 `1728834d9` m6/dora-measure-solo into master: Dora's measure proves one at a time, counts spell hits, times damage in contact, compares the plain seconds and gives the simulator the ground's element
+- 2026-12-04 `d11582657` m6/dora-measure-reads-pick into master: the measure reads the simulator's capped pick and its element line
+- 2026-12-04 `28b4b75e4` m6/dora-measure-like-for-like into master: the measure judges the kill with her own spell, drops the ground element, times damage in contact to the kill
+- 2026-12-04 `ac2d764ce` m6/dora-measure-packs: Dora's measure judges packs by the time to clear them
+- 2026-12-04 `eee607586` m6/sim-live-lines: the simulator picks the live fight's lines at each creature and plays the opener
+- 2026-12-04 `7d6372131` m6/sim-pack-fights: the simulator's tie keeps the line in hand, its kill runs from the first try to the strike, the opener sees the distance, and pack fights play the live clock, start vitals and the opener...
+- 2026-12-04 `e5a21e8a7` m6/dora-measure-unbiased: Dora's measure finds every other creature, stratifies seconds a kill by casts, counts casts at the guid and passes the live inputs to the simulator
+- 2026-12-04 `d40ef8f1a` m6/sim-attack-rate: the simulator reads its damage on her over Dora's live contact spans
+- 2026-12-04 `522f8d45a` m6/sim-casts-a-kill: the measure stratifies on bolts, and the simulator plays her lone kills from their live starts
+- 2026-12-05 `2a58d6fd4` m6/sim-dmg-all: the measure reads a kind's damage on her over every kill, alone and in packs
+- 2026-12-05 `395f9ec7a` m6/sim-ravener: emergency-opened kills keep their starts, and the log sorts stably
+- 2026-12-05 `c27ceddff` m6/sim-pack-dmg: a pack kill that meets a creature of its name on her outside its own span is left out
+- 2026-12-05 `b5f154e6c` m6/walk-stops-route: walk stops judge progress by the route metres left, not the straight line
+- 2026-12-05 `aa929ed78` m6/colossus-pedestal: both foundry pedestals proved as doors the route crosses, on the real rows
+- 2026-12-05 `3a7bd2f09` m6/lever-reach: a lever is measured from where her body stands, not from the server's last echo
+- 2026-12-05 `7c19e0c03` m6/dora-build-guard: every no-build launch checks the build's source stamp against the checkout
+- 2026-12-05 `dbbcf195c` m6/gen-holdspot: the hold spot honours the whole no-go set, and the cells behind a door the server places locked are closed
+- 2026-12-05 `4e1a927a4` m6/room-fronts: a way-in front turned toward the room's way in, stairs a probe misses found again, and a stairwell door cell no ledge
+- 2026-12-05 `ea50ce6bd` m6/gen-plates: the generator writes a dungeon's plates section from the data, and a walk that must cross a plate is refused naming its harm
+- 2026-12-05 `43f9dd884` m6/plate-crossing: the plate witness knows a spell only by its whole name, and a priced plate crossing behind --plate-crossing (off)
+- 2026-12-06 `483904fc9` m6/leave-by-recall: a ground whose only failing walk is the way back over a plate is one she leaves by Lifestone Recall, behind --leave-by-recall (off)
+- 2026-12-06 `cbb782570` m6/leave-by-recall: the leaving-by-recall paragraph quotes no one
+- 2026-12-06 `8e69942d8` m6/leave-by-recall: the re-prove counts a ground she leaves by recall as standing and names the option it needs
+- 2026-12-06 `7bde40e24` m6/reroute-per-group: The wake rule walks round each group once a leg, known by its members; --walk-losing-group=wall (off) makes a group she does not take a wall and leaves by the leg's retreat when no way...
+- 2026-12-06 `81dc01c79` m6/wielded-incoming: The live reads price a creature over the outcomes of its arms: a wielded-treasure kind's derived incoming
+- 2026-12-06 `192a3537e` m6/arrival-walk: The fight walk plans its legs at the runner's speed; a cut-off hold and a line-less target end by name
+- 2026-12-06 `db39c9bf5` claude/nostalgic-gagarin-6f4cc6: the fight's decider prices its opener and the bolts it saves on one footing, so a winning opener is kept
+- 2026-12-06 `a63d5e914` m6/gate-scrolls-early: A gate's scrolls are bought at the first town stop that pays them, and the rung is read again at home after her pass
+- 2026-12-06 `2855230ec` m6/light-town-stock: A town stop away from home is made only for a line under its trip line; the trip's notes are bought at the counter the buy walk already visits
+- 2026-12-06 `c37bc84c1` m6/loot-queue: The corpse open waits behind the action in hand: a Use goes when ACE would take it, not into its busy answer
+- 2026-12-07 `2d4229764` m6/retreat-read: The race counts the ones of a kind attacking her, not every one standing within 40 m
+- 2026-12-07 `2958b1b9a` m6/villa-test-flake: The scripted world's level stamp is its own, so parallel tests no longer drop a level it sets
+- 2026-12-07 `952308a17` m6/walk-retreat-route: A race lost where every route passes keeps the cheaper route, not the far longer one
+- 2026-12-07 `eb732bbef` m6/learn-plan-once: A trip makes its learn plan once, for the rung she hunts next
+- 2026-12-07 `283f18d2d` m6/quest-gated-portal: A portal that asks a quest is checked before the walk, and an errand's walk tries go on across a rung move
+- 2026-12-07 `24a33f90e` m6/armory-heal: the race with her heal in flight is read at its landing, the retreat line counts the ones on her, and her armour counts what she wears under the robe as ACE layers it
+- 2026-12-07 `4e552d1b4` m6/koji-reset: Koji is reset with a re-created Qwinnie (tools/koji-reset.ps1, CLAUDE.md Accounts)
+- 2026-12-07 `52ef64b71` m6/close-vuln: Her damage lines go on her cast's own target, not the nearest creature of that name, so a tusker beside her target no longer reads hurt and loses its vulnerability (TODO(m6-dealt-by-name) closed)
+- 2026-12-07 `68d39abc3` m6/armour-keep: the bank's room is read before she offers (on), and the outfit score, the whole-outfit search and the bounded gear keep (off), with Dora's report and acting proof
+- 2026-12-07 `c931a3415` m6/kit-and-loot: Koji's kit merges or moves into a side pack with room, and Dora's launcher always loots
+- 2026-12-07 `5f9e0de18` m6/bot-sidepack: Koji files what he receives by the kit's one pack rule (merge onto a stack with room, else a side pack with a free slot), so nothing strays into his bank
+- 2026-12-07 `8e1b7fbeb` m6/trip-plan: a trip answers which rung, which ground, what to sell and which level she holds once, and every part of it uses that answer
+- 2026-12-07 `52dc4a1d4` m6/hud-truth: the autopilot panel says what the deciding code judged, shows the run's progress and every supply with its rule, and the chat defaults to the owner's size
+- 2026-12-07 `18641b6a0` claude/elated-faraday-f0099d: the rating opens, rests and heals with the levels her fight casts at its own chance
+- 2026-12-07 `2f5b856f1` m6/held-level: one read of the level of a line she holds, so a level over the plan's serves it and no scroll under it is bought
+- 2026-12-07 `53ddd710a` m6/one-lull: one lull read, no hit heard in 10 s, for the trip's wait, the keeper's pass and its end
+- 2026-12-07 `673bab7cf` m6/walk-group: --walk-group (off by default): a creature chasing her is judged with the group its fight brings
+- 2026-12-07 `ad63a7039` m6/fight-refill: no Revitalize behind the vitals policy's bolt, and every fight casts the bolt level at the fight's own chance
+- 2026-12-07 `4d4729918` m6/town-sale: --autopilot-town-sale (off by default): she sells at every stop at home, with no trip of its own; 150% stays the hunting pickup limit
+- 2026-12-07 `cbeebb3fb` m6/portal-run: --walk-portal-run (off by default): on a walk to a portal under 50 m of route away she runs in instead of standing to fight; one read, every stop site asks it
+- 2026-12-07 `2818bae8a` m6/dora-options: Dora's launcher passes game options by -GameOption, checked against the catalog and her build's own options
+- 2026-12-07 `e498d466a` master fd75ab56a into m6/ki-sale (the flips: the town sale and the portal run on by default)
+- 2026-12-07 `46cb3b849` 'm6/ki-race' into m6/ki-tonight
+- 2026-12-07 `88b32ad55` 'm6/ki-portal-front' into m6/ki-tonight
+- 2026-12-07 `1c61da6e1` 'm6/ki-errand' into m6/ki-tonight
+- 2026-12-07 `98ed259c8` 'm6/giveback-wear' into m6/ki-tonight
+- 2026-12-07 `8c7fc5050` 'm6/sale-asks-score' into m6/ki-tonight
+- 2026-12-07 `e28241591` 'm6/ki-drain' into m6/ki-tonight
+- 2026-12-07 `e31f3c217` 'm6/ki-home' into m6/ki-tonight
+- 2026-12-07 `447178f16` 'm6/ki-race' into m6/ki-tonight
+- 2026-12-07 `0ef605912` 'm6/ki-walk' into m6/ki-tonight
+- 2026-12-08 `79f2e26ca` m6/outfit-outdoor into m6/armour-overhaul
+- 2026-12-08 `1ef622168` m6/fill-empty-slots into m6/armour-overhaul
+- 2026-12-08 `f0a139cac` m6/outfit-armour into m6/armour-overhaul
+- 2026-12-08 `698318cdc` m6/outfit-field into m6/armour-overhaul
+- 2026-12-08 `715226bbc` m6/gear-discard into m6/armour-overhaul
+- 2026-12-07 `0386312b5` 'm6/log-truth' into m6/reset-m6r7
+- 2026-12-08 `411ac9e23` 'm6/walk-shot-trust' into m6/levels-10-20-fixes
+- 2026-12-08 `b242bec17` m6/gear-marks into master: the gear page marks cantrip tiers and whether a piece's spells work, and lists the cantrips in effect
+- 2026-12-08 `a4d0d8a2f` m6/gear-cantrips into master: the gear page puts her cantrips first, and everything she holds in one list
+- 2026-12-08 `f41432e92` m6/gear-pages into master: the gear page reads a long armour sheet whole, and remembers what a piece held
+- 2026-12-08 `5150bc2d1` m6/hud-truth into master: an order to wear, buy or use an item reads by the item's name on the autopilot panel
+- 2026-12-08 `7c02b3973` m6/gear-pages into master: the gear page logs a read without its answer
+- 2026-12-08 `a74a2e5bb` m6/fight-dance into master: the vitals policy casts Revitalize Self before the press, over the duplicate batch it is built on
+- 2026-12-08 `225f9820e` m6/fight-mana-stall into master: the emergency and the mana order hand over only to who can act, no rest beside an attacker, and a retreat leaves only when its recall is paid
+- 2026-12-08 `a325aa993` m6/finalization into master: the one list of what is open in M6 (D150) and the owner's rulings on it (D151)
+- 2026-12-08 `ad8955b06` m6/dup-cheap into the finalization's first batch (L-1)
+- 2026-12-08 `45f66085f` m6/dup-quest-mana into the finalization's first batch (L-1)
+- 2026-12-08 `02c168acc` m6/fin-dead-options into the finalization's second batch
+- 2026-12-08 `7fa06a08e` m6/fin-fold-drain into the finalization's second batch
+- 2026-12-08 `553e9afe4` m6/fin-docs-c into the finalization's second batch
+- 2026-12-08 `d77acc2f7` m6/fin-way-out-potions into the finalization's second batch: F-1118 and F-0167
+- 2026-12-08 `588ffd415` m6/fin-r4-sweep into the finalization's third batch
+- 2026-12-08 `593fb21ac` m6/fin-fold-chance into the finalization's third batch
+- 2026-12-08 `32cc74f41` m6/fin-fold-vitals into the finalization's third batch
+- 2026-12-08 `06b41a996` m6/fin-dead-1128 into the finalization's fourth batch
+- 2026-12-08 `8be6b6c09` m6/fin-stamina-step into the finalization's fourth batch
+- 2026-12-08 `9f41b16bd` m6/fin-fold-recall into the finalization's fifth batch
+- 2026-12-08 `51e38bee1` m6/fin-bolt-s1 into the finalization's fifth batch
+- 2026-12-08 `7df89f975` m6/fin-bolt-s2 into the finalization's sixth batch
+- 2026-12-08 `096b1c300` m6/fin-bolt-s3 into the finalization's sixth batch
+- 2026-12-08 `5cd6deed6` m6/fin-fold-refusals into the finalization's seventh batch
+- 2026-12-08 `72262cec1` m6/fin-fold-consts into the finalization's seventh batch
+- 2026-12-08 `87634c0f0` m6/fin-walk-s1 into the finalization's seventh batch
+- 2026-12-08 `6c1307088` m6/fin-walk-s2 into the finalization's seventh batch
+- 2026-12-08 `5597ac87e` m6/fin-walk-s3 into the finalization's eighth batch
+- 2026-12-08 `4b3a1d641` m6/fin-stamina-s34 into the finalization's eighth batch
+- 2026-12-08 `9acd52e4d` m6/fin-mem-s2 into the finalization's ninth batch
+- 2026-12-08 `98307f1eb` m6/fin-supply-s2 into the finalization's ninth batch
+- 2026-12-08 `688790c6d` m6/fin-settings-log into the finalization's ninth batch
+- 2026-12-08 `46e059287` m6/fin-supply-s4 (with s1) into the finalization's tenth batch
+- 2026-12-08 `5116d1dce` m6/fin-supply-s3 into the finalization's tenth batch
+- 2026-12-08 `156248ee1` m6/fin-quest-s1 into the finalization's eleventh batch
+- 2026-12-08 `ba599f45e` m6/fin-quest-small into the finalization's eleventh batch (the written ratchet table kept as on master)
+- 2026-12-09 `aae85d262` m6/fin-list-cut into the finalization's twelfth batch
+- 2026-12-09 `e68df7e91` m6/fin-popups into the finalization's twelfth batch
+
 ## 9. Open TODOs
 
 ### TODOs closed (taken out of the plan's section 9 on 2026-11-22)
@@ -1073,7 +1391,7 @@ takes them). 51 were in no document at all; they and the M5 names that matter to
 - **Item 3 (grounds):** `m6-outskirts-profile`, `m6-outdoor-height`, `m6-outdoor-line`, `m6-outdoor-band-level`. 4 names.
 - **Item 4 (travel):** `m6-ladder-routes`, `m6-academy-courtyard-arrival`, `m6-academy-hive-layout`. 3 names.
 - **Item 5 (quests):** `m6-quest-stamp-time`, `m6-quest-step-hunt-until`, `m6-quest-step-kill`, `m6-quest-step-buy`, `m6-quest-step-recall`, `m6-quest-step-confirm`, `m6-quest-step-wear`, `m6-pathwarden-use-range`, `m6-pathwarden-talk-reply`, `m6-pathwarden-chest-open-check`, `m6-pathwarden-timers-save`, `m6-academy-sentry-percent`, `m6-academy-sentry-gift`, `m6-academy-skip`. 14 names.
-- **Item 8 (the Atlan chain):** `m6-quest-step-combine` and `m6-quest-step-apply`. 2 names.
+- **Item 8 (the Atlan chain):** `m6-quest-step-combine` and `m6-quest-step-apply`. 2 names. Closing verdict (F-0446 of the finalization list): both kinds have an act, `QuestStation.RecipeStep` over `QuestCombineChain`, pinned by `QuestStationTests` (the Apply rows with a fail reply and a counted fail item) and `QuestCatalogSqlTests`; the tag text stays only as the loud stop for a kind with no act. The live forge of the wand is not cited here; the finalization list holds it.
 - **Re-placed:** `m5-offline-walkcheck-rate` and `offline-walkcheck-flake` move from item 0 (the slice t row above) to item 4: they are Godot smoke-step flakes (the offline player checks), not xunit tests, so the Timing tier cannot hold them; the fix is in the smoke script and the movement seam. `m4-headless-digest` stays with item 0: the lead runs `HeadlessLoopbackTests` three times at the gate. 3 names.
 - **Added after the review (doc pass 2: the lead's fix commits and the notes F4 to F8), 13 names:**
   - **Item 4 (travel):** `m6-probe-start-surface` (the skip's leather pickups, live round 8), `m6-academy-sentry-ramp` and `m6-academy-hive-ramp` (the Sentry's and the hive's rooms; they replace `m6-academy-hive-layout` as F6 wrote), `m6-academy-outer-courtyard` (F6 closed its landing and no code carries the tag now; item 4 keeps the Senior Guard's gate as a live check, and the lead confirms or closes it), `m6-academy-ground-probe` (round 4's standing spot). 5 names.
@@ -1138,7 +1456,7 @@ New TODO names (14, each placed): `m6-bolt-line-vii` and `m6-fight-element-line`
 
 - **Closed in item 5** (14 rows; the evidence, with the live proof in section 8's record where a round is named): `m6-quest-step-kill` (Q3's kill step in `QuestRun`; `KillTaskTests`; live `KillTaskLiveTests`); `m6-quest-step-hunt-until` (Q3 and Q4: `QuestStationTests`' held-count and fight-argument tests; live `TrophyLiveTests` (b)); `m6-quest-step-buy` (Q3: `QuestRun.BuyStep` over `CheckedBuy.Judge`; the judge has no test of its own, the buy-trip's rig covers the same checks, and no live buy ran in item 5); `m6-quest-step-recall` (Q3: `QuestRecallLeg`, the rung change's recall legs; no rig test, no live run); `m6-quest-step-confirm` (Q1 and Q3: `QuestConfirmRuleTests`, `QuestStationTests`' confirm test); `m6-quest-step-wear` (Q3: the shared Wear, proved by `AcademyChestLiveTests` in item 0); `m5-6-headless-confirm-reply` (Q1's rule, Q3's confirm step, Q5's tick and `ServerConfirmation.OnClosed`: `AutopilotConfirmTests`, `ServerConfirmationAutomationTests`); `m6-pathwarden-timers-save` (Q2: `JourneyContext.CompleteQuest` through `PathwardenRun`; `QuestTimersStoreTests`); `m6-pathwarden-use-range` (item 0's round 9 read the chest at 1.5 m; the return pass's tolerances are named `ReturnWalkSlack`, `ReturnGiveSlack` and `ReturnNpcMatchRadius`, review 2-R9); `m6-pathwarden-talk-reply` (no talk step in `pathwarden.json`; nothing to test; the tag dropped); `m6-pathwarden-chest-open-check` (item 0's round 9: the chest opened, 3 of 4 pieces worn); `m6-academy-sentry-gift` (one SELECT, weenie_properties_string type 1 of object 49563: Facility Hub Portal Gem); `m6-academy-skip` (`academy-skip.json`, D37, round 9); `m6-loopback-burrow-kit` (item 4's, closed by F3 and F4: `KitPlan.For`'s `stockOnly`, `GearKitTests`).
 - **Re-placed** (5 rows, with the decision): `m6-quest-stamp-time` from item 0's item 5 to item 9 (D59); `m5-6-abort-no-unverified` from item 5 to M7 (D59); `m6-hills-citadel` and `m6-fight-element-line` from item 3's "M7 or the owner" to item 10 (D53); `lane-side-stairs` from M7 to item 7 as `m6-brighteyes-walk` (D62). The review's profiles move with DoD 8: the Eater Jaws, the Lost Pet and the Faces of the Mukkir (Expert) profiles, and DoD 8's "one of the four others on a built character", to item 9 (review 5-R9; not section 9 rows).
-- **New TODO names** (18, each placed): `m6-quest-loopbacks-wield` (round 3: wield the pack's caster before the loopbacks' bind; item 7, the live proofs of DoD 7 and 8); `m6-quest-timers-no-store` (Q2: the host keeps no file, the plain headless journey and the loopbacks; item 9, with whoever wants the timers across runs); `m6-quest-timers-unreadable` (Q2: a loud stop naming the file and the JSON path; no placement, the owner moves the file aside); `m6-quest-timers-save-failed` (Q2: a loud stop; no placement); `m6-quest-pick-up-container` (Q3: a pick-up from a container that is not a creature; item 8, or when a quest needs it); `m6-fight-spec-argument` (Q4: a malformed `den-fight` argument; a loud stop; no placement); `m6-confirm-unclosed` (Q5: an answered question still open 5 s later, a warning and no retry; item 5's gate, report-only, M7 if never seen); `m6-brighteyes-walk` (F1, W2: the Refuge's six doors, `lane-side-stairs`; item 7, D62); `m6-ramp-step-down` (W, W2: the physics' ground probe on the Alabree ramp; item 9, D62, a physics change in Lifestone.Data); `m6-alabree-entry-walk` (Q6b, W: the Holtburg to Alabree entry walk; item 9, D62); `m6-alabree-way-home` (Q6b, W: the Surface exit's run home, 387.2 m; item 9, D60 and D62); `m6-alabree-run-through` (Q6b: the dungeon's legs blocked at 0x01BE and 0x01F3; item 9, with the climber's kill-task call; doc pass); `m6-lin-shoichi-walk` (Q6b, Q6a: Shoichi's street door sill 1.2 m over the room's floor, the room graph's pit rule; item 9, with the Tusker Guard task (D54); doc pass); `m6-alabree-element` (Q6b: fire halves the damage on the Alabree mobs; item 9; doc pass); `m6-alabree-young` (Q6b: the young are targets, not counted by the Kill Task; item 9; doc pass); `m6-alabree-supplies` (Q6b: the Cave's kit and stock are the Lodge's; item 9; doc pass); `ground-draft-link-generator` (Q6b: the draft drops the linkable generator 0x70162016; item 10, with the grounds' 30-minute reads; doc pass); `m6-tusk-unprofiled-grounds` (Q6a: the five tusks with no profile; item 10, D57).
+- **New TODO names** (18, each placed): `m6-quest-loopbacks-wield` (round 3: wield the pack's caster before the loopbacks' bind; item 7, the live proofs of DoD 7 and 8); `m6-quest-timers-no-store` (Q2: the host keeps no file, the plain headless journey and the loopbacks; item 9, with whoever wants the timers across runs); `m6-quest-timers-unreadable` (Q2: a loud stop naming the file and the JSON path; no placement, the owner moves the file aside); `m6-quest-timers-save-failed` (Q2: a loud stop; no placement); `m6-quest-pick-up-container` (Q3: a pick-up from a container that is not a creature; item 8, or when a quest needs it); `m6-fight-spec-argument` (Q4: a malformed `den-fight` argument; a loud stop; no placement); `m6-confirm-unclosed` (Q5: an answered question still open 5 s later, a warning and no retry; item 5's gate, report-only, M7 if never seen); `m6-brighteyes-walk` (F1, W2: the Refuge's six doors, `lane-side-stairs`; item 7, D62); `m6-ramp-step-down` (W, W2: the physics' ground probe on the Alabree ramp; item 9, D62, a physics change in Lifestone.Data); `m6-alabree-entry-walk` (Q6b, W: the Holtburg to Alabree entry walk; item 9, D62); `m6-alabree-way-home` (Q6b, W: the Surface exit's run home, 387.2 m; item 9, D60 and D62); `m6-alabree-run-through` (Q6b: the dungeon's legs blocked at 0x01BE and 0x01F3; item 9, with the climber's kill-task call; doc pass); `m6-lin-shoichi-walk` (Q6b, Q6a: Shoichi's street door sill 1.2 m over the room's floor, the room graph's pit rule; item 9, with the Tusker Guard task (D54); doc pass); `m6-alabree-element` (Q6b: fire halves the damage on the Alabree mobs; item 9; doc pass); `m6-alabree-young` (Q6b: the young are targets, not counted by the Kill Task; item 9; doc pass); `m6-alabree-supplies` (Q6b: the Cave's kit and stock are the Lodge's; item 9; doc pass); the draft's linkable generator 0x70162016 (Q6b: dropped then; closed by M7 maps: a linked creature that is also a generator is a slot); `m6-tusk-unprofiled-grounds` (Q6a: the five tusks with no profile; item 10, D57).
 - **Counts:** 18 new names (3 with no placement, the loud stops: `m6-quest-timers-unreadable`, `m6-quest-timers-save-failed`, `m6-fight-spec-argument`), 14 closed, 5 re-placed, and the review's 5-R9 profiles moved to item 9.
 
 **New in item 6:** the names this item's doc notes close, narrow, re-place or introduce, each with its placement (the form of items 1 to 5). Item 6 is death on the ladder (the drop rule, the corpse off the ground, the journey's death station, the heal's components), the retreat, the fight's walk seam and its users, the station's fight-back, the job menu and the run-time task, the audit's acts, the trip mean and the restart, and the connection. Evidence is the code and the test named; the live rounds are section 8's item 6 record.
@@ -1235,7 +1553,7 @@ New TODO names (14, each placed): `m6-bolt-line-vii` and `m6-fight-element-line`
 
 - **Closed, the live line seen:**
   - `m6-corpse-coin-server` (D111): the mod's `Lifestone corpse coin:` line; the saved value reads 0 by a read-only SELECT; the ACE log's corpse line at the staged death of 2026-11-08 17:14 UTC lists 17,840 pyreals on the corpse, with no "destroyed".
-  - `m6-tusk-pull-live` (the Female Tusk taken by the pull, 2026-11-07 03:05 UTC, `pull: check before the shot`); `m6-way-out-live` (`ladder: way out:`, stretch 22's retreat, D110); `m6-pass-home-live` (`ladder: pass: place:`, 6 lines in 3 runs); `m6-armor-buffs-live` (`armor_buffs=` on 140 pass lines); `m6-rest-lie-echo` (62 checks, 2 no-echo, both named); `m6-emergency-potion-live` (the two drunk at 04:19 on 2026-11-07); `m6-replace-live` (the staged deaths of 2026-11-07 and 2026-11-08: `replace=robe+gauntlets`, bought and worn); `m6-foci-refused` (3 refusals, not retried, as designed); `m6-target-stamina-unread` (8 passed over by name, as designed).
+  - `m6-tusk-pull-live` (the Female Tusk taken by the pull, 2026-11-07 03:05 UTC, `pull: check before the shot`); `m6-way-out-live` (`ladder: way out:`, stretch 22's retreat, D110); `m6-pass-home-live` (`ladder: pass: place:`, 6 lines in 3 runs); `m6-armor-buffs-live` (`armor_buffs=` on 140 pass lines); `m6-rest-lie-echo` (62 checks, 2 no-echo, both named); `m6-emergency-potion-live` (not the two Mana Potions drunk at 04:19 on 2026-11-07, which were a buff pass's: the emergency line's own drinks are the three of round 1, 18:52:40 to 18:53:07, `emergency: potion: check after:`); `m6-replace-live` (the staged deaths of 2026-11-07 and 2026-11-08: `replace=robe+gauntlets`, bought and worn); `m6-foci-refused` (3 refusals, not retried, as designed); `m6-target-stamina-unread` (8 passed over by name, as designed).
   - `m6-pack-hold-live`, narrowed: the first drop-back ran live (2026-11-07 03:48 UTC, 9 awake); `pack: drop-back lifted` has not, and is owed to the sprint.
 - **Closed, a guard that never fired in 37 runs:** `rung-gate-line`, `m6-bought-unseen`, `m6-component-unstocked`, `m6-tie-after-learn`, `m6-health-floor-unread`, `m6-health-floor-name`, `m6-bind-tie-mana`, `m6-way-out-drain-row` (the way out armed live, so the spell table holds the row). Each keeps its loud line.
 - **Closed by a change or a read here:** `keeper-fight-fix-phase` (the recovery's mana dance gives way to a hostile, `AutopilotKeeperFightTests`); `m6-replace-verdict-line` (`replace=` has been on the handler's verdict line since slice AH); `m6-burrow-exit-under-hall` (as designed: she holds a recall, so only a refused recall walks it); `m6-floor-only-live` (as designed: the foci are held, the set stays conservative); `m6-recall-components-stock` (as designed: holding the four foci makes Lifestone Recall the foci formula, and its components are on the stock lines); `m6-quest-loopbacks-wield` and `m6-lowrung-loopback-book` (slice B, the wield seen live in round 1). The Lodge's Mana Potion `trip_under`: raised to 1 here and undone after the sprint: section 8's finish record (nine trips, 119 minutes, and the night's only death on one of them).
@@ -1250,7 +1568,28 @@ New TODO names (14, each placed): `m6-bolt-line-vii` and `m6-fight-element-line`
 - **New from the long round (the owner, 2026-11-09):** `m6-cast-before-stand` (after the long round): the spell effect fires before she has stood up. The log of the round reads the stand key sent, the change to magic mode confirmed 17 ms later, and the cast sent 23 ms after the key, with nothing checking that she is up. The fix is not a wait in the autopilot: it belongs in the client's own action path, the one a person and the autopilot both go through, so that a cast asked for while she is still getting up is held or refused the way retail's client does it and no caller can send it early (the owner: the client should enforce the correct behaviour on the player or the autopilot). The row's first job is to find in 11.6096 what retail's client really did, queued it until the motion finished or refused it, by function name and address, and in ACE `Player_Magic.cs` (`DoWindupGestures`, `DoCastGesture`), and copy that. Its second job: check whether other actions have the same gap, things the client lets the autopilot send that retail's client would have held or refused.
 
 - **New from the long round's fifth start (item 8, 2026-11-10):** the quest timers file is named for the character's name, so a fresh `Qwinnie` read the last one's finished Lubziklan errand as `done-once` and never ran it (the long5 log: `due=no ... why=done-once ... last 2026-11-10T14:43:47Z`, a completion of the third start). Fixed in item 8: the file carries the character's guid and the run binds the timers to the character in the world, dropping another character's records by name (`QuestTimers.BindTo`, `JourneyContext.BindQuestTimers`; docs/session.md, the quest loader's persistence). New names: `m6-quest-timers-unowned` (a schema 1 file names no guid, its records are kept and logged; closes itself as files are rewritten), `m6-menu-timers-guid` (item 12: the menu's read-only load before a run does not check the guid), `m6-quest-timers-live` (the next long run: the `quest timers: check after: bound to` line read, and Lubziklan run by the fresh climber).
-- **The sale before an errand (item 8, 2026-11-10; the local model's long4 idea, checked against the logs):** two of the long round's three errands began on a trip called for burden (138% and 141%) and both failed: one ran dry among the Cathedral's drudges, the other stuck at the hand-in with six jumps refused as too loaded; the one that began on a learn trip ran clean. A ladder errand called at the fight's trip now waits when her load is over the ground's trip line: the trip goes first and the errand is asked again from where the trip ends (`AutopilotScenario.ErrandWaitsForSale`, `ErrandAfterTrip`; the line `autopilot quest: key=<key>: check before: burden <n>% is over the trip line <m>%`). New name: `m6-errand-after-sale-live` (the next long run reads the line and the errand after the trip). Still open from the same logs: an errand is called only at a way home, so at levels 10 to 14 one comes up about every 100 minutes (`m6-errand-own-trigger`, item 9: whether a due errand should call its own way home).
+- **The sale before an errand (item 8, 2026-11-10; the local model's long4 idea, checked against the logs):** two of the long round's three errands began on a trip called for burden (138% and 141%) and both failed: one ran dry among the Cathedral's drudges, the other stuck at the hand-in with six jumps refused as too loaded; the one that began on a learn trip ran clean. A ladder errand called at the fight's trip now waits when her load is over the ground's trip line: the trip goes first and the errand is asked again from where the trip ends (`AutopilotScenario.ErrandWaitsForSale`, `ErrandAfterTrip`; the line `autopilot quest: key=<key>: check before: burden <n>% is over the trip line <m>%`). New name: `m6-errand-after-sale-live` (the next long run reads the line and the errand after the trip). Superseded by the owner's ruling of 2026-12-15: an errand does not wait for a sale (docs/autopilot-rules.md, "Errands do not wait for a sale"); the code is deleted. Still open from the same logs: an errand is called only at a way home, so at levels 10 to 14 one comes up about every 100 minutes (`m6-errand-own-trigger`, item 9: whether a due errand should call its own way home).
 - **Item 17, the real buff bot and its bank (2026-11-21, D141-D144; section 3.3):** `m6-buffbot-real-character` and `m6-buffbot-stash` below are now item 17's stages R2-R6, the bank answering the stash with the owner's single words (`held`, `giveback`); `m6-real-bot-live` (R2's creation and kit and the brain's post and own lines ran live 2026-11-22; tells, rounds on another character, the bank's gives and her side are not yet seen live); the brain's loud stubs (R3c, R4b): `m6-real-bot-walk-back` (a failed walk back is a place), `m6-bank-unknown-arrival` and `m6-bank-unknown-giver` (an item with no give line, or a giver not beside the bot, is left banked for no one), `m6-real-bot-capacity`, `m6-real-bot-spell`, `m6-real-bot-vitals` (a read the brain cannot make stops it by name); `m6-real-bot-credits-carry` (the two bots keep their own credits until R6: Qwinnie's credits with the stand-in carry over then); `m6-bank-holdfor` (D144: a mule collecting her pieces, the 2026-11-15 `holdfor <character>` idea, stays open).
 - **Item 14, the buff bot (2026-11-11, D124-D127):** `m6-buffbot-real-character` (a real second character on its own account, driven by the headless client: real mana, components and fizzles; it needs an account and a word in CLAUDE.md's accounts rule, both the owner's); `m6-buffbot-stash` (the owner, 2026-11-15, deferred at the weekly budget: the climber keeps every Major, Epic and Legendary cantrip piece (`m6/14-keep-cantrips`) and needs a mule; the bot holds them: she tells it `holdfor <character>`, gives the pieces, and that character later tells it `giveback` (and `held` lists them); bot commands are single words, never spaces; the fix for never losing an item is the real bot of `m6-buffbot-real-character` (its own server connection, run by a thread in the client, so ACE saves what it carries like any player's), not a mod-held store; the mule is a second character on the climber's account (ACE allows one character online per account, `AuthenticationHandler` AccountInUse); the climber's home visit gives the pieces she does not wear; until then they stay in her pack, about 680 burden an hour of her 17,850); `m6-buffbot-price` (closed by D138: a credit a round from level 60, a Platinum Scarab a credit); `m6-buffbot-profiles` (more words than the tuskers': a profile by ground and by element); `m6-buffbot-towns` (a bot in other towns, Oolutanga's Refuge first); `m6-buffbot-spell-words` (closed by D138: the bot's own cast says them); `m6-buffbot-reach` (closed by D138: a player's range rule, the round stopped and its credit returned past it); `m6-paid-bot-live` (D138: nothing of the paid bot is seen live: the hooks through the bot's own activation, the give and the credit line, a round's mana, fizzles and burns, the ten seconds, the walk to Archmage Cindrue through her front door and back, the trade and the state file across a restart); `m6-paid-bot-renew` (D138: at the stop's renew line of 45 minutes she pays up to four scarabs an hour, 62,000 pyreals; a renew line of its own for a paid round is the owner's call); `m6-gate-recall-castable` (a rung gate opens only when Lifestone Recall can be cast: the long round's first death, 2026-11-11, followed a recall refused for its components).
 - **Item 14, the den run (2026-11-12, section 3.1):** `m6-den-run-live` (nothing of the run has been seen live: the route's walks are proved on the dats and the rules on the scripted server); `m6-den-run-drink-feet` (ACE lets a drink be drunk on the move; whether the client's body keeps its feet under the server's Drink motion is not measured); `m6-den-run-ladder` (the ladder file names no rung on `black-spawn-den-sho`: after the tie the den is reached by Primary Portal Recall, and which den the ladder's den rung plays is the ladder's to say); `m6-den-run-relaunch` (one attempt an order holds inside a run; the checkpoint keeps no mark of an attempt, so a relaunch with the switch is a new order); `m6-den-run-climb-verdict` (`tools/climb.ps1`'s verdict line is not taught the order's stop: the level up log's `autopilot done ... stop=den-run:tied` is the line to read); `m6-den-run-hub-doors` (the way inside the Desert March dungeon was planned with no server object: a door or a locked gate on it would be the hop's own named failure); `m6-den-run-other-dens` (the entrances 7242 and 7244 have no route in the travel file); `m6-den-run-tie-slot` (ACE keeps one primary tie: the den run's tie takes it from the ground that held it, and the next rung change to a tieable entry, the Temple 20-40's, ties there again and takes it back from the den; the autopilot's tie memory carries whichever came last. Keeping the den's tie needs a rule that the ladder does not tie elsewhere, or the secondary tie, which the catalog sells and no rule uses).
+
+**Verdicts of the finalization sweep (F-1089; lines are those of master f8086cd22).** Every name below is still a live `TODO(` tag, found by `git grep -F "TODO(name"`; each is owned by the row of [m6-finalization.md](m6-finalization.md) named, or by Appendix B ([m6-finalization-todos.md](m6-finalization-todos.md)) where no row names it.
+
+| Name | Verdict | Where, owner |
+|---|---|---|
+| `st16-academy-start` | open: a loud refusal when the CharGen areas hold no location in the Academy cell | `AcademyExitScenario.cs:82`; Appendix B |
+| `st16-exit-wing` | open: a loud refusal for a portal cell outside the Academy's rooms | `AcademyExitScenario.cs:91`; Appendix B |
+| `st16-moveto-settle` | open: a portal can still be moving 12 s after the use | `RoutePlay.Exit.cs:492`; Appendix B |
+| `st16-refused-where` | open: the cause of the 2.3 to 2.4 m disagreement is not pinned | `RoutePlay.Exit.cs:490`, `AcademyExitScenarioTests.cs:470`, `ScriptedAceSession.cs:124`; F-0363 |
+| `st16-quest-restore` | open: the caller verifies a restore the quest leg cannot | `RoutePlay.Quest.cs:284`, `:314`, `:315`; F-0363 |
+| `st16-unmatched` | open: the walk's self echo count | `RoutePlay.cs:165`; F-0363 |
+| `st16-which-portal` | open: a landblock with portals that cannot be told apart | `AcademyExitScenario.cs:28`, `RoutePlay.Exit.cs:233`, `:258`; F-0363 |
+| `m4-p5b-build-character` | open: build-verify knows no build for a character | `BuildStations.cs:65`, `J3bBuildStationTests.cs:321`; Appendix B |
+| `m4-p5b-build-dats` | open: build-verify needs the dats' XP table | `BuildStations.cs:57`; Appendix B |
+| `loopback-start-frame` | open: the placement's rotation is the identity | `LivePlacement.cs:38`, `Net/README.md:35`; Appendix B |
+| `m3-buff-transfer-row` | open: a loud failure for a spell with no transfer row | `BuffCycle.cs:2382`; F-0137 |
+| `m3-stamina-regen-rate` | open: the test caster's regen is a stand-in, ACE's rate is not pinned | `ScriptedCaster.cs:179`; F-0137 |
+| `m4-journey-den-graph` | open: the planner's test builds no den room graph | `J5bJourneyPlannerTests.cs:140`; Appendix B |
+| `m4-travel-no-reason` | open: a loud failure for a leg that fails with no reason | `GroundExit.cs:212`; Appendix B |
+
+The two names of F-1079, `m5-batch-figures` and `m5-leave-refresh-bound`, were closed in item 1 g (c12ba702e: the batch line, the leave bound and the trip seed from the long run); section 9 of the plan no longer lists them. The leave warning's own text still carries the second name (`FightScenario.Refresh.cs:878`, F-0157, F-1097).

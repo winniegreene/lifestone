@@ -30,11 +30,11 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
         var kit = KitFor(Account);
         output.WriteLine(kit.Describe());
         Assert.Equal<uint>([1, 3, 4, 6, 112, 188], kit.CustomisedComponentIds); // M5 7 F16: the Lead Scarab (1) of the emergency drain joins the four; M5 7 P7j: the Silver Scarab (4) of Spirit Drinker IV, the learn list's level
-        Assert.Equal("20631:1000 379:30 690:400 8897:100 686:20 7299:6 691:100 688:20 687:20", string.Join(' ', kit.Components.Select(c => c.Wcid + ":" + c.Stack))); // M5 7 F25 (D93): the buff's Silver (IV) and Gold (V) Scarabs, carried
-        Assert.Equal(["Wand", "Faran Robe with Hood", "Leather Gauntlets", "Pack", "Foci of Enchantment", "Foci of Artifice", "Foci of Verdancy", "Foci of Strife", "Prismatic Taper", "Mana Potion", "Pyreal Scarab", "Platinum Scarab", "Copper Scarab", "Diamond Scarab", "Lead Scarab", "Silver Scarab", "Gold Scarab"], kit.Items.Select(i => i.Name));
-        Assert.Equal(19, kit.Slots); // M5 7 F25: the Silver and Gold Scarab lines are two more stacks; // M5 7 F16: the Lead Scarab line is one more stack; 13 lines (M5 7 F13, D87: the hooded robe and the gloves are two worn lines; M5 7 F10: the ring's Diamond Scarab), and the Pyreal Scarab's 400 are four stacks of 100 (M5 7 F3, D87; F10: 300 -> 400)
-        Assert.Equal(17, kit.Items.Count); // M5 7 G3: the side-pack line; M5 7 F16: the Lead Scarab line; M5 7 F25: the Silver and Gold Scarab lines
-        Assert.Equal(9, kit.Components.Count()); // M5 7 F10: and the Diamond Scarab line; M5 7 F25: the Silver and Gold Scarab lines
+        Assert.Equal("20631:1000 690:400 8897:100 686:20 7299:6 691:100 688:20 687:20", string.Join(' ', kit.Components.Select(c => c.Wcid + ":" + c.Stack))); // M5 7 F25 (D93): the buff's Silver (IV) and Gold (V) Scarabs, carried
+        Assert.Equal(["Wand", "Faran Robe with Hood", "Leather Gauntlets", "Pack", "Foci of Enchantment", "Foci of Artifice", "Foci of Verdancy", "Foci of Strife", "Prismatic Taper", "Pyreal Scarab", "Platinum Scarab", "Copper Scarab", "Diamond Scarab", "Lead Scarab", "Silver Scarab", "Gold Scarab"], kit.Items.Select(i => i.Name));
+        Assert.Equal(18, kit.Slots); // the owner, 2026-12-14: no Mana Potion line (the den buys none from level 15 on), one stack less; M5 7 F25: the Silver and Gold Scarab lines are two more stacks; // M5 7 F16: the Lead Scarab line is one more stack; 13 lines (M5 7 F13, D87: the hooded robe and the gloves are two worn lines; M5 7 F10: the ring's Diamond Scarab), and the Pyreal Scarab's 400 are four stacks of 100 (M5 7 F3, D87; F10: 300 -> 400)
+        Assert.Equal(16, kit.Items.Count); // no Mana Potion line (2026-12-14); M5 7 G3: the side-pack line; M5 7 F16: the Lead Scarab line; M5 7 F25: the Silver and Gold Scarab lines
+        Assert.Equal(8, kit.Components.Count()); // no Mana Potion line (2026-12-14); M5 7 F10: and the Diamond Scarab line; M5 7 F25: the Silver and Gold Scarab lines
     }
 
     [RequiresDatsFact]
@@ -110,7 +110,6 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
         var gap = Assert.Throws<InvalidOperationException>(() => GearKit.CastBurns(noScarab, spells, heroRing: false, Account, _ => false));
         Assert.Contains("ground-plan-gap", gap.Message, StringComparison.Ordinal);
         Assert.Contains("the account's full formula (no focus of the school held)", gap.Message, StringComparison.Ordinal); // M6 6 MG (m6-kit-account-gap-text): the message names the formula that was read
-        Assert.DoesNotContain("TODO(m6-kit-account-gap-text)", gap.Message, StringComparison.Ordinal);
     }
 
     [RequiresDatsFact]
@@ -133,12 +132,12 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
     public void The_kit_stays_well_under_the_burden_capacity_and_the_pack_slots_and_the_numbers_are_printed()
     {
         var kit = KitFor(Account);
-        var capacity = GearKit.EncumbranceCapacity(GearKit.CapacityStrength);
+        var capacity = Lifestone.Client.Session.Quartermaster.PackView.Capacity(GearKit.CapacityStrength);
         output.WriteLine($"kit: {kit.Describe()}; capacity at strength {GearKit.CapacityStrength} = {capacity}");
         Assert.Equal(19_650, capacity);
         // M5 3 m1: wand 50 + robe 200 (M5 7 F13, D87: the hooded robe, same burden) + gloves 270 + the four foci 1,600 + 1,000 tapers x 6 + 30 potions x 15 + 420 scarabs x 4 = 10,250 (M5 7 F3, D87: the Pyreal Scarab line keeps 300, was 100; the loot kit was 17,143 of the same capacity).
         Assert.Equal(2_150, kit.Items.Where(i => i.Kind != GearKind.Component).Sum(i => i.Burden)); // M5 7 G3: 2,120 + two side packs at 15 each (seven refused live: no room)
-        Assert.Equal(11_264, kit.Burden); // M5 7 G3 (seven side packs of burden 15, 11,234 + 105); M5 7 F25 (D93): 20 Silver and 20 Gold Scarabs at 4 each, 11,074 + 160; M5 7 F16 (D91): 100 Lead Scarabs for the emergency drain at 4 each, 10,674 + 400; M5 7 F10 (the components rule): 100 more Pyreal Scarabs and 6 Diamond Scarabs at 4 each, 10,250 + 424
+        Assert.Equal(10_814, kit.Burden); // 2026-12-14: no Mana Potion line, 30 x 15 less (was 11,264); M5 7 G3 (seven side packs of burden 15, 11,234 + 105); M5 7 F25 (D93): 20 Silver and 20 Gold Scarabs at 4 each, 11,074 + 160; M5 7 F16 (D91): 100 Lead Scarabs for the emergency drain at 4 each, 10,674 + 400; M5 7 F10 (the components rule): 100 more Pyreal Scarabs and 6 Diamond Scarabs at 4 each, 10,250 + 424
         Assert.True(kit.Burden * 100 <= capacity * 90, $"the kit's burden {kit.Burden} is over 90% of {capacity}");
         Assert.True(kit.Slots <= GearKit.PackCapacity / 4, $"{kit.Slots} slots of {GearKit.PackCapacity}");
         Assert.Equal(kit.Items.Sum(i => i.Burden), kit.Burden);
@@ -237,7 +236,7 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
     [InlineData("cave-of-alabree")]
     public void A_ground_with_no_vendor_kit_fails_by_name_and_a_stock_only_plan_is_the_foci_and_the_stock_M6_5(string key)
     {
-        // M6 5 round 1 (TODO(m6-loopback-burrow-kit) closed): the Throwaway loopbacks grant a kit-less ground's foci and stock; every play caller still fails by name.
+        // M6 5 round 1: the Throwaway loopbacks grant a kit-less ground's foci and stock; every play caller still fails by name.
         var spells = SpellTableData.Load(fixture.Dats).Spells;
         var ground = Lifestone.Client.Session.Grounds.GroundCatalog.Get(key);
         var gap = Assert.Throws<InvalidOperationException>(() => GearKit.KitPlan.For(ground, spells, Account));
@@ -873,13 +872,22 @@ public sealed class SupplyWeenieOfflineTests
     }
 
     [Fact]
+    public void A_floor_robes_coverage_is_its_ClothingPriority_not_its_wear_slots()
+    {
+        // The pinned world SQL (weenie_properties_int type 4, read through mariadb-ace.cnf): 5910 and 6071 are 81664 = 0x13F00, 5851 is 98048 = 0x17F00; the vendor robes' ValidLocations is 0x7F00.
+        Assert.Equal(0x13F00u, GearFloor.RobeCoverage(5910));
+        Assert.Equal(0x13F00u, GearFloor.RobeCoverage(6071));
+        Assert.Equal(0x17F00u, GearFloor.RobeCoverage(5851));
+    }
+
+    [Fact]
     public void The_robes_and_the_wand_keep_their_pinned_slots_and_each_vendor_prices_them_at_one_sell_rate_over_their_value()
     {
         var robe = GearKit.SupplyWeenies.Single(w => w.Wcid == 6071);
         var wand = GearKit.SupplyWeenies.Single(w => w.Wcid == 2472);
         Assert.Equal((Lifestone.Client.Session.Contracts.EquipMask)0x7F00, robe.ValidLocations); // chest, abdomen, arms, legs, feet: the pinned world SQL's 32512
         Assert.Equal(Lifestone.Client.Session.Contracts.EquipMask.Held, wand.ValidLocations); // 16777216
-        Assert.Equal(200, wand.Value); // TODO(m4-caster-value) closed for the vendor wand
+        Assert.Equal(200, wand.Value); // the vendor wand's Value is read (SupplyWeenieSqlTests)
 
         // The profiles' prices are an independent source: a vendor's SellPrice is one rate (ACE Vendor.GetSellCost, Vendor.cs 577-585 @95ef426d: max(1, ceil(rate x Value - 0.1)), in float), 1.35 for the den's
         // vendors and 1.8 for Fort Tethana's, so every supply weenie they sell must be priced so over the Value read from the SQL.
@@ -898,7 +906,7 @@ public sealed class SupplyWeenieOfflineTests
                 checkedWares++;
             }
 
-            Assert.True(checkedWares >= 3, $"{key}: the robe, the wand and the Mana Potion are sold");
+            Assert.True(checkedWares >= 3, $"{key}: the robe, the wand and the pack are sold");
         }
     }
 }
@@ -959,6 +967,7 @@ public sealed class SupplyWeenieSqlTests
             Assert.True(w.MaxStack == (props.TryGetValue(11, out var stack) ? (int?)stack : null), $"{w.Wcid} {w.Name}: stack {w.MaxStack} vs the SQL's {(props.TryGetValue(11, out var s2) ? (int?)s2 : null)}");
             Assert.True(w.ItemDifficulty == (props.TryGetValue(109, out var lore) ? lore : 0), $"{w.Wcid} {w.Name}: Arcane Lore {w.ItemDifficulty} vs the SQL's {(props.TryGetValue(109, out var l3) ? l3 : 0)}");
             Assert.True(w.Value == props[19], $"{w.Wcid} {w.Name}: Value {w.Value} vs the SQL's {props[19]}");
+            Assert.True(w.ClothingPriority == 0 || w.ClothingPriority == props[4], $"{w.Wcid} {w.Name}: ClothingPriority {w.ClothingPriority} vs the SQL's {(props.TryGetValue(4, out var cp) ? cp : 0)}");
         }
 
         // M5 7 F13 (D87): the coverage itself, ClothingPriority (PropertyInt 4, ACE's CoverageMask): the hood 0x4000 and the hands 0x8000, read from the SQL and not from our own table.
@@ -973,7 +982,7 @@ public sealed class SupplyWeenieSqlTests
         var wand = GearKit.SupplyWeenies.First(w => w.Wcid == 2472);
         Assert.Equal((EquipMask)0x7F00, robe.ValidLocations); // the pinned pair, stated: chest, abdomen, arms, legs, feet
         Assert.Equal(EquipMask.Held, wand.ValidLocations);
-        Assert.Equal(200, wand.Value); // TODO(m4-caster-value) closed for the vendor wand
+        Assert.Equal(200, wand.Value); // the vendor wand's Value is read (SupplyWeenieSqlTests)
     }
 
     private static Dictionary<int, int> props_of(string ints, uint wcid) =>

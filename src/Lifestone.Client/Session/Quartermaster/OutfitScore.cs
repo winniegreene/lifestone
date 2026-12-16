@@ -270,7 +270,7 @@ public static class OutfitScore
     }
 
     /// <summary>
-    /// A ground's reference pack: the kinds and counts that notice her at its best ranked spot on <paramref name="her"/> (<see cref="MapSpot.Wakes"/>; the spot's hits, one of each, when none wakes), worked out once a ground a visit.
+    /// A ground's reference pack: the kinds and counts of the pack the ranking judges where she stands at its best ranked spot on <paramref name="her"/> (<see cref="SpotRanking.StandingPack"/>: the ones that notice her and reach her; the spot's hits, one of each, when none does), worked out once a ground a visit.
     /// Null when the ranking scores no spot.
     /// </summary>
     /// <param name="her">Her sheet as she stands.</param>
@@ -289,26 +289,35 @@ public static class OutfitScore
             return null;
         }
 
-        var spotHer = SpotHerOn(her, body, map.Map, tables);
-        var spot = SpotRanking.Rank(map.Map, spotHer, 1, null, out _).BestSpots.FirstOrDefault();
+        return Pack(SpotHerOn(her, body, map.Map, tables), ground.Key, map.Map);
+    }
+
+    /// <summary>The reference pack of <paramref name="ground"/>'s map as ranked for <paramref name="spotHer"/>.</summary>
+    /// <param name="spotHer">Her numbers by kind, as the ranking reads them.</param>
+    /// <param name="ground">The ground's key.</param>
+    /// <param name="map">Its map.</param>
+    internal static OutfitPack? Pack(SpotHer spotHer, string ground, DungeonMap map)
+    {
+        var spot = SpotRanking.Rank(map, spotHer, 1, null, out _).BestSpots.FirstOrDefault();
         if (spot is null)
         {
             return null;
         }
 
-        var slots = map.Map.Slots.ToDictionary(s => s.Id);
-        var wakes = spot.Wakes.Count > 0;
+        var slots = map.Slots.ToDictionary(s => s.Id);
+        var standing = SpotRanking.StandingPack(map, spotHer, spot);
+        var reach = standing.Count > 0;
         var counts = new SortedDictionary<uint, int>();
-        foreach (var id in wakes ? spot.Wakes : spot.Hits.Distinct())
+        foreach (var id in reach ? standing : spot.Hits.Distinct())
         {
             if (slots.TryGetValue(id, out var slot) && spotHer.Kills.TryGetValue(slot.Wcid, out var kill) && kill.Attackable)
             {
-                counts[slot.Wcid] = wakes ? counts.GetValueOrDefault(slot.Wcid) + 1 : 1;
+                counts[slot.Wcid] = reach ? counts.GetValueOrDefault(slot.Wcid) + 1 : 1;
             }
         }
 
         var kinds = counts.Select(c => (Kind: Bestiary.Find(c.Key), Count: c.Value)).Where(k => k.Kind is not null).Select(k => (k.Kind!, k.Count)).ToList();
-        return kinds.Count == 0 ? null : new OutfitPack(ground.Key, kinds, string.Create(CultureInfo.InvariantCulture, $"the best spot of {ground.Key} on her sheet ({spot.XpPerHour:0} xp an hour, cell 0x{spot.Cell:X8}): the {(wakes ? "slots that notice her there" : "slots in line, one of each")}, judged after {spot.IdleSeconds:0} s idle a kill")) { IdleSeconds = spot.IdleSeconds };
+        return kinds.Count == 0 ? null : new OutfitPack(ground, kinds, string.Create(CultureInfo.InvariantCulture, $"the best spot of {ground} on her sheet ({spot.XpPerHour:0} xp an hour, cell 0x{spot.Cell:X8}): the {(reach ? $"{standing.Count} that reach her there of the {spot.Wakes.Count} that notice her" : "slots in line, one of each")}, judged after {spot.IdleSeconds:0} s idle a kill")) { IdleSeconds = spot.IdleSeconds };
     }
 
     private static SpotHer SpotHerOn(HerSheet her, RatedBody body, DungeonMap map, RatingTables tables) =>
@@ -333,12 +342,29 @@ public enum GearJudgeMode
 /// </summary>
 /// <param name="Mode">Report or on.</param>
 /// <param name="Ground">The ground's key, for the log.</param>
-/// <param name="SheetOf">Her sheet wearing an outfit (every piece on her), with her Arcane Lore at the given figure (<see cref="OutfitSheet.With"/>).</param>
+/// <param name="SheetOf">Her sheet wearing an outfit (every piece on her), with her Arcane Lore at the given figure (<see cref="OutfitSheet.With(HerFrame, HerTables, IReadOnlyList{Mage.WornPiece}, int?)"/>).</param>
 /// <param name="Fast">The fast score of a sheet on the ground's reference pack (<see cref="OutfitScore.Fast(HerSheet, OutfitPack, CreatureAttackTimes, CreaturePaces)"/>).</param>
 public sealed record OutfitTerms(GearJudgeMode Mode, string Ground, Func<IReadOnlyList<Mage.WornPiece>, int?, HerSheet> SheetOf, Func<HerSheet, OutfitVerdict> Fast)
 {
     /// <summary>The exact score of a sheet on the ground (<see cref="OutfitScore.Exact"/>), or null where it may not run: one spot ranking is seconds of work, so the set judge takes the fast score then (<see cref="ExactOffTodo"/>).</summary>
     public Func<HerSheet, OutfitVerdict>? Exact { get; init; }
+
+    /// <summary>The sheet of <see cref="SheetOf"/> read from a frame of her state (<see cref="HerFrame"/>), or null where <see cref="SheetOf"/> reads no live state.</summary>
+    public Func<HerFrame, Func<IReadOnlyList<Mage.WornPiece>, int?, HerSheet>>? SheetOver { get; init; }
+
+    /// <summary>
+    /// What <see cref="Fast"/> reads besides the sheet, as one object (the ground's reference pack and the rating's tables), or null: two terms with the same key score a sheet alike, so a sheet scored at one
+    /// visit is not scored again at the next while the key holds (<see cref="OutfitFastMemo"/>). Null: the scores are kept for one search.
+    /// </summary>
+    public object? FastKey { get; init; }
+
+    /// <summary>These terms with their sheets read from <paramref name="frame"/>: on a frozen frame, they read nothing the game thread changes.</summary>
+    /// <param name="frame">Her state.</param>
+    public OutfitTerms Over(HerFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        return SheetOver is { } over ? this with { SheetOf = over(frame) } : this;
+    }
 
     /// <summary>Why a set is judged on the reference pack and not on the whole ground.</summary>
     public const string ExactOffTodo = "TODO(outfit-exact-off-thread): the exact score is a spot ranking, too slow for the game thread; the set judge takes the reference pack's fast score until the outfit search runs the exact one on the thinking thread";

@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Tests.Session.Grounds;
 
 namespace Lifestone.Client.Tests.RetailUi.LifestonePanels;
 
@@ -28,14 +29,6 @@ public sealed class AutopilotHudNextTests
     public void A_lines_share_used_is_measured_against_the_count_the_trigger_judges_it_by(int keep, int under, int held, double used)
     {
         Assert.Equal(used, AutopilotHostLogic.Used(O(Scarab, held, under, keep: keep)), 6);
-    }
-
-    [Fact]
-    public void The_kept_potion_reads_no_room_used_while_she_holds_the_kept_count_whatever_the_profiles_keep()
-    {
-        // the profile keeps 10 and its trip line is 10; the trigger judges the kept Mana Potion against 1
-        Assert.Equal(0, AutopilotHostLogic.Used(O(Potion, 1, 1, StockRule.KeptForRecall)));
-        Assert.Equal(1, AutopilotHostLogic.Used(O(Potion, 0, 1, StockRule.KeptForRecall, StockCall.Due)));
     }
 
     // Each row: the taper's held count (null: no taper line), its rule, the scarab's held count and call, and up next's supply sentence.
@@ -74,9 +67,9 @@ public sealed class AutopilotHudNextTests
         Assert.Equal(2, AutopilotHostLogic.NamedLine([taper, O(Scarab, 3, 4), O(Scarab with { Name = "Iron Scarab" }, 2, 4)]));
         Assert.Equal(1, AutopilotHostLogic.NamedLine([taper, O(Scarab, 3, 4), O(Scarab with { Name = "Iron Scarab" }, 3, 4)]));
         Assert.Equal(0, AutopilotHostLogic.NamedLine([taper, O(Scarab, 3, 4, StockRule.SkipOnly)])); // a skip-only line calls no trip
-        Assert.Equal(2, AutopilotHostLogic.NamedLine([taper, O(Scarab, 3, 4, call: StockCall.WaitsForTrip), O(Potion, 0, 1, StockRule.KeptForRecall, StockCall.Due)]));
+        Assert.Equal(2, AutopilotHostLogic.NamedLine([taper, O(Scarab, 3, 4, call: StockCall.WaitsForTrip), O(Potion, 0, 1, StockRule.Normal, StockCall.Due)]));
         Assert.Equal(1, AutopilotHostLogic.NamedLine([taper, O(Scarab, 3, 4, call: StockCall.HeldBack, coin: 50), O(Scarab, 3, 4, call: StockCall.WaitsForTrip)]));
-        Assert.Equal(-1, AutopilotHostLogic.NamedLine([O(Potion, 1, 1, StockRule.KeptForRecall), O(Scarab, 10, 4)]));
+        Assert.Equal(-1, AutopilotHostLogic.NamedLine([O(Potion, 1, 1, StockRule.PotionsOut), O(Scarab, 10, 4)]));
     }
 
     // The jargon table: every builder's sentence, over every rule and call, every hold and every timer, reads as a player's words.
@@ -127,7 +120,7 @@ public sealed class AutopilotHudNextTests
         sentences.AddRange(
         [
             AutopilotPlain.Stocked, AutopilotPlain.Counting, AutopilotPlain.AttackedOnHerWay, AutopilotPlain.ForcedTripAfter(5, 3), AutopilotPlain.LeavesAt(AutopilotPlain.Place("Crater Caves"), 42), AutopilotPlain.StopsAtLevel(80),
-            AutopilotPlain.PackLine(620, 1000, 85, 31, 5), AutopilotPlain.PackLine(620, 0, 85, 1, 0), AutopilotPlain.Pyreals(48_210), AutopilotPlain.Pyreals(1), AutopilotPlain.DrinksCovered(true), AutopilotPlain.DrinksCovered(false),
+            AutopilotPlain.PackLine(620, 1000, 85, 31, 5), AutopilotPlain.PackLine(620, 0, 85, 1, 0), AutopilotPlain.Pyreals(48_210), AutopilotPlain.Pyreals(1), AutopilotPlain.DrinksCovered(), AutopilotPlain.PotionsOut(),
             AutopilotPlain.HealthFellTo(38),
         ]);
 
@@ -165,7 +158,6 @@ public sealed class AutopilotHudNextTests
             O(Scarab with { Name = "Iron Scarab" }, 9, 4),
             O(Taper, 412, 300),
             O(Scarab, 5, 4),
-            O(Potion, 1, 1, StockRule.KeptForRecall),
             O(new StockLine(2458, "Stamina Potion", 0, 0, 0), 0, 0, StockRule.DrinksCovered),
             O(new StockLine(9001, "Ink of Formation", 0, 0, 0), 0, 0, StockRule.AccountOnly),
             O(new StockLine(9002, "Hyssop", 20, 0, 2), 20, 2, StockRule.FloorOnly),
@@ -180,11 +172,10 @@ public sealed class AutopilotHudNextTests
             "Pack 62% (town over 85%), 31 slots free (town under 5).",
             "5 Lead Scarabs (town under 4).",
             "9 Iron Scarabs (town under 4).",
-            "1 Mana Potion (kept for her recall).",
             "20 Hyssops (the spells that use them are put away under 2).",
             "40 Gypsums (no shop she visits sells them).",
             "48,210 pyreals.",
-            "Her spells refill her mana, so she buys no other potions.",
+            "Her spells refill her mana, so she buys no potions.",
         ], supplies);
     }
 
@@ -210,7 +201,7 @@ public sealed class AutopilotHudNextTests
         Assert.Null(AutopilotHostLogic.StandingTrip(state, null, 100 + age));
     }
 
-    private static readonly TownStockLine Tincture = GroundCatalog.Get("tusker-cave").TownStock.First(l => l.Name == "Mana Tincture"); // keep 30, trip line 10, at Ludora the Healer of Dryreach (TownStockTests)
+    private static readonly TownStockLine Tincture = TestTownStock.ManaTincture; // a test-made line: keep 30, trip line 10, at Ludora the Healer of Dryreach
 
     public static TheoryData<string, TownStockInput, string?, string?, int> TownRows => new()
     {
@@ -248,7 +239,7 @@ public sealed class AutopilotHudNextTests
     public void The_supplies_list_another_towns_wares_after_the_stock_the_low_ones_first_and_never_a_ware_the_stock_already_tells()
     {
         var stock = new[] { O(Taper, 412, 300), O(Scarab, 5, 4) };
-        var health = GroundCatalog.Get("tusker-cave").TownStock.First(l => l.Name == "Health Tincture");
+        var health = Tincture with { Wcid = 27319, Name = "Health Tincture", Keep = 12, TripUnder = 6 }; // a test-made line: no ground buys a Health Tincture now (the owner, 2026-12-11), the list reads any town line
         var town = new[]
         {
             TownStock.Decide(health, new TownStockInput(12, 100_000, 0, 0, 100, null)),

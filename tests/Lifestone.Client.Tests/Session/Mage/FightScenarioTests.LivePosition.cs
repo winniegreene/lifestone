@@ -11,7 +11,7 @@ using Xunit;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// M6 item 14 (<c>m6-live-position</c>, the fix behind <c>TODO(m6-sticky-position)</c>): the fight takes a creature to stand where the session's <see cref="IGameSessionView.Live"/> says: where its body is drawn when the
+/// M6 item 14 (<c>m6-live-position</c>, the fix behind <c>m6-sticky-position</c>): the fight takes a creature to stand where the session's <see cref="IGameSessionView.Live"/> says: where its body is drawn when the
 /// session draws bodies and the body can be trusted, else where the server last reported it. A monster in melee that follows the mage sends no position (ACE's <c>Monster_Tick.cs:118-119</c>), so the report leaves it behind
 /// a wall it has long walked round; the body is beside her. Over the same scripted ACE and walk as the other fight tests, with a scripted body source in the place of play mode's avatar set; nothing here needs the dats, a
 /// server or the avatars.
@@ -200,7 +200,7 @@ public sealed partial class FightScenarioTests
         r.Frame(scenario);
 
         Assert.Equal(0, scenario.SwingOrders);
-        Assert.Equal(0, scenario.AttackersNow);
+        Assert.Empty(scenario.AttackerGuids);
     }
 
     [Fact]
@@ -225,7 +225,6 @@ public sealed partial class FightScenarioTests
         Assert.True(virindi.Dead);
         Assert.Equal(0, walk.Legs);
         Assert.Equal(1, scenario.StruckProofs); // judged by the report (behind the wall), so the blow's proof is what lets her cast, as before
-        Assert.Equal(1, LinesWith(r, "it is cast at (m6-struck-proof, TODO(m6-sticky-position))"));
         Assert.True(LinesWith(r, "[live-position] Virindi 0x80002001 is taken to stand where the server last reported it, 0x01050303 [100 25 30], not where its body is drawn: its body is Hidden, the screen draws nothing there (m6-live-position;") >= 1);
         Assert.Equal(1, LinesWith(r, "the fight reads the server's report (Hidden) (report-only measure, gap 1 of this fight)")); // the measure still shows both records
         Assert.Equal(1, LinesWith(r, "m6-live-position: Virindi 0x80002001 struck the mage (damage notice) while the fight takes it to stand 5.0 m from her: body 0x01050375 [100.0 21.5 30.0] 1.5 m from the mage, report 0x01050303 [100.0 25.0 30.0] 5.0 m from the mage, sent "));

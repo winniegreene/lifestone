@@ -59,7 +59,7 @@ public sealed partial class ActToolTests : IDisposable
     [Fact]
     public async Task Each_role_lists_only_its_own_tools_and_an_observer_calling_instruct_meets_an_unknown_tool()
     {
-        string[] read = ["digest", "status", "sheet", "events", "log", "catalog", "settings", "stats", "career", "storage", "rate", "simulate", "queue", "wait", "help"];
+        string[] read = ["digest", "status", "sheet", "events", "log", "catalog", "settings", "stats", "career", "storage", "rate", "simulate", "route", "queue", "wait", "help"];
         string[] act = ["instruct", "queue_edit", "policy"];
         string[] owners = ["exit", "storage_order", "doll_render", "set_setting"]; // the owner's way out (the owner's ruling of 2026-11-22), discards, the doll's picture and her settings file: listed for the owner alone
         foreach (var role in new[] { McpRole.Observer, McpRole.Director, McpRole.Owner })
@@ -163,6 +163,16 @@ public sealed partial class ActToolTests : IDisposable
 
         var ground = await Call(tools, "instruct", Json("""{"items":[{"do":"hunt","ground":"no-such-ground","until":"kills","n":10}],"why":"a hunt"}"""));
         Assert.StartsWith("unknown: item 1 (hunt): no-such-ground has no ground profile", ground.Refusal, StringComparison.Ordinal); // the hunt row's catalog check
+
+        foreach (var tries in new[] { "0", "11", "-2", "2.5", "\"three\"" })
+        {
+            var bad = await Call(tools, "instruct", Json($$"""{"items":[{"do":"hunt","ground":"no-such-ground","until":"kills","n":10,"tries":{{tries}}}],"why":"a hunt"}"""));
+            Assert.StartsWith("bad-args: item 1 (hunt)", bad.Refusal, StringComparison.Ordinal); // a bad count is refused by name, before the ground is looked at
+            Assert.Contains("tries", bad.Refusal, StringComparison.Ordinal);
+        }
+
+        var counted = await Call(tools, "instruct", Json("""{"items":[{"do":"hunt","ground":"no-such-ground","until":"kills","n":10,"tries":3}],"why":"a hunt"}"""));
+        Assert.StartsWith("unknown: item 1 (hunt): no-such-ground has no ground profile", counted.Refusal, StringComparison.Ordinal); // a good count passes, and the ground is what refuses
 
         var why = await Call(tools, "instruct", Json("""{"items":[{"do":"trip"}],"why":"  "}"""));
         Assert.StartsWith("bad-args: why is required", why.Refusal, StringComparison.Ordinal);
@@ -406,7 +416,9 @@ public sealed partial class ActToolTests : IDisposable
         Assert.Equal(["key", "from_step"], quest["args"]!.AsArray().Select(a => a!["name"]!.GetValue<string>()));
         Assert.True(quest["built"]!.GetValue<bool>());
         var hunt = (JsonObject)(await Call(tools, "catalog", Json("""{"kind":"instructions","key":"hunt"}"""))).Body!["card"]!;
-        Assert.Equal(["ground", "until", "n", "wcid"], hunt["args"]!.AsArray().Select(a => a!["name"]!.GetValue<string>()));
+        Assert.Equal(["ground", "until", "n", "wcid", "tries"], hunt["args"]!.AsArray().Select(a => a!["name"]!.GetValue<string>()));
+        var tries = hunt["args"]!.AsArray().Single(a => a!["name"]!.GetValue<string>() == "tries")!;
+        Assert.Equal(("integer", false), (tries["type"]!.GetValue<string>(), tries["required"]!.GetValue<bool>())); // the item's field for the order's tries, optional, a whole number
         Assert.True(hunt["built"]!.GetValue<bool>());
         Assert.Null(hunt["todo"]);
         var villa = (JsonObject)(await Call(tools, "catalog", Json("""{"kind":"instructions","key":"villa"}"""))).Body!["card"]!;

@@ -81,16 +81,16 @@ public sealed record BuffResult
     /// <summary>The buff lines cast and landed in this pass (upgrades included).</summary>
     public int Cast { get; init; }
 
-    /// <summary>Of <see cref="Cast"/>, the armour lines (Impenetrability, Bludgeon Bane) cast and landed. A second cycle object on the same session casts none that the shared <see cref="ArmourBuffLedger"/> knows (M4 4.1 lane b; closes <c>TODO(m3-buff-armour-memory)</c>).</summary>
+    /// <summary>Of <see cref="Cast"/>, the armour lines (Impenetrability, Bludgeon Bane) cast and landed. A second cycle object on the same session casts none that the shared <see cref="ArmourBuffLedger"/> knows (M4 4.1 lane b).</summary>
     public int ArmourCast { get; init; }
 
     /// <summary>m6-one-home-pass: the lines this pass left standing because their own spell stood over what the pass needs (each named once by its check before; report-only, not in <see cref="Fields"/>).</summary>
     public int LeftStanding { get; init; }
 
-    /// <summary>The armour pieces whose cast was surpassed by a stronger version of the line they already held, counted active for the line (<c>surpassed=</c>; closes <c>TODO(m3-buff-armour-surpassed)</c>).</summary>
+    /// <summary>The armour pieces whose cast was surpassed by a stronger version of the line they already held, counted active for the line (<c>surpassed=</c>).</summary>
     public int Surpassed { get; init; }
 
-    /// <summary>The lines of this pass cast again at a higher level than the one they held (the first cycle's upgrade pass; closes <c>TODO(m3-buff-upgrade-skip)</c>).</summary>
+    /// <summary>The lines of this pass cast again at a higher level than the one they held (the first cycle's upgrade pass).</summary>
     public int Upgraded { get; init; }
 
     /// <summary>The session seconds from the pass's start to its end (<c>cycle_s</c>).</summary>
@@ -161,7 +161,7 @@ public sealed record BuffResult
 /// holds every enchantment the earlier casts added) is at least <see cref="BuffOptions.CastChance"/>. A fizzle (ServerError 0x0402) is retried once one level down, then the line is a miss: never a third try (no
 /// silent retry). A line already active at a level at least the chosen one with more than the margin left is skipped by a cycle (m6-one-home-pass: a start's margin asks no more of a line standing by its own spell than a fresh cast
 /// of it holds, less the re-buff margin, so a start pass right after another casts no line twice); a re-buff pass casts only the lines with less than the margin left. A cycle ends with an
-/// <b>upgrade pass</b> (the lead's, M3 2.1 s1; closes <c>TODO(m3-buff-upgrade-skip)</c>): the casts of the ordered pass raised the skills, so each line holding a level below the one the rule gives now (Focus and Willpower, cast at VI from
+/// <b>upgrade pass</b> (the lead's, M3 2.1 s1): the casts of the ordered pass raised the skills, so each line holding a level below the one the rule gives now (Focus and Willpower, cast at VI from
 /// skill 316, are chosen at VII from 373) is cast once more at that level, never retried; a second cycle on a buffed mage then casts nothing. A <b>forced</b> re-buff pass (D25 as narrowed) recasts only the one line closest to expiry.</para>
 /// <para><b>Regeneration waits in NonCombat</b>: ACE halves stamina and health regeneration in any combat mode (<c>Creature_Vitals.cs</c> <c>GetStanceMod</c>); the mana wait sets NonCombat first and returns to Magic before the next cast, each change an awaited <see cref="IActionApi.SetCombatMode"/>.</para>
 /// <para><b>The form</b> is <see cref="GearCasts.FormOf"/>, except the armour lines (Impenetrability, Bludgeon Bane and, for the ladder's character, the six other banes of <see cref="ArmourBanes"/>: an Item Enchantment whose <c>NonComponentTargetType</c> is Vestements, not SelfTargeted), cast at the
@@ -171,9 +171,9 @@ public sealed record BuffResult
 /// produced: a worn armour piece (item type Armor or Clothing) with no line is a named miss.</para>
 /// <para><b>Expiry.</b> A self cast's expiry is its registry entry's start plus its duration (<see cref="ActiveEnchantment.ExpirySeconds"/>, the spell id the line holds in
 /// <see cref="PlayerQualities.ActiveEnchantments"/>); an armour line's is the cast's UseDone time plus the SpellTable duration, kept per worn piece in the
-/// <see cref="ArmourBuffLedger"/> (M4 4.1 lane b; closes <c>TODO(m3-buff-armour-memory)</c>): the ledger is the session's, so a new cycle object knows an earlier object's armour casts, a piece taken off loses its lines, and after a login
+/// <see cref="ArmourBuffLedger"/> (M4 4.1 lane b): the ledger is the session's, so a new cycle object knows an earlier object's armour casts, a piece taken off loses its lines, and after a login
 /// that left the ledger empty the worn pieces are appraised once (<see cref="ArmourLedgerSeeder"/>; the server sends no registry for an item, only an appraisal's enchantment ids, which carry no clock). A line found that way has an unknown time
-/// left and is due at once (no saved time: the conservative rule; with the host's store the previous session's seconds left are restored, ACE's clock stopping while the item's owner is offline). A piece whose line says surpassed holds a stronger version of the line and is counted active (retail keeps the stronger enchantment; <see cref="BuffResult.Surpassed"/>, <c>surpassed=</c>; closes <c>TODO(m3-buff-armour-surpassed)</c>).</para>
+/// left and is due at once (no saved time: the conservative rule; with the host's store the previous session's seconds left are restored, ACE's clock stopping while the item's owner is offline). A piece whose line says surpassed holds a stronger version of the line and is counted active (retail keeps the stronger enchantment; <see cref="BuffResult.Surpassed"/>, <c>surpassed=</c>).</para>
 /// <para><b>Another's stronger spell</b> (M6 14 S2b): ACE stacks enchantments by spell category and power, so the buff bot's Other spell at level VII is the one in effect over her own Self line and a cast of hers under it
 /// is surpassed, its mana spent. A creature or life line whose category's entry in effect is no spell of her profile reads as standing at the level of the line's spell of that power, for that entry's time
 /// (or her own entry's underneath when it lasts longer): the pass skips it and the re-buff comes due on that clock. The item lines are untouched.</para>
@@ -234,8 +234,8 @@ public sealed class BuffCycle
     /// </summary>
     public const int CeilingAttemptsPerLine = 1;
 
-    /// <summary>The Revitalize Self casts one pass makes after its pre-pass dance (M5 7, D88; Lifestone's own bound).</summary>
-    public const int PassRevitalizeLimit = 6;
+    /// <summary>The Revitalize Self casts one pass makes after its pre-pass dance: <see cref="Vitals.VitalsPolicy.MaxRevitalizeCasts"/>.</summary>
+    public const int PassRevitalizeLimit = Vitals.VitalsPolicy.MaxRevitalizeCasts;
 
     /// <summary>
     /// The mana casts (transfers and Revitalizes) in a row that do not lift the line's highest mana (M4 P5a fix r4): after them the line casts no more of them and waits for regeneration (<c>mana-futile:</c>, logged by
@@ -401,8 +401,6 @@ public sealed class BuffCycle
     private int _onlyNext = -1;
     private string? _abortWhy;
     private int _only = -1;
-    private int _onlyCapNext; // M6 sprint (m6-armour-recast): the one-line pass's highest level, 0 for none
-    private int _onlyCap;
     private readonly Dictionary<uint, (int Line, int Index)> _spellOf = [];
     private readonly ProfileLine _transferLine;
     private readonly ProfileLine _boostLine;
@@ -565,7 +563,7 @@ public sealed class BuffCycle
         _ledger = ledger ?? new ArmourBuffLedger();
         // M6 0 lead (live probe 6: the climber's buff station cast the arena's lines, Focus Self among them, which her spellbook lacks): no profile given is the character's own
         // (BuffProfiles.For: Winnie's every line learned by play), else the mage's arena profile as before; BSD Mage's is the arena profile either way.
-        Profile = profile ?? (CharacterPolicy.For(state.Self.Name).BuffsByPlay ? BuffProfiles.For(state.Self.Name) : null) ?? ArenaProfile.Buffs;
+        Profile = profile ?? (state.Policy.BuffsByPlay ? BuffProfiles.For(state.Self.Name, state.Policy) : null) ?? ArenaProfile.Buffs;
         var climbing = ReferenceEquals(Profile, BuffProfiles.Climber);
         _climbing = climbing;
         FieldDamageTypes = options.FieldDamageTypes;
@@ -713,7 +711,7 @@ public sealed class BuffCycle
     /// <summary>
     /// Starts a re-buff pass: only the lines with less than the margin left are cast, at the level the rule gives now. <paramref name="forced"/> (decision D25 as narrowed) recasts only the one line closest to expiry while it is still active
     /// (its margin is that line's remaining time plus one second; when no line is active every line is due), and the result says so (<see cref="BuffResult.RecastWhileActive"/>).
-    /// <para>The caller is <see cref="RebuffDriver"/> (M4 4.1 lane a; closes <c>TODO(m3-buff-rebuff-driver)</c>, review 2.1-R10): while <c>--buff-auto on</c> it asks <see cref="RebuffDue"/> every <c>--buff-auto-check-s</c> and, when a line is due and no guard holds,
+    /// <para>The caller is <see cref="RebuffDriver"/> (M4 4.1 lane a, review 2.1-R10): while it is enabled it asks <see cref="RebuffDue"/> every <c>--buff-auto-check-s</c> and, when a line is due and no guard holds,
     /// starts <c>StartRebuff(forced: false)</c> and steps this cycle to the pass's end. It never calls the forced pass; that stays the buff scenario's and the check's.</para>
     /// </summary>
     /// <param name="now">The session clock's time.</param>
@@ -727,11 +725,7 @@ public sealed class BuffCycle
     /// </summary>
     /// <param name="now">The session clock's time.</param>
     /// <param name="lineName">The profile line's name.</param>
-    /// <param name="maxLevel">
-    /// M6 sprint (<c>m6-armour-recast</c>, <c>docs/session.md</c> section 142): the highest level (1-based) the pass may cast, 0 for none: the fight's refresh passes the level its way out's guard priced, so the pass never casts a level dearer than
-    /// the one the guard let go at its worst roll (the level is chosen in the pass's first step, frames after the guard's read; a skill raised between them must not lift it).
-    /// </param>
-    public bool StartRebuffLine(double now, string lineName, int maxLevel = 0)
+    public bool StartRebuffLine(double now, string lineName)
     {
         var at = -1;
         for (var i = 0; i < _order.Length && at < 0; i++)
@@ -744,9 +738,9 @@ public sealed class BuffCycle
             return false;
         }
 
-        (_onlyNext, _onlyCapNext) = (at, Math.Max(0, maxLevel));
+        _onlyNext = at;
         var started = Begin(now, rebuff: true, forced: false);
-        (_onlyNext, _onlyCapNext) = (-1, 0);
+        _onlyNext = -1;
         return started;
     }
 
@@ -842,7 +836,7 @@ public sealed class BuffCycle
         return into.Count;
     }
 
-    /// <summary>The names of the wanted lines whose remaining time at <paramref name="now"/> is under <paramref name="margin"/> (a line with no active buff has none left: it is due). <see cref="RebuffDriver"/> calls this at each of its checks (closes <c>TODO(m3-buff-rebuff-driver)</c>).</summary>
+    /// <summary>The names of the wanted lines whose remaining time at <paramref name="now"/> is under <paramref name="margin"/> (a line with no active buff has none left: it is due). <see cref="RebuffDriver"/> calls this at each of its checks.</summary>
     /// <param name="now">The session clock's time.</param>
     /// <param name="margin">The margin in seconds (<see cref="double.PositiveInfinity"/> lists every line).</param>
     public IReadOnlyList<string> RebuffDue(double now, double margin)
@@ -906,8 +900,8 @@ public sealed class BuffCycle
             return false; // M5 7 P7j: a line learned by play is not due while the spellbook lacks it (logged once by Wants)
         }
 
-        // M6 7 AN: a line the last pass left at its mana limit waits; a start-only line (the ladder's data) is not kept up in a fight
-        return !(_climbing && ((now < _ledger.PassLeftUntil && _ledger.PassLeft.Contains(w.Line.Name)) || Grounds.LadderLoader.WarMage.Vitals.StartOnly(w.Line.Name)));
+        // M6 7 AN: a line the last pass left at its mana limit waits; a start-only line (her settings file's start_only_lines) is not kept up in a fight
+        return !(_climbing && (_ledger.LeftAtLimit(w.Line.Name, now) || _state.OwnerFigures.StartOnly(w.Line.Name)));
     }
 
     /// <summary>True when the armour ledger still has to be seeded by the appraisal of the worn pieces and the restore of the saved store (<see cref="StartSeed"/>), so the armour lines cannot be counted due yet (review R2).</summary>
@@ -1074,7 +1068,6 @@ public sealed class BuffCycle
 
         _abortWhy = null;
         _only = _onlyNext; // M5 7 F24: a one-line pass (StartRebuffLine), else -1
-        _onlyCap = _onlyNext >= 0 ? _onlyCapNext : 0;
         _rebuff = rebuff;
         _forced = forced;
         _margin = rebuff ? _options.RebuffMarginSeconds : _options.StartMarginSeconds ?? _options.RebuffMarginSeconds; // D126 (a): a start's pass has its own margin
@@ -1211,16 +1204,10 @@ public sealed class BuffCycle
                 continue; // a re-buff pass wants no armour line while nothing is worn (review R4); the ordered cycle still records the miss
             }
 
-            var cap = _only >= 0 && w.Index == _only ? _onlyCap : 0;
-            var index = Choose(w, out var why, cap);
+            var index = Choose(w, out var why);
             if (index == int.MinValue)
             {
                 return Fail(now, why);
-            }
-
-            if (cap > 0 && index >= 0)
-            {
-                NoteCap(w, index, cap);
             }
 
             if (index >= 0 && why.Length > 0 && !_upgrading)
@@ -1343,7 +1330,7 @@ public sealed class BuffCycle
     /// m6-one-home-pass (live, run 11 of 2026-11-21: her own pass at home at 14:42:23.752 UTC recast all 11 of her own lines that the gate recast's pass had cast 37 s before, every chat line "refreshing ..."; the same at 15:40:36,
     /// 16:39:55 and 17:39:45): the seconds a line standing by its own spell must have left for a start's pass to leave it. The pass's margin (D126 (a): one buff cycle, 2,700 s, on the autopilot), but never more than a fresh cast of
     /// the level the rule gives now holds (the SpellTable's duration of that spell: ACE's <c>EnchantmentManager.BuildEntry</c> and its refresh, EnchantmentManager.cs 183-226 @95ef426d, give a player's cast the spell's duration;
-    /// live, Aura of Spirit Drinker Self VI landed at 14:43:03.710 and read 2525 s left at 14:45:59.148, 2,700 s in all) less the re-buff margin (the hand-over's own measure of a fresh pass, <c>HandOverPassRule.FreshSeconds</c>:
+    /// live, Aura of Spirit Drinker Self VI landed at 14:43:03.710 and read 2525 s left at 14:45:59.148, 2,700 s in all) less the re-buff margin (the hand-over's own measure of a fresh pass, <c>HandOverPassRule</c>:
     /// a recast could win back no more than that), and never less than the re-buff margin. A start margin as long as a line's whole duration let no standing line of that duration be left: every start pass recast every one of
     /// them, however recently cast. A line that stands by another's stronger spell (the buff bot's) is read as before, on the margin. The time left is the line's own (<see cref="ActiveState(WantedLine, double, out int, out double)"/>:
     /// the registry's entry as the server sent it, the armour memory's per piece), never a timer of the pass.
@@ -1463,33 +1450,18 @@ public sealed class BuffCycle
 
     /// <summary>M6 7 AK: the highest level of the line named <paramref name="name"/> the rule gives on the live skill, 0 when none.</summary>
     /// <param name="name">The profile's line name.</param>
-    public int ReachLevel(string name) => ReachLevelUnder(name, 0);
-
-    /// <summary>M6 sprint (<c>m6-armour-recast</c>): <see cref="ReachLevel(string)"/> with no level above <paramref name="maxLevel"/> looked at: the level a pass capped there casts (<see cref="StartRebuffLine"/>).</summary>
-    /// <param name="name">The profile's line name.</param>
-    /// <param name="maxLevel">The highest level (1-based) looked at, 0 for every level.</param>
-    public int ReachLevelUnder(string name, int maxLevel)
+    public int ReachLevel(string name)
     {
         foreach (var w in _order)
         {
             if (w.Line.Name == name)
             {
-                var index = Choose(w, out _, maxLevel);
+                var index = Choose(w, out _);
                 return index >= 0 ? index + 1 : 0;
             }
         }
 
         return 0;
-    }
-
-    /// <summary>M6 sprint (<c>m6-armour-recast</c>): the check after the one-line pass's cap: one line when the cap lowered the level the rule gives (the level is then the cap's, never above the guard's price).</summary>
-    private void NoteCap(WantedLine w, int index, int cap)
-    {
-        var free = Choose(w, out _);
-        if (free > index)
-        {
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{w.Line.Name}: the fight's guard priced level {ScrivenerLearnPlan.Numeral(cap)}: {w.Line.Spells[index].Name} is cast, not {w.Line.Spells[free].Name}, the level the rule gives now (m6-armour-recast)"));
-        }
     }
 
     /// <summary>
@@ -1577,7 +1549,7 @@ public sealed class BuffCycle
         }
 
         // M6 0 lead (live probe 5: the climber's Focus Self, a Creature Enchantment line, failed the cycle with "skill 31 is not trained"): a line learned by play is wanted only while its
-        // school's skill is trained (a fresh climber trains Creature and Item Enchantment from the levels' credits, item 1's plan, TODO(m6-climber-creation-credits)); logged once by name.
+        // school's skill is trained (a fresh climber trains Creature and Item Enchantment from the levels' credits, item 1's plan); logged once by name.
         var untrained = string.Empty;
         var trained = known is null || GearCasts.TryCurrentSkill(_state.Self.Qualities, GearCasts.SkillOf(w.Line.School), out _, out untrained);
 
@@ -1601,9 +1573,9 @@ public sealed class BuffCycle
 
     /// <summary>
     /// The highest level of <paramref name="w"/> whose chance from the current skill is at least the threshold: its index, -1 with the reason when none reaches it, or <see cref="int.MinValue"/> when the skill cannot be
-    /// read (the cycle fails). With <paramref name="maxLevel"/> (1-based, M6 sprint <c>m6-armour-recast</c>), no level above it is looked at.
+    /// read (the cycle fails).
     /// </summary>
-    private int Choose(WantedLine w, out string why, int maxLevel = 0)
+    private int Choose(WantedLine w, out string why)
     {
         if (!GearCasts.TryCurrentSkill(_state.Self.Qualities, GearCasts.SkillOf(w.Line.School), out var skill, out why))
         {
@@ -1616,7 +1588,7 @@ public sealed class BuffCycle
         var held = LevelFloor.HeldForAccount(_state, w.Line.School, _options.AccountName); // M6 1 h1: a school without its focus is read on the account's full formula (TODO(m6-account-formula-callers) closed here)
         _floorOn = held is not null;
         string? skipped = null;
-        for (var i = (maxLevel > 0 ? Math.Min(maxLevel, w.Line.Spells.Count) : w.Line.Spells.Count) - 1; i >= 0; i--)
+        for (var i = w.Line.Spells.Count - 1; i >= 0; i--)
         {
             if (GearCasts.Chance(skill, w.Line.Spells[i].Power) < _buffBar || (w.Line.ByPlay && !_state.Self.Spellbook.Knows(w.Line.Spells[i].Id)))
             {
@@ -1945,23 +1917,7 @@ public sealed class BuffCycle
         uint potion = 0;
         var potionCount = 0;
         var potions = !_potionsOff && VitalsMeansFind(out potion, out potionCount) ? potionCount : 0;
-        var input = new Vitals.ManaOrderInput
-        {
-            Mana = mana,
-            ManaMax = max,
-            Stamina = stamina,
-            StaminaMax = staminaMax,
-            ManaConversion = _manaConversion,
-            Need = new Vitals.ManaNeed(need, floor),
-            TriesSpent = _lineTriesSpent,
-            ManaPotions = potions,
-            Profile = Profile.TransfersAhead ? Vitals.ManaProfile.Fighter : Vitals.ManaProfile.Mage,
-            FighterGatePercent = Vitals.VitalsOptions.DefaultStaminaUntilPercent,
-            FighterTransfersLeft = FighterTransferCap - _fighterTransfers,
-            BestNetPress = PicksByNet, // M6 7 AN, the owner's ruling, 2026-11-08: pick by the sum: as the fight, at her own Mana Conversion
-        };
-        var decision = Vitals.ManaOrder.Decide(input, _danceLevels.AsSpan(0, count), _options.Mana);
-        NoteNoNetYield(in decision, count, stamina, staminaMax);
+        var decision = DecideMana(mana, max, stamina, staminaMax, new Vitals.ManaNeed(need, floor), _lineTriesSpent, potions, count);
         if (Profile.TransfersAhead && potions == 0 && !_capNoted)
         {
             _capNoted = true;
@@ -2067,23 +2023,7 @@ public sealed class BuffCycle
         }
 
         var potions = !_potionsOff && VitalsMeansFind(out _, out var potionCount) ? potionCount : 0;
-        var input = new Vitals.ManaOrderInput
-        {
-            Mana = mana,
-            ManaMax = max,
-            Stamina = stamina,
-            StaminaMax = staminaMax,
-            ManaConversion = _manaConversion,
-            Need = new Vitals.ManaNeed(want, want),
-            TriesSpent = true,
-            ManaPotions = potions,
-            Profile = Profile.TransfersAhead ? Vitals.ManaProfile.Fighter : Vitals.ManaProfile.Mage,
-            FighterGatePercent = Vitals.VitalsOptions.DefaultStaminaUntilPercent,
-            FighterTransfersLeft = FighterTransferCap - _fighterTransfers,
-            BestNetPress = PicksByNet, // the owner's ruling, 2026-11-08: pick by the sum: the pass's own dance too
-        };
-        var decision = Vitals.ManaOrder.Decide(input, _danceLevels.AsSpan(0, count), _options.Mana);
-        NoteNoNetYield(in decision, count, stamina, staminaMax);
+        var decision = DecideMana(mana, max, stamina, staminaMax, new Vitals.ManaNeed(want, want), triesSpent: true, potions, count);
         if (decision.Step != Vitals.ManaStep.Dance)
         {
             _passDanceDue = false;
@@ -2136,7 +2076,7 @@ public sealed class BuffCycle
     /// <para>M6 stamina dance (<c>docs/session.md</c> section 121; run 9, <c>cache/m6/sprint/run9/step3-levelup.log</c> 19:58:33 UTC: mana 368 of 368 kept the 240 Piercing Bane VI's ceiling and the 60 reserve, so the 68 left paid
     /// Revitalize Self V and not VI, 70; 20 of the window's 29 such casts were V or III): the line's mana kept is its expected cost after Mana Conversion (<see cref="ManaConversionModel.ExpectedCost"/>, the upkeep's own number,
     /// <c>FightScenario.UpkeepLines</c>), not its ceiling, so the best level she knows is payable; the line's own cast keeps its try floor and its tries. The level is the fight refill's by whole rolls
-    /// (<see cref="Vitals.ManaOrder.RevitalizeLevelOf(ReadOnlySpan{Vitals.RevitalizeLevel}, uint, uint, uint, uint, uint, out Vitals.RefillFit)"/>): the best level's whole roll fits what she is missing, or the stamina is under D88's floor
+    /// (<see cref="Vitals.VitalsPolicy.DanceRevitalize"/>): the best level's whole roll fits what she is missing, or the stamina is under D88's floor
     /// for the dearest press (<see cref="Vitals.ManaOrder.StaminaFloorOf"/>); never a top-up into a nearly full bar. Each look that waits says why.</para>
     /// </summary>
     private bool PassRevitalize(double now, SpellInfo info, uint mana, uint max, uint need)
@@ -2167,7 +2107,7 @@ public sealed class BuffCycle
 
         var presses = FillDanceLevels(skill);
         var floor = presses > 0 && count > 0 ? Vitals.ManaOrder.StaminaFloorOf(_danceLevels[presses - 1].Row, staminaMax, _danceLevels[presses - 1].BaseMana, levels[count - 1].BaseMana) : 0u;
-        var at = Vitals.ManaOrder.RevitalizeLevelOf(levels[..count], mana, keep, stamina, staminaMax, floor, out var fit);
+        var at = Vitals.VitalsPolicy.DanceRevitalize(levels[..count], new Vitals.RevitalizeAsk(mana, keep, stamina, staminaMax, floor), out var fit);
         if (at < 0)
         {
             if (fit == Vitals.RefillFit.Waits)
@@ -2194,7 +2134,33 @@ public sealed class BuffCycle
     };
 
     /// <summary>The owner's ruling, 2026-11-08: pick by the sum. The ladder's character picks every press's level by its net (<see cref="CharacterPolicy.ManaBySum"/>); a cycle told it is climbing does too.</summary>
-    private bool PicksByNet => _climbing || CharacterPolicy.For(_state.Self.Name).ManaBySum;
+    private bool PicksByNet => _climbing || _state.Policy.ManaBySum;
+
+    /// <summary>
+    /// The buff cycle's one ask of <see cref="Vitals.ManaOrder.Decide"/>, for the line's mana step and the pass's dance alike: her profile's order, the fighter's stamina gate and transfers left, and the pick by the sum
+    /// (<see cref="PicksByNet"/>) are stated here once. The dance levels are the first <paramref name="count"/> of <c>_danceLevels</c>. Notes a press passed over for no net yield once a pass.
+    /// </summary>
+    private Vitals.ManaDecision DecideMana(uint mana, uint max, uint stamina, uint staminaMax, Vitals.ManaNeed need, bool triesSpent, int potions, int count)
+    {
+        var input = new Vitals.ManaOrderInput
+        {
+            Mana = mana,
+            ManaMax = max,
+            Stamina = stamina,
+            StaminaMax = staminaMax,
+            ManaConversion = _manaConversion,
+            Need = need,
+            TriesSpent = triesSpent,
+            ManaPotions = potions,
+            Profile = Profile.TransfersAhead ? Vitals.ManaProfile.Fighter : Vitals.ManaProfile.Mage,
+            FighterGatePercent = Vitals.VitalsOptions.DefaultStaminaUntilPercent,
+            FighterTransfersLeft = FighterTransferCap - _fighterTransfers,
+            BestNetPress = PicksByNet,
+        };
+        var decision = Vitals.ManaOrder.Decide(input, _danceLevels.AsSpan(0, count), _options.Mana);
+        NoteNoNetYield(in decision, count, stamina, staminaMax);
+        return decision;
+    }
 
     /// <summary>M6 7 C (m6-mana-dance-net-yield): once a pass, the one line that says the order passed over a Stamina to Mana press because it would net no mana (the give at the stamina held less the press's expected cost, read from the spell), and so rests.</summary>
     private void NoteNoNetYield(in Vitals.ManaDecision decision, int count, uint stamina, uint staminaMax)
@@ -2952,7 +2918,7 @@ public sealed class BuffCycle
             if (found && surpassed)
             {
                 // The piece already holds a stronger enchantment of the line (ACE: "You cast <spell> on <item>, but it is surpassed by ..."); retail keeps the stronger one, so the line is active for this piece.
-                // Its own expiry is not known to the client; the cast's is the conservative stand-in. Closes TODO(m3-buff-armour-surpassed).
+                // Its own expiry is not known to the client; the cast's is the conservative stand-in.
                 _passSurpassed++;
                 _log.Info(LogCategory, $"{w.Line.Name}: {_expectedName[p]} holds a stronger version of the line (the cast was surpassed); counted active");
             }
@@ -3040,7 +3006,7 @@ public sealed class BuffCycle
         another = false;
         if (w.Armour)
         {
-            // The ledger's memory (M4 4.1 lane b; closes TODO(m3-buff-armour-memory)): every worn piece must hold the line, the least time left counts and the lowest level among the pieces is the line's level. A piece the
+            // The ledger's memory (M4 4.1 lane b): every worn piece must hold the line, the least time left counts and the lowest level among the pieces is the line's level. A piece the
             // ledger holds with an unknown time left (an appraisal found the line and no saved time restored it) is present and due at once: 0 seconds left.
             if (_expectedCount == 0)
             {
@@ -3328,7 +3294,7 @@ public sealed class BuffCycle
         self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _passWaitHealth, out _);
         self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _passWaitStamina, out _);
         self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _passWaitMana, out _);
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: waiting {(Vitals.RestPolicy.PostureOf(_state, Vitals.RestPosture.Stand) == Vitals.RestPosture.Lie ? "lying down where nothing is in reach" : "on her feet")} in peace: check before: peace, health {_passWaitHealth}, stamina {_passWaitStamina}, mana {_passWaitMana}; the rest policy's posture; ACE standing in peace: {Vitals.PullRestRule.StaminaPerSecondAtOne:0.##} stamina and {Vitals.PullRestRule.HealthPerSecondAtOne:0.##} health a second before her enchantments; at most {Grounds.LadderLoader.WarMage.Vitals.BuffPassWaitSeconds:0} s from the pass's start"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: waiting {(Vitals.RestPolicy.PostureOf(_state) == Vitals.RestPosture.Lie ? "lying down where nothing is in reach" : "on her feet")} in peace: check before: peace, health {_passWaitHealth}, stamina {_passWaitStamina}, mana {_passWaitMana}; the rest policy's posture; ACE standing in peace: {Vitals.VitalsPolicy.StaminaAtOne:0.##} stamina and {Vitals.VitalsPolicy.HealthAtOne:0.##} health a second before her enchantments; at most {Grounds.LadderLoader.WarMage.Vitals.BuffPassWaitSeconds:0} s from the pass's start"));
     }
 
     private Vitals.RestPose PassPose => _passPoseMade ??= new Vitals.RestPose(_log, LogCategory, "buff: pass:");
@@ -3349,7 +3315,7 @@ public sealed class BuffCycle
         var q = _state.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: rest: standing in peace, {seconds:0.#} s, stamina {_passWaitStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _passWaitStamina) / seconds : 0):0.##} a second, ACE {Vitals.PullRestRule.StaminaPerSecondAtOne:0.##} before Rejuvenation), mana {_passWaitMana} -> {mana} ({(seconds > 0 ? ((double)mana - _passWaitMana) / seconds : 0):0.##} a second)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: rest: standing in peace, {seconds:0.#} s, stamina {_passWaitStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _passWaitStamina) / seconds : 0):0.##} a second, ACE {Vitals.VitalsPolicy.StaminaAtOne:0.##} before Rejuvenation), mana {_passWaitMana} -> {mana} ({(seconds > 0 ? ((double)mana - _passWaitMana) / seconds : 0):0.##} a second)"));
     }
 
     /// <summary>

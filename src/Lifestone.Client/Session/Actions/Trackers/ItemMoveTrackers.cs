@@ -12,8 +12,8 @@ namespace Lifestone.Client.Session.Actions.Trackers;
 /// <para><b>The busy rule.</b> ACE refuses a move sent while the previous move's chain runs (the pickup motion, the 0022, the return stance and one more motion length: capture C2, C4). A move with a chain
 /// (<see cref="ChainSeconds"/> above 0) holds the lane after its confirmation until the own return-stance F74C has arrived and one more motion length has passed (<see cref="ActionPolicy.BusyChainGroundSeconds"/>,
 /// <see cref="ActionPolicy.BusyChainContainerSeconds"/>); a recording without the F74C frees it <see cref="ActionPolicy.ReturnStanceWaitSeconds"/> after the confirmation. A move or give also waits after an own teleport until the client's post-teleport LoginComplete has been sent, plus
-/// <see cref="ActionPolicy.LoginCompleteBusyMarginSeconds"/> (<see cref="WaitReason"/>; the rule's source is <see cref="ActionPolicy.TeleportLoginCompleteCapSeconds"/>'s doc). The splits to a pack and to the wield slot play no animation and hold nothing; a give holds the lane for the turn's length after its confirmation, which was not
-/// captured as a rule (<c>TODO(m4-give-chain)</c>).</para>
+/// <see cref="ActionPolicy.LoginCompleteBusyMarginSeconds"/> (<see cref="WaitReason"/>; the rule's source is <see cref="ActionPolicy.TeleportLoginCompleteCapSeconds"/>'s doc). It also waits while her last cast has not ended (<see cref="ActionApi.CastEndWait"/>). The splits to a pack and to the wield slot play no animation and hold nothing; a give holds the lane for the turn's length after its confirmation, which ACE does
+/// not require (it sets no busy state for a give: <see cref="ActionPolicy.BusyChainGiveSeconds"/>).</para>
 /// </summary>
 internal abstract class ItemMoveTracker(ActionHandle handle, uint item, double timeoutSeconds) : ActionTracker(handle, ActionLane.Inventory, timeoutSeconds)
 {
@@ -49,7 +49,7 @@ internal abstract class ItemMoveTracker(ActionHandle handle, uint item, double t
     internal override string? Refusal(ActionApi api) => WorldTrackers.NotInWorld(api) ?? Precondition(api);
 
     /// <inheritdoc/>
-    internal override string? WaitReason(ActionApi api) => api.TeleportWait();
+    internal override string? WaitReason(ActionApi api) => api.TeleportWait() ?? api.CastEndWait();
 
     /// <inheritdoc/>
     internal override ActionOutcome? Send(IAcSession? session, ActionApi api)
@@ -182,7 +182,7 @@ internal abstract class ItemMoveTracker(ActionHandle handle, uint item, double t
 /// 02DA, GameEvent 0x0022 {item, container, placement}, 02CD and the sound; the 0022 confirms, when its container is the requested one. Refusals: <see cref="ItemMoveTracker"/>.
 /// <para><b>There is no merge case</b> (M4 2.2 cap, the lead's live run of 2026-10-21: arrows and coins, both captured). ACE never joins a stack at pick-up: a stack picked up beside a held stack of its own class arrives as a
 /// separate stack with a normal 0022, so the tracker confirms on the 0022 alone and a pick-up without one ends as a plain timeout. Joining two stacks is <see cref="IActionApi.MergeStack"/> (GameAction 0x0054). The M4 2.1
-/// speculation (<c>TODO(m4-pickup-merge)</c>: a 0197 of a held stack of the item's class instead of the 0022) is retired here.</para>
+/// speculation (<c>m4-pickup-merge</c>: a 0197 of a held stack of the item's class instead of the 0022) is retired here.</para>
 /// </summary>
 internal sealed class PickUpTracker(ActionHandle handle, uint item, uint container, int placement) : ItemMoveTracker(handle, item, ActionPolicy.PickUpSeconds)
 {
@@ -472,7 +472,7 @@ internal sealed class GiveTracker(ActionHandle handle, uint target, uint item, i
     /// <inheritdoc/>
     protected override void SendMessage(IAcSession session, ActionApi api)
     {
-        ChainSeconds = ActionPolicy.BusyChainGiveSeconds; // TODO(m4-give-chain): not captured; the cautious reading (logged once per session by ActionApi.NoteGiveChain)
+        ChainSeconds = ActionPolicy.BusyChainGiveSeconds; // the cautious reading, not an ACE rule (ActionPolicy.BusyChainGiveSeconds) (logged once per session by ActionApi.NoteGiveChain)
         session.SendGiveObject(target, Item, amount);
     }
 

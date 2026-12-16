@@ -17,7 +17,7 @@ public sealed partial class VitalsKeeperTests
     private const uint Tusker = 0x7A9B301B;
 
     /// <summary>
-    /// A rig whose player stands in the town (a land cell: retail's blip distance, the bound inside which a body answers, is 100 m there) with low stamina and the lying posture asked, and a creature that can attack her last
+    /// A rig whose player stands in the town (a land cell: retail's blip distance, the bound inside which a body answers, is 100 m there) who lies down to rest (<see cref="Lying"/>) with low stamina, and a creature that can attack her last
     /// reported <paramref name="reportMetres"/> east of her; with <paramref name="bodyMetres"/> given, the session draws bodies and the creature's stands that far east of her.
     /// </summary>
     private static C2VitalsRig WithCreature(float reportMetres, float? bodyMetres, bool drawNoBodyForIt = false)
@@ -40,7 +40,7 @@ public sealed partial class VitalsKeeperTests
 
     private static bool LayDown(C2VitalsRig rig)
     {
-        rig.Keeper.NeedsFor(new VitalsNeeds());
+        rig.Keeper.NeedsFor(TwentyOneJumps);
         Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd());
         var stood = rig.R.H.Log.Lines.Any(l => l.Contains("0x7A9B301B is within 24 m: she rests standing", StringComparison.Ordinal));
         var lay = rig.Spy.Calls.Contains("0x41000014 down");

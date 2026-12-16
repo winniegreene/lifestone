@@ -104,19 +104,13 @@ public static class HealedFight
 
         // her health by state: about to choose a cast, and in the emergency (under its line once, not yet back at the safe line); then the same two for the casts before one bolt
         const int Row = Cells + 1;
-        Span<double> states = stackalloc double[8 * Row];
-        states.Clear();
-        var bolting = states.Slice(0 * Row, Row);
-        var healing = states.Slice(1 * Row, Row);
-        var active = states.Slice(2 * Row, Row);
-        var activeHealing = states.Slice(3 * Row, Row);
-        var nextActive = states.Slice(4 * Row, Row);
-        var nextHealing = states.Slice(5 * Row, Row);
-        var done = states.Slice(6 * Row, Row);
-        var afterBolt = states.Slice(7 * Row, Row);
+        var scratch = _scratch ??= new Scratch();
+        scratch.Clear();
+        var (bolting, healing, active, activeHealing) = (scratch.Bolting, scratch.Healing, scratch.Active, scratch.ActiveHealing);
+        var (nextActive, nextHealing, done, afterBolt) = (scratch.NextActive, scratch.NextHealing, scratch.Done, scratch.AfterBolt);
 
         // her casts: the bolt, Heal Self, then each drain level
-        var casts = new Casts(stackalloc double[(levels + Casts.FirstDrain) * Row], stackalloc int[levels + Casts.FirstDrain], stackalloc double[levels + Casts.FirstDrain], stackalloc double[levels + Casts.FirstDrain], stackalloc double[levels + Casts.FirstDrain]);
+        var casts = scratch.Casts;
         casts.Seconds[Casts.Heal] = healSeconds;
         casts.Lands[Casts.Heal] = Math.Clamp(heal.CastChance, 0, 1);
         casts.Gain[Casts.Heal] = Math.Max(0, heal.Heal) / cell;
@@ -129,8 +123,7 @@ public static class HealedFight
         var offers = default(Offers);
         Span<HealCandidate> candidates = offers;
         Span<int> levelOf = stackalloc int[Math.Max(1, levels)];
-        Span<sbyte> emergencyPick = stackalloc sbyte[Row];
-        Span<sbyte> policyPick = stackalloc sbyte[Row];
+        var (emergencyPick, policyPick) = (scratch.EmergencyPick, scratch.PolicyPick);
         var offered = levels > 0 ? ArrayPool<FillLevel>.Shared.Rent(levels) : [];
 
         // each kind as a drain's source: the share of a take it lets through and the chance it does not resist her Life Magic, with what it adds to its own Magic Defense standing; how many of it she has not turned to yet
@@ -238,8 +231,8 @@ public static class HealedFight
                         HealthDrains = offered.AsMemory(0, levels),
                         Revitalizes = her.Revitalizes.IsDefault ? default : her.Revitalizes.AsMemory(),
                     };
-                    emergencyPick.Fill(Unread);
-                    policyPick.Fill(Unread);
+                    Array.Fill(emergencyPick, Unread);
+                    Array.Fill(policyPick, Unread);
                     var drained = 0.0;
 
                     // ---- the emergency first: under the line as it stands now she heals, and goes on until she is back at the safe line
@@ -251,32 +244,32 @@ public static class HealedFight
 
                     for (var heals = 0; heals < MostHeals && Sum(healing) > Gone; heals++)
                     {
-                        nextHealing.Clear();
+                        Array.Clear(nextHealing);
                         for (var i = 1; i <= Cells; i++)
                         {
                             if (healing[i] > 0)
                             {
-                                var pick = Emergency(i, in step, emergencyPick, in casts, candidates[..levels], levelOf);
+                                var pick = emergencyPick[i] != Unread ? emergencyPick[i] : Emergency(i, in step, emergencyPick, casts, candidates[..levels], levelOf);
                                 dead += casts.Cast(pick, in hits, i, healing[i], nextHealing, nextHealing, double.PositiveInfinity, bolting, nextHealing, safeCell);
                                 drained += pick >= Casts.FirstDrain ? healing[i] * casts.Lands[pick] * taken[pick - Casts.FirstDrain] : 0;
                             }
                         }
 
-                        nextHealing.CopyTo(healing);
+                        Array.Copy(nextHealing, healing, Row);
                     }
 
                     var stuck = Sum(healing);
                     if (stuck > Gone)
                     {
                         dead += stuck;
-                        healing.Clear();
+                        Array.Clear(healing);
                     }
 
                     // ---- her bolt, or the last part of one (the kill takes its mean casts), and before it the casts her fight's rules send: the policy's health drains over the line, the emergency's heals under it
                     var part = Math.Min(1.0, left);
                     var lineAfter = Line(perSecond, clock + (part * bolt), healSeconds, healthMax) / cell;
-                    activeHealing.Clear();
-                    afterBolt.Clear();
+                    Array.Clear(activeHealing);
+                    Array.Clear(afterBolt);
                     for (var i = 0; i <= Cells; i++)
                     {
                         (active[i], done[i]) = (bolting[i] * part, bolting[i] * (1 - part));
@@ -284,13 +277,13 @@ public static class HealedFight
 
                     for (var round = 0; round < MostCasts && Sum(active) + Sum(activeHealing) > Gone; round++)
                     {
-                        nextActive.Clear();
-                        nextHealing.Clear();
+                        Array.Clear(nextActive);
+                        Array.Clear(nextHealing);
                         for (var i = 1; i <= Cells; i++)
                         {
                             if (activeHealing[i] > 0)
                             {
-                                var pick = Emergency(i, in step, emergencyPick, in casts, candidates[..levels], levelOf);
+                                var pick = emergencyPick[i] != Unread ? emergencyPick[i] : Emergency(i, in step, emergencyPick, casts, candidates[..levels], levelOf);
                                 dead += casts.Cast(pick, in hits, i, activeHealing[i], nextHealing, nextHealing, double.PositiveInfinity, nextActive, nextHealing, safeCell);
                                 drained += pick >= Casts.FirstDrain ? activeHealing[i] * casts.Lands[pick] * taken[pick - Casts.FirstDrain] : 0;
                             }
@@ -318,13 +311,13 @@ public static class HealedFight
                             }
                         }
 
-                        nextActive.CopyTo(active);
-                        nextHealing.CopyTo(activeHealing);
+                        Array.Copy(nextActive, active, Row);
+                        Array.Copy(nextHealing, activeHealing, Row);
                     }
 
                     dead += Sum(active) + Sum(activeHealing); // casts in a row past the bound: not won
-                    done.CopyTo(bolting);
-                    afterBolt.CopyTo(healing);
+                    Array.Copy(done, bolting, Row);
+                    Array.Copy(afterBolt, healing, Row);
                     clock += part * bolt;
                     dealt += part * bolt * perSecond;
                     pool = poolHealth > 0 ? Math.Max(0, pool - (drained / poolHealth)) : pool;
@@ -366,7 +359,7 @@ public static class HealedFight
     /// a landed cast gives her a second now (<see cref="HealPick.ChooseNow"/>); a level after the first only when its cast fits the seconds her health lasts (<see cref="FightScenario.EmergencySecondsMargin"/>).
     /// Her mana is not counted here: the group's rating pays her heals.
     /// </summary>
-    private static int Emergency(int i, in Step step, Span<sbyte> picks, in Casts casts, Span<HealCandidate> offer, Span<int> offerLevel)
+    private static int Emergency(int i, in Step step, sbyte[] picks, Casts casts, Span<HealCandidate> offer, Span<int> offerLevel)
     {
         if (picks[i] != Unread)
         {
@@ -434,52 +427,138 @@ public static class HealedFight
         return members[target].Rating.Health * pool * Math.Clamp(targetLeft, 0, 1);
     }
 
+    /// <summary>The chain's arrays, one set a thread: the outfit search plays fights on several threads at once. Arrays, not spans: the hot loops index them without a call in a Debug build.</summary>
+    [ThreadStatic]
+    private static Scratch? _scratch;
+
+    /// <summary>Her health by state (see <see cref="Play"/>), the picks by health step and her casts.</summary>
+    private sealed class Scratch
+    {
+        public readonly double[] Bolting = new double[Cells + 1], Healing = new double[Cells + 1], Active = new double[Cells + 1], ActiveHealing = new double[Cells + 1];
+        public readonly double[] NextActive = new double[Cells + 1], NextHealing = new double[Cells + 1], Done = new double[Cells + 1], AfterBolt = new double[Cells + 1];
+        public readonly sbyte[] EmergencyPick = new sbyte[Cells + 1], PolicyPick = new sbyte[Cells + 1];
+        public readonly Casts Casts = new();
+
+        /// <summary>Every array zeroed, as a new chain finds them.</summary>
+        public void Clear()
+        {
+            Array.Clear(Bolting);
+            Array.Clear(Healing);
+            Array.Clear(Active);
+            Array.Clear(ActiveHealing);
+            Array.Clear(NextActive);
+            Array.Clear(NextHealing);
+            Array.Clear(Done);
+            Array.Clear(AfterBolt);
+
+            Array.Clear(EmergencyPick);
+            Array.Clear(PolicyPick);
+            Casts.Clear();
+        }
+    }
+
     /// <summary>The hits a cast's seconds are read from: the damage a second of the creatures alive, its spread and skew, her regeneration and the size of a health step.</summary>
     private readonly record struct HitsOf(double PerSecond, double Variance, double Third, double Regen, double Cell);
 
     /// <summary>Her casts in the chain: the bolt, Heal Self, then each drain level. Each holds its seconds, the chance it lands, the steps of health a landing gives and the chance of each loss over its seconds.</summary>
-    private readonly ref struct Casts(Span<double> hits, Span<int> most, Span<double> seconds, Span<double> lands, Span<double> gain)
+    private sealed class Casts
     {
         public const int Bolt = 0, Heal = 1, FirstDrain = 2;
 
-        private readonly Span<double> _hits = hits;
-        private readonly Span<int> _most = most;
+        private const int Count = FirstDrain + FightDrain.MaxLevels;
 
-        public Span<double> Seconds { get; } = seconds;
+        private readonly double[] _hits = new double[Count * (Cells + 1)];
+        private readonly int[] _most = new int[Count];
 
-        public Span<double> Lands { get; } = lands;
+        public readonly double[] Seconds = new double[Count], Lands = new double[Count], Gain = new double[Count];
 
-        public Span<double> Gain { get; } = gain;
+        public void Clear()
+        {
+            Array.Clear(_hits);
+            Array.Clear(_most);
+            Array.Clear(Seconds);
+            Array.Clear(Lands);
+            Array.Clear(Gain);
+        }
 
         /// <summary>The hits of every cast are read again when next asked.</summary>
-        public void Forget() => _most.Fill(-1);
+        public void Forget() => Array.Fill(_most, -1);
 
         /// <summary>
         /// One cast of <paramref name="which"/> by the share <paramref name="mass"/> at health step <paramref name="i"/>: the hits of its seconds, then its gain when it lands. Health after a cast that did not
         /// land goes to <paramref name="missOver"/> at or over <paramref name="missLine"/> and to <paramref name="missUnder"/> under it; after one that landed, the same by the three land arguments. Returns the
         /// share that died.
         /// </summary>
-        public double Cast(int which, in HitsOf by, int i, double mass, Span<double> missOver, Span<double> missUnder, double missLine, Span<double> landOver, Span<double> landUnder, double landLine)
+        public double Cast(int which, in HitsOf by, int i, double mass, double[] missOver, double[] missUnder, double missLine, double[] landOver, double[] landUnder, double landLine)
         {
-            var hits = _hits.Slice(which * (Cells + 1), Cells + 1);
+            var at = which * (Cells + 1);
             if (_most[which] < 0)
             {
-                _most[which] = Hits(hits, by.PerSecond, by.Variance, by.Third, Seconds[which], by.Regen, by.Cell);
+                _most[which] = Hits(_hits.AsSpan(at, Cells + 1), by.PerSecond, by.Variance, by.Third, Seconds[which], by.Regen, by.Cell);
             }
 
-            var (landed, gain, most, rest) = (which == Bolt ? 0 : Lands[which], Gain[which], _most[which], 1.0);
-            for (var d = 0; d <= most && d < i; d++)
+            // the chain's innermost loop, Put, Math.Min and Math.Floor written out (no call in a Debug build): every sum is the same, in the same order, as Put's (after and low lie in 1 to Cells, as d < i <= Cells and
+            // gain >= 0, so the cast to int is the floor)
+            var hits = _hits;
+            var landed = which == Bolt ? 0 : Lands[which];
+            var gain = Gain[which];
+            var rest = 1.0;
+            var missed = 1 - landed;
+            var last = _most[which] < i - 1 ? _most[which] : i - 1;
+            for (var d = 0; d <= last; d++)
             {
-                var share = mass * hits[d];
-                rest -= hits[d];
+                var chance = hits[at + d];
+                var share = mass * chance;
+                rest -= chance;
                 var after = i - d;
-                Put(missOver, missUnder, after, share * (1 - landed), missLine);
+                var miss = share * missed;
+                if (miss > 0)
+                {
+                    if (after < missLine)
+                    {
+                        missUnder[after] += miss;
+                    }
+                    else
+                    {
+                        missOver[after] += miss;
+                    }
+                }
+
                 if (landed > 0)
                 {
-                    var up = Math.Min(Cells, after + gain);
-                    var low = (int)Math.Floor(up);
-                    Put(landOver, landUnder, low, share * landed * (1 - (up - low)), landLine);
-                    Put(landOver, landUnder, Math.Min(Cells, low + 1), share * landed * (up - low), landLine);
+                    double up = after + gain;
+                    if (up > Cells)
+                    {
+                        up = Cells;
+                    }
+
+                    var low = (int)up;
+                    var lower = share * landed * (1 - (up - low));
+                    var upper = share * landed * (up - low);
+                    if (lower > 0)
+                    {
+                        if (low < landLine)
+                        {
+                            landUnder[low] += lower;
+                        }
+                        else
+                        {
+                            landOver[low] += lower;
+                        }
+                    }
+
+                    var high = low + 1 > Cells ? Cells : low + 1;
+                    if (upper > 0)
+                    {
+                        if (high < landLine)
+                        {
+                            landUnder[high] += upper;
+                        }
+                        else
+                        {
+                            landOver[high] += upper;
+                        }
+                    }
                 }
             }
 
@@ -514,12 +593,12 @@ public static class HealedFight
         }
     }
 
-    private static double Sum(ReadOnlySpan<double> masses)
+    private static double Sum(double[] masses)
     {
         var sum = 0.0;
-        foreach (var m in masses)
+        for (var i = 0; i < masses.Length; i++)
         {
-            sum += m;
+            sum += masses[i];
         }
 
         return sum;

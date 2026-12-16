@@ -70,7 +70,7 @@ public readonly record struct DrainChoice(int Index, double ExpectedHeal, double
 /// <para><b>What a cast does.</b> ACE's <c>HandleCastSpell_Transfer</c> (<c>WorldObject_Magic.cs</c> 697-760 @95ef426d, the same arithmetic as the Stamina to Mana rows: <see cref="BuffStatMods.Transfer"/>): the target loses
 /// <c>round(current health x Proportion)</c>, cut to the row's <c>TransferCap</c> (721-727); the caster gains <c>round(taken x (1 - LossPercent))</c> (732), cut to its own missing health (cut to the cap, 737-749, the taken scaled
 /// with it). The target's drain resistance scales the take before the cap (719-726: <c>round(current health x Proportion x drainMod)</c>, the mod its <c>GetResistanceMod(HealthDrain)</c>, its <c>ResistHealthDrain</c>, float property
-/// 125): <see cref="DrainSituation.TargetDrainResist"/>, read by kind (<see cref="DrainResist"/>; M6 14 drain resistance closed <c>TODO(m5-drain-resistance-mods)</c> after an Armored Tusker, resistance 0, gave three drains of 0 and the
+/// 125): <see cref="DrainSituation.TargetDrainResist"/>, read by kind (<see cref="DrainResist"/>; M6 14 drain resistance, after an Armored Tusker, resistance 0, gave three drains of 0 and the
 /// climber died). The caster's boost resistance (730) is 1 (a player with no healing rating). Level VII ("Vitality Siphon") takes more (0.5 of the health, cap 180) but loses half of it; level VI takes 0.4
 /// (cap 150) and loses a quarter: on a big target VI heals more than VII, which is why the level is picked and not just the highest.</para>
 /// <para><b>The chance a cast lands</b> is two rolls: the cast chance (<see cref="GearCasts.Chance"/>, the 0.07 factor, the fizzle: <c>Player_Magic.cs</c> @95ef426d) and the target's resist (<c>MagicDefenseCheck</c>, <c>WorldObject_Magic.cs</c>
@@ -90,8 +90,17 @@ public static class DrainPicker
     /// <summary>The slope of ACE's resist roll (<c>SkillCheck.GetSkillChance</c>, called by <c>MagicDefenseCheck</c>: "uses regular 0.03 factor, and not magic casting 0.07 factor", <c>WorldObject_Magic.cs</c> 106).</summary>
     public const double ResistSlope = 0.03;
 
-    /// <summary>The ids of Drain Health Other I to VII (VII is 2328, "Vitality Siphon"); the incantation (4643) has no row in the pinned world SQL, so it is not offered (<c>TODO(m5-drain-viii-row)</c>).</summary>
-    public static IReadOnlyList<uint> Ids { get; } = [1237, 1238, 1239, 1240, 1241, 1242, 2328];
+    /// <summary>The ids of Drain Health Other I to VII (VII is <see cref="LevelVII"/>, "Vitality Siphon"); the incantation (4643) is a name-only row in the pinned world SQL (SELECT * FROM spell WHERE id=4643: every transfer and cost column NULL), so it has nothing to score and is not offered.</summary>
+    public static IReadOnlyList<uint> Ids { get; } = [LevelI, 1238, 1239, 1240, 1241, LevelVI, LevelVII];
+
+    /// <summary>Drain Health Other I, the level the fight's emergency always casts.</summary>
+    public const uint LevelI = 1237;
+
+    /// <summary>Drain Health Other VI, the level the picker offers as an attack with <see cref="LevelVII"/>.</summary>
+    public const uint LevelVI = 1242;
+
+    /// <summary>Vitality Siphon, Drain Health Other VII.</summary>
+    public const uint LevelVII = 2328;
 
     /// <summary>
     /// ACE's transfer rows of the line (the pinned world SQL v0.9.296, table <c>spell</c>, columns <c>source</c> 2 and <c>destination</c> 2 (health), <c>proportion</c>, <c>loss_Percent</c>, <c>transfer_Cap</c>; the bitfield is 6, a target source and a
@@ -99,13 +108,13 @@ public static class DrainPicker
     /// </summary>
     public static IReadOnlyList<TransferRow> Rows { get; } =
     [
-        new(1237, Health, Health, 0.25f, -1.0f, 60),
+        new(LevelI, Health, Health, 0.25f, -1.0f, 60),
         new(1238, Health, Health, 0.25f, -0.6f, 80),
         new(1239, Health, Health, 0.25f, -0.33f, 100),
         new(1240, Health, Health, 0.25f, 0.0f, 100),
         new(1241, Health, Health, 0.3f, 0.0f, 120),
-        new(1242, Health, Health, 0.4f, 0.25f, 150),
-        new(2328, Health, Health, 0.5f, 0.5f, 180),
+        new(LevelVI, Health, Health, 0.4f, 0.25f, 150),
+        new(LevelVII, Health, Health, 0.5f, 0.5f, 180),
     ];
 
     private const uint Health = 2;

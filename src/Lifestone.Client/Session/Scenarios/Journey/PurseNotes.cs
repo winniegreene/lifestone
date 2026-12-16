@@ -59,7 +59,7 @@ internal static class PurseNotes
     }
 
     /// <summary>
-    /// M6 16 E5b: the one read of the purse for a buy at a counter (the town trip's, <c>ResupplyRun.HeldNotes</c>, and the vendor counter's): the coin (<see cref="StationItems.CoinsOf"/>) and the trade note stacks she holds,
+    /// M6 16 E5b: the one read of the purse for a buy at a counter (the town trip's, <c>ResupplyRun.HeldNotes</c>, and the vendor counter's): the coin (<see cref="Quartermaster.PurseView.Coin"/>) and the trade note stacks she holds,
     /// every one of ACE's ten faces (<see cref="All"/>; M6 7 AU: the 100,000 note sat uncashed beside "no note is left" while only the profile's faces were read: a vendor pays any note at its face, <c>Vendor.cs</c> 591-599
     /// @95ef426d), the notes of <paramref name="first"/> (a ground's purse) before the rest.
     /// <para>M6 16 E5a2: the stacks inside the side packs follow the main pack's (ContainerType 0), in the side packs' slot order. ACE sells an item from anywhere she holds it: <c>Player.VerifySellItems</c>
@@ -95,7 +95,7 @@ internal static class PurseNotes
             }
         }
 
-        return new Purse(StationItems.CoinsOf(state), held);
+        return new Purse(Quartermaster.PurseView.Coin(state), held);
     }
 
     /// <summary>A note the vendor sells, at its price in pyreals.</summary>

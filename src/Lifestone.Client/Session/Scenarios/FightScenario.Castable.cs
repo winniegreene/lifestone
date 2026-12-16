@@ -14,7 +14,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// the highest of them that reaches the cast chance and that the pack pays for (<see cref="LevelFloor.ShortOf"/>, ACE's <c>HasComponentsForSpell</c>, Player_Magic.cs:1227-1248 @95ef426d), so a pack that can pay picks the level it always did, and
 /// the judge runs only when the level is chosen (the fight's start, a change of the signature, a refusal), never per frame. A pack not read or not settled is not judged: the refusal then drops the bolt.
 /// <para><b>The refusals.</b> A spell ACE refuses 0x0400 (<see cref="CastEnd.NoComponents"/>) is dropped for the fight at once, one line, neither a miss nor a reason to walk: the next pick is the next castable level. A spell any other code refuses
-/// <see cref="RefusalRepeats"/> times in a row (<see cref="CastEnd.ServerError"/>: ACE's <c>MagicInvalidSpellType</c> 0x03FC, <c>YourSpellCannotBeCastInside</c> 0x0408 and their like, Player_Magic.cs:131, 400, 513, 521 @95ef426d) is dropped the same way;
+/// as many times in a row as her settings file's tries before she moves on (<see cref="OwnerFigures.TriesBeforeMovingOn"/>) (<see cref="CastEnd.ServerError"/>: ACE's <c>MagicInvalidSpellType</c> 0x03FC, <c>YourSpellCannotBeCastInside</c> 0x0408 and their like, Player_Magic.cs:131, 400, 513, 521 @95ef426d) is dropped the same way;
 /// the codes that name the moment and not the spell (<see cref="ActionReasons.FromCode"/>: out of range, the target gone, busy, mana, a fizzle) are never counted. A dropped option of the war picker leaves the options; the drain, the heal, the
 /// stamina drain, the dance and the refill set themselves aside on any failed end, so none of them repeats a refusal per frame.</para>
 /// <para><b>The end.</b> No castable war spell left ends the fight at once, <see cref="NoCastableFailure"/>: a failure, so each caller's named path takes it: a quest step ends by name (<c>kill:no-castable-war-spell</c>), a journey recovers
@@ -27,9 +27,6 @@ public sealed partial class FightScenario
 
     /// <summary>The token of <see cref="NoCastableFailure"/> in a step's or a stop's name.</summary>
     public const string NoCastableName = "no-castable-war-spell";
-
-    /// <summary>The same refusal of the same spell, in a row, that drops it for the fight (Lifestone's own, the number of misses that send the mage walking; 0x0400 needs one).</summary>
-    public const int RefusalRepeats = 3;
 
     private readonly HashSet<uint> _droppedSpells = []; // M6 7 K: the spells dropped for this fight, whatever the code (the fizzle's level down and the war options read it)
     private readonly HashSet<uint> _componentRefused = []; // M6 7 K: those ACE refused 0x0400, as ChooseCastable names them
@@ -169,8 +166,13 @@ public sealed partial class FightScenario
         return ScenarioStatus.Running;
     }
 
-    /// <summary>True when this <see cref="CastEnd.ServerError"/> is the same permanent refusal of the same spell for the <see cref="RefusalRepeats"/>th time in a row; a code that names the moment, not the spell, breaks the run and counts nothing.</summary>
-    private bool RefusedForGood(in CastReport report)
+    /// <summary>
+    /// True when this <see cref="CastEnd.ServerError"/> is the same permanent refusal of the same spell for the <see cref="OwnerFigures.TriesBeforeMovingOn"/>th time in a row (0x0400 needs one); a code that names the moment, not the spell,
+    /// breaks the run and counts nothing.
+    /// </summary>
+    /// <param name="session">The session whose state holds the figure.</param>
+    /// <param name="report">The cast's end.</param>
+    private bool RefusedForGood(IGameSessionView session, in CastReport report)
     {
         if (ActionReasons.FromCode(report.Code) != ActionReason.None)
         {
@@ -179,7 +181,7 @@ public sealed partial class FightScenario
         }
 
         _refusalRun = _refusalRun.Spell == report.SpellId && _refusalRun.Code == report.Code ? _refusalRun with { Count = _refusalRun.Count + 1 } : (report.SpellId, report.Code, 1);
-        return _refusalRun.Count >= RefusalRepeats;
+        return _refusalRun.Count >= session.State.OwnerFigures.TriesBeforeMovingOn;
     }
 
     /// <summary>The fight's named end: nothing left to cast (a failure, so every caller's own path takes it, <see cref="NoCastableFailure"/>); the drops of this fight are in the words.</summary>

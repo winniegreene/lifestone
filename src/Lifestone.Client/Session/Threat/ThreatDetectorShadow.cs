@@ -126,7 +126,7 @@ public sealed class ThreatDetectorShadow
             case ThreatAnswerKind.Attacked:
                 return string.Create(c, $"{(board.Name.Length > 0 ? board.Name : "an unnamed attacker")} attacked {now - board.At:0.#} s ago{before}");
             case ThreatAnswerKind.Standing:
-                var heard = double.IsNegativeInfinity(board.At) ? string.Empty : string.Create(c, $", its name heard attacking {now - board.At:0.#} s ago{before}");
+                var heard = double.IsNegativeInfinity(board.At) ? string.Empty : string.Create(c, $", the creature was heard attacking {now - board.At:0.#} s ago{before}");
                 return string.Create(c, $"{board.Name} 0x{board.Guid:X8} at {board.Metres:0.#} m ({board.Count} within {reach}){heard}");
             default:
                 var hits = query.Heard == ThreatHeard.Hits;
@@ -136,7 +136,7 @@ public sealed class ThreatDetectorShadow
                 {
                     ThreatStanding.None => "no creature is asked for",
                     ThreatStanding.Targets => string.Create(c, $"no target of the ground stands alive within {reach}"),
-                    ThreatStanding.Attackers => string.Create(c, $"no creature that may be attacked, of a name heard {(hits ? "hitting" : "attacking")} her within {query.QuietSeconds:0.#} s, stands alive within {reach}"),
+                    ThreatStanding.Attackers => string.Create(c, $"no creature that may be attacked and was heard {(hits ? "hitting" : "attacking")} her within {query.QuietSeconds:0.#} s stands alive within {reach}"),
                     _ => string.Create(c, $"no creature that may be attacked stands alive within {reach}"),
                 };
                 var (lastAt, lastBy) = hits ? (_board.LastHitAt, _board.LastHitBy) : (_board.LastAttackAt, _board.LastAttackBy);

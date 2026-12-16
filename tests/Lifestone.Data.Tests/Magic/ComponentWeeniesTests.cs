@@ -9,16 +9,16 @@ namespace Lifestone.Data.Tests.Magic;
 public sealed class ComponentWeeniesTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
     [Fact]
-    public void The_map_holds_81_components_in_the_families_the_select_names()
+    public void The_map_holds_87_components_in_the_families_the_select_names()
     {
-        Assert.Equal(81, ComponentWeenies.All.Count);
-        Assert.Equal(81, ComponentWeenies.All.Select(c => c.ComponentId).Distinct().Count());
-        Assert.Equal(81, ComponentWeenies.All.Select(c => c.Wcid).Distinct().Count());
-        Assert.Equal(new[] { 9, 18, 12, 14, 15, 13 }, new[] { Count(1, 6, 110, 112, 193), Count(7, 24), Count(25, 36), Count(37, 48, 111, 187), Count(49, 62, 190), Count(63, 74, 188) });
+        Assert.Equal(87, ComponentWeenies.All.Count);
+        Assert.Equal(87, ComponentWeenies.All.Select(c => c.ComponentId).Distinct().Count());
+        Assert.Equal(87, ComponentWeenies.All.Select(c => c.Wcid).Distinct().Count());
+        Assert.Equal(new[] { 10, 18, 12, 14, 15, 13, 5 }, new[] { Count(1, 6, 110, 112, 192, 193), Count(7, 24), Count(25, 36), Count(37, 48, 111, 187), Count(49, 62, 190), Count(63, 74, 188), Count(194, 198) });
         Assert.Equal(1000, ComponentWeenies.All.Single(c => c.ComponentId == 188).MaxStack);
-        Assert.All(ComponentWeenies.All.Where(c => c.ComponentId != 188), c => Assert.Equal(100, c.MaxStack));
+        Assert.All(ComponentWeenies.All.Where(c => c.ComponentId is not (188 or 192)), c => Assert.Equal(100, c.MaxStack));
         Assert.True(ComponentWeenies.TryGetByWcid(691, out var lead) && lead is { ComponentId: 1, Name: "Lead Scarab" });
-        Assert.False(ComponentWeenies.TryGetByComponent(192, out _)); // the Dark Scarab (37117, maximum stack 1) is not in the kit
+        Assert.True(ComponentWeenies.TryGetByWcid(37117, out var dark) && dark is { ComponentId: 192, MaxStack: 1 });
         Assert.False(ComponentWeenies.TryGetByComponent(113, out _)); // the "Pea" family is separate
         Assert.True(ComponentWeenies.IsColouredTaper(63) && ComponentWeenies.IsColouredTaper(74));
         Assert.False(ComponentWeenies.IsColouredTaper(62) || ComponentWeenies.IsColouredTaper(75) || ComponentWeenies.IsColouredTaper(188));
@@ -55,7 +55,7 @@ public sealed class ComponentWeeniesTests(DatSetFixture fixture) : IClassFixture
     {
         var table = SpellComponentTableData.Load(fixture.Dats);
         var mapper = ComponentWeenies.LoadClientEnumToId(fixture.Dats);
-        Assert.Equal(164, mapper.Count); // the dat's own count: the 81 here, the Pea family, the Dark Scarab and the void school's four
+        Assert.Equal(164, mapper.Count); // the dat's own count: the 87 here and the Pea family
         foreach (var c in ComponentWeenies.All)
         {
             Assert.True(table.Components.TryGetValue(c.ComponentId, out var dat), $"component {c.ComponentId}");

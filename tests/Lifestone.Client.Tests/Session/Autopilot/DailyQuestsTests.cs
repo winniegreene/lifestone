@@ -1,0 +1,444 @@
+using Lifestone.Client.Options;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Travel;
+using Lifestone.Tests.Shared.Net;
+using Xunit.Abstractions;
+using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
+
+namespace Lifestone.Client.Tests.Session.Autopilot;
+
+/// <summary>
+/// The three daily kill tasks (<c>--daily-quests</c>, <see cref="DailyQuests"/>): the files and the way to Kryst, the rule's calls, the giver's time left, the option, and the home pass over the scripted ACE and the dial
+/// (<see cref="AutopilotMoveOnLoopTests.Climb"/>, as <c>KillTaskLadderTests</c>): off says nothing, report says and does nothing, on arms a due daily, and his wait sets it aside until his time.
+/// </summary>
+public sealed class DailyQuestsTests(ITestOutputHelper output)
+{
+    private const string Zahir = "zahir-elemental-kill-task";
+    private const string Massein = "massein-mosswart-kill-task";
+    private const string Rothe = "rothe-tumerok-kill-task";
+    private const string Barracks = "tusker-barracks";
+    private const string Armory = "tusker-armory";
+    private const string Tabernacle = "auto-malignant-tabernacle-536c";
+    private const string Holding = "kryst-mosswart-holding";
+    private const string Siege = "dryreach-tumerok-siege";
+    private const string RotheStart = "Track down and slay 25 of the Tumerok Gladiators for me, and I will reward you for your aid in the defense of Dryreach.";
+    private const string RotheWait = "The Queen thanks you for your assistance in the defense of Dryreach.";
+    private const string RotheTimeLeft = "You may complete this quest again in 19h 59m 3s.";
+    private static readonly DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle)]
+    [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding)]
+    [InlineData(Rothe, 32650u, "Lieutenant Rothe", 25, 227u, "Tumerok Gladiator", "dryreach", null, Siege)]
+    public void Each_daily_file_loads_and_its_steps_resolve(string key, uint giver, string giverName, int count, uint target, string counted, string? place, long? fixedXp, string ground)
+    {
+        var q = QuestCatalog.Get(key);
+        Assert.True(DailyQuests.Is(key));
+        Assert.Equal((giver, giverName), (q.Giver!.Wcid!.Value, q.Giver.Name));
+        Assert.Equal([QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Kill, QuestStepKind.Go, QuestStepKind.Talk], q.Steps.Select(s => s.Kind));
+        Assert.Equal(72000, q.TimerSeconds);
+        Assert.Equal(new QuestLevel(77, null), q.Level); // the simulator's sheet at level 77: no counted kind Deadly
+        Assert.Equal(fixedXp, q.Experience!.Amount);
+
+        var arm = q.Steps[1];
+        Assert.NotNull(arm.Expect.Reply);
+        Assert.NotNull(arm.ArmedReply);
+        Assert.NotNull(arm.WaitReply);
+        Assert.Equal(q.Done.Reply, q.Steps[4].Expect.Reply);
+
+        var kill = q.Steps[2];
+        Assert.Equal((count, target, QuestReads.TaskComplete), (kill.Count!.Value, kill.Target!.Wcid!.Value, kill.Expect.Reply));
+        Assert.Equal(counted.Split('|'), kill.CountedNames);
+        Assert.Equal(ground, kill.Ground);
+        Assert.Null(kill.Todo);
+        Assert.Equal(ground == Tabernacle ? GeneratedGrounds.AutoGroundFrom : null, kill.GroundFrom); // the Tabernacle is auto-ground's: a run reads it with --autopilot-grounds-dir
+        Assert.Contains(q.Todos, t => t.StartsWith("TODO(m6-daily-band-floor)", StringComparison.Ordinal));
+        Assert.Equal(ground, new LadderKillTask(q).Ground);
+
+        foreach (var go in new[] { q.Steps[0], q.Steps[3] })
+        {
+            Assert.Equal(giver, go.Target!.Wcid!.Value);
+            var landblock = (ushort)(go.Place!.Cell >> 16);
+            var at = TravelRoutes.Default.PlacesAt(landblock).SingleOrDefault()?.Key;
+            Assert.True(place == at, $"{key}: the giver's landblock 0x{landblock:X4} is in {at ?? "no travel place"}");
+        }
+    }
+
+    [Fact]
+    public void Kryst_is_a_travel_place_with_the_Town_Networks_way_there_and_home()
+    {
+        var routes = TravelRoutes.Default;
+        Assert.Contains(routes.Places, p => p.Key == "kryst" && p.Landblocks.SequenceEqual([(ushort)0xE822, (ushort)0xE922])); // the arrival and the return portal; Corporal Massein
+        Assert.Contains(routes.Edges, e => e.Key == "network-to-kryst" && e.From == "town-network" && e.To == "kryst" && e.Wcid == 42850);
+        Assert.Contains(routes.Edges, e => e.Key == "kryst-to-network" && e.From == "kryst" && e.To == "town-network" && e.Wcid == 43067);
+        var home = routes.WayHomeFrom("kryst", 80);
+        output.WriteLine(home.ToString());
+        Assert.NotNull(home.WayHome);
+        Assert.Equal(["kryst-to-network", "network-to-holtburg"], home.WayHome!.Steps.Select(s => s.Edge.Key));
+    }
+
+    /// <summary>A daily as the scenario tests carry it: Lieutenant Rothe's file with its hunt on a ground the catalog has (the Barracks, its Tusker Guards counted) and no band floor.</summary>
+    private static Quest Built(int min = 1)
+    {
+        var q = QuestCatalog.Get(Rothe);
+        return q with
+        {
+            Level = new QuestLevel(min, null),
+            Steps = [.. q.Steps.Select(s => s.Kind == QuestStepKind.Kill ? s with { Ground = Barracks, Todo = null, Target = new QuestThing(1629, "Tusker Guard"), Counts = [] } : s)],
+        };
+    }
+
+    public static TheoryData<string, int, double?, double?, bool, DailyCall> Calls => new()
+    {
+        { "never done, unmeasured, ground unread", 80, null, null, false, DailyCall.Take },
+        { "unmeasured, ground read", 80, null, 2_000_000, false, DailyCall.Take },
+        { "faster than her ground", 80, 3_000_000, 2_000_000, false, DailyCall.Take },
+        { "measured, ground unread", 80, 1_000_000, null, false, DailyCall.Take },
+        { "slower than her ground", 80, 1_000_000, 2_000_000, false, DailyCall.Slower },
+        { "under the band", 60, null, null, false, DailyCall.OutOfBand },
+        { "on its timer", 80, 3_000_000, 2_000_000, true, DailyCall.NotDue },
+    };
+
+    [Theory]
+    [MemberData(nameof(Calls))]
+    public void The_rule_reads_the_timer_the_band_the_ground_then_the_rate(string why, int level, double? round, double? ground, bool done, DailyCall expected)
+    {
+        var q = Built(min: 77);
+        var timers = new QuestTimers("Test");
+        if (done)
+        {
+            timers.Complete(q, Now.AddHours(-1), QuestTimers.HowReply);
+        }
+
+        var read = DailyQuests.Judge(q, level, timers, Now, round, ground);
+        output.WriteLine($"{why}: {read.Line(DailyQuestMode.Report, level)}");
+        Assert.Equal(expected, read.Call);
+        Assert.Equal(expected == DailyCall.NotDue ? Now.AddHours(19) : null, read.DueAt);
+        Assert.Contains($"call={read.Word} would={(read.Takes ? "arm" : "skip")}: ", read.Line(DailyQuestMode.Report, level), StringComparison.Ordinal);
+        if (round is null || ground is null)
+        {
+            Assert.True(expected != DailyCall.Take || read.Why.Contains("which measures it", StringComparison.Ordinal) || read.Why.Contains("taken at each home pass", StringComparison.Ordinal), read.Why); // a take with a rate unread says why
+        }
+
+        var plain = AutopilotPlain.Daily(read, level, Now, ground);
+        output.WriteLine(plain);
+        Assert.Null(AutopilotPlain.Jargon(plain));
+    }
+
+    [Fact]
+    public void A_real_daily_whose_ground_the_run_lacks_is_set_aside_by_name_and_the_others_are_taken()
+    {
+        var timers = new QuestTimers("Test");
+        foreach (var q in DailyQuests.All)
+        {
+            var read = DailyQuests.Judge(q, 80, timers, Now, null, null);
+            output.WriteLine($"{q.Key}: {read.Call}: {read.Why}");
+            if (q.Key == Zahir)
+            {
+                Assert.Equal(DailyCall.NoGround, read.Call); // no --autopilot-grounds-dir in a test: the catalog holds no generated ground
+                Assert.Contains($"unknown: {Tabernacle} has no ground profile", read.Why, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal(DailyCall.Take, read.Call);
+            }
+
+            var plain = AutopilotPlain.Daily(read, 80, Now, null);
+            output.WriteLine(plain);
+            Assert.Null(AutopilotPlain.Jargon(plain));
+        }
+    }
+
+    [Theory]
+    [InlineData(Massein, Holding, "network-to-kryst", 0xEB1Du, 3)] // round the sea: TownNetworkWalkDatTests.The_walk_to_the_Mosswart_holding_goes_round_the_sea_by_its_via_points
+    [InlineData(Rothe, Siege, "network-to-dryreach", 0xDA74u, 0)]
+    public void Each_outdoor_daily_resolves_to_its_ground_and_its_route_of_portals_then_on_foot(string key, string groundKey, string lastHop, uint landblock, int vias)
+    {
+        var ground = GroundCatalog.Get(QuestCatalog.Get(key).Steps.Single(s => s.Kind == QuestStepKind.Kill).Ground!);
+        Assert.Equal((groundKey, GroundKind.Outdoor), (ground.Key, ground.Kind));
+        Assert.Contains((ushort)landblock, ground.Landblocks);
+        Assert.Null(ground.Entry);
+
+        var input = new RungRouteInput(ground, RungDirection.Out, RungWhere.Home, "holtburg", 80, true, true, true, PortalTie.Unknown, false);
+        var way = AutopilotTravelRule.Out(input, true, TravelRoutes.Default);
+        output.WriteLine($"{way.WayName}: {way.Reason}");
+        Assert.Equal(TravelWay.RungChange, way.Way);
+        var plan = RungRoute.Decide(input, TravelRoutes.Default);
+        output.WriteLine(plan.Why);
+        Assert.Null(plan.Stop);
+        Assert.Equal(["hop:holtburg-to-network", $"hop:{lastHop}", .. Enumerable.Range(1, vias).Select(i => $"run:via-{i}"), "run:arrival"], plan.Legs.Select(l => l.KindName + ":" + l.Label));
+        Assert.Equal(ground.Arrival.Cell, plan.Legs[^1].Cell);
+        Assert.True(ground.InLandblocks(plan.Legs[^1].Cell)); // the rung change's check after it: present in the ground's landblocks
+    }
+
+    [Fact]
+    public void Zahirs_ground_is_auto_grounds_Tabernacle_and_a_run_without_it_refuses_the_hunt_by_name()
+    {
+        Assert.True(GeneratedGrounds.IsDungeonKey(Tabernacle));
+        Assert.False(GeneratedGrounds.IsDungeonKey(Holding)); // a hand profile's key has no landblock: the loader takes it from the catalog only
+        Assert.Null(GroundCatalog.TryGet(Tabernacle));
+        var refused = RungOwner.KillTaskRefusal(LadderLoader.WarMage, Tabernacle, 80, out _, false, dailyArmed: true);
+        Assert.Equal($"unknown: {Tabernacle} has no ground profile", refused);
+    }
+
+    [Theory]
+    [InlineData(Holding)]
+    [InlineData(Siege)]
+    public void A_dailys_outdoor_ground_is_refused_unless_the_daily_is_armed_under_on(string groundKey)
+    {
+        var ladder = LadderLoader.WarMage;
+        var unarmed = RungOwner.KillTaskRefusal(ladder, groundKey, 80, out var noGate);
+        output.WriteLine(unarmed);
+        Assert.StartsWith($"portal: {groundKey}'s profile has no entry portal", unarmed, StringComparison.Ordinal); // as before: an outdoor ground has no entry
+        Assert.Null(noGate);
+
+        Assert.Null(RungOwner.KillTaskRefusal(ladder, groundKey, 80, out var gate, false, dailyArmed: true));
+        Assert.NotNull(gate);
+        Assert.Equal(RungOwner.TrialGate(ladder, ladder.Rungs.First(r => r.Band.Holds(80))), gate); // her own band's gate
+    }
+
+    [Fact]
+    public void With_the_option_off_nothing_changes()
+    {
+        static AutopilotOptions Parse(params string[] args) => AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(args));
+        foreach (var off in new[] { Parse("--autopilot-job=level-up"), Parse("--daily-quests=off", "--autopilot-job=level-up"), Parse("--daily-quests=report", "--autopilot-job=level-up") })
+        {
+            Assert.DoesNotContain(off.KillTasks, t => DailyQuests.Is(t.Key) || t.DailyOn); // no daily is carried, and no kill task is admitted by the daily rule
+        }
+
+        Assert.All(DailyQuests.All, q => Assert.False(new LadderKillTask(q).DailyOn)); // a kill task is the daily rule's only when the option builds it
+
+        // An outdoor ground whose routes take no portal walks from home, as before.
+        var outskirts = GroundCatalog.Get("holtburg-outskirts");
+        var way = AutopilotTravelRule.Out(new RungRouteInput(outskirts, RungDirection.Out, RungWhere.Home, "holtburg", 6, true, true, true, PortalTie.Unknown, false), true, TravelRoutes.Default);
+        Assert.Equal(TravelWay.DenTravel, way.Way);
+
+        var on = Parse("--daily-quests=on", "--autopilot-job=level-up");
+        Assert.All(on.KillTasks.Where(t => DailyQuests.Is(t.Key)), t => Assert.True(t.DailyOn));
+        Assert.Equal(DailyQuests.Keys.Order(), on.KillTasks.Where(t => DailyQuests.Is(t.Key)).Select(t => t.Key).Order());
+    }
+
+    [Theory]
+    [InlineData("You may complete this quest again in 19h 59m 3s.", 0, 19, 59, 3)]
+    [InlineData("You may complete this quest again in 1d 2h.", 1, 2, 0, 0)]
+    [InlineData("You may complete this quest again in 45s.", 0, 0, 0, 45)]
+    [InlineData("You may complete this quest again in 7m 1s.", 0, 0, 7, 1)]
+    public void The_givers_time_left_is_read_as_ACE_writes_it(string line, int d, int h, int m, int s) =>
+        Assert.Equal(new TimeSpan(d, h, m, s), DailyQuests.TimeLeft(line));
+
+    [Theory]
+    [InlineData("You may complete this quest again in .")]
+    [InlineData("The Queen thanks you for your assistance in the defense of Dryreach.")]
+    public void A_line_with_no_time_left_reads_none(string line) => Assert.Null(DailyQuests.TimeLeft(line));
+
+    [Fact]
+    public void The_givers_time_left_sets_the_next_due_time_and_a_second_read_of_it_is_not_a_second_round()
+    {
+        var q = QuestCatalog.Get(Rothe);
+        var timers = new QuestTimers("Test");
+        var left = new TimeSpan(19, 59, 3);
+        var first = timers.DueIn(q, Now, left);
+        Assert.Equal((Now + left + TimeSpan.FromSeconds(1), 1, QuestTimers.HowServerStamp), (first.NextDue!.Value, first.Completions, first.How));
+        Assert.Equal(first.NextDue!.Value.AddSeconds(-72000), first.LastCompleted);
+        Assert.False(timers.IsDue(q, Now.AddHours(19)));
+        Assert.True(timers.IsDue(q, first.NextDue!.Value));
+
+        var again = timers.DueIn(q, Now.AddSeconds(30), left - TimeSpan.FromSeconds(30));
+        Assert.Equal((first.NextDue, 1), (again.NextDue, again.Completions)); // the same round's line read again
+    }
+
+    [Fact]
+    public void The_option_is_off_by_default_and_reads_report_and_on_and_the_settings_file_leaves_the_dailies_to_it()
+    {
+        static AutopilotOptions Parse(params string[] args) => AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(args));
+        Assert.Equal(DailyQuestMode.Off, new AutopilotOptions().DailyQuests);
+        Assert.Equal(DailyQuestMode.Off, Parse("--daily-quests=off").DailyQuests);
+        Assert.Equal(DailyQuestMode.Report, Parse("--daily-quests=report").DailyQuests);
+        var on = Parse("--daily-quests=on", "--autopilot-job=level-up");
+        Assert.Equal(DailyQuestMode.On, on.DailyQuests);
+        Assert.Empty(on.Errors);
+        Assert.Equal(DailyQuests.Keys.Count, on.KillTasks.Count(t => DailyQuests.Is(t.Key))); // every daily names its ground: each is carried
+        Assert.Contains("--daily-quests: 'soon' is not off, report or on", Parse("--daily-quests=soon").Errors);
+        Assert.Contains(DailyQuests.Option, OptionCatalog.Registry.Names);
+        Assert.Equal(DailyQuests.Option, AutopilotOptions.DailyQuestsOption);
+
+        Assert.All(DailyQuests.All, q => Assert.False(AutopilotSettingsFile.IsKillTask(q), q.Key));
+        Assert.DoesNotContain(AutopilotSettingsFile.QuestDefaults(), d => DailyQuests.Is(d.Key));
+    }
+
+    private (AutopilotMoveOnLoopTests.Climb Climb, List<StationSpec> Talks) Climb(DailyQuestMode mode, LadderKillTask? task, params string[] giverLines)
+    {
+        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: 55, withOptions: o => o with { DailyQuests = mode, KillTasks = task is null ? [] : [task] });
+        c.World.Quests = new QuestTimers("Test");
+        foreach (var key in new[] { Barracks, Armory })
+        {
+            foreach (var line in GroundCatalog.Get(key).Supplies.Stock)
+            {
+                c.World.Trip.Own(line.Name, line.Wcid, VendorRig.MiscType, 1, (ushort)line.Keep);
+            }
+        }
+
+        var talks = new List<StationSpec>();
+        var prior = c.World.Factory.Script;
+        c.World.Factory.Script = spec =>
+        {
+            if (spec.Kind != StationKinds.Quest)
+            {
+                return prior?.Invoke(spec);
+            }
+
+            talks.Add(spec);
+            return new ScriptedRun(spec.Name, step =>
+            {
+                if (step == 0)
+                {
+                    foreach (var line in giverLines)
+                    {
+                        c.World.Trip.Vendor.R.Raw(AceWireWriters.ServerMessage(line, 0));
+                    }
+
+                    var home = c.Ground.Home;
+                    c.World.Trip.Vendor.StandAt(home.LifestoneCell, home.LifestonePoint);
+                }
+
+                return step >= 3 ? ScenarioStatus.Succeeded : null;
+            }, () => $"key={Rothe} from=home steps=2/5 done=partial xp=+0 reward_line=0 timer=none ok=yes fail=none steps=0-1");
+        };
+        return (c, talks);
+    }
+
+    private IReadOnlyList<string> DailyLines(AutopilotMoveOnLoopTests.Climb c)
+    {
+        IReadOnlyList<string> lines = [.. c.Lines.Where(l => l.StartsWith(DailyQuests.LinePrefix, StringComparison.Ordinal))];
+        output.WriteLine(string.Join(Environment.NewLine, lines));
+        return lines;
+    }
+
+    /// <summary>The way out's rung read at her level: the home pass is behind her (it comes before it, in the travel out).</summary>
+    private static bool WayOutRead(AutopilotMoveOnLoopTests.Climb c) => c.Lines.Any(l => l.StartsWith("ladder: rung: asked by the way out: level=55 ", StringComparison.Ordinal));
+
+    [Fact]
+    public void Off_the_home_pass_reads_no_daily_and_arms_nothing()
+    {
+        var (c, talks) = Climb(DailyQuestMode.Off, null);
+        c.Press();
+        c.Run(WayOutRead, frames: 6000);
+        c.Print();
+
+        Assert.True(WayOutRead(c), "she reached the way out");
+        Assert.Empty(DailyLines(c));
+        Assert.Empty(talks);
+    }
+
+    [Fact]
+    public void Report_the_home_pass_logs_each_daily_and_does_nothing()
+    {
+        var task = new LadderKillTask(Built());
+        var (c, talks) = Climb(DailyQuestMode.Report, task, RotheStart);
+        c.Press();
+        c.Run(WayOutRead, frames: 6000);
+        c.Print();
+
+        Assert.True(WayOutRead(c), "she reached the way out");
+        Assert.Empty(talks); // no talk: report arms nothing, even the one the rule would take
+        Assert.Equal(KillTaskPhase.Unread, task.Phase);
+        var lines = DailyLines(c);
+        Assert.Contains(lines, l => l.Contains($"mode=report key={Rothe} level=55 call=take would=arm: ", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains($"mode=report key={Zahir} level=55 call=out-of-band would=skip: ", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains($"mode=report key={Massein} level=55 call=out-of-band would=skip: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains(" does=", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void On_a_due_daily_is_armed_from_home_and_its_hunt_takes_her_to_its_ground()
+    {
+        var task = new LadderKillTask(Built());
+        var (c, talks) = Climb(DailyQuestMode.On, task, RotheStart);
+        c.Press();
+        c.Run(x => x.FightsOn(Barracks), frames: 6000);
+        c.Print();
+
+        var arm = Assert.Single(talks);
+        Assert.Equal((Rothe, JourneyPlans.FromHome, "0-1"), (arm.Arguments[JourneyPlans.QuestArgument], arm.Arguments[JourneyPlans.FromArgument], arm.Arguments[JourneyPlans.StepsArgument]));
+        Assert.Equal((KillTaskPhase.Armed, 0), (task.Phase, task.Counter));
+        Assert.True(c.FightsOn(Barracks), "she hunts the daily's ground after the arm");
+        var lines = DailyLines(c);
+        Assert.Contains(lines, l => l.Contains($"mode=on key={Rothe} level=55 call=take does=arm: ", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains($"mode=on key={Rothe} level=55 call=in-round: ", StringComparison.Ordinal)); // the next home pass leaves the armed round to the kill task's rule
+        Assert.Empty(c.Stopped);
+    }
+
+    [Theory]
+    [InlineData(true, false)] // a daily, the way there
+    [InlineData(false, false)] // the same task as any other kill task: one rule for every kill task
+    [InlineData(true, true)] // the hunt there
+    public void A_failed_way_to_or_hunt_on_a_kill_tasks_ground_sets_the_ground_aside_once_and_the_climb_goes_on(bool daily, bool hunt)
+    {
+        // the live run of 2026-12-10 01:50:08 UTC: the walk to the Mosswart holding failed (run:arrival), the station's two recoveries were spent and the climb stopped
+        var task = new LadderKillTask(Built()) { DailyOn = daily };
+        var (c, talks) = Climb(DailyQuestMode.On, task, RotheStart);
+        var failed = 0;
+        var prior = c.World.Factory.Script;
+        c.World.Factory.Script = spec =>
+        {
+            if (!hunt && spec.Kind == StationKinds.RungChange && spec.Arguments.GetValueOrDefault(RungChangeStation.DirectionArgument) == "out" && c.Ground.Key == Barracks && failed == 0)
+            {
+                failed++;
+                return new ScriptedRun(spec.Name, step => step >= 2 ? ScenarioStatus.Failed : null, () => $"ground={Barracks} route=by-facility-hub ok=no fail=run:arrival direction=out") { Failure = "run: travel to the front: no path" };
+            }
+
+            if (hunt && spec.Kind == StationKinds.DenFight && c.Ground.Key == Barracks && failed == 0)
+            {
+                failed++;
+                return new ScriptedRun(spec.Name, step => step >= 2 ? ScenarioStatus.Failed : null, () => "kills=0 fail=fight:scripted") { Failure = "fight: scripted" };
+            }
+
+            return prior?.Invoke(spec);
+        };
+        c.Press();
+        c.Run(x => x.Logic.Scenario is { State: AutopilotState.Fight } && x.Ground.Key != Barracks, frames: 9000);
+        c.Print();
+
+        var holds = c.Options.ApproachHolds;
+        var kind = hunt ? GroundFailure.HuntFailed : GroundFailure.TripOutFailed;
+        Assert.Single(talks);
+        Assert.Equal(1, failed);
+        Assert.NotNull(holds.GivenUpOf(Barracks)); // the ground is given up once, for one buff cycle, in the one store
+        Assert.Equal(kind, holds.KindOf(Barracks));
+        Assert.InRange(holds.MinutesLeft(Barracks) ?? 0, 1, (int)(SetAsides.CycleSeconds / 60)); // the run went on after the give-up: the minutes left are what the cycle has not spent
+        Assert.Equal((KillTaskPhase.Armed, 0), (task.Phase, task.Counter)); // the counter kept
+        Assert.Contains(c.Lines, l => l.Contains($"{LadderKillTask.LinePrefix}key={Rothe} set-aside: the task's {(hunt ? "hunt on" : "way to")} {Barracks} failed", StringComparison.Ordinal));
+        Assert.Single(c.Lines, l => l.StartsWith($"ladder: calibration miss: ground={Barracks} ", StringComparison.Ordinal) && l.Contains($" kind={kind.Token()}: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(c.Lines, l => l.Contains("autopilot recovery after travel:rung-change", StringComparison.Ordinal) || l.Contains("autopilot recovery after fight", StringComparison.Ordinal)); // no recovery spent
+        Assert.Empty(c.Stopped);
+        Assert.NotEqual(Barracks, c.Ground.Key); // back to her own ground, and the kill task's steer leaves the ground alone while its give-up stands
+
+        // the dial's move-on reads the same store: with the give-up the task does not take the Barracks, and without it the armed task does
+        var view = c.World.Trip.View;
+        Assert.NotEqual(Barracks, AutopilotHostLogic.MoveOnGround(view, null, out _, killTasks: [task], holds: holds)?.Key);
+        Assert.Equal(Barracks, AutopilotHostLogic.MoveOnGround(view, null, out _, killTasks: [task], holds: new ApproachHolds())?.Key);
+    }
+
+    [Fact]
+    public void On_the_givers_wait_and_time_left_set_the_daily_aside_until_his_time()
+    {
+        var task = new LadderKillTask(Built());
+        var (c, talks) = Climb(DailyQuestMode.On, task, RotheWait, "Return to me later and I may have need of your skills again.", "The wind carries a strong odor of tumeroks.", RotheTimeLeft);
+        c.Press();
+        c.Run(x => WayOutRead(x) && talks.Count > 0, frames: 6000);
+        c.Print();
+
+        Assert.Single(talks); // one talk: on its timer, no second arm at the next home pass
+        Assert.Equal(KillTaskPhase.OnTimer, task.Phase);
+        var entry = c.World.Quests!.Get(Rothe)!;
+        Assert.Equal((1, QuestTimers.HowServerStamp), (entry.Completions, entry.How));
+        Assert.Equal(TimeSpan.FromSeconds(72000), entry.NextDue!.Value - entry.LastCompleted);
+        var lines = DailyLines(c);
+        Assert.Contains(lines, l => l.Contains($"key={Rothe}: the giver's time left \"{RotheTimeLeft}\"", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains($"mode=on key={Rothe} level=55 call=not-due does=skip: ", StringComparison.Ordinal)); // the next home pass sets it aside
+    }
+}

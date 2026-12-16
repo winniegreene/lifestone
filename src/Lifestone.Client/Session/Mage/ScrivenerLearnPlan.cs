@@ -28,7 +28,7 @@ public enum LearnNeedKind
 
     /// <summary>
     /// No scrivener of the ground's home town sells the target level (D40: V at the Master Scriveners' towns, VI at the Grand Masters'): the resupply's learn goes there by the Town Network (M6 4 t4a, closes
-    /// <c>TODO(m6-scrivener-town-network)</c>: <c>Scenarios.Journey.TownNetworkTrip</c> chooses the town of <see cref="LearnNeed.Towns"/>), or names the stop when no town is admitted.
+    /// <c>m6-scrivener-town-network</c>: <c>Scenarios.Journey.TownNetworkTrip</c> chooses the town of <see cref="LearnNeed.Towns"/>), or names the stop when no town is admitted.
     /// </summary>
     OffHome,
 
@@ -115,14 +115,16 @@ public sealed record LearnNeed(ScrivenerLine Line, int Target, ScrivenerSpell? S
 public static class ScrivenerLearnPlan
 {
     /// <summary>
-    /// M6 7 AS (spec 2: the travel spells arrive by 16; the Burrow's exit lies under its hall, so a trip home needs Lifestone Recall): the travel lines the plan buys, in this order (the tie only serves the recall, ACE's LinkedLifestone, WorldObject_Magic.cs:966-976
-    /// @95ef426d), each at the buff bar on the live skill (<see cref="IsBuffLine"/>). Portal Recall and the portal ties are the dungeons' own and stay unbought here.
+    /// The travel spells her travel rule casts, in the catalog's order, which the plan buys, each at the buff bar on the live skill (<see cref="IsBuffLine"/>): Lifestone Recall and Lifestone Tie (the tie only serves the recall,
+    /// ACE's LinkedLifestone, WorldObject_Magic.cs:966-976 @95ef426d), then Primary Portal Recall 48 (power 100) and Primary Portal Tie 47 (power 150), all Item Enchantment (scriveners.json). ACE's
+    /// <c>HandleCastSpell_PortalLink</c> (WorldObject_Magic.cs:955-1024 @95ef426d) ties a portal whose use requirements she meets and that is not NoTie; the rule ties where the profile's entry is tieable
+    /// (<see cref="Scenarios.Journey.RungRoute"/>'s tie leg) and recalls while the tie stands (<see cref="Autopilot.AutopilotTravelRule.Out"/>). Portal Recall and the secondary tie are cast by no rule of hers and stay unbought.
     /// </summary>
-    public static IReadOnlyList<string> TravelLines { get; } = ["Lifestone Recall", "Lifestone Tie"];
+    public static IReadOnlyList<string> TravelLines { get; } = ["Lifestone Recall", "Lifestone Tie", "Primary Portal Recall", "Primary Portal Tie"];
 
     /// <summary>
     /// M6 item 14 (the den run): the two travel lines the order adds, read before every other line (<see cref="LinesFor"/>'s <c>orderLines</c>): Primary Portal Tie 47 (power 150) and Primary Portal Recall 48 (power 100), both Item
-    /// Enchantment and both sold by the Journeyman Scrivener of Item Magic 20213 (scriveners.json). No rung of the ladder asks for them: only an order does.
+    /// Enchantment and both sold by the Journeyman Scrivener of Item Magic 20213 (scriveners.json). They are travel lines of every climb too (<see cref="TravelLines"/>); the order reads them first.
     /// </summary>
     public static IReadOnlyList<string> DenRunLines { get; } = ["Primary Portal Tie", "Primary Portal Recall"];
 
@@ -157,7 +159,7 @@ public static class ScrivenerLearnPlan
     public static LadderRung? RungOf(Ladder ladder, string groundKey, GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return RungOf(ladder, groundKey, state.Self.Qualities.Level, CharacterPolicy.For(state.Self.Name).WarLadder);
+        return RungOf(ladder, groundKey, state.Self.Qualities.Level, state.Policy.WarLadder);
     }
 
     /// <summary>
@@ -225,7 +227,7 @@ public static class ScrivenerLearnPlan
             lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Protection && incoming.Contains(l.Element ?? string.Empty, StringComparer.Ordinal)));
         }
 
-        lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Travel && TravelLines.Contains(l.Name, StringComparer.Ordinal))); // M6 7 AS: Lifestone Recall, then Lifestone Tie: right after the protections the first scrolls name, before the drains
+        lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Travel && TravelLines.Contains(l.Name, StringComparer.Ordinal))); // Lifestone Recall and Tie, then the primary portal tie and recall: right after the protections the first scrolls name, before the drains
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Sustain)); // M6 7 AN: the brief's coin order: Drain Health I and II, Drain Stamina I, Heal Self II
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Attack)); // M6 14 (m6-life-through): Harm Other, with the drains she fights with
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Recovery)); // M6 7 AN (the owner): right after the two Life IVs and the bootstrap, before more Item scrolls
@@ -249,7 +251,7 @@ public static class ScrivenerLearnPlan
         return [.. lines.Distinct()]; // M6 14: a job's bolt line that is also the rung's is one line
     }
 
-    /// <summary>The elements of <see cref="IncomingElements"/> the catalog holds no protection line for: the plan cannot learn them (the climber's buff profile casts only the bludgeon line, <c>TODO(m6-protection-line-other-types)</c>, logged by the trip).</summary>
+    /// <summary>The elements of <see cref="IncomingElements"/> the catalog holds no protection line for, which the plan cannot learn (logged by the trip). The catalog sells all seven elements' lines, so this is empty unless the catalog loses one.</summary>
     /// <param name="ground">The ground.</param>
     /// <param name="catalog">The scrivener catalog.</param>
     public static IReadOnlyList<string> UncoveredElements(HuntingGround ground, ScrivenerCatalog catalog)
@@ -825,7 +827,7 @@ public static class ScrivenerLearnPlan
     }
 
     /// <summary>
-    /// The levels of <paramref name="line"/> the shops sell, I first: the catalog's own levels with their pinned powers, then the scriveners' levels over them (<see cref="ScrivenerCatalog.Stock"/>: the catalog lists the self lines to IV, the
+    /// The levels of <paramref name="line"/> the shops sell, I first: the catalog's own levels with their pinned powers, then the scriveners' levels over them (<see cref="ScrivenerCatalog.Stock"/>: the catalog lists the attribute lines to IV, the
     /// shops sell V and VI), each with the power of the climber's profile row of its spell (<see cref="BuffProfiles.Climber"/>, pinned against the SpellTable by <c>BsdProfileSpellsTests</c>).
     /// </summary>
     /// <param name="catalog">The scrivener catalog.</param>

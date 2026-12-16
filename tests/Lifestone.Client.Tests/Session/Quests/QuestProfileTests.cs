@@ -35,11 +35,13 @@ public sealed class QuestProfileTests
         Assert.All(QuestCatalog.All.Where(q => itemZero.Contains(q.Key)), q => Assert.True(q.Level is null && q.Experience is null, q.Key)); // M6 5 Q1: the three item-0 files name neither optional quest field
         Assert.All(QuestCatalog.All.Where(q => itemZero.Contains(q.Key)), q => Assert.All(q.Steps, s => Assert.True(s.Count is null && s.Ground is null && s.Spell is null && s.Answer is null, s.ToString())));
         string[] noAward = ["atlan-wand", "minor-shivering-stone", "minor-smoldering-stone", "minor-sparking-stone", "minor-stinging-stone"]; // M6 8 B2b: two errands with no award and no level gate (the chain is once, the stone's timer an hour); M6 villa: the other three minor stones
-        Assert.All(QuestCatalog.All.Where(q => q.Downgrades is null && !itemZero.Contains(q.Key) && !noAward.Contains(q.Key)), q => Assert.True(q.Level is not null && q.Experience is not null && q.TimerSeconds == 72000, q.Key)); // M6 5 Q6a: the kill tasks and the tusks carry a level, an award and the 20-hour timer
+        string[] trades = ["diamond-heart-trade"]; // the smith keeps no timer (emote 13557 names no quest): due again at once, its hunt gated by its supply line
+        Assert.All(QuestCatalog.All.Where(q => trades.Contains(q.Key)), q => Assert.True(q.Level is not null && q.Experience is not null && q.TimerSeconds == 0 && q.Supply is not null, q.Key));
+        Assert.All(QuestCatalog.All.Where(q => q.Downgrades is null && !itemZero.Contains(q.Key) && !noAward.Contains(q.Key) && !trades.Contains(q.Key)), q => Assert.True(q.Level is not null && q.Experience is not null && q.TimerSeconds == 72000, q.Key)); // M6 5 Q6a: the kill tasks and the tusks carry a level, an award and the 20-hour timer
         Assert.Equal(
-            ["academy-skip", "academy", "atlan-wand", "blood-shreth-kill-task", "burun-history", "four-stones-of-jojii", "lady-aerfalle-easy", "lubziklan-stolen-goods", "minor-shivering-stone", "minor-smoldering-stone", "minor-sparking-stone", "minor-stinging-stone", "nen-ai-pet-drudge", "pathwarden", "repaired-shadow-stone", "shield-of-yanshi", "tusk-armored", "tusk-crimsonback", "tusk-female", "tusk-goldenback", "tusk-guard", "tusk-liberator", "tusk-male", "tusk-rampager", "tusk-redeemer", "tusk-slave", "tusker-guard-kill-task", "worcer-heirlooms"],
-            QuestCatalog.All.Where(q => q.Downgrades is null).Select(q => q.Key)); // the files; the downgrade template's quests follow them (QuestDowngradeTests). M6 villa: the Shivering, Sparking and Stinging stones; M6 8 B2b: the wand, the stone, Burun and the two offline fetches; M6 8 B2a: the three low-level fetches; M6 8 B2c: the Stolen Goods; M6 0 F7: the skip's file sorts by its file name ('-' before '.'); M6 5 Q6a: the kill tasks and the nine profiled tusks (the five unprofiled have TODO(m6-tusk-unprofiled-grounds))
-        Assert.Same(QuestCatalog.Get("pathwarden"), QuestCatalog.All[13]);
+            ["academy-skip", "academy", "atlan-wand", "blood-shreth-kill-task", "burun-history", "diamond-heart-trade", "four-stones-of-jojii", "lady-aerfalle-easy", "lubziklan-stolen-goods", "massein-mosswart-kill-task", "minor-shivering-stone", "minor-smoldering-stone", "minor-sparking-stone", "minor-stinging-stone", "nen-ai-pet-drudge", "pathwarden", "repaired-shadow-stone", "rothe-tumerok-kill-task", "shield-of-yanshi", "tusk-armored", "tusk-crimsonback", "tusk-female", "tusk-goldenback", "tusk-guard", "tusk-liberator", "tusk-male", "tusk-rampager", "tusk-redeemer", "tusk-slave", "tusker-guard-kill-task", "worcer-heirlooms", "zahir-elemental-kill-task"],
+            QuestCatalog.All.Where(q => q.Downgrades is null).Select(q => q.Key)); // the files; the downgrade template's quests follow them (QuestDowngradeTests). M6 villa: the Shivering, Sparking and Stinging stones; M6 8 B2b: the wand, the stone, Burun and the two offline fetches; M6 8 B2a: the three low-level fetches; M6 8 B2c: the Stolen Goods; M6 0 F7: the skip's file sorts by its file name ('-' before '.'); M6 5 Q6a: the kill tasks and the nine profiled tusks (the five unprofiled have TODO(m6-tusk-unprofiled-grounds)); the three daily kill tasks (DailyQuests)
+        Assert.Same(QuestCatalog.Get("pathwarden"), QuestCatalog.All[15]);
         Assert.All(QuestCatalog.All, q => Assert.All(q.Steps, s => Assert.True(QuestStepKinds.IsImplemented(s.Kind))));
         Assert.Contains("no-such-quest", Assert.Throws<KeyNotFoundException>(() => QuestCatalog.Get("no-such-quest")).Message, StringComparison.Ordinal);
     }
@@ -69,9 +71,8 @@ public sealed class QuestProfileTests
         Assert.Null(q.Done.Stamp); // the exit's emote set erases the Academy's stamps (docs/session.md section 25)
         Assert.Equal(exit.Expect.Reply, q.Done.Reply);
         Assert.Null(q.TimerSeconds);
-        Assert.DoesNotContain(q.Todos, t => t.StartsWith("TODO(m6-academy-courtyard-arrival)", StringComparison.Ordinal) || t.StartsWith("TODO(m6-academy-outer-courtyard)", StringComparison.Ordinal)); // closed by the portals' instance links (M6 0 F6)
-        Assert.Contains(q.Todos, t => t.StartsWith("TODO(m6-academy-sentry-percent)", StringComparison.Ordinal));
-        Assert.DoesNotContain(q.Todos, t => t.StartsWith("TODO(m6-academy-token-kill)", StringComparison.Ordinal) || t.StartsWith("TODO(m6-academy-spawns)", StringComparison.Ordinal) || t.StartsWith("TODO(m6-academy-hive-orb)", StringComparison.Ordinal)); // closed by the lead's SELECTs (a3b)
+        Assert.DoesNotContain(q.Todos, t => t.StartsWith("TODO(m6-academy-outer-courtyard)", StringComparison.Ordinal)); // closed by the portals' instance links (M6 0 F6)
+        Assert.DoesNotContain(q.Todos, t => t.StartsWith("TODO(m6-academy-sentry-percent)", StringComparison.Ordinal)); // the Sentry's award is a flat 5,000 (QuestCatalogSqlTests)
     }
 
     [Fact]

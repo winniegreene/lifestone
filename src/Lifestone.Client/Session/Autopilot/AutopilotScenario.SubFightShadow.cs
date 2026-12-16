@@ -11,8 +11,9 @@ namespace Lifestone.Client.Session.Autopilot;
 /// are on, and the fight under them has its own emergency, drain rule and way out: two deciders of one heal. When the guard holds the station (its heal pick, the lanes it waits for, its own cast) while the station steps
 /// a fight inside it (<see cref="IStationSubFight"/>), one line says what each of the two holds at that moment, once a sub-fight:
 /// <c>survival-shadow: guard-over-subfight: &lt;station&gt;: the vitals guard ...; the fight under it ...</c>. It changes nothing: the guard holds and heals as before, and the fight is not stepped while it does, as before.
-/// <para>M6 16 E3.1: the decision is taken (<c>AutopilotScenario.SubFightWatch.cs</c>): over the mage's fight with its emergency on and no stop asked, the guard no longer runs, so the line no longer fires there. It stays
-/// for the states where the guard still acts above a station's fight: a fight that is not the mage's (no heal decider of its own), one whose emergency is off, and one that has been asked to stop.</para>
+/// <para>M6 16 E3.1: the decision is taken (<c>AutopilotScenario.SubFightWatch.cs</c>): over the mage's fight that heals her by its emergency or its drain rule, with no stop asked, the guard no longer runs, so the line no longer fires
+/// there. It stays for the states where the guard still acts above a station's fight: a fight that is not the mage's (no heal decider of its own), one with both its emergency and its drain rule off, and one that has
+/// been asked to stop.</para>
 /// </summary>
 public sealed partial class AutopilotScenario
 {

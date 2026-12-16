@@ -2,6 +2,9 @@ using Lifestone.Client.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -33,6 +36,75 @@ public abstract class StationLeg : ScriptLeg
     /// <summary>The journey's context.</summary>
     protected JourneyContext Context { get; }
 
+    /// <summary>Counts the named recovery of <see cref="FreeRoomForPickUp"/> where the leg keeps a count.</summary>
+    protected virtual void RoomRecovery()
+    {
+    }
+
+    /// <summary>Writes the problem line of <see cref="FreeRoomForPickUp"/> with the item's state where the leg has one.</summary>
+    /// <param name="what">The problem.</param>
+    /// <param name="guid">The item.</param>
+    /// <param name="mark">The chat's total before the take.</param>
+    protected virtual void RoomProblem(string what, uint guid, long mark) => Context.Log.Warn("station", $"[live {Name} t={S.Clock.Now:0.0}] PROBLEM: {what}");
+
+    /// <summary>
+    /// The one named recovery of a take the server refused for room (<c>recovery=room-for-pick-up</c>), for every take from the ground, a corpse, a chest or the villa's storage: ACE answers "Unable to put &lt;item&gt; into container"
+    /// (Player_Inventory.cs:1322 @95ef426d) when the item does not fit her main pack (no free slot) or the body's limit of 3 times her capacity (<c>HasEnoughBurdenToAddToInventory</c>, Player_Inventory.cs:53). Check before: that answer
+    /// since <paramref name="mark"/> (or the client's own no-free-slot refusal, or <paramref name="refused"/> for a refusal the caller read itself) and no slot free, or the item's burden over the limit.
+    /// Act: the sell loot of the lowest value goes (<see cref="MageLootRules.SlotDrops"/>, the loot plan's own order), one drop. Check after: it is gone from her pack and the free slots are read again. Kit, components, quest items,
+    /// pinned pieces and keepers are never in that loot (<see cref="CantripRoom.SellLoot"/>), nor is a guid of <paramref name="keep"/>; with none to drop nothing is done.
+    /// </summary>
+    /// <param name="name">The item's name.</param>
+    /// <param name="guid">The item on the floor, in the corpse or in the chest.</param>
+    /// <param name="mark">The chat's total before the take.</param>
+    /// <param name="take">The take: the client refuses it itself when no pack slot is free (<see cref="ActionReason.NoFreeSlot"/>); null when the caller read the refusal itself (<paramref name="refused"/>).</param>
+    /// <param name="dropped">Told whether a piece was dropped, so the caller tries once more; null to ignore.</param>
+    /// <param name="keep">Pieces that are never dropped, as the pieces a trip is fetching.</param>
+    /// <param name="refused">True when the caller read the refusal (its own plan's no-slot answer).</param>
+    protected IEnumerable<ActionHandle?> FreeRoomForPickUp(string name, uint guid, long mark, ActionHandle? take, Action<bool>? dropped = null, IReadOnlySet<uint>? keep = null, bool refused = false)
+    {
+        dropped?.Invoke(false);
+        if (!refused && take?.Outcome is not { Reason: ActionReason.NoFreeSlot } && !QuestReads.Replied(S.State.Chat, mark, "Unable to put"))
+        {
+            yield break;
+        }
+
+        var load = Fighter.LootContext.Of(S.State);
+        var free = Quartermaster.PackView.MainPackFree(S.State);
+        var own = S.State.Objects.TryGet(guid, out var o) ? o.Weenie.Burden ?? 0 : 0;
+        var overBurden = load.Capacity > 0 && (long)load.Burden + own > (long)load.Capacity * 3;
+        if (free > 0 && !overBurden)
+        {
+            Log($"recovery=room-for-pick-up: check before: '{name}' was refused with {free} free slot(s), burden {load.Burden} + {own} within {load.Capacity * 3}: nothing to make room for");
+            yield break;
+        }
+
+        var book = Quartermaster.SaleContext.For(S.State, Context.Dungeon, Context.Character, Context.Spells);
+        var loots = CantripRoom.SellLoot(S.State, book);
+        if (keep is { Count: > 0 })
+        {
+            loots = [.. loots.Where(l => !keep.Contains(l.Guid))];
+        }
+
+        var drops = MageLootRules.SlotDrops(loots, free, free + 1);
+        if (drops.Count == 0)
+        {
+            RoomProblem($"recovery=room-for-pick-up: '{name}' was refused for room ({free} free slot(s), burden {load.Burden} + {own} of {load.Capacity * 3}) and she carries no sell loot to drop", guid, mark);
+            yield break;
+        }
+
+        RoomRecovery();
+        var loot = drops[0];
+        Log(string.Create(CultureInfo.InvariantCulture, $"recovery=room-for-pick-up: check before: '{name}' was refused for room ({free} free slot(s), burden {load.Burden} + {own} of {load.Capacity * 3}); dropping '{loot.Name}' 0x{loot.Guid:X8} (value {loot.Value}, burden {loot.Burden}), the lowest value she carries"));
+        var drop = S.Actions.Drop(loot.Guid, ActionSource.Host);
+        yield return drop;
+        foreach (var h in Until(() => !S.State.Self.Inventory.Contains(loot.Guid), 2)) { yield return h; }
+
+        var gone = !S.State.Self.Inventory.Contains(loot.Guid);
+        dropped?.Invoke(gone);
+        Log(string.Create(CultureInfo.InvariantCulture, $"recovery=room-for-pick-up: drop '{loot.Name}' 0x{loot.Guid:X8}: {Describe(drop)}; check after: {(gone ? "gone from her pack" : "still held")}, {Quartermaster.PackView.MainPackFree(S.State)} free slot(s), burden {Fighter.LootContext.Of(S.State).Burden}"));
+    }
+
     /// <summary>The reason the last <see cref="TravelTo"/> failed when it was optional, else null (reset at each call).</summary>
     protected string? LastTravelFailure { get; private set; }
 
@@ -47,13 +119,16 @@ public abstract class StationLeg : ScriptLeg
     /// With <paramref name="optional"/> a failed travel is not a failed check and does not throw: it logs a WARN line naming the destination and the travel's reason, sets <see cref="LastTravelFailure"/> (null again at every call) and ends,
     /// so the caller can skip the stop (M5 7: the restock walk to a vendor the physics refused must not fail the whole trip).
     /// M6 8 G: <paramref name="stopWhen"/>, checked each step of the walk, stops it when it names a reason (the leg is disposed, <see cref="TravelInterrupted"/> says why, nothing else is checked), so the caller can fight back an attacker and walk on (<c>QuestStepLeg.TravelFightingBack</c>); null: never.
+    /// <paramref name="recovers"/>, asked with an optional walk's failure, says the caller recovers it at once (a hostile creature in the lane, fought and the walk goes on): the line then says the walk is blocked and the fight-back follows, not that the stop is skipped.
     /// </remarks>
-    protected IEnumerable<ActionHandle?> TravelTo(TravelRequest request, string what, bool optional = false, Func<string?>? stopWhen = null)
+    protected IEnumerable<ActionHandle?> TravelTo(TravelRequest request, string what, bool optional = false, Func<string?>? stopWhen = null, Func<string, bool>? recovers = null)
     {
         LastTravelFailure = null;
         TravelInterrupted = null;
         var mark = S.ActionLog.Total;
         using var leg = Context.Travel.GoTo(S, request, S.Clock.Now);
+        // The quest data words a go step "to the Stone"; the line says "travel to", so the data's own "to " is not said twice.
+        what = what.StartsWith("to ", StringComparison.Ordinal) ? what[3..] : what;
         Log($"travel to {what}: {request.Purpose}{(request.ObjectGuid == 0 ? string.Empty : $" to object {request.ObjectGuid:X8} within {request.Range:0.0} m")}");
         var status = leg.Step(S, S.Clock.Now);
         while (status == TravelStatus.Running)
@@ -72,6 +147,12 @@ public abstract class StationLeg : ScriptLeg
         if (status == TravelStatus.Failed && optional)
         {
             LastTravelFailure = leg.Failure ?? "failed";
+            if (recovers?.Invoke(LastTravelFailure) == true)
+            {
+                Log($"travel to {what}: the walk is blocked, the caller's fight-back follows and the same walk goes on: {LastTravelFailure}");
+                yield break;
+            }
+
             Context.Log.Warn("station", $"[live {Name}] travel to {what}: failed, the stop is skipped: {LastTravelFailure}");
             yield break;
         }
@@ -168,7 +249,7 @@ public abstract class StationLeg : ScriptLeg
     protected uint PickKit() => InPack(StationItems.KitWcid).FirstOrDefault(k => S.State.Objects.TryGet(k, out var o) && (o.Weenie.Structure is null or > 0));
 
     /// <summary>The coins the character holds (property 20, CoinValue), or -1 when unknown.</summary>
-    protected long Coins() => StationItems.CoinsOf(S.State);
+    protected long Coins() => Quartermaster.PurseView.Coin(S.State);
 
     /// <summary>"yes" or "no".</summary>
     protected static string Yes(bool value) => value ? "yes" : "no";
@@ -178,16 +259,10 @@ public abstract class StationLeg : ScriptLeg
 internal static class StationItems
 {
     /// <summary>Handy Healing Kit.</summary>
-    internal const uint KitWcid = 628;
+    internal const uint KitWcid = FighterKit.HealingKitWcid;
 
     /// <summary>Potion of Healing.</summary>
-    internal const uint PotionWcid = 377;
-
-    /// <summary>The CoinValue property.</summary>
-    internal const uint CoinProperty = 20;
-
-    /// <summary>The coins the character of <paramref name="state"/> holds (property 20, CoinValue), or -1 when unknown: the one coin read of the stations (<see cref="StationLeg.Coins"/>) and of the vendor counter (M6 16 E5b).</summary>
-    internal static long CoinsOf(GameState state) => state.Self.Qualities.TryGetInt(CoinProperty, out var value) ? value : -1;
+    internal const uint PotionWcid = FighterKit.PotionWcid;
 
     /// <summary>The guids of the main pack's items of that weenie class (ContainerType 0: no side pack, no focus), in the pack's order: the stations' read (<see cref="StationLeg.InPack"/>) and the vendor counter's (M6 16 E5b).</summary>
     internal static List<uint> InPackOf(GameState state, uint wcid)

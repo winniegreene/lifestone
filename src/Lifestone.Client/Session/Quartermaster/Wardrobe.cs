@@ -40,12 +40,10 @@ public sealed record WearInputs(string? Character, uint Element, string ElementS
 /// <para><b>The held-back casters</b> (E5e2, the fifth): one memory a session (<see cref="HeldBack"/>). Before, a journey kept its own memory for the trip and every other site read one static memory of the process: on the
 /// autopilot the two were one object, on a plain journey they were two, so after a trip's <c>caster-wield-failed</c> a rearm could wield that caster again; and the static one outlived a session.</para>
 /// <para><b>Still one</b> (docs/automation-engine.md section 6). The wear pick's terms (<see cref="WearTerms"/>) are made here since Q10c (<see cref="JudgeWithTerms"/>, <see cref="WithWearTerms"/>; <c>Wardrobe.Terms.cs</c>) for the restorer's wearable pick and the
-/// corpse plan's verdict as for the trip. <c>TODO(engine-wear-bolt-chance)</c>: the caster terms' bolt is the level the ladder's <c>plan_cast_chance</c> casts, whatever the command line's
-/// <c>--buff-cast-chance</c>.</para>
+/// corpse plan's verdict as for the trip. The caster terms' bolt is the level <see cref="KeepCastChance"/> casts, the chance the gear keeps count (<c>TODO(engine-wear-bolt-chance)</c> closed).</para>
 /// <para><b>The gear keeps' cast chance</b> (<see cref="KeepCastChance"/>). The caster keep counts an element as cast when a level of its bolt line in her book reaches a cast chance (<see cref="CasterKeep.Decide"/>: the fight's).
-/// The level up job's fight casts at the ladder's <c>plan_cast_chance</c> (0.95 on the current skill, m6-plan.md D41; D90 keeps 0.95 the bar of combat and gives the buffs a bar of their own), the den's at
-/// <see cref="BuffOptions.DefaultCastChance"/> (0.9, unchanged for the den's character by D41). The rule is the keep's own: the chance is the fight's. The job states it once, and the field, the trip and the sale's context
-/// all read it here.</para>
+/// The level up job's fight casts at her settings file's <c>plan_cast_chance</c> (95 percent on the current skill), and with no job statement the keep reads that value too (<see cref="OwnerFigures.PlanCastChance"/>).
+/// The job states it once, and the field, the trip and the sale's context all read it here.</para>
 /// </summary>
 public sealed partial class Wardrobe
 {
@@ -65,17 +63,17 @@ public sealed partial class Wardrobe
         return PerSession.GetValue(state, static s => new Wardrobe(s));
     }
 
-    /// <summary>The cast chance a gear keep reads when no fight is at hand (the town trip, the sale's context): the job's statement, else <see cref="BuffOptions.DefaultCastChance"/> (the den's fight's).</summary>
-    public double KeepCastChance => _keepCastChance ?? BuffOptions.DefaultCastChance;
+    /// <summary>The cast chance a gear keep reads when no fight is at hand (the town trip, the sale's context): the job's statement, else her settings file's <c>plan_cast_chance</c> (<see cref="OwnerFigures.PlanCastChance"/>).</summary>
+    public double KeepCastChance => _keepCastChance ?? _state.OwnerFigures.PlanCastChance;
 
     /// <summary>Who stated <see cref="KeepCastChance"/>, for a log line.</summary>
-    public string KeepCastChanceSource { get; private set; } = "no job stated one: the den's fight's (BuffOptions.DefaultCastChance)";
+    public string KeepCastChanceSource { get; private set; } = "no job stated one: her settings file's plan_cast_chance";
 
     /// <summary>The cast chance a gear keep reads in a fight: the job's statement, else that fight's own chance (<paramref name="fight"/>: what the field read before this slice).</summary>
     /// <param name="fight">The fight's own cast chance (its buff options').</param>
     public double KeepCastChanceIn(double fight) => _keepCastChance ?? fight;
 
-    /// <summary>The job states the chance its fight casts at (the level up job: the ladder's <c>plan_cast_chance</c>).</summary>
+    /// <summary>The job states the chance its fight casts at (the level up job: her settings file's <c>plan_cast_chance</c>).</summary>
     /// <param name="chance">The chance, in (0, 1].</param>
     /// <param name="source">Who states it, for a log line.</param>
     public void StateKeepCastChance(double chance, string source)
@@ -165,9 +163,9 @@ public sealed partial class Wardrobe
         ArgumentNullException.ThrowIfNull(spells);
         var character = _state.Self.Name;
         var element = ElementOn(ground, spells, out var source);
-        var terms = CasterTerms.OfLadder(_state, spells, element, out var bolt);
+        var terms = CasterTerms.OfLadder(_state, spells, element, out var bolt, KeepCastChance);
         inputs = new WearInputs(character, element, source, terms, bolt);
-        return Make(Useful(ground, character), element, Names(spells), SelfEquipJudge.DamageTypesOf(ground), notes, terms);
+        return Make(Useful(ground, _state.Policy), element, Names(spells), SelfEquipJudge.DamageTypesOf(ground), notes, terms);
     }
 
     /// <summary>
@@ -180,10 +178,10 @@ public sealed partial class Wardrobe
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(spells);
-        var useful = Useful(ground, _state.Self.Name);
+        var useful = Useful(ground, _state.Policy);
         var damage = SelfEquipJudge.DamageTypesOf(ground);
         var names = Names(spells);
-        return element => Make(useful, element, names, damage, null, CasterTerms.OfLadder(_state, spells, element, out _));
+        return element => Make(useful, element, names, damage, null, CasterTerms.OfLadder(_state, spells, element, out _, KeepCastChance));
     }
 
     /// <summary>
@@ -201,7 +199,7 @@ public sealed partial class Wardrobe
         }
 
         var element = ElementOn(ground, spells, out _);
-        return Make(Useful(ground, _state.Self.Name), element, Names(spells), SelfEquipJudge.DamageTypesOf(ground), null, CasterTerms.OfLadder(_state, spells, element, out _));
+        return Make(Useful(ground, _state.Policy), element, Names(spells), SelfEquipJudge.DamageTypesOf(ground), null, CasterTerms.OfLadder(_state, spells, element, out _, KeepCastChance));
     }
 
     /// <summary>
@@ -257,8 +255,8 @@ public sealed partial class Wardrobe
         return true;
     }
 
-    /// <summary>The useful cantrips: the keep-aside in force on <paramref name="ground"/> for <paramref name="character"/> (the profile's own block, else the character's default).</summary>
-    private static IEnumerable<string> Useful(HuntingGround ground, string? character) => KeepAsideRule.SettingFor(ground, character)?.SpellNames() ?? [];
+    /// <summary>The useful cantrips: the keep-aside in force on <paramref name="ground"/> for the character <paramref name="policy"/> is of (the profile's own block, else the character's default).</summary>
+    private static IEnumerable<string> Useful(HuntingGround ground, CharacterPolicy policy) => KeepAsideRule.SettingFor(ground, policy)?.SpellNames() ?? [];
 
     private static Func<uint, string?> Names(IReadOnlyDictionary<uint, SpellInfo> spells) => id => spells.TryGetValue(id, out var s) ? s.Name : null;
 

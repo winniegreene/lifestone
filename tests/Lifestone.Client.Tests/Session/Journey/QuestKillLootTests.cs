@@ -1,0 +1,165 @@
+using System.Numerics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Net.Types;
+
+namespace Lifestone.Client.Tests.Session.Journey;
+
+/// <summary>
+/// The corpses of what a quest's fights kill are looted by the shared rule (<see cref="CorpseLooter"/> with <see cref="LootRules"/>, the hunt's own; HuntScenarioTests.Corpse proves the hunt side): the defence on a quest walk and a step's kill
+/// are the two callers here, over the stand-in ACE of <see cref="QuestRig"/>. Live 2026-12-10 18:40 to 19:06 UTC, 61 killing blows of the quest stations took nothing.
+/// </summary>
+public sealed class QuestKillLootTests
+{
+    private const uint Reaver = 0x80001950;
+    private const string ReaverName = "Jungle Reaver";
+    private const uint Corpse = 0x80001960;
+    private const uint Drop = 0x80001961;
+    private const uint DropWcid = 8800;
+    private const uint Npc = 0x7F68200D;
+
+    private static QuestPlace Room => new(QuestRig.HomeCell, new Vector3(89, 12, 94), "her room");
+
+    private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
+
+    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ")
+    {
+        var rig = new QuestRig();
+        rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
+        rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        rig.CastAt = (_, target) =>
+        {
+            var at = rig.R.H.State.Objects.TryGet(target, out var o) ? o.Position : null;
+            rig.Kill(target);
+            if (at is { } where)
+            {
+                var basis = ReducerHarness.Create(Corpse, ReducerHarness.Stamps(), new AcPosition(where.CellId, where.Origin, Quaternion.Identity), name: prefix + ReaverName);
+                rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = prefix + ReaverName, ObjectDescriptionFlags = WorldObjectTable.CorpseFlag, ItemType = 0x800000 } }, isUpdate: false);
+                rig.OnOpen[Corpse] = () =>
+                {
+                    rig.ChestOpens(Corpse, Drop); // ACE's order: the 0196 names the entry, then its CreateObject arrives (the looter waits for it)
+                    var item = ReducerHarness.Create(Drop, ReducerHarness.Stamps(), null, name: "a drop");
+                    rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, item with { Weenie = item.Weenie with { Name = "a drop", Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden, ContainerId = Corpse, WeenieClassId = DropWcid, ItemType = 0x1, Value = dropValue, Burden = dropBurden } }, isUpdate: false);
+                };
+            }
+        };
+
+        return rig;
+    }
+
+    private static JourneyContext Context(QuestRig rig, bool lootOn)
+    {
+        var context = rig.Context();
+        context.Facts.KillLoot = lootOn ? LootRules.Default : null;
+        return context;
+    }
+
+    private static string Trace(QuestRig rig) => string.Join(" | ", rig.R.H.Log.Lines.Where(l => l.Contains("loot", StringComparison.Ordinal) || l.Contains("kill", StringComparison.Ordinal)).Take(40));
+
+    private sealed class Probe(JourneyContext context) : QuestStepLeg("kill-loot-probe", context)
+    {
+        protected override IEnumerable<ActionHandle?> Script()
+        {
+            var here = S.State.Self.Position!.Value;
+            foreach (var h in KillOne(236, ReaverName, here.CellId, here.Origin, new Victim())) { yield return h; }
+        }
+    }
+
+    [Fact]
+    public void A_defence_on_a_quest_walk_takes_the_corpses_loot_by_the_rule()
+    {
+        var rig = Rig();
+        var first = true;
+        rig.Travel.RunningSteps = r =>
+        {
+            if (!first || r.Destination.Name != "her room")
+            {
+                return 0;
+            }
+
+            first = false;
+            rig.Attacker(Reaver, ReaverName, 3f);
+            return int.MaxValue;
+        };
+        var run = new QuestRun(Context(rig, true), QuestRig.Quest("test-go", new QuestDone(null, "never said", null), null, QuestRig.Step(0, QuestStepKind.Go, "to Brighteyes", place: Room, target: Brighteyes), QuestRig.Step(1, QuestStepKind.Talk, "her intro", target: Brighteyes)), JourneyPlans.FromHome, null, "0-0");
+
+        var (_, status) = rig.Run(run, maxSeconds: 900);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True(rig.Events.Contains($"pick-up:{Drop:X8}"), Trace(rig) + " || " + string.Join(",", rig.Events));
+        Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("loot: taking 'a drop'", StringComparison.Ordinal));
+        Assert.Contains($"close:{Corpse:X8}", rig.Events);
+    }
+
+    [Theory]
+    [InlineData("Corpse of ")]
+    [InlineData("Treasure of ")]
+    public void A_steps_kill_takes_the_corpses_loot_by_the_same_rule(string prefix)
+    {
+        var rig = Rig(prefix: prefix);
+        rig.Creature(Reaver, ReaverName, 4f);
+        var run = new Probe(Context(rig, true));
+
+        var (_, status) = rig.Run(run, maxSeconds: 600);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.Failure + " | " + Trace(rig));
+        Assert.True(rig.Events.Contains($"pick-up:{Drop:X8}"), Trace(rig) + " || " + string.Join(",", rig.Events));
+        Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("loot: taking 'a drop'", StringComparison.Ordinal));
+    }
+
+    /// <summary>The hunt's value-against-burden rule (<see cref="MageLootRules"/>) on a quest's corpse; live 20:29 to 20:44 UTC a Large Round Shield (burden 1380) and a Leather Vest (411) were taken and the pack filled.</summary>
+    [Theory]
+    [InlineData(500u, 10, true)]
+    [InlineData(100u, 1380, false)]
+    [InlineData(150u, 411, false)]
+    public void A_light_valuable_item_is_taken_and_a_heavy_cheap_one_is_left(uint value, int burden, bool taken)
+    {
+        var rig = Rig(value, (ushort)burden);
+        rig.Creature(Reaver, ReaverName, 4f);
+        var run = new Probe(Context(rig, true));
+
+        var (_, status) = rig.Run(run, maxSeconds: 600);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.Failure + " | " + Trace(rig));
+        Assert.True(rig.Events.Contains($"pick-up:{Drop:X8}") == taken, Trace(rig) + " || " + string.Join(",", rig.Events));
+        Assert.Contains($"close:{Corpse:X8}", rig.Events);
+    }
+
+    /// <summary>A pack with no slot free takes nothing: the corpse is not walked to or opened, and one line says so for the step.</summary>
+    [Fact]
+    public void A_full_pack_walks_to_no_corpse()
+    {
+        var rig = Rig();
+        for (uint i = 0; i < 102; i++)
+        {
+            rig.ValuedItem(0x80002000 + i, 9000 + i, "filler " + i, 0x1, 1, 1);
+        }
+
+        rig.Creature(Reaver, ReaverName, 4f);
+        var run = new Probe(Context(rig, true));
+
+        var (_, status) = rig.Run(run, maxSeconds: 600);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.Failure + " | " + Trace(rig));
+        Assert.DoesNotContain(rig.Events, e => e.StartsWith("use:" + Corpse.ToString("X8"), StringComparison.Ordinal) || e.StartsWith("open:", StringComparison.Ordinal) || e.StartsWith("pick-up:", StringComparison.Ordinal));
+        Assert.Single(rig.R.H.Log.Lines, l => l.Contains("loot: no walk to any corpse in this step", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void With_loot_off_a_kill_leaves_its_corpse_alone()
+    {
+        var rig = Rig();
+        rig.Creature(Reaver, ReaverName, 4f);
+        var run = new Probe(Context(rig, false));
+
+        var (_, status) = rig.Run(run, maxSeconds: 600);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.Failure + " | " + Trace(rig));
+        Assert.DoesNotContain(rig.Events, e => e.StartsWith("pick-up:", StringComparison.Ordinal) || e.StartsWith("use:" + Corpse.ToString("X8"), StringComparison.Ordinal));
+    }
+}

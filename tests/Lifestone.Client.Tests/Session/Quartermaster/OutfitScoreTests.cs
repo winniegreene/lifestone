@@ -242,8 +242,8 @@ public sealed class OutfitScoreTests(ITestOutputHelper output)
     public void The_options_read_off_report_and_on_and_name_a_judge_without_the_one_it_needs()
     {
         static Lifestone.Client.Session.Autopilot.AutopilotOptions Read(params string[] args) => Lifestone.Client.Session.Autopilot.AutopilotOptions.FromArguments(Lifestone.Client.Options.CommandLineArgument.ParseAll(args));
-        var byDefault = Read(); // Dora's report and acting proof flipped the score and the search on; the keep reports
-        Assert.Equal((GearJudgeMode.On, GearJudgeMode.On, GearJudgeMode.Report, GearJudgeMode.Off), (byDefault.OutfitScore, byDefault.OutfitSearch, byDefault.GearKeep, byDefault.OutfitOutdoor));
+        var byDefault = Read(); // the score, the search and the keep act by default
+        Assert.Equal((GearJudgeMode.On, GearJudgeMode.On, GearJudgeMode.On, GearJudgeMode.Off), (byDefault.OutfitScore, byDefault.OutfitSearch, byDefault.GearKeep, byDefault.OutfitOutdoor));
         var none = Read("--outfit-score=off", "--outfit-search=off", "--gear-keep=off");
         Assert.Equal((GearJudgeMode.Off, GearJudgeMode.Off, GearJudgeMode.Off), (none.OutfitScore, none.OutfitSearch, none.GearKeep));
         Assert.Empty(none.GearJudgeLines());

@@ -43,7 +43,7 @@ public sealed class FightWantTests
         Assert.Null(other.KeepAside);
         Assert.Equal(MageLootVerdict.KeepAside, plan.VerdictOf(7));
         Assert.Equal([7u], plan.Kept);
-        Assert.Equal([7u], plan.KeptAsideGuids.ToArray()); // the loot step notes it in SaleMemory.Shared.KeptAside as every kept-aside guid
+        Assert.Equal([7u], plan.KeptAsideGuids.ToArray()); // the loot step notes it in the desk's sale memory (KeptAside) as every kept-aside guid
         Assert.Empty(plan.WorthALookGuids); // M6 14 (m6-lore-cantrips): a quest's want is kept aside but is no find worth a look (the soak line's count)
         Assert.NotEqual(MageLootVerdict.Keep, plan.VerdictOf(8));
     }
@@ -128,7 +128,7 @@ public sealed class FightWantTests
         var bare = JourneyStations.DenFightOptions(Spec(("until", "item:31001x1")), baseline, []);
         Assert.NotNull(bare.SpecError);
         Assert.Contains("until=item needs loot on", bare.SpecError, StringComparison.Ordinal);
-        Assert.Contains("TODO(m6-fight-spec-argument)", bare.SpecError, StringComparison.Ordinal);
+        Assert.Contains("malformed den-fight argument", bare.SpecError, StringComparison.Ordinal);
 
         Assert.Null(JourneyStations.DenFightOptions(Spec(("until", "item:31001x1")), baseline with { Loot = true }, []).SpecError); // the command line's --fight-loot is enough
         Assert.Null(JourneyStations.DenFightOptions(Spec(("until", "chat:Your task is complete!")), baseline, []).SpecError); // a chat until needs no corpse
@@ -158,7 +158,7 @@ public sealed class FightWantTests
 
         Assert.NotNull(fight.SpecError);
         Assert.Contains(named, fight.SpecError, StringComparison.Ordinal);
-        Assert.Contains("TODO(m6-fight-spec-argument)", fight.SpecError, StringComparison.Ordinal);
+        Assert.Contains("malformed den-fight argument", fight.SpecError, StringComparison.Ordinal);
         var r = new FightManaTests.Rig(mana: 400, stamina: 100) { Fight = fight };
         r.AddTusker();
         var scenario = r.Scenario();

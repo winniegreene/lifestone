@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
 /// What the resupply station is told by its caller (M5 item 3 m3): whether looting is on (D38: off by default, so no walk to the loot buyer and <c>sold=0</c>) and, when it is, the guids the loot rule kept, which are the only items it
-/// offers. With looting on and no kept list the station sells nothing and says so (<c>TODO(m5-resupply-kept-list)</c>): it never guesses the loot from the pack, where the mage's foci and kit also lie.
+/// offers. With looting on and no kept list the station sells nothing and says so (<c>m5-resupply-kept-list</c>): it never guesses the loot from the pack, where the mage's foci and kit also lie.
 /// </summary>
 /// <param name="Loot">True when the loot step ran (the fight's <c>--fight-loot</c>, <see cref="FightOptions.Loot"/>).</param>
 /// <param name="Kept">The guids the loot rule kept, read when the station starts, or null when the caller has no list.</param>
@@ -23,7 +23,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// M5 3 F5 (D53, the death handler's rearm): the kit lines to buy, one each, at the home vendor whose <c>sells</c> lists them (<see cref="ResupplyPlanner.KitBuyList"/>), or null (the stock trip). A kit trip counts and sells nothing: it reads no stock,
 /// offers no loot and buys only these lines, out of the purse as the stock trip does (a note changed when the coin is short).
 /// </param>
-/// <param name="Memory">M5 7 G1: what the trips remember of the items a vendor refused (see <see cref="SaleMemory"/>), or null (a fresh memory for the one trip: nothing reaches a second refusal).</param>
+/// <param name="Memory">M5 7 G1: what the trips remember of the items a vendor refused (see <see cref="SaleMemory"/>), or null (the session's when <paramref name="SessionMemory"/>, else a fresh memory for the one trip: nothing reaches a second refusal).</param>
+/// <param name="SessionMemory">True: with no <paramref name="Memory"/>, the trip uses the session's (<see cref="Quartermaster.SaleDesk.Memory"/>); the journey's resupply, town sale and logistics visits.</param>
 /// <param name="Gear">M5 7 D121, D122, D125: the gear phase runs (the packs sorted to their jobs, the footwear, the self-equip, the worn items' mana): <see cref="ResupplyRun.GearPhase"/>. Off for a kit trip.</param>
 /// <param name="Replace">M6 7 AH (the death handler's replace step): the trip buys only the gear floor's missing pieces (a robe, gauntlets, one caster: <see cref="DeathReplace.Plan"/>), wears them (<see cref="ResupplyRun.EquipPass"/>) and nothing else: no count, no sale, no kit, no mana charge.</param>
 /// <param name="Wear">The wear pick alone (<see cref="ResupplyRun.EquipPass"/>): the run walks to no vendor and buys, sells and counts nothing. A stop that changed what she holds after the trip's gear phase runs it before she leaves (the bot's give-backs).</param>
@@ -38,7 +39,13 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// The town stop whose sale this is (<see cref="TownSale"/>), in the log's words, or null for a trip's visit. The run then makes the trip's sale and nothing else: no count, no buys, no learn, no pack budget
 /// (<see cref="ResupplyRun.TownSaleScript"/>).
 /// </param>
-public sealed record ResupplyOptions(bool Loot = false, Func<IReadOnlyCollection<uint>>? Kept = null, IReadOnlyList<KitLine>? Kit = null, SaleMemory? Memory = null, bool Gear = false, bool Replace = false, string? AccountName = null, IReadOnlyList<TownStockOrder>? TownShop = null, bool Leather = false, TripPlan? Trip = null, string? Stop = null, bool Wear = false);
+/// <param name="Reach">The grounds she can reach before her next visit besides the visit's own (<see cref="ResupplyRun.UnionStock"/>): each stock line is bought to the largest keep among them, never the sum; null or empty: the visit's ground alone.</param>
+public sealed record ResupplyOptions(bool Loot = false, Func<IReadOnlyCollection<uint>>? Kept = null, IReadOnlyList<KitLine>? Kit = null, SaleMemory? Memory = null, bool Gear = false, bool Replace = false, string? AccountName = null, IReadOnlyList<TownStockOrder>? TownShop = null, bool Leather = false, TripPlan? Trip = null, string? Stop = null, bool Wear = false, bool SessionMemory = false, IReadOnlyList<ReachGround>? Reach = null);
+
+/// <summary>A ground she can reach before her next town visit, with the reason it is in the visit's union (the ground she stands on, the rung read's next ground, a gate or errand ground).</summary>
+/// <param name="Ground">The ground.</param>
+/// <param name="Why">Why she can reach it.</param>
+public sealed record ReachGround(HuntingGround Ground, string Why);
 
 /// <summary>
 /// M5 7 G1 (edge audit item 2): the items a vendor refused, trip after trip. A sale offers every main-pack item that is not the kit, so an item no vendor will take would be offered for ever; one refused on two trips is dropped at the
@@ -62,7 +69,7 @@ public sealed class SaleMemory
 
     /// <summary>
     /// M6 7 AX: the wares bought whose stack had not shown when <see cref="ResupplyRun.BoughtArrivalSeconds"/> ran out, with the total expected held (by weenie class id). The next plan holds such a line out once (<c>TODO(m6-bought-unseen)</c>), so a late update is never bought twice.
-    /// The count is of one session's pack, so each session's read model has its own: two sessions that share this memory (<see cref="Shared"/>) never hold out each other's lines.
+    /// The count is of one session's pack, so each session's read model has its own: two sessions never hold out each other's lines.
     /// </summary>
     /// <param name="state">The session's read model.</param>
     public Dictionary<uint, int> BoughtUnseen(GameState state)
@@ -80,9 +87,6 @@ public sealed class SaleMemory
     /// </summary>
     public Dictionary<uint, bool> SellableClass { get; } = [];
 
-    /// <summary>The memory of the run's journeys: every fight station builds its own factory, so the memory outlives them (item guids are unique within a session).</summary>
-    public static SaleMemory Shared { get; } = new();
-
     /// <summary>The refusals that make a drop.</summary>
     public const int DropAfter = 2;
 
@@ -92,7 +96,7 @@ public sealed class SaleMemory
 
 /// <summary>
 /// The pieces each errand order the run has accepted and not yet taken names (its wear, give or use item, the wares it buys), by weenie class: no sale or drop through the verdict touches them while it waits
-/// (<see cref="Quartermaster.SaleContext.OrderKept"/>, the <c>order-protected</c> row). One per session's read model; a hold lives while its order waits, and the scenario replaces or releases it at the take.
+/// (<see cref="Quartermaster.SaleContext.OrderKept"/>, the <c>order-protected</c> row). One per session's read model; a hold lives while its order waits, or its errand's call waits for the town stop, and the scenario replaces or releases it at the take.
 /// </summary>
 public sealed class OrderSaleHolds
 {
@@ -154,6 +158,9 @@ public sealed record ResupplyBuy(StockLine Line, GroundVendor Vendor, int Held, 
 
     /// <summary>M6 sprint (<c>m6-gate-learn-floor</c>): true for a scroll a gate due at her level wants learned: the buy list pays it from the whole purse, as the first scrolls and the foci.</summary>
     public bool WholePurse { get; init; }
+
+    /// <summary>True for a buy the purse could not pay before the sales: it is made at its vendor's stop of the walk when the coin the sales brought pays it (<c>TODO(town-visit-rest-buys)</c>).</summary>
+    public bool Rest { get; init; }
 
     /// <summary>The components the buy list planned for this scroll, by name and count (<c>Silver Scarab x2</c>), or empty.</summary>
     public string ComponentNote { get; init; } = string.Empty;
@@ -260,7 +267,7 @@ public static class ResupplyPlanner
                 var (index, vendor, bought) = rows[r];
                 var line = counters.LineAt(index);
                 var have = counters.HeldOf(index) + bought;
-                var target = pass switch { 0 => Math.Min(line.Keep, Math.Max(line.TripUnder, line.StopUnder)), 1 => ClearTarget(line), 2 => line.Keep, 3 => scarabs.KeepOf(line.Wcid, line.Keep), _ => CastingComponentKeep(line) }; // pass 3: the scarab stock, after every keep; M6 sprint: pass 4, from the whole purse
+                var target = pass switch { 0 => Math.Min(line.Keep, Math.Max(line.TripUnder, counters.BuyStopTargetOf(index))), 1 => ClearTarget(line), 2 => line.Keep, 3 => scarabs.KeepOf(line.Wcid, line.Keep), _ => CastingComponentKeep(line) }; // pass 3: the scarab stock, after every keep; M6 sprint: pass 4, from the whole purse
                 var want = target - have;
                 if (want <= 0)
                 {
@@ -357,13 +364,13 @@ public static class ResupplyPlanner
         var order = Enumerable.Range(0, rows.Count).OrderBy(r => counters.LineAt(rows[r].Index).StopUnder > 0 ? 0 : 1).ToList(); // stable: the profile's order within a class
         var extras = new List<ResupplyBuy>();
 
-        void Fill(Func<StockLine, int> targetOf, bool wholePurse, bool cheapestFirst = false)
+        void Fill(Func<int, StockLine, int> targetOf, bool wholePurse, bool cheapestFirst = false)
         {
             foreach (var r in cheapestFirst ? ClearOrder(ground, counters, rows, order, called) : order)
             {
                 var (index, vendor, bought) = rows[r];
                 var line = counters.LineAt(index);
-                var want = targetOf(line) - counters.HeldOf(index) - bought;
+                var want = targetOf(index, line) - counters.HeldOf(index) - bought;
                 if (want <= 0)
                 {
                     continue;
@@ -416,7 +423,7 @@ public static class ResupplyPlanner
             return buy;
         }
 
-        Fill(line => line.StopUnder, wholePurse: false);
+        Fill((index, line) => counters.BuyStopTargetOf(index), wholePurse: false);
         foreach (var line in shopping)
         {
             var stock = StockIndexOf(counters, line.Line.Wcid);
@@ -474,12 +481,12 @@ public static class ResupplyPlanner
             kept[i] = scroll with { ComponentCoin = coin, ComponentNote = string.Join(", ", note) };
         }
 
-        Fill(line => line.StopUnder == 0 && ComponentWeenies.TryGetByWcid(line.Wcid, out _) ? Math.Min(1, line.Keep) : 0, wholePurse: true);
-        Fill(line => Math.Min(line.Keep, Math.Max(line.TripUnder, line.StopUnder)), wholePurse: false);
-        Fill(ClearTarget, wholePurse: false, cheapestFirst: true); // M6 14 T: every line clear of its trip line, the cheapest lift first, before any is topped up to its keep
-        Fill(line => line.Keep, wholePurse: false);
-        Fill(line => scarabs.KeepOf(line.Wcid, line.Keep), wholePurse: false); // the scarab stock, after every line's keep (ScarabStock)
-        Fill(CastingComponentKeep, wholePurse: true); // M6 sprint: a casting component's line to its keep from the rest of the purse (CastingComponentKeep)
+        Fill((ignored, line) => line.StopUnder == 0 && ComponentWeenies.TryGetByWcid(line.Wcid, out _) ? Math.Min(1, line.Keep) : 0, wholePurse: true);
+        Fill((index, line) => Math.Min(line.Keep, Math.Max(line.TripUnder, counters.BuyStopTargetOf(index))), wholePurse: false);
+        Fill((ignored, line) => ClearTarget(line), wholePurse: false, cheapestFirst: true); // M6 14 T: every line clear of its trip line, the cheapest lift first, before any is topped up to its keep
+        Fill((ignored, line) => line.Keep, wholePurse: false);
+        Fill((ignored, line) => scarabs.KeepOf(line.Wcid, line.Keep), wholePurse: false); // the scarab stock, after every line's keep (ScarabStock)
+        Fill((ignored, line) => CastingComponentKeep(line), wholePurse: true); // M6 sprint: a casting component's line to its keep from the rest of the purse (CastingComponentKeep)
         return [.. ListOf(rows, counters, scarabs), .. extras, .. kept];
     }
 
@@ -587,8 +594,19 @@ public static class ResupplyPlanner
     /// <param name="purseLeft">The pyreals the rest of the list leaves.</param>
     /// <param name="why">The decision, for the log: the reason for the buy, or for none.</param>
     public static ResupplyBuy? PackBuy(HuntingGround ground, int held, int containerRoom, long purseLeft, out string why)
+        => Decide(ground, held, containerRoom, purseLeft, out why, out _);
+
+    /// <summary>The named stop of a short layout that buys none: <c>no-vendor</c>, <c>no-slot</c> or <c>no-coin</c>; null when it buys or none is wanted. The recovery is the same for all three: the last jobs stay in the main pack and the next trip reads the layout again.</summary>
+    public static string? PackStop(HuntingGround ground, int held, int containerRoom, long purseLeft)
+    {
+        Decide(ground, held, containerRoom, purseLeft, out _, out var stop);
+        return stop;
+    }
+
+    private static ResupplyBuy? Decide(HuntingGround ground, int held, int containerRoom, long purseLeft, out string why, out string? stop)
     {
         ArgumentNullException.ThrowIfNull(ground);
+        stop = null;
         var lacks = PackLayout.PacksWanted - held;
         if (lacks <= 0)
         {
@@ -599,6 +617,7 @@ public static class ResupplyPlanner
         if (ground.VendorSelling(FighterKit.SidePackWcid) is not { } vendor || ground.PriceOf(FighterKit.SidePackWcid) is not { } price)
         {
             why = string.Create(CultureInfo.InvariantCulture, $"packs: {held} side packs held, the layout wants {PackLayout.PacksWanted}, and no vendor of {ground.Home.Town} sells a pack: the last jobs go to the main pack (TODO(m5-pack-short))");
+            stop = "no-vendor";
             return null;
         }
 
@@ -606,6 +625,7 @@ public static class ResupplyPlanner
         if (count <= 0)
         {
             why = string.Create(CultureInfo.InvariantCulture, $"packs: {held} side packs held, the layout wants {PackLayout.PacksWanted}, and no container slot is free (the foci and packs fill them): none bought (TODO(m5-pack-short))");
+            stop = "no-slot";
             return null;
         }
 
@@ -613,6 +633,7 @@ public static class ResupplyPlanner
         if (pays <= 0)
         {
             why = string.Create(CultureInfo.InvariantCulture, $"packs: {held} side packs held, the layout wants {PackLayout.PacksWanted}: the purse left, {Math.Max(0, purseLeft)} pyreals, does not pay one at {price}: none bought (TODO(m5-pack-short))");
+            stop = "no-coin";
             return null;
         }
 
@@ -848,20 +869,42 @@ public sealed partial class ResupplyRun : ShopLeg
     public const int MaxBatchesAVisit = 12;
 
     private readonly ResupplyOptions _options;
-    private readonly SaleMemory _memory;
+    private SaleMemory? _memoryOfVisit;
+    private PackMemory? _packs;
     private readonly List<string> _refusals = [];
     private IReadOnlyList<ResupplyBuy> _buyList = [];
     private IReadOnlyList<ResupplyVisit> _visits = [];
     private readonly HashSet<uint> _refusedThisTrip = [];
     private bool _slotLimited;
     private readonly HashSet<ResupplyBuy> _floorBuys = [];
+    private bool _stockPlanned;
+
+    /// <summary>The rest buys of this visit (<see cref="ResupplyBuy.Rest"/>) and the learn line each reads once bought; compared by reference.</summary>
+    private LogisticsCounters? _restCounters;
+
+    private readonly Dictionary<ResupplyBuy, LearnLine> _restBuys = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The stock lines the purse on arrival did not pay (rest buys), planned for the coin the sales bring.</summary>
+    private readonly List<ResupplyBuy> _restStock = [];
+
+    /// <summary>The part of the rest buys that lifts a stock line to its trip line: paid before any keep or scroll, whichever stop comes first (see Allot).</summary>
+    private readonly HashSet<ResupplyBuy> _restTrip = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The focus the arrival purse did not pay, planned as a rest buy (<see cref="PlanFoci"/>), and whether the stock's plan expects a sale (<see cref="PlanStock"/>).</summary>
+    private ResupplyBuy? _restFocus;
+    private readonly HashSet<ResupplyBuy> _restFoci = new(ReferenceEqualityComparer.Instance);
+    private bool _stockSaleExpected;
 
     internal ResupplyRun(JourneyContext context, ResupplyOptions options)
         : base("resupply", context)
     {
         _options = options;
-        _memory = options.Memory ?? new SaleMemory();
     }
+
+    /// <summary>What this visit remembers: the explicit memory, else the session's when the options ask for it, else a memory for this visit alone.</summary>
+    internal SaleMemory Memory => _memoryOfVisit ??= _options.Memory ?? (_options.SessionMemory ? SaleDesk.For(S.State).Memory : new SaleMemory());
+
+    private PackMemory Packs => _packs ??= SaleDesk.For(S.State).Packs;
 
     /// <summary>The buy list the run made (empty before the count).</summary>
     public IReadOnlyList<ResupplyBuy> BuyList => _buyList;
@@ -921,6 +964,11 @@ public sealed partial class ResupplyRun : ShopLeg
     protected override IEnumerable<ActionHandle?> Script()
     {
         var ground = Context.Dungeon;
+        if (!_options.Wear && _options.TownShop is null)
+        {
+            foreach (var h in VisitPrefaceFirst(ground)) { yield return h; } // steps 1 to 3, before the visit's first walk, whoever asked for it
+        }
+
         if (_options.Replace)
         {
             foreach (var h in ReplaceScript(ground)) { yield return h; } // M6 7 AH: the death's replace step, the floor's missing pieces only
@@ -1023,7 +1071,7 @@ public sealed partial class ResupplyRun : ShopLeg
 
         if (_options.Kit is null)
         {
-            foreach (var h in SaleReads(ground)) { yield return h; }
+            foreach (var h in SaleReads(ground)) { yield return h; } // the outfit search is begun here and waited for at the first stop that needs its answer (TownVisit.cs)
         }
 
         if (_options.Gear && _options.Kit is null && !PlanFloor(ground))
@@ -1037,31 +1085,13 @@ public sealed partial class ResupplyRun : ShopLeg
         if (_options.Kit is null)
         {
             PlanPackBudget(ground, counters, kept); // M6 14 pack room (m6-pack-room): the burden budget from her live capacity, before the sale walk
-            foreach (var h in SurplusDrinks(kept)) { yield return h; } // the drinks over the cut keeps join the sale (amends m6-sale-keeps-drinks)
-        }
-
-        var sellers = Sellers(ground, kept);
-
-        // D123 (the owner: sell first, then buy): with loot to sell, the stock is planned after the sale, from the coin the sale brought in (long4's trip 3 planned on 729 coin, sold 20,646, bought 321 and walked again 14 s later for the
-        // ten scrolls it had put off). The sale stops are walked first; the buy list then rests on the purse read after the last sale.
-        var sellFirst = _options.Kit is null && sellers.Count > 0;
-        if (_options.Kit is null && !sellFirst)
-        {
-            PlanStock(ground, counters);
+            foreach (var h in SurplusDrinks(ground, kept)) { yield return h; } // the drinks over the cut keeps join the sale (amends m6-sale-keeps-drinks)
+            PlanStock(ground, counters, kept.Count > 0); // the owner's order of the town visit (docs/autopilot-rules.md, "The town visit's order"): the buys are planned once, before the walk, for what she carries out
             PlanLeather(ground); // M6 item 14: the leather set, last: only what the purse pays over the stock and the scrolls
             LogBuyList();
         }
-        else if (sellFirst)
-        {
-            Log(Text($"resupply: sell first (D123): the stock is planned after the sale, from the purse it leaves (now {FloorPurse()}); the floor's {_buyList.Count} line(s) wait for it too"));
-        }
 
-        _visits = ResupplyPlanner.Order(sellFirst ? [] : _buyList, sellers, ResupplyPlanner.WorldMetres(here.CellId, here.Origin));
-        if (_visits.Count > 1)
-        {
-            _visits = ResupplyPlanner.OutdoorStopsFirst(_visits, here.CellId, out var orderWhy);
-            Log("resupply: the walk's order: " + orderWhy); // M5 7 P7l (D143)
-        }
+        var route = TownVisitPlan(ground, kept, here, buys: true); // the kit's trip is the same visit: its buys are a route's stops
 
         if (_visits.Count == 0 && NotesDue(ground) == 0 && _toRead.Count == 0)
         {
@@ -1079,6 +1109,7 @@ public sealed partial class ResupplyRun : ShopLeg
             if (_options.Gear && _options.Kit is null)
             {
                 // M6 2 f (2-R2): a loot trip with nothing to buy or sell still wears what it holds and gives back what it can (the gear phase's pieces the judge held back, a piece unread before)
+                foreach (var h in OutfitAnswer("the wear")) { yield return h; }
                 foreach (var h in EquipPass(ground)) { yield return h; }
                 foreach (var h in ReturnPass(ground)) { yield return h; }
             }
@@ -1088,54 +1119,14 @@ public sealed partial class ResupplyRun : ShopLeg
             yield break;
         }
 
-        if (_visits.Count > 0)
+        if (_visits.Count > 0 && _options.Kit is not null)
         {
             Log("resupply: the walk " + string.Join(" -> ", _visits.Select(v => v.Vendor.Name)));
         }
 
         foreach (var h in StepOffLifestone(ground)) { yield return h; }
 
-        // M5 7 G1 (edge audit 1, 12b): a pack nearly full of coin stacks cannot take a payout (ACE refuses the whole sale), so the coin is turned into notes first. M6 14 pack rules: before every sale, the coin over the float (CoinFloat)
-        if (_options.Kit is null && _options.Loot && kept.Count > 0 && NotesDue(ground) > 0)
-        {
-            foreach (var h in ConvertCoin(ground)) { yield return h; }
-        }
-
-        for (var i = 0; i < _visits.Count; i++)
-        {
-            foreach (var h in VisitVendor(ground, _visits[i], kept)) { yield return h; }
-
-            if (!sellFirst)
-            {
-                foreach (var h in FoldCoin(ground, _visits, i)) { yield return h; } // the walk is the buy walk: the notes at the counter she stands at
-            }
-        }
-
-        if (sellFirst)
-        {
-            // D123, check, act, check: the purse read after the last sale (check), the stock planned from it once (act), the plan's lines logged with the coin they rest on (check). The buy stops start where the sale left her;
-            // a buy at the vendor she stands by is the nearest stop, so it costs no walk.
-            Log(Text($"resupply: sold first (D123): sold {Sold} item(s) for {Earned}; the purse now {FloorPurse()}: the stock is planned from it"));
-            PlanStock(ground, counters);
-            PlanLeather(ground); // M6 item 14: the leather set, last: only what the purse pays over the stock and the scrolls
-            LogBuyList();
-            var at = S.State.Self.Position ?? here;
-            var buys = ResupplyPlanner.Order(_buyList, [], ResupplyPlanner.WorldMetres(at.CellId, at.Origin));
-            if (buys.Count > 1)
-            {
-                buys = ResupplyPlanner.OutdoorStopsFirst(buys, at.CellId, out var buyOrderWhy);
-                Log("resupply: the buy walk's order: " + buyOrderWhy);
-            }
-
-            Log(buys.Count == 0 ? "resupply: sold first (D123): nothing to buy after the sale" : "resupply: the buy walk " + string.Join(" -> ", buys.Select(v => v.Vendor.Name)));
-            _visits = [.. _visits, .. buys];
-            for (var i = 0; i < buys.Count; i++)
-            {
-                foreach (var h in VisitVendor(ground, buys[i], kept)) { yield return h; }
-
-                foreach (var h in FoldCoin(ground, buys, i)) { yield return h; }
-            }
-        }
+        foreach (var h in TownVisitStops(ground, route, kept)) { yield return h; }
 
         if (_options.Kit is null)
         {
@@ -1147,9 +1138,9 @@ public sealed partial class ResupplyRun : ShopLeg
             foreach (var h in ReadScrolls()) { yield return h; } // M5 7 P7j (D143): the scrolls bought on the walk are read, each proved by the spellbook
         }
 
-        if (_options.Kit is null)
+        if (_options.Kit is null && _slotLimited)
         {
-            foreach (var h in ConvertCoin(ground)) { yield return h; }
+            foreach (var h in ConvertCoin(ground)) { yield return h; } // a payout that did not fit: the notes make room for the rounds, the one named recovery of the sale (the notes of the visit are step 10, below)
         }
 
         if (_options.Kit is null)
@@ -1157,17 +1148,29 @@ public sealed partial class ResupplyRun : ShopLeg
             foreach (var h in SaleRounds(ground)) { yield return h; }
         }
 
-        if (_options.Gear && _options.Kit is null)
-        {
-            foreach (var h in PackSwapPass(ground)) { yield return h; } // every focus held: the Sack is swapped for a Pack, after the sale and the buys, so the purse it reads is what the trip left
-        }
-
         foreach (var h in DropJunk(ground)) { yield return h; } // M6 14 pack rules: the value-0 junk and the tool no Holtburg buyer takes, dropped at the home with check, act, check
 
-        if (_options.Kit is null && (_options.Gear || _floorBuys.Count > 0))
+        if (_options.Kit is null)
         {
-            foreach (var h in EquipPass(ground)) { yield return h; } // M6 2 b: the floor's caster and robe and every better piece held, worn with check, act, check (M5 D141)
-            foreach (var h in ReturnPass(ground)) { yield return h; } // M6 2 d: an attuned piece the pass did not wear, outgrown or blocked, given back to its NPC (GearReturn), with check, act, check
+            foreach (var h in OutfitAnswer("the wear")) { yield return h; } // no stop of the walk needed the answer: it is waited for here, before the wear
+        }
+
+        foreach (var h in WearAfterSale(ground)) { yield return h; } // step 9: the wear comes before the notes
+
+        if (_options.Kit is not null)
+        {
+            TownVisitCheckAfter(route);
+        }
+
+        if (_options.Kit is null)
+        {
+            foreach (var h in ConvertCoin(ground)) { yield return h; } // step 10: the trade notes, at the note seller the walk ended at, keeping back the coin of the learn trip (LearnReserve)
+            TownVisitCheckAfter(route, ground);
+        }
+
+        if (_options.Kit is null && _toRead.Count > 0)
+        {
+            foreach (var h in LearnTripAfterNotes()) { yield return h; } // the trip to another town runs after the notes, so the note seller is walked to once
         }
 
         if (_options.Gear && _options.Kit is null)
@@ -1196,11 +1199,22 @@ public sealed partial class ResupplyRun : ShopLeg
 
     /// <summary>One vendor of the walk: met, opened, the loot sold in batches, the lines bought.</summary>
     /// <summary>
-    /// The stock's buy list from the purse held now (D123: after the sale when there is one): the scrolls the plan wants, the stock lines within the ground's trip budget, a side pack, the scroll's components; the gear floor's lines,
-    /// planned before, stay first. A scroll the budget cannot pay waits (<see cref="WaitLearn"/>). Called once a trip.
+    /// The stock's buy list from the purse held now (the owner's order of the town visit: before the walk): the scrolls the plan wants, the stock lines within the ground's trip budget, a side pack, the scroll's components; the gear floor's lines,
+    /// planned before, stay first. A scroll the budget cannot pay waits (<see cref="WaitLearn"/>), and is a rest buy when a sale is expected. Called once a trip.
     /// </summary>
-    private void PlanStock(HuntingGround ground, LogisticsCounters counters)
+    /// <param name="ground">The ground.</param>
+    /// <param name="counters">The counters.</param>
+    /// <param name="saleExpected">True when the sale list holds an item: coin is still to come for the rest buys.</param>
+    private void PlanStock(HuntingGround ground, LogisticsCounters counters, bool saleExpected)
     {
+        if (_stockPlanned)
+        {
+            Log("WARNING: resupply: the stock is planned once a visit, and it was planned already: not planned again (it counts the pack, cuts the keeps and holds the unseen buys, and none of that runs twice)");
+            return;
+        }
+
+        _stockPlanned = true;
+        _stockSaleExpected = saleExpected;
         var floor = _buyList.Where(_floorBuys.Contains).ToList();
         CutPackKeeps(counters); // M6 14 pack room (m6-pack-room): the stock is bought to the budget's keeps
         var scrolls = LearnsOn(ground) && LearnPlanDue(ground) ? PlanLearns(ground) : []; // M6 1 c: the ground's list or the plan's lines at the home town's scriveners; M5 7 P7j (D143): a scroll the spellbook needs joins the walk at its vendor
@@ -1209,11 +1223,72 @@ public sealed partial class ResupplyRun : ShopLeg
         var stockList = ResupplyPlanner.BuyList(ground, counters, FloorPurse(), scrolls, waiting, ShoppingBuys(ground), TripDesk.For(S.State).InHand?.Verdict.Line?.Wcid, scarabs); // M6 16 Q10 (engine-trip-order-acts): the line the trip was called for is lifted clear first; // M6 7 V: within the ground's trip budget; M6 7 X: the scrolls inside it, in the plan's order
         ScarabTopUpLines(ground, counters, scarabs, stockList);
         ErrandStockLine(counters, stockList);
+        var fullList = saleExpected && _options.Kit is null ? UnionStock(ground, ResupplyPlanner.BuyList(ground, counters, -1, null, scarabs), scarabs, budgeted: false, log: false) : []; // the same lines with no budget: what the sale's coin is for
+        stockList = UnionStock(ground, stockList, scarabs);
         counters.UncutKeeps(); // M6 16 E5d: the cut keeps were this visit's buy list's alone: the session's counters are the fight's too, which keeps the profile's
         _buyList = [.. floor, .. HoldUnseen([.. stockList, .. PackBuys(ground, stockList)])]; // M6 7 AX: a buy that has not shown is not bought twice; M6 8 D: a side pack rides on this trip when the layout is short
+        var rest = new List<ResupplyBuy>();
+        var keepRest = new List<ResupplyBuy>();
+        foreach (var full in fullList)
+        {
+            var planned = _buyList.Where(b => b.Line.Wcid == full.Line.Wcid).Sum(b => b.Count);
+            var missing = full.Count - planned;
+            if (missing <= 0)
+            {
+                continue;
+            }
+
+            // the sale's coin pays every line to its trip line first (the casts and the recall need them), and only then the keeps and the scrolls
+            var toTrip = Math.Clamp(full.Line.TripUnder - full.Held - planned, 0, missing);
+            if (toTrip > 0)
+            {
+                var trip = full with { Count = toTrip, Rest = true };
+                _restStock.Add(trip);
+                _restTrip.Add(trip);
+                rest.Add(trip);
+            }
+
+            if (missing > toTrip)
+            {
+                var keep = full with { Count = missing - toTrip, Rest = true };
+                _restStock.Add(keep);
+                keepRest.Add(keep);
+            }
+        }
+
+        if (_restFocus is { } focus)
+        {
+            _restFoci.Add(focus);
+            rest.Add(focus); // after every trip line, before every keep and scroll
+        }
+
+        rest.AddRange(keepRest);
         foreach (var scroll in waiting)
         {
-            WaitLearn(ground, scroll, counters);
+            var learn = _toRead.FirstOrDefault(l => l.ScrollWcid == scroll.Line.Wcid);
+            WaitLearn(ground, scroll, counters); // the hold and the coin set aside stand until the rest buy is made
+            if (learn is not null && saleExpected && _options.Kit is null && _options.Stop is null) // no sale, no coin to come: it waits for the next visit
+            {
+                var restBuy = scroll with { Rest = true };
+                _restBuys[restBuy] = learn;
+                _restCounters = counters;
+                rest.Add(restBuy);
+            }
+        }
+
+        if (rest.Count > 0)
+        {
+            _buyList = [.. _buyList, .. rest];
+        }
+
+        if (_restStock.Count > 0)
+        {
+            Log(Text($"town visit: the purse on arrival, {FloorPurse()}, does not pay the planned stock: {string.Join(", ", _restStock.Select(r => $"{r.Count} {r.Line.Name} at {r.Vendor.Name} ({(long)PriceAt(r) * r.Count})"))} wait for the coin the sales bring: each is bought at its vendor's stop once the purse pays it, in part when that is all it pays (TODO(town-visit-rest-buys))"));
+        }
+
+        if (waiting.Count > 0)
+        {
+            Log(Text($"town visit: {waiting.Count} scroll(s) wait for coin: bought before the gear sale only what the purse pays; TODO(town-visit-rest-buys): {(rest.Count == 0 ? "none is a rest buy" : $"{string.Join(", ", rest.Select(r => $"{r.Line.Name} at {r.Vendor.Name}"))} are bought at their vendors' stops after the sales, once the coin the sales brought pays them, never by a second walk")}"));
         }
 
         AfterScrollPlan(ground); // the owner's rule: components with every scroll (D115, its gate taken out by D116)
@@ -1259,9 +1334,6 @@ public sealed partial class ResupplyRun : ShopLeg
         }
     }
 
-    /// <summary>Opens the shop of the vendor met, <paramref name="guid"/>: the trip's one open of a home vendor, for its walk's stops and the sack's swap. The caller checks the shop that opened.</summary>
-    private ActionHandle OpenShop(uint guid) => S.Actions.OpenVendor(guid, ActionSource.Automation);
-
     private IEnumerable<ActionHandle?> VisitVendor(HuntingGround ground, ResupplyVisit visit, List<(uint Guid, WorldObject Object)> kept)
     {
         Stage = "vendor:" + visit.Vendor.Name;
@@ -1297,11 +1369,12 @@ public sealed partial class ResupplyRun : ShopLeg
             yield break;
         }
 
-        var open = OpenShop(guid);
-        yield return open;
-        if (open.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || S.State.Vendor is not { } opened || opened.Vendor != guid)
+        var open = new VendorOpenResult();
+        foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
+
+        if (!open.Opened || S.State.Vendor is not { } opened)
         {
-            Refuse("open", Text($"{visit.Vendor.Name} did not open: {Describe(open)}"));
+            Refuse("open", Text($"{visit.Vendor.Name} did not open: {open.Answer}"));
             yield break;
         }
 
@@ -1317,8 +1390,12 @@ public sealed partial class ResupplyRun : ShopLeg
         }
 
         foreach (var h in BuyListedHere(ground, visit, guid, opened)) { yield return h; } // M6 sprint (m6-component-derived): a derived line no profile vendor lists, bought where the shop lists it
+        foreach (var h in BuyUstHere(visit.Vendor, guid, opened)) { yield return h; }
 
-        foreach (var buy in visit.Buys)
+        var allotted = Allot(ground, visit.Buys, log: true, visit.Vendor.Name, visit.Vendor, commit: true); // the allotment is made again after the stop's sale
+        foreach (var h in MakeRoomForBuys(ground, visit.Vendor, guid, [.. allotted.Where(b => !_floorBuys.Contains(b))], refused: false)) { yield return h; } // the stop's sale has paid its coin into the slots: the notes make room before the first buy
+
+        foreach (var buy in allotted)
         {
             foreach (var h in _floorBuys.Contains(buy) ? FloorBuy(ground, visit.Vendor, guid, buy) : BuyLine(ground, visit.Vendor, guid, buy, chunked: RuledTaperBuy(buy))) { yield return h; }
         }
@@ -1331,7 +1408,7 @@ public sealed partial class ResupplyRun : ShopLeg
     private int NotesDue(HuntingGround ground)
     {
         // M5 7 D136: the bought notes come as one stack (up to 250) and join the held stack, so one free slot is enough (the buy's own cap is NoteRoom)
-        if (_options.Kit is not null || PackView.MainPackFree(S.State) <= 0)
+        if (_options.Kit is not null || PackView.ReceiveRoom(S.State) <= 0)
         {
             return 0;
         }
@@ -1346,36 +1423,14 @@ public sealed partial class ResupplyRun : ShopLeg
     /// purse note's price).
     /// </summary>
     /// <remarks>M6 14 pack rules: the ground's coin is the float (<see cref="CoinFloat"/>): the trip's own spend rounded up to whole coin stacks, no longer the profile's <c>purse.coin</c> (a restock from nothing, which kept three stacks when a trip spends about one).</remarks>
-    private long PurseFloor(HuntingGround ground) => Context.Facts.CoinToNotes ? 0 : FloatOf(ground, out _) + _foldKeep;
-
-    /// <summary>The coin kept over the float while the notes are bought at the buy walk's counter (<see cref="CoinNoteFold"/>): what the rest of the trip plans to spend; 0 otherwise.</summary>
-    private long _foldKeep;
+    private long PurseFloor(HuntingGround ground) => Context.Facts.CoinToNotes ? 0 : FloatOf(ground, out _) + LearnReserve();
 
     /// <summary>
-    /// The notes at the note vendor's counter on the buy walk (<see cref="CoinNoteFold"/>, <see cref="JourneyFacts.LightTownStock"/>): after the walk's last visit to him, the coin over the float and over what the trip still plans to spend
-    /// goes into notes there (<see cref="ConvertCoin"/>, check, act, check), so the trip's end walks back to him only when the notes would still free a slot.
+    /// The coin the learn trip to another town will still spend after the notes are bought: the scrolls' prices (the price table's, <c>_townLearns</c>) of the town the trip tries first. A portal hop costs nothing, so there is no travel
+    /// cost. It is kept as coin at the note seller's one stop, so the trip never needs a second walk to him (each store once, the owner, 2026-12-12). The buff bot's stop and its taper buy-back are inside the float (<see cref="CoinFloat"/>).
     /// </summary>
-    private IEnumerable<ActionHandle?> FoldCoin(HuntingGround ground, IReadOnlyList<ResupplyVisit> walk, int index)
-    {
-        if (!Context.Facts.LightTownStock || _options.Kit is not null || Context.Facts.CoinToNotes || NoteToBuy(ground) is not { } note || ground.VendorSelling(note.Wcid) is not { } vendor
-            || CoinNoteFold.At([.. walk.Select(v => v.Vendor.Guid)], vendor.Guid) != index)
-        {
-            yield break;
-        }
-
-        var spends = walk.Select(v => v.Buys.Sum(b => (long)b.Count * PriceAt(b))).ToList();
-        var towns = _townLearns.GroupBy(t => t.Plan.Candidate.Town).Select(g => g.Sum(t => (long)t.Price)).ToList();
-        _foldKeep = CoinNoteFold.Keep(spends, index, towns);
-        Log(Text($"purse: the notes at {vendor.Name}'s counter on the buy walk ({CoinNoteFold.Tag}): over the float she keeps {_foldKeep} as coin: {CoinNoteFold.Why(spends, index, towns)}"));
-        try
-        {
-            foreach (var h in ConvertCoin(ground)) { yield return h; }
-        }
-        finally
-        {
-            _foldKeep = 0;
-        }
-    }
+    private long LearnReserve() =>
+        Context.Facts.CoinToNotes || _townLearns.Count == 0 ? 0 : _townLearns.Where(t => t.Plan.Candidate.Town == _townLearns[0].Plan.Candidate.Town).Sum(t => (long)t.Price);
 
     private static PurseNote? NoteToBuy(HuntingGround ground) =>
         ground.Supplies.Purse.Notes.Where(n => ground.VendorSelling(n.Wcid) is not null).OrderByDescending(n => n.Value).FirstOrDefault();
@@ -1397,7 +1452,6 @@ public sealed partial class ResupplyRun : ShopLeg
         if (!Context.Facts.CoinToNotes)
         {
             _ = FloatOf(ground, out floatWhy);
-            floatWhy += _foldKeep > 0 ? Text($", and {_foldKeep} the rest of the trip plans to spend") : string.Empty;
         }
 
         var minNote = ground.Supplies.Purse.MinNote;
@@ -1425,9 +1479,9 @@ public sealed partial class ResupplyRun : ShopLeg
             return head + Text($"no notes: {string.Join(", ", picks.Select(p => Text($"{p.Count} x {p.Note.Name}")))} would leave the coin in as many slots or more, a note stack counted ({CoinFloat.Stacks(coin)} coin stacks now): a note costs 15% and frees no slot; it stays coin");
         }
 
-        if (PackView.MainPackFree(S.State) <= 0)
+        if (PackView.ReceiveRoom(S.State) <= 0)
         {
-            return head + "no notes: the main pack has no free slot for a note stack";
+            return head + "no notes: no pack has a free slot for a note stack";
         }
 
         return head + "buy " + string.Join(", ", picks.Select(p => Text($"{p.Count} x {p.Note.Name} at {p.Price}"))) + Text($"; {left} stays coin (under {smallest.Price}, the {smallest.Note.Name}'s price)");
@@ -1443,7 +1497,7 @@ public sealed partial class ResupplyRun : ShopLeg
         }
 
         Stage = "notes:" + vendor.Name;
-        Log(Text($"walking: purpose=vendor:{vendor.Name} (coin to notes: {Coins()} pyreals, keep {PurseFloor(ground)}, {due} notes)"));
+        Log(Text($"walking: purpose=vendor:{vendor.Name} (coin to notes: {Coins()} pyreals, keep {PurseFloor(ground)} (of it {LearnReserve()} for the learn trip), {due} notes)"));
         uint guid = 0;
         foreach (var h in Meet(vendor, g => guid = g)) { yield return h; }
 
@@ -1460,14 +1514,23 @@ public sealed partial class ResupplyRun : ShopLeg
             yield break;
         }
 
-        var open = S.Actions.OpenVendor(guid, ActionSource.Automation);
-        yield return open;
-        if (open.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || S.State.Vendor is not { } stock || stock.Vendor != guid)
+        var open = new VendorOpenResult();
+        foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
+
+        if (!open.Opened)
         {
-            Refuse("open", Text($"{vendor.Name} did not open for the notes: {Describe(open)}"));
+            Refuse("open", Text($"{vendor.Name} did not open for the notes: {open.Answer}"));
             yield break;
         }
 
+        foreach (var h in BuyNotesAtOpenCounter(ground, vendor, guid)) { yield return h; }
+    }
+
+    /// <summary>
+    /// The notes bought at the counter that is open now (<paramref name="guid"/>, the note seller's): the one note buy of the walk's last step (<see cref="ConvertCoin"/>) and of the room a buy needs (<see cref="MakeRoomForBuys"/>).
+    /// </summary>
+    private IEnumerable<ActionHandle?> BuyNotesAtOpenCounter(HuntingGround ground, GroundVendor vendor, uint guid)
+    {
         // M5 7 D136 follow-up: greedy over the live 0062, largest note first, each denomination bought as one row and merged into its own stack before the next, the coin re-read after each buy
         var floor = PurseFloor(ground);
         var scratch = new List<uint>();
@@ -1494,16 +1557,16 @@ public sealed partial class ResupplyRun : ShopLeg
                 continue;
             }
 
-            if (PackView.MainPackFree(S.State) <= 0)
+            if (PackView.ReceiveRoom(S.State) <= 0)
             {
-                Log(Text($"purse: the main pack has no free slot for the {note.Name} stack: {above} above the floor stays coin"));
+                Log(Text($"purse: no pack has a free slot for the {note.Name} stack: {above} above the floor stays coin"));
                 break;
             }
 
             var count = (int)Math.Min(above / wirePrice, NoteRoom(entry));
             var before = Coins();
             var heldBefore = GearInventory.CountOf(S.State, scratch, note.Wcid);
-            var buy = S.Actions.Buy(guid, [(entry.Guid, (uint)count)], ActionSource.Automation);
+            var buy = VendorCounter.SendBuy(S, guid, [(entry.Guid, (uint)count)]);
             yield return buy;
             if (buy.Outcome is not { Kind: ActionOutcomeKind.Confirmed })
             {
@@ -1525,10 +1588,10 @@ public sealed partial class ResupplyRun : ShopLeg
 
     /// <summary>
     /// M5 7 D136: how many notes one buy may take. ACE makes one stack of up to the weenie's MaxStackSize per bought row (<c>Vendor.cs</c> 392-424 <c>ItemProfileToWorldObjects</c>) and asks one free slot a stack
-    /// (<c>ItemsToReceive.cs</c> 78-110), and every trade note's MaxStackSize is 250 (ACE-World-Database v0.9.296, wcids 2621-2627 and 20628-20630, PropertyInt 11), so each free main-pack slot holds that many. A row whose 0062 names
+    /// (<c>ItemsToReceive.cs</c> 78-110), and every trade note's MaxStackSize is 250 (ACE-World-Database v0.9.296, wcids 2621-2627 and 20628-20630, PropertyInt 11), so each free slot of any pack holds that many (PackView.ReceiveRoom). A row whose 0062 names
     /// no MaxStackSize counts one a slot, as before the notes stacked.
     /// </summary>
-    private int NoteRoom(VendorStockEntry entry) => (int)Math.Min(int.MaxValue, (long)Math.Max(0, PackView.MainPackFree(S.State)) * entry.MaxStackSize);
+    private int NoteRoom(VendorStockEntry entry) => (int)Math.Min(int.MaxValue, (long)Math.Max(0, PackView.ReceiveRoom(S.State)) * entry.MaxStackSize);
 
     /// <summary>M5 7 D136: one line of the notes held after a buy: each stack in the main pack with its size, so a live run shows the notes in one stack (<c>TODO(m5-note-merge)</c> closed).</summary>
     private void LogNoteStacks(PurseNote note)
@@ -1743,35 +1806,6 @@ public sealed partial class ResupplyRun : ShopLeg
     internal static bool DrinkInUse(uint wcid) => HealthDrinks.IndexOf(wcid) >= 0 || ManaDrinks.IndexOf(wcid) >= 0 || wcid == FighterKit.StaminaPotionWcid;
 
     /// <summary>
-    /// M6 2 d: why the sale must not offer a pack item, or null. A worn piece; a Value of 0 (ACE: "has no value and cannot be sold", <c>Player_Commerce.cs</c>:275-280); an attuned piece (PropertyInt 114 above 0: ACE does buy it, <c>Vendor.cs</c>:626-627 only stops the vendor reselling it; Lifestone keeps it back so GearReturn can give it to its NPC for the reward); a retained one (PropertyBool 91, or the Retained description bit); a caster the gear floor keeps (<see cref="FloorCasters"/>: the floor wants two, the spare is never sold).
-    /// </summary>
-    private string? NotSellable(uint guid, WorldObject o, HashSet<uint> floorCasters)
-    {
-        if (o.Weenie.WielderId is { } wielder && wielder != 0)
-        {
-            return "worn";
-        }
-
-        if ((o.Weenie.Value ?? 0) < 1)
-        {
-            return "value 0";
-        }
-
-        var appraised = S.TryGetAppraisal(guid, out var appraisal) ? appraisal : null;
-        if (GearScore.Attuned(appraised))
-        {
-            return "attuned";
-        }
-
-        if (appraised?.Bool(RetainedBool) == true || (o.DescriptionFlags & VendorStock.RetainedFlag) != 0)
-        {
-            return "retained";
-        }
-
-        return floorCasters.Contains(guid) ? "floor caster" : null;
-    }
-
-    /// <summary>
     /// M6 2 d: the pack casters the sale keeps for the gear floor. The floor wants <see cref="GearFloor.CastersWanted"/> casters held (wielded, in the main pack, in the side packs); the main pack's casters beyond what the rest of the packs and the
     /// hands hold are kept best first by <see cref="GearScore"/>, an unread one always (an unappraised caster is not sold on a guess). The rest are loot.
     /// </summary>
@@ -1839,8 +1873,9 @@ public sealed partial class ResupplyRun : ShopLeg
 
     /// <summary>M6 6 MG: the keep reason <see cref="ScrollKeepRule.Hook"/> gives <paramref name="item"/> over the live spellbook and skills for the ground's rung, or null (not a scroll, the book unread, or the rule does not keep it).</summary>
     internal string? ScrollKeepReason(WorldObject item) =>
-        (_scrollKeep ??= ScrollKeepRule.Hook(LadderLoader.WarMage, Context.Dungeon.Key, Context.Spells, () => S.State.Self.Spellbook, () => S.State.Self.Qualities, () => CharacterPolicy.For(S.State.Self.Name).WarLadder, botCovers: () => BuffBotCover.For(S.State).Covering))(item)
-        ?? EverySpellKeepReason(item); // M6 14 (the every-spell rule): its bought, refused and wanted scrolls are kept too
+        (_scrollKeep ??= ScrollKeepRule.Hook(LadderLoader.WarMage, Context.Dungeon.Key, Context.Spells, () => S.State.Self.Spellbook, () => S.State.Self.Qualities, () => S.State.Policy.WarLadder, () => S.State.OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(S.State).Covering, carry: false))(item)
+        ?? EverySpellKeepReason(item)
+        ?? CarriedScrolls.KeepReason(item, S.State.Self.Spellbook, S.State.Self.Qualities, Context.Spells); // M6 14 (the every-spell rule): its bought, refused and wanted scrolls are kept too
 
     private string? SpellNameOf(uint id) => Context.Spells.TryGetValue(id, out var info) ? info.Name : null;
 
@@ -1856,7 +1891,7 @@ public sealed partial class ResupplyRun : ShopLeg
         var asked = 0;
         foreach (var (guid, o) in PackItems())
         {
-            if (asked >= KeepAsideAppraisalCap || !KeepAsideRule.NeedsAppraisal(o.ItemType) || (o.Weenie.WielderId is { } wielder && wielder != 0) || (o.Weenie.Value ?? 0) < 1 || _memory.KeptAside.Contains(guid) || S.TryGetAppraisal(guid, out _))
+            if (asked >= KeepAsideAppraisalCap || !KeepAsideRule.NeedsAppraisal(o.ItemType) || (o.Weenie.WielderId is { } wielder && wielder != 0) || (o.Weenie.Value ?? 0) < 1 || Memory.KeptAside.Contains(guid) || S.TryGetAppraisal(guid, out _))
             {
                 continue;
             }
@@ -1884,6 +1919,7 @@ public sealed partial class ResupplyRun : ShopLeg
     {
         _unreachable = null;
         var logged = false;
+        var counted = false;
         var front = vendor.StopCell != vendor.Cell;
         for (var walk = 0; walk < 2; walk++)
         {
@@ -1914,6 +1950,12 @@ public sealed partial class ResupplyRun : ShopLeg
             }
 
             var walkFrom = S.State.Self.Position;
+            if (!counted && !StandsAt(vendor))
+            {
+                counted = true;
+                _walkedTo.Add(vendor); // the town visit's check after: a store is walked to once (TownVisitRoute.WalkedTwice)
+            }
+
             foreach (var h in TravelTo(request, Text($"vendor:{vendor.Name}"), optional: true)) { yield return h; }
 
             // M6 1 L3's way out, the fallback since M6 4 W1: a walk between rooms of two landblocks plans as one composed walk (out, outdoors, in); when it fails, out to the lifestone, then in again.
@@ -2019,11 +2061,11 @@ public sealed partial class ResupplyRun : ShopLeg
         if (S.TryGetAppraisal(item, out var appraisal) && appraisal.Success)
         {
             var sellable = appraisal.Bool(IsSellableBool) ?? true;
-            _memory.SellableClass[wcid] = sellable;
+            Memory.SellableClass[wcid] = sellable;
             return sellable;
         }
 
-        return _memory.SellableClass.TryGetValue(wcid, out var learned) ? learned : null;
+        return Memory.SellableClass.TryGetValue(wcid, out var learned) ? learned : null;
     }
 
     /// <summary>The gear keep's sentence for each sold piece it let go or that can never light for her (<c>--gear-keep=on</c>; <see cref="GearKeepMemory.SoldSentence"/>).</summary>
@@ -2126,8 +2168,8 @@ public sealed partial class ResupplyRun : ShopLeg
                 break;
             }
 
-            var free = PackView.MainPackFree(S.State);
-            // Only a main-pack item opens a main-pack slot: the payout's coin lands there, and dropping a side-pack item frees none (live: a kit in the kit pack was dropped and the pack still read 0 free, so the vendor bought nothing).
+            var free = PackView.ReceiveRoom(S.State); // the payout's coin stacks fit any pack (ItemsToReceive.cs 41, Container.cs 214), as every buy's wares do
+            // With every pack full, only a main-pack item is dropped to open a slot: dropping a side-pack item frees none the sale counts (live: a kit in the kit pack was dropped and the pack still read 0 free, so the vendor bought nothing).
             var mainOffer = offer.Where(g => S.State.Self.Inventory.Pack.Any(e => e.Guid == g)).ToList();
             if (free == 0 && offer.Count > 1 && !droppedForRoom && mainOffer.Count > 0)
             {
@@ -2139,9 +2181,9 @@ public sealed partial class ResupplyRun : ShopLeg
                 yield return drop;
                 foreach (var h in Until(() => !S.State.Self.Inventory.Contains(cheapest), 2)) { yield return h; }
                 offer.Remove(cheapest);
-                _memory.Dropped.Add(cheapest);
+                Memory.Dropped.Add(cheapest);
                 DroppedItems++;
-                free = PackView.MainPackFree(S.State);
+                free = PackView.ReceiveRoom(S.State);
                 Log(Text($"sale: the pack has no free slot for the payout's coin, so {cheapName} (0x{cheapest:X8}, payout {cheapPay}), the offer's cheapest, was dropped at the home to open one: {Describe(drop)}; free slots now {free}"));
             }
 
@@ -2178,7 +2220,7 @@ public sealed partial class ResupplyRun : ShopLeg
             batches++;
             var coinsBefore = Coins();
             var names = batch.ToDictionary(g => g, g => S.State.Objects.TryGet(g, out var named) && named is not null ? named.Name : string.Empty); // read before the sale: a sold piece leaves the read model
-            var sell = S.Actions.Sell(guid, batch, ActionSource.Automation);
+            var sell = VendorCounter.SendSell(S, guid, batch);
             yield return sell;
             foreach (var h in Until(() => batch.All(g => !S.State.Self.Inventory.Contains(g)), 2)) { yield return h; }
 
@@ -2243,9 +2285,9 @@ public sealed partial class ResupplyRun : ShopLeg
             return;
         }
 
-        var n = _memory.Refused.GetValueOrDefault(guid) + 1;
-        _memory.Refused[guid] = n;
-        if ((certain || n >= SaleMemory.DropAfter) && _memory.Dropped.Add(guid))
+        var n = Memory.Refused.GetValueOrDefault(guid) + 1;
+        Memory.Refused[guid] = n;
+        if ((certain || n >= SaleMemory.DropAfter) && Memory.Dropped.Add(guid))
         {
             dropping.Add((guid, name));
         }
@@ -2267,7 +2309,7 @@ public sealed partial class ResupplyRun : ShopLeg
             var drop = S.Actions.Drop(guid, ActionSource.Automation);
             yield return drop;
             DroppedItems++;
-            var why = _memory.Refused.GetValueOrDefault(guid) >= SaleMemory.DropAfter
+            var why = Memory.Refused.GetValueOrDefault(guid) >= SaleMemory.DropAfter
                 ? Text($"was refused by a vendor on {SaleMemory.DropAfter} trips")
                 : "is marked unsellable (IsSellable=0) and no rule keeps it, so it has no value to her";
             Log(Text($"sale: {name} (0x{guid:X8}) {why}: dropped at the home, never offered again: {Describe(drop)}"));
@@ -2293,7 +2335,7 @@ public sealed partial class ResupplyRun : ShopLeg
     /// <param name="guid">The vendor's live id.</param>
     /// <param name="buy">The line and the count.</param>
     /// <param name="chunked">True: the buy goes in chunks her packs carry (<see cref="VendorBuyRequest.Chunked"/>; the stop in another town, whose buys are paid from the notes).</param>
-    private IEnumerable<ActionHandle?> BuyLine(HuntingGround ground, GroundVendor vendor, uint guid, ResupplyBuy buy, bool chunked = false)
+    private IEnumerable<ActionHandle?> BuyLineOnce(HuntingGround ground, GroundVendor vendor, uint guid, ResupplyBuy buy, bool chunked)
     {
         var name = buy.Line.Name;
         var isPack = buy.Line.Wcid == FighterKit.SidePackWcid; // M6 8 D: a side pack takes a container slot, not a main pack slot
@@ -2304,6 +2346,7 @@ public sealed partial class ResupplyRun : ShopLeg
         var request = new VendorBuyRequest(guid, buy.Line.Wcid, buy.Count) { VendorName = vendor.Name, WareName = name, PartialAllowed = true, MergeAfter = true, ContainerSlot = isPack, CoinMustFall = false, ArrivalSeconds = BoughtArrivalSeconds, NotesFirst = ground.Supplies.Purse.Notes, Chunked = chunked };
         foreach (var h in VendorCounter.Buy(S, request, counter, new TownTripCounter(this, ground, vendor, buy))) { yield return h; }
 
+        _lastBuyRefusal = counter.Refusal;
         switch (counter.Refusal)
         {
             case "vendor-closed":
@@ -2316,13 +2359,13 @@ public sealed partial class ResupplyRun : ShopLeg
                 Refuse("stock", Text($"{name}: {vendor.Name} is out of stock (his 0062 lists 0)"));
                 yield break;
             case "pack-full":
-                Refuse("pack", isPack ? Text($"{name}: {PackLayout.ContainerRoom(S.State)} container slots free for the {counter.Count} to buy: nothing is bought") : Text($"{name}: the main pack is full (0 free slots): nothing is bought"));
+                Refuse("pack", isPack ? Text($"{name}: {PackLayout.ContainerRoom(S.State)} container slots free for the {counter.Count} to buy: nothing is bought") : Text($"{name}: every pack is full ({PackView.ReceiveRoom(S.State)} free slots): nothing is bought"));
                 yield break;
             case "purse-short":
                 yield break; // the purse line named it (TownTripCounter.PurseShort): the coin pays for none
             case VendorCounter.Refused:
                 Refuse(Kind(counter.Detail, "other"), Text($"{name} x{counter.Count} at {vendor.Name}: {counter.Outcome}"));
-                if (ResupplyPlanner.FociWcids.Value.Contains(buy.Line.Wcid) && _memory.FociRefused.Add(buy.Line.Wcid))
+                if (ResupplyPlanner.FociWcids.Value.Contains(buy.Line.Wcid) && Memory.FociRefused.Add(buy.Line.Wcid))
                 {
                     Log(Text($"foci: {name} was refused at {vendor.Name}: not tried again this session (TODO(m6-foci-refused))"));
                 }
@@ -2340,14 +2383,14 @@ public sealed partial class ResupplyRun : ShopLeg
         var unseen = counter.Unseen;
         if (unseen)
         {
-            _memory.BoughtUnseen(S.State)[buy.Line.Wcid] = heldBefore + count;
+            Memory.BoughtUnseen(S.State)[buy.Line.Wcid] = heldBefore + count;
             Log(Text($"resupply: TODO(m6-bought-unseen): {name}: {count} paid for at {vendor.Name}, held {heldBefore} -> {heldAfter} after {BoughtArrivalSeconds:0} s: the next plan holds the line out once"));
         }
 
         if (ResupplyPlanner.FociWcids.Value.Contains(buy.Line.Wcid))
         {
             Log(Text($"foci: check after: {name} held {heldBefore} -> {heldAfter}, paid {paid}; the next pass's lines read the foci formula (AccountFormula.HoldsFocus)"));
-            if (unseen && _memory.FociRefused.Add(buy.Line.Wcid))
+            if (unseen && Memory.FociRefused.Add(buy.Line.Wcid))
             {
                 Refuse("stock", Text($"{name}: bought but not in the pack after {BoughtArrivalSeconds:0} s: not tried again this session (TODO(m6-foci-refused))"));
             }
@@ -2359,7 +2402,7 @@ public sealed partial class ResupplyRun : ShopLeg
             Log(Text($"packs: check after: side packs {sideBefore} -> {sideAfter} ({count} {name} bought at {vendor.Name} for {paid} pyreals); the sort after the buys puts them to their jobs"));
             if (!unseen && sideAfter < sideBefore + count)
             {
-                Log(Text($"packs: TODO(m6-pack-unplaced): {name} is held but not in a side slot ({sideBefore} -> {sideAfter}, {count} bought); the layout counts the side packs again on the next trip, nothing is moved here"));
+                Refuse("pack-unplaced", Text($"{name} is held but not in a side slot ({sideBefore} -> {sideAfter}, {count} bought); recovery: the layout counts the side packs again on the next trip, nothing is moved here"));
             }
         }
         else if (IsLearnScroll(ground, buy.Line.Wcid)) // M6 1 c: the ground's list or the plan's
@@ -2385,15 +2428,22 @@ public sealed partial class ResupplyRun : ShopLeg
         var pendingFoci = list.Where(b => ResupplyPlanner.FociWcids.Value.Contains(b.Line.Wcid)).Sum(b => b.Count);
         var listCost = list.Sum(b => (long)b.Count * (b.Vendor.Sells.FirstOrDefault(w => w.Wcid == b.Line.Wcid)?.Price ?? 0));
         var held = PackLayout.SidePacks(S.State).Count;
-        var buy = ResupplyPlanner.PackBuy(ground, held, Math.Max(0, PackLayout.ContainerRoom(S.State) - pendingFoci), FloorPurse() - listCost, out var why);
+        var room = Math.Max(0, PackLayout.ContainerRoom(S.State) - pendingFoci);
+        var purse = FloorPurse() - listCost;
+        var buy = ResupplyPlanner.PackBuy(ground, held, room, purse, out var why);
         Log("resupply: " + why);
+        if (ResupplyPlanner.PackStop(ground, held, room, purse) is { } stop)
+        {
+            Refuse("pack-" + stop, Text($"{held} side packs held, the layout wants {PackLayout.PacksWanted}: stop {stop}, none bought; recovery: the last jobs stay in the main pack and the next trip reads the layout again"));
+        }
+
         return buy is null ? [] : [buy];
     }
 
     /// <summary>M6 7 AX: takes out of the plan a line whose last buy had not shown (<see cref="SaleMemory.BoughtUnseen"/>), once: a ware that has shown since is cleared, one still short is held for this plan by name. The next plan reads the counts alone.</summary>
     private List<ResupplyBuy> HoldUnseen(List<ResupplyBuy> plan)
     {
-        var unseen = _memory.BoughtUnseen(S.State);
+        var unseen = Memory.BoughtUnseen(S.State);
         foreach (var (wcid, expected) in unseen.ToList())
         {
             unseen.Remove(wcid);

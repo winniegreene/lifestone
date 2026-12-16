@@ -26,9 +26,6 @@ public sealed class SurvivalShadowRepositoryTests
     [InlineData("DrainDecide", "FightScenario.Drain.cs")]
     [InlineData("HealDecide", "FightScenario.Drain.cs")]
     [InlineData("ManaLoopStep", "FightScenario.ManaLoop.cs")]
-    [InlineData("WayOutHoldsCast", "FightScenario.WayOut.cs")]
-    [InlineData("WayOutRefusesHeal", "FightScenario.WayOut.cs")]
-    [InlineData("WayOutNoHeal", "FightScenario.WayOut.cs")]
     public void Each_decider_keeps_its_body_under_its_own_name_and_the_old_name_is_the_wrapper_beside_it(string decider, string file)
     {
         var own = CheckoutFiles.ReadText("src/Lifestone.Client/Session/Scenarios/" + file);

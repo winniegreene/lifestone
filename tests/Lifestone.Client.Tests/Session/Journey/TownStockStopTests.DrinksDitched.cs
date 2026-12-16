@@ -34,7 +34,6 @@ public sealed partial class TownStockStopTests
     {
         IReadOnlyList<PackLine> lines =
         [
-            new(HealthDrinks.TinctureWcid, "Health Tincture", PackLineKind.Town, 0, 12, 6, 50, true),
             new(ManaDrinks.TinctureWcid, "Mana Tincture", PackLineKind.Town, 0, 30, 10, 50, true),
         ];
         return PackBudgetRule.Plan(17_850, 100, 10_000, 0, lines, null, ditchDrinks: true).Keeps;
@@ -56,16 +55,16 @@ public sealed partial class TownStockStopTests
         Assert.DoesNotContain(Use("network-to-dryreach"), t.Events); // no detour: run 11 made it at 14:46:20 and again at 15:42:10
         Assert.Empty(t.Lines("the pack budget of the last visit cut its keep")); // a ditched drink's keep is not read
         Assert.DoesNotContain(t.Lines("town_stock: check before: in town-network"), l => l.Contains("Tincture", StringComparison.Ordinal)); // (the shape's level V casts burn a Gold Scarab, so Uziz's stop is planned: no drink)
-        var health = Assert.Single(t.Lines("town_stock: no Health Tincture at Ludora the Healer in Dryreach (reason=ditched)"));
-        Assert.Contains("the stamina dance covers her mana (the stamina dance pays: Revitalize Self VI restores 120 stamina", health, StringComparison.Ordinal);
-        Assert.Contains("no drink is bought (m6-drinks-ditched): nothing is bought; said once a run, the way out goes on", health, StringComparison.Ordinal);
-        Assert.Single(t.Lines("town_stock: no Mana Tincture at Ludora the Healer in Dryreach (reason=ditched)"));
-        Assert.Null(context.Facts.TownStockFailure(HealthDrinks.TinctureWcid)); // not needed is no failure
+        var mana = Assert.Single(t.Lines("town_stock: no Mana Tincture at Ludora the Healer in Dryreach (reason=ditched)"));
+        Assert.Contains("the stamina dance covers her mana (the stamina dance pays: Revitalize Self VI restores 120 stamina", mana, StringComparison.Ordinal);
+        Assert.Contains("no drink is bought (m6-drinks-ditched): nothing is bought; said once a run, the way out goes on", mana, StringComparison.Ordinal);
+        Assert.Empty(t.Lines("Health Tincture")); // the owner, 2026-12-11: she buys no Health Tincture
+        Assert.Null(context.Facts.TownStockFailure(ManaDrinks.TinctureWcid)); // not needed is no failure
     }
 
     /// <summary>
-    /// When the dance does not cover her (here Mana Conversion untrained), the drinks come back as the profile has them: the stop is made, and it buys to the profile's keeps, 12 and 30, not to the 0 a ditched visit left (the rule of
-    /// before bought to the trip lines, 6 and 10, from that 0).
+    /// When the dance does not cover her (here Mana Conversion untrained), the drinks come back as the profile has them: the stop is made, and it buys to the profile's keep, 30, not to the 0 a ditched visit left (the rule of
+    /// before bought to the trip line, 10, from that 0).
     /// </summary>
     [Fact]
     public void M6_sprint_when_the_dance_does_not_cover_her_the_way_out_buys_the_tinctures_to_the_profiles_keeps()
@@ -79,8 +78,7 @@ public sealed partial class TownStockStopTests
 
         Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields());
         Assert.Contains(Use("network-to-dryreach"), t.Events);
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: check before: in town-network", StringComparison.Ordinal) && l.Contains("0 Health Tincture held, under the trip line 6: buys 12 of the 12", StringComparison.Ordinal)
-            && l.Contains("0 Mana Tincture held, under the trip line 10: buys 30 of the 30", StringComparison.Ordinal));
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: check before: in town-network", StringComparison.Ordinal) && l.Contains("0 Mana Tincture held, under the trip line 10: buys 30 of the 30", StringComparison.Ordinal));
         Assert.Empty(t.Lines("(reason=ditched)"));
     }
 }

@@ -46,8 +46,8 @@ namespace Lifestone.Net.Messages;
 /// <see cref="EnchantmentBucket.Vitae"/>; ACE's cooldown category (<c>EnchantmentManager.SpellCategory_Cooldown</c>,
 /// 0x8000) is <see cref="EnchantmentBucket.Cooldown"/>; a stat mod with the multiplicative bit (0x4000, as
 /// <c>EnchantmentRules</c> reads it) is <see cref="EnchantmentBucket.Multiplicative"/>; everything else is
-/// <see cref="EnchantmentBucket.Additive"/>. TODO(m3-enchant-bucket): lane s1 confirms the rule against retail's
-/// <c>CEnchantmentRegistry</c> add path.</para>
+/// <see cref="EnchantmentBucket.Additive"/>. The reducer re-derives the bucket by retail's rule
+/// (<c>EnchantmentRules.TryClassify</c>, <c>CEnchantmentRegistry::UpdateEnchantment</c>).</para>
 /// </remarks>
 internal static class MagicCodecs
 {

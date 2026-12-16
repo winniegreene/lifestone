@@ -17,7 +17,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 public sealed partial class ResupplyStationTests
 {
     [Fact]
-    public void While_the_gear_keep_acts_the_wear_pick_keeps_for_review_only_a_piece_the_keep_never_judged() => WithPackMemory(() =>
+    public void While_the_gear_keep_acts_the_wear_pick_keeps_for_review_only_a_piece_the_keep_never_judged()
     {
         var f = new FloorHome(level: 9, description: new PlayerDescriptionMsg
         {
@@ -30,6 +30,7 @@ public sealed partial class ResupplyStationTests
         });
         var state = f.Home.Vendor.State;
         state.Self.Name = MageTemplate.ClimberName;
+        state.Policy = Policies.Climber();
         f.OwnSpareWand();
         uint Cap(uint wcid)
         {
@@ -67,7 +68,8 @@ public sealed partial class ResupplyStationTests
         Assert.True(f.Home.Logged($"gear: wear pick: 'Leather Cap' 0x{Hex(unjudged)} kept for the review at the next visit (the wear pick's review): pack rule gear-review"), lines);
         Assert.DoesNotContain(unjudged, Sold()); // the keep never judged it: the rows of before keep it
         Assert.True(f.Inventory.Contains(unjudged), lines);
-        Assert.DoesNotContain(notHeld, PackMemory.Shared.WearReview);
-        Assert.DoesNotContain(held, PackMemory.Shared.WearReview);
-    }); // the wear pick's review set is the process's (PackMemory.Shared): kept out of the other tests
+        var review = SaleDesk.For(f.Home.Vendor.State).Packs.WearReview;
+        Assert.DoesNotContain(notHeld, review);
+        Assert.DoesNotContain(held, review);
+    }
 }

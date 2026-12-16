@@ -85,7 +85,7 @@ internal sealed partial class GameStateReducer
     public void OnAttackDone(in InboundContext context, in GameEventHeader header, in AttackDoneEvent message)
     {
         WireAttack();
-        // Every 0x01A7 is published, changed or not (M4 1.2 s4b, closes TODO(m4-attack-done-event)): a tracker sees a refusal that follows a Done at once.
+        // Every 0x01A7 is published, changed or not (M4 1.2 s4b): a tracker sees a refusal that follows a Done at once.
         if (_attack.OnAttackDone(message.WeenieError))
         {
             Changed();

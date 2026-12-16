@@ -62,8 +62,8 @@ public sealed partial class RungChangeTests
         Assert.Equal(0, new RungChangeStation(RungDirection.Home).Needs.MinManaPercent);
         Assert.Equal(StationNeeds.None, new RungChangeStation(RungDirection.Home).Needs);
         Assert.Equal(20, new RungChangeStation(RungDirection.Out).Needs.MinManaPercent); // Primary Portal Recall, the tie and the recharge at the door cast
-        Assert.Equal(RecallHomeStation.MinManaPercent, new RecallHomeStation().Needs.MinManaPercent); // a recall needs mana: its precondition stays
-        Assert.True(RecallHomeStation.MinManaPercent > 0);
+        Assert.Equal(Lifestone.Client.Session.Vitals.ManaWayOut.MinManaPercent, new RecallHomeStation().Needs.MinManaPercent); // a recall needs mana: its precondition stays
+        Assert.True(Lifestone.Client.Session.Vitals.ManaWayOut.MinManaPercent > 0);
 
     }
 
@@ -431,6 +431,36 @@ public sealed partial class RungChangeTests
         Assert.Contains(t.R.H.Log.Lines, l => l.Contains("FAILED", StringComparison.Ordinal) && l.Contains("not in landblock 0xF682", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The arrival's distance from the travel file's drop (F-0296), through two callers of the one check: the hop and the gem. At the drop it is logged; 40 m off it in the right
+    /// landblock it is reported, report-only, and the hop still counts as arrived.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, "hop:network-to-refuge: check after: present in cell 0xF6820033 (landblock 0xF682), 0.0 m from the drop", false)]
+    [InlineData(false, true, "hop:network-to-refuge: check after: present in cell 0xF6820034 (landblock 0xF682), 40.0 m from the drop", true)]
+    [InlineData(true, false, "gem: check after: present in cell 0xF6820033 (landblock 0xF682), 0.0 m from the drop", false)]
+    public void An_arrival_is_measured_from_the_drop_and_one_far_off_it_is_reported(bool gem, bool farOff, string checkAfter, bool reported)
+    {
+        var t = new RungRig(level: 10, gem: gem);
+        t.Portals(Routes, "holtburg-to-network", "network-to-refuge");
+        t.Entry(BurrowEntry, Burrow);
+        if (gem)
+        {
+            t.Silent.Add(Routes.Edge("network-to-refuge").Guid);
+        }
+
+        if (farOff)
+        {
+            t.DropOverride[Routes.Edge("network-to-refuge").Guid] = (0xF6820034, new Vector3(145.7f, 89.855f, 58));
+        }
+
+        var (_, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow));
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains(checkAfter, StringComparison.Ordinal));
+        Assert.Equal(reported, t.R.H.Log.Lines.Any(l => l.Contains("arrival: report-only: she arrived 40.0 m from the drop (145.7, 49.9), over the 5 m radius", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void An_untied_temple_is_tied_at_its_entry_before_the_use()
     {
@@ -556,7 +586,7 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
-    /// M6 4 w6a (<c>TODO(m6-front-wall)</c>, T3a's note): the front point on the side a portal faces may stand in a wall of a Network room. When the walk to it fails, the hop walks once to T2's point on the
+    /// M6 4 w6a (<c>m6-front-wall</c>, T3a's note): the front point on the side a portal faces may stand in a wall of a Network room. When the walk to it fails, the hop walks once to T2's point on the
     /// approach side (logged <c>front=approach recovery=front-wall</c>) and goes on; when that walk fails too, the hop fails by name, <c>&lt;key&gt;:front-wall</c>, with both walks' failures.
     /// </summary>
     [Fact]
@@ -1004,6 +1034,34 @@ public sealed partial class RungChangeTests
             (on ?? (() => t.Attacker(Reaver, "Jungle Reaver", 3f)))();
             return true;
         };
+    }
+
+    /// <summary>
+    /// Dora's run massein-walk-r1 (lifestone.log 2026-12-10 02:43:12 to 02:46:49 UTC): on the walk to the Mosswart Holding's arrival she stood in the ground's own cells, 6 m from the goal, and fought its Townsfolk from inside the walk
+    /// (20 kills, 0 deaths) until the walk's 180 s fight-back limit recalled her home. In an outdoor ground's own cells she has arrived: the walk ends there with no fight-back, the station succeeds, and the creature is the hunt's.
+    /// </summary>
+    [Fact]
+    public void A_walk_into_an_outdoor_grounds_own_cells_with_a_creature_attacking_ends_as_arrived()
+    {
+        var holding = GroundCatalog.Get("kryst-mosswart-holding");
+        var inside = holding.Outdoor!.Cells.First(c => c.Cell != holding.Arrival.Cell);
+        var t = new RungRig(level: 80, spells: [.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        t.Portals(Routes, "holtburg-to-network", "network-to-kryst");
+        t.CastAt = (_, target) => t.Kill(target);
+        FirstWalkAttacked(t, r => r.Destination.Name == "entry-front", () =>
+        {
+            t.Put(inside.Cell, inside.Spot);
+            t.Attacker(Reaver, "Mosswart Townsfolk", 3f, wcid: 35389);
+        });
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(holding));
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("walk", StringComparison.Ordinal) || l.Contains("fight-back", StringComparison.Ordinal)).Take(30)));
+        Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+        var arrived = Assert.Single(t.Lines("arrived: the walk to entry-front ends: "));
+        Assert.Contains($"she stands in the ground's own cell 0x{inside.Cell:X8}", arrived, StringComparison.Ordinal);
+        Assert.Empty(t.Lines("fight-back 1 on the run leg")); // the creature is the hunt's, not the walk's
+        Assert.Empty(t.Lines("retreat on run"));
+        Assert.Single(t.Travel.Requests, r => r.Destination.Name == "entry-front");
+        Assert.Equal(inside.Cell, t.R.H.State.Self.Position!.Value.CellId);
     }
 
     /// <summary>M6 8 G (M5 D88): attacked on the walk to a portal's front she stops, fights it back, plans the same walk again and uses the portal: the hop is not failed.</summary>
@@ -1567,7 +1625,7 @@ public sealed partial class RungChangeTests
         var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.Contains(" fail=retreat:run:recall ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Equal(Lifestone.Client.Session.Vitals.WalkStops.LongStallStops + 1, t.Travel.Requests.Count(r => r.Destination.Name == "entry-front")); // six fight-backs that kill, then the stall on the seventh stop
+        Assert.Equal(Lifestone.Client.Session.Vitals.WalkStops.LongWindow(AutopilotSettings.DefaultTriesBeforeMovingOn) + 1, t.Travel.Requests.Count(r => r.Destination.Name == "entry-front")); // six fight-backs that kill, then the stall on the seventh stop
         Assert.Single(t.Lines("walk stops: the walk to "), l => l.Contains("stalled: 0 m gained on the goal over the last 6 stops", StringComparison.Ordinal));
         Assert.Contains(t.Events, e => e == "cast:" + Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell);
         Assert.Equal(ground.Home.LifestoneCell >> 16, t.Landblock);
@@ -1740,6 +1798,9 @@ public sealed partial class RungChangeTests
         t.Caster.ManaRegenPerSecond = 0;
         var approached = ground with { Approach = GroundCatalog.Get("tusker-holding").Approach }; // a ground with an approach: its crossing is measured
         var context = t.Context(approached);
+        var ladder = LadderLoader.WarMage.WithRungs([.. LadderLoader.WarMage.Rungs.Select(r => r.Key == "burrow" ? r with { GroundKey = approached.Key, Alternates = [] } : r)]); // the rig's ground as a rung's own
+        string? Ladders() => Autopilot.ArmoryLadderTests.Choice(context.Facts.Holds, 12, ladder).Decision.Rung?.GroundKey;
+        Assert.Equal(approached.Key, Ladders());
         var (mana, casts, next) = (306u, 0, 0x80003000u);
         t.Caster.SetVitals(mana, 275);
         t.Travel.WalkingOn = r =>
@@ -1781,7 +1842,8 @@ public sealed partial class RungChangeTests
         Assert.Contains(t.Lines("crossing: tusker-burrow: not judged yet: 2 of the 3 seed kills"), l => l.Contains("M6 14 approach cost, rule 2", StringComparison.Ordinal));
         var gaveUp = Assert.Single(t.Lines("retreat due on the walk: why=approach-abandoned: she will not reach the portal above the reserve: 3 kills in 15 casts (5 a kill), mana 306 -> 81 (75 a kill"));
         Assert.True(gaveUp.Contains("the reserve is none: no mana reserve", StringComparison.Ordinal), gaveUp);
-        Assert.StartsWith("she will not reach the portal above the reserve: 3 kills in 15 casts", context.Facts.ApproachAbandonedOf(approached.Key), StringComparison.Ordinal);
+        Assert.StartsWith("she will not reach the portal above the reserve: 3 kills in 15 casts", context.Facts.Holds.GivenUpOf(approached.Key), StringComparison.Ordinal);
+        Assert.Equal("holtburg-redoubt", Ladders()); // the walk's give-up, as the ladder reads it: the rung before
         Assert.Contains(t.Events, e => e == "cast:" + recall);
     }
 
@@ -1839,7 +1901,7 @@ public sealed partial class RungChangeTests
         Assert.NotEmpty(t.Lines("walk dance: ended on the run leg to entry-front"));
         Assert.Empty(t.Lines("walk-dance:")); // no dance stopped by its bounds (a stamina round's net is not judged)
         Assert.Empty(t.Lines("retreat due"));
-        Assert.Null(context.Facts.ApproachAbandonedOf(ground.Key));
+        Assert.Null(context.Facts.Holds.GivenUpOf(ground.Key));
     }
 
     /// <summary>
@@ -1986,7 +2048,7 @@ public sealed partial class RungChangeTests
         var (run, status) = t.RunStation(new RungChangeStation(), context, maxSeconds: 1200);
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
-        Assert.Contains(t.Lines("walk_dance_check: on the run leg to entry-front: "), l => l.Contains($"it starts under mana 320 ({RungChangeStation.WalkDanceStartPercent}%): the walk goes on", StringComparison.Ordinal));
+        Assert.Contains(t.Lines("walk_dance_check: on the run leg to entry-front: "), l => l.Contains($"it starts under mana 320 ({Lifestone.Client.Session.Vitals.VitalsPolicy.WalkManaStopPercent}%): the walk goes on", StringComparison.Ordinal));
         Assert.Empty(t.Lines("walk_dance: the round: "));
         Assert.Empty(t.Lines("walk_dance: press"));
     }
@@ -2545,9 +2607,14 @@ public sealed partial class RungChangeTests
 /// edge's destination 1 s later (unless <see cref="Silent"/>, or <see cref="DropOverride"/> says elsewhere); Primary Portal Tie 47 at a portal links; the gem's Use teleports to the Refuge's drop. The travel seam moves the body to the request's
 /// point (or beside its object) at once, as a run on foot that arrived.
 /// </summary>
-internal sealed class RungRig
+internal sealed partial class RungRig
 {
     public const uint GemGuid = 0x80000777;
+
+    public const uint HubGemGuid = 0x80000778;
+
+    /// <summary>The hub gem's Use is answered by no teleport (a refusal).</summary>
+    public bool HubGemSilent { get; set; }
 
     private readonly List<(double Due, Action What)> _later = [];
     private readonly Dictionary<uint, (uint Cell, Vector3 At)> _drops = [];
@@ -2556,7 +2623,7 @@ internal sealed class RungRig
     private ushort _positionStamp = 2;
     private ushort _stateStamp = 2;
 
-    public RungRig(int level, bool gem = false, ushort[]? spells = null, (uint Cell, Vector3 At)? at = null, uint mana = 426, uint stamina = 275, uint manaTinctures = 0, bool withHeal = false, uint manaPotions = 0)
+    public RungRig(int level, bool gem = false, ushort[]? spells = null, (uint Cell, Vector3 At)? at = null, uint mana = 426, uint stamina = 275, uint manaTinctures = 0, bool withHeal = false, uint manaPotions = 0, bool hubGem = false)
     {
         R = new WorldActionRig();
         Caster = new ScriptedCaster(R, mana, stamina, known: [], manaTinctures: manaTinctures, withDrain: withHeal, manaPotions: manaPotions); // the book is what the rig's spells teach below, nothing else (M6 15: the scripted caster's own default is the build's whole book)
@@ -2565,12 +2632,22 @@ internal sealed class RungRig
             R.Server((p, seq) => AceM3Writers.MagicUpdateSpell(p, seq, spell));
         }
 
+        // This fixture's War Magic casts its Harm Other and bolt levels at 0.9 and not at 0.95, so it states her settings file's plan_cast_chance as 90.
+        R.H.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[Settings]\nplan_cast_chance = 90").Settings);
         R.PrivateInt(PlayerQualities.LevelProperty, level);
         if (gem)
         {
             var basis = ReducerHarness.Create(GemGuid, ReducerHarness.Stamps(), null, name: TravelRoutes.Default.Gems[0].Name);
             R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = WorldActionRig.Player, WeenieClassId = TravelRoutes.Default.Gems[0].Wcid } }, isUpdate: false);
             R.Server((p, seq) => AceM3Writers.PutObjInContainer(p, seq, GemGuid, WorldActionRig.Player, 0, 0));
+        }
+
+        if (hubGem)
+        {
+            var hub = TravelRoutes.Default.ShortcutGems[0];
+            var basis = ReducerHarness.Create(HubGemGuid, ReducerHarness.Stamps(), null, name: hub.Name);
+            R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = WorldActionRig.Player, WeenieClassId = hub.Wcid } }, isUpdate: false);
+            R.Server((p, seq) => AceM3Writers.PutObjInContainer(p, seq, HubGemGuid, WorldActionRig.Player, 0, 0));
         }
 
         var (cell, point) = at ?? (0xA9B40019u, new Vector3(84, 7.7f, 94));
@@ -2889,6 +2966,14 @@ internal sealed class RungRig
                     {
                         After(2.0, () => Teleport(0xF6820033, new Vector3(145.7f, 49.9f, 58f)));
                     }
+                    else if (send.Guid == HubGemGuid)
+                    {
+                        if (!HubGemSilent)
+                        {
+                            var hubDrop = TravelRoutes.Default.ShortcutGems[0];
+                            After(0.1, () => Teleport(hubDrop.DestCell, hubDrop.DestOrigin));
+                        }
+                    }
                     else if (QuestRefused.Contains(send.Guid))
                     {
                         After(1.8, () => R.WeenieError(0x0474)); // YouMustCompleteQuestToUsePortal (Portal.CheckUseRequirements, Portal.cs:246-257)
@@ -2930,6 +3015,9 @@ internal sealed class RungRig
 
                         R.UseDone(NoComponents.Contains(spell) ? 0x0400u : 0u);
                     });
+                    break;
+                case FakeSendKind.Tell:
+                    KojiHears(send);
                     break;
                 case FakeSendKind.CastUntargetedSpell:
                     Events.Add("cast:" + (uint)send.Guid);

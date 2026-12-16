@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.State;
 using Lifestone.Net.Dispatch;
 using Lifestone.Net.Messages;
@@ -24,6 +25,7 @@ public sealed class ReducerInventoryTests
     private const uint Robe = 0x80000105;
     private const uint MainHand = 0x00100000;
     private const uint Chest = 0x80000999;
+    private const uint Focus = 0x80000106;
 
     private sealed class Rig
     {
@@ -94,6 +96,19 @@ public sealed class ReducerInventoryTests
     private static byte[] Put(Rig r, uint item, uint container, uint placement, uint type = 0) => AceM3Writers.PutObjInContainer(Player, r.Next(), item, container, placement, type);
 
     private static byte[] Wield(Rig r, uint item, uint location) => AceM3Writers.WieldObject(Player, r.Next(), item, (int)location);
+
+    [Fact]
+    public void A_focus_in_a_side_pack_slot_counts_as_carried_in_the_copy_check()
+    {
+        var r = new Rig();
+        r.Describe([new ContentDesc(Sword, 0), new ContentDesc(Focus, 2)]);
+        var focus = r.Item(Focus, "Foci of Enchantment", container: Player);
+
+        var sheet = DoraCopy.SheetOf(r.Harness.State, [new DoraCopySupply(focus.Weenie.WeenieClassId, "Foci of Enchantment", 1)]);
+
+        Assert.Contains(new InventoryEntry(Focus, 2), r.Inventory.Carried);
+        Assert.Equal(1, Assert.Single(sheet.Supplies).Count);
+    }
 
     [Fact]
     public void The_description_lists_fill_the_pack_the_side_packs_and_the_equipment_and_burden_is_read()

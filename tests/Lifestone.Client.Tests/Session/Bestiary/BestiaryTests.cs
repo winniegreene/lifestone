@@ -132,7 +132,7 @@ public sealed class BestiaryTests
         Assert.DoesNotContain(CreatureSkills.Wcids, w => CreatureTable.Find(w) is null);
 
         // The awareness pins are the hunt grounds' creatures (the Low B belt's and the low north forest's tables). Three of the belt's were no row of creatures.json while its rows were weenie.type 10 alone: the belt's
-        // cattle, which the world database types WeenieType.Cow (weenie.type 15) and ACE builds as a creature. M6 16 E1e took that type into the tables (TODO(engine-bestiary-cattle) closed): every pin is a row now, the
+        // cattle, which the world database types WeenieType.Cow (weenie.type 15) and ACE builds as a creature. M6 16 E1e took that type into the tables: every pin is a row now, the
         // facade holds the cattle's record, and their pin equals the table's own range.
         var cattle = new Dictionary<uint, string> { [20] = "Auroch Bull", [181] = "Auroch Cow", [182] = "Auroch Yearling" };
         Assert.DoesNotContain(CreatureAwareness.Wcids, w => CreatureTable.Find(w) is null);

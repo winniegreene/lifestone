@@ -122,10 +122,6 @@ public sealed partial class AutopilotHostTests
         Assert.Equal("bad-args", runner.Submit("/villa sometimes", "chat", person: true).Name); // the row's line check: step or owned
         Assert.Equal("bad-args", runner.Submit("/villa step owned", "chat", person: true).Name); // one word at most
 
-        var stub = runner.Submit("/heal", "chat", person: true);
-        Assert.Equal((CommandEntryState.Refused, "not-built"), (stub.State, stub.Name));
-        Assert.StartsWith("TODO(" + CommandRegistry.Default.Find("heal")!.Todo + ")", stub.Detail, StringComparison.Ordinal); // a stub's own TODO
-
         var ground = runner.Submit("/hunt " + Den, "chat", person: true); // a ground alone: the row's line check answers, not the usage
         Assert.Equal((CommandEntryState.Refused, "until-required"), (ground.State, ground.Name));
 

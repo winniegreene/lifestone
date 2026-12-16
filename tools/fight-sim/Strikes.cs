@@ -201,9 +201,21 @@ internal static class Strikes
         return (damage, criticals);
     }
 
+    /// <summary>
+    /// Gives a target and its projectile a position when the weenie has none, as the server's spawn does. SpellProjectile.GetShieldMod (a creature in melee stance with a magic-absorbing shield) reads both through
+    /// Creature.GetAngle (Creature_Navigation.cs:31-45). The projectile is put one metre ahead of the target, which faces +Y, so the shield's front arc applies as it does to a bolt flying at it.
+    /// </summary>
+    public static void Place(WorldObject projectile, Creature target)
+    {
+        const uint OutdoorCell = 0x7F7F0001;
+        target.Location ??= new ACE.Entity.Position(OutdoorCell, 50f, 50f, 0f, 0f, 0f, 0f, 1f);
+        projectile.Location ??= new ACE.Entity.Position(OutdoorCell, 50f, 51f, 0f, 0f, 0f, 0f, 1f);
+    }
+
     /// <summary>One strike of <paramref name="projectile"/>: SpellProjectile.CalculateDamage, then DamageTarget's ratings step (SpellProjectile.cs DamageTarget, the health branch).</summary>
     public static (int Damage, bool Critical) Strike(SpellProjectile projectile, Creature caster, Creature target)
     {
+        Place(projectile, target);
         bool critical = false, criticalDefended = false, overpower = false;
         var hit = projectile.CalculateDamage(caster, target, ref critical, ref criticalDefended, ref overpower);
         if (hit is null)

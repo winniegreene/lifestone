@@ -261,7 +261,7 @@ public static class ArmourStore
             }
 
             var candidate = SelfEquipJudge.CandidateOf(state, o);
-            if (GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is not (GearSlot.Armour or GearSlot.Jewellery))
+            if (!IsWeighed(candidate))
             {
                 continue;
             }
@@ -294,6 +294,16 @@ public static class ArmourStore
 
         return view;
     }
+
+    /// <summary>True for armour, clothing and jewellery: what the outfit search weighs. Everything else she carries (trade goods, gems, weapons, casters) the armour math never sees.</summary>
+    /// <param name="candidate">The item as the gear judge reads it.</param>
+    public static bool IsWeighed(GearCandidate candidate) =>
+        GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery;
+
+    /// <summary>The same for an object of the read model.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="o">The object.</param>
+    public static bool IsWeighed(GameState state, WorldObject o) => IsWeighed(SelfEquipJudge.CandidateOf(state, o));
 
     /// <summary>The view of everything she owns (<see cref="ViewAll(GameState, IEnumerable{BankedPiece}, VillaArmourBook, out int)"/>) for the session as it stands.</summary>
     /// <param name="state">The read model.</param>
@@ -840,7 +850,7 @@ public sealed class ArmourSetMemory
 
     private readonly List<string> _said = [];
 
-    /// <summary>A sentence for the HUD's story from the outfit search's stop (<see cref="Autopilot.AutopilotPlain"/>).</summary>
+    /// <summary>A sentence for the HUD's story from the outfit search's stop or a salvage (<see cref="Autopilot.AutopilotPlain"/>).</summary>
     /// <param name="sentence">The sentence.</param>
     public void Say(string sentence) => _said.Add(sentence ?? throw new ArgumentNullException(nameof(sentence)));
 

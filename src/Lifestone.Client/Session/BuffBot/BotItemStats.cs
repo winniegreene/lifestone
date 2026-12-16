@@ -1,7 +1,10 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.BuffBot;
 
@@ -163,6 +166,67 @@ public static class BotItemStats
         w.WriteEndArray();
         w.WriteEndObject();
         w.WriteEndObject();
+    }
+
+    /// <summary>
+    /// The appraisal a <c>stats</c> object was written from, rebuilt from its raw tables, the protections and the weapon profile, so the item window's own
+    /// lines can be drawn for an item this game does not hold. Null when the object has no raw tables or one of them cannot be read; the weapon profile's
+    /// <c>MaxVelocityEstimated</c> is not written, so it comes back 0.
+    /// </summary>
+    /// <param name="stats">An item's <c>stats</c> object, as <see cref="Write"/> wrote it.</param>
+    /// <param name="guid">The item's guid.</param>
+    public static Appraisal? Read(JsonObject stats, uint guid)
+    {
+        ArgumentNullException.ThrowIfNull(stats);
+        if (stats["raw"] is not JsonObject raw)
+        {
+            return null;
+        }
+
+        try
+        {
+            var ints = Table(raw["ints"], v => v.GetValue<int>());
+            var int64s = Table(raw["int64s"], v => v.GetValue<long>());
+            var bools = Table(raw["bools"], v => v.GetValue<bool>());
+            var floats = Table(raw["floats"], v => v.GetValue<double>());
+            var strings = Table(raw["strings"], v => v.GetValue<string>());
+            var dataIds = Table(raw["data_ids"], v => uint.Parse(v.GetValue<string>().AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+            var book = raw["spell_book"] is JsonArray list ? list.Select(n => n!.GetValue<uint>()).ToImmutableArray() : [];
+            var armour = stats["protections"] is JsonObject p
+                ? new AppraisalArmorProfile(Real(p, "slashing"), Real(p, "piercing"), Real(p, "bludgeoning"), Real(p, "cold"), Real(p, "fire"), Real(p, "acid"), Real(p, "nether"), Real(p, "lightning"))
+                : (AppraisalArmorProfile?)null;
+            var weapon = stats["weapon"] is JsonObject w
+                ? new AppraisalWeaponProfile(w["damage_type"]!.GetValue<uint>(), w["speed"]!.GetValue<uint>(), w["skill"]!.GetValue<uint>(), w["damage"]!.GetValue<uint>(), w["variance"]!.GetValue<double>(), w["damage_mod"]!.GetValue<double>(), w["length"]!.GetValue<double>(), w["max_velocity"]!.GetValue<double>(), w["offense"]!.GetValue<double>(), 0)
+                : null;
+            var flags = (ints.Count > 0 ? IdentifyResponseFlags.IntStatsTable : 0)
+                | (int64s.Count > 0 ? IdentifyResponseFlags.Int64StatsTable : 0)
+                | (bools.Count > 0 ? IdentifyResponseFlags.BoolStatsTable : 0)
+                | (floats.Count > 0 ? IdentifyResponseFlags.FloatStatsTable : 0)
+                | (strings.Count > 0 ? IdentifyResponseFlags.StringStatsTable : 0)
+                | (dataIds.Count > 0 ? IdentifyResponseFlags.DidStatsTable : 0)
+                | (book.Length > 0 ? IdentifyResponseFlags.SpellBook : 0)
+                | (armour is not null ? IdentifyResponseFlags.ArmorProfile : 0)
+                | (weapon is not null ? IdentifyResponseFlags.WeaponProfile : 0);
+            var message = new IdentifyResponseMsg(guid, flags, stats["success"] is not JsonValue ok || ok.GetValue<bool>(), ints, int64s, bools, floats, strings, dataIds, book, armour, null, weapon, null, null, null, null, null);
+            return new Appraisal(message, stats["appraisal_seq"] is JsonValue seq ? seq.GetValue<long>() : 0, 0);
+        }
+        catch (Exception e) when (e is FormatException or InvalidOperationException or NullReferenceException or OverflowException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static float Real(JsonObject p, string name) => p[name]!.GetValue<float>();
+
+    private static ImmutableDictionary<uint, T> Table<T>(JsonNode? node, Func<JsonValue, T> value)
+    {
+        var table = ImmutableDictionary.CreateBuilder<uint, T>();
+        foreach (var (id, v) in node as JsonObject ?? [])
+        {
+            table[uint.Parse(id, NumberStyles.None, CultureInfo.InvariantCulture)] = value(v!.AsValue());
+        }
+
+        return table.ToImmutable();
     }
 
     private static int? Int(Appraisal a, uint id) => a.Ints.TryGetValue(id, out var v) ? v : null;

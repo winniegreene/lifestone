@@ -113,7 +113,6 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Equal(2, busy.CursorUpdates); // 0 to 1 and 1 to 0
         busy.Decrement(); // below zero: reported, not applied
         Assert.Equal(0, busy.Count);
-        Assert.DoesNotContain(log.Entries, static e => e.Message.Contains("TODO(g6-busy-cursor-image)", StringComparison.Ordinal)); // closed: UiCursorState draws the busy pointer
         Assert.Contains(log.Entries, static e => e.Message.Contains("already 0", StringComparison.Ordinal));
     }
 
@@ -158,7 +157,6 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Contains("Fishing Skill: 0", report, StringComparison.Ordinal);
         Assert.Contains("You are not overburdened at this time.", report, StringComparison.Ordinal);
         Assert.DoesNotContain("string table error", report, StringComparison.Ordinal);
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(g6-character-info-augmentations)", StringComparison.Ordinal)); // retail-gap S15: UpdateAugmentations is built
         Assert.DoesNotContain("{", report, StringComparison.Ordinal);
         // A change while the page shows rebuilds the report.
         var before = info.Updates;
@@ -438,7 +436,6 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Equal(1, screen.Logout!.Confirmed);
         Assert.NotNull(screen.Logout.Last);
         Assert.Equal(0, screen.Logout.Refused); // the rig binds no body, so nothing is in the air
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(g6-logoff-midair)", StringComparison.Ordinal)); // the mid-air refusal is built (EndSessionRules)
     }
 
     [RequiresLocalDatsFact]

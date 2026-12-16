@@ -3,18 +3,29 @@ using System.Collections.Concurrent;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// M6 14 (live 2026-11-14, a move-on loop): the rungs a way out held by their approach in this session (<c>approach-held</c>, <c>approach-costly</c>, <c>approach-abandoned</c>), so the move-on ahead of a band
-/// (<see cref="RungOwner.Ahead"/>, read through <see cref="RungAsk.AheadHeld"/>) does not take one again and loop between the host's restart and the way out. It lives in <see cref="AutopilotOptions.ApproachHolds"/>: the host's restarts
-/// and the scenario's checks share it; a new process (or a test's own options) reads the approach afresh at its first way out.
+/// The grounds held back this process, the one store of them: a way out's approach holds, a ground that failed her (<see cref="GroundFailure"/>) and a ground held at launch. The rungs' move-on and every way out read it
+/// (<see cref="RungAsk.AheadHeld"/>), so no run takes a held ground back and loops. It lives in <see cref="AutopilotOptions.ApproachHolds"/>, which the host's restarts share; a plain journey's facts keep their own.
 /// </summary>
 public sealed class ApproachHolds
 {
     private readonly ConcurrentDictionary<string, string> _held = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (string Why, double Until)> _abandoned = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, GiveUpRecord> _givenUp = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _news = new();
+
+    private sealed class GiveUpRecord(string why, double until, GroundFailure kind)
+    {
+        public string Why { get; } = why;
+
+        public double Until { get; } = until;
+
+        public GroundFailure Kind { get; } = kind;
+
+        public int Missed; // 1 once the calibration miss of this give-up was taken (TakeMiss)
+    }
 
     /// <summary>
-    /// The session clock a timed give-up runs on (docs/session.md section 213.4): the autopilot sets it to its own, and the host's restarts share the one session clock. Unset it reads 0, where a timed give-up stands
-    /// until something sets a clock.
+    /// The session clock a give-up runs on (docs/session.md section 213.4): the autopilot sets it to its own, and the host's restarts share the one session clock. Unset it reads 0, where a give-up stands until something sets a
+    /// clock.
     /// </summary>
     public Func<double> Clock { get; set; } = static () => 0;
 
@@ -22,45 +33,90 @@ public sealed class ApproachHolds
     public VitaeBurn Vitae { get; } = new();
 
     /// <summary>
-    /// M6 14 (live 2026-11-14 19:13, ladder14b: the run leg gave the Armory's crossing up, the way out held it and named the Quarters, the host's restart began a new run whose journey facts had forgotten the crossing, its way out priced
-    /// the Armory open again and the host stopped on <c>failed:move-on-loop</c>): a crossing a run leg gave up (<see cref="Scenarios.Journey.JourneyFacts.AbandonApproach"/>) by its ground, kept across the host's restarts: a measured
-    /// crossing outweighs a price, so no way out's price releases it.
+    /// Gives a ground up for one buff cycle (docs/session.md section 213.4): a failure to reach or hold it, whatever its kind (<see cref="GroundFailure"/>), which outweighs a way out's price. While a give-up stands the first
+    /// reason and the first kind stand.
     /// </summary>
-    /// <param name="groundKey">The ground whose crossing was given up.</param>
-    /// <param name="why">The run leg's measure.</param>
-    /// <param name="until">The session clock from which the crossing is weighed again: one buff cycle after a run leg's give-up (docs/session.md section 213.4); a ground held at launch names none and stands for the process.</param>
-    /// <returns>True when it was noted now.</returns>
-    public bool NoteAbandoned(string groundKey, string why, double until = double.PositiveInfinity)
+    /// <param name="groundKey">The ground.</param>
+    /// <param name="why">The measure, the retreat or the death, in words.</param>
+    /// <param name="overReport">True when it holds under <c>gates = ignore</c> too (<see cref="OverReportOf"/>).</param>
+    /// <param name="kind">How the ground failed her.</param>
+    public void GiveUp(string groundKey, string why, bool overReport = false, GroundFailure kind = GroundFailure.TripOutRetreat)
     {
-        if (_abandoned.TryGetValue(groundKey, out var held) && Clock() < held.Until)
+        if (GivenUpOf(groundKey) is null)
         {
-            return false;
+            _overReport.TryRemove(groundKey, out _); // a lapsed give-up's mark does not ride on this one
+            _givenUp[groundKey] = new GiveUpRecord(why, Clock() + SetAsides.CycleSeconds, kind);
+            if (!_launch.ContainsKey(groundKey))
+            {
+                _news.Enqueue(groundKey);
+            }
         }
 
-        _abandoned[groundKey] = (why, until);
-        return true;
+        if (overReport)
+        {
+            _overReport.TryAdd(groundKey, why);
+        }
     }
 
-    /// <summary>The measure a crossing to <paramref name="groundKey"/> was given up by, while that give-up stands, or null.</summary>
+    /// <summary>Why <paramref name="groundKey"/> was given up (<see cref="GiveUp"/>), while that stands, or null. A ground held at launch alone is not given up.</summary>
     /// <param name="groundKey">The ground.</param>
-    public string? AbandonedOf(string groundKey) => _abandoned.TryGetValue(groundKey, out var a) && Clock() < a.Until ? a.Why : null;
+    public string? GivenUpOf(string groundKey) => _givenUp.TryGetValue(groundKey, out var a) && Clock() < a.Until ? a.Why : null;
 
-    /// <summary>The whole minutes until the crossing to <paramref name="groundKey"/> is weighed again, rounded up; null when it is not given up, or held with no end.</summary>
+    /// <summary>How <paramref name="groundKey"/> failed her, while its give-up stands, or null.</summary>
     /// <param name="groundKey">The ground.</param>
-    public int? MinutesLeft(string groundKey) =>
-        _abandoned.TryGetValue(groundKey, out var a) && Clock() < a.Until && double.IsFinite(a.Until) ? (int)Math.Ceiling((a.Until - Clock()) / 60) : null;
+    public GroundFailure? KindOf(string groundKey) => _givenUp.TryGetValue(groundKey, out var a) && Clock() < a.Until ? a.Kind : null;
 
-    /// <summary>The run legs' give-ups whose time has passed, each handed back once and forgotten with its report-only exception: the next way out weighs the crossing again.</summary>
-    public IReadOnlyList<(string Ground, string Why)> TakeBack()
+    /// <summary>
+    /// Why <paramref name="groundKey"/> was given up for a reason her corpse's way does not share, or null: a death's give-up stands for the way out and the ladder, but the trip for the body she left there is not held by it.
+    /// </summary>
+    /// <param name="groundKey">The ground.</param>
+    public string? GivenUpOfBeforeCorpse(string groundKey) => KindOf(groundKey) == GroundFailure.Death ? null : GivenUpOf(groundKey);
+
+    /// <summary>
+    /// The kind and the reason of <paramref name="groundKey"/>'s standing give-up, the first time this is asked for it, else null: the one chance to log the calibration miss of a set-aside (docs/autopilot-rules.md,
+    /// "A ground that fails her is set aside once for a buff cycle"), whoever gave the ground up and whoever asks first.
+    /// </summary>
+    /// <param name="groundKey">The ground.</param>
+    public (GroundFailure Kind, string Why)? TakeMiss(string groundKey) =>
+        _givenUp.TryGetValue(groundKey, out var a) && Clock() < a.Until && Interlocked.Exchange(ref a.Missed, 1) == 0 ? (a.Kind, a.Why) : null;
+
+    /// <summary>Why no crossing to <paramref name="groundKey"/> is made: its give-up while one stands, else its launch hold, else null.</summary>
+    /// <param name="groundKey">The ground.</param>
+    public string? AbandonedOf(string groundKey) => GivenUpOf(groundKey) ?? LaunchHeldOf(groundKey);
+
+    /// <summary>The whole minutes until <paramref name="groundKey"/>'s give-up lapses, rounded up; null when none stands.</summary>
+    /// <param name="groundKey">The ground.</param>
+    public int? MinutesLeft(string groundKey) => _givenUp.TryGetValue(groundKey, out var a) && Clock() < a.Until ? (int)Math.Ceiling((a.Until - Clock()) / 60) : null;
+
+    /// <summary>The grounds given up since the last call, each told once while its give-up stands; a ground held at launch has no news.</summary>
+    public IReadOnlyList<(string Ground, string Why, int Minutes, GroundFailure Kind)> SetAsideNews()
     {
-        List<(string, string)>? back = null;
-        var now = Clock();
-        foreach (var (ground, a) in _abandoned)
+        List<(string, string, int, GroundFailure)>? news = null;
+        while (_news.TryDequeue(out var ground))
         {
-            if (now >= a.Until && _abandoned.TryRemove(ground, out _))
+            if (GivenUpOf(ground) is { } why && MinutesLeft(ground) is { } minutes && KindOf(ground) is { } kind)
+            {
+                (news ??= []).Add((ground, why, minutes, kind));
+            }
+        }
+
+        return news is null ? [] : news;
+    }
+
+    /// <summary>The give-ups whose time has passed, each handed back once and forgotten with its report-only exception: the next way out weighs the crossing again. A ground also held at launch is not handed back.</summary>
+    public IReadOnlyList<(string Ground, string Why, GroundFailure Kind)> TakeBack()
+    {
+        List<(string, string, GroundFailure)>? back = null;
+        var now = Clock();
+        foreach (var (ground, a) in _givenUp)
+        {
+            if (now >= a.Until && _givenUp.TryRemove(ground, out _))
             {
                 _overReport.TryRemove(ground, out _);
-                (back ??= []).Add((ground, a.Why));
+                if (!_launch.ContainsKey(ground))
+                {
+                    (back ??= []).Add((ground, a.Why, a.Kind));
+                }
             }
         }
 
@@ -70,16 +126,12 @@ public sealed class ApproachHolds
     private readonly ConcurrentDictionary<string, string> _launch = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// A ground held for the process by <c>--autopilot-hold-grounds</c>: noted as a crossing given up with no end (<see cref="NoteAbandoned"/>), and marked as an order of whoever started the game, not a judgement, so it binds at
-    /// every way out under <c>gates = ignore</c> too (<see cref="LaunchHeldOf"/>).
+    /// A ground held for the process by <c>--autopilot-hold-grounds</c> or her settings file: an order, not a judgement, with no end, so it binds at every way out under <c>gates = ignore</c> too
+    /// (<see cref="LaunchHeldOf"/>).
     /// </summary>
     /// <param name="groundKey">The ground held.</param>
     /// <param name="why">The hold in words.</param>
-    public void NoteLaunch(string groundKey, string why)
-    {
-        NoteAbandoned(groundKey, why);
-        _launch[groundKey] = why;
-    }
+    public void NoteLaunch(string groundKey, string why) => _launch[groundKey] = why;
 
     /// <summary>Why <paramref name="groundKey"/> is held for the process by <c>--autopilot-hold-grounds</c> (<see cref="NoteLaunch"/>), or null.</summary>
     /// <param name="groundKey">The ground.</param>
@@ -88,21 +140,14 @@ public sealed class ApproachHolds
     private readonly ConcurrentDictionary<string, string> _overReport = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// m6-race-lost-route (the owner's ruling of 2026-11-22): a crossing given up under <c>gates = ignore</c> by a race lost on every admitted route (<see cref="Scenarios.Journey.JourneyFacts.AbandonApproachOverReport"/>),
-    /// the named exception to report-only, kept as long as <see cref="NoteAbandoned"/> keeps the crossing (the host's restarts begin with new journey facts).
+    /// Why <paramref name="groundKey"/>'s give-up holds under <c>gates = ignore</c> too, while it stands, or null. Every ground that failed her (<see cref="GroundFailure"/>) is the named exception to report-only.
     /// </summary>
-    /// <param name="groundKey">The ground whose crossing was given up.</param>
-    /// <param name="why">The races lost, in words.</param>
-    public void NoteOverReport(string groundKey, string why) => _overReport.TryAdd(groundKey, why);
-
-    /// <summary>Why a crossing to <paramref name="groundKey"/> was given up over report-only (<see cref="NoteOverReport"/>), while that give-up stands, or null.</summary>
     /// <param name="groundKey">The ground.</param>
-    public string? OverReportOf(string groundKey) => AbandonedOf(groundKey) is not null && _overReport.TryGetValue(groundKey, out var why) ? why : null;
+    public string? OverReportOf(string groundKey) => GivenUpOf(groundKey) is not null && _overReport.TryGetValue(groundKey, out var why) ? why : null;
 
     /// <summary>
-    /// True when <paramref name="key"/> was held by its approach this session (a rung's key, or an alternate's ground key), or is a ground whose crossing is given up now (<see cref="NoteAbandoned"/>: a run leg's measure, or
-    /// <c>--autopilot-hold-grounds</c> at launch). M6 14 launch holds (live 2026-11-17, ladder47 and ladder51: the grounds held at launch were read by the way out only, so the start picked the Holding and the way out moved her on):
-    /// every check reads the same holds, so a held ground is never picked to be refused at the way out.
+    /// True when <paramref name="key"/> is held: by a way out's approach (a rung's key, or an alternate's ground key), or a ground given up now or held at launch (<see cref="AbandonedOf"/>). Every check reads the same holds, so a
+    /// held ground is never picked to be refused at the way out.
     /// </summary>
     /// <param name="key">The ladder rung's key, or a ground's key.</param>
     public bool IsHeld(string key) => _held.ContainsKey(key) || AbandonedOf(key) is not null;
@@ -144,7 +189,8 @@ public sealed class ApproachHolds
     internal void Clear()
     {
         _held.Clear();
-        _abandoned.Clear();
+        _givenUp.Clear();
+        _news.Clear();
         _overReport.Clear();
         _launch.Clear();
     }

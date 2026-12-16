@@ -64,6 +64,8 @@ public sealed class ThreatDetectorShadowTests
         var lines = new List<string>();
         var near = t.Creature(Guard, t.Listed, 5);
         var far = t.Creature(Guard, t.Listed, 30);
+        t.Swing(near);
+        t.Swing(far);
         t.Evade(Guard);
         var onHer = ThreatQuery.OnHer(ThreatRig.LegReach, ThreatRig.LegSeconds);
         Assert.Equal((near, 2), (t.AskOnHer().Guid, t.AskOnHer().Count));
@@ -72,7 +74,7 @@ public sealed class ThreatDetectorShadowTests
         counts.Answered(t.Now, in onHer, true, near, 5, count: 2);
         counts.Answered(t.Now + 0.1, in onHer, true, near, 5, count: 1); // one fewer than the board counts
         Assert.Equal((1L, 1L), (counts.Lane.Agree, counts.Lane.Differ));
-        Assert.Equal("threat-shadow: counts: Tusker Guard 0x80007000 at 5 m (1 counted), the board says Tusker Guard 0x80007000 at 5 m (2 within 40 m), its name heard attacking 0.1 s ago", Assert.Single(lines));
+        Assert.Equal("threat-shadow: counts: Tusker Guard 0x80007000 at 5 m (1 counted), the board says Tusker Guard 0x80007000 at 5 m (2 within 40 m), the creature was heard attacking 0.1 s ago", Assert.Single(lines));
 
         var yesNo = Shadow(t, "yes-no", lines);
         yesNo.Answered(t.Now, in onHer, true); // it names none and does not count: "is one near" alone
@@ -102,7 +104,7 @@ public sealed class ThreatDetectorShadowTests
         t.Creature("Vendor", ThreatRig.Unlisted, 3, flags: 0); // may not be attacked
         var none = Shadow(t, "a", lines, hearsSince: true);
         none.Answered(t.Now + 1, ThreatQuery.OnHer(40, 10), true, said: "'Vendor' is on her");
-        Assert.Equal("threat-shadow: a: 'Vendor' is on her, the board says none (no creature that may be attacked, of a name heard attacking her within 10 s, stands alive within 40 m; no attack heard this session)", lines[^1]);
+        Assert.Equal("threat-shadow: a: 'Vendor' is on her, the board says none (no creature that may be attacked and was heard attacking her within 10 s stands alive within 40 m; no attack heard this session)", lines[^1]);
 
         Shadow(t, "b", lines).Answered(t.Now + 1, ThreatQuery.AwakeNear(24), true);
         Assert.Equal("threat-shadow: b: one or more, the board says none (no creature that may be attacked stands alive within 24 m)", lines[^1]);
@@ -116,7 +118,7 @@ public sealed class ThreatDetectorShadowTests
         Assert.Equal("threat-shadow: d: none (its watch hears since 1 s), the board says Tusker Guard attacked 3 s ago, 2 s before the detector began", lines[^1]);
 
         Shadow(t, "e", lines).Answered(t.Now + 1, new ThreatQuery(double.PositiveInfinity, 20, ThreatHeard.Attacks, ThreatStanding.Attackers), true);
-        Assert.Equal("threat-shadow: e: one or more, the board says none (no creature that may be attacked, of a name heard attacking her within 20 s, stands alive within any distance; the last attack heard: Tusker Guard 3 s ago)", lines[^1]);
+        Assert.Equal("threat-shadow: e: one or more, the board says none (no creature that may be attacked and was heard attacking her within 20 s stands alive within any distance; the last attack heard: Tusker Guard 3 s ago)", lines[^1]);
 
         t.Wait(20);
         Shadow(t, "f", lines).Answered(t.Now, ThreatQuery.InReach(20, 10, t.Targets), true, said: "a hit was taken 9.9 s ago");
@@ -196,8 +198,8 @@ public sealed class ThreatDetectorShadowTests
             }
         }
 
-        var near = t.Creature(Guard, t.Listed, 5);
-        t.Creature(Guard, t.Listed, (float)HuntScenario.DefendReachMetres - 1);
+        var near = t.Creature(Guard, t.Listed, 3);
+        var second = t.Creature(Guard, t.Listed, (float)HuntScenario.DefendReachMetres - 1);
         t.Creature(Guard, t.Listed, (float)HuntScenario.DefendReachMetres + 5); // beyond the reach
         t.Creature("Stranger", ThreatRig.Unlisted, 8);
         Same("creatures near and nothing heard");
@@ -205,7 +207,13 @@ public sealed class ThreatDetectorShadowTests
         Same("an evaded swing is no hit: the watch's heard names are of hits");
         Assert.Equal(0, t.Board.Ask(t.View, in query, t.Now).Count);
         t.Hit(Guard, 9);
-        Same("a hit");
+
+        // The notice names a name: the old read counts both Guards within the reach, the board the one the notice came from (the nearest, within a melee blow's reach: no swing order named another).
+        Assert.Equal(2, RetreatPresent(t, watch).Count);
+        Assert.Equal((near, 1), (t.Board.Ask(t.View, in query, t.Now).Guid, t.Board.Ask(t.View, in query, t.Now).Count));
+        t.Swing(second);
+        t.Hit(Guard, 9); // its swing order and then its blow: the second Guard hit her too
+        Same("a hit from each of the two");
         Assert.Equal((near, 2), (t.Board.Ask(t.View, in query, t.Now).Guid, t.Board.Ask(t.View, in query, t.Now).Count));
         t.Magic("Stranger scorches you for 15 points with Flame Bolt III.");
         Same("a spell's damage from another kind");

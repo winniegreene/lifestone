@@ -21,7 +21,7 @@ using Lifestone.Net.Types;
 namespace Lifestone.Client.Session.StandIn;
 
 /// <summary>
-/// Gives the stand-in's cast ACE's sequence (M3 2.1 s2a; <c>TODO(m3-standin-cast-gestures)</c> closed): <see cref="CastGesturePlanner"/> builds the plan from the spell's formula, the
+/// Gives the stand-in's cast ACE's sequence (M3 2.1 s2a): <see cref="CastGesturePlanner"/> builds the plan from the spell's formula, the
 /// SpellComponentTable and the player's motion table, and <see cref="StandInVisit.CastPlanner"/> hands it to the stand-in. Thread-safe: a host may plan the spells it is about to cast on a worker
 /// (<see cref="Plan"/>), so the first cast does not decode animations on the game thread.
 /// </summary>
@@ -92,7 +92,7 @@ internal sealed partial class StandInWorld
     internal const uint SpellcastingChat = 0x11;
 
     /// <summary>ACE's <c>ChatMessageType.Magic</c> (0x07), the type of the lines a boost or a transfer answers with.</summary>
-    internal const int MagicChat = 7;
+    internal const int MagicChat = (int)ChatTypeIds.Magic;
 
     /// <summary>The turn speed ACE puts on a cast motion (<c>EnqueueMotionMagic</c>: "// ??").</summary>
     internal const float CastTurnSpeed = 2.25f;
@@ -105,7 +105,7 @@ internal sealed partial class StandInWorld
 
     private readonly Random _vitalRandom = new(VitalSeed);
 
-    // --- the mana a cast costs (M5 1 K2; closes TODO(m3-standin-cast-mana)) ------------------------------------------------------------------------------------------------------------------------------------
+    // --- the mana a cast costs (M5 1 K2) ------------------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>The seed of the stand-in's Mana Conversion rolls (ACE rolls with <c>ThreadSafeRandom</c>; the stand-in's is seeded, so a run repeats).</summary>
     internal const int ManaSeed = 0x5EED_0B06;
@@ -221,7 +221,7 @@ internal sealed partial class StandInWorld
     {
         if (_visit.CastPlanner is null && _visit.CastPlannerFactory is { } factory)
         {
-            // M3 3.1 fb (TODO(m3-standin-cast-plan-lazy) closed): no host planner is ready, so the stand-in makes one itself, once, here; it then plans the cast spell (and any other the stand-in is asked for) on demand.
+            // M3 3.1 fb: no host planner is ready, so the stand-in makes one itself, once, here; it then plans the cast spell (and any other the stand-in is asked for) on demand.
             try
             {
                 _visit.CastPlanner = factory().Plan;

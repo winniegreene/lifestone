@@ -179,14 +179,14 @@ internal sealed class VendorRig
     public void Stack(uint item, uint size, uint value) => R.Raw(AceM3Writers.SetStackSize(++_seq, item, size, value));
 
     /// <summary>An F745 for something the player holds (the way a bought item or a payout stack arrives).</summary>
-    public void Arrive(uint guid, string name, uint wcid, uint itemType, uint value, ushort? stackSize = null, ushort? maxStack = null, uint? validLocations = null, uint? priority = null)
+    public void Arrive(uint guid, string name, uint wcid, uint itemType, uint value, ushort? stackSize = null, ushort? maxStack = null, uint? validLocations = null, uint? priority = null, byte? itemsCapacity = null)
     {
         var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name, itemType: itemType);
         var header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | (stackSize is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.StackSize) | (maxStack is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.MaxStackSize)
-            | (validLocations is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.ValidLocations) | (priority is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.Priority);
+            | (validLocations is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.ValidLocations) | (priority is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.Priority) | (itemsCapacity is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.ItemsCapacity);
         H.R.Reducer.OnCreateObject(
             H.R.Context,
-            basis with { Weenie = basis.Weenie with { Header = header, WeenieClassId = wcid, ContainerId = Player, Value = value, StackSize = stackSize, MaxStackSize = maxStack, ValidLocations = validLocations, Priority = priority } },
+            basis with { Weenie = basis.Weenie with { Header = header, WeenieClassId = wcid, ContainerId = Player, Value = value, StackSize = stackSize, MaxStackSize = maxStack, ValidLocations = validLocations, Priority = priority, ItemsCapacity = itemsCapacity } },
             isUpdate: false);
     }
 
@@ -262,6 +262,9 @@ internal sealed class ScriptedShop(VendorRig rig)
     public Action<uint, uint>? OnUseWithTarget { get; set; }
 
     private const uint GroundStandIn = 0x7FFF0001;
+
+    /// <summary>Called with the weenie class of each ware a confirmed buy delivered (a test that models what ACE's payment does to the pack: the coin stacks a note's price spends).</summary>
+    public Action<uint>? AfterBuy { get; set; }
 
     /// <summary>The sales refused whole because the payout's coin stacks did not fit the free slots (M5 7 G1).</summary>
     public int SlotRefusals { get; private set; }
@@ -498,6 +501,8 @@ internal sealed class ScriptedShop(VendorRig rig)
             {
                 Deliver();
             }
+
+            AfterBuy?.Invoke(row.Wcid);
         }
 
         Stock(shop);
@@ -526,8 +531,8 @@ internal sealed class ScriptedShop(VendorRig rig)
             taken++;
         }
 
-        // M5 7 G1: ACE refuses the whole sale when the payout's coin stacks (25,000 each) exceed the free slots, counted before the items leave (Player_Commerce.cs 176-191 @95ef426d)
-        if (taken > 0 && (payout + 24_999) / 25_000 > Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(rig.State))
+        // M5 7 G1: ACE refuses the whole sale when the payout's coin stacks (25,000 each) exceed the free slots of every pack, counted before the items leave (Player_Commerce.cs 176-191 @95ef426d)
+        if (taken > 0 && (payout + 24_999) / 25_000 > Lifestone.Client.Session.Quartermaster.PackView.ReceiveRoom(rig.State))
         {
             SlotRefusals++;
             rig.Refusal();

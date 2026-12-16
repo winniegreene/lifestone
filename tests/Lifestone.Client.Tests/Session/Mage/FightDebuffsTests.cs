@@ -374,7 +374,6 @@ public sealed class FightDebuffsTests(ITestOutputHelper output)
         foreach (var kind in Enum.GetValues<DebuffKind>())
         {
             var v = FightDebuffs.Evaluate(Spell(kind), Slave(), Mage());
-            Assert.DoesNotContain("TODO(f11-unknown-kind)", v.Why, StringComparison.Ordinal);
         }
 
         var stray = Spell(DebuffKind.Weakness) with { Kind = (DebuffKind)200 };

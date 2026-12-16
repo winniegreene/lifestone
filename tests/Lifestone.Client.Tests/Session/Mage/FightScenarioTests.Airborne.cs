@@ -45,7 +45,7 @@ public sealed partial class FightScenarioTests
     {
         var r = new Rig();
         r.Add(TuskerGuid, TuskerSlave, FloorCell, 40); // behind the wall: no line, so the fight walks
-        var virindi = r.Add(VirindiGuid, Virindi, OtherFloorCell, 30, "Virindi"); // avoided by the profile, 10 m off with a line
+        var virindi = r.Add(VirindiGuid, Virindi, OtherFloorCell, 30, "Virindi", flags: Attackable); // avoided by the profile, 10 m off with a line
         var walk = new FakeWalk { BlockedCell = FloorCell, KeepBlockedCell = true, TicksPerLeg = 1000, FlightTicks = 8, Events = [] };
         var keys = r.BindKeys();
         var scenario = ToTheFight(r, r.Scenario(walk));

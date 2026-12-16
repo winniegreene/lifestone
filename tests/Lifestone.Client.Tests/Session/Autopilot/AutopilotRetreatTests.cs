@@ -24,6 +24,8 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
 {
     private const string Attacker = "Tusker Guard";
 
+    private const string Armory = "tusker-armory";
+
     private sealed class Hurt(ApWorld w)
     {
         private byte _sequence;
@@ -48,6 +50,57 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
     }
 
     private static bool Retreated(List<AutopilotTransition> arrows) => arrows.Any(a => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal));
+
+    /// <summary>A scripted fight whose emergency drain says it is set aside (the real one: <see cref="FightScenario"/>, <c>FightEmergency.AsideNow</c>).</summary>
+    private sealed class AsideFight(ScriptedFight inner) : IStationRun, IStoppableFight
+    {
+        public string Name => inner.Name;
+
+        public string Stage => inner.Stage;
+
+        public string? Failure => inner.Failure;
+
+        public double? WhereMaxMetres => null;
+
+        public long Unmatched => 0;
+
+        public bool Ok => inner.Ok;
+
+        public int Kills => inner.Kills;
+
+        public FightStopReason? StopReason => inner.StopReason;
+
+        public bool EmergencyAside(double clock) => true;
+
+        public void RequestStop(FightStopReason reason) => inner.RequestStop(reason);
+
+        public ScenarioStatus Step(IGameSessionView session, double now) => inner.Step(session, now);
+
+        public string VerdictFields() => inner.VerdictFields();
+    }
+
+    [Fact]
+    public void In_a_fight_the_retreat_rule_reads_the_fights_own_emergency_set_aside_not_the_guards()
+    {
+        var w = World(Temple, out var hurt);
+        w.Factory.WrapFight = f => new AsideFight(f);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        w.Run(
+            autopilot,
+            _ => Retreated(arrows),
+            perFrame: a =>
+            {
+                if (a.State == AutopilotState.Fight && !Retreated(arrows) && a.CurrentRun is IStoppableFight { Kills: >= 2 })
+                {
+                    hurt.Health(40);
+                    hurt.Hit();
+                }
+            });
+
+        Assert.Contains(w.Lines, l => l.StartsWith("retreat: decide health=40% ", StringComparison.Ordinal) && l.Contains(" aside=yes ", StringComparison.Ordinal)); // the guard's own set-aside is off here
+    }
 
     [Fact]
     public void The_retreat_line_is_the_profiles_or_the_derived_one_and_a_zero_line_never_retreats()
@@ -111,9 +164,9 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_second_retreat_from_one_ground_in_one_cycle_goes_home_sets_the_ground_aside_and_the_run_goes_on()
+    public void The_first_retreat_from_a_ground_goes_home_sets_the_ground_aside_and_the_run_goes_on()
     {
-        // The second goes home as any retreat does and sets the ground aside for one buff cycle, the way a retreating trip out does (RetreatSetsGroundAside); the way out's approach check then holds it, a ground with no
+        // A retreat goes home as ever and sets the ground aside at once for one buff cycle, the way a retreating trip out does (RetreatSetsGroundAside); the way out's approach check then holds it, a ground with no
         // approach recorded too (ArmoryLadderTests).
         JourneyContext? context = null;
         var w = World(Temple, out var hurt);
@@ -123,10 +176,10 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
         autopilot.StateChanged = arrows.Add;
         var status = w.Run(
             autopilot,
-            a => a.Retreats >= 2 && a.State == AutopilotState.Fight,
+            a => a.Retreats >= 1 && a.State == AutopilotState.Fight,
             perFrame: a =>
             {
-                if (a.State == AutopilotState.Fight && a.Retreats < 2 && a.CurrentRun is IStoppableFight { Kills: >= 1 })
+                if (a.State == AutopilotState.Fight && a.Retreats < 1 && a.CurrentRun is IStoppableFight { Kills: >= 1 })
                 {
                     hurt.Health(40);
                     hurt.Hit();
@@ -139,22 +192,108 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
 
         Assert.Equal(ScenarioStatus.Running, status);
         Assert.Null(autopilot.StopName);
-        Assert.Equal(2, autopilot.Retreats);
-        Assert.Equal(0, autopilot.Cycles); // both in the first cycle (a retreat home ends no cycle)
-        var again = Assert.Single(w.Lines, l => l.StartsWith("retreat: again: taken from " + Temple, StringComparison.Ordinal));
-        Assert.Contains("set aside for one buff cycle (45 min) and weighed again after it", again, StringComparison.Ordinal);
-        Assert.Contains("no recovery is spent and the run goes on", again, StringComparison.Ordinal);
-        Assert.Contains("the next way out holds it and the ladder picks another ground", again, StringComparison.Ordinal); // the Temple records no approach: held by ApproachCrossing.SetAside (ArmoryLadderTests)
-        Assert.Equal(LogSeverity.Warning, w.Trip.Vendor.H.Log.Entries.Single(e => e.Message.Contains("retreat: again: taken from", StringComparison.Ordinal)).Severity);
-        Assert.StartsWith(AutopilotScenario.RetreatAgainPrefix + Temple + ": the retreat 2 from " + Temple, context!.Facts.ApproachAbandonedOf(Temple), StringComparison.Ordinal);
-        var second = arrows.Where(a => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal)).ToList();
-        Assert.Equal(2, second.Count); // both retreats take the way home
-        var at = arrows.IndexOf(second[1]);
+        Assert.Equal(1, autopilot.Retreats);
+        Assert.Equal(0, autopilot.Cycles); // a retreat home ends no cycle
+        var taken = Assert.Single(w.Lines, l => l.StartsWith("retreat: taken from " + Temple, StringComparison.Ordinal));
+        Assert.Contains("set aside for one buff cycle (45 min) and weighed again after it", taken, StringComparison.Ordinal);
+        Assert.Contains("no recovery is spent and the run goes on", taken, StringComparison.Ordinal);
+        Assert.Contains("the next way out holds it and the ladder picks another ground", taken, StringComparison.Ordinal); // the Temple records no approach: held by ApproachCrossing.SetAside (ArmoryLadderTests)
+        Assert.Equal(LogSeverity.Warning, w.Trip.Vendor.H.Log.Entries.Single(e => e.Message.Contains("retreat: taken from", StringComparison.Ordinal)).Severity);
+        Assert.StartsWith("fight-retreat:" + Temple + ": the retreat from " + Temple, context!.Facts.Holds.GivenUpOf(Temple), StringComparison.Ordinal);
+        Assert.Equal((GroundFailure.FightRetreat, 45), (context.Facts.Holds.KindOf(Temple), context.Facts.Holds.MinutesLeft(Temple)));
+        var miss = Assert.Single(w.Lines, l => l.StartsWith($"ladder: calibration miss: ground={Temple} level=", StringComparison.Ordinal));
+        Assert.Contains(" kind=fight-retreat: the rating's verdict for it was not at hand: ", miss, StringComparison.Ordinal); // the Temple records no approach and no rating weighed it: said, not made up
+        Assert.Contains("; what happened: fight-retreat:" + Temple + ": the retreat from " + Temple, miss, StringComparison.Ordinal);
+        var retreats = arrows.Where(a => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal)).ToList();
+        var at = arrows.IndexOf(Assert.Single(retreats));
         Assert.Equal(AutopilotState.Upkeep, arrows[at + 1].To); // the way home, the keeper at home, then out again
         Assert.DoesNotContain(w.Lines, l => l.Contains("autopilot recovery", StringComparison.Ordinal));
         autopilot.RequestStop("test");
         Assert.Equal(ScenarioStatus.Succeeded, w.Run(autopilot));
-        Assert.Equal(2, Int(autopilot.Lines[^1], "retreats"));
+        Assert.Equal(1, Int(autopilot.Lines[^1], "retreats"));
+    }
+
+    /// <summary>
+    /// A ground set aside is the ladder's hold at once, and a rebuilt run's: the host rebuilds the run on a way home, before any way out has asked the ground's approach. Read back through the ladder's own choice of the rebuilt
+    /// run, for the retreat's writer and the death's: each at its first.
+    /// </summary>
+    [Theory]
+    [InlineData("a retreat")]
+    [InlineData("a death")]
+    public void A_ground_set_aside_is_passed_by_the_ladder_of_a_rebuilt_run(string writer)
+    {
+        JourneyContext? context = null;
+        var w = World(Armory, out var hurt);
+        w.Prime = c => context = c;
+        w.Factory.Script = spec => spec.Kind != StationKinds.RungChange ? null : new ScriptedRun(spec.Name, _ => // the way back out to the Armory
+        {
+            var arrival = w.Ground.ArrivalDestination().Location.Position;
+            w.Trip.Vendor.StandAt(arrival.CellId, arrival.Local);
+            return ScenarioStatus.Succeeded;
+        }, () => $"ground={w.Ground.Key} ok=yes fail=none");
+        var options = new AutopilotOptions();
+        var autopilot = w.Autopilot(options);
+        if (writer == "a retreat")
+        {
+            w.Run(
+                autopilot,
+                a => a.Retreats >= 1,
+                perFrame: a =>
+                {
+                    if (a.State == AutopilotState.Fight && a.Retreats < 1 && a.CurrentRun is IStoppableFight { Kills: >= 1 })
+                    {
+                        hurt.Health(40);
+                        hurt.Hit();
+                    }
+                    else if (a.State == AutopilotState.Upkeep)
+                    {
+                        hurt.Health(100);
+                    }
+                });
+            Assert.Equal(1, autopilot.Retreats);
+        }
+        else if (writer == "a death")
+        {
+            var died = false;
+            w.Run(
+                autopilot,
+                a => died && a.Cycles >= 1,
+                perFrame: a =>
+                {
+                    if (!died && a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight { Kills: >= 1 })
+                    {
+                        died = true;
+                        w.Trip.Vendor.H.R.Bus.Publish(new PlayerDied("You have been slain by a scripted blow!", 0, DeathNoticeSource.VictimNotification));
+                    }
+                });
+            Assert.Equal(GroundFailure.Death, context!.Facts.Holds.KindOf(Armory));
+        }
+
+        autopilot.Dispose();
+        var rebuilt = w.Autopilot(options with { });
+
+        Assert.Equal(("armory", "tusker-holding"), LadderChoiceAt89(w, rebuilt));
+        rebuilt.Step(w.Trip.View, w.Now);
+        rebuilt.Step(w.Trip.View, w.Now);
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot set-aside: crossing=tusker-armory: the crossing is given up for one buff cycle", StringComparison.Ordinal)); // told once
+    }
+
+    /// <summary>The rung and ground the run's ladder gives her at level 89, every gate met: a check that is not a way out, which reads no approach, only the holds.</summary>
+    private static (string? Rung, string? Ground) LadderChoiceAt89(ApWorld w, AutopilotScenario run)
+    {
+        w.Level(89);
+        var self = w.Trip.Vendor.State.Self;
+        self.Qualities.Skills[MageTemplate.ItemEnchantment] = new SkillDesc(MageTemplate.ItemEnchantment, 21, 1, 2u, 0, 0u, 0, 0);
+        self.Spellbook.IsKnown = true;
+        foreach (var line in LadderLoader.WarMage.Gates.SelectMany(g => g.Lines))
+        {
+            self.Spellbook.Learn(RungGateRule.LineOf(BuffProfiles.Climber, line.Line).Spells[line.Level - 1].Id);
+        }
+
+        run.BuffsForTest = new RungBuffRead(static _ => 8, static _ => 4);
+        run.TrophyQuests = [];
+        var choice = run.AskRung(w.Trip.View, LadderLoader.WarMage, 89, "the rebuilt run's check");
+        return (choice.Decision.Rung?.Key, choice.Decision.Rung?.GroundKey);
     }
 
     [Fact]
@@ -275,7 +414,6 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
         Assert.True(guard.AssessHeal(rig.View, out var heal, out var payable));
         Assert.Equal((0.0, false), (heal, payable));
         Assert.Contains(rig.Log.Lines, l => l.Contains("no Heal Self and no drain is paid for (mana ", StringComparison.Ordinal) && l.Contains("): the retreat rule is asked (M6 6 F2", StringComparison.Ordinal));
-        Assert.DoesNotContain(rig.Log.Lines, l => l.Contains("TODO(f23-guard-nothing-paid)", StringComparison.Ordinal));
         Assert.False(guard.EmergencyAside(rig.Now));
     }
 

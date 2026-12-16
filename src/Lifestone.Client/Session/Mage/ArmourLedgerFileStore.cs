@@ -17,7 +17,7 @@ public interface IArmourLedgerFiles
 }
 
 /// <summary>
-/// The armour ledger's store over the game's user data (M4 4.1 lane c; closes <c>TODO(m4-buff-armour-relog-time)</c> with <see cref="RebuffHostLogic"/>): one small JSON file per character, named by the character's
+/// The armour ledger's store over the game's user data (M4 4.1 lane c with <see cref="RebuffHostLogic"/>): one small JSON file per character, named by the character's
 /// guid (<c>armour-&lt;guid, 8 hex digits&gt;.json</c>, never the character's name). The text is <see cref="ArmourBuffLedger.Export"/>'s: the seconds left on each armour line at the last log-off. A file that cannot be read or written
 /// is logged as a warning and treated as absent (the conservative rule runs: a line found on a piece with no known time is due at once); it never throws into a frame. The host (<c>RebuffDriverHost</c>) supplies the files.
 /// </summary>

@@ -83,7 +83,8 @@ to his post, an order, his own upkeep), `phase` (the desk's: Idle, Busy, Leaving
 
 `inventory.json`: `at_utc`, `version`, `character`, `packs`, `totals` (items, burden, tapers, scarabs, pyreals, banked and
 appraised pieces), and `items`, each with `guid` (the id an order names), `name`, `wcid`, `stack`, `where` (main, side, worn),
-`container`, `kind` (worn, pack, banked, material, other), `burden`, `value`, for a banked piece `banked` (`number`, `giver`,
+`container`, `kind` (worn, pack, banked, material, other), `burden`, `value`, what the server described the object with
+(`item_type`, `valid_locations`, `priority`, and `icon`: `id`, `underlay`, `overlay`, `type`, `effects`), for a banked piece `banked` (`number`, `giver`,
 `giver_guid`, `given_utc`, `inscription`: the words its giver wrote on it, empty for none; docs/session.md section 216), `appraised`, and `stats` once he has examined it.
 
 **Full stats.** While he is free (no cast, round, bank give or order in hand), his client examines the items he carries one at a

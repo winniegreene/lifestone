@@ -21,29 +21,4 @@ public sealed partial class LogisticsCountersTests
     private const uint PotionOfHealing = 377;
     private const int RunTwoPurseAtTheTrip = 54_009; // "trip: the verdict stands at home: stock:Mana Potion (... purse 54009: coin 54009, notes 0)"
 
-    [Fact]
-    public void Audit_the_Burrow_keeps_a_hundred_Mana_Potions_and_thirty_Potions_of_Healing_on_trip_lines()
-    {
-        var stock = Ground(Burrow).Supplies.Stock;
-        var mana = stock.Single(l => l.Wcid == ManaPotion);
-        var heal = stock.Single(l => l.Wcid == PotionOfHealing);
-
-        Assert.Equal((100, 10), (mana.Keep, mana.TripUnder)); // a fix: no potion line, or keep 0 / trip 0
-        Assert.Equal((30, 6), (heal.Keep, heal.TripUnder));
-        Assert.Equal(1_950, (mana.Keep + heal.Keep) * 15); // the burden at the keeps, on a capacity of 7,500 to 7,950 at level 10 (run 4 03:36:49 and 03:47:21 UTC)
-    }
-
-    [Fact]
-    public void Audit_eight_Mana_Potions_on_the_Burrow_send_her_home_as_run_2_did_at_level_11()
-    {
-        var ground = Ground(Burrow);
-        var pack = new Pack(With(ground, ManaPotion, 8), burden: 100);
-        pack.R.PrivateInt(PlayerQualities.CoinValueProperty, RunTwoPurseAtTheTrip);
-        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
-
-        var verdict = counters.Check(pack.State);
-
-        Assert.Equal((LogisticsKind.Trip, "stock:Mana Potion"), (verdict.Kind, verdict.Trigger)); // a fix: None (no potion is a reason to leave the ground)
-        Assert.Equal(55, LogisticsCounters.ClearOf(counters.LineAt(IndexOf(counters, ManaPotion)))); // the line's clear mark, as the live log read it
-    }
 }

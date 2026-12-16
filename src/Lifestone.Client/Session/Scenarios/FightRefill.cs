@@ -20,10 +20,10 @@ internal sealed class FightRefill
     /// The seconds the refill is set aside after a cast that did not land or a run of casts that did not raise the stamina (Lifestone's own, as the rest's aside: <see cref="FightScenario.RestAsideSeconds"/>): the order then goes on
     /// without it, named, instead of casting again at once.
     /// </summary>
-    public const double AsideSeconds = 30;
+    public const double AsideSeconds = FightScenario.RestAsideSeconds;
 
-    /// <summary>The Revitalize Self casts in a row (none of them a bolt between) after which the refill is set aside: Lifestone's own bound, four times what a level VII refill from empty needs, so a lost vital update cannot drain the mana.</summary>
-    public const int MaxCastsInARow = 6;
+    /// <summary>The Revitalize Self casts in a row (none of them a bolt between) after which the refill is set aside: <see cref="VitalsPolicy.MaxRevitalizeCasts"/>.</summary>
+    public const int MaxCastsInARow = VitalsPolicy.MaxRevitalizeCasts;
 
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
     private readonly ILogSink _log;

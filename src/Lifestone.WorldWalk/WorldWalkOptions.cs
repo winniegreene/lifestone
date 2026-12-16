@@ -53,6 +53,9 @@ internal sealed record WorldWalkOptions
     /// </summary>
     public double DeathBar { get; private init; } = 0.01;
 
+    /// <summary>spots: <c>--pack-reach=line|rooms</c>, which woken or called creatures a pack counts (<see cref="Lifestone.Client.Session.Grounds.Maps.PackReachRule"/>); line by default.</summary>
+    public Lifestone.Client.Session.Grounds.Maps.PackReachRule PackReach { get; private init; } = Lifestone.Client.Session.Grounds.Maps.PackReachRule.Line;
+
     /// <summary>dungeon-fit, spots: the folder the ranking goes to, the maps run left as it is (null: each map is written back with its spots, as before).</summary>
     public string? SpotsOut { get; private init; }
 
@@ -80,19 +83,19 @@ internal sealed record WorldWalkOptions
     /// <summary>dungeon-fit, spots with <see cref="Route"/>: the folder the route's report goes to.</summary>
     public string? RouteOut { get; private init; }
 
-    /// <summary>dungeon-fit, spots with <see cref="Route"/>: her Lockpick as ACE reads it, or null when untrained.</summary>
+    /// <summary>dungeon-fit, spots: her Lockpick as ACE reads it, or null when untrained; the doors of the ranking and of a route open to it.</summary>
     public int? Lockpick { get; private init; }
 
-    /// <summary>dungeon-fit, spots with <see cref="Route"/>: the pick's LockpickMod (default 0: a Plain pick, weenie 513).</summary>
+    /// <summary>dungeon-fit, spots: the pick's LockpickMod (default 0: a Plain pick, weenie 513).</summary>
     public int PickBonus { get; private init; }
 
-    /// <summary>dungeon-fit, spots with <see cref="Route"/>: her tries at one lock (default 20: a Plain pick's uses, weenie 513 Structure).</summary>
+    /// <summary>dungeon-fit, spots: her tries at one lock (default 20: a Plain pick's uses, weenie 513 Structure).</summary>
     public int LockTries { get; private init; } = 20;
 
     /// <summary>dungeon-fit, spots with <see cref="Route"/>: the travel file (<c>travel-routes.json</c>) a leg may name its way in from.</summary>
     public string? TravelFile { get; private init; }
 
-    /// <summary>dungeon-fit, spots with <see cref="Route"/>: her sheet (<c>sheet.json</c>, the simulator's <c>her</c>), which a trap plate's cost to her reads: her Magic Defense, vitals and buffs.</summary>
+    /// <summary>dungeon-fit, spots: her sheet (<c>sheet.json</c>, the simulator's <c>her</c>): the keys she holds, and, with <see cref="Route"/>, what a trap plate's cost to her reads (her Magic Defense, vitals and buffs).</summary>
     public string? Sheet { get; private init; }
 
     public string? Trace { get; private init; }
@@ -181,6 +184,9 @@ internal sealed record WorldWalkOptions
                     break;
                 case "--death-bar":
                     o = o with { DeathBar = double.Parse(value, CultureInfo.InvariantCulture) is var bar and > 0 and < 1 ? bar : throw new ArgumentException("--death-bar is more than 0 and less than 1") };
+                    break;
+                case "--pack-reach":
+                    o = o with { PackReach = value switch { "line" => Lifestone.Client.Session.Grounds.Maps.PackReachRule.Line, "rooms" => Lifestone.Client.Session.Grounds.Maps.PackReachRule.Rooms, _ => throw new ArgumentException("--pack-reach is line or rooms") } };
                     break;
                 case "--spots-out":
                     o = o with { SpotsOut = value };

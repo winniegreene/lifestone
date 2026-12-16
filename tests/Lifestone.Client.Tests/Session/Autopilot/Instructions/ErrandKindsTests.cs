@@ -620,6 +620,7 @@ public sealed class ErrandKindsTests
             }
 
             State.Self.Name = MageTemplate.ClimberName;
+            State.Policy = Policies.Climber();
         }
 
         public VendorRig V => _vendor ?? throw new InvalidOperationException("a rig with an unread purse holds nothing");

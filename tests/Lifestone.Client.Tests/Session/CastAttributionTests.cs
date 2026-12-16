@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Actions.Trackers;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session;
 
@@ -62,6 +63,34 @@ public sealed class CastAttributionTests
         r.UseDone(); // the door
         r.Tick();
         Assert.Equal(ActionOutcomeKind.Confirmed, use.Outcome!.Value.Kind);
+    }
+
+    /// <summary>
+    /// Live run-reload-m6r16c 2026-12-13 18:28:33: eighteen pack moves sent 0.16 s after a buff cast's effect landed were all refused "You're too busy!" (0x001D). ACE sets IsBusy at the cast's start and clears it, with the
+    /// UseDone, at the end of the recoil (Player_Magic.cs FinishCast), and refuses an item move while it is set (Player_Inventory.cs HandleActionPutItemInContainer_Verify).
+    /// </summary>
+    [Fact]
+    public void An_item_move_waits_for_the_cast_end_and_then_goes()
+    {
+        var r = new WorldActionRig();
+        r.Describe([new ContentDesc(WorldActionRig.Staff, 0)], []);
+        r.Item(WorldActionRig.Staff, WorldActionRig.Player);
+        r.CombatModeIs(CombatModes.Magic);
+        r.Spells(WorldActionRig.Spell(StrengthSelf, SpellType.Enchantment, SpellFlags.Beneficial | SpellFlags.SelfTargeted));
+        var cast = r.Api.Cast(StrengthSelf, ActionSource.Ui);
+        r.Tick();
+        r.Enchant((ushort)StrengthSelf);
+        r.Tick();
+        Assert.Equal(ActionOutcomeKind.Confirmed, cast.Outcome!.Value.Kind);
+
+        var move = r.Api.MoveToPack(WorldActionRig.Staff, 0, 0, ActionSource.Automation);
+        r.Tick(0.5);
+        Assert.Empty(r.H.Net.Of(FakeSendKind.PutItemInContainer)); // the effect has landed, ACE is busy until the recoil's UseDone
+        Assert.False(move.IsCompleted);
+
+        r.UseDone();
+        r.Tick();
+        Assert.Single(r.H.Net.Of(FakeSendKind.PutItemInContainer));
     }
 
     [Fact]

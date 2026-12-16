@@ -8,7 +8,8 @@ namespace Lifestone.Client.Session.Housing;
 /// <param name="Wcid">Its weenie class.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Stack">Its stack size (1 for a single item).</param>
-public readonly record struct ChestThing(uint Guid, uint Wcid, string Name, int Stack);
+/// <param name="ItemType">Its ItemType bits as the chest's view gave them; 0 for a view kept from an earlier session, which carries none.</param>
+public readonly record struct ChestThing(uint Guid, uint Wcid, string Name, int Stack, uint ItemType = 0);
 
 /// <summary>A chest's contents as last seen, with the time.</summary>
 /// <param name="SeenUtc">When it was last seen, or null when no time was kept.</param>
@@ -47,6 +48,9 @@ public sealed class VillaChestMemory
     /// <summary>What an earlier session last saw in <paramref name="chest"/>, or null: none carried, or this session has seen it.</summary>
     /// <param name="chest">The chest's guid.</param>
     public ChestView? Earlier(uint chest) => _earlier.GetValueOrDefault(chest);
+
+    /// <summary>Every thing the chests were last seen to hold: this session's view of a chest, else an earlier session's.</summary>
+    public IEnumerable<ChestThing> Everything() => _chests.Values.SelectMany(t => t).Concat(_earlier.Values.SelectMany(v => v.Things));
 
     /// <summary>Carries an earlier session's view of <paramref name="chest"/>; false, and nothing kept, when this session has seen it.</summary>
     /// <param name="chest">The chest's guid.</param>

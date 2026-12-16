@@ -27,12 +27,13 @@ public sealed class VillaKindTests
     [InlineData("""{"do":"villa","until":7}""")]
     [InlineData("""{"do":"villa","until":"forever"}""")]
     [InlineData("""{"do":"villa","until":""}""")]
+    [InlineData("""{"do":"villa","until":"walk"}""")] // the walk-only test is a chat or desk line, never an instruct item's
     public void The_binder_refuses_any_other_until_as_bad_args(string item) => RefusedAs(Kinds.Villa.Bind(Json(item)), "bad-args");
 
     [Fact]
-    public void The_line_check_takes_none_step_or_owned_and_refuses_the_rest()
+    public void The_line_check_takes_none_step_owned_or_walk_and_refuses_the_rest()
     {
-        foreach (var words in new[] { Array.Empty<string>(), ["step"], ["owned"], ["Step"] })
+        foreach (var words in new[] { Array.Empty<string>(), ["step"], ["owned"], ["Step"], ["walk"] })
         {
             Assert.Null(Kinds.Villa.LineRefusal(words));
         }
@@ -42,7 +43,7 @@ public sealed class VillaKindTests
             var refused = Kinds.Villa.LineRefusal(words)!;
             Assert.Null(refused.Line);
             Assert.Equal("bad-args", refused.Refusal);
-            Assert.Contains("[step|owned]", refused.Detail, StringComparison.Ordinal);
+            Assert.Contains("[step|owned|walk]", refused.Detail, StringComparison.Ordinal);
         }
     }
 

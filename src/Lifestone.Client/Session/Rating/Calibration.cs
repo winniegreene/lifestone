@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Lifestone.Client.Session.Rating;
 
-/// <summary>What <c>--rating-calibrate</c> asks for.</summary>
+/// <summary>What a blend does with the rating's inputs (docs/rating.md section 10).</summary>
 public enum CalibrationMode
 {
     /// <summary>The rating's inputs are the derived ones, and nothing is logged.</summary>

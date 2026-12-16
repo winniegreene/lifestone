@@ -3,9 +3,6 @@ namespace Lifestone.Client.Session.Autopilot.Commands;
 /// <summary>What a command does, as the runner acts on it (<see cref="CommandRunner"/>).</summary>
 public enum CommandAction
 {
-    /// <summary>Not built: refused by name, <c>not-built: TODO(m6-cmd-&lt;name&gt;)</c>.</summary>
-    Stub,
-
     /// <summary>Lists the commands, or one command's help. Answered at once.</summary>
     Help,
 
@@ -69,7 +66,7 @@ public enum CommandAction
 
 /// <summary>One command of the registry.</summary>
 /// <param name="Name">What the owner types after the slash.</param>
-/// <param name="Group">Its group in the help (logistics, buffs, vitals, travel, hunting, quests, gear, items, villa, control, desk).</param>
+/// <param name="Group">Its group in the help (logistics, buffs, travel, hunting, quests, gear, items, villa, control, desk).</param>
 /// <param name="Usage">Its usage line.</param>
 /// <param name="Help">What it does, in plain words.</param>
 /// <param name="Before">Its preconditions, checked before it acts (each refused by name).</param>
@@ -89,23 +86,18 @@ public sealed record CommandSpec(string Name, string Group, string Usage, string
 
     /// <summary>True for the controls, which jump the queue.</summary>
     public bool Control => Action is CommandAction.Stop or CommandAction.Pause or CommandAction.Resume;
-
-    /// <summary>The stub's refusal: <c>not-built: TODO(&lt;its todo&gt;)</c>.</summary>
-    public string StubRefusal => $"not-built: TODO({Todo})";
 }
 
 /// <summary>
 /// The command registry (the owner's ruling of 2026-11-17: a robust command system for nearly every roadmap job on its own). Every command declares its name and arguments, help, preconditions, check after
-/// and report; the runner (<see cref="CommandRunner"/>) acts on it by one path for the chat and the steer desk. A command whose work has no station yet is a loud stub: it is listed and refused with <c>not-built: TODO(m6-cmd-&lt;name&gt;)</c>.
+/// and report; the runner (<see cref="CommandRunner"/>) acts on it by one path for the chat and the steer desk.
 /// </summary>
 public sealed class CommandRegistry
 {
     private const string Moves = "while she is not running it waits in the queue held (held:not-running), and under a task that is not the ladder's job it waits held too (held:not-job); a model's order is refused, never held, while a person has the controls (person-stopped: their stop, or their own reconnect); the kill switch is off (kill-switch)";
     private const string HomeBefore = "never held: while she is not running it is done at once (already: nothing runs to recall); a model's home is refused while a person has the controls (person-stopped); the kill switch is off (kill-switch)";
     private const string PauseBefore = "the autopilot is running (else refused not-running: a pause is never held); a model's pause is refused while a person has the controls (person-stopped); the kill switch is off (kill-switch)";
-    private const string SafePoint = "it waits for the next safe point: the known state, or a fight's lull with no hostile in reach, after every survival and stop trigger (never mid-cast, never mid-portal, never during a trip or a death)";
-    private const string StubBefore = "none: it is not built and is refused by name";
-    private const string StubAfter = "the refusal names its TODO";
+    private const string SafePoint = "it waits for the next safe point: the known state, or a lull in a fight (an order that acts where she stands also waits for no hostile in reach), after every survival and stop trigger (never mid-cast, never mid-portal, never during a trip or a death)";
 
     /// <summary>The pins' and keeps' checks before, in <see cref="CommandRunner.Policy"/>'s order (docs/instructions.md section 4, "Pins and keeps").</summary>
     private const string PolicyBefore = "answered at once, never queued: the word reads (bad-args); a model's line is the owner's alone (owner-only), a person's always passes; an order book bound to her (no-book: another client holds it; book-unbound: her guid not read yet)";
@@ -120,13 +112,13 @@ public sealed class CommandRegistry
     private const string ErrandAfter = "each item ends from the compiled quest's steps and its own proof read live: done, done:already, or failed:<step token>; the items after a failed one end cancelled:group-failed:<id>; each warning it ran past is named in its report; the group ends at home";
 
     /// <summary>The hunt's checks before: the row's line check, the queue's holds, then the take's reads (docs/instructions.md section 3, the hunt row; the owner's ruling 5).</summary>
-    private const string HuntBefore = "the row's check over the line refuses by name (until-required: no end; bad-args: an end that does not read; unknown: no ground profile; unfightable: a ground the fight cannot walk); " + Moves + "; " + SafePoint + "; the take refuses only for a fact (not-level-up, trial-steers, level:unread, the entry portal's level range, portal:no-entry, level:rung-quest) and ends done:already when its end is met; a shut safety gate or a level outside the ground's band is a warning in its report, never a refusal; every later order waits behind it until it ends";
+    private const string HuntBefore = "the row's check over the line refuses by name (until-required: no end; bad-args: an end or a tries count that does not read; unknown: no ground profile; unfightable: a ground the fight cannot walk); " + Moves + "; " + SafePoint + "; the take refuses only for a fact (not-level-up, trial-steers, level:unread, the entry portal's level range, portal:no-entry, level:rung-quest) and ends done:already when its end is met; a shut safety gate or a level outside the ground's band is a warning in its report, never a refusal; every later order waits behind it until it ends";
 
     /// <summary>The hunt's check after.</summary>
-    private const string HuntAfter = "running lease-armed:<ground>, then lease-on:<ground> with its count; done:hunt:<ground>:<kind> with the count read when its end is met; cancelled:at-lull after a cancel, expired past its life, each at the next lull; cancelled:<stop> at once for a stop or the kill switch; failed:hunt:<ground>:death, :portal or :unfightable, or :run-ended when the run ended outside a move-on; then back to the ladder by her own rung";
+    private const string HuntAfter = "running lease-armed:<ground>, then lease-on:<ground> with its count; done:hunt:<ground>:<kind> with the count read when its end is met; cancelled:at-lull after a cancel, expired past its life, each at the next lull; cancelled:<stop> at once for a stop or the kill switch; failed:hunt:<ground>:<kind> (fight-retreat, trip-out-retreat, lost-race, walk-gave-up, survival-leave or death) at the failure that is its last try, :portal or :unfightable, or :run-ended when the run ended outside a move-on; then back to the ladder by her own rung";
 
     /// <summary>The villa's checks before: the row's line check, the queue's holds, then the schedule read on every change (docs/instructions.md section 3, the villa row).</summary>
-    private const string VillaBefore = "the row's check over the line refuses a word other than step or owned (bad-args); " + Moves + "; the villa schedule is read on every change: refused villa-off with the switch off and not-level-up under another job; held villa-pace:<token> while no step is due, the house status is unread or a villa step runs, each step's reason named in its detail; a model's order whose next step is the purchase is refused not-built (a person's /villa buys it); " + SafePoint + ", at home (the way home first)";
+    private const string VillaBefore = "the row's check over the line refuses a word other than step, owned or walk (bad-args); walk is refused walk-only-off unless --villa-walk-only=on, reads no schedule, switch or job, and an instruct item's until walk is bad-args; " + Moves + "; the villa schedule is read on every change: refused villa-off with the switch off and not-level-up under another job; held villa-pace:<token> while no step is due, the house status is unread or a villa step runs, each step's reason named in its detail; a model's order whose next step is the purchase is refused not-built (a person's /villa buys it); " + SafePoint + ", at home (the way home first)";
 
     /// <summary>The villa's check after.</summary>
     private const string VillaAfter = "done:villa:<step> when that one step's station or stone fetch ended well (no other villa step follows it), or when her own schedule ran a step after the order was accepted; with owned, each step ends and the order is read again until done:already once the house is hers; failed:villa:<step>:<reason> when the step failed (not run again this run), a death or a cut taken again once";
@@ -165,9 +157,6 @@ public sealed class CommandRegistry
     /// <summary>The registry the game uses.</summary>
     public static CommandRegistry Default { get; } = new(Build());
 
-    private static CommandSpec Stub(string name, string group, string usage, string help, int min = 0, int max = 0, IReadOnlyList<string>? aliases = null, string? todo = null) =>
-        new(name, group, usage, help, StubBefore, StubAfter, CommandAction.Stub, min, max, todo ?? "m6-cmd-" + name, aliases);
-
     private static IEnumerable<CommandSpec> Build()
     {
         const string TripAfter = "done when the trip's station ended well (the run's trip count rose); failed:trip-given-up when it failed twice; the fight or errand it left resumes with its counts kept";
@@ -181,32 +170,22 @@ public sealed class CommandRegistry
 
         // Buffs
         yield return new("rebuff", "buffs", "/rebuff [self|bot]", "Her own pass now, from her spell bar: every line due within a buff cycle is renewed. 'bot' visits the buff bot at home instead (home first when she is away).", Moves + "; " + SafePoint + "; 'bot': the bot applies to this run (else bot-off)", "done when the buff station (or the bot's stop) ended well; failed:buff:<why> otherwise; the loop goes on from where she stands", CommandAction.Rebuff, 0, 1);
-        yield return Stub("buff", "buffs", "/buff <line>", "Casts one buff line now from her spell bar.", 1, 3);
-
-        // Vitals
-        yield return Stub("heal", "vitals", "/heal", "Heals to full now (the vitals guard does this by itself under its lines).");
-        yield return Stub("rest", "vitals", "/rest", "Rests to full mana and stamina where she stands.");
-        yield return Stub("dance", "vitals", "/dance", "The stamina-to-mana dance now (Revitalize, then Stamina to Mana).");
 
         // Travel
         yield return new("home", "travel", "/home", "Recalls home and holds: the run ends cleanly at its next safe point and the game stays open (then /auto or /ladder).", HomeBefore, "done when the run has ended at home (the stop's request name); done:already at once when no run was going", CommandAction.Home, Aliases: ["recall"]);
         yield return new("go", "travel", "/go <place> | npc <target>", "Travels to a travel place or to an NPC a catalog quest step names, only in a group whose next item acts there (alone: go-alone:no-purpose). A hunting ground goes by /hunt.", ErrandBefore, ErrandAfter, CommandAction.Errand, 1, 2);
-        yield return Stub("walk", "travel", "/walk <x y | cell>", "Walks to a point by the exact controller.", 1, 3);
 
         // Hunting
         yield return new("ladder", "hunting", "/ladder", "Back to the ladder's normal loop: from another task by a re-seat (counts kept), from off or done by a start.", "no person's stop holds it; the kill switch is off; a re-seat waits for its safe point and at most one a minute (seat-rate)", "done when the dial runs the ladder's loop", CommandAction.Ladder);
         yield return new("den", "hunting", "/den", "The den run, once: the trip home with its sale, the bot, her own pass, a Black Spawn Den's entrance, a minute inside, the tie and home; then the ladder (or idle).", "no person's stop holds it; the kill switch is off; the den run's own checks (its level, the bot's lines, the book) refuse by name", "done when the den run's task ends by its own name; then the ladder starts again unless 'then idle'", CommandAction.DenRun);
-        yield return new("hunt", "hunting", "/hunt <ground> <minutes|kills|level|item> <n> [wcid] | <ground> tapers", "Hunts a named ground until its end: minutes of fight there from the first kill, kills there, her level, a held count of an item (its wcid), or tapers: she sets off with the full keep of Prismatic Tapers and it ends once she holds under 25 there; then back to the ladder by her own rung. A cancel ends it at the next lull.", HuntBefore, HuntAfter, CommandAction.Hunt, 1, 4);
+        yield return new("hunt", "hunting", "/hunt <ground> <minutes|kills|level|item> <n> [wcid] [tries <n>] | <ground> tapers [tries <n>]", "Hunts a named ground until its end: minutes of fight there from the first kill, kills there, her level, a held count of an item (its wcid), or tapers: she sets off with the full keep of Prismatic Tapers and it ends once she holds under 25 there; then back to the ladder by her own rung. A cancel ends it at the next lull. If the ground fails her she goes home alive and, with tries <n> (1 to 10, default 1), goes back to it until <n> failures have happened; the last one ends the order failed.", HuntBefore, HuntAfter, CommandAction.Hunt, 1, 6);
 
         // Quests
         yield return new("quest", "quests", "/quest <key>", "Starts the named quest's errand now by the start-quest path, from home (home first when she is away; a trip first when the pack is at the load line or short of slots).", Moves + "; the key is in the catalog (unknown-quest); the start-quest checks: its band, its level gate, a once-quest done, its timer, the run's selection, each refused by name; " + SafePoint, "done when the quest station ended with the quest done (task-done:quest:<key>); failed:quest:<key>:<why> otherwise; the ladder resumes", CommandAction.Quest, 1, 1);
         yield return new("quest-step", "quests", "/quest-step <key> <n>", "As /quest, starting at step n (1 is the first) and running to the end.", "as /quest; n is a step of the file (bad-args)", "as /quest", CommandAction.Quest, 2, 2);
-        yield return Stub("combine", "quests", "/combine <item>", "Combines an item by its recipe now.", 1, 3);
 
         // Gear and character
         yield return new("equip", "gear", "/equip <guid|wcid> [pin [until level N | for N h]]", "Wears one held item: by its guid, or the first held unworn copy of its weenie class; 'pin' (a guid only) also pins it, forever or until she reaches level N or for N hours of real time. A great-cantrip piece it takes off, an unread wield requirement or a held-back caster is a warning. A model's equip that would take off a pinned piece is refused (slot-pinned); yours wears it and warns, and the pin stays. The gear pass's choice (/equip best) is TODO(m7-instr-equip-best).", ErrandBefore, ErrandAfter, CommandAction.Errand, 1, 5, Aliases: ["wear"]);
-        yield return Stub("xp", "gear", "/xp [skill|attribute|lore] [amount]", "Spends experience by the existing rules.", 0, 2);
-        yield return Stub("train", "gear", "/train <skill>", "Trains a skill with credits.", 1, 2);
         yield return new("pin", "gear", "/pin [guid [until level N | for N h]]", "Pins a held piece: her own gear choices and a model's orders never take it off, and a piece not worn is never sold, dropped for room or banked; your own wear still takes it off. It stands forever, or until she reaches level N (above hers now), or for N hours of real time from now. With no guid, lists the pins and how long each stands.", PolicyBefore + "; a lifetime she can reach (bad-until); she holds the piece (not-held); room for it (policy-full)", PolicyAfter, CommandAction.Policy, 0, 4);
         yield return new("unpin", "gear", "/unpin <guid|all|carried|worn>", "Ends a pin, whoever made it; all, carried or worn ends every pin, those of the pieces not worn, or those of the pieces worn.", PolicyBefore, PolicyAfter, CommandAction.Policy, 1, 1);
 
@@ -214,12 +193,11 @@ public sealed class CommandRegistry
         yield return new("use", "items", "/use <target> [wcid]", "Uses a target a catalog quest step names, or a held item on it, where a catalog step pairs them with a check (else use:no-check).", ErrandBefore, ErrandAfter, CommandAction.Errand, 1, 2);
         yield return new("give", "items", "/give <npc> <wcid>", "Gives a held item to an NPC a catalog quest step names.", ErrandBefore, ErrandAfter, CommandAction.Errand, 2, 2);
         yield return new("get", "items", "/get <wcid> <have> [vendor|quest|ground]", "Gets an item until she holds the count: from a catalog vendor that sells it or a catalog quest's buy step. A ground's carriers are TODO(m7-instr-get-ground), a floor or chest item TODO(m7-instr-get-world-object).", ErrandBefore, ErrandAfter, CommandAction.Errand, 2, 3);
-        yield return Stub("pickup", "items", "/pickup <item>", "Picks an item up.", 1, 3);
         yield return new("keep", "items", "/keep [wcid] [have]", "Keeps every stack of an item from the sale, a drop for room and the bank; have (from 1) is the count the report names. With no wcid, lists the keeps.", PolicyBefore + "; have is a whole number from 1 (bad-args); room for it (policy-full)", PolicyAfter, CommandAction.Policy, 0, 2);
         yield return new("unkeep", "items", "/unkeep <wcid>", "Ends a keep, whoever made it.", PolicyBefore, PolicyAfter, CommandAction.Policy, 1, 1);
 
         // Villa
-        yield return new("villa", "villa", "/villa [step|owned]", "Runs the villa schedule's next step now, or every step until the house is hers; a model's order never buys it.", VillaBefore, VillaAfter, CommandAction.Villa, 0, 1);
+        yield return new("villa", "villa", "/villa [step|owned|walk]", "Runs the villa schedule's next step now, or every step until the house is hers; a model's order never buys it. walk is a test: the purchase's walk to the guardian, never the purchase, only under --villa-walk-only=on.", VillaBefore, VillaAfter, CommandAction.Villa, 0, 1);
         yield return new("retrieve", "villa", "/retrieve <guid,guid,...>", "Takes the named pieces out of the villa's chests at home and holds them, pinned, until /unpin. A piece the buff bot holds is TODO(m7-retrieve-koji).", StorageBefore + "; a piece the buff bot holds is refused not-built (TODO(m7-retrieve-koji))", StorageAfter + "; done:retrieved:<n> when every piece is in her packs; each piece held is pinned by the order", CommandAction.Retrieve, 1, 1);
         yield return new("discard", "villa", "/discard <guid,guid,...>", "Takes the named pieces out of the villa's chests at home and holds them on the discard list; her next town trip drops them at home to decay. A quest material is never discarded.", StorageBefore + "; refused koji-holds for a piece the buff bot holds (his own drop order discards it) and quest-material for a piece a quest she may still run uses", StorageAfter + "; done:held-to-discard when every piece is in her packs; each piece held goes on the discard list (status.queue.policy.discards) until the town trip drops it at home: appraised first, an attuned piece (ACE refuses its drop) struck and named", CommandAction.Discard, 1, 1);
 

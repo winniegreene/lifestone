@@ -242,7 +242,6 @@ public sealed class CharGenScreenTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Equal(RetailHelp.Text, Assert.IsAssignableFrom<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text);
         Assert.Equal(1, screen.Help.Requests); // one click, one request: the action alone answers
         Assert.Single(rig.Log.Lines, static l => l.Contains("placeholder: Help (action 0x7B", StringComparison.Ordinal));
-        Assert.False(rig.Log.AnyLineContains("TODO(retailui-chargen-help)"));
     }
 
     [RequiresLocalDatsFact]

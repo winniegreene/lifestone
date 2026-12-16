@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
@@ -161,7 +162,7 @@ public sealed partial class FightScenarioTests
         var scenario = r.Scenario(new FakeWalk());
         Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
 
-        Assert.Equal(FightScenario.RefusalRepeats, r.Answered.Count(id => id == top));
+        Assert.Equal(AutopilotSettings.DefaultTriesBeforeMovingOn, r.Answered.Count(id => id == top));
         Assert.Equal(1, LinesWith(r, "is dropped for the fight: ACE refused it 3 times in a row (0x03FC"));
         Assert.Equal(1, scenario.Tally.Kills);
     }
@@ -179,7 +180,7 @@ public sealed partial class FightScenarioTests
         var scenario = r.Scenario(new FakeWalk());
         Assert.Equal(ScenarioStatus.Failed, r.Run(scenario));
 
-        Assert.True(r.Answered.Count <= BoltLine.Length * FightScenario.RefusalRepeats, r.Answered.Count + " casts");
+        Assert.True(r.Answered.Count <= BoltLine.Length * AutopilotSettings.DefaultTriesBeforeMovingOn, r.Answered.Count + " casts");
         Assert.StartsWith(FightScenario.NoCastableFailure + ": no bolt of the line is left; dropped for the fight: ", scenario.Failure, StringComparison.Ordinal);
     }
 

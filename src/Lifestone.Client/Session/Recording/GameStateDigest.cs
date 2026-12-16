@@ -68,7 +68,7 @@ public static class GameStateDigest
     }
 
     /// <summary>
-    /// The digest's parts (M4 P5b F4, TODO(m4-replay-vitae-digest)): the same canonical bytes as <see cref="Compute(GameState)"/>, cut where the state's
+    /// The digest's parts (M4 P5b F4, m4-replay-vitae-digest): the same canonical bytes as <see cref="Compute(GameState)"/>, cut where the state's
     /// parts meet (the session, the character list, the player, each quality table, the objects, the chat), each with its own short hash and a few counts.
     /// The recorder keeps them beside the digest (<c>SessionNotices.DigestParts</c>), so a replay that misses the digest names the part it missed.
     /// </summary>

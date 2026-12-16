@@ -75,14 +75,14 @@ public sealed record SessionOptions
     /// </summary>
     public bool RetailNet { get; init; }
 
-    /// <summary>True for <c>--allow-climber-grant</c> (M6 0 F5, 0-R4; D34): the session may grant or place the climber Winnie, which the player tools otherwise refuse by name (TODO m6-climber-no-grant). Default off.</summary>
-    public bool AllowClimberGrant { get; init; }
-
     /// <summary>
     /// False for <c>--autopilot-player-rules=off</c> (M6 item 15; default on): the session's automation casts only spells that are on a spell bar and drinks only from the shortcut bar, as a person does
     /// (<see cref="GameSession.PlayerRules"/>). The option is listed with the autopilot's (OptionCatalog.Autopilot) and read here because the rule is the session's: every automated path passes it, not the autopilot's loop alone.
     /// </summary>
     public bool PlayerRules { get; init; } = true;
+
+    /// <summary>The option that names <see cref="PlayerRules"/>.</summary>
+    public const string PlayerRulesOption = "--autopilot-player-rules";
 
     /// <summary>
     /// <c>--walk-awareness=pinned|own</c> (M6 16 E1f; default own since M6 16 Q3): which awareness range the session's walks keep off a hostile creature (<see cref="Movement.Wayfinding.WalkAwareness"/>): the pinned range of its kind, else ACE's
@@ -90,6 +90,9 @@ public sealed record SessionOptions
     /// the session's object table.
     /// </summary>
     public Movement.Wayfinding.WalkAwarenessMode WalkAwareness { get; init; } = Movement.Wayfinding.WalkAwarenessMode.Own;
+
+    /// <summary>The option that names <see cref="WalkAwareness"/>.</summary>
+    public const string WalkAwarenessOption = "--walk-awareness";
 
     /// <summary>
     /// <c>--pilot[=on|off]</c> (default on; docs/wayfinding.md, "The ghost pilot"): the session's walks are planned on the ghost of her body and played back, and her
@@ -109,11 +112,17 @@ public sealed record SessionOptions
     /// </summary>
     public bool LeverDoors { get; init; } = true;
 
+    /// <summary>The option that names <see cref="LeverDoors"/>.</summary>
+    public const string LeverDoorsOption = "--lever-doors";
+
     /// <summary>
     /// <c>--building-legs[=on|off]</c> (default off; docs/wayfinding.md, "Jump and drop legs"): a walk to a building's room that no walk reaches, from the land or from the building's rooms, is given the jumps
     /// and drops her body makes into and through that building, server objects standing where they stand. Off: such a walk takes none.
     /// </summary>
     public bool BuildingLegs { get; init; }
+
+    /// <summary>The option that names <see cref="BuildingLegs"/>.</summary>
+    public const string BuildingLegsOption = "--building-legs";
 
     /// <summary>
     /// <c>--hop-use-reach=off|report|on</c> (default on; docs/wayfinding.md, "A portal off her level"): what a hop does when, after its seek, the portal stands more than a storey over or under her
@@ -121,11 +130,17 @@ public sealed record SessionOptions
     /// </summary>
     public Movement.Wayfinding.HopUseReachMode HopUseReach { get; init; } = Movement.Wayfinding.HopUseReachMode.On;
 
+    /// <summary>The option that names <see cref="HopUseReach"/>.</summary>
+    public const string HopUseReachOption = "--hop-use-reach";
+
     /// <summary>
     /// <c>--travel-aggro=pull|report|off</c> (default pull; docs/session.md section 200): what a travel leg does with each creature's wake disc on its route (<see cref="Movement.Wayfinding.WalkAwareness.TravelAggro"/>,
     /// <c>TravelLegWakeReach.cs</c>). Read here because the setting is the session's, as <see cref="WalkAwareness"/> is.
     /// </summary>
     public Movement.Wayfinding.TravelAggroMode TravelAggro { get; init; } = Movement.Wayfinding.TravelAggroMode.Pull;
+
+    /// <summary>The option that names <see cref="TravelAggro"/>.</summary>
+    public const string TravelAggroOption = "--travel-aggro";
 
     /// <summary>
     /// <c>--plate-crossing=off|priced</c> (default off; docs/session.md section 217.4, "Plate crossings"): whether a walk may walk over a pressure plate it can neither go round nor jump, when the plate's worst touch on her is small
@@ -133,11 +148,17 @@ public sealed record SessionOptions
     /// </summary>
     public Movement.Wayfinding.PlateCrossingMode PlateCrossing { get; init; } = Movement.Wayfinding.PlateCrossingMode.Off;
 
+    /// <summary>The option that names <see cref="PlateCrossing"/>.</summary>
+    public const string PlateCrossingOption = "--plate-crossing";
+
     /// <summary>
     /// <c>--walk-losing-group=cost|wall</c> (default cost; docs/session.md section 200.6): what a walk's reroute does with a group she does not take at once (<see cref="Movement.Wayfinding.WalkAwareness.LosingGroup"/>).
     /// wall: its discs are a wall to the planner, and with no way round the travel leg leaves by its retreat.
     /// </summary>
     public Movement.Wayfinding.LosingGroupMode LosingGroup { get; init; } = Movement.Wayfinding.LosingGroupMode.Cost;
+
+    /// <summary>The option that names <see cref="LosingGroup"/>.</summary>
+    public const string WalkLosingGroupOption = "--walk-losing-group";
 
     /// <summary>
     /// <c>--walk-group=off|report|on</c> (default off; docs/session.md section 196.1): whether the as-they-come rule reads the wake rule's one group verdict for a creature chasing her
@@ -145,17 +166,35 @@ public sealed record SessionOptions
     /// </summary>
     public Movement.Wayfinding.WalkGroupMode WalkGroup { get; init; } = Movement.Wayfinding.WalkGroupMode.Off;
 
+    /// <summary>The option that names <see cref="WalkGroup"/>.</summary>
+    public const string WalkGroupOption = "--walk-group";
+
     /// <summary>
     /// <c>--walk-portal-run=off|report|on</c> (docs/session.md section 196.6): whether a travel walk whose portal is under the limit of its route left runs on into it instead of stopping to fight
     /// (<see cref="Movement.Wayfinding.WalkAwareness.WalkPortalRun"/>). On by default, flipped by Dora's report and acting proof (options-report, options-report-own, options-on). report: a line where on would differ, nothing decided.
     /// </summary>
     public Movement.Wayfinding.WalkPortalRunMode WalkPortalRun { get; init; } = Movement.Wayfinding.WalkPortalRunMode.On;
 
+    /// <summary>The option that names <see cref="WalkPortalRun"/>.</summary>
+    public const string WalkPortalRunOption = "--walk-portal-run";
+
     /// <summary>
-    /// <c>--leave-by-recall off|on</c> (default off): whether a generated ground she leaves only by Lifestone Recall is admitted. The ground check reads the command line itself
-    /// (<see cref="Grounds.LeaveByRecall.On"/>); this parse reports a bad value.
+    /// <c>--leave-by-recall=off|on</c> (default off; docs/session.md section 217.4, "Leaving by recall"): whether a ground she leaves only by Lifestone Recall may be hunted. The ground checks read it from
+    /// <see cref="Grounds.GroundSwitches.Laid"/>, which the session's start and the settings file lay.
     /// </summary>
     public bool LeaveByRecall { get; init; }
+
+    /// <summary>The option that names <see cref="LeaveByRecall"/>.</summary>
+    public const string LeaveByRecallOption = "--leave-by-recall";
+
+    /// <summary>
+    /// <c>--exit-portal-cells=closed|clearance</c> (default closed, and <c>no-go</c> is read as closed; docs/session.md section 217.1, "Exit portals' cells"): whether a ground drawn with its exit portal's cell walkable may be hunted
+    /// (<see cref="Grounds.GroundSwitches.Laid"/>).
+    /// </summary>
+    public Grounds.ExitPortalCellsMode ExitPortalCells { get; init; } = Grounds.ExitPortalCellsMode.Closed;
+
+    /// <summary>The option that names <see cref="ExitPortalCells"/>.</summary>
+    public const string ExitPortalCellsOption = "--exit-portal-cells";
 
     /// <summary>The problems <see cref="Parse(IEnumerable{string})"/> found, one line each; the option keeps its default.</summary>
     public IReadOnlyList<string> Errors { get; init; } = [];
@@ -218,10 +257,7 @@ public sealed record SessionOptions
                 case "--retail-net":
                     o = o with { RetailNet = OptionValues.Switch(argument, errors, o.RetailNet) };
                     break;
-                case "--allow-climber-grant":
-                    o = o with { AllowClimberGrant = OptionValues.Switch(argument, errors, o.AllowClimberGrant) };
-                    break;
-                case "--autopilot-player-rules":
+                case PlayerRulesOption:
                     o = o with { PlayerRules = OptionValues.Switch(argument, errors, o.PlayerRules) };
                     break;
                 case "--pilot":
@@ -230,35 +266,38 @@ public sealed record SessionOptions
                 case "--pilot-doors":
                     o = o with { PilotDoors = OptionValues.Switch(argument, errors, o.PilotDoors) };
                     break;
-                case "--lever-doors":
+                case LeverDoorsOption:
                     o = o with { LeverDoors = OptionValues.Switch(argument, errors, o.LeverDoors) };
                     break;
-                case "--building-legs":
+                case BuildingLegsOption:
                     o = o with { BuildingLegs = OptionValues.Switch(argument, errors, o.BuildingLegs) };
                     break;
-                case "--hop-use-reach":
+                case HopUseReachOption:
                     o = o with { HopUseReach = OptionValues.Choice(argument, errors, o.HopUseReach, ("off", Movement.Wayfinding.HopUseReachMode.Off), ("report", Movement.Wayfinding.HopUseReachMode.Report), ("on", Movement.Wayfinding.HopUseReachMode.On)) };
                     break;
-                case "--walk-awareness":
+                case WalkAwarenessOption:
                     o = o with { WalkAwareness = OptionValues.Choice(argument, errors, o.WalkAwareness, ("pinned", Movement.Wayfinding.WalkAwarenessMode.Pinned), ("own", Movement.Wayfinding.WalkAwarenessMode.Own)) };
                     break;
-                case "--travel-aggro":
+                case TravelAggroOption:
                     o = o with { TravelAggro = OptionValues.Choice(argument, errors, o.TravelAggro, ("pull", Movement.Wayfinding.TravelAggroMode.Pull), ("report", Movement.Wayfinding.TravelAggroMode.Report), ("off", Movement.Wayfinding.TravelAggroMode.Off)) };
                     break;
-                case "--plate-crossing":
-                    o = o with { PlateCrossing = OptionValues.Choice(argument, errors, o.PlateCrossing, ("off", Movement.Wayfinding.PlateCrossingMode.Off), ("priced", Movement.Wayfinding.PlateCrossingMode.Priced)) };
+                case PlateCrossingOption:
+                    o = o with { PlateCrossing = OptionValues.Choice(argument, errors, o.PlateCrossing, ("off", Movement.Wayfinding.PlateCrossingMode.Off), (Grounds.PlateCrossingPrice.Priced, Movement.Wayfinding.PlateCrossingMode.Priced)) };
                     break;
-                case "--walk-losing-group":
+                case WalkLosingGroupOption:
                     o = o with { LosingGroup = OptionValues.Choice(argument, errors, o.LosingGroup, ("cost", Movement.Wayfinding.LosingGroupMode.Cost), ("wall", Movement.Wayfinding.LosingGroupMode.Wall)) };
                     break;
-                case "--walk-group":
+                case WalkGroupOption:
                     o = o with { WalkGroup = OptionValues.Choice(argument, errors, o.WalkGroup, ("off", Movement.Wayfinding.WalkGroupMode.Off), ("report", Movement.Wayfinding.WalkGroupMode.Report), ("on", Movement.Wayfinding.WalkGroupMode.On)) };
                     break;
-                case "--walk-portal-run":
+                case WalkPortalRunOption:
                     o = o with { WalkPortalRun = OptionValues.Choice(argument, errors, o.WalkPortalRun, ("off", Movement.Wayfinding.WalkPortalRunMode.Off), ("report", Movement.Wayfinding.WalkPortalRunMode.Report), ("on", Movement.Wayfinding.WalkPortalRunMode.On)) };
                     break;
-                case "--leave-by-recall":
-                    o = o with { LeaveByRecall = OptionValues.Choice(argument, errors, o.LeaveByRecall, ("off", false), ("on", true)) };
+                case LeaveByRecallOption:
+                    o = o with { LeaveByRecall = OptionValues.Choice(argument, errors, o.LeaveByRecall, ("off", false), (Grounds.LeaveByRecall.OnValue, true)) };
+                    break;
+                case ExitPortalCellsOption:
+                    o = o with { ExitPortalCells = OptionValues.Choice(argument, errors, o.ExitPortalCells, (Grounds.ExitPortalCells.ClosedValue, Grounds.ExitPortalCellsMode.Closed), ("no-go", Grounds.ExitPortalCellsMode.Closed), (Grounds.ExitPortalCells.ClearanceValue, Grounds.ExitPortalCellsMode.Clearance)) };
                     break;
             }
         }

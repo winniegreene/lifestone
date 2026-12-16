@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 
@@ -34,8 +35,33 @@ namespace Lifestone.Client.Session.Grounds;
 /// </remarks>
 public sealed class GroundTour : IGroundTour
 {
-    /// <summary>The run speed the walk back is measured at until the tour has measured one: m5-plan.md section 8's run speed (10.4 m/s, BSD Mage's).</summary>
-    public const double DefaultRunMetresPerSecond = 10.4;
+    /// <summary>The run speed the walk back is measured at when her Run skill is not read: <see cref="CreaturePace.RunSpeed"/> of Run 0, the slowest there is. The tour logs it once, loudly, when it has to use it.</summary>
+    public static readonly double UnreadRunMetresPerSecond = CreaturePace.RunSpeed(0);
+
+    private bool _unreadRunLogged;
+
+    /// <summary>Her qualities, which the fight sets: the walk back is measured at her live run (<see cref="CreaturePace.Her"/>) until the tour has measured one. Null: none given (offline callers).</summary>
+    public PlayerQualities? Her { get; set; }
+
+    /// <summary>The run speed the walk back is measured at until the tour has measured one: her live Run skill's speed, else <see cref="UnreadRunMetresPerSecond"/>.</summary>
+    public double DefaultRunMetresPerSecond
+    {
+        get
+        {
+            if (Her is { } her && CreaturePace.Her(her, out _) is { } speed)
+            {
+                return speed;
+            }
+
+            if (!_unreadRunLogged)
+            {
+                _unreadRunLogged = true;
+                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"tour: her Run skill is not read, so the walk back is measured at the slowest run, {UnreadRunMetresPerSecond:0.0} m/s"));
+            }
+
+            return UnreadRunMetresPerSecond;
+        }
+    }
 
     /// <summary>The margin added to the walk back before a slot of the arrival's storey comes due (Lifestone's own: one 60 s tick, about four kills on the way at 14.5 s a kill).</summary>
     public const double ReturnMarginSeconds = 60;
@@ -85,6 +111,8 @@ public sealed class GroundTour : IGroundTour
     private uint _viewCell;
     private double _lastLook = double.NaN;
     private WorldObjectTable? _objects;
+
+    private LivePositions _live = LivePositions.ReportsOnly;
     private int _storey;
     private int _dir = 1;
     private int _killsHere;
@@ -563,10 +591,11 @@ public sealed class GroundTour : IGroundTour
 
     /// <inheritdoc/>
     /// <remarks>Looks at once in a new cell, else at most every <see cref="LookIntervalSeconds"/>; allocates only the first time it sees a cell (its view set).</remarks>
-    public void Look(uint cell, WorldObjectTable objects, double now)
+    public void Look(uint cell, WorldObjectTable objects, double now, LivePositions? live = null)
     {
         ArgumentNullException.ThrowIfNull(objects);
         _objects = objects;
+        _live = live ?? LivePositions.ReportsOnly;
         Reload(objects, now);
         if (_view is null || cell != _viewCell)
         {
@@ -1189,7 +1218,7 @@ public sealed class GroundTour : IGroundTour
             var bestMetres = double.PositiveInfinity;
             foreach (var o in _objects.All)
             {
-                if (o.Position is not { } at || !_prefer.Contains(o.Weenie.WeenieClassId) || !_ground.IsTarget(o.Weenie.WeenieClassId, at.CellId) || _keepOut.Contains(at.CellId) || o.Health is <= 0f
+                if (_live.At(o) is not { } at || !_prefer.Contains(o.Weenie.WeenieClassId) || !_ground.IsTarget(o.Weenie.WeenieClassId, at.CellId) || _keepOut.Contains(at.CellId) || o.Health is <= 0f
                     || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord } || (_avoidedAt.TryGetValue(o.Guid, out var avoided) && now - avoided < FailedCellRestSeconds) || !Offerable(at.CellId, from, now))
                 {
                     continue;
@@ -1232,7 +1261,7 @@ public sealed class GroundTour : IGroundTour
             : null;
     }
 
-    /// <summary>F5: the nearest living target the object table holds (<see cref="Look"/>'s table), on a walkable cell of the ground that is offerable, off storey <paramref name="notOn"/> when it is not -1; null for none.</summary>
+    /// <summary>F5: the nearest living target the object table holds (<see cref="Look"/>'s table, each where it stands now: <see cref="Look"/>'s live positions), on a walkable cell of the ground that is offerable, off storey <paramref name="notOn"/> when it is not -1; null for none.</summary>
     private uint? SeenTarget(uint from, double now, int notOn)
     {
         if (_objects is null)
@@ -1245,7 +1274,7 @@ public sealed class GroundTour : IGroundTour
         var bestMetres = double.PositiveInfinity;
         foreach (var o in _objects.All)
         {
-            if (o.Position is not { } at || !_ground.IsTarget(o.Weenie.WeenieClassId, at.CellId) || _keepOut.Contains(at.CellId) || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord }
+            if (_live.At(o) is not { } at || !_ground.IsTarget(o.Weenie.WeenieClassId, at.CellId) || _keepOut.Contains(at.CellId) || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord }
                 || (_avoidedAt.TryGetValue(o.Guid, out var avoided) && now - avoided < FailedCellRestSeconds))
             {
                 continue;

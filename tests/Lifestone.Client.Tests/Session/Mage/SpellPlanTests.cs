@@ -116,10 +116,16 @@ public sealed class SpellPlanTests(DatSetFixture fixture, ITestOutputHelper outp
                 Assert.Equal(line[i].Power, spells[line[i].Id].Power);
             }
 
+            // The VII: the dat's own name ("Ilservian's Flame" for fire), power 300, in the VI's category.
+            Assert.True(line.Count >= 7, $"{element}: {line.Count} levels, VII missing");
+            Assert.Equal(300u, line[6].Power);
+            Assert.Equal(spells[line[5].Id].Category, spells[line[6].Id].Category);
+            Assert.Equal(line[6].Id, SpellPlan.SeventhOf(spells, line[5].Id)!.Id);
+            Assert.DoesNotContain("TODO(m6-bolt-line-vii)", why, StringComparison.Ordinal);
             if (element != "fire")
             {
-                Assert.Equal(6, line.Count);
-                Assert.Contains("TODO(m6-bolt-line-vii)", why, StringComparison.Ordinal);
+                Assert.Equal(7, line.Count);
+                Assert.Contains("I to VII", why, StringComparison.Ordinal);
             }
         }
     }

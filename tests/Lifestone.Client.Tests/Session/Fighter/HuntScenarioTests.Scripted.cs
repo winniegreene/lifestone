@@ -119,7 +119,6 @@ public sealed partial class HuntScenarioTests
         Assert.InRange(rig.Now - started, 299.0, 330.0); // the wait ran its 300 s (the return to Holtburg follows within seconds)
         Assert.StartsWith("recovery:", scenario.Failure, StringComparison.Ordinal);
         Assert.Contains("still under heal-below 75% after 300 s of regeneration", scenario.Failure, StringComparison.Ordinal);
-        Assert.DoesNotContain("TODO(m4-hunt-recovery)", scenario.Failure, StringComparison.Ordinal); // the row is closed by this item
         Assert.Equal(0, scenario.Attacks);
         Assert.False(rig.Logged("ground: cell"), "no teleport to the belt");
         Assert.Equal(0, scenario.HealTally.KitUses + scenario.HealTally.Potions);

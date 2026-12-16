@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -99,6 +100,34 @@ public sealed class CorpseCoinRuleTests
         Assert.EndsWith((fetch ? "-> walk:" : "-> leave-corpse:") + reason, CorpseCoinRule.TripLine(in ask, answer), StringComparison.Ordinal);
     }
 
+    private const uint CaveCell = 0x5B460100; // tusker-cave has no corpse_fetch section
+
+    private static HuntingGround CaveWith(CellSet keepOut) => Ground("tusker-cave") with { Hunt = new GroundHunt(keepOut, 0, []) };
+
+    /// <summary>Live, Dora 2026-12-09 06:52:50 UTC: <c>corpse_recovered=no: the corpse holds something she needs but lies on cell 0x5A4801D9, which the ground's corpse_fetch data does not call safe</c> on a ground with no section. The hunt cells of such a ground are safe.</summary>
+    [Theory]
+    [InlineData("cave", true, "worn-gear")]
+    [InlineData("keep-out", false, "cell-unsafe")]
+    [InlineData("other-landblock", false, "cell-unsafe")]
+    [InlineData("lodge-front", true, "worn-gear")] // an explicit cells list
+    [InlineData("lodge-slot", false, "cell-unsafe")]
+    public void A_body_on_a_hunt_cell_of_a_ground_with_no_section_is_fetched(string place, bool fetch, string reason)
+    {
+        var ask = place switch
+        {
+            "cave" => Trip(CaveCell, wornMissing: 1) with { Ground = Ground("tusker-cave") },
+            "keep-out" => Trip(CaveCell, wornMissing: 1) with { Ground = CaveWith(CellSet.Of([CaveCell])) },
+            "other-landblock" => Trip(0x5C450100, wornMissing: 1) with { Ground = Ground("tusker-cave") },
+            "lodge-front" => Trip(LodgeFront, wornMissing: 1),
+            _ => Trip(LodgeSlot, wornMissing: 1),
+        };
+
+        var answer = CorpseCoinRule.DecideTrip(in ask);
+
+        Assert.Equal((fetch, reason), (answer.Fetch, answer.Reason));
+        Assert.EndsWith((fetch ? "-> walk:" : "-> leave-corpse:") + reason, CorpseCoinRule.TripLine(in ask, answer), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true, 2000L, LodgeFront, true, "coin")] // items dropped beside the coin, none needed: the coin is worth the walk
     [InlineData(true, 1999L, LodgeFront, false, "nothing-needed")]
@@ -175,4 +204,14 @@ public sealed class CorpseCoinRuleTests
     [InlineData(0xA9B30021u, "holtburg-outskirts")]
     [InlineData(0xF6820021u, null)] // the island road
     public void The_corpses_ground_is_the_rungs_that_holds_its_cell(uint cell, string? ground) => Assert.Equal(ground, RungOwner.GroundOf(L, cell)?.Key);
+
+    [Fact]
+    public void A_drop_line_naming_a_catalog_quests_item_is_a_quest_item()
+    {
+        var quest = QuestCatalog.All.First(q => q.Done.Item is not null);
+        var name = quest.Done.Item!.Name;
+        Assert.True(CorpseCoinRule.QuestItemNamed($"You've lost your {name}!", QuestCatalog.All));
+        Assert.False(CorpseCoinRule.QuestItemNamed("You've lost 765 Pyreals!", [quest]));
+        Assert.False(CorpseCoinRule.QuestItemNamed(null, QuestCatalog.All));
+    }
 }

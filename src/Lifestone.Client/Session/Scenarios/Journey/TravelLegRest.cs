@@ -32,7 +32,7 @@ internal abstract partial class TravelLeg
             return false;
         }
 
-        ReleaseLeftThatAttackAgain(); // one left that attacks her again is fought: the fight-back that follows takes it
+        ReleaseLeft(); // one left that attacks her again is fought: the fight-back that follows takes it
         return OnHer(out guid, out name, out metres);
     }
 

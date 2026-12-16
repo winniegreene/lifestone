@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Net.Types;
@@ -34,6 +36,9 @@ internal abstract partial class TravelLeg
     /// <summary>The seconds a decision stands while the same creatures are coming (Lifestone's own: the race is read again at least once a second, and at once when the set changes).</summary>
     private const double ComeReadSeconds = 1.0;
 
+    /// <summary>The retreat's why, and the line's token, when a creature she cannot beat chases her (<see cref="DeadlyChaser"/>).</summary>
+    internal const string DeadlyChaserWhy = "deadly-chaser";
+
     /// <summary>The token every line of the group verdict's report starts with (<c>--walk-group=report</c>).</summary>
     internal const string WalkGroupShadow = "walk-group-shadow: ";
 
@@ -45,6 +50,8 @@ internal abstract partial class TravelLeg
     /// <summary>The creatures the as-they-come rule stands her for that are not yet heard attacking her: the fight-back targets them too (<see cref="NearestComing"/>). Null: none.</summary>
     private HashSet<uint>? _comeOnly;
 
+    private (ComingCreature Read, PullAnswer Answer)? _comeDeadly;
+    private string? _comeDeadlyLogged;
     private string? _comeKey;
     private double _comeAt = double.NegativeInfinity;
     private AsTheyComeAnswer? _comeAnswer;
@@ -58,7 +65,7 @@ internal abstract partial class TravelLeg
     {
         _comeOnly = null;
         _comeUnpaidLogged = null;
-        (_comeKey, _comeAnswer, _comeAt) = (null, null, double.NegativeInfinity);
+        (_comeKey, _comeAnswer, _comeAt, _comeDeadly) = (null, null, double.NegativeInfinity, null);
     }
 
     /// <summary>
@@ -75,7 +82,7 @@ internal abstract partial class TravelLeg
         _comeOnly = null;
         if (_runRetreating)
         {
-            return null; // the walk back of a retreat never stands; the run-only road never asks the run past at all (AttackerStopsWalk)
+            return null; // the walk back of a retreat never stands; the run-only road never asks the run past at all (AttackerStops)
         }
 
         GatherComing(her, herSpeed, must);
@@ -99,7 +106,7 @@ internal abstract partial class TravelLeg
                 Log("run past: as-they-come: check after: no creature is chasing her now that will catch her: the run past's own rule stands (M6 fight as they come)");
             }
 
-            (_comeKey, _comeAnswer, _comeLogged) = (null, null, null);
+            (_comeKey, _comeAnswer, _comeLogged, _comeDeadly) = (null, null, null, null);
             return groupStop;
         }
 
@@ -127,7 +134,13 @@ internal abstract partial class TravelLeg
             }
 
             (_comeAnswer, _comeKey, _comeAt) = (AsTheyCome.Decide(in live.Input, _comingReads), key, now);
+            _comeDeadly = Unbeatable(in live.Input);
             NoteAsTheyCome(_comeAnswer);
+        }
+
+        if (_comeDeadly is { } deadly && DeadlyChaser(deadly) is { } leave)
+        {
+            return leave; // never stood for: she leaves by the leg's retreat
         }
 
         var answer = _comeAnswer!;
@@ -167,6 +180,54 @@ internal abstract partial class TravelLeg
         }
 
         return stop;
+    }
+
+    /// <summary>
+    /// A creature chasing her that she cannot beat (<see cref="PullOnPurpose.Unbeatable"/>: alone on her from a full bar, the race reads a death risk) is never stood for: the leg's retreat is set due (<see cref="DeadlyChaserWhy"/>),
+    /// which leaves by Lifestone Recall when her book holds it and the mana pays, else by the walk back. Logged and told once a creature. The stop's words.
+    /// </summary>
+    private string? DeadlyChaser((ComingCreature Read, PullAnswer Answer) deadly)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var who = deadly.Read;
+        var x = _coming.FirstOrDefault(o => o.O.Guid == who.Guid);
+        if (x.O is null)
+        {
+            return null;
+        }
+
+        var level = Bestiary.Find(x.O.Weenie.WeenieClassId)?.Identity.Level;
+        var levelWords = level is { } l ? string.Create(c, $"level {l}") : "level not read";
+        var words = string.Create(c, $"aggro: {DeadlyChaserWhy}: '{who.Name}' 0x{who.Guid:X8} (class {x.O.Weenie.WeenieClassId}, {levelWords}) is chasing her {x.Metres:0.0} m away and will catch her, and she cannot beat it: {deadly.Answer.Why}; she does not stand for it and leaves by the leg's retreat (docs/session.md section 196.1)");
+        if (!string.Equals(_comeDeadlyLogged, words, StringComparison.Ordinal))
+        {
+            _comeDeadlyLogged = words;
+            Log(words);
+            SayMove(Autopilot.AutopilotPlain.DeadlyChaser(who.Name, level));
+        }
+
+        _runVerdicts[who.Guid] = DeadlyChaserWhy;
+        if (_retreatWhy is null)
+        {
+            RetreatDue(DeadlyChaserWhy, words);
+        }
+
+        return words;
+    }
+
+    /// <summary>The nearest of <see cref="_comingReads"/> she cannot beat, each read alone (<see cref="PullOnPurpose.Unbeatable"/>), or null.</summary>
+    private (ComingCreature Read, PullAnswer Answer)? Unbeatable(in LosingRaceInput live)
+    {
+        uint? full = S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max) ? max : null;
+        foreach (var r in _comingReads.OrderBy(r => r.Metres))
+        {
+            if (PullOnPurpose.Unbeatable(in live, [r], full) is { } answer)
+            {
+                return (r, answer);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

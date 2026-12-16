@@ -60,13 +60,11 @@ public sealed record BurnComponent(uint Wcid, string Name, IReadOnlyList<BurnLin
 /// <param name="Bar">The chance a buff level must reach on her skill (<see cref="Ladder.PlanBuffChance"/>, as the pass's choice).</param>
 /// <param name="GateLines">The profile names of the lines a gate reads.</param>
 /// <param name="FightSpells">The spells the fight casts (<see cref="BurnPlan.FightSpellsOf"/>).</param>
-public sealed record BurnPlanInput(IBuffProfile Her, IReadOnlyDictionary<uint, SpellInfo> Spells, Func<uint, bool> Knows, Func<MagicSchool, bool> HoldsFocus, string? AccountName, Func<MagicSchool, uint?> Skill, double Bar, IReadOnlySet<string> GateLines, IReadOnlyCollection<uint> FightSpells)
+/// <param name="RebuffMarginSeconds">The seconds before a line lapses at which the field renews it: the run's own (<see cref="BuffOptions.RebuffMarginSeconds"/>).</param>
+public sealed record BurnPlanInput(IBuffProfile Her, IReadOnlyDictionary<uint, SpellInfo> Spells, Func<uint, bool> Knows, Func<MagicSchool, bool> HoldsFocus, string? AccountName, Func<MagicSchool, uint?> Skill, double Bar, IReadOnlySet<string> GateLines, IReadOnlyCollection<uint> FightSpells, double RebuffMarginSeconds)
 {
     /// <summary>The minutes to the next planned trip: the 75 minutes of consumables (<see cref="PackBudgetRule.SupplyMinutes"/>, docs/autopilot-rules.md, "Consumables").</summary>
     public double CycleMinutes { get; init; } = PackBudgetRule.SupplyMinutes;
-
-    /// <summary>The seconds before a line lapses at which the field renews it (<see cref="BuffOptions.RebuffMarginSeconds"/>).</summary>
-    public double RebuffMarginSeconds { get; init; } = BuffOptions.DefaultRebuffMarginSeconds;
 }
 
 /// <summary>
@@ -279,16 +277,17 @@ public sealed class BurnPlan
     /// <param name="state">The session's read model.</param>
     /// <param name="spells">The SpellTable.</param>
     /// <param name="accountName">The account whose full formula a school without its focus casts on.</param>
-    public static BurnPlan Of(GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, string? accountName)
+    /// <param name="rebuffMarginSeconds">The run's re-buff margin (<see cref="BuffOptions.RebuffMarginSeconds"/>).</param>
+    public static BurnPlan Of(GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, string? accountName, double rebuffMarginSeconds)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(spells);
-        if (spells.Count == 0 || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown)
+        if (spells.Count == 0 || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || state.Policy.StarterFoci)
         {
-            return Empty;
+            return Empty; // the climber buys no full-formula component (the owner, 2026-12-10): a school without its focus waits, so no keep is sized for it
         }
 
-        var her = BuffProfiles.For(state.Self.Name) ?? BuffProfiles.Climber;
+        var her = BuffProfiles.For(state.Self.Name, state.Policy) ?? BuffProfiles.Climber;
         var ladder = LadderLoader.WarMage;
         var held = GearInventory.CountAll(state, out _);
         var q = state.Self.Qualities;
@@ -301,6 +300,7 @@ public sealed class BurnPlan
             school => GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(school), out var skill, out _) ? skill : null,
             ladder.PlanBuffChance,
             GateLinesOf(ladder, her, q.Level),
-            FightSpellsOf(her, spells)));
+            FightSpellsOf(her, spells),
+            rebuffMarginSeconds));
     }
 }

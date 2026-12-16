@@ -37,6 +37,7 @@ public sealed partial class ResupplyStationTests
         var home = new Home("tusker-burrow", 2_000_000, notes: false, description: Level21());
         var state = home.Vendor.State;
         state.Self.Name = name;
+        state.Policy = name == MageTemplate.ModelClimberName ? Policies.ModelClimber() : CharacterPolicy.Other; // the row's file: the sprint's, or none
         var ladder = LadderLoader.WarMage;
         Assert.Null(ScrivenerLearnPlan.RungOf(ladder, home.Ground.Key, 21)); // no rung names the Burrow: the burrow rung plays the Retreat
 

@@ -26,7 +26,7 @@ public static class TrophyRunRead
         var at = died.IndexOf(StationField, StringComparison.Ordinal);
         var station = at < 0 ? "unknown" : died[(at + StationField.Length)..].Split(' ')[0];
         var how = lines.FirstOrDefault(l => l.Contains(" died on ", StringComparison.Ordinal)) ?? died;
-        return $"trophy:died-on-the-run:{station}: a real death, named (the case passes only on a run that lives; on the island see TODO(m6-facility-hub-rooms)): {how.Trim()}";
+        return $"trophy:died-on-the-run:{station}: a real death, named (the case passes only on a run that lives): {how.Trim()}";
     }
 
     /// <summary>The name of a go step that failed, or null: <c>brighteyes-walk:door</c> with its door lines when the walk logged any, else <c>brighteyes-walk:go</c>.</summary>

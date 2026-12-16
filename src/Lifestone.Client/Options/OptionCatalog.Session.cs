@@ -17,6 +17,5 @@ public static partial class OptionCatalog
         new("--record-session", "DIR", "Record the session's messages as a .lsrec file in DIR (default cache/sessions; relative to the repository root, never under src/ or tests/). The headless host always records.", ValueOptional: true),
         new("--session-budget-ms", "X", "Main-thread milliseconds per frame for applying server messages (default 2; the transport's acks and resends always run)."),
         new("--retail-net", null, "Retail's network behaviour where Lifestone deviates: the 140 s silence timeout, one login attempt, no tail probe, arrival-order delivery (default: Lifestone's, docs/protocol.md)."),
-        new("--allow-climber-grant", "[on|off]", "Lets this session grant or place the climber Winnie (M6 item 0 F5, 0-R4; D34: item 8's one Alchemy grant; default off). Off, every item, experience, place, spell-learn and corpses-rot request for the character named Winnie is refused on the client with TODO(m6-climber-no-grant) and never sent."),
     ], OptionScenes.Main | OptionScenes.Headless);
 }

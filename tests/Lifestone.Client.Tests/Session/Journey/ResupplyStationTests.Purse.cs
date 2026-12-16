@@ -180,6 +180,24 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
+    public void The_note_seller_is_walked_to_once_the_notes_come_first_and_the_learn_trip_keeps_its_coin()
+    {
+        // Live, sprint m6r16 (2026-12-12 19:21 UTC): the notes were bought after the trip to Dryreach, a second walk to Archmage Cindrue (TODO(town-visit-walked-twice)).
+        var home = OutskirtsHome(warRanks: 200, coins: 2_000_000, notes: false); // Flame Bolt V at Dryreach's Master Scrivener: 10,000
+        var run = home.Start(new ResupplyOptions(Memory: new SaleMemory()));
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Stations.Run(run, 600, pump: home.Shops.Pump));
+
+        var dump = string.Join(" | ", home.Lines.Where(l => l.Contains("purse", StringComparison.Ordinal) || l.Contains("learn", StringComparison.Ordinal) || l.Contains("walking: purpose=vendor", StringComparison.Ordinal)));
+        var bought = home.Lines.ToList().FindIndex(l => l.Contains("purse: bought", StringComparison.Ordinal));
+        var left = home.Lines.ToList().FindIndex(l => l.Contains("learn_trip_hop:", StringComparison.Ordinal));
+        Assert.True(bought >= 0 && left > bought, dump); // the notes first, then the trip
+        Assert.Empty(TownVisitRoute.WalkedTwice(run.WalkedTo));
+        Assert.Contains(home.Lines, l => l.Contains("(of it 10000 for the learn trip)", StringComparison.Ordinal));
+        Assert.DoesNotContain(home.Lines, l => l.Contains("reason=purse-short", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void M6_14_purse_a_full_main_pack_is_named_before_the_town_trip_leaves_and_nothing_is_remembered()
     {
         var home = OutskirtsHome(warRanks: 200, coins: 1_000, notes: false);

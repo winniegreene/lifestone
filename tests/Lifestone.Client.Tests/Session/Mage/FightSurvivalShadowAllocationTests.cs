@@ -38,15 +38,12 @@ public sealed class FightSurvivalShadowAllocationTests
         Hit(r, scenario);
         r.R.H.R.Reducer.OnUpdateHealth(r.R.H.R.Context, r.R.H.Header, new UpdateHealthEvent(tusker, 1f));
         r.R.Tick();
-        scenario.ArmWayOut(ManaWayOut.LineOf(50, 10));
-        r.Caster.SetVitals(70, 0); // the bolt is refused for the way out: a difference stands at that site
+        r.Caster.SetVitals(70, 0);
         r.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);
         r.Caster.SetHealth(max * 70 / 100); // hurt, over every heal line: the heals are priced and nobody heals
-        r.Run(scenario, 4, 0.1, () => scenario.WayOutRefused);
+        r.Run(scenario, 4, 0.1);
         Hit(r, scenario);
         r.Run(scenario, 2, 0.1);
-        Assert.True(scenario.WayOutRefused);
-        Assert.True(scenario.SurvivalShadowOf("way-out").Differ > 0);
 
         var (view, clock) = (r.View, r.Now);
         Assert.True(scenario.SurvivalShadowProbe(view, clock += 0.001)); // the lists have their capacity

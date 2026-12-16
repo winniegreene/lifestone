@@ -6,7 +6,7 @@ Set-StrictMode -Version Latest
 # The [Settings] and [Display] words a line's overrides may set: docs/session.md section 220's table (AutopilotSettingsFile.Parse is the game's judge of the written file).
 # stop_after_minutes is the line's minutes column, so it is not an override.
 $script:SettingWords = [ordered]@{
-    gates = '^(check|ignore)$'; restock = '^(trip|grant|stop)$'; leave_after_retreats = '^\d+$'; stop_at_level = '^(none|\d+)$'
+    gates = '^(check|ignore)$'; restock = '^(trip|grant|stop)$'; stop_at_level = '^(none|\d+)$'
     loot = '^(on|off)$'; buff_bot = '^(on|off)$'; pick = '^(file|report|rating)$'
 }
 $script:DisplayWords = [ordered]@{

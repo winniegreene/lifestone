@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Actions.Trackers;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Tools;
 using Lifestone.ServerTools;
@@ -248,6 +249,26 @@ public sealed class PlayerTools
             "ToolItem wcid=" + ActionText.Count(wcid) + (stack is { } count ? " stack=" + ActionText.Count(count) : string.Empty) + (palette is { } pal ? " palette=" + ActionText.Count(pal) : string.Empty));
 
     /// <summary>
+    /// Clones one item another character holds or wears, as last saved in the shard, into this character's pack (<c>@lifestone item clone "&lt;character&gt;" &lt;guid&gt;</c>): the same weenie and every
+    /// rolled property, with this character as the new owner. The mod refuses any caller but Dora (<c>not-clone-target</c>), a name it does not know (<c>unknown-character</c>), an item that is not
+    /// the source's (<c>not-theirs</c>), a pack (<c>not-creatable</c>) and a pack with no room (<c>no-room</c>). Confirmed with what was copied and what was left out (<see cref="ItemCloneResult"/>).
+    /// </summary>
+    /// <param name="character">The character whose item it is.</param>
+    /// <param name="item">The item's guid.</param>
+    /// <param name="source">Who asked.</param>
+    /// <returns>The request's handle.</returns>
+    public ToolHandle<ItemCloneResult> CloneItem(string character, uint item, ActionSource source) =>
+        Request(
+            ActionKind.ToolItem,
+            source,
+            id => new ItemCloneRequest(character, item, id),
+            string.Create(CultureInfo.InvariantCulture, $"Lifestone: asking the server to clone {character}'s item 0x{item:X8}..."),
+            silent: false,
+            ToolResultReader.ItemClone,
+            observe: null,
+            "ToolItem clone=" + ActionText.Count(item));
+
+    /// <summary>
     /// Sets this character's own corpses in the landblock it is in to rot (<c>@lifestone corpses rot</c>), so ACE's own decay removes them: every player corpse there named
     /// "Corpse of " and the character's name (every generation of a re-created character shares it, which is the point: the corpses of earlier generations cannot be
     /// looted and cannot be removed any other way) gets ACE's <c>Corpse.EmptyDecayTime</c> (15 seconds) as its time to rot, as ACE does to a player's oldest corpse over its
@@ -285,6 +306,39 @@ public sealed class PlayerTools
             ToolResultReader.Vitals,
             observe: null,
             "ToolVitals");
+
+    /// <summary>
+    /// Gives the character a portal tie in place (<c>@lifestone portal tie primary|secondary &lt;wcid&gt;</c>): the buff bot's tie step. The mod sets the tie as ACE's tie spell does, with no teleport and no cast, and only for the buff bot.
+    /// Confirmed once it is set, with the ties as ACE holds them (<see cref="PortalResult"/>).
+    /// </summary>
+    /// <param name="primary">True for the Primary tie (LinkedPortalOneDID), false for the Secondary.</param>
+    /// <param name="wcid">The portal weenie.</param>
+    /// <param name="source">Who asked.</param>
+    /// <returns>The request's handle.</returns>
+    public ToolHandle<PortalResult> GrantPortalTie(bool primary, uint wcid, ActionSource source) =>
+        Request(
+            ActionKind.ToolPortalTie,
+            source,
+            id => new PortalRequest(primary ? PortalAction.TiePrimary : PortalAction.TieSecondary, wcid, id),
+            string.Create(CultureInfo.InvariantCulture, $"Lifestone: asking the server to tie your {(primary ? "Primary" : "Secondary")} portal to {wcid}..."),
+            silent: false,
+            ToolResultReader.Portal,
+            observe: null,
+            "ToolPortalTie wcid=" + ActionText.Count(wcid));
+
+    /// <summary>Reads the character's two portal ties as ACE holds them (<c>@lifestone portal ties</c>; the player description does not carry them). It changes nothing.</summary>
+    /// <param name="source">Who asked.</param>
+    /// <returns>The request's handle.</returns>
+    public ToolHandle<PortalResult> ReadPortalTies(ActionSource source) =>
+        Request(
+            ActionKind.ToolPortalTies,
+            source,
+            id => new PortalRequest(PortalAction.Ties, 0, id),
+            "Lifestone: asking the server for your portal ties...",
+            silent: true,
+            ToolResultReader.Portal,
+            observe: null,
+            "ToolPortalTies");
 
     /// <summary>The gear spawn still under way, if any: a second <see cref="SpawnGear"/> returns it instead of counting an inventory that its grants have not finished changing.</summary>
     private GearSpawn? _gear;
@@ -533,8 +587,7 @@ public sealed class PlayerTools
                 early = new ActionOutcome(ActionOutcomeKind.Refused, 0, e.Message);
             }
 
-            // M6 0 F5 (review 0-R4, D10, D34): the climber is never granted or placed. The one send path refuses a counted verb for the character named MageTemplate.ClimberName, loudly and by name,
-            // unless the session opted in (--allow-climber-grant, default off: item 8's one Alchemy grant).
+            // A climber is never granted or placed (M6 D10): the one send path refuses a counted verb for a cheat-free character, loudly and by name.
             if (early is null && ClimberRefusal(kind) is { } climber)
             {
                 early = new ActionOutcome(ActionOutcomeKind.Refused, 0, climber);
@@ -557,21 +610,18 @@ public sealed class PlayerTools
         return handle;
     }
 
-    /// <summary>The TODO name the climber's grant refusal fails under (review 0-R4).</summary>
-    public const string ClimberNoGrantTodo = "m6-climber-no-grant";
-
     /// <summary>
-    /// The refusal for a counted mod verb (<see cref="ModVerbCounter.TryVerbOf"/>: item, xp, place, corpses rot, spell learn, vitals) when the player in the world is <see cref="MageTemplate.ClimberName"/> and the session did not opt in
-    /// (<see cref="ActionApi.AllowClimberGrant"/>); null for any other request, any other character, or an opted-in session. Logs one WARNING naming the TODO.
+    /// The refusal for a counted mod verb (<see cref="ModVerbCounter.TryVerbOf"/>: item, xp, place, corpses rot, spell learn, vitals) when the player in the world is a cheat-free character
+    /// (<see cref="CharacterPolicy"/>); null for any other request or any other character. Logs one WARNING.
     /// </summary>
     private string? ClimberRefusal(ActionKind kind)
     {
-        if (_api.AllowClimberGrant || !ModVerbCounter.TryVerbOf(kind, out var verb) || !CharacterPolicy.For(_api.State.Self.Name).CheatFree)
+        if (!ModVerbCounter.TryVerbOf(kind, out var verb) || !_api.State.Policy.CheatFree)
         {
             return null;
         }
 
-        var why = "TODO(" + ClimberNoGrantTodo + "): " + _api.State.Self.Name + " is never granted or placed (M6 D10); the " + verb + " request is refused (opt in with --allow-climber-grant, item 8's one Alchemy grant, D34)";
+        var why = "refused: " + _api.State.Self.Name + " is never granted or placed (M6 D10: its settings file says " + AutopilotSettingsFile.PlaysAsKey + " = climber and " + AutopilotSettingsFile.CheatFreeKey + " = on); the " + verb + " request is refused";
         _api.Log.Warn(SessionLog.Category, why);
         return why;
     }

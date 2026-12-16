@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
@@ -10,6 +11,13 @@ namespace Lifestone.Client.Tests.Session.Mage;
 public sealed class RebuffDriverTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const double Margin = RebuffRig.Margin;
+
+    [Fact]
+    public void The_fight_quiet_window_is_the_one_heard_window_the_hunt_types_again()
+    {
+        Assert.Equal(HostileReach.HeardSeconds, RebuffDriver.FightQuietSeconds);
+        Assert.Equal(HostileReach.HeardSeconds, HuntScenario.DefendHeardSeconds);
+    }
 
     private static bool Resting(RebuffRig t) => t.Driver.State is RebuffDriverState.Idle or RebuffDriverState.BackingOff or RebuffDriverState.Off;
 
@@ -102,7 +110,7 @@ public sealed class RebuffDriverTests(Xunit.Abstractions.ITestOutputHelper outpu
     [Fact]
     public void Off_does_nothing_until_it_is_switched_on()
     {
-        var t = new RebuffRig(auto: false);
+        var t = new RebuffRig(enabled: false);
         Assert.False(t.Driver.Enabled);
         Assert.Equal(RebuffDriverState.Off, t.Driver.State);
         Assert.Equal(BuffStatus.Done, t.BuildBuffs());
@@ -118,6 +126,16 @@ public sealed class RebuffDriverTests(Xunit.Abstractions.ITestOutputHelper outpu
         Assert.True(t.RunUntil(() => t.Driver.Passes >= 1 && Resting(t), 120));
         Assert.Equal(1, t.Driver.Passes);
         Assert.False(t.Driver.LastResult!.Forced);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void A_driver_starts_as_it_is_constructed_whatever_the_play_hosts_switch_says(bool switchOn, bool enabled)
+    {
+        var t = new RebuffRig(new BuffOptions { RebuffMarginSeconds = Margin, Auto = switchOn }, enabled: enabled);
+        Assert.Equal(enabled, t.Driver.Enabled);
+        Assert.Equal(enabled ? RebuffDriverState.Idle : RebuffDriverState.Off, t.Driver.State);
     }
 
     [Fact]

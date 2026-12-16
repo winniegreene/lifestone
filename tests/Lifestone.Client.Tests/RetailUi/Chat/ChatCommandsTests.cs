@@ -209,16 +209,16 @@ public sealed class ChatCommandsTests
     }
 
     [Fact]
-    public void Afk_msg_sets_the_message_with_retails_confirmation_line_and_names_the_mode_todo()
+    public void Afk_msg_sets_the_message_alone_with_retails_confirmation_line()
     {
         var (commands, recorder) = Make();
         var result = commands.Run("/afk msg  gone   to  lunch ");
         var call = Assert.Single(recorder.Calls);
-        Assert.Equal(["True", "gone to lunch"], call.Args);
+        Assert.Equal("SetAfkMessage", call.Name);
+        Assert.Equal(["gone to lunch"], call.Args); // the mode is left as it is: no SetAfk call
         Assert.Equal(ActionSource.Ui, call.Source);
         Assert.Equal(new ChatCommandLine(0, "New AFK message set: gone to lunch"), Assert.Single(result.Lines));
-        Assert.Equal("chat:afk-message-only", result.TodoKey);
-        Assert.Contains("TODO(m5-6-afk-message-only)", result.TodoMessage, StringComparison.Ordinal);
+        Assert.Null(result.TodoKey);
     }
 
     [Fact]
@@ -226,10 +226,10 @@ public sealed class ChatCommandsTests
     {
         var (commands, recorder) = Make();
         commands.Run("/afk msg " + new string('x', 300));
-        Assert.Equal(ChatCommands.AfkMessageLimit, recorder.Calls[0].Args[1].Length);
+        Assert.Equal(ChatCommands.AfkMessageLimit, recorder.Calls[0].Args[0].Length);
 
         var result = commands.Run("/afk msg");
-        Assert.Equal(["True", Null], recorder.Calls[1].Args);
+        Assert.Equal([""], recorder.Calls[1].Args);
         Assert.Equal("New AFK message set: I am currently away from the keyboard.", Assert.Single(result.Lines).Text);
     }
 
@@ -576,6 +576,7 @@ public sealed class ChatCommandsTests
                 nameof(IActionApi.Tell) => (ActionKind.Tell, [Text(arguments[0]), Text(arguments[1])]),
                 nameof(IActionApi.Emote) => (ActionKind.Emote, [Text(arguments[0])]),
                 nameof(IActionApi.SetAfk) => (ActionKind.SetAfk, [Text(arguments[0]), Text(arguments[1])]),
+                nameof(IActionApi.SetAfkMessage) => (ActionKind.SetAfk, [Text(arguments[0])]),
                 nameof(IActionApi.RecallLifestone) => (ActionKind.RecallLifestone, []),
                 nameof(IActionApi.RecallMarketplace) => (ActionKind.RecallMarketplace, []),
                 nameof(IActionApi.RecallHouse) => (ActionKind.RecallHouse, []), // M6 villa

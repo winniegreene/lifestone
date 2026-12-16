@@ -37,8 +37,35 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     /// </summary>
     internal const double FightBackSeconds = 180;
 
-    /// <summary>M6 14 bolt wait: the bound of the wait after a bolt for its kill when no line says it resolved (a wall hit, a projectile lost): the old wait.</summary>
+    /// <summary>
+    /// The fight-backs one walk makes at most (a travel leg's before it retreats, a quest walk's before it fails by name), both only when her distance to the goal is not read, and the hostiles in a quest walk's lane it fights at
+    /// most. With the distance read, a walk's stops are judged by progress and by the fight (<see cref="Vitals.WalkStops"/>). Lifestone's own bound: a run attacked again and again leaves, it does not fight on.
+    /// </summary>
+    internal const int MaxWalkFightBacks = 8;
+
+    /// <summary>The fight-backs a station makes at most (the heal station's pre-check, the recharge's entry): Lifestone's own bound, a wave and two stragglers; a fourth attack says the place is not quiet enough.</summary>
+    internal const int MaxStationFightBacks = 3;
+
+    /// <summary>
+    /// The cap every host reads (docs/autopilot-rules.md, "Moving"): her settings file's <c>fight_back_cap</c> when it names one (<see cref="OwnerFigures.FightBackCap"/>, one cap for the walk and the
+    /// station alike), else the place's own, <see cref="MaxWalkFightBacks"/> or <see cref="MaxStationFightBacks"/>.
+    /// </summary>
+    /// <param name="figures">Her settings file's figures, read at each ask.</param>
+    /// <param name="station">True for a station's cap, false for a walk's.</param>
+    internal static int FightBackCap(OwnerFigures figures, bool station) => figures.FightBackCap ?? (station ? MaxStationFightBacks : MaxWalkFightBacks);
+
+    /// <summary>The bound of the wait after a bolt for its kill when no line says it resolved (a wall hit, a projectile lost), counted from the bolt's arrival (<see cref="BoltWaitFor"/>): Lifestone's own.</summary>
     private const double BoltWaitSeconds = 2.0;
+
+    /// <summary>
+    /// The seconds to wait for a bolt's answer: its flight, <paramref name="metres"/> over the spell's projectile speed (<see cref="WarSpellData"/>, the weenie's MaximumVelocity; ACE's <c>GetProjectileSpeed</c>,
+    /// WorldObject_Magic.cs:1898 @95ef426d), then <see cref="BoltWaitSeconds"/>. Live m6r7h 10:32:19.368 a Frost Bolt created for Gout 35.7 m off killed it at 10:32:21.601 (2.2 s on), after the 2 s wait had called it a
+    /// bolt that came to nothing; 65.4 m takes 4.4 s. A spell with no projectile row waits the bound alone.
+    /// </summary>
+    /// <param name="spellId">The bolt's spell.</param>
+    /// <param name="metres">The distance to the target when the bolt was made.</param>
+    internal static double BoltWaitFor(uint spellId, double metres) =>
+        WarSpellData.TryGet(spellId, out var row) && row.SpeedMetresPerSecond > 0 && metres > 0 ? (metres / row.SpeedMetresPerSecond) + BoltWaitSeconds : BoltWaitSeconds;
 
     /// <summary>
     /// M6 14 bolt wait: after the bolt's damage or resist line, the seconds the kill notice is given to follow it (ACE sends the death's motion and the kill text in the same tick as the killing blow's damage line or the next; Lifestone's own
@@ -46,11 +73,8 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     /// </summary>
     private const double KillNoticeGraceSeconds = 0.3;
 
-    /// <summary>The mana drinks one fight-back may take for its bolts before it leaves a creature short of the bolt (Lifestone's own bound: each is checked by the next read of the mana; a drink that does not raise it is followed by the next).</summary>
-    private const int NoManaDrinksBound = 8;
-
-    /// <summary>The seconds a drink's answer is waited for (ACE's drink motion is 2.5 s from the magic stance; Lifestone's own bound over it).</summary>
-    private const double NoManaDrinkSeconds = 6;
+    /// <summary>The seconds a drink's answer is waited for.</summary>
+    private static readonly double NoManaDrinkSeconds = Vitals.DrinkWaits.Seconds(Vitals.DrinkWait.ManaAnswer);
 
     private int _noManaDrinks;
     private Vitals.DanceLevel[] _noManaPresses = [];
@@ -86,7 +110,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
         FoughtBack++;
         FireDanceBegin(); // M6 14 fire dance: a round under fire starts again with the fight-back
         (_lineSeconds, _lineWhy) = (0, string.Empty);
-        _lineStepped.Clear(); // one step for a line a target in each fight-back (Skirmish.Line.cs)
+        _lineSteppedFor.Clear(); // one step for a line a target in each fight-back (Skirmish.Line.cs)
         _serverNoLine.Clear(); // the server's word on a line holds for the place she had it from
         _lineGaveUp = 0; // a line's verdict holds for the one cast it was read for
         var started = S.Clock.Now;
@@ -150,9 +174,8 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 continue;
             }
 
-            if (!retreating && host.HealthUnderLine(out var healthWord) is { } under)
+            if (!retreating && host.LeavesOnHealth(name, guid) is not null)
             {
-                host.RetreatDue("health", $"{healthWord} is under the retreat line {under} with '{name}' 0x{guid:X8} attacking");
                 yield break;
             }
 
@@ -178,7 +201,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             var wcid = S.State.Objects.TryGet(guid, out var targetObject) ? targetObject.Weenie.WeenieClassId : 0u;
             var noLine = TakeLineGaveUp(guid); // the line just read gave this cast's bolt up: Life Magic takes this cast only, and the line is read again before the next (Skirmish.Line.cs)
-            var lifeStrike = noLine || _boltBlocked.Contains(guid); // M6 14 the Zefir: its bolts came to nothing: Harm Other, which no wall stops (Vitals/LifeStrike.cs)
+            var lifeStrike = noLine || _lineShots.BoltsGivenUp(guid); // M6 14 the Zefir: its bolts came to nothing: Harm Other, which no wall stops (Vitals/LifeStrike.cs)
             SpellInfo? spell;
             string bolt;
             BoltLack lack;
@@ -189,7 +212,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 {
                     var bolts = noLine ? "her bolt has no line from here" : $"its bolts came to nothing {ShotLedger.WastedBeforeDrop} times in a row";
                     var none = spent
-                        ? $"{bolts} and its life casts came to nothing {FightScenario.LifeThroughMissesBeforeAside} times"
+                        ? $"{bolts} and its life casts came to nothing {LifeTries} times"
                         : $"{bolts} and no life spell answers it ({_lifeWhy})";
                     if (!spent && LifeReach() is var lifeReach && lifeReach > 0 && planar > lifeReach)
                     {
@@ -231,7 +254,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                     {
                         // fought again from within the bolt's range, or a Harm Other's when that reaches farther and only the distance kept it from her
                         var lifeReach = LifeSpent(guid) ? 0f : LifeReach();
-                        RunPastOutOfReach(guid, name, planar > lifeReach ? Math.Max(reach, lifeReach) : reach, string.Create(CultureInfo.InvariantCulture, $"{beyond}, and no life spell answers it ({(LifeSpent(guid) ? $"its life casts came to nothing {FightScenario.LifeThroughMissesBeforeAside} times" : _lifeWhy)})"));
+                        RunPastOutOfReach(guid, name, planar > lifeReach ? Math.Max(reach, lifeReach) : reach, string.Create(CultureInfo.InvariantCulture, $"{beyond}, and no life spell answers it ({(LifeSpent(guid) ? $"its life casts came to nothing {LifeTries} times" : _lifeWhy)})"));
                         continue;
                     }
                 }
@@ -254,7 +277,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             if (spell is null)
             {
-                // M6 6 R1F (E's TODO(m6-fight-back-war-spell) reworded as the rule): a book without a War Magic projectile cannot answer an attacker (M5 D88), so the leg stops by name rather than walk on under attack.
+                // M6 6 R1F (E's m6-fight-back-war-spell reworded as the rule): a book without a War Magic projectile cannot answer an attacker (M5 D88), so the leg stops by name rather than walk on under attack.
                 host.Fail($"fight-back:{leg}:no-war-spell", "the spellbook holds no War Magic projectile to fight back with: the leg stops by name (the rule: no bolt, no fight-back, no walk on under attack)");
             }
 
@@ -274,7 +297,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
                 // The owner's ruling of 2026-11-24 (no mana reserve): short of the bolt she first makes mana as the fight does, the dance under fire (Revitalize Self, the press) and then a mana drink that is not the
                 // recall's kept potion (ManaDrinks.Find keeps it back); only when neither pays is the creature left, or taken back by its host to wait for the mana by the host's own rule.
-                var noMana = retreating ? default : FireDanceNow(default, spell.BaseMana, out _noManaPresses);
+                var noMana = retreating ? default : FireDanceNow(spell.BaseMana, out _noManaPresses);
                 if (!retreating && noMana.Move != FireDanceMove.Leave)
                 {
                     Log(string.Create(CultureInfo.InvariantCulture, $"fire dance: {lacking}: she makes mana before any way out: {noMana.Token}: {noMana.Why}"));
@@ -291,7 +314,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                     Log(string.Create(CultureInfo.InvariantCulture, $"fire dance: {lacking}: no dance pays: {noMana.Token}: {noMana.Why}"));
                 }
 
-                if (!retreating && _noManaDrinks < NoManaDrinksBound && Vitals.ManaDrinks.Find(S.State, _noManaScratch, out var drinkGuid, out var drink, out _, out var drinksHeld))
+                if (!retreating && _noManaDrinks < Vitals.DrinkWaits.ManaDrinksBound && Vitals.ManaDrinks.Find(S.State, _noManaScratch, out var drinkGuid, out var drink, out _, out var drinksHeld))
                 {
                     _noManaDrinks++;
                     Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: {lacking}: a mana drink first: {drink.Name} 0x{drinkGuid:X8} (+{drink.Boost}, {drinksHeld} drink(s) held besides the recall's kept potion); check after: the mana read again"));
@@ -371,9 +394,10 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             // or the target's resist, BoltLine) and the kill notice's grace has passed, or at the kill; the bound stands when no line comes (a wall hit, a projectile lost)
             var dying = guid;
             var waitFrom = S.Clock.Now;
+            var boltWait = BoltWaitFor(spell.Id, metres);
             var lifeCast = lifeStrike;
             var (resolvedAt, resolvedBy) = (double.NaN, string.Empty);
-            foreach (var h in host.Until(() => BoltResolved(dying, chatMark, ref resolvedAt, ref resolvedBy), BoltWaitSeconds))
+            foreach (var h in host.Until(() => BoltResolved(dying, chatMark, ref resolvedAt, ref resolvedBy), boltWait))
             {
                 yield return h;
             }
@@ -383,7 +407,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             if (Alive(dying))
             {
                 Log(double.IsNaN(resolvedAt)
-                    ? string.Create(CultureInfo.InvariantCulture, $"fight-back: no damage or resist line for {spell.Name} at '{name}' 0x{dying:X8} within {BoltWaitSeconds:0.#} s (a wall hit or a projectile lost): the next cast")
+                    ? string.Create(CultureInfo.InvariantCulture, $"fight-back: no damage or resist line for {spell.Name} at '{name}' 0x{dying:X8} within {boltWait:0.#} s (a wall hit or a projectile lost): the next cast")
                     : string.Create(CultureInfo.InvariantCulture, $"fight-back: {spell.Name} resolved at '{name}' 0x{dying:X8} ({resolvedBy}) {resolvedAt - waitFrom:0.0} s after the cast's end; no kill notice within the grace {KillNoticeGraceSeconds:0.#} s: the next cast at once"));
                 var zeroHit = !double.IsNaN(resolvedAt) && host.ZeroPointsComeToNothing && _resolvedZero; // M6 16 Q8: a host may count a line of 0 points as nothing (the quest steps' rule; the travel leg: any line resolves); the line shows it flew
                 NoteNoLine(dying, name, spell.Name, lifeCast, resolved: !double.IsNaN(resolvedAt) && !zeroHit, flew: zeroHit || cast.Handle?.Outcome is { Kind: ActionOutcomeKind.Confirmed }); // M6 14 the Zefir: bolts that come to nothing switch to Life Magic; life casts that come to nothing leave it
@@ -395,6 +419,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 Kills++;
                 host.Counted(SkirmishTally.Kill);
                 Log($"fight-back: '{name}' 0x{dying:X8} is dead ({casts} cast(s) in this fight-back)");
+                host.Killed(dying, name);
                 if (!retreating && host.GivesUp() is { } gaveUp)
                 {
                     // M6 14 approach cost (rule 2): the measured crossing will not reach the portal above the reserve: she leaves now, before the mana line forces it, and the crossing is held for one buff cycle

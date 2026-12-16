@@ -188,8 +188,7 @@ public static class SpellPlan
     /// <summary>
     /// The bolt line a rung's <paramref name="element"/> names (closes <c>m6-ladder-element-line</c>), I first, or null with the reason. The line's name is <see cref="BoltLineNames"/>'; its spells are the profile's line of
     /// that name when the profile holds one (the fight's Flame Bolt: I to VIII, pinned to the SpellTable), else the SpellTable's War Magic spells "&lt;line&gt; I" to "&lt;line&gt; VI" (of several spells of one name, the lowest
-    /// power, then the lowest id: the SpellTable also holds item-proc copies of "Flame Bolt I" at power 900). A line from the SpellTable stops at VI: its VII has its own name and shares its category with other spells
-    /// (<c>TODO(m6-bolt-line-vii)</c>, named in <paramref name="why"/>).
+    /// power, then the lowest id: the SpellTable also holds item-proc copies of "Flame Bolt I" at power 900). A line from the SpellTable ends with its VII: the spell of the VI's category at power VI plus 50, the lowest id (<see cref="SeventhOf"/>).
     /// </summary>
     /// <param name="element">The rung's element, or null (a quest rung).</param>
     /// <param name="spells">The SpellTable, or null when the session has none.</param>
@@ -233,7 +232,30 @@ public static class SpellPlan
             return null;
         }
 
-        why = string.Create(CultureInfo.InvariantCulture, $"{name}, the SpellTable's levels I to {NamedNumerals[line.Count - 1]} (TODO(m6-bolt-line-vii): the line's VII has its own name)");
+        if (line.Count == NamedNumerals.Length && SeventhOf(spells, line[^1].Id) is { } seventh)
+        {
+            line.Add(new ProfileSpell(NamedNumerals.Length + 1, seventh.Id, seventh.Name, seventh.Power, 0));
+        }
+
+        why = string.Create(CultureInfo.InvariantCulture, $"{name}, the SpellTable's levels I to {(line.Count > NamedNumerals.Length ? "VII" : NamedNumerals[line.Count - 1])}");
         return line;
+    }
+
+    /// <summary>
+    /// The level VII of the bolt line whose VI is <paramref name="sixthId"/>: a War Magic projectile of the VI's SpellTable category, at the VI's power plus 50, that is not a non-tracking arc, the lowest id (the dat gives VII its own
+    /// name, "Ilservian's Flame" for Flame Bolt, and the category holds other spells of power 300 at higher ids). Null when the table has none.
+    /// </summary>
+    /// <param name="spells">The SpellTable.</param>
+    /// <param name="sixthId">The VI's spell id.</param>
+    public static SpellInfo? SeventhOf(IReadOnlyDictionary<uint, SpellInfo> spells, uint sixthId)
+    {
+        ArgumentNullException.ThrowIfNull(spells);
+        if (!spells.TryGetValue(sixthId, out var sixth))
+        {
+            return null;
+        }
+
+        return spells.Values.Where(s => s.Category == sixth.Category && s.School == sixth.School && s.MetaSpellType == sixth.MetaSpellType && s.Power == sixth.Power + 50 && !s.Flags.HasFlag(SpellFlags.NonTrackingProjectile))
+            .OrderBy(s => s.Id).FirstOrDefault();
     }
 }

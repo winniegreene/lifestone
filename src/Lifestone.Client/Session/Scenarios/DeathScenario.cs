@@ -102,6 +102,9 @@ public sealed partial class DeathScenario : IScenario, IDisposable, Journey.ISta
     private readonly GearScenario? _gear;
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
     private readonly DeathOptions _options;
+
+    /// <summary>The worn set's memory for this scenario's life when its options give none (<see cref="DeathOptions.Worn"/>).</summary>
+    private readonly Mage.WornMemory _worn = new();
     private readonly IFightWalk? _walk;
     private readonly IApproachWalk? _approach;
     private readonly bool _endSession;
@@ -227,9 +230,9 @@ public sealed partial class DeathScenario : IScenario, IDisposable, Journey.ISta
         _fightFactory = fightFactory ?? DefaultFightLeg;
         if (kit.Items.Count == 0 && (_stages & DeathStages.Gear) != 0)
         {
-            // M6 0 F3 (closes TODO(m6-death-outdoor-kit)): a character whose profile has no kit has no gear stage (nothing to verify); what a death takes and gives back is the worn set's (the handler's WornRestorer).
+            // M6 0 F3: a character whose profile has no kit has no gear stage (nothing to verify); what a death takes and gives back is the worn set's (the handler's WornRestorer).
             _stages &= ~DeathStages.Gear;
-            log.Info(LogCategory, "the profile has no kit: no gear stage; the items back after a death are the worn set's (TODO(m6-death-outdoor-kit) closed)");
+            log.Info(LogCategory, "the profile has no kit: no gear stage; the items back after a death are the worn set's");
         }
 
         _gear = (_stages & DeathStages.Gear) != 0 ? new GearScenario(kit, log, arrivalSeconds, endSession: false, cast: false, spells) { NoGrant = true, Account = _buffOptions.AccountName } : null; // M6 1 w
@@ -979,7 +982,7 @@ public sealed partial class DeathScenario : IScenario, IDisposable, Journey.ISta
     /// The WeenieErrors that fail the bind when they come after the Use (ACE <c>WeenieError.cs</c>): YoureTooBusy 0x001D, ActionCancelled 0x0036, ObjectGone 0x0037, YouHaveMovedTooFar 0x0498 (the lifestone's range check, <c>Lifestone.cs</c> 66),
     /// YouWanderedTooFarToLinkWithLifestone 0x049C and YouCannotUseThatItem 0x058D. Every other WeenieError (the chat channel joins, 0x051C) is logged and ignored.
     /// </summary>
-    public static readonly uint[] BindFailureCodes = [0x001D, 0x0036, 0x0037, 0x0498, 0x049C, 0x058D];
+    public static readonly uint[] BindFailureCodes = [WeenieErrorText.YoureTooBusy, 0x0036, 0x0037, 0x0498, 0x049C, 0x058D];
 
     /// <summary>The ACE WeenieError the lifestone answers when the player is out of range after the motion (<c>YouHaveMovedTooFar</c>).</summary>
     private const uint YouHaveMovedTooFar = 0x0498;
@@ -1005,7 +1008,7 @@ public sealed partial class DeathScenario : IScenario, IDisposable, Journey.ISta
         }
 
         var cell = session.State.Self.Position?.CellId ?? 0;
-        if (!_ground.IsWalkable(cell))
+        if (!_ground.StandsOn(cell))
         {
             // D12: the floor rule; a settle that ends elsewhere is a loud failure, not a note.
             return Fail(session, $"den: the player settled in cell 0x{cell:X8}, which is not a walkable cell of {_ground.Name} (floor cell no); the wait would start off the floor");
@@ -1612,7 +1615,7 @@ public sealed partial class DeathScenario : IScenario, IDisposable, Journey.ISta
     }
 
     /// <summary>The chat type of ACE's Magic lines (<c>ChatMessageType.Magic</c> 0x07), which the lifestone's UseMessage uses.</summary>
-    private const uint MagicChatType = 7;
+    private const uint MagicChatType = ChatTypeIds.Magic;
 
     /// <summary>ACE's line when an enchantment runs out, <c>EnchantmentManager.cs</c> 345: <c>The spell {spell.Name} on {WorldObject.Name} has expired.</c> (a Magic line; an item buff's expiry during the bind is one).</summary>
     public const string ExpiredLineStart = "The spell ";

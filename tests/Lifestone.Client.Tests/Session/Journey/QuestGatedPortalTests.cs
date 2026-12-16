@@ -23,8 +23,30 @@ public sealed class QuestGatedPortalTests
     private static TownTripCandidate Stone(TravelRoutes routes)
     {
         var quest = QuestCatalog.Get(Key);
-        var go = quest.Steps[0];
+        var go = quest.Steps.Last(s => s.Kind == QuestStepKind.Go);
         return QuestRun.TripCandidate(quest, go, go.Place!, routes);
+    }
+
+    /// <summary>The fetch with the Warden's two steps left out (the go to the stone and the pick-up): the station's own check before the trip, as a file without the flag's steps meets it.</summary>
+    private static Quest StoneOnly()
+    {
+        var quest = QuestCatalog.Get(Key);
+        var talk = quest.Steps.Single(s => s.Kind == QuestStepKind.Talk).Index;
+        return quest with { Steps = [.. quest.Steps.Skip(talk + 1).Select((s, i) => s with { Index = i })] };
+    }
+
+    /// <summary>The fetch asks the Warden for the portal's quest before the go through it: the go to him and the talk come first, and the talk's stamp is the portal's quest.</summary>
+    [Fact]
+    public void The_stinging_fetch_asks_the_warden_for_the_portals_quest_before_the_go_through_it()
+    {
+        var quest = QuestCatalog.Get(Key);
+        var talk = quest.Steps.Single(s => s.Kind == QuestStepKind.Talk);
+        var stone = quest.Steps.Last(s => s.Kind == QuestStepKind.Go);
+        Assert.True(talk.Index < stone.Index);
+        Assert.Equal(Flag, talk.Expect.Stamp);
+        var toWarden = quest.Steps[0];
+        var trip = TownNetworkTrip.Judge(QuestRun.TripCandidate(quest, toWarden, toWarden.Place!, TravelRoutes.Default), new TownTripInput("holtburg", Level, KnowsLifestoneRecall: true, HomeIsTravelStart: true), TravelRoutes.Default, LeverDoors.Default);
+        Assert.Equal("holtburg-to-network,network-to-facility-hub", trip.Plan?.HopKeys); // the Warden stands in the hub: no quest asked on the way to him
     }
 
     [Fact]
@@ -108,7 +130,7 @@ public sealed class QuestGatedPortalTests
             }
         }
 
-        var (run, status) = rig.Run(new QuestRun(rig.Context(), QuestCatalog.Get(Key), JourneyPlans.FromHome, null), pump: AnswerQuestHas);
+        var (run, status) = rig.Run(new QuestRun(rig.Context(), StoneOnly(), JourneyPlans.FromHome, null), pump: AnswerQuestHas);
 
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.Equal("go:" + TownNetworkTrip.QuestGatePrefix + Edge, ((QuestRun)run).FailName);

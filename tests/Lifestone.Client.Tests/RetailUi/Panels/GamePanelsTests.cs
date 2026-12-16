@@ -213,12 +213,26 @@ public sealed class GamePanelsTests(DatSetFixture fixture) : IClassFixture<DatSe
         var panels = new GamePanels(screen.PanelControllers!.Context, screen.PanelHost!, screen);
         var steps = new List<int>();
 
+        // Scripted unit lengths in ms, one per build unit in order (the second step of ThreeSteps is the slowest): no wall clock.
+        double[] unitMilliseconds = [1, 20, 1, 1, 1];
+        long now = 0;
+        var reads = 0;
+        panels.Timestamp = () =>
+        {
+            if (reads++ % 2 == 1)
+            {
+                var unit = reads / 2 - 1; // later units (the real slices queued before these two) take no time
+                now += unit < unitMilliseconds.Length ? (long)(unitMilliseconds[unit] * System.Diagnostics.Stopwatch.Frequency / 1000) : 0;
+            }
+
+            return now;
+        };
+
         IEnumerable<IGamePanel?> ThreeSteps(GamePanels p)
         {
             steps.Add(1);
             yield return null;
             steps.Add(2);
-            System.Threading.Thread.Sleep(20); // the slowest unit, named by its step
             yield return null;
             steps.Add(3);
             yield return new Fake(14);

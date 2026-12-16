@@ -116,6 +116,27 @@ public static class Bestiary
             (float)(kind?.Body.Scale ?? 1.0));
     }
 
+    /// <summary>The creature table's rows, read straight from the table (never the record), for the readers that run while the record is still being built.</summary>
+    public static IEnumerable<CreatureRow> AllTableRows => CreatureTable.All;
+
+    /// <summary>The creature table's row of <paramref name="wcid"/>, or null; read straight from the table, never the record.</summary>
+    /// <param name="wcid">The weenie class id.</param>
+    public static CreatureRow? TableRowOf(uint wcid) => CreatureTable.Find(wcid);
+
+    /// <summary>ACE's Skill.MissileDefense, the skill her missile defence is read as.</summary>
+    public const uint MissileDefenseSkill = CreatureSkills.MissileDefense;
+
+    /// <summary>The creature skill a spell of <paramref name="school"/> is resisted against (the four schools of the SkillTable); null for any other school.</summary>
+    /// <param name="school">The spell's school.</param>
+    public static uint? SchoolSkillId(DatReaderWriter.Enums.MagicSchool school) => school switch
+    {
+        DatReaderWriter.Enums.MagicSchool.CreatureEnchantment => CreatureSkills.CreatureEnchantment,
+        DatReaderWriter.Enums.MagicSchool.ItemEnchantment => CreatureSkills.ItemEnchantment,
+        DatReaderWriter.Enums.MagicSchool.LifeMagic => CreatureSkills.LifeMagic,
+        DatReaderWriter.Enums.MagicSchool.WarMagic => CreatureSkills.WarMagic,
+        _ => null,
+    };
+
     /// <summary>The resistance of weenie class <paramref name="wcid"/> to war element <paramref name="element"/> (fire, cold, acid, electric, pierce, bludgeon, slash): the world database's, or ACE's 1 when it records none.</summary>
     /// <param name="wcid">The weenie class id.</param>
     /// <param name="element">The element.</param>

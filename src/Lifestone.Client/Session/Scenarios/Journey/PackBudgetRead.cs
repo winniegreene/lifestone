@@ -76,7 +76,7 @@ internal static class PackBudgetRead
         var count = counters?.LineCount ?? ground.Supplies.Stock.Count;
         for (var i = 0; i < count; i++)
         {
-            var line = LineAt(ground, counters, i);
+            var line = RuledLine(state, LineAt(ground, counters, i));
             if (suspended(i) || !seen.Add(line.Wcid))
             {
                 continue;
@@ -121,6 +121,9 @@ internal static class PackBudgetRead
     /// <summary>The stock line <paramref name="index"/>: the counters' when given, else the profile's.</summary>
     private static StockLine LineAt(HuntingGround ground, LogisticsCounters? counters, int index) => counters is null ? ground.Supplies.Stock[index] : counters.LineAt(index);
 
+    /// <summary>A stock line with the Mana Potion line's keep read from the rule (the counters hold it so already).</summary>
+    private static StockLine RuledLine(GameState state, StockLine line) => line.Wcid == ManaPotionRule.Wcid ? line with { Keep = ManaPotionRule.KeepOf(state) } : line;
+
     /// <summary>
     /// The burden budget as the state stands (<see cref="PackBudgetRule.Plan"/>), or null when her Strength or her burden is not read (never a budget on a guessed capacity; <paramref name="lines"/> is then empty).
     /// </summary>
@@ -144,7 +147,7 @@ internal static class PackBudgetRead
         }
 
         lines = Lines(state, ground, counters, suspended, scarabs);
-        return PackBudgetRule.Plan(load.Capacity, MageLootThresholds.LoadLineOf(ground), load.Burden, saleBurden, lines, measure, ditch, counters?.KeptPotionAside == true ? 0 : Vitals.ManaWayOut.KeptManaPotions(state), errand);
+        return PackBudgetRule.Plan(load.Capacity, MageLootThresholds.LoadLineOf(ground), load.Burden, saleBurden, lines, measure, ditch, !ManaPotionRule.Carries(state), errand);
     }
 
     /// <summary>
@@ -254,8 +257,8 @@ internal static class PackBudgetRead
         var memory = PackRoomMemory.For(state);
         var scratch = new List<uint>();
         var measure = memory.Measure(memory.VisitedAt, Wcids(ground), w => GearInventory.CountOf(state, scratch, w)); // the minutes are only the log's: no clock is asked here
-        var kept = Vitals.ManaWayOut.KeptManaPotions(state) > 0 && counters?.KeptPotionAside != true;
-        bool Suspended(int i) => LineAt(ground, counters, i).Wcid is var wcid && (FociComponents.IsAccountOnly(wcid) || (ditch && PackBudgetRule.DrinkBurdens.ContainsKey(wcid) && !(kept && wcid == FighterKit.ManaPotionWcid))); // LogisticsCounters.IsSuspended, from the facts
+        var potionsOut = !ManaPotionRule.Carries(state);
+        bool Suspended(int i) => LogisticsCounters.IsSuspendedLine(LineAt(ground, counters, i).Wcid, ditch, potionsOut); // LogisticsCounters.IsSuspended, from the facts
         if (Plan(state, ground, counters, Suspended, saleBurden, measure, ditch, out _, ScarabStock.Of(state.Self.Spellbook, spells)) is not { } budget)
         {
             return surplus;

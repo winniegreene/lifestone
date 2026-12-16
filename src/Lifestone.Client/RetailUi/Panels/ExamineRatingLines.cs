@@ -22,7 +22,7 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// line when the set or the ratings answered true (0x004B7FC9 to 0x004B7FF2). Every line is added single-spaced (<c>AddItemInfo</c>'s last argument 1), so each is one row; the blanks are rows retail itself writes.
 /// </para>
 /// <para>
-/// <b>Wiring.</b> In <see cref="GameExaminePanel.ItemLines"/> the block replaces the placeholder that follows <c>TinkeringLines</c> (the "Ratings and set" line and its <c>TODO(m4-examine-ratings)</c>): <c>lines.AddRange(ExamineRatingLines.SetAndRatings(a));</c>.
+/// <b>Wiring.</b> In <see cref="GameExaminePanel.ItemLines"/> the block replaces the placeholder that follows <c>TinkeringLines</c> (the "Ratings and set" line and its <c>m4-examine-ratings</c>): <c>lines.AddRange(ExamineRatingLines.SetAndRatings(a));</c>.
 /// The placeholder's test for 307 to 315 reads the creature's ratings, which retail's item window does not.
 /// </para>
 /// </remarks>

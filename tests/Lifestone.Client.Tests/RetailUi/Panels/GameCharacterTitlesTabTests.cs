@@ -126,7 +126,6 @@ public sealed class GameCharacterTitlesTabTests(DatSetFixture fixture) : IClassF
         Assert.Empty(game.Tab.Rows);
         Assert.Equal(string.Empty, game.Tab.DisplayText); // 0x1000052F has no default string
         Assert.IsType<UiField>(game.Panel.GetChildRecursive(GameAttributesTab.TitlesPageId)); // gmCharacterTitleUI is a UIElement_Field
-        Assert.DoesNotContain(game.Rig.Log.Lines, static l => l.Contains("TODO(m3-character-titles)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]

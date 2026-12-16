@@ -79,7 +79,7 @@ public sealed partial class FightScenario
             since = Math.Max(since, span);
             var whole = KindIncoming.Whole(since, attacks, out _);
             var kind = KindIncoming.Rate(damage, since, attacks, whole ? 0 : onHer * one, derivedRead && !whole, out _);
-            why = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"its kind {kind:0.#}/s ({hits} hit(s) for {damage:0}, {attacks} attack(s) over {since:0.#} s{(derivedRead && !whole ? $", derived {one:0.#}/s each" : string.Empty)}) over the {onHer} of it on her");
+            why = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"its kind {kind:0.#}/s ({hits} hit(s) for {damage:0}, {attacks} attack(s) over {since:0.#} s{(derivedRead && !whole ? $", derived {one:0.#}/s each" : string.Empty)}) over the {onHer} of it within {HostileReach.DefaultMetres:0.#} m");
             return kind / onHer;
         }
 

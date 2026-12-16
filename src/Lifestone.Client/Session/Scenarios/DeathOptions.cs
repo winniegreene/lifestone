@@ -111,6 +111,9 @@ public sealed record DeathOptions
     /// </summary>
     public bool RecoverCorpse { get; init; } = true;
 
+    /// <summary>The option that names <see cref="RecoverCorpse"/>.</summary>
+    public const string RecoverCorpseOption = "--death-recover-corpse";
+
     /// <summary>The least health share, in percent, the mage must have for the trip to start (<c>--death-recover-min-health</c>, 0 to 100, default 60; the respawn leaves it at 75).</summary>
     public double RecoverMinHealthPercent { get; init; } = DefaultRecoverMinHealthPercent;
 
@@ -136,6 +139,9 @@ public sealed record DeathOptions
     /// True (default, <c>--death-rebuff on</c>): after the respawn the loop runs the buff cycle at Holtburg (<see cref="DeathStages.Rebuff"/>; the death purged every enchantment). False (<c>off</c>) leaves the mage unbuffed for the next stage.
     /// </summary>
     public bool Rebuff { get; init; } = true;
+
+    /// <summary>The option that names <see cref="Rebuff"/>.</summary>
+    public const string RebuffOption = "--death-rebuff";
 
     /// <summary>
     /// True (default, <c>--death-fight on</c>): after the respawn, the rebuff, the corpse trip and the item lines the handler returns to the fight (<see cref="FightKills"/> kills; <see cref="DeathStages.Fight"/>). False (<c>off</c>) keeps the handler and skips only this return
@@ -182,7 +188,7 @@ public sealed record DeathOptions
 
     /// <summary>
     /// M6 6 C1 (the item's contract, map-death section 9): the worn set of before the death the handler wears again and reads for what left the inventory, owned by the caller (the autopilot keeps one per run). Null (the default) is
-    /// <see cref="Mage.WornMemory.Shared"/>, today's process-wide memory, so every caller still builds; it goes once every caller passes its own (the lead's call at the merge). Not on the command line.
+    /// the death scenario's own memory for its life (the standalone death leg); a handler built with none keeps its own. Not on the command line.
     /// </summary>
     public Mage.WornMemory? Worn { get; init; }
 
@@ -202,7 +208,7 @@ public sealed record DeathOptions
     /// <summary>Every problem found while parsing, one line each.</summary>
     public IReadOnlyList<string> Errors { get; init; } = [];
 
-    /// <summary>Parses <c>--death-seconds</c>, <c>--death-stages</c>, <c>--death-recover-corpse</c>, <c>--death-recover-min-health</c>, <c>--death-decoys</c>, <c>--death-rebuff</c>, <c>--death-fight</c>, <c>--death-fight-kills</c> and <c>--death-fight-seconds</c> from arguments already split; an option that does not parse is reported in <see cref="Errors"/> and keeps its default.</summary>
+    /// <summary>Parses <c>--death-seconds</c>, <c>--death-stages</c>, <c>--death-recover-corpse</c>, <c>--death-recover-min-health</c>, <c>--death-rebuff</c>, <c>--death-fight</c>, <c>--death-fight-kills</c> and <c>--death-fight-seconds</c> from arguments already split; an option that does not parse is reported in <see cref="Errors"/> and keeps its default.</summary>
     /// <param name="args">The user arguments.</param>
     public static DeathOptions FromArguments(IEnumerable<CommandLineArgument> args)
     {
@@ -226,20 +232,13 @@ public sealed record DeathOptions
                 continue;
             }
 
-            if (argument.Name == "--death-recover-corpse")
+            if (argument.Name == RecoverCorpseOption)
             {
                 o = o with { RecoverCorpse = OptionValues.Switch(argument, errors, o.RecoverCorpse) };
                 continue;
             }
 
-            if (argument.Name == "--death-decoys")
-            {
-                // M5 3 d3 (D51): the decoys are retired; the option is refused by name, never ignored in silence.
-                errors.Add($"{argument.Name}: the decoys are retired: M5 D51 (a death drops the mage's own gear and the corpse trip brings it back)");
-                continue;
-            }
-
-            if (argument.Name == "--death-rebuff")
+            if (argument.Name == RebuffOption)
             {
                 o = o with { Rebuff = OptionValues.Switch(argument, errors, o.Rebuff) };
                 continue;

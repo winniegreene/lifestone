@@ -8,8 +8,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <summary>
 /// M6 16 Q6 (docs/automation-engine.md E3, stage 1 of <c>TODO(engine-survival-flip)</c>; <c>--fight-survival-mana</c>, <see cref="FightOptions.SurvivalMana"/>, default off): the fight's mana loop and stamina drain take their decision
 /// from the survival layer (<see cref="SurvivalRule.DecideFightMana"/>) and carry it out as before. Each of the loop's three rules hands the layer the reads it decided by (<see cref="SurvivalManaLoop"/>): the fixed loop of a
-/// caster who is not the climber (<see cref="ManaLoopStepOwn"/>), the climber's loop by the sum (<see cref="ManaLoopBySum"/>) and her fills by the vitals policy (<see cref="ManaLoopByPolicy"/>, and the upkeep's ask,
-/// <see cref="UpkeepPlan"/>). The reads, the casts, the lines and every guard before a cast stay the fight's; only the decision moves. Allocation-free but for the one line a fight that says the layer decides.
+/// caster who is not the climber (<see cref="ManaLoopStepOwn"/>), the climber's loop by the sum (<see cref="ManaLoopBySum"/>) and her fills by the vitals policy (<see cref="ManaLoopByPolicy"/>).
+/// The reads, the casts, the lines and every guard before a cast stay the fight's; only the decision moves. Allocation-free but for the one line a fight that says the layer decides.
 /// </summary>
 public sealed partial class FightScenario
 {

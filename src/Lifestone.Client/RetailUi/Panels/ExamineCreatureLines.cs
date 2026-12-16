@@ -93,7 +93,7 @@ public sealed record ExamineCreaturePage(
     string AllegianceNameText);
 
 /// <summary>
-/// The creature window's lines (M5 7, D137; closes <c>TODO(m4-examine-creature-lines)</c> when wired): a pure producer from an appraisal to retail's level, attribute rows, information rows and sub-window texts. Re-expressed from the 11.6096
+/// The creature window's lines (M5 7, D137): a pure producer from an appraisal to retail's level, attribute rows, information rows and sub-window texts. Re-expressed from the 11.6096
 /// client (the 11.4186 decompile's names, byte-matched to 11.6096 addresses; the 11.6096 literals and the property ids each function reads were read from the 11.6096 executable): <c>gmExaminationUI::SetAppraiseInfo</c> 0x004ADE60 picks
 /// the window, <c>BasicCreatureExamineUI::SetAppraiseInfo</c> 0x004B4610 writes the level and updates the nine rows of the attribute list (built by the constructor 0x004AD0B0 in the order Strength, Endurance, Coordination,
 /// Quickness, Focus, Self, then Health with a percentage, Stamina and Mana), <c>CreatureExamineUI::SetAppraiseInfo</c> 0x004B4690 the creature type and the rating rows, and <c>CharExamineUI::SetAppraiseInfo</c> (0x004B4EF0, the

@@ -61,7 +61,7 @@ public sealed class DrainResistTests
         Assert.All(drains, d => Assert.Equal((0.0, 0.0), (d.Heal, d.Damage)));
         Assert.Equal(HealPick.HealSelf, choice);
 
-        // the live mistake, reproduced: read at a resistance of 1 (TODO(m5-drain-resistance-mods) as it was), a drain outscored Heal Self VI
+        // the live mistake, reproduced: read at a resistance of 1 (as it was), a drain outscored Heal Self VI
         var asBefore = Pick(1.0, out var before);
         Assert.True(asBefore >= 0, "at a resistance of 1 a drain wins the pick, as it did live");
         Assert.Equal(60.0, before[0].Heal); // level I on 435: 109 taken, cut to its cap 60, doubled to 120, cut to 60 (her 125 missing, the cap)
@@ -176,6 +176,7 @@ public sealed class DrainResistMeasuredTests
             // the ladder's character (m6-assume-health: no ask first), under the emergency line, one full Tusker Slave in reach; ACE's answer to every drain is "You gain 0 points of health ..."
             var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
             r.R.H.State.Self.Name = MageTemplate.ClimberName;
+            r.R.H.State.Policy = Policies.Climber();
             r.Caster.ManaRegenPerSecond = 20;
             r.Caster.HealthPerCast = 0;
             r.AddTusker(40);

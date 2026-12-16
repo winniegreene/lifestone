@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
@@ -114,6 +115,9 @@ public sealed partial class ResupplyStationTests
     private static (List<uint> Offered, List<string> Lines, string Fields, List<uint> KeptAside, List<uint> Held, MixedPack Pack, ResupplyRun Run) MixedTrip()
     {
         var pack = Mixed();
+        var packs = SaleDesk.For(pack.Home.Vendor.State).Packs;
+        packs.WearReview.Add(MixedReview);
+        packs.Rotation.Add(MixedRotation);
         var run = pack.Home.Start(new ResupplyOptions(true, () => [], Memory: pack.Home.Memory), MixedSpells, character: MageTemplate.ClimberName);
         Assert.Equal(ScenarioStatus.Succeeded, pack.Floor.Run(run));
         var inventory = pack.Home.Vendor.State.Self.Inventory;
@@ -130,35 +134,25 @@ public sealed partial class ResupplyStationTests
     [Fact]
     public void M6_16_E5c_the_verdicts_sale_list_over_a_mixed_pack_is_the_tables_rows_item_for_item()
     {
-        PackMemory.Shared.WearReview.Add(MixedReview);
-        PackMemory.Shared.Rotation.Add(MixedRotation);
-        try
-        {
-            var verdict = MixedTrip();
+        var verdict = MixedTrip();
 
-            // and the list is the one the table's rows give, by name
-            var g = verdict.Pack.Guid;
-            string[] sold = ["side kit", "side essence", "kit", "essence", "salvage", "scroll", "shirt", "khanjar", "garnet"];
-            string[] dropped = ["oil", "ust"];
-            Assert.Equal(sold.Select(n => g[n]).Order(), verdict.Offered.Order());
-            Assert.Equal(g.Where(p => !sold.Contains(p.Key) && !dropped.Contains(p.Key)).Select(p => p.Value).Order(), verdict.Held);
-            Assert.Equal(sold.Length, verdict.Run.Sold);
-            Assert.Equal(2, verdict.Run.JunkDropped);
-            Assert.Contains(verdict.Lines, l => l.Contains("sale: kept 6 (1 attuned, 1 retained, 4 value 0)", StringComparison.Ordinal));
-            Assert.Contains(verdict.Lines, l => l.Contains("sale: 'Ring of Focus'", StringComparison.Ordinal) && l.Contains("is kept aside (", StringComparison.Ordinal));
-            Assert.Contains(verdict.Lines, l => l.Contains("pack rule unknown (Unknown): keep 'Strange Thing'", StringComparison.Ordinal));
-            Assert.Contains(g["spare wand"], verdict.KeptAside);
-            Assert.Contains(g["focus ring"], verdict.KeptAside);
+        // and the list is the one the table's rows give, by name
+        var g = verdict.Pack.Guid;
+        string[] sold = ["side kit", "side essence", "kit", "essence", "salvage", "scroll", "shirt", "khanjar", "garnet"];
+        string[] dropped = ["oil", "ust"];
+        Assert.Equal(sold.Select(n => g[n]).Order(), verdict.Offered.Order());
+        Assert.Equal(g.Where(p => !sold.Contains(p.Key) && !dropped.Contains(p.Key)).Select(p => p.Value).Order(), verdict.Held);
+        Assert.Equal(sold.Length, verdict.Run.Sold);
+        Assert.Equal(2, verdict.Run.JunkDropped);
+        Assert.Contains(verdict.Lines, l => l.Contains("sale: kept 6 (1 attuned, 1 retained, 4 value 0)", StringComparison.Ordinal));
+        Assert.Contains(verdict.Lines, l => l.Contains("sale: 'Ring of Focus'", StringComparison.Ordinal) && l.Contains("is kept aside (", StringComparison.Ordinal));
+        Assert.Contains(verdict.Lines, l => l.Contains("pack rule unknown (Unknown): keep 'Strange Thing'", StringComparison.Ordinal));
+        Assert.Contains(g["spare wand"], verdict.KeptAside);
+        Assert.Contains(g["focus ring"], verdict.KeptAside);
 
-            // M6 16 E5c2: the junk drop asks the verdict too (both trips': it is no part of the sale list), and on this pack it drops the two items the table alone dropped; its shadow went with its own rule
-            Assert.DoesNotContain("sale_shadow", verdict.Fields, StringComparison.Ordinal);
-            Assert.DoesNotContain(verdict.Lines, l => l.Contains("sale-shadow:", StringComparison.Ordinal));
-        }
-        finally
-        {
-            PackMemory.Shared.WearReview.Remove(MixedReview);
-            PackMemory.Shared.Rotation.Remove(MixedRotation);
-        }
+        // M6 16 E5c2: the junk drop asks the verdict too (both trips': it is no part of the sale list), and on this pack it drops the two items the table alone dropped; its shadow went with its own rule
+        Assert.DoesNotContain("sale_shadow", verdict.Fields, StringComparison.Ordinal);
+        Assert.DoesNotContain(verdict.Lines, l => l.Contains("sale-shadow:", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -231,25 +225,15 @@ public sealed partial class ResupplyStationTests
     [Fact]
     public void M6_16_E5c_with_every_focus_held_the_verdicts_list_sells_the_components_and_the_stone_beyond_the_keep()
     {
-        try
-        {
-            var verdict = MixedDenTrip();
+        var verdict = MixedDenTrip();
 
-            var g = verdict.Guid;
-            string[] sold = ["pea", "iron", "pink", "tusk", "stone 4"]; // the stones are equal and empty: the four with the lowest guids are the keep
-            Assert.Equal(sold.Select(n => g[n]).Order(), verdict.Offered.Order());
-            Assert.Equal(g.Where(p => !sold.Contains(p.Key)).Select(p => p.Value).Order(), verdict.Held);
-            Assert.Contains(verdict.Lines, l => l.Contains("pack rule components-pea: sell 'Silver Pea'", StringComparison.Ordinal));
-            Assert.Contains(verdict.Lines, l => l.Contains("is a mana stone beyond the kit's target of 4 (the charged first): sell loot (M6 14)", StringComparison.Ordinal));
-            Assert.Contains(verdict.Lines, l => l.Contains("sale: kept 1 (1 value 0)", StringComparison.Ordinal));
-            Assert.Contains("components_offered=4", verdict.Fields, StringComparison.Ordinal); // the components rule's sell verdicts, the pea without a value among them (the guard keeps it; the count is the rule's, as before)
-        }
-        finally
-        {
-            for (var i = 0u; i < 5; i++)
-            {
-                PackMemory.Shared.Shed.Remove(MixedStones + i);
-            }
-        }
+        var g = verdict.Guid;
+        string[] sold = ["pea", "iron", "pink", "tusk", "stone 4"]; // the stones are equal and empty: the four with the lowest guids are the keep
+        Assert.Equal(sold.Select(n => g[n]).Order(), verdict.Offered.Order());
+        Assert.Equal(g.Where(p => !sold.Contains(p.Key)).Select(p => p.Value).Order(), verdict.Held);
+        Assert.Contains(verdict.Lines, l => l.Contains("pack rule components-pea: sell 'Silver Pea'", StringComparison.Ordinal));
+        Assert.Contains(verdict.Lines, l => l.Contains("is a mana stone beyond the kit's target of 4 (the charged first): sell loot (M6 14)", StringComparison.Ordinal));
+        Assert.Contains(verdict.Lines, l => l.Contains("sale: kept 1 (1 value 0)", StringComparison.Ordinal));
+        Assert.Contains("components_offered=4", verdict.Fields, StringComparison.Ordinal); // the components rule's sell verdicts, the pea without a value among them (the guard keeps it; the count is the rule's, as before)
     }
 }

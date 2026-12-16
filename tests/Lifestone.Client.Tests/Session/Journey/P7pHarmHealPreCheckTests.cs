@@ -291,7 +291,7 @@ public sealed class P7pHarmHealPreCheckTests
     }
 
     /// <summary>
-    /// M6 14 caught on the run (rule 3, closing <c>TODO(m6-live-position-reach)</c>; live ladder25 04:10:23 UTC: a Reedshark Ravager whose server report was 18.9 m off while its body was drawn 2.6 m from her): every hostile read takes
+    /// M6 14 caught on the run (rule 3; live ladder25 04:10:23 UTC: a Reedshark Ravager whose server report was 18.9 m off while its body was drawn 2.6 m from her): every hostile read takes
     /// the creature where the session draws it, so the one reported at 18.9 m and drawn at 2.6 m stands at 2.6 m, inside the 15 m cast range, for the nearest pick, the attackers present and the pack count; with no bodies drawn the
     /// report answers as before; her own place is the caller's when it gives one (her body as the client draws it).
     /// </summary>

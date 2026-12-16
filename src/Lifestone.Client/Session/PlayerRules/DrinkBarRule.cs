@@ -38,12 +38,21 @@ public static class DrinkBarRule
         new(Vitals.VitalsMeans.HealthDraughtWcid, "Health Draught", 0),
         new(Fighter.FighterKit.PotionWcid, "Potion of Healing", 1),
         new(HealthTinctureWcid, "Health Tincture", 2),
-        new(Fighter.FighterKit.ManaPotionWcid, "Mana Potion", 3),
+        new(Vitals.ManaPotionRule.Wcid, "Mana Potion", 3),
         new(Vitals.VitalsMeans.ManaDraughtWcid, "Mana Draught", 4),
         new(ManaTinctureWcid, "Mana Tincture", 5),
         new(Fighter.FighterKit.StaminaPotionWcid, "Stamina Potion", 6),
         new(StaminaTinctureWcid, "Stamina Tincture", 7),
     ];
+
+    /// <summary>True when the automation drinks <paramref name="wcid"/> now: every listed kind, but the Mana Potion only while the rule carries it (<see cref="Vitals.ManaPotionRule.Carries(GameState)"/>), so a potion held past its level is put on no slot.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="wcid">The weenie class id.</param>
+    public static bool Drunk(GameState state, uint wcid)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return wcid != Vitals.ManaPotionRule.Wcid || Vitals.ManaPotionRule.Carries(state);
+    }
 
     /// <summary>The slot kind <paramref name="wcid"/> goes on when it is free, or -1 for a kind the table does not list.</summary>
     /// <param name="wcid">The weenie class id.</param>

@@ -17,7 +17,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>
 /// M7 S5 (docs/instructions.md section 3, "Compiled errands"; checklist items B16 and B19 to B22): an errand order's scenario side, over the scripted ACE with the quest station scripted. The take at the home known state
 /// (<c>OrderErrandAtHome</c>, which the order's known-state arm calls; these tests call it at a known state at home, as that arm will) reads each item's live halves in order: already (all true: <c>done:already</c>, nothing begun),
-/// before (the first refusal: <c>refused:&lt;token&gt;</c>, naming the item), the pack (a trip first), then the plans, one compiled quest in the order quest book, the take and one quest station from home. A key the book lacks never
+/// before (the first refusal: <c>refused:&lt;token&gt;</c>, naming the item), then the plans, one compiled quest in the order quest book, the take and one quest station from home, which starts at her way out when the stay's town stop has not run. A key the book lacks never
 /// starts a station (<c>failed:errand:&lt;key&gt;:not-in-book</c>; risk G1: a book miss at the station's start faults the host), a loader refusal ends <c>compile:&lt;json path&gt;</c>, and the errand's own check ends <c>failed:held</c>. The
 /// book is read wherever the scenario reads a quest by key (B16: the sale before an errand that buys). At the station's end each item's result is read from <c>steps=</c>, <c>fail=</c> and its live proof (B20); a compiled success is
 /// no turn-in and a failure sets nothing aside (B21); <see cref="AutopilotScenario.ErrandStep"/> is the running quest run's step (B22). The row halves and the compiler are the test's own (agent A2 builds the
@@ -142,6 +142,16 @@ public sealed class ErrandSceneTests(ITestOutputHelper output)
 
     private static StationSpec[] Errands(ApWorld w) => [.. w.Factory.Made.Where(s => s.Kind == StationKinds.Quest && s.Arguments[JourneyPlans.QuestArgument] == Key)];
 
+    /// <summary>
+    /// The take at a known state at home, before the stay's town stop has run: the errand's call waits for the stop and starts at her way out, so the world runs until the errand's station has begun (or the order ended).
+    /// </summary>
+    private static ScenarioStatus? TakeAndStart(Scene s, ScenarioOrder order, ErrandAsk ask)
+    {
+        var taken = s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask);
+        s.World.Run(s.Autopilot, a => Errands(s.World).Length > 0 || order.Ended || a.StopName is not null, 20000);
+        return taken;
+    }
+
     private static string[] Names(IReadOnlyList<ErrandItemResult>? results) => [.. (results ?? []).Select(r => r.Name)];
 
     // ------------------------------------------------------------------------------------------------ B19: the take's checks before
@@ -182,44 +192,6 @@ public sealed class ErrandSceneTests(ITestOutputHelper output)
         Assert.Equal(s.MadeAtHome, s.World.Factory.Made.Count);
     }
 
-    [Fact]
-    public void An_errand_order_over_its_pack_line_runs_a_trip_first_and_waits_and_with_its_trip_made_it_is_taken()
-    {
-        var s = AtHome(spec => Ends(spec, ok: true, "steps=1/1 done=yes xp=+0 reward_line=0 timer=none ok=yes fail=none"));
-        var state = s.World.Trip.Vendor.State;
-        for (var i = 0; PackView.MainPackFree(state) > 0 && i < 200; i++)
-        {
-            s.World.Trip.Own("Loot " + i, 1, VendorRig.MiscType, 10); // the pack fills: under the counters' free-slot floor
-        }
-
-        var (order, ask) = Order(Buy1);
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
-
-        Assert.Equal((ScenarioOrderState.Waiting, true), (order.State, order.TripFirst)); // not taken: it waits for its trip
-        Assert.Equal(StationKinds.Logistics, s.World.Factory.Made[^1].Kind);
-        Assert.Empty(Errands(s.World));
-        Assert.Contains(s.World.Lines, l => l.StartsWith("autopilot order: o-1 errand order.g1.1: check before: burden ", StringComparison.Ordinal) && l.Contains("a trip first, then the errand", StringComparison.Ordinal));
-        var holds = OrderSaleHolds.For(state);
-        Assert.Equal(Key, holds.HolderOf(Ware)); // the trip's sale never offers what the order names
-
-        s.Autopilot.FreeSlotsForTest = 100; // the errand room reads room enough: no sale is asked again for it
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask)); // its trip made: the take reads every item again
-        Assert.Equal(ScenarioOrderState.Taken, order.State);
-        Assert.Null(holds.HolderOf(Ware)); // the take that reads again releases the hold
-
-        var again = AtHome(spec => Ends(spec, ok: true, "steps=1/1 done=yes xp=+0 reward_line=0 timer=none ok=yes fail=none"));
-        var (made, second) = Order(Buy1);
-        made.TripFirst = true; // its trip was made: the pack is not read again for it
-        var againState = again.World.Trip.Vendor.State;
-        for (var i = 0; PackView.MainPackFree(againState) > 0 && i < 200; i++)
-        {
-            again.World.Trip.Own("Loot " + i, 1, VendorRig.MiscType, 10);
-        }
-
-        Assert.NotNull(again.Autopilot.OrderErrandAtHome(again.World.Trip.View, made, second));
-        Assert.Equal((ScenarioOrderState.Taken, "known-state"), (made.State, made.TakenAt));
-    }
-
     // ------------------------------------------------------------------------------------------------ B19: the act
 
     [Fact]
@@ -228,7 +200,7 @@ public sealed class ErrandSceneTests(ITestOutputHelper output)
         var s = AtHome(spec => Ends(spec, ok: true, "steps=2/2 done=yes xp=+0 reward_line=0 timer=none ok=yes fail=none"));
         var (order, ask) = Order(Buy1, Wear3);
 
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
+        Assert.NotNull(TakeAndStart(s, order, ask));
 
         Assert.Equal((ScenarioOrderState.Taken, "known-state"), (order.State, order.TakenAt));
         var booked = s.Context.OrderQuests.Find(Key);
@@ -274,7 +246,7 @@ public sealed class ErrandSceneTests(ITestOutputHelper output)
         var turnIns = s.Autopilot.TurnIns; // the tusk's turn-in that brought her home
         var (order, ask) = Order(Buy1);
 
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
+        Assert.NotNull(TakeAndStart(s, order, ask));
         s.World.Run(s.Autopilot, a => a.State != AutopilotState.Trip || a.StopName is not null, 4000);
 
         Assert.Single(Errands(s.World));
@@ -289,7 +261,7 @@ public sealed class ErrandSceneTests(ITestOutputHelper output)
         var s = AtHome(spec => Ends(spec, ok: false, "steps=0/2 done=no xp=+0 reward_line=0 timer=none ok=no fail=buy:purse-short"));
         var (order, ask) = Order(Buy1, Wear3);
 
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
+        Assert.NotNull(TakeAndStart(s, order, ask));
         s.World.Run(s.Autopilot, a => a.State != AutopilotState.Trip || a.StopName is not null, 4000);
         s.World.Run(s.Autopilot, a => a.State == AutopilotState.KnownState || a.StopName is not null, 4000);
 
@@ -556,7 +528,7 @@ public sealed class ErrandSceneTests(ITestOutputHelper output)
         s.Kind.Warns[Wear3.Id] = ["keeps-great-cantrip:0x80000601: scripted: the guard's words"];
         var (order, ask) = Order(Buy1, Wear3);
 
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
+        Assert.NotNull(TakeAndStart(s, order, ask));
         s.World.Run(s.Autopilot, a => a.State != AutopilotState.Trip || a.StopName is not null, 4000);
 
         var results = s.Autopilot.ErrandResultsOf(Key)!;
@@ -590,70 +562,49 @@ public sealed class ErrandSceneTests(ITestOutputHelper output)
     // ------------------------------------------------------------------------------------------------ B16 and G1: the book wherever a quest is read by key
 
     [Fact]
-    public void A_book_errand_that_buys_sells_first()
+    public void A_book_errand_that_buys_starts_with_the_pack_full_and_the_order_makes_no_trip_of_its_own_for_it()
     {
-        var s = AtHome();
-        s.Autopilot.FreeSlotsForTest = 0; // the errand room reads no free slot for what the buy brings
-        var (order, ask) = Order(Buy1);
-
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
-
-        Assert.Same(AutopilotScenario.ErrandRoomTripSpec, s.World.Factory.Made[^1]); // the sale before the errand
-        Assert.Empty(Errands(s.World));
-        Assert.Contains(s.World.Lines, l => l.StartsWith("autopilot quest: key=order.g1.1: errand room: check before: ", StringComparison.Ordinal) && l.Contains("trigger=errand-room", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void The_sale_before_a_compiled_errand_holds_every_item_the_order_names_and_the_detail_names_the_sale()
-    {
-        var s = AtHome(errand: spec => Ends(spec, ok: true, "steps=3/3 done=yes xp=+0 reward_line=0 timer=none ok=yes fail=none"), logistics: (spec, _) => ReferenceEquals(spec, AutopilotScenario.ErrandRoomTripSpec)
-            ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "sold=1 bought=0")
-            : null);
-        s.Autopilot.FreeSlotsForTest = 0; // the errand room reads no free slot for what the buy brings: the sale first
+        var s = AtHome(errand: spec => Ends(spec, ok: true, "steps=3/3 done=yes xp=+0 reward_line=0 timer=none ok=yes fail=none"));
         var give = new ErrandItem("g1.2", "give", ["the-clerk", "6354"], "give the-clerk 6354"); // a held loot item the order gives
         var (order, ask) = Order(Buy1, give, Wear3);
-        var holds = OrderSaleHolds.For(s.World.Trip.View.State);
+        var state = s.World.Trip.Vendor.State;
+        for (var i = 0; PackView.MainPackFree(state) > 0 && i < 200; i++)
+        {
+            s.World.Trip.Own("Loot " + i, 1, VendorRig.MiscType, 10); // no free slot for what the buy brings
+        }
 
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
+        Assert.NotNull(TakeAndStart(s, order, ask));
 
-        Assert.Same(AutopilotScenario.ErrandRoomTripSpec, s.World.Factory.Made[^1]);
-        Assert.Equal((Key, Key), (holds.HolderOf(Ware), holds.HolderOf(6354))); // the ware it buys and wears, and the item it gives
-        Assert.Contains("a sale trip first", order.Detail, StringComparison.Ordinal);
-        Assert.Contains("trigger=errand-room", order.Detail, StringComparison.Ordinal);
-        Assert.DoesNotContain("compiled quest runs", order.Detail, StringComparison.Ordinal);
-
-        s.World.Run(s.Autopilot, a => Errands(s.World).Length > 0 || a.StopName is not null, 4000);
-
-        Assert.Single(Errands(s.World)); // the sale ended well: the errand runs
-        Assert.Null(holds.HolderOf(Ware)); // and the hold is released with the sale's call
-        Assert.Contains("compiled quest runs", order.Detail, StringComparison.Ordinal);
+        Assert.Equal((ScenarioOrderState.Taken, "known-state"), (order.State, order.TakenAt));
+        Assert.Equal(StationKinds.Quest, s.World.Factory.Made[^1].Kind);
+        Assert.DoesNotContain(s.World.Lines, l => l.Contains("errand room", StringComparison.Ordinal) || l.Contains("errand-room", StringComparison.Ordinal) || l.Contains("a trip first, then the errand", StringComparison.Ordinal)); // the pack's line holds no order back; the stop's sale is the stay's own
     }
 
     [Fact]
-    public void A_book_entry_gone_when_the_sale_first_ends_is_named_not_in_book_and_no_station_begins()
+    public void A_compiled_errand_taken_before_the_town_stop_waits_for_it_with_every_item_the_order_names_held_out_of_the_stops_sale()
     {
-        var s = AtHome(logistics: (spec, context) => ReferenceEquals(spec, AutopilotScenario.ErrandRoomTripSpec)
-            ? new ScriptedRun(spec.Name, _ =>
-            {
-                context.OrderQuests.Remove(Key); // the entry is gone by the time the errand is asked again
-                return ScenarioStatus.Succeeded;
-            }, () => "sold=1 bought=0")
-            : null);
-        s.Autopilot.FreeSlotsForTest = 0;
-        var (order, ask) = Order(Buy1);
+        var s = AtHome(errand: spec => Ends(spec, ok: true, "steps=3/3 done=yes xp=+0 reward_line=0 timer=none ok=yes fail=none"));
+        var state = s.World.Trip.Vendor.State;
+        for (var i = 0; PackView.MainPackFree(state) > 0 && i < 200; i++)
+        {
+            s.World.Trip.Own("Loot " + i, 1, VendorRig.MiscType, 10); // the pack is full: no line of it holds the errand back
+        }
+
+        var give = new ErrandItem("g1.2", "give", ["the-clerk", "6354"], "give the-clerk 6354"); // a held loot item the order gives
+        var (order, ask) = Order(Buy1, give, Wear3);
+        var holds = OrderSaleHolds.For(state);
 
         Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
-        s.World.Run(s.Autopilot, a => a.State is not (AutopilotState.Trip or AutopilotState.Buff) || a.StopName is not null, 4000); // a line of her pass down at home is cast before the errand is asked (m6-pass-before-errand)
 
-        Assert.Empty(Errands(s.World)); // never the quest station, whose start would fault the host on the miss
-        Assert.Contains(s.World.Lines, l => l.StartsWith("autopilot quest: key=order.g1.1: not-in-book: ", StringComparison.Ordinal));
+        Assert.Equal((Key, Key), (holds.HolderOf(Ware), holds.HolderOf(6354))); // the ware it buys and wears, and the item it gives
+        Assert.Equal((ScenarioOrderState.Taken, AutopilotScenario.TownStopWaitDetail), (order.State, order.Detail)); // a state of the order, not a failure
+        Assert.Empty(Errands(s.World)); // her stop at home first
 
-        // A trip begun at home owes no pass by its own read; with lines of her pass down and the errand waiting, the pass runs first (m6-pass-before-errand), then the errand is asked.
-        var lines = s.World.Lines.ToList();
-        var pass = lines.FindIndex(l => l.StartsWith("ladder: pass: check before: the trip ended at home with ", StringComparison.Ordinal) && l.EndsWith(" waits: the pass runs first, then what waits (m6-pass-before-errand)", StringComparison.Ordinal));
-        var asked = lines.FindIndex(l => l.StartsWith("autopilot quest: key=order.g1.1: not-in-book: ", StringComparison.Ordinal));
-        Assert.True(pass >= 0 && pass < asked, $"{pass} {asked}");
-        Assert.Null(s.Autopilot.StopName);
+        s.World.Run(s.Autopilot, a => Errands(s.World).Length > 0 || a.StopName is not null, 20000);
+
+        Assert.Single(Errands(s.World));
+        Assert.Null(holds.HolderOf(Ware)); // the call started: its hold lapses
+        Assert.Contains(s.World.Lines, l => l.StartsWith("autopilot order: o-1 quest order.g1.1: check before: it waits for the town stop", StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------------------------------------ B20: the per-item results
@@ -701,7 +652,7 @@ public sealed class ErrandSceneTests(ITestOutputHelper output)
         Assert.Null(s.Autopilot.ErrandStep); // no errand runs
 
         var (order, ask) = Order(Buy1);
-        Assert.NotNull(s.Autopilot.OrderErrandAtHome(s.World.Trip.View, order, ask));
+        Assert.NotNull(TakeAndStart(s, order, ask));
         s.World.Run(s.Autopilot, a => a.CurrentRun is QuestRun || a.State != AutopilotState.Trip || a.StopName is not null, 4000);
 
         Assert.Same(running, s.Autopilot.CurrentRun);

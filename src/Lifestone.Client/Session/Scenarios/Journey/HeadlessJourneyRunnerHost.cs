@@ -63,9 +63,6 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
     /// <summary>The log category.</summary>
     public const string LogCategory = "journey-runner";
 
-    /// <summary>The route confirmation's budget per step (the wayfind scenario's).</summary>
-    public const double ConfirmBudgetMilliseconds = WayfindScenario.ConfirmBudgetMilliseconds;
-
     /// <summary>How often the corridor ahead is fed to the streamer.</summary>
     public const double CorridorSeconds = WayfindScenario.CorridorSeconds;
 
@@ -76,7 +73,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
     public const float MovedMetres = 25f;
 
     /// <summary>Renald's front room (the shop's goal, P5a S5: the room behind his counter is not walkable, TODO(room-steps)).</summary>
-    public const uint RenaldFrontRoomCell = 0xA9B4013F;
+    public const uint RenaldFrontRoomCell = ShopLeg.RenaldFrontRoomCell;
 
     /// <summary>Thelnoth's cellar.</summary>
     public const uint ThelnothCellarCell = 0xA9B40111;
@@ -102,7 +99,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
     public HeadlessJourneyRunnerHost(DatSet dats, ILogSink log, Func<IGameSessionView, IMovementSink>? sinkOf = null)
     {
         _dats = dats ?? throw new ArgumentNullException(nameof(dats));
-        _setupExtent = DoorCrossings.SetupExtents(dats); // M5 5 d2 (closes TODO(door-extent-host)): built once per host, every leg's door feed reads the doors' own sizes
+        _setupExtent = DoorCrossings.SetupExtents(dats); // M5 5 d2: built once per host, every leg's door feed reads the doors' own sizes
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _body = new HeadlessBody(dats, log, LogCategory, sinkOf) { FollowServerMoves = true }; // P5b-R1: ACE's walk-to-use and attack approach move the body, as HuntFollow did
         _planner = new JourneyLegPlanner(dats);
@@ -291,7 +288,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
 
         public NavRunner NewRunner(IGameSessionView session, INavPathSource source, string name)
         {
-            var runner = host._body.NewRunner(source, name, ConfirmBudgetMilliseconds);
+            var runner = host._body.NewRunner(source, name, WalkRunnerOptions.ConfirmBudgetMilliseconds);
             runner.BodyFeed = new NpcBodyFeed(session.State.Objects, session.State.Self.Guid, host._log, host._setupRadius ??= HostileCreatureFeed.SetupRadii(host._dats)); // the NPCs' bodies on the plan (M6 4 W2, m6-npc-in-door-lane)
             return runner;
         }
@@ -447,6 +444,11 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
         {
             description = string.Empty;
             var graph = host.GroundGraph(ground);
+            if (tour is GroundTour live)
+            {
+                live.Her = session.State.Self.Qualities;
+            }
+
             for (var tries = 0; tries < tour.Waypoints; tries++)
             {
                 if (tour.Next(fromCell, session.Clock.Now) is not { } cellId)
@@ -595,7 +597,7 @@ public sealed class HeadlessJourneyScenario(JourneyPlan plan, IReadOnlyList<stri
             var keeper = JourneyStations.CreateKeeper(Plan, session, spells, arguments, log, kitAccount); // M6 1 w: the keeper's floors read the login name
             var context = JourneyScenario.NewContext(Plan, log, spells, keeper, dats, Host, dungeon: JourneyLimits.FightOf(arguments).GroundProfile); // --fight-ground: a bad key is the station factory's error and keeps the default
             JourneyBotFacts.Apply(context.Facts, Plan, arguments); // M6 item 14: the Pathwarden station's stop at the buff bot before the chest reads the same option and word as the autopilot (the game window's BuildParts sets them the same way)
-            _journey = new JourneyScenario(Plan, JourneyStations.Create(Plan, arguments, dats, kitAccount), context);
+            _journey = new JourneyScenario(Plan, JourneyStations.Create(Plan, arguments, dats, kitAccount, null, session.State.Policy), context);
         }
 
         Host.Tick(session, now);

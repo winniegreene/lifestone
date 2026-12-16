@@ -15,7 +15,7 @@ namespace Lifestone.Client.Play;
 /// space bridge plays retail's log-off transition. Out of the world it does nothing.
 /// </summary>
 /// <remarks>
-/// <para><b>Retail-exact, no confirmation</b> (closes <c>TODO(g6-logoff-confirm)</c>): <c>gmGamePlayUI::HandleKeyPress</c> (11.6096 0x004EAA80) sets the request, the confirmation and the end together for this action, so the key
+/// <para><b>Retail-exact, no confirmation</b>: <c>gmGamePlayUI::HandleKeyPress</c> (11.6096 0x004EAA80) sets the request, the confirmation and the end together for this action, so the key
 /// logs off at once; the confirmation (<c>ID_Client_EndCharacterSessionConfirm</c>, <c>MakeLogoutConfirmationDialog</c> 0x004EC330) belongs to the notice path, which the options panel's "Exit to Character Selection" button
 /// takes (<c>GameLogout</c>, docs/retail-ui.md section 21.8). Both end in <see cref="EndSessionRules"/>, retail's end step (<c>gmGamePlayUI::UseTime</c> 0x004EB030, <c>EndSession</c> 0x004EAE40): a press
 /// while the body has no ground contact is refused with the spew-box line "Cannot log off while in mid-air.", and a press while a log off is under way sends nothing. A press while the logout

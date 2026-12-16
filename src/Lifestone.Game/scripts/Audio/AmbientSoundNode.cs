@@ -23,8 +23,8 @@ namespace Lifestone.Game.Audio;
 /// <see cref="AmbientSoundPlayer.Skipped"/> do not depend on the volume.
 /// </summary>
 /// <remarks>
-/// <para>The listener is the camera (retail's <c>SoundManager::player_position_</c> is the viewer), outdoors when it is not in an
-/// EnvCell (<c>TODO(ambient-seen-outside)</c> in <see cref="AmbientSoundPlayer"/>). The landblock terrain it reads is cached here
+/// <para>The listener is the camera (retail's <c>SoundManager::player_position_</c> is the viewer), outdoors unless it is in an
+/// EnvCell that is not seen_outside (<see cref="AmbientSoundPlayer.ListenerOutdoors"/>). The landblock terrain it reads is cached here
 /// (one dat read per landblock, on a pool thread, never the frame thread; the 3 x 3 around the camera). The session is looked up each frame until it
 /// exists; its <see cref="AdminEnvironChanged"/> events are then applied: a sound plays from the UI table, a fog option logs
 /// <c>TODO(m3-environs-fog)</c> once.</para>
@@ -109,7 +109,6 @@ public partial class AmbientSoundNode : Node
     /// <summary>The ambient sound's unknowns, each logged once per run (CLAUDE.md, "Loud stubs"): they are doc comments in <see cref="AmbientSoundPlayer"/> otherwise.</summary>
     private static void LogUnknowns()
     {
-        Log.Warn("audio", "TODO(ambient-seen-outside): the ambient sound counts a listener cell as outdoors only if it is an outdoor land cell; retail also counts an EnvCell that sees outside (a doorway), which Lifestone does not know, so a doorway is silent. Logged once");
         Log.Warn("audio", "TODO(ambient-constant-defaults): ConstantSound has no PlayNow or GetSoundPos of its own in the symbol table; the base class's are taken as 'always play' and 'no position' (a constant ambient sound plays from the centre). Logged once");
     }
 
@@ -180,7 +179,7 @@ public partial class AmbientSoundNode : Node
         var heading = -_camera.Heading * (Math.PI / 180.0);
         var orientation = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitZ, (float)heading);
         var listener = new CellFrame(cell.CellId, new AcFrame(cell.Local, orientation));
-        Player.Update(listener, !_camera.IsIndoors, Now());
+        Player.Update(listener, AmbientSoundPlayer.ListenerOutdoors(_camera.ViewerCell?.CellId ?? 0, _camera.ViewerCell?.SeenOutside), Now());
     }
 
     /// <summary>The world is drawn and, in a session, the player has an object (the arrival has begun and the log off has not).</summary>

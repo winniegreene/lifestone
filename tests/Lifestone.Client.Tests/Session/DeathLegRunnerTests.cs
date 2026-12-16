@@ -460,7 +460,6 @@ public sealed class DeathLegRunnerTests
 
         Assert.Contains("kind == LoginCheckKind.BsdDeath", hook, StringComparison.Ordinal);
         Assert.Contains("DeathLegRunner.Install(main, services, host, mode, ui)", hook, StringComparison.Ordinal);
-        Assert.DoesNotContain("TODO(m3-death-leg)", runner, StringComparison.Ordinal);
         Assert.Contains("RuntimeHelpers.PrepareMethod", runner, StringComparison.Ordinal); // the death loop's methods are compiled on the loading worker
         Assert.Contains("mode.ScenarioHost = walkHost", runner, StringComparison.Ordinal);
         Assert.Contains("DeathStages.All", runner, StringComparison.Ordinal);

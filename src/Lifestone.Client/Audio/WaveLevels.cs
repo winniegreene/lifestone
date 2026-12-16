@@ -24,7 +24,7 @@ public readonly record struct WaveLevelsResult(double Seconds, double PeakDbfs, 
 /// <summary>
 /// Reads the bytes of the PCM <c>.wav</c> file <c>--record-audio</c> writes (the host reads the file: the client does no file I/O; Godot's <c>AudioStreamWav.SaveToWav</c> of an <c>AudioEffectRecord</c>: 16-bit
 /// stereo PCM at the mix rate) and measures it: the duration, the peak and the RMS in dBFS, and the share of 50 ms windows above a floor. The
-/// record-audio check judges a recording non-silent with it (M3 1.3 s3: the smoke <c>record-audio</c> step; it closed <c>TODO(record-audio-check)</c>). Engine-agnostic.
+/// record-audio check judges a recording non-silent with it (M3 1.3 s3: the smoke <c>record-audio</c> step). Engine-agnostic.
 /// </summary>
 /// <remarks>
 /// <para>PCM of 8 bits (unsigned), 16, 24 or 32 bits (signed) and 32-bit float are read, as the plain format (1) or WAVE_FORMAT_EXTENSIBLE

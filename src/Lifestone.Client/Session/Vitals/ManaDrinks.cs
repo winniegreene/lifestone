@@ -87,20 +87,8 @@ public static class ManaDrinks
     /// <param name="drink">The picked drink.</param>
     /// <param name="fits">True when the pick fits whole in the missing mana.</param>
     /// <param name="heldAll">How many mana drinks are held, of every kind.</param>
-    /// <remarks>The Mana Potions the way out keeps for the recall (<see cref="ManaWayOut.KeptManaPotions"/>) are neither offered nor counted: only <see cref="FindForRecall"/> spends them.</remarks>
-    public static bool Find(GameState state, List<uint> scratch, out uint guid, out ManaDrink drink, out bool fits, out int heldAll) =>
-        FindKeeping(state, scratch, ManaWayOut.KeptManaPotions(state), out guid, out drink, out fits, out heldAll);
-
-    /// <summary>The way out's drink for the recall (<see cref="ManaWayOut.ForRecall"/>): as <see cref="Find"/>, the kept Mana Potion included. The recall's own steps alone call it (a repository test holds the callers).</summary>
-    /// <param name="state">The read model.</param>
-    /// <param name="scratch">A reusable list.</param>
-    /// <param name="guid">The stack to drink from.</param>
-    /// <param name="drink">The picked drink.</param>
-    /// <param name="heldAll">How many mana drinks are held, of every kind.</param>
-    public static bool FindForRecall(GameState state, List<uint> scratch, out uint guid, out ManaDrink drink, out int heldAll) =>
-        FindKeeping(state, scratch, 0, out guid, out drink, out _, out heldAll);
-
-    private static bool FindKeeping(GameState state, List<uint> scratch, int keptPotions, out uint guid, out ManaDrink drink, out bool fits, out int heldAll)
+    /// <remarks>Over <c>potions_max_level</c> no Mana Potion is offered or counted (<see cref="ManaPotionRule.Carries(GameState)"/>).</remarks>
+    public static bool Find(GameState state, List<uint> scratch, out uint guid, out ManaDrink drink, out bool fits, out int heldAll)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(scratch);
@@ -110,10 +98,11 @@ public static class ManaDrinks
         counts.Clear();
         first.Clear();
         heldAll = 0;
+        var carries = ManaPotionRule.Carries(state); // over the rule's level no Mana Potion is offered or counted, one still held included
         GearInventory.Collect(state, scratch);
         for (var i = 0; i < scratch.Count; i++)
         {
-            if (!state.Objects.TryGet(scratch[i], out var o) || IndexOf(o.Weenie.WeenieClassId) is not (>= 0 and var kind))
+            if (!state.Objects.TryGet(scratch[i], out var o) || IndexOf(o.Weenie.WeenieClassId) is not (>= 0 and var kind) || (o.Weenie.WeenieClassId == ManaPotionRule.Wcid && !carries))
             {
                 continue;
             }
@@ -133,10 +122,6 @@ public static class ManaDrinks
             heldAll += stack;
         }
 
-        var potion = IndexOf(FighterKit.ManaPotionWcid);
-        var kept = Math.Min(keptPotions, counts[potion]);
-        counts[potion] -= kept;
-        heldAll -= kept;
         var missing = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var max) && max > mana ? max - mana : 0u;
         var pick = Fitting(counts, missing);
         fits = pick >= 0;
@@ -154,6 +139,14 @@ public static class ManaDrinks
         (guid, drink) = (first[pick], all[pick]);
         return true;
     }
+
+    /// <summary>The drink for the recall's mana: <see cref="Find"/>.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="scratch">A reusable list.</param>
+    /// <param name="guid">The stack to drink from.</param>
+    /// <param name="drink">The picked drink.</param>
+    /// <param name="heldAll">How many mana drinks are held, of every kind.</param>
+    public static bool FindForRecall(GameState state, List<uint> scratch, out uint guid, out ManaDrink drink, out int heldAll) => Find(state, scratch, out guid, out drink, out _, out heldAll);
 
     /// <summary>True when a mana drink is held and the pick fits whole in the missing mana (the owner's rule: a drink that would overflow is not drunk).</summary>
     /// <param name="state">The read model.</param>

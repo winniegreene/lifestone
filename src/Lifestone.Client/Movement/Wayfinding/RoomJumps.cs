@@ -12,7 +12,7 @@ namespace Lifestone.Client.Movement.Wayfinding;
 public readonly record struct JumpMeasure(float FlightMetres, float RunUpMetres);
 
 /// <summary>
-/// What a pit's running jump needs, measured by the client's own physics (M7 head start, docs/dungeon-maps.md; closes <c>TODO(maps-pit-need)</c>): the runner's procedure as the Tusker Abode's hand jump was measured
+/// What a pit's running jump needs, measured by the client's own physics (M7 head start, docs/dungeon-maps.md): the runner's procedure as the Tusker Abode's hand jump was measured
 /// (PitJumpDatTests): a body lined up at the run-up runs for the brink, the edge slide holds it there (retail's <c>CTransition::edge_slide</c>, 11.6096 0x0050BEA0), and it lets go with a full bar
 /// (<see cref="OfflineWalker.Jump"/>: <c>get_leave_ground_velocity</c> 0x00528CD0, <c>get_jump_v_z</c> 0x005286B0); it lands when it comes to rest on the far side's floor, past its brink. The Jump skill is raised until one lands,
 /// and the shortest landing is narrowed to one skill point: the jump's need is that flight on level ground (<see cref="JumpReach"/>) and Lifestone's margin. A body that runs on past the brink, on the ground, to the far floor

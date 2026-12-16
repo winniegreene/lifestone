@@ -284,7 +284,6 @@ public sealed class ShortcutActionTests
 
         Assert.Equal(ActionOutcomeKind.Refused, handle.Outcome!.Value.Kind);
         Assert.Contains("gmToolbarUI::UseShortcut", handle.Outcome.Value.Detail, StringComparison.Ordinal);
-        Assert.DoesNotContain("TODO(m4-shortcut-spell)", handle.Outcome.Value.Detail, StringComparison.Ordinal);
         rig.R.Tick();
         Assert.Empty(rig.R.H.Net.Of(FakeSendKind.Use));
     }

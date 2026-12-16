@@ -93,7 +93,7 @@ public sealed record GearScoreResult(GearSlot Slot, uint Guid, string Name, doub
 }
 
 /// <summary>
-/// M6 2 a: the TODOs a run's scores hit, each logged once (<c>TODO(m6-ground-damage-types)</c> on a ground none of whose targets gives <c>damage_types</c>); the run owns one, so a test's latch is its own. The score lines name the TODO too.
+/// M6 2 a: the TODOs a run's scores hit, each logged once (a ground none of whose targets gives <c>damage_types</c>, an armour piece with no profile); the run owns one, so a test's latch is its own. The score lines name the TODO too.
 /// </summary>
 /// <param name="sink">Where a first-time note goes (the run's log), or null to keep the names only.</param>
 public sealed class GearScoreNotes(Action<string>? sink = null)
@@ -127,7 +127,7 @@ public sealed class GearScoreNotes(Action<string>? sink = null)
 
 /// <summary>
 /// M6 2 a: what a score is read against: the character (level, base skills, capacity through <see cref="IGearSkills"/>) and the ground (the rung's war element, its creatures' damage types). No ground constant (M6 D26): the
-/// damage types are the profile's optional per-target <c>damage_types</c> (M6 item 3; <c>SelfEquipJudge.DamageTypesOf</c> takes their union), so they are optional here and a ground none of whose targets gives them is the loud <c>TODO(m6-ground-damage-types)</c>.
+/// damage types are the profile's optional per-target <c>damage_types</c> (M6 item 3; <c>SelfEquipJudge.DamageTypesOf</c> takes their union), so they are optional here and a ground none of whose targets gives them scores armour 0, named.
 /// </summary>
 /// <param name="Skills">The character's numbers (the wield requirements read base War Magic for a caster: ACE <c>CheckWieldRequirement</c> RawSkill, Player_Inventory.cs:2080-2146 @95ef426d).</param>
 /// <param name="Element">The rung's war element (ACE DamageType bits, <see cref="SelfEquipJudge.ElementOf(string?, string?, out string)"/>), 0 when not known.</param>
@@ -263,8 +263,8 @@ public sealed record CapacityLoad(int Capacity, int Carried, int LinePercent, do
 /// defence modifier (PropertyFloat 29, plus her Defender aura: :86-129) and its magic defence modifier (PropertyFloat 150: :159-179) above 1. The useful cantrips break an exact tie. The hours of item mana left are shown; a caster out of
 /// mana counts no cantrip.</para>
 /// <para><b>Armour and clothing.</b> Per covered body part (ACE <c>BodyPart.GetCoverageMask</c>, Entity/BodyPart.cs:115-140: nine parts, an underwear and an outerwear bit for the trunk and limbs), the part's armour from this piece is
-/// <c>(ArmorLevel + its Impenetrability) x its protection vs the damage type</c>, the protection clamped to [-2, 2] (<c>GetArmorMod</c>, Creature_BodyPart.cs:66-100); the ground's damage types are averaged, and without them the
-/// piece's seven protections (slash to lightning) are (<c>TODO(m6-ground-damage-types)</c>, logged once a run). A body-armour cantrip (Minor to Legendary Armor) adds to every part, unscaled (<c>GetBodyArmorMod</c>, :42-48). The burden
+/// <c>(ArmorLevel + its Impenetrability) x its protection vs the damage type</c>, the protection clamped to [-2, 2] (<c>GetArmorMod</c>, Creature_BodyPart.cs:66-100); the ground's damage types are averaged, and without them (or without the piece's profile) the
+/// armour scores 0, named, logged once a run. A body-armour cantrip (Minor to Legendary Armor) adds to every part, unscaled (<c>GetBodyArmorMod</c>, :42-48). The burden
 /// is weighed against the free capacity: the share of it the piece takes off the total, all of it when the piece alone would fill it.</para>
 /// <para><b>Jewellery and trinkets.</b> The useful cantrips it casts.</para>
 /// </remarks>
@@ -292,9 +292,6 @@ public static class GearScore
         ("lower leg", 0x200 | 0x4),
         ("foot", 0x10000),
     ];
-
-    /// <summary>ACE's DamageType bits of the seven protections the stub averages (slash, pierce, bludgeon, cold, fire, acid, electric; nether is not an outdoor creature's on the ladder's grounds).</summary>
-    public static IReadOnlyList<uint> StubDamageTypes { get; } = [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40];
 
     /// <summary>
     /// The armour cantrips' rows the buff table (<see cref="BuffStatMods"/>) does not carry: the pinned world SQL v0.9.296's <c>spell</c> table, read offline (<c>stat_Mod_Type</c>, <c>stat_Mod_Key</c>, <c>stat_Mod_Val</c>):
@@ -721,7 +718,8 @@ public static class GearScore
             (impen, body) = (0, 0);
         }
 
-        var (mod, modNote) = Protection(a, context);
+        var (modRead, modNote) = Protection(a, context);
+        var mod = modRead ?? 0.0;
         var perPart = (level + impen) * mod;
         var armour = perPart * covered.Count;
         var cantripArmour = body * BodyParts.Count;
@@ -739,7 +737,7 @@ public static class GearScore
             new("burden", penalty == 0 ? 0 : -penalty, burdenNote),
             new("mana h", hours ?? 0, hours is null ? "burns none" : null),
         ];
-        var total = unmet is null ? Math.Max(0, gross - penalty) : 0;
+        var total = unmet is null && modRead is not null ? Math.Max(0, gross - penalty) : 0;
         return new GearScoreResult(GearSlot.Armour, guid, name, total, parts, unmet, Attuned(a), Bonded(a), hours) { SpellsOff = spellsOff, Cantrips = off ? 0 : UsefulCantrips(a, context.Useful, context.SpellName).Count };
     }
 
@@ -768,26 +766,40 @@ public static class GearScore
     /// <param name="spell">The spell id.</param>
     public static BuffStatMod? StatOf(uint spell) => BuffStatMods.BySpell.TryGetValue(spell, out var row) ? row : ArmourCantrips.TryGetValue(spell, out var cantrip) ? cantrip : null;
 
-    /// <summary>The piece's protection against the ground: the mean over its damage types, else over the seven (the TODO, noted once).</summary>
-    private static (double Mod, string Note) Protection(Appraisal a, GearContext context)
+    /// <summary>The piece's protection against the ground: the mean over the ground's damage types; null (named) when the ground gives none or the piece's protection was not read.</summary>
+    private static (double? Mod, string Note) Protection(Appraisal a, GearContext context)
     {
-        var types = context.DamageTypes is { Count: > 0 } given ? given : StubDamageTypes;
-        var mods = types.Select(t => Math.Clamp(ModVs(a, t, out _), -2.0, 2.0)).ToList();
-        var mean = mods.Average();
-        _ = ModVs(a, 0x4, out var read);
-        if (context.DamageTypes is { Count: > 0 })
+        if (context.DamageTypes is not { Count: > 0 } types)
         {
-            return (mean, string.Create(CultureInfo.InvariantCulture, $"the mean vs the ground's {string.Join("/", types.Select(t => "0x" + t.ToString("X", CultureInfo.InvariantCulture)))} from {read}"));
+            const string NoTypes = "the ground gives no damage types";
+            context.Notes.Once(NoTypes, "gear score: " + NoTypes + " (no target of it has damage_types): armour is not scored, it counts 0");
+            return (null, NoTypes + ": armour not scored");
         }
 
-        const string Todo = "m6-ground-damage-types";
-        context.Notes.Once(Todo, "gear score: TODO(" + Todo + "): the ground's targets give no damage_types (the profile's optional per-target field, M6 item 3); armour is scored on the mean of its seven protections, slash to lightning");
-        return (mean, "the mean of its seven protections from " + read + ": TODO(" + Todo + ")");
+        var mods = new List<double>();
+        foreach (var t in types)
+        {
+            var mod = ModVs(a, t, out var source);
+            if (source == Unread)
+            {
+                const string Name = "armour profile unread";
+                context.Notes.Once(Name, "gear score: " + Name + " (no armour profile and no ArmorModVs floats on the appraisal): armour is not scored, it counts 0");
+                return (null, Name + ": armour not scored");
+            }
+
+            mods.Add(Math.Clamp(mod, -2.0, 2.0));
+        }
+
+        _ = ModVs(a, 0x4, out var read);
+        return (mods.Average(), string.Create(CultureInfo.InvariantCulture, $"the mean vs the ground's {string.Join("/", types.Select(t => "0x" + t.ToString("X", CultureInfo.InvariantCulture)))} from {read}"));
     }
+
+    /// <summary>The source <see cref="ModVs"/> names when the appraisal carries neither the armour profile nor the ArmorModVs floats.</summary>
+    internal const string Unread = "nothing read: the armour profile and the ArmorModVs floats are absent";
 
     /// <summary>
     /// The piece's own protection against one damage type: the appraisal's armour profile less the banes and lures on the piece (<see cref="ArmourBase.Protection"/>: ACE sends the profile with them in), else the PropertyFloat
-    /// (13-19, 165 ArmorModVs...), else 1 (named).
+    /// (13-19, 165 ArmorModVs...), else 0 with <see cref="Unread"/> as the source (never a perfect 1).
     /// </summary>
     internal static double ModVs(Appraisal a, uint type, out string source)
     {
@@ -815,8 +827,8 @@ public static class GearScore
             return f;
         }
 
-        source = "nothing: protection 1 assumed, TODO(m6-armour-profile-unread)";
-        return 1.0;
+        source = Unread;
+        return 0.0;
     }
 
     /// <summary>The burden's cost: the share of the free capacity the piece takes, of <paramref name="gross"/>; all of it when the piece fills the free capacity; none while the capacity is unread (named).</summary>

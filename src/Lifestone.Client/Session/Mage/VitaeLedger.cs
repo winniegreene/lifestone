@@ -11,7 +11,7 @@ namespace Lifestone.Client.Session.Mage;
 public sealed class VitaeLedger : IDisposable
 {
     /// <summary>ACE's chat type for the line (Magic).</summary>
-    public const uint MagicChatType = 7;
+    public const uint MagicChatType = ChatTypeIds.Magic;
 
     private IGameSessionView? _view;
     private IDisposable? _subscription;

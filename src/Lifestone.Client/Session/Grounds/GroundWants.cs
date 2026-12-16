@@ -20,7 +20,7 @@ public static class GroundWants
     /// <param name="level">The character's level.</param>
     /// <param name="knows">True when the book holds the spell.</param>
     /// <param name="hardest">
-    /// The mean plain hit of the line that hits a creature (by weenie class) hardest from her book (<see cref="Mage.BoltElement.Best"/>; 0 when every castable line is resisted whole), or null when no line is castable (the fight's own start names
+    /// The mean plain hit of the line that hits a creature (by weenie class) hardest from her book (<c>CastElement.BestOn</c>; 0 when every castable line is resisted whole), or null when no line is castable (the fight's own start names
     /// that); null for the function: the targets are not judged.
     /// </param>
     public static GroundWantsVerdict Check(HuntingGround ground, int level, Func<uint, bool> knows, Func<uint, double?>? hardest = null)

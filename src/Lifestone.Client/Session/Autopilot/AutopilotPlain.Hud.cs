@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -19,6 +20,9 @@ public static partial class AutopilotPlain
 
     /// <summary>Why she fights when a creature came at her in the middle of something else (a trip, a walk, her buffs): she goes back to it afterwards.</summary>
     public const string AttackedOnHerWay = "A creature attacked her, so she fights it off first.";
+
+    /// <summary>Why she presses Lifestone Recall over and over: her mana is under its cost and she holds no Mana Potion.</summary>
+    public const string RecallPressWhy = "Out of mana and potions: trying Lifestone Recall until it lands.";
 
     /// <summary>Up next's and the supplies' sentence while the pack is not counted yet.</summary>
     public const string Counting = "Still counting her supplies.";
@@ -66,7 +70,6 @@ public static partial class AutopilotPlain
             StockCall.Due => o.Rule switch
             {
                 StockRule.Fills => string.Create(c, $"Topping up her {many} for her hunt ({o.Held:N0} of {o.Keep:N0}): a trip to town is due."),
-                StockRule.KeptForRecall => string.Create(c, $"Short of the {Kept(o.Under, name)} kept for her recall ({o.Held:N0} held): a trip to town is due."),
                 _ => string.Create(c, $"Low on {many} ({o.Held:N0} left): a trip to town is due."),
             },
             StockCall.HeldBack => string.Create(c, $"{many} are low ({o.Held:N0} left): the trip waits until she has {o.CoinWanted:N0} pyreals."),
@@ -74,17 +77,12 @@ public static partial class AutopilotPlain
             _ => o.Rule switch
             {
                 StockRule.Fills => string.Create(c, $"Her {many} are topped up for her hunt ({o.Held:N0} held)."),
-                StockRule.KeptForRecall when o.Held <= o.Under =>
-                    string.Create(c, $"Back to town if she uses {(o.Under == 1 ? "the" : "one of the")} {Kept(o.Under, name)} kept for her recall ({o.Held:N0} held)."),
-                StockRule.KeptForRecall => string.Create(c, $"Back to town when {many} drop under {o.Under:N0} ({o.Held:N0} left): she keeps {o.Under:N0} for her recall."),
                 _ => string.Create(c, $"Back to town when {many} drop under {o.Under:N0} ({o.Held:N0} left)."),
             },
         };
     }
 
-    private static string Kept(int count, string name) => count == 1 ? name : string.Create(CultureInfo.InvariantCulture, $"{count:N0} {Plural(name)}");
-
-    /// <summary>A stock line in the supplies: the count, the name and the rule it is judged by: <c>412 Prismatic Tapers (town under 25).</c>, <c>1 Mana Potion (kept for her recall).</c></summary>
+    /// <summary>A stock line in the supplies: the count, the name and the rule it is judged by: <c>412 Prismatic Tapers (town under 25).</c>, <c>20 Mana Potions.</c></summary>
     /// <param name="o">The line as the trigger judged it.</param>
     internal static string StockHeld(in StockOutlook o)
     {
@@ -97,7 +95,6 @@ public static partial class AutopilotPlain
             (StockRule.FloorOnly, StockCall.AtFloor) => "too few: the spells that use them are put away",
             (StockRule.FloorOnly, _) when o.Under > 0 => string.Create(c, $"the spells that use them are put away under {o.Under:N0}"),
             (StockRule.Carried, _) => "no shop she visits sells them",
-            (StockRule.KeptForRecall, _) => "kept for her recall",
             (StockRule.Fills, _) => string.Create(c, $"topped up to {o.Keep:N0} for her hunt"),
             (StockRule.SkipOnly, _) => "only buffs she can skip use them",
             (StockRule.Normal, _) when o.Under > 0 => string.Create(c, $"town under {o.Under:N0}"),
@@ -166,9 +163,11 @@ public static partial class AutopilotPlain
     /// <param name="coin">The pyreals she carries.</param>
     internal static string Pyreals(long coin) => string.Create(CultureInfo.InvariantCulture, $"{coin:N0} {(coin == 1 ? "pyreal" : "pyreals")}.");
 
+    /// <summary>The supplies' one line for the Mana Potion over the rule's level (<see cref="StockRule.PotionsOut"/>): none is bought, and those held are sold.</summary>
+    internal static string PotionsOut() => "At her level she carries no Mana Potions: none is bought, and those she holds are sold.";
+
     /// <summary>The supplies' one line for the potions the stamina dance covers (<see cref="StockRule.DrinksCovered"/>): none is bought, and those held are sold.</summary>
-    /// <param name="keptOne">True when a Mana Potion is kept for her recall all the same.</param>
-    internal static string DrinksCovered(bool keptOne) => keptOne ? "Her spells refill her mana, so she buys no other potions." : "Her spells refill her mana, so she buys no potions.";
+    internal static string DrinksCovered() => "Her spells refill her mana, so she buys no potions.";
 
     /// <summary>Up next's buff bot timer: <c>Buff bot visit in 9m.</c></summary>
     /// <param name="seconds">The seconds until the visit is wanted.</param>

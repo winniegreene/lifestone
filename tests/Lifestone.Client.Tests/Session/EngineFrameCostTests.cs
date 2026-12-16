@@ -196,7 +196,13 @@ public sealed class EngineFrameCostTests(ITestOutputHelper output, DatSetFixture
 
         // ---- under attack: the five guards hit her and a stranger's swing was evaded, all inside every window
         using var plain = new HostileWatch(view, t.Ground, ThreatRig.OuterReach);
-        t.Hit(Guard, 31);
+        foreach (var g in room.OnHer)
+        {
+            t.Swing(g); // the board holds who hit her by creature: each guard's swing order and, a strike later, the notice of its blow
+            t.Wait(0.14);
+            t.Hit(Guard, 31);
+        }
+
         t.Evade(Stranger);
         t.Wait(0.5);
         var now = t.Now;
@@ -213,11 +219,11 @@ public sealed class EngineFrameCostTests(ITestOutputHelper output, DatSetFixture
         var targets = new ThreatQuery(20, 0, ThreatHeard.Hits, ThreatStanding.Targets) { Targets = t.Targets, Here = here, Skip = none };
         var alone = ThreatQuery.InReach(ThreatRig.OuterReach, HostileWatch.AttackQuietSeconds, t.Targets);
         var sum = 0.0;
-        Assert.Equal(7, board.Ask(view, in guard, now).Count); // the guards' name was heard hitting her: the five on her and the two drawn at 30 and 36 m stand within 40 m
+        Assert.Equal(5, board.Ask(view, in guard, now).Count); // the five guards on her hit her; the two drawn at 30 and 36 m did not
         var asks = new (string Name, ThreatQuery Query, double PerSecond, string When)[]
         {
             ("board ask: attackers of a name heard, within 40 m (the guard's and the retreat's lanes)", guard, Fps, "a frame while she is hurt"),
-            ("board ask: attackers heard, any distance (lane fight-defence)", defence, Fps, "a frame of the fight stage"),
+            ("board ask: attackers heard, any distance (lane fight-attackers; the fight's presence reads)", defence, Fps, "a frame of the fight stage"),
             ("board ask: any creature awake near (lanes fight-awake, keeper-awake)", awake, 2, "at a refresh's or a rest's check"),
             ("board ask: a target of the ground near (lanes fight-refresh without a hit, fight-pull-rest)", targets, 2, "at a refresh's or a rest's check"),
             ("board ask: an attack answers alone (the outer loop's watch under attack: no body read)", alone, Fps, "a frame"),
@@ -392,7 +398,7 @@ public sealed class EngineFrameCostTests(ITestOutputHelper output, DatSetFixture
         Assert.True(state.Self.Spellbook.Count >= 300, $"her book holds {state.Self.Spellbook.Count} spells");
         var ground = GroundCatalog.Get("tusker-quarters");
         var character = MageTemplate.ClimberName;
-        var keepAside = KeepAsideRule.For(ground, character);
+        var keepAside = KeepAsideRule.For(ground, Policies.Climber());
         var chance = Wardrobe.For(state).KeepCastChance;
 
         // A corpse a minute a kill: the live run's rate is the cycle line's kills over its seconds; one plan a corpse that holds anything she does not hold. Two a minute is the measure's stated rate.
@@ -595,7 +601,7 @@ public sealed class EngineFrameCostTests(ITestOutputHelper output, DatSetFixture
             p99s.Add(micros[Steps * 99 / 100]);
             maxes.Add(micros[^1]);
             bytes.Add(allocated.Sum() / (double)Steps);
-            var lane = ThreatBoard.For(r.View).Lane(FightScenario.DefenceDetector);
+            var lane = ThreatBoard.For(r.View).Lane(FightScenario.AttackersDetector);
             asked += lane.Agree + lane.Differ;
             if (run == 0)
             {
@@ -630,7 +636,7 @@ public sealed class EngineFrameCostTests(ITestOutputHelper output, DatSetFixture
         output.WriteLine(string.Create(ci, $"| bytes a step (mean) | {bytes[2]:0} | {bytes[0]:0} | {bytes[^1]:0} |"));
         output.WriteLine(string.Create(ci, $"| bytes a step that logs nothing (median) | {quietBytes[2]:0} | {quietBytes[0]:0} | {quietBytes[^1]:0} |"));
         output.WriteLine(string.Create(ci, $"| steps that log a line, percent | {logged[2]:0.0} | {logged[0]:0.0} | {logged[^1]:0.0} |"));
-        output.WriteLine(string.Create(ci, $"so at {Fps:0} frames a second: {medians[2] * Fps / 1000:0.00} ms and {bytes[2] * Fps / 1024:0.0} KiB a second; the fight-defence lane was asked {asked} time(s) over the five runs"));
+        output.WriteLine(string.Create(ci, $"so at {Fps:0} frames a second: {medians[2] * Fps / 1000:0.00} ms and {bytes[2] * Fps / 1024:0.0} KiB a second; the fight-attackers lane was asked {asked} time(s) over the five runs"));
         // what a decision is made of: the mean rolled cost of a cast (ManaConversionModel.ExpectedCost), asked for every candidate of every decision
         var probe = new FightManaTests.Rig(mana: 2000, stamina: 2000);
         var boltInfo = probe.Caster.Table.Values.Where(v => FightManaTests.Rig.IsBolt(v.Id)).OrderByDescending(v => v.Power).First();

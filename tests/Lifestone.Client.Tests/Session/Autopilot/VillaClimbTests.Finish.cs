@@ -129,7 +129,7 @@ public sealed partial class VillaClimbTests
         var made = w.Factory.Made.Skip(before).Select(m => m.Kind).ToList();
         Assert.DoesNotContain(StationKinds.Logistics, made.Take(made.IndexOf(StationKinds.Villa)));
         var lines = w.Lines.ToList();
-        var act = lines.FindIndex(l => l.StartsWith("autopilot finish: work: act: the villa step lockpick-buy (", StringComparison.Ordinal) && l.EndsWith("and no hostile is in reach: the fight ends and the cycle's check starts it", StringComparison.Ordinal));
+        var act = lines.FindIndex(l => l.StartsWith("autopilot finish: work: act: the villa step lockpick-buy (", StringComparison.Ordinal) && l.EndsWith("and the lull came (no hit heard on her): the fight ends and the cycle's check starts it", StringComparison.Ordinal));
         var starts = lines.FindIndex(l => l.StartsWith("autopilot finish: work: the level stop's hold at level 17: the villa step lockpick-buy (", StringComparison.Ordinal) && l.EndsWith(": it starts at this check, not at the next town trip", StringComparison.Ordinal));
         Assert.True(act >= 0 && starts > act, $"act={act} starts={starts}");
         var story = Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text).ToList();

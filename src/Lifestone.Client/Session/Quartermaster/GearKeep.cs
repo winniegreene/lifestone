@@ -1,8 +1,10 @@
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Data.CharacterCreation;
 
 namespace Lifestone.Client.Session.Quartermaster;
 
@@ -21,6 +23,9 @@ public enum GearKeepReason
     /// <summary>The best piece of a line a planned job names (the Atlan wand's Alchemy).</summary>
     Utility,
 
+    /// <summary>The best stand-in for a piece of an outfit she plans, over the bar (<see cref="GearKeep.SpareBar"/>): let go before every other held piece.</summary>
+    Spare,
+
     /// <summary>Pinned, kept by an order, or a quest material: held, never ranked, never let go.</summary>
     Held,
 }
@@ -31,6 +36,9 @@ public enum GearLetGo
     /// <summary>It can never light for her as she is built.</summary>
     NeverLights,
 
+    /// <summary>Its magic lights only past the Arcane Lore she reaches within <see cref="GearKeep.HorizonLevels"/> levels, and at that lore she would not wear it.</summary>
+    TooFar,
+
     /// <summary>Another piece of its shape is at least as good on every line, armour, light and burden.</summary>
     Dominated,
 
@@ -39,6 +47,9 @@ public enum GearLetGo
 
     /// <summary>It serves a job's line, and no planned job names that line now.</summary>
     UtilityEnded,
+
+    /// <summary>A stand-in for a piece of a planned outfit: the lowest share of that piece first.</summary>
+    Spare,
 
     /// <summary>It waits on her lore: the lowest gain per point of lore first.</summary>
     Growth,
@@ -51,6 +62,22 @@ public enum GearLetGo
 /// <param name="Skill">The skill its roll needs (ACE's skill id).</param>
 /// <param name="Name">The job, for the log.</param>
 public sealed record GearKeepJob(uint Skill, string Name);
+
+/// <summary>What the spare rule reads beside the search's answer (<see cref="GearKeep.Build"/>).</summary>
+/// <param name="HorizonLore">The Arcane Lore she reaches within <see cref="GearKeep.HorizonLevels"/> levels (<see cref="GearKeep.HorizonLore"/>), or null when not read: then no piece is too far off.</param>
+/// <param name="HorizonWhy">That reading in words.</param>
+/// <param name="Margin">The swap margin, in percent of the hour (<see cref="Grounds.LadderWearScore.SwapMargin"/>).</param>
+/// <param name="Storable">True for a piece the store may take: a cantrip of Major or better that is of use to her (docs/milestones/m6-finalization.md R8). A piece that is not is no spare.</param>
+/// <param name="Report">True for <c>--gear-spares=report</c>: a piece only the bar or the horizon lets go stays held as the lowest spare, and its line says "would".</param>
+public sealed record GearSpareTerms(int? HorizonLore, string HorizonWhy, double Margin, Func<OwnedArmour, bool> Storable, bool Report);
+
+/// <summary>A piece's best showing in her fight score in the place of a piece she plans to wear (<see cref="GearKeep.Fantastics"/>).</summary>
+/// <param name="Backs">The planned piece's name.</param>
+/// <param name="Ground">The ground of that outfit, by name.</param>
+/// <param name="Share">The share of the planned piece's gain it recovers, 0 to 1 (<see cref="GearKeep.Share"/>).</param>
+/// <param name="Value">Its gain over the slot empty, in the score's unit (<see cref="OutfitScore.Gain"/>).</param>
+/// <param name="Saved">The health it saves her a fight over the slot empty, in health points; 0 when not read.</param>
+public sealed record FightShowing(string Backs, string Ground, double Share, double Value, double Saved);
 
 /// <summary>One piece as the keep judged it.</summary>
 /// <param name="Piece">The piece and where it is.</param>
@@ -77,6 +104,24 @@ public sealed record GearKeepPiece(OwnedArmour Piece, bool Held, GearKeepReason?
 
     /// <summary>Its place among the spares of its slot, 1 the best (<see cref="GearKeep.Balanced"/>); 0 for a piece the balance does not count.</summary>
     public int Spare { get; init; }
+
+    /// <summary>True for a spare the bar or the horizon would let go, held only because the spare rule is in report.</summary>
+    public bool WouldLetGo { get; init; }
+
+    /// <summary>The planned piece it is the best stand-in for, or null when it is no piece's.</summary>
+    public string? StandsInFor { get; init; }
+
+    /// <summary>True for a stand-in the store keeps (<see cref="GearKeepReason.Spare"/>): the ceiling may let it go, as it may no other held piece.</summary>
+    public bool IsSpare => Reason == GearKeepReason.Spare;
+
+    /// <summary>For a spare the slot's limit lets go, the better spare of its slot she keeps in its place; else null.</summary>
+    public string? OutdoneBy { get; init; }
+
+    /// <summary>True for a fantastic piece: kept beside the spares, and the last of them let go for room.</summary>
+    public bool Fantastic { get; init; }
+
+    /// <summary>Its best showing in her fight score in the place of a planned piece, when the spare rule weighed it; else null.</summary>
+    public FightShowing? Showing { get; init; }
 }
 
 /// <summary>A sale's answer from the keep on one piece.</summary>
@@ -124,6 +169,14 @@ public sealed class GearKeepPlan
     public int RankOf(uint guid) => _ranks.GetValueOrDefault(guid);
 }
 
+/// <summary>What the keep decided for the villa's chests (<see cref="GearKeep.Villa"/>).</summary>
+/// <param name="Store">The carried pieces the trip stores.</param>
+/// <param name="Refused">The carried spares the ceiling refuses: the sale takes them.</param>
+/// <param name="TakeOut">The stored pieces the trip takes out for the sale: those not held, then <paramref name="Trimmed"/>.</param>
+/// <param name="Trimmed">The stored spares that come out for the ceiling.</param>
+/// <param name="Lines">The log lines (<c>gear-keep: villa:</c>).</param>
+public sealed record GearKeepVilla(IReadOnlyList<uint> Store, IReadOnlyList<uint> Refused, IReadOnlyList<uint> TakeOut, IReadOnlyList<uint> Trimmed, IReadOnlyList<string> Lines);
+
 /// <summary>What the room plan of a bank stop decided.</summary>
 /// <param name="AskBack">The banked pieces to ask back, with why: the ones not held and the ones let go for room.</param>
 /// <param name="Offer">The deposits to give, the highest worth first.</param>
@@ -149,13 +202,85 @@ public static class GearKeep
     /// <summary>No job source was given.</summary>
     public const string UtilitySourceTodo = "TODO(gear-keep-utility-source): no planned job is read on this host, so no piece is held for a job's line";
 
-    /// <summary>Jewellery is kept out of the villa: its book records body armour only.</summary>
-    public const string VillaJewelleryTodo = "TODO(gear-keep-villa-jewellery): the villa's armour book records body armour only, so jewellery the bank cannot take goes to the sale, not the chests";
-
     /// <summary>
     /// The share of the bot's slots its bank is trimmed to at a bank stop, of the capacity as read: the owner's policy constant, from the ruling on trimming her gear store by score (docs/autopilot-rules.md, Gear and supplies).
     /// </summary>
     public const double BankFillTarget = 0.8;
+
+    /// <summary>The spares she keeps for one slot (<see cref="SlotKey"/>), the best first: the owner's policy constant (docs/autopilot-rules.md, Gear and supplies, "One gear store").</summary>
+    public const int SparesPerSlot = 2;
+
+    /// <summary>The most fantastic pieces she keeps beside the spares: the owner's policy constant (docs/autopilot-rules.md, Gear and supplies, "One gear store").</summary>
+    public const int FantasticCount = 10;
+
+
+    /// <summary>The free slots her packs keep when she takes back pieces for the sale: the owner's policy constant (docs/autopilot-rules.md, Gear and supplies, "One gear store").</summary>
+    public const int TakeBackFreeSlots = 5;
+
+    /// <summary>The share of her burden capacity she stays at or under when she takes back pieces for the sale: the owner's policy constant (docs/autopilot-rules.md, Gear and supplies, "One gear store").</summary>
+    public const double TakeBackBurden = 1.5;
+
+    /// <summary>
+    /// Whether she takes back one more piece the sale is to have: only while her packs keep more than <see cref="TakeBackFreeSlots"/> free slots and the piece leaves her at <see cref="TakeBackBurden"/> of her capacity or under. With
+    /// her burden or her capacity not read only the slots are asked. A piece she is to wear is not asked here: it needs one free slot.
+    /// </summary>
+    /// <param name="freeSlots">Her packs' free slots now (<c>PackView.ReceiveRoom</c>).</param>
+    /// <param name="burden">Her burden now, or null when not read.</param>
+    /// <param name="capacity">Her burden capacity, or 0 when not read.</param>
+    /// <param name="pieceBurden">The piece's burden.</param>
+    /// <param name="stop">Why not, for the log.</param>
+    public static bool TakesBack(int freeSlots, int? burden, int capacity, int pieceBurden, out string? stop)
+    {
+        var c = CultureInfo.InvariantCulture;
+        if (freeSlots <= TakeBackFreeSlots)
+        {
+            stop = string.Create(c, $"her packs have {freeSlots} free slot(s) and keep {TakeBackFreeSlots} free");
+            return false;
+        }
+
+        if (burden is { } b && capacity > 0 && b + pieceBurden > TakeBackBurden * capacity)
+        {
+            stop = string.Create(c, $"her burden {b} and the piece's {pieceBurden} pass {TakeBackBurden * 100:0}% of her capacity {capacity} ({TakeBackBurden * capacity:0})");
+            return false;
+        }
+
+        stop = null;
+        return true;
+    }
+
+    /// <summary>
+    /// The share of what a worn piece gives its outfit that a stand-in must recover to be kept as its spare: the owner's policy constant, from the ruling that a spare must be great for her level (docs/autopilot-rules.md, Gear
+    /// and supplies). The bar is read against what she wears, so it rises as her outfit does.
+    /// </summary>
+    public const double SpareBar = 0.5;
+
+    /// <summary>The bar's figure is a proposal.</summary>
+    public const string SpareBarTodo = "TODO(gear-spare-bar): the spare bar 50% is a proposal; the owner sets it from a report run's list of stand-in shares";
+
+    /// <summary>How many levels ahead a piece's Arcane Lore may lie before it is too far off to keep: the owner's policy constant, from the same ruling.</summary>
+    public const int HorizonLevels = 30;
+
+    /// <summary>
+    /// The Arcane Lore she reaches within <see cref="HorizonLevels"/> levels at the share of her experience she has put in Arcane Lore so far: the skill's experience over ACE's PropertyInt64 TotalExperience, both hers as read
+    /// (<see cref="OutfitSearch.ReachLore(PlayerQualities, XpTableData, int?, int?, out string, int, double)"/>). Null when her lore, the table, the ceiling or her total experience is not read.
+    /// </summary>
+    /// <param name="q">Her qualities.</param>
+    /// <param name="table">The XpTable.</param>
+    /// <param name="standing">Her Arcane Lore on her own now.</param>
+    /// <param name="ceiling">The most Arcane Lore she can reach (<see cref="ArmourSetRule.LoreCeiling"/>).</param>
+    /// <param name="why">The reading in words.</param>
+    public static int? HorizonLore(PlayerQualities q, XpTableData? table, int? standing, int? ceiling, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        if (q.TotalExperience <= 0)
+        {
+            why = "her total experience is not read";
+            return null;
+        }
+
+        var share = q.TryGetSkill(MageTemplate.ArcaneLore, out var skill) ? Math.Clamp((double)skill.Experience / q.TotalExperience, 0, 1) : 0;
+        return OutfitSearch.ReachLore(q, table, standing, ceiling, out why, HorizonLevels, share);
+    }
 
     /// <summary>The most slots the bot's bank may fill after a stop: <see cref="BankFillTarget"/> of <paramref name="capacity"/>, rounded down.</summary>
     /// <param name="capacity">The bot's slots as read.</param>
@@ -254,7 +379,8 @@ public static class GearKeep
     /// <param name="heldBack">Why a pin, an order's keep or a quest holds a piece, or null.</param>
     /// <param name="jobs">The planned jobs' lines, or null when no job source is read (<see cref="UtilitySourceTodo"/>).</param>
     /// <param name="report">True to write every line with "would".</param>
-    public static GearKeepPlan? Build(OutfitSearchResult search, IReadOnlyList<OwnedArmour> owned, IReadOnlyList<WornPiece> worn, GearContext context, Func<OwnedArmour, string?> heldBack, IReadOnlyList<GearKeepJob>? jobs, bool report)
+    /// <param name="spares">What the spare rule reads, or null: no stand-in is kept.</param>
+    public static GearKeepPlan? Build(OutfitSearchResult search, IReadOnlyList<OwnedArmour> owned, IReadOnlyList<WornPiece> worn, GearContext context, Func<OwnedArmour, string?> heldBack, IReadOnlyList<GearKeepJob>? jobs, bool report, GearSpareTerms? spares = null)
     {
         ArgumentNullException.ThrowIfNull(search);
         ArgumentNullException.ThrowIfNull(owned);
@@ -284,6 +410,9 @@ public static class GearKeep
         }
 
         var worths = Worths(search.Profiles, pool, worn, vectors, search.Tie);
+        var keptAlready = distinct.Where(p => heldBack(p) is not null || utility.ContainsKey(p.Guid) || search.Profiles.Any(r => r.Pick!.Pieces.Any(q => q.Guid == p.Guid))).Select(p => p.Guid).ToHashSet();
+        var shows = new Dictionary<uint, FightShowing>();
+        var standIns = spares is null ? [] : StandIns(search.Profiles, distinct, pool, worn, vectors, search.Tie, keptAlready, spares, lines, shows);
         var pieces = new List<GearKeepPiece>();
         foreach (var p in distinct)
         {
@@ -327,6 +456,12 @@ public static class GearKeep
                 continue;
             }
 
+            if (!never && vector is not null && spares is not null && SpareOf(p, vector, standIns.GetValueOrDefault(p.Guid), spares) is { } spare)
+            {
+                pieces.Add(spare);
+                continue;
+            }
+
             var (letGo, notWhy) = never ? (GearLetGo.NeverLights, "its magic can never light for her as she is built")
                 : vector is null ? (GearLetGo.WorthZero, KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal) is { } skill ? "it needs " + skill : "she cannot wield it")
                 : !inPool.Contains(p.Guid) ? (GearLetGo.Dominated, "another piece of its shape is as good on every line, armour, light and burden")
@@ -335,13 +470,20 @@ public static class GearKeep
             pieces.Add(new GearKeepPiece(p, false, null, 0, string.Empty, letGo, 0, notWhy) { NeverLights = never });
         }
 
+        if (spares is not null)
+        {
+            pieces = SlotSpares(pieces, spares);
+            pieces = Fantastics(pieces, p => spares.Storable(p.Piece) ? shows.GetValueOrDefault(p.Guid) : null);
+            pieces = [.. pieces.Select(p => shows.TryGetValue(p.Guid, out var shown) ? p with { Showing = shown } : p)];
+        }
+
         var plan = new GearKeepPlan(pieces, search.Profiles[0].Profile.GroundName, lines, report);
         foreach (var p in plan.Pieces.Where(p => p.Piece.Place != ArmourPlace.Worn || !p.Held))
         {
             lines.Add(Line(p, report));
         }
 
-        lines.Add(string.Create(c, $"gear-keep: {(report ? "would hold" : "holds")} {plan.Pieces.Count(p => p.Held)} of the {plan.Pieces.Count} pieces she owns ({plan.Pieces.Count(p => p.Held && p.Piece.Place == ArmourPlace.Worn)} worn, {plan.Pieces.Count(p => p.Held && p.Piece.Place == ArmourPlace.Koji)} with the bot, {plan.Pieces.Count(p => p.Held && p.Piece.Place == ArmourPlace.Villa)} in the villa)"));
+        lines.Add(string.Create(c, $"gear-keep: {(report ? "would hold" : "holds")} {plan.Pieces.Count(p => p.Held)} of the {plan.Pieces.Count} pieces she owns ({plan.Pieces.Count(p => p.Held && p.Piece.Place == ArmourPlace.Worn)} worn, {plan.Pieces.Count(p => p.Held && p.Piece.Place == ArmourPlace.Koji)} with the bot, {plan.Pieces.Count(p => p.Held && p.Piece.Place == ArmourPlace.Villa)} in the villa; {plan.Pieces.Count(p => p.IsSpare)} of them spares{(plan.Pieces.Count(p => p.WouldLetGo) is > 0 and var would ? string.Create(c, $", {would} of those only while --gear-spares is in report") : string.Empty)})"));
         return plan;
     }
 
@@ -354,6 +496,11 @@ public static class GearKeep
             return report
                 ? string.Create(c, $"gear-keep: would not hold {p.Piece}: {p.Why}; the sale would take it")
                 : string.Create(c, $"gear-keep: not held {p.Piece}: {p.Why}; the sale takes it");
+        }
+
+        if (p.IsSpare)
+        {
+            return string.Create(c, $"gear-keep: {(report ? "would hold" : "holds")} {p.Piece} as a {(p.Fantastic ? "fantastic piece" : "spare")}{(p.WouldLetGo ? " (--gear-spares=report: it would be let go)" : string.Empty)}: {p.Why}");
         }
 
         var reason = p.Reason switch
@@ -429,6 +576,236 @@ public static class GearKeep
         return Autopilot.AutopilotPlain.DamageOfWard(v.Lines.Keys.Min(k => k.Key));
     }
 
+    /// <summary>A piece's best showing as a stand-in, or as a piece she would wear at the lore it needs.</summary>
+    /// <param name="Backs">The name of the picked piece it stands in for.</param>
+    /// <param name="Profile">The profile's name.</param>
+    /// <param name="Ground">The profile's ground, by name.</param>
+    /// <param name="Share">The share of the picked piece's gain it recovers, 0 to 1; for <paramref name="Far"/>, 1.</param>
+    /// <param name="Value">Its gain over the slot empty; for <paramref name="Far"/>, over the picked piece at the lore it needs.</param>
+    /// <param name="Far">True for a piece past the horizon that would be worn at the lore it needs.</param>
+    private sealed record StandIn(string Backs, string Profile, string Ground, double Share, double Value, bool Far);
+
+    /// <summary>The verdict on a profile's outfit of <paramref name="pieces"/> over what she wears that the search does not weigh, with her Arcane Lore at <paramref name="lore"/> (null: the profile's).</summary>
+    private static OutfitVerdict FastOf(OutfitProfileRun run, IReadOnlyList<WornPiece> fixedWorn, IReadOnlyDictionary<uint, WornPiece> wornByGuid, IEnumerable<OwnedArmour> pieces, int? lore) =>
+        run.Profile.Terms.Fast(run.Profile.Terms.SheetOf([.. fixedWorn, .. pieces.Select(p => wornByGuid.TryGetValue(p.Guid, out var w) ? w : ArmourSetRule.AsWorn(p))], lore ?? run.Profile.Lore));
+
+    /// <summary>
+    /// The share of a picked piece's gain a stand-in recovers: the gain of the outfit with the stand-in over the slot empty, over the gain with the picked piece (<see cref="OutfitScore.Gain"/>). 1 when the stand-in is at least
+    /// as good (<see cref="OutfitScore.Compare"/>). Where the health key decides one gain and not the other, both are read on the hour, so the two are in one unit. Where the picked piece gains nothing in that unit, the
+    /// share is read on the health lost a fight; 0 when it saves none there either.
+    /// </summary>
+    internal static double Share(OutfitVerdict empty, OutfitVerdict pick, OutfitVerdict with, OutfitHealthTie? tie)
+    {
+        if (OutfitScore.Compare(with, pick, tie) >= 0)
+        {
+            return 1;
+        }
+
+        var unit = OutfitScore.ByHealth(empty, pick, tie) == OutfitScore.ByHealth(empty, with, tie) ? tie : null;
+        var full = OutfitScore.Gain(empty, pick, unit);
+        if (full > 0)
+        {
+            return Math.Clamp(OutfitScore.Gain(empty, with, unit) / full, 0, 1);
+        }
+
+        // An armour piece moves the hour by nothing, and the health key reads a cut under its least (OutfitHealthTie.Cut) as none: both gains are then 0, and every stand-in of the slot would read 0. The health the piece
+        // saves a fight is still read, so the share is taken on it.
+        var saved = empty.HealthLost - pick.HealthLost;
+        return empty.Survives && pick.Survives && with.Survives && double.IsFinite(saved) && double.IsFinite(with.HealthLost) && saved > 0
+            ? Math.Clamp((empty.HealthLost - with.HealthLost) / saved, 0, 1)
+            : 0;
+    }
+
+    /// <summary>
+    /// The spare rule's weighing (docs/rating.md, "The gear keep", "Spares"). For each piece of each profile's outfit, its stand-ins: the pieces not in that outfit that may take its place (<see cref="StandsFor"/>) and recover
+    /// <see cref="SpareBar"/> or more of it (<see cref="Share"/>), among the pieces already kept and the ones the store may take; the smaller first, then the lower workmanship, then the higher share, as many as the slot's
+    /// spares. A piece that lights later is weighed at the lore it needs, the outfit beside it at the same lore. A stand-in already kept takes a place and is no new spare. And for each piece past the horizon, whether she
+    /// would wear it at the lore it needs: its gain over the piece of its shape in the outfit for now, at that lore, over the swap margin. Each stand-in is logged with its share; <paramref name="shows"/> gets every
+    /// weighed piece's best showing.
+    /// </summary>
+    private static Dictionary<uint, StandIn> StandIns(IReadOnlyList<OutfitProfileRun> runs, IReadOnlyList<OwnedArmour> owned, IReadOnlyList<OwnedArmour> pool, IReadOnlyList<WornPiece> worn, IReadOnlyDictionary<uint, OutfitVector> vectors, OutfitHealthTie? tie, HashSet<uint> keptAlready, GearSpareTerms spares, List<string> lines, Dictionary<uint, FightShowing> shows)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var best = new Dictionary<uint, StandIn>();
+        var weighed = pool.Select(p => p.Guid).ToHashSet();
+        var fixedWorn = worn.Where(w => !weighed.Contains(w.Guid)).ToList();
+        var fixedGuids = fixedWorn.Select(w => w.Guid).ToHashSet();
+        var wornByGuid = worn.ToDictionary(w => w.Guid);
+        bool TooFar(OutfitVector v) => v.Light == OutfitLight.Lore && spares.HorizonLore is { } h && v.LoreAt > h;
+        var candidates = owned.Where(o => !fixedGuids.Contains(o.Guid) && vectors.TryGetValue(o.Guid, out var v) && v.Light != OutfitLight.Never && !TooFar(v) && (keptAlready.Contains(o.Guid) || spares.Storable(o))).ToList();
+        var count = 0;
+        foreach (var run in runs)
+        {
+            var pick = run.Pick!;
+            var picked = pick.Pieces.Select(p => p.Guid).ToHashSet();
+            foreach (var piece in pick.Pieces)
+            {
+                if (!vectors.TryGetValue(piece.Guid, out var v))
+                {
+                    continue;
+                }
+
+                var rest = pick.Pieces.Where(p => p.Guid != piece.Guid).ToList();
+                var at = new Dictionary<int, (OutfitVerdict Empty, OutfitVerdict Pick)>();
+                var found = new List<(OwnedArmour Piece, double Share, double Value)>();
+                foreach (var other in candidates.Where(o => !picked.Contains(o.Guid) && StandsFor(vectors[o.Guid], v)))
+                {
+                    var ov = vectors[other.Guid];
+                    var lore = ov.Light == OutfitLight.Lore ? Math.Max(run.Profile.Lore ?? 0, ov.LoreAt) : run.Profile.Lore ?? 0;
+                    int? asked = lore == 0 ? null : lore;
+                    if (!at.TryGetValue(lore, out var sides))
+                    {
+                        at[lore] = sides = (FastOf(run, fixedWorn, wornByGuid, rest, asked), asked == run.Profile.Lore ? pick.Fast : FastOf(run, fixedWorn, wornByGuid, pick.Pieces, asked));
+                    }
+
+                    var with = FastOf(run, fixedWorn, wornByGuid, [.. rest, other], asked);
+                    count++;
+                    var share = Share(sides.Empty, sides.Pick, with, tie);
+                    var value = OutfitScore.Gain(sides.Empty, with, tie);
+                    var saved = sides.Empty.HealthLost - with.HealthLost;
+                    found.Add((other, share, value));
+                    if (!shows.TryGetValue(other.Guid, out var shown) || share > shown.Share || (share == shown.Share && value > shown.Value))
+                    {
+                        shows[other.Guid] = new FightShowing(piece.Piece.Name, run.Profile.GroundName, share, value, double.IsFinite(saved) ? Math.Max(0, saved) : 0);
+                    }
+                }
+
+                // the stand-ins over the bar, the preferred first (smaller, then the lower workmanship, then the higher share), as many as the slot's spares; with none over it, the best one is named for the log
+                var chosen = found.Where(f => f.Share >= SpareBar)
+                    .OrderBy(f => PartsOf(f.Piece.Piece)).ThenBy(f => WorkmanshipOf(f.Piece.Piece)).ThenByDescending(f => f.Share).ThenByDescending(f => f.Value).ThenBy(f => f.Piece.Guid)
+                    .Take(SparesPerSlot * v.Places).ToList();
+                if (chosen.Count == 0 && found.Count > 0)
+                {
+                    chosen.Add(found.OrderByDescending(f => f.Share).ThenByDescending(f => f.Value).ThenBy(f => f.Piece.Guid).First());
+                }
+
+                foreach (var f in chosen)
+                {
+                    var kept = keptAlready.Contains(f.Piece.Guid);
+                    var verdict = kept ? "already kept, so no spare is added" : f.Share >= SpareBar ? "a spare" : "under the bar";
+                    lines.Add(string.Create(c, $"gear-keep: stand-in for '{piece.Piece.Name}' 0x{piece.Guid:X8} ({run.Profile.Name}, {run.Profile.GroundName}): {f.Piece} ({SizeOf(f.Piece.Piece)}) recovers {f.Share * 100:0.#}% of it (the bar {SpareBar * 100:0}%): {verdict}"));
+                    if (!kept && (!best.TryGetValue(f.Piece.Guid, out var had) || f.Share > had.Share))
+                    {
+                        best[f.Piece.Guid] = new StandIn(piece.Piece.Name, run.Profile.Name, run.Profile.GroundName, f.Share, f.Value, false);
+                    }
+                }
+            }
+        }
+
+        var now = runs[0];
+        foreach (var far in owned.Where(o => !keptAlready.Contains(o.Guid) && !fixedGuids.Contains(o.Guid) && vectors.TryGetValue(o.Guid, out var v) && TooFar(v) && spares.Storable(o)))
+        {
+            var fv = vectors[far.Guid];
+            var all = FastOf(now, fixedWorn, wornByGuid, now.Pick!.Pieces, fv.LoreAt);
+            foreach (var piece in now.Pick.Pieces.Where(p => vectors.TryGetValue(p.Guid, out var pv) && pv.Jewellery == fv.Jewellery && pv.Shape == fv.Shape))
+            {
+                var gain = OutfitScore.Gain(all, FastOf(now, fixedWorn, wornByGuid, [.. now.Pick.Pieces.Where(p => p.Guid != piece.Guid), far], fv.LoreAt), tie);
+                count++;
+                if (gain > spares.Margin && (!best.TryGetValue(far.Guid, out var had) || gain > had.Value))
+                {
+                    best[far.Guid] = new StandIn(piece.Piece.Name, now.Profile.Name, now.Profile.GroundName, 1, gain, true);
+                }
+            }
+        }
+
+        lines.Add(string.Create(c, $"gear-keep: spares: {count} stand-in(s) weighed over {candidates.Count} piece(s); the horizon: {spares.HorizonWhy}; {SpareBarTodo}"));
+        return best;
+    }
+
+    /// <summary>
+    /// The slot's limit on spares (docs/rating.md, "The gear keep", "Spares"): of the spares of one slot (<see cref="SlotKey"/>) she keeps <see cref="SparesPerSlot"/>, and as many again for each further place the slot has
+    /// (two fingers, two wrists). The order: a piece she would wear at its own lore, then the lower workmanship, then the higher key, then the lower guid. The others are let go, each naming the last spare kept. With
+    /// <see cref="GearSpareTerms.Report"/> they stay held as the lowest spares (<see cref="GearKeepPiece.WouldLetGo"/>). A spare already only held for the report is not counted.
+    /// </summary>
+    internal static List<GearKeepPiece> SlotSpares(IReadOnlyList<GearKeepPiece> pieces, GearSpareTerms spares)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var over = new Dictionary<uint, GearKeepPiece>();
+        foreach (var slot in pieces.Where(p => p.IsSpare && !p.WouldLetGo).GroupBy(p => SlotKey(p.Piece.Piece)))
+        {
+            // a piece she would wear at its own lore first; then the lower workmanship (more tinkers left); then the higher share
+            var ranked = slot.OrderBy(p => p.StandsInFor is null ? 0 : 1).ThenBy(p => WorkmanshipOf(p.Piece.Piece)).ThenByDescending(p => p.Key).ThenBy(p => p.Guid).ToList();
+            var keeps = SparesPerSlot * (slot.Key.Slot == GearSlot.Jewellery ? Math.Max(1, BitOperations.PopCount(slot.Key.Mask)) : 1);
+            foreach (var p in ranked.Skip(keeps))
+            {
+                var better = ranked[keeps - 1];
+                var why = string.Create(c, $"she keeps {keeps} spare(s) of this slot ({SlotName(p.Piece.Piece)}), and {better.Piece} is the better one; {p.Why}");
+                over[p.Guid] = spares.Report && spares.Storable(p.Piece)
+                    ? p with { WouldLetGo = true, Key = Math.Min(p.Key, 1) - 1, Why = why, OutdoneBy = better.Piece.Piece.Name }
+                    : new GearKeepPiece(p.Piece, false, null, 0, string.Empty, GearLetGo.WorthZero, 0, why) { OutdoneBy = better.Piece.Piece.Name };
+            }
+        }
+
+        return [.. pieces.Select(p => over.GetValueOrDefault(p.Guid) ?? p)];
+    }
+
+    /// <summary>
+    /// The fantastic pieces (docs/rating.md, "The gear keep", "Fantastic pieces"): of the pieces no rule keeps, the ones her fight score rates as good as a piece she plans to wear in their place (a share of 1:
+    /// <see cref="Share"/>). She keeps <see cref="FantasticCount"/> of them beside the spares, by what they add to her fight: the higher gain over the slot empty first, then the more health saved a fight, then the lower
+    /// workmanship, then the lower guid. They are held as spares that go last for room.
+    /// </summary>
+    /// <param name="pieces">The pieces judged, the slot's limit applied.</param>
+    /// <param name="read">A piece's best showing in her fight score; null for a piece not weighed (past the horizon, or one that cannot light) or one the store may not take.</param>
+    internal static List<GearKeepPiece> Fantastics(IReadOnlyList<GearKeepPiece> pieces, Func<GearKeepPiece, FightShowing?> read)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var picked = pieces.Where(p => (!p.Held || p.WouldLetGo) && !p.NeverLights)
+            .Select(p => (Piece: p, Read: read(p)))
+            .Where(x => x.Read is { Share: >= 1 } r && (r.Value > 0 || r.Saved > 0)) // a share of 1 with nothing gained is a piece as idle in her fight as the one it stands for
+            .OrderByDescending(x => x.Read!.Value).ThenByDescending(x => x.Read!.Saved).ThenBy(x => WorkmanshipOf(x.Piece.Piece.Piece)).ThenBy(x => x.Piece.Guid)
+            .Take(FantasticCount)
+            .ToDictionary(x => x.Piece.Guid, x => x.Read!);
+        return [.. pieces.Select(p => picked.TryGetValue(p.Guid, out var r)
+            ? new GearKeepPiece(p.Piece, true, GearKeepReason.Spare, r.Value, r.Ground, GearLetGo.Spare, 10 + r.Value, string.Create(c, $"a fantastic piece: in her fight it is as good as '{r.Backs}' she plans to wear ({r.Ground}): over the slot empty it gains {r.Value:0.###} and saves {r.Saved:0.#} health a fight; {SizeOf(p.Piece.Piece)}; one of the {FantasticCount} she keeps beside her spares")) { Fantastic = true, StandsInFor = r.Backs }
+            : p)];
+    }
+
+    /// <summary>How many parts of the body a piece covers (its ClothingPriority bits); for jewellery, its places.</summary>
+    private static int PartsOf(GearCandidate piece) => Math.Max(1, BitOperations.PopCount(SlotKey(piece).Mask));
+
+    /// <summary>The piece's workmanship (the appraisal's ItemWorkmanship), or the highest int for a piece with none: it cannot be tinkered, so it is preferred last.</summary>
+    /// <remarks>A tinker's difficulty rises with the item's workmanship (ACE RecipeManager.GetTinkerChance), so the lower one takes salvage more easily.</remarks>
+    private static int WorkmanshipOf(GearCandidate piece) => piece.Appraisal?.Workmanship ?? int.MaxValue;
+
+    private static string SizeOf(GearCandidate piece) =>
+        string.Create(CultureInfo.InvariantCulture, $"{PartsOf(piece)} part(s), {(piece.Appraisal?.Workmanship is { } w ? "workmanship " + w.ToString(CultureInfo.InvariantCulture) : "no workmanship")}");
+
+    /// <summary>Whether a piece may stand in for a planned one: jewellery of the same slots; armour or clothing that covers the same parts or fewer of them, so a smaller piece may stand in for a larger.</summary>
+    private static bool StandsFor(OutfitVector standIn, OutfitVector planned) =>
+        standIn.Jewellery == planned.Jewellery && (planned.Jewellery ? standIn.Shape == planned.Shape : standIn.Shape != 0 && (standIn.Shape & ~planned.Shape) == 0);
+
+    /// <summary>
+    /// The spare rule's answer on a piece no other rule holds, or null when the rule has none (the reasons of before decide): a spare when it is the best stand-in of a planned piece over the bar, or past the horizon and worn
+    /// at the lore it needs; let go when it is past the horizon, or under the bar. With <see cref="GearSpareTerms.Report"/> a piece the bar or the horizon lets go is held as the lowest spare (<see cref="GearKeepPiece.WouldLetGo"/>).
+    /// </summary>
+    private static GearKeepPiece? SpareOf(OwnedArmour p, OutfitVector v, StandIn? standIn, GearSpareTerms spares)
+    {
+        var c = CultureInfo.InvariantCulture;
+        if (standIn is { Far: true } worn)
+        {
+            return new GearKeepPiece(p, true, GearKeepReason.Spare, worn.Value, worn.Ground, GearLetGo.Spare, 1 + worn.Value, string.Create(c, $"its magic lights at Arcane Lore {v.LoreAt}, past the horizon ({HorizonLevels} levels), and at that lore she would wear it in place of '{worn.Backs}' ({worn.Ground}): a gain of {worn.Value:0.###}%, over the swap margin {spares.Margin:0.###}"));
+        }
+
+        var far = v.Light == OutfitLight.Lore && spares.HorizonLore is { } h && v.LoreAt > h
+            ? string.Create(c, $"its magic lights at Arcane Lore {v.LoreAt}, past the {h} she reaches in {HorizonLevels} levels, and at that lore she would not wear it")
+            : null;
+        if (far is null && standIn is null)
+        {
+            return null;
+        }
+
+        var under = far is null && standIn!.Share < SpareBar;
+        var why = far ?? string.Create(c, $"the stand-in for '{standIn!.Backs}' ({standIn.Profile}, {standIn.Ground}): it recovers {standIn.Share * 100:0.#}% of what that piece gives, {(under ? "under" : "over")} the bar {SpareBar * 100:0}%");
+        if (far is null && !under)
+        {
+            return new GearKeepPiece(p, true, GearKeepReason.Spare, standIn!.Value, standIn.Ground, GearLetGo.Spare, standIn.Share, why) { StandsInFor = standIn.Backs };
+        }
+
+        return spares.Report && spares.Storable(p)
+            ? new GearKeepPiece(p, true, GearKeepReason.Spare, standIn?.Value ?? 0, standIn?.Ground ?? string.Empty, GearLetGo.Spare, (standIn?.Share ?? 0) - 1, why) { WouldLetGo = true, StandsInFor = far is null ? standIn!.Backs : null }
+            : new GearKeepPiece(p, false, null, 0, string.Empty, far is null ? GearLetGo.WorthZero : GearLetGo.TooFar, 0, why) { StandsInFor = far is null ? standIn!.Backs : null };
+    }
+
     /// <summary>
     /// Each held piece's worth on each profile it serves: the pick's fast score, less the fast score with the piece replaced by the best other piece of its shape in the pool not in the pick, or by nothing; in percent of the hour
     /// (<see cref="OutfitScore.Gain"/>, with the search's health key), never under 0.
@@ -473,8 +850,8 @@ public static class GearKeep
     /// <summary>
     /// The room plan at a bank stop (docs/rating.md, "The gear keep"), on the bot's free slots as last read: the banked pieces not held are asked back first (all of them when a vendor follows this stop, else only as many as room
     /// needs); then, while the deposits still exceed the room, the lowest-ranked banked piece is let go, but only for a deposit ranked above it; then, while the bank would fill more than <see cref="TargetSlots"/> after the stop,
-    /// the next banked piece not held is let go for the fill target; a deposit ranked under everything banked goes to the villa when a chest has room on this trip (body armour only: <see cref="VillaJewelleryTodo"/>), else the
-    /// sale takes it.
+    /// the next banked piece not held is let go for the fill target, and after those the spares, banked or offered, the lowest first; a deposit the bank does not take goes to the villa when a chest has room on this trip, else
+    /// the sale takes it.
     /// </summary>
     /// <param name="keep">The visit's keep.</param>
     /// <param name="banked">Her book of the bank.</param>
@@ -535,11 +912,13 @@ public static class GearKeep
         }
 
         var offer = deposits.Take(placed).ToList();
+        var over = new List<BankDeposit>();
 
         // The fill target: what the bank holds after this stop's asks and deposits, brought to TargetSlots by the pieces not held, in the let-go order. A held piece is never let go for it.
         int? usedBefore = free is { } read && capacity > 0 ? Math.Max(0, capacity - read) : null;
         var target = TargetSlots(capacity);
         var trimmed = new List<BankedPiece>();
+        var spared = 0;
         if (usedBefore is { } before)
         {
             var used = before - ask.Count + offer.Count;
@@ -549,6 +928,32 @@ public static class GearKeep
                 ask.Add((b, string.Create(c, $"let go to keep the bot's bank at {BankFillTarget * 100:0}% of its slots or under: {p.Why}; the sale takes it")));
                 reasons.Add(ForTarget);
                 trimmed.Add(b);
+            }
+
+            // then the spares, the lowest share first, banked or offered at this stop: the only held pieces the ceiling lets go
+            var spares = held.Skip(h).Where(x => x.Piece.IsSpare).Select(x => (Piece: x.Piece, Banked: (BankedPiece?)x.Banked, Deposit: (BankDeposit?)null))
+                .Concat(offer.Select(d => (Piece: keep.Of(d.Guid), Banked: (BankedPiece?)null, Deposit: (BankDeposit?)d)).Where(x => x.Piece is { IsSpare: true }).Select(x => (Piece: x.Piece!, x.Banked, x.Deposit)))
+                .OrderBy(x => x.Piece, Comparer<GearKeepPiece>.Create(LetGoOrder));
+            foreach (var (p, b, d) in spares)
+            {
+                if (used <= target)
+                {
+                    break;
+                }
+
+                used--;
+                if (d is { } deposit)
+                {
+                    offer.Remove(deposit);
+                    over.Add(deposit);
+                    lines.Add(string.Create(c, $"gear-keep: room: the spare {p.Piece} {would}not go to the bot: it ranks under every spare he holds, and his bank is kept at {BankFillTarget * 100:0}% of its slots or under"));
+                    continue;
+                }
+
+                ask.Add((b!, string.Create(c, $"a spare let go to keep the bot's bank at {BankFillTarget * 100:0}% of its slots or under: {p.Why}; the sale takes it")));
+                reasons.Add(ForTarget);
+                trimmed.Add(b!);
+                spared++;
             }
         }
 
@@ -573,26 +978,19 @@ public static class GearKeep
         var after = usedBefore - ask.Count + offer.Count;
         if (after is { } left && left > target)
         {
-            var heldLeft = held.Count - letGo.Count;
-            lines.Add(string.Create(c, $"gear-keep: room: the fill target {(keep.Report ? "would not be" : "is not")} met: {Fill(left, capacity)} after this stop, over {Fill(target, capacity)}; she leaves {banked.Count - ask.Count} piece(s) with the bot and deposits {offer.Count}: {heldLeft + offer.Count} held for an outfit for now, next or reach, or a job, {judged.Count(x => x.Piece.NeverLetGo)} pinned, kept by an order or a quest's, {banked.Count - judged.Count} not judged by this visit's keep, and the other {Math.Max(0, left - (banked.Count - ask.Count) - offer.Count)} slot(s) not hers; a held piece is never let go for the target"));
+            var heldLeft = held.Count - letGo.Count - spared;
+            lines.Add(string.Create(c, $"gear-keep: room: the fill target {(keep.Report ? "would not be" : "is not")} met: {Fill(left, capacity)} after this stop, over {Fill(target, capacity)}; she leaves {banked.Count - ask.Count} piece(s) with the bot and deposits {offer.Count}: {heldLeft + offer.Count} held for an outfit for now, next or reach, or a job, {judged.Count(x => x.Piece.NeverLetGo)} pinned, kept by an order or a quest's, {banked.Count - judged.Count} not judged by this visit's keep, and the other {Math.Max(0, left - (banked.Count - ask.Count) - offer.Count)} slot(s) not hers; a held piece that is no spare is never let go for the target"));
         }
         var toVilla = new List<uint>();
         var toSale = new List<uint>();
-        foreach (var d in deposits.Skip(placed))
+        foreach (var d in deposits.Skip(placed).Concat(over))
         {
-            var jewellery = keep.Of(d.Guid) is { } dp && GearScore.SlotOf(dp.Piece.Piece.ItemType, dp.Piece.Piece.Coverage, dp.Piece.Piece.ValidLocations) == GearSlot.Jewellery;
-            if (villaRoom && !jewellery)
+            if (d.Kind == BankedKind.Salvage && !villaRoom)
             {
-                toVilla.Add(d.Guid);
+                continue; // a bag of salvage is never sold: it waits with her
             }
-            else
-            {
-                toSale.Add(d.Guid);
-                if (villaRoom && jewellery)
-                {
-                    lines.Add(string.Create(c, $"gear-keep: '{Name(keep, d.Guid)}' {would}go to the sale: {VillaJewelleryTodo}"));
-                }
-            }
+
+            (villaRoom ? toVilla : toSale).Add(d.Guid); // the villa's own ceiling judges a spare sent there (Villa)
         }
 
         foreach (var guid in toSale)
@@ -608,6 +1006,77 @@ public static class GearKeep
             : "the bot's fill not read";
         lines.Add(string.Create(c, $"gear-keep: room{(keep.Report ? " (would)" : string.Empty)}: {(free is { } f ? f.ToString(c) : "not read")} of {capacity} free with the bot, {offer.Count} to deposit, {letGo.Count} let go, {toVilla.Count} to the villa, {toSale.Count} to the sale; {ask.Count - letGo.Count - trimmed.Count} not held asked back, {trimmed.Count} let go for the fill target; {fill}"));
         return new GearKeepRoom(ask, offer, toVilla, toSale, letGo, lines, trimmed, discards, fill);
+    }
+
+    /// <summary>
+    /// Whether the villa's chests take a piece: the keep holds it, it casts a Major or better cantrip of use to her (the bank's own test, m6-finalization.md R8: a plainer piece the keep holds rides with her), and the bank cannot take it,
+    /// because the room plan sent it to the villa or the bank is not on this trip's way.
+    /// </summary>
+    /// <param name="held">The keep holds the piece.</param>
+    /// <param name="sentByRoom">The bank stop's room plan sent it to the villa.</param>
+    /// <param name="bankOnWay">The buff bot's bank serves this trip.</param>
+    /// <param name="great">It casts a Major or better cantrip of use to her (<c>CantripRoom.IsUsefulGreatPiece</c>).</param>
+    public static bool VillaTakes(bool held, bool sentByRoom, bool bankOnWay, bool great) => held && great && (sentByRoom || !bankOnWay);
+
+    /// <summary>
+    /// The villa's side of the store (docs/rating.md, "The gear keep", "The villa"): its chests are kept at <see cref="BankFillTarget"/> of their item slots or under, as the bot's bank is. Every stored piece the keep does not
+    /// hold comes out. A held piece that is no spare is always stored. A spare is stored only while the chests stay at the ceiling or under, the highest share first; over the ceiling the stored spares come out, the lowest
+    /// share first. With the chests' fill not read, nothing is refused or trimmed.
+    /// </summary>
+    /// <param name="keep">The visit's keep.</param>
+    /// <param name="stored">The gear in the chests, by guid.</param>
+    /// <param name="toStore">The held pieces she carries that the trip may store.</param>
+    /// <param name="used">The item slots the chests fill now, or null when a chest is unread.</param>
+    /// <param name="capacity">The chests' item slots.</param>
+    /// <param name="released">Pieces let go earlier (they are no longer held), or null.</param>
+    public static GearKeepVilla Villa(GearKeepPlan keep, IReadOnlyCollection<uint> stored, IReadOnlyCollection<uint> toStore, int? used, int capacity, IReadOnlySet<uint>? released = null)
+    {
+        ArgumentNullException.ThrowIfNull(keep);
+        ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(toStore);
+        var c = CultureInfo.InvariantCulture;
+        var order = Comparer<GearKeepPiece>.Create(LetGoOrder);
+        var lines = new List<string>();
+        var target = TargetSlots(capacity);
+        var judged = stored.Select(g => keep.Of(g)).Where(p => p is not null).Select(p => p!).ToList();
+        var takeOut = judged.Where(p => !p.Held || released?.Contains(p.Guid) == true).Select(p => p.Guid).ToList();
+        var carried = toStore.Select(g => keep.Of(g)).Where(p => p is { Held: true } && released?.Contains(p.Guid) != true).Select(p => p!).ToList();
+        var store = carried.Where(p => !p.IsSpare).Select(p => p.Guid).ToList();
+        var refused = new List<uint>();
+        var trimmed = new List<uint>();
+        var after = used - takeOut.Count + store.Count;
+        foreach (var p in carried.Where(p => p.IsSpare).OrderByDescending(p => p, order))
+        {
+            if (after is { } now && now >= target)
+            {
+                refused.Add(p.Guid);
+                lines.Add(string.Create(c, $"gear-keep: villa: the spare {p.Piece} is not stored: the chests are kept at {BankFillTarget * 100:0}% of their item slots or under ({Fill(now, capacity)}); the sale takes it"));
+                continue;
+            }
+
+            store.Add(p.Guid);
+            after++;
+        }
+
+        foreach (var p in judged.Where(p => p.Held && p.IsSpare && released?.Contains(p.Guid) != true).OrderBy(p => p, order))
+        {
+            if (after is not { } now || now <= target)
+            {
+                break;
+            }
+
+            trimmed.Add(p.Guid);
+            takeOut.Add(p.Guid);
+            after--;
+            lines.Add(string.Create(c, $"gear-keep: villa: the spare {p.Piece} comes out to keep the chests at {BankFillTarget * 100:0}% of their item slots or under ({Fill(now, capacity)} before it): {p.Why}; the sale takes it"));
+        }
+
+        if (after is { } left && left > target)
+        {
+            lines.Add(string.Create(c, $"gear-keep: villa: the ceiling is not met: {Fill(left, capacity)} after this trip, over {Fill(target, capacity)}; no spare is left in the chests, and a held piece that is no spare is never let go for the ceiling"));
+        }
+
+        return new GearKeepVilla(store, refused, takeOut, trimmed, lines);
     }
 
     /// <summary>
@@ -651,6 +1120,8 @@ public static class GearKeep
     private static string ClassWord(GearKeepPiece p) => p.Class switch
     {
         GearLetGo.NeverLights => "never lights",
+        GearLetGo.TooFar => "too far off",
+        GearLetGo.Spare => "spare",
         GearLetGo.Dominated => "dominated",
         GearLetGo.WorthZero => "worth 0",
         GearLetGo.UtilityEnded => "utility whose job ended",
@@ -688,6 +1159,9 @@ public sealed class GearKeepMemory
     /// <summary>The pieces let go for the bot's fill target (a subset of <see cref="Released"/>): a banked piece's book guid, and the guids it came back under.</summary>
     public HashSet<uint> Trimmed { get; } = [];
 
+    /// <summary>The spares let go for the villa's ceiling (a subset of <see cref="Released"/>): refused by the chests, or taken out of them.</summary>
+    public HashSet<uint> VillaTrimmed { get; } = [];
+
     /// <summary>The held deposits the bank could not take, for the villa's storage trip.</summary>
     public HashSet<uint> ToVilla { get; } = [];
 
@@ -709,6 +1183,11 @@ public sealed class GearKeepMemory
     /// <param name="guid">The item she holds.</param>
     public GearKeepAnswer? Answer(uint guid)
     {
+        if (VillaTrimmed.Contains(guid))
+        {
+            return new GearKeepAnswer(false, string.Create(CultureInfo.InvariantCulture, $"the keep let it go to keep the villa's chests at {GearKeep.BankFillTarget * 100:0}% of their item slots or under"));
+        }
+
         if (Trimmed.Contains(guid))
         {
             return new GearKeepAnswer(false, string.Create(CultureInfo.InvariantCulture, $"the keep let it go to keep the bot's bank at {GearKeep.BankFillTarget * 100:0}% of its slots or under"));
@@ -748,22 +1227,27 @@ public sealed class GearKeepMemory
     }
 
     /// <summary>
-    /// Why the sale keeps <paramref name="guid"/> until the outfit search has weighed it, or null: she did not own it when a search of this session began, no keep judged it, and it was not let go. The town visit sells
-    /// before it plans, so a piece looted since the last visit is held for this visit's search; the next visit's sale asks that keep (docs/rating.md, "The gear keep", "The sale").
+    /// Why the sale keeps <paramref name="guid"/> until the outfit search has weighed it, or null: she did not own it when a search of this session began, no keep judged it, and it was not let go. The search runs before
+    /// every sale, so a piece is unweighed only when that search did not have it (no search ran, or the piece was not appraised when it began); the sale holds it for the next search (docs/rating.md, "The gear keep", "The sale").
     /// </summary>
     /// <param name="guid">A piece of armour, clothing or jewellery she holds, its appraisal read.</param>
     public string? Unweighed(uint guid) =>
         Weighed.Contains(guid) || Released.Contains(guid) || Trimmed.Contains(guid) || Plan?.Of(guid) is not null
             ? null
             : Plan is null && Weighed.Count == 0
-                ? "kept: the outfit search has not weighed it yet this session; this visit's search does, and the next visit's sale asks its keep"
-                : "kept: looted since the last visit's outfit search, so it has not weighed it yet; this visit's search does, and the next visit's sale asks its keep";
+                ? "kept: no outfit search has weighed it yet this session; the next search before a sale does"
+                : "kept: the outfit search before this sale did not have it (not appraised when the search began); the next search before a sale does";
 
     /// <summary>The player's sentence for a piece the sale took, or null when the keep has none for it.</summary>
     /// <param name="guid">The piece sold.</param>
     /// <param name="name">Its name.</param>
     public string? SoldSentence(uint guid, string name)
     {
+        if (VillaTrimmed.Contains(guid))
+        {
+            return Autopilot.AutopilotPlain.GearTrimmedVilla(name, (int)Math.Round(GearKeep.BankFillTarget * 100));
+        }
+
         if (Trimmed.Contains(guid))
         {
             return Autopilot.AutopilotPlain.GearTrimmed(name, ServerTools.BuffBotWire.Name, (int)Math.Round(GearKeep.BankFillTarget * 100));
@@ -774,6 +1258,13 @@ public sealed class GearKeepMemory
             return Autopilot.AutopilotPlain.GearLetGo(name, ServerTools.BuffBotWire.Name);
         }
 
-        return Plan?.Of(guid) is { Held: false, NeverLights: true } ? Autopilot.AutopilotPlain.GearNeverWorks(name) : null;
+        return Plan?.Of(guid) switch
+        {
+            { Held: false, NeverLights: true } => Autopilot.AutopilotPlain.GearNeverWorks(name),
+            { Held: false, Class: GearLetGo.TooFar } => Autopilot.AutopilotPlain.GearTooFar(name, GearKeep.HorizonLevels),
+            { Held: false, OutdoneBy: { } better } => Autopilot.AutopilotPlain.GearSpareOutdone(name, better),
+            { Held: false, StandsInFor: { } other } => Autopilot.AutopilotPlain.GearWeakSpare(name, other),
+            _ => null,
+        };
     }
 }

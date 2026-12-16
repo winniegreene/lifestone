@@ -38,13 +38,14 @@ namespace Lifestone.Client.Session.Autopilot;
 /// </summary>
 internal sealed partial class AutopilotVitalsGuard
 {
-    private const uint CreatureItemType = 0x10;
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     /// <summary>M6 14 the losing race: the seconds the guard starts no heal after it handed the race to the leave: the way out's (<see cref="RecallWayOut.Seconds"/>) and a retry's.</summary>
     public const double HoldOffSeconds = RecallWayOut.Seconds + RetrySeconds;
 
     private readonly Dictionary<uint, KnownTargetHealth> _known = [];
     private readonly List<uint> _gone = [];
+    private readonly List<uint> _potionScratch = [];
     private readonly HashSet<uint> _unknownNoted = [];
     private readonly double[] _formulas = new double[FightDrain.MaxLevels];
     private long _chatScanned = -1;
@@ -231,6 +232,10 @@ internal sealed partial class AutopilotVitalsGuard
         _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: holds off for {_holdOffUntil - clock:0.##} s: {why}: no heal starts while her hands finish the cast in flight, Lifestone Recall is cast and ACE's recall delay runs (M6 14 the losing race)"));
     }
 
+    /// <summary>The loss a second her health's trend measures, or 0 when it does not fall or is not measured (<see cref="LosingRace.MeasuredLoss(double?)"/>).</summary>
+    /// <param name="clock">The session clock.</param>
+    public double MeasuredLoss(double clock) => LosingRace.MeasuredLoss(_trend.TryRead(clock, out var slope, out _) ? slope : null);
+
     /// <summary>True while a hold off stands (<see cref="HoldOff"/>, <see cref="RaceTaken"/>).</summary>
     /// <param name="clock">The session clock.</param>
     public bool HoldingOff(double clock) => clock < _holdOffUntil;
@@ -394,7 +399,7 @@ internal sealed partial class AutopilotVitalsGuard
 
     /// <summary>
     /// M6 the race against the kills (docs/session.md section 140; live run 12 18:43:40.488 UTC: "the kill side not read (her bolts are not measured yet: 2 War Magic cast(s), 0 damage line(s)"): her expected damage a second on a creature
-    /// of weenie <paramref name="wcid"/> while her bolts are not measured, as the fight derives it (<c>FightScenario.SideOf</c>): the line of her book that hits the kind hardest (<see cref="CastElement.BestOn"/>: ACE's mean hit on her
+    /// of weenie <paramref name="wcid"/> while her bolts are not measured, as the fight derives it (<c>FightScenario.SideOf</c>): the line of her book that hits the kind hardest (<c>CastElement.BestOn</c>: ACE's mean hit on her
     /// War Magic, the kind's resistance from the bestiary, the caster in her hands; at the fight's chance, <see cref="Scenarios.Journey.WarBoltPick.FightChance"/>, under no cap), times the share of her bolts that land on
     /// the kind (<see cref="KillRate.LandShare"/>: ACE's resist roll, her measured landings and resists taking over), over one bolt's seconds (<see cref="BoltSecondsNow"/>). False when no line is castable or every one is resisted whole.
     /// </summary>
@@ -857,6 +862,7 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         _drain.Fill(q, self.Spellbook, LevelFloor.HeldForAccount(session.State, MagicSchool.LifeMagic, _accountName), _castChance, _payable);
+        _drain.FitHeal(mana, VitalsMeans.FindManaPotions(session.State, _potionScratch, out _, out _)); // the guard presses nothing, so a held mana drink is the one mana that can pay the top level
         var initPlusRanks = lifeSkill.Init + lifeSkill.Ranks;
         var life = GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var current, out _) ? current : initPlusRanks;
         var missing = max > health ? max - health : 0u;
@@ -1309,7 +1315,7 @@ internal sealed partial class AutopilotVitalsGuard
         Prune(state.Objects);
         var self = at.ToGlobal();
         var live = session.Live;
-        var assume = CharacterPolicy.For(state.Self.Name).ManaBySum;
+        var assume = state.Policy.ManaBySum;
         var heard = _watch.HeardWithin(clock, HostileWatch.AttackQuietSeconds);
         var best = 0u;
         var pick = new Threat.FullestPick(Threat.FullestRule.GuardDrain); // M6 16 E2d: the one comparison, by this pick's rule (the most a drain takes, the first met among equals)

@@ -452,7 +452,7 @@ public sealed class ManaConversionModelAllocationTests
 }
 
 /// <summary>
-/// The stand-in's cast costs mana (M5 item 1, lane K2; <c>TODO(m3-standin-cast-mana)</c> closed): the rolled cost (<see cref="ManaConversionModel.RollCost"/>) is charged with the effect, a cost over the mana held is
+/// The stand-in's cast costs mana (M5 item 1, lane K2): the rolled cost (<see cref="ManaConversionModel.RollCost"/>) is charged with the effect, a cost over the mana held is
 /// answered UseDone 0x0401 at once with nothing charged (<c>Player_Magic.cs</c> 566-585 @95ef426d), a fizzle keeps its 5. The stand-in's Mana Conversion is its own skill 16 when the description holds it trained, else
 /// untrained (the base). No planner: the effect comes 0.3 s after the cast is sent and UseDone a second later.
 /// </summary>

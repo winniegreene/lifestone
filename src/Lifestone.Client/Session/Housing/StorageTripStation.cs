@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Housing;
 
@@ -70,7 +71,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
 
     /// <inheritdoc />
     /// <remarks>In peace (the recall puts the player in peace anyway), with the mana for the recall home.</remarks>
-    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: 20);
+    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: ManaWayOut.MinManaPercent);
 
     /// <inheritdoc />
     public IStationRun Start(JourneyContext context)
@@ -86,7 +87,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
         private readonly List<uint> _took = [], _takeNoRoom = [], _takeFailed = [];
         private List<uint> _takeMissing = [];
         private VillaHouse? _house;
-        private int _moved, _chests, _taken, _takeRefused, _armourStored, _armourTaken, _keepStored;
+        private int _moved, _chests, _taken, _takeRefused, _armourStored, _armourTaken, _keepStored, _bagsStored;
         private List<KeepItem> _left = [];
         private bool _lined;
 
@@ -142,9 +143,11 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 }
 
                 var piece = SelfEquipJudge.CandidateOf(S.State, o);
-                if (GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) != GearSlot.Armour || (piece.Coverage & GearCoverage.Body) == 0)
+                var body = GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) == GearSlot.Armour && (piece.Coverage & GearCoverage.Body) != 0;
+                var keepActs = GearKeepMemory.For(S.State).Acts(OutfitScoreDesk.For(S.State).KeepMode);
+                if (!body && !(keepActs && ArmourStore.IsWeighed(piece)))
                 {
-                    continue;
+                    continue; // with the gear keep acting every piece the outfit search weighs is read, jewellery too: the keep judges what the chests hold
                 }
 
                 if (piece.Appraisal is null)
@@ -160,20 +163,25 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                     Armour.Stored(chest.Guid, piece);
                     Log($"storage: armour: '{o.Name}' 0x{entry.Guid:X8} in the chest 0x{chest.Guid:X8} is cantrip armour: recorded for the wardrobe");
                 }
+                else if (keepActs && ArmourStore.Wearable(piece) is not null)
+                {
+                    Armour.Stored(chest.Guid, piece);
+                    Log($"storage: armour: '{o.Name}' 0x{entry.Guid:X8} in the chest 0x{chest.Guid:X8} is recorded for the gear keep, which judges it at the next visit");
+                }
             }
         }
 
         /// <summary>The most appraisals the trip sends in one chest for its armour (a bound on the stop's time; the next trip reads the rest).</summary>
         private const int ArmourReadsPerChest = 26;
 
-        /// <summary>True when the fetch asks for <paramref name="chest"/>: unseen this session, or seen holding a material.</summary>
+        /// <summary>True when the fetch asks for <paramref name="chest"/>: unseen this session, or seen holding a material or a thing the chests never keep.</summary>
         private bool FetchWants(PlacedThing chest) => fetch && Wants(chest);
 
         /// <summary>
-        /// True when a trip in the basement opens <paramref name="chest"/> even with nothing left to store: unseen this session, or seen holding a quest material. So every trip that reaches the basement, a store trip too, leaves
+        /// True when a trip in the basement opens <paramref name="chest"/> even with nothing left to store: unseen this session, or seen holding a quest material or a thing the chests never keep (<see cref="VillaSchedule.ComesBack"/>). So every trip that reaches the basement, a store trip too, leaves
         /// no chest of the house unseen, and the fetch before an errand never walks back for one (cache/m6/sprint/run18/step3-levelup.log, 22:07:53 UTC).
         /// </summary>
-        private bool Wants(PlacedThing chest) => !Memory.Read(chest.Guid) || Memory.Holding(chest.Guid).Any(t => materials.QuestOf(t.Wcid) is not null);
+        private bool Wants(PlacedThing chest) => !Memory.Read(chest.Guid) || Memory.Holding(chest.Guid).Any(t => materials.QuestOf(t.Wcid) is not null || VillaSchedule.ComesBack(t.ItemType));
 
         protected override IEnumerable<ActionHandle?> Script()
         {
@@ -322,6 +330,11 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                     armour.Say(Autopilot.AutopilotPlain.GearToVilla(ServerTools.BuffBotWire.Name, _keepStored));
                 }
 
+                if (_bagsStored > 0)
+                {
+                    armour.Say(Autopilot.AutopilotPlain.SalvageToVilla(_bagsStored));
+                }
+
                 armour.Note(ArmourStoreEventKind.FetchedFromVilla, _armourTaken);
                 if (_armourTaken > 0 && armour.Plan.Wanted)
                 {
@@ -398,6 +411,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
 
                 var thing = ThingOf(item.Guid);
                 var record = S.State.Objects.TryGet(item.Guid, out var stored) && stored is not null ? SelfEquipJudge.CandidateOf(S.State, stored) : null; // read before the move: the chest's view carries no appraisal
+                var bag = S.State.Objects.TryGet(item.Guid, out var moving) && moving is not null && SalvageGoals.For(S.State).StoresBag(moving);
                 var move = S.Actions.MoveToPack(item.Guid, chest.Guid, 0, ActionSource.Automation);
                 yield return move;
                 foreach (var h in Until(() => !S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && v.Entries.Any(e => e.Guid == item.Guid), MoveSeconds)) { yield return h; }
@@ -413,7 +427,10 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 _moved++;
                 Memory.Stored(chest.Guid, thing, S.Clock.Now);
                 var kept = GearKeepMemory.For(S.State).ToVilla.Remove(item.Guid); // the gear keep holds it and the bank could not take it: recorded so the outfit search counts it
+                kept &= !bag; // a bag of salvage is told as salvage, and no outfit counts it
                 _keepStored += kept ? 1 : 0;
+                _bagsStored += bag ? 1 : 0;
+                kept |= GearKeepMemory.For(S.State) is var keep && keep.Acts(OutfitScoreDesk.For(S.State).KeepMode) && keep.Plan?.Of(item.Guid) is { Held: true }; // stored by the keep with no bank on her way: recorded all the same, jewellery too
                 if (record is not null && (kept || ArmourStore.IsCantripArmour(record, SpellName, CantripJudge.Of(S.State))))
                 {
                     Armour.Stored(chest.Guid, record);
@@ -447,6 +464,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
         {
             var c = CultureInfo.InvariantCulture;
             var found = new List<ChestItem>();
+            var neverKeptRoom = PackView.MainPackFree(S.State) - GearKeep.TakeBackFreeSlots; // a note or a caster comes out only while her main pack keeps its free slots: no sale loot is dropped for one
             foreach (var entry in S.State.Containers.Viewed!.Entries)
             {
                 if (!S.State.Objects.TryGet(entry.Guid, out var o))
@@ -454,7 +472,14 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                     continue;
                 }
 
-                if (take.Contains(entry.Guid))
+                if (entry.ContainerType == 0 && VillaSchedule.ComesBack(o.ItemType))
+                {
+                    if (neverKeptRoom-- > 0)
+                    {
+                        found.Add(new ChestItem(entry.Guid, o.Name, o.Weenie.WeenieClassId, (int)(o.Weenie.Burden ?? 0), string.Empty, Ordered: true, NeverKept: true));
+                    }
+                }
+                else if (take.Contains(entry.Guid))
                 {
                     found.Insert(found.Count(f => f.Ordered), new ChestItem(entry.Guid, o.Name, o.Weenie.WeenieClassId, (int)(o.Weenie.Burden ?? 0), string.Empty, Ordered: true)); // the order's pieces first: the trip was sent for them
                 }
@@ -462,6 +487,11 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 {
                     found.Add(new ChestItem(entry.Guid, o.Name, o.Weenie.WeenieClassId, (int)(o.Weenie.Burden ?? 0), key));
                 }
+            }
+
+            if (neverKeptRoom < 0)
+            {
+                Log(string.Create(c, $"storage: take back: {-neverKeptRoom} trade note(s) or caster(s) stay in the chest 0x{chest.Guid:X8}: her main pack keeps {GearKeep.TakeBackFreeSlots} free slots"));
             }
 
             if (found.Count == 0)
@@ -478,8 +508,25 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
             var load = LootContext.Of(S.State);
             var free = PackView.MainPackFree(S.State);
             var (takes, refused) = StorageRule.TakeBack(found, free, load.Burden, load.Capacity);
+            for (var made = 0; made < found.Count && refused.Any(r => r.Token == "no-slot"); made++)
+            {
+                // the plan's own no-slot answer, the one room rule (FreeRoomForPickUp): one piece of sale loot goes, never a piece she is fetching, then the plan is read again
+                var dropped = false;
+                var first = refused.First(r => r.Token == "no-slot").Item;
+                foreach (var h in FreeRoomForPickUp(first.Name, first.Guid, S.State.Chat.Total, null, d => dropped = d, new HashSet<uint>(take.Concat(_took)), refused: true)) { yield return h; }
+
+                if (!dropped)
+                {
+                    break;
+                }
+
+                load = LootContext.Of(S.State);
+                free = PackView.MainPackFree(S.State);
+                (takes, refused) = StorageRule.TakeBack(found, free, load.Burden, load.Capacity);
+            }
+
             var what = take.Count == 0 ? $"{found.Count} quest materials" : $"{found.Count} pieces to take";
-            Log(string.Create(c, $"storage: take back: check before: the chest 0x{chest.Guid:X8} holds {what} ({string.Join(", ", found.Select(f => f.Ordered ? $"'{f.Name}' for an order" : $"'{f.Name}' for {f.QuestKey}"))}); her main pack has {free} free slots, burden {load.Burden} of {load.Capacity}: {takes.Count} fit, {refused.Count} do not"));
+            Log(string.Create(c, $"storage: take back: check before: the chest 0x{chest.Guid:X8} holds {what} ({string.Join(", ", found.Select(f => f.NeverKept ? $"'{f.Name}' never kept here" : f.Ordered ? $"'{f.Name}' for an order" : $"'{f.Name}' for {f.QuestKey}"))}); her main pack has {free} free slots, burden {load.Burden} of {load.Capacity}: {takes.Count} fit, {refused.Count} do not"));
             foreach (var (item, token) in refused)
             {
                 _takeRefused++;
@@ -498,9 +545,24 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
             foreach (var item in takes)
             {
                 Log($"storage: take back: '{item.Name}' 0x{item.Guid:X8} from the chest 0x{chest.Guid:X8}: {Purpose(item)}");
+                var mark = S.State.Chat.Total;
                 var move = S.Actions.MoveToPack(item.Guid, 0, 0, ActionSource.Automation);
                 yield return move;
                 foreach (var h in Until(() => S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && v.Entries.All(e => e.Guid != item.Guid), MoveSeconds)) { yield return h; }
+
+                if (!S.State.Self.Inventory.Contains(item.Guid))
+                {
+                    var again = false;
+                    foreach (var h in FreeRoomForPickUp(item.Name, item.Guid, mark, move, d => again = d, new HashSet<uint>(take.Concat(_took)))) { yield return h; }
+
+                    if (again && S.State.Containers.Viewed is { } open && open.Guid == chest.Guid)
+                    {
+                        Log($"storage: take back: recovery=pick-up-again: '{item.Name}' 0x{item.Guid:X8} was refused for room; room is made, one more move");
+                        move = S.Actions.MoveToPack(item.Guid, 0, 0, ActionSource.Automation);
+                        yield return move;
+                        foreach (var h in Until(() => S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && v.Entries.All(e => e.Guid != item.Guid), MoveSeconds)) { yield return h; }
+                    }
+                }
 
                 var landed = S.State.Self.Inventory.Contains(item.Guid);
                 if (move.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || !landed)
@@ -533,11 +595,11 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
         }
 
         /// <summary>Why a piece is taken, in words: <c>an order names it</c>, or <c>the quest &lt;key&gt; uses it</c>.</summary>
-        private static string Purpose(ChestItem item) => item.Ordered ? "an order names it" : $"the quest {item.QuestKey} uses it";
+        private static string Purpose(ChestItem item) => item.NeverKept ? "the chests never keep a trade note or a caster" : item.Ordered ? "an order names it" : $"the quest {item.QuestKey} uses it";
 
         /// <summary>The memory's view of an item in the object table.</summary>
         private ChestThing ThingOf(uint guid) =>
-            S.State.Objects.TryGet(guid, out var o) ? new ChestThing(guid, o.Weenie.WeenieClassId, o.Name, o.Weenie.StackSize ?? 1) : new ChestThing(guid, 0, "an unknown item", 1);
+            S.State.Objects.TryGet(guid, out var o) ? new ChestThing(guid, o.Weenie.WeenieClassId, o.Name, o.Weenie.StackSize ?? 1, o.ItemType) : new ChestThing(guid, 0, "an unknown item", 1);
 
         /// <summary>The rule's view of an item: held, worn, a pack, attuned (from the appraisal; null when unread), the quest that uses it.</summary>
         private KeepItem ItemOf(uint guid)

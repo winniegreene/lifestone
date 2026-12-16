@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 
 namespace Lifestone.Client.Session.Scenarios;
 
@@ -99,7 +100,7 @@ public sealed partial class FightScenario
             var state = session.State;
             if (owner.AttackerNow(session, clock) is { } attacker)
             {
-                why = string.Create(CultureInfo.InvariantCulture, $"{attacker.Name} 0x{attacker.Guid:X8} attacked her {clock - attacker.LastAt:0.#} s ago: not a safe moment");
+                why = string.Create(CultureInfo.InvariantCulture, $"{attacker.Name} 0x{attacker.Guid:X8} attacked her {clock - attacker.At:0.#} s ago: not a safe moment");
                 return false;
             }
 
@@ -115,8 +116,9 @@ public sealed partial class FightScenario
                 return false;
             }
 
-            _packRules ??= new PackRules(owner._ground);
-            var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), PackMemory.Shared.Rotation.Contains);
+            var packs = SaleDesk.For(state).Packs;
+            _packRules ??= new PackRules(owner._ground, packs);
+            var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), packs.Rotation.Contains);
             var pack = HeldCaster.SwapPack(layout, out var packWhy);
             if (pack == 0 || (olds.Count > 1 && layout.FreeIn(PackJob.Main) < olds.Count && pack == layout.Owner))
             {
@@ -291,8 +293,9 @@ public sealed partial class FightScenario
                     return true;
                 }
 
-                _packRules ??= new PackRules(owner._ground);
-                var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), PackMemory.Shared.Rotation.Contains);
+                var packs = SaleDesk.For(state).Packs;
+                _packRules ??= new PackRules(owner._ground, packs);
+                var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), packs.Rotation.Contains);
                 var pack = HeldCaster.SwapPack(layout, out var packWhy);
                 if (pack == 0)
                 {

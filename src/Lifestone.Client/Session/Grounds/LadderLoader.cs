@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Lifestone.Client.Session.Autopilot;
 
 namespace Lifestone.Client.Session.Grounds;
 
@@ -26,6 +27,9 @@ public static partial class LadderLoader
     private const int MaxSpellLevel = 8;
     private const int MaxTargetMargin = 50;
 
+    /// <summary>The most minutes a rung's <c>min_minutes</c> may hold her: a sanity bound (a day).</summary>
+    private const int MaxMinMinutes = 1440;
+
     /// <summary>The most hits a ladder's <c>health_hits</c> may ask for: a sanity bound.</summary>
     private const double MaxHealthHits = 10;
 
@@ -41,13 +45,17 @@ public static partial class LadderLoader
     /// <summary>The largest <c>d_val</c> or <c>strength</c> a hitter may name: a sanity bound.</summary>
     private const int MaxHitterStat = 10_000;
 
-    /// <summary>The least <c>plan_cast_chance</c> the loader takes: a sanity bound (a chance at or near 0 would plan every level).</summary>
+    /// <summary>The least <c>plan_buff_chance</c> the loader takes: a sanity bound (a chance at or near 0 would plan every level).</summary>
     private const double MinPlanCastChance = 0.01;
 
     private static readonly ConcurrentDictionary<string, Ladder> Cache = new(StringComparer.Ordinal);
 
     /// <summary>The war mage's ladder.</summary>
     public static Ladder WarMage => Get(WarMageKey);
+
+    /// <summary>The war mage's ladder at her settings file's <c>plan_cast_chance</c> (<see cref="Contracts.OwnerFigures.PlanCastChance"/>): what every plan pick of her run reads. <see cref="WarMage"/> itself carries the file's default.</summary>
+    /// <param name="state">The session's read model.</param>
+    public static Ladder For(Contracts.GameState state) => WarMage.WithPlanCastChance((state ?? throw new ArgumentNullException(nameof(state))).OwnerFigures.PlanCastChance);
 
     /// <summary>The ladder of <paramref name="key"/>, loaded once.</summary>
     /// <param name="key">The ladder's key (its file name without <c>.json</c>).</param>
@@ -123,10 +131,10 @@ public static partial class LadderLoader
             var name = top.Text("name");
             var sources = top.Sources("sources", Ladder.SourceNames);
             var topLevel = top.Int("top_level", 2, MaxTopLevel);
-            var planCastChance = top.Number("plan_cast_chance", MinPlanCastChance, 1); // M6 1 a (D4, D41): the plan's chance, a ladder value
+            var planCastChance = AutopilotSettings.DefaultPlanCastChance; // her settings file's plan_cast_chance replaces it (Ladder.WithPlanCastChance)
             var planBuffChance = top.Number("plan_buff_chance", MinPlanCastChance, 1); // M6 7 AK: the bar of a buff, a ladder value
             var vitalsSection = top.Object("vitals")!; // M6 7 AN: the fight's vitals rules, data with a source sentence
-            var vitals = new LadderVitals(vitalsSection.Int("drain_under_percent", 1, 100), vitalsSection.Int("mana_loop_under", 1, 1000), vitalsSection.Int("mana_loop_stamina_percent", 1, 100), vitalsSection.Int("stamina_drain_min_give", 1, 1000), vitalsSection.Number("buff_pass_wait_seconds", 1, 3600), [.. vitalsSection.Raw("start_only_lines").EnumerateArray().Select(l => l.GetString() ?? string.Empty)], vitalsSection.Int("pass_home_over_lines", 0, 100), vitalsSection.Int("refresh_mana_reserve", 0, 1000), vitalsSection.Number("mana_press_min_bolts", 0, 10), vitalsSection.Number("stamina_drain_min_bolts", 0, 10), vitalsSection.Int("mana_loop_max_attackers", 0, 100), vitalsSection.Number("mana_loop_bolt_first_hits", 0, 10), vitalsSection.Int("mana_loop_bolts_between", 0, 100), vitalsSection.Int("stamina_keep_percent", 1, 100), vitalsSection.Int("stamina_drain_max_attackers", 0, 100), vitalsSection.Int("mana_press_fill_percent", 1, 100)); // M6 14: the stamina line and the press that fills
+            var vitals = new LadderVitals(vitalsSection.Int("drain_under_percent", 1, 100), vitalsSection.Int("mana_loop_under", 1, 1000), vitalsSection.Int("mana_loop_stamina_percent", 1, 100), vitalsSection.Int("stamina_drain_min_give", 1, 1000), vitalsSection.Number("buff_pass_wait_seconds", 1, 3600), vitalsSection.Int("pass_home_over_lines", 0, 100), vitalsSection.Int("refresh_mana_reserve", 0, 1000), vitalsSection.Number("mana_press_min_bolts", 0, 10), vitalsSection.Number("stamina_drain_min_bolts", 0, 10), vitalsSection.Int("mana_loop_max_attackers", 0, 100), vitalsSection.Number("mana_loop_bolt_first_hits", 0, 10), vitalsSection.Int("mana_loop_bolts_between", 0, 100), vitalsSection.Int("stamina_keep_percent", 1, 100), vitalsSection.Int("stamina_drain_max_attackers", 0, 100), vitalsSection.Int("mana_press_fill_percent", 1, 100)); // M6 14: the stamina line and the press that fills
             vitalsSection.End();
             var firstScrolls = top.List(Ladder.FirstScrollsField, (e, p) => ReadScrollGoal(e, p));
             var gates = top.List("ground_gates", ReadGate); // a ground has at most one; a rung's gate is its own ground's (Ladder.Gates)
@@ -226,7 +234,7 @@ public static partial class LadderLoader
 
         private LadderVitalsPolicy ReadVitalsPolicy(Section section)
         {
-            var policy = new LadderVitalsPolicy(section.Bool("on"), section.Number("bolt_first_chance", 0.05, 1), section.Number("health_burst_factor", 1, 10), section.Number("seed_overhead_seconds", 0, 120), section.Int("seed_kills", 1, 100), Seconds(section, "cast_seconds_self"), Seconds(section, "cast_seconds_other"), Seconds(section, "cast_seconds_bolt"), section.Bool("press_waits_for_best"));
+            var policy = new LadderVitalsPolicy(section.Bool("on"), section.Number("bolt_first_chance", 0.05, 1), section.Number("health_burst_factor", 1, 10), section.Number("seed_overhead_seconds", 0, 120), section.Int("seed_kills", 1, 100), Seconds(section, "cast_seconds_self"), Seconds(section, "cast_seconds_other"), Seconds(section, "cast_seconds_bolt"), Autopilot.AutopilotSettings.DefaultPressWaitsForBest);
             section.End();
             return policy;
         }
@@ -308,6 +316,7 @@ public static partial class LadderLoader
             var targetMargin = s.IntOrNull("target_margin", 0, MaxTargetMargin);
             var route = s.Text("route");
             var health = s.ObjectOrNull("health") is { } healthSection ? ReadHealth(healthSection) : null;
+            var minMinutes = s.Has("min_minutes") ? s.Int("min_minutes", 1, MaxMinMinutes) : (int?)null; // optional: absent on a rung with no minimum stay
             var sources = s.Sources("sources", Ladder.RungSourceNames);
             s.End();
 
@@ -397,7 +406,12 @@ public static partial class LadderLoader
                 throw Fail($"{path}.health", "is set on a quest rung (a quest rung hunts nothing of its own)");
             }
 
-            return new LadderRung(key, name, kind, band, ground, quests, landblock, alternates, moveOn, spell, element, targetMargin, route, pending, pendingReason, sources, health);
+            if (minMinutes is not null && kind == LadderRungKind.Quest)
+            {
+                throw Fail($"{path}.min_minutes", "is set on a quest rung (a minimum stay is a hunt's)");
+            }
+
+            return new LadderRung(key, name, kind, band, ground, quests, landblock, alternates, moveOn, spell, element, targetMargin, route, pending, pendingReason, sources, health) { MinMinutes = minMinutes };
         }
 
         /// <summary>M6 7 R: a rung's <c>health</c>: its hardest hitter and, where the route runs the island, the road's.</summary>
@@ -541,6 +555,9 @@ public static partial class LadderLoader
         private readonly HashSet<string> _taken = new(StringComparer.Ordinal);
 
         public JsonElement Raw(string name) => Take(name);
+
+        /// <summary>True when the object has the field: an optional field is read only then.</summary>
+        public bool Has(string name) => element.TryGetProperty(name, out _);
 
         private JsonElement Take(string name)
         {

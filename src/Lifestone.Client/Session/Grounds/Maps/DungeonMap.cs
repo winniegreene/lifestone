@@ -184,8 +184,8 @@ public sealed record MapGenerator(uint Guid, uint Wcid, uint Cell, Vector3 Point
 /// <param name="Name">The creature's name.</param>
 /// <param name="Level">Its level, or null when the data has none.</param>
 /// <param name="Cell">The cell it stands in.</param>
-/// <param name="Point">Where it stands; the generator's own point when the data names none for it (<see cref="Scattered"/>).</param>
-/// <param name="Scattered">Whether the data names no point for this slot, so it took the generator's.</param>
+/// <param name="Point">Where it stands; for a scattered slot, the middle of its scatter (<see cref="Scattered"/>).</param>
+/// <param name="Scattered">Whether ACE scatters this slot's creature round <see cref="Point"/> (<see cref="DraftSlot.ScatterRadius"/>), or the data names no point for it and it took the generator's.</param>
 /// <param name="Alerts">The slots this one's creature wakes when it wakes (ACE's <c>AlertFriendly</c>, one hop; <c>SpotFacts</c>), or null before the spot facts ran.</param>
 /// <param name="Probability">Its profile row's Probability: -1 (or null) is filled whenever free; any other value is one random pick a tick among such rows.</param>
 /// <param name="DelaySeconds">Its own row's delay, or null to take the generator's.</param>

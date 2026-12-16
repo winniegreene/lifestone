@@ -10,6 +10,16 @@ using Lifestone.Net.Session;
 
 namespace Lifestone.Client.Session.Scenarios;
 
+/// <summary>The re-buff pass a <see cref="BuffScenario"/> runs after its ordered cycle; the caller that builds the scenario names it.</summary>
+public enum BuffEndPass
+{
+    /// <summary>The forced pass (D25): the cycle recasts the one line closest to expiry while it is still active.</summary>
+    Forced,
+
+    /// <summary>The re-buff driver's own unforced pass, from the margin of the shortest line (<see cref="BuffScenario"/>'s remarks).</summary>
+    Driver,
+}
+
 /// <summary>
 /// M3 2.1's buff scenario (<c>--scenario=buff</c>, plan section 4.5 s1; BSD Mage and nobody else): enter the mage and have the gear on (<see cref="GearScenario"/> with <c>endSession: false, cast: false</c>), enter the magic
 /// combat mode, run the buff cycle (<see cref="BuffCycle.Start"/>: the ordered pass and its upgrade pass), run the forced re-buff pass (decision D25 as narrowed: the one line closest to expiry is recast while still
@@ -23,7 +33,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// Stages: <c>start</c>, <c>login</c> (skipped in the world; the character is the template's and nobody else), <c>swap-in</c> (<see cref="CasterSwap"/>: the weapon and ammunition to the pack, the caster wielded, the magic combat mode; there is <b>no gear step</b>, the fighter keeps its
 /// kit and weapon), <c>cycle</c>, <c>rebuff</c> (or <c>driver</c>), <c>swap-out</c> (peace, the caster to the pack, the weapon and ammunition wielded again), <c>logging-off</c>, <c>quitting</c>, <c>done</c>. The swap runs once for the whole run, not once per pass. A failure after the swap in runs
 /// the swap's Out half before the run logs off, so the weapon is in hand and the player in peace whatever failed. The verdict keeps the mage's fields (<c>gear=n/a worn=n/a</c>: no gear step ran) and ends with <c>swapped=yes|no swap_s=&lt;s&gt;</c> (and <c>swap_why=</c> after a failure).</para>
-/// <para><b>With <c>--buff-auto on</c></b> (<see cref="BuffOptions.Auto"/>, M4 4.1 lane c; DoD 14) there is <b>no forced pass</b>: after the cycle the scenario sets the margin of a <see cref="RebuffDriver"/> from the least time left on an
+/// <para><b>With <see cref="EndPass"/> <see cref="BuffEndPass.Driver"/></b> (M4 4.1 lane c; DoD 14) there is <b>no forced pass</b>: after the cycle the scenario sets the margin of a <see cref="RebuffDriver"/> from the least time left on an
 /// active line (<see cref="BuffCycle.MinRemainingSeconds"/> less <see cref="DriverLeadSeconds"/>, never below <see cref="DriverMinMarginSeconds"/>), so the driver's own pass comes within about <see cref="DriverLeadSeconds"/> of session
 /// time, and ticks the driver (stage <c>driver</c>) until one pass ends. The verdict then reads <c>rebuffed=</c> from the driver's pass, <c>forced=no</c>, and adds <c>driver=on rebuff_lines=&lt;lines the pass cast&gt;
 /// rebuff_s=&lt;session seconds from the cycle's end to the pass's end&gt;</c>. The success rule is the same with the driver's pass in the forced pass's place (every line active, none missed, the pass recast a line while it was still active).
@@ -36,7 +46,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <c>buffs</c>, <c>levels</c> and <c>min_remaining_s</c> are what the read model holds when the last pass ended; the counters are the cycle's, cumulative; <c>forced=yes</c> means the forced pass landed a recast;
 /// <c>cycle_s</c> is the ordered pass's session seconds; <c>misses</c> are the lines either pass missed. No account or character name is in it.</para>
 /// <para><b>A second run.</b> <see cref="CycleCast"/> is what the ordered pass cast (the forced pass always casts one line, so it is counted apart). A cycle object that already ran (passed in as <c>cycle</c>) casts nothing
-/// the second time; so does a new object on the same session, since the scenario hands every cycle it makes the session's <see cref="ArmourBuffLedger"/> (M4 4.1 lane b; closes <c>TODO(m3-buff-armour-memory)</c>), which also holds what the appraisal
+/// the second time; so does a new object on the same session, since the scenario hands every cycle it makes the session's <see cref="ArmourBuffLedger"/> (M4 4.1 lane b), which also holds what the appraisal
 /// of the worn pieces found after a login. <see cref="CycleArmourCast"/> counts the armour lines the ordered pass cast: none on a known ledger. Given an <see cref="IArmourLedgerStore"/> the scenario keeps the ledger's remaining seconds
 /// at the end of the run (ACE's clock for an item enchantment stops while its owner is offline, <see cref="ArmourBuffLedger"/>); the buff leg passes the file store.</para>
 /// </remarks>
@@ -64,7 +74,6 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     private readonly IBuffProfile? _profile;
     private readonly LoginScenario? _login;
     private int _wanted;
-    private readonly ArmourBuffLedger? _ledger;
     private readonly IArmourLedgerStore? _store;
     private BuffCycle? _cycle;
     private ActionHandle? _pending;
@@ -95,13 +104,12 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     /// <param name="endSession">True (the headless host's): log off and quit when done. False: end at <c>done</c> in the world.</param>
     /// <param name="cycle">A cycle object that already ran on this session (a second run casts nothing), or null for a new one.</param>
     /// <param name="bars">The spell bars step run after the gear (M3 4.2 p1), or null to leave the bars alone.</param>
-    /// <param name="ledger">The armour lines' memory handed to the cycle (M4 4.1 lane b), or null for the session's (<see cref="ArmourBuffLedger.For"/>).</param>
     /// <param name="store">Where the ledger's remaining seconds are kept across a log-off, or null (the conservative rule).</param>
     /// <param name="noGrant">True (M5 3 F2, closes 3-R3, DoD 6: play grants nothing): the gear stage verifies the kit and never asks the mod for an item (<see cref="GearScenario.NoGrant"/>); false (the default, the standalone buff leg's and the tests'): the gear stage tops the kit up.</param>
     /// <param name="ground">The ground whose kit the gear stage verifies (the journey's <c>--fight-ground</c>, as the gear station does), or null for the default ground.</param>
     /// <param name="profile">M6 7 H: the buff profile the cycle runs (<see cref="Journey.JourneyPlan.BuffProfile"/>), or null: the cycle's own choice by the character's name.</param>
-    public BuffScenario(IReadOnlyDictionary<uint, SpellInfo> spells, string account, BuffOptions options, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, bool endSession = true, BuffCycle? cycle = null, MageSpellBars? bars = null, ArmourBuffLedger? ledger = null, IArmourLedgerStore? store = null, bool noGrant = false, HuntingGround? ground = null, IBuffProfile? profile = null)
-        : this(GearKit.BuildFor(spells ?? throw new ArgumentNullException(nameof(spells)), account, ground), spells, (options ?? throw new ArgumentNullException(nameof(options))) with { AccountName = account }, log, arrivalSeconds, endSession, cycle, bars, ledger, store, noGrant, profile) // M6 1 w: the cycle, the gear's first cast and the precondition's keeper read the account's formula
+    public BuffScenario(IReadOnlyDictionary<uint, SpellInfo> spells, string account, BuffOptions options, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, bool endSession = true, BuffCycle? cycle = null, MageSpellBars? bars = null, IArmourLedgerStore? store = null, bool noGrant = false, HuntingGround? ground = null, IBuffProfile? profile = null)
+        : this(GearKit.BuildFor(spells ?? throw new ArgumentNullException(nameof(spells)), account, ground), spells, (options ?? throw new ArgumentNullException(nameof(options))) with { AccountName = account }, log, arrivalSeconds, endSession, cycle, bars, store, noGrant, profile) // M6 1 w: the cycle, the gear's first cast and the precondition's keeper read the account's formula
     {
     }
 
@@ -114,11 +122,10 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     /// <param name="endSession">True: log off and quit when done. False: end at <c>done</c> in the world.</param>
     /// <param name="cycle">A cycle object that already ran on this session, or null for a new one.</param>
     /// <param name="bars">The spell bars step run after the gear (M3 4.2 p1: tab I the buffs, tab II the fight), or null to leave the bars alone (the tests').</param>
-    /// <param name="ledger">The armour lines' memory handed to the cycle (M4 4.1 lane b), or null for the session's (<see cref="ArmourBuffLedger.For"/>).</param>
     /// <param name="store">Where the ledger's remaining seconds are kept across a log-off, or null (the conservative rule).</param>
     /// <param name="noGrant">True (M5 3 F2, closes 3-R3): the gear stage verifies the kit and sends no grant (<see cref="GearScenario.NoGrant"/>).</param>
     /// <param name="profile">M6 7 H: the buff profile the cycle runs, or null: the cycle's own choice by the character's name.</param>
-    public BuffScenario(GearKit kit, IReadOnlyDictionary<uint, SpellInfo> spells, BuffOptions options, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, bool endSession = true, BuffCycle? cycle = null, MageSpellBars? bars = null, ArmourBuffLedger? ledger = null, IArmourLedgerStore? store = null, bool noGrant = false, IBuffProfile? profile = null)
+    public BuffScenario(GearKit kit, IReadOnlyDictionary<uint, SpellInfo> spells, BuffOptions options, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, bool endSession = true, BuffCycle? cycle = null, MageSpellBars? bars = null, IArmourLedgerStore? store = null, bool noGrant = false, IBuffProfile? profile = null)
     {
         ArgumentNullException.ThrowIfNull(kit);
         ArgumentNullException.ThrowIfNull(spells);
@@ -130,7 +137,6 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
         _endSession = endSession;
         _cycle = cycle;
         _bars = bars;
-        _ledger = ledger;
         _store = store;
         _profile = profile;
         _gear = new GearScenario(kit, log, arrivalSeconds, endSession: false, cast: false, spells) { NoGrant = noGrant, Account = options.AccountName }; // M6 1 w
@@ -153,13 +159,12 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     /// <param name="arrivalSeconds">The limit on the arrival.</param>
     /// <param name="endSession">True (the headless host's): log off and quit when done. False: end at <c>done</c> in the world.</param>
     /// <param name="cycle">A cycle object that already ran on this session, or null for a new one.</param>
-    /// <param name="ledger">The armour lines' memory handed to the cycle, or null for the session's.</param>
     /// <param name="store">Where the ledger's remaining seconds are kept across a log-off, or null.</param>
-    public BuffScenario(FighterTemplate fighter, IReadOnlyDictionary<uint, SpellInfo> spells, BuffOptions options, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, bool endSession = true, BuffCycle? cycle = null, ArmourBuffLedger? ledger = null, IArmourLedgerStore? store = null)
-        : this(GearKit.Of([]), spells, options, log, arrivalSeconds, endSession, cycle, null, ledger, store)
+    public BuffScenario(FighterTemplate fighter, IReadOnlyDictionary<uint, SpellInfo> spells, BuffOptions options, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, bool endSession = true, BuffCycle? cycle = null, IArmourLedgerStore? store = null)
+        : this(GearKit.Of([]), spells, options, log, arrivalSeconds, endSession, cycle, null, store)
     {
         ArgumentNullException.ThrowIfNull(fighter);
-        if (!fighter.Kit.HasCaster || BuffProfiles.For(fighter.Name) is not { } profile)
+        if (!fighter.Kit.HasCaster || BuffProfiles.For(fighter.Name, CharacterPolicy.Other) is not { } profile)
         {
             throw new ArgumentException($"{fighter.Key}: the template has no caster and no buff profile (only the Brawler and the Archer buff themselves)", nameof(fighter));
         }
@@ -182,8 +187,11 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     /// <summary>Where the driver's "[Lifestone] re-buffing ..." and "re-buffed n lines" notices go (without the prefix; the session's chat when null). Set at construction.</summary>
     public Action<string>? Notice { get; init; }
 
-    /// <summary>True when the run uses the re-buff driver in place of the forced pass (<c>--buff-auto on</c>).</summary>
-    public bool DriverOn => _options.Auto && !_unattendedEnd;
+    /// <summary>The pass that follows the ordered cycle. The caller names it: the journey's buff station by the character's kind, the legs the forced pass.</summary>
+    public BuffEndPass EndPass { get; init; } = BuffEndPass.Forced;
+
+    /// <summary>True when the run uses the re-buff driver in place of the forced pass (<see cref="EndPass"/>).</summary>
+    public bool DriverOn => EndPass == BuffEndPass.Driver && !_unattendedEnd;
 
     /// <summary>M5 7 F24: the autopilot's own station ended with the ordered cycle (no driver pass, no forced pass).</summary>
     public bool UnattendedEnd => _unattendedEnd;
@@ -453,7 +461,7 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
                         return Fail(session, "cycle: " + _cycle.Result?.Failure);
                     case BuffStatus.Done:
                         _first = _cycle.Result;
-                        if (_options.Auto && _options.DriverUnattended)
+                        if (EndPass == BuffEndPass.Driver && _options.DriverUnattended)
                         {
                             // M5 7 F24 (soak round 3: the autopilot's station sat idle 30 s at the lifestone, "the re-buff driver next, with a margin of 1885 s", the driver's first check one interval and its lead later): the autopilot's own station
                             // proves no driver; the lines are up (or missed, which the judge fails), so the station ends as soon as the ordered cycle does.
@@ -464,7 +472,7 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
                             return unattendedJudged is not null ? Fail(session, unattendedJudged) : ToPeace(session, clock);
                         }
 
-                        if (_options.Auto)
+                        if (EndPass == BuffEndPass.Driver)
                         {
                             StartDriver(session, clock);
                             break;
@@ -589,17 +597,17 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
         _cycleEndedAt = clock;
         var left = _cycle!.MinRemainingSeconds(clock);
         _driverMargin = double.IsNaN(left) ? _options.RebuffMarginSeconds : Math.Max(DriverMinMarginSeconds, left - DriverLeadSeconds);
-        var options = _options with { RebuffMarginSeconds = _driverMargin, Auto = true };
+        var options = _options with { RebuffMarginSeconds = _driverMargin };
         // The cycle's re-buff pass uses the margin of the options it was made with (the scenario's, 300 s by default), so the driver gets a cycle of its own made with the driver's margin; it knows the buffs from the read model
         // and the armour lines from the session's ledger, the way any second cycle on a session does.
-        var driverCycle = new BuffCycle(session, _spells, options, _log, _ledger ?? ArmourBuffLedger.For(session.State), _store, _profile);
+        var driverCycle = BuffPasses.Pass(session, _spells, options, _log, _store, _profile);
         _driver = new RebuffDriver(driverCycle, session.Actions, session, options, _log, _swap); // a fighter is in the magic mode with the caster wielded: the driver's own swap finds nothing to do
         _notices = new RebuffPassNotices(_driver, driverCycle, _driverMargin, Notice ?? LifestoneNotices.ChatSink(session));
         _log.Info(
             LogCategory,
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"the ordered cycle is done ({CycleCast} casts); no forced pass (--buff-auto on): the re-buff driver next, with a margin of {_driverMargin:0} s (the least time left is {(double.IsNaN(left) ? "n/a" : left.ToString("0", CultureInfo.InvariantCulture))} s, less {DriverLeadSeconds:0} s)"));
+                $"the ordered cycle is done ({CycleCast} casts); no forced pass (the driver's pass): the re-buff driver next, with a margin of {_driverMargin:0} s (the least time left is {(double.IsNaN(left) ? "n/a" : left.ToString("0", CultureInfo.InvariantCulture))} s, less {DriverLeadSeconds:0} s)"));
         Stage = "driver";
     }
 
@@ -626,17 +634,10 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
         return ScenarioStatus.Running;
     }
 
-    /// <summary>The fighters' swap in: the weapon aside, the caster wielded, the magic mode (the cycle needs it at its start).</summary>
-    /// <summary>The least stamina share a fighter's pass starts with (M4 P5a fix r4): its Stamina to Mana Self draws on the stamina. Not retail: Lifestone's own.</summary>
-    public const int PreconditionStaminaPercent = 80;
+    /// <summary>The vitals a fighter's pass starts with (<see cref="FighterBuffGate.Pass"/>); null starts the pass as the vitals are (a unit test of the cycle's own mana loop).</summary>
+    public VitalsNeeds? Precondition { get; init; } = FighterBuffGate.Pass;
 
-    /// <summary>The least mana share a fighter's pass starts with (M4 P5a fix r4). Not retail: Lifestone's own.</summary>
-    public const int PreconditionManaPercent = 30;
-
-    /// <summary>The vitals a fighter's pass starts with (M4 P5a fix r4; <see cref="PreconditionStaminaPercent"/>, <see cref="PreconditionManaPercent"/>); null starts the pass as the vitals are (a unit test of the cycle's own mana loop).</summary>
-    public VitalsNeeds? Precondition { get; init; } = new(MinStaminaPercent: PreconditionStaminaPercent, MinManaPercent: PreconditionManaPercent);
-
-    /// <summary>The vitals keeper of the precondition (M4 P5a fix r4), or null before it starts.</summary>
+    /// <summary>The vitals keeper of the precondition, or null before it starts.</summary>
     public VitalsKeeper? PreconditionKeeper => _keeper;
 
     /// <summary>
@@ -658,11 +659,12 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
             return BeginSwapIn(session, clock);
         }
 
-        _log.Info(LogCategory, $"precondition: the vitals keeper restores stamina to {PreconditionStaminaPercent}% and mana to {PreconditionManaPercent}% in peace before the pass");
+        _log.Info(LogCategory, $"precondition: the vitals keeper restores stamina to {needs.MinStaminaPercent}% and mana to {needs.MinManaPercent}% in peace before the pass");
         Stage = "vitals";
         return ScenarioStatus.Running;
     }
 
+    /// <summary>The fighters' swap in: the weapon aside, the caster wielded, the magic mode (the cycle needs it at its start).</summary>
     private ScenarioStatus BeginSwapIn(IGameSessionView session, double clock)
     {
         _swap = CasterSwap.For(_fighter, session.Actions, session.State, _log);
@@ -679,7 +681,7 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     /// <summary>Makes the cycle if there is none (over the fighter's profile when there is one) and starts the ordered pass; null on success, else the failure.</summary>
     private string? StartCycle(IGameSessionView session, double clock)
     {
-        _cycle ??= new BuffCycle(session, _spells, _options, _log, _ledger ?? ArmourBuffLedger.For(session.State), _store, _profile); // one ledger for every cycle this session makes: a second cycle object casts no known armour line
+        _cycle ??= BuffPasses.Pass(session, _spells, _options, _log, _store, _profile);
         if (!_cycle.Start(clock))
         {
             return "cycle: it did not start: " + (_cycle.Result?.Failure ?? "a pass is already running");

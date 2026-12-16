@@ -68,8 +68,8 @@ public static class FighterComponents
     /// <summary>The Lifestone Recall casts a gate makes: a recall per journey plus the fizzles <see cref="RecallHome"/> retries (capped).</summary>
     public const int RecallCasts = 6;
 
-    /// <summary>The least a component is given.</summary>
-    public const int MinimumStack = 5;
+    /// <summary>The least a component is given, as <see cref="GearKit.MinimumStack"/>.</summary>
+    public const int MinimumStack = GearKit.MinimumStack;
 
     /// <summary>The planned skill of <paramref name="school"/> (0 for any school the fighters do not train).</summary>
     public static uint PlannedSkill(MagicSchool school) => school switch

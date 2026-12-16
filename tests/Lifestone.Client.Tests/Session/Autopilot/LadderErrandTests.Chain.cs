@@ -118,10 +118,48 @@ public sealed partial class LadderErrandTests
         var at = Array.IndexOf(kinds, "quest");
         Assert.True(at > FirstFight(w) && !kinds.Take(at).Skip(FirstFight(w)).Contains("logistics"), string.Join(",", kinds)); // the fight's own stop, no trip: on master no check asked until a trip
         Assert.Contains(w.Lines, l => l.StartsWith($"ladder: errand: check before: level 18 reached in the fight: the ladder errand {Key} is due (from 18 before 30 once) and callable now", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith($"ladder: errand: act: level 18, no hostile in reach: the fight ends and the cycle's check takes the ladder errand {Key} (m6-errand-at-level)", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith($"ladder: errand: act: level 18, the lull came (no hit heard on her): the fight ends and the cycle's check takes the ladder errand {Key} (m6-errand-at-level)", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot fight: stop asked (errand-due)", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains($"the cycle's check at level 18: the ladder errand {Key} is due", StringComparison.Ordinal));
         Assert.Equal(1, autopilot.LadderErrands);
+    }
+
+    /// <summary>
+    /// The errand is a departure: it leaves in a lull (docs/autopilot-rules.md, "A lull means no hits"), though a creature still stands near, and waits while its hits go on. Live 2026-12-13 11:18:58 to 11:25:39 UTC: the
+    /// wand's errand waited 401 s for no creature within reach, 287 s of them past the first lull.
+    /// </summary>
+    [Fact]
+    public void A_due_errand_leaves_in_the_lull_with_a_creature_still_near_and_waits_while_it_hits()
+    {
+        var quest = Errand(from: 18);
+        var timers = new QuestTimers("Winnie");
+        var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, spec => Completes(spec, quest, timers), timers, options: new AutopilotOptions { Job = AutopilotJob.LevelUp });
+        autopilot.TrophyQuests = [quest];
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight, 20000);
+        CreatureStands(w, w.Ground);
+        CreatureHits(w);
+        w.Level(18);
+        var (lastHit, until) = (w.Now, w.Now + 60);
+        w.Run(autopilot, _ => w.Now >= until, 2000, _ =>
+        {
+            if (w.Now >= lastHit + 3)
+            {
+                lastHit = w.Now;
+                CreatureHits(w);
+            }
+        });
+
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        Assert.Contains(w.Lines, l => l.StartsWith($"ladder: errand: level 18: {Key} waits for the next lull (Tusker Guard hit her ", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot fight: stop asked (errand-due)", StringComparison.Ordinal));
+
+        w.Run(autopilot, _ => w.Lines.Any(l => l.StartsWith("autopilot fight: stop asked (errand-due)", StringComparison.Ordinal)), 2000);
+
+        Assert.InRange(w.Now - lastHit, HostileWatch.AttackQuietSeconds, HostileWatch.AttackQuietSeconds + 2); // the lull, not the creature's leaving
+        Assert.True(w.Trip.View.State.Objects.TryGet(StandingCreature, out _));
+        Assert.Contains(w.Lines, l => l.StartsWith($"ladder: errand: act: level 18, the lull came (Tusker Guard hit her 10", StringComparison.Ordinal));
+        w.Run(autopilot, a => a.LadderErrands > 0, 20000);
+        Assert.Single(Quests(w));
     }
 
     [Fact]

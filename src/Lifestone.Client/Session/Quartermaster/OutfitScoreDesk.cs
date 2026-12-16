@@ -48,11 +48,13 @@ public sealed class OutfitScoreDesk
     /// <param name="outdoor">The all-around outfit's mode (<c>--outfit-outdoor</c>); it needs the score, and without it reads off.</param>
     /// <param name="armour">The outfit order's health key (<c>--outfit-armour</c>); it needs the search, and without it reads off.</param>
     /// <param name="field">The field re-check's mode (<c>--outfit-field</c>); it needs the search on, and without it reads off.</param>
-    public void Arm(GearJudgeMode mode, ILogSink log, Func<double> now, GearJudgeMode search = GearJudgeMode.Off, GearJudgeMode keep = GearJudgeMode.Off, GearJudgeMode outdoor = GearJudgeMode.Off, GearJudgeMode armour = GearJudgeMode.Off, GearJudgeMode field = GearJudgeMode.Off)
+    /// <param name="spares">The spare rule's mode (<c>--gear-spares</c>); it is the keep's, and without the keep reads off.</param>
+    public void Arm(GearJudgeMode mode, ILogSink log, Func<double> now, GearJudgeMode search = GearJudgeMode.Off, GearJudgeMode keep = GearJudgeMode.Off, GearJudgeMode outdoor = GearJudgeMode.Off, GearJudgeMode armour = GearJudgeMode.Off, GearJudgeMode field = GearJudgeMode.Off, GearJudgeMode spares = GearJudgeMode.Report)
     {
         (Mode, _log, _now) = (mode, log ?? throw new ArgumentNullException(nameof(log)), now ?? throw new ArgumentNullException(nameof(now)));
         SearchMode = mode == GearJudgeMode.Off ? GearJudgeMode.Off : search;
         KeepMode = SearchMode == GearJudgeMode.Off ? GearJudgeMode.Off : keep;
+        SparesMode = KeepMode == GearJudgeMode.Off ? GearJudgeMode.Off : spares;
         OutdoorMode = mode == GearJudgeMode.Off ? GearJudgeMode.Off : outdoor;
         if (outdoor != GearJudgeMode.Off && mode == GearJudgeMode.Off)
         {
@@ -117,6 +119,9 @@ public sealed class OutfitScoreDesk
     /// <summary>The gear keep's mode: off unless the search is on or in report.</summary>
     public GearJudgeMode KeepMode { get; private set; }
 
+    /// <summary>The spare rule's mode (<c>--gear-spares</c>): off, no stand-in is kept; report, the bar and the horizon let nothing go; on, they act. Off unless the keep is on or in report.</summary>
+    public GearJudgeMode SparesMode { get; private set; }
+
     /// <summary>The keep asked for without the search whose outfits it keeps.</summary>
     public const string KeepNeedsSearchTodo = "TODO(gear-keep-needs-search): --gear-keep is set and the outfit search is off (it needs --outfit-search and --outfit-score); the keep needs the search's outfits, so the bank, the villa and the sale keep gear as before";
 
@@ -167,12 +172,16 @@ public sealed class OutfitScoreDesk
     /// <summary>The outfit search's terms from another source than the rating desk (a host that scores outfits its own way, as <see cref="Use"/> gives the score's), or null: the desk's.</summary>
     public Func<HuntingGround, OutfitTerms?>? SearchTermsFrom { get; set; }
 
-    /// <summary>Hands the outfit search's exact scores to the thinking thread, or null in a host with no rating desk.</summary>
-    /// <param name="job">The job.</param>
-    public Task? Think(OutfitSearchJob job)
+    /// <summary>Her state frozen for the outfit search (<see cref="HerFrame.Frozen"/>) at the session clock. Game thread.</summary>
+    /// <param name="pieces">The pieces an outfit may hold.</param>
+    public HerFrame Freeze(IEnumerable<uint> pieces) => HerFrame.Frozen(_state, _now(), pieces);
+
+    /// <summary>Hands the outfit search's thinking-thread part (<see cref="OutfitSearchStart.Run"/>) to the thinking thread, or null in a host with no rating desk.</summary>
+    /// <param name="search">The search.</param>
+    public Task? Think(OutfitSearchStart search)
     {
-        ArgumentNullException.ThrowIfNull(job);
-        return Rating?.Think("outfit search: exact scores", job.RunExact);
+        ArgumentNullException.ThrowIfNull(search);
+        return Rating?.Think("outfit search", () => search.Run(OutfitSearch.Cores));
     }
 
     public const string LogCategory = "gear";
@@ -283,7 +292,11 @@ public sealed class OutfitScoreDesk
         }
 
         var state = _state;
-        return new OutfitTerms(Mode, ground.Key, (outfit, lore) => OutfitSheet.With(state, tables.Tables, now, outfit, lore), sheet => OutfitScore.Fast(sheet, pack, tables.Times, tables.Paces));
+        return new OutfitTerms(Mode, ground.Key, (outfit, lore) => OutfitSheet.With(state, tables.Tables, now, outfit, lore), sheet => OutfitScore.Fast(sheet, pack, tables.Times, tables.Paces))
+        {
+            SheetOver = frame => (outfit, lore) => OutfitSheet.With(frame, tables.Tables, outfit, lore),
+            FastKey = (pack, tables),
+        };
     }
 
     /// <summary>
@@ -368,7 +381,10 @@ public sealed class OutfitScoreDesk
     private OutfitTerms AllAroundTerms(List<(HuntingGround Ground, OutfitTerms Terms)> parts)
     {
         var mode = (GearJudgeMode)Math.Min((int)Mode, (int)OutdoorMode);
-        return new OutfitTerms(mode, "all-around (" + string.Join(", ", parts.Select(p => p.Ground.Key)) + ")", parts[0].Terms.SheetOf, sheet => OutfitScore.AllAround([.. parts.Select(p => (p.Ground.Key, p.Terms.Fast(sheet)))]));
+        return new OutfitTerms(mode, "all-around (" + string.Join(", ", parts.Select(p => p.Ground.Key)) + ")", parts[0].Terms.SheetOf, sheet => OutfitScore.AllAround([.. parts.Select(p => (p.Ground.Key, p.Terms.Fast(sheet)))]))
+        {
+            SheetOver = parts[0].Terms.SheetOver,
+        };
     }
 
     private void Worked((string Ground, int Level) key, OutfitPack? made)

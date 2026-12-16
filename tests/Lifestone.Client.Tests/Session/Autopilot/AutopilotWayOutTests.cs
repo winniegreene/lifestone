@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
@@ -149,8 +150,8 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The way out's start buy (the owner's ruling of 2026-11-24, docs/autopilot-rules.md, "The way out has no mana reserve"): on the level up job, at home before her first hunt, under the potion rule (level 5, Mana Conversion
-    /// untrained) with no Mana Potion held, one is bought in Holtburg by an errand. <paramref name="bought"/>: its station brings the potion (the check after says so), else it fails (a warning by name, and the climb goes on).
+    /// The way out's start buy (the owner's ruling of 2026-11-24, docs/autopilot-rules.md, "The way out has no mana reserve"): on the level up job, at home before her first hunt, under the potion rule (level 5) with no Mana Potion
+    /// held, the file's count is bought in Holtburg by an errand. <paramref name="bought"/>: its station brings the potion (the check after says so), else it fails (a warning by name, and the climb goes on).
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -168,7 +169,7 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
                 made++;
                 if (bought)
                 {
-                    w.Trip.Own("Mana Potion", potion, VendorRig.MiscType, 170); // Value 170 (SELECT value FROM weenie_properties_int WHERE object_Id = 379 AND type = 19)
+                    w.Trip.Own("Mana Potion", potion, VendorRig.MiscType, 170, (ushort)AutopilotSettings.DefaultPotionsToCarry); // Value 170 (SELECT value FROM weenie_properties_int WHERE object_Id = 379 AND type = 19)
                 }
 
                 return bought ? ScenarioStatus.Succeeded : ScenarioStatus.Failed;
@@ -189,13 +190,45 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
         });
 
         var trace = string.Join(" | ", w.Lines.Where(l => l.Contains("start buy", StringComparison.Ordinal) || l.Contains("autopilot order", StringComparison.Ordinal) || l.StartsWith("autopilot state", StringComparison.Ordinal)).Take(16));
-        Assert.True(w.Lines.Any(l => l.StartsWith("way out: the start buy: check before: the level up job, the potion rule", StringComparison.Ordinal) && l.Contains("buy 379 1", StringComparison.Ordinal)), trace);
+        Assert.True(w.Lines.Any(l => l.StartsWith("way out: the start buy: check before: the level up job, the potion rule", StringComparison.Ordinal) && l.Contains($"buy 379 {AutopilotSettings.DefaultPotionsToCarry}", StringComparison.Ordinal)), trace);
         Assert.True(made == 1, trace);
         Assert.Null(autopilot.StopName); // a failed buy never stops the climb
         Assert.Equal(AutopilotState.Fight, autopilot.State);
         Assert.True(bought
-            ? w.Lines.Any(l => l.StartsWith("way out: the start buy: check after: 1 Mana Potion(s) held", StringComparison.Ordinal))
+            ? w.Lines.Any(l => l.StartsWith($"way out: the start buy: check after: {AutopilotSettings.DefaultPotionsToCarry} Mana Potion(s) held", StringComparison.Ordinal))
             : w.Lines.Any(l => l.StartsWith("way out: the start buy: check after: it did not bring the Mana Potion", StringComparison.Ordinal) && l.Contains("(way-out-no-potion)", StringComparison.Ordinal)), trace);
+    }
+
+    /// <summary>The start buy with a purse that pays none of the Mana Potions: nothing is ordered, and the line names the purse, the price and the way-out-no-potion supply call.</summary>
+    [Fact]
+    public void A_purse_that_pays_no_mana_potion_orders_nothing_and_says_so_by_name()
+    {
+        var w = Climber(out _, atHome: true);
+        var made = 0;
+        w.Factory.Script = spec => spec.Kind switch
+        {
+            StationKinds.Logistics => new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "sold=0 bought=0"),
+            StationKinds.Quest when spec.Arguments[JourneyPlans.QuestArgument].StartsWith("order." + AutopilotScenario.WayOutPotionOrderId, StringComparison.Ordinal) => new ScriptedRun(spec.Name, _ =>
+            {
+                made++;
+                return ScenarioStatus.Failed;
+            }, () => "ok=no"),
+            _ => null,
+        };
+        w.Trip.Vendor.State.Self.Qualities.Ints[Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty] = 9;
+        var autopilot = w.Autopilot(Ladder);
+        var potion = Lifestone.Client.Session.Fighter.FighterKit.ManaPotionWcid;
+        w.Run(autopilot, a => a.State == AutopilotState.Fight || a.StopName is not null, 20000, _ =>
+        {
+            var state = w.Trip.Vendor.State;
+            if (state.Self.Inventory.Pack.Any(e => state.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == potion))
+            {
+                w.SetHeld(potion, 0); // none held: the rig's stock lines are its own
+            }
+        });
+        var trace = string.Join(" | ", w.Lines.Where(l => l.Contains("start buy", StringComparison.Ordinal)).Take(8));
+        Assert.Equal(0, made);
+        Assert.True(w.Lines.Any(l => l.StartsWith("way out: the start buy: check before: 9 pyreals pay no Mana Potion at ", StringComparison.Ordinal) && l.Contains("(way-out-no-potion)", StringComparison.Ordinal)), trace);
     }
 
     [Fact]
@@ -287,5 +320,71 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
         Assert.Contains(w.Lines, l => l.Contains("retreat: the way out cannot be made now: Lifestone Recall is not paid for (mana 5 under 50: the station's share)", StringComparison.Ordinal) && l.Contains("she fights on, doing what she can", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("precondition:mana", StringComparison.Ordinal));
         Assert.Equal(AutopilotState.Fight, autopilot.State);
+    }
+
+    /// <summary>
+    /// Dora's death in Tusker Lodge (lifestone.log 2026-12-09 16:31:21.597 to 16:31:35.046 UTC): the fight's race was lost four times with her mana 0 to 3, no Mana Potion and Lifestone Recall in her book, and each time the
+    /// fight's order stood because the recall was not paid; no press was sent and she died standing. The owner's ruling of 2026-12-09 (docs/autopilot-rules.md, "The way out"): she leaves and presses Lifestone Recall again.
+    /// Here, on a ground whose line is not 0, her health stays over the line, so only the lost race can end the fight; the scripted server refuses each press for mana (0x0401, <c>Player_Magic.cs</c>).
+    /// </summary>
+    [Fact]
+    public void A_lost_race_with_no_mana_and_no_potion_leaves_the_fight_and_presses_Lifestone_Recall_within_a_second()
+    {
+        const double Bound = 30; // sim seconds after her second kill; every wait here is this one bound
+        var w = Climber(out var hurt, ground: "holtburg-redoubt"); // the outskirts rung's dungeon: its way home is the recall
+        w.Factory.RecallNeeds = new RecallHomeStation().Needs;
+        var r = w.Trip.Vendor.H.R;
+        r.Reducer.OnPrivateUpdate(r.Context, new PrivateUpdateMsg(PrivateUpdateKind.Skill, 200, MageTemplate.LifeMagic, 0, default, default, new SkillDesc(MageTemplate.LifeMagic, 21, 1, 2u, 0, 0u, 0, 0))); // the guard reads her heals by it
+        var autopilot = w.Autopilot(Ladder);
+        var raw = w.Trip.Vendor.R;
+        var (since, lostAt, firstPressAt, next, health, answered, seen, stance) = (double.NaN, double.NaN, double.NaN, 0.0, 100u, 0, 0, (byte)0);
+        w.Run(
+            autopilot,
+            a => !double.IsNaN(firstPressAt) || (!double.IsNaN(since) && w.Now - since > Bound),
+            8000,
+            a =>
+            {
+                var lines = w.Lines.ToList();
+                if (double.IsNaN(lostAt) && lines.Skip(seen).Any(l => l.Contains("lost: her health ", StringComparison.Ordinal))) // the race read lost (LosingRace.Words), in the old line and the new
+                {
+                    lostAt = w.Now;
+                }
+
+                seen = lines.Count;
+                if (a.RecallPressesSent != answered)
+                {
+                    answered = a.RecallPressesSent;
+                    firstPressAt = double.IsNaN(firstPressAt) ? w.Now : firstPressAt;
+                    raw.Server((p, seq) => AceWireWriters.UseDone(p, seq, 0x0401)); // ACE's YouDontHaveEnoughManaToCast: nothing is taken
+                }
+
+                if (a.State == AutopilotState.Travel && w.Trip.Vendor.State.Self.Qualities.CombatMode != CombatModes.Magic)
+                {
+                    raw.Raw(AceWireWriters.PrivateUpdatePropertyInt(++stance, CombatModes.Property, CombatModes.Magic)); // the scripted world holds no wand to switch with: she stands in the magic stance the fight left her in
+                }
+
+                if (a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight { Kills: >= 2 } && w.Now >= next)
+                {
+                    if (double.IsNaN(since) && w.Trip.Vendor.State.Self.Inventory.Pack.Any(e => w.Trip.Vendor.State.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == FighterKit.ManaPotionWcid))
+                    {
+                        w.SetHeld(FighterKit.ManaPotionWcid, 0); // none held: the start's own buy is not this test's subject
+                    }
+
+                    since = double.IsNaN(since) ? w.Now : since;
+                    next = w.Now + 0.25;
+                    health = Math.Max(health - 1, 70); // falling 4 a second, over the ground's line
+                    hurt.Mana(0);
+                    hurt.Health(health);
+                    raw.Server((p, seq) => AceM3Writers.DefenderNotification(p, seq, Attacker, 4, 0.1, 30, 4, false, 0)); // 120 a second coming in: no heal of hers keeps up
+                }
+            });
+
+        Assert.False(double.IsNaN(since), "the fight reached its second kill");
+        Assert.False(ManaDrinks.FindForRecall(w.Trip.Vendor.State, [], out _, out _, out _), "no mana drink is held");
+        Assert.False(double.IsNaN(lostAt), "the race was read lost");
+        Assert.False(double.IsNaN(firstPressAt), "Lifestone Recall was pressed: " + string.Join(" | ", w.Lines.Where(l => l.StartsWith("retreat", StringComparison.Ordinal) || l.StartsWith("way out", StringComparison.Ordinal)).TakeLast(6)));
+        Assert.InRange(firstPressAt - lostAt, 0, 1);
+        Assert.Contains(w.Lines, l => l.Contains("she leaves the fight now and presses Lifestone Recall again until a cast starts, or she dies", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("the fight's own order stands", StringComparison.Ordinal));
     }
 }

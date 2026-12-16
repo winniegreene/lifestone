@@ -19,7 +19,7 @@ public sealed partial class FightScenarioTests
     /// <summary>Two Armored Tuskers at her and the fight bolting them (no regeneration; the health held by the test).</summary>
     private static (FightManaTests.Rig Rig, FightScenario Scenario) ArmoredOnHer(uint manaPotions = 0, params (uint Wcid, uint Count)[] drinks)
     {
-        var r = new FightManaTests.Rig(mana: 400, stamina: 200, manaPotions: manaPotions, knowsDrain: true, healthDrinks: drinks) { HitsToKill = 400, TuskerWcid = ArmoredTuskerWcid, TuskerName = ArmoredTusker };
+        var r = new FightManaTests.Rig(mana: 400, stamina: 200, manaPotions: manaPotions, knowsDrain: true, healthDrinks: drinks) { HitsToKill = 400, TuskerWcid = ArmoredTuskerWcid, TuskerName = ArmoredTusker, TuskerFlags = Lifestone.Client.Session.Contracts.WorldObjectTable.AttackableFlag };
         r.Caster.HealthPerCast = 18;
         r.Caster.ManaRegenPerSecond = 0;
         r.Caster.StaminaRegenPerSecond = 0;

@@ -97,7 +97,7 @@ public sealed record FightOptions
 
     /// <summary>
     /// The levels above the character's own that an outdoor ground's pick still takes (M6 0 F5, review 0-R5, D26): the rung's <c>target_margin</c>, passed by the level up job as the station argument <c>target-margin</c>. Not a command-line
-    /// option. Null (a fight with no rung): the pick is not banded by the character's level, and the fight logs TODO(m6-fight-no-target-margin) once.
+    /// option. Null (a fight with no rung): the pick is not banded by the character's level, and the fight logs that once. A dungeon's pick is banded by it only under the <c>indoor_target_band</c> setting.
     /// </summary>
     public int? TargetMargin { get; init; }
 
@@ -116,6 +116,9 @@ public sealed record FightOptions
     /// <summary>The default of <c>--fight-defend-forget-s</c>: 20 s (Lifestone's own number; retail has no such bound, a player simply stops fighting what stopped hitting him).</summary>
     public const double DefaultDefendForgetSeconds = 20;
 
+    /// <summary>The option that names <see cref="DefendForgetSeconds"/>.</summary>
+    public const string DefendForgetOption = "--fight-defend-forget-s";
+
     /// <summary>The most <c>--fight-defend-forget-s</c> accepts (Lifestone's own bound: ten minutes).</summary>
     public const double MaxDefendForgetSeconds = 600;
 
@@ -128,23 +131,14 @@ public sealed record FightOptions
     /// <summary>The default of <c>--fight-defend-hold-s</c>: 30 s (Lifestone's own number, M5 item 7 F15).</summary>
     public const double DefaultDefendHoldSeconds = 30;
 
+    /// <summary>The option that names <see cref="DefendHoldSeconds"/>.</summary>
+    public const string DefendHoldOption = "--fight-defend-hold-s";
+
     /// <summary>
     /// <c>--fight-defend-hold-s</c> (M5 item 7 F15, 7-F5, Lifestone's own bound; 0: no bound): the session-clock seconds the fight holds for an attacker it cannot cast at (a no-go cell, no line) before it drops the attacker for the
     /// profile's targets.
     /// </summary>
     public double DefendHoldSeconds { get; init; } = DefaultDefendHoldSeconds;
-
-    /// <summary>The default of <c>--fight-opener-tries</c>: 3 casts a target (Lifestone's own number: the first, and two more after a resist or a fizzle, the owner's fizzle rule's count).</summary>
-    public const int DefaultOpenerTries = 3;
-
-    /// <summary>The most <c>--fight-opener-tries</c> accepts (Lifestone's own bound).</summary>
-    public const int MaxOpenerTries = 10;
-
-    /// <summary>
-    /// <c>--fight-opener-tries</c> (M5 item 7 F8, D89, Lifestone's own number; 0 turns openers off): the most casts of a target's opener (the spell its ground-profile entry names, <c>FightScenario.Opener.cs</c>) when it is resisted or fizzles;
-    /// the cast then gives up and the bolts go on.
-    /// </summary>
-    public int OpenerTries { get; init; } = DefaultOpenerTries;
 
     /// <summary>
     /// <c>--fight-loot on|off</c> (M5 item 3 m2, D38; default off): after a kill the fight walks to the corpse when it lies out of reach (the leg logged <c>purpose=loot</c>, D47), opens it, keeps what the mage's rule says
@@ -158,6 +152,9 @@ public sealed record FightOptions
     /// </summary>
     public HoldSpotMode HoldSpot { get; init; } = HoldSpotMode.Report;
 
+    /// <summary>The option that names <see cref="HoldSpot"/>.</summary>
+    public const string HoldSpotOption = "--fight-hold-spot";
+
     /// <summary>
     /// <c>--fight-walk-worth off|report|on</c> (M6 sprint, <c>m6-walk-worth</c>, docs/session.md section 195; default <see cref="WalkWorthMode.On"/>, the owner's ruling of 2026-11-22): on, each of the tour's own walks is made only when
     /// it brings its kill sooner than the next respawn she takes without a walk, else she holds there (<see cref="GroundTour.WalkWorth"/>); report, the tour walks as before and logs each walk the rule would replace; off, the tour of
@@ -165,11 +162,17 @@ public sealed record FightOptions
     /// </summary>
     public WalkWorthMode WalkWorth { get; init; } = WalkWorthMode.On;
 
+    /// <summary>The option that names <see cref="WalkWorth"/>.</summary>
+    public const string WalkWorthOption = "--fight-walk-worth";
+
     /// <summary>The default of <c>--fight-loot-radius-m</c>: 15 m (Lifestone's own; the den's rooms are small).</summary>
     public const double DefaultLootRadiusMetres = 15;
 
     /// <summary>The default of <c>--fight-loot-walk-s</c>: 20 s (Lifestone's own; ACE's own MoveTo gives up at 15 s, Player_Move.cs:16 @95ef426d, and the open that follows is answered soon after).</summary>
     public const double DefaultLootWalkSeconds = 20;
+
+    /// <summary>The option that names <see cref="LootWalkSeconds"/>.</summary>
+    public const string LootWalkOption = "--fight-loot-walk-s";
 
     /// <summary>The most the loot options accept: 200 (metres or seconds; Lifestone's own bound).</summary>
     public const double MaxLootBound = 200;
@@ -188,6 +191,9 @@ public sealed record FightOptions
     /// death trip's <see cref="DeathOptions.DefaultTripAggroMetres"/> (20 m), which stays as it was.
     /// </summary>
     public const double DefaultLootAggroMetres = 6;
+
+    /// <summary>The option that names <see cref="LootAggroMetres"/>.</summary>
+    public const string LootAggroOption = "--fight-loot-aggro-m";
 
     /// <summary>
     /// How long, in seconds from the kill, a corpse the loot step put off is still retried: 270 s, 30 s inside the 300 s a monster corpse lasts. ACE @95ef426d: a monster corpse rots 300 s after the kill (WorldObject_Decay.cs:18 DefaultTimeToRot, 5 minutes; the
@@ -211,8 +217,8 @@ public sealed record FightOptions
     public MageLootThresholds LootThresholds { get; init; } = new();
 
     /// <summary>
-    /// M6 14 (<c>m6-lore-cantrips</c>; the owner, 2026-11-14: keep great cantrips on every ground the climber hunts): the keep-aside block the loot runs where the ground's profile has none (<see cref="KeepAsideRule.DefaultFor"/>: the climber's
-    /// <see cref="KeepAsideRule.ClimberDefault"/>); a profile's own block wins. Set by the journey's stations from the plan's character; not on the command line. Null (the default): a ground without the block keeps nothing aside.
+    /// M6 14 (<c>m6-lore-cantrips</c>; the owner, 2026-11-14: keep great cantrips on every ground the climber hunts): the keep-aside block the loot runs where the ground's profile has none (<see cref="Mage.CharacterPolicy.KeepAsideDefault"/>: the climber's
+    /// <see cref="KeepAsideRule.ClimberDefault"/>); a profile's own block wins. Set by the journey's stations from the character's policy; not on the command line. Null (the default): a ground without the block keeps nothing aside.
     /// </summary>
     public GroundKeepAside? KeepAsideDefault { get; init; }
 
@@ -271,6 +277,9 @@ public sealed record FightOptions
 
     /// <summary>The default of <c>--fight-drain-until</c> (M5 7 F7, D88): Lifestone's own number, three quarters of the health, the safe line at which the bolts begin again (a gap over <see cref="DefaultDrainUnderPercent"/> so the rule does not flip on every hit).</summary>
     public const int DefaultDrainUntilPercent = 75;
+
+    /// <summary>The option that names <see cref="DrainUntilPercent"/>.</summary>
+    public const string DrainUntilOption = "--fight-drain-until";
 
     /// <summary>
     /// <c>--fight-drain-under</c> (M5 7 F7, 0 to 100, default <see cref="DefaultDrainUnderPercent"/>): the health share, in percent, under which the fight casts Drain Health Other on its target (or Heal Self when no target is in reach)
@@ -332,17 +341,26 @@ public sealed record FightOptions
     /// <summary>True: the loop picks the nearest tusker with no check of the line to it (<c>--fight-ignore-line</c>; default false: a clear line is required, M3 4.2 P4).</summary>
     public bool IgnoreLine { get; init; }
 
+    /// <summary>The option that names <see cref="IgnoreLine"/>.</summary>
+    public const string IgnoreLineOption = "--fight-ignore-line";
+
     /// <summary>
     /// M6 14 (<c>m6-life-through</c>, <c>--fight-life-through</c>; default on): an attacker no bolt can reach from where the mage stands (no clear line, or dropped by the shot rule) that is within the life spells' range is
     /// answered by Drain Health Other or Harm Other in place of the walk (<c>FightScenario.LifeThrough.cs</c>). Off: the walk, the sidestep and the tour's leg, as before.
     /// </summary>
     public bool LifeThrough { get; init; } = true;
 
+    /// <summary>The option that names <see cref="LifeThrough"/>.</summary>
+    public const string LifeThroughOption = "--fight-life-through";
+
     /// <summary>
     /// M6 16 Q6 (<c>--fight-survival-mana</c>; default off): the fight's mana loop and stamina drain take their decision from the survival layer (<see cref="Autopilot.SurvivalRule.DecideFightMana"/>: the press, the stamina drain with its
     /// target, or nothing; under the vitals policy its fills too) and the fight carries it out. Off: the loop decides by its own rule, as before. Stage 1 of <c>TODO(engine-survival-flip)</c>; the default flips after a live gate.
     /// </summary>
     public bool SurvivalMana { get; init; }
+
+    /// <summary>The option that names <see cref="SurvivalMana"/>.</summary>
+    public const string SurvivalManaOption = "--fight-survival-mana";
 
     /// <summary>
     /// A spell the fight casts instead of the Flame Bolt line (M4 P5b J7: the hero plan's Cassius' Ring of Fire, 1785); 0 is the Flame Bolt line, the level chosen by the cast chance. The spell must be in the spellbook and reach the cast chance at the buffed War Magic skill, or the fight fails naming it.
@@ -391,9 +409,10 @@ public sealed record FightOptions
     public static FightOptions FromArguments(IEnumerable<CommandLineArgument> args)
     {
         ArgumentNullException.ThrowIfNull(args);
+        var given = args as IReadOnlyList<CommandLineArgument> ?? [.. args];
         var o = new FightOptions();
         var errors = new List<string>();
-        foreach (var argument in args)
+        foreach (var argument in given)
         {
             var known = errors.Count;
             switch (argument.Name)
@@ -458,7 +477,7 @@ public sealed record FightOptions
                     }
 
                     break;
-                case "--fight-defend-forget-s":
+                case DefendForgetOption:
                     var forget = OptionValues.Double(argument, errors, o.DefendForgetSeconds);
                     if (errors.Count == known && forget is >= 0 and <= MaxDefendForgetSeconds)
                     {
@@ -470,7 +489,7 @@ public sealed record FightOptions
                     }
 
                     break;
-                case "--fight-defend-hold-s":
+                case DefendHoldOption:
                     var hold = OptionValues.Double(argument, errors, o.DefendHoldSeconds);
                     if (errors.Count == known && hold is >= 0 and <= MaxDefendForgetSeconds)
                     {
@@ -482,20 +501,8 @@ public sealed record FightOptions
                     }
 
                     break;
-                case "--fight-opener-tries":
-                    var opener = OptionValues.Int(argument, errors, o.OpenerTries);
-                    if (errors.Count == known && opener is >= 0 and <= MaxOpenerTries)
-                    {
-                        o = o with { OpenerTries = opener };
-                    }
-                    else if (errors.Count == known)
-                    {
-                        errors.Add($"{argument.Name}: '{argument.Value}' is not 0 (openers off) to {MaxOpenerTries} casts");
-                    }
-
-                    break;
                 case "--fight-ground":
-                    if (GroundError(argument.Value) is { } groundError)
+                    if (GroundError(argument.Value, GroundSwitches.Of(given)) is { } groundError)
                     {
                         errors.Add($"{argument.Name}: {groundError}");
                     }
@@ -517,7 +524,7 @@ public sealed record FightOptions
                     }
 
                     break;
-                case "--fight-loot-walk-s":
+                case LootWalkOption:
                     var lootWalk = OptionValues.Double(argument, errors, o.LootWalkSeconds);
                     if (errors.Count == known && lootWalk is > 0 and <= MaxLootBound)
                     {
@@ -529,7 +536,7 @@ public sealed record FightOptions
                     }
 
                     break;
-                case "--fight-loot-aggro-m":
+                case LootAggroOption:
                     var lootAggro = OptionValues.Double(argument, errors, o.LootAggroMetres);
                     if (errors.Count == known && lootAggro is >= 0 and <= MaxLootBound)
                     {
@@ -544,10 +551,10 @@ public sealed record FightOptions
                 case "--fight-loot":
                     o = o with { Loot = OptionValues.Switch(argument, errors, o.Loot) };
                     break;
-                case "--fight-hold-spot":
+                case HoldSpotOption:
                     o = o with { HoldSpot = OptionValues.Choice(argument, errors, o.HoldSpot, ("off", HoldSpotMode.Off), ("report", HoldSpotMode.Report), ("on", HoldSpotMode.On)) };
                     break;
-                case "--fight-walk-worth":
+                case WalkWorthOption:
                     o = o with { WalkWorth = OptionValues.Choice(argument, errors, o.WalkWorth, ("off", WalkWorthMode.Off), ("report", WalkWorthMode.Report), ("on", WalkWorthMode.On)) };
                     break;
                 case "--fight-stamina-full":
@@ -574,7 +581,7 @@ public sealed record FightOptions
                     }
 
                     break;
-                case "--fight-drain-until":
+                case DrainUntilOption:
                     var drainUntil = OptionValues.Int(argument, errors, o.DrainUntilPercent);
                     if (errors.Count == known && drainUntil is >= 0 and <= 100)
                     {
@@ -634,16 +641,16 @@ public sealed record FightOptions
                     }
 
                     break;
-                case "--fight-ignore-line":
+                case IgnoreLineOption:
                     o = o with { IgnoreLine = OptionValues.Switch(argument, errors, o.IgnoreLine) };
                     break;
                 case "--fight-loot-open-queue":
                     o = o with { LootOpenQueue = OptionValues.Switch(argument, errors, o.LootOpenQueue) };
                     break;
-                case "--fight-life-through":
+                case LifeThroughOption:
                     o = o with { LifeThrough = OptionValues.Switch(argument, errors, o.LifeThrough) };
                     break;
-                case "--fight-survival-mana":
+                case SurvivalManaOption:
                     o = o with { SurvivalMana = OptionValues.Switch(argument, errors, o.SurvivalMana) };
                     break;
                 default:
@@ -666,9 +673,13 @@ public sealed record FightOptions
         return o with { Errors = errors };
     }
 
-    /// <summary>Why <paramref name="key"/> is not a ground the fight can run in (no value, no such profile, or neither a dungeon nor an outdoor ground with cells), or null when it is one (M6 item 0 a5: an outdoor ground walks its outdoor cells).</summary>
+    /// <summary>
+    /// Why <paramref name="key"/> is not a ground the fight can run in (no value, no such profile, a ground the run's switches refuse (<see cref="GroundSwitches.Refusal"/>), or neither a dungeon nor an outdoor ground with cells),
+    /// or null when it is one (M6 item 0 a5: an outdoor ground walks its outdoor cells).
+    /// </summary>
     /// <param name="key">The key as given.</param>
-    public static string? GroundError(string? key)
+    /// <param name="switches">The switches of the arguments being parsed, or null for the run's laid ones (<see cref="GroundSwitches.Laid"/>).</param>
+    public static string? GroundError(string? key, GroundSwitches? switches = null)
     {
         if (string.IsNullOrWhiteSpace(key))
         {
@@ -676,21 +687,30 @@ public sealed record FightOptions
         }
 
         var ground = GroundCatalog.All.FirstOrDefault(g => string.Equals(g.Key, key.Trim(), StringComparison.Ordinal));
-        if (ground is null)
+        return ground is null ? $"'{key}' is not a hunting ground (known: {Known()})" : GroundErrorOf(ground, switches);
+    }
+
+    /// <summary>Why the fight cannot run in <paramref name="ground"/> (<see cref="GroundError"/>), or null.</summary>
+    /// <param name="ground">The profile.</param>
+    /// <param name="switches">The switches of the arguments being parsed, or null for the run's laid ones (<see cref="GroundSwitches.Laid"/>).</param>
+    internal static string? GroundErrorOf(HuntingGround ground, GroundSwitches? switches = null)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        if ((switches ?? GroundSwitches.Laid).Refusal(ground) is { } needsOption)
         {
-            return $"'{key}' is not a hunting ground (known: {Known()})";
+            return needsOption;
         }
 
-        return ground.Kind == GroundKind.Dungeon || ground.IsOutdoorFight() ? null : $"'{key}' is not a dungeon and has no outdoor cells: the fight loop walks a dungeon's storeys or an outdoor ground's cells";
-
-        static string Known() => string.Join(", ", GroundCatalog.All.Where(g => g.Kind == GroundKind.Dungeon || g.IsOutdoorFight()).Select(g => g.Key));
+        return ground.Kind == GroundKind.Dungeon || ground.IsOutdoorFight() ? null : $"'{ground.Key}' is not a dungeon and has no outdoor cells: the fight loop walks a dungeon's storeys or an outdoor ground's cells";
     }
+
+    private static string Known() => string.Join(", ", GroundCatalog.All.Where(g => g.Kind == GroundKind.Dungeon || g.IsOutdoorFight()).Select(g => g.Key));
 
     private static bool IsDefaultMana(ManaOrderOptions m) =>
         m.Tries == ManaOrderOptions.DefaultTries && m.TryChance == ManaOrderOptions.DefaultTryChance && m.TrySpacingSeconds == ManaOrderOptions.DefaultTrySpacingSeconds && m.DancePresses == ManaOrderOptions.DefaultDancePresses;
 
     /// <summary>The options as the run logs them, in invariant culture.</summary>
-    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"kills={(Kills == UnlimitedKills ? "unlimited" : Kills.ToString(CultureInfo.InvariantCulture))} seconds={Seconds}{(Minutes > 0 ? $" minutes={Minutes}" : string.Empty)}{(MaxLevel != DefaultMaxLevel ? $" max_level={MaxLevel}" : string.Empty)}{(LiveCap ? " live_cap=yes" : string.Empty)}{(StoreysMin != DefaultStoreysMin ? $" storeys_min={StoreysMin}" : string.Empty)}{(OpenerTries != DefaultOpenerTries ? $" opener_tries={OpenerTries}" : string.Empty)}{(DefendForgetSeconds != DefaultDefendForgetSeconds ? $" defend_forget_s={DefendForgetSeconds}" : string.Empty)}{(DefendHoldSeconds != DefaultDefendHoldSeconds ? $" defend_hold_s={DefendHoldSeconds}" : string.Empty)}{(StaminaFullPercent != DefaultStaminaFullPercent ? $" stamina_full={StaminaFullPercent}" : string.Empty)}{(DrainUnderPercent != DefaultDrainUnderPercent ? $" drain_under={DrainUnderPercent}" : string.Empty)}{(DrainUntilPercent != DefaultDrainUntilPercent ? $" drain_until={DrainUntilPercent}" : string.Empty)}{(IsDefaultMana(Mana) ? string.Empty : " " + Mana)}{(IgnoreLine ? " ignore_line=on" : string.Empty)}{(LifeThrough ? string.Empty : " life_through=off")}{(SurvivalMana ? " survival_mana=on" : string.Empty)}{(Loot ? " loot=on" : string.Empty)}{(HoldSpot == HoldSpotMode.Report ? string.Empty : " hold_spot=" + HoldSpot.ToString().ToLowerInvariant())}{(WalkWorth == WalkWorthMode.On ? string.Empty : " walk_worth=" + WalkWorth.ToString().ToLowerInvariant())}{(LootRadiusMetres != DefaultLootRadiusMetres ? $" loot_radius_m={LootRadiusMetres}" : string.Empty)}{(LootWalkSeconds != DefaultLootWalkSeconds ? $" loot_walk_s={LootWalkSeconds}" : string.Empty)}{(LootAggroMetres != DefaultLootAggroMetres ? $" loot_aggro_m={LootAggroMetres}" : string.Empty)}{(LootOpenQueue ? string.Empty : " loot_open_queue=off")}{(Ground == DefaultGround ? string.Empty : " ground=" + Ground)}{(SpellId == 0 ? string.Empty : $" spell={SpellId}")}{(ArenaHere ? $" arena=here skill={ArenaSkill}" : string.Empty)}{(Travel is null or PlaceTravel ? string.Empty : " travel=journey")}{(LeaveOnFailure ? string.Empty : " leave_on_failure=no")}{(LeaveAtEnd ? string.Empty : " leave_at_end=no")}{(Want.Count == 0 ? string.Empty : " want=" + string.Join(',', Want))}{(WantCarriers.Count == 0 ? string.Empty : " carriers=" + WantCarrier.Format(WantCarriers))}{(Until is null ? string.Empty : " until=" + Until)}{(SpecError is null ? string.Empty : " spec_error=" + SpecError)}");
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"kills={(Kills == UnlimitedKills ? "unlimited" : Kills.ToString(CultureInfo.InvariantCulture))} seconds={Seconds}{(Minutes > 0 ? $" minutes={Minutes}" : string.Empty)}{(MaxLevel != DefaultMaxLevel ? $" max_level={MaxLevel}" : string.Empty)}{(LiveCap ? " live_cap=yes" : string.Empty)}{(StoreysMin != DefaultStoreysMin ? $" storeys_min={StoreysMin}" : string.Empty)}{(DefendForgetSeconds != DefaultDefendForgetSeconds ? $" defend_forget_s={DefendForgetSeconds}" : string.Empty)}{(DefendHoldSeconds != DefaultDefendHoldSeconds ? $" defend_hold_s={DefendHoldSeconds}" : string.Empty)}{(StaminaFullPercent != DefaultStaminaFullPercent ? $" stamina_full={StaminaFullPercent}" : string.Empty)}{(DrainUnderPercent != DefaultDrainUnderPercent ? $" drain_under={DrainUnderPercent}" : string.Empty)}{(DrainUntilPercent != DefaultDrainUntilPercent ? $" drain_until={DrainUntilPercent}" : string.Empty)}{(IsDefaultMana(Mana) ? string.Empty : " " + Mana)}{(IgnoreLine ? " ignore_line=on" : string.Empty)}{(LifeThrough ? string.Empty : " life_through=off")}{(SurvivalMana ? " survival_mana=on" : string.Empty)}{(Loot ? " loot=on" : string.Empty)}{(HoldSpot == HoldSpotMode.Report ? string.Empty : " hold_spot=" + HoldSpot.ToString().ToLowerInvariant())}{(WalkWorth == WalkWorthMode.On ? string.Empty : " walk_worth=" + WalkWorth.ToString().ToLowerInvariant())}{(LootRadiusMetres != DefaultLootRadiusMetres ? $" loot_radius_m={LootRadiusMetres}" : string.Empty)}{(LootWalkSeconds != DefaultLootWalkSeconds ? $" loot_walk_s={LootWalkSeconds}" : string.Empty)}{(LootAggroMetres != DefaultLootAggroMetres ? $" loot_aggro_m={LootAggroMetres}" : string.Empty)}{(LootOpenQueue ? string.Empty : " loot_open_queue=off")}{(Ground == DefaultGround ? string.Empty : " ground=" + Ground)}{(SpellId == 0 ? string.Empty : $" spell={SpellId}")}{(ArenaHere ? $" arena=here skill={ArenaSkill}" : string.Empty)}{(Travel is null or PlaceTravel ? string.Empty : " travel=journey")}{(LeaveOnFailure ? string.Empty : " leave_on_failure=no")}{(LeaveAtEnd ? string.Empty : " leave_at_end=no")}{(Want.Count == 0 ? string.Empty : " want=" + string.Join(',', Want))}{(WantCarriers.Count == 0 ? string.Empty : " carriers=" + WantCarrier.Format(WantCarriers))}{(Until is null ? string.Empty : " until=" + Until)}{(SpecError is null ? string.Empty : " spec_error=" + SpecError)}");
 }
 
 /// <summary>
@@ -753,6 +773,10 @@ public interface IStoppableFight
 
     /// <summary>The casts whose target died or left during the wind-up in this fight (M5 7 F28, the soak line's <c>target_died_mid_cast=</c>); 0 when the implementation does not count.</summary>
     long TargetDiedMidCast => 0;
+
+    /// <summary>True while the fight's emergency drain is set aside after casts that did not land (<see cref="FightEmergency.AsideSeconds"/>): the retreat rule's <c>aside=</c> in a fight. False when the implementation has no emergency.</summary>
+    /// <param name="clock">The session clock.</param>
+    bool EmergencyAside(double clock) => false;
 
     /// <summary>The reason asked for, or null while none was.</summary>
     FightStopReason? StopReason { get; }

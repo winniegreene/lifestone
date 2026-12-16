@@ -112,7 +112,31 @@ public sealed class LaunchHoldReportTests
 
         // a run leg's give-up noted by the process is not a launch hold
         var leg = new ApproachHolds();
-        leg.NoteAbandoned(Holding, "every route lost", 600);
+        leg.GiveUp(Holding, "the race was lost on the trip out");
         Assert.Null(leg.LaunchHeldOf(Holding));
+    }
+
+    /// <summary>
+    /// A ground that failed her is given up over report-only (<c>AutopilotScenario.GroundFailed</c> passes the mark), and the way out hands that give-up on as it stands: it holds by name (<c>approach-abandoned</c>), also for a
+    /// restarted run, whose journey facts are new and whose holds are the process's. A give-up with no mark (the crossing's measure) and an unsafe verdict hold nothing under report-only, and with the checks on every verdict stands.
+    /// </summary>
+    [Fact]
+    public void Report_mode_hands_a_ground_that_failed_her_on_as_it_stands_and_a_measured_give_up_as_none()
+    {
+        var holds = new ApproachHolds();
+        holds.GiveUp(Holding, "the race was lost on route by-refuge: scripted", overReport: true, kind: GroundFailure.LostRace);
+        var abandoned = new ApproachVerdict(true, Holding, "survivable", null, []) { Abandoned = holds.GivenUpOf(Holding) };
+
+        var handed = AutopilotScenario.ReportOnlyHands(abandoned, reportOnly: true, holds.OverReportOf(Holding));
+        Assert.Same(abandoned, handed);
+        Assert.True(handed!.Holds);
+        Assert.Equal("approach-abandoned", handed.Kind);
+
+        var measured = abandoned with { Abandoned = "the crossing's measure" };
+        Assert.Null(AutopilotScenario.ReportOnlyHands(measured, reportOnly: true, overReport: null));
+        var costly = new ApproachVerdict(false, Holding, "not survivable", null, []);
+        Assert.Null(AutopilotScenario.ReportOnlyHands(costly, reportOnly: true, holds.OverReportOf(Holding))); // only an abandoned crossing is the exception
+        Assert.Same(costly, AutopilotScenario.ReportOnlyHands(costly, reportOnly: false, overReport: null)); // the checks hold: as before
+        Assert.Null(AutopilotScenario.ReportOnlyHands(null, reportOnly: true, holds.OverReportOf(Holding)));
     }
 }

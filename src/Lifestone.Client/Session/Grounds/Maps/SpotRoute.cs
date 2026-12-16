@@ -21,7 +21,11 @@ namespace Lifestone.Client.Session.Grounds.Maps;
 /// <param name="Usable">False when its PropertyInt ItemUseable 16 is No (1): only what is linked to it opens it.</param>
 /// <param name="ResetSeconds">Its PropertyFloat ResetInterval 11, ACE's 30 s when absent (Door.cs), after which it shuts and locks again.</param>
 /// <param name="Links">The levers and plates linked to it.</param>
-public sealed record RouteDoor(uint Guid, uint Wcid, string Name, uint Cell, Vector3 Point, Vector3 Heading, bool Locked, int? ResistLockpick, string? LockCode, bool Usable, double ResetSeconds, IReadOnlyList<MapObject> Links);
+public sealed record RouteDoor(uint Guid, uint Wcid, string Name, uint Cell, Vector3 Point, Vector3 Heading, bool Locked, int? ResistLockpick, string? LockCode, bool Usable, double ResetSeconds, IReadOnlyList<MapObject> Links)
+{
+    /// <summary>True when ACE places it open (PropertyBool DefaultOpen 34, Door.cs SetEphemeralValues).</summary>
+    public bool StandsOpen { get; init; }
+}
 
 /// <summary>
 /// Her lockpicking for a route: her Lockpick skill (null: untrained, and ACE refuses the try, Lock.cs YouArentTrainedInLockpicking), the pick's LockpickMod, the tries she has (one pick use each, won or lost: ACE ConsumeUnlocker), and the
@@ -391,7 +395,7 @@ public static partial class SpotRanking
                 Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> walk = [];
                 for (var round = 0; round < 16; round++)
                 {
-                    walk = arrivalWhy is null ? SpotFacts.Distances(map, [start], reverse: false, w => Opens(w) && DoorsOpen(w, pulled), p => Safe(p.Wakes, p.Destination, p.Reaches), overPlatesIn: over, overLegs: LegsOver(over)) : [];
+                    walk = arrivalWhy is null ? SpotFacts.Distances(map, [start], reverse: false, w => Opens(w) && DoorsOpen(w, pulled), p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches), overPlatesIn: over, overLegs: LegsOver(over)) : [];
                     var more = openers.Where(l => !pulled.Contains(l.Guid) && walk.ContainsKey(l.WalkCell)).Select(l => l.Guid).ToArray();
                     if (more.Length == 0)
                     {
@@ -413,7 +417,7 @@ public static partial class SpotRanking
             {
                 SetAbsent(absent);
                 arrivalWhy = null;
-                if (start.Cell == map.Header.Arrival && map.ArrivalWakes is { Count: > 0 } here2 && PackOf(here2, map.Header.Arrival, map.ArrivalReaches) is { Count: > 0 } met)
+                if (start.Cell == map.Header.Arrival && map.ArrivalWakes is { Count: > 0 } here2 && PackOf(here2, map.Header.Arrival, map.Header.ArrivalPoint, map.ArrivalReaches) is { Count: > 0 } met)
                 {
                     arrivalWhy = Judge(met.Select(s => _slots[s].Wcid), her, asked);
                 }
@@ -566,7 +570,7 @@ public static partial class SpotRanking
                         why.Add(string.Create(CultureInfo.InvariantCulture, $"a drop of {fall:0.#} m from 0x{way.From:X8}: ACE's falling damage {hurt:0} kills her"));
                     }
 
-                    if (way.Wakes is { Count: > 0 } wakes && PackOf(wakes, way.To, way.Reaches) is { Count: > 0 } pack && SpotRanking.Judge(pack.Select(s => _slots[s].Wcid), her, asked) is { } packWhy)
+                    if (way.Wakes is { Count: > 0 } wakes && PackOf(wakes, way.To, way.Push, way.Reaches) is { Count: > 0 } pack && SpotRanking.Judge(pack.Select(s => _slots[s].Wcid), her, asked) is { } packWhy)
                     {
                         why.Add(string.Create(CultureInfo.InvariantCulture, $"the pack coming into 0x{way.To:X8}: {packWhy}"));
                     }
@@ -685,7 +689,7 @@ public static partial class SpotRanking
                     var stepped = new HashSet<uint>();
                     bool Allowed(MapWay w) => Opens(w) && DoorsOpen(w, st.Pulled);
                     Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> From(MapObject o) =>
-                        SpotFacts.Distances(map, [(o.WalkCell, o.Point)], reverse: false, Allowed, p => Safe(p.Wakes, p.Destination, p.Reaches), overPlatesIn: st.Over, overLegs: LegsOver(st.Over));
+                        SpotFacts.Distances(map, [(o.WalkCell, o.Point)], reverse: false, Allowed, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches), overPlatesIn: st.Over, overLegs: LegsOver(st.Over));
                     foreach (var way in WaysOf(rooms, Allowed))
                     {
                         if (inWay.TryGetValue(way, out var ds))
@@ -761,7 +765,7 @@ public static partial class SpotRanking
 
                         if (way.Wakes is { Count: > 0 } wakes)
                         {
-                            largest = Math.Max(largest, PackOf(wakes, way.To, way.Reaches).Count);
+                            largest = Math.Max(largest, PackOf(wakes, way.To, way.Push, way.Reaches).Count);
                         }
                     }
 

@@ -39,7 +39,7 @@ public sealed class QuestFileException : Exception
 /// <c>giver</c> and <c>timer_seconds</c>). Cells are hex strings (<c>"0x86020169"</c>); weenie class ids are numbers; a point is
 /// <c>[x, y, z]</c>. A null wcid, or a talk, use or give without a check, needs the step's <c>todo</c>, a <c>TODO(name): ...</c>.
 /// Optional (item 5, Q1): a step's <c>count</c> (a whole number above 0: kill, hunt-until, buy), <c>ground</c> (a key <see cref="Grounds.GroundCatalog"/>
-/// knows: kill, hunt-until), <c>spell</c> (a spell id above 0: recall) and <c>answer</c> (<c>"yes"</c> or <c>"no"</c>: confirm), each refused by its path
+/// knows: kill, hunt-until; a kill step with none carries a todo naming why), <c>counts</c> (a kill step's other counted kinds, <c>[{wcid, name}]</c>), <c>spell</c> (a spell id above 0: recall) and <c>answer</c> (<c>"yes"</c> or <c>"no"</c>: confirm), each refused by its path
 /// on a kind that does not use it and never null when present; the quest's <c>level</c> <c>{min, max}</c> (max null for no top) and <c>experience</c>
 /// <c>{amount, kind, max, percent, source}</c> (<see cref="QuestExperience"/>), null when absent. Optional (M6 5 F1): a talk step's <c>armed_reply</c> (a task already armed: accepted as the arm) and
 /// <c>wait_reply</c> (a task on its timer: the station stops <c>talk:on-timer</c>), refused on the other kinds. Optional (item 8): a combine's or an apply's <c>count</c> (the repeats), <c>fail_item</c> (<c>{wcid, name}</c>, never null when present) and
@@ -287,12 +287,14 @@ public static class QuestCatalog
             var hunt = Hunt(q.TakeOptional("hunt"), steps.Count, ladder, experience);
             var needsSkill = NeedsSkill(q.TakeOptional("needs_skill"));
             var timedPart = TimedPart(q.TakeOptional("timed_part"), steps.Count);
+            var needsExit = NeedsExit(q.TakeOptional("needs_exit"));
+            var supply = Supply(q.TakeOptional("supply"), steps);
             q.End();
             Require(!done.RewardLine || experience is { Kind: QuestExperienceKind.Fixed }, "$.done.reward_line", "is true with no fixed experience: the reward line is read against the file's fixed amount");
             return new Quest
             {
                 Key = key, Name = name, Giver = giver, Start = start, Steps = steps.AsReadOnly(), Done = done, TimerSeconds = timer, Sources = sources, Carry = carry,
-                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart,
+                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit,
             };
         }
 
@@ -320,7 +322,8 @@ public static class QuestCatalog
             var expect = Expect(s.Object("expect"), todo);
             var source = s.Text("source");
             var count = Count(s.TakeOptional("count"), s.Path + ".count");
-            var ground = GroundKey(s.TakeOptional("ground"), s.Path + ".ground");
+            var groundFrom = s.TakeOptional("ground_from") is { } fromElement ? Text(fromElement, s.Path + ".ground_from") : null;
+            var ground = GroundKey(s.TakeOptional("ground"), s.Path + ".ground", groundFrom, s.Path + ".ground_from");
             var spell = Spell(s.TakeOptional("spell"), s.Path + ".spell");
             var answer = Answer(s.TakeOptional("answer"), s.Path + ".answer");
             var armedReply = s.TakeOptional("armed_reply") is { } armedElement ? Text(armedElement, s.Path + ".armed_reply") : null;
@@ -331,6 +334,7 @@ public static class QuestCatalog
             var recipeDifficulty = Count(s.TakeOptional("difficulty"), s.Path + ".difficulty");
             var carriers = Carriers(s.TakeOptional("carriers"), s.Path + ".carriers"); // M6 14 want loot: the creatures whose create list can hold the hunted item, each with its row's shade
             var killRate = KillRate(s.TakeOptional("kill_rate"), s.Path + ".kill_rate");
+            var counts = Counted(s.TakeOptional("counts"), s.Path + ".counts", todo);
             var way = Way(s, kind, place);
             var opens = Opens(s.TakeOptional("opens"), s.Path + ".opens", todo);
             var chest = Chest(s.TakeOptional("chest"), s.Path + ".chest");
@@ -351,6 +355,8 @@ public static class QuestCatalog
             Unused(recipeDifficulty, kind is QuestStepKind.Combine or QuestStepKind.Apply, word, s.Path + ".difficulty", "difficulty", "combine and apply");
             Unused(carriers, kind is QuestStepKind.HuntUntil, word, s.Path + ".carriers", "carriers", "hunt-until");
             Unused(killRate, kind is QuestStepKind.HuntUntil, word, s.Path + ".kill_rate", "kill_rate", "hunt-until");
+            Unused(counts, kind is QuestStepKind.Kill, word, s.Path + ".counts", "counts", "kill");
+            Unused(groundFrom, kind is QuestStepKind.Kill or QuestStepKind.HuntUntil, word, s.Path + ".ground_from", "ground_from", "kill and hunt-until");
             Unused(opens, kind is QuestStepKind.Use, word, s.Path + ".opens", "opens", "use");
             Unused(chest, kind is QuestStepKind.Use && item is not null, word, s.Path + ".chest", "chest", "a use with a key");
             Unused(burden, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".burden", "burden", "a pick-up from a container");
@@ -386,7 +392,8 @@ public static class QuestCatalog
                 case QuestStepKind.Kill:
                     Require(target is not null, s.Path + ".target", "is null: a kill step needs the creature");
                     Require(count is not null, s.Path + ".count", "is missing: a kill step needs how many");
-                    Require(ground is not null, s.Path + ".ground", "is missing: a kill step needs the ground profile it hunts");
+                    Require(ground is not null || todo is not null, s.Path + ".ground", "is missing: a kill step needs the ground profile it hunts, or a todo naming why it has none");
+                    Require(counts is null || target is null || counts.TrueForAll(c => c.Wcid != target.Wcid), s.Path + ".counts", "names the step's target: counts lists the other kinds only");
                     Require(expect.Reply is not null, s.Path + ".expect.reply", "is null: a kill step's check is the kill counter's complete text (Your task is complete!)");
                     Forbid(item, s.Path + ".item", "a kill step carries no item (a hunt-until step hunts for one)");
                     Forbid(place, s.Path + ".place", "a kill step hunts its ground (the ground field), not a place");
@@ -445,7 +452,7 @@ public static class QuestCatalog
             {
                 Index = index, Kind = kind, What = what, Place = place, Target = target, Item = item, Expect = expect, Source = source, Todo = todo,
                 Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
-                RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate,
+                RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate, Counts = counts ?? [], GroundFrom = groundFrom,
             };
         }
 
@@ -620,6 +627,28 @@ public static class QuestCatalog
             return count;
         }
 
+        /// <summary>A kill step's <c>counts</c>: each <c>{"wcid", "name"}</c>, another kind whose kills the task's counter counts, each named once.</summary>
+        private List<QuestThing>? Counted(JsonElement? e, string path, string? todo)
+        {
+            if (e is not { } element)
+            {
+                return null;
+            }
+
+            Require(element.ValueKind == JsonValueKind.Array && element.GetArrayLength() > 0, path, "is not a non-empty array");
+            var list = new List<QuestThing>();
+            var i = 0;
+            foreach (var c in element.EnumerateArray())
+            {
+                var cp = string.Create(CultureInfo.InvariantCulture, $"{path}[{i++}]");
+                var thing = ThingOf(new Section(this, c, cp), todo);
+                Require(thing.Wcid is not null && !list.Exists(x => x.Wcid == thing.Wcid), cp + ".wcid", "is null or named twice");
+                list.Add(thing);
+            }
+
+            return list;
+        }
+
         /// <summary>M6 14 want loot: a hunt-until's <c>carriers</c>: each <c>{"wcid", "shade", "row"}</c>, a creature of the creature table (its name from there), the row's shade in (0, 1] and the create-list row's id.</summary>
         private List<QuestCarrier>? Carriers(JsonElement? e, string path)
         {
@@ -689,17 +718,24 @@ public static class QuestCatalog
             return new QuestKillRate(wcid, kills, minutes, source);
         }
 
-        private string? GroundKey(JsonElement? e, string path)
+        private string? GroundKey(JsonElement? e, string path, string? from, string fromPath)
         {
             if (e is not { } element)
             {
-                return null;
+                return from is null ? null : throw Fail(fromPath, "is given with no ground");
             }
 
             var key = Text(element, path);
-            if (Grounds.GroundCatalog.TryGet(key) is null)
+            if (from is not null && from != Grounds.GeneratedGrounds.AutoGroundFrom)
             {
-                throw Fail(path, $"is '{key}', not a ground profile key (known: {string.Join(", ", Grounds.GroundCatalog.All.Select(g => g.Key))})");
+                throw Fail(fromPath, $"is '{from}', not '{Grounds.GeneratedGrounds.AutoGroundFrom}' (the one maker of a ground outside the catalog)");
+            }
+
+            if (Grounds.GroundCatalog.TryGet(key) is null && (from is null || !Grounds.GeneratedGrounds.IsDungeonKey(key)))
+            {
+                throw Fail(path, from is null
+                    ? $"is '{key}', not a ground profile key (known: {string.Join(", ", Grounds.GroundCatalog.All.Select(g => g.Key))}); a ground auto-ground makes names ground_from \"{Grounds.GeneratedGrounds.AutoGroundFrom}\""
+                    : $"is '{key}', not a dungeon map's key (<name>-<landblock in four hex digits>) as auto-ground names the grounds it makes");
             }
 
             return key;
@@ -815,6 +851,34 @@ public static class QuestCatalog
             var wield = new QuestWield(Positive("wcid"), Positive("skill"), Positive("base"));
             section.End();
             return wield;
+        }
+
+        /// <summary>
+        /// The quest's <c>supply</c>: <c>{"wcid", "name", "under", "source"}</c>, the ware's weenie class and the line above 0. It gates a hunt, so the quest needs a hunt-until step whose item is not the ware itself.
+        /// </summary>
+        private QuestSupply? Supply(JsonElement? e, IReadOnlyList<QuestStep> steps)
+        {
+            if (e is not { } element || element.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, "$.supply");
+            var wcidElement = section.Take("wcid");
+            var name = section.Text("name");
+            var under = Count(section.Take("under"), "$.supply.under")!.Value;
+            var source = section.Text("source");
+            section.End();
+            if (wcidElement.ValueKind != JsonValueKind.Number || !wcidElement.TryGetUInt32(out var wcid) || wcid == 0)
+            {
+                throw Fail("$.supply.wcid", "is not a weenie class id above 0");
+            }
+
+            Require(
+                steps.Any(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid is { } item && item != wcid),
+                "$.supply",
+                "needs a hunt-until step whose item is not the ware: the line gates that hunt");
+            return new QuestSupply(wcid, name, under, source);
         }
 
         private QuestHunt? Hunt(JsonElement? e, int stepCount, QuestLadder? ladder, QuestExperience? experience)
@@ -1071,6 +1135,11 @@ public static class QuestCatalog
             return new QuestCarry(linePercent, reserveBurden, alwaysWcids);
         }
 
+        /// <summary>The optional <c>needs_exit</c>: true when the quest's way out of the dungeon must be the dungeon's own exit (false when absent).</summary>
+        private bool NeedsExit(JsonElement? e) => e is not { } element
+            ? false
+            : element.ValueKind is JsonValueKind.True or JsonValueKind.False ? element.GetBoolean() : throw Fail("$.needs_exit", "is not true or false");
+
         /// <summary>M6 audit: the optional <c>timer_from</c>: <c>"turn-in"</c> (the default when absent) or <c>"pickup"</c>.</summary>
         private QuestTimerFrom TimerFrom(JsonElement? e)
         {
@@ -1094,9 +1163,10 @@ public static class QuestCatalog
                 return null;
             }
 
-            if (e.ValueKind != JsonValueKind.Number || !e.TryGetInt32(out var seconds) || seconds <= 0)
+            // 0: the giver keeps no timer, so the quest is due again as soon as it is done (a trade, gated by its supply line)
+            if (e.ValueKind != JsonValueKind.Number || !e.TryGetInt32(out var seconds) || seconds < 0)
             {
-                throw Fail("$.timer_seconds", "is not a whole number of seconds above 0, or null (done once)");
+                throw Fail("$.timer_seconds", "is not a whole number of seconds, 0 or above (0: no timer, due again at once), or null (done once)");
             }
 
             return seconds;

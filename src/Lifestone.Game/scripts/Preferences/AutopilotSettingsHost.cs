@@ -51,7 +51,9 @@ public static class AutopilotSettingsHost
         }
 
         Log.Info("autopilot", "autopilot settings loaded", ("file", name), ("grounds", read.Settings.Grounds.Count), ("ranges", read.Settings.Ranges.Count), ("items", read.Settings.Items.Count),
-            ("quests", read.Settings.Quests.Count), ("problems", read.Problems.Count));
+            ("quests", read.Settings.Quests.Count), ("problems", read.Problems.Count),
+            ("recall_dance", read.Settings.RecallDance), ("leave_without_mana", read.Settings.LeaveWithoutMana), ("pack_slots_kept_free", read.Settings.PackSlotsKeptFree), ("survival_hold_seconds", read.Settings.SurvivalHoldSeconds), ("survival_aside_seconds", read.Settings.SurvivalAsideSeconds), ("plan_cast_chance", read.Settings.PlanCastChancePercent), ("indoor_target_band", read.Settings.IndoorTargetBand), ("shared_fight_answers", read.Settings.SharedFightAnswers),
+            ("salvage", read.Settings.Salvage), ("salvage_materials", read.Settings.SalvageWants.Count)); // the report-only rules' modes, so a run's log names what it ran
         return read;
     }
 
@@ -117,14 +119,14 @@ public static class AutopilotSettingsHost
         read ??= Load(store, name);
         var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         var file = AutopilotSettingsFile.FileName(name);
-        if (catalog.Any(k => !read.Settings.Grounds.ContainsKey(k)) || AutopilotSettingsFile.QuestDefaults().Any(q => !read.Settings.Quests.ContainsKey(q.Key)))
+        if (catalog.Any(k => !read.Settings.Grounds.ContainsKey(k)) || AutopilotSettingsFile.QuestDefaults().Any(q => !read.Settings.Quests.ContainsKey(q.Key)) || AutopilotSettingsFile.LacksSalvage(store.Read(file)))
         {
             Save(store, name, read.Settings);
         }
 
-        var cheatFree = CharacterPolicy.For(character).CheatFree;
+        var policy = CharacterPolicy.Of(read.Settings); // read once, at the start: a line changed in play acts at her next start
         var questOverride = options.QuestsGiven ? options.Quests.Text : null;
-        var rules = AutopilotGroundRules.Of(file, read.Settings, options.HoldGrounds, cheatFree, questOverride);
+        var rules = AutopilotGroundRules.Of(file, read.Settings, options.HoldGrounds, policy, questOverride);
         foreach (var note in rules.Notes)
         {
             Log.Warn("autopilot", "autopilot settings: " + note, ("file", rules.File));
@@ -134,7 +136,7 @@ public static class AutopilotSettingsHost
         Log.Info("autopilot", "autopilot settings: where she may hunt", ("file", rules.File), ("ladder_held", noted.Count == 0 ? "none" : string.Join(",", noted)),
             ("never", string.Join(",", read.Settings.Grounds.Where(g => g.Value == AutopilotGroundUse.Never).Select(g => g.Key)) is { Length: > 0 } never ? never : "none"),
             ("ranges_over_rungs", !ReferenceEquals(rules.Ladder, LadderLoader.WarMage)));
-        return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, settings => AutopilotGroundRules.Of(file, settings, options.HoldGrounds, cheatFree, questOverride), rules);
+        return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, settings => AutopilotGroundRules.Of(file, settings, options.HoldGrounds, policy, questOverride), rules);
     }
 
     /// <summary>

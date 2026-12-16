@@ -270,7 +270,7 @@ public sealed class DenRoomGraphTests(DatSetFixture fixture, ITestOutputHelper o
         var ground = GroundCatalog.Get(key);
         var world = PinnedWorldSql.Draft(Assert.Single(ground.Landblocks), key == "crater-caves" ? 0x019A02CAu : ground.Arrival.Cell); // M6 8 B1: the portal row names the stale 0x019A02CA; the profile names the room its point stands in // shared with GroundDraftTownTests: two streaming passes over the dump a run
         output.WriteLine(string.Join("\n", world.Notes));
-        // M7 maps closed TODO(ground-draft-link-generator): a link child that is a creature and a generator of its own (the Cave of Alabree's placed Blood Shreths 4110 and Hunter Shreth 4111, children of the Linkable Newbie
+        // A link child that is a creature and a generator of its own (the Cave of Alabree's placed Blood Shreths 4110 and Hunter Shreth 4111, children of the Linkable Newbie
         // Monster Generator 0x70162016) is a slot of the draft, so the draft equals the profile the hand finished (in the order of the guids: the hand listed that generator where it wrote it).
         Assert.Equal(ground.Respawn.Generators.OrderBy(g => g.Guid), world.Generators.Select(g => new GeneratorModel(g.Guid, g.Cell, g.DelaySeconds!.Value, g.TickSeconds!.Value)).OrderBy(g => g.Guid));
         Assert.Equal(ground.Respawn.Slots.Select(s => (s.Generator, s.Cell, s.Wcid)).Order(), world.Slots.Select(s => (s.Generator, s.Cell, s.Wcid)).Order());

@@ -1,6 +1,8 @@
 using System.Globalization;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
@@ -27,8 +29,13 @@ public static class BuffBotRule
     /// <summary>
     /// The seconds a bot's line must have left for the stop to count it as just cast (of the spell's 3600). The tuskers' 19 casts took 28 s from the word live (2026-11-12 00:49 UTC: 2 s to the first, 1.5 s a cast); the 28 of
     /// <c>all</c> are about 42 s at that pace (not yet seen live), and a whole answer's allowance (<see cref="AnswerSeconds"/>: 254 s for 28 lines) still leaves the first line over this.
+    /// It is the hour less the run's re-buff margin (what a recast could win back), so it follows both.
     /// </summary>
-    public const double FreshSeconds = 3300;
+    /// <param name="rebuffMarginSeconds">The run's re-buff margin.</param>
+    public static double FreshSecondsFor(double rebuffMarginSeconds) => HourSeconds - rebuffMarginSeconds;
+
+    /// <summary>The seconds a bot's cast lasts in full: the hour that <see cref="FreshSecondsFor"/> and <see cref="RenewUnderSeconds"/> are of (the spell's 3600).</summary>
+    public const double HourSeconds = 3600;
 
     /// <summary>
     /// The seconds under which a line at home sends her to the bot again: 45 minutes. Whenever she is home with a line under it, the visit renews the hour.
@@ -47,13 +54,6 @@ public static class BuffBotRule
     /// while the bot's armour still stands and a recall's few seconds cost her nothing.
     /// </summary>
     public const double TripUrgentUnderSeconds = 240;
-
-    /// <summary>
-    /// M6 audit (fix 1, the owner's decision of 2026-11-19: if the bot fails she retries): the tries a stop at the bot gets before her own pass takes its place, at home, on a trip's way back and before a death's rebuff.
-    /// Before, one failed stop left her on her own lines until her next time home, and from the Lodge to level 31 every gate reads the bot's creature lines (her Creature Enchantment comes at 32 with the bot on), so the way out
-    /// read every gate shut and sent her to the outskirts (the same at 79 on 2026-11-17 04:55:43 UTC, ladder52: 3 kills in 93 minutes). Three: a policy figure, the lead's, for the owner to read.
-    /// </summary>
-    public const int StopTries = 3;
 
     /// <summary>The lines of <paramref name="profile"/> as the registry holds them at <paramref name="now"/>.</summary>
     /// <param name="profile">The profile.</param>
@@ -300,7 +300,7 @@ public static class BuffBotRule
 /// <c>no-scarab</c> (none in the pack after the fee stop, which it names), <c>give-refused</c> (ACE's refusal), <c>no-credit-after-give</c>, <c>credit-unread</c>;</item>
 /// <item>after the fee, nearer than <see cref="BackOffNearMetres"/> (the give walked her to the bot): a step back to 4 to 5 m before the word (<c>BackOff</c>, <c>back_off=</c> on the verdict);</item>
 /// <item>the word, told to the bot by its id (<c>TalkDirect</c>: ACE sends a tell by name to players only), confirmed by the server's echo;</item>
-/// <item>each line read as it lands (the bot's spell id in her enchantments with <see cref="BuffBotRule.FreshSeconds"/> left), until every line is up, the bot tells its last line, or the answer's time is up (lengthened by every
+/// <item>each line read as it lands (the bot's spell id in her enchantments with <see cref="BuffBotRule.FreshSecondsFor"/> left), until every line is up, the bot tells its last line, or the answer's time is up (lengthened by every
 /// rest the bot tells, <see cref="BuffBotWire.Rest"/>); the stop ends as soon as every line is up, so she is done before the ten seconds the bot waits after a round;</item>
 /// <item>after: every line of the profile up with most of its hour. One named recovery for a free round, <c>recovery=tell-again</c> (a talk that went unanswered); a paid round is never told again (a second round would take a
 /// second credit). Then the station fails by name and the autopilot's own pass casts what she can (loud, never a silent wait).</item>
@@ -319,8 +319,9 @@ public static class BuffBotRule
 /// <param name="word">The profile's word (null or blank: the key of the run's profile, <see cref="JourneyFacts.BuffBotProfile"/>, which is <c>all</c> unless the option names another; a profile by ground is <c>TODO(m6-buffbot-profiles)</c>).</param>
 /// <param name="whenBotOn">True: the stop applies only while the run's bot is on (<see cref="WhenBotOn"/>), else it steps aside by name.</param>
 /// <param name="buyBack">M6 item 17: true at a town visit's stop, whose second resupply buys her taper line back at once: she hands the real bot its whole ask (<see cref="BuffBotRule.TapersToSpare"/>).</param>
-/// <param name="bankOnly">True past the self-buff cut-over: no word told and no credit paid, the bank alone (the armour set's pieces he holds asked back).</param>
-public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool buyBack = false, bool bankOnly = false) : IStation
+/// <param name="bankOnly">True for a stop with no word told and no credit paid, the bank alone: past the self-buff cut-over, and the town visit's bank touch.</param>
+/// <param name="beforeSale">True when a vendor follows this stop on the same visit (the town visit's bank touch, docs/rating.md, "The gear keep", "The visit"): every banked piece the gear keep does not hold is asked back for the sale.</param>
+public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool buyBack = false, bool bankOnly = false, bool beforeSale = false) : IStation
 {
     /// <summary>The station's name.</summary>
     public const string StationName = "buff-bot";
@@ -347,12 +348,6 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     public const double GiveBackSeconds = 20;
 
     /// <summary>
-    /// True when a vendor follows the bank stop on the same trip. False: the stop runs at home after the town trip's sale (the autopilot's way home, <c>LogisticsStation.BuffBotStop</c> with the errand done), so a piece the gear
-    /// keep does not hold waits with the bot until the room needs it ("Nothing heavy rides unused", docs/autopilot-rules.md).
-    /// </summary>
-    public const bool VendorAfterBank = false;
-
-    /// <summary>
     /// The most seconds the set's swap waits for the pieces the bot gave back to be read in her packs (name, coverage and type, <see cref="ArmourSetSwap.FetchedGuid"/>). Lifestone's own bound: live, a give line and the
     /// piece's arrival came within the same second (try 5 r1, 11:05:55.463 and 11:05:56.530 UTC).
     /// </summary>
@@ -368,7 +363,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     /// ACE's <c>WeenieError.YoureTooBusy</c> (0x1D): the giver is busy (<c>IsBusy</c>, Player_Inventory.cs HandleActionGiveObjectRequest 3192-3196 @95ef426d), as she is through the end of her last cast when her pass beside
     /// the round ends just before the bank (Player_Magic.cs 947). The give is tried again, as one the bot was too busy for.
     /// </summary>
-    public const uint YoureTooBusy = 0x1D;
+    public const uint YoureTooBusy = WeenieErrorText.YoureTooBusy;
 
     /// <summary>The wait before a give the bot was too busy for is tried again (Lifestone's pacing; ACE names no length for the busy state).</summary>
     public const double BusyRetrySeconds = 2;
@@ -436,7 +431,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), buyBack, bankOnly);
+        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), buyBack, bankOnly, beforeSale);
     }
 
     /// <summary>The stop of a start-up whose run has the bot off (<see cref="WhenBotOn"/>): nothing is walked or told; the line says why.</summary>
@@ -467,7 +462,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         return held > 0;
     }
 
-    private sealed class Run(JourneyContext context, string word, bool buyBack, bool bankOnly) : TravelLeg(StationName, context)
+    private sealed class Run(JourneyContext context, string word, bool buyBack, bool bankOnly, bool beforeSale) : TravelLeg(StationName, context)
     {
         private readonly List<BuffBotLineRead> _reads = [];
         private readonly HashSet<uint> _landed = [];
@@ -489,6 +484,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         private bool _bankFull;
         private int _armourBack;
         private int _keptBanked;
+        private int _salvageBanked;
         private int _tapersGiven;
         private long _roundMark;
         private IStationRun? _beside;
@@ -562,8 +558,10 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
 
             if (bankOnly)
             {
-                // past the self-buff cut-over she asks no buff and pays no credit: the bank alone, for the armour set's pieces he holds
-                Log("bank only: she buffs herself, so no word is told and no credit paid; the bank gives back the armour set's pieces he holds");
+                // no buff asked and no credit paid: the bank alone
+                Log(beforeSale
+                    ? "bank only: the bank touch before the sale: no word is told and no credit paid; the pieces the gear keep lets go come back for this visit's sale, and the outfit's for its equip pass"
+                    : "bank only: she buffs herself, so no word is told and no credit paid; the bank gives back the armour set's pieces he holds");
                 _ok = true;
                 if (_real)
                 {
@@ -740,9 +738,10 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
 
             BuffBotRule.Read(profile, S.State.Self.Qualities, S.Clock.Now, _reads);
             _minLeft = BuffBotRule.MinRemaining(_reads);
-            var fresh = BuffBotRule.CountWith(_reads, BuffBotRule.FreshSeconds);
-            var missing = string.Join(", ", _reads.Where(r => !r.Up || r.RemainingSeconds < BuffBotRule.FreshSeconds).Select(r => r.Line.Line));
-            Log(string.Create(CultureInfo.InvariantCulture, $"check after: {fresh} of {_lines} lines are up with at least {BuffBotRule.FreshSeconds:0} s left, the least {_minLeft:0} s{(missing.Length == 0 ? string.Empty : "; missing: " + missing)}"));
+            var freshSeconds = FreshSeconds();
+            var fresh = BuffBotRule.CountWith(_reads, freshSeconds);
+            var missing = string.Join(", ", _reads.Where(r => !r.Up || r.RemainingSeconds < freshSeconds).Select(r => r.Line.Line));
+            Log(string.Create(CultureInfo.InvariantCulture, $"check after: {fresh} of {_lines} lines are up with at least {freshSeconds:0} s left, the least {_minLeft:0} s{(missing.Length == 0 ? string.Empty : "; missing: " + missing)}"));
             BesideEnded(fresh == _lines);
             Require(fresh == _lines, $"buff-bot: lines-missing: {fresh} of {_lines} lines landed after {_told} tell(s): {missing}");
             _ok = true;
@@ -764,6 +763,12 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         private IEnumerable<ActionHandle?> Bank()
         {
             var c = CultureInfo.InvariantCulture;
+            if (!S.State.Policy.BanksWithBuffBot)
+            {
+                Log("bank: not asked: " + S.State.Self.Name + " never banks with the bot (the owner, 2026-12-10: his reset drops only the climber's pieces)");
+                yield break;
+            }
+
             var book = BankBook.Shared;
             Stage = "bank";
             var asked = S.State.Chat.Total;
@@ -821,15 +826,15 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             var keepPlan = keepMode == GearJudgeMode.Off ? null : keepMemory.Plan;
             if (keepMode != GearJudgeMode.Off && keepPlan is null)
             {
-                Log("gear-keep: no keep yet this session (no town visit's outfit search has planned one): the bank keeps gear by the rules of before this stop");
+                Log("gear-keep: no keep yet this session (no town visit's outfit search has planned one): the bank moves no gear at this stop");
             }
 
             var keepActs = keepMode == GearJudgeMode.On && keepPlan is { Report: false };
             GearKeepRoom? room = null;
             if (keepPlan is not null)
             {
-                var kept = BankBook.Deposits(S.State, id => S.Spell(id)?.Name, keepActs ? Log : static _ => { }, null, keepPlan, keepMemory.Released); // in report the rules of before name the pins
-                room = GearKeep.Room(keepPlan, book.Pieces, kept, BotBankRoom.Shared.Free, BotBankRoom.Shared.Capacity, BuffBotStation.VendorAfterBank, VillaRoom(), keepMemory.Released);
+                var kept = BankBook.Deposits(S.State, id => S.Spell(id)?.Name, keepActs ? Log : static _ => { }, keepPlan, keepMemory.Released); // in report nothing moves, so nothing is named
+                room = GearKeep.Room(keepPlan, book.Pieces, kept, BotBankRoom.Shared.Free, BotBankRoom.Shared.Capacity, beforeSale, VillaRoom(), keepMemory.Released);
                 foreach (var line in room.Lines)
                 {
                     Log(line);
@@ -847,10 +852,16 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             var unknownBack = new HashSet<uint>();
             if (keepActs)
             {
-                // the asks first, so the room they free takes this stop's deposits; then the gives
-                var keepAsks = room!.AskBack.Select(a => a.Piece.Number).ToHashSet();
-                var first = unknown.Select(n => (Number: n, Why: "her book lacks it")).Concat(book.AskBacks(S.State, null, room).Select(x => (x.Piece.Number, x.Why))).DistinctBy(x => x.Number).ToList();
-                foreach (var h in AskAll(first, unknown, unknownBack, keepAsks, room.Trimmed.Select(b => b.Number).ToHashSet())) { yield return h; }
+                // the asks first, so the room they free takes this stop's deposits; then the gives; then the asks her packs had no slot for, into the slots the gives freed
+                var keepAsks = room!.AskBack.Where(a => !a.Piece.ReadAgain).Select(a => a.Piece.Number).ToHashSet(); // a piece weighed with no protections is not the sale's on that judgment: it is read again first
+                var wears = ArmourSetMemory.For(S.State).Plan.At(ArmourPlace.Koji).Select(p => p.BankNumber).ToHashSet();
+                // last, the armour pieces her book holds no protections for: they come back to be read again, and the sale holds them for the next visit's keep as it holds any piece no search has weighed
+                var again = book.Pieces.Where(p => p.ReadAgain).OrderBy(p => p.Number).Select(p => (p.Number, Why: BankBook.ReadAgainWhy)).ToList();
+                var rereads = again.Select(x => x.Number).ToHashSet();
+                var first = unknown.Select(n => (Number: n, Why: "her book lacks it")).Concat(book.AskBacks(S.State, room).Select(x => (x.Piece.Number, x.Why))).DistinctBy(x => x.Number)
+                    .OrderBy(x => wears.Contains(x.Number) ? 0 : 1).Concat(again).DistinctBy(x => x.Number) // the pieces she puts on first: her packs may have a slot for only some of the asks
+                    .Select(x => rereads.Contains(x.Number) && !wears.Contains(x.Number) ? (x.Number, Why: BankBook.ReadAgainWhy) : x).ToList();
+                foreach (var h in AskAll(first, unknown, unknownBack, keepAsks, room.Trimmed.Select(b => b.Number).ToHashSet(), rereads)) { yield return h; }
 
                 foreach (var guid in room.ToSale)
                 {
@@ -861,6 +872,13 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 var keptBefore = _keptBanked;
                 foreach (var h in GiveAll(room.Offer)) { yield return h; }
 
+                var waiting = first.Where(a => book.Find(a.Number) is not null).ToList();
+                if (waiting.Count > 0 && _banked > 0 && PackView.ReceiveRoom(S.State) > 0)
+                {
+                    Log(string.Create(c, $"bank: {waiting.Count} ask(s) waited on a free slot in her packs; this stop's {_banked} deposit(s) freed {PackView.ReceiveRoom(S.State)}: asked again"));
+                    foreach (var h in AskAll(waiting, unknown, unknownBack, keepAsks, room.Trimmed.Select(b => b.Number).ToHashSet())) { yield return h; }
+                }
+
                 if (_keptBanked > keptBefore)
                 {
                     ArmourSetMemory.For(S.State).Say(Autopilot.AutopilotPlain.GearKept(_keptBanked - keptBefore, keepPlan!.Ground, BuffBotWire.Name));
@@ -868,12 +886,14 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             }
             else
             {
-                foreach (var h in GiveAll(BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log, FillerKeeps())))
+                // no keep acts (none planned yet this session, or the option is off or in report): no armour, clothing or jewellery moves either way; the casters' own rule and the set's pieces do
+                Log("bank: no gear keep acts at this stop: no armour, clothing or jewellery is banked or asked back but the set's pieces; a town visit's keep decides them");
+                foreach (var h in GiveAll(BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log)))
                 {
                     yield return h;
                 }
 
-                var asks = unknown.Select(n => (Number: n, Why: "her book lacks it")).Concat(book.AskBacks(S.State, FillerKeeps()).Select(x => (x.Piece.Number, x.Why))).DistinctBy(x => x.Number).ToList();
+                var asks = unknown.Select(n => (Number: n, Why: "her book lacks it")).Concat(book.AskBacks(S.State).Select(x => (x.Piece.Number, x.Why))).DistinctBy(x => x.Number).ToList();
                 foreach (var h in AskAll(asks, unknown, unknownBack, null)) { yield return h; }
             }
 
@@ -886,12 +906,17 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                     yield return h;
                 }
 
-                var again = (keepActs ? BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log, null, keepPlan, keepMemory.Released) : BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log, FillerKeeps())).Where(d => unknownBack.Contains(d.Guid)).ToList();
+                var again = BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log, keepActs ? keepPlan : null, keepMemory.Released).Where(d => unknownBack.Contains(d.Guid)).ToList();
                 Log(string.Create(c, $"bank: the {unknownBack.Count} item(s) given back for her book judged again: {again.Count} go back to the bot"));
                 foreach (var h in GiveAll(again))
                 {
                     yield return h;
                 }
+            }
+
+            if (_salvageBanked > 0)
+            {
+                ArmourSetMemory.For(S.State).Say(Autopilot.AutopilotPlain.SalvageBanked(_salvageBanked, BuffBotWire.Name));
             }
 
             Log(string.Create(c, $"bank: check after: {_banked} banked, {_backs} given back this stop; her book {book.Pieces.Count}; main pack {PackView.MainPackFree(S.State)} free; the bot's main pack {RoomText()}"));
@@ -909,19 +934,33 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         }
 
         /// <summary>
-        /// Each ask (<c>giveback n</c>), one free main-pack slot each, read from the bot's gave-back line. A piece the gear keep asked back (<paramref name="keepAsks"/>) is no longer held: the guids it comes back under join the keep's
+        /// Each ask (<c>giveback n</c>), one free pack slot each, read from the bot's gave-back line. A give lands in any pack with a free slot: ACE's <c>Player.GiveObjectToPlayer</c> asks <c>Container.CanAddToInventory</c>,
+        /// which counts the side packs (<c>Container.cs</c> 411-420, <c>GetFreeInventorySlots</c>), so the room read is <see cref="PackView.ReceiveRoom"/>. A piece the gear keep asked back (<paramref name="keepAsks"/>) is no longer held: the guids it comes back under join the keep's
         /// let-go, so the sale takes it; one let go for the fill target (<paramref name="trims"/>) joins <see cref="GearKeepMemory.Trimmed"/> too, for the sale's sentence.
         /// </summary>
-        private IEnumerable<ActionHandle?> AskAll(List<(int Number, string Why)> asks, List<int> unknown, HashSet<uint> unknownBack, HashSet<int>? keepAsks, HashSet<int>? trims = null)
+        private IEnumerable<ActionHandle?> AskAll(List<(int Number, string Why)> asks, List<int> unknown, HashSet<uint> unknownBack, HashSet<int>? keepAsks, HashSet<int>? trims = null, HashSet<int>? rereads = null)
         {
             var c = CultureInfo.InvariantCulture;
             var book = BankBook.Shared;
+            var wears = ArmourSetMemory.For(S.State).Plan.At(ArmourPlace.Koji).Select(p => p.BankNumber).ToHashSet();
+            var waits = 0;
+            string? waitsWhy = null;
             foreach (var (number, why) in asks)
             {
-                if (PackView.MainPackFree(S.State) <= 0)
+                if (PackView.ReceiveRoom(S.State) <= 0)
                 {
-                    Log(string.Create(c, $"bank: #{number} not asked back ({why}): her main pack has no free slot"));
+                    Log(string.Create(c, $"bank: #{number} not asked back ({why}): her packs have no free slot"));
                     break;
+                }
+
+                // a piece that comes back only for the sale leaves her packs some slots and her burden under a line; one she puts on needs a slot alone
+                var load = LootContext.Of(S.State);
+                if ((keepAsks?.Contains(number) == true || rereads?.Contains(number) == true) && !wears.Contains(number)
+                    && !GearKeep.TakesBack(PackView.ReceiveRoom(S.State), S.State.Self.Inventory.Burden is null ? null : load.Burden, load.Capacity, book.Find(number)?.Burden ?? 0, out var stop))
+                {
+                    waits++;
+                    waitsWhy ??= stop;
+                    continue;
                 }
 
                 var mark = S.State.Chat.Total;
@@ -968,6 +1007,11 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                         Log(string.Create(c, $"bank: #{number} not given back within {BuffBotStation.TellSeconds + BuffBotStation.GiveBackSeconds:0} s ({why}; {Describe(ask)}): it stays in her book"));
                         break;
                 }
+            }
+
+            if (waits > 0)
+            {
+                Log(string.Create(c, $"bank: {waits} piece(s) the sale is to have stay with the bot for a later visit: {waitsWhy}"));
             }
         }
 
@@ -1066,7 +1110,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             var read = 0;
             foreach (var g in guids.ToList())
             {
-                if (!S.State.Objects.TryGet(g, out var o) || o is null || !KeepAsideRule.NeedsAppraisal(o.ItemType) || o.Weenie.WielderId is > 0 || S.TryGetAppraisal(g, out _))
+                if (!S.State.Objects.TryGet(g, out var o) || o is null || !(KeepAsideRule.NeedsAppraisal(o.ItemType) || SalvageGoals.For(S.State).StoresBag(o)) || o.Weenie.WielderId is > 0 || S.TryGetAppraisal(g, out _))
                 {
                     continue;
                 }
@@ -1083,9 +1127,6 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         }
 
         /// <summary>The fillers the sale keeps as the bank stands now (<see cref="ArmourStore.FillerKeeps"/>): read anew for each judgement, for a filler given changes its guid to her book's.</summary>
-        private Func<uint, string?> FillerKeeps() =>
-            ArmourStore.FillerKeeps(S.State, id => S.Spell(id)?.Name, SaleContext.FillerScorer(S.State, Context.Dungeon, Context.Character, Context.Spells));
-
         /// <summary>
         /// Each deposit inscribed (<see cref="BankInscription.Write"/>: check, act, check; a piece it cannot inscribe is given as it is), then given and its number read from the bot's banked line. A give ACE refuses because the bot is busy (<see cref="TooBusyToAcceptGifts"/>) or she is (<see cref="YoureTooBusy"/>) is tried again after <see cref="BusyRetrySeconds"/>, up to
         /// <see cref="BusyTries"/> tries (live, 2026-11-22 10:01: four of 25 gives were refused so and waited 16 minutes for the next stop).
@@ -1147,6 +1188,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                     _banked++;
                     _armourBanked += d.Kind is BankedKind.Armour or BankedKind.Filler ? 1 : 0;
                     _keptBanked += d.Kind == BankedKind.Kept ? 1 : 0;
+                    _salvageBanked += d.Kind == BankedKind.Salvage ? 1 : 0;
                     Log(string.Create(c, $"bank: gave '{o.Name}' 0x{d.Guid:X8} ({d.Kind}: {d.Why}): banked as #{number} ({inscription.Kind}{(inscription.ReadBack is { } label ? $" '{label}'" : string.Empty)}); check after: {(S.State.Objects.TryGet(d.Guid, out _) && AllHeld().Contains(d.Guid) ? "still in her pack (the update may lag)" : "out of her pack")}"));
                 }
                 else
@@ -1718,12 +1760,14 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             S.State.Self.Position is { } me ? string.Create(CultureInfo.InvariantCulture, $"{me.ToGlobal().DistanceTo(bot.ToGlobal()):0.0} m") : "unplaced";
 
         /// <summary>Counts the profile's lines whose spell is up fresh, logging each the first time it is seen.</summary>
+        private double FreshSeconds() => BuffBotRule.FreshSecondsFor(Context.Facts.Buff.RebuffMarginSeconds);
+
         private int Landed(BuffBotProfile profile)
         {
             BuffBotRule.Read(profile, S.State.Self.Qualities, S.Clock.Now, _reads);
             foreach (var read in _reads)
             {
-                if (read.Up && read.RemainingSeconds >= BuffBotRule.FreshSeconds && _landed.Add(read.Line.SpellId))
+                if (read.Up && read.RemainingSeconds >= FreshSeconds() && _landed.Add(read.Line.SpellId))
                 {
                     Log(string.Create(CultureInfo.InvariantCulture, $"landed {_landed.Count} of {_lines}: {read.Line.Spell} ({read.Line.SpellId}) over {read.Line.Line}, {read.RemainingSeconds:0} s left"));
                 }

@@ -89,7 +89,7 @@ public sealed partial class ResupplyRun
         for (var act = 0; act < MaxRefillActs && first.Count > 0; act++)
         {
             memory.TouchHome(S.Clock.Now);
-            var input = new ManaRefillInput(ItemManaKeeper.WornOf(S.State), WornManaRefill.StonesOf(S.State), DrainCandidates(ground), offers, FloorPurse(), gap, margin, skip, failed, buyPlanned);
+            var input = new ManaRefillInput(ItemManaKeeper.WornOf(S.State), WornManaRefill.StonesOf(S.State), DrainCandidates(ground), offers, FloorPurse(), gap, margin, skip, failed, buyPlanned, memory.ChargesAtOnce);
             var weighed = new List<string>();
             var step = WornManaRefill.Next(input, weighed);
             if (step.Act is ManaRefillAct.Capture or ManaRefillAct.Buy)
@@ -267,7 +267,7 @@ public sealed partial class ResupplyRun
         {
             StoneCaptures++;
             PackTally.AddCapture();
-            PackMemory.Shared.Shed.Remove(stone.Guid); // a stone that holds mana is kit again, never sold
+            SaleDesk.For(S.State).Packs.Shed.Remove(stone.Guid); // a stone that holds mana is kit again, never sold
             Log(Text($"gear mana: refill: capture: check after: {Describe(handle)}: '{item.Name}' is gone and the stone holds {full.Mana} (predicted {drain.Captured})"));
             yield break;
         }
@@ -345,7 +345,7 @@ public sealed partial class ResupplyRun
                 KeptCaster: keptCaster,
                 ArmourSet: armourSet,
                 Attuned: GearScore.Attuned(a),
-                Retained: a.Bool(RetainedBool) == true || (o.DescriptionFlags & VendorStock.RetainedFlag) != 0,
+                Retained: VendorStock.Retained(o, a),
                 Supply: supply,
                 MainPack: S.State.Self.Inventory.Find(guid).Kind == InventoryPlaceKind.MainPack);
             list.Add(kept && !aside && !keptCaster && !armourSet && !supply ? facts with { Kept = answer.Rule } : facts);
@@ -424,7 +424,7 @@ public sealed partial class ResupplyRun
             {
                 ManaReworn++;
                 CasterSpellsDropped.Shared.Clear(e.Guid, o.Name);
-                Log(Text($"gear mana: rewear: check after: '{o.Name}' 0x{e.Guid:X8} off ({Describe(off)}) and on again at 0x{e.Location:X} ({on.Outcome(Describe)}): worn, its spells are cast again with its mana"));
+                Log(Text($"gear mana: rewear: check after: '{o.Name}' 0x{e.Guid:X8} off ({Describe(off)}) and on again at 0x{e.Location:X} ({on.Outcome(Describe)}): worn; {SelfEquipJudge.RewieldSpellsLine(a, new QualitiesSkills(S.State.Self.Qualities))}"));
             }
             else
             {

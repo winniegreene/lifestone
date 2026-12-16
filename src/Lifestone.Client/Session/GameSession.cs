@@ -185,13 +185,6 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
         set => _reducer.RetailContractDeleteAdds = value;
     }
 
-    /// <summary>True for <c>--allow-climber-grant</c> (M6 0 F5, 0-R4): this session may grant or place the climber Winnie (item 8's one Alchemy grant, D34). Default false: the tools refuse it by name.</summary>
-    public bool AllowClimberGrant
-    {
-        get => _actions.AllowClimberGrant;
-        set => _actions.AllowClimberGrant = value;
-    }
-
     /// <summary>
     /// True (the default) for <c>--autopilot-player-rules=on</c> (M6 item 15, the owner's order): every spell an automation action casts is on one of the character's spell bars (added as a player adds it, before the cast) and every
     /// potion or tincture it drinks is on the shortcut bar; a cast or drink that is still on no bar is refused by name. False lifts the whole rule for this session.
@@ -568,7 +561,7 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
         _reducer.StandIn?.Clear();
         if (_recorder is { } recorder)
         {
-            // The digest's parts first, so a replay that misses the digest names the part it missed (M4 P5b F4, TODO(m4-replay-vitae-digest)).
+            // The digest's parts first, so a replay that misses the digest names the part it missed (M4 P5b F4, m4-replay-vitae-digest).
             var parts = GameStateDigest.FormatParts(GameStateDigest.Parts(State));
             recorder.Notice(Clock.Now, new RecordingNotice(SessionNotices.DigestParts, 0, parts));
             Span<byte> digest = stackalloc byte[GameStateDigest.Size];

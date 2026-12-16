@@ -545,7 +545,6 @@ public sealed class CharGenSummaryTests(DatSetFixture fixture) : IClassFixture<D
         Assert.True(rig.RunUntil(() => management.ErrorDialog != 0, 3));
         Assert.StartsWith("Not in Lifestone M2: entering the world without a server", rig.DialogText(management.ErrorDialog), StringComparison.Ordinal);
         Assert.True(rig.Log.AnyLineContains("placeholder: Not in Lifestone M2: entering the world"));
-        Assert.False(rig.Log.AnyLineContains("TODO(retailui-chargen-enter)"));
         Assert.True(rig.Log.AnyLineContains("TODO(retailui-chargen-11-6096)"));
         Assert.True(rig.Log.AnyLineContains("TODO(retailui-chargen-enter-dialog)"));
     }

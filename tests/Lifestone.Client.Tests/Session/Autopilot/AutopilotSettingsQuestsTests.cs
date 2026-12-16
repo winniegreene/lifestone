@@ -60,7 +60,7 @@ public sealed class AutopilotSettingsQuestsTests
     [Fact]
     public void One_quest_line_changes_in_place_and_a_bad_one_is_refused_by_name()
     {
-        var text = "[Settings]\ngates = check\nrestock = trip\nleave_after_retreats = 0\n\n[Quests]\natlan-wand = auto   ; the wand\ntusk-female = auto\n";
+        var text = "[Settings]\ngates = check\nrestock = trip\n\n[Quests]\natlan-wand = auto   ; the wand\ntusk-female = auto\n";
 
         var edit = AutopilotSettingsFile.Edit(text, "quests", Wand, "65", null, Quests);
         Assert.Null(edit.Refusal);
@@ -115,8 +115,8 @@ public sealed class AutopilotSettingsQuestsTests
         var rungs = AutopilotJobSource.LadderQuestKeys(LadderLoader.WarMage);
 
         Assert.NotEmpty(rungs);
-        Assert.Equal(QuestCatalog.All.Select(q => q.Key).Where(k => !rungs.Contains(k)), first.Quests.Keys);
-        Assert.All(QuestCatalog.All.Where(q => !rungs.Contains(q.Key)), q => Assert.Equal(AutopilotSettingsFile.PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command, first.Quests[q.Key]));
+        Assert.Equal(QuestCatalog.All.Select(q => q.Key).Where(k => !rungs.Contains(k) && !DailyQuests.Is(k)), first.Quests.Keys); // the dailies are --daily-quests's, not the file's
+        Assert.All(QuestCatalog.All.Where(q => !rungs.Contains(q.Key) && !DailyQuests.Is(q.Key)), q => Assert.Equal(AutopilotSettingsFile.PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command, first.Quests[q.Key]));
         Assert.Equal((AutopilotQuestUse.Command, AutopilotQuestUse.Auto, AutopilotQuestUse.Auto), (first.Quests[KillTask], first.Quests[Wand], first.Quests[Tusk]));
         Assert.Equal(AutopilotQuestUse.Command, first.Quests["downgrade-war-magic"]); // an on-demand quest: only an order runs it, today and with the file
         Assert.Empty(first.QuestLevels);
@@ -141,7 +141,11 @@ public sealed class AutopilotSettingsQuestsTests
             var picks = AutopilotQuestPicks.OfFile(rules, level);
             foreach (var quest in QuestCatalog.All)
             {
-                if (AutopilotSettingsFile.PickedByHerself(quest) || AutopilotSettingsFile.IsKillTask(quest))
+                if (DailyQuests.Is(quest.Key))
+                {
+                    Assert.Null(rules.QuestUse(quest.Key, level)); // not the file's: --daily-quests decides it
+                }
+                else if (AutopilotSettingsFile.PickedByHerself(quest) || AutopilotSettingsFile.IsKillTask(quest))
                 {
                     // a kill task is read only through Names (the selection's kill tasks): Allows and Keeps are never asked of one
                     Assert.True(today.Selects(quest) == picks.Selects(quest), $"{quest.Key} at {level}");

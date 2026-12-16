@@ -4,6 +4,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 
@@ -173,8 +174,9 @@ public sealed partial class FightScenario
             k.RoomFits = false;
             var state = session.State;
             var load = LootContext.Of(state);
-            _packRules ??= new PackRules(owner._ground);
-            var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), PackMemory.Shared.Rotation.Contains);
+            var packs = SaleDesk.For(state).Packs;
+            _packRules ??= new PackRules(owner._ground, packs);
+            var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), packs.Rotation.Contains);
             var one = new List<MageLootItem> { piece };
             var plan = rules.Plan(k.CorpseName, state.Self.Name, one, load.Burden, load.Capacity, read.Slots, layout, _packRules, 0, RoomCandidates(state, one, quiet: true), read.Line, CantripOverLineNow(state, CycleLoad.For(state)));
             var room = string.Create(CultureInfo.InvariantCulture, $"burden {load.Burden} of {load.Capacity}, {read.Slots} free slot(s), the line {read.Line}%");

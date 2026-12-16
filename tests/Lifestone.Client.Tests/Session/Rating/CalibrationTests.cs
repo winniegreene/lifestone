@@ -120,29 +120,26 @@ public sealed class CalibrationTests
         Assert.Contains(lines, line => line.StartsWith(Calibration.ZeroIncomingTodo, StringComparison.Ordinal));
     }
 
-    /// <summary>The options: the cutoff's default is the owner's 5 %, the calibration is off, and a bare <c>--rating-calibrate</c> reports.</summary>
+    /// <summary>The options: the cutoff's default is the owner's 5 %, and a bad cutoff is refused by name.</summary>
     [Fact]
     public void The_rating_s_options()
     {
         var options = OptionCatalog.Rating().Options;
-        Assert.Equal([RatingOptions.TrivialShareName, RatingOptions.CalibrateName], options.Select(o => o.Name));
+        Assert.Equal([RatingOptions.TrivialShareName], options.Select(o => o.Name));
         Assert.Contains("Default 0.05 (the owner, 2026-11-30", options[0].Help, StringComparison.Ordinal);
 
         var none = RatingOptions.FromArguments([]);
-        Assert.Equal((0.05, CalibrationMode.Off, 0), (none.TrivialShare, none.Calibrate, none.Errors.Count));
+        Assert.Equal((0.05, 0), (none.TrivialShare, none.Errors.Count));
         Assert.Equal(Trivial.DefaultShare, none.TrivialShare);
 
         static CommandLineArgument Arg(string name, string value) => new(value.Length == 0 ? name : name + "=" + value, name, value, value.Length > 0);
-        var given = RatingOptions.FromArguments([Arg(RatingOptions.TrivialShareName, "0.08"), Arg(RatingOptions.CalibrateName, string.Empty)]);
-        Assert.Equal((0.08, CalibrationMode.Report, 0), (given.TrivialShare, given.Calibrate, given.Errors.Count));
-        Assert.Equal(CalibrationMode.Report, RatingOptions.FromArguments([Arg(RatingOptions.CalibrateName, "report")]).Calibrate);
-        Assert.Equal(CalibrationMode.Apply, RatingOptions.FromArguments([Arg(RatingOptions.CalibrateName, "apply")]).Calibrate);
-        Assert.Equal(CalibrationMode.Off, RatingOptions.FromArguments([Arg(RatingOptions.CalibrateName, "off")]).Calibrate);
+        var given = RatingOptions.FromArguments([Arg(RatingOptions.TrivialShareName, "0.08")]);
+        Assert.Equal((0.08, 0), (given.TrivialShare, given.Errors.Count));
 
-        foreach (var (name, bad) in new[] { (RatingOptions.TrivialShareName, "0"), (RatingOptions.TrivialShareName, "1"), (RatingOptions.TrivialShareName, "-0.1"), (RatingOptions.TrivialShareName, "many"), (RatingOptions.CalibrateName, "always") })
+        foreach (var bad in new[] { "0", "1", "-0.1", "many" })
         {
-            var refused = RatingOptions.FromArguments([Arg(name, bad)]);
-            Assert.Equal((Trivial.DefaultShare, CalibrationMode.Off), (refused.TrivialShare, refused.Calibrate));
+            var refused = RatingOptions.FromArguments([Arg(RatingOptions.TrivialShareName, bad)]);
+            Assert.Equal(Trivial.DefaultShare, refused.TrivialShare);
             Assert.StartsWith(RatingOptions.ErrorPrefix, Assert.Single(refused.Errors), StringComparison.Ordinal);
         }
     }

@@ -30,7 +30,7 @@ param(
     [string] $RankingRoot = '',
     [string] $GroundsDir = '',
     [ValidateRange(1, 1440)] [int] $Minutes = 20,
-    [string] $Overrides = 'gates=ignore restock=grant leave_after_retreats=3 loot=on pick=file',
+    [string] $Overrides = 'gates=ignore restock=grant loot=on pick=file',
     [ValidateRange(1, 99)] [int] $Take = 15
 )
 

@@ -314,10 +314,10 @@ public static class GearFloor
     public static bool IsFloorWare(uint wcid) => CasterManaRule.ChargeMana.ContainsKey(wcid) || (GearKit.FloorWeenieOf(wcid) is { } w && (IsCaster(w) || IsRobe(w)));
 
     /// <summary>
-    /// A floor robe's ClothingPriority (its coverage), as the pinned world SQL holds it (the sources in <see cref="GearKit.SupplyWeenies"/>): 5851 the hooded Faran Robe 0x17F00 (the head and the feet with the body), the other robes 0x7F00. The supply table
-    /// keeps no coverage, so an unlisted robe reads its ValidLocations' high bits (<c>TODO(m6-robe-coverage)</c>: add the column when a profile sells another robe).
+    /// A floor robe's ClothingPriority (its coverage), as the pinned world SQL holds it and <see cref="GearKit.SupplyWeenies"/> carries it (5851 the hooded Faran Robe 0x17F00; the vendor robes 5910 and 6071 0x13F00, which is not their
+    /// ValidLocations 0x7F00). A weenie row without the column reads its ValidLocations' high bits.
     /// </summary>
-    internal static uint RobeCoverage(uint wcid) => wcid == 5851 ? 0x17F00u : GearKit.FloorWeenieOf(wcid) is { } w ? (uint)w.ValidLocations & 0xFFFFFF00u : 0x7F00u;
+    internal static uint RobeCoverage(uint wcid) => GearKit.FloorWeenieOf(wcid) is { } w ? (w.ClothingPriority != 0 ? (uint)w.ClothingPriority : (uint)w.ValidLocations & 0xFFFFFF00u) : 0x7F00u;
 
     private static bool IsCaster(GearKit.SupplyWeenie w) => (w.ItemType & SelfEquipJudge.CasterType) != 0;
 

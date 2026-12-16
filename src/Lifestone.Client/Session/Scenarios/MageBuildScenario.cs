@@ -1387,15 +1387,16 @@ public sealed class PortalTieLeg : ScriptLeg
                     else
                     {
                         Log($"tie: no caster in hand; wielding the pack's caster 0x{caster:X8} for the magic mode");
-                        var wield = S.Actions.Wield(caster, EquipMask.Held, ActionSource.Host);
-                        foreach (var h in Until(() => wield.IsCompleted && CombatModeGuard.Read(S.State).Caster is not null, ModeSeconds))
+                        var wield = new Quartermaster.WieldResult();
+                        var request = new Quartermaster.WieldRequest(caster) { Name = "the pack's caster", Location = (uint)EquipMask.Held, Source = ActionSource.Host, WornSeconds = ModeSeconds, Worn = () => CombatModeGuard.Read(S.State).Caster is not null };
+                        foreach (var h in Quartermaster.Wardrobe.PutOn(S, request, wield, new Quartermaster.WieldHost(Until)))
                         {
                             yield return h;
                         }
 
                         if (CombatModeGuard.Read(S.State).Caster is null)
                         {
-                            failure = $"the pack's caster 0x{caster:X8} was not wielded within {ModeSeconds:0} s ({Describe(wield)})";
+                            failure = $"the pack's caster 0x{caster:X8} was not wielded within {ModeSeconds:0} s ({wield.Why})";
                         }
                     }
                 }
@@ -1447,7 +1448,7 @@ public sealed class PortalTieLeg : ScriptLeg
                         else
                         {
                             failure = refusal != 0
-                                ? $"Primary Portal Tie {portal.TieSpell} was refused: {RecallHome.NameOfRefusal(refusal) ?? $"WeenieError 0x{refusal:X4}"}"
+                                ? $"Primary Portal Tie {portal.TieSpell} was refused: {RecallRefusal.Named(refusal)}"
                                 : $"Primary Portal Tie {portal.TieSpell} did not link: no \"{LinkedText}\" text within {TextSeconds:0} s (cast ended {end.Name()}, {Describe(handle)})";
                         }
                     }

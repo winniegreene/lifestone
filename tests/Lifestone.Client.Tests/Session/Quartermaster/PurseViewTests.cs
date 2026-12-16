@@ -99,7 +99,7 @@ public sealed class PurseViewTests
     /// </summary>
     internal static class Before
     {
-        /// <summary><c>ResupplyRun.FloorPurse()</c> (ResupplyStation.Gear.cs): the stations' coin, clamped at 0, and every held note by <see cref="GearInventory.CountOf"/>.</summary>
+        /// <summary><c>ResupplyRun.FloorPurse()</c> (ResupplyStation.Gear.cs): the stations' coin (property 20, -1 unread), clamped at 0, and every held note by <see cref="GearInventory.CountOf"/>.</summary>
         public static long ResupplyFloorPurse(GameState state)
         {
             long notes = 0;
@@ -109,7 +109,7 @@ public sealed class PurseViewTests
                 notes += (long)GearInventory.CountOf(state, scratch, note.Wcid) * note.Value;
             }
 
-            return Math.Max(0, StationItems.CoinsOf(state)) + notes;
+            return Math.Max(0, state.Self.Qualities.TryGetInt(PlayerQualities.CoinValueProperty, out var coin) ? coin : -1L) + notes;
         }
 
         /// <summary><c>StartupAudit.FloorPurse(GameState)</c>: the same notes, the coin read from the property with unread as 0.</summary>

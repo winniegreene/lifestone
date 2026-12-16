@@ -13,7 +13,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
 /// The settings file's <c>[Settings]</c> in a run over the scripted ACE of <see cref="AutopilotRig"/> (no creature is drawn; a hit is a scripted DefenderNotification, as <see cref="AutopilotRetreatTests"/>): <c>gates = ignore</c>
-/// keeps the fight's retreat; <c>leave_after_retreats</c> gives the ground up for the session as a launch hold and ends an order's lease on it by name; <c>restock = stop</c> ends the run by name in place of the trip.
+/// keeps the fight's retreat, which sets the ground aside at its first and ends an order's lease on it failed, by name; <c>restock = stop</c> ends the run by name in place of the trip.
 /// </summary>
 public sealed class AutopilotSettingsRunTests(ITestOutputHelper output)
 {
@@ -23,7 +23,7 @@ public sealed class AutopilotSettingsRunTests(ITestOutputHelper output)
     {
         var settings = AutopilotSettingsFile.First();
         set(settings);
-        return AutopilotGroundRules.Of(File, settings, cheatFree: cheatFree);
+        return AutopilotGroundRules.Of(File, settings, policy: cheatFree ? Policies.Climber() : Policies.TestClimber());
     }
 
     /// <summary>A world on the ground whose vitals are read (each maximum 100), as <see cref="AutopilotRetreatTests"/> makes it.</summary>
@@ -61,45 +61,56 @@ public sealed class AutopilotSettingsRunTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(AutopilotGates.Check, 0)]
-    [InlineData(AutopilotGates.Ignore, 0)]
-    [InlineData(AutopilotGates.Ignore, 1)]
-    public void Gates_ignore_keeps_the_retreat_and_leave_after_retreats_gives_the_ground_up_for_the_session(AutopilotGates gates, int leaveAfter)
+    [InlineData(AutopilotGates.Check)]
+    [InlineData(AutopilotGates.Ignore)]
+    public void Gates_ignore_keeps_the_retreat_and_the_first_retreat_sets_the_ground_aside_either_way(AutopilotGates gates)
     {
         var w = World(Temple, out var health, out var hit);
-        var options = new AutopilotOptions { GroundRules = Rules(s => (s.Gates, s.LeaveAfterRetreats) = (gates, leaveAfter)) };
+        var options = new AutopilotOptions { GroundRules = Rules(s => s.Gates = gates) };
         var autopilot = w.Autopilot(options);
         var arrows = RetreatOnce(w, autopilot, health, hit);
 
         Assert.Contains(arrows, a => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal)); // the fight's retreat stays whatever the gates
         Assert.Contains(w.Lines, l => l.StartsWith($"retreat: taken from {Temple} ", StringComparison.Ordinal));
-        Assert.Equal(1, options.Retreats.Of(Temple));
-        var held = options.ApproachHolds.LaunchHeldOf(Temple);
-        if (leaveAfter == 0)
-        {
-            Assert.Null(held);
-            Assert.False(options.ApproachHolds.IsHeld(Temple));
-            return;
-        }
-
-        Assert.StartsWith($"left {Temple} after 1 retreats (leave_after_retreats = 1 in {File}", held, StringComparison.Ordinal);
-        Assert.True(options.ApproachHolds.IsHeld(Temple)); // every way out holds it by name, as a ground held at launch
-        Assert.Contains(w.Lines, l => l.StartsWith($"retreat: left {Temple} after 1 retreats", StringComparison.Ordinal) && l.Contains("given up for the session", StringComparison.Ordinal));
+        Assert.StartsWith($"fight-retreat:{Temple}: ", options.ApproachHolds.GivenUpOf(Temple), StringComparison.Ordinal); // the first retreat sets it aside for one buff cycle: no count, no key
+        Assert.Equal(GroundFailure.FightRetreat, options.ApproachHolds.KindOf(Temple));
+        Assert.Null(options.ApproachHolds.LaunchHeldOf(Temple)); // a give-up lapses; only a launch hold stays for the process
+        Assert.True(options.ApproachHolds.IsHeld(Temple));
     }
 
     [Fact]
-    public void Leave_after_retreats_ends_an_orders_lease_on_that_ground_by_name()
+    public void A_retreat_ends_an_orders_hunt_on_that_ground_failed_by_name_at_the_first()
     {
         var w = World(Temple, out var health, out var hit);
-        var options = new AutopilotOptions { GroundRules = Rules(s => s.LeaveAfterRetreats = 1) };
+        var options = new AutopilotOptions { GroundRules = Rules(_ => { }) };
         var lease = new HuntLease("o1", Temple, new HuntUntil(HuntUntilKind.Kills, 500), DateTimeOffset.UnixEpoch);
         options.Leases.Arm(lease);
         var autopilot = w.Autopilot(options);
         RetreatOnce(w, autopilot, health, hit);
 
-        Assert.Equal(GroundRetreats.LeaseOutcome, lease.EndAsked);
-        Assert.StartsWith($"left {Temple} after 1 retreats", lease.EndAskedWhy, StringComparison.Ordinal);
-        Assert.Contains(w.Lines, l => l.Contains($"autopilot order: o1 hunt {Temple}: left-after-retreats is asked", StringComparison.Ordinal));
+        Assert.Equal($"failed:hunt:{Temple}:fight-retreat", lease.EndAsked);
+        Assert.Contains("incoming-beats-heal", lease.EndAskedWhy, StringComparison.Ordinal);
+        Assert.Contains(w.Lines, l => l.Contains($"autopilot order: o1 hunt {Temple}: failed:hunt:{Temple}:fight-retreat is asked", StringComparison.Ordinal) && l.Contains("there is no second try", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("ladder: calibration miss:", StringComparison.Ordinal)); // an order's ground is the owner's choice, not the ladder's
+        Assert.NotNull(options.ApproachHolds.GivenUpOf(Temple)); // and the ground is set aside as any ground is
+    }
+
+    /// <summary>The run's options carry the character's own file's policy, and the autopilot lays it on the session's state at its steps; options with none leave what the host laid.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_autopilot_lays_its_options_policy_on_the_state_at_a_step_and_leaves_the_hosts_when_it_has_none(bool given)
+    {
+        var w = new ApWorld(Temple, output);
+        var state = w.Trip.Vendor.State;
+        state.Policy = Policies.Climber(); // what the host laid before the run
+        var carried = Policies.TestClimber();
+        var autopilot = w.Autopilot(given ? new AutopilotOptions { CharacterPolicy = carried } : new AutopilotOptions());
+
+        w.Run(autopilot, until: _ => false, frames: 3);
+
+        Assert.Equal(given, ReferenceEquals(state.Policy, carried));
+        Assert.Equal(!given, state.Policy.CheatFree); // the carried one has the guards off, the host's climber has them on
     }
 
     [Fact]
@@ -124,7 +135,7 @@ public sealed class AutopilotSettingsRunTests(ITestOutputHelper output)
     public void Grant_in_the_file_of_a_cheat_free_character_leaves_the_start_audit_as_it_was()
     {
         var plain = new ApWorld(Temple, output, held: CopperOneShort);
-        plain.Run(plain.Autopilot(new AutopilotOptions()), until: _ => Kinds(plain).Contains("trip"));
+        plain.Run(plain.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Climber() }), until: _ => Kinds(plain).Contains("trip")); // the same character, with no file read
         var refused = new ApWorld(Temple, output, held: CopperOneShort);
         refused.Run(refused.Autopilot(new AutopilotOptions { GroundRules = Rules(s => s.Restock = AutopilotRestock.Grant, cheatFree: true) }), until: _ => Kinds(refused).Contains("trip"));
 

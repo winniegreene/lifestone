@@ -48,15 +48,13 @@ public sealed partial class FightScenarioTests
     {
         "fight: no bolt",
         "fight: a bolt that flew to nothing",
-        "quest's own kill: no bolt",
-        "quest's own kill: bolts of 0 points",
         "skirmish: no bolt, no shot check",
         "skirmish: bolts of 0 points",
     };
 
     /// <summary>
     /// Every site that gives a target up for bolts that come to nothing reads the shot ledger's one count (<see cref="ShotLedger.WastedBeforeDrop"/>) and drops for its one time (<see cref="ShotLedger.DropSeconds"/>); the climb's wall
-    /// block and the life cast's set-aside read that time too. Before: the quest's own kill gave its bolts up to Life Magic at the wall rule's 3, and the skirmish did not count a no-bolt end at all with no shot check.
+    /// block and the life cast's set-aside read that time too. Before: the skirmish did not count a no-bolt end at all with no shot check.
     /// </summary>
     [Theory]
     [MemberData(nameof(GiveUpSites))]
@@ -66,10 +64,8 @@ public sealed partial class FightScenarioTests
         {
             "fight: no bolt" => Fight(Shot.NoProjectile),
             "fight: a bolt that flew to nothing" => Fight(Shot.Dud),
-            "quest's own kill: no bolt" => Quest(ownLoop: true, zeroPoints: false, $"shot drop: 0x{Skulker:X8} ({SkulkerName}) is left alone for "),
-            "quest's own kill: bolts of 0 points" => Quest(ownLoop: true, zeroPoints: true, $"kill: {ShotLedger.WastedBeforeDrop} bolts in a row at {SkulkerName} (0x{Skulker:X8}) came to nothing"),
-            "skirmish: no bolt, no shot check" => Quest(ownLoop: false, zeroPoints: false, $"fight-back: '{SkulkerName}' 0x{Skulker:X8}: {ShotLedger.WastedBeforeDrop} bolts in a row came to nothing"),
-            "skirmish: bolts of 0 points" => Quest(ownLoop: false, zeroPoints: true, $"fight-back: '{SkulkerName}' 0x{Skulker:X8}: {ShotLedger.WastedBeforeDrop} bolts in a row came to nothing"),
+            "skirmish: no bolt, no shot check" => Quest(zeroPoints: false, $"fight-back: '{SkulkerName}' 0x{Skulker:X8}: {ShotLedger.WastedBeforeDrop} bolts in a row came to nothing"),
+            "skirmish: bolts of 0 points" => Quest(zeroPoints: true, $"fight-back: '{SkulkerName}' 0x{Skulker:X8}: {ShotLedger.WastedBeforeDrop} bolts in a row came to nothing"),
             _ => throw new ArgumentOutOfRangeException(nameof(site), site, "no such site"),
         };
 
@@ -95,10 +91,10 @@ public sealed partial class FightScenarioTests
         return (r.CastTargets.Count(t => t == 0x80001001), r.Log.Lines.FirstOrDefault(l => l.Contains("shot drop: 0x80001001", StringComparison.Ordinal)));
     }
 
-    /// <summary>A quest leg's defence against one Drudge Skulker 6 m off, by its own kill loop or by the skirmish: no bolt makes a projectile, and with <paramref name="zeroPoints"/> each scorches it for 0 points.</summary>
-    private static (int Casts, string? Line) Quest(bool ownLoop, bool zeroPoints, string giveUp)
+    /// <summary>A quest leg's defence against one Drudge Skulker 6 m off, by the skirmish: no bolt makes a projectile, and with <paramref name="zeroPoints"/> each scorches it for 0 points.</summary>
+    private static (int Casts, string? Line) Quest(bool zeroPoints, string giveUp)
     {
-        var rig = new QuestRig { OwnKillLoop = ownLoop };
+        var rig = new QuestRig();
         rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
         rig.After(0.5, () => rig.Attacker(Skulker, SkulkerName, 6f));
         if (zeroPoints)

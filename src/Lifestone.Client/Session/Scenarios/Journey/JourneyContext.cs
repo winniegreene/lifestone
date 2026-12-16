@@ -3,7 +3,10 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.State;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Dat;
@@ -78,6 +81,9 @@ public enum PortalTie
 public sealed class JourneyFacts
 {
     private readonly HashSet<string> _questsDone = new(StringComparer.Ordinal);
+
+    /// <summary>The rule the quest steps take loot from the corpses of what they kill by, the hunt's own (<see cref="Lifestone.Client.Session.Fighter.CorpseLooter"/>); null takes none (loot off, or a host that is no run). Travel legs take no loot whatever it is.</summary>
+    public Lifestone.Client.Session.Fighter.LootRules? KillLoot { get; set; }
 
     /// <summary>The quests (by <c>Quest.Key</c>) a station saw done this journey (M6 0 F4): the Academy's stamps are erased by its exit, so the level up job's quest rung reads this fact, and asks the server's <c>quest has</c> for the quests that keep a stamp.</summary>
     public IReadOnlyCollection<string> QuestsDone => _questsDone;
@@ -294,62 +300,11 @@ public sealed class JourneyFacts
         set.Add(route);
     }
 
-    private readonly Dictionary<string, Dictionary<string, string>> _raceLost = new(StringComparer.Ordinal);
-
     /// <summary>
-    /// m6-race-lost-route: the route of the rung change out that runs now (its ground's key and the route's key, <see cref="Travel.TravelRoute.Key"/>), set by the station at each plan out and cleared at a plan home; null when none. The
-    /// autopilot's survival layer reads it when it ends a travel out for a lost race, so the race is a fact of that route.
+    /// The route of the rung change out that runs now (its ground's key and the route's key, <see cref="Travel.TravelRoute.Key"/>), set by the station at each plan out and cleared at a plan home; null when none. The autopilot reads
+    /// it for the ground a retreat, a lost race or a death on the way out is a failure of.
     /// </summary>
     public (string Ground, string Route)? RouteOut { get; set; }
-
-    /// <summary>
-    /// m6-race-lost-route (sprint run 10, 2026-11-21: three races lost to Reapers on the Holding's approach by the same route, at 09:02:21, 09:14:23 and 09:24:50 UTC): the race was lost on <paramref name="route"/> of
-    /// <paramref name="ground"/> this run, with <paramref name="why"/>. The route is also remembered as failed (<see cref="RouteFailed"/>), so the next rung change plans another admitted route first; the first reason stands.
-    /// </summary>
-    /// <param name="ground">The ground's key.</param>
-    /// <param name="route">The route's key.</param>
-    /// <param name="why">The race's numbers in words.</param>
-    public void RouteRaceLost(string ground, string route, string why)
-    {
-        ArgumentNullException.ThrowIfNull(ground);
-        ArgumentNullException.ThrowIfNull(route);
-        if (!_raceLost.TryGetValue(ground, out var routes))
-        {
-            _raceLost[ground] = routes = new Dictionary<string, string>(StringComparer.Ordinal);
-        }
-
-        routes.TryAdd(route, why ?? string.Empty);
-        RouteFailed(ground, route);
-    }
-
-    /// <summary>m6-race-lost-route: the routes of <paramref name="ground"/> on which a race was lost this run, each with its reason; empty when none.</summary>
-    /// <param name="ground">The ground's key.</param>
-    public IReadOnlyDictionary<string, string> RaceLostOf(string ground)
-    {
-        ArgumentNullException.ThrowIfNull(ground);
-        return _raceLost.TryGetValue(ground, out var routes) ? routes : new Dictionary<string, string>(StringComparer.Ordinal);
-    }
-
-    private readonly Dictionary<(string Ground, string Route), int> _raceKept = [];
-
-    /// <summary>
-    /// A race was lost on <paramref name="route"/> of <paramref name="ground"/> where every other route passes too, so the route is kept: neither lost nor failed (docs/session.md section 151.4). Returns how many times this run.
-    /// </summary>
-    /// <param name="ground">The ground's key.</param>
-    /// <param name="route">The route's key.</param>
-    public int RouteRaceKept(string ground, string route)
-    {
-        ArgumentNullException.ThrowIfNull(ground);
-        ArgumentNullException.ThrowIfNull(route);
-        var times = RaceKeptOf(ground, route) + 1;
-        _raceKept[(ground, route)] = times;
-        return times;
-    }
-
-    /// <summary>How many races lost on <paramref name="route"/> of <paramref name="ground"/> this run kept the route (<see cref="RouteRaceKept"/>).</summary>
-    /// <param name="ground">The ground's key.</param>
-    /// <param name="route">The route's key.</param>
-    public int RaceKeptOf(string ground, string route) => _raceKept.GetValueOrDefault((ground, route));
 
     /// <summary>
     /// M6 4 F1 (4-R2): what the journey knows of <paramref name="ground"/>'s portal tie: its own fact (<see cref="PortalTieOf"/>) when known; else, when the slot (<see cref="PrimaryPortalSlot"/>) holds another ground and this ground has
@@ -396,6 +351,60 @@ public sealed class JourneyFacts
     public bool LifestoneRecallUnavailable { get; set; }
 
     /// <summary>
+    /// A Lifestone Recall ACE refused (0x0400) while the pack was short of a stock line she keeps (Prismatic Taper, one of the formula's components that <see cref="LevelFloor.ShortComponent"/> names), with the count one cast burns. That is a supply
+    /// shortage, not a missing kit: <see cref="RecallUnavailable"/> holds the recall out only while the count stays under it, and the buy that restocks the line gives the recall back. Null: none.
+    /// </summary>
+    public (uint Wcid, int PerCast)? RecallStockRefusal { get; private set; }
+
+    /// <summary>True while the recall is not the way home for a refusal of its components: a missing kit (the rest of the run) or a stock line still under the count one cast burns (read from the live pack).</summary>
+    /// <param name="state">The session's read model, for the stock line's count.</param>
+    public bool RecallUnavailable(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (LifestoneRecallUnavailable)
+        {
+            return true;
+        }
+
+        if (RecallStockRefusal is not { } stock)
+        {
+            return false;
+        }
+
+        if (GearInventory.CountOf(state, [], stock.Wcid) >= stock.PerCast)
+        {
+            RecallStockRefusal = null; // the stock is back: the refusal was the shortage's
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A recall was refused for a component (0x0400). When the live pack, judged as the cast is (<see cref="LevelFloor.ShortComponent"/>), is short of the Prismatic Taper line, the refusal is the supply's (<see cref="RecallStockRefusal"/>); in every
+    /// other case, or when the pack cannot be judged, it is a missing kit (<see cref="LifestoneRecallUnavailable"/>, as before). One rule for the recall from the villa, from the ground and from the way home.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="spells">The spell table, or null: not judged.</param>
+    /// <param name="spellId">The spell the refusal named.</param>
+    /// <returns>True when the refusal was taken as a stock shortage.</returns>
+    public bool NoteRecallComponentsRefused(GameState state, IReadOnlyDictionary<uint, SpellInfo>? spells, uint spellId)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (spells is not null && spells.TryGetValue(spellId, out var info)
+            && LevelFloor.HeldForAccount(state, info.School, FormulaAccount) is { } held
+            && LevelFloor.ShortComponent(held, info, out _, out var shortWeenie, out var perCast, FormulaAccount)
+            && shortWeenie.Wcid == GearKit.PrismaticTaperWcid)
+        {
+            RecallStockRefusal = (shortWeenie.Wcid, perCast);
+            return true;
+        }
+
+        LifestoneRecallUnavailable = true;
+        return false;
+    }
+
+    /// <summary>
     /// M6, the recall's components (<see cref="RecallReadiness"/>): the login name the server hashes for the account's spell formula, set once by the autopilot at its start (the name its buff options carry, M6 1 w), so every way-home
     /// decision of the run can judge Lifestone Recall's components on the account's full formula when the pack holds no Item Enchantment focus. Null: unknown (a plain journey, a host that gave none): a school without its focus is not
     /// judged, and the cast's own refusal sets <see cref="LifestoneRecallUnavailable"/>. Hashed, never logged.
@@ -404,6 +413,24 @@ public sealed class JourneyFacts
 
     /// <summary>True once Lifestone Tie on Holtburg's lifestone succeeded or a Lifestone Recall arrived; false after a 0x049E; null when unknown.</summary>
     public bool? LifestoneTied { get; set; }
+
+    /// <summary>
+    /// A Lifestone Recall was refused with <paramref name="refusal"/>: 0x049E (<see cref="RecallRefusal.NoLifestoneTie"/>) sets <see cref="LifestoneTied"/> false. The one reading for every station that casts the recall. A refused cast starts no teleport
+    /// (ACE's <c>WorldObject_Magic.cs</c>, the LifestoneRecall1 case, sets no position to go to when no lifestone is linked), so when a teleport began since the cast the cast used its tie: the refusal was not its answer and the tie stands.
+    /// </summary>
+    /// <param name="refusal">The refusal's WeenieError code, or 0 for none.</param>
+    /// <param name="teleportBegan">True when a teleport began since the cast.</param>
+    /// <returns>True when the tie was marked lost.</returns>
+    public bool NoteRecallRefused(uint refusal, bool teleportBegan)
+    {
+        if (teleportBegan || RecallRefusal.Of(refusal) != RecallRefusalKind.NoLifestoneTie)
+        {
+            return false;
+        }
+
+        LifestoneTied = false;
+        return true;
+    }
 
     /// <summary>
     /// M5 4 a3 (<c>m5-autopilot-death-unscripted</c>): the death tally the autopilot has kept running since its start, offered to the death station when a death the autopilot did not script has been seen. The death station takes it (and sets this back to null),
@@ -459,6 +486,13 @@ public sealed class JourneyFacts
     public Func<IGameSessionView, HuntingGround?>? NextRungGroundAfterPass { get; set; }
 
     /// <summary>
+    /// The grounds besides the next rung's own that she can reach before her next visit, as the last read of <see cref="NextRungGround"/> found them: a ladder errand's ground (its after-ground is the read's ground) and the ground of a
+    /// gate whose unmet conditions the visit's own scrolls and casts open (<c>RungGateRule.VisitOpens</c>), whether or not the purse paid it this time. The visit buys to the largest keep among them (<see cref="ResupplyOptions.Reach"/>).
+    /// The autopilot sets it for the level up job. Null: none.
+    /// </summary>
+    public Func<IReadOnlyList<ReachGround>>? ReachGrounds { get; set; }
+
+    /// <summary>
     /// Her own pass at the trip's home before <see cref="NextRungGroundAfterPass"/> reads the rung again (<see cref="IGatePassOwner"/>, <c>m6-gate-scrolls-first</c>): when no pass ran in the trip, the read again would
     /// read the gate's lines as they stood before it. The autopilot sets it for the level up job. Null: no pass is run there.
     /// </summary>
@@ -466,16 +500,28 @@ public sealed class JourneyFacts
 
     /// <summary>
     /// M6 sprint (<c>m6-trip-owes-home</c>, docs/session.md section 149): at the logistics trip's end at home, the reason an errand that starts from home runs right after the trip (the villa schedule's step of this boundary,
-    /// a quest errand that waited for the sale from home), else null. The trip then makes no way back: the errand starts where she stands. Run 8 (2026-11-20 18:57:57 and 19:17:13 UTC) and run 9 (2026-11-21 05:32:42): the way
+    /// a quest errand that waited for its stock trip from home), else null. The trip then makes no way back: the errand starts where she stands. Run 8 (2026-11-20 18:57:57 and 19:17:13 UTC) and run 9 (2026-11-21 05:32:42): the way
     /// back ran into the Quarters and the errand recalled her home at once. The autopilot sets it; null: none.
     /// </summary>
     public Func<IGameSessionView, string?>? HomeErrandDue { get; set; }
+
+    /// <summary>Step 1 of the town visit (docs/autopilot-rules.md, "The town visit's order"): true when a respawn proved her bind wrong. The autopilot sets it; null: the bind is never owed.</summary>
+    public Func<bool>? RebindOwed { get; set; }
+
+    /// <summary>Step 1: told the bind station's verdict fields after the visit rebound her, so the autopilot keeps the proof and clears what it owed. The autopilot sets it.</summary>
+    public Action<string>? Rebound { get; set; }
+
+    /// <summary>Step 2: the quest, kill-task and daily turn-ins that wait at home, named, or null when none. The autopilot sets it; null: none are read.</summary>
+    public Func<IGameSessionView, string?>? HomeTurnInsDue { get; set; }
 
     /// <summary>
     /// M6 item 14 (D125): true while the run's stop at the buff bot applies (the autopilot's option is on, the job is the level up job; <c>AutopilotScenario.BuffBot.cs</c>): the logistics trip then stops at the bot at home,
     /// after the errand and before the way back, when a line of its profile is due. Null (a plain journey): no stop.
     /// </summary>
     public Func<bool>? BuffBotOn { get; set; }
+
+    /// <summary>True (<c>--quest-exit-recall</c>): a quest's way out of a dungeon may be <c>/lifestone</c> when it is faster (<see cref="QuestExitRecallRule"/>).</summary>
+    public bool QuestExitRecall { get; set; }
 
     /// <summary>
     /// True while the buff bot's bank serves the run though his buffs may not (the option on, the level up job, the bot's town her home): past the self-buff cut-over <see cref="BuffBotOn"/> is false, and a trip whose armour
@@ -527,7 +573,7 @@ public sealed class JourneyFacts
     public Lifestone.ServerTools.BuffBotProfile BuffBotProfile { get; set; } = Lifestone.ServerTools.BuffBotWire.Default;
 
     /// <summary>
-    /// M6 item 14 (the den run, the owner, 2026-11-12): while set, the road is run only: no walk of a travel leg stops for an attacker, none fights back and none retreats (<c>TravelLeg.AttackerStopsWalk</c>), the autopilot's survival
+    /// M6 item 14 (the den run, the owner, 2026-11-12): while set, the road is run only: no walk of a travel leg stops for an attacker, none fights back and none retreats (<c>TravelLeg.AttackerStops</c>), the autopilot's survival
     /// layer and vitals guard hold nothing (<c>AutopilotScenario.SurvivalFrame</c>), and the one thing done for her health is a drink on the move. The value is the reason in words, for the lines. The den-run station sets it for its road
     /// and clears it at the den's door and at its end; nothing else sets it.
     /// </summary>
@@ -555,7 +601,7 @@ public sealed class JourneyFacts
 
     /// <summary>
     /// M6 holding at 60 (the owner, 2026-11-20: send her): true when the approach checks only report (<c>gates = ignore</c>): the travel leg measures a crossing and logs it, but never gives it up
-    /// (<see cref="AbandonApproach"/>) or recalls her on its projection. The autopilot sets it; a plain journey keeps it off.
+    /// (<see cref="Autopilot.ApproachHolds.GiveUp"/>) or recalls her on its projection. The autopilot sets it; a plain journey keeps it off.
     /// </summary>
     public bool ApproachReportOnly { get; set; }
 
@@ -570,12 +616,6 @@ public sealed class JourneyFacts
     /// runs its road only as far as <c>DenRunStation.RehearseBeforeEdge</c>'s portal, ends its run-only walk <c>DenRunStation.RehearseShortMetres</c> short of it, recalls home and stops <c>den-run:rehearsed</c> with what it measured.
     /// </summary>
     public bool DenRunRehearse { get; set; }
-
-    /// <summary>
-    /// M6 16 Q8 (the one fight-back, part 2): true while the quest steps' kill and their walks' defence run their own old loop (<c>--autopilot-quest-own-kill-loop on</c>), the fallback kept for the first live gate of the skirmish on the
-    /// errands; false (the default): the casting and the staying alive are the skirmish's (<c>QuestStepLeg.Skirmish.cs</c>). The autopilot sets it.
-    /// </summary>
-    public bool QuestOwnKillLoop { get; set; }
 
     /// <summary>
     /// M6 item 14 (the trial switch): the run's trial of a later rung's ground (<see cref="Autopilot.LadderTrial"/>), or null. The death handler's corpse run reads it (<see cref="Autopilot.RungOwner.CorpseRun"/>): a corpse on the
@@ -594,6 +634,38 @@ public sealed class JourneyFacts
     /// fetched now (the vitae is burnt on the rung below first), or null to fetch it now. The autopilot of the ladder sets it; nothing else does.
     /// </summary>
     public Func<IGameSessionView, Mage.DeathFacts, double, string?>? DeferCorpse { get; set; }
+
+    /// <summary>The <c>indoor_target_band</c> setting the autopilot read from her settings file: whether a dungeon fight's pick is banded by the rung's margin (<see cref="Autopilot.IndoorTargetBandMode"/>).</summary>
+    public Autopilot.IndoorTargetBandMode IndoorTargetBand { get; set; }
+
+    /// <summary>The <c>shared_fight_answers</c> setting the autopilot read from her settings file: the fights' one answer to a blocked shot, to a left-alone attacker that attacks again and to the Harm Other level (<see cref="Autopilot.SharedFightAnswersMode"/>).</summary>
+    public Autopilot.SharedFightAnswersMode SharedFightAnswers { get; set; }
+
+    /// <summary>
+    /// Koji's portals on her way out (<c>--koji-portals</c>, else her settings file's <c>koji_portals</c>; off by default): the rung change asks the buff bot for the portal its ground's <see cref="Grounds.HuntingGround.WayIn"/> names
+    /// (<see cref="KojiPortalRule"/>).
+    /// </summary>
+    public bool KojiPortals { get; set; }
+
+    /// <summary>The Facility Hub Portal Gem leg (<c>--hub-gem</c>, on by default: the owner, 2026-12-13): the planner uses a held gem for the way to the Facility Hub when that costs less than the portals (<see cref="HubGemRule"/>).</summary>
+    public bool HubGem { get; set; } = true;
+
+    private readonly Dictionary<string, double> _gemUsedAt = new(StringComparer.Ordinal);
+
+    /// <summary>The clock second a shortcut gem was last used this run, or null.</summary>
+    /// <param name="key">The gem's key.</param>
+    public double? GemUsedAt(string key) => _gemUsedAt.TryGetValue(key, out var at) ? at : null;
+
+    /// <summary>Records a use of the shortcut gem <paramref name="key"/>.</summary>
+    /// <param name="key">The gem's key.</param>
+    /// <param name="at">The clock second.</param>
+    public void MarkGemUsed(string key, double at) => _gemUsedAt[key] = at;
+
+    /// <summary>The <c>pack_slots_kept_free</c> setting the autopilot read from her settings file; null (no file) leaves the loot thresholds' own.</summary>
+    public int? PackSlotsKeptFree { get; set; }
+
+    /// <summary>The run's buff options (the <c>--buff-*</c> options): the stations that judge a buff line's time read the re-buff margin from them (<see cref="Mage.BuffOptions.RebuffMarginSeconds"/>), never a constant of their own. The autopilot sets the run's; any other host leaves the options' own defaults.</summary>
+    public Mage.BuffOptions Buff { get; set; } = new();
 
     /// <summary>M6 sprint: her level at the death of an owed corpse taken back after a vitae burn (ACE's rot time is the level at the death's), or null: the handler reads her level now.</summary>
     public int? CorpseRotLevel { get; set; }
@@ -628,113 +700,24 @@ public sealed class JourneyFacts
     /// <summary>The vitals guard's read of one creature for the wake rule, as <see cref="ComingRead"/> reads it, in the states of <see cref="WakeRace"/>; null when not read (the rule then reads <see cref="ComingRead"/>).</summary>
     public Func<IGameSessionView, double, uint, double, bool, string, Vitals.ComingCreature?>? WakeRead { get; set; }
 
-    private readonly Dictionary<string, (string Why, double Until)> _approachAbandoned = new(StringComparer.Ordinal);
+    /// <summary>The healed death chance of one creature of a class alone on her, for the walls (<see cref="UnbeatableWalls"/>); null in play, where the walls rate it on the rating's tables. A test gives its own.</summary>
+    public Func<IGameSessionView, uint, double?>? WallDeath { get; set; }
+
+    /// <summary>The run's walls: every walk's plans keep out of the wake disc of each creature she cannot beat (docs/session.md section 200.6).</summary>
+    public UnbeatableWalls Walls => _walls ??= new UnbeatableWalls(this);
+
+    private UnbeatableWalls? _walls;
+
+    private Autopilot.ApproachHolds? _holds;
 
     /// <summary>
-    /// M6 14 approach cost (rule 2; the owner, 2026-11-14: she should recall and go back to the previous ground): why a rung change's run leg gave the crossing to a ground up (<see cref="Vitals.ApproachCost.Measured"/>), or null.
-    /// The autopilot's way out reads it (<c>approach-abandoned:&lt;rung&gt;</c>), so the same crossing is not tried again while it stands; the trial and the corpse trip read the same verdict. It stands for one buff cycle
-    /// (<see cref="SetAsides.CycleSeconds"/>, docs/session.md section 213.4), then the crossing is weighed again.
+    /// The grounds held back (<see cref="Autopilot.ApproachHolds"/>): a crossing a run leg or lost races give up is written here. The autopilot gives the process's own, so every later run reads it; a plain journey's lasts its run,
+    /// on <see cref="Clock"/>.
     /// </summary>
-    /// <param name="groundKey">The ground's key.</param>
-    public string? ApproachAbandonedOf(string groundKey) => _approachAbandoned.TryGetValue(groundKey, out var a) && Clock() < a.Until ? a.Why : null;
-
-    /// <summary>The session clock from which the crossing to <paramref name="groundKey"/> is weighed again; it means something only while <see cref="ApproachAbandonedOf"/> is not null.</summary>
-    /// <param name="groundKey">The ground's key.</param>
-    public double ApproachAbandonedUntil(string groundKey) => _approachAbandoned.TryGetValue(groundKey, out var a) ? a.Until : 0;
-
-    /// <summary>M6 14 approach cost (rule 2): the run leg gives the crossing to <paramref name="groundKey"/> up for one buff cycle, with <paramref name="why"/>; while it stands the first reason stands.</summary>
-    /// <param name="groundKey">The ground's key.</param>
-    /// <param name="why">The measured numbers in words.</param>
-    public void AbandonApproach(string groundKey, string why)
+    public Autopilot.ApproachHolds Holds
     {
-        if (ApproachAbandonedOf(groundKey) is null)
-        {
-            _approachAbandoned[groundKey] = (why, Clock() + SetAsides.CycleSeconds);
-        }
-    }
-
-    /// <summary>
-    /// A trip out to <paramref name="groundKey"/> retreated and she is home alive: its crossing is set aside for one buff cycle, over report-only (<paramref name="reportOnly"/>) as a lost race's is
-    /// (<see cref="AbandonApproachOverReport"/>), so the ladder's next way out picks another ground.
-    /// </summary>
-    /// <param name="groundKey">The ground's key.</param>
-    /// <param name="why">The retreat in words.</param>
-    /// <param name="reportOnly">True under <c>gates = ignore</c>.</param>
-    public void SetAsideAfterRetreat(string groundKey, string why, bool reportOnly)
-    {
-        if (reportOnly)
-        {
-            AbandonApproachOverReport(groundKey, why);
-        }
-        else
-        {
-            AbandonApproach(groundKey, why);
-        }
-    }
-
-    /// <summary>
-    /// The trips out to one ground that may retreat in one buff cycle before its crossing is set aside (<see cref="SetAsideAfterRetreat"/>): the first is tried once more. Try 5 r2
-    /// (cache/m6/sprint/run-fresh-r2/step3-levelup.log, 14:12:33 to 15:05:25 UTC): one retreat from the Armory's approach set it aside for the cycle, and she hunted the Barracks at 4.1 M experience in 2270 s against the Armory's
-    /// 10.9 M in 2361 s (the fight verdicts at 14:53:06 and 15:52:18). Lifestone's own bound.
-    /// </summary>
-    public const int TripOutRetreatsBeforeSetAside = 2;
-
-    private readonly Dictionary<string, List<double>> _tripOutRetreats = new(StringComparer.Ordinal);
-
-    /// <summary>A trip out to <paramref name="groundKey"/> retreated: the count of its retreats in the last buff cycle (<see cref="SetAsides.CycleSeconds"/>), this one included.</summary>
-    /// <param name="groundKey">The ground's key.</param>
-    public int NoteTripOutRetreat(string groundKey)
-    {
-        var now = Clock();
-        if (!_tripOutRetreats.TryGetValue(groundKey, out var times))
-        {
-            _tripOutRetreats[groundKey] = times = [];
-        }
-
-        times.RemoveAll(t => now - t >= SetAsides.CycleSeconds);
-        times.Add(now);
-        return times.Count;
-    }
-
-    private readonly Dictionary<string, string> _abandonedOverReport = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// m6-race-lost-route (the owner's ruling of 2026-11-22): why the crossing to <paramref name="groundKey"/> was given up under <c>gates = ignore</c> by a race lost on every admitted route
-    /// (<see cref="AbandonApproachOverReport"/>), the named exception to report-only; null otherwise, and once the give-up has passed. The way out's report-only read lets this one hold stand.
-    /// </summary>
-    /// <param name="groundKey">The ground's key.</param>
-    public string? AbandonedOverReportOf(string groundKey) => ApproachAbandonedOf(groundKey) is not null && _abandonedOverReport.TryGetValue(groundKey, out var why) ? why : null;
-
-    /// <summary>
-    /// m6-race-lost-route (the owner's ruling of 2026-11-22): gives the crossing to <paramref name="groundKey"/> up as <see cref="AbandonApproach"/> does, under <c>gates = ignore</c>, and names it as the
-    /// exception to report-only (<see cref="AbandonedOverReportOf"/>).
-    /// </summary>
-    /// <param name="groundKey">The ground's key.</param>
-    /// <param name="why">The races lost, in words.</param>
-    public void AbandonApproachOverReport(string groundKey, string why)
-    {
-        if (ApproachAbandonedOf(groundKey) is null)
-        {
-            _abandonedOverReport.Remove(groundKey);
-        }
-
-        AbandonApproach(groundKey, why);
-        _abandonedOverReport.TryAdd(groundKey, why);
-    }
-
-    /// <summary>
-    /// The crossing to <paramref name="groundKey"/> is weighed again (its buff cycle passed): the give-up is forgotten, and so are the routes that lost their race on it, which are planned again.
-    /// </summary>
-    /// <param name="groundKey">The ground's key.</param>
-    public void ApproachWeighedAgain(string groundKey)
-    {
-        ArgumentNullException.ThrowIfNull(groundKey);
-        _approachAbandoned.Remove(groundKey);
-        _abandonedOverReport.Remove(groundKey);
-        if (_raceLost.Remove(groundKey, out var lost) && _failedRoutes.TryGetValue(groundKey, out var failed))
-        {
-            failed.ExceptWith(lost.Keys);
-        }
+        get => _holds ??= new Autopilot.ApproachHolds { Clock = () => Clock() };
+        set => _holds = value;
     }
 }
 

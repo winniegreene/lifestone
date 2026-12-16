@@ -298,7 +298,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
             }
 
             var lands = fact.Resistable ? Lands(spells[i], defence.Magic, yielding, yield) : 1.0;
-            if (fact.IsVulnerability && RatingElements.IndexOfBits(ResistBit(fact.StatModKey)) is var e and >= 0)
+            if (fact.IsVulnerability && RatingElements.IndexOfBits(fact.VulnerableBit) is var e and >= 0)
             {
                 (vulnerable[e], vulnerability[e], vulnerableRate[e]) = (1 - ((1 - vulnerable[e]) * (1 - lands)), Math.Max(vulnerability[e], fact.StatModValue), vulnerableRate[e] + (spells[i].Share * casts * lands));
             }
@@ -579,19 +579,6 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         var arrivals = landsPerSecond * Math.Max(1, f.Casters) * f.Seconds;
         return arrivals <= 1e-9 ? 0 : 1 - ((1 - Math.Exp(-arrivals)) / arrivals);
     }
-
-    /// <summary>The DamageType bit of one of ACE's seven resistances, PropertyFloat ResistSlash 64 to ResistElectric 70 (ACE.Entity/Enum/Properties/PropertyFloat.cs: slash, pierce, bludgeon, fire, cold, acid, electric).</summary>
-    private static uint ResistBit(uint resist) => resist switch
-    {
-        64 => 0x1,
-        65 => 0x2,
-        66 => 0x4,
-        67 => 0x10,
-        68 => 0x8,
-        69 => 0x20,
-        70 => 0x40,
-        _ => 0,
-    };
 
     /// <summary>
     /// How a debuff of a creature's book is rated: by the share of the fight it stands on her (<see cref="Standing"/>), from the rate ACE's monster loop casts it at (<see cref="AttackTiming"/>) and the

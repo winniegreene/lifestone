@@ -9,8 +9,8 @@ namespace Lifestone.Client.Session.Autopilot;
 /// M6 16 E2b (docs/automation-engine.md E2 and section 3, "shadow first"; m6-plan.md D139): the vitals guard's part of the threat board's shadow. Report-only: the guard's count of the attackers on her
 /// (<c>AttackersOnHer</c>: the living creatures of a name the outer loop's watch heard hit her within <see cref="HostileWatch.AttackQuietSeconds"/>, not named dead by her kill's line, within
 /// <see cref="HostileReach.DefaultMetres"/> where the session draws them, and the travel fight-back's target whether heard or not) feeds the losing race exactly as before. The session's <see cref="ThreatBoard"/> is
-/// asked beside it for the living creatures that may be attacked of a name that hit her within that window, within that reach, the killed set aside, counted; a difference is one line when it appears, changes or ends
-/// (<c>threat-shadow: vitals-guard: ...</c>). The fight-back's target not yet heard, and a creature of the name that may not be attacked, are differences, and are named as such. The guard is the outer loop's: its asks
+/// asked beside it for the living creatures that may be attacked that hit her within that window, within that reach, the killed set aside, counted; a difference is one line when it appears, changes or ends
+/// (<c>threat-shadow: vitals-guard: ...</c>). The guard counts by name and the board by creature: a creature of the name that did not hit her, the fight-back's target not yet heard, and a creature of the name that may not be attacked, are differences, and are named as such. The guard is the outer loop's: its asks
 /// are in the cycle line's two fields (<c>AutopilotScenario.ThreatShadow.cs</c>).
 /// </summary>
 /// <remarks>

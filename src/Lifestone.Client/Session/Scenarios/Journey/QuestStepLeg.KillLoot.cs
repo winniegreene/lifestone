@@ -1,0 +1,249 @@
+using System.Globalization;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.World;
+
+namespace Lifestone.Client.Session.Scenarios.Journey;
+
+/// <summary>
+/// The corpses of what a quest's fights kill are looted by the hunt's own rule (<see cref="LootRules"/> through the shared <see cref="CorpseLooter"/>; docs/session.md, "Quest kills are looted"). Every quest fight, the step's kill, the defence, a
+/// fight in the lane and a pull, ends in <see cref="LootSlain"/>; the skirmish tells the leg each kill (<see cref="ISkirmishHost.Killed"/>). The rule's own limits (burden, value, type, a full pack) are the looter's.
+/// </summary>
+public abstract partial class QuestStepLeg
+{
+    /// <summary>How far from where a creature lay its corpse may be found, in metres: a bolt kills from the cast range, and the creature was last seen up to that far from her.</summary>
+    public const double KillLootSearchMetres = FightOptions.DefaultLootRadiusMetres;
+
+    /// <summary>
+    /// How far from her a corpse may lie and still be walked to: the hunt's own loot radius (<see cref="FightOptions.DefaultLootRadiusMetres"/>, <c>FightScenario.LootRadius</c>: the loot step opens only a corpse within it). A quest runs for speed,
+    /// so a corpse farther off is left.
+    /// </summary>
+    public const double KillLootWalkMetres = FightOptions.DefaultLootRadiusMetres;
+
+    private static readonly MageLootRules QuestLootJudge = new();
+    private string? _noRoomSaidIn;
+
+    /// <summary>The most seconds one corpse's loot may hold the quest (the walk, the open, the pick-ups at about 2.8 s each, the close). Lifestone's own, the fight's value (<c>FightScenario.LootStep.CorpseSeconds</c>).</summary>
+    public const double KillLootSeconds = 120;
+
+    private readonly List<SlainCreature> _slain = [];
+    private bool _heldLootSaid;
+
+    /// <summary>A creature the skirmish killed and whose corpse is not looted yet.</summary>
+    private readonly record struct SlainCreature(uint Guid, string Name, CellFrame At, double Time);
+
+    void ISkirmishHost.Killed(uint guid, string name)
+    {
+        if (Context.Facts.KillLoot is null)
+        {
+            return;
+        }
+
+        var at = S.State.Objects.TryGet(guid, out var o) && o.Position is { } where ? where : S.State.Self.Position;
+        if (at is { } place)
+        {
+            _slain.Add(new SlainCreature(guid, name, place, S.Clock.Now));
+        }
+    }
+
+    /// <summary>
+    /// Check, act, check for each kill noted since the last call: its corpse is found (a corpse that never shows is said and left), walked up to within the use range (a refused walk is said and the corpse left), opened (one more open after a
+    /// refusal: <c>recovery=kill-loot-open-again</c>), taken from by the rule, and closed. A creature attacking her holds the loot: no looting under fire (docs/autopilot-rules.md); the kills wait, until <see cref="FightOptions.LootRetryWindowSeconds"/> after
+    /// the kill. Nothing is done with no rule (<see cref="JourneyFacts.KillLoot"/>) or no kill.
+    /// </summary>
+    protected IEnumerable<ActionHandle?> LootSlain()
+    {
+        if (Context.Facts.KillLoot is not { } rules || _slain.Count == 0)
+        {
+            yield break;
+        }
+
+        var kills = _slain.ToArray();
+        _slain.Clear();
+        if (HuntHasEnough)
+        {
+            Log($"loot: {kills.Length} corpse(s) left: she has enough for the hand-in's level and the next rung's way in, and the dungeon's time is the cost (docs/autopilot-rules.md, \"A quest's dungeon is hunted\")");
+            yield break;
+        }
+
+        foreach (var kill in kills)
+        {
+            if (S.Clock.Now - kill.Time > FightOptions.LootRetryWindowSeconds)
+            {
+                Log($"loot: the corpse of '{kill.Name}' is left: {S.Clock.Now - kill.Time:0} s since the kill, past the retry window of {FightOptions.LootRetryWindowSeconds:0} s");
+                continue;
+            }
+
+            if (LiveAttacker() != 0)
+            {
+                _slain.Add(kill);
+                if (!_heldLootSaid)
+                {
+                    _heldLootSaid = true;
+                    Log($"loot: held: a creature attacks her; the corpse of '{kill.Name}' waits until the fight is over (no looting under fire)");
+                }
+
+                continue;
+            }
+
+            _heldLootSaid = false;
+            foreach (var h in LootCorpseOf(kill, rules)) { yield return h; }
+        }
+    }
+
+    private IEnumerable<ActionHandle?> LootCorpseOf(SlainCreature kill, LootRules rules)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var started = S.Clock.Now;
+        foreach (var h in Until(() => CorpseNear(kill.Name, kill.At, KillLootSearchMetres) != 0, CorpseSeconds)) { yield return h; }
+
+        var corpse = CorpseNear(kill.Name, kill.At, KillLootSearchMetres);
+        if (corpse == 0)
+        {
+            Log(string.Create(c, $"loot: no '{MageLootRules.CorpseNameOf(kill.Name)}' within {KillLootSearchMetres:0} m of where '{kill.Name}' 0x{kill.Guid:X8} died appeared within {CorpseSeconds:0} s: left"));
+            yield break;
+        }
+
+        var corpseName = NameOf(corpse);
+
+        if (PackTakesNothing() is { } full)
+        {
+            if (_noRoomSaidIn != Stage)
+            {
+                _noRoomSaidIn = Stage;
+                Log($"loot: no walk to any corpse in this step: {full}");
+            }
+
+            yield break;
+        }
+
+        if (Distance(corpse) > KillLootWalkMetres)
+        {
+            Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} is {Distance(corpse):0.0} m away, past the hunt's loot radius of {KillLootWalkMetres:0} m (FightOptions.DefaultLootRadiusMetres): left, the quest runs for speed"));
+            yield break;
+        }
+
+        Say(AutopilotPlain.LootsTheKill(kill.Name));
+        Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} is {Distance(corpse):0.0} m away; taking from it by the rule: {rules.Describe()}"));
+        if (Distance(corpse) > UseRange && S.State.Objects.TryGet(corpse, out var o) && S.Live.PlaceOf(o) is { } p)
+        {
+            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, UseRange, UseReach: UseReachMetres), corpseName, optional: true)) { yield return h; }
+
+            if (LastTravelFailure is { } refused)
+            {
+                Log($"loot: the walk to '{corpseName}' was refused ({refused}): the corpse is left");
+                yield break;
+            }
+        }
+
+        var opened = false;
+        for (var attempt = 0; attempt < 2 && !opened; attempt++)
+        {
+            if (attempt == 1)
+            {
+                Recoveries++;
+                Log($"recovery=kill-loot-open-again: '{corpseName}' is not open {AfterSeconds:0} s after the Open; one more Open");
+            }
+
+            var open = S.Actions.OpenContainer(corpse, ActionSource.Host);
+            yield return open;
+            Log($"loot: OpenContainer {corpseName} (0x{corpse:X8}) from {Distance(corpse):0.0} m: {Describe(open)}");
+            foreach (var h in Until(() => S.State.Containers.Viewed is { } v && v.Guid == corpse, attempt == 0 ? AfterSeconds : 1)) { yield return h; }
+
+            opened = S.State.Containers.Viewed is { } viewed && viewed.Guid == corpse;
+        }
+
+        if (!opened)
+        {
+            Log($"loot: '{corpseName}' did not open after the one more Open: the corpse is left");
+            yield break;
+        }
+
+        foreach (var h in Until(() => S.State.Containers.Viewed is { } v && v.Guid == corpse && v.Entries.All(e => e.Resolved), CorpseLooter.UnresolvedCapSeconds)) { yield return h; }
+
+        var judged = JudgeCorpse(corpse, corpseName);
+        var looter = new CorpseLooter(Context.Log, "station", corpse, judged);
+
+        while (looter.Step(S, S.Clock.Now) == LootStatus.Running)
+        {
+            if (S.Clock.Now - started > KillLootSeconds)
+            {
+                looter.Abandon("time");
+                Log($"loot: '{corpseName}' held the quest {KillLootSeconds:0} s: abandoned");
+            }
+            else if (LiveAttacker() != 0)
+            {
+                looter.Abandon("attacked");
+                Log($"loot: '{corpseName}' abandoned: a creature attacks her (no looting under fire)");
+            }
+
+            yield return null;
+        }
+
+        var drainFrom = S.Clock.Now;
+        while (looter.IsDraining && S.Clock.Now - drainFrom < CorpseLooter.DrainSeconds)
+        {
+            looter.Step(S, S.Clock.Now);
+            yield return null;
+        }
+
+        Log($"loot: '{corpseName}' done ({looter.StoppedBy}): {looter.Summary}");
+        if (S.State.Containers.ViewedGuid == corpse)
+        {
+            var close = S.Actions.CloseContainer(corpse, ActionSource.Host);
+            yield return close;
+            Log($"loot: CloseContainer {corpseName}: {Describe(close)}");
+        }
+    }
+
+    /// <summary>
+    /// Null when the pack can take something: a free slot in the main pack and burden under the capacity. Else the reason, and no corpse is walked to (a burden of the capacity or more refuses every item but pyreals, <see cref="LootContext"/>).
+    /// </summary>
+    /// <summary>The burden the quest's loot may reach: <see cref="LootLoadPercent"/> of the capacity.</summary>
+    private int LoadLine(int capacity) => (int)Math.Min(int.MaxValue, (long)capacity * LootLoadPercent / 100);
+
+    private string? PackTakesNothing()
+    {
+        var load = LootContext.Of(S.State);
+        var free = Quartermaster.PackView.MainPackFree(S.State);
+        if (free <= 0)
+        {
+            return "the main pack has no free slot";
+        }
+
+        var line = LoadLine(load.Capacity);
+        return load.Capacity > 0 && load.Burden >= line ? string.Create(CultureInfo.InvariantCulture, $"burden {load.Burden} is at {LootLoadPercent}% of the capacity {load.Capacity}") : null;
+    }
+
+    /// <summary>
+    /// The hunt's own judgement of the corpse's items: the mage's value-per-burden rule (<see cref="MageLootRules.Plan"/>, as <c>FightScenario</c>'s loot plan) over what the open corpse shows, in place of a rule that takes anything. Her
+    /// light, valuable finds are taken; a heavy, cheap one is left. Without the open view, the caller's rule stands.
+    /// </summary>
+    private LootRules JudgeCorpse(uint corpse, string corpseName)
+    {
+        var state = S.State;
+        if (state.Containers.Viewed is not { } view || view.Guid != corpse)
+        {
+            return Context.Facts.KillLoot ?? LootRules.Default;
+        }
+
+        var items = new List<MageLootItem>(view.Entries.Count);
+        foreach (var entry in view.Entries)
+        {
+            if (entry.Resolved && state.Objects.TryGet(entry.Guid, out var item))
+            {
+                items.Add(QuestLootJudge.ItemFor(item, state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null, state.Self.Inventory.Find(entry.Guid).Held));
+            }
+        }
+
+        items = MageLootRules.WithPackMarks(items, state);
+        var load = LootContext.Of(state);
+        var plan = QuestLootJudge.Plan(corpseName, state.Self.Name, items, load.Burden, LoadLine(load.Capacity), Quartermaster.PackView.MainPackFree(state));
+        Log($"loot: plan for 0x{corpse:X8} by the hunt's rule (burden {load.Burden} of {load.Capacity}{(LootLoadPercent == 100 ? string.Empty : $", the line {LootLoadPercent}%")}): {plan.Summary()}");
+        return plan;
+    }
+}

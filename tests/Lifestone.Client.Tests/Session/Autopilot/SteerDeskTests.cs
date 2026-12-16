@@ -200,9 +200,20 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
             }
         }
 
-        public IReadOnlyList<string> ReportIds() => [.. Files.Keys.Where(k => k.StartsWith("outbox/", StringComparison.Ordinal)).Select(k => k["outbox/".Length..^".json".Length])];
+        /// <summary>A report with no stamp set reads as written after everything (inside the sweep's lookback, never old enough to tidy).</summary>
+        public Dictionary<string, DateTimeOffset> ReportWritten { get; } = new(StringComparer.Ordinal);
 
-        public string ReadReport(string id) => Files[$"outbox/{id}.json"];
+        public int ReportReads { get; private set; }
+
+        public IReadOnlyList<SteerReportStamp> ReportStamps() => [.. Files.Keys.Where(k => k.StartsWith("outbox/", StringComparison.Ordinal)).Select(k => k["outbox/".Length..^".json".Length]).Select(id => new SteerReportStamp(id, ReportWritten.GetValueOrDefault(id, DateTimeOffset.MaxValue)))];
+
+        public void DeleteReport(string id) => Files.Remove($"outbox/{id}.json");
+
+        public string ReadReport(string id)
+        {
+            ReportReads++;
+            return Files[$"outbox/{id}.json"];
+        }
 
         private void Guard(string op)
         {
@@ -734,15 +745,12 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
         var rig = new DeskRig(output, observeOnly: true, orders: true); // observe-only, as the live climber runs: the command orders are taken with the orders switch on
         rig.Drop("s", "command", "\"line\":\"status\"");
         rig.Drop("q", "run_quest", "\"key\":\"no-such-quest\"", sequence: 2);
-        rig.Drop("b", "command", "\"line\":\"heal\"", sequence: 3);
         rig.Drop("n", "command", sequence: 4);
         rig.Drop("x", "start", sequence: 5);
         rig.Turn();
         Assert.Equal(("done", "status"), rig.Result("s"));
         Assert.Contains("autopilot off", rig.Report("s").GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.Equal(("refused", "unknown-quest"), rig.Result("q"));
-        Assert.Equal(("refused", "not-built"), rig.Result("b"));
-        Assert.StartsWith("TODO(" + CommandRegistry.Default.Find("heal")!.Todo + ")", rig.Report("b").GetProperty("detail").GetString(), StringComparison.Ordinal); // the stub's own TODO
         Assert.Equal(("refused", "bad-args"), rig.Result("n"));
         Assert.Equal(("refused", "observe-only"), rig.Result("x")); // the controls stay under observe-only
 

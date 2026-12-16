@@ -18,7 +18,7 @@ using Lifestone.Game.Diagnostics;
 namespace Lifestone.Game.Sessions;
 
 /// <summary>
-/// The journey's in-station frames and showpiece bursts (M4 P5b J7, closing <c>TODO(m4-journey-station-frames)</c>): the frames the old legs took inside their stations, named <c>&lt;stem&gt;-&lt;station&gt;-&lt;slot&gt;.png</c>: the hunt's melee window frames
+/// The journey's in-station frames and showpiece bursts (M4 P5b J7): the frames the old legs took inside their stations, named <c>&lt;stem&gt;-&lt;station&gt;-&lt;slot&gt;.png</c>: the hunt's melee window frames
 /// (<c>c1-combat</c>, <c>c1-powerbar</c>, <c>meter</c>: <see cref="HuntMeleeShotTriggers"/>, the camera of <see cref="JourneyShotCamera"/> and the hunt's side turn when a frame's target is hidden), the den fight's bolt, hit and kill
 /// (<see cref="FightShotPlan"/>), the death's (<see cref="DeathShotPlan"/>) and the buff's <c>mid-cast</c>; and, with <c>--journey-shots</c>, the bursts at the showpiece events (<see cref="ShowpieceWatch"/>). The plans are the legs' own and pure;
 /// this file only reads the engine and saves. Nothing here changes what a station does: a frame is taken at its moment and a frame whose condition fails is dropped, never waited for.

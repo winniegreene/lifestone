@@ -66,7 +66,7 @@ public sealed class HoltburgWalkOutDatTests(DatSetFixture fixture, ITestOutputHe
 
     /// <summary>
     /// The ring's starts that never arrive, by station, radius and direction, with their causes; none is a place a walk ends at, and a fixed one fails here until its row goes.
-    /// Closed in M6 7 Q: TODO(m6-behind-counter-start): the two points behind the Scrivener of War Magic's counter in 0xA9B30102 are not shut in; since a crossing's approach stands, the crossing into 0xA9B30100 moves along its opening and the plan by (184.25, 85.99) confirms.
+    /// Closed in M6 7 Q: m6-behind-counter-start: the two points behind the Scrivener of War Magic's counter in 0xA9B30102 are not shut in; since a crossing's approach stands, the crossing into 0xA9B30100 moves along its opening and the plan by (184.25, 85.99) confirms.
     /// Closed in the world walk's W8 (steps that cross objects): m6-stair-top-start, a point over the inner stair's top, by the hole in 0xA9B3010A, whose plan's first leg ran down the stair from a body already past its landing.
     /// </summary>
     private static readonly Dictionary<string, string> RingGaps = new()

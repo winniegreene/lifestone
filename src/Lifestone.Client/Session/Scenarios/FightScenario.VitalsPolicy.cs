@@ -15,8 +15,6 @@ namespace Lifestone.Client.Session.Scenarios;
 /// human rows), the fight's own seconds a kill, attacks and damage a second, the bolt's landed damage and chance, the target's health and the fullest creatures in reach; the policy answers the bolt, a press, a stamina drain, a health
 /// drain or Revitalize Self, and every answer is one line with every number it read. The pull's mana and health lines are the policy's too (<see cref="PolicyPullRule"/>). Check, act, check: the casts it starts are the fight's own
 /// (the dance, the stamina drain, the health drain, the refill), each with its line after the cast.
-/// <para>M6 14 upkeep mana: in the fight, with the way out armed, the policy also reads the kept buff lines (<see cref="UpkeepLines"/>) and the mana drink she would drink, and fills toward the upkeep's target before a line falls due
-/// (<see cref="VitalsPolicy.Upkeep"/>); a recast the refresh holds asks the plan at once (<see cref="UpkeepPlan"/>) rather than at the next bolt.</para>
 /// </summary>
 public sealed partial class FightScenario
 {
@@ -28,7 +26,7 @@ public sealed partial class FightScenario
     private string? _policyPullNoted;
 
     /// <summary>True for the climber while the ladder's <c>vitals_policy.on</c> holds and the fight keeps it (<see cref="FightOptions.ManaPolicy"/>): her fills go by <see cref="VitalsPolicy"/>.</summary>
-    private bool PolicyOn(IGameSessionView session) => _options.ManaPolicy && LadderLoader.WarMage.VitalsPolicy.On && CharacterPolicy.For(session.State.Self.Name).ManaBySum;
+    private bool PolicyOn(IGameSessionView session) => _options.ManaPolicy && LadderLoader.WarMage.VitalsPolicy.On && session.State.Policy.ManaBySum;
 
     /// <summary>The policy decided the step (a bolt included): the older presses behind the loop (the pre-emptive transfer, the press before the bolt) do not press behind it.</summary>
     private bool _policyDecided;
@@ -49,7 +47,7 @@ public sealed partial class FightScenario
     private bool ManaLoopByPolicy(IGameSessionView session, double clock, uint mana, uint manaMax, uint stamina, uint staminaMax)
     {
         (_policyDecided, _policyToOrder) = (false, false);
-        var rules = LadderLoader.WarMage.VitalsPolicy;
+        var rules = LadderLoader.WarMage.VitalsPolicy with { PressWaitsForBest = session.State.OwnerFigures.PressWaitsForBest }; // her settings file owns the press rule
         if (_options.ArenaHere || session.State.Self.Position is not { } here)
         {
             return false;
@@ -69,8 +67,8 @@ public sealed partial class FightScenario
     }
 
     /// <summary>
-    /// Starts the policy's move (the press, the stamina drain, the health drain, Revitalize Self or, M6 14 upkeep mana, the mana drink): true when a cast or a drink began (the phase is the mana phase's or the drain's); false for the bolt, or a move whose
-    /// target or drink is not there (the bolt goes). Check after: each move's own line after it (the dance's and the drain's notes, the drink's vital read).
+    /// Starts the policy's move (the press, the stamina drain, the health drain, Revitalize Self): true when a cast began (the phase is the mana phase's or the drain's); false for the bolt, or a move whose
+    /// target is not there (the bolt goes). Check after: each move's own line after it (the dance's and the drain's notes).
     /// </summary>
     private bool StartPolicyMove(IGameSessionView session, double clock, in VitalsPlan plan, in VitalsPolicyFacts facts, in PolicyReads reads, uint mana, uint manaMax, uint stamina, uint staminaMax)
     {
@@ -79,7 +77,6 @@ public sealed partial class FightScenario
         {
             case VitalsMove.Press:
                 ManaLoopPresses++;
-                UpkeepFills += choice.Upkeep ? 1 : 0;
                 _manaLoopNote = new ManaLoopNote(false, 0, null, 0, 0, choice.Give, mana, stamina);
                 _preempting = true;
                 _phase = Phase.Mana;
@@ -88,7 +85,6 @@ public sealed partial class FightScenario
 
             case VitalsMove.DrainStamina when reads.StaminaGuid != 0 && reads.StaminaLine is { } line && reads.StaminaRow is { } drain:
                 ManaLoopDrains++;
-                UpkeepFills += choice.Upkeep ? 1 : 0;
                 session.State.Objects.TryGet(reads.StaminaGuid, out var target);
                 _manaLoopNote = new ManaLoopNote(true, reads.StaminaGuid, target?.Name ?? "creature", facts.FullestStamina, (int)choice.Give, choice.Give, mana, stamina);
                 _phase = Phase.Mana;
@@ -96,7 +92,6 @@ public sealed partial class FightScenario
                 return true;
 
             case VitalsMove.DrainHealth when reads.HealthGuid != 0:
-                UpkeepFills += choice.Upkeep ? 1 : 0;
                 _killMark = _tally.Kills;
                 _targetKillMark = _tally.TargetKills;
                 BeginYield(session, choice.Index, reads.HealthGuid, clock);
@@ -113,126 +108,12 @@ public sealed partial class FightScenario
                 StartRevitalize(session, choice.Index, mana, manaMax, stamina, staminaMax, clock, "vitals policy: " + choice.Why);
                 return true;
 
-            case VitalsMove.DrinkMana when !_potionsAside && ManaDrinks.Find(session.State, _potionScratch, out var potion, out var drink, out var fits, out var held) && fits:
-                // Check before: the drink is held, fits whole and the drinks are not set aside. Act: the mana order's own drink step (the busy retry, then the vital read, which names what the drink brought: the check after).
-                UpkeepFills++;
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: upkeep: {drink.Name} 0x{potion:X8} ({held} mana drink(s) held) is drunk toward the upkeep's target {plan.Upkeep.Target}: mana {mana} of {manaMax}, {drink.Boost} fits whole in the {manaMax - mana} missing; no press fits (stamina {stamina} of {staminaMax}) (m6-upkeep-mana)"));
-                BeginManaDrink(session, potion, mana, stamina);
-                return true;
-
             default:
                 return false;
         }
     }
 
-    /// <summary>M6 14 upkeep mana: the policy's fills toward a buff line's recast, its heal included (report-only).</summary>
-    public int UpkeepFills { get; private set; }
-
-    private UpkeepLine[] _policyUpkeep = new UpkeepLine[16];
-    private readonly Dictionary<(uint Spell, uint Base, uint Conversion), double> _expectedCost = [];
-
-    /// <summary>
-    /// M6 14 upkeep mana: fills <see cref="_policyUpkeep"/> with the kept lines the refresh read this decision (<see cref="ReadRefreshLines"/>), each with every number the policy needs, all live: its seconds to its due (its time left less
-    /// the between-kills horizon, <see cref="KillGapPlan.Horizon"/>: the hard floor, the fight's seconds a kill and the recast's expected seconds), the guard's cost (<see cref="BuffGuardCost"/>), the expected cost at the level the pass
-    /// casts (Mana Conversion's mean, <see cref="ManaConversionModel.ExpectedCost"/>, cached by spell, cost and skill) and the health standing for it needs (the heal line and the damage over its expected seconds). Returns the count.
-    /// </summary>
-    private int UpkeepLines(IGameSessionView session, double clock, uint healthMax)
-    {
-        if (!_refreshArmed || _refreshCycle is null)
-        {
-            return 0;
-        }
-
-        var seeding = _refreshCycle.SeedPending;
-        var hard = Math.Max(0, _buffOptions.HardMarginSeconds);
-        var killGap = _tally.Kills > 0 && !double.IsNaN(_fightStart) && _fightStart > 0 && clock > _fightStart ? (clock - _fightStart) / _tally.Kills : 0;
-        var incoming = Math.Max(Picker.Rates.IncomingPerSecond, Picker.Rates.Read(clock).PerSecond);
-        var healLine = _drain.UnderPercent > 0 ? healthMax * (double)_drain.UnderPercent / 100 : 0;
-        var count = 0;
-        foreach (var state in _refreshStates)
-        {
-            if ((seeding && state.Line.Role == ProfileRole.ItemBuffArmor) || !TryLineCast(session, state.Line, out var castSeconds, out var chance))
-            {
-                continue;
-            }
-
-            // M6 sprint (m6-armour-recast): the level and the worst roll the guard prices (BuffGuardPrice: the pass's level, or the one that fits under her maximum, on the pieces ACE counts), so the expected cost and the
-            // ceiling are the same cast's.
-            var ceiling = BuffGuardPrice(session, state.Line, out var level, out _);
-            if (level < 1 || level > state.Line.Spells.Count || !_spells.TryGetValue(state.Line.Spells[level - 1].Id, out var info))
-            {
-                continue;
-            }
-
-            var cost = ceiling;
-            var key = (info.Id, cost, _manaConversion);
-            if (!_expectedCost.TryGetValue(key, out var expected))
-            {
-                expected = ManaConversionModel.ExpectedCost(cost, info.Power, _manaConversion);
-                _expectedCost[key] = expected;
-            }
-
-            var land = LandSeconds(castSeconds, chance);
-            if (count == _policyUpkeep.Length)
-            {
-                Array.Resize(ref _policyUpkeep, count * 2);
-            }
-
-            _policyUpkeep[count++] = new UpkeepLine(state.Line.Name, state.Remaining - (hard + killGap + land), ceiling, expected, healLine + (incoming * land));
-        }
-
-        return count;
-    }
-
-    /// <summary>
-    /// M6 14 upkeep mana: the policy's plan now, asked when a due line's recast is held (for the way out's mana, or for the health standing for it needs): true when its choice is one of the upkeep's moves and can be started, so the fill
-    /// comes at once and not only at the next bolt (live: she walked toward attackers with no line for minutes, and no bolt asked the policy). <paramref name="what"/> says what it chose, or why nothing.
-    /// </summary>
-    private bool UpkeepPlan(IGameSessionView session, double clock, out VitalsPlan plan, out VitalsPolicyFacts facts, out PolicyReads reads, out string what)
-    {
-        (plan, facts, reads) = (default, default, default);
-        if (!PolicyOn(session) || _options.ArenaHere || session.State.Self.Position is not { } here)
-        {
-            what = "the vitals policy is not hers: it waits for the mana";
-            return false;
-        }
-
-        var q = session.State.Self.Qualities;
-        if (!q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax)
-            || !TryPolicyFacts(session, clock, in here, mana, manaMax, stamina, staminaMax, true, out facts, out reads, out _))
-        {
-            what = "the policy's facts are not read: it waits";
-            return false;
-        }
-
-        plan = _options.SurvivalMana ? SurvivalLoopPolicy(in facts, LadderLoader.WarMage.VitalsPolicy, reads.StaminaGuid, reads.HealthGuid) : VitalsPolicy.Decide(in facts, LadderLoader.WarMage.VitalsPolicy); // M6 16 Q6: the layer decides when the option is on
-        CycleLoad.For(session.State).NoteHealthFloor(plan.Lines.HealthFloor); // M6 14 hour load
-        var c = plan.Choice;
-        var startable = c.Upkeep && c.Move switch
-        {
-            VitalsMove.Press => _danceCount > 0,
-            VitalsMove.DrainStamina => reads.StaminaGuid != 0 && reads.StaminaLine is not null && reads.StaminaRow is not null,
-            VitalsMove.DrainHealth => reads.HealthGuid != 0,
-            VitalsMove.DrinkMana => facts.ManaDrinkGive > 0,
-            VitalsMove.Revitalize => c.Index >= 0 && c.Index < _refill.Levels.Length && _refill.PercentAt(clock) > 0,
-            _ => false,
-        };
-        what = startable
-            ? string.Create(CultureInfo.InvariantCulture, $"the policy fills toward it now: {c.Move.ToString().ToLowerInvariant()} ({c.Why}; gives {c.Give:0.#})")
-            : plan.Upkeep.Active
-                ? string.Create(CultureInfo.InvariantCulture, $"no fill is to be had now (stamina {stamina} of {staminaMax}, {(facts.FullestStamina > 0 ? $"a stamina source of {facts.FullestStamina}" : "no stamina source read")}, {(facts.ManaDrinkGive > 0 ? $"a drink of {facts.ManaDrinkGive}" : "no drink that fits")}): the policy fills toward its target {plan.Upkeep.Target} at the next decision")
-                : "the policy reads no line inside its window: it fills at the next decision";
-        return startable;
-    }
-
-    /// <summary>M6 14 upkeep mana: starts the upkeep plan's move (<see cref="UpkeepPlan"/>), its decision logged with every number first: true when it began.</summary>
-    private bool UpkeepStart(IGameSessionView session, double clock, in VitalsPlan plan, in VitalsPolicyFacts facts, in PolicyReads reads)
-    {
-        _log.Info(LogCategory, plan.Describe(in facts));
-        return StartPolicyMove(session, clock, in plan, in facts, in reads, facts.Mana, facts.ManaMax, facts.Stamina, facts.StaminaMax);
-    }
-
-    /// <summary>M6 8 and M6 14 upkeep mana: a mana drink from <paramref name="potion"/>, through the mana order's own drink step (the busy retry, then the vital read after it).</summary>
+    /// <summary>M6 8: a mana drink from <paramref name="potion"/>, through the mana order's own drink step (the busy retry, then the vital read after it).</summary>
     private void BeginManaDrink(IGameSessionView session, uint potion, uint mana, uint stamina)
     {
         (_seenMana, _seenStamina) = (mana, stamina);
@@ -346,17 +227,8 @@ public sealed partial class FightScenario
         var staminaCount = 0;
         if (engaged && clock >= _staminaDrainAsideUntil)
         {
-            line = ArenaProfile.ExtraNamed(StaminaDrainLine);
-            if (line is not null && GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out _))
+            if (StaminaDrainSource(session, in here, clock, 0, out line, out index, out drainRow, out staminaGuid, out fullestStamina) && drainRow is { } spell)
             {
-                var held = LevelFloor.HeldForAccount(session.State, line.School, _buffOptions.AccountName);
-                index = ChooseOpenerLevel(line, _spells, session.State.Self.Spellbook, life, _buffOptions.CastChance, LevelCapFor(q), held is null ? null : info => LevelFloor.ShortOf(held, info, out var need, _buffOptions.AccountName) ? need : null, out _);
-                drainRow = index >= 0 ? Picker.Rows.Find(DebuffKind.DrainStaminaOther, index + 1) : null;
-            }
-
-            if (drainRow is { } spell && q.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
-            {
-                staminaGuid = FullestStamina(session, in here, CastRange(_spells[spell.Id], lifeSkill.Init + lifeSkill.Ranks), clock, out fullestStamina);
                 var staminaWcid = staminaGuid != 0 && session.State.Objects.TryGet(staminaGuid, out var staminaSource) ? staminaSource.Weenie.WeenieClassId : 0u;
                 var staminaDefence = staminaWcid != 0 ? TargetStatsOf(staminaWcid).Defence : -1;
                 var staminaResist = staminaWcid != 0 ? DrainResist.StaminaOf(staminaWcid) : 1.0; // M6 undrainable fills: FullestStamina offers no kind that lets nothing through; a partial share is priced
@@ -414,14 +286,6 @@ public sealed partial class FightScenario
             }
         }
 
-        // M6 14 upkeep mana: in the fight, with the way out armed (its guard is what a recast under fire must pass), the kept lines and their numbers; and the mana drink she would drink (the biggest held that fits whole).
-        var upkeep = engaged && _wayOut is not null ? UpkeepLines(session, clock, healthMax) : 0;
-        var drinkGive = 0u;
-        if (engaged && !_potionsAside && ManaDrinks.Find(session.State, _potionScratch, out _, out var drink, out var fits, out _) && fits)
-        {
-            drinkGive = drink.Boost;
-        }
-
         facts = new VitalsPolicyFacts
         {
             Health = health,
@@ -458,10 +322,7 @@ public sealed partial class FightScenario
             Revitalizes = _policyRevitalizes.AsMemory(0, revitalizes),
             StaminaFullPercent = _refill.PercentAt(clock),
             TryChance = _options.Mana.TryChance,
-            Upkeep = _policyUpkeep.AsMemory(0, upkeep),
-            UpkeepReserve = _wayOut is { } wayOut ? wayOut.Line : 0,
-            ManaDrinkGive = drinkGive,
-            Attackers = engaged ? AttackersNow : 0, // M6 heal spend: the attackers on her (self-defence's list: heard swinging, alive), for the health top-up's wait (VitalsPolicy.HealthTopUpWaits)
+            Attackers = engaged ? AttackersNow(session, clock) : 0, // the attackers on her now (the threat board's count), for the health top-up's wait (VitalsPolicy.HealthTopUpWaits)
         };
         reads = new PolicyReads(healthGuid, staminaGuid, line, index, drainRow);
         why = string.Empty;
@@ -575,7 +436,7 @@ public sealed partial class FightScenario
         var lines = VitalsPolicy.Lines(in facts, in budget, LadderLoader.WarMage.VitalsPolicy);
         var manaPercent = (int)Math.Clamp(Math.Ceiling(100.0 * lines.PullMana / manaMax), 1, 100);
         var healthPercent = (int)Math.Clamp(Math.Ceiling(100.0 * lines.PullHealth / Math.Max(1u, facts.HealthMax)), 1, 100);
-        var policy = rule with { ManaPercent = manaPercent, HealthPercent = healthPercent, StaminaPercent = 0, FullPercent = 0, UntilPercent = healthPercent, PotionManaPercent = rule.Potions ? manaPercent : 0, PotionStaminaPercent = 0, ToFloors = true };
+        var policy = rule with { ManaPercent = manaPercent, HealthPercent = healthPercent, StaminaPercent = 0, FullPercent = 0, UntilPercent = healthPercent, ToFloors = true };
         var key = string.Create(CultureInfo.InvariantCulture, $"{manaPercent}/{healthPercent}");
         if (!string.Equals(_policyPullNoted, key, StringComparison.Ordinal))
         {

@@ -58,6 +58,9 @@ public static class ToolVerbs
     /// <summary>Creates an item in the player's own pack (<see cref="ItemData"/>).</summary>
     public const string Item = "item";
 
+    /// <summary>The <c>item</c> form that clones one item of another character into the caller's pack (<see cref="ItemCloneData"/>); the caller must be Dora.</summary>
+    public const string ItemClone = "clone";
+
     /// <summary>Acts on the corpses the player's own characters left in the landblock the player is in (<see cref="CorpsesData"/>).</summary>
     public const string Corpses = "corpses";
 
@@ -66,6 +69,21 @@ public static class ToolVerbs
 
     /// <summary>Sets the player's own health, stamina and mana to their maximums, as ACE's <c>@heal</c> does (<see cref="VitalsData"/>).</summary>
     public const string Vitals = "vitals";
+
+    /// <summary>Acts on a portal the player ties to, or reads the player's two portal ties (<see cref="PortalData"/>).</summary>
+    public const string Portal = "portal";
+
+    /// <summary>The <c>portal</c> form that sets one of the caller's two portal ties to a portal weenie (<see cref="PortalAction.TiePrimary"/>, <see cref="PortalAction.TieSecondary"/>); the buff bot only.</summary>
+    public const string PortalTie = "tie";
+
+    /// <summary>The side word of <c>portal tie</c> that sets LinkedPortalOneDID, what Primary Portal Tie sets.</summary>
+    public const string PortalPrimary = "primary";
+
+    /// <summary>The side word of <c>portal tie</c> that sets LinkedPortalTwoDID, what Secondary Portal Tie sets.</summary>
+    public const string PortalSecondary = "secondary";
+
+    /// <summary>The <c>portal</c> form that reads the player's Primary and Secondary portal ties (<see cref="PortalAction.Ties"/>).</summary>
+    public const string PortalTies = "ties";
 }
 
 /// <summary>
@@ -238,6 +256,19 @@ public sealed record ItemRequest(uint Wcid, int? Stack = null, string? Id = null
 }
 
 /// <summary>
+/// <c>@lifestone item clone "&lt;character&gt;" &lt;guid&gt;</c>: clones one item the named character holds or wears, as last saved in the shard, into the calling player's
+/// own pack: the same weenie and every rolled property, with the caller as its new owner. Only Dora may call it, and only an item of the named character's own is cloned.
+/// </summary>
+/// <param name="Source">The character whose item is cloned: a character name as <see cref="ToolRequestParser.IsValidCharacterName"/> allows, in double quotes on the wire.</param>
+/// <param name="Item">The item's guid, written <c>0x</c> and 8 hexadecimal digits.</param>
+/// <param name="Id">The correlation id, or null.</param>
+public sealed record ItemCloneRequest(string Source, uint Item, string? Id = null) : ToolRequest(Id)
+{
+    /// <inheritdoc/>
+    public override string Verb => ToolVerbs.Item;
+}
+
+/// <summary>
 /// <c>@lifestone corpses rot</c>: in the landblock the calling player is in, every player corpse named "Corpse of " and the caller's
 /// own character's name (every generation of a re-created character shares the name) is set to rot in ACE's
 /// <c>Corpse.EmptyDecayTime</c>, so ACE's own decay removes it, as it does for a player over the per-landblock corpse limit. It takes no
@@ -259,6 +290,32 @@ public sealed record VitalsRequest(string? Id = null) : ToolRequest(Id)
 {
     /// <inheritdoc/>
     public override string Verb => ToolVerbs.Vitals;
+}
+
+/// <summary>What a <see cref="PortalRequest"/> does.</summary>
+public enum PortalAction
+{
+    /// <summary>Only reads the player's LinkedPortalOneDID and LinkedPortalTwoDID.</summary>
+    Ties,
+
+    /// <summary>Sets the player's LinkedPortalOneDID to the portal weenie, as ACE's Primary Portal Tie does.</summary>
+    TiePrimary,
+
+    /// <summary>Sets the player's LinkedPortalTwoDID to the portal weenie, as ACE's Secondary Portal Tie does.</summary>
+    TieSecondary,
+}
+
+/// <summary>
+/// <c>@lifestone portal tie primary|secondary &lt;wcid&gt;</c> or <c>@lifestone portal ties</c>: the buff bot's portal kit (docs/session.md section 171). <c>tie</c> gives the calling player a portal tie in place, as the tie spell
+/// would set it, with no teleport and no cast; only Koji the Enchanter may call it. <c>ties</c> reads the player's own two ties. Both answer the ties as ACE holds them.
+/// </summary>
+/// <param name="Action">What to do.</param>
+/// <param name="Wcid">The portal weenie to tie to (a tie action), else 0.</param>
+/// <param name="Id">The correlation id, or null.</param>
+public sealed record PortalRequest(PortalAction Action, uint Wcid = 0, string? Id = null) : ToolRequest(Id)
+{
+    /// <inheritdoc/>
+    public override string Verb => ToolVerbs.Portal;
 }
 
 /// <summary>

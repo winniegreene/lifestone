@@ -39,7 +39,7 @@ public enum FighterRole
     /// <summary>A side pack (a retail container weenie) the build grants and fills with the spell components, so the main pack keeps its slots free (M4 P5a C6, D41).</summary>
     SidePack,
 
-    /// <summary>A charged mana stone (a retail Mana Charge) the gear's recharge uses on the player (<see cref="FighterKit.ManaChargeWcid"/>, <see cref="GearRecharge"/>; closes <c>TODO(m4-gear-mana)</c>).</summary>
+    /// <summary>A charged mana stone (a retail Mana Charge) the gear's recharge uses on the player (<see cref="FighterKit.ManaChargeWcid"/>, <see cref="GearRecharge"/>).</summary>
     ManaCharge,
 }
 
@@ -68,7 +68,7 @@ public sealed record FighterItem(GearItem Item, FighterRole Role, int Value, boo
 /// Arrow 300 x 200 (stack limit 1,000), Handy Healing Kit 628 x 2 (Healer, ItemType 0x80, 20 uses each, BoostValue 50, BoosterEnum Health) and Potion of Healing 377 x 5 (Food, ItemType 0x80, stack limit 100, BoostValue 25).
 /// Two kits are two separate items (a Healer does not stack: <see cref="GearItem.MaxStack"/> is null).</para>
 /// <para><b>Burden.</b> 675 + 450 + 1,000 + 2,560 + 100 + 75 = <see cref="Burden"/> 4,860, against ACE's capacity of 150 x Strength
-/// (<see cref="GearKit.EncumbranceCapacity"/>; retail <c>EncumbranceSystem::EncumbranceCapacity</c>, 0x004FD7A0 in 11.6096, without augmentations):
+/// (<see cref="Quartermaster.PackView.Capacity"/>; retail <c>EncumbranceSystem::EncumbranceCapacity</c>, 0x004FD7A0 in 11.6096, without augmentations):
 /// <see cref="CapacityStrength"/> is Strength 100, the creation value and the floor, so the margin holds before any rank is bought.</para>
 /// <para>Closed in M4 3.1 s0: <c>TODO(m4-kit-itemtype)</c>. The lead's read-only SELECT of the pinned database gave the healing kit's and the potion's ItemType as 0x80 (Misc), and the kit's BoostValue (PropertyInt 90) as 50, not the 16 this comment once said.</para>
 /// </remarks>
@@ -101,7 +101,7 @@ public sealed class FighterKit
     /// <summary>
     /// The Archer's ammunition (M4 P4 arch): Greater Frost Arrow 5307, Damage 14, cold (PropertyInt 44 Damage, 45 DamageType 8; the Arrow 300 is 9 pierce). The lead's SELECT.
     /// Its burden 5, Value 11 and stack limit 1,000, and the Longbow 31092's burden 100 and Value 0, are ACE's (the lead's read-only SELECT of PropertyInt 5 EncumbranceVal, 19 Value,
-    /// 11 MaxStackSize, 2026-10-23; closes TODO(m4-frost-arrow-burden)).
+    /// 11 MaxStackSize, 2026-10-23).
     /// </summary>
     public const uint GreaterFrostArrowWcid = 5307;
 
@@ -173,7 +173,7 @@ public sealed class FighterKit
     public const uint WeenieTypeManaStone = 37, ItemTypeManaStone = 0x80000;
 
     /// <summary>
-    /// The gear's mana stone (closes <c>TODO(m4-gear-mana)</c>): weenie 9060 "Titan Mana Charge" (<c>manachargetitan</c>; ace_world v0.9.296, read-only SELECT 2026-10-24: WeenieType 37 ManaStone, ItemType 0x80000, ItemCurMana 5,000, ItemEfficiency 1,
+    /// The gear's mana stone: weenie 9060 "Titan Mana Charge" (<c>manachargetitan</c>; ace_world v0.9.296, read-only SELECT 2026-10-24: WeenieType 37 ManaStone, ItemType 0x80000, ItemCurMana 5,000, ItemEfficiency 1,
     /// ManaStoneDestroyChance 1 (a use always consumes it), EncumbranceVal 50, Value 9,000, no stack, TargetType 0x891F (Creature among its targets, so a use on the player is allowed: <c>Player_Use.cs:138-144</c>, ACE 95ef426d), not bonded; sold by 19 vendors).
     /// The retail charges are Tiny 100, Small 175, Moderate 350, High 500, Great 1,000, Superb 2,000, Titan 5,000 and Massive 10,000, all of burden 50. One Titan refills the gear when the recharge's trigger fires (<see cref="GearRecharge.RechargeBelow"/>):
     /// the Brawler's 13 pieces burn about 1,516 mana an hour and the first (Branith's Shirt, 500 at 0.025 a second) is at half after 2.8 hours, about 4,200 short in all; the Archer's 12 worn pieces burn about 1,354 an hour and its first (the Ancient Armored
@@ -196,7 +196,7 @@ public sealed class FighterKit
     /// <summary>
     /// The Greater Frost Arrows the Archer's kit gives: 230 (one stack). A gate's missile hunts and the tests need a few dozen: the live Archer shot 17 arrows for 2 kills with the Arrows
     /// (9 damage), and the Greater Frost Arrow does 14 and the Longbow doubles instead of 1.5 times, so a kill is fewer shots. 230 is inside the weenie's stack limit of 1,000, and 230 x 5 burden = 1,150. It was 500 Arrows for the Shortbow, then 250 (P4 arch);
-    /// the gear's mana charge (<see cref="ManaChargeWcid"/>, burden 50; closes <c>TODO(m4-gear-mana)</c>) took 20 of them: after P5b's Lifestone Tie components the Archer's kit with its components and the 2,000 the loot needs left 1 of Strength 97's 14,550
+    /// the gear's mana charge (<see cref="ManaChargeWcid"/>, burden 50) took 20 of them: after P5b's Lifestone Tie components the Archer's kit with its components and the 2,000 the loot needs left 1 of Strength 97's 14,550
     /// (<c>FighterComponentsDatTests</c>), so the charge needed room, and 20 arrows (100) leave 51. The build tops the stack up every build-verify. Not retail: Lifestone's own sizing.
     /// </summary>
     public const int ArcherArrowCount = 230;
@@ -231,7 +231,7 @@ public sealed class FighterKit
     /// <summary>
     /// The fighters' caster (M4 P5a C1b): the mage's wand weenie, <see cref="GearKit.Wand"/> 8552 "The Healer's Heart" (a Caster, ItemType 0x8000, held in the hand, burden 50, no wield requirement), granted into the pack and never wielded by the build.
     /// ACE puts a player in the magic mode only with a wielded caster (<c>Player_Combat.cs:872-880</c>, <c>Creature_Equipment.cs:141-144</c>, ACE 95ef426d), and a Held item needs the main hand free (<c>CheckWeaponCollision</c>, <c>Player_Inventory.cs:1979-1997</c>, ACE 95ef426d), so
-    /// <see cref="Lifestone.Client.Session.Fighter.CasterSwap"/> wields it for a pass and puts the weapon back. Its Value is not read here (0; nothing reads it). <c>TODO(m4-caster-value)</c> is closed for the mage's vendor wand: its Value is read from the pinned world SQL (weenie 2472, PropertyInt 19 = 200, <c>GearKit.SupplyWeenies</c>, pinned by <c>SupplyWeenieSqlTests</c>); the Healer's Heart stays unread (review 3-R17).
+    /// <see cref="Lifestone.Client.Session.Fighter.CasterSwap"/> wields it for a pass and puts the weapon back. Its Value is not read here (0; nothing reads it). The vendor wand's Value is read from the pinned world SQL (weenie 2472, PropertyInt 19 = 200, <c>GearKit.SupplyWeenies</c>, pinned by <c>SupplyWeenieSqlTests</c>); the Healer's Heart stays unread (review 3-R17).
     /// </summary>
     private static FighterItem Caster { get; } = new(new GearItem(GearKit.Wand.Wcid, GearKit.Wand.Name, GearKind.Wand, GearKit.Wand.WeenieType, GearKit.Wand.ItemType, GearKit.Wand.ValidLocations, 1, null, GearKit.Wand.Burden), FighterRole.Caster, 0, false);
 
@@ -350,7 +350,7 @@ public sealed class FighterKit
     /// <summary>The Mana and Stamina Potion lines (M4 P5a C7; none in the Hunter's kit).</summary>
     public IEnumerable<FighterItem> VitalPotions => Items.Where(i => i.Role == FighterRole.VitalPotion);
 
-    /// <summary>The wcid of the kit's mana charge (<see cref="ManaChargeWcid"/>; closes <c>TODO(m4-gear-mana)</c>), or 0 when the kit has none (the Hunter's).</summary>
+    /// <summary>The wcid of the kit's mana charge (<see cref="ManaChargeWcid"/>), or 0 when the kit has none (the Hunter's).</summary>
     public uint ChargeWcid => Items.FirstOrDefault(i => i.Role == FighterRole.ManaCharge)?.Wcid ?? 0;
 
     /// <summary>The charges the kit holds (its <see cref="FighterRole.ManaCharge"/> line's count; 0 for the Hunter's kit).</summary>
@@ -366,5 +366,5 @@ public sealed class FighterKit
     public int TotalBurden => Items.Sum(i => i.Item.Burden);
 
     /// <summary>The capacity at <paramref name="strength"/> (ACE's 150 x Strength, no augmentations).</summary>
-    public static int Capacity(int strength) => GearKit.EncumbranceCapacity(strength);
+    public static int Capacity(int strength) => Quartermaster.PackView.Capacity(strength);
 }

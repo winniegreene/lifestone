@@ -613,6 +613,49 @@ public sealed class QuestStationTests
         Assert.Contains("fail=combine:no-answer", Assert.Single(rig.Lines("quest: key=test-motes")), StringComparison.Ordinal);
     }
 
+    private static void CombinesWithResultLater(QuestRig rig, double? laterSeconds)
+    {
+        rig.OnRecipe = (source, target) =>
+        {
+            rig.Removed(target);
+            rig.Removed(source);
+            rig.System(SliverLine);
+            rig.R.UseDone(); // the line and the UseDone first, the create after (live 2026-12-13 15:36:25: the check read 16 ms after the line)
+            if (laterSeconds is { } later)
+            {
+                rig.After(later, () => rig.PackItem(0x80000680, SliverWcid, "Pyreal Sliver"));
+            }
+        };
+    }
+
+    [Fact]
+    public void A_combine_whose_created_item_arrives_300_ms_after_the_line_and_the_use_done_is_a_success()
+    {
+        var rig = MoteRig(2);
+        CombinesWithResultLater(rig, 0.3);
+
+        var (_, status) = RunMotes(rig, MoteQuest());
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Contains(rig.Lines("combine: check after: use 1/1"), l => l.Contains("outcome=success", StringComparison.Ordinal));
+        Assert.Contains(rig.Lines("waited "), l => l.Contains("it arrived", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_combine_whose_created_item_never_arrives_is_no_result_only_after_the_bound()
+    {
+        var rig = MoteRig(2);
+        CombinesWithResultLater(rig, null);
+        var start = rig.Now;
+
+        var (_, status) = RunMotes(rig, MoteQuest());
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Contains("fail=combine:no-result", Assert.Single(rig.Lines("quest: key=test-motes")), StringComparison.Ordinal);
+        Assert.Contains(rig.Lines("waited "), l => l.Contains("it did not arrive", StringComparison.Ordinal));
+        Assert.True(rig.Now - start >= RecipeOutcomes.ResultWaitSeconds, "the check waited the whole bound");
+    }
+
     private static QuestRig ChestRig()
     {
         var rig = new QuestRig();

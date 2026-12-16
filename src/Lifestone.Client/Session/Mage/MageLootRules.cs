@@ -1,7 +1,8 @@
-using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
+using System.Globalization;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -81,11 +82,20 @@ public enum MageLootVerdict
     /// </summary>
     DefenceSkill,
 
+    /// <summary>Left (the owner's ruling of 2026-12-12): a scroll whose spell's school is not trained (<see cref="MageLootItem.UntrainedScroll"/>), whatever its value. A quest's want is not left by it.</summary>
+    UntrainedScroll,
+
     /// <summary>
     /// Left: plain sell loot whose shown payout is under the price of its burden and its slot at the ground's loot-table floor for the rest of the load cycle (<see cref="MageLootThresholds.TableFloor"/>, <see cref="LootTable.FloorFor"/>): this ground drops enough
     /// better loot to fill the room before the trip, so it would be dropped again for a better find (docs/loot-table.md, "The rule").
     /// </summary>
     TableFloor,
+
+    /// <summary>Kept: a rare find (<see cref="RareItems"/>), whatever any floor or line says.</summary>
+    Rare,
+
+    /// <summary>Kept: an item of a salvage material she is short of, at or over its workmanship line, whatever the value floors say (docs/autopilot-rules.md, "Salvage"); it is salvaged, not sold.</summary>
+    Salvage,
 }
 
 /// <summary>
@@ -124,10 +134,16 @@ public sealed record MageLootThresholds
     /// <see cref="DefaultLoadLinePercent"/>, held to <see cref="JumpLoadLinePercent"/> on a ground with jumps (<c>FightOptions.EffectiveLootThresholds</c>' rule, for the audit's line).
     /// </summary>
     /// <param name="ground">The ground.</param>
-    public static int LoadLineOf(Lifestone.Client.Session.Grounds.HuntingGround ground)
+    /// <param name="trip">True: the buy's and the trip's line instead: the loot's named line, else the ground's <c>burden_trip_percent</c>, and no jump cap (the loot line is held to 100 on a ground with jumps, the buy is not).</param>
+    public static int LoadLineOf(Lifestone.Client.Session.Grounds.HuntingGround ground, bool trip = false)
     {
         ArgumentNullException.ThrowIfNull(ground);
-        return JumpCapped(ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : DefaultLoadLinePercent, ground.Jumps.Count > 0);
+        if (trip)
+        {
+            return ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent;
+        }
+
+        return JumpCapped(ground.Loot is { LoadLinePercent: > 0 } named ? named.LoadLinePercent : DefaultLoadLinePercent, ground.Jumps.Count > 0);
     }
 
     /// <summary>The least value per burden unit an item must have to be kept (pyreals excepted).</summary>
@@ -181,7 +197,10 @@ public sealed record MageLootThresholds
     /// <summary>The share of the capacity the burden may reach with an item taken, in percent (the load line); 0 for no limit.</summary>
     public int LoadLinePercent { get; init; } = DefaultLoadLinePercent;
 
-    /// <summary>The main pack's slots the rule leaves free for what the mage buys and carries.</summary>
+    /// <summary>
+    /// The main pack's slots left empty for the finds that matter (the owner, 2026-12-09): only plain sell loot is bound by them (<see cref="MageLootRules.HoldsReserve"/>); coin, the kept-aside finds and the kit's mana stones
+    /// may use them. The settings file's <c>pack_slots_kept_free</c> carries the figure.
+    /// </summary>
     public int SlotsKeptFree { get; init; } = DefaultSlotsKeptFree;
 
     /// <summary>
@@ -201,6 +220,9 @@ public sealed record MageLootThresholds
     /// A reason is the <see cref="MageLootVerdict.KeepAside"/> verdict, so the sale never sells it; null keeps no scroll.
     /// </summary>
     public Func<WorldObject, string?>? KeepScroll { get; init; }
+
+    /// <summary>The owner's ruling of 2026-12-12: why a scroll is not picked up for lack of the school's training (<see cref="CarriedScrolls.UntrainedReason(WorldObject, PlayerQualities, IReadOnlyDictionary{uint, Lifestone.Data.Magic.SpellInfo})"/>), or null; read at each corpse's plan.</summary>
+    public Func<WorldObject, string?>? UntrainedScroll { get; init; }
 
     /// <summary>The thresholds in one phrase, for the log.</summary>
     public override string ToString() => string.Create(
@@ -227,10 +249,19 @@ public sealed record MageLootThresholds
 /// </param>
 /// <param name="Potion">M6 sprint (<c>m6-loot-potions-unused</c>): true for a potion as its description shows it (<see cref="MageLootRules.IsPotion"/>: ACE's consumable flag and the Misc item type).</param>
 /// <param name="DefenceSkill">The owner's ruling of 2026-11-22: the defence skill the appraisal says the piece needs (<see cref="KeepAsideRule.DefenceSkillNeeded"/>), or null: such a piece is never picked up (<see cref="MageLootVerdict.DefenceSkill"/>).</param>
+/// <param name="UntrainedScroll">The owner's ruling of 2026-12-12: why the item is a scroll of an untrained school, or null: it is never picked up (<see cref="MageLootVerdict.UntrainedScroll"/>).</param>
+/// <param name="StackSize">How many the stack holds (0 when not read: it takes a slot).</param>
+/// <param name="MergeInto">The held stack of its weenie class with room for all of it, or 0 (<see cref="MageLootRules.WithMergeRoom"/>).</param>
+/// <param name="Rare">True for a rare find (<see cref="RareItems"/>): always taken.</param>
+/// <param name="Salvage">What her salvage asks of it (<see cref="MageLootRules.WithPackMarks"/>): <see cref="SalvageMode.On"/> takes it whatever the value floors say; <see cref="SalvageMode.Report"/> only says it would.</param>
+/// <param name="MergeRoom">That stack's room read at the plan; pick-ups of one target use it up in the plan's order (<see cref="MergeLedger"/>).</param>
 /// <param name="Cantrips">The grade of the cantrips the piece casts, any tier (<see cref="CantripGrade"/>; none for plain loot): no floor leaves it, it is ranked before plain loot, and its room is made from plain loot, then from carried pieces of a
 /// lower grade (<see cref="MageLootRules.Plan"/>).</param>
-public readonly record struct MageLootItem(uint Guid, string Name, uint ItemType, long? Value, long Burden, bool Held = false, string? KeepAside = null, uint Wcid = 0, SelfEquipChoice? Gear = null, bool Look = false, bool GreatCantrip = false, bool Potion = false, string? DefenceSkill = null, CantripGrade Cantrips = default)
+public readonly record struct MageLootItem(uint Guid, string Name, uint ItemType, long? Value, long Burden, bool Held = false, string? KeepAside = null, uint Wcid = 0, SelfEquipChoice? Gear = null, bool Look = false, bool GreatCantrip = false, bool Potion = false, string? DefenceSkill = null, CantripGrade Cantrips = default, string? UntrainedScroll = null, int StackSize = 0, uint MergeInto = 0, long MergeRoom = 0, bool Rare = false, SalvageMode Salvage = SalvageMode.Off)
 {
+    /// <summary>True when the pick-up joins a held stack that has room for all of it (<see cref="MageLootRules.WithMergeRoom"/>): it then takes no main-pack slot once merged (<see cref="StackMerge.TryPlanWhole"/>).</summary>
+    public bool MergesIntoHeld => MergeInto != 0 && StackSize > 0;
+
     /// <summary>True for money (pyreals): the rule always takes it.</summary>
     public bool IsMoney => (ItemType & SellRules.ItemTypeMoney) != 0;
 
@@ -290,6 +321,40 @@ public sealed class MageLootRules
         ArgumentOutOfRangeException.ThrowIfNegative(Thresholds.MaxItemBurden);
     }
 
+    /// <summary>The same rule with <paramref name="slots"/> kept free (the settings file's <c>pack_slots_kept_free</c>); itself when null or unchanged.</summary>
+    /// <param name="slots">The slots kept free, or null for the thresholds' own.</param>
+    public MageLootRules WithSlotsKeptFree(int? slots) => slots is not { } n || n == Thresholds.SlotsKeptFree ? this : new MageLootRules(Thresholds with { SlotsKeptFree = n }, _spells);
+
+    /// <summary>
+    /// True when the slots kept free (<see cref="MageLootThresholds.SlotsKeptFree"/>) bind the item: plain sell loot (ranked loot, graded cantrip pieces, the value and load picks). Coin, the kit's mana stones, the kept-aside finds
+    /// (learnable scrolls, great cantrips, a quest's wants) and the wear upgrades may use them.
+    /// </summary>
+    /// <param name="item">The corpse's item.</param>
+    /// <param name="kitStone">True when the plan keeps it as a stone for the kit.</param>
+    public static bool HoldsReserve(in MageLootItem item, bool kitStone) => !kitStone && !item.IsMoney && !item.Rare && item.KeepAside is null && !item.IsWearUpgrade && !item.GreatCantrip && !IsQuestWant(item);
+
+    /// <summary>
+    /// The sell loot to drop so that <paramref name="wanted"/> main-pack slots are free: the swap's own order where the slots bind (<see cref="MakeRoom"/>: the lowest value first, a tie to the lower value per burden), as many as
+    /// the sell loot allows when it cannot make all. Empty when the slots are free already. Kit, components, quest items and keepers are not in <paramref name="sellLoot"/> (<see cref="CantripRoom.SellLoot"/>).
+    /// </summary>
+    /// <param name="sellLoot">The sell loot she carries in her main pack, or null for none.</param>
+    /// <param name="freeSlots">The main-pack slots free now.</param>
+    /// <param name="wanted">The slots to have free.</param>
+    /// <param name="dropped">The guids already chosen to drop, or null.</param>
+    public static List<CarriedLoot> SlotDrops(IReadOnlyList<CarriedLoot>? sellLoot, int freeSlots, int wanted, HashSet<uint>? dropped = null)
+    {
+        var slot = new MageLootItem(0, "a free slot", 0, 0, 0);
+        for (var target = wanted; target > freeSlots; target--)
+        {
+            if (MakeRoom(slot, true, 0, freeSlots, 0, 0, sellLoot, dropped ?? [], out var picked, out _, belowValue: long.MaxValue - 1, reserve: target - 1))
+            {
+                return picked;
+            }
+        }
+
+        return [];
+    }
+
     /// <summary>The same rule with the loot table's floor for this corpse (<see cref="MageLootThresholds.TableFloor"/>); itself when the floor is unchanged.</summary>
     /// <param name="floor">The floor, or null for none.</param>
     public MageLootRules WithTableFloor(LootTableFloor? floor) => Equals(floor, Thresholds.TableFloor) ? this : new MageLootRules(Thresholds with { TableFloor = floor }, _spells);
@@ -298,9 +363,28 @@ public sealed class MageLootRules
     /// <param name="item">The corpse's item.</param>
     public bool IsSoldHere(in MageLootItem item) => Thresholds.SellableItemTypes == 0 || (item.ItemType & Thresholds.SellableItemTypes) != 0;
 
-    /// <summary>The name ACE gives a creature's corpse: <c>Corpse of &lt;creature&gt;</c>.</summary>
+    private const string CorpsePrefix = "Corpse of ";
+
+    // ACE's Creature_Death.CreateCorpse: a creature with PropertyBool.TreasureCorpse (a wisp, a gout) leaves its corpse object named as a treasure pile.
+    private const string TreasurePrefix = "Treasure of ";
+
+    /// <summary>The name ACE gives most creatures' corpses: <c>Corpse of &lt;creature&gt;</c>. A search matches by <see cref="IsCorpseOf"/>.</summary>
     /// <param name="creatureName">The creature's name.</param>
-    public static string CorpseNameOf(string creatureName) => "Corpse of " + creatureName;
+    public static string CorpseNameOf(string creatureName) => CorpsePrefix + creatureName;
+
+    /// <summary>The length of what stands before the creature's name in a corpse's or a treasure pile's name; 0 for any other name.</summary>
+    /// <param name="objectName">The object's name.</param>
+    public static int CorpsePrefixLength(string? objectName) =>
+        objectName is null ? 0
+        : objectName.StartsWith(CorpsePrefix, StringComparison.Ordinal) ? CorpsePrefix.Length
+        : objectName.StartsWith(TreasurePrefix, StringComparison.Ordinal) ? TreasurePrefix.Length
+        : 0;
+
+    /// <summary>True when the name is that of what <paramref name="creatureName"/> leaves: its corpse or its treasure pile.</summary>
+    /// <param name="objectName">The object's name.</param>
+    /// <param name="creatureName">The creature's name.</param>
+    public static bool IsCorpseOf(string? objectName, string creatureName) =>
+        CorpsePrefixLength(objectName) is > 0 and var skip && objectName.AsSpan(skip).SequenceEqual(creatureName);
 
     /// <summary>True when the corpse is the player's own (named for the player): the death handler's, never this rule's.</summary>
     /// <param name="corpseName">The corpse's name.</param>
@@ -344,6 +428,53 @@ public sealed class MageLootRules
     /// <param name="descriptionFlags">Its CreateObject's ObjectDescriptionFlags.</param>
     public static bool IsPotion(uint itemType, uint descriptionFlags) => (descriptionFlags & ConsumableFlag) != 0 && (itemType & PotionItemType) != 0;
 
+    /// <summary>
+    /// The corpse's items with each stack that joins a held stack of its weenie class marked (<see cref="StackMerge.TryPlanWhole"/>, the looter's own merge rule): such a pick-up takes no main-pack slot after its merge. The one read the
+    /// fight's corpse plan and the errand hunt's plan share.
+    /// </summary>
+    /// <param name="items">The corpse's items.</param>
+    /// <param name="state">The read model.</param>
+    public static List<MageLootItem> WithMergeRoom(IReadOnlyList<MageLootItem> items, GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(state);
+        var marked = new List<MageLootItem>(items.Count);
+        var scratch = new List<uint>();
+        foreach (var item in items)
+        {
+            marked.Add(!item.Held && state.Objects.TryGet(item.Guid, out var world) && StackMerge.TryPlanWhole(state, world, scratch, out var target, out var size, out var room)
+                ? item with { StackSize = size, MergeInto = target, MergeRoom = room }
+                : item);
+        }
+
+        return marked;
+    }
+
+    /// <summary>
+    /// The corpse's items marked by what her pack says of them: merge room (<see cref="WithMergeRoom"/>) and what her salvage takes (<see cref="SalvageGoals.Takes"/>). The one read both corpse plans share.
+    /// </summary>
+    /// <param name="items">The corpse's items.</param>
+    /// <param name="state">The read model.</param>
+    public static List<MageLootItem> WithPackMarks(IReadOnlyList<MageLootItem> items, GameState state)
+    {
+        var marked = WithMergeRoom(items, state);
+        var goals = SalvageGoals.For(state);
+        if (!goals.Watching || (goals.Acting && SalvageGoals.HeldUst(state) == 0))
+        {
+            return marked; // acting, she picks nothing up for salvage without the tool; report only says what it would
+        }
+
+        for (var i = 0; i < marked.Count; i++)
+        {
+            if (!marked[i].Held && state.Objects.TryGet(marked[i].Guid, out var o) && goals.TakesHeld(state, o))
+            {
+                marked[i] = marked[i] with { Salvage = goals.Mode };
+            }
+        }
+
+        return marked;
+    }
+
     /// <summary>The rule's view of one item of a corpse.</summary>
     /// <param name="item">The item's world object.</param>
     /// <param name="appraisal">The appraisal the session holds of it, or null.</param>
@@ -353,7 +484,7 @@ public sealed class MageLootRules
         ArgumentNullException.ThrowIfNull(item);
         var burden = item.Weenie.Burden is { } described ? described : appraisal is { IsNotFound: false, Burden: { } appraised } ? appraised : 0;
         var defence = KeepAsideRule.NeedsAppraisal(item.ItemType) ? KeepAsideRule.DefenceSkillNeeded(appraisal) : null; // the owner, 2026-11-22: never picked up
-        return new MageLootItem(item.Guid, item.Name, item.ItemType, ValueOf(item, appraisal), burden, held, Wcid: item.Weenie.WeenieClassId, Potion: IsPotion(item.ItemType, item.Weenie.ObjectDescriptionFlags), DefenceSkill: defence);
+        return new MageLootItem(item.Guid, item.Name, item.ItemType, ValueOf(item, appraisal), burden, held, Wcid: item.Weenie.WeenieClassId, Potion: IsPotion(item.ItemType, item.Weenie.ObjectDescriptionFlags), DefenceSkill: defence, Rare: RareItems.Is(item));
     }
 
     /// <summary>
@@ -373,6 +504,11 @@ public sealed class MageLootRules
         if (!plain.IsMoney && Thresholds.KeepScroll?.Invoke(item) is { } scroll)
         {
             return plain with { KeepAside = scroll };
+        }
+
+        if (!plain.IsMoney && Thresholds.UntrainedScroll?.Invoke(item) is { } untrained)
+        {
+            return plain with { UntrainedScroll = untrained };
         }
 
         if (plain.IsMoney)
@@ -413,6 +549,7 @@ public sealed class MageLootRules
     /// <param name="layout">M5 7 D121: the packs' jobs and free slots, or null for the main pack alone: a kept item whose job has a side pack with a free slot goes there (counted against that pack, not the main pack's slots); a full side pack falls back to the main pack.</param>
     /// <param name="packRules">M5 7 D121: the rules that give a kept item its job (with <paramref name="layout"/>).</param>
     /// <param name="stonesWanted">The mana stones the kit still wants (<see cref="ItemManaKeeper.StonesWanted"/>): that many of the corpse's stones are kept whatever the floors say (<see cref="MageLootVerdict.KitStone"/>), and the rest are left (<see cref="MageLootVerdict.StoneKeepFull"/>). Null when the keep is not read: every stone goes by the value rules.</param>
+    /// <param name="stoneBar">The efficiencies of the empty stones the kit holds, the lowest first (<see cref="ItemManaKeeper.StoneBar(GameState)"/>), or null for none: with the keep full, a corpse's stone of a higher efficiency than the lowest of them is taken too (<see cref="ItemManaKeeper.Takes"/>), and the sale sheds the one it replaces.</param>
     /// <param name="sellLoot">
     /// M6 14 keep every great cantrip (the owner, 2026-11-15): the sell loot she carries in her main pack that may be dropped to make room (<see cref="CantripRoom.SellLoot"/>), or null for none. A great-cantrip piece
     /// (<see cref="MageLootItem.GreatCantrip"/>) the load line or the slots would refuse is kept by dropping from it the lowest value per burden first, until the piece fits under the line and a slot is free (<see cref="MageLootPlan.Drops"/>);
@@ -437,7 +574,8 @@ public sealed class MageLootRules
     /// her live state), else null. While set, every drink she uses (<c>DrinkDitch.IsDrink</c>) is left (<see cref="MageLootVerdict.Ditched"/>), whatever its value: after each run's first <c>potions: ditched</c> reading, run 6 made 20 pick-ups
     /// of them, run 9 20, run 11 4 and run 12 4 (their <c>loot: took</c> lines), and the pull rest drinks a Mana Tincture held (<c>FightScenario.PullRest.cs</c>). A quest's want is never left by it.
     /// </param>
-    public MageLootPlan Plan(string? corpseName, string? playerName, IReadOnlyList<MageLootItem> items, int burden, int capacity, int freeSlots, PackLayout? layout = null, PackRules? packRules = null, int? stonesWanted = null, IReadOnlyList<CarriedLoot>? sellLoot = null, int? loadLinePercent = null, CantripOverLine? cantripOverLine = null, CantripOverLine? wantOverLine = null, string? drinksDitched = null)
+    /// <param name="potionsOut">The Mana Potion rule carries none now (<c>ManaPotionRule.Carries</c> is false): a Mana Potion is left on the corpse (<see cref="MageLootVerdict.PotionUnused"/>), whatever its value; a quest's want is not left by it.</param>
+    public MageLootPlan Plan(string? corpseName, string? playerName, IReadOnlyList<MageLootItem> items, int burden, int capacity, int freeSlots, PackLayout? layout = null, PackRules? packRules = null, int? stonesWanted = null, IReadOnlyList<CarriedLoot>? sellLoot = null, int? loadLinePercent = null, CantripOverLine? cantripOverLine = null, CantripOverLine? wantOverLine = null, string? drinksDitched = null, IReadOnlyList<double>? stoneBar = null, bool potionsOut = false)
     {
         ArgumentNullException.ThrowIfNull(items);
         var line = loadLinePercent ?? Thresholds.LoadLinePercent;
@@ -456,8 +594,19 @@ public sealed class MageLootRules
         var aside = new List<int>();
         var kitStones = new List<int>(); // M5 7 S2b: the mana stones kept for the kit
         var graded = new List<int>(); // the pieces with a cantrip the keep-aside rule does not keep
-        var slots = Math.Max(0, freeSlots - Thresholds.SlotsKeptFree);
+        var salvage = new List<int>(); // the salvage items: no value floor leaves them
+        var rares = new List<int>();
+        var slots = freeSlots;
+        var merges = new MergeLedger();
         var carried = (long)burden;
+        var stoneTakes = new HashSet<int>();
+        if (stonesWanted is not null)
+        {
+            var corpseStones = Enumerable.Range(0, items.Count).Where(j => !items[j].Held && (items[j].ItemType & PackRules.ManaStoneType) != 0).ToList();
+            var taken = ItemManaKeeper.Takes([.. corpseStones.Select(j => ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(items[j].Wcid))], stonesWanted.Value, stoneBar ?? []);
+            stoneTakes = [.. taken.Select(t => corpseStones[t])];
+        }
+
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
@@ -469,13 +618,20 @@ public sealed class MageLootRules
             {
                 verdicts[i] = MageLootVerdict.Pyreals;
                 order.Add(i);
-                slots--;
+                if (!merges.Take(item))
+                {
+                    slots--;
+                }
+            }
+            else if (item.Rare)
+            {
+                rares.Add(i); // no floor, no load line and no other rule leaves a rare find (docs/autopilot-rules.md, "Rare finds")
             }
             else if (drinksDitched is not null && Lifestone.Client.Session.Scenarios.Journey.DrinkDitch.IsDrink(item.Wcid) && !IsQuestWant(item))
             {
                 verdicts[i] = MageLootVerdict.Ditched; // M6 sprint (m6-loot-drinks-ditched): the dance covers her mana, so no drink is kept: none is picked up
             }
-            else if (item.Potion && !Lifestone.Client.Session.Scenarios.Journey.DrinkDitch.IsDrink(item.Wcid) && !IsQuestWant(item))
+            else if (item.Potion && (!Lifestone.Client.Session.Scenarios.Journey.DrinkDitch.IsDrink(item.Wcid) || (potionsOut && item.Wcid == Lifestone.Client.Session.Vitals.ManaPotionRule.Wcid)) && !IsQuestWant(item))
             {
                 verdicts[i] = MageLootVerdict.PotionUnused; // M6 sprint (m6-loot-potions-unused; the owner's ruling of 2026-11-22): a potion no path of hers drinks is not looted to sell
             }
@@ -483,9 +639,13 @@ public sealed class MageLootRules
             {
                 verdicts[i] = MageLootVerdict.DefenceSkill; // the owner's ruling of 2026-11-22: a piece that needs a defence skill is never picked up
             }
-            else if (stonesWanted > 0 && (item.ItemType & PackRules.ManaStoneType) != 0)
+            else if (item.UntrainedScroll is not null && !IsQuestWant(item))
             {
-                stonesWanted--; // M5 7 S2b: round 12 left 38 mana stones under the value floors (22 Moderate, 12 Mana Stone, 3 Lesser, 1 Minor) while the kit wanted them
+                verdicts[i] = MageLootVerdict.UntrainedScroll; // the owner's ruling of 2026-12-12: no scroll of a school she has not trained is picked up
+            }
+            else if (stoneTakes.Contains(i))
+            {
+                // the owner, 2026-12-09: the best stones, not the first found (ItemManaKeeper.Takes). M5 7 S2b: round 12 left 38 mana stones under the value floors (22 Moderate, 12 Mana Stone, 3 Lesser, 1 Minor) while the kit wanted them
                 kitStones.Add(i);
             }
             else if (stonesWanted is not null && (item.ItemType & PackRules.ManaStoneType) != 0 && !IsQuestWant(item))
@@ -494,6 +654,12 @@ public sealed class MageLootRules
             }
             else if (item.KeepAside is not null && IsHeavy(item) && item.Gear is not { IsUpgrade: true } && item.Gear?.LoreNeed is null && !IsQuestWant(item) && !item.GreatCantrip && !item.Cantrips.Any) // M6 5 q4 (D57): a quest want is no gear: the heavy rule does not apply; M6 14 keep every great cantrip (the owner, 2026-11-15, amends D149): nor to a piece with a great cantrip
             {
+                if (item.Salvage == SalvageMode.On)
+                {
+                    salvage.Add(i);
+                    continue;
+                }
+
                 verdicts[i] = MageLootVerdict.HeavyNotUpgrade; // M5 7 D149 (the owner): a heavy find is kept aside only as a wearable upgrade; the long run of 2026-10-30 pinned its load over the trip line with heavy armour it could not wear
             }
             else if (item.KeepAside is not null || item.IsWearUpgrade)
@@ -505,6 +671,10 @@ public sealed class MageLootRules
             else if (item.Cantrips.Any)
             {
                 graded.Add(i); // a piece with any cantrip: no floor (value, value per burden, payout, burden cap, the loot table's) and no next-drop leaves it; ranked before plain loot, the higher grade first
+            }
+            else if (item.Salvage == SalvageMode.On)
+            {
+                salvage.Add(i); // docs/autopilot-rules.md, "Salvage": whatever the value floors say; the load line and the slots still bound it
             }
             else if (item.Value is null)
             {
@@ -539,9 +709,11 @@ public sealed class MageLootRules
         ranked.Sort((a, b) => Compare(items, a, b));
         aside.Sort((a, b) => IsQuestWant(items[a]) != IsQuestWant(items[b]) ? (IsQuestWant(items[a]) ? -1 : 1) : items[a].GreatCantrip != items[b].GreatCantrip ? (items[a].GreatCantrip ? -1 : 1) : Compare(items, a, b)); // M6 14 want room: the quest's wanted items first of all; M6 14 keep every great cantrip: then the great-cantrip pieces
         graded.Sort((a, b) => items[b].Cantrips.CompareTo(items[a].Cantrips) is var byGrade && byGrade != 0 ? byGrade : Compare(items, a, b));
+        ranked.InsertRange(0, salvage); // the salvage items before the plain loot
         ranked.InsertRange(0, graded); // the cantrip pieces before the plain loot
         ranked.InsertRange(0, kitStones); // M5 7 S2b: the kit's stones before the ranked loot
         ranked.InsertRange(0, aside); // M6 14 (m6-lore-cantrips; the owner, 2026-11-14): the keep-aside finds and the wear upgrades first of all, so no lighter loot of the corpse takes the room under the load line or the last slot before them
+        ranked.InsertRange(0, rares);
 
         // M6 sprint (m6-loot-next-drop, session.md section 145): the fit runs again with each find the swap would drop next left out, until none is left; what the corpse showed of the room (a find that met the line or found no
         // slot) is kept from pass to pass, so leaving a find never makes the room look less short than the corpse proved it
@@ -581,6 +753,17 @@ public sealed class MageLootRules
             nextDrops.Add(next.Guid, next.Why);
         }
 
+        // The reserve made whole again: a find that had to be taken (a quest item, a gift, a keep-aside piece) may have used the slots kept free; the sell loot of the lowest value goes, by the swap's own rule, until the free slots
+        // left after the plan's takes and drops (slots) reach the reserve (Thresholds.SlotsKeptFree)
+        if (Thresholds.SlotsKeptFree > 0 && sellLoot is { Count: > 0 })
+        {
+            foreach (var loot in SlotDrops(sellLoot, slots, Thresholds.SlotsKeptFree, dropped))
+            {
+                drops.Add(new RoomDrop(loot, 0, "the slots kept free", Reserve: true));
+                dropped.Add(loot.Guid);
+            }
+        }
+
         // The pyreals' burden counts toward nothing the rule checks (money is weightless to it); the plan's burden is what the kept items add.
         return new MageLootPlan(this, items, verdicts, order, burden, capacity, freeSlots, ownCorpse: false, into, drops, shorts, swapShorts, line, nextDrops, overs) { DrinksDitchedWhy = drinksDitched };
 
@@ -615,7 +798,7 @@ public sealed class MageLootRules
                 }
 
                 var byLine = lineShort || roomAfter < find.Burden;
-                var bySlot = slotShort || slots <= 0;
+                var bySlot = slotShort || slots <= Thresholds.SlotsKeptFree;
                 var lowestRatio = FirstToDrop(others, byValue: false);
                 var lowestValue = FirstToDrop(others, byValue: true);
                 var room = roomAfter == long.MaxValue ? "no load line" : string.Create(CultureInfo.InvariantCulture, $"{roomAfter} burden left under the line after the plan");
@@ -658,26 +841,27 @@ public sealed class MageLootRules
                 var job = PackJob.Main;
                 if (layout is not null && packRules is not null)
                 {
-                    var wanted = packRules.JobOf(new PackItem(item.Guid, item.Name, item.Wcid, item.ItemType, 0), item.GreatCantrip, rotation: false); // the review pack: great-cantrip pieces only (the owner, 2026-11-16: evaluate the armour out of the main pack)
+                    var wanted = packRules.JobOf(new PackItem(item.Guid, item.Name, item.Wcid, item.ItemType, 0, item.Rare), item.GreatCantrip, rotation: false); // the review pack: great-cantrip pieces only (the owner, 2026-11-16: evaluate the armour out of the main pack)
                     job = wanted != PackJob.Main && sideFree[(int)wanted] > 0 ? wanted : PackJob.Main; // M5 7 D121: a full side pack falls back to the main pack
                 }
 
-                var noSlot = job == PackJob.Main && slots <= 0;
-                var overLine = line > 0 && (capacity <= 0 || (carried + item.Burden) * 100 > (long)capacity * line);
+                var reserve = HoldsReserve(item, kitStones.Contains(i)) ? Thresholds.SlotsKeptFree : 0; // the owner, 2026-12-09: the reserved slots are for finds that matter
+                var noSlot = job == PackJob.Main && slots <= reserve && !merges.Fits(item);
+                var overLine = !item.Rare && line > 0 && (capacity <= 0 || (carried + item.Burden) * 100 > (long)capacity * line);
                 lineShort |= overLine; // M6 sprint (m6-loot-next-drop): the corpse shows the room is short
                 slotShort |= noSlot;
-                if (!noSlot && !overLine && droppedRatio > 0 && IsSwappable(item, kitStones.Contains(i)) && !item.Cantrips.Any && item.ValuePerBurden < droppedRatio)
+                if (!noSlot && !overLine && droppedRatio > 0 && IsSwappable(item, kitStones.Contains(i)) && !item.Cantrips.Any && !salvage.Contains(i) && item.ValuePerBurden < droppedRatio)
                 {
                     // M6 14 hour load: the room a drop freed is never filled with loot worth less a burden than what was dropped for it
                     overLine = true;
                     swapShorts.Add(new RoomShort(item.Guid, item.Name, item.Burden, MageLootVerdict.Load, string.Create(CultureInfo.InvariantCulture, $"its value per burden {CantripRoom.Ratio(item.ValuePerBurden)} is under the {CantripRoom.Ratio(droppedRatio)} of the sell loot this corpse's room drops leave on the ground: the room they freed is not filled with worse")));
                 }
-                else if ((noSlot || overLine) && !item.GreatCantrip && !item.Cantrips.Any && !IsQuestWant(item) && sellLoot is not null && IsSwappable(item, kitStones.Contains(i)))
+                else if ((noSlot || overLine) && !item.Rare && !item.GreatCantrip && !item.Cantrips.Any && !IsQuestWant(item) && sellLoot is not null && IsSwappable(item, kitStones.Contains(i)))
                 {
                     // M6 14 hour load (the owner's ruling, 2026-11-16: she is not married to something just because she picked it up): sell loot of a lower value per burden she carries makes way for a better find, on every ground and at every load.
                     // M6 14 (live ladder42 19:51:19 UTC: 0 of 102 slots free at 108% burden, under the line 136%): where the slots bind and the burden does not, a slot is worth its item's value: the lowest value she carries makes way
                     var bySlot = noSlot && !overLine;
-                    if (MakeRoom(item, job == PackJob.Main, carried, slots, capacity, line, sellLoot, dropped, out var swapped, out var refused, belowRatio: bySlot ? double.PositiveInfinity : item.ValuePerBurden, noHeavier: true, belowValue: bySlot ? item.Value ?? 0 : long.MaxValue))
+                    if (MakeRoom(item, job == PackJob.Main, carried, slots, capacity, line, sellLoot, dropped, out var swapped, out var refused, belowRatio: bySlot ? double.PositiveInfinity : item.ValuePerBurden, noHeavier: true, belowValue: bySlot ? item.Value ?? 0 : long.MaxValue, reserve: reserve))
                     {
                         foreach (var loot in swapped)
                         {
@@ -701,12 +885,12 @@ public sealed class MageLootRules
                 }
 
                 var want = IsQuestWant(item);
-                if ((noSlot || overLine) && (item.GreatCantrip || want || item.Cantrips.Any))
+                if ((noSlot || overLine) && (item.Rare || item.GreatCantrip || want || item.Cantrips.Any))
                 {
                     // M6 14 keep every great cantrip (the owner, 2026-11-15): the piece outranks every piece of sell loot: room is made from what she carries, the lowest value per burden first.
                     // M6 14 want room (live 2026-11-17 09:58:23 and 10:01:59, ladder57: three Pyreal Motes the Atlan wand's hunt wanted were left "over the load line" and "no free slot" while the pack held 65 pieces of sell loot): a quest's wanted
                     // item outranks every sell loot line by the same rule; it is left only when dropping all of it cannot make room, loudly (an error).
-                    if (MakeRoom(item, job == PackJob.Main, carried, slots, capacity, line, sellLoot, dropped, out var picked, out var why, forGrade: want ? MaxGrade : item.Cantrips))
+                    if (MakeRoom(item, job == PackJob.Main, carried, slots, capacity, line, sellLoot, dropped, out var picked, out var why, forGrade: want || item.Rare ? MaxGrade : item.Cantrips, reserve: reserve))
                     {
                         foreach (var loot in picked)
                         {
@@ -769,11 +953,14 @@ public sealed class MageLootRules
                 }
                 else
                 {
-                    verdicts[i] = kitStones.Contains(i) ? MageLootVerdict.KitStone : items[i].KeepAside is not null ? MageLootVerdict.KeepAside : MageLootVerdict.Keep;
+                    verdicts[i] = item.Rare ? MageLootVerdict.Rare : kitStones.Contains(i) ? MageLootVerdict.KitStone : salvage.Contains(i) ? MageLootVerdict.Salvage : items[i].KeepAside is not null ? MageLootVerdict.KeepAside : MageLootVerdict.Keep;
                     order.Add(i);
                     if (job == PackJob.Main)
                     {
-                        slots--;
+                        if (!merges.Take(item))
+                        {
+                            slots--;
+                        }
                     }
                     else
                     {
@@ -830,7 +1017,7 @@ public sealed class MageLootRules
     /// M6 14 hour load: true for a find the swap may make room for: sell loot (no keep-aside verdict, not the kit's stone, not money) with a value. A wear upgrade is one (it is plain loot for the station's pick, sold if not worn, M6 14
     /// <c>m6-lore-cantrips</c>): it is ranked first and makes room by the same rule. A keep-aside piece keeps its own rule (a great cantrip's room, or none).
     /// </summary>
-    private static bool IsSwappable(in MageLootItem item, bool kitStone) => !kitStone && !item.IsMoney && item.KeepAside is null && item.Value is > 0;
+    private static bool IsSwappable(in MageLootItem item, bool kitStone) => !kitStone && !item.IsMoney && !item.Rare && item.KeepAside is null && item.Value is > 0;
 
     /// <summary>
     /// M6 14 keep every great cantrip: the sell loot to drop so that <paramref name="piece"/> fits under the load line and, when it goes to the main pack (<paramref name="mainSlot"/>), finds a free slot: from <paramref name="sellLoot"/> not
@@ -840,7 +1027,7 @@ public sealed class MageLootRules
     /// line or at or under the burden now (a line the rising line fell back under never makes her shed loot: the swap only trades).
     /// </summary>
     /// M6 14 (the slots): with <paramref name="belowValue"/> only sell loot of a value strictly under it may be dropped, the lowest value first (where the slots bind, a slot is worth its item's value).
-    private static bool MakeRoom(in MageLootItem piece, bool mainSlot, long carried, int slots, int capacity, int line, IReadOnlyList<CarriedLoot>? sellLoot, HashSet<uint> dropped, out List<CarriedLoot> picked, out string why, double belowRatio = double.PositiveInfinity, bool noHeavier = false, long belowValue = long.MaxValue, CantripGrade forGrade = default)
+    private static bool MakeRoom(in MageLootItem piece, bool mainSlot, long carried, int slots, int capacity, int line, IReadOnlyList<CarriedLoot>? sellLoot, HashSet<uint> dropped, out List<CarriedLoot> picked, out string why, double belowRatio = double.PositiveInfinity, bool noHeavier = false, long belowValue = long.MaxValue, CantripGrade forGrade = default, int reserve = 0)
     {
         picked = [];
         if (line > 0 && capacity <= 0)
@@ -860,7 +1047,7 @@ public sealed class MageLootRules
         var count = 0;
         var pieceBurden = piece.Burden;
         var limit = line <= 0 ? 0 : noHeavier ? Math.Max((long)capacity * line, carried * 100) : (long)capacity * line;
-        bool Fits() => (line <= 0 || (carried - freed + pieceBurden) * 100 <= limit) && (!mainSlot || slots + count > 0);
+        bool Fits() => (line <= 0 || (carried - freed + pieceBurden) * 100 <= limit) && (!mainSlot || slots + count > reserve);
         foreach (var loot in candidates)
         {
             if (Fits())
@@ -989,7 +1176,7 @@ public sealed class MageLootPlan : LootRules
     public long DroppedValue => Drops.Sum(d => d.Loot.Value);
 
     /// <summary>The pieces the plan made room for (the pieces its drops are for: the great-cantrip pieces and the swaps' finds), in the order they are taken.</summary>
-    public IEnumerable<uint> RoomMadeFor => Drops.Select(d => d.ForGuid).Distinct();
+    public IEnumerable<uint> RoomMadeFor => Drops.Where(d => !d.Reserve).Select(d => d.ForGuid).Distinct();
 
     /// <summary>M6 14 hour load: the finds of sell loot the plan swapped in (the pieces its swap drops are for), in the order they are taken.</summary>
     public IEnumerable<uint> Swaps => Drops.Where(d => d.Swap).Select(d => d.ForGuid).Distinct();
@@ -1049,21 +1236,27 @@ public sealed class MageLootPlan : LootRules
         var withdrawn = new List<uint>();
         var line = LoadLinePercent;
         var limit = Math.Max((long)capacity * line, (long)Burden * 100); // M6 14 hour load: a swap planned at a burden over the line never made her heavier; the check holds it to the same bound
-        var slots = Math.Max(0, freeSlots - _rules.Thresholds.SlotsKeptFree);
+        var slots = freeSlots;
+        var merges = new MergeLedger();
         var carried = (long)burden;
         foreach (var guid in _kept.ToArray())
         {
             var item = Items.First(i => i.Guid == guid);
             var main = JobOf(guid) == PackJob.Main;
-            if (item.IsMoney)
+            if (item.IsMoney || (item.Rare && (!main || slots > 0)))
             {
-                slots--;
+                carried += item.IsMoney ? 0 : item.Burden;
+                if (main && !merges.Take(item))
+                {
+                    slots--;
+                }
+
                 continue;
             }
 
             var over = OverLine.FirstOrDefault(o => o.Guid == guid);
             var bound = over.Guid == guid && guid != 0 ? Math.Max((long)capacity * over.OverPercent, limit) : limit; // M6 sprint (m6-cantrip-over-line): a piece taken over the line is held to its own limit
-            if (main && slots <= 0)
+            if (main && !merges.Fits(item) && slots <= (MageLootRules.HoldsReserve(item, _byGuid[guid] == MageLootVerdict.KitStone) ? _rules.Thresholds.SlotsKeptFree : 0))
             {
                 if (apply)
                 {
@@ -1084,7 +1277,7 @@ public sealed class MageLootPlan : LootRules
             else
             {
                 carried += item.Burden;
-                if (main)
+                if (main && !merges.Take(item))
                 {
                     slots--;
                 }
@@ -1125,6 +1318,11 @@ public sealed class MageLootPlan : LootRules
                 : string.Create(
                     CultureInfo.InvariantCulture,
                     $"loot: make room for {(mine[0].Want ? "the wanted item" : "the great cantrip")} '{item.Name}' 0x{item.Guid:X8} ({item.KeepAside}; value {item.Value ?? 0}, burden {item.Burden}): burden {Burden} of {Capacity} ({lineText}), {FreeSlots} free slot(s): drop {mine.Count} sell loot item(s), burden {mine.Sum(d => d.Loot.Burden)}, value {mine.Sum(d => d.Loot.Value)}, {order}: {list}");
+        }
+
+        if (Drops.Where(d => d.Reserve).ToList() is { Count: > 0 } reserve)
+        {
+            yield return string.Create(CultureInfo.InvariantCulture, $"loot: the slots kept free: {FreeSlots} free slot(s) of the {_rules.Thresholds.SlotsKeptFree} kept: drop {reserve.Count} sell loot item(s), the lowest value first: {string.Join(", ", reserve.Select(d => string.Create(CultureInfo.InvariantCulture, $"'{d.Loot.Name}' 0x{d.Loot.Guid:X8} value {d.Loot.Value} burden {d.Loot.Burden}")))}");
         }
 
         foreach (var o in OverLine)
@@ -1237,13 +1435,13 @@ public sealed class MageLootPlan : LootRules
 
         return VerdictOf(item.Guid) switch
         {
-            MageLootVerdict.Keep or MageLootVerdict.Pyreals or MageLootVerdict.KeepAside or MageLootVerdict.KitStone => LootDecision.Take,
+            MageLootVerdict.Keep or MageLootVerdict.Pyreals or MageLootVerdict.KeepAside or MageLootVerdict.KitStone or MageLootVerdict.Rare or MageLootVerdict.Salvage => LootDecision.Take,
             MageLootVerdict.ValueUnknown or MageLootVerdict.ValuePerBurden or MageLootVerdict.Payout or MageLootVerdict.TableFloor => LootDecision.Value,
             MageLootVerdict.NotSold => LootDecision.Type,
             MageLootVerdict.Load or MageLootVerdict.Slots or MageLootVerdict.TooHeavy or MageLootVerdict.HeavyNotUpgrade or MageLootVerdict.NextDrop => LootDecision.Burden,
             MageLootVerdict.AlreadyHeld => LootDecision.AlreadyHeld,
             MageLootVerdict.OwnCorpse => LootDecision.Type,
-            MageLootVerdict.Ditched or MageLootVerdict.PotionUnused or MageLootVerdict.DefenceSkill or MageLootVerdict.StoneKeepFull => LootDecision.Type, // M6 sprint (m6-loot-drinks-ditched, m6-loot-potions-unused; a defence skill, 2026-11-22): left for what it is
+            MageLootVerdict.Ditched or MageLootVerdict.PotionUnused or MageLootVerdict.DefenceSkill or MageLootVerdict.UntrainedScroll or MageLootVerdict.StoneKeepFull => LootDecision.Type, // M6 sprint (m6-loot-drinks-ditched, m6-loot-potions-unused; a defence skill, 2026-11-22): left for what it is
             _ => LootDecision.NotResolved, // an item that arrived after the plan was made
         };
     }
@@ -1323,7 +1521,7 @@ public sealed class MageLootPlan : LootRules
         {
             var item = Items[i];
             var verdict = Verdicts[i];
-            var kept = verdict is MageLootVerdict.Keep or MageLootVerdict.Pyreals or MageLootVerdict.KeepAside or MageLootVerdict.KitStone;
+            var kept = verdict is MageLootVerdict.Keep or MageLootVerdict.Pyreals or MageLootVerdict.KeepAside or MageLootVerdict.KitStone or MageLootVerdict.Rare or MageLootVerdict.Salvage;
             var ratio = item.Burden <= 0 ? "-" : item.ValuePerBurden.ToString("0.##", CultureInfo.InvariantCulture);
             var why = verdict switch
             {
@@ -1335,16 +1533,24 @@ public sealed class MageLootPlan : LootRules
                 MageLootVerdict.TooHeavy => ", too heavy",
                 MageLootVerdict.Payout => ", under the payout floor",
                 MageLootVerdict.KeepAside => ", worth a look",
+                MageLootVerdict.Rare => ", a rare find",
                 MageLootVerdict.KitStone => ", for the kit's mana stones",
+                MageLootVerdict.Salvage => ", for salvage",
                 MageLootVerdict.StoneKeepFull => string.Create(CultureInfo.InvariantCulture, $", a mana stone past the kit's keep of {ItemManaKeeper.StoneTarget}: no more are picked up (the owner, 2026-11-26)"),
                 MageLootVerdict.HeavyNotUpgrade => ", worth a look but heavy and not an upgrade",
                 MageLootVerdict.NextDrop => ", the swap's next drop: " + NextDropWhy(item.Guid), // M6 sprint (m6-loot-next-drop)
                 MageLootVerdict.Ditched => ", a drink she uses while the stamina dance covers her mana: no drink is kept, so none is picked up (m6-loot-drinks-ditched)",
                 MageLootVerdict.PotionUnused => ", a potion she does not drink: no drink is looted to sell (m6-loot-potions-unused)",
                 MageLootVerdict.DefenceSkill => ", it needs " + item.DefenceSkill + ": a piece that needs a defence skill is never picked up (the owner, 2026-11-22)",
+                MageLootVerdict.UntrainedScroll => ", " + item.UntrainedScroll,
                 MageLootVerdict.TableFloor => string.Create(CultureInfo.InvariantCulture, $", under the loot table's floor ({_rules.Thresholds.TableFloor!.Price}): {_rules.Thresholds.TableFloor.Why}"),
                 _ => string.Empty,
             };
+            if (item.Salvage == SalvageMode.Report)
+            {
+                why += ", salvage = report: it would be picked up for salvage";
+            }
+
             if (item.KeepAside is null && item.IsWearUpgrade)
             {
                 why += ", a wear upgrade ranked first (" + item.Gear!.Verb + ")"; // M6 14 (m6-lore-cantrips)
@@ -1411,6 +1617,32 @@ public sealed class MageLootPlan : LootRules
 
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"keep {Kept.Count} of {Items.Count} (pyreals={Count(MageLootVerdict.Pyreals)} ranked={Count(MageLootVerdict.Keep)} value_per_burden={Count(MageLootVerdict.ValuePerBurden)} unknown_value={Count(MageLootVerdict.ValueUnknown)} not_sold={Count(MageLootVerdict.NotSold)} load={Count(MageLootVerdict.Load)} slots={Count(MageLootVerdict.Slots)} held={Count(MageLootVerdict.AlreadyHeld)} own_corpse={Count(MageLootVerdict.OwnCorpse)} too_heavy={Count(MageLootVerdict.TooHeavy)} payout_floor={Count(MageLootVerdict.Payout)} worth_a_look={WorthALookCount}{(Count(MageLootVerdict.HeavyNotUpgrade) > 0 ? $" heavy_not_upgrade={Count(MageLootVerdict.HeavyNotUpgrade)}" : string.Empty)}{(Count(MageLootVerdict.KitStone) > 0 ? $" kit_stones={Count(MageLootVerdict.KitStone)} stones_past_keep={Count(MageLootVerdict.StoneKeepFull)}" : string.Empty)}{(Drops.Count > 0 ? $" room_drops={Drops.Count} room_dropped_burden={DroppedBurden}" : string.Empty)}{(Swaps.Any() ? $" swaps={Swaps.Count()} swap_dropped_value={Drops.Where(d => d.Swap).Sum(d => d.Loot.Value)}" : string.Empty)}{(SwapShorts.Count > 0 ? $" no_swap={SwapShorts.Count}" : string.Empty)}{(Shorts.Count > 0 ? $" no_room={Shorts.Count}" : string.Empty)}{(OverLine.Count > 0 ? $" over_line={OverLine.Count}" : string.Empty)}{(Count(MageLootVerdict.NextDrop) > 0 ? $" next_drop={Count(MageLootVerdict.NextDrop)}" : string.Empty)}{(Count(MageLootVerdict.Ditched) > 0 ? $" drinks_ditched={Count(MageLootVerdict.Ditched)}" : string.Empty)}{(Count(MageLootVerdict.PotionUnused) > 0 ? $" potions_unused={Count(MageLootVerdict.PotionUnused)}" : string.Empty)}{(Count(MageLootVerdict.TableFloor) > 0 ? $" table_floor={Count(MageLootVerdict.TableFloor)}" : string.Empty)}); value {KeptValue}, burden {KeptBurden}{(list.Length == 0 ? string.Empty : ": " + list)}");
+            $"keep {Kept.Count} of {Items.Count} (pyreals={Count(MageLootVerdict.Pyreals)} ranked={Count(MageLootVerdict.Keep)} value_per_burden={Count(MageLootVerdict.ValuePerBurden)} unknown_value={Count(MageLootVerdict.ValueUnknown)} not_sold={Count(MageLootVerdict.NotSold)} load={Count(MageLootVerdict.Load)} slots={Count(MageLootVerdict.Slots)} held={Count(MageLootVerdict.AlreadyHeld)} own_corpse={Count(MageLootVerdict.OwnCorpse)} too_heavy={Count(MageLootVerdict.TooHeavy)} payout_floor={Count(MageLootVerdict.Payout)} worth_a_look={WorthALookCount}{(Count(MageLootVerdict.HeavyNotUpgrade) > 0 ? $" heavy_not_upgrade={Count(MageLootVerdict.HeavyNotUpgrade)}" : string.Empty)}{(Count(MageLootVerdict.Rare) > 0 ? $" rare={Count(MageLootVerdict.Rare)}" : string.Empty)}{(Count(MageLootVerdict.KitStone) > 0 ? $" kit_stones={Count(MageLootVerdict.KitStone)} stones_past_keep={Count(MageLootVerdict.StoneKeepFull)}" : string.Empty)}{(Drops.Count > 0 ? $" room_drops={Drops.Count} room_dropped_burden={DroppedBurden}" : string.Empty)}{(Swaps.Any() ? $" swaps={Swaps.Count()} swap_dropped_value={Drops.Where(d => d.Swap).Sum(d => d.Loot.Value)}" : string.Empty)}{(SwapShorts.Count > 0 ? $" no_swap={SwapShorts.Count}" : string.Empty)}{(Shorts.Count > 0 ? $" no_room={Shorts.Count}" : string.Empty)}{(OverLine.Count > 0 ? $" over_line={OverLine.Count}" : string.Empty)}{(Count(MageLootVerdict.NextDrop) > 0 ? $" next_drop={Count(MageLootVerdict.NextDrop)}" : string.Empty)}{(Count(MageLootVerdict.Ditched) > 0 ? $" drinks_ditched={Count(MageLootVerdict.Ditched)}" : string.Empty)}{(Count(MageLootVerdict.PotionUnused) > 0 ? $" potions_unused={Count(MageLootVerdict.PotionUnused)}" : string.Empty)}{(Count(MageLootVerdict.TableFloor) > 0 ? $" table_floor={Count(MageLootVerdict.TableFloor)}" : string.Empty)}); value {KeptValue}, burden {KeptBurden}{(list.Length == 0 ? string.Empty : ": " + list)}");
+    }
+}
+
+/// <summary>
+/// The room of the held stacks a plan's pick-ups merge into, used up in the plan's order: a pick-up that fits what is left of its target's room takes no slot, one that does not takes one. Coin merges into the held coin
+/// (<see cref="MageLootItem.MergesIntoHeld"/>; live 2026-12-13T15:32:34Z: two pyreal pick-ups merged into 0x8000281A and took no slot).
+/// </summary>
+internal sealed class MergeLedger
+{
+    private readonly Dictionary<uint, long> _left = [];
+
+    /// <summary>True when <paramref name="item"/> would merge into what is left of its target's room, taking none of it.</summary>
+    /// <param name="item">The pick-up.</param>
+    public bool Fits(in MageLootItem item) => item.MergesIntoHeld && _left.GetValueOrDefault(item.MergeInto, item.MergeRoom) >= item.StackSize;
+
+    /// <summary>Takes the room for <paramref name="item"/>; true when it merges (no slot), false when it needs a slot.</summary>
+    /// <param name="item">The pick-up.</param>
+    public bool Take(in MageLootItem item)
+    {
+        if (!Fits(in item))
+        {
+            return false;
+        }
+
+        _left[item.MergeInto] = _left.GetValueOrDefault(item.MergeInto, item.MergeRoom) - item.StackSize;
+        return true;
     }
 }

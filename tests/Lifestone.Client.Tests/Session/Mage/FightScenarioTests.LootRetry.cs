@@ -131,7 +131,7 @@ public sealed partial class FightScenarioTests
     {
         var r = new Rig(fight: LootRetryFight(kills: 3, defendForget: 5)) { Corpses = true };
         var a = r.Add(SlaveA, TuskerSlave, Den, 30);
-        r.Add(0x80002001, Virindi, Den, 60, "Virindi", hitsToKill: 100_000); // 30 m from the corpse, 40 m from the player: not beside the corpse, out of the bolt's reach, avoided by the profile
+        r.Add(0x80002001, Virindi, Den, 60, "Virindi", hitsToKill: 100_000, flags: Attackable); // 30 m from the corpse, 40 m from the player: not beside the corpse, out of the bolt's reach, avoided by the profile
         var scenario = r.Scenario(new FakeWalk());
         var hit = false;
         var attackAt = double.NaN;
@@ -166,7 +166,7 @@ public sealed partial class FightScenarioTests
     {
         var r = new Rig(fight: LootRetryFight(kills: 3, defendForget: 5)) { Corpses = true, MoveToSeconds = 3 };
         r.Add(SlaveA, TuskerSlave, Den, 30);
-        r.Add(0x80002001, Virindi, Den, 60, "Virindi", hitsToKill: 100_000);
+        r.Add(0x80002001, Virindi, Den, 60, "Virindi", hitsToKill: 100_000, flags: Attackable);
         var scenario = r.Scenario(new FakeWalk());
 
         for (var i = 0; i < 100 && r.Opened.Count == 0; i++)

@@ -137,12 +137,12 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// The hour's trip (after the counters' own triggers and the buff bot's, which win): due when the rising line was in force and the settings' minutes are fought (<see cref="CycleLoad.HourDue"/>), not while the trip loop guard holds the
+    /// The hour's clocked trip, only with <c>--autopilot-hour-trip on</c> (the default trip is the counters' <see cref="LogisticsCause.CycleFull"/>, which the counters call when the pack is full at the line's top; the owner, 2026-12-13): due when the rising line was in force and the settings' minutes are fought (<see cref="CycleLoad.HourDue"/>), not while the trip loop guard holds the
     /// trips, and in a lull as every trip. Logged with the verdict's words.
     /// </summary>
     private bool HourLoadTripDue(IGameSessionView session, int kills)
     {
-        if (_keeperBack is not null || HourLoad is not { } load || !load.HourDue(_clock) || _tripLoop.Holding(_tally.Kills + kills) || TripWaitsForLull("the hour's trip"))
+        if (!_options.HourTrip || _keeperBack is not null || HourLoad is not { } load || !load.HourDue(_clock) || _tripLoop.Holding(TripLoopKills(kills)) || TripWaitsForLull("the hour's trip"))
         {
             return false;
         }
@@ -171,7 +171,7 @@ public sealed partial class AutopilotScenario
 
         _buffOptions ??= _options.Buff ?? new BuffOptions();
         var window = _buffOptions.HardMarginSeconds;
-        if (down.DownSeconds < window || _tripLoop.Holding(_tally.Kills + kills) || TripWaitsForLull(string.Create(CultureInfo.InvariantCulture, $"the lapsed line's trip ({down.Line} down {down.DownSeconds:0} s)")))
+        if (down.DownSeconds < window || _tripLoop.Holding(TripLoopKills(kills)) || TripWaitsForLull(string.Create(CultureInfo.InvariantCulture, $"the lapsed line's trip ({down.Line} down {down.DownSeconds:0} s)")))
         {
             return false;
         }

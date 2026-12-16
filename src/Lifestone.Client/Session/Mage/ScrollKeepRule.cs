@@ -51,6 +51,9 @@ public enum ScrollKeepKind
     /// <summary>Kept: read it on the next trip.</summary>
     Keep,
 
+    /// <summary>The owner's ruling of 2026-12-12: the spell's school is not trained: never kept, never read, left to the loot and sale rules (the loot leaves it, the sale sells it).</summary>
+    Untrained,
+
     /// <summary>M6 item 14 S3: a level of a plan line the buff bot casts while its stop applies to the run: not kept and not read, a VII included; the loot rules judge it.</summary>
     BotCovers,
 }
@@ -74,7 +77,9 @@ public sealed record ScrollKeepVerdict(ScrollKeepKind Kind, string Reason, Scrol
 /// </summary>
 /// <remarks>
 /// <para><b>The lines.</b> The bolt line is <see cref="SpellPlan.BoltLine"/> (the profile's Flame Bolt I to VIII; another element's SpellTable levels I to VI, or the catalog's when the session has no SpellTable); each debuff line is the
-/// catalog's I to VI plus the level VII <see cref="FightDebuffs.Spells"/> holds for it (Fire Vulnerability, Imperil, Vulnerability and Magic Yield). A debuff line of another element has no VII here: <c>TODO(m6-debuff-line-vii)</c>.</para>
+/// catalog's I to VI plus the level VII <see cref="FightDebuffs.Spells"/> holds for it (every vulnerability element's, Imperil, Vulnerability and Magic Yield).</para>
+/// <para><b>How she gets a VII.</b> From loot only: no vendor or creature create list holds a bolt or vulnerability VII scroll (a SELECT over <c>weenie_properties_create_list</c> and <c>treasure_wielded</c> for their scroll weenies, 20432 to 20485, returned no row), and ACE's
+/// <c>LootGenerationFactory.CreateRandomScroll</c> rolls level 7 at 25% of a tier 3 scroll, 50% of tier 4 and every scroll of tiers 5 to 8 (<c>ScrollLevelChance</c>).</para>
 /// <para><b>The wiring.</b> <see cref="Hook"/> is the <c>MageLootThresholds.KeepScroll</c> delegate: a non-null reason is the keep-aside verdict, so the sale never sells the scroll. <c>ResupplyRun</c> reads every kept scroll the pack holds
 /// on its next trip (the learn step's <c>ReadScrolls</c>, which asks this rule again with the pack's scrolls and the live book).</para>
 /// </remarks>
@@ -90,6 +95,12 @@ public static class ScrollKeepRule
         ["Imperil Other"] = DebuffKind.Imperil,
         ["Vulnerability Other"] = DebuffKind.Vulnerability,
         ["Magic Yield Other"] = DebuffKind.MagicYield,
+        ["Acid Vulnerability Other"] = DebuffKind.AcidVulnerability,
+        ["Blade Vulnerability Other"] = DebuffKind.BladeVulnerability,
+        ["Bludgeoning Vulnerability Other"] = DebuffKind.BludgeonVulnerability,
+        ["Cold Vulnerability Other"] = DebuffKind.ColdVulnerability,
+        ["Lightning Vulnerability Other"] = DebuffKind.LightningVulnerability,
+        ["Piercing Vulnerability Other"] = DebuffKind.PiercingVulnerability,
     };
 
     /// <summary>The lines of the plan on <paramref name="rung"/> (see the class remarks): the bolt line first, then the debuff lines.</summary>
@@ -156,6 +167,12 @@ public static class ScrollKeepRule
         if (!book.IsKnown)
         {
             return new ScrollKeepVerdict(ScrollKeepKind.SpellbookUnread, "the spellbook is not read yet (no PlayerDescription): nothing is kept on an assumption");
+        }
+
+        var school = spells is not null && spells.TryGetValue(id, out var row) ? row.School : lines.SelectMany(l => l.Levels.Select(v => (Line: l, Level: v))).FirstOrDefault(p => p.Level.SpellId == id).Line?.School;
+        if (school is { } named && !FociPlan.Trained(named, q))
+        {
+            return new ScrollKeepVerdict(ScrollKeepKind.Untrained, string.Create(c, $"spell {id} is a {named} scroll and {named} is not trained: not kept (the owner, 2026-12-12)"));
         }
 
         if (spells is not null && spells.TryGetValue(id, out var info))
@@ -248,9 +265,11 @@ public static class ScrollKeepRule
     /// <param name="book">The session's spellbook, read at each call.</param>
     /// <param name="qualities">The session's qualities, read at each call.</param>
     /// <param name="climber">Whether the ladder builds the character (<see cref="CharacterPolicy.WarLadder"/>), read at each call.</param>
+    /// <param name="planChance">Her settings file's <c>plan_cast_chance</c> (<see cref="Contracts.OwnerFigures.PlanCastChance"/>), read at each call.</param>
     /// <param name="catalog">The scrivener catalog (default: <see cref="ScrivenerCatalog.Default"/>).</param>
     /// <param name="botCovers">M6 item 14 S3: the bot's profile that covers her lines now (<see cref="BuffBotCover.Covering"/>; null from it: none), read at each call; null: never.</param>
-    public static Func<WorldObject, string?> Hook(Ladder ladder, string groundKey, IReadOnlyDictionary<uint, SpellInfo>? spells, Func<Spellbook> book, Func<PlayerQualities> qualities, Func<bool> climber, ScrivenerCatalog? catalog = null, Func<BuffBotProfile?>? botCovers = null)
+    /// <param name="carry">Whether a scroll carried unread is kept here (<see cref="CarriedScrolls"/>); a caller that adds more keep rules passes false and asks the carry last.</param>
+    public static Func<WorldObject, string?> Hook(Ladder ladder, string groundKey, IReadOnlyDictionary<uint, SpellInfo>? spells, Func<Spellbook> book, Func<PlayerQualities> qualities, Func<bool> climber, Func<double> planChance, ScrivenerCatalog? catalog = null, Func<BuffBotProfile?>? botCovers = null, bool carry = true)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(groundKey);
@@ -280,8 +299,8 @@ public static class ScrollKeepRule
                 (cachedRung, cachedCover, cached) = (rung.Key, cover, PlanLines(rung, spells, cat, cover));
             }
 
-            var verdict = Evaluate(item, cached, book(), q, ladder.PlanCastChance, spells); // M6 sprint: with the SpellTable, every unknown scroll she can read
-            return verdict.Keep ? verdict.Reason : null;
+            var verdict = ladder.WithPlanCastChance(planChance()).KeepVerdict(item, cached, book(), q, spells); // M6 sprint: with the SpellTable, every unknown scroll she can read
+            return verdict.Keep ? verdict.Reason : carry ? CarriedScrolls.KeepReason(item, book(), q, spells) : null; // a scroll carried unread is never sold: the plan's verdict is for what is read on a trip
         };
     }
 }

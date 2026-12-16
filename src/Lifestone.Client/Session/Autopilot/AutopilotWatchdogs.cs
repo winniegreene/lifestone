@@ -66,7 +66,7 @@ public sealed class AutopilotWatchdogs
 
     /// <summary>
     /// The base bound of <paramref name="state"/>, in seconds (Lifestone's own, about twice the stations' own limits): the known state 90 (it waits 60 s for the player to be present), the buff 300 (the station's limit is 200), the travel 150
-    /// (60 and 30), the fight 900 without a kill (the default for a ground that lists no generator; the scenario passes <see cref="FightBaseSeconds"/> of its ground instead, M5 4 F1), the upkeep 300, the trip 900 without progress (its stations' limits are 2,100 s and 3,000 s: the body moving 10 m is the trip's progress, M6 4 F1, 4-R7), the death 900 (280 and the rearm's shopping); the stopped state has none (0).
+    /// (60 and 30), the fight 900 without a kill (the default for a ground that lists no generator; the scenario passes <see cref="FightBaseSeconds"/> of its ground instead, M5 4 F1), the upkeep 300, the trip 900 without progress (its stations' limits are 2,100 s and 3,000 s: the body moving 10 m is the trip's progress, M6 4 F1, 4-R7), the death 900 without progress (the body moving 10 m, as for the trip; docs/session.md section 103); the stopped state has none (0).
     /// </summary>
     /// <param name="state">The state.</param>
     public static double BaseSeconds(AutopilotState state) => state switch

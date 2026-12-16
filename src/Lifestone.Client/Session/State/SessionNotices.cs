@@ -41,7 +41,7 @@ internal static class SessionNotices
 
     /// <summary>
     /// The client composed retail's "&lt;spell&gt; has expired." for a 02C3 or 02C5 (<c>Value</c>: the spell id; <c>Text</c>: the line). The name comes from
-    /// the SpellTable, which a recording does not hold, so the line is recorded for the replay (M4 P5b F4, TODO(m4-replay-vitae-digest)): a replay adds the
+    /// the SpellTable, which a recording does not hold, so the line is recorded for the replay (M4 P5b F4, m4-replay-vitae-digest): a replay adds the
     /// recorded line and composes none of its own when the recording carries it.
     /// </summary>
     internal const ushort ExpiryLine = 9;

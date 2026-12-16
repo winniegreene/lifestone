@@ -57,7 +57,7 @@ public sealed partial class FightScenario
     private bool ManaLoopStepOwn(IGameSessionView session, double clock, uint mana, uint manaMax, uint stamina, uint staminaMax) // M6 16 E3.0: the old ManaLoopStep, unchanged; the name is now its wrapper (FightScenario.SurvivalShadow.cs)
     {
         _manaLoopHoldsPress = false;
-        if (CharacterPolicy.For(session.State.Self.Name).ManaBySum)
+        if (session.State.Policy.ManaBySum)
         {
             return PolicyOn(session) ? ManaLoopByPolicy(session, clock, mana, manaMax, stamina, staminaMax) : ManaLoopBySum(session, clock, mana, manaMax, stamina, staminaMax); // M6 14 (m6-vitals-policy): the climber's fills by the numbers (FightScenario.VitalsPolicy.cs); the ladder's vitals_policy.on off: M6 8 H's rule by the sum; every other character keeps the rule below (D95)
         }
@@ -78,17 +78,8 @@ public sealed partial class FightScenario
         var shortOfPress = ManaLoopRule.ShortOfPress(stamina, staminaMax, rules);
         if (shortOfPress && clock >= _staminaDrainAsideUntil)
         {
-            line = ArenaProfile.ExtraNamed(StaminaDrainLine);
-            if (line is not null && GearCasts.TryCurrentSkill(session.State.Self.Qualities, MageTemplate.LifeMagic, out var life, out _))
+            if (StaminaDrainSource(session, in here, clock, 0, out line, out index, out row, out best, out bestStamina) && row is { } spell)
             {
-                var held = LevelFloor.HeldForAccount(session.State, line.School, _buffOptions.AccountName);
-                index = ChooseOpenerLevel(line, _spells, session.State.Self.Spellbook, life, _buffOptions.CastChance, LevelCapFor(session.State.Self.Qualities), held is null ? null : info => LevelFloor.ShortOf(held, info, out var need, _buffOptions.AccountName) ? need : null, out _);
-                row = index >= 0 ? Picker.Rows.Find(DebuffKind.DrainStaminaOther, index + 1) : null;
-            }
-
-            if (row is { } spell && session.State.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
-            {
-                best = FullestStamina(session, in here, CastRange(_spells[spell.Id], lifeSkill.Init + lifeSkill.Ranks), clock, out bestStamina);
                 give = ManaLoopRule.StaminaGive(bestStamina, in spell);
             }
         }
@@ -163,17 +154,8 @@ public sealed partial class FightScenario
         var dying = TargetDiesToNextBolt(session, clock, rules);
         if ((ManaLoopRule.UnderStaminaLine(stamina, staminaMax, rules) || ManaLoopRule.ShortOfPress(stamina, staminaMax, rules)) && clock >= _staminaDrainAsideUntil) // M6 14: the drain is read under the stamina line, not only under mana_loop_stamina_percent
         {
-            line = ArenaProfile.ExtraNamed(StaminaDrainLine);
-            if (line is not null && GearCasts.TryCurrentSkill(session.State.Self.Qualities, MageTemplate.LifeMagic, out var life, out _))
-            {
-                var held = LevelFloor.HeldForAccount(session.State, line.School, _buffOptions.AccountName);
-                index = ChooseOpenerLevel(line, _spells, session.State.Self.Spellbook, life, _buffOptions.CastChance, LevelCapFor(session.State.Self.Qualities), held is null ? null : info => LevelFloor.ShortOf(held, info, out var need, _buffOptions.AccountName) ? need : null, out _);
-                row = index >= 0 ? Picker.Rows.Find(DebuffKind.DrainStaminaOther, index + 1) : null;
-            }
-
-            if (row is { } spell && session.State.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
-            {
-                best = FullestStamina(session, in here, CastRange(_spells[spell.Id], lifeSkill.Init + lifeSkill.Ranks), clock, out bestStamina, dying ? _target : 0); // M6 14: a target dying to the next bolt is not the drain's: another is drained, or none
+            if (StaminaDrainSource(session, in here, clock, dying ? _target : 0, out line, out index, out row, out best, out bestStamina) && row is { } spell)
+            { // M6 14: a target dying to the next bolt is not the drain's: another is drained, or none
                 give = best != 0 ? ManaLoopRule.StaminaGive(bestStamina, in spell, staminaMax - stamina) : 0;
                 if (give > 0 && mana >= spell.BaseMana)
                 {
@@ -182,6 +164,7 @@ public sealed partial class FightScenario
             }
         }
 
+        var attackers = AttackersNow(session, clock);
         var facts = new ManaLoopFacts
         {
             Mana = mana,
@@ -194,7 +177,7 @@ public sealed partial class FightScenario
             DrainGive = give,
             DrainMana = row is { } priced ? (uint)priced.BaseMana : 0,
             TargetDying = dying,
-            Attackers = AttackersNow,
+            Attackers = attackers,
             BoltsOwed = _manaLoopBoltsOwed,
             StaminaKeep = PullRestStaminaLine(session, staminaMax),
             PressFill = pressFill,
@@ -219,7 +202,7 @@ public sealed partial class FightScenario
                 _manaLoopBoltsOwed = rules.ManaLoopBoltsBetween; // M6 14: the bolts between follow a drain of the stamina line, as a press (no stall of the kill)
                 session.State.Objects.TryGet(best, out var marked);
                 _manaLoopNote = new ManaLoopNote(true, best, marked?.Name ?? "creature", bestStamina, give, plan.Net, mana, stamina);
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana loop: drain by the stamina line: {_spells[drain.Id].Name} on {marked?.Name ?? "creature"} 0x{best:X8}: it holds {bestStamina} stamina, gives {give} (room {staminaMax - stamina}, at least {rules.StaminaDrainMinGive}); stamina {stamina} of {staminaMax} under {rules.StaminaKeepPercent}%; mana {mana} of {manaMax} pays the drain {drain.BaseMana} and a bolt {bolt}; attackers {AttackersNow} (at most {rules.StaminaDrainMaxAttackers}){(dying ? "; the bolt's target dies to the next bolt and is not this one" : string.Empty)}"));
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana loop: drain by the stamina line: {_spells[drain.Id].Name} on {marked?.Name ?? "creature"} 0x{best:X8}: it holds {bestStamina} stamina, gives {give} (room {staminaMax - stamina}, at least {rules.StaminaDrainMinGive}); stamina {stamina} of {staminaMax} under {rules.StaminaKeepPercent}%; mana {mana} of {manaMax} pays the drain {drain.BaseMana} and a bolt {bolt}; attackers {attackers} (at most {rules.StaminaDrainMaxAttackers}){(dying ? "; the bolt's target dies to the next bolt and is not this one" : string.Empty)}"));
                 _phase = Phase.Mana;
                 StartStaminaDrain(session, clock, best, line!, index, _spells[drain.Id].Name, stamina, give);
                 return true;
@@ -235,7 +218,7 @@ public sealed partial class FightScenario
 
             default:
                 _manaLoopHoldsPress = string.Equals(plan.Why, "the press would overflow", StringComparison.Ordinal);
-                NoteManaLoop(plan.Why, string.Create(CultureInfo.InvariantCulture, $"mana loop: none: {plan.Why}: mana {mana} of {manaMax} (missing {manaMax - mana}), stamina {stamina} of {staminaMax} (line {rules.StaminaKeepPercent}%), press net {pressNow.Net:0.#}, fill give {pressFill.Give} at {rules.ManaPressFillPercent}%, drain give {give} (target {bestStamina}), bolt {bolt}, attackers {AttackersNow}, owed {_manaLoopBoltsOwed}"));
+                NoteManaLoop(plan.Why, string.Create(CultureInfo.InvariantCulture, $"mana loop: none: {plan.Why}: mana {mana} of {manaMax} (missing {manaMax - mana}), stamina {stamina} of {staminaMax} (line {rules.StaminaKeepPercent}%), press net {pressNow.Net:0.#}, fill give {pressFill.Give} at {rules.ManaPressFillPercent}%, drain give {give} (target {bestStamina}), bolt {bolt}, attackers {attackers}, owed {_manaLoopBoltsOwed}"));
                 return false;
         }
     }
@@ -289,6 +272,31 @@ public sealed partial class FightScenario
     private readonly record struct ManaLoopNote(bool IsDrain, uint Guid, string? Name, uint TargetStamina, int Give, double Net, uint Mana, uint Stamina);
 
     /// <summary>
+    /// The one gather behind every stamina drain read: the Drain Stamina Other line, the level she may open with, its row, and (when she reads a Life Magic skill) the creature in reach that holds the most stamina
+    /// (<see cref="FullestStamina"/>), with <paramref name="exclude"/> passed over. True when the row and the skill were read, so the gather ran.
+    /// </summary>
+    private bool StaminaDrainSource(IGameSessionView session, in CellFrame here, double clock, uint exclude, out ProfileLine? line, out int index, out DebuffSpell? row, out uint best, out uint stamina)
+    {
+        (index, row, best, stamina) = (-1, null, 0u, 0u);
+        var q = session.State.Self.Qualities;
+        line = ArenaProfile.ExtraNamed(StaminaDrainLine);
+        if (line is not null && GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out _))
+        {
+            var held = LevelFloor.HeldForAccount(session.State, line.School, _buffOptions.AccountName);
+            index = ChooseOpenerLevel(line, _spells, session.State.Self.Spellbook, life, _buffOptions.CastChance, LevelCapFor(q), held is null ? null : info => LevelFloor.ShortOf(held, info, out var need, _buffOptions.AccountName) ? need : null, out _);
+            row = index >= 0 ? Picker.Rows.Find(DebuffKind.DrainStaminaOther, index + 1) : null;
+        }
+
+        if (row is not { } spell || !q.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
+        {
+            return false;
+        }
+
+        best = FullestStamina(session, in here, CastRange(_spells[spell.Id], lifeSkill.Init + lifeSkill.Ranks), clock, out stamina, exclude);
+        return true;
+    }
+
+    /// <summary>
     /// The creature in reach, with a clear line, that holds the most stamina by the one stamina read (<see cref="StaminaOf"/>: its appraisal, else its kind's full stamina less her drains; a stale or missing reading is asked
     /// first, and read at the next decision); 0 when none is read. <paramref name="exclude"/> (M6 14: the bolt's target dying to the next bolt) is passed over.
     /// </summary>
@@ -323,7 +331,7 @@ public sealed partial class FightScenario
                 continue; // nothing tells it: named once for its kind (StaminaOf), passed over
             }
 
-            if (pick.Beats(o.Guid, held) && (_options.IgnoreLine || LineIsClear(session, in here, o.Guid)))
+            if (pick.Beats(o.Guid, held) && DrainLineOpen(session, in here, o.Guid))
             {
                 pick.Take(-1, o.Guid, held);
                 (best, stamina) = (o.Guid, held);

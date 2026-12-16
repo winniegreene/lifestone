@@ -104,7 +104,77 @@ public sealed class WieldUnmetTokenTests
         Assert.Single(met); // the level after the unread one is read and met
     }
 
+    [Theory]
+    [InlineData(299, "raw-skill:47")]
+    [InlineData(300, null)]
+    public void The_third_pair_is_read_and_judged_as_the_gear_pass_and_the_order_read_it(int missileBase, string? token)
+    {
+        // Weenie 43951 Deadly Prismatic Arrow (the read-only SELECT on ace_world.weenie_properties_int, types 158-160 and 270-275): Training (8) of Fletching (37) at 3, RawSkill (2) of Fletching at 375, then RawSkill of
+        // Missile Weapons (47) at 300 in the third pair. 43953 and 43956 hold the same three; no world weenie and no shard biota holds a fourth pair.
+        var arrow = Pairs((8, Fletching, 3), (2, Fletching, 375), (2, MissileWeapons, 300));
+        var archer = new Archer(fletchingBase: 375, missileBase: missileBase);
+        var met = new List<string>();
+
+        var order = SelfEquipJudge.WieldUnmetNamed(arrow, archer, out var named, met);
+        var gear = SelfEquipJudge.WieldUnmet(arrow, archer);
+
+        Assert.Equal(token, named);
+        Assert.Equal(order, gear);
+        if (token is null)
+        {
+            Assert.Null(order);
+            Assert.Equal(3, met.Count);
+            Assert.Equal("wield: skill 47 base 300 >= 300", met[2]);
+        }
+        else
+        {
+            Assert.StartsWith("wield: skill 47 base 299 < 300 (", order, StringComparison.Ordinal);
+            Assert.Equal(2, met.Count);
+        }
+    }
+
+    [Fact]
+    public void The_fourth_pair_is_read_and_refuses_after_three_met()
+    {
+        // ACE checks a fourth pair (CheckWieldRequirements, Player_Inventory.cs:2119 @95ef426d) though no world weenie holds one (the SELECT above): the requirements here are placeholders.
+        var four = Pairs((7, 0, 1), (7, 0, 2), (7, 0, 2), (7, 0, 300));
+        var met = new List<string>();
+
+        Assert.NotNull(SelfEquipJudge.WieldUnmetNamed(four, Low.Instance, out var token, met));
+        Assert.Equal("level", token);
+        Assert.Equal(3, met.Count);
+        Assert.StartsWith("wield: level 2 < 300", SelfEquipJudge.WieldUnmet(four, Low.Instance), StringComparison.Ordinal);
+    }
+
     private const uint Strength = 1;
+    private const uint Fletching = 37; // ACE.Entity/Enum/Skill.cs @95ef426d
+    private const uint MissileWeapons = 47;
+
+    // ACE's PropertyInt ids of the four pairs, type, skill and difficulty (ACE.Entity/Enum/Properties/PropertyInt.cs @95ef426d): 158-160, 270-272, 273-275, 276-278. Typed here, not read from AppraisalIds, so a wrong id there fails.
+    private static readonly (uint Type, uint Skill, uint Difficulty)[] PairIds = [(158, 159, 160), (270, 271, 272), (273, 274, 275), (276, 277, 278)];
+
+    private static Appraisal Pairs(params (int Type, uint Id, int Difficulty)[] pairs)
+    {
+        var ints = ImmutableDictionary<uint, int>.Empty;
+        for (var i = 0; i < pairs.Length; i++)
+        {
+            ints = ints.Add(PairIds[i].Type, pairs[i].Type).Add(PairIds[i].Skill, (int)pairs[i].Id).Add(PairIds[i].Difficulty, pairs[i].Difficulty);
+        }
+
+        return Appraise(ints);
+    }
+
+    /// <summary>An archer specialized in Fletching (class 3) with the bases given; every other skill unread.</summary>
+    private sealed class Archer(int fletchingBase, int missileBase) : IGearSkills
+    {
+        public int Level => 100;
+
+        public int AdvancementClass(uint skill) => skill == Fletching ? 3 : 1;
+
+        public int? Current(uint skill) => Base(skill);
+
+        public int? Base(uint skill) => skill switch { Fletching => fletchingBase, MissileWeapons => missileBase, _ => null };
+    }
 
     /// <summary>Her qualities with Strength at <paramref name="raw"/> (start, no ranks) and, when given, an additive Strength enchantment of <paramref name="buff"/> (the wire's attribute kind; a placeholder spell and category).</summary>
     private static PlayerQualities Strong(uint raw, float? buff)

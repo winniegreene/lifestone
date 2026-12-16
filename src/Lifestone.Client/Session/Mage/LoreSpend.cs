@@ -44,30 +44,29 @@ public static class StandingLore
         return (int)Math.Min(stands, int.MaxValue);
     }
 
-    /// <summary>
-    /// M6 14 own lore (the owner's ruling, 2026-11-17: so many of her buffs had fallen that she could no longer activate the shoes: the bot's 3,600 s lines from 11:26 lapsed about 12:26, Aliester's Boon among them): her Arcane Enlightenment Self
-    /// spells, by id, with their <c>stat_Mod_Val</c> (the world's spell table, read 2026-11-17: 678 I 10, 679 II 15, 680 III 20, 681 IV 25, 682 V 30, 683 VI 35, 4510 the Incantation 45; type 36880 = 0x9010, key 14 Arcane Lore).
-    /// </summary>
-    public static IReadOnlyList<(uint Spell, int Points)> OwnEnlightenment { get; } = [(678, 10), (679, 15), (680, 20), (681, 25), (682, 30), (683, 35), (4510, 45)];
-
     /// <summary>The Arcane Enlightenment Self line, by the shop's name.</summary>
     public const string EnlightenmentLine = "Arcane Enlightenment Self";
 
-    /// <summary>The points of the highest Arcane Enlightenment Self level her book holds (<see cref="OwnEnlightenment"/>), 0 when none.</summary>
-    /// <param name="knows">Whether her book holds a spell.</param>
-    public static int OwnEnlightenmentPoints(Func<uint, bool> knows)
+    /// <summary>
+    /// The points her own Arcane Lore buff gives (the owner's ruling, 2026-11-17: so many of her buffs had fallen that she could no longer activate the shoes): the largest additive Arcane Lore bonus (skill key 14, <c>Skill | Additive</c>) among
+    /// the spells her book holds, read from <see cref="BuffStatMods.BySpell"/>, which holds ACE's <c>stat_Mod_Val</c> of every Arcane Enlightenment Self level (the creature-arms spell facts hold only spells of creatures' books). 0 when none.
+    /// </summary>
+    /// <param name="book">The spell ids her book holds.</param>
+    /// <param name="modOf">The spell table's stat mod of a spell; null reads <see cref="BuffStatMods.BySpell"/>.</param>
+    public static int OwnEnlightenmentPoints(IEnumerable<uint> book, Func<uint, BuffStatMod?>? modOf = null)
     {
-        ArgumentNullException.ThrowIfNull(knows);
-        var best = 0;
-        foreach (var (spell, points) in OwnEnlightenment)
+        ArgumentNullException.ThrowIfNull(book);
+        modOf ??= id => BuffStatMods.BySpell.TryGetValue(id, out var m) ? m : null;
+        var best = 0.0;
+        foreach (var id in book)
         {
-            if (points > best && knows(spell))
+            if (modOf(id) is { IsSkill: true, IsAdditive: true, IsMultiplicative: false } m && m.Key == MageTemplate.ArcaneLore && m.Value > best)
             {
-                best = points;
+                best = m.Value;
             }
         }
 
-        return best;
+        return (int)best;
     }
 
     /// <summary>
@@ -75,12 +74,13 @@ public static class StandingLore
     /// the buff bot's lines (its Aliester's Boon, +40, and Calming Gaze, +40 Focus, lapse after 3,600 s and her gear then reads her own lore at its next wield). The lore the experience spend raises her gear's needs toward. Null when unread.
     /// </summary>
     /// <param name="q">Her qualities.</param>
-    /// <param name="knows">Whether her book holds a spell.</param>
+    /// <param name="book">The spell ids her book holds.</param>
     /// <param name="why">The reading, for the lines.</param>
-    public static int? OwnOf(PlayerQualities q, Func<uint, bool> knows, out string why)
+    /// <param name="modOf">The spell table's stat mod of a spell; null reads <see cref="BuffStatMods.BySpell"/>.</param>
+    public static int? OwnOf(PlayerQualities q, IEnumerable<uint> book, out string why, Func<uint, BuffStatMod?>? modOf = null)
     {
         ArgumentNullException.ThrowIfNull(q);
-        ArgumentNullException.ThrowIfNull(knows);
+        ArgumentNullException.ThrowIfNull(book);
         var lasting = Of(q, botApplies: false, out var lastingWhy);
         if (lasting is not { } l)
         {
@@ -88,7 +88,7 @@ public static class StandingLore
             return null;
         }
 
-        var own = OwnEnlightenmentPoints(knows);
+        var own = OwnEnlightenmentPoints(book, modOf);
         var withBot = Of(q, botApplies: true, out _);
         why = string.Create(
             CultureInfo.InvariantCulture,
@@ -276,20 +276,22 @@ public static class LoreSpend
     /// her lore on her own (<see cref="StandingLore.OwnOf"/>); her rate.
     /// </summary>
     /// <param name="q">Her qualities.</param>
-    /// <param name="knows">Whether her book holds a spell.</param>
+    /// <param name="book">The spell ids her book holds.</param>
     /// <param name="tripPick">The trip's last wear pick, or null when no visit made one this run.</param>
-    /// <param name="sessionJudge">The session's wear judge with terms, made only when no trip's pick is held.</param>
+    /// <param name="sessionJudge">The session's wear judge with terms, made only when no trip's pick is held, or the held one was made while the outfit score had none (<see cref="SelfEquipJudge.OutfitAbsent"/>).</param>
     /// <param name="held">The pieces in her packs and the bank (<see cref="HeldPieces"/>).</param>
     /// <param name="worn">The pieces she wears.</param>
     /// <param name="rate">Her measured experience an hour, or null.</param>
     /// <param name="rateWhy">Where the rate comes from.</param>
     /// <param name="set">The armour set the wardrobe plans (<see cref="SetWant"/>), or null.</param>
-    public static LoreSpendFacts Facts(PlayerQualities q, Func<uint, bool> knows, SelfEquipJudge? tripPick, Func<SelfEquipJudge> sessionJudge, IReadOnlyList<GearCandidate> held, IReadOnlyList<WornPiece> worn, double? rate, string rateWhy, Quartermaster.ArmourSetPlan? set = null)
+    public static LoreSpendFacts Facts(PlayerQualities q, IEnumerable<uint> book, SelfEquipJudge? tripPick, Func<SelfEquipJudge> sessionJudge, IReadOnlyList<GearCandidate> held, IReadOnlyList<WornPiece> worn, double? rate, string rateWhy, Quartermaster.ArmourSetPlan? set = null)
     {
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(sessionJudge);
-        var standing = StandingLore.OwnOf(q, knows, out var loreWhy); // her gear's lore is read on her own buffs: the bot's lines lapse
-        var judge = tripPick is { Wear: not null } ? tripPick : sessionJudge();
+        var standing = StandingLore.OwnOf(q, book, out var loreWhy); // her gear's lore is read on her own buffs: the bot's lines lapse
+        // a trip's pick made while the outfit score had no terms (its ground's reference pack was still being worked out) is the judge of before: it is read again on the session's judge, which asks the desk afresh
+        var staleTrip = tripPick is { OutfitAbsent: not null };
+        var judge = tripPick is { Wear: not null } && !staleTrip ? tripPick : sessionJudge();
         if (judge.Wear is not { } terms)
         {
             return new LoreSpendFacts([], standing, loreWhy + "; the wear judge holds no terms: no piece is read", null, null, rate, rateWhy);
@@ -301,7 +303,14 @@ public static class LoreSpend
         {
             wants.Add(whole);
         }
-        var by = ReferenceEquals(judge, tripPick) ? "the trip's last wear pick" : "the session's wear judge on the ground (no visit has made a pick this run)";
+        var by = ReferenceEquals(judge, tripPick)
+            ? "the trip's last wear pick"
+            : "the session's wear judge on the ground (" + (staleTrip ? "the trip's last pick was made before the outfit score had its terms: " + tripPick!.OutfitAbsent : "no visit has made a pick this run") + ")";
+        if (judge.OutfitAbsent is { } absent && !staleTrip)
+        {
+            by += "; " + absent;
+        }
+
         return new LoreSpendFacts(wants, standing, loreWhy + "; judged by " + by, judge.Context(skills), terms, rate, rateWhy);
     }
 

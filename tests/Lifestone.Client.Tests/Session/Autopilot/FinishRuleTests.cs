@@ -40,7 +40,7 @@ public sealed class FinishRuleTests
     };
 
     /// <summary>The wand as the scenario reads it: the errand's own call at <paramref name="level"/>.</summary>
-    private static FinishWand WandRead(int level, Quest? quest = null, bool done = false, string? aside = null, string? held = null, uint? cell = null, bool quests = true, bool none = false)
+    private static FinishWand WandRead(int level, Quest? quest = null, bool done = false, string? aside = null, uint? cell = null, bool quests = true, bool none = false)
     {
         var wand = quest ?? Wand();
         var timers = new QuestTimers("Winnie");
@@ -54,8 +54,7 @@ public sealed class FinishRuleTests
             ? null
             : Assert.Single(AutopilotQuestRule.LadderCalls(
                 input,
-                aside is null ? NoFailures : new Dictionary<string, string> { [FinishRule.WandKey] = aside },
-                held is null ? null : new Dictionary<string, string> { [FinishRule.WandKey] = held }));
+                aside is null ? NoFailures : new Dictionary<string, string> { [FinishRule.WandKey] = aside }));
         return new(quests, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(wand).Cell >> 16, TravelRoutes.Default) is not null);
     }
 
@@ -107,7 +106,6 @@ public sealed class FinishRuleTests
             ("wand waiting for her vitae and its wield rule: the vitae is named", Goal(W, W, WandRead(80) with { WieldWait = WieldWait, RecoverWait = "she died in it" }), FinishEnd.Open, "waits-to-recover", "she died in it"),
             ("wand recorded done", Goal(W, W, WandRead(80, done: true)), FinishEnd.Done, "done-once", "recorded done 1 time(s)"),
             ("wand set aside after a failure", Goal(W, W, WandRead(80, aside: AsideText)), FinishEnd.Open, AutopilotQuestRule.SetAsideRefusal, "weighed again in 38 min"),
-            ("wand held for the cycle", Goal(W, W, WandRead(80, held: "its hunt gained")), FinishEnd.Open, AutopilotQuestRule.HeldThisCycle, "called again in the next cycle"),
             ("wand's band passed undone", Goal(W, W, WandRead(80, Wand(65, 80))), FinishEnd.OutOfReach, "band-passed", "passed with the quest undone"),
             ("wand's band passed and done", Goal(W, W, WandRead(80, Wand(65, 80), done: true)), FinishEnd.Done, "band-passed-done", "recorded done"),
             ("wand's band above the stop level, read at the run's start", Goal(W, W, WandRead(20), level: 20, stop: 60), FinishEnd.OutOfReach, "below-band", "the run stops at level 60, under the errand's first level 65"),
@@ -274,10 +272,10 @@ public sealed class FinishRuleTests
         }
 
         Assert.Equal(12, sentences.Count(s => s.StartsWith("Nothing left", StringComparison.Ordinal)) - 1); // every end of each goal, and the first end sentence beside them
-        Assert.Equal("Skipped a stone for the villa's writs: the Blackmire Temple portal in the Facility Hub needs a quest she has not done. Trying again in 45 minutes.", AutopilotPlain.PortalNeedsQuest("a stone for the villa's writs", "Facility Hub: Blackmire Temple", 45));
-        Assert.Equal("Skipped the Atlan wand: the Mayoi Portal in the Town Network needs a quest she has not done. Trying again in 1 minute.", AutopilotPlain.PortalNeedsQuest("the Atlan wand", "Town Network: Mayoi Portal", 1));
-        Assert.Equal("Skipped the Atlan wand: Holtburg's Portal to Town Network needs a quest she has not done. Trying again in 45 minutes.", AutopilotPlain.PortalNeedsQuest("the Atlan wand", "Holtburg's Portal to Town Network", 45));
-        sentences.AddRange(TravelRoutes.Default.Edges.Where(e => e.QuestRestriction is not null).Select(e => AutopilotPlain.PortalNeedsQuest("a stone for the villa's writs", e.Name, 45))); // every portal of the travel file that asks a quest
+        Assert.Equal("Skipped a stone for the villa's writs: the Blackmire Temple portal in the Facility Hub needs a quest she has not done. Trying again once she has done it.", AutopilotPlain.PortalNeedsQuest("a stone for the villa's writs", "Facility Hub: Blackmire Temple"));
+        Assert.Equal("Skipped the Atlan wand: the Mayoi Portal in the Town Network needs a quest she has not done. Trying again once she has done it.", AutopilotPlain.PortalNeedsQuest("the Atlan wand", "Town Network: Mayoi Portal"));
+        Assert.Equal("Skipped the Atlan wand: Holtburg's Portal to Town Network needs a quest she has not done. Trying again once she has done it.", AutopilotPlain.PortalNeedsQuest("the Atlan wand", "Holtburg's Portal to Town Network"));
+        sentences.AddRange(TravelRoutes.Default.Edges.Where(e => e.QuestRestriction is not null).Select(e => AutopilotPlain.PortalNeedsQuest("a stone for the villa's writs", e.Name))); // every portal of the travel file that asks a quest
         foreach (var text in sentences)
         {
             Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");

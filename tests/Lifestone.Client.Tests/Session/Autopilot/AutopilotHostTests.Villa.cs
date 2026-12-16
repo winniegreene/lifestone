@@ -108,6 +108,22 @@ public sealed partial class AutopilotHostTests
     }
 
     [Fact]
+    public void A_villa_walk_is_refused_by_default_and_with_the_test_option_is_asked_walk_only_whatever_the_villa_switch()
+    {
+        var (w, dial) = VillaDial(x => VillaRig.PriceHeld(x)); // the price held: the purchase's step is what a schedule read would name
+        var off = Villa(LeaseRunner(dial, w.Context().Log), "w1", "villa walk");
+        Assert.Equal((CommandEntryState.Refused, VillaOrderRule.WalkOnlyOff), (off.State, off.Name));
+        Assert.Null(off.Order);
+
+        var options = new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1, Villa = false, VillaWalkOnly = true }; // the villa track off, as on a test character's run
+        var (w2, dial2) = VillaDial(options: options);
+        var on = Villa(LeaseRunner(dial2, w2.Context().Log), "w2", "villa walk");
+        Assert.Equal((CommandEntryState.Waiting, "waiting"), (on.State, on.Name));
+        Assert.Equal(new VillaAsk(VillaUntil.Walk, false, dial2.Utc), on.Order!.Villa);
+        Assert.Single(w2.Lines, l => l.StartsWith("villa: order w2: run walk-only: ", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_switch_off_and_another_job_refuse_a_villa_order_by_name_before_it_is_asked()
     {
         var (w, dial) = VillaDial(options: new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1, Villa = false });

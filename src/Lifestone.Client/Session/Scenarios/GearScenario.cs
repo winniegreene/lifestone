@@ -1,9 +1,12 @@
 using System.Globalization;
 using System.Text;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios.Journey;
 using DatReaderWriter.Enums;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
@@ -79,6 +82,9 @@ public sealed class GearScenario : IScenario
     /// </summary>
     public const double SpawnAskSeconds = 0.5;
 
+    /// <summary>How long the verify waits for its recount after it asked the server about the held items that have no world object, in seconds on the session clock (ACE answers an Identify 1 to 10 ms later).</summary>
+    public const double RecoverySeconds = 5;
+
     /// <summary>The most the cast waits for the mana it needs to regenerate, in seconds on the session clock (a precondition wait with a bound, not a retry: nothing was cast).</summary>
     public const double ManaWaitSeconds = 120;
 
@@ -111,6 +117,8 @@ public sealed class GearScenario : IScenario
     private bool _asked;
     private double _lastAsk;
     private string _lastWhy = string.Empty;
+    private double _recoveryStart = double.NaN;
+    private readonly List<uint> _unsettledGuids = [];
     private double _manaStart = double.NaN;
     private uint _manaNeeded;
     private long _chatMark;
@@ -160,8 +168,8 @@ public sealed class GearScenario : IScenario
     }
 
     /// <summary>
-    /// Why the player in the world is not one of the two cheat-free mages, BSD Mage and Winnie (its name, or that the
-    /// name is not known yet), or null when it is: the journey's grant rule (<c>ScriptLeg</c>: a mage that plays
+    /// Why the player in the world is not BSD Mage or a character whose policy acts as a mage's (<see cref="CharacterPolicy.ScenarioMage"/>: its
+    /// name, or that the name is not known yet), or null when it is: the journey's grant rule (<c>ScriptLeg</c>: a mage that plays
     /// cheat-free is never granted an item it lacks; the check fails, named) and the cast-facts station's character
     /// check. A missing item on the climber is a failed check, never a grant. The build and gear scenarios' own check
     /// stays BSD Mage's alone (<see cref="WrongBuildCharacter"/>); the headless re-entry (<c>ChooseCharacter</c> here
@@ -171,9 +179,9 @@ public sealed class GearScenario : IScenario
     {
         ArgumentNullException.ThrowIfNull(session);
         var name = session.State.Self.Name;
-        return string.Equals(name, MageTemplate.CharacterName, StringComparison.OrdinalIgnoreCase) || CharacterPolicy.For(name).ScenarioMage
+        return string.Equals(name, MageTemplate.CharacterName, StringComparison.OrdinalIgnoreCase) || session.State.Policy.ScenarioMage
             ? null
-            : $"the character in the world is '{name ?? "(name not known)"}', not {MageTemplate.CharacterName} or {MageTemplate.ClimberName}: nothing is sent for it";
+            : $"the character in the world is '{name ?? "(name not known)"}', not {MageTemplate.CharacterName} or a climber (a character whose settings file says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(AutopilotPlaysAs.Climber)}): nothing is sent for it";
     }
 
     /// <summary>Why the player in the world is not BSD Mage (its name, or that the name is not known yet), or null when it is: the check of <see cref="RequireCharacter"/> (the gear scenario grants, so only BSD Mage passes).</summary>
@@ -577,13 +585,66 @@ public sealed class GearScenario : IScenario
         return Conclude(session);
     }
 
+    /// <summary>
+    /// The no-grant verify's wait for a countable pack. When <see cref="SettleSeconds"/> pass with held items that have no world object, the one recovery runs: Identify for each such guid
+    /// (ACE answers every 0x00C8 with one 0x00C9, 1 to 10 ms later, capture.md C3; a guid it cannot find gets an empty one, which the reducer reads as "no such item" and releases the entry,
+    /// <c>GameStateReducer.OnIdentifyResponse</c>), then up to <see cref="RecoverySeconds"/> for the recount. Only then the run fails, naming each guid and what the server said.
+    /// </summary>
+    private ScenarioStatus WaitOrRecover(IGameSessionView session, double now)
+    {
+        if (!_wait.Expired(now, UnsettledReason))
+        {
+            return ScenarioStatus.Running;
+        }
+
+        if (!_lastWhy.StartsWith("inventory-unsettled", StringComparison.Ordinal))
+        {
+            return Fail(session, $"verifying: the pack was not countable within {SettleSeconds:0.#} s: {_lastWhy}");
+        }
+
+        if (double.IsNaN(_recoveryStart))
+        {
+            _recoveryStart = now;
+            GearInventory.UnsettledGuids(session.State, _unsettledGuids);
+            _log.Warn(LogCategory, $"gear: recovery held-item-ask: {_unsettledGuids.Count.ToString(CultureInfo.InvariantCulture)} held item(s) have no world object after {SettleSeconds:0.#} s ({DescribeUnsettled(session)}); asking the server about each, then recounting within {RecoverySeconds:0.#} s");
+            foreach (var guid in _unsettledGuids)
+            {
+                session.Actions.Identify(guid, ActionSource.Host);
+            }
+
+            return ScenarioStatus.Running;
+        }
+
+        if (now - _recoveryStart <= RecoverySeconds)
+        {
+            return ScenarioStatus.Running;
+        }
+
+        return Fail(session, $"verifying: the pack was not countable within {SettleSeconds:0.#} s, nor {RecoverySeconds:0.#} s after the server was asked about each unsettled item: {_lastWhy} ({DescribeUnsettled(session)})");
+    }
+
+    /// <summary>Each guid held with no world object, with what the server answered to the recovery's Identify.</summary>
+    private string DescribeUnsettled(IGameSessionView session)
+    {
+        var parts = new List<string>(_unsettledGuids.Count);
+        foreach (var guid in _unsettledGuids)
+        {
+            var said = double.IsNaN(_recoveryStart) || !session.TryGetAppraisal(guid, out var a) || a.ReceivedAt < _recoveryStart
+                ? "not asked or not answered"
+                : a.IsNotFound ? "the server knows no such item" : "the server holds it";
+            parts.Add("0x" + guid.ToString("X8", CultureInfo.InvariantCulture) + ": " + said);
+        }
+
+        return string.Join("; ", parts);
+    }
+
     /// <summary>The no-grant mode's spawning stage (<see cref="NoGrant"/>): counts what the pack holds once it can be counted, names what is missing, sends nothing.</summary>
     private ScenarioStatus VerifyHeld(IGameSessionView session)
     {
         var now = session.Clock.Now;
         if (_asked && now - _lastAsk < SpawnAskSeconds)
         {
-            return _wait.Expired(now, UnsettledReason) ? Fail(session, $"verifying: the pack was not countable within {SettleSeconds:0.#} s: {_lastWhy}") : ScenarioStatus.Running;
+            return WaitOrRecover(session, now);
         }
 
         _asked = true;
@@ -606,7 +667,7 @@ public sealed class GearScenario : IScenario
 
         if (held is null)
         {
-            return _wait.Expired(now, UnsettledReason) ? Fail(session, $"verifying: the pack was not countable within {SettleSeconds:0.#} s: {_lastWhy}") : ScenarioStatus.Running;
+            return WaitOrRecover(session, now);
         }
 
         string? missing = null;
@@ -626,6 +687,12 @@ public sealed class GearScenario : IScenario
                 _gear.Remove(item);
                 _log.Info(LogCategory, $"gear: {item.Name} (weenie {item.Wcid.ToString(CultureInfo.InvariantCulture)}) is not in the pack: {covers}; it is not worn here");
             }
+            else if (have == 0 && item.Kind == GearKind.Armour && KitPieceBlocker(state, item.Wcid) is { } blocker)
+            {
+                // The build leaves a worn kit piece out when her outfit blocks it (DoraBuild.KitBlocked, one rule): not worn, not failed.
+                _gear.Remove(item);
+                _log.Info(LogCategory, $"gear: {item.Name} (weenie {item.Wcid.ToString(CultureInfo.InvariantCulture)}) is not in the pack: the worn '{blocker.Name}' (weenie {blocker.Wcid.ToString(CultureInfo.InvariantCulture)}) covers its place and does not come off; it is not worn here");
+            }
             else if (have == 0)
             {
                 missing ??= $"gear: {item.Name} is not in the pack and play grants nothing (M5 DoD 6)";
@@ -642,6 +709,10 @@ public sealed class GearScenario : IScenario
         _wait.Reset();
         return Go("wielding");
     }
+
+    /// <summary>The worn outfit piece that blocks the kit piece <paramref name="wcid"/> (<see cref="DoraBuild.KitBlockerOf"/>), or null.</summary>
+    internal static PathwardenWear.WornPiece? KitPieceBlocker(GameState state, uint wcid) =>
+        DoraBuild.KitBlockerOf(wcid, PathwardenWear.WornOf(state), DoraBuild.PathwardenOutfit().Select(p => p.Wcid).ToHashSet(), _ => null, Wardrobe.For(state).IsPinned);
 
     // ------------------------------------------------------------------------------------------------ wielding
 
@@ -718,7 +789,7 @@ public sealed class GearScenario : IScenario
                 _log.Info(LogCategory, _wielding + " (object 0x" + blocker.ToString("X8", CultureInfo.InvariantCulture) + ")");
                 _sentWields.Add(_wielding);
                 _wieldSteps++;
-                _wield = session.Actions.Unwield(blocker, ActionSource.Host);
+                _wield = Wardrobe.SendTakeOff(session, new WieldBlocker(blocker, item.Name) { Source = ActionSource.Host });
                 return ScenarioStatus.Running;
             }
 
@@ -735,8 +806,9 @@ public sealed class GearScenario : IScenario
             _sentWields.Add(_wielding);
             _wieldSteps++;
             _next++;
-            _wield = session.Actions.Wield(carried, (EquipMask)WieldSlotChoice.Choose(inventory, (uint)item.ValidLocations), ActionSource.Host);
-            return ScenarioStatus.Running;
+            var wield = new WieldResult();
+            _wield = Wardrobe.Send(session, new WieldRequest(carried) { Name = item.Name, Location = WieldSlotChoice.Choose(inventory, (uint)item.ValidLocations), Source = ActionSource.Host }, wield);
+            return _wield is null ? Fail(session, $"wielding: {wield.Why}") : ScenarioStatus.Running;
         }
 
         // Everything is sent and confirmed: the read model must show the whole set.
@@ -1342,8 +1414,7 @@ public static class GearCasts
             return 0.0;
         }
 
-        var exponent = MagicChanceFactor * ((int)skill - (int)power); // float times int, as ACE's float factor
-        return Math.Clamp(1.0 - (1.0 / (1.0 + Math.Exp(exponent))), 0.0, 1.0);
+        return Casting.ManaConversionModel.SkillChance((int)skill, (int)power, MagicChanceFactor);
     }
 
     /// <summary>The current value of a magic skill from the read model (see the class remarks), or false with the reason in <paramref name="why"/>.</summary>

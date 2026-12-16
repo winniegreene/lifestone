@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 
@@ -35,7 +36,7 @@ public readonly record struct DefenceRead(double? Melee, double? Missile, double
     public static DefenceRead Over(PlayerQualities q, System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> enchantments)
     {
         ArgumentNullException.ThrowIfNull(q);
-        return new DefenceRead(Read(q, MageTemplate.MeleeDefense, enchantments), Read(q, CreatureSkills.MissileDefense, enchantments), Read(q, MageTemplate.MagicDefense, enchantments));
+        return new DefenceRead(Read(q, MageTemplate.MeleeDefense, enchantments), Read(q, Bestiary.MissileDefenseSkill, enchantments), Read(q, MageTemplate.MagicDefense, enchantments));
     }
 
     /// <summary>The three in words, for a line.</summary>

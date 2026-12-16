@@ -65,7 +65,7 @@ public sealed partial class AutopilotScenario
         var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var read) ? read : 0;
         var ladder = _ladder ??= LadderLoader.WarMage;
         var warnings = new List<string>();
-        var lease = new HuntLease(order.Id, ask.Ground, ask.Until, session.Clock.Time.GetUtcNow(), ask.Saved);
+        var lease = new HuntLease(order.Id, ask.Ground, ask.Until, session.Clock.Time.GetUtcNow(), ask.Saved, ask.Tries);
         string? refused = null;
         RungGate? gate = null;
         if (_options.Job != AutopilotJob.LevelUp || _options.Task.Kind != AutopilotTaskKind.Job)
@@ -81,7 +81,7 @@ public sealed partial class AutopilotScenario
         {
             refused = "level:unread: her level is not read (PropertyInt 25)";
         }
-        else if (lease.Met(level, HeldCountOf, out var evidence))
+        else if (lease.Met(level, HeldCountOf, out var evidence, session.State.OwnerFigures.Taper.TripUnder))
         {
             OrderTake(order, where);
             OrderEnd(order, ok: true, Commands.CommandRunner.AlreadyName, $"check before at the {where}: its end is met already ({evidence}); nothing is armed");
@@ -134,7 +134,7 @@ public sealed partial class AutopilotScenario
 
         if (ask.Until.Kind == HuntUntilKind.Tapers && (_counters.TaperIndex >= 0 ? _counters.TaperRuleNow : BuffBotCover.For(session.State).Tapers) == TaperRule.Ground)
         {
-            warnings.Add(string.Create(CultureInfo.InvariantCulture, $"taper-line:ground: the Prismatic Taper line is the ground's own (the cut-over is off, or a focus is not held): she goes to town under its trip line, which may stand over {TaperRuling.TripUnder}, so the hunt may end only by its life"));
+            warnings.Add(string.Create(CultureInfo.InvariantCulture, $"taper-line:ground: the Prismatic Taper line is the ground's own (the cut-over is off, or a focus is not held): she goes to town under its trip line, which may stand over {session.State.OwnerFigures.Taper.TripUnder}, so the hunt may end only by its life"));
         }
 
         OrderTake(order, where);
@@ -147,7 +147,7 @@ public sealed partial class AutopilotScenario
 
         _options.Leases.Arm(lease);
         TaperFillSync(session);
-        OrderEnd(order, ok: true, "lease-armed:" + ask.Ground, string.Create(CultureInfo.InvariantCulture, $"check before at the {where}: the lease is armed: she hunts {ask.Ground} until {ask.Until.Words} (kills={lease.Kills}, fight_s={lease.FightSeconds:0})"));
+        OrderEnd(order, ok: true, "lease-armed:" + ask.Ground, string.Create(CultureInfo.InvariantCulture, $"check before at the {where}: the lease is armed: she hunts {ask.Ground} until {lease.Words} (kills={lease.Kills}, fight_s={lease.FightSeconds:0})"));
         return true;
     }
 
@@ -212,12 +212,12 @@ public sealed partial class AutopilotScenario
         }
 
         var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var read) ? read : 0;
-        if (lease.EndAsked is null && !lease.Met(level, HeldCountOf, out _))
+        if (lease.EndAsked is null && !lease.Met(level, HeldCountOf, out _, session.State.OwnerFigures.Taper.TripUnder))
         {
             lease.AskEnd(outcome, detail);
             if (fighting)
             {
-                _log.Info(LogCategory, $"autopilot order: {lease.Id} hunt {lease.Ground}: {outcome} is asked: a fact refuses the hunt now ({detail}): the fight ends in the next lull");
+                _log.Info(LogCategory, $"autopilot order: {lease.Id} hunt {lease.Ground}: {outcome} is asked: a fact refuses the hunt now ({detail}): the fight ends in the next lull ({LastHitNow()})");
             }
         }
 
@@ -308,7 +308,7 @@ public sealed partial class AutopilotScenario
     private (string Outcome, string Detail)? LeaseEndDue(HuntLease lease, IGameSessionView session)
     {
         var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var read) ? read : 0;
-        if (lease.Met(level, HeldCountOf, out var evidence))
+        if (lease.Met(level, HeldCountOf, out var evidence, session.State.OwnerFigures.Taper.TripUnder))
         {
             return ($"done:hunt:{lease.Ground}:{lease.Until.Words.Split(' ')[0]}", evidence);
         }
@@ -316,11 +316,11 @@ public sealed partial class AutopilotScenario
         return lease.EndAsked is { } asked ? (asked, lease.EndAskedWhy ?? asked) : null;
     }
 
-    private (double Since, bool Over) _leaseLull = (-1, false);
+    private LullWait? _leaseWait; // the lease's end waits as a stop does, one wait a lease
     private string? _leaseLullFor;
 
     /// <summary>
-    /// A trigger of the fight, beside the trial's: the lease's end is due, and the lull is waited for as a stop waits for it (<see cref="WaitsForLull"/>): no hostile in reach, or <see cref="StopLullSeconds"/> of waiting, since on a
+    /// A trigger of the fight, beside the trial's: the lease's end is due, and the lull is waited for as a stop waits for it (<see cref="LullHolds"/>): no hostile in reach, or <see cref="StopLullSeconds"/> of waiting, since on a
     /// busy ground a hostile is always in reach (live 2026-11-30 16:00 UTC: a 30 minute hunt of the Barracks, its end met, fought 17 min more and ended only by the stop file). It ends by name and the fight ends with
     /// <see cref="LeaseOver"/> at the fight's own safe point.
     /// </summary>
@@ -331,18 +331,18 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        if (_leaseLullFor != lease.Id)
+        if (_leaseWait is null || _leaseLullFor != lease.Id)
         {
-            (_leaseLullFor, _leaseLull) = (lease.Id, (-1, false));
+            (_leaseLullFor, _leaseWait) = (lease.Id, new(LullRead.Clear, StopLullSeconds));
         }
 
-        if (_leaseLullLogged != lease.Id && _hostiles is { } watch && watch.InReach(_clock, out var what))
+        if (_leaseLullLogged != lease.Id && !_leaseWait.Quiet(_hostiles, _clock))
         {
             _leaseLullLogged = lease.Id;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot order: {lease.Id} hunt {lease.Ground}: {due.Outcome} is asked: the fight ends in the next lull ({what}), or {StopLullSeconds:0} s from now with no lull"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot order: {lease.Id} hunt {lease.Ground}: {due.Outcome} is asked: the fight ends in the next lull ({_leaseWait.Holding(_hostiles, _clock)}), or {StopLullSeconds:0} s from now with no lull"));
         }
 
-        if (WaitsForLull(ref _leaseLull, $"{LeaseOver.Name}: {lease.Id} {due.Outcome}"))
+        if (LullHolds(_leaseWait, $"{LeaseOver.Name}: {lease.Id} {due.Outcome}"))
         {
             return false;
         }
@@ -377,12 +377,21 @@ public sealed partial class AutopilotScenario
         return false;
     }
 
-    /// <summary>A death counted while the lease steers ends it, on any ground (the trial's rule); the cycle's check after the recovery takes her own rung.</summary>
+    /// <summary>
+    /// A death counted while the lease steers is one of its tries, on any ground (<see cref="LeaseGoesOn"/>); the last try's death ends it (the trial's rule), and the cycle's check after the recovery takes her own rung. With tries
+    /// left the lease goes on, and the cycle's check after the recovery takes its ground again.
+    /// </summary>
     private void LeaseDeath(int deaths)
     {
-        if (_options.Leases.Current is { Steers: true } lease)
+        if (_options.Leases.Current is not { Steers: true } lease)
         {
-            LeaseEnd(lease, $"failed:hunt:{lease.Ground}:death", string.Create(CultureInfo.InvariantCulture, $"a death while the hunt steered (deaths={deaths})"));
+            return;
+        }
+
+        var detail = string.Create(CultureInfo.InvariantCulture, $"a death while the hunt steered (deaths={deaths})");
+        if (!LeaseGoesOn(lease, GroundFailure.Death, detail))
+        {
+            LeaseEnd(lease, $"failed:hunt:{lease.Ground}:death", detail + lease.TriesNote);
         }
     }
 

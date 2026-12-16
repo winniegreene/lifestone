@@ -18,6 +18,9 @@ public enum BuffBotHookKind
 
     /// <summary>M6 item 17: an item given that is not the fee's ware: the real bot banks it (or hands it back), <see cref="BuffBotHook.Item"/>.</summary>
     Deposit,
+
+    /// <summary>A portal asked of the real bot (<see cref="BuffBotPortalWire"/>): the words after <c>portal</c> in <see cref="BuffBotHook.Portal"/>.</summary>
+    Portal,
 }
 
 /// <summary>One hook: what was asked, and the profile of a word, the bank word's command or the item given.</summary>
@@ -26,7 +29,8 @@ public enum BuffBotHookKind
 /// <param name="Bank">The bank word's command (a <see cref="BuffBotHookKind.Bank"/>; null with <see cref="Usage"/> for a give-back it could not read).</param>
 /// <param name="Item">The item given (a <see cref="BuffBotHookKind.Deposit"/>), its object id.</param>
 /// <param name="Usage">The answer to a bank word that could not be read (<see cref="BuffBotBankWire.Usage"/>), else null.</param>
-public readonly record struct BuffBotHook(BuffBotHookKind Kind, BuffBotProfile? Profile = null, BuffBotBankCommand? Bank = null, uint Item = 0, string? Usage = null);
+/// <param name="Portal">The words after <c>portal</c> (a <see cref="BuffBotHookKind.Portal"/>): a side word, a portal's name, or empty for the list.</param>
+public readonly record struct BuffBotHook(BuffBotHookKind Kind, BuffBotProfile? Profile = null, BuffBotBankCommand? Bank = null, uint Item = 0, string? Usage = null, string? Portal = null);
 
 /// <summary>The character that told or gave: its object id, name and level (ACE's, read when it asked), and whether it stands in reach of a tell's answer.</summary>
 /// <param name="Guid">The character's object id.</param>
@@ -48,6 +52,9 @@ public enum BuffBotPhase
 
     /// <summary>On the way to the shop, at it or on the way back.</summary>
     Away,
+
+    /// <summary>The real bot opening a portal: turned to its side, casting the summon, turning back (<see cref="BuffBotDesk.PortalEnded"/> ends it).</summary>
+    Portal,
 }
 
 /// <summary>What the ACE side does for one step of the desk.</summary>
@@ -79,6 +86,9 @@ public enum BuffBotActKind
 
     /// <summary>M6 item 17: bank <see cref="BuffBotAct.Item"/>, given by <see cref="BuffBotAct.Player"/> (or hand it straight back: <c>BotBank.Intake</c>).</summary>
     Deposit,
+
+    /// <summary>Open the portal <see cref="BuffBotAct.Text"/> names (a side word or a name; empty: list them) for <see cref="BuffBotAct.Player"/>: the real bot's client only.</summary>
+    Portal,
 }
 
 /// <summary>One step for the ACE side.</summary>
@@ -130,6 +140,8 @@ public sealed record BuffBotRound(BuffBotCaller Caller, BuffBotProfile Profile, 
 /// <see cref="BuffBotWire.RetryTripSeconds"/>.</item>
 /// <item><b>The real bot asks instead (M6 item 17; the owner's ruling of 2026-11-22).</b> A desk made without trips (the real bot's) never leaves for the shop: while it holds fewer than <see cref="BuffBotWire.RestockUnder"/> tapers,
 /// each round's payer hears <see cref="BuffBotWire.TapersWanted"/> after the round's last line (the count that brings it back to <see cref="BuffBotWire.RestockTo"/>), and the climber's stop hands it tapers.</item>
+/// <item><b>Portals (the real bot only; the owner's ruling of 2026-12-10).</b> A portal ask is served as a bank word is: at once when the bot is free (<see cref="BuffBotPhase.Portal"/> until <see cref="PortalEnded"/>), kept and
+/// answered <see cref="BuffBotWire.Busy"/> during a round or another portal, and kept for the return while it is away. A word or a bank ask during a portal is kept the same way.</item>
 /// </list>
 /// </remarks>
 /// <param name="ledger">The pack, the purse and the credits.</param>
@@ -203,17 +215,23 @@ public sealed class BuffBotDesk(BuffBotLedger ledger, bool trips = true)
             return acts;
         }
 
-        if (hook.Kind == BuffBotHookKind.Bank)
+        if (hook.Kind is BuffBotHookKind.Bank or BuffBotHookKind.Portal)
         {
-            if (Phase == BuffBotPhase.Round)
+            if (Phase is BuffBotPhase.Round or BuffBotPhase.Portal)
             {
-                if (!_waiting.Any(w => w.Caller.Guid == caller.Guid && w.Hook.Kind == BuffBotHookKind.Bank && w.Hook.Bank == hook.Bank))
+                if (!_waiting.Any(w => w.Caller.Guid == caller.Guid && w.Hook.Kind == hook.Kind && w.Hook.Bank == hook.Bank && string.Equals(w.Hook.Portal, hook.Portal, StringComparison.OrdinalIgnoreCase)))
                 {
                     _waiting.Add((caller, hook)); // the same ask again keeps its first place
                 }
 
-                acts.Add(Log(string.Create(c, $"busy: {caller.Name} asked {Asked(hook)} while the round of {Round!.Caller.Name} runs; kept for its end ({_waiting.Count} waiting)")));
+                acts.Add(Log(string.Create(c, $"busy: {caller.Name} asked {Asked(hook)} while {InHand()}; kept for its end ({_waiting.Count} waiting)")));
                 acts.Add(new(BuffBotActKind.Tell, caller.Guid, BuffBotWire.Busy));
+                return acts;
+            }
+
+            if (hook.Kind == BuffBotHookKind.Portal)
+            {
+                StartPortal(caller, hook, acts);
                 return acts;
             }
 
@@ -222,14 +240,14 @@ public sealed class BuffBotDesk(BuffBotLedger ledger, bool trips = true)
             return acts;
         }
 
-        if (Phase == BuffBotPhase.Round)
+        if (Phase is BuffBotPhase.Round or BuffBotPhase.Portal)
         {
-            if (Round!.Caller.Guid != caller.Guid && !_waiting.Any(w => w.Caller.Guid == caller.Guid && w.Hook.Kind == BuffBotHookKind.Word))
+            if (Round?.Caller.Guid != caller.Guid && !_waiting.Any(w => w.Caller.Guid == caller.Guid && w.Hook.Kind == BuffBotHookKind.Word))
             {
                 _waiting.Add((caller, hook));
             }
 
-            acts.Add(Log(string.Create(c, $"busy: {caller.Name} told '{hook.Profile?.Key}' while the round of {Round.Caller.Name} runs")));
+            acts.Add(Log(string.Create(c, $"busy: {caller.Name} told '{hook.Profile?.Key}' while {InHand()}")));
             acts.Add(new(BuffBotActKind.Tell, caller.Guid, BuffBotWire.Busy));
             return acts;
         }
@@ -280,6 +298,23 @@ public sealed class BuffBotDesk(BuffBotLedger ledger, bool trips = true)
         acts.Add(new(BuffBotActKind.Save));
         Round = null;
         Phase = BuffBotPhase.Idle;
+        Serve(acts);
+        acts.AddRange(Tick(now));
+        return acts;
+    }
+
+    /// <summary>The portal in hand ended (opened or refused; the real bot's client told the asker): the bot is free, and a kept ask is answered first.</summary>
+    /// <param name="now">The clock.</param>
+    public List<BuffBotAct> PortalEnded(double now)
+    {
+        var acts = new List<BuffBotAct>();
+        if (Phase != BuffBotPhase.Portal)
+        {
+            return acts;
+        }
+
+        Phase = BuffBotPhase.Idle;
+        acts.Add(Log("portal: done; the bot is free"));
         Serve(acts);
         acts.AddRange(Tick(now));
         return acts;
@@ -360,6 +395,12 @@ public sealed class BuffBotDesk(BuffBotLedger ledger, bool trips = true)
                 continue;
             }
 
+            if (hook.Kind == BuffBotHookKind.Portal)
+            {
+                StartPortal(caller, hook, acts);
+                continue;
+            }
+
             Start(caller, hook.Profile ?? BuffBotWire.Default, acts);
         }
     }
@@ -390,9 +431,19 @@ public sealed class BuffBotDesk(BuffBotLedger ledger, bool trips = true)
         acts.Add(new(BuffBotActKind.Round, caller.Guid, Profile: profile));
     }
 
+    private void StartPortal(BuffBotCaller caller, BuffBotHook hook, List<BuffBotAct> acts)
+    {
+        Phase = BuffBotPhase.Portal;
+        acts.Add(Log($"portal: {caller.Name} (0x{caller.Guid:X8}) asked {Asked(hook)}"));
+        acts.Add(new(BuffBotActKind.Portal, caller.Guid, hook.Portal ?? string.Empty));
+    }
+
+    private string InHand() => Phase == BuffBotPhase.Portal ? "a portal is being opened" : $"the round of {Round!.Caller.Name} runs";
+
     private static string Asked(BuffBotHook hook) => hook.Kind switch
     {
         BuffBotHookKind.Word => "'" + hook.Profile?.Key + "'",
+        BuffBotHookKind.Portal => "'" + BuffBotPortalWire.Word + (string.IsNullOrEmpty(hook.Portal) ? string.Empty : " " + hook.Portal) + "'",
         BuffBotHookKind.Bank when hook.Bank is { } bank => "'" + BuffBotBankWire.Say(bank) + "'",
         _ => "the credit count",
     };

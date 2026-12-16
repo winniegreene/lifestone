@@ -2,6 +2,7 @@
 // Source/ACE.Server/Entity/AppraiseInfo.cs (BuildFlags 700-735, the sections 743-786) (AGPL-3.0)
 // [with changes: the order and the lengths are the ones the live capture records (cache/m4/3-2/capture.md C3); the stand-in rolls no appraisal skill (an NPC creature is always appraised) and writes a labelled subset of the tables].
 using System.Collections.Immutable;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Net.Dispatch;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Session;
@@ -9,12 +10,12 @@ using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Session.StandIn;
 
-// M4 3.2 s3: the stand-in's appraisal (TODO(m4-standin-vendor), closed): an Identify 0x00C8 of an item the player holds or a vendor lists (success, the tables the stand-in knows), of a vendor (an NPC creature: success with the creature profile and
+// M4 3.2 s3: the stand-in's appraisal: an Identify 0x00C8 of an item the player holds or a vendor lists (success, the tables the stand-in knows), of a vendor (an NPC creature: success with the creature profile and
 // the armour levels, as capture C3 showed for Thelnoth), of a guid the world does not hold (flags 0, success 0) and of guid 0 (no reply: the target is cleared). No other creature is added (D23).
 internal sealed partial class StandInWorld
 {
     /// <summary>ACE's <c>ItemType.Creature</c>.</summary>
-    private const uint CreatureItemType = 0x10;
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     /// <summary>The creature profile flag that says the attributes follow (<c>CreatureProfile.ShowAttributes</c>, 0x8).</summary>
     private const uint ShowAttributes = 0x8;
@@ -55,6 +56,9 @@ internal sealed partial class StandInWorld
     /// <summary>Test lever (M5 7 D137): the next appraisal of a creature fails as ACE's failed roll does (success 0, the profile's health alone).</summary>
     internal bool FailNextCreatureAppraisal { get; set; }
 
+    /// <summary>Test lever: an Identify gets no answer (the gear verify's recovery waits its bounded interval, then fails by name).</summary>
+    internal bool MuteIdentify { get; set; }
+
     /// <summary>Test lever (the examine re-ask's play check): the next creature appraisal answers this health, then the lever clears, so a check sees a re-ask's answer reach the window.</summary>
     internal uint? NextCreatureHealth { get; set; }
 
@@ -78,7 +82,7 @@ internal sealed partial class StandInWorld
     /// </summary>
     internal OutboundTicket Identify(uint guid)
     {
-        if (guid != 0)
+        if (guid != 0 && !MuteIdentify)
         {
             Later(sink => IdentifyNow(sink, guid));
         }

@@ -216,7 +216,7 @@ public sealed class HuntingGroundTests
         var thelnoth = den.VendorOf(715)!;
         Assert.Equal(0x00044080u, thelnoth.BuysItemTypes);
         Assert.Equal(0xA9B40111u, thelnoth.StopCell);
-        Assert.Equal([new VendorWare(379, "Mana Potion", 230)], thelnoth.Sells);
+        Assert.Empty(thelnoth.Sells); // the owner, 2026-12-14: she buys no Mana Potion from level 15 on, so the den's Thelnoth sells her nothing
         Assert.Null(den.VendorOf(712));
     }
 
@@ -461,13 +461,12 @@ public sealed class HuntingGroundTests
     }
 
     [Fact]
-    public void The_den_s_supplies_are_Cindrue_s_taper_Thelnoth_s_potion_the_carried_scarabs_her_robe_and_wand_and_a_550000_pyreal_purse()
+    public void The_den_s_supplies_are_Cindrue_s_taper_the_carried_scarabs_her_robe_and_wand_and_a_550000_pyreal_purse()
     {
         var den = Den;
         Assert.Equal(
             [
                 new StockLine(20631, "Prismatic Taper", 1000, 200, 12),
-                new StockLine(379, "Mana Potion", 30, 5, 0),
                 new StockLine(690, "Pyreal Scarab", 400, 3, 3), // M5 7 F3 (D87): a day of VI casts at the soak's level 80; M5 7 F10: 300 -> 400 for the picker's extra VI casts (the opener, the drains), four stacks of 100
                 new StockLine(8897, "Platinum Scarab", 100, 3, 3),
                 new StockLine(686, "Copper Scarab", 20, 5, 2), // M5 3 m1: the travel spells' scarab on the foci formula
@@ -489,7 +488,7 @@ public sealed class HuntingGroundTests
 
         // The sold lines: the vendor and the price are the vendors' sells, the one source of a price. The scarabs are carried (Holtburg sells neither, D8): their trip line is their stop line.
         Assert.Equal((2304u, 30), (den.VendorSelling(20631)!.Wcid, den.PriceOf(20631)!.Value));
-        Assert.Equal((715u, 230), (den.VendorSelling(379)!.Wcid, den.PriceOf(379)!.Value));
+        Assert.Null(den.VendorSelling(379)); // the owner, 2026-12-14: no vendor sells her a Mana Potion on the den
         Assert.Equal((719u, 68), (den.VendorSelling(5851)!.Wcid, den.PriceOf(5851)!.Value)); // M5 7 F13 (D87)
         Assert.Equal((718u, 1485), (den.VendorSelling(56)!.Wcid, den.PriceOf(56)!.Value));
         Assert.Null(den.VendorSelling(6071)); // the war apprentice robe left the kit
@@ -512,13 +511,13 @@ public sealed class HuntingGroundTests
     }
 
     [Fact]
-    public void Tusker_Temple_s_supplies_buy_the_scarabs_from_Zisaha_the_potion_from_Yoshi_Deshi_and_keep_Zisaha_s_kit()
+    public void Tusker_Temple_s_supplies_buy_the_scarabs_from_Zisaha_no_potion_and_keep_Zisaha_s_kit()
     {
         var temple = GroundCatalog.Get("tusker-temple-fort-tethana");
-        Assert.Equal([20631u, 379u, 690u, 8897u, 686u], temple.Supplies.Stock.Select(l => l.Wcid));
+        Assert.Equal([20631u, 690u, 8897u, 686u], temple.Supplies.Stock.Select(l => l.Wcid)); // no Mana Potion line (the owner, 2026-12-14)
         Assert.All(temple.Supplies.Stock, l => Assert.False(temple.IsCarried(l.Wcid), $"{l.Name} is bought at Fort Tethana"));
         Assert.Equal((2314u, 40), (temple.VendorSelling(20631)!.Wcid, temple.PriceOf(20631)!.Value));
-        Assert.Equal((2317u, 306), (temple.VendorSelling(379)!.Wcid, temple.PriceOf(379)!.Value));
+        Assert.Null(temple.VendorSelling(379)); // Yoshi Deshi sold it at 306 before the ruling
         Assert.Equal((2314u, 1800), (temple.VendorSelling(690)!.Wcid, temple.PriceOf(690)!.Value));
         Assert.Equal((2314u, 18000), (temple.VendorSelling(8897)!.Wcid, temple.PriceOf(8897)!.Value));
         Assert.Equal([new KitLine(5910, "Dho War Master Robe", KitSlot.Worn), new KitLine(2472, "Wand", KitSlot.Wielded)], temple.Supplies.Kit);
@@ -624,7 +623,7 @@ public sealed class HuntingGroundTests
     {
         // A component of the plan's level 7 with no stock line.
         var noStock = FullDenCopy();
-        ((JsonArray)noStock["supplies"]!["stock"]!).RemoveAt(3); // the Platinum Scarab, carried
+        ((JsonArray)noStock["supplies"]!["stock"]!).RemoveAt(2); // the Platinum Scarab, carried
         var gap = Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(DenFile, noStock.ToJsonString()));
         Assert.Equal("$.spell_plan[1]", gap.JsonPath);
         Assert.Contains("TODO(ground-plan-gap)", gap.Message, StringComparison.Ordinal);
@@ -633,7 +632,7 @@ public sealed class HuntingGroundTests
 
         // The same for level 6's Pyreal Scarab, the plan's first row.
         var noPyreal = FullDenCopy();
-        ((JsonArray)noPyreal["supplies"]!["stock"]!).RemoveAt(2);
+        ((JsonArray)noPyreal["supplies"]!["stock"]!).RemoveAt(1);
         Assert.Equal("$.spell_plan[0]", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(DenFile, noPyreal.ToJsonString())).JsonPath);
 
         // Any spell level (D48), not VI and VII alone: a row for level 5 whose component has a stock line loads; one whose component has none fails; one with no component at all fails.
@@ -667,7 +666,7 @@ public sealed class HuntingGroundTests
         var twice = FullDenCopy();
         ((JsonArray)twice["vendors"]![2]!["sells"]!).Add(JsonNode.Parse("""{ "wcid": 20631, "name": "Prismatic Taper", "price": 31 }"""));
         var twoVendors = Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(DenFile, twice.ToJsonString()));
-        Assert.Equal("$.vendors[2].sells[1].wcid", twoVendors.JsonPath);
+        Assert.Equal("$.vendors[2].sells[0].wcid", twoVendors.JsonPath); // Thelnoth sells nothing (the owner, 2026-12-14), so the added ware is his first
         Assert.Contains("one home vendor", twoVendors.Message, StringComparison.Ordinal);
 
         var renamed = FullDenCopy();
@@ -681,7 +680,7 @@ public sealed class HuntingGroundTests
         Assert.Equal("$.supplies.kit[1].name", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(DenFile, kitName.ToJsonString())).JsonPath);
 
         var twiceStock = FullDenCopy();
-        ((JsonArray)twiceStock["supplies"]!["stock"]!).Add(JsonNode.Parse("""{ "wcid": 379, "name": "Mana Potion", "keep": 1, "trip_under": 1, "stop_under": 1 }"""));
+        ((JsonArray)twiceStock["supplies"]!["stock"]!).Add(JsonNode.Parse("""{ "wcid": 690, "name": "Pyreal Scarab", "keep": 1, "trip_under": 1, "stop_under": 1 }"""));
         Assert.Equal("$.supplies.stock", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(DenFile, twiceStock.ToJsonString())).JsonPath);
     }
 
@@ -760,7 +759,7 @@ public sealed class HuntingGroundTests
     [InlineData("$")]
     [InlineData("$.arrival")]
     [InlineData("$.storeys[0]")]
-    [InlineData("$.vendors[2].sells[0]")]
+    [InlineData("$.vendors[0].sells[0]")]
     [InlineData("$.vendors[1]")]
     [InlineData("$.sources")]
     [InlineData("$.respawn")]
@@ -979,7 +978,7 @@ public sealed class HuntingGroundAllocationTests
                 sink += den.VendorSelling(20631) is null ? 0 : 1;
                 sink += den.PriceOf(20631) ?? 0;
                 sink += den.IsCarried(8897) ? 1 : 0;
-                sink += den.Supplies.StockOf(379)!.Keep + (den.Supplies.KitOf(2472)!.Slot == KitSlot.Wielded ? 1 : 0);
+                sink += den.Supplies.StockOf(690)!.Keep + (den.Supplies.KitOf(2472)!.Slot == KitSlot.Wielded ? 1 : 0);
             }
         });
         Assert.True(sink > 0);

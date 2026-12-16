@@ -558,7 +558,7 @@ public sealed class GameCombatPanel : UiElement
         {
             if (id is HighButtonId or MediumButtonId or LowButtonId)
             {
-                // EndAttackRequest (0x0056CE30): the click sends the attack through the Action API (the closed TODO(m3-melee-attack)).
+                // EndAttackRequest (0x0056CE30): the click sends the attack through the Action API.
                 Attacks?.ReleaseHeight(HeightOf(id));
                 return UiListenResult.Handled;
             }

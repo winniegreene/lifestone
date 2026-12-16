@@ -181,7 +181,7 @@ public sealed record BotFirstPlan(BotFirstKind Kind, string Field, string Why);
 public sealed record ArmourFormChoice(ArmourFormKind Kind, int BurdenAfter, int StrengthAfter, string Why)
 {
     /// <summary>The capacity at <see cref="StrengthAfter"/>.</summary>
-    public int CapacityAfter => EncumbranceSystem.EncumbranceCapacity(StrengthAfter, 0);
+    public int CapacityAfter => Quartermaster.PackView.Capacity(StrengthAfter);
 }
 
 /// <summary>
@@ -218,7 +218,7 @@ public static class ArmourForm
         var now = strength;
         foreach (var piece in set.Pieces)
         {
-            var limit = (long)LiftLimit * EncumbranceSystem.EncumbranceCapacity(now, 0);
+            var limit = (long)LiftLimit * Quartermaster.PackView.Capacity(now);
             if (carried + (long)piece.Burden > limit)
             {
                 return new ArmourFormChoice(ArmourFormKind.Robe, burden, strength, string.Create(CultureInfo.InvariantCulture,
@@ -252,7 +252,7 @@ public static class ArmourForm
         if (!botApplies)
         {
             return new BotFirstPlan(BotFirstKind.Off, "off", string.Create(CultureInfo.InvariantCulture,
-                $"bot first: the stop at the buff bot does not apply to this run (the option --autopilot-buff-bot is off, or the host did not say): the chest is opened on her own Strength {strength} (the capacity {EncumbranceSystem.EncumbranceCapacity(strength, 0)}), the shed first"));
+                $"bot first: the stop at the buff bot does not apply to this run (the option --autopilot-buff-bot is off, or the host did not say): the chest is opened on her own Strength {strength} (the capacity {Quartermaster.PackView.Capacity(strength)}), the shed first"));
         }
 
         if (BotStrengthUp(rawStrength, strength))
@@ -261,7 +261,7 @@ public static class ArmourForm
         }
 
         return new BotFirstPlan(BotFirstKind.Stop, "failed", string.Create(CultureInfo.InvariantCulture,
-            $"bot first: the armour set ({set.Burden} burden) is wanted and the stop at the buff bot applies: the stop runs before the chest: Strength {strength} (raw {rawStrength}, the capacity {EncumbranceSystem.EncumbranceCapacity(strength, 0)}) is to hold the bot's line (+{StandingStrength.BotPoints}: {rawStrength + StandingStrength.BotPoints}, the capacity {EncumbranceSystem.EncumbranceCapacity(rawStrength + StandingStrength.BotPoints, 0)})"));
+            $"bot first: the armour set ({set.Burden} burden) is wanted and the stop at the buff bot applies: the stop runs before the chest: Strength {strength} (raw {rawStrength}, the capacity {Quartermaster.PackView.Capacity(strength)}) is to hold the bot's line (+{StandingStrength.BotPoints}: {rawStrength + StandingStrength.BotPoints}, the capacity {Quartermaster.PackView.Capacity(rawStrength + StandingStrength.BotPoints)})"));
     }
 
     /// <summary>True when a Strength of <paramref name="strength"/> over a raw <paramref name="rawStrength"/> holds the buff bot's Strength line (<see cref="StandingStrength.BotPoints"/>) or a stronger one.</summary>
@@ -274,7 +274,7 @@ public static class ArmourForm
     /// <param name="strength">The Strength the capacity is read at.</param>
     public static string LoadText(int burden, int strength)
     {
-        var capacity = EncumbranceSystem.EncumbranceCapacity(strength, 0);
+        var capacity = Quartermaster.PackView.Capacity(strength);
         var load = capacity > 0 ? (double)burden / capacity : double.PositiveInfinity;
         var mod = EncumbranceSystem.LoadMod((float)load);
         return string.Create(CultureInfo.InvariantCulture, $"burden {burden} of the capacity {capacity} (Strength {strength}): load {load * 100:0}%, run modifier {mod:0.00}{(load > 1 ? " (OVER the line where the run slows)" : string.Empty)}");

@@ -66,7 +66,7 @@ public readonly record struct RechargeFacts
     /// <summary>The seconds a drink takes (<see cref="RechargeRule.DrinkSeconds"/>).</summary>
     public double DrinkSeconds { get; init; }
 
-    /// <summary>The mana under which a drink may go over the floor (the ground's potion line, <see cref="GroundPullRest.PotionManaPercent"/>); 0: over the floor no drink goes.</summary>
+    /// <summary>The mana under which a drink may go over the floor (the ground's own mana line); 0: over the floor no drink goes.</summary>
     public uint DrinkLine { get; init; }
 
     /// <summary>The Revitalize Self level she may cast, as its index in <see cref="VitalsMeans.RevitalizeSelf"/>; -1, or a <see cref="RevitalizeBoost"/> of 0: none the book holds and the pack pays, or set aside.</summary>

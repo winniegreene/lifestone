@@ -74,4 +74,30 @@ public sealed class WornManaWatchCauseTests
 
         Assert.Contains(log.Entries, e => e.Message == "gear mana: 'Shoes' 0x80007000 holds 1216/1400 and burned none in 300 s (its rate would have burned 17): its spells are off (ACE removes them at 0 and a refill does not bring them back, Player_Inventory.cs:313-315): the next home visit wears it again");
     }
+
+    [Fact]
+    public void An_out_of_mana_alarm_for_a_piece_ACE_refuses_promises_no_wear()
+    {
+        var log = new RecordingLogSink();
+        var watch = new WornManaWatch(log, "autopilot") { Memory = new WornManaMemory(), Dropped = new CasterSpellsDropped() };
+        var piece = Piece(0x8000DB5B, new() { [AppraisalIds.ManaCurrent] = 5, [AppraisalIds.ManaMax] = 1284, [AppraisalIds.ArcaneLore] = 268 });
+
+        watch.Read(0x8000DB5B, "Shoes", piece, 0, new Her());
+        Assert.True(watch.OnChat("Your Shoes is out of Mana.", 10));
+
+        var line = Assert.Single(log.Entries, e => e.Message.Contains("ALARM", StringComparison.Ordinal)).Message;
+        Assert.Contains("ACE's activation refuses its spells (activation: Arcane Lore 238 < 268", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("and wears it again", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_rewield_line_reads_the_activation_rule_and_not_the_wield_alone()
+    {
+        var refused = Piece(0x8000DB5B, new() { [AppraisalIds.ManaCurrent] = 1284, [AppraisalIds.ManaMax] = 1284, [AppraisalIds.ArcaneLore] = 268 });
+        var met = Piece(0x80007000, new() { [AppraisalIds.ManaCurrent] = 1284, [AppraisalIds.ManaMax] = 1284, [AppraisalIds.ArcaneLore] = 214 });
+
+        Assert.Contains("refuses its spells", SelfEquipJudge.RewieldSpellsLine(refused, new Her()), StringComparison.Ordinal);
+        Assert.Equal("held, its spells back with its mana", SelfEquipJudge.RewieldSpellsLine(met, new Her()));
+        Assert.Contains("not known", SelfEquipJudge.RewieldSpellsLine(null, new Her()), StringComparison.Ordinal);
+    }
 }

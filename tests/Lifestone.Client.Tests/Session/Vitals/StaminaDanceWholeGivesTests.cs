@@ -9,9 +9,8 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// M6 stamina dance (<c>docs/session.md</c> section 121; the owner: she used Revitalize and Stamina to Mana inefficiently): the dance's whole gives. What these prove, on run 9's live numbers
 /// (<c>cache/m6/sprint/run9/step3-levelup.log</c>, Qwinnie at levels 53 to 58 in the Tusker Quarters):
 /// <list type="bullet">
-/// <item>a: the upkeep's press toward its target waits for the best-priced level's whole give (01:37:39 UTC: Stamina to Mana Self II at 363 of 375 mana for 12, toward a target whose wanted 379 was over her maximum), and goes once it fits;</item>
-/// <item>b: the refill's Revitalize Self waits for the best level's whole roll (01:37:33 UTC: Revitalize Self VI at 309 of 354 stamina restored 46 of its 80 to 160), or goes when the next press needs the stamina;</item>
-/// <item>c: a press's stamina is priced at what the refill pays to put it back, so from a half bar the press is the level that converts best, not the quickest; and the ladder's self table is run 9's measure.</item>
+/// <item>a: the refill's Revitalize Self waits for the best level's whole roll (01:37:33 UTC: Revitalize Self VI at 309 of 354 stamina restored 46 of its 80 to 160), or goes when the next press needs the stamina;</item>
+/// <item>b: a press's stamina is priced at what the refill pays to put it back, so from a half bar the press is the level that converts best, not the quickest; and the ladder's self table is run 9's measure.</item>
 /// </list>
 /// Rule d (the buff pass) is in <c>BuffCycleTests</c>.
 /// </summary>
@@ -32,10 +31,8 @@ public sealed class StaminaDanceWholeGivesTests
     // Revitalize Self VI (1182): base mana 70 (BuffStatMods.RevitalizeBaseMana; the live "mana 375 of up to 70"), power 250 (the SpellTable's level VI), its row 80 to 160.
     private static readonly BoostLevel[] Revitalize = [new(0, 6, 70, 250, Rules.SelfSeconds(6), BuffStatMods.BoostOf(1182)!.Value)];
 
-    private const uint Reserve = 79; // the way out's line in the test's line: with a ceiling of 300, the wanted 379 of the live line over her 375
-
-    /// <summary>Run 9 at 01:37:39 UTC (log line 163493): health 197/234, stamina 353/354, mana 363/375, Mana Conversion 252, a kill 21.8 s, one attacker; the caller sets the bars and the lines.</summary>
-    private static VitalsPolicyFacts Quarters(uint mana = 363, uint stamina = 353, uint drink = 0, params UpkeepLine[] lines) => new()
+    /// <summary>Run 9 at 01:37:39 UTC (log line 163493): health 197/234, stamina 353/354, mana 363/375, Mana Conversion 252, a kill 21.8 s, one attacker; the caller sets the bars.</summary>
+    private static VitalsPolicyFacts Quarters(uint mana = 363, uint stamina = 353) => new()
     {
         Health = 197,
         HealthMax = 234,
@@ -65,54 +62,8 @@ public sealed class StaminaDanceWholeGivesTests
         FullestStamina = 0, // live: "fullest health 400 stamina 0": no stamina drain's source read
         EmergencyLine = 0,
         Presses = Presses,
-        Upkeep = lines,
-        UpkeepReserve = Reserve,
-        ManaDrinkGive = drink,
         Attackers = 1,
     };
-
-    private static UpkeepLine Bane(double due) => new("Bludgeon Bane", due, 300, ManaConversionModel.ExpectedCost(300, 250, 252), 0);
-
-    [Fact]
-    public void A_the_upkeeps_press_toward_a_target_over_her_maximum_waits_for_its_whole_give_and_then_goes()
-    {
-        // Live: "press level 0 (upkeep: the press toward the target; gives 12 ...)" at 363 of 375; and at 369 for 6, at 372 for 3.
-        var near = Quarters(lines: Bane(11.3));
-        var plan = VitalsPolicy.Decide(in near, Rules);
-        Assert.True(plan.Upkeep.Active);
-        Assert.True(plan.Upkeep.Wanted > near.ManaMax, $"wanted {plan.Upkeep.Wanted}");
-        Assert.Equal(VitalsMove.Bolt, plan.Choice.Move);
-        Assert.False(plan.Choice.Upkeep);
-        Assert.Equal(VitalsPolicy.UpkeepPressWaitsWhy, plan.Choice.Why);
-        Assert.Contains(VitalsPolicy.UpkeepPressWaitsWhy, plan.Describe(in near), StringComparison.Ordinal); // the log line says why it waited
-
-        foreach (var mana in new uint[] { 340, 369, 372 })
-        {
-            Assert.Equal(VitalsMove.Bolt, VitalsPolicy.Decide(Quarters(mana: mana, lines: Bane(11.3)), Rules).Choice.Move);
-        }
-
-        // Its whole give fits: the press goes, whole. Stamina to Mana Self VI from 353 drains round(176.5) = 176 and gives round(176 x 1.5) = 264 (BuffStatMods.Transfer).
-        var low = Quarters(mana: 105, lines: Bane(11.3));
-        var go = VitalsPolicy.Decide(in low, Rules);
-        Assert.Equal(VitalsMove.Press, go.Choice.Move);
-        Assert.True(go.Choice.Upkeep);
-        Assert.Equal(VitalsPolicy.UpkeepPressTowardWhy, go.Choice.Why);
-        Assert.Equal(4, go.Choice.Index); // VI: the best-priced level at its whole give
-        Assert.Equal(264, go.Choice.Give);
-        Assert.True(go.Choice.Give <= low.ManaMax - low.Mana);
-    }
-
-    [Fact]
-    public void A_while_the_press_waits_no_drink_stands_in_for_it_and_with_no_press_the_drink_still_goes()
-    {
-        var waits = VitalsPolicy.Decide(Quarters(drink: 10, lines: Bane(11.3)), Rules); // a drink of 10 fits the 12 missing whole, the press's 264 does not
-        Assert.Equal(VitalsMove.Bolt, waits.Choice.Move);
-        Assert.Equal(VitalsPolicy.UpkeepPressWaitsWhy, waits.Choice.Why);
-
-        var dry = VitalsPolicy.Decide(Quarters(stamina: 0, drink: 10, lines: Bane(11.3)), Rules); // no stamina: no press offered, the drink goes as before
-        Assert.Equal(VitalsMove.DrinkMana, dry.Choice.Move);
-        Assert.True(dry.Choice.Upkeep);
-    }
 
     private static readonly RevitalizeLevel[] Refill =
     [
@@ -122,52 +73,78 @@ public sealed class StaminaDanceWholeGivesTests
     ];
 
     [Fact]
-    public void B_the_refill_waits_for_the_best_levels_whole_roll_and_goes_when_it_fits_or_a_press_needs_the_stamina()
+    public void A_the_refill_waits_for_the_best_levels_whole_roll_and_goes_when_it_fits_or_a_press_needs_the_stamina()
     {
         // Live 01:37:33 UTC: Revitalize Self VI at 309 of 354 stamina, mana 375, "restore 46": 45 missing of a roll of 80 to 160.
-        Assert.Equal(-1, ManaOrder.RevitalizeLevelOf(Refill, 375, 30, 309, 354, 0, out var fit));
+        Assert.Equal(-1, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, 309, 354, 0), out var fit));
         Assert.Equal(RefillFit.Waits, fit);
-        Assert.Equal(2, ManaOrder.RevitalizeLevelOf(Refill, 375, 30)); // the old rule casts the highest payable, VI, whatever the stamina
+        Assert.Equal(2, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, 309, 354, Needed: true), out fit)); // a rest step needs the stamina now: VI, whole roll or not
+        Assert.Equal(RefillFit.PressNeedsIt, fit);
 
-        Assert.Equal(2, ManaOrder.RevitalizeLevelOf(Refill, 375, 30, 354 - 160, 354, 0, out fit)); // VI's top roll fits the 160 missing: it lands whole
+        Assert.Equal(2, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, 354 - 160, 354, 0), out fit)); // VI's top roll fits the 160 missing: it lands whole
         Assert.Equal(RefillFit.WholeRoll, fit);
-        Assert.Equal(-1, ManaOrder.RevitalizeLevelOf(Refill, 375, 30, 354 - 159, 354, 0, out fit)); // one short: it waits; IV and V, which would fit, are not taken
+        Assert.Equal(-1, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, 354 - 159, 354, 0), out fit)); // one short: it waits; IV and V, which would fit, are not taken
         Assert.Equal(RefillFit.Waits, fit);
 
         // D88's floor for her (the press VI's row, 60 and 70 base) sits under the whole-roll line, so on her bar the exception never decides: under the floor VI's whole roll fits anyway.
         var row = BuffStatMods.TransferOf(1681)!.Value;
         var floor = ManaOrder.StaminaFloorOf(in row, 354, 60, 70);
         Assert.True(floor < 354 - 160, $"floor {floor}");
-        Assert.Equal(RefillFit.WholeRoll, ManaOrder.RevitalizeLevelOf(Refill, 375, 30, floor - 1, 354, floor, out fit) >= 0 ? fit : RefillFit.None);
+        Assert.Equal(RefillFit.WholeRoll, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, floor - 1, 354, floor), out fit) >= 0 ? fit : RefillFit.None);
 
         // A floor over that line (a smaller bar or a dearer press; the buff pass's rig reads 159 of 275): under it the next press needs the stamina now, whole roll or not.
-        Assert.Equal(2, ManaOrder.RevitalizeLevelOf(Refill, 375, 30, 250, 354, 260, out fit));
+        Assert.Equal(2, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, 250, 354, 260), out fit));
         Assert.Equal(RefillFit.PressNeedsIt, fit);
 
-        Assert.Equal(1, ManaOrder.RevitalizeLevelOf(Refill, 60 + 30, 30, 354 - 120, 354, 0, out fit)); // the mana pays V, not VI, with the bolt in hand: V's own whole roll
+        Assert.Equal(1, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(60 + 30, 30, 354 - 120, 354, 0), out fit)); // the mana pays V, not VI, with the bolt in hand: V's own whole roll
         Assert.Equal(RefillFit.WholeRoll, fit);
-        Assert.Equal(-1, ManaOrder.RevitalizeLevelOf(Refill, 40, 30, 0, 354, 0, out fit));
+        Assert.Equal(-1, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(40, 30, 0, 354, 0), out fit));
         Assert.Equal(RefillFit.None, fit);
     }
 
     [Fact]
-    public void B_a_bar_under_the_best_levels_top_roll_takes_the_highest_level_that_fits_it_and_a_level_with_no_row_goes_as_before()
+    public void A_a_bar_under_the_best_levels_top_roll_takes_the_highest_level_that_fits_it_and_a_level_with_no_row_goes_as_before()
     {
         // Winnie at level 10: stamina 154 (the Retreat's bars, docs/fight-sim.md): VI's 160 never fits, V's 120 does.
-        Assert.Equal(1, ManaOrder.RevitalizeLevelOf(Refill, 375, 30, 154 - 120, 154, 0, out var fit));
+        Assert.Equal(1, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, 154 - 120, 154, 0), out var fit));
         Assert.Equal(RefillFit.WholeRoll, fit);
-        Assert.Equal(-1, ManaOrder.RevitalizeLevelOf(Refill, 375, 30, 154 - 119, 154, 0, out fit));
+        Assert.Equal(-1, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, 154 - 119, 154, 0), out fit));
         Assert.Equal(RefillFit.Waits, fit);
 
-        Assert.Equal(2, ManaOrder.RevitalizeLevelOf(Refill, 375, 30, 10, 30, 0, out fit)); // a bar of 30: no level fits it whole: the highest payable, as before
+        Assert.Equal(2, VitalsPolicy.DanceRevitalize(Refill, new RevitalizeAsk(375, 30, 10, 30, 0), out fit)); // a bar of 30: no level fits it whole: the highest payable, as before
         Assert.Equal(RefillFit.NoneFitsTheBar, fit);
 
         RevitalizeLevel[] unknown = [new(99999, 70, 250)];
-        Assert.Equal(0, ManaOrder.RevitalizeLevelOf(unknown, 375, 30, 300, 354, 0, out fit));
+        Assert.Equal(0, VitalsPolicy.DanceRevitalize(unknown, new RevitalizeAsk(375, 30, 300, 354, 0), out fit));
         Assert.Equal(RefillFit.NoneFitsTheBar, fit);
     }
 
-    private static ManaOrderInput Between(uint stamina, bool wholeRoll, uint floor = 0) => new()
+    /// <summary>
+    /// One rule for every path: the fight's mana order (<see cref="ManaOrder.Decide"/>) and the vitals policy (<see cref="VitalsPolicy.RevitalizeChoice"/>) ask the same owner,
+    /// <see cref="VitalsPolicy.DanceRevitalize"/>, so on one sheet they wait and cast alike (live 01:37:33 UTC: VI's roll of 80 to 160 against 45 missing).
+    /// </summary>
+    [Theory]
+    [InlineData(309u, false)] // 45 missing: both wait
+    [InlineData(354u - 159, false)] // one short of VI's top roll: both wait
+    [InlineData(354u - 160, true)] // VI's whole roll fits: both cast VI
+    [InlineData(40u, true)]
+    public void A_the_order_and_the_policy_ask_the_one_owner_alike(uint stamina, bool casts)
+    {
+        DanceLevel[] presses = [new(1681, 60, 250, BuffStatMods.TransferOf(1681)!.Value)];
+        var order = ManaOrder.Decide(Between(stamina), presses, ManaOrderOptions.Default, Refill[^1..]);
+        BoostLevel[] offered = [new(5, 6, BuffStatMods.RevitalizeBaseMana[5], 250, 2, BuffStatMods.BoostOf(1182)!.Value)];
+        var facts = new VitalsPolicyFacts { Stamina = stamina, StaminaMax = 354, Mana = 375, ManaMax = 375, ManaConversion = 252, Revitalizes = offered };
+        var policy = VitalsPolicy.RevitalizeChoice(in facts, default, 30, feeds: false, "test");
+
+        Assert.Equal(casts, order.Step == ManaStep.Revitalize);
+        Assert.Equal(casts, policy is not null);
+        Assert.Equal(casts ? 0 : -1, VitalsPolicy.DanceRevitalize(Refill[^1..], new RevitalizeAsk(375, 30, stamina, 354), out _));
+
+        // The rest step needs her stamina now: it casts VI whatever she is missing (the order's rest step, FightScenario.RunStaminaChoice).
+        Assert.Equal(0, VitalsPolicy.DanceRevitalize(Refill[^1..], new RevitalizeAsk(375, 0, stamina, 354, Needed: true), out _));
+    }
+
+    private static ManaOrderInput Between(uint stamina, uint floor = 0) => new()
     {
         Mana = 375,
         ManaMax = 375,
@@ -179,39 +156,35 @@ public sealed class StaminaDanceWholeGivesTests
         StaminaFullPercent = 90,
         StaminaFloor = floor,
         BestNetPress = true,
-        RevitalizeWholeRoll = wholeRoll,
     };
 
     [Fact]
-    public void B_the_order_asks_for_whole_rolls_only_when_its_caller_does()
+    public void A_the_order_asks_the_dances_one_whole_roll_rule()
     {
         DanceLevel[] presses = [new(1681, 60, 250, BuffStatMods.TransferOf(1681)!.Value)];
-        var old = ManaOrder.Decide(Between(309, wholeRoll: false), presses, ManaOrderOptions.Default, Refill);
-        Assert.Equal((ManaStep.Revitalize, 2), (old.Step, old.DanceIndex)); // today's order: under 90% (319 of 354), the highest payable
-
-        var waits = ManaOrder.Decide(Between(309, wholeRoll: true), presses, ManaOrderOptions.Default, Refill);
+        var waits = ManaOrder.Decide(Between(309), presses, ManaOrderOptions.Default, Refill);
         Assert.Equal(ManaStep.Ready, waits.Step); // the bolt: VI's 160 does not fit the 45 missing
 
-        var whole = ManaOrder.Decide(Between(190, wholeRoll: true), presses, ManaOrderOptions.Default, Refill);
+        var whole = ManaOrder.Decide(Between(190), presses, ManaOrderOptions.Default, Refill);
         Assert.Equal((ManaStep.Revitalize, 2), (whole.Step, whole.DanceIndex));
         Assert.Contains("whole roll fits", whole.Reason, StringComparison.Ordinal);
 
-        var needed = ManaOrder.Decide(Between(250, wholeRoll: true, floor: 260), presses, ManaOrderOptions.Default, Refill);
+        var needed = ManaOrder.Decide(Between(250, floor: 260), presses, ManaOrderOptions.Default, Refill);
         Assert.Equal(ManaStep.Revitalize, needed.Step);
         Assert.Contains("the next press needs it now", needed.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
     [Trait("Tier", "Timing")] // m5-manaorder-alloc-flake: the zero-byte allocation count of the mana order's tests
-    public void B_the_whole_roll_refill_allocates_nothing()
+    public void A_the_whole_roll_refill_allocates_nothing()
     {
         DanceLevel[] presses = [new(1681, 60, 250, BuffStatMods.TransferOf(1681)!.Value)];
-        var input = Between(250, wholeRoll: true, floor: 260);
+        var input = Between(250, floor: 260);
         ManaOrder.Decide(in input, presses, ManaOrderOptions.Default, Refill);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 1000; i++)
         {
-            ManaOrder.Decide(Between((uint)(150 + (i % 200)), wholeRoll: true, floor: 174), presses, ManaOrderOptions.Default, Refill);
+            ManaOrder.Decide(Between((uint)(150 + (i % 200)), floor: 174), presses, ManaOrderOptions.Default, Refill);
         }
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
@@ -233,7 +206,7 @@ public sealed class StaminaDanceWholeGivesTests
     };
 
     [Fact]
-    public void C_a_press_takes_stamina_at_the_price_the_refill_pays_to_put_it_back()
+    public void B_a_press_takes_stamina_at_the_price_the_refill_pays_to_put_it_back()
     {
         var f = Armour();
         var budget = VitalsPolicy.Budget(in f, Rules);
@@ -250,7 +223,7 @@ public sealed class StaminaDanceWholeGivesTests
     }
 
     [Fact]
-    public void C_from_a_half_bar_under_the_floor_the_press_is_the_level_that_converts_best_not_the_quickest()
+    public void B_from_a_half_bar_under_the_floor_the_press_is_the_level_that_converts_best_not_the_quickest()
     {
         // Stamina 200: II takes 100 (its cap) for 100 and VI takes 100 for 150 (BuffStatMods.Transfer). Priced at 0 a stamina point, II's seconds win; priced at the refill's, VI's mana a point does.
         var priced = VitalsPolicy.Decide(Armour(mana: 40, stamina: 200), Rules);
@@ -263,7 +236,7 @@ public sealed class StaminaDanceWholeGivesTests
     }
 
     [Fact]
-    public void C_with_run_9s_self_table_the_full_bar_press_is_VI_and_it_waits_for_its_whole_give()
+    public void B_with_run_9s_self_table_the_full_bar_press_is_VI_and_it_waits_for_its_whole_give()
     {
         // Live 20:38:50: Stamina to Mana Self IV went at 133 of 369 for 200 (the table's 2.94 s made it cheaper a point than VI's 3.78); with run 9's 3.40 and 3.64 VI is the best-priced, and its 252 does not fit the 236 missing.
         Assert.Equal(new[] { 1.74, 2.16, 2.6, 3.4, 3.37, 3.64, 4.07, 4.5 }, Rules.CastSecondsSelf); // the ladder's cast_seconds_self: run 9's fight means for II to VI (war-mage.json sources.vitals_policy)

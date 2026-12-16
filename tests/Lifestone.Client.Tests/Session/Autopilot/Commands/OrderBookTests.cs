@@ -326,6 +326,35 @@ public sealed class OrderBookTests
 
         var fresh = OrderBookData.Parse(HuntBook(new LeaseProgress(0, 0, null, At, null)).ToJson(), Name, out _)!; // armed, nothing counted yet
         Assert.Equal(new LeaseProgress(0, 0, null, At, null), fresh.Items[0].Lease);
+        Assert.False(saved.TryGetProperty("tapers_low", out _)); // only a tapers hunt's end read writes it: an earlier build's book reads as before
+    }
+
+    [Fact]
+    public void The_failed_tries_of_an_order_that_asked_for_several_round_trip_in_the_lease_object_and_none_writes_nothing()
+    {
+        var lease = new LeaseProgress(5, 120, At.AddMinutes(2), At, null, null, 2);
+        var json = HuntBook(lease).ToJson();
+
+        Assert.Contains("\"tries_failed\":2", json, StringComparison.Ordinal);
+        Assert.Equal(lease, Assert.Single(OrderBookData.Parse(json, Name, out var why)!.Items).Lease);
+        Assert.Null(why);
+        Assert.Null(OrderBookData.Parse(json.Replace("\"tries_failed\":2", "\"tries_failed\":-1", StringComparison.Ordinal), Name, out why));
+        Assert.Equal("unreadable: item 1: tries_failed is not a whole number from 0", why);
+
+        Assert.DoesNotContain("tries_failed", HuntBook(new LeaseProgress(5, 120, null, At, null)).ToJson(), StringComparison.Ordinal); // no failure yet: an earlier build's book reads as before
+    }
+
+    [Fact]
+    public void A_tapers_hunts_low_read_round_trips_in_the_lease_object()
+    {
+        var lease = new LeaseProgress(12, 600, At.AddMinutes(8), At, null, 24);
+        var json = HuntBook(lease).ToJson();
+
+        Assert.Contains("\"tapers_low\":24", json, StringComparison.Ordinal);
+        Assert.Equal(lease, Assert.Single(OrderBookData.Parse(json, Name, out var why)!.Items).Lease);
+        Assert.Null(why);
+        Assert.Null(OrderBookData.Parse(json.Replace("\"tapers_low\":24", "\"tapers_low\":-1", StringComparison.Ordinal), Name, out why));
+        Assert.Equal("unreadable: item 1: tapers_low is not a whole number from 0", why);
     }
 
     [Fact]

@@ -35,8 +35,10 @@ public sealed class GearScoreTests
         public int? VitalMax(uint vital) => vital == 5 ? maxMana : null;
     }
 
+    private static readonly uint[] SevenTypes = [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40]; // slash to lightning: the mean the old stub took
+
     private static GearContext Ground(IGearSkills? skills = null, uint element = Fire, IReadOnlyList<uint>? damageTypes = null, GearScoreNotes? notes = null) =>
-        GearContext.For(skills ?? new Climber(), element, damageTypes, Useful, id => Names.GetValueOrDefault(id)) with { Notes = notes ?? new GearScoreNotes() };
+        GearContext.For(skills ?? new Climber(), element, damageTypes ?? SevenTypes, Useful, id => Names.GetValueOrDefault(id)) with { Notes = notes ?? new GearScoreNotes() };
 
     private static Appraisal Appraised(uint guid, Dictionary<uint, int> ints, Dictionary<uint, double>? floats = null, AppraisalArmorProfile? armor = null, params uint[] spells) => new(
         new IdentifyResponseMsg(
@@ -125,7 +127,7 @@ public sealed class GearScoreTests
         return new GearCandidate(guid, name, 0x8000, SelfEquipJudge.Held, 0, 50, Appraised(guid, i, f, null, spells));
     }
 
-    private static SelfEquipJudge Judge(IReadOnlyList<uint>? damageTypes = null, GearScoreNotes? notes = null, uint element = Fire) => new(Useful, element, id => Names.GetValueOrDefault(id), damageTypes, notes);
+    private static SelfEquipJudge Judge(IReadOnlyList<uint>? damageTypes = null, GearScoreNotes? notes = null, uint element = Fire) => new(Useful, element, id => Names.GetValueOrDefault(id), damageTypes ?? SevenTypes, notes);
 
     // ------------------------------------------------------------------ casters
 
@@ -327,20 +329,34 @@ public sealed class GearScoreTests
     }
 
     [Fact]
-    public void Without_the_grounds_damage_types_the_stub_logs_its_TODO_once_a_run_and_every_line_names_it()
+    public void A_ground_with_no_damage_types_scores_armour_zero_and_names_it_once_a_run()
     {
         var lines = new List<string>();
         var notes = new GearScoreNotes(lines.Add);
-        var ground = Ground(notes: notes);
+        var ground = Ground(damageTypes: [], notes: notes);
 
         var robe = GearScore.Of(PathwardenRobe(), ground);
         _ = GearScore.Of(PathwardenSollerets(), ground);
-        _ = Judge(notes: notes).Judge(PathwardenHelm(), [Worn(PathwardenRobe())], new Climber());
 
+        Assert.Equal(0, robe.Total);
         Assert.Single(lines);
-        Assert.StartsWith("gear score: TODO(m6-ground-damage-types):", lines[0], StringComparison.Ordinal);
-        Assert.Equal(["m6-ground-damage-types"], notes.Noted);
-        Assert.Contains("the mean of its seven protections from the armour profile: TODO(m6-ground-damage-types)", robe.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith("gear score: the ground gives no damage types", lines[0], StringComparison.Ordinal);
+        Assert.Contains("the ground gives no damage types: armour not scored", robe.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_piece_with_no_armour_profile_and_no_floats_scores_zero_by_name_never_as_perfect()
+    {
+        var notes = new GearScoreNotes();
+        var bare = new GearCandidate(0x90000020, "Unread Robe", 0x4, 0x7F01, 0x17F00, 200, Appraised(0x90000020, new() { [5] = 200, [19] = 0, [28] = 50 }));
+
+        var score = GearScore.Of(bare, Ground(notes: notes));
+
+        Assert.Equal(0, score.Total);
+        Assert.Contains("armour profile unread: armour not scored", score.ToString(), StringComparison.Ordinal);
+        Assert.Equal(["armour profile unread"], notes.Noted);
+        Assert.Equal(0.0, GearScore.ModVs(bare.Appraisal!, 0x4, out var source));
+        Assert.Equal(GearScore.Unread, source);
     }
 
     [Fact]

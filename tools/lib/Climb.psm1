@@ -220,7 +220,7 @@ function Get-ClimbCommands {
       -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild (docs/development.md, "The build stamp").
     #>
     param([int] $Minutes, [int] $TargetLevel, [int] $PlayTimeoutSeconds, [switch] $NoLoot, [switch] $NoQuests, [string] $Quests = '', [switch] $NoBuffBot, [switch] $DenRun, [switch] $DenRunRehearse, [string] $Climber = 'Winnie', [string] $SteerRun = '', [switch] $NoOrders, [switch] $Record,
-        $File = $null, [string] $System = 'pc', [string[]] $Given = @(), [string] $Resolution = '', [switch] $FullScreen, [int] $UiScale = 0, [string] $Settings = '', [switch] $AllowStaleBuild)
+        $File = $null, [string] $System = 'pc', [string[]] $Given = @(), [string] $Resolution = '', [switch] $FullScreen, [int] $UiScale = 0, [string] $Settings = '', [switch] $AllowStaleBuild, [string] $SettingsFile = '')
     $model = $Climber -eq 'Qwinnie'
     $account = if ($model) { 'qwinnie' } else { 'test' }
     $journey = if ($model) { 'qwinnie' } else { 'climber' }
@@ -272,10 +272,13 @@ function Get-ClimbCommands {
     if ($DenRunRehearse) { $gameArgs += ' --autopilot-den-run-rehearse' }
     $createArgs = @('--scenario=climber-create', "--account=$account", '--fresh-character')
     if ($botOff) { $createArgs += '--autopilot-buff-bot=off' }
+    # The headless host has no store for her settings file: -SettingsFile (the repository-relative path of the file the game plays her by) is its --settings-file, whose plays_as, cheat_free and creation keys are her policy there.
+    $journeyArgs = @('--scenario=journey', "--journey=$journey", "--account=$account")
+    if ($SettingsFile) { $createArgs += "--settings-file=$SettingsFile"; $journeyArgs += "--settings-file=$SettingsFile" }
     return @{
         Notes   = @($script:climbNotes)
         Create  = $headless + $createArgs
-        Journey = $headless + @('--scenario=journey', "--journey=$journey", "--account=$account")
+        Journey = $headless + $journeyArgs
         LevelUp = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', $account, '-Character', $Climber, '-Offscreen', '-IsolateUserData', '-KeepServer', '-NoBuild') + @(if ($AllowStaleBuild) { '-AllowStaleBuild' }) + @('-TimeoutSeconds', "$PlayTimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
     }
 }
@@ -348,20 +351,43 @@ function Get-ClimbUserDataFolder {
     return [IO.Path]::Combine($base, 'app_userdata', 'Lifestone')
 }
 
+function Get-ClimbFileDifferences {
+    <#
+      How a climber's kept settings file differs from her template in [Settings], as one clause for the climb's log: each key whose value is not the template's (hers, then the template's), each template key her file
+      lacks and each key of hers the template does not have, the last two capped at 12 names. Reads both files and changes neither. An empty string when the two agree.
+    #>
+    param([string] $File, [string] $Template)
+    $hers = (Read-AutopilotSettingsFile -Path $File).Settings
+    $base = (Read-AutopilotSettingsFile -Path $Template).Settings
+    $names = { param($keys) $sorted = @($keys | Sort-Object); $shown = ($sorted | Select-Object -First 12) -join ', '; if ($sorted.Count -gt 12) { "$shown and $($sorted.Count - 12) more" } else { $shown } }
+    $changed = @($base.Keys | Where-Object { $hers.ContainsKey($_) -and $hers[$_] -ne $base[$_] } | Sort-Object | ForEach-Object { "$_ = $($hers[$_]) (template: $($base[$_]))" })
+    $lacks = @($base.Keys | Where-Object { -not $hers.ContainsKey($_) })
+    $extra = @($hers.Keys | Where-Object { -not $base.ContainsKey($_) })
+    $parts = @()
+    if ($changed.Count) { $parts += "$($changed.Count) value(s) differ: " + ($changed -join '; ') }
+    if ($lacks.Count) { $parts += "$($lacks.Count) template key(s) missing: " + (& $names $lacks) }
+    if ($extra.Count) { $parts += "$($extra.Count) key(s) the template does not have: " + (& $names $extra) }
+    return ($parts -join '; ')
+}
+
 function Set-ClimbSettingsFile {
     <#
-      Qwinnie's settings file (docs/session.md section 220, "A fresh climber's file"): when her user data holds no Autopilot-Qwinnie.ini, the sprint's template (tools\templates\Autopilot-Qwinnie.ini, the ladder to 80)
-      is copied there; a file she has is kept as it is. Any other climber is left to the game, which writes its first file itself. Returns one line for the climb's log: written, kept or not-hers.
+      The climber's settings file (docs/session.md section 220, "A fresh climber's file"): when her user data holds no Autopilot-<climber>.ini, the template named after her (tools\templates\Autopilot-<climber>.ini: Qwinnie's is the sprint's
+      ladder to 126, Winnie's the first file of a climber) is copied there; a file she has is kept as it is, and the line says how its [Settings] differ from the template, since a re-created climber plays by the kept file. A climber with
+      no template of her own is left to the game, which writes a first file that does not say plays_as = climber, so the level up job stops by name until the file does. Returns one line for the climb's log: written, kept or not-hers.
     #>
     param([string] $UserData, [string] $Climber, [string] $Template, [switch] $PlanOnly)
-    if ($Climber -ne 'Qwinnie') { return "settings file: not-hers: $Climber's first file is the game's (the committed ladder)" }
+    if (-not (Test-Path -LiteralPath $Template)) { return "settings file: not-hers: $Climber has no template $Template, so her first file is the game's (it does not say plays_as = climber)" }
     $file = Join-Path $UserData "Autopilot-$Climber.ini"
-    if (Test-Path -LiteralPath $file) { return "settings file: kept: $file is hers already" }
-    if (-not (Test-Path -LiteralPath $Template)) { throw "the sprint's settings template is missing: $Template" }
-    if ($PlanOnly) { return "settings file: would write $file from $Template (the ladder to 126, M6 D149)" }
+    if (Test-Path -LiteralPath $file) {
+        $differs = Get-ClimbFileDifferences -File $file -Template $Template
+        $note = if ($differs) { "; her [Settings] are not the template's, and she plays by her file: $differs" } else { "; her [Settings] are the template's" }
+        return "settings file: kept: $file is hers already$note"
+    }
+    if ($PlanOnly) { return "settings file: would write $file from $Template" }
     New-Item -ItemType Directory -Force -Path $UserData | Out-Null
     Copy-Item -LiteralPath $Template -Destination $file
-    return "settings file: written: $file from $Template (the ladder to 126, M6 D149)"
+    return "settings file: written: $file from $Template"
 }
 
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking

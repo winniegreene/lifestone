@@ -24,7 +24,7 @@ namespace Lifestone.Client.Session.Actions.Trackers;
 internal abstract class AttackTrackerBase(ActionHandle handle, double timeoutSeconds, uint target) : ActionTracker(handle, ActionLane.Attack, timeoutSeconds)
 {
     /// <summary>The WeenieError ACE answers "you are too busy" with (<c>YoureTooBusy</c>).</summary>
-    internal const uint TooBusyCode = 0x001D;
+    internal const uint TooBusyCode = WeenieErrorText.YoureTooBusy;
 
     /// <summary>ACE's refusal of an attack on a target that cannot be attacked (0x04EB).</summary>
     internal const uint CannotAttackCode = 0x04EB;

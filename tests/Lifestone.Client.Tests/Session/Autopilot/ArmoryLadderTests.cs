@@ -51,6 +51,9 @@ public sealed class ArmoryLadderTests(ITestOutputHelper output)
         return new RungAsk(level, null, q, static (_, _) => true, new RungBuffRead(static _ => 8, static _ => 4)) { RunGround = run, Leaving = leaving };
     }
 
+    /// <summary>The ladder's choice at <paramref name="level"/> with <paramref name="holds"/>, every gate met: a check that is not a way out, which reads no approach, only the holds.</summary>
+    internal static RungChoice Choice(ApproachHolds holds, int level, Ladder? ladder = null) => RungOwner.Decide(ladder ?? L, Ask(level, null, leaving: false) with { AheadHeld = holds.IsHeld });
+
     private static Func<string, ApproachVerdict?> Judge(ApproachVerdict? armory, ApproachVerdict? holding) => key => key == Armory ? armory : key == Holding ? holding : null;
 
     [Fact]
@@ -94,11 +97,11 @@ public sealed class ArmoryLadderTests(ITestOutputHelper output)
     [Fact]
     public void A_set_aside_ground_that_records_no_approach_is_held_at_the_way_out_and_she_hunts_the_rung_before()
     {
-        // docs/autopilot-rules.md, "A run never ends for doing badly": the second retreat from a ground sets it aside; a ground whose profile records no approach is held by the same verdict (ApproachCrossing.SetAside).
+        // docs/autopilot-rules.md, "A ground that fails her is set aside once for a buff cycle": a retreat from a ground sets it aside; a ground whose profile records no approach is held by the same verdict (ApproachCrossing.SetAside).
         var lodge = L.Rungs.Single(r => r.Key == "lodge");
         var ground = lodge.GroundKey!;
         Assert.Null(GroundCatalog.Get(ground).Approach); // the case: no approach recorded
-        var aside = ApproachCrossing.SetAside(ground, "retreat:again:" + ground + ": the retreat 2");
+        var aside = ApproachCrossing.SetAside(ground, "fight-retreat:" + ground + ": the retreat from " + ground);
         Assert.True(aside.Holds);
         Assert.Equal(ApproachCost.AbandonedPrefix, aside.Kind);
 

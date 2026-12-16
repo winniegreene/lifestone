@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Client.Tests.Session.Quests;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
 
@@ -36,7 +37,14 @@ public sealed class QuestCatalogSqlTests
     /// <summary>The Lady Aerfalle quest, checked by <see cref="LadyAerfalleQuestSqlTests"/>.</summary>
     private static readonly string[] LadyKeys = ["lady-aerfalle-easy"];
 
-    private static IReadOnlyList<Quest> ItemFive() => QuestCatalog.All.Where(q => q.Experience is not null && !FetchKeys.Contains(q.Key) && !ChainKeys.Contains(q.Key) && !LadyKeys.Contains(q.Key)).ToList();
+    /// <summary>The supply trades (docs/session.md section 222), checked by <see cref="Every_value_of_the_diamond_heart_trade_is_what_the_pinned_world_SQL_holds"/>.</summary>
+    private static readonly string[] SupplyKeys = ["diamond-heart-trade"];
+
+    /// <summary>
+    /// Item five's files. The dailies (<see cref="Lifestone.Client.Session.Autopilot.DailyQuests"/>) are left out: their rows were read from the live world database, not this pinned copy.
+    /// The supply trades are left out: their shape (a hunt, a recall, a go and a give of a stack) is not item five's, and their ground is generated.
+    /// </summary>
+    private static IReadOnlyList<Quest> ItemFive() => QuestCatalog.All.Where(q => q.Experience is not null && !FetchKeys.Contains(q.Key) && !ChainKeys.Contains(q.Key) && !LadyKeys.Contains(q.Key) && !SupplyKeys.Contains(q.Key) && !Lifestone.Client.Session.Autopilot.DailyQuests.Is(q.Key)).ToList();
 
     private static IEnumerable<QuestThing> Things(Quest q)
     {
@@ -329,7 +337,7 @@ public sealed class QuestCatalogSqlTests
         npcs.UnionWith(quests.Select(q => q.Giver!.Wcid!.Value));
         var carriers = new HashSet<uint>(quests.SelectMany(q => q.Steps).Where(s => s.Kind is QuestStepKind.HuntUntil).Select(s => s.Target!.Wcid!.Value));
         wcids.UnionWith(TuskerGuardKillQuestBearers); // the file's sources say all four count
-        var entryWcids = new HashSet<uint>(quests.SelectMany(q => q.Steps).Where(s => s.Ground is not null).Select(s => GroundCatalog.Get(s.Ground!).Entry?.Wcid).Where(w => w is not null).Select(w => w!.Value));
+        var entryWcids = new HashSet<uint>(quests.SelectMany(q => q.Steps.Where(s => s.Ground is not null).Select(s => QuestGroundCheck.ProfileOrRefused(q, s)?.Entry?.Wcid)).Where(w => w is not null).Select(w => w!.Value));
         var emoteIds = new HashSet<long>();
         using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
         var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
@@ -433,7 +441,7 @@ public sealed class QuestCatalogSqlTests
                 Assert.True(wait.L("min_Delta") == q.TimerSeconds && wait.L("max_Solves") == -1, $"{q.Key}: timer {q.TimerSeconds} vs {stamp.S("message")} min_Delta {wait.L("min_Delta")}, max_Solves {wait.L("max_Solves")}");
 
                 // the ground's profile lists the target; every KillQuest bearer named in the file's sources is a wcid of the profile or a weenie the SQL gives that string
-                var profile = GroundCatalog.Get(kill.Ground!);
+                var profile = QuestGroundCheck.ProfileOrRefused(q, kill) ?? throw new Xunit.Sdk.XunitException($"{q.Key}: the kill's ground {kill.Ground} is no profile");
                 Assert.Contains(profile.Targets, t => t.Wcid == kill.Target.Wcid);
                 Assert.Equal(new QuestLevel(1, null), q.Level);
                 Assert.Equal(q.Giver!.Wcid, turnIn.Target!.Wcid);
@@ -447,7 +455,7 @@ public sealed class QuestCatalogSqlTests
                 var tusk = hunt.Item!.Wcid!.Value;
                 var row = Assert.Single(createLists[carrier], r => (uint)r.L("weenie_Class_Id") == tusk);
                 Assert.True(row.L("destination_Type") == 1 && row.L("stack_Size") == hunt.Count, $"{q.Key}: create list of {carrier}: destination {row.L("destination_Type")}, stack {row.L("stack_Size")} vs count {hunt.Count}");
-                var profile = GroundCatalog.Get(hunt.Ground!);
+                var profile = QuestGroundCheck.ProfileOrRefused(q, hunt) ?? throw new Xunit.Sdk.XunitException($"{q.Key}: the hunt's ground {hunt.Ground} is no profile");
                 Assert.Contains(profile.Targets, t => t.Wcid == carrier);
                 var give = q.Steps.Single(s => s.Kind == QuestStepKind.Give);
                 Assert.Equal(tusk, give.Item!.Wcid!.Value);
@@ -474,5 +482,148 @@ public sealed class QuestCatalogSqlTests
         {
             Assert.Equal("TuskerGkillcount", Str(w, KillQuestString));
         }
+    }
+
+    /// <summary>
+    /// The Minor Stinging Stone's talk step: the Warden's Use set (category 7) tests her level 45 or more (InqIntStat), whose success set (category 22) sets <c>fachubblackmireportal_flag</c> (SetQuestCompletions 1) and asks the lore quest;
+    /// without it the failure set (category 13) says the step's reply. The flag is the Blackmire Temple portal's QuestRestriction (PropertyString 37) and the travel file's.
+    /// </summary>
+    [RequiresPinnedWorldSqlFact]
+    public void The_wardens_use_flags_her_for_the_blackmire_temple_portal()
+    {
+        var talk = QuestCatalog.Get("minor-stinging-stone").Steps.Single(s => s.Kind == QuestStepKind.Talk);
+        const uint Warden = 42126, Portal = 42151;
+        Assert.Equal(Warden, talk.Target!.Wcid!.Value);
+        var emoteIds = new HashSet<long>();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["weenie_properties_string"] = r => (uint)r.L("object_Id") == Portal && r.L("type") == 37,
+            ["weenie_properties_emote"] = r => (uint)r.L("object_Id") == Warden && emoteIds.Add(r.L("id")),
+            ["weenie_properties_emote_action"] = r => emoteIds.Contains(r.L("emote_Id")),
+        });
+        var actions = tables["weenie_properties_emote_action"].View().ToLookup(r => r.L("emote_Id"));
+        var sets = tables["weenie_properties_emote"].View().Select(r => (Category: r.L("category"), Quest: r.S("quest"), Actions: actions[r.L("id")].OrderBy(a => a.L("order")).ToList())).ToList();
+        var use = Assert.Single(sets, x => x.Category == 7).Actions;
+        var level = Assert.Single(use, a => a.L("type") == 36); // InqIntStat
+        Assert.Equal((25L, 45L), (level.L("stat"), level.L("min"))); // PropertyInt Level, at least 45
+        var success = Assert.Single(sets, x => x.Category == 22 && x.Quest == level.S("message")).Actions;
+        Assert.Equal((EmoteSetQuestCompletions, talk.Expect.Stamp, 1L), (success[0].L("type"), success[0].S("message"), success[0].L("amount")));
+        var ask = Assert.Single(success, a => a.L("type") == 21); // InqQuest
+        var failure = Assert.Single(sets, x => x.Category == 13 && x.Quest == ask.S("message")).Actions;
+        Assert.Contains(failure, a => a.L("type") == EmoteTell && (a.S("message") ?? string.Empty).Contains(talk.Expect.Reply!, StringComparison.Ordinal));
+        var restriction = Assert.Single(tables["weenie_properties_string"].View()).S("value");
+        Assert.Equal((talk.Expect.Stamp, talk.Expect.Stamp), (restriction, TravelRoutes.Default.Edge("facility-hub-to-blackmire").QuestRestriction));
+    }
+
+    /// <summary>
+    /// The Academy's fixed awards: the Training Master's AwardXP 1,000 on the token, and the Sentry's finalize_give a flat AwardNoShareXP 5,000 with no
+    /// level-proportional award in any of his sets, so there is no percent to read (ACE <c>EmoteManager.cs:142-147</c>).
+    /// </summary>
+    [RequiresPinnedWorldSqlFact]
+    public void The_academys_fixed_awards_are_the_masters_1000_and_the_sentrys_flat_5000()
+    {
+        const uint Master = 29320, Sentry = 30994;
+        var emoteIds = new HashSet<long>();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["weenie_properties_emote"] = r => (uint)r.L("object_Id") is Master or Sentry && emoteIds.Add(r.L("id")),
+            ["weenie_properties_emote_action"] = r => emoteIds.Contains(r.L("emote_Id")),
+        });
+        var owner = tables["weenie_properties_emote"].View().ToDictionary(r => r.L("id"), r => (Wcid: (uint)r.L("object_Id"), Quest: r.S("quest")));
+        var awards = tables["weenie_properties_emote_action"].View()
+            .Where(a => a.L("type") is EmoteAwardXp or EmoteAwardNoShareXp or EmoteAwardLevelProportionalXp)
+            .Select(a => (owner[a.L("emote_Id")].Wcid, owner[a.L("emote_Id")].Quest, Type: a.L("type"), Amount: a.L("amount_64")))
+            .ToList();
+        Assert.Equal((Master, "AcademyTokenGiven", EmoteAwardXp, 1000L), Assert.Single(awards, a => a.Wcid == Master));
+        Assert.Equal((Sentry, "finalize_give", EmoteAwardNoShareXp, 5000L), Assert.Single(awards, a => a.Wcid == Sentry));
+    }
+
+    /// <summary>
+    /// The Blood Shreth Kill Task counts the Blood Shreth 4110 alone: it is the only creature of the Cave of Alabree's targets that carries the KillQuest string
+    /// (PropertyString 45, read by ACE <c>Creature_Death.cs:44-49</c>), so the young the shreths generate (26684, 26687) and the Hunter Shreth 4111 add nothing to the counter.
+    /// </summary>
+    [RequiresPinnedWorldSqlFact]
+    public void Only_the_blood_shreth_carries_the_blood_shreth_kill_tasks_kill_quest()
+    {
+        var target = QuestCatalog.Get("blood-shreth-kill-task").Steps.Single(s => s.Kind == QuestStepKind.Kill).Target!.Wcid!.Value;
+        var cave = GroundCatalog.Get("cave-of-alabree").Targets.Select(t => t.Wcid).ToHashSet();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["weenie_properties_string"] = r => cave.Contains((uint)r.L("object_Id")) && r.L("type") is KillQuestString or 49 or 50,
+        });
+        var bearers = tables["weenie_properties_string"].View().Select(r => (Wcid: (uint)r.L("object_Id"), Quest: r.S("value"))).ToList();
+        Assert.Equal(4110u, target);
+        Assert.Equal([(4110u, "KilltaskBloodShreth")], bearers);
+        Assert.Contains(26684u, cave);
+        Assert.Contains(26687u, cave);
+    }
+
+    /// <summary>
+    /// The Diamond Heart trade (docs/session.md section 222) against the pinned world SQL: each wcid with its name; the Black Hill Trophy Smith 24216 stands where the go step says;
+    /// his Give set of the heart (emote 13557) has the step's reply and the done reply, gives the ware at the stack the trade pays (3) and awards the file's experience;
+    /// the hunt's carriers hold the heart at their rows and shades; the level is the Propylaeum surface portal's MinLevel. The hunt's ground is generated, so it is read as
+    /// the refused case (<see cref="QuestGroundCheck"/>).
+    /// </summary>
+    [RequiresPinnedWorldSqlFact]
+    public void Every_value_of_the_diamond_heart_trade_is_what_the_pinned_world_SQL_holds()
+    {
+        const uint SurfacePortal = 14503; // the file's level source: the Empyrean Lightning Propylaeum's surface portal
+        const long TradeStack = 3; // the trade pays three scarabs a heart (docs/session.md section 222)
+        var q = QuestCatalog.Get(Assert.Single(SupplyKeys));
+        var hunt = q.Steps.Single(s => s.Kind == QuestStepKind.HuntUntil);
+        var go = q.Steps.Single(s => s.Kind == QuestStepKind.Go);
+        var give = q.Steps.Single(s => s.Kind == QuestStepKind.Give);
+        var giver = q.Giver!.Wcid!.Value;
+        var heart = hunt.Item!.Wcid!.Value;
+        var ware = q.Supply!.Wcid;
+        Assert.Equal((giver, giver, heart, ware), (go.Target!.Wcid!.Value, give.Target!.Wcid!.Value, give.Item!.Wcid!.Value, give.Expect.Item!.Wcid!.Value));
+        Assert.Null(QuestGroundCheck.ProfileOrRefused(q, hunt));
+
+        var wcids = new HashSet<uint>(Things(q).Where(t => t.Wcid is not null).Select(t => t.Wcid!.Value)) { ware };
+        var carriers = new HashSet<uint>(hunt.Carriers!.Select(c => c.Wcid));
+        var emoteIds = new HashSet<long>();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["landblock_instance"] = r => (uint)r.L("weenie_Class_Id") == giver,
+            ["weenie_properties_create_list"] = r => carriers.Contains((uint)r.L("object_Id")),
+            ["weenie_properties_emote"] = r => (uint)r.L("object_Id") == giver && emoteIds.Add(r.L("id")),
+            ["weenie_properties_emote_action"] = r => emoteIds.Contains(r.L("emote_Id")),
+            ["weenie_properties_int"] = r => (uint)r.L("object_Id") == SurfacePortal && r.L("type") == MinLevel,
+            ["weenie_properties_string"] = r => r.L("type") == NameString && wcids.Contains((uint)r.L("object_Id")),
+        });
+
+        var names = tables["weenie_properties_string"].View().ToDictionary(r => (uint)r.L("object_Id"), r => r.S("value"));
+        foreach (var t in Things(q))
+        {
+            Assert.True(names.TryGetValue(t.Wcid!.Value, out var name) && name == t.Name, $"wcid {t.Wcid} is named '{t.Name}' in the file and '{name}' in the SQL");
+        }
+
+        Assert.Equal(q.Supply!.Name, names[ware]);
+        var point = go.Place!.Point!.Value;
+        Assert.Contains(tables["landblock_instance"].View(), p => (uint)p.L("obj_Cell_Id") >> 16 == go.Place!.Cell >> 16 && Math.Abs(p.F("origin_X") - point.X) < 0.001 && Math.Abs(p.F("origin_Y") - point.Y) < 0.001 && Math.Abs(p.F("origin_Z") - point.Z) < 0.001);
+
+        var actions = tables["weenie_properties_emote_action"].View().ToLookup(r => r.L("emote_Id"));
+        var set = Assert.Single(tables["weenie_properties_emote"].View(), r => r.L("category") == CategoryGive && (uint)r.L("weenie_Class_Id") == heart);
+        Assert.Equal(13557L, set.L("id"));
+        var steps = actions[set.L("id")].OrderBy(a => a.L("order")).ToList();
+        var tells = steps.Where(a => a.L("type") == EmoteTell).Select(a => a.S("message")).ToList();
+        Assert.Contains(give.Expect.Reply, tells);
+        Assert.Contains(q.Done.Reply, tells);
+        var paid = Assert.Single(steps, a => a.L("type") == EmoteGive);
+        Assert.Equal((ware, TradeStack), ((uint)paid.L("weenie_Class_Id"), paid.L("stack_Size")));
+        Assert.Equal(q.Experience!.Amount, Assert.Single(steps, a => a.L("type") is EmoteAwardXp or EmoteAwardNoShareXp).L("amount_64"));
+
+        var lists = tables["weenie_properties_create_list"].View().ToList();
+        foreach (var c in hunt.Carriers!)
+        {
+            var row = Assert.Single(lists, r => r.L("id") == c.Row);
+            Assert.True((uint)row.L("object_Id") == c.Wcid && (uint)row.L("weenie_Class_Id") == heart && Math.Abs(row.F("shade") - c.Shade) < 1e-6, $"create list row {c.Row}: {row.L("object_Id")} holds {row.L("weenie_Class_Id")} at {row.F("shade")}");
+        }
+
+        Assert.Equal(q.Level!.Min, (int)Assert.Single(tables["weenie_properties_int"].View()).L("value"));
     }
 }

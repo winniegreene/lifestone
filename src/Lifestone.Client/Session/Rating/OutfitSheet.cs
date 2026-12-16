@@ -23,15 +23,21 @@ public static class OutfitSheet
     /// <param name="now">The session clock, for the armour lines the ledger holds.</param>
     /// <param name="outfit">The pieces she would wear.</param>
     /// <param name="loreAt">The Arcane Lore the activation is read at, or null for hers.</param>
-    public static HerSheet With(GameState state, HerTables tables, double now, IReadOnlyList<WornPiece> outfit, int? loreAt)
+    public static HerSheet With(GameState state, HerTables tables, double now, IReadOnlyList<WornPiece> outfit, int? loreAt) => With(HerFrame.Live(state, now), tables, outfit, loreAt);
+
+    /// <summary>The sheet of <see cref="With(GameState, HerTables, double, IReadOnlyList{WornPiece}, int?)"/> read from <paramref name="frame"/>: on a frozen frame, on any thread.</summary>
+    /// <param name="frame">Her state, live or frozen.</param>
+    /// <param name="tables">The SpellTable: a cantrip's category and power.</param>
+    /// <param name="outfit">The pieces she would wear.</param>
+    /// <param name="loreAt">The Arcane Lore the activation is read at, or null for hers.</param>
+    public static HerSheet With(HerFrame frame, HerTables tables, IReadOnlyList<WornPiece> outfit, int? loreAt)
     {
-        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(outfit);
-        var q = state.Self.Qualities;
-        var registry = Registry(state, tables, outfit, loreAt, out var todos);
-        var read = HerSheetLive.ReadOf(state, now, outfit, new OutfitSkills(q, registry), registry, herLines: true);
-        return HerSheet.Build(todos.Count == 0 ? read : read with { Todos = read.Todos.AddRange(todos) }, tables);
+        var registry = Registry(frame, tables, outfit, loreAt, out var todos);
+        var read = HerSheetLive.ReadOf(frame, outfit, new OutfitSkills(frame.Qualities, registry), registry, herLines: true);
+        return HerSheet.Build(todos.Count == 0 ? read : read with { Todos = read.Todos.AddRange(todos) }, tables with { FightCastChance = frame.KeepCastChance });
     }
 
     /// <summary>
@@ -39,12 +45,12 @@ public static class OutfitSheet
     /// SpellTable's category and power. ACE's duel then keeps one layer of a line (<c>GetEnchantments_TopLayer</c>, EnchantmentManager.cs:123-129 @95ef426d), as every reader of the registry does.
     /// A Creature or Life spell goes on her; an Item spell goes on the piece (<c>Creature.CreateItemSpell</c>, Creature_Magic.cs:98-134), where the armour read finds it in the appraisal.
     /// </summary>
-    internal static ImmutableArray<EnchantmentDesc> Registry(GameState state, HerTables tables, IReadOnlyList<WornPiece> outfit, int? loreAt, out List<string> todos)
+    internal static ImmutableArray<EnchantmentDesc> Registry(HerFrame frame, HerTables tables, IReadOnlyList<WornPiece> outfit, int? loreAt, out List<string> todos)
     {
-        var q = state.Self.Qualities;
+        var q = frame.Qualities;
         todos = [];
         var on = new HashSet<uint>(outfit.Select(p => p.Guid));
-        var off = new HashSet<uint>(SelfEquipJudge.Worn(state).Where(w => !on.Contains(w.Guid)).Select(w => w.Guid));
+        var off = new HashSet<uint>(frame.WornNow.Where(w => !on.Contains(w.Guid)).Select(w => w.Guid));
         var rows = ImmutableArray.CreateBuilder<EnchantmentDesc>();
         foreach (var e in q.Enchantments.IsDefault ? [] : q.Enchantments)
         {

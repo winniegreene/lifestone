@@ -369,6 +369,16 @@ public sealed partial class NavRunner
         End(NavRunState.Failed, string.Create(CultureInfo.InvariantCulture, $"{outcome}: the {run.Leg.Kind} {run.Leg.Name}: {why}"), now);
     }
 
+    /// <summary>The creatures whose discs were walls on the plan (docs/session.md section 200.6), named after a failed plan's reason: <c> (creature walls: n: 0x..., ...)</c>; empty with none.</summary>
+    private string CreatureWallsNote()
+    {
+        const int named = 8;
+        var walls = Creatures.All.Where(c => c.Wall > 0f).ToList();
+        return walls.Count == 0
+            ? string.Empty
+            : string.Create(CultureInfo.InvariantCulture, $" (creature walls: {walls.Count}: {string.Join(", ", walls.Take(named).Select(c => string.Create(CultureInfo.InvariantCulture, $"0x{c.Guid:X8} {c.Wall:0.0} m")))}{(walls.Count > named ? " and more" : string.Empty)})");
+    }
+
     /// <summary>The nearest hostile creature whose awareness disc holds her on her storey (the run's creature layer, refreshed here from its feed), or null.</summary>
     private (NavCreature Creature, float Metres)? HostileOnHer(NavPoint here)
     {

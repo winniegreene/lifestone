@@ -42,10 +42,16 @@ public sealed class VitaeBurn
 
     /// <summary>Owes the corpse and holds its rung and ground. A corpse owed already is replaced (the newer death's; the older is named lost by the caller), and the holds already standing stay: a death during the burn sends her lower still.</summary>
     /// <param name="owed">The corpse.</param>
-    public void Defer(VitaeOwed owed)
+    /// <param name="hold">False on the first rung: no rung below exists, so nothing is held and she hunts where the ladder puts her.</param>
+    public void Defer(VitaeOwed owed, bool hold = true)
     {
         ArgumentNullException.ThrowIfNull(owed);
         Owed = owed;
+        if (!hold)
+        {
+            return;
+        }
+
         var why = string.Create(CultureInfo.InvariantCulture, $"the vitae burn after the death on {owed.GroundKey} (rung {owed.RungKey})");
         _held.TryAdd(owed.RungKey, why);
         _held.TryAdd(owed.GroundKey, why);
@@ -93,13 +99,6 @@ public sealed class VitaeBurn
 
         Owed = null;
         return owed.Tally;
-    }
-
-    /// <summary>Forgets the corpse (rotted, or given up by name) and any hold.</summary>
-    public void Forget()
-    {
-        _held.Clear();
-        Owed = null;
     }
 }
 

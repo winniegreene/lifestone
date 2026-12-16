@@ -22,7 +22,7 @@ public sealed partial class ResupplyStationTests
     /// <summary>Winnie with the Burrow gate's conditions met (the gate's skills trained, its lines in the book), both enchantment schools trained.</summary>
     private static PlayerDescriptionMsg ClimberAtTheFoci()
     {
-        var gate = LadderLoader.WarMage.GateOf(FociPlan.GateRung)!;
+        var gate = LadderLoader.WarMage.GateOf("burrow")!;
         var skills = gate.Skills.Concat([MageTemplate.CreatureEnchantment, MageTemplate.ItemEnchantment]).Distinct();
         return new PlayerDescriptionMsg
         {
@@ -32,20 +32,12 @@ public sealed partial class ResupplyStationTests
         };
     }
 
-    private static Home FociHome(int coins = 120_000)
+    private static Home FociHome(int coins = 120_000, PlayerDescriptionMsg? description = null, bool notes = true)
     {
-        var home = new Home(Outskirts, coins, description: ClimberAtTheFoci());
+        var home = new Home(Outskirts, coins, notes: notes, description: description ?? ClimberAtTheFoci());
         home.Vendor.State.Self.Name = MageTemplate.ClimberName;
-        var row = 0x80008000u;
-        foreach (var scrivener in home.Ground.Scriveners) // the catalog's scriveners join the ground's view, not Home's shops
-        {
-            home.Vendor.PlaceAt(scrivener.Guid, scrivener.Name, scrivener.Cell, scrivener.Point, 3f, scrivener.Wcid);
-            var shop = home.Shops.Add(scrivener.Guid, scrivener.BuysItemTypes);
-            foreach (var ware in scrivener.Sells)
-            {
-                shop.Rows.Add((-1, ++row, ware.Name, ware.Wcid, MiscType, ware.Price));
-            }
-        }
+        home.Vendor.State.Policy = Policies.Climber();
+        AddScriveners(home);
 
         foreach (var focus in new[] { Enchantment, Artifice })
         {
@@ -55,7 +47,49 @@ public sealed partial class ResupplyStationTests
         return home;
     }
 
+    /// <summary>The catalog's scriveners join the ground's view, not Home's shops.</summary>
+    private static void AddScriveners(Home home)
+    {
+        var row = 0x80008000u;
+        foreach (var scrivener in home.Ground.Scriveners)
+        {
+            home.Vendor.PlaceAt(scrivener.Guid, scrivener.Name, scrivener.Cell, scrivener.Point, 3f, scrivener.Wcid);
+            var shop = home.Shops.Add(scrivener.Guid, scrivener.BuysItemTypes);
+            foreach (var ware in scrivener.Sells)
+            {
+                shop.Rows.Add((-1, ++row, ware.Name, ware.Wcid, MiscType, ware.Price));
+            }
+        }
+    }
+
     private static int HeldOf(Home home, uint wcid) => GearInventory.CountOf(home.Vendor.State, [], wcid);
+
+    /// <summary>
+    /// The owner's ruling (2026-12-10): the focus is bought before the gate's scrolls and before any component; a purse that cannot pay it buys no component of the full formula (the trip's resupply, one of the two callers; the gate-first
+    /// trip is in <see cref="Gate_first_counts_the_focus_price_with_the_gates_scrolls"/>).
+    /// </summary>
+    [Fact]
+    public void The_focus_is_bought_before_the_gate_scrolls_and_a_short_purse_buys_no_full_formula_component()
+    {
+        var rich = FociHome(60_000, GateClimber(10, 120));
+        Assert.Equal(ScenarioStatus.Succeeded, rich.Run(rich.Start(new ResupplyOptions(false, null, null, rich.Memory)), 2_000));
+        var focus = rich.Lines.ToList().FindIndex(l => l.Contains("foci: check before:", StringComparison.Ordinal));
+        var scroll = rich.Lines.ToList().FindIndex(l => l.Contains("resupply: bought", StringComparison.Ordinal) && l.Contains("Scroll", StringComparison.Ordinal));
+        Assert.True(focus >= 0, "the focus was planned");
+        Assert.True(scroll < 0 || focus < scroll, $"focus at {focus}, first scroll at {scroll}");
+        Assert.Equal(1, HeldOf(rich, Artifice));
+
+        var poor = FociHome(5_000, GateClimber(10, 120));
+        Assert.Equal(ScenarioStatus.Succeeded, poor.Run(poor.Start(new ResupplyOptions(false, null, null, poor.Memory)), 2_000));
+        Assert.True(poor.Logged("foci: Foci of Artifice waits: the purse"));
+        Assert.True(poor.Logged("no full-formula component is bought"));
+        Assert.Equal(0, HeldOf(poor, Artifice));
+        Assert.DoesNotContain(poor.Lines, l => l.Contains("fallback=full-formula", StringComparison.Ordinal));
+        Assert.DoesNotContain(poor.Lines, l => l.Contains("resupply: bought", StringComparison.Ordinal) && Coloured.Any(c => l.Contains(c, StringComparison.Ordinal)));
+        Assert.All(new uint[] { RedTaper, 1645, 1649, 1644 }, w => Assert.Equal(0, HeldOf(poor, w)));
+    }
+
+    private static readonly string[] Coloured = ["Red Taper", "Green Taper", "Pink Taper", "Brown Taper", "Indigo Taper", "White Taper", "Orange Taper", "Yellow Taper", "Blue Taper", "Hyssop", "Powdered", "Talisman", "Vitriol", "Cobalt"];
 
     [Fact]
     public void A_bought_focus_comes_as_container_type_2_and_the_check_after_finds_it()

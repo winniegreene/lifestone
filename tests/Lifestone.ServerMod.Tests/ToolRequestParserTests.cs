@@ -33,6 +33,8 @@ public sealed class ToolRequestParserTests
         new ItemRequest(107, null, null, null, 0.66),
         new ItemRequest(3715, 1, "e", ToolRequestParser.MinItemPalette, 0),
         new ItemRequest(3715, null, null, ToolRequestParser.MaxItemPalette, 1),
+        new ItemCloneRequest("Qwinnie", 0x8000B3EF),
+        new ItemCloneRequest("Lifestone Throwaway", 0, "c1"),
         new PlacePoiRequest("Holtburg"),
         new PlacePoiRequest("Bandit Castle", "a2"),
         new PlacePoiRequest("Tou-Tou"),
@@ -55,6 +57,11 @@ public sealed class ToolRequestParserTests
         new CorpsesRotRequest("0123456789abcdef"),
         new VitalsRequest(),
         new VitalsRequest("v1"),
+        new PortalRequest(PortalAction.TiePrimary, 1955),
+        new PortalRequest(PortalAction.TieSecondary, 1955),
+        new PortalRequest(PortalAction.TieSecondary, 4_294_967_295, "p1"),
+        new PortalRequest(PortalAction.Ties),
+        new PortalRequest(PortalAction.Ties, 0, "t1"),
     ];
 
     public static TheoryData<ToolRequest> EveryRequest => [.. Requests];
@@ -91,10 +98,14 @@ public sealed class ToolRequestParserTests
     [InlineData("corpses-rot", "@lifestone corpses rot #k1")]
     [InlineData("corpses-rot-bare", "@lifestone corpses rot")]
     [InlineData("vitals", "@lifestone vitals #v1")]
+    [InlineData("portal-tie-primary", "@lifestone portal tie primary 22657 #k1")]
+    [InlineData("portal-tie-secondary", "@lifestone portal tie secondary 22657")]
+    [InlineData("portal-ties", "@lifestone portal ties")]
     [InlineData("spell", "@lifestone spell learn 1,2,3 #s1")]
     [InlineData("item", "@lifestone item 1628")]
     [InlineData("item-gold", "@lifestone item 57 palette=21 #g1")]
     [InlineData("item-shade", "@lifestone item 107 shade=0.66")]
+    [InlineData("item-clone", "@lifestone item clone \"Qwinnie\" 0x8000B3EF #c1")]
     public void Requests_have_one_canonical_text(string which, string expected)
     {
         ToolRequest request = which switch
@@ -109,10 +120,14 @@ public sealed class ToolRequestParserTests
             "corpses-rot" => new CorpsesRotRequest("k1"),
             "corpses-rot-bare" => new CorpsesRotRequest(),
             "vitals" => new VitalsRequest("v1"),
+            "portal-tie-primary" => new PortalRequest(PortalAction.TiePrimary, 22657, "k1"),
+            "portal-tie-secondary" => new PortalRequest(PortalAction.TieSecondary, 22657),
+            "portal-ties" => new PortalRequest(PortalAction.Ties),
             "spell" => new SpellLearnRequest([1, 2, 3], "s1"),
             "item" => new ItemRequest(1628),
             "item-gold" => new ItemRequest(57, null, "g1", 21),
             "item-shade" => new ItemRequest(107, null, null, null, 0.66),
+            "item-clone" => new ItemCloneRequest("Qwinnie", 0x8000B3EF, "c1"),
             "loc" => new PlaceLocRequest(new ToolLocation(0xA9B40019, 84.5f, 7.1f, 94.005f)),
             _ => new PlaceLocRequest(new ToolLocation(0xA9B40019, 84.5f, 7.1f, 94.005f, 0.5f, 0.5f, 0.5f, 0.5f), "z"),
         };
@@ -384,6 +399,14 @@ public sealed class ToolRequestParserTests
     [InlineData("item 1628 65536", ToolErrors.BadArgs)]
     [InlineData("item 1628 1.5", ToolErrors.BadArgs)]
     [InlineData("item 1628 5 5", ToolErrors.BadArgs)]
+    // item clone: one quoted name, one guid of 0x and 8 hexadecimal digits.
+    [InlineData("item clone", ToolErrors.BadArgs)]
+    [InlineData("item clone Qwinnie 0x8000B3EF", ToolErrors.BadArgs)]
+    [InlineData("item clone \"Qwinnie\"", ToolErrors.BadArgs)]
+    [InlineData("item clone \"Qwinnie\" 8000B3EF0", ToolErrors.BadArgs)]
+    [InlineData("item clone \"Qwinnie\" \"0x8000B3EF\"", ToolErrors.BadArgs)]
+    [InlineData("item clone \"Qwin@nie\" 0x8000B3EF", ToolErrors.BadArgs)]
+    [InlineData("item clone \"Qwinnie\" 0x8000B3EF 1", ToolErrors.BadArgs)]
     // item palette and shade (P7, D43): ACE's PaletteTemplate runs 1 to 93 (Undef is 0); a shade is 0 to 1; each is given once, after the stack.
     [InlineData("item 57 palette=0", ToolErrors.BadArgs)]
     [InlineData("item 57 palette=94", ToolErrors.BadArgs)]
@@ -459,7 +482,30 @@ public sealed class ToolRequestParserTests
         new CorpsesRotRequest(string.Empty),
         new CorpsesRotRequest(new string('k', 17)),
         new VitalsRequest("v_1"),
+        new PortalRequest(PortalAction.Ties, 22657),
+        new PortalRequest((PortalAction)9, 22657),
     };
+
+    [Theory]
+    [InlineData("portal")]
+    [InlineData("portal place 22657")]
+    [InlineData("portal tie")]
+    [InlineData("portal tie primary")]
+    [InlineData("portal tie 22657")]
+    [InlineData("portal tie primary -1")]
+    [InlineData("portal tie primary 0x5881")]
+    [InlineData("portal tie primary 22657 3")]
+    [InlineData("portal tie primary \"22657\"")]
+    [InlineData("portal tie left 22657")]
+    [InlineData("portal ties 1")]
+    public void A_portal_request_takes_a_tie_side_and_a_whole_weenie_or_ties_alone(string raw)
+    {
+        var parse = ToolRequestParser.Parse(raw + " #p");
+        Assert.False(parse.Ok);
+        Assert.Equal(ToolErrors.BadArgs, parse.Error!.Code);
+        Assert.Equal(ToolVerbs.Portal, parse.Verb);
+        Assert.Equal("p", parse.Id);
+    }
 
     [Theory]
     [MemberData(nameof(UnsendableRequests))]
@@ -476,7 +522,7 @@ public sealed class ToolRequestParserTests
             Assert.Contains(verb, ToolsWire.Usage, StringComparison.Ordinal);
         }
 
-        Assert.Equal(["status", "where", "net", "places", "xp", "place poi", "place loc", "quest stamp", "quest erase", "quest has", "char purge", "spell learn", "item", "corpses rot", "vitals"], ToolsWire.Verbs);
+        Assert.Equal(["status", "where", "net", "places", "xp", "place poi", "place loc", "quest stamp", "quest erase", "quest has", "char purge", "spell learn", "item", "item clone", "corpses rot", "vitals", "portal tie", "portal ties"], ToolsWire.Verbs);
     }
 
     [Fact]

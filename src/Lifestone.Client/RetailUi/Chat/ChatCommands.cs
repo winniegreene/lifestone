@@ -396,14 +396,12 @@ public sealed partial class ChatCommands
                     message = message[..AfkMessageLimit];
                 }
 
-                // The Action API sets the message only together with the mode (SetAfk(true, text)); retail's "/afk msg" leaves the mode as it is.
+                // retail's "/afk msg" stores the message and leaves the mode as it is (GameAction 0x0010 alone)
                 return new ChatCommandResult
                 {
-                    Handle = _actions.SetAfk(true, message.Length == 0 ? null : message, ActionSource.Ui),
-                    FailurePrefix = "AFK was not set",
+                    Handle = _actions.SetAfkMessage(message, ActionSource.Ui),
+                    FailurePrefix = "The AFK message was not set",
                     Lines = [new ChatCommandLine(0, "New AFK message set: " + (message.Length == 0 ? "I am currently away from the keyboard." : message))],
-                    TodoKey = "chat:afk-message-only",
-                    TodoMessage = "TODO(m5-6-afk-message-only): '/afk msg' sets the message and turns AFK on (the Action API has no message-only call); retail leaves the mode as it is",
                 };
             default:
                 return new ChatCommandResult

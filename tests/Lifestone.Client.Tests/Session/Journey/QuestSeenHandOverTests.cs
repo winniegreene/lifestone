@@ -12,7 +12,7 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
-/// The quest's hunt hands the creature its walk stopped for to the fight-back on the walk's own read (docs/session.md section 80, "A hunt in the quest's dungeon"). Sprint m6r5 (<c>cache/m6/sprint/run-fresh-m6r5/one-window.log</c>):
+/// The quest's hunt hands the creature its walk stopped for to the fight-back on the walk's own read (docs/session.md section 80, "A hunt in the quest's dungeon"), not on a fresh read after the stance. Sprint m6r5 (<c>cache/m6/sprint/run-fresh-m6r5/one-window.log</c>):
 /// 2026-12-06T04:56:02.718 UTC the walk stopped for a Drudge Slinker read clear; after the stance, at 04:56:03.271, the read of what she sees took a nearer Drudge Skulker whose drop had ended (it moved 1.7 m), found it blocked and
 /// ended the defence "none in sight" with no cast. 05:01:25.295: a Drudge Skulker read clear at 15.0 m stopped the walk, and the read after the stance, at 05:01:25.331, found none within the 15 m. Scripted over the stand-in ACE
 /// (<see cref="QuestRig"/>); nothing is drawn by luck.
@@ -25,18 +25,18 @@ public sealed class QuestSeenHandOverTests
     private static QuestPlace Bowl => new(QuestRig.HomeCell, new Vector3(90, 30, 94), "where the bowl lies");
 
     /// <summary>
-    /// The walk meets the creature it stops for at <paramref name="seenMetres"/> (its line clear) and, when <paramref name="nearerMetres"/> is set, a nearer one whose line is blocked, dropped on the walk's frame. While she
-    /// changes stance the nearer one moves 2 m (its drop ends: the ledger's 1.5 m, <see cref="FightScenario.ShotDropMovedMetres"/>), or the one she stopped for steps to <paramref name="seenThen"/>. The one she stopped for is cast at in
-    /// the first fight-back.
+    /// The walk meets the creature it stops for at <paramref name="seenMetres"/> and, when <paramref name="nearerMetres"/> is set, another one farther off. While she changes stance the other one comes to
+    /// <paramref name="nearerThen"/>, nearer than the one she stopped for, or the one she stopped for steps to <paramref name="seenThen"/>. The one she stopped for is the first cast at, in the first fight-back.
     /// </summary>
     [Theory]
-    [InlineData("a nearer creature's drop ends during the stance (04:56:02.718)", 12f, 8f, 12f)]
-    [InlineData("the creature steps past the 15 m of sight during the stance (05:01:25.295)", 14.8f, 0f, 15.3f)]
-    public void The_creature_the_walk_stopped_for_is_cast_at_in_the_first_fight_back(string what, float seenMetres, float nearerMetres, float seenThen)
+    [InlineData("another creature comes nearer during the stance (04:56:02.718)", 12f, 14f, 8f, 12f, true)]
+    [InlineData("the creature steps past the 15 m of reach during the stance (05:01:25.295)", 14.8f, 0f, 0f, 15.3f, true)]
+    [InlineData("the creature steps 3 m in the stance: the hold ends and says why (r7 03:20:33)", 10f, 0f, 0f, 13f, false)]
+    public void The_creature_the_walk_stopped_for_is_cast_at_in_the_first_fight_back(string what, float seenMetres, float nearerMetres, float nearerThen, float seenThen, bool held)
     {
         var rig = new QuestRig();
         rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
-        rig.R.Api.UseShots(new Shots(guid => guid == Nearer ? ShotAnswer.Blocked : ShotAnswer.Clear));
+        rig.R.Api.UseShots(new Shots(_ => ShotAnswer.Clear));
         rig.CastAt = (_, target) => rig.Kill(target);
         rig.Travel.RunningSteps = r =>
         {
@@ -75,7 +75,7 @@ public sealed class QuestSeenHandOverTests
             moved = true; // the stance is under way: the world moves before the fight-back's next read
             if (nearerMetres > 0)
             {
-                rig.Reported(Nearer, nearerMetres + 2);
+                rig.Reported(Nearer, nearerThen);
             }
 
             rig.Reported(Seen, seenThen);
@@ -83,9 +83,11 @@ public sealed class QuestSeenHandOverTests
 
         var trace = string.Join(" | ", rig.R.H.Log.Lines.Where(l => l.Contains("fight-back", StringComparison.Ordinal) || l.Contains("defend", StringComparison.Ordinal) || l.Contains("hunt", StringComparison.Ordinal) || l.Contains("shot", StringComparison.Ordinal)).Take(30));
         Assert.True(moved, what + ": " + trace);
-        Assert.True(rig.Events.Exists(e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith($"@{Seen:X8}", StringComparison.Ordinal)), what + ": " + trace);
+        var casts = rig.Events.FindAll(e => e.StartsWith("cast:", StringComparison.Ordinal));
+        Assert.True(casts.Count > 0 && casts[0].EndsWith($"@{Seen:X8}", StringComparison.Ordinal), what + ": " + trace);
         Assert.True(rig.Lines("walk fight-back 2:").Count == 0, what + ": " + trace); // the first fight-back took it
-        Assert.True(rig.Lines("hunt: 'Drudge Slinker' 0x80010D53 is held as the walk's stop read it").Count == 1, what + ": " + trace);
+        Assert.True(rig.Lines("hunt: 'Drudge Slinker' 0x80010D53 is held as the walk's stop read it").Count == (held ? 1 : 0), what + ": " + trace);
+        Assert.True(rig.Lines("hunt: 0x80010D53 is no longer held as the walk's stop read it: she moved 0.0 m and it moved 3.0 m").Count == (held ? 0 : 1), what + ": " + trace);
     }
 
     /// <summary>The check's answer by target; no spot search is offered.</summary>

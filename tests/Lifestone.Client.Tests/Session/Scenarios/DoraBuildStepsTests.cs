@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Net.Messages;
 
@@ -302,11 +303,10 @@ public sealed class DoraBuildStepsTests
     [Fact]
     public void Dora_plays_by_the_climbers_rules_on_her_own_account_and_may_be_granted()
     {
-        var policy = CharacterPolicy.For(TestAccounts.DoraCharacter);
-        Assert.Same(CharacterPolicy.TestClimber, policy);
+        var policy = Policies.TestClimber(); // her first file (AutopilotSettingsFile.FirstTestClimber), the one her launcher puts in her slot
         Assert.True(policy.WarLadder && policy.BuffsByPlay && policy.StarterFoci && policy.ManaBySum && policy.EnduranceForCoordination);
         Assert.False(policy.CheatFree);
-        Assert.True(CharacterPolicy.For(MageTemplate.ModelClimberName).CheatFree); // the climbers stay cheat-free
+        Assert.True(Policies.ModelClimber().CheatFree); // the climbers stay cheat-free
 
         Assert.Equal(TestAccounts.Dora, TestAccounts.AccountOf("Dora"));
         Assert.True(AutomatedAccountRule.TryCharacters(TestAccounts.Dora, "Dora", "Dora", out _));
@@ -619,5 +619,21 @@ public sealed class DoraBuildDatTests(Lifestone.Data.Tests.DatSetFixture fixture
 
         Assert.Equal(fails, fault is not null);
         Assert.True(fault is null || (fault.StartsWith("tie: why", StringComparison.Ordinal) && fault.Contains("'" + hop + "'", StringComparison.Ordinal)), fault);
+    }
+
+    [Fact]
+    public void A_creation_garment_of_a_cloned_weenie_comes_off_for_the_clone_and_a_worn_clone_stays()
+    {
+        const uint Breeches = 2604, Creation = 0x800032DA, Clone = 0x800032AA, Next = 0x800032AB, Legs = 0x44, Cover = 0x1;
+        static PathwardenWear.WornPiece On(uint guid) => new(guid, Breeches, "Wide Breeches", Legs, Cover);
+
+        var creation = new[] { On(Creation) };
+        var first = PathwardenWear.Plan(Clone, creation, Cover, Legs, DoraBuild.StaysOn([], creation, [Clone]));
+        Assert.Null(first.Blocker);
+        Assert.Equal(Creation, Assert.Single(first.TakeOff).Guid);
+
+        var cloned = new[] { On(Clone) };
+        var second = PathwardenWear.Plan(Next, cloned, Cover, Legs, DoraBuild.StaysOn([], cloned, [Clone, Next]));
+        Assert.Equal(Clone, second.Blocker?.Guid);
     }
 }

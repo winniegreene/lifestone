@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <summary>
 /// M6 item 14 (the den run, the owner's decision of 2026-11-12: she does not stop to fight and runs straight): the run-only road of a travel leg, on while <see cref="JourneyFacts.RunOnly"/> is set (the den-run station sets it for its road).
 /// <list type="bullet">
-/// <item><b>No answer, no hold, no retreat.</b> <see cref="AttackerStopsWalk"/> stops no walk: an attacker is named once (<c>run-only: ... not answered</c>) and she runs on. The fight-back, its cap and the retreat (M6 4 F6, M6 6 E) are
+/// <item><b>No answer, no hold, no retreat.</b> <see cref="AttackerStops"/> stops no walk: an attacker is named once (<c>run-only: ... not answered</c>) and she runs on. The fight-back, its cap and the retreat (M6 4 F6, M6 6 E) are
 /// never entered, so no walk is planned again after a fight and none goes back to its start. The life checks stay: a body at health 0 walks nowhere, and a move by the server is read for a death (<c>died:&lt;leg&gt;:respawned=</c>).</item>
 /// <item><b>A drink stands her still, so it is the last resort.</b> Live 2026-11-13 (the first den run, called off): 44 drinks in 137 s on the 252 m to the Desert March Portal, one every 1.6 s for 10 to 15 missing health,
 /// and 34 m covered in one 54 s stretch. A drink is no act on the move: ACE's <c>Player.ApplyConsumable</c> (Player_Use.cs:268-309 @95ef426d) marks the body busy (275), forces it to the NonCombat Ready stance and through the
@@ -30,8 +30,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// </summary>
 internal abstract partial class TravelLeg
 {
-    /// <summary>Seconds one drink on the move is waited for before the next may be sent (Lifestone's own: live, a drink ends 2.5 s after its send, 3.5 s behind a cast; ACE holds the body busy until the motion ends).</summary>
-    public const double RunDrinkSeconds = 5;
+    /// <summary>Seconds one drink on the move is waited for before the next may be sent.</summary>
+    public static readonly double RunDrinkSeconds = Vitals.DrinkWaits.Seconds(Vitals.DrinkWait.OnTheMove);
 
     /// <summary>
     /// The share of the maximum health under which a drink is worth its stand on the run-only road (Lifestone's own, from the first den run's log: a stand of 1.6 s among the hub's casters cost 16 to 44 points, and under this share

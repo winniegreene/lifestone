@@ -109,7 +109,7 @@ public sealed class GameSquelchTabTests(DatSetFixture fixture) : IClassFixture<D
         Assert.Single(controllers.OfType<GameFellowshipTab>());
         Assert.Single(controllers.OfType<GameFriendsTab>());
         Assert.Empty(controllers.OfType<SocialTabPlaceholders>());
-        Assert.DoesNotContain(rig.Login.Log.Lines, static l => l.Contains("TODO(s05-social-tabs)", StringComparison.Ordinal) || l.Contains("TODO(social-tab-placeholder)", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Login.Log.Lines, static l => l.Contains("TODO(social-tab-placeholder)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]

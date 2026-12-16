@@ -189,7 +189,7 @@ public abstract class ScriptLeg(string name, Action<string> log) : IStationRun, 
     protected bool Confirmed(ActionHandle handle, string what)
     {
         Log(what + ": " + Describe(handle));
-        var notBusy = Check(handle.Outcome is not { Code: 0x001D }, what + ": the server refused the move as busy (0x001D): the lane rule was broken");
+        var notBusy = Check(handle.Outcome is not { Code: WeenieErrorText.YoureTooBusy }, what + ": the server refused the move as busy (0x001D): the lane rule was broken");
         return Check(handle.Outcome is { Kind: ActionOutcomeKind.Confirmed }, what + ": " + Describe(handle)) && notBusy;
     }
 

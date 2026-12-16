@@ -15,8 +15,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </summary>
 public sealed partial class FightScenario
 {
-    /// <summary>The walk legs to the stand before the pull fails by name: a leg a tusker cuts counts, so three lets two fights pass on the way. Lifestone's own.</summary>
-    private const int PullWalkTries = 3;
+    // The walk legs to the stand before the pull fails by name are her settings file's tries before she moves on (OwnerFigures.TriesBeforeMovingOn): a leg a tusker cuts counts.
 
     private int _pullKillsSeen; // M6 7 lead (live 22:56 UTC: five kills on the way and three legs spent): a kill on the way starts the count again: she was fighting, not lost
 
@@ -105,7 +104,7 @@ public sealed partial class FightScenario
             _pullWalks = 0;
         }
 
-        if (_pullWalks >= PullWalkTries)
+        if (_pullWalks >= session.State.OwnerFigures.TriesBeforeMovingOn)
         {
             EndPull(session, "stand-unreachable", string.Create(CultureInfo.InvariantCulture, $"{_pullWalks} legs ended at 0x{here.CellId:X8} ({here.Origin.X:0.00}, {here.Origin.Y:0.00})"));
             return null;

@@ -71,6 +71,19 @@ public sealed record SpotKill(uint Wcid, string Name, double Xp, double? Seconds
     }
 }
 
+/// <summary>
+/// Which woken or called creatures a pack counts (docs/dungeon-maps.md, "Reaches her"). Neither matches the live record yet (F-1196): at the cells of the live peaks the line counts 1 to 3 and the rooms 17 to 30, where at most
+/// 6 swung at her within 5 s (Tusker Armory and Barracks, Olthoi Brood Hive) and 11 were counted on Dora at her death in the hive.
+/// </summary>
+public enum PackReachRule
+{
+    /// <summary>The map's straight chase, or a ranged kind's clear line (<see cref="MapCandidate.Reaches"/>).</summary>
+    Line,
+
+    /// <summary>The line, or a walk over the map's ways from its room to hers within ACE's chase range (<c>SpotRanking.Chases</c>).</summary>
+    Rooms,
+}
+
 /// <summary>Who the spots are ranked for: her name and level, the source of her numbers, the death chance at or under which a pack is one she survives, and her numbers by kind.</summary>
 /// <param name="Character">Her name.</param>
 /// <param name="Level">Her level.</param>
@@ -96,6 +109,9 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
 
     /// <summary>What a kill costs her beyond its casting and its recovery (<see cref="SpotPace"/>); nothing unless the caller sets it.</summary>
     public SpotPace Pace { get; init; } = SpotPace.None;
+
+    /// <summary>Which creatures of a pack count as reaching her (<see cref="PackReachRule"/>; the spots verb's <c>--pack-reach</c>).</summary>
+    public PackReachRule ReachRule { get; init; } = PackReachRule.Line;
 
     /// <summary>The simulator's death chance for mixed packs she was judged against (<c>fight-sim packs</c>), by <see cref="SpotRanking.PackKey"/>; empty when none was read.</summary>
     public IReadOnlyDictionary<string, double> PackDeaths { get; init; } = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -199,7 +215,8 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
 /// shortest walk.</item>
 /// <item><b>Hits.</b> The slots with a clear line within her cast range with her fastest bolt for that kind, of kinds she can kill and ACE lets be attacked.</item>
 /// <item><b>The pack.</b> Shooting a slot wakes it; with the slots that notice her where she stands, each of them wakes its friends (<see cref="MapSlot.Alerts"/>, one hop) that can see her room (ACE retargets an alerted creature that
-/// cannot see its target to its home, Monster_Awareness.cs:143-150). Kinds ACE does not let be attacked never fight. A slot is hit only when that pack is one she survives; a spot whose standing pack alone is not is unsafe.
+/// cannot see its target to its home, Monster_Awareness.cs:143-150). Of those, the ones that reach her come, by <see cref="SpotHer.ReachRule"/>: the map's straight chase or ranged line (<see cref="MapCandidate.Reaches"/>), or with
+/// <see cref="PackReachRule.Rooms"/> also a walk over the map's ways from their room to hers within ACE's chase range (<see cref="PackReach.ChaseRangeMetres"/>). Kinds ACE does not let be attacked never fight. A slot is hit only when that pack is one she survives; a spot whose standing pack alone is not is unsafe.
 /// A pack of one kind is judged by the simulator's death chance with that many on her (one to six); a mixed pack by the simulator's own mixed fight when its verdict was read (<see cref="SpotHer.PackDeaths"/>), else by the
 /// share rule (each kind's count over the most of it she survives, summed, at most one), and it is named to be judged (<c>fight-sim packs</c>). A kind with no numbers, or more than six of one, is not judged safe.</item>
 /// <item><b>The hour.</b> A slot is free once its delay has passed after its death animation (strictly), and comes back at its generator's next tick (<see cref="Returns"/>): one kill a <c>R x (floor((k + a + d) / R) + 1)</c> seconds,
@@ -275,6 +292,22 @@ public static partial class SpotRanking
             .ToArray();
         var header = map.Header with { RankedFor = new MapRankedFor(her.Character, her.Level, her.Source) };
         return map with { Header = header, BestSpots = best };
+    }
+
+    /// <summary>
+    /// The slots of the pack the ranking judges where she stands at <paramref name="spot"/>: the creatures that notice her there and the friends they alert, of them the ones that reach her (<see cref="PackReachRule"/>), as
+    /// <c>StandWith</c> judges them before it scores a hit. Not the spot's <see cref="MapSpot.Wakes"/>, which counts the ones that reach her and the ones that do not.
+    /// </summary>
+    /// <param name="map">The map the spot was ranked on.</param>
+    /// <param name="her">The numbers it was ranked for.</param>
+    /// <param name="spot">One of its ranked spots.</param>
+    public static IReadOnlyList<int> StandingPack(DungeonMap map, SpotHer her, MapSpot spot)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(her);
+        ArgumentNullException.ThrowIfNull(spot);
+        var candidate = map.Candidates.First(c => c.Id == spot.Candidate);
+        return [.. new Context(map, her, null).Standing(candidate).Order()];
     }
 
     /// <summary>One candidate of <paramref name="map"/> scored for <paramref name="her"/>, ranked or not (its <see cref="MapSpot.Reason"/> says why it pays or does not): for the tests.</summary>
@@ -440,6 +473,16 @@ public static partial class SpotRanking
         private string? _arrivalWhy;
         private HashSet<int> _absent = [];
 
+        /// <summary>The ways a door shuts to her (<see cref="ShutDoors"/>): her walk does not take them.</summary>
+        public IReadOnlySet<MapWay> Shut { get; init; } = new HashSet<MapWay>();
+
+        /// <summary>The slots behind a door she cannot open (<see cref="ShutDoors"/>): judged as not standing, so no shot and no pack counts them.</summary>
+        public IReadOnlySet<int> Behind
+        {
+            get => _absent;
+            init => _absent = [.. value];
+        }
+
         /// <summary>Judges the map with the slots of <paramref name="generators"/> not standing (a route's goal after an event stopped them, <see cref="RouteEvents"/>); null or empty for every slot. Forgets what was judged before.</summary>
         private void SetAbsent(IReadOnlySet<uint>? generators)
         {
@@ -466,13 +509,13 @@ public static partial class SpotRanking
                 return _walk;
             }
 
-            if (map.ArrivalWakes is { Count: > 0 } here && PackOf(here, map.Header.Arrival, map.ArrivalReaches) is { Count: > 0 } met && Judge(met.Select(s => _slots[s].Wcid), her, asked) is { } why)
+            if (map.ArrivalWakes is { Count: > 0 } here && PackOf(here, map.Header.Arrival, map.Header.ArrivalPoint, map.ArrivalReaches) is { Count: > 0 } met && Judge(met.Select(s => _slots[s].Wcid), her, asked) is { } why)
             {
                 _arrivalWhy = why;
                 return _walk = [];
             }
 
-            return _walk = SpotFacts.Distances(map, [(map.Header.Arrival, map.Header.ArrivalPoint)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.Reaches));
+            return _walk = SpotFacts.Distances(map, [(map.Header.Arrival, map.Header.ArrivalPoint)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
         }
 
         /// <summary>
@@ -484,6 +527,11 @@ public static partial class SpotRanking
         /// <summary>Whether her walk takes <paramref name="way"/>: a jump her flight clears, a drop whose falling damage does not kill her (<see cref="FallDamage"/>), an entry whose pack she survives; with <see cref="Legs"/>, a leg her body walks.</summary>
         private bool Opens(MapWay way)
         {
+            if (Shut.Contains(way))
+            {
+                return false;
+            }
+
             if (Legs is { } legs && MapWayLegs.IsLeg(way) && legs(way) is { } proof && (!proof.Walked || !FallLeaves(proof)))
             {
                 return false;
@@ -509,12 +557,17 @@ public static partial class SpotRanking
                 return false;
             }
 
-            return Safe(way.Wakes, way.To, way.Reaches);
+            return Safe(way.Wakes, way.To, way.Push, way.Reaches);
         }
 
         /// <summary>Why <see cref="Opens"/> refuses <paramref name="way"/>, rule by rule in its order, or null when it takes it: the route check names the limit with it.</summary>
         private string? Refusal(MapWay way)
         {
+            if (Shut.Contains(way))
+            {
+                return "a door she cannot open shuts it";
+            }
+
             if (Legs is { } legs && MapWayLegs.IsLeg(way) && legs(way) is { } proof && (!proof.Walked || !FallLeaves(proof)))
             {
                 return proof.Walked ? $"her body walks it, but the fall leaves her under {FallHealthShare:P0} of her health" : $"her body refuses it: {proof.Why}";
@@ -540,7 +593,7 @@ public static partial class SpotRanking
                 return string.Create(CultureInfo.InvariantCulture, $"a drop of {fall:0.#} m: ACE's falling damage {hurt:0} kills her");
             }
 
-            return Safe(way.Wakes, way.To, way.Reaches) ? null : $"the pack coming into 0x{way.To:X8}: {Judge(PackOf(way.Wakes!, way.To, way.Reaches).Select(s => _slots[s].Wcid), her, asked)}";
+            return Safe(way.Wakes, way.To, way.Push, way.Reaches) ? null : $"the pack coming into 0x{way.To:X8}: {Judge(PackOf(way.Wakes!, way.To, way.Push, way.Reaches).Select(s => _slots[s].Wcid), her, asked)}";
         }
 
         private bool FallLeaves(LegProof proof) => FallLeavesHer(proof, her.MaxHealth);
@@ -558,17 +611,17 @@ public static partial class SpotRanking
         /// none. A fresh pack: no generator's tick spaces it.
         /// </summary>
 
-        private bool Safe(IReadOnlyList<int>? wakes, uint room, IReadOnlyList<int>? reaches)
+        private bool Safe(IReadOnlyList<int>? wakes, uint room, Vector3 at, IReadOnlyList<int>? reaches)
         {
             if (wakes is not { Count: > 0 })
             {
                 return true;
             }
 
-            var key = (room, string.Join(",", wakes) + "|" + (reaches is null ? "*" : string.Join(",", reaches)));
+            var key = (room, string.Create(CultureInfo.InvariantCulture, $"{at.X},{at.Y},{at.Z}|") + string.Join(",", wakes) + "|" + (reaches is null ? "*" : string.Join(",", reaches)));
             if (!_safe.TryGetValue(key, out var safe))
             {
-                var pack = PackOf(wakes, room, reaches);
+                var pack = PackOf(wakes, room, at, reaches);
                 _safe[key] = safe = pack.Count == 0 || Judge(pack.Select(s => _slots[s].Wcid), her, asked) is null;
             }
 
@@ -596,13 +649,13 @@ public static partial class SpotRanking
                 unread = $"the map read no pack where she lands (0x{fromCell:X8} is not its arrival)";
             }
 
-            if (wakes is { Count: > 0 } && PackOf(wakes, fromCell, reaches) is { Count: > 0 } met && Judge(met.Select(s => _slots[s].Wcid), her) is { } landWhy)
+            if (wakes is { Count: > 0 } && PackOf(wakes, fromCell, fromPoint, reaches) is { Count: > 0 } met && Judge(met.Select(s => _slots[s].Wcid), her) is { } landWhy)
             {
                 return new MapCrossing(-1f, $"where she lands in 0x{fromCell:X8}: {landWhy}", unread);
             }
 
             var start = new[] { (fromCell, fromPoint) };
-            var safe = SpotFacts.Distances(map, start, reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.Reaches));
+            var safe = SpotFacts.Distances(map, start, reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
             if (safe.ContainsKey(toCell))
             {
                 return new MapCrossing(SpotFacts.Walked(safe, toCell, toPoint), null, unread);
@@ -629,7 +682,7 @@ public static partial class SpotRanking
                     var way = ways[0];
                     var why = way.NeedMetres is { } need and > 0f && (her.JumpFlightMetres is not { } flight || flight < need) ? string.Create(CultureInfo.InvariantCulture, $"a jump needing {need:0.##} m")
                         : way.DropMetres is { } fall && FallDamage(fall) > 0 && (her.MaxHealth is not { } health || FallDamage(fall) >= health) ? string.Create(CultureInfo.InvariantCulture, $"a drop of {fall:0.#} m")
-                        : way.Wakes is { Count: > 0 } ? Judge(PackOf(way.Wakes, way.To, way.Reaches).Select(s => _slots[s].Wcid), her) ?? "a pack she is not judged to survive" : "a way she does not take";
+                        : way.Wakes is { Count: > 0 } ? Judge(PackOf(way.Wakes, way.To, way.Push, way.Reaches).Select(s => _slots[s].Wcid), her) ?? "a pack she is not judged to survive" : "a way she does not take";
                     return new MapCrossing(-1f, $"the shortest walk meets {why} entering 0x{rooms[i]:X8}, and every way round meets one too", unread);
                 }
             }
@@ -673,7 +726,7 @@ public static partial class SpotRanking
 
             foreach (var met in c.ApproachPacks ?? [])
             {
-                if (met.Count > 0 && Judge(PackOf(met, c.Cell).Select(s => _slots[s].Wcid), her, asked) is { } why)
+                if (met.Count > 0 && Judge(PackOf(met, c.Cell, c.Point).Select(s => _slots[s].Wcid), her, asked) is { } why)
                 {
                     return $"unsafe on the walk in, every way round too: the shortest meets {why}";
                 }
@@ -712,11 +765,15 @@ public static partial class SpotRanking
             return !known;
         }
 
+        public IReadOnlyCollection<int> Standing(MapCandidate c) => PackOf(c.Wakes, c.Cell, c.Point, c.Reaches);
+
         /// <summary>
-        /// The woken slots and the friends they alert that can see her room, of them the ones that reach her (<paramref name="reaches"/>: <see cref="MapCandidate.Reaches"/>, <see cref="MapWay.Reaches"/>; null, a map read before the
-        /// chase: every one).
+        /// The woken slots and the friends they alert that can see her room, of them the ones that reach her at <paramref name="at"/>: by the map's straight chase or ranged line (<paramref name="reaches"/>:
+        /// <see cref="MapCandidate.Reaches"/>, <see cref="MapWay.Reaches"/>; null, a map read before the chase: every one), or by a walk to her room (<see cref="Chases"/>).
         /// </summary>
-        private HashSet<int> PackOf(IEnumerable<int> woken, uint room, IReadOnlyList<int>? reaches = null)
+        private HashSet<int> PackOf(IEnumerable<int> woken, uint room, Vector3 at, IReadOnlyList<int>? reaches = null) => PackOf(woken, room, at, reaches, her.ReachRule);
+
+        private HashSet<int> PackOf(IEnumerable<int> woken, uint room, Vector3 at, IReadOnlyList<int>? reaches, PackReachRule rule)
         {
             var pack = new HashSet<int>(woken);
             pack.ExceptWith(_absent);
@@ -733,10 +790,52 @@ public static partial class SpotRanking
 
             if (reaches is not null)
             {
-                pack.IntersectWith(reaches);
+                pack.RemoveWhere(s => !reaches.Contains(s) && (rule == PackReachRule.Line || !Chases(_slots[s], room, at)));
             }
 
             return pack;
+        }
+
+        /// <summary>The way kinds no creature takes: ACE's monsters do not jump.</summary>
+        private static readonly HashSet<string> JumpKinds = new(["jump", "plate-jump", "leap", "running-jump", "standing-jump"], StringComparer.Ordinal);
+
+        private readonly Dictionary<uint, HashSet<uint>> _chaseFrom = [];
+        private ILookup<uint, uint>? _creatureWaysInto;
+
+        /// <summary>
+        /// Whether a woken creature of <paramref name="slot"/> walks to her at <paramref name="at"/> in <paramref name="room"/>: its room is one of the map's, a walk over the ways joins it to hers, and it is within ACE's chase range
+        /// of her. ACE gives a chase up only at <c>MaxChaseRange</c> (Monster_Navigation.cs Movement) and starts a stalled chase again on its next tick (Monster_Tick.cs:130-131 StartTurn after a FailProgressCount cancel), so a
+        /// straight line that meets a wall does not keep it home.
+        /// </summary>
+        private bool Chases(MapSlot slot, uint room, Vector3 at)
+        {
+            var from = slot.StandsIn ?? slot.Cell;
+            return RoomCells.Contains(from) && ChaseFrom(room).Contains(from) && Vector3.Distance(slot.Point, at) < PackReach.ChaseRangeMetres;
+        }
+
+        /// <summary>The rooms from which a creature walks into <paramref name="room"/> over the map's ways: no jump, a drop only downward, no way a door shuts (<see cref="Shut"/>); the room among them.</summary>
+        private HashSet<uint> ChaseFrom(uint room)
+        {
+            if (_chaseFrom.TryGetValue(room, out var known))
+            {
+                return known;
+            }
+
+            _creatureWaysInto ??= map.Ways.Where(w => !JumpKinds.Contains(w.Kind) && w.NeedMetres is not > 0f && !Shut.Contains(w)).ToLookup(w => w.To, w => w.From);
+            var seen = new HashSet<uint> { room };
+            var queue = new Queue<uint>([room]);
+            while (queue.TryDequeue(out var here))
+            {
+                foreach (var from in _creatureWaysInto[here])
+                {
+                    if (seen.Add(from))
+                    {
+                        queue.Enqueue(from);
+                    }
+                }
+            }
+
+            return _chaseFrom[room] = seen;
         }
 
         /// <summary>
@@ -856,11 +955,12 @@ public static partial class SpotRanking
 
             var walked = walkWhy is null ? SpotFacts.Walked(walk, c.Cell, c.Point) : -1f;
 
-            var standing = PackOf(c.Wakes, c.Cell, c.Reaches);
+            var standing = PackOf(c.Wakes, c.Cell, c.Point, c.Reaches);
+            var both = string.Create(CultureInfo.InvariantCulture, $"where she stands {PackOf(c.Wakes, c.Cell, c.Point, c.Reaches, PackReachRule.Line).Count} by the line, {PackOf(c.Wakes, c.Cell, c.Point, c.Reaches, PackReachRule.Rooms).Count} by the rooms ({her.ReachRule.ToString().ToLowerInvariant()} judged)");
             var standWhy = Judge(standing.Select(s => _slots[s].Wcid), her, asked);
             if ((walkWhy is not null || standWhy is not null) && asked is null)
             {
-                return walkWhy is not null ? Nothing(unreachedSurvives, walkWhy) : Nothing(false, $"unsafe where she stands: {standWhy}");
+                return walkWhy is not null ? Nothing(unreachedSurvives, walkWhy) : Nothing(false, $"unsafe where she stands: {standWhy}; {both}");
             }
 
             var hits = new List<Hit>();
@@ -879,7 +979,7 @@ public static partial class SpotRanking
 
                 var (hit, slot, tick) = found;
 
-                var bursts = Bursts(PackOf(c.Wakes.Append(slot.Id), c.Cell, c.Reaches is null ? null : [.. c.Reaches, slot.Id]), slot.Id, tick, out var how);
+                var bursts = Bursts(PackOf(c.Wakes.Append(slot.Id), c.Cell, c.Point, c.Reaches is null ? null : [.. c.Reaches, slot.Id]), slot.Id, tick, out var how);
                 Interlocked.Increment(ref _bursts[(int)how]);
                 if (how == BurstMixes.Cut)
                 {
@@ -918,7 +1018,7 @@ public static partial class SpotRanking
 
             if (standWhy is not null)
             {
-                return Nothing(false, $"unsafe where she stands: {standWhy}", unsafeShots);
+                return Nothing(false, $"unsafe where she stands: {standWhy}; {both}", unsafeShots);
             }
 
             // The fight shoots whatever target is in a clear line, so one shot that brings a pack she is not judged to survive makes the place unsafe to fight from. A kind she does not win against alone is no target: the
@@ -951,7 +1051,7 @@ public static partial class SpotRanking
                 return Nothing(false, string.Create(CultureInfo.InvariantCulture, $"unsafe where she stands: the {forced.Count} that notice her here come back {forced.Sum(h => h.KillsPerHour):0} times an hour; with the hardest pack the place brings on her ({hardest:0.##} health a second) killing them and getting her mana and health back takes {(double.IsFinite(forcedSeconds) ? forcedSeconds.ToString("0", CultureInfo.InvariantCulture) : "more than any")} s of it: the pack grows faster than she kills it"), unsafeShots);
             }
 
-            return new Stand(c, hits.Count == 0 ? "no slot she can kill and survive is in a clear line" : null, true, hits, unsafeShots, worst, walked);
+            return new Stand(c, hits.Count == 0 ? "no slot she can kill and survive is in a clear line" : null, true, hits, unsafeShots, worst, walked) { Both = both };
         }
 
         public MapSpot Score(MapCandidate c, ICollection<int>? unsafeShots = null)
@@ -990,7 +1090,7 @@ public static partial class SpotRanking
             var walked = stand.Walked;
             var kinds = string.Join(", ", used.GroupBy(h => h.Slot.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
             var reason = string.Create(CultureInfo.InvariantCulture,
-                $"hits {used.Count} slots ({kinds}){(dropped > 0 ? $"; {dropped} more in line pay too little a second" : string.Empty)}; {c.Wakes.Count} notice her here; the largest pack she meets is {stand.Worst}, which she survives; {xpPerHour:N0} XP an hour, her time {100 * (Hour - left) / Hour:0}% busy{(stand.IdleSeconds > 0 ? $", her shots' packs judged after {stand.IdleSeconds:0} s idle a kill" : string.Empty)}; {walked:0} m from the arrival{(c.FromArrival >= 0 && walked > c.FromArrival + 1f ? $" ({walked - c.FromArrival:0} m more than the shortest, round packs she does not survive)" : string.Empty)}");
+                $"hits {used.Count} slots ({kinds}){(dropped > 0 ? $"; {dropped} more in line pay too little a second" : string.Empty)}; {c.Wakes.Count} notice her here; the largest pack she meets is {stand.Worst}, which she survives (its pack {stand.Both}); {xpPerHour:N0} XP an hour, her time {100 * (Hour - left) / Hour:0}% busy{(stand.IdleSeconds > 0 ? $", her shots' packs judged after {stand.IdleSeconds:0} s idle a kill" : string.Empty)}; {walked:0} m from the arrival{(c.FromArrival >= 0 && walked > c.FromArrival + 1f ? $" ({walked - c.FromArrival:0} m more than the shortest, round packs she does not survive)" : string.Empty)}");
             return new MapSpot(0, c.Id, c.Cell, c.Point, [.. used.Select(h => h.Slot.Id)], c.Wakes, Survives: true, Math.Round(xpPerHour), reason, RouteTo(c.Cell), walked) { IdleSeconds = stand.IdleSeconds };
         }
 
@@ -1037,6 +1137,9 @@ public static partial class SpotRanking
     /// <param name="Walked">The metres of her walk in, or -1 when none reaches it.</param>
     private sealed record Stand(MapCandidate C, string? Why, bool Survives, IReadOnlyList<Hit> Hits, IReadOnlyList<int> UnsafeShots, int Worst, float Walked)
     {
+        /// <summary>The pack where she stands by each reach rule, and which one was judged: the reason prints it.</summary>
+        public string Both { get; init; } = string.Empty;
+
         /// <summary>The seconds a kill the place leaves her idle, which the packs of her shots were judged after (docs/rating.md, "A session on a ground"); 0: every pack judged at the pull's lines.</summary>
         public double IdleSeconds { get; init; }
 

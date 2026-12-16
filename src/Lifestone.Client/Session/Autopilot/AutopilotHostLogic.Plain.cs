@@ -204,12 +204,12 @@ public sealed partial class AutopilotHostLogic
 
         var rest = new List<int>(stock.Count);
         var covered = false;
-        var kept = false;
+        var potionsOut = false;
         for (var i = 0; i < stock.Count; i++)
         {
             covered |= stock[i].Rule == StockRule.DrinksCovered;
-            kept |= stock[i].Rule == StockRule.KeptForRecall;
-            if (i != named && stock[i].Rule is not (StockRule.AccountOnly or StockRule.DrinksCovered))
+            potionsOut |= stock[i].Rule == StockRule.PotionsOut;
+            if (i != named && stock[i].Rule is not (StockRule.AccountOnly or StockRule.DrinksCovered or StockRule.PotionsOut))
             {
                 rest.Add(i);
             }
@@ -242,7 +242,12 @@ public sealed partial class AutopilotHostLogic
 
         if (covered)
         {
-            lines.Add(AutopilotPlain.DrinksCovered(kept));
+            lines.Add(AutopilotPlain.DrinksCovered());
+        }
+
+        if (potionsOut)
+        {
+            lines.Add(AutopilotPlain.PotionsOut());
         }
 
         return lines;
@@ -402,7 +407,7 @@ public sealed partial class AutopilotHostLogic
     }
 
     /// <summary>True for a line that calls a trip under the count it is judged against.</summary>
-    private static bool Calls(in StockOutlook o) => o.Under > 0 && o.Rule is StockRule.Normal or StockRule.Fills or StockRule.KeptForRecall;
+    private static bool Calls(in StockOutlook o) => o.Under > 0 && o.Rule is StockRule.Normal or StockRule.Fills;
 
     /// <summary>A supply line is named in "up next" once this share of its room is used, when her stock has no taper line that calls a trip.</summary>
     internal const double ShownFrom = 0.5;
@@ -419,7 +424,7 @@ public sealed partial class AutopilotHostLogic
             return 0;
         }
 
-        var keep = o.Rule == StockRule.KeptForRecall ? o.Under : o.Keep; // the visit buys the kept potion up to the kept count, never the profile's keep
+        var keep = o.Keep;
         var room = keep - o.Under;
         return room <= 0 ? (o.Held < o.Under ? 1 : 0) : (double)(keep - o.Held) / room;
     }

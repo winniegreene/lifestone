@@ -50,7 +50,12 @@ public sealed class HomePassManaTests(ITestOutputHelper output)
         var read = new BuffCycle(w.Trip.View, w.Trip.Context().Spells, new BuffOptions(), NullLogSink.Instance);
         var lines = new List<BuffCycle.LineState>();
         read.ReadLines(w.Now, lines);
-        var focus = lines.First(l => l.Line.Name == "Focus Self").Line;
+        var focus = lines.Select(l => l.Line).FirstOrDefault(l => l.Name == "Focus Self"); // the ladder character's lines are by play: no Focus Self line
+        if (focus is null)
+        {
+            return;
+        }
+
         var table = new Dictionary<uint, SpellInfo>(w.Trip.Context().Spells);
         foreach (var spell in focus.Spells)
         {
@@ -78,14 +83,32 @@ public sealed class HomePassManaTests(ITestOutputHelper output)
     }
 
     /// <summary>A world at home with the real keeper and <paramref name="mana"/> of 100; <paramref name="stand"/>: every line stands (nothing due), else none is up (every line due, the memory seeded).</summary>
-    private (ApWorld World, AutopilotScenario Autopilot) AtHome(bool stand, bool rule, uint mana = 40)
+    private (ApWorld World, AutopilotScenario Autopilot) AtHome(bool stand, bool rule, uint mana = 40, int? level = null, bool climber = false, bool untrainedConversion = false, Func<ApWorld, bool>? until = null)
     {
         ApWorld? world = null;
         var w = new ApWorld(Den, output) { KeeperMaker = c => new VitalsKeeper(world!.Trip.View, c.Spells, new VitalsOptions(), c.Log), Prime = Proven };
         world = w;
+        if (climber)
+        {
+            w.Trip.Vendor.State.Self.Name = MageTemplate.ClimberName;
+            w.Trip.Vendor.State.Policy = Policies.Climber();
+        }
+
         Skilled(w);
+        if (untrainedConversion)
+        {
+            var r = w.Trip.Vendor.H.R;
+            r.Reducer.OnPrivateUpdate(r.Context, new PrivateUpdateMsg(PrivateUpdateKind.Skill, 240, MageTemplate.ManaConversion, 0, default, default, new SkillDesc(MageTemplate.ManaConversion, 0, 1, 1, 0, 0, 0, 0.0)));
+            w.Trip.Vendor.R.Tick();
+        }
+
         Castable(w);
         ReadVitals(w, mana);
+        if (level is { } l)
+        {
+            w.Level(l);
+        }
+
         if (stand)
         {
             AllLinesStand(w);
@@ -97,7 +120,7 @@ public sealed class HomePassManaTests(ITestOutputHelper output)
 
         var autopilot = w.Autopilot(new AutopilotOptions());
         autopilot.HomePassManaSkips = rule;
-        w.Run(autopilot, _ => w.Lines.Any(l => l.Contains("vitals: needs ", StringComparison.Ordinal)), 400);
+        w.Run(autopilot, _ => until?.Invoke(w) ?? w.Lines.Any(l => l.Contains("vitals: needs ", StringComparison.Ordinal)), 800); // the trip before the buff runs a stop for each vendor the visit buys at: more stops, more ticks
         return (w, autopilot);
     }
 
@@ -142,5 +165,42 @@ public sealed class HomePassManaTests(ITestOutputHelper output)
         Assert.DoesNotContain("would cast 0 line(s)", before, StringComparison.Ordinal);
         Assert.Contains("a line is due or about to be due", Assert.Single(With(w, AutopilotScenario.HomePassManaPrefix + "act: the need stands: 60% mana before the pass, as before")), StringComparison.Ordinal);
         Assert.Contains(Needs60, Assert.Single(With(w, "vitals: needs ")), StringComparison.Ordinal);
+    }
+
+    private const string StarterLine = "autopilot buff: station buff starts";
+
+    /// <summary>
+    /// The live stop (Qwinnie, level 68, 2026-12-09 08:58:31 UTC): mana 9% with a line due, the keeper ready with nothing to fill it ("she goes on"), then the station's own need read 60% and failed
+    /// <c>buff:precondition:mana</c>. From level 36 the need is a named warning and the pass begins.
+    /// </summary>
+    [Fact]
+    public void A_climber_from_level_36_with_no_bar_filler_goes_on_to_the_pass_warned_by_name()
+    {
+        var (w, autopilot) = LowManaAtTheStation(level: 68);
+        w.Run(autopilot, _ => w.Lines.Any(l => l.Contains(StarterLine, StringComparison.Ordinal) || l.Contains("precondition:mana", StringComparison.Ordinal)), 400);
+
+        Assert.DoesNotContain(w.Lines, l => l.Contains("precondition:mana", StringComparison.Ordinal));
+        Assert.Single(With(w, StarterLine));
+        Assert.Contains("she never rests to recharge; she goes on", Assert.Single(With(w, "station's mana need (60%) is not met")), StringComparison.Ordinal);
+    }
+
+    /// <summary>Under level 36 with Mana Conversion untrained the rest path stays: no go-on warning is given, and the keeper rests.</summary>
+    [Fact]
+    public void A_level_20_mage_without_mana_conversion_keeps_the_rest_path()
+    {
+        var (w, autopilot) = LowManaAtTheStation(level: 20, untrainedConversion: true);
+        w.Run(autopilot, _ => w.Lines.Any(l => l.Contains(StarterLine, StringComparison.Ordinal) || l.Contains("precondition:mana", StringComparison.Ordinal)), 2000);
+
+        Assert.Empty(With(w, "station's mana need (60%) is not met"));
+        Assert.Empty(With(w, StarterLine));
+    }
+
+    /// <summary>Home with the 60% need standing as a line due keeps it (the rule off here: the by-play lines of the ladder character are never due in the rig), run to the buff station's start, then her mana read 9 of 100 (the trip before it refills the vitals).</summary>
+    private (ApWorld World, AutopilotScenario Autopilot) LowManaAtTheStation(int level, bool untrainedConversion = false)
+    {
+        // the vitals policy is the ladder character's (CharacterPolicy.ManaBySum): the rig's mage is named as she is
+        var (w, autopilot) = AtHome(stand: false, rule: false, mana: 9, level: level, climber: true, untrainedConversion: untrainedConversion, until: x => x.Lines.Any(l => l.Contains("-> buff (cycle ", StringComparison.Ordinal)));
+        ReadVitals(w, 9);
+        return (w, autopilot);
     }
 }

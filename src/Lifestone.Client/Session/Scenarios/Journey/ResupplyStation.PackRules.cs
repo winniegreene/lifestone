@@ -41,7 +41,8 @@ public static class CoinFloat
     /// <param name="home">The home walk's part.</param>
     /// <param name="town">The town stock's part.</param>
     /// <param name="level">D138: her level; the buff bot's fee line alone (<see cref="TownStockLine.FeeOnly"/>) counts only from its level (0: never, a caller that does not say).</param>
-    public static long Spend(HuntingGround ground, Func<uint, int> held, bool allFociHeld, out long home, out long town, int level = 0)
+    /// <param name="state">Her state, or null: with it the Mana Potion line is priced at its counters' keep (<see cref="LogisticsCounters.StockKeepOf"/>).</param>
+    public static long Spend(HuntingGround ground, Func<uint, int> held, bool allFociHeld, out long home, out long town, int level = 0, GameState? state = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(held);
@@ -54,7 +55,8 @@ public static class CoinFloat
                 continue;
             }
 
-            home += (long)Math.Max(0, line.Keep - held(line.Wcid)) * price;
+            var keep = state is null ? line.Keep : LogisticsCounters.StockKeepOf(line, state);
+            home += (long)Math.Max(0, keep - held(line.Wcid)) * price;
         }
 
         foreach (var line in ground.TownStock)
@@ -150,11 +152,12 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// The items in her side packs (containers, not the foci) the pack rules may sell: the components (<see cref="FociComponents"/>), the healing kits and the essences. The sale's main-pack read does not see them, and ACE's sale takes any
-    /// possession (<c>VerifySellItems</c>, Player_Commerce.cs 232-298 @95ef426d). The review pack's finds are kept aside before any of this is asked.
+    /// The items in her side packs (containers, not the foci) the sale may take: the components (<see cref="FociComponents"/>), the healing kits and the essences, and a piece the gear keep lets go, read where it lies
+    /// (<see cref="SaleVerdict.Of"/>, the <c>side-pack-held</c> row). The sale's main-pack read does not see them, and ACE's sale takes any possession (<c>VerifySellItems</c>, Player_Commerce.cs 232-298 @95ef426d).
     /// </summary>
-    private IEnumerable<(uint Guid, WorldObject Object)> SidePackComponents()
+    private IEnumerable<(uint Guid, WorldObject Object)> SidePackSales()
     {
+        var keep = GearKeepMemory.Deciding(S.State);
         foreach (var side in S.State.Self.Inventory.SidePacks)
         {
             if (side.ContainerType != 1)
@@ -165,7 +168,7 @@ public sealed partial class ResupplyRun
             foreach (var entry in S.State.Self.Inventory.ItemsIn(side.Guid))
             {
                 if (entry.ContainerType == 0 && S.State.Objects.TryGet(entry.Guid, out var o)
-                    && (FociComponents.IsComponent(o.Weenie.WeenieClassId, o.ItemType) || o.Name.EndsWith("Healing Kit", StringComparison.OrdinalIgnoreCase) || o.Name.Contains(" Essence", StringComparison.OrdinalIgnoreCase)))
+                    && (SaleVerdict.SoldFromSidePack(o) || ((o.ItemType & SelfEquipJudge.CasterType) == 0 && keep(entry.Guid) is { Held: false })))
                 {
                     yield return (entry.Guid, o);
                 }
@@ -197,7 +200,7 @@ public sealed partial class ResupplyRun
         foreach (var (guid, o) in PackItems())
         {
             var answer = SaleVerdict.Of(guid, o, false, book);
-            if (!answer.IsComponent && !_memory.Dropped.Contains(guid) && !_memory.KeptAside.Contains(guid) && _ruleLogged.Add(guid))
+            if (!answer.IsComponent && !Memory.Dropped.Contains(guid) && !Memory.KeptAside.Contains(guid) && _ruleLogged.Add(guid))
             {
                 Log(PackRuleBook.Line(answer.Class, answer.Verdict, o.Name, guid, (int)(o.Weenie.StackSize ?? 1))); // each item the sale did not name gets its rule's line here, once a trip, as before; the row is now the verdict's
             }
@@ -237,7 +240,7 @@ public sealed partial class ResupplyRun
                 }
             }
 
-            _memory.Dropped.Add(guid);
+            Memory.Dropped.Add(guid);
             var drop = S.Actions.Drop(guid, ActionSource.Automation);
             yield return drop;
             foreach (var h in Until(() => !S.State.Self.Inventory.Contains(guid), 2)) { yield return h; }
@@ -337,7 +340,7 @@ public sealed partial class ResupplyRun
     /// <summary>The coin float now (<see cref="CoinFloat"/>), with its reason for the log.</summary>
     private long FloatOf(HuntingGround ground, out string why)
     {
-        var spend = CoinFloat.Spend(ground, w => GearInventory.CountOf(S.State, _floatScratch, w), FociComponents.AllFociHeld(HoldsFocus), out var home, out var town, S.State.Self.Qualities.Level);
+        var spend = CoinFloat.Spend(ground, w => GearInventory.CountOf(S.State, _floatScratch, w), FociComponents.AllFociHeld(HoldsFocus), out var home, out var town, S.State.Self.Qualities.Level, S.State);
         var value = CoinFloat.Of(spend);
         why = Text($"float {value}: the trip's own spend {spend} ({home} at home, {town} in town, at the profile's prices) rounded up to whole coin stacks of {CoinFloat.Stack}");
         return value;

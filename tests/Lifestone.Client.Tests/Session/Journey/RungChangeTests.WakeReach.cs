@@ -35,7 +35,7 @@ public sealed partial class RungChangeTests
     /// <summary>
     /// The rig: at the run's first step to the entry's front the route ahead is published and the two creatures stand; each creature is priced by the guard's read at <paramref name="incoming"/> a second.
     /// </summary>
-    private static (RungRig Rig, JourneyContext Context) SleeperRig(double incoming)
+    private static (RungRig Rig, JourneyContext Context) SleeperRig(double incoming, Action<RungRig, float>? more = null)
     {
         var (t, context) = RunPastRig(anim: 3.0, seconds: 30);
         context.Facts.Race = (_, _) => WalkingRace();
@@ -55,8 +55,40 @@ public sealed partial class RungChangeTests
             t.R.H.State.Objects.WalkAwareness.PublishRoute(owner, path);
             StandsAt(t, Sleeper, "Armored Tusker", new Vector3(east * 60f, 10f, 0), ArmoredTuskerWcid);
             StandsAt(t, Beside, "Kilif Zefir", new Vector3(east * 30f, 35f, 0), KilifZefirWcid);
+            more?.Invoke(t, east);
         };
         return (t, context);
+    }
+
+    /// <summary>
+    /// The travel leg's guarded walk keeps the walls' margin at her stand (<see cref="WalkAwareness.WallMarginMetres"/>; the quest walk's twin: <c>QuestWakeReachTests</c>): a second Kilif Zefir sleeps 28.2 m off the road at 33.5 m
+    /// along (its disc 27.5 m), 0.7 m outside its disc from the spot the tusker's pull takes without it (33.5 m along). Her stand moves back until it keeps 1.5 m off that disc. On master she stops 0.7 m from it.
+    /// </summary>
+    [Fact]
+    public void The_travel_legs_pull_spot_keeps_the_walls_margin_off_a_disc_still_asleep()
+    {
+        const uint Second = 0x80001982;
+        const float Along = 33.5f;
+        const float Off = 28.2f;
+        var (t, context) = SleeperRig(incoming: 14.8 / 5, (r, east) => StandsAt(r, Second, "Kilif Zefir", new Vector3(east * Along, -Off, 0), KilifZefirWcid));
+        var (_, status) = t.RunStation(new RungChangeStation(), context);
+
+        var trace = string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("aggro", StringComparison.Ordinal)).Take(20));
+        Assert.True(status == ScenarioStatus.Succeeded, trace);
+        var at = SpotMetres(Assert.Single(t.Lines("the walk is stopped: aggro: pull: she stops at the spot ")));
+        var disc = 26f + NavCreatures.UnknownCreatureRadiusMetres + NavCreatures.PlayerRadiusMetres; // the Zefir's sight by the world database and the two bodies
+        var from = MathF.Sqrt(((at - Along) * (at - Along)) + (Off * Off));
+        Assert.True(from > disc + NavCreatures.SampleMetres + NavRunner.CrossTrackMetres, $"she stops {at:0.0} m along, {from - disc:0.00} m outside the second Zefir's disc: {trace}");
+        Assert.Equal(1, CastsAt(t, Sleeper));
+        Assert.Equal(0, CastsAt(t, Second));
+    }
+
+    /// <summary>The metres along the route of a pull's spot in its line (<c>she stops at the spot 3.3 m along the route</c>).</summary>
+    internal static float SpotMetres(string line)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(line, @"she stops at the spot (\d+(?:\.\d+)?) m along the route");
+        Assert.True(m.Success, line);
+        return float.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>

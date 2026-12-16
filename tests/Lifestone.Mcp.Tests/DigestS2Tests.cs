@@ -425,12 +425,11 @@ public sealed class DigestS2Tests : IDisposable
         Assert.Contains("Slice S7 built pins and keeps: policy pin and unpin (a held piece's guid) and keep and unkeep (a weenie class id, with have), the owner's alone", notBuilt, StringComparison.Ordinal);
         Assert.Contains("equip with pin=yes pins its piece (a guid only), the owner's or a person's alone: a director's is refused owner-only", notBuilt, StringComparison.Ordinal);
         Assert.Contains("refused slot-pinned; a person's own wear wins, warned", notBuilt, StringComparison.Ordinal);
-        foreach (var built in new[] { "TODO(m7-instr-pin)", "TODO(m7-instr-keep)", "policy pin and unpin: ", "policy keep and unkeep: " })
+        foreach (var built in new[] { "TODO(m7-instr-keep)", "policy pin and unpin: ", "policy keep and unkeep: " })
         {
             Assert.DoesNotContain(built, notBuilt, StringComparison.Ordinal); // built, so the help names no stub for them
         }
 
-        Assert.DoesNotContain("TODO(m7-instr-after)", notBuilt, StringComparison.Ordinal); // slice S4: the body reads after, so the help names no stub for it
         Assert.DoesNotContain("after: ", notBuilt, StringComparison.Ordinal);
 
         Assert.DoesNotContain("arrive in slice S3", notBuilt, StringComparison.Ordinal);

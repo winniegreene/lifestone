@@ -83,7 +83,7 @@ public sealed class PackRuleBookTests
 
         Assert.Equal(PackClass.Unknown, cls);
         Assert.Equal(PackAction.Keep, verdict.Action);
-        Assert.Contains("TODO(m6-pack-rule-unknown)", verdict.Why, StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO", verdict.Why, StringComparison.Ordinal);
     }
 
     [Fact]

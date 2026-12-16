@@ -4,6 +4,8 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
 
@@ -45,6 +47,18 @@ internal static class WalkBench
 {
     /// <summary>The tick phases each case is played at.</summary>
     public static readonly double[] Phases = [0.0, 20.0, 40.0];
+
+    /// <summary>The Run skill of the sheet the grounds' run speeds were logged on (BSD Mage's): the tour's walk back read 10.4 m/s with it.</summary>
+    private const uint RunSkill = 278;
+
+    /// <summary>A sheet whose Run is <see cref="RunSkill"/>: Quickness over 1 (<c>CreaturePace.RunFormula</c>), Run trained with no ranks.</summary>
+    private static PlayerQualities Runner()
+    {
+        var q = new PlayerQualities { IsKnown = true };
+        q.Attributes[MageTemplate.Quickness] = new AttributeDesc(MageTemplate.Quickness, 0, RunSkill, 0);
+        q.Skills[MageTemplate.Run] = new SkillDesc(MageTemplate.Run, 0, 1, 2u, 0, 0u, 0, 0);
+        return q;
+    }
 
     /// <summary>One row: a model, a kill time and a phase, played before (off) and after (on).</summary>
     public sealed record Row(string Model, double Kill, double Phase, Bench Off, Bench On);
@@ -106,6 +120,7 @@ internal static class WalkBench
         var ground = g.Ground;
         var log = new RecordingLogSink();
         var tour = (GroundTour)GroundTour.For(ground, graph, log);
+        tour.Her = Runner(); // as the fight does: without her Run the tour measures the walk back at the slowest run until it has measured one
         tour.WalkWorth = mode;
         tour.HoldSpot = spot;
         if (holdOnView)

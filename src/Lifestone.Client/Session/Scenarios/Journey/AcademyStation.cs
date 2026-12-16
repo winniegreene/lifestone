@@ -283,7 +283,7 @@ public sealed class AcademyRun : QuestStepLeg
         Stage = "done-check";
         Level = (Level.Start, S.State.Self.Qualities.Level);
         Verify(AcademyDone, "done: the exit's arrival and its reply were not both seen");
-        Log(string.Create(CultureInfo.InvariantCulture, $"the Academy by play: done={Yes(AcademyDone)}, level {Level.Start} -> {Level.Now} (the character's own property), experience +{XpGained}; route {AcademyPlan.RouteOf(_quest)}; DoD 2 names level 5: the level reached is reported, never assumed (TODO(m6-academy-sentry-percent) on the full route when it is lower)"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"the Academy by play: done={Yes(AcademyDone)}, level {Level.Start} -> {Level.Now} (the character's own property), experience +{XpGained}; route {AcademyPlan.RouteOf(_quest)}; DoD 2 names level 5: the level reached is reported, never assumed (the fixed awards reach level 4 on the full route)"));
     }
 
     // ---------------------------------------------------------------------------------------------- the steps
@@ -313,7 +313,7 @@ public sealed class AcademyRun : QuestStepLeg
         {
             // M6 0 lead (live round 6): the walk to a portal the next step uses can end in the portal's destination, and the walker then reports a failure from the landing (it replans
             // from a pocket it cannot leave). So the first walk is optional, the landing is checked before any recovery, and only a walk that failed WITHOUT a teleport is recovered.
-            foreach (var h in TravelTo(request, step.What, optional: true)) { yield return h; }
+            foreach (var h in TravelTo(request, WalkName(step.What), optional: true)) { yield return h; }
             foreach (var h in Until(() => S.State.Self.Travel == SelfTravel.Present, PortalSeconds)) { yield return h; }
 
             if (S.State.Self.Position is { } landed && TouchTeleported(Teleports - teleportsAtGo, landed.CellId, landed.Origin, cell, at))
@@ -331,12 +331,12 @@ public sealed class AcademyRun : QuestStepLeg
                 var stood = S.State.Self.Position is { } shortOf ? Vector3.Distance(shortOf.Origin, at) : double.NaN;
                 Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: the walk ended {stood:0.0} m from the portal's point with no touch (teleports since the walk began: {Teleports - teleportsAtGo}): a walk failure, {LastTravelFailure}"));
                 RequireNoShutDoor(step.What, LastTravelFailure);
-                foreach (var h in WalkWithRecovery(request, step.What)) { yield return h; }
+                foreach (var h in WalkWithRecovery(request, WalkName(step.What))) { yield return h; }
             }
         }
         else
         {
-            foreach (var h in WalkWithRecovery(request, step.What)) { yield return h; }
+            foreach (var h in WalkWithRecovery(request, WalkName(step.What))) { yield return h; }
         }
 
         // Check after the walk (M6 0 F4b, live round 5): a portal takes the player on touch, so the walk to it can end in the portal's destination. When the next step uses this very portal, that is its Use done.

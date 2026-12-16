@@ -892,7 +892,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
             return Go(Phase.RecoverPlacing);
         }
 
-        if (CharacterPolicy.For(_plan.Character).CheatFree)
+        if (session.State.Policy.CheatFree)
         {
             // M6 0 F3: the climber is cheat-free (granted=0 place=0 recovery_place=0): a failed way home is a loud stop by name, never a recovery place.
             return Abort($"recover: the way home failed ({why}) and the climber has no recovery place (recovery_place=0): recover:climber-no-place");

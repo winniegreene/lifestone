@@ -52,7 +52,7 @@ public sealed class HealthModelsDifferTests
         Assert.Null(FightReads(fight, far, max)); // the fight: the near one took it
         Assert.Equal(max - 82.0, FightReads(fight, near, max)!.Value, 3);
         Assert.Equal(((uint)(max - 82), (uint)max), (guardFar.Health(t.View.State), guardNear.Health(t.View.State))); // the guard: its target took it
-        Assert.Equal((HealthBasis.Full, 82.0), (picture.Read(far, t.Now).Basis, picture.Read(near, t.Now).Dealt)); // the picture: the fight's rule, TODO(engine-health-attribution)
+        Assert.Equal((HealthBasis.Full, 82.0), (picture.Read(far, t.Now).Basis, picture.Read(near, t.Now).Dealt)); // the picture with no fight running: the nearest rule
     }
 
     [Fact]

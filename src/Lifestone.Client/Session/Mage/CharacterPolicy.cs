@@ -1,20 +1,22 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Mage;
 
 /// <summary>
-/// M6 16 Q9: how a character plays, as named policies on one small object, read for the session's character by <see cref="For"/>. A site that used to compare the character's name with the ladder's (<see cref="MageTemplate.IsClimber"/>)
-/// now asks the policy it means, so a policy has one definition and a second character that plays as she does (the model's climber, <see cref="MageTemplate.ModelClimberName"/>) gets every one by being a climber, never by a new name test.
-/// Three objects exist: the climber's, the model climber's (the climber's with her creation, 2026-11-18) and everyone else's (BSD Mage, the fighters and any other character); both are static, so a per-frame caller allocates nothing.
+/// How a character plays, as named policies on one small object, made from the character's own settings file (<see cref="Of"/>; <c>plays_as</c>, <c>cheat_free</c>, <c>banks_with_buff_bot</c> and the creation keys, docs/session.md section 220) and
+/// carried on the session's state (<see cref="Contracts.GameState.Policy"/>). A site asks the policy it means and never compares the character's name, so a policy has one definition
+/// and any character whose file says so plays as Qwinnie does, under any name. <see cref="Other"/> is every character with no such file (BSD Mage, the fighters, a test character); it is static, so a per-frame caller allocates nothing.
 /// </summary>
 public sealed class CharacterPolicy
 {
-    private CharacterPolicy(bool climber, bool enduranceForCoordination = false, ClimberLooks.ClimberLook? look = null, bool cheatFree = true)
+    private CharacterPolicy(bool climber, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot)
     {
+        BanksWithBuffBot = climber && banksWithBuffBot;
         EnduranceForCoordination = enduranceForCoordination;
         Look = look;
-        // Every policy below is the climber's alone today; each is named for the decision it answers so a later character can differ in one without the others.
+        // Every policy below follows the one file key plays_as; each is named for the decision it answers so a later key can split one from the others.
         ManaBySum = climber;
         WarLadder = climber;
         StarterFoci = climber;
@@ -25,34 +27,24 @@ public sealed class CharacterPolicy
         KeepAsideDefault = climber ? KeepAsideRule.ClimberDefault : null;
     }
 
-    /// <summary>The ladder's character and the model's climber: every policy on.</summary>
-    public static CharacterPolicy Climber { get; } = new(true);
+    /// <summary>Any character whose file does not say it plays the ladder, and a character with no file (BSD Mage, the fighters, a test character): every policy off.</summary>
+    public static CharacterPolicy Other { get; } = new(false, false, null, false, false);
 
-    /// <summary>The model's climber (<see cref="MageTemplate.ModelClimberName"/>): the climber's policies, created with Endurance 100 and Coordination 10 (<see cref="EnduranceForCoordination"/>).</summary>
-    public static CharacterPolicy ModelClimber { get; } = new(true, enduranceForCoordination: true, look: ClimberLooks.Qwinnie);
-
-    /// <summary>
-    /// The live test character (<see cref="Credentials.TestAccounts.DoraCharacter"/>): the model climber's policies and creation, without the cheat-free guards, since her build scenario grants her level, spells and supplies
-    /// (docs/session.md section 219).
-    /// </summary>
-    public static CharacterPolicy TestClimber { get; } = new(true, enduranceForCoordination: true, cheatFree: false);
-
-    /// <summary>Any other character (BSD Mage, the fighters, a name not known yet): every policy off.</summary>
-    public static CharacterPolicy Other { get; } = new(false);
-
-    /// <summary>The policy of the character named <paramref name="characterName"/>: the model climber's for hers, the climber's for every other name <see cref="MageTemplate.IsClimber"/> accepts, else <see cref="Other"/>.</summary>
-    /// <param name="characterName">The character's name as the read model holds it, or null before it is known.</param>
-    public static CharacterPolicy For(string? characterName) => !MageTemplate.IsClimber(characterName) ? Other : string.Equals(characterName, MageTemplate.ModelClimberName, StringComparison.OrdinalIgnoreCase) ? ModelClimber : IsGranted(characterName) ? TestClimber : Climber;
-
-    private static bool IsGranted(string? characterName) => string.Equals(characterName, Credentials.TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase);
+    /// <summary>The policy a character's settings file gives it.</summary>
+    /// <param name="settings">The file's values (<see cref="AutopilotSettings.PlaysAs"/> and the keys beside it).</param>
+    public static CharacterPolicy Of(AutopilotSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new CharacterPolicy(settings.PlaysAs == AutopilotPlaysAs.Climber, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot);
+    }
 
     /// <summary>
     /// The owner's ruling of 2026-11-18, for the sprint: the character is created with the traditional mage's Endurance and Coordination swapped,
-    /// Endurance 100 and Coordination 10 (<see cref="MageTemplate.ClimberCreationValue"/>). The model's climber only; Winnie and every other mage keep the template.
+    /// Endurance 100 and Coordination 10 (<see cref="MageTemplate.ClimberCreationValue"/>), when its file says <c>endurance_for_coordination = on</c>; every other mage keeps the template.
     /// </summary>
     public bool EnduranceForCoordination { get; }
 
-    /// <summary>Her gender and face at creation (<see cref="ClimberLooks"/>), the owner's choice of 2026-11-28; null: the intent's gender and the face character creation rolls.</summary>
+    /// <summary>Her gender and face at creation (<see cref="ClimberLooks"/>), the file's <c>look</c>; null: the intent's gender and the face character creation rolls.</summary>
     public ClimberLooks.ClimberLook? Look { get; }
 
     /// <summary>
@@ -86,10 +78,16 @@ public sealed class CharacterPolicy
     public GroundKeepAside? KeepAsideDefault { get; }
 
     /// <summary>
-    /// She is cheat-free (M6 D10, D34): the server mod never grants her an item, experience or a place (the one send path refuses a counted verb for her by name, unless the session opted in), a failed way home is a loud stop and never a recovery
+    /// She is cheat-free (M6 D10, D34): the server mod never grants her an item, experience or a place (the one send path refuses a counted verb for her, unless the session opted in), a failed way home is a loud stop and never a recovery
     /// place, and a journey with no place in its budget reaches an outdoor ground on foot. Any other character may be granted and placed as its scenario says.
     /// </summary>
     public bool CheatFree { get; }
+
+    /// <summary>
+    /// She gives the buff bot pieces to hold and asks them back (the file's <c>banks_with_buff_bot</c>). The live test character's file says no (the owner, 2026-12-10): a copy of a climber asks the bot for buffs as its source does, but the bot's reset drops only the climber's pieces
+    /// (tools\koji-reset.ps1), so nothing of hers may sit in his bank.
+    /// </summary>
+    public bool BanksWithBuffBot { get; }
 
     /// <summary>
     /// The scenarios that act for a mage (the gear and cast-facts character check, the recall-home host) act for her as they do for BSD Mage, with the caster swap left out where she holds no swap kit; any other character (the fighters have their own

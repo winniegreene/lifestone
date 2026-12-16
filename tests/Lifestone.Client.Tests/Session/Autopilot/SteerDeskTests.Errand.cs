@@ -31,7 +31,7 @@ public sealed partial class SteerDeskTests
 
     /// <summary>
     /// The first catalog vendor, read at the take's view at home, in a travel place she does not stand in, which the town trip reaches (<see cref="Kinds.Go.Reach"/>) and whose counter she can use (<see cref="Kinds.Buy.Counter"/>), with a
-    /// ware the get's vendor source names him for (<see cref="ItemSources.Of"/>) and a second ware, neither held.
+    /// ware the get's vendor source names him for (<see cref="ItemSources.Of"/>) and no other place sells and a second ware, neither held.
     /// </summary>
     private static TownErrand ErrandAt(OrderTurn turn)
     {
@@ -47,7 +47,7 @@ public sealed partial class SteerDeskTests
                 continue;
             }
 
-            var w1 = listing.Sells.Select(w => w.Wcid).FirstOrDefault(w => turn.Held(w) == 0 && ItemSources.Of(w, "vendor", out _)?.Vendor?.Key == listing.Key);
+            var w1 = listing.Sells.Select(w => w.Wcid).FirstOrDefault(w => turn.Held(w) == 0 && ItemSources.Of(w, "vendor", out _)?.Vendor?.Key == listing.Key && PlaceStands.VendorsSelling(w).Select(v => v.PlaceKey).Distinct(StringComparer.Ordinal).Count() == 1); // sold in this place alone: a get that names no vendor is refused when its sellers stand in several (Kinds.Go.GroupRefusal)
             var w2 = listing.Sells.Select(w => w.Wcid).FirstOrDefault(w => w != w1 && turn.Held(w) == 0);
             if (w1 != 0 && w2 != 0)
             {

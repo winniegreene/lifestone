@@ -11,6 +11,9 @@ public enum VillaUntil
 
     /// <summary>Each step in turn, one take each, until the account owns a house.</summary>
     Owned,
+
+    /// <summary>The walk-only test: the purchase's walk to the guardian, never the purchase; refused <see cref="VillaOrderRule.WalkOnlyOff"/> unless <c>--villa-walk-only=on</c>.</summary>
+    Walk,
 }
 
 /// <summary>What a villa order's check answers now.</summary>
@@ -44,6 +47,9 @@ public static class VillaOrderRule
     /// <summary>The refusal when the villa switch is off (<c>--autopilot-villa=off</c>).</summary>
     public const string Off = "villa-off";
 
+    /// <summary>The refusal of <c>/villa walk</c> while <c>--villa-walk-only</c> is off (its default).</summary>
+    public const string WalkOnlyOff = "walk-only-off";
+
     /// <summary>The refusal under another job or task than the level up job's own loop: the hunt's token.</summary>
     public const string NotLevelUp = "not-level-up";
 
@@ -68,7 +74,7 @@ public static class VillaOrderRule
     /// <summary>The done outcome's prefix: <c>done:villa:&lt;step&gt;</c>.</summary>
     public const string DonePrefix = "villa:";
 
-    /// <summary>The order's end from a chat line's words: none or <c>step</c> is <see cref="VillaUntil.Step"/>, <c>owned</c> is <see cref="VillaUntil.Owned"/>; anything else is null.</summary>
+    /// <summary>The order's end from a chat line's words: none or <c>step</c> is <see cref="VillaUntil.Step"/>, <c>owned</c> is <see cref="VillaUntil.Owned"/>, <c>walk</c> is <see cref="VillaUntil.Walk"/>; anything else is null.</summary>
     /// <param name="args">The words after the command.</param>
     public static VillaUntil? UntilOf(IReadOnlyList<string> args)
     {
@@ -78,6 +84,7 @@ public static class VillaOrderRule
             0 => VillaUntil.Step,
             1 when string.Equals(args[0], "step", StringComparison.OrdinalIgnoreCase) => VillaUntil.Step,
             1 when string.Equals(args[0], "owned", StringComparison.OrdinalIgnoreCase) => VillaUntil.Owned,
+            1 when string.Equals(args[0], "walk", StringComparison.OrdinalIgnoreCase) => VillaUntil.Walk,
             _ => null,
         };
     }

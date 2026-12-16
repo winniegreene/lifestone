@@ -381,8 +381,10 @@ public sealed class ArmourBanesTests(ITestOutputHelper output)
 
         // A wrong from_level fails at load with its path.
         var json = System.Text.Json.Nodes.JsonNode.Parse(ResourceText())!;
-        json["lines"]!.AsArray().Single(l => (string?)l!["name"] == "Acid Bane")!["from_level"] = 0;
-        Assert.Equal("$.lines[54].from_level", Assert.Throws<ScrivenerCatalogException>(() => ScrivenerCatalog.Parse(json.ToJsonString())).JsonPath);
+        var lines = json["lines"]!.AsArray();
+        var acid = lines.Single(l => (string?)l!["name"] == "Acid Bane")!;
+        acid["from_level"] = 0;
+        Assert.Equal($"$.lines[{lines.IndexOf(acid)}].from_level",Assert.Throws<ScrivenerCatalogException>(() => ScrivenerCatalog.Parse(json.ToJsonString())).JsonPath);
     }
 
     private static string ResourceText()

@@ -5,6 +5,7 @@
 
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -298,8 +299,8 @@ internal static class OpenerPick
         return null;
     }
 
-    /// <summary>The opener's cast rules on a fresh target (<see cref="FightScenario.OpenerRules"/> at <see cref="FightOptions.DefaultOpenerTries"/>).</summary>
-    public static CastRules Rules => FightScenario.OpenerRules(FightOptions.DefaultOpenerTries);
+    /// <summary>The opener's cast rules on a fresh target (<see cref="FightScenario.OpenerRules"/> at the settings file's default tries before she moves on).</summary>
+    public static CastRules Rules => FightScenario.OpenerRules(AutopilotSettings.DefaultTriesBeforeMovingOn);
 
     /// <summary>
     /// One opener on its target, cast by <paramref name="rules"/> as <c>CastAttempt</c> settles each cast: a fizzle is cast again while <see cref="CastRules.MaxFizzles"/> retries are left, a resist while the resists are at most

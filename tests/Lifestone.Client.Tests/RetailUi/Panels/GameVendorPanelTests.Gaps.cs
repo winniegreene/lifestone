@@ -67,7 +67,6 @@ public sealed partial class GameVendorPanelTests
         Assert.Equal([ArrowRow], Shown(window.ShopRow!));
         Assert.Equal(ArrowRow, window.SelectedShopRow);
         Assert.Equal(ArrowRow, window.ShopRow!.SelectedItemId);
-        Assert.DoesNotContain(g.Rig.Log.Lines, static l => l.Contains("TODO(m4-vendor-type-filter)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]

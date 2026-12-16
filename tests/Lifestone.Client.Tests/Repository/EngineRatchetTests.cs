@@ -8,7 +8,7 @@ namespace Lifestone.Client.Tests.Repository;
 /// per process (the fight, the travel legs, the quest steps, the trips, the death handler). Each concern below is to
 /// have ONE owner; until its stage lands, this test counts the lines that still decide it outside an owner and holds
 /// every file at its ceiling (<c>engine-ratchets.json</c>, beside this file). A new copy fails here; a stage that removes
-/// copies lowers the ceilings it earned. The pattern is <c>RungOwnerRepositoryTests</c>' (one owner of the rung, D93).
+/// copies lowers the ceilings it earned, and a ceiling above its count fails too. The pattern is <c>RungOwnerRepositoryTests</c>' (one owner of the rung, D93).
 /// </summary>
 /// <remarks>
 /// The count is by line, as that test counts: a line whose first characters are <c>//</c> is skipped, every other line
@@ -37,8 +37,6 @@ public sealed class EngineRatchetTests
         ["ThreatDetectors"] = new("src/", Rx(@"CombatEventKind\.Defense(Hit|Evaded)|new (AttackWatch|HostileWatch)\("), "E2", "the threat board: one read of who attacks her and who is in reach"),
         ["HealDeciders"] = new("src/", Rx(@"HealPick\.Choose(Now)?\(|new FightEmergency\("), "E3", "the survival layer's heal decision"),
         ["ManaDeciders"] = new("src/", Rx(@"ManaOrder\.Decide\(|ManaLoopRule\.|RechargeRule\.|VitalsPolicy\.Plan\("), "E3", "the survival layer's mana decision"),
-        // No mana reserve (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out"): no file builds a way-out line, so none may come back
-        ["WayOutLine"] = new("src/", Rx(@"ManaWayOut\.LineOf\(|new (Vitals\.)?WayOutLine\("), "E3", "none: no mana reserve; the way out is the recall (ManaWayOut.ForRecall)"),
         ["BuffPasses"] = new("src/", Rx(@"new BuffCycle\("), "E4", "the one owner of a buff pass"),
         ["BoltPickers"] = new("src/", Rx(@"WarBoltPick\.Choose\w*\(|WarSpellPicker\.|FightPicker\."), "E4", "the one bolt pick"),
         ["VendorSends"] = new(Session, Rx(@"Actions\.(Buy|Sell|OpenVendor)\("), "E5", "the quartermaster's vendor counter"),
@@ -52,13 +50,15 @@ public sealed class EngineRatchetTests
         ["LullReads"] = new(Session, Rx(@"\bLastHitAt\b"), "E2", "the threat board's lull (ThreatBoard.Lull, asked through HostileWatch.Lull): no hit heard within the quiet"),
         ["CreatureReaders"] = new("src/", Rx(@"Creature(Table|Resists|Skills|Awareness|Behaviour)\."), "E1", "the bestiary's one reader"),
         ["NameAsMode"] = new("src/", Rx(@"IsClimber\b|ClimberName|PicksByNet\("), "E6", "the context object: policy is data on the character, never her name"),
-        ["ContextSideChannels"] = new("src/", Rx(@"Facts\.(RunOnly|FightBackReserve|FightBackTarget|AbandonApproach|WearJudge|LoreWanted)\b|Arguments\.(ContainsKey|TryGetValue)\("), "E6", "the context object and the combat brief"),
+        // How a character plays is its own settings file's (plays_as and the keys beside it), carried on the state (GameState.Policy): no site looks a role up by the character's name (CharacterPolicy.For is gone)
+        ["RoleAskedByName"] = new("src/", Rx(@"CharacterPolicy\.For\("), "E6", "the context object: policy is read from the state, made from the character's own settings file"),
+        ["ContextSideChannels"] = new("src/", Rx(@"Facts\.(RunOnly|FightBackReserve|FightBackTarget|WearJudge|LoreWanted)\b|Arguments\.(ContainsKey|TryGetValue)\("), "E6", "the context object and the combat brief"),
         // The kill models (docs/rating.md, "Her bolt on it"): a line that works out a war bolt's skill bonus (the mark of a mean hit worked out by hand) or the logistic of a skill check
         ["KillModels"] = new("src/", Rx(@"(?i)power\)+ / 1000\.0|1(\.0)? / \(1(\.0)? \+ Math\.Exp\("), "R5", "the rating: one mean hit (KindRating.Hit) and one skill curve (ManaConversionModel.SkillChance, ACE's SkillCheck.GetSkillChance)"),
         // Questions answered in more than one place (docs/automation-engine.md section 8). Each row counts the copies of one rule;
         // where the harm is that several places ask one verdict under their own conditions, it counts those asks too.
         // The way out's kept Mana Potion is read again by the start buy, the pack budget and the fight's drink keep
-        ["WayOutPotionKeep"] = new("src/Lifestone.Client/Session/", Rx(@"ManaWayOut\.KeptManaPotions\(|rule\s*!=\s*RecallRule\.Potion"), "A", "LogisticsCounters (IsKeptPotionLine, TripUnderOf)", Rx(@"(?<!\?\.)KeptPotionAside|IsKeptPotionLine\(|TripUnderOf\(|StopUnderOf\(")),
+        ["WayOutPotionKeep"] = new("src/Lifestone.Client/Session/", Rx(@"ManaWayOut\.KeptManaPotions\(|rule\s*!=\s*RecallRule\.Potion"), "A", "LogisticsCounters (IsKeptPotionLine, TripUnderOf)", Rx(@"(?<!\?\.)KeptPotionAside|IsKeptPotionLine\(|TripUnderOf\(|StopUnderOf\(|LogisticsCounters\.KeptPotionsOf\(")),
         // The way out from home keeps its own coin and fight clocks beside the counters' trip verdict
         ["WayOutTripAsk"] = new("src/Lifestone.Client/Session/", Rx(@"_(heldForCoinAt|fightBeganAt)\s*(=\s*_clock\b|>)|GateScrollRule\.AtWayOut\("), "A", "the counters' verdict, asked once by TripBeforeWayOut", Rx(@"=\s*CountersVerdict\(|\bTripBeforeWayOut\(why\)")),
         // The trip loop's hold is set and read against the cycle tally, which EndCycle resets between them
@@ -70,19 +70,21 @@ public sealed class EngineRatchetTests
         // The pack budget and the every-spell plan restate which drink lines are suspended while drinks are ditched
         ["SuspendedLines"] = new("src/Lifestone.Client/Session/", Rx(@"\b(drinksDitched|ditch)\s*&&\s*PackBudgetRule\.DrinkBurdens\.ContainsKey\("), "A", "LogisticsCounters.IsSuspended"),
         // Four walks each type how many times she may turn and fight
-        ["FightBackCaps"] = new("src/Lifestone.Client/Session/", Rx(@"const int (MaxFightBacks|MaxWalkFightBacks|MaxRechargeFightBacks) = \d"), "D146", "one fight-back rule shared by the walk and the fight"),
+        ["FightBackCaps"] = new("src/Lifestone.Client/Session/", Rx(@"const int (MaxFightBacks|MaxWalkFightBacks|MaxRechargeFightBacks|MaxStationFightBacks) = \d"), "D146", "one fight-back rule shared by the walk and the fight"),
         // Four walks each type how long a fight-back may last
         ["FightBackSeconds"] = new("src/Lifestone.Client/Session/", Rx(@"const double (TaskFightBackMaxSeconds|TripFightSeconds) = \d|const double FightBackSeconds = AcademyRun\.KillSeconds"), "D146", "one fight-back rule shared by the walk and the fight"),
         // The walks each type how long and how near an attacker counts as on her
-        ["OnHerWindows"] = new("src/Lifestone.Client/Session/", Rx(@"const double (DefendHeardSeconds|FightQuietSeconds|ForgetSeconds|DefaultMetres|DefaultTripAggroMetres) = \d"), "D146", "one attacker-on-her reading shared by the walk and the fight"),
+        ["OnHerWindows"] = new("src/Lifestone.Client/Session/", Rx(@"const double (DefendHeardSeconds|HeardSeconds|FightQuietSeconds|ForgetSeconds|DefaultMetres|DefaultTripAggroMetres) = \d"), "D146", "one attacker-on-her reading shared by the walk and the fight"),
         // Three walks each build their own chain of whether an attacker stops the walk
-        ["WalkStopChains"] = new("src/Lifestone.Client/Session/", Rx(@"(private|protected|internal|public) [\w?]+ (AttackerStops(Walk|Seek)|AttackerStopsUnlessPortal|AttackerOnTheWalk|TripHostile|HostileNearPathOwn|LegRunPast)\("), "D146", "one walk-stop chain (RunPast.Judge) asked by every walk", Rx(@"(if \(!?|= |\?\? |, |return )(AttackerStops(Walk|Seek)|AttackerStopsUnlessPortal|TripHostile)\b|RunPast\.Judge\(")),
+        ["WalkStopChains"] = new("src/Lifestone.Client/Session/", Rx(@"(private|protected|internal|public) [\w?]+ (AttackerStops(Walk|Seek)?|AttackerStopsUnlessPortal|AttackerOnTheWalk|TripHostile|HostileNearPathOwn|LegRunPast)\("), "D146", "one walk-stop chain (RunPast.Judge) asked by every walk", Rx(@"(if \(!?|=>? |\?\? |, |return )(AttackerStops(Walk|Seek)?|AttackerStopsUnlessPortal|AttackerOnTheWalk|TripHostile)\b|[Rr]unPast\.Judge\(")),
         // A creature in her lane is judged by the lane and again by the leg's own npc-in-lane stop
-        ["LaneHostile"] = new("src/Lifestone.Client/Session/", Rx(@"""npc-in-lane"), "D146", "Lane's blocker reading, asked by each leg", Rx(@"(= |&& |\|\| |\()(HostileInLane|LaneBlockerIn)\(")),
+        ["LaneHostile"] = new("src/Lifestone.Client/Session/", Rx(@"""npc-in-lane"), "D146", "Lane's blocker reading, asked by each leg", Rx(@"(= |&& |\|\| |\(|\.)(HostileInLane|LaneBlockerIn)\(")),
         // The quest walk's hold drops its target by a distance test beside SeenTarget
         ["QuestWalkHold"] = new("src/Lifestone.Client/Session/", Rx(@"\|\| here\.ToGlobal\(\)\.DistanceTo\(held\.Place\.Caster"), "D146", "QuestStepLeg.SeenTarget", Rx(@"(\(|= |\| )SeenTarget\(\)")),
-        // The wall block and the quest fight each count wasted bolts against WallHitsBeforeBlock
+        // The wall block and the quest fight each counted wasted bolts against WallHitsBeforeBlock; the wall stay's count is now her settings file's wall_hits
         ["WastedBoltCount"] = new("src/Lifestone.Client/Session/", Rx(@"(>=|<)\s*(FightScenario\.)?WallHitsBeforeBlock\b|_noHurt\["), "D146", "ShotLedger's wasted-bolt count"),
+        // The health the way out needs (the incoming over its seconds and one largest hit) was summed by hand in the race, the retreat lines and the approach check
+        ["WayOutNeed"] = new("src/Lifestone.Client/Session/", Rx(@"\*\s*(LeaveSeconds|wayOut|WayOutSeconds)\)\s*\+"), "D146", "RecallWayOut.Need"),
         // How long a given-up target stays out of the pick is typed where the wall block is
         ["GiveUpSeconds"] = new("src/Lifestone.Client/Session/", Rx(@"\bconst double WallBlockSeconds\s*=\s*\d"), "D146", "ShotLedger's give-up window"),
         // Whether a given-up target is still out of the pick is stored and read in several ways
@@ -96,19 +98,19 @@ public sealed class EngineRatchetTests
         // The drain's target is tested for a clear line at several places of the drain
         ["DrainLineTest"] = new("src/Lifestone.Client/Session/", Rx(@"LineIsClear\(session, in here, (_emergencyGuids\[best\]|_target|pick)\)|pick\.Beats\([^)]*\)[^;]*LineIsClear\("), "A", "the drain pick, testing the line once"),
         // The drain gathers its fullest-stamina candidates beside FullestPick
-        ["DrainGathers"] = new("src/Lifestone.Client/Session/", Rx(@"= FullestStamina\(session[^;]*out \w+\);"), "A", "Threat.FullestPick", Rx(@"new (Threat\.)?FullestPick\((Threat\.)?FullestRule\.(StaminaDrain|EmergencyDrain|GuardDrain)\b")),
+        ["DrainGathers"] = new("src/Lifestone.Client/Session/", Rx(@"= FullestStamina\(session"), "A", "Threat.FullestPick", Rx(@"new (Threat\.)?FullestPick\((Threat\.)?FullestRule\.(StaminaDrain|EmergencyDrain|GuardDrain)\b")),
         // Two fights each release a left-alone creature that attacks again
-        ["LeftReleaseOnAttack"] = new("src/Lifestone.Client/Session/", Rx(@"void ReleaseLeftThatAttackAgain\("), "D146", "one release rule for left-alone attackers"),
+        ["LeftReleaseOnAttack"] = new("src/Lifestone.Client/Session/", Rx(@"void ReleaseLeftThatAttackAgain\("), "D146", "one release rule for left-alone attackers", Rx(@"LeftRelease\.Release\(")),
         // The seconds one bolt costs are priced in several places
         ["BoltSecondsPrice"] = new("src/Lifestone.Client/Session/", Rx(@"\.BoltSeconds\((bolt)?[Ll]evel\)|EffectSeconds\(WarKind\.Bolt\)\s*\+"), "A", "the cast cycle's bolt seconds"),
         // The cast chance a plan needs is read or typed again in many places
-        ["FightChanceCopies"] = new("src/Lifestone.Client/Session/", Rx(@"^(?!public const double |var wanted = ).*?(?:(?<!\{)(?<!N\()(?<!VitalsLine\.HealSelf, )(LadderLoader\.WarMage|\b_?ladder)\.PlanCastChance\b|(?<!\{)(?<!N\()(?<!\()BuffOptions\.DefaultCastChance\b|CastChance \{ get; init; \} = \d)"), "A", "the ladder's PlanCastChance, read once"),
+        ["FightChanceCopies"] = new("src/Lifestone.Client/Session/", Rx(@"^(?!public const double |var wanted = ).*?(?:(?<!\{)(?<!N\()(?<!VitalsLine\.HealSelf, )(LadderLoader\.WarMage|\b_?ladder|=> WarMage)\.PlanCastChance\b|(?<!\{)(?<!N\()(?<!\()BuffOptions\.DefaultCastChance\b|CastChance \{ get; init; \} = \d)"), "A", "the ladder's PlanCastChance, read once"),
         // The bolt level she casts is chosen by a chance test in many places
-        ["BoltLevelChoice"] = new("src/Lifestone.Client/Session/", Rx(@"(?=.*(ids\[|ids\.Any|_levelIds|line\.Spells\[i\]\.Id|WarMagic|warSkill|_droppedSpells|named\.Power|GearCasts\.Chance\(s,)).*GearCasts\.Chance\([^)]*\)\s*(>=|<)\s*[\w.]*[Cc]hance\b|return best \?\? lowest;"), "D146", "WarBoltPick, the one bolt-level choice"),
+        ["BoltLevelChoice"] = new("src/Lifestone.Client/Session/", Rx(@"(?=.*(ids\[|ids\.Any|_levelIds|line\.Spells\[i\]\.Id|WarMagic|warSkill|_droppedSpells|named\.Power|GearCasts\.Chance\(s,)).*GearCasts\.Chance\([^)]*\)\s*(>=|<)\s*[\w.]*[Cc]hance\b|\bReaches\(uint skill, uint power, double minChance\) => GearCasts\.Chance\(|return best \?\? lowest;"), "D146", "WarBoltPick, the one bolt-level choice", Rx(@"WarBoltPick\.(TopLevel|Reaches)\((?!VitalsMeans\.HarmOther\b)")),
         // The fight-back's bolt element is chosen by BoltElement beside CastElement
         ["FightBackElement"] = new("src/Lifestone.Client/Session/", Rx(@"BoltElement\.(Lines|Best)\("), "D146", "CastElement", Rx(@"CastElement\.(BestOn|LinesOn)\(|\.OnGround\(")),
         // The Harm Other level is picked by index into VitalsMeans in two places
-        ["HarmOtherLevel"] = new("src/Lifestone.Client/Session/", Rx(@"VitalsMeans\.HarmOther(\[|\.Count)"), "D146", "the bolt pick's level rule"),
+        ["HarmOtherLevel"] = new("src/Lifestone.Client/Session/", Rx(@"VitalsMeans\.HarmOther(\[|\.Count)"), "D146", "the bolt pick's level rule", Rx(@"WarBoltPick\.TopLevel\(VitalsMeans\.HarmOther\b")),
         // The drain spells' ids are typed in many files
         ["DrainSpellIds"] = new("src/Lifestone.Client/Session/", Rx(@"\b(1242|2328)u?\b"), "A", "DrainPicker"),
         // Whether she holds a cast's components is read in several ways
@@ -116,23 +118,25 @@ public sealed class EngineRatchetTests
         // When a drain heals her is decided by the drain beside the heal pick
         ["DrainHealLine"] = new("src/Lifestone.Client/Session/", Rx(@"_drain\.Wanted\("), "A", "HealPick (the drain's heal line)", Rx(@"\(double\)_drain\.UnderPercent / 100|DrainUnderPercent \* 0\.6")),
         // The health she heals on to is read from the lines in three places
-        ["HealOnToLines"] = new("src/Lifestone.Client/Session/", Rx(@"(?<![?:] )lines\.(WaitHealth|BackHealth)\b"), "A", "VitalsLine's heal-on-to line"),
+        ["HealOnToLines"] = new("src/Lifestone.Client/Session/", Rx(@"(?<![?:] )lines\.(WaitHealth|BackHealth)\b"), "A", "VitalsLine's heal-on-to line", Rx(@"\blines\.(HealOnTo|HealthLine|LinesFor|BackNeeds)\b")),
         // The fight answers the policy's stamina steps its own way
-        ["PolicyRevitalize"] = new("src/Lifestone.Client/Session/Scenarios/", Rx(@"case ManaStep\.(Revitalize|RestStamina)\b"), "A", "VitalsPolicy's stamina step"),
+        ["PolicyRevitalize"] = new("src/Lifestone.Client/Session/", Rx(@"case ManaStep\.(Revitalize|RestStamina)\b"), "A", "VitalsPolicy's stamina step", Rx(@"VitalsPolicy\.StaminaStep\(")),
+        // Whether the dance casts Revitalize Self now, and at which level: the fight's hook, its order, its stamina step, the rest point, the vitals policy, the buff pass and the rating each picked it
+        ["DanceDeciders"] = new("src/", Rx(@"RevitalizeLevelOf\(|RevitalizeWholeRoll\b|(?<!int )\bHighestPayable\("), "A", "VitalsPolicy.DanceRevitalize, the whole-roll rule", Rx(@"(?<!int )\bDanceRevitalize\(")),
         // The mana a recall needs is priced in several places
-        ["RecallMana"] = new("src/Lifestone.Client/Session/", Rx(@"\bRecallCastNeed\(|UrgentRecallPayable\(|const double (RecallManaSeconds|SpellManaSeconds|MinManaPercent)\s*="), "A", "ManaWayOut.RecallNeed", Rx(@"ManaWayOut\.(RecallNeed|ForRecall)\(")),
+        ["RecallMana"] = new("src/Lifestone.Client/Session/", Rx(@"\bRecallCastNeed\(|UrgentRecallPayable\(|const double (RecallManaSeconds|SpellManaSeconds|MinManaPercent)\s*="), "A", "ManaWayOut.RecallNeed", Rx(@"ManaWayOut\.(RecallNeed|ForRecall|RecallPayable)\(")),
         // The travel stations type a 20 percent mana floor for a recall
-        ["RecallStationMana"] = new("src/Lifestone.Client/Session/", Rx(@"Peace: true, MinManaPercent: 20\b"), "A", "ManaWayOut.RecallNeed"),
+        ["RecallStationMana"] = new("src/Lifestone.Client/Session/", Rx(@"Peace: true, MinManaPercent: 20\b"), "A", "ManaWayOut.RecallNeed", Rx(@"Peace: true, MinManaPercent: ManaWayOut\.MinManaPercent\b")),
         // How long she waits for a drink to land is typed in six places
-        ["DrinkWaits"] = new("src/Lifestone.Client/Session/", Rx(@"\b(EmergencyDrinkSeconds|NoManaDrinkSeconds|RunDrinkSeconds|DrinkForRecallSeconds|PotionSeconds)\s*=\s*[0-9]|private const double DrinkSeconds\s*="), "A", "one drink wait"),
+        ["DrinkWaits"] = new("src/Lifestone.Client/Session/", Rx(@"\b(EmergencyDrinkSeconds|NoManaDrinkSeconds|RunDrinkSeconds|DrinkForRecallSeconds|RecallDrinkSeconds|PotionSeconds)\s*=\s*[0-9]|private const double DrinkSeconds\s*=|\bDrinkWait\.\w+\s*=>\s*[0-9]"), "A", "DrinkWaits.Seconds", Rx(@"\bDrinkWaits\.Seconds\(")),
         // How many drinks a stand may take is typed twice
-        ["DrinkBounds"] = new("src/Lifestone.Client/Session/", Rx(@"\b(DrinksBound|NoManaDrinksBound)\s*="), "A", "one drink bound"),
+        ["DrinkBounds"] = new("src/Lifestone.Client/Session/", Rx(@"\b(DrinksBound|NoManaDrinksBound|ManaDrinksBound)\s*="), "A", "DrinkWaits.ManaDrinksBound", Rx(@"\bDrinkWaits\.ManaDrinksBound\b")),
         // The walk's mana stop is read from two names
-        ["WalkManaStop"] = new("src/Lifestone.Client/Session/", Rx(@"^(?!Log\().*\b(WalkDanceStartPercent|ManaLinePercent)\b"), "A", "VitalsLine's mana line"),
+        ["WalkManaStop"] = new("src/Lifestone.Client/Session/", Rx(@"^(?!Log\().*\b(WalkDanceStartPercent|ManaLinePercent)\b"), "A", "VitalsLine's mana line", Rx(@"^(?!Log\().*\bVitalsPolicy\.WalkManaStopPercent\b")),
         // Her regeneration rates are typed in several places
-        ["RegenRates"] = new("src/Lifestone.Client/Session/", Rx(@"\b(HealthPerSecondAtOne|StaminaPerSecondAtOne|HealthAtOne|StaminaAtOne|ManaAtOne|SeedManaPerSecond)\b *="), "A", "VitalsPolicy's regen rates"),
+        ["RegenRates"] = new("src/Lifestone.Client/Session/", Rx(@"\b(HealthAtOne|StaminaAtOne|ManaAtOne|SeedManaPerSecond)\b *="), "A", "VitalsPolicy's regen rates"),
         // The fight rests and waits for mana without asking RestPolicy, under a 300 s cap beside the pull rest's 600 s
-        ["FightRest"] = new("src/Lifestone.Client/Session/", Rx(@"case ManaStep\.RestStamina when\b|_manaPhase = ManaPhase\.Waiting\b|\bRestCapSeconds\s*=\s*[0-9]|\bCapSeconds\s*=\s*VitalsOptions\."), "A", "RestPolicy, asked by the fight's mana order, with one rest cap"),
+        ["FightRest"] = new("src/Lifestone.Client/Session/", Rx(@"case ManaStep\.RestStamina when\b|_manaPhase = ManaPhase\.Waiting\b|\bRestCapSeconds\s*=\s*[0-9]|\bCapSeconds\s*=\s*VitalsOptions\."), "A", "RestPolicy, asked by the fight's mana order, with one rest cap", Rx(@"RestPolicy\.(Ends|CapSeconds)\(")),
         // The death handler keeps its own health lines beside the guard's emergency line and the losing race
         ["DeathHealthLines"] = new("src/Lifestone.Client/Session/", Rx(@"^(?!_log\.).*_options\.(RecoverMinHealthPercent|AbortHealthPercent)\b(?![:}])|\bDefaultAbortHealthPercent\s*=\s*\d|<\s*_options\.AbortHealthPercent\b|=\s*Math\.Max\(_options\.RecoverMinHealthPercent,\s*_options\.AbortHealthPercent\)|_options\.AbortHealthPercent\s*/\s*100"), "A", "the survival layer's health lines, read by the death handler", Rx(@"(?<!bool )\bGuardStandsDown\(|RaceLeaveStateOf\(")),
         // How many fizzles a recall may take is set by two stations beside RecallCastRules
@@ -140,7 +144,7 @@ public sealed class EngineRatchetTests
         // Whether she can cast a recall now is read beside RecallReadiness
         ["RecallCastable"] = new("src/Lifestone.Client/Session/", Rx(@"UrgentRecallPayable\((self|session)\.|if \(book\.Knows\(recallSpell\)\)|known && payable && shortOf is null|var recall = state\.Self\.Spellbook\.Knows"), "A", "RecallReadiness.Of", Rx(@"RecallReadiness\.Of\(")),
         // The server's recall refusals are matched by their codes in many places
-        ["RecallRefusals"] = new("src/Lifestone.Client/Session/", Rx(@"(==|\bis|\bor)\s*(0x0(49E|4A3|400)\b|(DeathHandler\.)?UntiedRefusal\b)|Contains\(""0x0(49E|4A3|400)""|Contains\(NoLifestoneRefusal\b|\.RefusedForComponents\b"), "A", "RecallHome's refusal reading"),
+        ["RecallRefusals"] = new("src/Lifestone.Client/Session/", Rx(@"(==|\bis|\bor)\s*(0x0(49E|4A3|400)\b|(DeathHandler\.)?UntiedRefusal\b)|Contains\(""0x0(49E|4A3|400)""|Contains\(NoLifestoneRefusal\b|\.RefusedForComponents\b|=> RecallRefusalKind\.(NoLifestoneTie|NoPortalTie|Components|Other)\b|RecallRefusalKind\.(NoLifestoneTie|NoPortalTie|Components) => text\.Contains\("), "A", "RecallRefusal, the one reading of a recall refusal", Rx(@"\bRecallRefusal\.(Of|InText|IsRecallChat)\(")),
         // Her lifestone tie is marked lost in several places
         ["TieLost"] = new("src/Lifestone.Client/Session/", Rx(@"LifestoneTied\s*=\s*false"), "A", "one lifestone-tie reading", Rx(@"new BindStation\(\)\.Start\(|BeginRun\(AutopilotState\.Travel, BindSpec,")),
         // Whether she stands at home is read from the start place in three places
@@ -162,17 +166,17 @@ public sealed class EngineRatchetTests
         // Whether a home buff pass stands is decided beside RunPassStands
         ["HomePassStands"] = new("src/Lifestone.Client/Session/", Rx(@"BeginRun\(AutopilotState\.Buff, BuffSpec,|HandOverPassRule\.Decide\(|PassStandsAtHome\(_clock"), "A", "RunPassStands", Rx(@"(RunPassStands|HandOverPassStands)\(session\)")),
         // The buff start margin's fallback is typed in seven places
-        ["StartMarginFallback"] = new("src/Lifestone.Client/Session/", Rx(@"StartMarginSeconds \?\? (Mage\.)?BuffOptions\.OneBuffCycleSeconds"), "A", "one start-margin reading"),
+        ["StartMarginFallback"] = new("src/Lifestone.Client/Session/", Rx(@"StartMarginSeconds \?\? ((Mage\.)?BuffOptions\.)?OneBuffCycleSeconds"), "A", "one start-margin reading"),
         // The rebuff margin is read or passed in several places
         ["RebuffMargins"] = new("src/Lifestone.Client/Session/", Rx(@"BuffOptions\.DefaultRebuffMarginSeconds\b|RequestBuffRefresh\(double marginSeconds"), "A", "one rebuff margin"),
-        // Three places count tries at the buff bot against StopTries
-        ["BotStopTries"] = new("src/Lifestone.Client/Session/", Rx(@"for \(var attempt = 1; attempt <= BuffBotRule\.StopTries|\+\+_botStopTry < BuffBotRule\.StopTries|\+\+_botTry < BuffBotRule\.StopTries"), "A", "BuffBotRule's stop-try count", Rx(@"_botFailedThisVisit\b|BuffBotFailures\b")),
+        // Three places count tries at the buff bot against her settings file's tries before she moves on
+        ["BotStopTries"] = new("src/Lifestone.Client/Session/", Rx(@"for \(var attempt = 1; attempt <= [\w.]*TriesBeforeMovingOn|\+\+_botStopTry < [\w.]*TriesBeforeMovingOn|\+\+_botTry < [\w.]*TriesBeforeMovingOn"), "A", "the buff bot's stop-try count", Rx(@"_botFailedThisVisit\b|BuffBotFailures\b")),
         // The buff chance is typed beside the plan's cast chance
         ["BuffChanceCopy"] = new("src/Lifestone.Client/Session/", Rx(@"\bBuffChance \{ get; init; \} ="), "A", "the ladder's cast chance"),
         // The top spell level is typed twice
         ["BookTopLevel"] = new("src/Lifestone.Client/Session/", Rx(@"const int BookTop\b|private const int TopLevel\b"), "A", "one top spell level"),
         // The buff bot's hour is typed in two forms
-        ["BotHour"] = new("src/Lifestone.Client/Session/", Rx(@"3600 / \(3600 - |FreshSeconds = 3300\b"), "A", "one bot-buff duration"),
+        ["BotHour"] = new("src/Lifestone.Client/Session/", Rx(@"3600 / \(3600 - |FreshSeconds = 3300\b|HourSeconds = 3600\b"), "A", "one bot-buff duration"),
         // The vitals a buff pass needs are typed in three places
         ["BuffVitalsGate"] = new("src/Lifestone.Client/Session/", Rx(@"Precondition(Mana|Stamina)Percent\s*=|FighterBuffManaPercent\s*="), "A", "one buff vitals gate"),
         // The errand restates when a buff line is due
@@ -182,7 +186,7 @@ public sealed class EngineRatchetTests
         // The wear review keeps pieces on its own for the visit
         ["WearReviewKeep"] = new("src/Lifestone.Client/Session/", Rx(@"WearReview:\s*book\.Packs"), "A", "the set judge"),
         // The pack and sale memories are read as process-wide statics
-        ["SharedMemories"] = new("src/Lifestone.Client/Session/", Rx(@"\b(PackMemory|SaleMemory)\.Shared\b|new SaleMemory\(\)"), "A", "one memory passed in, not a shared static"),
+        ["SharedMemories"] = new("src/Lifestone.Client/Session/", Rx(@"\b(PackMemory|SaleMemory)\.Shared\b|new (Sale|Pack)Memory\(\)|\b(SaleMemory|PackMemory) (Memory|Packs) \{ get; \}"), "A", "one memory passed in, not a shared static", Rx(@"\bSaleDesk\.For\([^)]*\)\.(Memory|Packs)\b")),
         // The field keeps a cantrip piece by its own test
         ["FieldCantripKeep"] = new("src/Lifestone.Client/Session/", Rx(@"GreatOf\([^)]*\)\.Exists\(v => v\.Keeps\)"), "A", "the gear keep's cantrip rule"),
         // The retained flag is read in several places
@@ -199,16 +203,15 @@ public sealed class EngineRatchetTests
         ["ErrandDone"] = new("src/Lifestone.Client/Session/", Rx(@"Token\(fields, ""done""\)|\bDoneBeforeTheFailure\("), "A", "QuestEnded", Rx(@"\bQuestEnded\(")),
         // When a kill task is turned in is decided beside the errand
         ["KillTaskTurnIn"] = new("src/Lifestone.Client/Session/", Rx(@"\.Phase == KillTaskPhase\.Complete\b"), "A", "the kill-task errand", Rx(@"\b(KillTaskErrand|LadderKillTaskDone)\(")),
-        // Whether an errand sells first is decided twice
-        ["ErrandSaleFirst"] = new("src/Lifestone.Client/Session/", Rx(@"<= _counters\.BurdenTripPercent|ErrandRoomRule\.Decide\("), "A", "ErrandRoomRule"),
         // Whether a quest is done for now is read from its timer in several places
         ["QuestDoneOnce"] = new("src/Lifestone.Client/Session/", Rx(@"input\.Timers\.Get\(quest\.Key\)|LadderQuestDone\(|OwnTimerDue\("), "A", "one quest-timer reading"),
-        // Her retreats from a ground are counted twice
-        ["RetreatCounts"] = new("src/Lifestone.Client/Session/", Rx(@"_retreatsHere\+\+|_retreatsHere\s*>=|<\s*JourneyFacts\.TripOutRetreatsBeforeSetAside|public int NoteTripOutRetreat\("), "A", "one retreat count"),
-        // A ground held back after a retreat is stored in several ways
-        ["GroundHoldStores"] = new("src/Lifestone.Client/Session/", Rx(@"\bAbandonApproach\(|ApproachWeighedAgain\(|ApproachHolds\.TakeBack\(|ApproachHolds\.NoteAbandoned\("), "A", "ApproachHolds"),
-        // Whether a stop waits for a lull is decided beside the lull watch
-        ["StopLull"] = new("src/Lifestone.Client/Session/", Rx(@"\bWaitsForLull\("), "A", "the lull watch", Rx(@"\bwatch\.Lull\(_clock\)(\s+is\b|\.Quiet)")),
+        // A ground held back is kept beside ApproachHolds, copied into it, or handed back outside the one take
+        ["GroundHoldStores"] = new("src/Lifestone.Client/Session/", Rx(@"\bAbandonApproach\w*\(|\bSetAsideAfterRetreat\(|\bNoteAbandoned\(|\bNoteOverReport\(|ApproachHolds\.TakeBack\("), "A", "ApproachHolds"),
+        // A stop's wait for the lull is kept by hand beside the one wait: its own clock, or its bound compared outside it
+        ["StopLull"] = new("src/Lifestone.Client/Session/", Rx(@"\bWaitsForLull\(|\(double Since, bool Over\)|[<>]=?\s*(AutopilotScenario\.)?StopLullSeconds\b"), "A", "LullWait, the one wait for the lull", Rx(@"\bwatch\.Lull\(_clock\)(\s+is\b|\.Quiet)")),
+        // An end of a ground fight that takes her off the ground leaves in a lull (docs/autopilot-rules.md, "A lull means no hits"). One that reads "in reach" by hand, or builds a wait that does, waits for every creature
+        // near to go: the lines here are the reads that act where she stands, the stop's, the lease end's and the one wait's own
+        ["InReachByHand"] = new("src/Lifestone.Client/Session/Autopilot/", Rx(@"\.InReach\((_clock|now)\b|\(LullRead\.Clear\b"), "A", "LullWait: a departure asks its departure wait, which reads the lull"),
         // An owed trip's lull wait is decided in one method and its seconds typed beside it
         ["OwedTripWait"] = new("src/Lifestone.Client/Session/", Rx(@"<\s*KeeperTripLullSeconds\b|private bool TripWaitsForLull\("), "A", "TripWaitsForLull", Rx(@"(?<!bool )\bTripWaitsForLull\(")),
         // Leaving for want of mana is decided in several places
@@ -218,7 +221,33 @@ public sealed class EngineRatchetTests
         // The share of health a fighter retreats at is typed three times
         ["FighterRetreatShare"] = new("src/Lifestone.Client/Session/", Rx(@"\b(RetreatShare|MissileRetreatShare)\s*=\s*0\.\d+f?;"), "A", "one retreat share"),
         // Lines that promise a step no code takes
-        ["UnkeptPromises"] = new("src/Lifestone.Client/Session/", Rx(@"the next trip buys the components|as a travel leg fights one in her way|it ends sooner when she|it is blocked for \{WallBlockSeconds:0\} s and the pick takes the next target|out of the pick for \{WallBlockSeconds:0\} s \(m6-lineless-target\)|no line is due or about to be due: the station asks no mana before its pass|whose set judge decides the swap"), "A", "the code that keeps the line, or the line goes"),
+        ["UnkeptPromises"] = new("src/Lifestone.Client/Session/", Rx(@"the next trip buys the components|as a travel leg fights one in her way|no line is due or about to be due: the station asks no mana before its pass|whose set judge decides the swap"), "A", "the code that keeps the line, or the line goes"),
+        ["TargetPicks"] = new("src/Lifestone.Client/Session/", Rx(@"(private|protected|internal|public) [\w?]+ (NearestAttacker|LiveAttacker(Own)?|NearestOnHer|Attacker|OnlyAttacker|EmergencyTarget|FullestDrainTarget|TargetInSight|AttackerNow|NearestLiving)\(|bool ISkirmishHost\.NextAttacker\("), "D146", "one target pick, asked by every fight (the fight, the skirmish, the quest step, the travel leg)"),
+        ["RunnerSetups"] = new("src/", Rx(@"new NavRunnerOptions\b|new RouteDriver\("), "D146", "one walk runner set up in one place (T1), and no RouteDriver beside it (T1c)"),
+        // Whether a fight starts where she stands or walks to the ground's arrival is chosen by callers beside the ground's own rule
+        ["FightStartChoice"] = new("src/Lifestone.Client/Session/", Rx(@"=\s*(AutopilotScenario\.)?FightResumeSpec;|ResumeOnGround\s*=\s*true\b"), "D146", "HuntingGround.StandsOn, asked by the fight's place for every caller"),
+        // Facts and figures typed in more than one place, each folded onto one owner without changing a value (docs/automation-engine.md section 8). Each regex counts the lines that type the value under a name of the fact; the owner's own line is the one ceiling left
+        ["PyrealWcidCopies"] = new("src/", Rx(@"\b(Pyreal|Coin)\w*\s*=\s*273\b"), "A", "WeenieIds.Pyreal (the wire layer's HousePayment.PyrealWcid is its own copy, held equal by FoldedFactOwnersTests)"),
+        ["CreatureItemTypeCopies"] = new("src/Lifestone.Client/", Rx(@"const uint \w*Creature\w*\s*=\s*0x0*10\b|\bItemType\s*&\s*0x0*10\b"), "A", "ItemTypeIds.Creature"),
+        ["BusyCodeCopies"] = new(Session, Rx(@"const uint \w+\s*=\s*0x0*1D\b|^0x0*1D\s*=>|\bCode:\s*0x0*1D\b|\bor 0x0*1D\b|\[0x0*1D,"), "A", "WeenieErrorText.YoureTooBusy"),
+        ["MagicChatTypeCopies"] = new(Session, Rx(@"const (uint|int) \w*(Chat|Magic)\w*\s*=\s*(0x0*)?7\b"), "A", "ChatTypeIds.Magic"),
+        ["RenaldFrontRoomCellCopies"] = new(Session, Rx(@"\bRenaldFrontRoomCell\s*=\s*0x"), "A", "ShopLeg.RenaldFrontRoomCell"),
+        ["ItemEfficiencyIdCopies"] = new(Session, Rx(@"\bItemEfficiency\w*\s*=\s*87\b"), "A", "AppraisalIds.ItemEfficiency"),
+        ["HealingKitWcidCopies"] = new(Session, Rx(@"\b\w*(Kit|Potion)Wcid\s*=\s*(628|377)\b"), "A", "FighterKit.HealingKitWcid and FighterKit.PotionWcid"),
+        ["PrismaticTaperWcidCopies"] = new(Session, Rx(@"\bPrismaticTaperWcid\s*=\s*20631\b"), "A", "GearKit.PrismaticTaperWcid (the server mod's BuffBotWire.TaperWcid is its own copy, held equal by FoldedFactOwnersTests)"),
+        ["DrainFirstLevelId"] = new(Session, Rx(@"\b1237u?\b"), "A", "DrainPicker.LevelI"),
+        ["ArmourConstantCopies"] = new(Session, Rx(@"=\s*200\.0\s*/\s*3\.0"), "A", "ArmorReport.ArmorMod, ACE's SkillFormula.ArmorMod"),
+        ["VitalIdCopies"] = new(Session, Rx(@"const uint (HealthMax(Id)?|StaminaMax|ManaMax|MaxManaVital|HealthVital|StaminaVitalId|MaxHealth|MaxStamina|MaxMana)\s*=\s*[135]\b"), "A", "MageTemplate.MaxHealth, MaxStamina and MaxMana"),
+        ["AsideSecondsCopies"] = new(Session, Rx(@"const double (Rest)?AsideSeconds\s*=\s*30\b"), "A", "FightScenario.RestAsideSeconds"),
+        ["DanceSecondsPerManaCopies"] = new(Session, Rx(@"(SeedSecondsPerMana|DanceSecondsPerMana)\b[^=]*=\s*0\.09\b"), "A", "FightRates.SeedSecondsPerMana"),
+        ["MeanWeightCopies"] = new(Session, Rx(@"const double \w*MeanWeight\s*=\s*0\.3\b"), "A", "FightScenario.FightMeanWeight (the trip's mean reads it)"),
+        ["RevitalizeCastCapCopies"] = new(Session, Rx(@"const int \w*(Revitalize\w*|InARow)\s*=\s*6\b"), "A", "VitalsPolicy.MaxRevitalizeCasts (the dance's casts toward one bolt count presses too and are another bound)"),
+        ["ComponentStackCopies"] = new(Session, Rx(@"const int \w*MinimumStack\s*=\s*5\b"), "A", "GearKit.MinimumStack"),
+        ["XpCallCapCopies"] = new(Session, Rx(@"const int (\w*XpCalls\w*|MaxCalls\w*)\s*=\s*3\b"), "A", "XpSpendRule.MaxCallsPerSpend"),
+        ["SidestepDirectionCopies"] = new(Session, Rx(@"const int \w*(Sidestep|LineStep)Directions\s*=\s*8\b"), "A", "FightScenario.SidestepDirections"),
+        ["ManaStoneRefillShareCopies"] = new(Session, Rx(@"const double (RefillBelow|RechargeBelow)\s*=\s*0\.5\b"), "A", "ItemManaKeeper.RefillBelow"),
+        // The tries a place gives a thing before it goes on are one figure of her settings file (docs/automation-engine.md section 8); a constant named for a try count that is 3 or reads that default is a copy. The stone's field tries and the town stock's stops are other decisions, named there.
+        ["TriesFigureCopies"] = new(Session, Rx(@"const int (?!FieldTriesAStone\b|TownStockTries\b)\w*(MissesBeforeWalking|BlockedBeforeWalking|RefusalRepeats|LinelessHoldsBeforeSetAside|LifeThroughMissesBeforeAside|StallStops|Tries)\w*\s*=\s*(3\b|(\w+\.)?DefaultTriesBeforeMovingOn\b)"), "A", "AutopilotSettings.DefaultTriesBeforeMovingOn, read as OwnerFigures.TriesBeforeMovingOn"),
     };
 
     /// <summary>
@@ -323,6 +352,34 @@ public sealed class EngineRatchetTests
             + string.Join("\n", over));
     }
 
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void No_ceiling_stands_above_its_count(string name)
+    {
+        var ratchet = Ratchets[name];
+        Assert.True(Pins.Value.ContainsKey(name), $"{PinsPath} has no ceilings for {name}.");
+
+        var slack = Slack(name, Count(ratchet, Readers.GetValueOrDefault(name)));
+        if (ratchet.Asks is not null)
+        {
+            Assert.True(Pins.Value.ContainsKey(name + AsksSuffix), $"{PinsPath} has no ask ceilings for {name}.");
+            slack = [.. slack, .. Slack(name + AsksSuffix, Count(ratchet, asks: true))];
+        }
+
+        Assert.True(
+            slack.Length == 0,
+            $"{name}: a ceiling stands above the lines counted, and the slack lets a new copy in unseen.\n"
+            + $"A fold that lowers a count lowers its ceiling in {PinsPath} in the same commit; set each to its count, and remove a row whose count is 0.\n"
+            + string.Join("\n", slack));
+    }
+
+    /// <summary>The ceilings of one key that stand above the lines counted in their files, a file with no line counting 0.</summary>
+    private static string[] Slack(string key, IReadOnlyDictionary<string, int> counted) =>
+        [.. Pins.Value[key]
+            .Where(c => c.Value > counted.GetValueOrDefault(c.Key))
+            .OrderBy(c => c.Key, StringComparer.Ordinal)
+            .Select(c => $"  {key} {c.Key}: {counted.GetValueOrDefault(c.Key)} line(s), ceiling {c.Value}")];
+
     [Fact]
     public void Every_ceiling_belongs_to_a_concern_the_test_scans()
     {
@@ -365,41 +422,42 @@ public sealed class EngineRatchetTests
             // detector still reads for itself beside it (the board is in shadow), so nothing is lowered yet; the stage that moves the detectors onto the board lowers their files.
             ["ThreatDetectors"] = 24,
             ["HealDeciders"] = 5,
-            ["ManaDeciders"] = 20, // M6 16 Q6: the survival layer's own file (SurvivalRule.ManaLoop.cs, 2: the fixed loop and the loop by the sum it decides by) is the one new row; the fight's loop 11 to 9 (a short-of-press read once, a comment's false match): 20 still
-            ["WayOutLine"] = 0, // 3 when written; the owner's ruling of 2026-11-24 took the mana reserve away: no line is built anywhere
-            ["BuffPasses"] = 9,
+            ["ManaDeciders"] = 19, // the buff cycle's line step and pass dance ask the order through one helper (BuffCycle.DecideMana, BuffCycle.cs 2 to 1): 19. Before that, M6 16 Q6: the survival layer's own file (SurvivalRule.ManaLoop.cs, 2: the fixed loop and the loop by the sum it decides by) is the one new row; the fight's loop 11 to 9 (a short-of-press read once, a comment's false match): 20 still
+            ["BuffPasses"] = 9, // 7 in 6 before the fold (the ladder's and the death handler's reads, the re-buff host, the buff scenario 2, the fight's top-up and refresh); the one construction is BuffPasses' own
             ["BoltPickers"] = 10, // M6 16 Q8: 11; the harm-heal station's fight-back asks the skirmish's pick (HealStations.cs 1 to 0)
-            ["VendorSends"] = 22, // M6 16 E5b: 25 when written; the town trip's buy and its note change, the quest step's, the buy-trip's and the lockpick's buy moved onto the vendor counter, whose own two sends (the buy, the note's sale) are counted
-            ["WieldSends"] = 13, // M6 16 E5e1: 40 when written; the town trip's gear and leather passes, the worn items' rewear, the quest steps, the Pathwarden station, the recovery table, the worn restorer, the death handler, the fight's wear on loot and the bind leg send through the wear service, whose own two sends are counted (Quartermaster/Wardrobe.Wield.cs); E5e2: 15 to 13, the fight's replace in hand sends through it too (FightScenario.LootGear.cs, 2); the build scenarios and the fighters' files stay
+            ["VendorSends"] = 6, // 22 before the counter's open and its one send of each kind: the shop opens, the purse's note buy, the town trip's sale batches and the tick-driven shop stations send through VendorCounter (3); the melee and archer paths' 3 stay. M6 16 E5b: 25 when written; the town trip's buy and its note change, the quest step's, the buy-trip's and the lockpick's buy moved onto the vendor counter, whose own two sends (the buy, the note's sale) are counted
+            ["WieldSends"] = 5, // 13 before the fighters' recharge swap and the build scenarios sent through the wear service (Wardrobe.Send, SendTakeOff, PutOn); the melee and archer paths' 3 stay. M6 16 E5e1: 40 when written; the town trip's gear and leather passes, the worn items' rewear, the quest steps, the Pathwarden station, the recovery table, the worn restorer, the death handler, the fight's wear on loot and the bind leg send through the wear service, whose own two sends are counted (Quartermaster/Wardrobe.Wield.cs); E5e2: 15 to 13, the fight's replace in hand sends through it too (FightScenario.LootGear.cs, 2); the build scenarios and the fighters' files stay
             ["EquipJudges"] = 1, // M6 16 E5e1: 6 when written; the town trip's, the gear keeps', the worn restorer's and the three rearm judges (and the fight's own, which the scan never counted) ask the one factory, whose one construction is counted (Quartermaster/Wardrobe.cs)
             ["TripVerdict"] = 1, // M6 16 E5d: 7 when written; the outer loop, the fight's floors, the logistics station, the town trip, the buy-trip and the panel's two ask the session's trip desk, whose one construction is counted (Quartermaster/TripDesk.cs: the counters that decide and their reading twin are built by that one line)
-            ["PackViews"] = 46, // M6 16 Q10b: 90 to 46, the free-slot reads of the stations, the loot rule, the trackers and the layout moved onto PackView (Quartermaster/PackView.cs), whose two calls and the layout's per-job room are not counted by name. M6 16 E5a1: 101 when written; the coin reads of the trip trigger, the learn holds, the town stock, the start-up audit and the villa schedule moved onto the quartermaster's purse read (PurseView), which reads the coin through the stations' one read and has no line of its own here
+            ["PackViews"] = 46, // 22 in 11 after the capacity and coin reads moved onto PackView.Capacity and PurseView.Coin. M6 16 Q10b: 90 to 46, the free-slot reads of the stations, the loot rule, the trackers and the layout moved onto PackView (Quartermaster/PackView.cs), whose two calls and the layout's per-job room are not counted by name. M6 16 E5a1: 101 when written; the coin reads of the trip trigger, the learn holds, the town stock, the start-up audit and the villa schedule moved onto the quartermaster's purse read (PurseView), which reads the coin through the stations' one read and has no line of its own here
             // M6 16 E1a: 25 when written; the readers moved onto the bestiary's facade, whose own 9 reads of its sources are counted. M6 16 E1d: the behaviour table is a counted source too
             // (CreatureBehaviour); the facade's count rises by its one read of it and by the land chance the attack times asked the skill table for twice (9 to 11, AttackTiming 6 to 4): 19 still.
-            ["CreatureReaders"] = 19,
-            ["NameAsMode"] = 17, // the long run (m6/long-run, 2026-11-18): +6 for its own work written before the ratchet: the climber option (AutopilotOptions 3), the climber journeys (JourneyPlans 1 -> 3), the headless climber argument (Program.cs 1). M6 16 Q9: 59 on the pins (48 lines held); every policy a name decided is a read of CharacterPolicy.For(name); what is left is the name list itself (MageTemplate 6), the policy object's one read of it (CharacterPolicy, the owner's own file, a new row), the creation scenario's one named character, a log line's name, the buff profile's label and the Winnie plan's character
+            ["CreatureReaders"] = 17, // M6 B32: 19; the attack times' school map, the facts' table reads, the drain resist's row and the defence read's skill id moved onto the facade, which counts them (Bestiary.cs 10 to 17)
+            ["NameAsMode"] = 4, // 17 before the role table, 5 before the role moved into the character's file: the table's one row line (CharacterPolicy 1) went with it. Left, all identity: the two climbers' names (MageTemplate 2), the two climber plans' characters (JourneyPlans 2)
+            ["RoleAskedByName"] = 0, // 51 call sites read CharacterPolicy.For(name) before the role moved into the character's own settings file (docs/automation-engine.md section 4)
             ["SaleDeciders"] = 5, // M6 16 Q11: 13 to 5, the town trip's old sale list (SaleItemsBefore, IsKeptAside, its pack-rule read) and its guard went (ResupplyStation.cs 6 to 1, .SaleVerdict.cs 2 to 0, .PackRules.cs 1 to 0). Before that, M6 16 Q10d: the load line's reader asks the verdict (ResupplyStation.Gear.cs 1 to 0): 13. Before that, M6 16 E5c: written at 23, on m6/14 with E5a2 and E5c (the verdict's own one read of the table is counted; the melee and archer paths' two lines stay). M6 16 E5c2: the trip trigger's estimate asks the verdict (LogisticsCounters.cs 4 to 0), the start-up audit's sale gate too (StartupAudit.cs 1 to 0), the field's make-room rule too (CantripRoom.cs 3 to 0), the item mana drain's never-list too (ItemManaRefillStep.cs 1 to 0): 14
-            ["ContextSideChannels"] = 64,
+            ["ContextSideChannels"] = 63, // 64 before the hold stores' fold: the run leg's give-up goes to ApproachHolds
             // 13 before the fold; the fight's two means (BoltElement, WarSpellPicker), the vitals policy's bolt in hand, the creature table's curve and the route's lockpick curve ask the rating: 8. Counted and owned: the hit and
             // its one-hit share (KindRating.cs, 2), the skill curve (ManaConversionModel.cs, 1), ACE's cast curve with its fizzle margin (GearCasts.Chance in GearScenario.cs, 1). Still their own copies of the skill curve: the
             // heal kit's (RecoveryRules.cs), the stand-in world's heal, the recipe's (RecipeChance.cs) and the wear score's on a fractional skill at either factor (WearScore.cs).
-            ["LullReads"] = 18, // when written: the board's own 8 and the shadow's 1; the task fight-back's end (3), the walk's dance (4) and the steer picture (1) still read the time by hand
+            ["LullReads"] = 17, // when written: the board's own 8 and the shadow's 1; the task fight-back's end (3), the walk's dance (4) and the steer picture (1) still read the time by hand. 18 before the board's standing read went by creature (ThreatBoard.cs 8 to 7: the by-name heard read is gone; a creature's own clock is HitAt)
             ["KillModels"] = 8,
             // The questions answered in more than one place, at their counts when written (docs/automation-engine.md section 8).
             ["WayOutPotionKeep"] = 6,
             ["WayOutTripAsk"] = 5,
-            ["TripLoopKills"] = 2,
+            ["TripLoopKills"] = 0, // 2 before the fold: the hold is set and read in the run's kills (AutopilotScenario.TripLoopKills), not in the open cycle's tally
             ["TaperLines"] = 4,
             ["LearnPlanInputs"] = 4,
             ["SuspendedLines"] = 3,
             ["FightBackCaps"] = 4,
             ["FightBackSeconds"] = 2,
-            ["OnHerWindows"] = 5,
+            ["OnHerWindows"] = 4, // 5 before the hunt's DefendHeardSeconds read HostileReach.HeardSeconds
             ["WalkStopChains"] = 8,
             ["LaneHostile"] = 2,
             ["QuestWalkHold"] = 1,
             ["WastedBoltCount"] = 1,
             ["GiveUpSeconds"] = 0,
+            ["WayOutNeed"] = 0, // 5 before the fold: the race's need (LosingRace.cs) and four retreat and approach losses (FightLines.cs), now RecallWayOut.Need
             ["GiveUpReads"] = 10,
             ["BlockedShotAnswer"] = 5,
             ["NoBoltBooking"] = 1,
@@ -417,6 +475,7 @@ public sealed class EngineRatchetTests
             ["DrainHealLine"] = 4,
             ["HealOnToLines"] = 3,
             ["PolicyRevitalize"] = 3,
+            ["DanceDeciders"] = 13, // 13 in 6 before the fold (ManaOrder's two rules and its whole-roll switch, the fight's hook, stamina step and rest point, the policy, the buff pass, the rating); the owner's own read is the one left
             ["RecallMana"] = 10,
             ["RecallStationMana"] = 7,
             ["DrinkWaits"] = 6,
@@ -425,10 +484,10 @@ public sealed class EngineRatchetTests
             ["RegenRates"] = 4,
             ["FightRest"] = 6,
             ["DeathHealthLines"] = 5,
-            ["RecallFizzleCap"] = 2,
+            ["RecallFizzleCap"] = 1, // 2 before the fold: every Lifestone Recall cast takes ManaWayOut.RecallCastRules; the one left is the script legs' cap for every other spell
             ["RecallCastable"] = 5,
             ["RecallRefusals"] = 17,
-            ["TieLost"] = 5,
+            ["TieLost"] = 1, // 5 before the fold: the five stations that marked the tie lost ask JourneyFacts.NoteRecallRefused, whose one line is counted
             ["HomeRead"] = 3,
             ["RouteInputs"] = 4,
             ["WayHomeChoice"] = 2,
@@ -439,12 +498,12 @@ public sealed class EngineRatchetTests
             ["TownTripInputs"] = 7,
             ["HomePassStands"] = 8,
             ["StartMarginFallback"] = 7,
-            ["RebuffMargins"] = 6,
+            ["RebuffMargins"] = 2, // 6 before the fold: the hand-over's age, the burn plan, the caster swap's aura check and the scroll's passes read the run's margin; left are the two signatures that pass it on (RequestBuffRefresh)
             ["BotStopTries"] = 3,
             ["BuffChanceCopy"] = 1,
             ["BookTopLevel"] = 2,
-            ["BotHour"] = 2,
-            ["BuffVitalsGate"] = 3,
+            ["BotHour"] = 1, // 2 before the fold: the fresh line is the hour less the rebuff margin; the owner's hour is the one left
+            ["BuffVitalsGate"] = 3, // in one file now (FighterBuffGate): the station's start share and the scenario's precondition both read it
             ["ErrandLineDue"] = 1,
             ["PassLineCount"] = 6,
             ["WearReviewKeep"] = 1,
@@ -456,17 +515,40 @@ public sealed class EngineRatchetTests
             ["ErrandSlot"] = 3,
             ["ErrandCalledAgain"] = 1,
             ["ErrandDone"] = 3,
-            ["KillTaskTurnIn"] = 3,
-            ["ErrandSaleFirst"] = 2,
+            ["KillTaskTurnIn"] = 2, // 3 before the fight's own end and the level stop's hold asked one check (AutopilotScenario.TurnInCanStart)
             ["QuestDoneOnce"] = 9,
-            ["RetreatCounts"] = 4,
-            ["GroundHoldStores"] = 9,
-            ["StopLull"] = 3,
-            ["OwedTripWait"] = 2,
+            ["GroundHoldStores"] = 1, // 9 before the fold: ApproachHolds is the one store; its one hand-back, drained by the autopilot, is left
+            ["StopLull"] = 0, // 3 before the fold: the stop's wait and the lease end's are one LullWait each (AutopilotScenario.LullHolds)
+            ["OwedTripWait"] = 1, // 2 before the fold: the 45 s bound is LullWait's; the one method that asks for an owed trip is left
+            ["InReachByHand"] = 23, // when written: the safe points where she stays (the drops, the sort, the seat, the upkeep, the sub-fight's floor, the survival layer, the pending stop), the stop's, the lease end's and the in-place waits, and LullWait's two
             ["ManaLeave"] = 1,
             ["WalkHealthLeave"] = 2,
             ["FighterRetreatShare"] = 3,
             ["UnkeptPromises"] = 7,
+            ["TargetPicks"] = 14, // when written: the fight's six, the quest step's five, the travel leg's two and the skirmish host's one
+            ["RunnerSetups"] = 12, // when written: six NavRunner set-ups and six RouteDriver set-ups
+            ["FightStartChoice"] = 2, // when written: the autopilot's swap to the resume spec and the station's resume option
+            // Facts and figures folded onto one owner each (docs/automation-engine.md section 8): the owner's own line is the one counted, and the wire layer's copy of the Pyreal.
+            ["PyrealWcidCopies"] = 2,
+            ["CreatureItemTypeCopies"] = 3, // the owner's line and the two pure rule files of the retail UI that name no session type (ItemUseRules, RadarRules)
+            ["BusyCodeCopies"] = 1,
+            ["MagicChatTypeCopies"] = 1,
+            ["RenaldFrontRoomCellCopies"] = 1,
+            ["ItemEfficiencyIdCopies"] = 1,
+            ["HealingKitWcidCopies"] = 2,
+            ["PrismaticTaperWcidCopies"] = 1,
+            ["DrainFirstLevelId"] = 2, // the owner's line and the arena profile's spell row
+            ["ArmourConstantCopies"] = 1,
+            ["VitalIdCopies"] = 1,
+            ["AsideSecondsCopies"] = 1,
+            ["DanceSecondsPerManaCopies"] = 1,
+            ["MeanWeightCopies"] = 1,
+            ["RevitalizeCastCapCopies"] = 1,
+            ["ComponentStackCopies"] = 1,
+            ["XpCallCapCopies"] = 1,
+            ["SidestepDirectionCopies"] = 1,
+            ["ManaStoneRefillShareCopies"] = 1,
+            ["TriesFigureCopies"] = 1, // 10 in 10 before the fold: the ten constants of "three tries, then on" (the owner's one figure)
         };
 
         // The asks when each asked concern was written. A fold turns a deciding line into an ask of the owner, so the asks
@@ -483,12 +565,19 @@ public sealed class EngineRatchetTests
             ["NoBoltBooking"] = 1,
             ["LifeMagicTakeover"] = 2,
             ["DrainGathers"] = 5,
+            ["BoltLevelChoice"] = 0,
+            ["SharedMemories"] = 0,
             ["FightBackElement"] = 5,
+            ["LeftReleaseOnAttack"] = 0,
+            ["HarmOtherLevel"] = 0,
             ["DrainHealLine"] = 4,
+            ["HealOnToLines"] = 4,
+            ["WalkManaStop"] = 2,
             ["RecallMana"] = 4,
             ["DeathHealthLines"] = 5,
             ["RecallFizzleCap"] = 2,
             ["RecallCastable"] = 12,
+            ["RecallRefusals"] = 17,
             ["TieLost"] = 4,
             ["WayHomeChoice"] = 3,
             ["PortalHandOver"] = 2,
@@ -502,6 +591,12 @@ public sealed class EngineRatchetTests
             ["KillTaskTurnIn"] = 7,
             ["StopLull"] = 7,
             ["OwedTripWait"] = 6,
+            ["PolicyRevitalize"] = 1,
+            ["DanceDeciders"] = 0,
+            ["FightRest"] = 3,
+            ["RecallStationMana"] = 7,
+            ["DrinkWaits"] = 6,
+            ["DrinkBounds"] = 2,
         };
 
         Assert.All(Pins.Value.Where(c => !c.Key.EndsWith(AsksSuffix, StringComparison.Ordinal)), concern => Assert.True(

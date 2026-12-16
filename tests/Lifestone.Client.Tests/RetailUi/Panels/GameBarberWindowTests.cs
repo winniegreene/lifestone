@@ -159,7 +159,6 @@ public sealed class GameBarberWindowTests(DatSetFixture fixture) : IClassFixture
         Assert.Equal(0u, preview.Setup.DefaultMotionTableId); // the human CharGen Setup names no motion table
         Assert.DoesNotContain(preview.Sequence.Nodes, n => n.AnimId == preview.Animations.Rest || n.AnimId == preview.Animations.Animation);
         Assert.All(preview.Sequence.Nodes, n => Assert.Equal(preview.Setup.DefaultAnimationId, n.AnimId));
-        Assert.DoesNotContain(rig.Login.Log.Lines, static l => l.Contains("TODO(barber-view-pose)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]
@@ -268,7 +267,6 @@ public sealed class GameBarberWindowTests(DatSetFixture fixture) : IClassFixture
         Assert.Equal(new BarberApply(BarberRules.UndeadMaleZombieNoFlame, 0, 0, true, 0), window.LastApply);
         Assert.Equal([new BarberApply(BarberRules.UndeadMaleZombieNoFlame, 0, 0, true, 0)], effects); // the particles destroyed, no script for no flame
         Assert.Equal(1, window.LocalEffectsApplied);
-        Assert.DoesNotContain(rig.Login.Log.Lines, static l => l.Contains("TODO(barber-local-effects)", StringComparison.Ordinal));
 
         // A second open on the no-flame Setup: checked, pinned to it, the heading and camera reset.
         window.Rotate(1); // the turn runs while the window is hidden too

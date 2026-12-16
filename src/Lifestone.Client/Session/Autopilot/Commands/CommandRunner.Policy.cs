@@ -255,7 +255,7 @@ public sealed partial class CommandRunner
                 return [new PolicyClaim(false, ware, have)];
             case "equip" when Equip.PinOf(args) is { } guid:
                 return [new PolicyClaim(true, guid, 1, Equip.PinUntilOf(args))];
-            case "hunt" when HuntUntilOf(args) is { Kind: HuntUntilKind.Item, Wcid: { } wcid } until:
+            case "hunt" when HuntLineOf(args) is { Until: { Kind: HuntUntilKind.Item, Wcid: { } wcid } until }:
                 return [new PolicyClaim(false, wcid, until.N)];
             default:
                 return [];

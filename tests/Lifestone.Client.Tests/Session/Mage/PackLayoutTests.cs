@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 
@@ -12,7 +13,7 @@ public sealed class PackLayoutTests
     private const uint Me = 0x50000001;
     private const uint Pack1 = 0x80001001, Pack2 = 0x80001002, Sack = 0x80001003;
 
-    private static readonly PackRules Rules = new(GroundCatalog.Get("black-spawn-den-aluvian"));
+    private static readonly PackRules Rules = new(GroundCatalog.Get("black-spawn-den-aluvian"), new PackMemory());
 
     private static readonly HashSet<uint> Aside = [0x90000009, 0x9000000A];
 
@@ -78,16 +79,16 @@ public sealed class PackLayoutTests
         Assert.Equal(
             [
                 (0x90000001u, PackJob.Components, Pack1), (0x90000002u, PackJob.Components, Pack1),
-                (0x90000003u, PackJob.Kit, Pack2), (0x90000004u, PackJob.Kit, Pack2),
+                (0x90000004u, PackJob.Kit, Pack2),
                 (0x90000008u, PackJob.Kit, Pack2), // the spare kit wand
                 (0x90000009u, PackJob.Review, Sack), (0x9000000Au, PackJob.Review, Sack),
                 (0x9000000Bu, PackJob.Kit, Pack2),
             ],
             moves.Select(m => (m.Guid, m.To, m.Container)));
         Assert.All(moves, m => Assert.Equal(PackJob.Main, m.From));
-        Assert.DoesNotContain(moves, m => m.Name is "Pyreal" or "Trade Note (250,000)" or "Shoes"); // the coin, the note and the loot stay
+        Assert.DoesNotContain(moves, m => m.Name is "Pyreal" or "Trade Note (250,000)" or "Shoes" or "Mana Potion"); // the coin, the note and the loot stay, and a Mana Potion no stock line names (the owner, 2026-12-14: the den buys none) is no kit
         Assert.Equal("packs: move 'Pyreal Scarab' 0x90000001 main -> components pack 0x80001001 (a spell component)", moves[0].ToString());
-        Assert.Equal("packs: move 'Compass' 0x90000009 main -> review pack 0x80001003 (worth a look)", moves[5].ToString());
+        Assert.Equal("packs: move 'Compass' 0x90000009 main -> review pack 0x80001003 (worth a look)", moves[4].ToString());
     }
 
     [Fact]
@@ -129,6 +130,55 @@ public sealed class PackLayoutTests
         Assert.Equal([(0x91000002u, PackJob.Review, PackJob.Main), (0x91000003u, PackJob.Review, PackJob.Components), (0x91000004u, PackJob.Components, PackJob.Main)], moves.Select(m => (m.Guid, m.From, m.To)));
         Assert.Equal(Me, moves[0].Container);
         Assert.Equal(Me, moves[2].Container);
+    }
+
+    /// <summary>
+    /// The pants of live run-reload-m6r16c (2026-12-13): a great piece held in the review pack, judged at a login's start-up audit before the worn-set restore appraised it and again at the next start after. With no appraisal the
+    /// keep-aside answer is false for a piece it has not seen; the sort must not take that for a verdict (18:26:25 moved it to the main pack, 18:28:33 tried to move it back).
+    /// </summary>
+    [Fact]
+    public void A_piece_with_no_appraisal_yet_stays_where_it_is_and_one_verdict_holds_across_the_two_sorts()
+    {
+        var pants = new PackItem(0x800017E3, "Viamontian Pants", 28606, 0x4, Sack);
+        var packs = new List<SidePack> { new(Pack1, "Pack", 24, 0), new(Pack2, "Pack", 24, 0), new(Sack, "Sack", 24, 1) };
+        var items = new List<PackItem> { pants, InMain(0x90000007, "Shoes", 132, 0x4) };
+
+        var before = PackLayout.Assign(Me, 102, 10, packs, items, Rules, None, None, item => item.Guid == pants.Guid); // the first sort: pants not appraised, shoes judged a plain find
+        var moved = before.Sort(items, Rules, None, None);
+        Assert.Empty(moved);
+        Assert.Equal(1, before.Unjudged);
+        Assert.Equal(Sack, before.ContainerOf(PackJob.Review)); // the unjudged piece still votes for no job, so the review pack is the third by slot, as without it
+
+        var after = PackLayout.Assign(Me, 102, 10, packs, items, Rules, g => g == pants.Guid, None, item => false); // the second: appraised, a great piece
+        Assert.Empty(after.Sort(items, Rules, g => g == pants.Guid, None));
+        Assert.Equal(0, after.Unjudged);
+    }
+
+    [Fact]
+    public void Without_the_unjudged_rule_the_same_piece_flips_back_to_the_main_pack()
+    {
+        var pants = new PackItem(0x800017E3, "Viamontian Pants", 28606, 0x4, Sack);
+        var packs = new List<SidePack> { new(Pack1, "Pack", 24, 0), new(Pack2, "Pack", 24, 0), new(Sack, "Sack", 24, 1) };
+        var items = new List<PackItem> { pants };
+
+        var moves = PackLayout.Assign(Me, 102, 10, packs, items, Rules, None, None).Sort(items, Rules, None, None);
+
+        Assert.Equal((pants.Guid, PackJob.Review, PackJob.Main), Assert.Single(moves) is var m ? (m.Guid, m.From, m.To) : default);
+    }
+
+    [Fact]
+    public void A_caster_or_wearable_is_unjudged_until_the_session_holds_its_appraisal()
+    {
+        var r = new WorldActionRig();
+        var pants = new PackItem(0x800017E3, "Viamontian Pants", 28606, 0x4, Me);
+        var scarab = new PackItem(0x90000001, "Pyreal Scarab", 690, 0x1000, Me);
+
+        Assert.True(PackLayout.IsUnjudged(r.H.State, pants));
+        Assert.False(PackLayout.IsUnjudged(r.H.State, scarab)); // a component needs no appraisal to be judged
+
+        r.H.State.Appraisals.Add(KeepAsideRuleTests.Answer(pants.Guid), 0);
+
+        Assert.False(PackLayout.IsUnjudged(r.H.State, pants));
     }
 
     [Fact]
@@ -219,7 +269,7 @@ public sealed class PackLayoutTests
         Assert.Equal("keep 3 charged and 1 empty of 1 (the keep is 4 stones, the charged first); none to sell", why);
 
         var marked = new HashSet<uint> { 0xA0 };
-        var rules = new PackRules(GroundCatalog.Get("black-spawn-den-aluvian")) { Shed = marked.Contains };
+        var rules = new PackRules(GroundCatalog.Get("black-spawn-den-aluvian"), new PackMemory()) { Shed = marked.Contains };
         var inKit = new PackItem(0xA0, "Moderate Mana Stone", 27330, 0x80000, Pack2);
         Assert.Equal(PackJob.Main, rules.JobOf(inKit, false, false));
         Assert.Equal("an empty mana stone beyond the keep, to sell", rules.WhyOf(inKit, false, false));
@@ -248,5 +298,21 @@ public sealed class PackLayoutTests
         var after = SideColumn.Plan(column, layout.PackOf(PackJob.Review)!.Value.Guid).Aggregate(column, (c, m) => SideColumn.Apply(c, m));
 
         Assert.Equal([0x80000101u, 0x80000102u, Pack2, Sack, Pack1], after.Select(e => e.Guid));
+    }
+}
+
+public sealed class ContainerRoomAugmentationTests
+{
+    [Fact]
+    public void Container_room_follows_the_containers_capacity_the_server_sent_and_floors_at_seven()
+    {
+        var state = new Lifestone.Client.Session.Contracts.GameState();
+        Assert.Equal(7, PackLayout.ContainerRoom(state)); // nothing sent: ACE's 7
+
+        state.Self.Qualities.Ints[7] = 8; // ACE Player.cs 173: 7 + AugmentationExtraPackSlot 1
+        Assert.Equal(8, PackLayout.ContainerRoom(state));
+
+        state.Self.Qualities.Ints[7] = 3; // a lower figure never shrinks the floor
+        Assert.Equal(7, PackLayout.ContainerRoom(state));
     }
 }

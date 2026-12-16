@@ -92,6 +92,7 @@ public sealed partial class DoraBuildScenario : IScenario
     private bool _passAgain; // the first pass noted a need: once its components are granted, the pass runs again
     private bool _tieDone;
     private readonly HashSet<uint> _outfitLeft = [];
+    private readonly Dictionary<uint, uint> _clones = []; // a copy's clones made this run: the source item's guid to the clone's
     private IEnumerator<ActionHandle?>? _wear;
     private ActionHandle? _wearHandle;
     private WieldResult? _wearResult;
@@ -418,6 +419,18 @@ public sealed partial class DoraBuildScenario : IScenario
 
             _log.Info(DoraBuild.LogCategory, _last!.Label + ": confirmed" + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")"));
             _wait.Reset();
+            if (_last.Kind == DoraStepKind.Clone)
+            {
+                // Check after: the mod's answer names the clone, and it is of the source item's weenie.
+                if (handle is not ToolHandle<ItemCloneResult> { Result: { } cloned } || cloned.Wcid != _last.Id || cloned.SourceGuid != _last.Item)
+                {
+                    return Fail(_last.Label + ": the mod's answer does not name a clone of that item");
+                }
+
+                _clones[cloned.SourceGuid] = cloned.Guid;
+                _cloneArriving = cloned.Guid;
+                _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clone: 0x{cloned.SourceGuid:X8} -> 0x{cloned.Guid:X8} {cloned.Name}: {cloned.Ints} int, {cloned.Floats} float, {cloned.Bools} bool, {cloned.Strings} string, {cloned.Dids} did, {cloned.Iids} iid, {cloned.Spells} spell; left out {(cloned.Dropped.Count == 0 ? "nothing" : string.Join(", ", cloned.Dropped))}{(cloned.Remapped.Count == 0 ? string.Empty : "; re-pointed to her " + string.Join(", ", cloned.Remapped))}"));
+            }
         }
 
         var self = session.State.Self;
@@ -429,6 +442,17 @@ public sealed partial class DoraBuildScenario : IScenario
         if (!string.Equals(self.Name, TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase))
         {
             return Fail("the entered character is not Dora: nothing is sent for it");
+        }
+
+        // The mod answers before ACE's CreateObject of the clone reaches her client: wait, bounded by the stage's wait, until it is in her pack.
+        if (_cloneArriving != 0)
+        {
+            if (!self.Inventory.Contains(_cloneArriving) || !session.State.Objects.TryGet(_cloneArriving, out _))
+            {
+                return Waiting(session, string.Create(CultureInfo.InvariantCulture, $"the clone 0x{_cloneArriving:X8} has not arrived in her pack"));
+            }
+
+            _cloneArriving = 0;
         }
 
         var next = DoraBuildSteps.Next(_plan, _xp, Read(session.State), _afterBuffs);
@@ -443,11 +467,37 @@ public sealed partial class DoraBuildScenario : IScenario
             case DoraStepKind.Done when _afterBuffs && !_ptieDone:
                 return StartPortalTie(session);
             case DoraStepKind.Done when _afterBuffs:
+                if (_plan.Copy is { } source)
+                {
+                    // Check after the whole build: her sheet field by field against the source's as last saved; any difference fails the build.
+                    foreach (var allowed in DoraCopy.Allowed)
+                    {
+                        _log.Info(DoraBuild.LogCategory, "copy: not compared: " + allowed);
+                    }
+
+                    var differences = DoraCopy.Compare(source, DoraCopy.SheetOf(session.State, source.Supplies));
+                    if (differences.Count > 0)
+                    {
+                        foreach (var d in differences)
+                        {
+                            _log.Error(DoraBuild.LogCategory, "copy: differs: " + d.Text);
+                        }
+
+                        return Fail(string.Create(CultureInfo.InvariantCulture, $"copy: Dora is not a copy of {source.Name}: {differences.Count} field(s) differ, first {differences[0].Text}"));
+                    }
+
+                    _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"copy: her sheet is {source.Name}'s field by field: level {source.Level}, {source.Attributes.Count} attributes, {source.Vitals.Count} vitals, {source.Skills.Count} skills, {source.Spells.Count} spells, {source.Worn.Count} worn items, {source.Supplies.Count} supply lines"));
+                }
+
                 // Her buff pass burns components; the grant steps above have put every line back at its fit. The run's own start then reads her as the hand-off leaves her.
                 switch (StartCheck(session.State))
                 {
                     case null:
                         return Waiting(session, "the pack's list or a held item's description has not arrived for the start check");
+                    case { Length: > 0 } fault when _plan.Copy is not null:
+                        // A copy's supplies are the source's, not her build's fit: what the run's own start would do with them is what her test is for.
+                        _log.Warn(DoraBuild.LogCategory, "copy: the run's own start check would not start her where she stands (report only, her supplies are the source's): " + fault);
+                        break;
                     case { Length: > 0 } fault:
                         return Fail(fault);
                 }
@@ -486,6 +536,7 @@ public sealed partial class DoraBuildScenario : IScenario
                 _clear = null;
                 _trimLast = null;
                 _outfitLeft.Clear();
+                _clones.Clear();
                 (_exitPlaced, _tokenAsked, _tokenGiven, _bindPlaced, _bound, _bindMark) = (false, false, false, false, false, -1);
                 (_academyLandblock, _xpAtGive, _bindTransit, _bindTransitSince, _bindAtStone) = (0, 0, false, null, false);
                 (_tie, _tieEnd, _tieMark, _tieFill, _tieFills, _tied, _tieLogged) = (null, null, -1, null, 0, "no", null);
@@ -529,6 +580,7 @@ public sealed partial class DoraBuildScenario : IScenario
             },
             DoraStepKind.Learn => tools.LearnSpells(next.Spells!, ActionSource.Host),
             DoraStepKind.Spawn => tools.SpawnItem(next.Id, checked((int)Math.Min(next.Amount, int.MaxValue)), ActionSource.Host),
+            DoraStepKind.Clone => tools.CloneItem(_plan.Copy!.Name, next.Item, ActionSource.Host),
             DoraStepKind.Unwield => actions.MoveToPack(next.Item, 0, 0, ActionSource.Host),
             DoraStepKind.Wield => actions.Wield(next.Item, (EquipMask)next.Mask, ActionSource.Host),
             _ => throw new InvalidOperationException("TODO(dora-build-step): no action for " + next.Kind),
@@ -547,8 +599,15 @@ public sealed partial class DoraBuildScenario : IScenario
     private ScenarioStatus Wear(IGameSessionView session, DoraStep step)
     {
         var state = session.State;
-        var set = _plan.Outfit.Select(p => p.Wcid).ToHashSet();
-        var plan = PathwardenWear.Plan(step.Item, PathwardenWear.WornOf(state), PathwardenWear.CoverageOf(state, step.Item), step.Mask, set, Wardrobe.For(state).IsPinned);
+        var worn = PathwardenWear.WornOf(state);
+        var set = DoraBuild.StaysOn(_plan.Outfit.Select(p => p.Wcid), worn, _clones.Values);
+        var plan = PathwardenWear.Plan(step.Item, worn, PathwardenWear.CoverageOf(state, step.Item), step.Mask, set, Wardrobe.For(state).IsPinned);
+        if (plan.Blocker is { } copyBlocker && _clones.ContainsValue(step.Item))
+        {
+            // The source wears every clone at once, so one clone in another's way is a finding, not a piece to leave.
+            return Fail(string.Create(CultureInfo.InvariantCulture, $"{step.Label}: {copyBlocker.Name} (0x{copyBlocker.Guid:X8}) covers its parts and does not come off"));
+        }
+
         if (plan.Blocker is { } blocker)
         {
             _outfitLeft.Add(step.Id);
@@ -600,7 +659,7 @@ public sealed partial class DoraBuildScenario : IScenario
     private static uint HeldGuidOf(GameState state, uint wcid)
     {
         var inv = state.Self.Inventory;
-        foreach (var e in inv.Pack.Concat(inv.SidePacks.SelectMany(p => inv.ItemsIn(p.Guid))))
+        foreach (var e in inv.Carried)
         {
             if (state.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == wcid)
             {
@@ -912,7 +971,7 @@ public sealed partial class DoraBuildScenario : IScenario
 
         var topUp = SupplyTopUp.Read(counters, new PackRoomMemory(), _ground.Key);
         var fit = PackBudgetRead.Fit(state, _ground, counters, StockFitRule.GameSlowsPercent);
-        var start = AutopilotRestockRule.AtStart(AutopilotRestock.Grant, CharacterPolicy.For(state.Self.Name).CheatFree, kit.Verdict, AutopilotRestockRule.StartLines(counters), topUp.Short, kit.FloorShort, fit);
+        var start = AutopilotRestockRule.AtStart(AutopilotRestock.Grant, state.Policy.CheatFree, kit.Verdict, AutopilotRestockRule.StartLines(counters), topUp.Short, kit.FloorShort, fit);
         if (DoraBuild.StartFault(_ground.Key, start, out var note) is { } fault)
         {
             return fault;
@@ -1064,7 +1123,12 @@ public sealed partial class DoraBuildScenario : IScenario
                 return Fail("buffs: her pass again still skips a level for want of a component after the grant: " + DoraBuild.NeedsText(noted, w => GearInventory.CountOf(session.State, scratch, w)));
             }
 
-            if (noted.Count > 0)
+            if (noted.Count > 0 && _plan.Copy is { } copied)
+            {
+                // A copy holds the source's supply lines and no more: what her pass lacks, the source lacks too.
+                _log.Warn(DoraBuild.LogCategory, "copy: her pass skipped a level for want of a component, and a copy is granted only " + copied.Name + "'s lines: " + DoraBuild.NeedsText(noted, w => GearInventory.CountOf(session.State, scratch, w)));
+            }
+            else if (noted.Count > 0)
             {
                 var needs = DoraBuild.NeedGrants(noted, _ground);
                 _log.Warn(DoraBuild.LogCategory, "buffs: her pass skipped a level for want of a component: " + DoraBuild.NeedsText(noted, w => GearInventory.CountOf(session.State, scratch, w)) + "; granted: " + string.Join("; ", needs.Select(n => string.Create(CultureInfo.InvariantCulture, $"{n.Count} x {n.Wcid} ({n.What})"))));
@@ -1228,7 +1292,7 @@ public sealed partial class DoraBuildScenario : IScenario
 
         var mine = _plan.Spells.ToHashSet();
         var foreign = state.Self.Spellbook.Spells.Keys.Where(id => !mine.Contains(id)).ToArray();
-        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0, KitBlocked(state), _clear);
+        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0, KitBlocked(state), _clear, _clones);
     }
 
     /// <summary>The ground's worn kit lines her outfit blocks as she stands (<see cref="DoraBuild.KitBlocked"/>).</summary>
@@ -1270,7 +1334,7 @@ public sealed partial class DoraBuildScenario : IScenario
     {
         var state = session.State;
         var inv = state.Self.Inventory;
-        if (inv.Pack.Concat(inv.SidePacks.SelectMany(p => inv.ItemsIn(p.Guid))).Any(e => !state.Objects.TryGet(e.Guid, out _)))
+        if (inv.Carried.Any(e => !state.Objects.TryGet(e.Guid, out _)))
         {
             return Waiting(session, "a held item's description has not arrived, so her pack cannot be read by the pack rules");
         }
@@ -1522,6 +1586,8 @@ public sealed partial class DoraBuildScenario : IScenario
         _wait.Reset();
         return ScenarioStatus.Running;
     }
+
+    private uint _cloneArriving;
 
     private ScenarioStatus Waiting(IGameSessionView session, string reason) =>
         _wait.Expired(session.Clock.Now, reason)

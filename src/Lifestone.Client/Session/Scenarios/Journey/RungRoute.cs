@@ -56,6 +56,9 @@ public enum RungLegKind
 
     /// <summary>On foot to the home lifestone's point (an outdoor ground hunted from home on foot).</summary>
     WalkHome,
+
+    /// <summary>Use a shortcut gem (<see cref="TravelRoutes.ShortcutGems"/>): arrive in its landblock (<see cref="RungLeg.Cell"/>) at its drop (<see cref="RungLeg.At"/>).</summary>
+    GemUse,
 }
 
 /// <summary>A portal a leg uses: where it stands, where it drops, its gate (every value from the travel file or the ground profile; none is a constant).</summary>
@@ -74,7 +77,8 @@ public enum RungLegKind
 /// <param name="WalkIn">M6 8 B1: the edge's way to its portal's room (<see cref="TravelEdge.WalkIn"/>), or null.</param>
 /// <param name="Walk">A walk-only join (<see cref="TravelEdge.Walk"/>): no portal; the hop walks to <paramref name="Cell"/> and <paramref name="Origin"/>, the join's end.</param>
 /// <param name="QuestRestriction">The quest the portal asks (<see cref="TravelEdge.QuestRestriction"/>), or null.</param>
-public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, uint Cell, Vector3 Origin, uint DestLandblock, int? MinLevel, int? MaxLevel, IReadOnlyList<ushort> FromLandblocks, Vector2? Facing = null, IReadOnlyList<TravelVia>? WalkOut = null, IReadOnlyList<TravelVia>? WalkIn = null, bool Walk = false, string? QuestRestriction = null)
+/// <param name="Drop">The landblock-local point the Use drops her at (<see cref="TravelEdge.DestOrigin"/>), or null when the file gives none.</param>
+public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, uint Cell, Vector3 Origin, uint DestLandblock, int? MinLevel, int? MaxLevel, IReadOnlyList<ushort> FromLandblocks, Vector2? Facing = null, IReadOnlyList<TravelVia>? WalkOut = null, IReadOnlyList<TravelVia>? WalkIn = null, bool Walk = false, string? QuestRestriction = null, Vector3? Drop = null)
 {
     /// <summary>True when <paramref name="level"/> passes the gate (ACE <c>Portal.CheckUseRequirements</c>, @95ef426d WorldObjects/Portal.cs:166-176).</summary>
     /// <param name="level">The character's level.</param>
@@ -191,7 +195,7 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
         var from = routes.PlaceOf(edge.From)?.Landblocks ?? [];
         return edge.Walk
             ? new(edge.Key, edge.Name, 0, 0, edge.DestCell, edge.DestOrigin, edge.DestCell >> 16, null, null, from, Walk: true)
-            : new(edge.Key, edge.Name, edge.Wcid, edge.Guid, edge.Cell, edge.Origin, edge.DestCell >> 16, edge.MinLevel, edge.MaxLevel, from, edge.Facing?.Forward, edge.WalkOut, edge.WalkIn, QuestRestriction: edge.QuestRestriction);
+            : new(edge.Key, edge.Name, edge.Wcid, edge.Guid, edge.Cell, edge.Origin, edge.DestCell >> 16, edge.MinLevel, edge.MaxLevel, from, edge.Facing?.Forward, edge.WalkOut, edge.WalkIn, QuestRestriction: edge.QuestRestriction, Drop: edge.DestOrigin);
     }
 }
 
@@ -216,6 +220,7 @@ public sealed record RungLeg(RungLegKind Kind, string Label, RungPortal? Portal 
         RungLegKind.Tie => "tie",
         RungLegKind.Enter => "enter",
         RungLegKind.WalkHome => "walk-home",
+        RungLegKind.GemUse => "gem-use",
         _ => Kind.ToString(),
     };
 }
@@ -236,9 +241,13 @@ public sealed record RungLeg(RungLegKind Kind, string Label, RungPortal? Portal 
 /// <param name="StopAtPlace">M6 6 C2: a travel place's key (<see cref="TravelPlace.Key"/>: the island, Holtburg, the hub) the rung change stops in, or null (today: the whole plan). Given, <see cref="RungRoute.Decide"/> keeps the legs up to and including the
 /// first that arrives in one of the place's landblocks (a hop or an enter by its <see cref="RungPortal.DestLandblock"/>, a recall by its landing) and drops the rest (the run, the gate, the tie, the entry's Use): the corpse trip of a death on a leg.</param>
 /// <param name="FailedRoutes">M6 7 M: the keys of the ground's routes that failed on a hop this run (<see cref="JourneyFacts.FailedRoutesOf"/>): planned last, <see cref="TravelRoutes.FirstAdmitted"/>'s <c>avoid</c>; null or empty: none.</param>
+/// <param name="ShortcutGem">A shortcut gem the pack holds and the option allows, its cooldown clear (<see cref="HubGemRule.Ready"/>): <see cref="HubGemRule.Apply"/> plans it over the portals when it costs less; null: none.</param>
+/// <param name="DueTownStops">The town stock stops due now at the doors of a way out (<see cref="TownStockDue.Now"/>): <see cref="HubGemRule.Apply"/> keeps the portals where the gem would skip a due stop's door; null: none.</param>
+/// <param name="PortalRecallWhyNot">Why <paramref name="KnowsPortalRecall"/> is false though the book holds the spell: the pack is short for one cast (<see cref="RecallReadiness.PortalRecall"/>), or null.</param>
 /// <param name="RecallWhyNot">M6, the recall's components: why <paramref name="KnowsLifestoneRecall"/> is false, in <see cref="RecallReadiness.Read.WhyNot"/>'s words (the book lacks it, ACE refused it this run, or the pack is short for one cast), for the home plan's
+/// <param name="HasVitae">She carries vitae: a portal whose PortalBitmask has NoVitae refuses her (ACE <c>Portal.CheckUseRequirements</c>, Portal.cs:221-225 @95ef426d), so a route through it is skipped.</param>
 /// reason; null: the book lacks it (every caller before the readiness read).</param>
-public sealed record RungRouteInput(HuntingGround Ground, RungDirection Direction, RungWhere Where, string Place, int Level, bool KnowsLifestoneRecall, bool KnowsPortalRecall, bool KnowsPortalTie, PortalTie Tie, bool HoldsGem, HuntingGround? BodyGround = null, string? StopAtPlace = null, IReadOnlyCollection<string>? FailedRoutes = null, string? RecallWhyNot = null);
+public sealed record RungRouteInput(HuntingGround Ground, RungDirection Direction, RungWhere Where, string Place, int Level, bool KnowsLifestoneRecall, bool KnowsPortalRecall, bool KnowsPortalTie, PortalTie Tie, bool HoldsGem, HuntingGround? BodyGround = null, string? StopAtPlace = null, IReadOnlyCollection<string>? FailedRoutes = null, string? RecallWhyNot = null, bool HasVitae = false, string? PortalRecallWhyNot = null, TravelGem? ShortcutGem = null, IReadOnlyList<DueTownStop>? DueTownStops = null);
 
 /// <summary>M6 6 C2: the travel place that holds a corpse lost on a leg, or none, and why (<see cref="RungRoute.PlaceHolding"/>).</summary>
 /// <param name="Key">The place's key, or null when no place holds it (the corpse is off the route: <c>trip_abort=corpse-off-route</c>).</param>
@@ -290,6 +299,17 @@ public static class RungRoute
 
     /// <summary>The route key when nothing can be planned.</summary>
     public const string NoRoute = "none";
+
+    /// <summary>
+    /// <paramref name="input"/> with Lifestone Recall set aside, to ask whether the way home is a walk (the walk wins over the recall when it has legs, no portal and no stop). Its reason names the recall as set aside, so a plan taken from it never
+    /// says the book lacks a recall the book holds.
+    /// </summary>
+    /// <param name="input">The plan's input as read.</param>
+    public static RungRouteInput WithoutRecall(RungRouteInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return input with { Direction = RungDirection.Home, KnowsLifestoneRecall = false, RecallWhyNot = input.KnowsLifestoneRecall ? "Lifestone Recall is set aside where the way home is a walk" : input.RecallWhyNot };
+    }
 
     /// <summary>The station a route with no steps and no run hands over to (the den's recall or tie, the outskirts' walk).</summary>
     public const string Handover = "den-travel";
@@ -397,7 +417,7 @@ public static class RungRoute
     private static bool ArrivesIn(RungLeg leg, TravelPlace place) => leg.Kind switch
     {
         RungLegKind.Hop or RungLegKind.Enter => leg.Portal is { } p && place.Landblocks.Contains((ushort)p.DestLandblock),
-        RungLegKind.LifestoneRecall or RungLegKind.PortalRecall => place.Landblocks.Contains((ushort)(leg.Cell >> 16)),
+        RungLegKind.LifestoneRecall or RungLegKind.PortalRecall or RungLegKind.GemUse => place.Landblocks.Contains((ushort)(leg.Cell >> 16)),
         _ => false,
     };
 
@@ -504,7 +524,9 @@ public static class RungRoute
     private static string TiedOf(RungRouteInput input) =>
         input.Ground.Entry is { Tieable: true } ? (input.KnowsPortalTie ? "yes" : "no") : "untieable";
 
-    private static RungPlan Out(RungRouteInput input, TravelRoutes routes, LeverDoors doors)
+    private static RungPlan Out(RungRouteInput input, TravelRoutes routes, LeverDoors doors) => HubGemRule.Apply(OutByRoute(input, routes, doors), input, routes);
+
+    private static RungPlan OutByRoute(RungRouteInput input, TravelRoutes routes, LeverDoors doors)
     {
         var g = input.Ground;
         var gem = GemOf(input);
@@ -529,7 +551,7 @@ public static class RungRoute
         }
 
         var entry = g.Entry;
-        var choice = routes.FirstAdmitted(g.Key, input.Level, entry?.MinLevel, entry?.MaxLevel, input.FailedRoutes, input.Place); // M6 8 B1: a route that starts in the body's place first
+        var choice = routes.FirstAdmitted(g.Key, input.Level, entry?.MinLevel, entry?.MaxLevel, input.FailedRoutes, input.Place, input.HasVitae); // M6 8 B1: a route that starts in the body's place first
         if (choice.Outcome == TravelOutcome.NoRoute)
         {
             return new(RungDirection.Out, g.Key, NoRoute, [], TiedOf(input), gem, "pass", choice.Stop, choice.Stop!);
@@ -537,7 +559,7 @@ public static class RungRoute
 
         if (choice.Outcome == TravelOutcome.Refused)
         {
-            var (name, bound) = Refusal(routes.RoutesFor(g.Key), input.Level, g);
+            var (name, bound) = Refusal(routes.RoutesFor(g.Key), input.Level, g, input.HasVitae);
             return new(RungDirection.Out, g.Key, NoRoute, [], TiedOf(input), gem, "refused:" + bound.ToString(CultureInfo.InvariantCulture), name, $"{name}: {choice.Stop} (refused before any walk)");
         }
 
@@ -594,6 +616,20 @@ public static class RungRoute
         for (var i = firstStep; i < route.Steps.Count; i++)
         {
             legs.Add(new RungLeg(RungLegKind.Hop, route.Steps[i].Edge.Key, RungPortal.Of(route.Steps[i].Edge, routes)));
+        }
+
+        if (g.Kind == GroundKind.Outdoor && route.Run is null)
+        {
+            // An outdoor ground away from home: the route's portals, then the walk on foot from the last drop to the ground's arrival (its first outdoor cell), bent through the route's via points; there is no entry, gate or tie.
+            if (route.Via is { } bends && input.Level < bends.BelowLevel)
+            {
+                legs.AddRange(bends.Points.Select((p, i) => new RungLeg(RungLegKind.Run, "via-" + (i + 1).ToString(CultureInfo.InvariantCulture), Cell: p.Cell, At: p.Origin, Via: p.Why)));
+                why.Add(string.Create(CultureInfo.InvariantCulture, $"the walk takes {bends.Points.Count} via points"));
+            }
+
+            legs.Add(new RungLeg(RungLegKind.Run, "arrival", Cell: g.Arrival.Cell, At: g.Arrival.Origin));
+            why.Insert(0, string.Create(CultureInfo.InvariantCulture, $"route {route.Key} admits level {input.Level} (gate {route.Gate.With(null, null)}); {g.Key} is an outdoor ground: on foot from the last drop to its arrival 0x{g.Arrival.Cell:X8}"));
+            return new(RungDirection.Out, g.Key, route.Key, legs, "untieable", gem, "pass", null, string.Join("; ", why));
         }
 
         var portal = EntryPortal(g, route.Run);
@@ -669,8 +705,13 @@ public static class RungRoute
     }
 
     /// <summary>The refusal's name for a level no route admits: the most permissive route's first portal that refuses it (or the entry's gate), and its bound.</summary>
-    private static (string Name, int Bound) Refusal(IReadOnlyList<TravelRoute> routes, int level, HuntingGround ground)
+    private static (string Name, int Bound) Refusal(IReadOnlyList<TravelRoute> routes, int level, HuntingGround ground, bool hasVitae)
     {
+        if (hasVitae && routes.Select(r => r.VitaeRefuser(true)).FirstOrDefault(e => e is not null) is { } vitaeEdge && routes.All(r => r.VitaeRefuser(true) is not null || !r.Admits(level)))
+        {
+            return ($"NoVitae:{vitaeEdge.Key}", 0);
+        }
+
         var best = routes.OrderBy(r => r.Gate.MinLevel).First();
         foreach (var step in best.Steps)
         {
@@ -720,7 +761,7 @@ public static class RungRoute
                 why.Add($"the body stands in {holder.Key}'s landblocks, not {g.Key}'s: the way home is {holder.Key}'s");
             }
 
-            if (WayHomeRule.HomeOnFoot(holder))
+            if (WayHomeRule.HomeOnFoot(holder, routes))
             {
                 return new(RungDirection.Home, g.Key, "walk-home", [new RungLeg(RungLegKind.WalkHome, "home-lifestone-point", Cell: holder.Home.LifestoneCell, At: holder.Home.LifestonePoint)], tied, gem, "pass", null, $"{string.Join("; ", why)}; {holder.Key} is hunted from {holder.Home.Town} on foot: the walk home");
             }
@@ -736,7 +777,7 @@ public static class RungRoute
             why.Add($"the exit portal {exit.Wcid} to 0x{exit.Destination:X8}");
             if (string.Equals(place, routes.StartPlace, StringComparison.Ordinal) && string.Equals(routes.PlaceOf(Hex(holder.Home.LifestoneCell >> 16))?.Key, routes.StartPlace, StringComparison.Ordinal))
             {
-                // M6 redoubt (closes TODO(m6-redoubt-way-home)): a dungeon whose exit drops in the start place itself (the Holtburg Redoubt's Surface portal 4936 to 0xAAB10020, a landblock of the place holtburg, 458 m from the
+                // M6 redoubt: a dungeon whose exit drops in the start place itself (the Holtburg Redoubt's Surface portal 4936 to 0xAAB10020, a landblock of the place holtburg, 458 m from the
                 // lifestone by the travel file's run) has no way home by portals to plan: the travel file holds none from the start place to itself. The rest of the way is the walk an outdoor ground's way home is, to the
                 // home's lifestone point. A climber of the rung's first levels holds no Lifestone Recall (the sprint of 2026-11-18 bought the scroll at level 8), so this is her first way out.
                 legs.Add(new RungLeg(RungLegKind.WalkHome, "home-lifestone-point", Cell: holder.Home.LifestoneCell, At: holder.Home.LifestonePoint));
@@ -744,7 +785,7 @@ public static class RungRoute
             }
         }
 
-        var way = routes.WayHomeFrom(place, input.Level);
+        var way = routes.WayHomeFrom(place, input.Level, input.HasVitae);
         if (way.Outcome != TravelOutcome.Admitted)
         {
             var from = routes.PlaceOf(place)?.Key ?? place;

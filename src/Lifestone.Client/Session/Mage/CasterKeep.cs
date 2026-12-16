@@ -108,7 +108,7 @@ public static class CasterKeep
             foreach (var (element, ids) in WarSpellData.BoltLineIds)
             {
                 var bits = SelfEquipJudge.ElementBits[element];
-                if ((used.Contains(element) || bits == planElement) && ids.Any(id => state.Self.Spellbook.Knows(id) && spells.TryGetValue(id, out var info) && GearCasts.Chance(war, info.Power) >= castChance))
+                if ((used.Contains(element) || bits == planElement) && Scenarios.Journey.WarBoltPick.TopLevel(ids, Scenarios.Journey.WarBoltPick.NoCap, id => state.Self.Spellbook.Knows(id) ? spells.GetValueOrDefault(id) : null, war, castChance) >= 0)
                 {
                     elements.Add((element, bits));
                 }

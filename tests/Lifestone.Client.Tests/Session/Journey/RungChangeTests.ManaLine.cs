@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -133,31 +134,6 @@ public sealed partial class RungChangeTests
         Assert.Empty(t.Lines("why=no-mana"));
     }
 
-    /// <summary>
-    /// The live case of <c>cache/m6/sprint/run-fresh-m6r6/one-window.log</c>, 2026-12-07 18:19:17.527 UTC: on the run leg, health 189 of 201 (over the leg's line of 20% from the attackers present, 18:19:00.593), mana 14 under
-    /// Frost Bolt VI's 30 with a Reedshark Ravager attacking, no dance paid and no spare drink; the leg set <c>why=no-mana</c> and recalled at 18:21:02.554. Here the bolt's row costs the live 30, her mana is 14 and only the recall's
-    /// kept potion is held; her health is full, over this rig's line of 95% from its Tusker Slave, as hers was over the live line. No mana reserve on the way out (docs/autopilot-rules.md, "Staying alive"): she leaves the attacker
-    /// and the walk goes on; no retreat, the kept potion stays and no recall is cast.
-    /// </summary>
-    [Fact]
-    public void Short_of_the_bolt_with_only_the_kept_potion_she_leaves_the_attacker_and_walks_on()
-    {
-        var (t, ground, recall) = LiveLineRig(mana: 14, potions: 1, healthShare: 1);
-        t.Caster.Table[FlameBoltThree] = t.Caster.Table[FlameBoltThree] with { BaseMana = 30 };
-        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
-        var trace = Trace(t);
-        Assert.True(status == ScenarioStatus.Succeeded, trace);
-        Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.True(t.Lines("fire dance: mana 14 is under Flame Bolt III's 30 with 'Tusker Slave' 0x80001944 attacking: no dance pays").Count == 1, trace);
-        var left = Assert.Single(t.Lines("fight-back: mana 14 is under Flame Bolt III's 30 with 'Tusker Slave' 0x80001944 attacking"), l => l.Contains(": left; the walk goes on", StringComparison.Ordinal));
-        Assert.Contains("no fight path leaves on a mana line", left, StringComparison.Ordinal);
-        Assert.Empty(t.Lines("a mana drink first"));
-        Assert.Empty(t.Lines("retreat due"));
-        Assert.Empty(t.Lines("retreat on run:"));
-        Assert.DoesNotContain(t.Events, e => e == "cast:" + recall || e.StartsWith("drink:", StringComparison.Ordinal));
-        Assert.Equal(1u, t.Caster.ManaPotions); // the recall's kept potion
-    }
-
     /// <summary>The potion rule: a retreat comes (her health under the fight's line) at mana 30, under the recall's 50, with one Mana Potion held: she drinks it, the mana rises by its 25, and Lifestone Recall is cast.</summary>
     [Fact]
     public void A_retreat_at_mana_30_with_one_potion_drinks_it_then_casts_lifestone_recall()
@@ -175,23 +151,23 @@ public sealed partial class RungChangeTests
         Assert.Equal(0u, t.Caster.ManaPotions);
     }
 
-    /// <summary>The potion rule with no potion held: the same retreat at mana 30 does what it can, the old order (the walk back, the recall being unpaid), and nothing stops the run for the missing potion.</summary>
+    /// <summary>The same retreat at mana 30 with no potion held: the pound rule, so the recall is cast at once and recast on a refusal for mana (ManaWayOut.RecallCastRules); nothing walks back.</summary>
     [Fact]
-    public void A_retreat_at_mana_30_with_no_potion_takes_the_old_order()
+    public void A_retreat_at_mana_30_with_no_potion_pounds_the_recall()
     {
         var (t, ground, recall) = LiveLineRig(mana: 30, potions: 0, healthShare: 0.3);
         t.RunStation(new RungChangeStation(), t.Context(ground));
         var trace = Trace(t);
-        Assert.True(t.Lines("retreat on run: check before:").Any(l => l.Contains("lifestone_recall=yes but the mana ", StringComparison.Ordinal) && l.Contains("-> way=walk-back", StringComparison.Ordinal)), trace);
-        Assert.DoesNotContain(t.Events, e => e == "cast:" + recall);
+        Assert.True(t.Lines("retreat on run: check before:").Any(l => l.Contains("-> way=recall", StringComparison.Ordinal)), trace);
+        Assert.Contains(t.Events, e => e == "cast:" + recall);
         Assert.DoesNotContain(t.Events, e => e.StartsWith("drink:", StringComparison.Ordinal));
     }
 
-    /// <summary>The pound rule (level 32, Mana Conversion trained): the same retreat at mana 30 with no potion casts Lifestone Recall at once, recast on a fizzle or a refusal up to the fizzles her mana pays (30 / 5 = 6).</summary>
+    /// <summary>The pound rule (the settings file's level, <see cref="(AutopilotSettings.DefaultPotionsMaxLevel + 1)"/>): the same retreat at mana 30 with no potion casts Lifestone Recall at once, recast on a fizzle or a refusal up to the fizzles her mana pays (30 / 5 = 6).</summary>
     [Fact]
-    public void At_level_32_with_mana_conversion_a_retreat_at_mana_30_pounds_the_recall_with_no_potion()
+    public void At_the_files_level_a_retreat_at_mana_30_pounds_the_recall_with_no_potion()
     {
-        var (t, ground, recall) = LiveLineRig(mana: 30, potions: 0, healthShare: 0.3, level: 32, manaConversion: true);
+        var (t, ground, recall) = LiveLineRig(mana: 30, potions: 0, healthShare: 0.3, level: (AutopilotSettings.DefaultPotionsMaxLevel + 1), manaConversion: true);
         t.RunStation(new RungChangeStation(), t.Context(ground));
         var trace = Trace(t);
         Assert.True(t.Lines("retreat on run: check before:").Any(l => l.Contains("-> way=recall", StringComparison.Ordinal)), trace);

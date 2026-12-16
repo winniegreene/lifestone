@@ -26,6 +26,7 @@ public sealed class FightSurvivalManaTests
     {
         var r = new FightManaTests.Rig(mana: mana, stamina: stamina, knowsStaminaDrain: true) { Fight = new FightOptions { Kills = 1, MaxLevel = 1, StaminaFullPercent = 0, Seconds = 3600, ManaPolicy = policy, SurvivalMana = on }, HitsToKill = 6 };
         r.R.H.State.Self.Name = name;
+        r.R.H.State.Policy = name == MageTemplate.ClimberName ? Policies.Climber() : CharacterPolicy.Other; // the file the name stands for in this fixture: a climber's first file, or none
         if (!policy)
         {
             r.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion); // the bases are the costs, and the fixed loop runs (it is for a caster with none)

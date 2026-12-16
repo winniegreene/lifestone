@@ -207,10 +207,10 @@ public static class CheckedBuy
     /// <param name="wcid">The item's weenie class.</param>
     /// <param name="count">How many.</param>
     /// <param name="coins">The coin held (-1 unread).</param>
-    /// <param name="freeSlots">The main pack's free slots.</param>
+    /// <param name="freeSlots">The free slots the buy has in every pack, as ACE counts them (<see cref="PackView.ReceiveRoom"/>).</param>
     /// <param name="notesWorth">M6 16 E5b: the faces of the trade notes the buy may change (0: none held, or the buy changes none); counted only at a shop whose mask takes a note.</param>
     /// <param name="partial">M6 16 E5b: true for a partial buy: fewer in the shop than asked buys what it holds (none is still <c>stock-short</c>), and the purse is not judged here.</param>
-    /// <param name="containerRoom">M6 16 E5b: the container slots free when the ware takes one (a side pack), else null: the main pack's <paramref name="freeSlots"/> are judged.</param>
+    /// <param name="containerRoom">M6 16 E5b: the container slots free when the ware takes one (a side pack), else null: the packs' <paramref name="freeSlots"/> are judged.</param>
     /// <param name="keep">
     /// M7 S5 (item B6, decision E9): the coin the buy keeps (an order's errand keeps the trip's own reserve, <see cref="QuestStep.KeepCoin"/>): the coin and the notes less it must cover the cost, else <c>purse-reserve</c> (a purse that does
     /// not cover the cost at all is still <c>purse-short</c>, named first). 0, the default: every coin and note may be spent, as for every caller before. Not read for a partial buy, whose purse is the counter's.
@@ -278,7 +278,7 @@ public static class CheckedBuy
         }
         else if (freeSlots <= 0)
         {
-            return new(entry, price, cost, "pack-full", "the main pack has no free slot") { Count = count };
+            return new(entry, price, cost, "pack-full", "no pack has a free slot (the main pack and every side pack, as ACE counts: Vendor.BuyItems_ValidateTransaction, ItemsToReceive.cs 41)") { Count = count };
         }
 
         var purse = partial ? string.Create(c, $", the coin {coins}")
@@ -730,6 +730,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
                 {
                     i = skip.Resume - 1; // the resume's walk first is done: on at the resume step
                 }
+
+                if (_exitRecallResume is { } recalled)
+                {
+                    _exitRecallResume = null;
+                    i = recalled - 1; // the recall took her out: the portal's use is not made, on at the next place
+                }
             }
 
             CurrentStep = null;
@@ -874,7 +880,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private IEnumerable<ActionHandle?> StepOf(QuestStep step, int index, long mark) => step.Kind switch
     {
         QuestStepKind.Go when HerbGoNotNeeded(step) => HerbGoSkipped(step),
-        QuestStepKind.Go => Go(step),
+        QuestStepKind.Go => GoOrRecall(step, index),
         QuestStepKind.Talk when _quest.Downgrades?.Way.Guardian.Wcid == step.Target?.Wcid => GuardianTalk(step, mark),
         QuestStepKind.Talk => TalkStep(step, index, mark),
         QuestStepKind.Give when _quest.Downgrades is not null && step.Item is null => HerbGive(step),
@@ -1407,6 +1413,22 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             yield return take;
             Log($"pick-up: {step.Item.Name} (0x{wanted:X8}) from {step.Target.Name}: {Describe(take)}");
             foreach (var h in Until(() => CountHeld(item) > heldBefore, AfterSeconds)) { yield return h; }
+
+            if (CountHeld(item) <= heldBefore)
+            {
+                var again = false;
+                foreach (var h in FreeRoomForPickUp(step.Item.Name, wanted, mark, take, d => again = d)) { yield return h; }
+
+                if (again && S.State.Containers.ViewedGuid == chest)
+                {
+                    Recoveries++;
+                    Log($"recovery=pick-up-again: {step.Item.Name} is refused for room; room is made, one more PickUp from {step.Target.Name}");
+                    take = S.Actions.PickUp(wanted, 0, 0, ActionSource.Host);
+                    yield return take;
+                    Log($"pick-up: {step.Item.Name} (0x{wanted:X8}) from {step.Target.Name}: {Describe(take)}");
+                    foreach (var h in Until(() => CountHeld(item) > heldBefore, AfterSeconds)) { yield return h; }
+                }
+            }
         }
 
         var held = CountHeld(item);
@@ -1606,13 +1628,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         uint vendor = 0;
         foreach (var h in Approach(vendorWcid, step.Target.Name, g => vendor = g)) { yield return h; }
 
-        var open = S.Actions.OpenVendor(vendor, ActionSource.Automation);
-        yield return open;
-        foreach (var h in Until(() => S.State.Vendor is { } v && v.Vendor == vendor, AfterSeconds)) { yield return h; }
+        var open = new VendorOpenResult();
+        foreach (var h in VendorCounter.Open(S, vendor, open, Until, AfterSeconds)) { yield return h; }
 
         var before = CountHeld(item);
         var counter = new VendorBuyResult();
-        var host = new VendorCounterHost("buy", Log, Until, () => PackView.MainPackFree(S.State)) { CheckBefore = judge => Log($"buy: check before: {step.Target.Name} (0x{vendor:X8}) open {Describe(open)}: {judge.Why}") };
+        var host = new VendorCounterHost("buy", Log, Until, () => PackView.MainPackFree(S.State)) { CheckBefore = judge => Log($"buy: check before: {step.Target.Name} (0x{vendor:X8}) open {open.Answer}: {judge.Why}") };
         var reserve = _quest.Compiled ? ReserveDip(step, vendor, item, count) : null; // a file quest's buy reads no reserve
         foreach (var h in VendorCounter.Buy(S, new VendorBuyRequest(vendor, item, count) { VendorName = step.Target.Name, WareName = step.Item.Name, ArrivalSeconds = AfterSeconds }, counter, host)) { yield return h; }
 
@@ -1660,7 +1681,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         var purse = PurseNotes.Read(S.State);
-        var judged = CheckedBuy.Judge(S.State.Vendor, vendor, item, count, purse.Coin, PackView.MainPackFree(S.State), purse.NotesWorth, keep: step.KeepCoin);
+        var judged = CheckedBuy.Judge(S.State.Vendor, vendor, item, count, purse.Coin, PackView.ReceiveRoom(S.State), purse.NotesWorth, keep: step.KeepCoin);
         Log(string.Create(CultureInfo.InvariantCulture, $"buy: the order's errand keeps {step.KeepCoin} coin (the trip's reserve, read at the take): {(judged.Refusal == CheckedBuy.PurseReserve ? "this buy dips into it: it is paid and warned (owner ruling 5)" : "the judge with the reserve says " + (judged.Refusal ?? "it fits"))}"));
         return judged.Refusal == CheckedBuy.PurseReserve
             ? string.Create(CultureInfo.InvariantCulture, $"{CheckedBuy.PurseReserve}: the coin before {purse.Coin}{(purse.NotesWorth > 0 ? $" and the trade notes held ({purse.NotesWorth})" : string.Empty)}, the cost {judged.Cost} ({count} {step.Item!.Name}), the reserve {step.KeepCoin}: {judged.Why}")
@@ -1738,37 +1759,43 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     {
         var count = step.Count!.Value;
         Require(Verify(_lastTalk >= 0, $"kill: {step.Target} has no talk run before it (the arm)"), "kill: unarmed");
+        Require(Verify(step.Ground is not null, $"kill: {step.Target} has no ground to hunt: {step.Todo}"), "kill:no-ground");
         Log($"kill: {count} {step.Target!.Name} on {step.Ground}; the task armed by the talk at step {_lastTalk}");
-        var ground = GroundCatalog.Get(step.Ground!);
+        var known = GroundCatalog.TryGet(step.Ground!);
+        var unusable = Autopilot.RungOwner.UnusableGround(step.Ground!);
+        Require(Verify(unusable is null, $"kill: {step.Ground} may not be hunted by this run: {unusable}"), "kill:ground-unknown");
+        var ground = known!;
         foreach (var h in ToGround(ground, "kill")) { yield return h; }
 
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-kill-{step.Index}", ground.Key, null, QuestStation.UntilChat(step.Expect.Reply ?? QuestReads.TaskComplete));
         foreach (var h in Fight(spec, ground)) { yield return h; }
 
         var lost = S.State.Chat.Total - mark > S.State.Chat.Count;
-        var counters = QuestReads.KillCounters(S.State.Chat, mark).Where(c => c.Plural.StartsWith(step.Target.Name, StringComparison.Ordinal)).ToList();
+        var counters = QuestReads.KillCounters(S.State.Chat, mark).Where(c => step.CountedNames.Any(n => c.Plural.StartsWith(n, StringComparison.Ordinal))).ToList();
         var last = counters.Count == 0 ? null : counters[^1];
+        var server = last ?? QuestReads.KillCounters(S.State.Chat, 0).LastOrDefault(c => step.CountedNames.Any(n => c.Plural.StartsWith(n, StringComparison.Ordinal))); // the server's own count: a round begun before this step keeps its kills
+        var killed = server is { } read ? read.Killed.ToString(CultureInfo.InvariantCulture) : "?";
         var complete = counters.Any(c => c.Complete) || (step.Expect.Reply is { } text && Replied(step.Expect, mark) && text == QuestReads.TaskComplete);
         if (UntilMet != complete)
         {
             Warn(Stage, $"kill: the fight's until={(UntilMet ? "met" : "not-met")} and the counter lines' complete={Yes(complete)} disagree (the counter lines decide)");
         }
-        Log(string.Create(CultureInfo.InvariantCulture, $"kill: counter lines {counters.Count}{(lost ? " (older lines past the chat's keep)" : string.Empty)}; the last: {(last is null ? "none" : $"\"{last.Text}\" (n={last.Killed}, complete={Yes(last.Complete)})")}; complete={Yes(complete)}"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"kill: counter lines {counters.Count}{(lost ? " (older lines past the chat's keep)" : string.Empty)}; the last: {(last is null ? "none" : $"\"{last.Text}\" (n={last.Killed}, complete={Yes(last.Complete)})")}; the server's count {killed}/{count}{(last is null && server is not null ? " (read before this step)" : string.Empty)}; complete={Yes(complete)}"));
         foreach (var h in PeaceMode()) { yield return h; }
 
         if (!complete && CutBetweenKills)
         {
-            Stop(string.Create(CultureInfo.InvariantCulture, $"kill:{QuestStation.HuntCutWord}:{last?.Killed ?? 0}/{count}"), $"a stop request cut the fight between kills with {last?.Killed ?? 0} of {count} killed: the server's counter keeps them");
+            Stop(string.Create(CultureInfo.InvariantCulture, $"kill:{QuestStation.HuntCutWord}:{killed}/{count}"), $"a stop request cut the fight between kills with {killed} of {count} killed: the server's counter keeps them");
         }
 
         if (!complete && NoCastable is { } nothing)
         {
-            Stop("kill:" + FightScenario.NoCastableName, $"{last?.Killed ?? 0} of {count} killed: {nothing}"); // M6 7 K: the kit's or the trip's, by name
+            Stop("kill:" + FightScenario.NoCastableName, $"{killed} of {count} killed: {nothing}"); // M6 7 K: the kit's or the trip's, by name
         }
 
         if (!complete)
         {
-            Stop(string.Create(CultureInfo.InvariantCulture, $"kill:not-complete:{last?.Killed ?? 0}/{count}"), $"the fight ended without \"{step.Expect.Reply}\" ({counters.Count} counter lines)");
+            Stop(string.Create(CultureInfo.InvariantCulture, $"kill:not-complete:{killed}/{count}"), $"the fight ended without \"{step.Expect.Reply}\" ({counters.Count} counter lines)");
         }
 
         if (last is { } l && l.Killed < count)
@@ -1798,7 +1825,10 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             yield break;
         }
 
-        var ground = GroundCatalog.Get(step.Ground!);
+        var known = GroundCatalog.TryGet(step.Ground!);
+        var unusable = Autopilot.RungOwner.UnusableGround(step.Ground!);
+        Require(Verify(unusable is null, $"hunt-until: {step.Ground} may not be hunted by this run: {unusable}"), "hunt-until:ground-unknown");
+        var ground = known!;
         Log($"hunt-until: {held} of {count} {step.Item.Name} ({item}) held{Along()}; hunting {ground.Key}{(step.Target is null ? string.Empty : " (the carrier " + step.Target + ")")}; {QuestStation.HuntGrind(step, count - held)}");
         foreach (var h in ToGround(ground, "hunt-until")) { yield return h; }
 
@@ -1963,6 +1993,15 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         var outcome = Read(ended: true);
+        if (outcome.Name == RecipeOutcomes.NoResult)
+        {
+            var waitFrom = S.Clock.Now;
+            foreach (var h in Until(() => Read(ended: true).Name != RecipeOutcomes.NoResult, RecipeOutcomes.ResultWaitSeconds)) { yield return h; }
+
+            outcome = Read(ended: true);
+            Log(string.Create(CultureInfo.InvariantCulture, $"{word}: check after: the recipe's line came with no result: waited {(S.Clock.Now - waitFrom) * 1000:0} ms (bound {RecipeOutcomes.ResultWaitSeconds:0.#} s) for the created item: {(outcome.Name == RecipeOutcomes.NoResult ? "it did not arrive" : "it arrived")}"));
+        }
+
         var after = HeldItems();
         tally.Add(outcome);
         _read = tally.Read(outcome.Name);

@@ -125,6 +125,13 @@ public sealed record HuntingGround(
     /// <param name="cell">The full cell id.</param>
     public bool IsWalkable(uint cell) => Walkable.Contains(cell);
 
+    /// <summary>
+    /// True when a fight on this ground may start from the full cell id, for every caller: a dungeon's walkable cell (<see cref="IsWalkable"/>, the floor rule); an outdoor ground's, any cell of its landblocks that is not no-go (it has no
+    /// storeys, so no cell of it is walkable by the dungeon's rule). Allocates nothing.
+    /// </summary>
+    /// <param name="cell">The full cell id.</param>
+    public bool StandsOn(uint cell) => this.IsOutdoorFight() ? InLandblocks(cell) && !IsNoGo(cell) : IsWalkable(cell);
+
     /// <summary>True when the full cell id is a no-go cell. Allocates nothing.</summary>
     /// <param name="cell">The full cell id.</param>
     public bool IsNoGo(uint cell) => NoGo.Contains(cell);
@@ -242,6 +249,21 @@ public sealed record HuntingGround(
     /// questing, not one to pick for levelling by default; no rule reads it yet.
     /// </summary>
     public GroundReachedThrough? ReachedThrough { get; init; }
+
+    /// <summary>The pressure plates whose wall cuts the walk back to the arrival, when she leaves the ground only by Lifestone Recall (the optional <c>leave_by_recall</c>), else empty (<see cref="GroundSwitches.Refusal"/>).</summary>
+    public IReadOnlyList<uint> LeaveByRecallPlates { get; init; } = [];
+
+    /// <summary>The priced plates a generated ground's walk proof crossed, by name (the proof's <c>plate_crossing</c>, <see cref="GeneratedGrounds.Check(string, string, string?, int?, out HuntingGround?)"/>), else empty (<see cref="GroundSwitches.Refusal"/>).</summary>
+    public IReadOnlyList<string> ProofPlateCrossings { get; init; } = [];
+
+    /// <summary>The plates whose wall alone stops a generated ground's walk back from the hold spot to the arrival, by name (the proof's <c>leave_by_recall</c>), else empty (<see cref="GroundSwitches.Refusal"/>).</summary>
+    public IReadOnlyList<string> ProofRecallPlates { get; init; } = [];
+
+    /// <summary>True when the profile keeps its exit portals' cells walkable (the optional <c>exit_portal_cells</c>, <see cref="ExitPortalCells"/>).</summary>
+    public bool ExitPortalCellsClearance { get; init; }
+
+    /// <summary>The buff bot's portal her way out may take from Holtburg (the optional <c>way_in</c>, <see cref="KojiWayIn"/>), or null: the ground's own way in alone.</summary>
+    public Lifestone.ServerTools.BuffBotPortalSide? WayIn { get; init; }
 
     /// <summary>
     /// M6 14 holding plates: <see cref="Plates"/> as the room graph's walls (empty without plates), each plate's shape read from its Setup in <paramref name="dats"/> (<see cref="Lifestone.Client.Movement.Wayfinding.PlateKeepOff.ShapeOf(DatSet, uint)"/>).

@@ -254,7 +254,7 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
         static AutopilotSettingsLive Live(AutopilotGates gates)
         {
             var settings = new AutopilotSettings { Gates = gates };
-            var rules = AutopilotGroundRules.Of("Autopilot-Test.ini", settings, null, true, null);
+            var rules = AutopilotGroundRules.Of("Autopilot-Test.ini", settings, null, Policies.Climber(), null);
             return new AutopilotSettingsLive("Autopilot-Test.ini", () => null, _ => { }, new HashSet<string>(), s => rules, rules);
         }
 
@@ -277,5 +277,29 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
 
         Assert.Equal(185u, plan(25)); // the Abode's first level: 185 plus about 60 from the bot is over Flame Bolt V's 243
         Assert.Null(plan(L.TopLevel + 1));
+    }
+
+    // ------------------------------------------------------------------------------------------------ --autopilot-gate-first: the band's lower level holds no one
+
+    [Fact]
+    public void Under_gate_first_a_shut_gate_ahead_of_the_band_is_named_so_its_scrolls_are_bought_below_the_bands_lower_level()
+    {
+        var shut = Ask(24, BotDown, war: 400, run: "tusker-cave", plan: Plan(185)) with { MidRun = true }; // mid-run on the Cave: its own gates are not read again; level 24 is under the Abode's band (25): the portal admits her, the strength passes, the bot's lines are down
+        var on = RungOwner.Decide(L, shut with { GateFirst = true });
+        Assert.Equal("abode", on.AheadShut);
+        Assert.Equal("cave", on.Decision.Rung?.Key); // it holds nothing: she stays on her band's rung
+        Assert.DoesNotContain("gate-held", on.Reason, StringComparison.Ordinal);
+        Assert.Null(RungOwner.Decide(L, shut).AheadShut); // the option off: unchanged
+
+        var open = RungOwner.Decide(L, Ask(24, BotUp, war: 400, plan: Plan(185)) with { GateFirst = true }); // her gate passes: she moves on before the band, as with the option off
+        Assert.Equal(("abode", null), (open.Decision.Rung?.Key, open.AheadShut));
+    }
+
+    [Fact]
+    public void Under_gate_first_a_failed_strength_check_still_holds_her_on_the_band_and_names_no_gate()
+    {
+        var weak = RungOwner.Decide(L, Ask(24, BotDown, war: 199, run: "tusker-cave", plan: Plan(200)) with { MidRun = true, GateFirst = true });
+        Assert.Null(weak.AheadShut);
+        Assert.Equal("cave", weak.Decision.Rung?.Key);
     }
 }

@@ -317,7 +317,7 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
                 {
                     if (!Tied)
                     {
-                        R.WeenieError(DeathHandler.UntiedRefusal);
+                        R.WeenieError(RecallRefusal.NoPortalTie);
                         R.UseDone();
                         return;
                     }
@@ -1504,7 +1504,7 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Grounds))]
-    public void M5_7_F19_a_third_death_in_one_handling_stops_by_name_and_a_second_restarts_cleanly_from_the_respawn(string ground)
+    public void A_third_death_in_one_handling_stops_nothing_and_the_handler_restarts_for_the_newest_body(string ground)
     {
         var rig = Died(ground, r => r.Facts.SetPortalTie(ground, PortalTie.Tied));
         var handler = Begun(rig);
@@ -1523,11 +1523,9 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
 
         Dump(rig, handler);
 
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Equal(DeathHandler.MaxDeathsInCycle, handler.Deaths);
-        Assert.StartsWith(DeathHandler.ThirdDeathStop + ":", handler.Failure, StringComparison.Ordinal);
-        Assert.Equal(1, Steps(rig).Count(m => m == "second-death")); // the second death restarted once from the respawn; the third stopped
-        Assert.DoesNotContain(rig.Log.Entries, e => e.Message.Contains("no arrival within", StringComparison.Ordinal)); // no 60 s watchdog
+        Assert.Equal(3, handler.Deaths);
+        Assert.Null(handler.Failure);
+        Assert.Equal(2, Steps(rig).Count(m => m == "second-death")); // each new death restarted the handler; no count stopped it
     }
 
     [Theory]
@@ -1708,6 +1706,21 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
         Assert.Equal(0, rig.Walk.Disposed); // the inner fight's dispose only drops its leg: the handler's walk lives on for its own fight
         Assert.Equal(abandons + 1, rig.Walk.Abandons);
         Assert.Contains(rig.Log.Entries, e => e.Message.StartsWith("handler: trip-fight: the trip fight walks with the ground's walk", StringComparison.Ordinal));
+    }
+
+    /// <summary>No process-wide worn memory: a handler given none keeps its own, so two handlers never share a worn set; one given the caller's keeps that.</summary>
+    [Fact]
+    public void A_handler_given_no_worn_memory_keeps_its_own_and_two_never_share_one()
+    {
+        var rig = Died("holtburg-outskirts", spare: false, kitless: true);
+        DeathHandler Build(WornMemory? worn) => new(rig.Ground, rig.Tally, rig.Travel, rig.LegFactory, rig.Walk, rig.Kit, rig.Caster.Table, new BuffOptions(), new FightOptions { Kills = 4 }, new DeathOptions { Facts = rig.Facts, Worn = worn }, rig.Log);
+
+        var one = Build(null);
+        var two = Build(null);
+        var theirs = new WornMemory();
+
+        Assert.NotSame(one.WornSet, two.WornSet);
+        Assert.Same(theirs, Build(theirs).WornSet);
     }
 
     [Fact]
@@ -2084,7 +2097,7 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
         rig.Caster.ManaRegenPerSecond = 0;
         var handler = Begun(rig, new DeathOptions { Facts = rig.Facts });
 
-        var status = rig.Run(handler, seconds: 2 * DeathHandler.RecallManaSeconds);
+        var status = rig.Run(handler, seconds: 2 * Lifestone.Client.Session.Vitals.ManaWayOut.RecallManaSeconds);
 
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.StartsWith("recall: recall:cast", handler.Failure, StringComparison.Ordinal);
@@ -2118,6 +2131,65 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
         Assert.Equal(0, handler.VitaeGrants);
         Assert.Contains(" vitae_grants=0 ", handler.Fields, StringComparison.Ordinal);
         Assert.Equal(fight ? 4 : 0, handler.Kills);
+    }
+
+    [Fact]
+    public void A_top_up_dance_that_never_reaches_its_mana_ends_at_the_180_second_bound_with_the_named_warning_and_the_trip_goes()
+    {
+        // Dora, level 20: Revitalize Self then Stamina to Mana Self netted about 20 mana a round and the top-up danced for 55 minutes (its bound waited for an idle dance, and Dance.Step sends the next cast in the same call).
+        // Here every dance cast lands and moves nothing: the dance is busy at every frame, so only the bound can end it.
+        var rig = Died("black-spawn-den-aluvian", r => r.Facts.SetPortalTie("black-spawn-den-aluvian", PortalTie.Tied));
+        foreach (var id in ScriptedCaster.BuildBook(manaLines: true))
+        {
+            rig.R.H.State.Self.Spellbook.Learn(id);
+        }
+
+        var danced = 0;
+        var inner = rig.Caster.CastHook;
+        rig.Caster.CastHook = spell =>
+        {
+            if (!Lifestone.Client.Session.Vitals.VitalsMeans.StaminaToManaSelf.Contains(spell) && !Lifestone.Client.Session.Vitals.VitalsMeans.RevitalizeSelf.Contains(spell))
+            {
+                return inner!(spell);
+            }
+
+            danced++;
+            rig.Caster.SetVitals(40, 275); // the scripted regeneration moves nothing either
+            rig.R.UseDone();
+            return true;
+        };
+        rig.Caster.SetVitals(40, 275); // far under the 95% goal; the stamina is full, so the dance presses transfers
+        var handler = Begun(rig, new DeathOptions { Facts = rig.Facts });
+
+        var status = rig.Run(handler);
+        Dump(rig, handler);
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.True(danced >= 2, "the dance was busy: " + danced);
+        var warn = Assert.Single(rig.Log.Entries, e => e.Message.StartsWith("handler: top-up: not full after 180 s (", StringComparison.Ordinal));
+        Assert.Contains("mana ", warn.Message, StringComparison.Ordinal);
+        Assert.Contains("route", Steps(rig));
+        Assert.Equal(DeathCorpse.Yes, handler.Corpse);
+    }
+
+    [Fact]
+    public void A_top_up_dance_that_finishes_within_the_bound_ends_as_done_without_the_warning()
+    {
+        var rig = Died("black-spawn-den-aluvian", r => r.Facts.SetPortalTie("black-spawn-den-aluvian", PortalTie.Tied));
+        foreach (var id in ScriptedCaster.BuildBook(manaLines: true))
+        {
+            rig.R.H.State.Self.Spellbook.Learn(id);
+        }
+
+        rig.Caster.SetVitals(40, 275);
+        var handler = Begun(rig, new DeathOptions { Facts = rig.Facts });
+
+        var status = rig.Run(handler);
+        Dump(rig, handler);
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Message.Contains("top-up: not full after", StringComparison.Ordinal));
+        Assert.Contains(rig.Log.Entries, e => e.Message.StartsWith("handler: top-up: done in ", StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------------------------------------ the trip's aborts (M5 3 d4)
@@ -3524,6 +3596,34 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
         Assert.Empty(rig.Travel.Requests);
         Assert.Contains(rig.Log.Entries, e => e.Message.StartsWith("handler: corpse trip: ", StringComparison.Ordinal) && e.Message.EndsWith("-> leave-corpse:cell-unsafe", StringComparison.Ordinal));
         Assert.Contains(rig.Log.Entries, e => e.Message.Contains("the handler leaves the corpse and goes on", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void F_0183_a_needed_corpse_on_a_hunt_cell_of_a_ground_with_no_corpse_fetch_section_is_fetched()
+    {
+        var rig = new HandlerRig("tusker-cave", spare: false, kitless: true, level: 22);
+        rig.Drops.Clear();
+        rig.PackItem(0x80000220, "Handy Healing Kit", 628);
+        rig.Drops.Add(0x80000220);
+        rig.Worn.Snapshot(rig.R.H.State);
+        rig.R.H.State.Self.Qualities.Skills[MageTemplate.ItemEnchantment] = new SkillDesc(MageTemplate.ItemEnchantment, 21, 1, 2u, 0, 0u, 0, 0);
+        rig.R.H.State.Self.Spellbook.IsKnown = true;
+        foreach (var line in LadderLoader.WarMage.Gates.SelectMany(g => g.Lines))
+        {
+            rig.R.H.State.Self.Spellbook.Learn(RungGateRule.LineOf(BuffProfiles.Climber, line.Line).Spells[line.Level - 1].Id);
+        }
+
+        rig.Die();
+        rig.Settle();
+        var options = new DeathOptions { Facts = rig.Facts, Worn = rig.Worn, Fight = false, CorpseLadder = LadderLoader.WarMage, CorpseBuffsForTest = new RungBuffRead(_ => 8, _ => 4) };
+        var handler = new DeathHandler(rig.Ground, rig.Tally, rig.Travel, rig.LegFactory, rig.Walk, rig.Kit, rig.Caster.Table, new BuffOptions(), new FightOptions { Kills = 4 }, options, rig.Log);
+        handler.Begin(rig.View, rig.Now, DeathFacts.From(rig.Tally), respawned: true);
+
+        rig.Run(handler);
+        Dump(rig, handler);
+
+        Assert.Contains(rig.Log.Entries, e => e.Message.StartsWith("handler: trip limit: fetch=yes", StringComparison.Ordinal)); // the rig has no runner to Tusker Cave's portal, so the walk itself is not asserted
+        Assert.Contains(rig.Log.Entries, e => e.Message.StartsWith("handler: corpse trip: ", StringComparison.Ordinal) && e.Message.EndsWith("-> walk:kit", StringComparison.Ordinal));
     }
 
     [Fact]

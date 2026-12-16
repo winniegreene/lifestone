@@ -158,7 +158,7 @@ public sealed class GameSkillsTabTests(DatSetFixture fixture, ITestOutputHelper 
     [RequiresLocalDatsFact]
     public void The_header_shows_the_name_the_level_the_total_experience_the_experience_to_the_next_level_and_the_meter()
     {
-        // Review 2.2-R3: gmStatManagementUI::UpdateCharacterInfo (0x004F1400) and UpdateExperience (0x004F1700), the code the attributes tab shares (StatHeader); TODO(m3-stat-header) is closed.
+        // Review 2.2-R3: gmStatManagementUI::UpdateCharacterInfo (0x004F1400) and UpdateExperience (0x004F1700), the code the attributes tab shares (StatHeader);
         using var s = Enter(); // level 30, total experience 5,000,000 (the description's)
         OpenSkills(s);
         var tab = Assert.IsAssignableFrom<UiElement>(s.Host.ElementFor(Page)!.GetChildRecursive(0x1000022C));
@@ -173,7 +173,6 @@ public sealed class GameSkillsTabTests(DatSetFixture fixture, ITestOutputHelper 
         var from = Xp.XpForLevel(30);
         var expected = next > from ? Math.Clamp((5_000_000.0 - from) / (next - from), 0.0, 1.0) : 0.0;
         Assert.Equal(expected, Assert.IsType<UiMeter>(tab.GetChildRecursive(0x10000236)).Position, 3);
-        Assert.DoesNotContain(s.Rig.Log.Entries, static e => e.Message.Contains("TODO(m3-stat-header)", StringComparison.Ordinal));
 
         // The header follows a change of the experience.
         s.Handler.OnPrivateUpdate(Context, new PrivateUpdateMsg(PrivateUpdateKind.PropertyInt64, 100, PlayerQualities.TotalExperienceProperty, 6_000_000, default, default, default));

@@ -137,8 +137,7 @@ internal abstract partial class TravelLeg
         foreach (var p in _runPresent)
         {
             var a = _runPast.Read(S, watch, p, her, _runGoal, side.Speed, Paces, AttackTimes);
-            var v = RunPast.Judge(in side, in a);
-            LogRunPast(p.Guid, v);
+            var v = _runPast.Judge(p.Guid, in side, in a, Log);
             _runVerdicts[p.Guid] = v.Reason;
             if (v.Call == RunPastCall.Fight)
             {
@@ -189,8 +188,7 @@ internal abstract partial class TravelLeg
                 continue; // not on her: the portal takes her before it does
             }
 
-            var v = RunPast.Judge(in side, in a);
-            LogRunPast(p.Guid, v);
+            var v = _runPast.Judge(p.Guid, in side, in a, Log);
             stop ??= StopWord(p.Name, p.Guid, a.Metres, v);
             (onHer ??= []).Add(p.Guid);
         }
@@ -201,14 +199,14 @@ internal abstract partial class TravelLeg
 
     /// <summary>
     /// The attackers present now (heard within <see cref="FightBackHeardSeconds"/>, within <see cref="FightBackReachMetres"/> where the client draws them and her, none the fight-back left; M6 14 caught on the run: one left for the cast
-    /// range that attacked her again since is no longer left, <see cref="ReleaseLeftThatAttackAgain"/>) into <see cref="_runPresent"/>; false when there are none. M6 16 Q2 (docs/automation-engine.md E2,
+    /// range that attacked her again since is no longer left, <see cref="ReleaseLeft"/>) into <see cref="_runPresent"/>; false when there are none. M6 16 Q2 (docs/automation-engine.md E2,
     /// <c>TODO(engine-threat-flip)</c>): the session's threat board answers, asked the leg's own question (<see cref="ThreatQuery.OnHer"/>: its reach, its window, every attack heard as what counts, an evade among them), in the
     /// object table's order as before; the one change: an attack the board heard before this leg's watch began (a rung move, a new leg) is known for its window. The leg's watch (<see cref="_attackWatch"/>) still gates the read
     /// and keeps its own hearing for its other reads.
     /// </summary>
     private bool Present()
     {
-        ReleaseLeftThatAttackAgain();
+        ReleaseLeft();
         var query = ThreatQuery.OnHer(FightBackReachMetres, FightBackHeardSeconds, WhereSheStands().At);
         ThreatBoard.For(S).Gather(S, in query, S.Clock.Now, _runStanders);
         _runPresent.Clear();
@@ -233,23 +231,14 @@ internal abstract partial class TravelLeg
     /// <summary>The safety line on the run (M6 6 E, M6 14 retreat attackers): her health under the derived line sets the retreat due; the stop's reason, or null. No mana line stops a walk (docs/autopilot-rules.md, "Staying alive").</summary>
     private string? SafetyStops()
     {
-        if (HealthUnderLine(out var healthWord) is { } under)
-        {
-            RetreatDue("health", $"{healthWord} is under the retreat line {under} on the run past (M6 14 run past, D137: the safety lines stand)");
-            return $"retreat due: {healthWord} is under the retreat line";
-        }
-
-        return null;
+        return LeavesOnHealth();
     }
 
     /// <summary>Her side of the rule now: her run speed (0 when her Run skill is not read: every creature keeps pace), the blocked and door flags, her health over the derived retreat line.</summary>
     private RunPastHer HerSide(bool atGoal, bool blocked)
     {
-        var q = S.State.Self.Qualities;
-        var speed = CreaturePace.Her(q, out var speedWhy);
         var (percent, source) = RetreatLine();
-        var above = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) ? health - (percent / 100.0 * max) : 0;
-        return new RunPastHer(speed ?? 0, speed is null ? speedWhy + ": every creature keeps pace" : speedWhy, blocked, atGoal, above, source);
+        return RunPastHer.Of(S.State.Self.Qualities, percent, source, blocked, atGoal);
     }
 
     /// <summary>Notes where she stands now on the walk's trail (one sample older than <see cref="RunPast.BlockedSeconds"/> kept) and returns her planar global position, or null when unread.</summary>
@@ -284,14 +273,6 @@ internal abstract partial class TravelLeg
     /// <summary>True when the walk's trail spans <see cref="RunPast.BlockedSeconds"/> and she moved under <see cref="RunPast.BlockedGainMetres"/> in it.</summary>
     private bool Blocked(double now) =>
         _herTrail.Count >= 2 && _herTrail[0].At <= now - RunPast.BlockedSeconds && Vector2.Distance(_herTrail[0].Where, _herTrail[^1].Where) < RunPast.BlockedGainMetres;
-
-    private void LogRunPast(uint guid, in RunPastVerdict v)
-    {
-        if (_runPast.Note(guid, in v) is { } line)
-        {
-            Log(line);
-        }
-    }
 
     private static string StopWord(string name, uint guid, double metres, in RunPastVerdict v) =>
         string.Create(CultureInfo.InvariantCulture, $"'{name}' 0x{guid:X8} attacked the player and stands {metres:0.0} m away (within {FightBackReachMetres:0} m): fight back ({v.Reason}; M6 14 run past, D137)");

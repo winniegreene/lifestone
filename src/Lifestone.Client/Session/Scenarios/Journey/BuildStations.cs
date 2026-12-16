@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <c>build-verify</c> (M4 P5b J3b, lanes.md kind table): the journey character's build, in the world, verify-only. The mage's (<see cref="MageBuildScenario"/>) or the fighter's (<see cref="FighterBuildScenario"/>) scenario is chosen by the
 /// context's character and runs embedded (<c>endSession: false</c>: no login, no place, no log off), so it adds only what is missing, exactly as the build does today (experience, trains, raises, the spellbook including Lifestone Tie 2644, the
 /// kit), and a ready character is only checked. Fields are the build's own: <c>mage=ready|built|failed level= template= spells= built_steps=</c> or <c>fighter=ready|built|failed level= template= kit= ...</c>. A fighter's build here also recharges
-/// its magic gear (<see cref="GearRecharge"/>: the kit's mana charge when a piece's mana is under half; closes <c>TODO(m4-gear-mana)</c>) and reports <c>gear_mana_min= recharged=</c>, report-only in their first gate.
+/// its magic gear (<see cref="GearRecharge"/>: the kit's mana charge when a piece's mana is under half) and reports <c>gear_mana_min= recharged=</c>, report-only in their first gate.
 /// <para><b>The mage's build grants the ground's kit</b> (M5 item 3 w1, D8, D46, D48): the mage's scenario is made by <see cref="MageBuildOf"/> with <see cref="GearKit.KitPlan.For"/> over the journey's dungeon ground
 /// (<see cref="JourneyContext.Dungeon"/>, <c>--fight-ground</c>), so a fresh build ends with the vendor robe and wand, the four foci, the stock and the purse (stage <c>granting</c>); the headless host builds its mage the same way. <b>Only a fresh build grants</b> (M5 3 F2, closes 3-R4, D38, D49): the scenario decides from what the character holds (<see cref="MageBuildScenario.DecideGrant"/>), logs it
 /// (<c>build: fresh (...)</c> or <c>build: ready (...)</c>), and a ready mage (at its target with its kit's worn, wielded and focus lines in the pack) is verified only: no kit top-up, no purse and no first tie, each stock line under its keep named
@@ -63,7 +63,7 @@ public sealed class BuildVerifyStation : IStation
         }
 
         var template = FighterTemplate.ForName(context.Character) ?? throw new InvalidOperationException($"TODO(m4-p5b-build-character): build-verify knows no build for '{context.Character}'");
-        // The gear's recharge (closes TODO(m4-gear-mana)): the journey's fighters keep their magic gear over many gates, so build-verify appraises its mana and uses the kit's mana charge when a piece runs low (GearRecharge, report-only).
+        // The gear's recharge: the journey's fighters keep their magic gear over many gates, so build-verify appraises its mana and uses the kit's mana charge when a piece runs low (GearRecharge, report-only).
         var fighter = new FighterBuildScenario(table, classes, context.Log, template: template, spells: context.Spells, account: KitAccountOf(context), endSession: false, rechargeGear: true);
         return new BuildRun(fighter, fighter.VerdictFields);
     }

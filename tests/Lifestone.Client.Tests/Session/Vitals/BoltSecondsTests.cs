@@ -60,8 +60,8 @@ public sealed class BoltSecondsTests
         Assert.True(guard.Race(rig.View, rig.Now, out var input, out _));
         Assert.Equal(expected, input.BoltSeconds, 9);
 
-        var tables = new HerTables(id => rig.Caster.Table.TryGetValue(id, out var info) ? info : null).WithBoltCycle(state); // no server seconds: the fallback
-        Assert.Equal(expected, tables.BoltSeconds, 9);
+        var tables = new HerTables(id => rig.Caster.Table.TryGetValue(id, out var info) ? info : null); // no server seconds: the fallback
+        Assert.Equal(expected, tables.WithBoltCycle(state).BoltSeconds, 9);
         var her = HerSheetLive.FromState(state, tables, rig.Now);
         Assert.NotEmpty(her.Bolts);
         Assert.All(her.Bolts, b => Assert.Equal(expected, b.CastSeconds, 9));
@@ -107,6 +107,7 @@ public sealed class BoltSecondsTests
     {
         var r = new FightManaTests.Rig(mana: 300, stamina: 200, knowsStaminaDrain: true) { Fight = new FightOptions { Kills = 1, MaxLevel = 1, StaminaFullPercent = 0, Seconds = 3600 }, HitsToKill = 6 };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         r.R.Tick();
         const double cycle = 2.00;
         if (measuredCycle)

@@ -16,39 +16,42 @@ public static class HerSheetLive
 
     public const string CasterUnreadTodo = "TODO(m6-bolt-element-caster-unread): the caster in her hands is not appraised yet; it counts as a plain one she has not mastered";
 
-    /// <summary>Her sheet now. <paramref name="now"/> is the session clock, for the armour lines the ledger holds (<see cref="ArmourBuffLedger.Remaining"/>).</summary>
+    /// <summary>Her sheet now, its fallback bolt seconds read from the session's cast cycle meter (<see cref="HerTables.WithBoltCycle"/>). <paramref name="now"/> is the session clock, for the armour lines the ledger holds (<see cref="ArmourBuffLedger.Remaining"/>).</summary>
     public static HerSheet FromState(GameState state, HerTables tables, double now)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(tables);
         var q = state.Self.Qualities;
-        return HerSheet.Build(ReadOf(state, now, SelfEquipJudge.Worn(state), new QualitiesSkills(q), q.Enchantments), tables);
+        var frame = HerFrame.Live(state, now);
+        return HerSheet.Build(ReadOf(frame, frame.WornNow, new QualitiesSkills(q), q.Enchantments), tables.WithBoltCycle(state) with { FightCastChance = frame.KeepCastChance });
     }
 
     /// <summary>
-    /// What her sheet is built from: the live state, read through the pieces she wears (<paramref name="worn"/>), her skills, attributes and vitals (<paramref name="skills"/>) and the registry on her (<paramref name="enchantments"/>).
-    /// <see cref="FromState"/> passes what she has now; <see cref="OutfitSheet"/> passes an outfit's. The caster in her hands is read from the state.
+    /// What her sheet is built from: her frame (<paramref name="frame"/>), read through the pieces she wears (<paramref name="worn"/>), her skills, attributes and vitals (<paramref name="skills"/>) and the registry on her
+    /// (<paramref name="enchantments"/>). <see cref="FromState"/> passes what she has now; <see cref="OutfitSheet"/> passes an outfit's. The caster in her hands is the frame's.
     /// </summary>
-    /// <param name="state">The live state.</param>
-    /// <param name="now">The session clock.</param>
+    /// <param name="frame">Her state, live or frozen.</param>
     /// <param name="worn">The pieces whose armour is read.</param>
     /// <param name="skills">Her skills, attributes and vitals.</param>
     /// <param name="enchantments">The registry on her: her resistances, body armour, defences, Run, regeneration, experience bonus and upkeep.</param>
     /// <param name="herLines">True for an outfit: each piece's armour carries the Impenetrability and bane the ledger holds on it, and a piece of armour it holds none for carries her lines' (<see cref="LinedLayers"/>).</param>
-    internal static HerRead ReadOf(GameState state, double now, IReadOnlyList<WornPiece> worn, IGearSkills skills, ImmutableArray<EnchantmentDesc> enchantments, bool herLines = false)
+    internal static HerRead ReadOf(HerFrame frame, IReadOnlyList<WornPiece> worn, IGearSkills skills, ImmutableArray<EnchantmentDesc> enchantments, bool herLines = false)
     {
-        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(worn);
         ArgumentNullException.ThrowIfNull(skills);
-        var q = state.Self.Qualities;
+        var q = frame.Qualities;
         var todos = ImmutableArray.CreateBuilder<string>();
         todos.Add(DefenceRead.ModsTodo);
         todos.Add(ServerXpTodo);
         todos.Add(UpkeepItemsTodo);
-        var book = state.Self.Spellbook;
         var (regenHealth, regenStamina, regenMana) = VitalsPolicy.RegenMultipliersOver(enchantments);
-        var fold = CasterFold.Of(state);
-        var (caster, mastered, defenceMod, manaMod) = Caster(state, fold, todos);
+        var (caster, mastered, defenceMod, manaMod, casterUnread) = frame.Caster;
+        if (casterUnread)
+        {
+            todos.Add(CasterUnreadTodo);
+        }
+
         var registry = ImmutableArray.CreateBuilder<double>(RatingElements.Count);
         for (var e = 0; e < RatingElements.Count; e++)
         {
@@ -56,7 +59,7 @@ public static class HerSheetLive
         }
 
         var body = FightLines.BodyArmour(enchantments);
-        return new HerRead(state.Self.Name ?? string.Empty, q.Level)
+        return new HerRead(frame.Name, q.Level)
         {
             WarMagic = Skill(skills, MageTemplate.WarMagic),
             LifeMagic = Skill(skills, MageTemplate.LifeMagic),
@@ -74,21 +77,21 @@ public static class HerSheetLive
             RegenStamina = regenStamina,
             RegenMana = regenMana,
             RunSkill = SkillRules.TryCurrentOver(q, MageTemplate.Run, CreaturePace.RunFormula, SkillRules.TrainedClass, enchantments, out var run) ? run : null,
-            Knows = book.Knows,
+            Knows = frame.Knows,
             Caster = caster,
             CasterMastered = mastered,
-            Armour = [.. Levels(state, now, worn, body, enchanted: true, todos, herLines).Select(ArmorReport.FactorOf)],
+            Armour = [.. Levels(frame, worn, body, enchanted: true, todos, herLines).Select(ArmorReport.FactorOf)],
             BodyArmour = body,
             ArmourLevels =
             [
-                .. Levels(state, now, worn, body, enchanted: true, null, herLines),
-                .. Levels(state, now, worn, body, enchanted: false, null, herLines),
-                .. Levels(state, now, worn, 0, enchanted: true, null, herLines),
-                .. Levels(state, now, worn, 0, enchanted: false, null, herLines),
+                .. Levels(frame, worn, body, enchanted: true, null, herLines),
+                .. Levels(frame, worn, body, enchanted: false, null, herLines),
+                .. Levels(frame, worn, 0, enchanted: true, null, herLines),
+                .. Levels(frame, worn, 0, enchanted: false, null, herLines),
             ],
             RegistryResistance = registry.MoveToImmutable(),
             XpModifier = XpModifierOver(q, enchantments),
-            Upkept = [.. UpkeptSpell.Of(enchantments, state.Self.Guid)],
+            Upkept = [.. UpkeptSpell.Of(enchantments, frame.Guid)],
             Todos = todos.ToImmutable(),
         };
     }
@@ -134,52 +137,23 @@ public static class HerSheetLive
         return 1.0f + bonus + augmentations; // in ACE's float, as the saved sheet's figure is
     }
 
-    /// <summary>The caster in her hands on each element, as <see cref="CasterWar.Of"/> reads it, and its melee defence modifier with her aura.</summary>
-    private static (ImmutableArray<WarFactor> Factors, bool Mastered, double DefenceMod, double ManaMod) Caster(GameState state, CasterFold fold, ImmutableArray<string>.Builder todos)
-    {
-        if (fold.WieldedCaster == 0)
-        {
-            return (default, false, 1.0, 1.0);
-        }
-
-        if (!state.Appraisals.TryGet(fold.WieldedCaster, out var a) || a.IsNotFound)
-        {
-            todos.Add(CasterUnreadTodo);
-            return (default, false, 1.0, 1.0);
-        }
-
-        var intrinsic = CasterIntrinsic.Of(fold.WieldedCaster, a, fold);
-        var enchantments = a.ItemEnchantments.IsDefaultOrEmpty ? [] : a.ItemEnchantments.ToArray();
-        var add = CasterSpells.Top(enchantments, CasterFold.ElementalKey, aura: true, 0) + CasterSpells.Top(enchantments, CasterFold.ElementalKey, aura: false, 0) + fold.Elemental;
-        var defenceAdd = CasterSpells.Top(enchantments, CasterFold.DefenceKey, aura: true, 0) + CasterSpells.Top(enchantments, CasterFold.DefenceKey, aura: false, 0) + fold.Defence;
-        var factors = ImmutableArray.CreateBuilder<WarFactor>(RatingElements.Count);
-        for (var e = 0; e < RatingElements.Count; e++)
-        {
-            factors.Add(WarFactor.Of(a, RatingElements.BitOf(e), intrinsic.Elemental, add));
-        }
-
-        var manaFactor = CasterSpells.Top(enchantments, CasterFold.ManaKey, aura: true, 1.0) * CasterSpells.Top(enchantments, CasterFold.ManaKey, aura: false, 1.0) * fold.ManaFactor;
-        var tough = factors[0].Tough;
-        return (factors.MoveToImmutable(), !tough, intrinsic.Defence + defenceAdd, 1.0 + (intrinsic.ManaConversion * manaFactor));
-    }
-
     /// <summary>
     /// Her armour level by damage type and body part: the pieces of <paramref name="worn"/>, the ledger's Impenetrability and bane on them and her body armour <paramref name="body"/>, as <see cref="LiveFightLine"/> reads them for one type.
     /// Not <paramref name="enchanted"/>: the pieces' own level and protection alone (<see cref="HerSheet.ArmourLevels"/>). <paramref name="herLines"/>: each piece by its own lines (<see cref="LinedLayers"/>).
     /// </summary>
-    private static List<double> Levels(GameState state, double now, IReadOnlyList<WornPiece> worn, double body, bool enchanted, ImmutableArray<string>.Builder? todos, bool herLines = false)
+    private static List<double> Levels(HerFrame frame, IReadOnlyList<WornPiece> worn, double body, bool enchanted, ImmutableArray<string>.Builder? todos, bool herLines = false)
     {
-        var ledger = ArmourBuffLedger.For(state);
+        var lines = frame.Lines;
         var parts = ArmorReport.HitShares;
         var armour = new List<double>(RatingElements.Count * parts.Count);
         var unreadAny = false;
-        var wornNow = herLines && enchanted ? SelfEquipJudge.Worn(state) : null;
+        var wornNow = herLines && enchanted ? frame.WornNow : null;
         for (var e = 0; e < RatingElements.Count; e++)
         {
             var type = RatingElements.BitOf(e);
             if (wornNow is not null)
             {
-                var lined = LinedLayers(ledger, wornNow, worn, type, now, out var unreadLined);
+                var lined = LinedLayers(lines, wornNow, worn, type, out var unreadLined);
                 unreadAny |= unreadLined > 0;
                 foreach (var (_, coverage, _) in parts)
                 {
@@ -205,7 +179,7 @@ public static class HerSheetLive
                 if (ArmorReport.CoversLayer(w))
                 {
                     any = true;
-                    var (pieceImpenetrability, pieceBane) = LiveFightLine.PieceLines(ledger, w.Guid, type, now);
+                    var (pieceImpenetrability, pieceBane) = lines(w.Guid, type);
                     (impenetrability, bane) = (Math.Min(impenetrability, pieceImpenetrability), Math.Min(bane, pieceBane));
                 }
             }
@@ -225,17 +199,20 @@ public static class HerSheetLive
         return armour;
     }
 
+    private const uint ArmourOrClothing = 0x2 | 0x4; // ItemType Armor | Clothing
+
     /// <summary>
     /// An outfit's layers against one damage type, each piece with its own lines folded in (its Impenetrability into <see cref="ArmorPiece.OwnImpenetrability"/>, its bane into its protection), as ACE adds them a piece at a time
     /// (<c>GetArmorMod</c>, Creature_BodyPart.cs:65-100 @95ef426d). A piece carries what the ledger holds on it; a piece with an armour level of its own that the ledger holds nothing for carries her lines' (the highest the ledger holds
-    /// on what she wears now): her buff pass casts them on every piece of armour she wears, as <see cref="WearScore.DamageFactor"/> prices them. A piece with no armour level carries only what the ledger holds on it.
+    /// on what she wears now): her buff pass casts them on every piece of armour she wears, as <see cref="WearScore.DamageFactor"/> prices them. The pass enchants every worn piece of armour or clothing too (<c>BuffCycle.CollectExpected</c>; ACE enchants Clothing, WorldObject_Magic.cs:2096), so a piece of either type carries them at armour level 0 too (a Tunic worn
+    /// with Impenetrability on it, a shirt she does not wear yet); any other piece carries only what the ledger holds on it.
     /// </summary>
-    private static List<ArmorPiece> LinedLayers(ArmourBuffLedger ledger, IReadOnlyList<WornPiece> wornNow, IReadOnlyList<WornPiece> outfit, uint type, double now, out int unread)
+    private static List<ArmorPiece> LinedLayers(ArmourSheet.PieceLines lines, IReadOnlyList<WornPiece> wornNow, IReadOnlyList<WornPiece> outfit, uint type, out int unread)
     {
         var (lineImpenetrability, lineBane) = (0.0, 0.0);
         foreach (var w in wornNow)
         {
-            var (i, b) = LiveFightLine.PieceLines(ledger, w.Guid, type, now);
+            var (i, b) = lines(w.Guid, type);
             (lineImpenetrability, lineBane) = (Math.Max(lineImpenetrability, i), Math.Max(lineBane, b));
         }
 
@@ -245,10 +222,10 @@ public static class HerSheetLive
         {
             var pieces = ArmorReport.ReadLayers([w], type, out var u);
             unread += u;
-            var (impenetrability, bane) = LiveFightLine.PieceLines(ledger, w.Guid, type, now);
+            var (impenetrability, bane) = lines(w.Guid, type);
             foreach (var p in pieces)
             {
-                var (i, b) = p.ArmorLevel > 0 ? (impenetrability > 0 ? impenetrability : lineImpenetrability, bane > 0 ? bane : lineBane) : (impenetrability, bane);
+                var (i, b) = p.ArmorLevel > 0 || (w.ItemType & ArmourOrClothing) != 0 ? (impenetrability > 0 ? impenetrability : lineImpenetrability, bane > 0 ? bane : lineBane) : (impenetrability, bane);
                 lined.Add(p with { OwnImpenetrability = (int)Math.Max(p.OwnImpenetrability, i), BludgeonMod = p.BludgeonMod + b });
             }
         }

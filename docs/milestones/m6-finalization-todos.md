@@ -29,7 +29,7 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-real-bot-walk-back` | 1 | `src/Lifestone.Client/Session/BuffBot/BotBrainScenario.cs:302` | m6-plan-history.md (named) |
 | `m7-bot-stat-names` | 2 | `src/Lifestone.Client/Session/BuffBot/BotItemStats.cs:14` | unplaced |
 
-### Fight and vitals (172 names)
+### Fight and vitals (171 names)
 
 | TODO name | Tags | First place | Placed by the plan |
 |---|---|---|---|
@@ -124,7 +124,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-attack-timing-approximate` | 1 | `src/Lifestone.Client/Session/Vitals/AttackTiming.cs:233` | unplaced |
 | `m6-bolt-element-caster-mod` | 3 | `src/Lifestone.Client/Session/Mage/BoltElement.cs:34` | unplaced |
 | `m6-bolt-element-caster-unread` | 3 | `src/Lifestone.Client/Session/Mage/CasterWar.cs:80` | unplaced |
-| `m6-bolt-line-vii` | 3 | `src/Lifestone.Client/Session/Mage/SpellPlan.cs:192` | m6-plan-history.md (named) |
 | `m6-bolt-speed-unread` | 2 | `src/Lifestone.Client/Session/Scenarios/FightScenario.BoltStruck.cs:20` | unplaced |
 | `m6-buff-line-category` | 2 | `src/Lifestone.Client/Session/Mage/BuffCycle.cs:3138` | unplaced |
 | `m6-burn-plan-account` | 2 | `src/Lifestone.Client/Session/Mage/BurnPlan.cs:156` | unplaced |
@@ -142,7 +141,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-creature-spell-attack` | 1 | `src/Lifestone.Client/Session/Vitals/CreatureFacts.cs:92` | unplaced |
 | `m6-death-fight-outside-ground` | 4 | `src/Lifestone.Client/Session/Mage/DeathHandler.cs:2693` | unplaced |
 | `m6-death-outdoor-kit` | 5 | `src/Lifestone.Client/Session/Mage/DeathHandler.cs:618` | m6-plan-history.md (named) |
-| `m6-debuff-line-vii` | 1 | `src/Lifestone.Client/Session/Mage/ScrollKeepRule.cs:77` | m6-plan-history.md (named) |
 | `m6-defence-drop-loop` | 3 | `src/Lifestone.Client/Session/Scenarios/FightScenario.SelfDefence.cs:1210` | unplaced |
 | `m6-defence-mods` | 1 | `src/Lifestone.Client/Session/Vitals/DefenceRead.cs:22` | unplaced |
 | `m6-drain-resist-profile` | 1 | `src/Lifestone.Client/Session/Scenarios/FightScenario.Health.cs:205` | unplaced |
@@ -175,14 +173,10 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-outdoor-line` | 2 | `src/Lifestone.Client/Session/Scenarios/OutdoorFightWalk.cs:27` | m6-plan-history.md (named) |
 | `m6-outdoor-line-objects` | 1 | `src/Lifestone.Client/Session/Scenarios/OutdoorFightWalk.cs:116` | m6-plan-history.md (named) |
 | `m6-outskirts-damage-types` | 6 | `src/Lifestone.Client/Session/Mage/ArmourBanes.cs:80` | m6-plan-history.md (named) |
-| `m6-pack-rule-unknown` | 4 | `src/Lifestone.Client/Session/Mage/FociComponents.cs:155` | unplaced |
-| `m6-pick-priced-loop` | 2 | `src/Lifestone.Client/Session/Scenarios/FightScenario.PickGate.cs:49` | unplaced |
-| `m6-press-reach-top` | 1 | `tests/Lifestone.Client.Tests/Session/Vitals/ArmourRecastUpkeepTests.cs:69` | unplaced |
 | `m6-regen-categories` | 1 | `src/Lifestone.Client/Session/Vitals/VitalsPolicy.cs:329` | unplaced |
 | `m6-rest-dance-boost` | 1 | `src/Lifestone.Client/Session/Scenarios/FightScenario.RestDance.cs:231` | unplaced |
 | `m6-rest-dance-seconds` | 3 | `src/Lifestone.Client/Session/Vitals/PullRestSpells.cs:105` | unplaced |
 | `m6-rest-lie-echo` | 4 | `src/Lifestone.Client/Session/Vitals/RestPose.cs:167` | m6-plan-history.md (named) |
-| `m6-revitalize-by-36` | 2 | `src/Lifestone.Client/Session/Vitals/VitalsKeeper.cs:560` | unplaced |
 | `m6-run-burden-unread` | 1 | `src/Lifestone.Client/Session/Mage/RunSpend.cs:281` | unplaced |
 | `m6-run-unread` | 1 | `src/Lifestone.Client/Session/Mage/RunSpend.cs:288` | unplaced |
 | `m6-run-walk-unmeasured` | 7 | `src/Lifestone.Client/Session/Mage/RunSpend.cs:208` | unplaced |
@@ -203,7 +197,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `pilot-fight-walks` | 2 | `src/Lifestone.Client/Session/Scenarios/FightWalk.cs:1006` | unplaced |
 | `rating-damage-rating` | 2 | `src/Lifestone.Client/Session/Mage/CasterWar.cs:86` | unplaced |
 | `rung-gate-line` | 3 | `src/Lifestone.Client/Session/Mage/RungGateRule.cs:105` | m6-plan-history.md (named) |
-| `stamina-leg-jumps` | 2 | `src/Lifestone.Client/Session/Vitals/RestPolicy.cs:21` | unplaced |
 | `survival-shadow-failed` | 3 | `src/Lifestone.Client/Session/Scenarios/FightScenario.SurvivalShadow.cs:456` | unplaced |
 
 ### Fight and vitals (fighters) (14 names)
@@ -751,7 +744,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-derived-fight-wiring` | 1 | `src/Lifestone.Client/Session/Grounds/profiles/tusker-barracks.json:1298` | unplaced |
 | `m6-derived-supplies` | 16 | `src/Lifestone.Client/Session/Grounds/profiles/tusker-armory.json:18` | unplaced |
 | `m6-dungeon-account-formula` | 10 | `src/Lifestone.Client/Session/Grounds/profiles/cave-of-alabree.json:17` | m6-plan.md section 9 (named) |
-| `m6-dungeon-band` | 8 | `src/Lifestone.Client/Session/Grounds/Ladder.cs:131` | m6-plan.md section 9 (named) |
 | `m6-ecutha-stop-point` | 3 | `src/Lifestone.Client/Session/Grounds/profiles/black-spawn-den-aluvian.json:15` | item 4 |
 | `m6-element-immune` | 4 | `src/Lifestone.Client/Session/Grounds/GroundWants.cs:37` | unplaced |
 | `m6-fee-own-burn` | 2 | `src/Lifestone.Client/Session/Grounds/BuffBotFee.cs:25` | unplaced |
@@ -779,7 +771,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-island-water-run` | 2 | `src/Lifestone.Client/Session/Grounds/Ladder.cs:267` | m6-plan.md section 9 (named) |
 | `m6-item-master-stops` | 2 | `src/Lifestone.Client/Session/Grounds/scriveners.json:3` | unplaced |
 | `m6-job-bolt-unbought` | 1 | `src/Lifestone.Client/Session/Autopilot/AutopilotScenario.JobNeeds.cs:326` | unplaced |
-| `m6-kill-task-gate` | 1 | `src/Lifestone.Client/Session/Autopilot/RungOwner.cs:713` | unplaced |
 | `m6-ladder-buff-profile` | 1 | `src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs:890` | m6-plan-history.md (named) |
 | `m6-ladder-move-on` | 5 | `src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs:710` | m6-plan.md section 9 (named) |
 | `m6-lifestone-covered-a-failure` | 3 | `src/Lifestone.Client/Session/Autopilot/AutopilotScenario.LastResort.cs:71` | unplaced |
@@ -809,7 +800,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-redoubt-sale-trip` | 1 | `src/Lifestone.Client/Session/Grounds/profiles/holtburg-redoubt.json:996` | unplaced |
 | `m6-redoubt-supplies` | 1 | `src/Lifestone.Client/Session/Grounds/profiles/holtburg-redoubt.json:18` | unplaced |
 | `m6-retreat-balcony` | 2 | `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json:355` | unplaced |
-| `m6-retreat-fight-aside` | 1 | `src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Retreat.cs:245` | m6-plan-history.md (named) |
 | `m6-retreat-live` | 4 | `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json:16` | unplaced |
 | `m6-retreat-pockets` | 2 | `src/Lifestone.Client/Session/Grounds/profiles/tusker-retreat.json:8` | unplaced |
 | `m6-retreat-sets-ground-aside` | 2 | `src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Retreat.cs:507` | unplaced |
@@ -1047,7 +1037,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-academy-oil-failed` | 1 | `src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.AcademyOil.cs:105` | unplaced |
 | `m6-academy-oil-target` | 1 | `src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.AcademyOil.cs:104` | unplaced |
 | `m6-academy-war-spell` | 2 | `src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs:256` | m6-plan-history.md (named) |
-| `m6-alabree-way-home` | 3 | `src/Lifestone.Client/Session/Travel/travel-routes.json:3642` | m6-plan-history.md (named) |
 | `m6-arc-walk-tests` | 3 | `src/Lifestone.Client/Movement/Wayfinding/NavRunner.Arcs.cs:100` | unplaced |
 | `m6-armour-lore-ceiling` | 1 | `src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs:241` | unplaced |
 | `m6-armour-villa-unread` | 1 | `src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs:32` | unplaced |
@@ -1078,7 +1067,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-live-portal-mid-run` | 2 | `src/Lifestone.Client/Session/Scenarios/Journey/JourneyRunLeg.cs:204` | unplaced |
 | `m6-npc-indoor-bodies` | 8 | `src/Lifestone.Client/Movement/Wayfinding/NavRunner.cs:2906` | m6-plan-history.md (named) |
 | `m6-pack-unit-burden` | 1 | `src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.PackRoom.cs:151` | unplaced |
-| `m6-pack-unplaced` | 1 | `src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.cs:2362` | unplaced |
 | `m6-pathwarden-place` | 1 | `src/Lifestone.Client/Session/Scenarios/Journey/PathwardenStation.cs:936` | unplaced |
 | `m6-pathwarden-robe-covers-feet` | 2 | `src/Lifestone.Client/Session/Scenarios/Journey/PathwardenStation.cs:110` | m6-plan-history.md (named) |
 | `m6-pathwarden-stamp` | 2 | `src/Lifestone.Client/Session/Scenarios/Journey/PathwardenStation.cs:129` | unplaced |
@@ -1136,7 +1124,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `temple-route` | 2 | `src/Lifestone.Client/Session/Scenarios/Journey/QuestRun.Downgrade.cs:115` | unplaced |
 | `thinking-fight-route-plan` | 1 | `src/Lifestone.Client/Movement/Wayfinding/NavRunner.cs:149` | unplaced |
 | `thinking-not-started` | 2 | `src/Lifestone.Client/Movement/Wayfinding/NavRunner.cs:1284` | unplaced |
-| `travel-bitmask-gates` | 1 | `src/Lifestone.Client/Session/Travel/TravelRoutes.cs:735` | unplaced |
 | `villa-blackmire-portal-ground` | 2 | `tests/Lifestone.Client.Tests/Session/Journey/FacilityHubWalkDatTests.cs:112` | unplaced |
 
 ### World, render and retail UI (380 names)

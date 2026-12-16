@@ -13,8 +13,8 @@ namespace Lifestone.Game.Player;
 /// The avatars track documented that how retail hides the body was not found (docs/avatars.md); it is this translucency of 1. The camera's translucency is not an effect on the
 /// player's avatar: <c>SetTranslucencyHierarchical</c> sets it on every part of the player and of the items it holds, so the avatar set takes it as one camera-driven input
 /// (<see cref="PlayerAvatar.CameraTranslucency"/>) and floors every part's translucency with it every frame (<see cref="FirstPersonFade"/>); the parts between 0 and 1 are
-/// drawn by the blended twin (D45, D63) through <c>INSTANCE_CUSTOM.w</c>. Closes TODO(g5-first-person-fade). The held items fade with the player (the wand, in the avatar set's
-/// frame, moved with the body by the player's interpolated offset in <c>ServerObjectsLayer</c>: TODO(g5-held-item-interpolation) closed in M3 4.1 fix A).
+/// drawn by the blended twin (D45, D63) through <c>INSTANCE_CUSTOM.w</c>. The held items fade with the player (the wand, in the avatar set's
+/// frame, moved with the body by the player's interpolated offset in <c>ServerObjectsLayer</c>: g5-held-item-interpolation closed in M3 4.1 fix A).
 /// </remarks>
 public sealed class FirstPersonView
 {

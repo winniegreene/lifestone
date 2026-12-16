@@ -381,5 +381,5 @@ public sealed class RecoveryFixRun
     private static string Describe(ActionOutcome outcome) => outcome.Kind + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")");
 
     /// <summary>A stone's efficiency, PropertyFloat 87 (the resupply's <c>ItemEfficiencyFloat</c>).</summary>
-    private const uint ItemEfficiencyFloat = 87;
+    private const uint ItemEfficiencyFloat = AppraisalIds.ItemEfficiency;
 }

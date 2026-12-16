@@ -18,7 +18,7 @@ namespace Lifestone.Client.Session.Scenarios;
 public sealed partial class HuntScenario
 {
     /// <summary>M5 7 P7u: how recent an attack must be for its creature to hold the hunt's end, in session seconds (Lifestone's own: the gate's wasp and drudge were heard every 1 to 2 s; a few swings' worth).</summary>
-    public const double DefendHeardSeconds = 10;
+    public const double DefendHeardSeconds = HostileReach.HeardSeconds;
 
     /// <summary>M5 7 P7u: the reach, centre to centre, inside which an attacker holds the hunt's end (the harm-heal station's <see cref="HostileReach.DefaultMetres"/>: what the hunt leaves standing is what the station would refuse).</summary>
     public const double DefendReachMetres = HostileReach.DefaultMetres;

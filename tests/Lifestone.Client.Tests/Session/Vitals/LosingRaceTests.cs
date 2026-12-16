@@ -60,6 +60,39 @@ public sealed class LosingRaceTests
     }
 
     /// <summary>
+    /// Live 2026-12-10 08:38:38.386 UTC (Dora, level 80, the Olthoi Brood Hive 0x584B, <c>game-console.txt</c>): an Augmented Olthoi on her, 154 of 264, her health falling 21 a second over the last 6 s; the modelled incoming 11.6 a
+    /// second (105 over 2 s, spread over the 10 s window with its derived 1.4 a second), the heal she can sustain 11.9, the kill side 410 health at her 13.2 a second, a largest hit of 64, the way out 4.45 s after 1.2 s of a cast in flight.
+    /// On master the race read "holding" on the modelled rates and she healed on; she died 3.2 s later. The loss the race acts on is the larger of the measured and the modelled.
+    /// </summary>
+    [Fact]
+    public void The_0838_death_replay_reads_the_measured_loss_over_the_modelled_and_leaves()
+    {
+        var at154 = new LosingRaceInput(154, 11.6, 64, 11.9, 3.3, RecallWayOut.Seconds + 1.2)
+        {
+            TrendPerSecond = -21,
+            IncomingAllPerSecond = 10.5,
+            Attackers = 1,
+            AttackersHealth = 410,
+            KillPerSecond = 13.2,
+            BusySeconds = 1.2,
+        };
+        Assert.Equal(21, LosingRace.MeasuredLoss(in at154));
+        var answer = LosingRace.Decide(in at154);
+        Assert.True(answer.Falling);
+        Assert.False(answer.HealHolds); // 11.9 a second holds a modelled 11.6, not a measured fall of 21
+        Assert.True(answer.Losing);
+        Assert.Equal(21 - 11.9, answer.NetLossPerSecond, 6); // the incoming is the larger of the measured 21 and the modelled 11.6
+        Assert.Equal((21 * (RecallWayOut.Seconds + 1.2)) + 64, answer.Need, 6); // the way out's need at the measured rate
+        Assert.True(answer.Lost);
+        Assert.Contains("her measured loss of 21/s is over the modelled incoming, so the race reads it", LosingRace.Words(in at154, in answer), StringComparison.Ordinal);
+
+        // a measured fall under the modelled incoming leaves the modelled rates in charge
+        var modelled = at154 with { TrendPerSecond = -2, HealPerSecond = 6 };
+        Assert.Equal(11.6 - 6, LosingRace.Decide(in modelled).NetLossPerSecond, 6);
+        Assert.DoesNotContain("her measured loss", LosingRace.Words(in modelled, LosingRace.Decide(in modelled)), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The lead, 2026-11-15 (live ladder27 06:17:00 to 06:17:15 UTC, the second death): an Infected Assailer (760 health, acid hits of 3 to 19 about two a second, first heard 06:17:03) and a Reaper (517, Magic Defense 362; 2 to 3 a hit) on her;
     /// health 167 (06:17:01), 122 (06:17:07), 76 (06:17:10.9), 50 (06:17:11.9), dead at 06:17:15; her bolt at the Reaper resisted, her Drain Health Other I at the Assailer resisted twice; the guard never logged losing.
     /// </summary>
@@ -1333,9 +1366,9 @@ public sealed class LosingRaceTests
         var answer = LosingRace.Decide(in input);
         Assert.True(answer.Losing); // falling, and 10.5 is under 10.9
         Assert.False(answer.KillsFirst); // the old read: 49.5 s of kills against the 5.3 s her health gives at the full incoming before the way out's need
-        Assert.Equal(85.5, answer.Need, 1); // the line: 10.9 x 4.45 + the largest hit 37
-        Assert.Equal(0.4, answer.NetLossPerSecond, 6);
-        Assert.Equal((143 - 85.505) / 0.4, answer.NetSeconds, 6); // 143.7 s above the line at the net loss
+        Assert.Equal(86.4, answer.Need, 1); // the line: the measured loss 11.1, over the modelled 10.9 (LosingRace.MeasuredLoss), x 4.45 + the largest hit 37
+        Assert.Equal(0.6, answer.NetLossPerSecond, 6);
+        Assert.Equal((143 - 86.395) / 0.6, answer.NetSeconds, 6); // 94.3 s above the line at the net loss
         Assert.Equal(49.5, answer.KillSeconds, 6);
         Assert.True(answer.OutlastsKills);
         Assert.False(answer.DeathRisk); // after a largest hit 9.7 s, against the next heal's 4.3 and the way out's 4.45
@@ -1345,7 +1378,7 @@ public sealed class LosingRaceTests
         Assert.False(answer.FightsOn); // so the heal goes first
         Assert.Equal("outlasts", LosingRace.Verdict(in answer));
         var words = LosingRace.Words(in input, in answer);
-        Assert.Contains("at the net loss of 0.4/s (the incoming less the heal she can sustain) she lasts 143.7 s above the line, and kills in 49.5 s: she outlasts the kills", words, StringComparison.Ordinal);
+        Assert.Contains("at the net loss of 0.6/s (the incoming less the heal she can sustain) she lasts 94.3 s above the line, and kills in 49.5 s: she outlasts the kills", words, StringComparison.Ordinal);
         Assert.Contains("; held: one more bolt (3.3 s) would not leave the next heal above the line at the full incoming, so the heal goes first", words, StringComparison.Ordinal);
 
         // her heal lands (live 20:49:15 to 19.9: Adja's Intervention took her 131 to 248 while she was hit); still under the guard's safe line and falling again, the next bolt fits: she fights back, the race still held
@@ -1380,12 +1413,12 @@ public sealed class LosingRaceTests
         // run 10, 09:02:21.547 UTC: 11 Reapers with 5348 health at her 22.9 a second (233.6 s); 149 of 245 falling 14 a second, the heal 9.4 against 11.9, a largest hit of 11, the next heal 3.8 s
         var reapers = new LosingRaceInput(149, 11.9, 11, 9.4, 3.8, RecallWayOut.Seconds) { TrendPerSecond = -14, IncomingAllPerSecond = 11.9, Attackers = 11, AttackersHealth = 5348, KillPerSecond = 22.9 };
         var lost = LosingRace.Decide(in reapers);
-        Assert.Equal(2.5, lost.NetLossPerSecond, 6);
-        Assert.Equal(34.0, lost.NetSeconds, 1); // (149 - 63.96) / 2.5
+        Assert.Equal(4.6, lost.NetLossPerSecond, 6); // the measured 14 over the modelled 11.9 (LosingRace.MeasuredLoss), less the heal's 9.4
+        Assert.Equal(16.5, lost.NetSeconds, 1); // (149 - 73.3) / 4.6
         Assert.True(lost.KillSeconds > 233);
         Assert.False(lost.OutlastsKills || lost.Held || lost.DeathRisk); // the kills alone: no death risk (11.6 s after a largest hit, against 8.3)
         Assert.True(lost.Lost);
-        Assert.Contains("she lasts 34.0 s above the line, and kills in 233.5 s: the kills take longer", LosingRace.Words(in reapers, in lost), StringComparison.Ordinal);
+        Assert.Contains("she lasts 16.5 s above the line, and kills in 233.5 s: the kills take longer", LosingRace.Words(in reapers, in lost), StringComparison.Ordinal);
 
         // run 10, 09:14:23.887 and 09:24:50.034 UTC: 8.0 s against 80.0 s and 9.1 s against 123.5 s, and the death-risk read in both (7.1 s against 7.2, 8.2 against 8.5)
         var assailers = LosingRace.Decide(new LosingRaceInput(178, 22.6, 18, 15.2, 2.7, RecallWayOut.Seconds) { TrendPerSecond = -11.6, IncomingAllPerSecond = 6.7, Attackers = 7, AttackersHealth = 3466, KillPerSecond = 43.3 });
@@ -1418,11 +1451,11 @@ public sealed class LosingRaceTests
         var input = At2049() with { HealPaid = false };
         var answer = LosingRace.Decide(in input);
         Assert.False(answer.HealHolds);
-        Assert.Equal(10.9, answer.NetLossPerSecond, 6);
-        Assert.Equal(answer.LiveSeconds, answer.NetSeconds, 6); // the old read: 5.3 s at the full incoming
+        Assert.Equal(11.1, answer.NetLossPerSecond, 6); // the measured 11.1 over the modelled 10.9
+        Assert.Equal(answer.LiveSeconds, answer.NetSeconds, 6); // the old read: 5.1 s at the full incoming
         Assert.True(answer.Lost && !answer.Held);
         Assert.Contains("her mana pays no heal (the heal she could sustain, 10.5/s, counts nothing)", LosingRace.Words(in input, in answer), StringComparison.Ordinal);
-        Assert.Contains("(the whole incoming: her mana pays no heal) she lasts 5.3 s above the line, and kills in 49.5 s: the kills take longer", LosingRace.Words(in input, in answer), StringComparison.Ordinal);
+        Assert.Contains("(the whole incoming: her mana pays no heal) she lasts 5.1 s above the line, and kills in 49.5 s: the kills take longer", LosingRace.Words(in input, in answer), StringComparison.Ordinal);
     }
 
     [Fact]

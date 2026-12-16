@@ -4,7 +4,7 @@ namespace Lifestone.Client.Tests.Repository;
 
 /// <summary>
 /// Her rest to recharge has one owner (<c>Vitals/RestPolicy.cs</c>, docs/session.md section 108): the keeper's stamina line is read in one method, <c>VitalsKeeper.StaminaLine</c>, and its rest posture in one
-/// property, <c>VitalsKeeper.RestPostureNow</c>; no caller picks a lying or sitting rest of its own. A second copy is how the travel wait of 2026-11-24 held her standing for stamina to 80% with nothing to fill it
+/// property, <c>VitalsKeeper.RestPostureNow</c>; no caller picks a lying rest of its own. A second copy is how the travel wait of 2026-11-24 held her standing for stamina to 80% with nothing to fill it
 /// (run-fresh/one-window.log 20:49:18 to 20:50:31 UTC).
 /// </summary>
 public sealed class RestPolicyRepositoryTests
@@ -50,21 +50,21 @@ public sealed class RestPolicyRepositoryTests
     }
 
     [Fact]
-    public void A_lying_or_sitting_rest_is_chosen_only_by_the_rest_policy()
+    public void A_lying_rest_is_chosen_only_by_the_rest_policy()
     {
-        var choices = CodeLines(new Regex(@"(?<![=!<>])[?:=](?!=)\s*RestPosture\.(Lie|Sit)\b", RegexOptions.CultureInvariant)).Select(r => r.Path).Distinct().ToArray();
+        var choices = CodeLines(new Regex(@"(?<![=!<>])[?:=](?!=)\s*RestPosture\.Lie\b", RegexOptions.CultureInvariant)).Select(r => r.Path).Distinct().ToArray();
         Assert.Equal([Vitals + "RestPolicy.cs"], choices);
 
         var (first, last) = Member("private RestPosture RestPostureNow");
-        var named = CodeLines(new Regex(@"_options\.Posture\b", RegexOptions.CultureInvariant)).ToArray();
-        Assert.All(named, r => Assert.True(r.Path == Keeper && r.Index >= first && r.Index <= last, $"{r.Path}:{r.Index + 1}: the named posture is read outside RestPostureNow: {r.Code}"));
-        Assert.Single(named);
+        var asked = CodeLines(new Regex(@"RestPolicy\.Posture(Of|From)\(", RegexOptions.CultureInvariant)).Where(r => r.Path == Keeper).ToArray();
+        Assert.All(asked, r => Assert.True(r.Index >= first && r.Index <= last, $"{r.Path}:{r.Index + 1}: the keeper asks the rest policy for a posture outside RestPostureNow: {r.Code}"));
+        Assert.Single(asked);
     }
 
     [Fact]
     public void Only_the_keeper_and_the_rest_pose_send_a_posture_key_and_every_rest_outside_the_keeper_uses_the_pose()
     {
-        var senders = CodeLines(new Regex(@"\b(LieCommand|SitCommand)\b", RegexOptions.CultureInvariant)).Select(r => r.Path).Distinct().Order(StringComparer.Ordinal).ToArray();
+        var senders = CodeLines(new Regex(@"\bLieCommand\b", RegexOptions.CultureInvariant)).Select(r => r.Path).Distinct().Order(StringComparer.Ordinal).ToArray();
         Assert.Equal([Vitals + "RestPose.cs", Keeper], senders);
 
         foreach (var path in new[] { "src/Lifestone.Client/Session/Scenarios/FightScenario.PullRest.cs", "src/Lifestone.Client/Session/Mage/BuffCycle.cs", "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.Recharge.cs" })

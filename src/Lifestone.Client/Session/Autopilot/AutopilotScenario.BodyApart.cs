@@ -9,7 +9,7 @@ using Lifestone.ServerTools;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// M6 7 AJ (<c>m6-body-apart</c>; docs/handoff-m6-7-aj.md): the body and the server part ways. Gate A's climb, 2026-11-06: a hop to the Refuge landed in a landblock five minutes idle; ACE's unload took the player off it (the race
+/// M6 7 AJ (<c>m6-body-apart</c>; docs/milestones/m6-finalization.md rows F-0281 and F-1061): the body and the server part ways. Gate A's climb, 2026-11-06: a hop to the Refuge landed in a landblock five minutes idle; ACE's unload took the player off it (the race
 /// <c>ToolTracker</c>'s remarks name for a login: an empty block unloads <c>UnloadInterval</c> after its last <c>SetActive</c>, and only the player's own heartbeat sets it, @95ef426d Entity/Landblock.cs:532-549, 1130-1147,
 /// WorldObjects/Player_Tick.cs:112-114). A player on no landblock gets no physics tick and no heartbeat: every position the client sends is taken and never answered, vitals and gear mana stop, the five-minute save stops. The client's
 /// session keeps the last position, the constraint holds the body to it at 50 m (20 m in a room), and the journey read that as a wall, then waited on a settle gate that could never open until <c>stop=watchdog:travel</c>. The constraint adds up

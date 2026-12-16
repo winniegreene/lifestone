@@ -101,13 +101,14 @@
     The leg list for -Route, in place of the quest file's route or <cache>\routes\<Route>.json.
 
 .PARAMETER Lockpick
-    With -Route: her Lockpick as a what-if, in place of her sheet's (untrained when the sheet has none).
+    Her Lockpick as a what-if, in place of her sheet's (untrained when the sheet has none): the doors of the ranking and of -Route open to it
+    (docs/dungeon-fit.md, "Doors").
 
 .PARAMETER PickBonus
-    With -Route: the pick's LockpickMod (default 0: a Plain pick, weenie 513).
+    The pick's LockpickMod (default 0: a Plain pick, weenie 513).
 
 .PARAMETER LockTries
-    With -Route: her tries at one lock (default 20: a Plain pick's uses, weenie 513 Structure).
+    Her tries at one lock (default 20: a Plain pick's uses, weenie 513 Structure).
 
 .PARAMETER Refresh
     Work out her numbers again even when the cache holds them for this key.
@@ -236,10 +237,11 @@ if (-not (Test-Path $worldWalkDll) -or (Get-Item $worldWalkDll).LastWriteTimeUtc
 }
 
 # The simulator's own sources and the client folders it imports (its using lines: Session.Casting, Grounds, Mage, Scenarios, Vitals), the ACE build and the world SQL its database came from: what its numbers are a function of,
-# beside her sheet. A change outside these that alters a number is not seen: -Refresh then (docs/dungeon-fit.md). The rating's check (RateCheck*.cs) reads the simulator's numbers and makes none, so it is left out.
+# beside her sheet. A change outside these that alters a number is not seen: -Refresh then (docs/dungeon-fit.md). The rating's check (RateCheck*.cs) reads the simulator's numbers and makes none, so it is left out,
+# and so are the spot ranking's own files (Grounds\Maps\Spot*.cs), which only the rating's check of the simulator imports.
 $fightKey = HashText ((@(
     (HashSources @('tools\fight-sim') @('.cs', '.csproj') '^RateCheck'),
-    (HashSources @('src\Lifestone.Client\Session\Casting', 'src\Lifestone.Client\Session\Grounds', 'src\Lifestone.Client\Session\Mage', 'src\Lifestone.Client\Session\Scenarios', 'src\Lifestone.Client\Session\Vitals') @('.cs', '.json')),
+    (HashSources @('src\Lifestone.Client\Session\Casting', 'src\Lifestone.Client\Session\Grounds', 'src\Lifestone.Client\Session\Mage', 'src\Lifestone.Client\Session\Scenarios', 'src\Lifestone.Client\Session\Vitals') @('.cs', '.json') '^Spot'),
     (Get-FileHash $aceDll -Algorithm SHA256).Hash,
     (HashBigFile $worldSql)
 )) -join '|')
@@ -324,6 +326,10 @@ if (-not $Rating -and -not (Test-Path (Join-Path $runDir 'kills.json')) -and -no
     }
 }
 $rankLevel = if ($Level) { $Level } else { [int]$sheet.level }
+if ($rankLevel -ne [int]$sheet.level) {
+    # The folder is named by the level ranked at (its portal gates); her fights are her sheet's. A reader of level-N must not take it for her at N.
+    Write-Warning "level-$rankLevel ranks her level-$($sheet.level) sheet: her skills, vitals and book are level $($sheet.level)'s, only the portals' level gates are $rankLevel's (manifest.json sheet_level)"
+}
 $viewDir = Join-Path $runDir "level-$rankLevel" # one ranking a level: her kills and packs are the run's, whatever the level
 New-Item -ItemType Directory -Force $viewDir | Out-Null
 $runLock = TakeLock (Join-Path $runDir 'run.lock')
@@ -415,6 +421,11 @@ try {
     }
 
     $packsFile = Join-Path $runDir 'packs.json'
+    # Her Lockpick for the doors of the ranking and the route: -Lockpick, else her sheet's when trained (ACE refuses an untrained pick, Lock.cs UseUnlocker).
+    $pickSkill = if ($Lockpick -ge 0) { "$Lockpick" } else {
+        $lp = @($sheet.skills) | Where-Object { $_.name -eq 'Lockpick' -and $_.advancement -in 'Trained', 'Specialized' } | Select-Object -First 1
+        if ($lp) { "$($lp.current)" } else { 'untrained' }
+    }
     if ($Route) {
         # --- 4r. A quest's route in place of the ranking (docs/dungeon-fit.md, "Routes") --------------------------------
         $quote = { param($text) '"' + ($text -replace '"', '\"') + '"' }
@@ -456,10 +467,6 @@ try {
         # Her kills for the verb: the run's, with the route's kinds added.
         $merged = Get-Content $killsFile -Raw | ConvertFrom-Json
         if (Test-Path $routeKillsFile) { $merged.creatures = @($merged.creatures) + @((Get-Content $routeKillsFile -Raw | ConvertFrom-Json).creatures) }
-        $pickSkill = if ($Lockpick -ge 0) { "$Lockpick" } else {
-            $lp = @($sheet.skills) | Where-Object { $_.name -eq 'Lockpick' -and $_.advancement -in 'Trained', 'Specialized' } | Select-Object -First 1
-            if ($lp) { "$($lp.current)" } else { 'untrained' }
-        }
         $routeDir = Join-Path $viewDir ("route-$Route" + $(if ($Lockpick -ge 0) { "-lockpick$Lockpick" } else { '' }))
         New-Item -ItemType Directory -Force $routeDir | Out-Null
         $mergedFile = Join-Path $routeDir 'kills.json'
@@ -492,13 +499,15 @@ try {
     }
 
     # --- 4. The spot ranking, and the packs it asks about ---------------------------------------------------------
+    # The doors (docs/dungeon-fit.md, "Doors"): the world SQL's locks, her Lockpick from her sheet (or -Lockpick) and her keys from her save.
+    $doorArgs = @("--world-sql=$worldSql", "--lockpick=$pickSkill", "--pick-bonus=$PickBonus", "--lock-tries=$LockTries", "--sheet=$(Join-Path $viewDir 'sheet.json')")
     $spotsDir = Join-Path $viewDir 'spots'
     $maxRounds = 10
     if ($Refresh -and (Test-Path $packsFile)) { Remove-Item $packsFile -Force }
     for ($round = 1; $round -le $maxRounds; $round++) {
-        $spotArgs = @('spots', "--out=$mapsDir", "--kills=$killsFile", "--spots-out=$spotsDir", "--svg-top=$SvgTop", "--level=$rankLevel", "--quests=$(@($sheet.portal_quests) -join ';')")
+        $spotArgs = @('spots', "--out=$mapsDir", "--kills=$killsFile", "--spots-out=$spotsDir", "--svg-top=$SvgTop", "--level=$rankLevel", "--quests=$(@($sheet.portal_quests) -join ';')") + $doorArgs
         if ($Rating) {
-            $spotArgs = @('spots', "--out=$mapsDir", "--rating-sheet=$(Join-Path $runDir 'sheet.json')", "--dat-dir=$datDir", "--rated-kills-out=$killsFile", "--spots-out=$spotsDir", "--svg-top=$SvgTop", "--level=$rankLevel", "--quests=$(@($sheet.portal_quests) -join ';')")
+            $spotArgs = @('spots', "--out=$mapsDir", "--rating-sheet=$(Join-Path $runDir 'sheet.json')", "--dat-dir=$datDir", "--rated-kills-out=$killsFile", "--spots-out=$spotsDir", "--svg-top=$SvgTop", "--level=$rankLevel", "--quests=$(@($sheet.portal_quests) -join ';')") + $doorArgs
         }
         elseif (Test-Path $packsFile) { $spotArgs += "--packs=$packsFile" }
         Step 'spots' "round $round`: world walk spots$(if ($Rating) { ' fed by the rating' } elseif (Test-Path $packsFile) { ' with the packs fought so far' })"
@@ -508,6 +517,7 @@ try {
         $out | Where-Object { "$_" -match '^spots:' } | ForEach-Object { Say "  $_" }
         $lastSpots = @($out | Where-Object { "$_" -match '^spots: (shots judged|TODO\(maps)' } | ForEach-Object { "$_" -replace '^spots: ', '' }) # the pack rule's mixes, for the report
         $lastPace = @($out | Where-Object { "$_" -match '^spots: (between kills|TODO\(dungeon-fit-pace)' } | ForEach-Object { "$_" -replace '^spots: ', '' })
+        $lastDoors = @($out | Where-Object { "$_" -match '^spots: (doors:|TODO\(dungeon-fit-doors)' } | ForEach-Object { "$_" -replace '^spots: ', '' })
 
         $asked = @(Get-Content (Join-Path $spotsDir 'packs.txt') | Where-Object { $_.Trim() })
         if ($Rating) {
@@ -626,6 +636,18 @@ try {
         $md.Add('| ' + ($cells -join ' | ') + ' |')
     }
     $md.Add('')
+    # The rooms of the listed dungeons that only a door she cannot open leads to: left out of their spots and rounds above.
+    $locked = @($open | Select-Object -First $Top | Where-Object { $_.PSObject.Properties['behind_doors'] -and $_.behind_doors })
+    if ($locked.Count) {
+        $md.Add('## Behind a locked door')
+        $md.Add('')
+        foreach ($d in $locked) {
+            $b = $d.behind_doors
+            $who = @(@($b.kinds) | ForEach-Object { "$($_.slots) $($_.name)" }) -join ', '
+            $md.Add("- $($d.name) (0x$($d.landblock)): $($b.cells) rooms$(if ($who) { ", with $who," } else { ', with no spawn,' }) left out. $(@(@($b.doors) | ForEach-Object { $_.how }) -join '. ').")
+        }
+        $md.Add('')
+    }
     $md.Add("## Shut to her, best first (what they would pay her if she could get in)")
     $md.Add('')
     $md.Add('| Dungeon | XP an hour at its best spot | XP an hour walking its round | Her bolts land (its Magic Defense) | Why shut |')
@@ -646,6 +668,7 @@ try {
     $md.Add("- Sources: her numbers, $($kills.source); the packs, $(if (Test-Path $packsFile) { (Get-Content $packsFile -Raw | ConvertFrom-Json).source } else { 'none fought' }); the ranking, world walk spots --spots-out --level=$rankLevel (SpotRanking) over the maps $mapsDir.")
     foreach ($line in @($lastSpots)) { if ($line) { $md.Add("- The pack rule (PackTick.Bursts: every mix that can come back at once): $line.") } }
     foreach ($line in @($lastPace)) { if ($line) { $md.Add("- Her pace: $line.") } }
+    foreach ($line in @($lastDoors)) { if ($line) { $md.Add("- The doors: $line.") } }
     if (@($kills.her_restored).Count) { $md.Add("- TODO(fight-sim-her-drift): $(@($kills.her_restored).Count) creatures left her changed after their fights; she was restored afresh for the next (kills.json, her_restored).") }
     $md.Add("- Files: fit.tsv (every dungeon that pays, open first), spots\best-spots.json (each dungeon's ten best spots), spots\*.svg (the best $SvgTop open dungeons, her spots drawn), kills.json, packs.json, sheet.json.")
     $md | Set-Content (Join-Path $viewDir 'fit.md')

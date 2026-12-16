@@ -45,23 +45,20 @@ public sealed class KeepAsideRule
         ["Major", "Epic", "Legendary"],
         ["War Magic Aptitude", "Life Magic Aptitude", "Creature Enchantment Aptitude", "Item Enchantment Aptitude", "Focus", "Willpower", "Mana Conversion Prowess", "Arcane Prowess", "Magic Resistance", "Invulnerability", "Impregnability"]);
 
-    /// <summary>M6 14 (<c>m6-lore-cantrips</c>): the keep-aside a ground without a block gives <paramref name="character"/>: <see cref="ClimberDefault"/> for the climber, none for any other.</summary>
-    /// <param name="character">The character's name, or null.</param>
-    public static GroundKeepAside? DefaultFor(string? character) => CharacterPolicy.For(character).KeepAsideDefault;
-
-    /// <summary>M6 14 (<c>m6-lore-cantrips</c>): the keep-aside in force on <paramref name="ground"/> for <paramref name="character"/>: the profile's own block, else the character's default (<see cref="DefaultFor"/>), else none.</summary>
+    /// <summary>M6 14 (<c>m6-lore-cantrips</c>): the keep-aside in force on <paramref name="ground"/> for the character <paramref name="policy"/> is of: the profile's own block, else the character's default (<see cref="CharacterPolicy.KeepAsideDefault"/>: <see cref="ClimberDefault"/> for the climber), else none.</summary>
     /// <param name="ground">The ground.</param>
-    /// <param name="character">The character's name, or null.</param>
-    public static GroundKeepAside? SettingFor(HuntingGround ground, string? character)
+    /// <param name="policy">How the character plays.</param>
+    public static GroundKeepAside? SettingFor(HuntingGround ground, CharacterPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(ground);
-        return ground.Loot?.KeepAside ?? DefaultFor(character);
+        ArgumentNullException.ThrowIfNull(policy);
+        return ground.Loot?.KeepAside ?? policy.KeepAsideDefault;
     }
 
-    /// <summary>M6 14 (<c>m6-lore-cantrips</c>): the rule in force on <paramref name="ground"/> for <paramref name="character"/> (<see cref="SettingFor"/>), or null for none.</summary>
+    /// <summary>M6 14 (<c>m6-lore-cantrips</c>): the rule in force on <paramref name="ground"/> for the character <paramref name="policy"/> is of (<see cref="SettingFor"/>), or null for none.</summary>
     /// <param name="ground">The ground.</param>
-    /// <param name="character">The character's name, or null.</param>
-    public static KeepAsideRule? For(HuntingGround ground, string? character) => SettingFor(ground, character) is { } setting ? new KeepAsideRule(setting) : null;
+    /// <param name="policy">How the character plays.</param>
+    public static KeepAsideRule? For(HuntingGround ground, CharacterPolicy policy) => SettingFor(ground, policy) is { } setting ? new KeepAsideRule(setting) : null;
 
     /// <summary>The cantrip spell names the rule keeps for.</summary>
     public IReadOnlyCollection<string> SpellNames => _names;

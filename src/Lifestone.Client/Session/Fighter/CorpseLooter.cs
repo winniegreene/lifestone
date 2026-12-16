@@ -82,6 +82,7 @@ public sealed class CorpseLooter
     private readonly HashSet<uint> _mergedAway = [];
     private ActionHandle? _mergeHandle;
     private bool _mergeDue;
+    private bool _sweepClean;
     private uint _mergeFrom;
     private uint _mergeTo;
     private int _mergeAmount;
@@ -224,6 +225,14 @@ public sealed class CorpseLooter
             return LootStatus.Running;
         }
 
+        if (_mergeStacks && !_sweepClean && PlanSweep(state))
+        {
+            _mergeDue = false;
+            _mergeHandle = actions.MergeStack(_mergeFrom, _mergeTo, _mergeAmount, ActionSource.Automation);
+            return LootStatus.Running;
+        }
+
+        _sweepClean = true;
         if (state.Containers.Viewed is not { } view || view.Guid != _container)
         {
             Finish("closed");
@@ -454,8 +463,52 @@ public sealed class CorpseLooter
         _log.Info(_category, string.Create(CultureInfo.InvariantCulture, $"loot: merging '{item.Name}' 0x{guid:X8} (x{GearInventory.StackOf(state, item)}) into the held stack 0x{best:X8} (x{bestSize}, room {bestRoom}): x{amount}"));
     }
 
+    /// <summary>
+    /// Plans the merge of two part stacks of one stackable that both lie in the main pack (<see cref="StackMerge.TryPlanFor"/>: the smallest into the largest other part stack). A pick-up that settles after its loop was abandoned is
+    /// never merged by <see cref="PlanMerge"/>, and ACE never merges by itself (see <see cref="StackMerge"/>); live, run-fresh-m6r16 2026-12-13 13:50:51Z: a coin pickup of 41 stayed a stack of its own beside one of 11,735, each in a slot.
+    /// </summary>
+    private bool PlanSweep(GameState state)
+    {
+        var skip = new HashSet<uint>(_mergeGaveUp);
+        var wcids = new HashSet<uint>();
+        foreach (var entry in state.Self.Inventory.Pack)
+        {
+            if (entry.ContainerType == 0 && state.Objects.TryGet(entry.Guid, out var o) && o.Weenie.MaxStackSize is > 1)
+            {
+                wcids.Add(o.Weenie.WeenieClassId);
+            }
+        }
+
+        foreach (var wcid in wcids)
+        {
+            for (var tries = 0; tries < 8; tries++)
+            {
+                if (!StackMerge.TryPlanFor(state, wcid, _scratch, skip, out var from, out var to, out var amount, mainPackTarget: true))
+                {
+                    break;
+                }
+
+                if (state.Self.Inventory.Find(from).Kind != InventoryPlaceKind.MainPack)
+                {
+                    skip.Add(from); // a part stack in a side pack stays there: the pack layout owns it
+                    continue;
+                }
+
+                _mergeFrom = from;
+                _mergeTo = to;
+                _mergeAmount = amount;
+                var name = state.Objects.TryGet(from, out var item) ? item.Name : "stack";
+                _log.Info(_category, string.Create(CultureInfo.InvariantCulture, $"loot: merging the part stack '{name}' 0x{from:X8} (x{amount} of it) into the part stack 0x{to:X8}: two part stacks of one item take two slots"));
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void SettleMerge(GameState state, ActionOutcome outcome)
     {
+        _sweepClean = false;
         var from = _mergeFrom;
         var late = IsDone;
         _mergeHandle = null;

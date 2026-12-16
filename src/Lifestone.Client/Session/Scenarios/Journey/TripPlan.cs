@@ -34,6 +34,9 @@ public sealed class TripPlan(string tripGround)
     private readonly HashSet<string> _towns = new(StringComparer.Ordinal);
     private string? _movedFrom;
 
+    /// <summary>True once the visit's steps 1 to 3 (rebind, turn-ins, the experience spend) ran for this trip: the visit's walk does not run them again (<see cref="VisitPreface"/>).</summary>
+    public bool PrefaceDone { get; set; }
+
     /// <summary>The key of the ground the trip plans for: the trip's own, until a rung read moves her.</summary>
     public string Decided { get; private set; } = tripGround;
 

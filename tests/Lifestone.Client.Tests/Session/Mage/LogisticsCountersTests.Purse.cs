@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -298,10 +299,9 @@ public sealed partial class LogisticsCountersTests
     {
         var ground = Ground(key);
         Assert.Equal(60, ground.Supplies.Purse.TripSpendPercent);
-        var potion = ground.Supplies.Stock.Single(l => l.Wcid == ManaPotion);
-        Assert.True(potion.Keep >= 20 && potion.StopUnder == 0); // M6 8 (the owner, 2026-11-11): a stock to drink instead of resting, a top-up inside the trip budget, never a stop
-        Assert.Equal(key == "holtburg-outskirts" ? 2 : 10, potion.TripUnder); // the island grounds: 10 of a stock of 100 or 120 (live 2026-11-11 11:50 UTC: with none left and no trip due she fought three minutes, retreated at the mana line and came back with none, again and again); D115 undid a trip under 1 of a stock of 2, a trip a potion // a trip of its own only where home is a short walk: live 2026-11-11 06:45 UTC she rested at mana 0 with none held, 34 minutes after a start with no trip due; never from the island (D115)
-        var fullRestock = ground.Supplies.Stock.Where(l => l.Wcid != ManaPotion).Sum(l => (long)l.Keep * ground.PriceOf(l.Wcid)!.Value); // M6 8: without the Mana Potions: they are a top-up the trip budget cuts to the purse (live 2026-11-11: one full buff pass drank 50, so the tusker grounds keep 120)
-        Assert.True(fullRestock <= ground.Supplies.Purse.Coin + 1_000, $"{key}: a full restock {fullRestock} against the profile's coin {ground.Supplies.Purse.Coin}");
+        var potion = ground.Supplies.Stock.Single(l => l.Wcid == ManaPotion); // the rule's line at a level at or under the max: the file's count, then no stop (the profile's trip line is scaffolding)
+        Assert.Equal((ManaPotionRule.LineFor(null).Keep, 0), (potion.Keep, potion.StopUnder));
+        var fullRestock = ground.Supplies.Stock.Sum(l => (long)l.Keep * ground.PriceOf(l.Wcid)!.Value); // every line to its keep, the potions among them
+        Assert.True(fullRestock <= ground.Supplies.Purse.Coin + 1_000, $"{key}: a full restock with the potions {fullRestock} against the profile's coin {ground.Supplies.Purse.Coin}");
     }
 }

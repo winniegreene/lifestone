@@ -172,7 +172,7 @@ public sealed class StandInFightTests
 }
 
 /// <summary>
-/// M3 3.1 fb: the cast planner plans any spell on demand (<c>TODO(m3-standin-cast-plan-lazy)</c> closed). The visit has no planner, only the factory; the first cast makes it, and Flame Bolt, a spell no host planned ahead, plays
+/// M3 3.1 fb: the cast planner plans any spell on demand. The visit has no planner, only the factory; the first cast makes it, and Flame Bolt, a spell no host planned ahead, plays
 /// ACE's words and gestures offline. Skipped without the dats.
 /// </summary>
 public sealed class StandInLazyPlannerTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>

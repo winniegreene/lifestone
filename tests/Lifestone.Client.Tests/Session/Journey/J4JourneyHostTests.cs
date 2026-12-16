@@ -264,6 +264,34 @@ public sealed class J4JourneyHostTests(DatSetFixture fixture, ITestOutputHelper 
     }
 
     /// <summary>
+    /// The way down Nen Ai's stair (the file's step 18), from where the live body stood before the gives (0xD8530100), walks to the foot on the headless host's physics.
+    /// The live refusal (m6r7 one-window.log 04:05:17.421 UTC) started 0.95 m west of here, where the cider's give had walked her; that start is
+    /// <c>TownNetworkWalkDatTests.The_way_down_Nen_Ais_stair_keeps_its_head_from_where_the_give_left_her</c>.
+    /// </summary>
+    [Trait("Tier", "Exhaustive")]
+    [RequiresDatsFact]
+    public void The_way_down_Nen_Ais_stair_walks_from_where_she_gave_him_the_cheese_to_its_foot()
+    {
+        var log = new RecordingLogSink();
+        using var host = new HeadlessJourneyRunnerHost(Dats, log);
+        var probe = new QuestGoProbe(host, log, "nen-ai-pet-drudge", "18-18", 0xD8530100, new System.Numerics.Vector3(84.251f, 185.878f, 36.41f));
+        using var run = new J4Run(probe, s => s.AcceptsMovement = true);
+        run.Finish(() => host.Body.Streamer is { Busy: true }, maxSeconds: 200);
+        output.WriteLine($"{probe.Stage}: {probe.Failure}; {probe.Verdict}");
+        foreach (var line in log.Lines.Where(l => l.Contains("quest_step", StringComparison.Ordinal) || l.Contains("ground probe", StringComparison.Ordinal) || l.Contains("path source", StringComparison.Ordinal) || l.Contains("planned name", StringComparison.Ordinal) || l.Contains("run ended", StringComparison.Ordinal)))
+        {
+            output.WriteLine(line);
+        }
+
+        Assert.Null(probe.Failure);
+        Assert.Equal("done", probe.Stage);
+        Assert.Contains(log.Lines, l => l.Contains("quest_step: n=18 kind=go", StringComparison.Ordinal) && l.Contains("ok=yes", StringComparison.Ordinal));
+        var end = host.Body.Walker!.Position;
+        Assert.Equal(0xD8530101u, end.CellId);
+        Assert.True(System.Numerics.Vector2.Distance(new System.Numerics.Vector2(end.Origin.X, end.Origin.Y), new System.Numerics.Vector2(80.5f, 181.6f)) < 2f, end.ToString());
+    }
+
+    /// <summary>
     /// Live round 2 (after F1): the Archer's walk from the lifestone to Thelnoth (object 0x7A9B402C within 3 m) was planned into his cellar 0xA9B40111, the
     /// room the station's request names, though he stands outdoors in 0xA9B4000F (round 1 arrived by the outdoor planner); the route's last leg through
     /// the cellar's wall was refused three times. An object outdoors is an outdoor goal: from the lifestone and from beside him in 0xA9B4000F, the leg

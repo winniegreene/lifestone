@@ -193,11 +193,10 @@ public sealed class FightF16Tests
         var scenario = r.Scenario();
         r.Run(scenario, 30, 0.1, () => r.Caster.Answered.Any());
 
-        // Drain Health Other II at the full Slave (400): ACE takes round(400 x 0.25) = 100, cut to the cap 80, and gives round(80 x 1.6) = 128, cut to the cap: 80, over the 77 she is missing. The emergency casts it all the same.
-        Assert.Equal(1238u, r.Caster.Answered[0].Spell);
-        BuffStatMods.Transfer(DrainPicker.RowOf(1238)!.Value, 400, uint.MaxValue, out _, out var whole);
-        Assert.Equal(80u, whole);
-        Assert.Single(r.Log.Lines, l => l.Contains($"emergency: Drain Health Other II on Tusker Slave 0x{t[0]:X8} at health 93/170 (line 102, target health 100 % = 400, ", StringComparison.Ordinal) && l.Contains("expected 77,", StringComparison.Ordinal));
+        // With ACE's own cast seconds as the seeds (I 1.48 s, II 2.02 s: MeasuredHeals.DrainSecondsSeed) the faster level I is the pick by health a second; the rule under test is that the emergency casts a drain
+        // whatever its whole give against the 77 she is missing. Drain Health Other I at the full Slave (400): ACE takes the row's share, cut to the cap, and gives double.
+        Assert.Equal(1237u, r.Caster.Answered[0].Spell);
+        Assert.Single(r.Log.Lines, l => l.Contains($"emergency: Drain Health Other I on Tusker Slave 0x{t[0]:X8} at health 93/170 (line 102, target health 100 % = 400, ", StringComparison.Ordinal));
         Assert.True(scenario.EmergencyDrains >= 1);
         Assert.DoesNotContain(r.Log.Lines, l => l.Contains("health: drain as an attack", StringComparison.Ordinal));
     }

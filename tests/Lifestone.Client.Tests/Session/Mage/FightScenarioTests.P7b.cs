@@ -24,10 +24,12 @@ public sealed partial class FightScenarioTests
     public void A_kill_notice_names_its_victim_as_whole_words_M5_7_P7b_i(string text, string name, bool named) =>
         Assert.Equal(named, FightScenario.NoticeNames(text, name));
 
-    [Fact]
-    public void A_neighbour_the_targets_ring_killed_has_its_corpse_queued_and_opened_M5_7_P7b_D139_i()
+    [Theory]
+    [InlineData("Corpse of ")]
+    [InlineData("Treasure of ")]
+    public void A_neighbour_the_targets_ring_killed_has_its_corpse_queued_and_opened_M5_7_P7b_D139_i(string prefix)
     {
-        var r = new Rig(fight: LootRetryFight(kills: 2) with { LootAggroMetres = 0 }) { Corpses = true };
+        var r = new Rig(fight: LootRetryFight(kills: 2) with { LootAggroMetres = 0 }) { Corpses = true, CorpsePrefix = prefix };
         r.Add(SlaveA, TuskerSlave, Den, 30);
         var neighbour = r.Add(SlaveB, TuskerSlave, Den, 33, hitsToKill: 100); // never killed by a cast of its own
         r.Splash[SlaveA] = neighbour; // the target's last hit (the ring) also kills the neighbour

@@ -434,6 +434,7 @@ public sealed class CycleLoad
         (Begun, Ground, StartClock, StartBurden, StartCapacity, Settings, TopPercent, JumpCapPercent) = (true, ground, clock, burden, capacity, settings, topPercent, null);
         (InForce, InForceWhy, Latched, IncomingPeak, Rose, HourCalled, HighestLine) = (settings.On ? ComfortKind.Unread : ComfortKind.Off, settings.On ? "not read yet" : "the settings are off", false, 0, false, false, 0);
         (_incomingSum, _incomingSamples) = (0, 0);
+        LeftAtTop = 0;
         (_floorRead, _floor, _lowest, _lowestMax, _floorAtLowest, _breached, _breachHealth, _breachFloor, RacesLost) = (false, 0u, uint.MaxValue, 0u, 0u, false, 0u, 0u, 0);
         RampEndClock = clock + (settings.Minutes * 60);
         CorpsesPlanned = 0;
@@ -707,6 +708,40 @@ public sealed class CycleLoad
     /// <param name="clock">The session clock.</param>
     public double? HourLeft(double clock) =>
         Begun && Settings.On && !HourCalled && Rose && InForce == ComfortKind.Comfortable ? Math.Max(0, (Settings.Minutes * 60) - Elapsed(clock)) : null;
+
+    /// <summary>
+    /// The rising line once its ramp is over and it holds at the top (the cycle's full-pack trip reads it): the line the loot is given now, or null while the ramp still rises, the rising line is not in force, or the top is no
+    /// higher than <paramref name="basePercent"/>.
+    /// </summary>
+    /// <param name="basePercent">The loot's own line.</param>
+    /// <param name="hasJumps">True when the ground's walk takes a running jump.</param>
+    /// <param name="clock">The session clock.</param>
+    public int? TopLine(int basePercent, bool hasJumps, double clock)
+    {
+        if (!Begun || !Settings.On || !Rose || InForce != ComfortKind.Comfortable || double.IsNaN(RampEndClock) || clock < RampEndClock)
+        {
+            return null;
+        }
+
+        var line = LineAt(basePercent, hasJumps, clock);
+        return line > basePercent ? line : null;
+    }
+
+    /// <summary>The items the loot plans turned away for the load since the line held at its top this cycle (<see cref="NoteLoadLeft"/>): the pack is full at the top and the swap has nothing it would still take.</summary>
+    public int LeftAtTop { get; private set; }
+
+    /// <summary>Notes the items one corpse's plan left over the load line, counted when the line stood at its top (<see cref="TopLine"/>).</summary>
+    /// <param name="items">The items the plan left over the load line.</param>
+    /// <param name="basePercent">The loot's own line.</param>
+    /// <param name="hasJumps">True when the ground's walk takes a running jump.</param>
+    /// <param name="clock">The session clock.</param>
+    public void NoteLoadLeft(int items, int basePercent, bool hasJumps, double clock)
+    {
+        if (items > 0 && TopLine(basePercent, hasJumps, clock) is not null)
+        {
+            LeftAtTop += items;
+        }
+    }
 
     /// <summary>Notes that the hour's trip was called.</summary>
     public void NoteHourCalled() => HourCalled = true;

@@ -15,8 +15,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// potion until its Ready. Check before: the gate (the ask is kept and named, and the walk phase holds with no leg); act: the asked leg begins, in the frame ACE's end is in, with the ask's own arguments; check after:
 /// the first walk frame of every leg reads the busy rule again, and a leg begun under an action is a named WARN (<see cref="WalksUnderAction"/>). The wait and its end are logged with its seconds.</para>
 /// <para>The asks gated: the tour's legs (<see cref="StartWalk"/>: the leg after a read, a loot, misses in a row, a wall hit, self-defence's fall back), the pull's walk to its stand, the walk back to a corpse lost
-/// from view, self-defence's step and its walk to a spot with a line. Not gated (the check after names them if they ever start under an action): the loot step's own walk past a no-go cell, the walk out of a
-/// stuck spot, and the outdoor wall stay's step.</para>
+/// from view, self-defence's step and its walk to a spot with a line. Not gated (the check after names them if they ever start under an action): the walk out of a stuck spot, the clear-spot step and the wall stay's step.
+/// The loot step's own walks (a corpse past a no-go cell, a spot with a line, a carrier's corpse) are gated: <see cref="BeginLootWalk"/> asks as <see cref="LegAsk.LootWalk"/>.</para>
 /// </summary>
 public sealed partial class FightScenario
 {
@@ -40,6 +40,9 @@ public sealed partial class FightScenario
 
         /// <summary>Self-defence's walk to the spot with a line to an attacker.</summary>
         DefenceWalk,
+
+        /// <summary>The loot step's own walk to a corpse or to a spot with a line to it (<see cref="BeginLootWalk"/>).</summary>
+        LootWalk,
     }
 
     private LegAsk _legAsk;
@@ -108,6 +111,13 @@ public sealed partial class FightScenario
                     return StartDefenceStep(session, clock, _legAskGuid);
                 case LegAsk.DefenceWalk:
                     return StartDefenceWalk(session, clock, _legAskGuid);
+                case LegAsk.LootWalk:
+                    if (!BeginLootWalk(session, clock, _legAskGuid, in _lootAskSpot, _lootAskNote, _lootAskWhy, out var lootWhy))
+                    {
+                        _log.Warn(LogCategory, $"walk: the loot walk to the corpse 0x{_legAskGuid:X8} could not be planned at ACE's end of her action ({lootWhy}); the loot step looks at it again from here");
+                    }
+
+                    return ScenarioStatus.Running;
                 default:
                     return ScenarioStatus.Running;
             }

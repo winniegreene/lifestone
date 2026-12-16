@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// not attackable; a corpse is not a creature. Lifestone's own rule, not retail's.
 /// </summary>
 /// <remarks>M5 7 P7u (D148, D88): one shared source for the harm-heal station's pre-check and the hunt's fight-back (<c>HuntScenario.SelfDefence.cs</c>), so the hunt fights back what the station would refuse to start among.
-/// M6 14 caught on the run (the owner, 2026-11-15, closing <c>TODO(m6-live-position-reach)</c>; the one world picture, 2026-11-12): every read here judges a creature where the session's <see cref="IGameSessionView.Live"/> says it
+/// M6 14 caught on the run (the owner, 2026-11-15; the one world picture, 2026-11-12): every read here judges a creature where the session's <see cref="IGameSessionView.Live"/> says it
 /// stands (the body the client draws when it draws one and the body can be trusted, else the server's last report: <see cref="LivePositions"/>), not by the report alone. A monster in melee that follows the player sends no position, so
 /// its report lies behind its body: live 2026-11-15 04:10:23 UTC the run past read a Reedshark Ravager drawn 2.6 m from her while the fight-back's pick, reading the report, had it at 18.9 m "beyond the cast range" and waited 11 s while it
 /// bit her eleven times. Her own place is the caller's (<c>here</c>: a travel leg passes her body as the client draws it), else her server position.</remarks>
@@ -22,7 +22,7 @@ public static class HostileReach
     public const uint AttackableFlag = 0x10;
 
     /// <summary>The ItemType bit of a creature (<c>TYPE_CREATURE</c>, 0x10).</summary>
-    public const uint CreatureItemType = 0x10;
+    public const uint CreatureItemType = ItemTypeIds.Creature;
 
     /// <summary>
     /// M6 7 AY: the distances, centre to centre, of every living creature that may be attacked, players excepted (a dead one's motion is Dead), each where the session draws it (<see cref="IGameSessionView.Live"/>): what the big pack
@@ -80,6 +80,9 @@ public static class HostileReach
 
     /// <summary>M5 7 P7p: the reach, centre to centre, inside which a creature heard attacking counts as a hostile in reach (Lifestone's own: the gate's wasp bolts came from 12 to 14 m). The station's pre-check and the hunt's fight-back share it.</summary>
     public const double DefaultMetres = 40;
+
+    /// <summary>The seconds after an attack during which its creature counts as on her and she as in a fight (Lifestone's own: a creature in melee is heard every 1 to 2 s, so ten seconds is a few swings' worth). The re-buff driver's quiet and the mage walks' heard window read it; the hunt's <c>DefendHeardSeconds</c> is typed apart and a test pins them equal.</summary>
+    public const double HeardSeconds = 10;
 
     /// <summary>
     /// The nearest hostile within <paramref name="metres"/> of the player whose name is among <paramref name="attackers"/>: its guid, name and distance where the session draws it (<see cref="IGameSessionView.Live"/>); false when none

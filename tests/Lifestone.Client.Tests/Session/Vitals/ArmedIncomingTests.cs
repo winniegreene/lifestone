@@ -69,7 +69,7 @@ public sealed class ArmedIncomingTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.Equal(armed.PerSecond, derived.PerSecond, 9);
         var one = times.Of(Juggernaut, kind.Identity.Name);
         Assert.Contains(AttackTimings.ApproximateTodo, one.Todo, StringComparison.Ordinal);
-        var old = one.PerSecondOn(FightLines.MeanHit(fact.Hitter), line.FactorFor(state, fact.DamageTypes, 0, out _), null, her);
+        var old = one.PerSecondOn(FightLines.MeanHit(fact.Hitter), line.FactorFor(state, Juggernaut, fact.DamageTypes, 0, out _), null, her);
         output.WriteLine($"over its arms {armed.PerSecond:0.##}/s; its one timing at the body part {old:0.##}/s");
         Assert.Equal(old, armed.Outcomes.Single(o => !o.Attack.Armed).PerSecond, 9);
         Assert.True(armed.PerSecond > 5 * old, $"over its arms {armed.PerSecond:0.##}/s against the body part's {old:0.##}/s");
@@ -93,9 +93,9 @@ public sealed class ArmedIncomingTests(DatSetFixture fixture, ITestOutputHelper 
 
         var fact = CreatureFacts.All.Find(golem)!;
         var derived = line.DerivedOn(state, golem, "Nubilous Golem", fact, 0);
-        var factor = line.FactorFor(state, fact.DamageTypes, 0, out _);
+        var factor = line.FactorFor(state, Juggernaut, fact.DamageTypes, 0, out _);
         Assert.Null(derived.Armed);
         Assert.Equal(times.Of(golem, "Nubilous Golem").PerSecondOn(FightLines.MeanHit(fact.Hitter), factor, line.SpellResistance, DefenceRead.Of(state.Self.Qualities)), derived.PerSecond, 9);
-        Assert.Equal(FightLines.CriticalHit(fact.Hitter) * factor, derived.LargestHit, 9);
+        Assert.Equal(Math.Max(FightLines.CriticalHit(fact.Hitter) * factor, times.Of(golem, "Nubilous Golem").LargestSpellHit(line.SpellResistance, line.SpellVulnerability)), derived.LargestHit, 9); // its Lightning Bolt IV under its own Lightning Vulnerability IV
     }
 }

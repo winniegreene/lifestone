@@ -106,6 +106,7 @@ public sealed class WardrobePinsTests
         // The state: the level 6 climber on the outskirts (Flame Bolt I her bolt) wielding a plain wand, a fire sceptre of x1.3 on her element in the pack
         var rig = new VendorRig(1000, CasterClimber());
         rig.State.Self.Name = MageTemplate.ClimberName;
+        rig.State.Policy = Policies.Climber();
         var spells = new Dictionary<uint, SpellInfo> { [FlameBoltI] = WorldActionRig.Spell(FlameBoltI, SpellType.Projectile) with { Name = "Flame Bolt I", Power = 1, BaseMana = 10 } };
         var ground = GroundCatalog.Get("holtburg-outskirts");
         var wand = Caster(rig, "Plain Wand", 0, 1.0, wielded: true);
@@ -173,6 +174,7 @@ public sealed class WardrobePinsTests
             ],
         });
         rig.State.Self.Name = MageTemplate.ClimberName;
+        rig.State.Policy = Policies.Climber();
         return rig;
     }
 
@@ -224,12 +226,12 @@ public sealed class WardrobePinsTests
         rig.Tick();
         rig.R.H.R.Reducer.OnIdentifyResponse(rig.R.H.R.Context, new GameEventHeader(VendorRig.Player, ++_event, 0x00C9), new IdentifyResponseMsg(
             guid,
-            IdentifyResponseFlags.IntStatsTable | (floats is null ? 0 : IdentifyResponseFlags.FloatStatsTable) | (spells is null ? 0 : IdentifyResponseFlags.SpellBook),
+            IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.FloatStatsTable | (spells is null ? 0 : IdentifyResponseFlags.SpellBook),
             true,
             ints.ToImmutableDictionary(),
             ImmutableDictionary<uint, long>.Empty,
             ImmutableDictionary<uint, bool>.Empty,
-            (floats ?? []).ToImmutableDictionary(),
+            (floats ?? new Dictionary<uint, double> { [13] = 1, [14] = 1, [15] = 1, [16] = 1, [17] = 1, [18] = 1, [19] = 1 }).ToImmutableDictionary(), // unlisted floats: the protections read at 1
             ImmutableDictionary<uint, string>.Empty,
             ImmutableDictionary<uint, uint>.Empty,
             [.. spells ?? []],

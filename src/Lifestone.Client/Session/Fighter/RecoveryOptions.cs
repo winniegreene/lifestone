@@ -18,6 +18,15 @@ public sealed record RecoveryOptions
     /// <summary>The default least estimated chance at which the kit is used (<c>--heal-chance</c>; capture.md C1: 5 of 6 uses failed at a chance of about 0.17).</summary>
     public const double DefaultChance = 0.7;
 
+    /// <summary>The option that names <see cref="BelowPercent"/>.</summary>
+    public const string BelowOption = "--heal-below";
+
+    /// <summary>The option that names <see cref="UntilPercent"/>.</summary>
+    public const string UntilOption = "--heal-until";
+
+    /// <summary>The option that names <see cref="Chance"/>.</summary>
+    public const string ChanceOption = "--heal-chance";
+
     /// <summary>The default floor of the last-resort kit (<c>--heal-floor-chance</c>; <see cref="RecoveryRules.KitFloorChance"/>).</summary>
     public const double DefaultFloorChance = RecoveryRules.KitFloorChance;
 
@@ -79,7 +88,7 @@ public sealed record RecoveryOptions
             case "--heal":
                 options = options with { Enabled = OptionValues.Switch(argument, errors, options.Enabled) };
                 return true;
-            case "--heal-below":
+            case BelowOption:
                 var below = OptionValues.Int(argument, errors, options.BelowPercent);
                 if (errors.Count == known && below is >= 1 and <= 100)
                 {
@@ -91,7 +100,7 @@ public sealed record RecoveryOptions
                 }
 
                 return true;
-            case "--heal-until":
+            case UntilOption:
                 var until = OptionValues.Int(argument, errors, options.UntilPercent);
                 if (errors.Count == known && until is >= 1 and <= 100)
                 {
@@ -103,7 +112,7 @@ public sealed record RecoveryOptions
                 }
 
                 return true;
-            case "--heal-chance":
+            case ChanceOption:
                 var chance = OptionValues.Double(argument, errors, options.Chance);
                 if (errors.Count == known && chance is >= 0 and <= 1)
                 {

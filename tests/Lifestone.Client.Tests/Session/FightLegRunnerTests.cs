@@ -543,7 +543,6 @@ public sealed class FightLegRunnerTests
 
         Assert.Contains("kind == LoginCheckKind.BsdFight", hook, StringComparison.Ordinal);
         Assert.Contains("FightLegRunner.Install(main, services, host, mode, ui)", hook, StringComparison.Ordinal);
-        Assert.DoesNotContain("TODO(m3-fight-leg)", runner, StringComparison.Ordinal);
         Assert.Contains("RuntimeHelpers.PrepareMethod", runner, StringComparison.Ordinal); // the fight's methods are compiled on the loading worker
         Assert.Contains("mode.ScenarioHost = walkHost", runner, StringComparison.Ordinal);
         Assert.Contains("FightStages.All", runner, StringComparison.Ordinal);

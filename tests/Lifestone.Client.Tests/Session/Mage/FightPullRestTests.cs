@@ -32,8 +32,7 @@ public sealed class FightPullRestTests
         var rested = NoFullBar(ground);
         rested = rested.PullRest is null ? rested
             : pullRule is not null ? rested with { PullRest = pullRule } // M6 rest dance: a test's own rule (the policy's of run 15)
-            : potionRule ? rested with { PullRest = rested.PullRest with { PotionStaminaPercent = potionStamina } } // the rig's stamina is 100: the potion rule's stamina floor is a test's own to ask for
-            : rested with { PullRest = rested.PullRest with { Potions = false, PotionManaPercent = 0, PotionStaminaPercent = 0 } };
+            : rested;
         var r = new FightManaTests.Rig(mana: mana, stamina: 100, manaPotions: manaPotions, knowsDance: knowsDance, knowsDrain: knowsHeal, knowsRevitalize: knowsRevitalize, alsoKnown: alsoKnown, fight: new FightOptions { Ground = ground, GroundForTest = rested, Kills = 1, TargetMargin = 5, StaminaFullPercent = staminaFull, Seconds = 3600 })
         {
             TuskerWcid = ground == "tusker-burrow" ? FemaleTusker : 1628,
@@ -46,6 +45,11 @@ public sealed class FightPullRestTests
         }
 
         r.Caster.ManaRegenPerSecond = 5;
+        if (!potionRule)
+        {
+            r.R.H.State.Self.Qualities.Ints[Lifestone.Client.Session.Contracts.PlayerQualities.LevelProperty] = Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultPotionsMaxLevel + 1; // over the max level: none carried
+        }
+
         var spy = new C2VitalsRig.PostureSpy();
         r.R.Api.Move.Bind(spy, false);
         return (r, spy);
@@ -63,7 +67,7 @@ public sealed class FightPullRestTests
     private const string Waiting = "rest: waiting on her feet in peace";
 
     /// <summary>The postures ACE gives a stance factor (<c>GetStanceMod</c>, <c>Creature_Vitals.cs:229-234</c> @95ef426d): Crouch 0x41000012, Sitting 0x41000013, Sleeping 0x41000014 (ACE <c>MotionCommand.cs</c>).</summary>
-    private static readonly uint[] PostureCommands = [0x41000012, VitalsKeeper.SitCommand, VitalsKeeper.LieCommand];
+    private static readonly uint[] PostureCommands = [0x41000012, 0x41000013, VitalsKeeper.LieCommand];
 
     /// <summary>No crouch, sit or lie command was ever sent, pressed or released, and none is held.</summary>
     internal static void NoPosture(C2VitalsRig.PostureSpy spy)
@@ -159,6 +163,23 @@ public sealed class FightPullRestTests
         Assert.Equal(1, scenario.PullRests);
         r.Run(scenario, 300, 0.1, () => walk.Legs > 0);
         Assert.True(walk.Legs > 0, "the walk follows the rest");
+        NoPosture(spy);
+    }
+
+    [Fact]
+    public void With_the_potion_rule_on_and_no_Mana_Potion_held_she_rests_and_logs_no_warning_and_no_potion_line()
+    {
+        // The owner, 2026-12-14: no ground from level 15 on stocks the Mana Potion, so a pull rest with none held is the ordinary case.
+        var (r, spy) = Rig(mana: 50, manaPotions: 0, potionRule: true);
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+
+        Assert.True(scenario.PullRestWaiting);
+        Assert.Equal(1, scenario.PullRests);
+        Assert.Equal(0, scenario.PullRestPotions);
+        Assert.Equal(0, Lines(r, "rest: potion:"));
+        Assert.DoesNotContain(r.Log.Entries, e => e.Severity >= Lifestone.Client.Diagnostics.LogSeverity.Warning);
         NoPosture(spy);
     }
 
@@ -432,8 +453,8 @@ public sealed class FightPullRestTests
         Assert.Equal(scenario.PullRestPotions, Lines(r, "rest: potion: check before: mana "));
         Assert.Equal(scenario.PullRestPotions, Lines(r, "rest: potion: check after: the Mana Potion brought the mana from "));
         Assert.Equal(0, Lines(r, "rest: begins before the next pull"));
-        var target = (uint)Math.Ceiling(MaxMana(r) * 0.75); // the owner, 2026-11-11: the potion line, not the full bar
-        Assert.True(r.Mana + 60 >= target, $"the bolt came at the potion line: {r.Mana} of {target}");
+        var target = (uint)Math.Ceiling(MaxMana(r) * NoFullBar("tusker-burrow").PullRest!.UntilPercent / 100.0); // the ground's own rest target: the potion adds no number
+        Assert.True(r.Mana + 60 >= target, $"the bolt came at the ground's target: {r.Mana} of {target}");
         Assert.InRange(scenario.PullRestPotions, 1, (int)Math.Ceiling((target - 50) / 25.0)); // to the line and not one more (the rig's own regeneration may save one)
     }
 
@@ -452,7 +473,7 @@ public sealed class FightPullRestTests
     }
 
     [Fact]
-    public void A_ground_without_the_potion_flag_rests_with_potions_in_the_pack_M6_8()
+    public void Over_the_max_level_she_rests_with_potions_in_the_pack_M6_8()
     {
         var (r, spy) = Rig(mana: 50, manaPotions: 40, potionRule: false);
         r.AddTusker(y: 48);
@@ -461,6 +482,24 @@ public sealed class FightPullRestTests
 
         Assert.True(scenario.PullRestWaiting);
         NoPosture(spy);
+        Assert.Equal(0, scenario.PullRestPotions);
+        Assert.Equal(0, Lines(r, "rest: potion:"));
+    }
+
+    [Fact]
+    public void A_potion_that_would_overflow_her_mana_is_not_drunk_at_level_10_and_she_rests_instead()
+    {
+        var (r, spy) = Rig(mana: 416, manaPotions: 40, pullRule: NoFullBar("tusker-burrow").PullRest! with { ManaPercent = 100, UntilPercent = 100 });
+        r.R.H.State.Self.Qualities.Ints[Lifestone.Client.Session.Contracts.PlayerQualities.LevelProperty] = 10;
+        Assert.Equal(426u, MaxMana(r)); // 10 missing: a Mana Potion (25) would overflow, ManaDrinks.Fits says so
+        Assert.False(Lifestone.Client.Session.Vitals.ManaDrinks.Fits(r.R.H.State, []));
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+
+        Assert.True(scenario.PullRestWaiting);
+        NoPosture(spy);
+        Assert.Equal(0, r.Caster.PotionsDrunk);
         Assert.Equal(0, scenario.PullRestPotions);
         Assert.Equal(0, Lines(r, "rest: potion:"));
     }
@@ -490,7 +529,7 @@ public sealed class FightPullRestTests
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
         var before = MaxMana(r);
-        var target = (uint)Math.Ceiling(before * 0.75); // the potion line, planned on the maximum before the fall
+        var target = (uint)Math.Ceiling(before * NoFullBar("tusker-burrow").PullRest!.UntilPercent / 100.0); // the ground's own target, planned on the maximum before the fall
         r.Run(scenario, 60, 0.1, () => r.Caster.PotionsDrunk >= 1);
         Assert.True(r.Mana + 30 < target, $"the first potion left her well under the target: {r.Mana} of {target}");
 
@@ -504,7 +543,7 @@ public sealed class FightPullRestTests
         Assert.Equal(0, Lines(r, "restores 0 points"));
         Assert.Equal(0, scenario.PullRests);
         NoPosture(spy);
-        var line = Math.Ceiling(after * 0.75);
+        var line = Math.Ceiling(after * NoFullBar("tusker-burrow").PullRest!.UntilPercent / 100.0);
         Assert.Equal(1 + (int)Math.Ceiling((line - 75) / 25), r.Caster.PotionsDrunk); // on to the line of the maximum she has now, not of the one the plan was made on
     }
 
@@ -520,7 +559,7 @@ public sealed class FightPullRestTests
     {
         // The owner, 2026-11-11: she does not need full mana; at three quarters or over no potion is drunk.
         var (r, spy) = Rig(mana: 50, manaPotions: 40);
-        var line = (uint)Math.Ceiling(MaxMana(r) * 0.75);
+        var line = (uint)Math.Ceiling(MaxMana(r) * NoFullBar("tusker-burrow").PullRest!.UntilPercent / 100.0);
         r.Caster.SetVitals(line, 100);
         r.R.Tick();
         r.Caster.ManaRegenPerSecond = 0;
@@ -534,37 +573,6 @@ public sealed class FightPullRestTests
         Assert.Equal(0, Lines(r, "rest: potion:"));
         NoPosture(spy);
     }
-
-    [Fact]
-    public void With_potions_in_use_the_stamina_floor_stands_in_the_bars_place_M6_8()
-    {
-        // The Burrow's full bar is 100%; with potions in use she pulls on the potion line and the stamina's own floor.
-        var ground = GroundCatalog.Get("tusker-burrow");
-        var bar = ground.PullRest!;
-        Assert.Equal((100, 75, 15), (bar.FullPercent, bar.PotionManaPercent, bar.PotionStaminaPercent)); // 15: live 2026-11-11, a floor of 50 sent her to rest for stamina a quarter of two cycles; a mage casts on no stamina, and exhaustion is at 0
-        var inUse = bar.WithPotionsInUse(true);
-        Assert.Equal((0, 75, 15, true), (inUse.FullPercent, inUse.ManaPercent, inUse.StaminaPercent, inUse.ToFloors));
-        Assert.Same(bar, bar.WithPotionsInUse(false)); // none held, or set aside: the bar as before
-        Assert.False(PullRestRule.UnderFullBar(inUse, 80, 100, 60, 100));
-        Assert.True(PullRestRule.UnderFullBar(bar, 80, 100, 60, 100));
-
-        var over = PullRestRule.Decide(new PullRestInput(80, 100, 100, 100, inUse, 0.25, 60, 100));
-        Assert.False(over.Wanted); // mana 80% and stamina 60%: the pull goes
-        var mana = PullRestRule.Decide(new PullRestInput(40, 100, 100, 100, inUse, 0.25, 60, 100));
-        Assert.Equal((true, 75u, 15u), (mana.Wanted, mana.ManaTarget, mana.StaminaTarget)); // to the line, not to the until share; M6 rest dance: the stamina's own line 15, not the 60 she began with (docs/session.md section 211)
-        var stamina = PullRestRule.Decide(new PullRestInput(80, 100, 100, 100, inUse, 0.25, 10, 100));
-        Assert.Equal((true, 80u, 15u), (stamina.Wanted, stamina.ManaTarget, stamina.StaminaTarget));
-        var health = PullRestRule.Decide(new PullRestInput(80, 100, 50, 100, inUse, 0.25, 60, 100));
-        Assert.Equal((true, 80u, 15u, 90u), (health.Wanted, health.ManaTarget, health.StaminaTarget, health.HealthTarget)); // a rest for health waits for no mana and no stamina (M6 rest dance: the stamina's line 15, met at 60)
-    }
-
-    [Theory]
-    [InlineData(217u, 242u, true)] // 25 fits in 25
-    [InlineData(218u, 242u, false)] // it would overflow by one
-    [InlineData(242u, 242u, false)]
-    [InlineData(250u, 242u, false)] // a maximum that fell under the mana
-    [InlineData(0u, 20u, false)]
-    public void A_potion_that_would_overflow_is_not_drunk_M6_8(uint mana, uint max, bool fits) => Assert.Equal(fits, PullRestRule.PotionFits(mana, max, 25));
 
     [Fact]
     public void With_the_stamina_full_she_presses_Stamina_to_Mana_before_any_potion_M6_8()
@@ -594,7 +602,7 @@ public sealed class FightPullRestTests
     // ---- M6 rest dance (docs/session.md section 211; run 15, cache/m6/sprint/run15/step3-levelup.log 12:59:24 to 13:00:24 UTC): at level 73 she lay down to recharge though her spells refill her far faster.
 
     /// <summary>The policy's pull rule of run 15 for Qwinnie (mana 33%, health 66%, no stamina line, no bar, to the lines) on the Burrow's posture and reach.</summary>
-    private static GroundPullRest PolicyRule() => NoFullBar("tusker-burrow").PullRest! with { ManaPercent = 33, HealthPercent = 66, UntilPercent = 66, StaminaPercent = 0, FullPercent = 0, Potions = false, PotionManaPercent = 0, PotionStaminaPercent = 0, ToFloors = true };
+    private static GroundPullRest PolicyRule() => NoFullBar("tusker-burrow").PullRest! with { ManaPercent = 33, HealthPercent = 66, UntilPercent = 66, StaminaPercent = 0, FullPercent = 0, ToFloors = true };
 
     /// <summary>
     /// Run 15's case on the rig: a level 73 book (every level of Stamina to Mana Self and Revitalize Self, Meditative Trance and Robustification in it; Heal Self to Adja's Intervention with <paramref name="knowsHeal"/>), the fight's refill
@@ -729,7 +737,7 @@ public sealed class FightPullRestTests
     [MemberData(nameof(RestWays))]
     public void No_rest_before_a_pull_ever_sends_a_crouch_sit_or_lie_command(string way, uint mana, uint stamina, bool dance, double regen, bool hit, int staminaFloor)
     {
-        var floor = staminaFloor > 0 ? NoFullBar("tusker-burrow").PullRest! with { StaminaPercent = staminaFloor, Potions = false, PotionManaPercent = 0, PotionStaminaPercent = 0 } : null;
+        var floor = staminaFloor > 0 ? NoFullBar("tusker-burrow").PullRest! with { StaminaPercent = staminaFloor } : null;
         var (r, spy) = dance ? Dancer(mana, stamina) : Rig(mana: 50, pullRule: floor);
         if (!dance)
         {

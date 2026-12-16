@@ -30,7 +30,7 @@ public sealed partial class ResupplyRun
     /// <param name="keepAside">The keep-aside rule in force.</param>
     /// <param name="floorCasters">The casters the gear rules keep (<see cref="FloorCasters"/>).</param>
     private SaleContext SaleBook(HuntingGround ground, KeepAsideRule? keepAside, HashSet<uint> floorCasters) =>
-        SaleContext.For(S.State, ground, Context.Character, Context.Spells, _memory) with
+        SaleContext.For(S.State, ground, Context.Character, Context.Spells, Memory) with
         {
             Appraisal = guid => S.TryGetAppraisal(guid, out var appraisal) ? appraisal : null,
             KeepAside = keepAside,
@@ -52,7 +52,7 @@ public sealed partial class ResupplyRun
     /// sale does; the drain names the gear keeps it logs.
     /// </summary>
     private SaleContext ReadBook(HuntingGround ground) =>
-        SaleContext.For(S.State, ground, Context.Character, Context.Spells, _memory) with
+        SaleContext.For(S.State, ground, Context.Character, Context.Spells, Memory) with
         {
             Appraisal = guid => S.TryGetAppraisal(guid, out var appraisal) ? appraisal : null,
             ScrollKeep = ScrollKeepReason,
@@ -71,13 +71,15 @@ public sealed partial class ResupplyRun
             return true;
         }
 
-        if (PackMemory.Shared.Shed.Add(guid))
+        if (Packs.Shed.Add(guid))
         {
             Log($"sale: '{(S.State.Objects.TryGet(guid, out var o) ? o.Name : "?")}' 0x{guid:X8} is a mana stone beyond the kit's target of {ItemManaKeeper.StoneTarget} (the charged first): sell loot (M6 14)");
         }
 
         return false;
     }
+
+    private readonly HashSet<uint> _keptAsideLogged = [];
 
     private TripSaleVerdict? _tripSale;
 
@@ -115,7 +117,7 @@ public sealed partial class ResupplyRun
             return items;
         }
 
-        var keepAside = KeepAsideRule.For(ground, Context.Character); // M6 14 (m6-lore-cantrips): the profile's block, else the climber's default: a great-cantrip piece is never offered
+        var keepAside = KeepAsideRule.For(ground, S.State.Policy); // M6 14 (m6-lore-cantrips): the profile's block, else the climber's default: a great-cantrip piece is never offered
         _gearKeeps = null; // M6 14 (the owner, 2026-11-16): the casters and stones her gear rules keep, worked out afresh for this sale
         var book = SaleBook(ground, keepAside, FloorCasters(ground, keepAside));
         var keep = GearKeepMemory.For(S.State);
@@ -128,7 +130,7 @@ public sealed partial class ResupplyRun
         }
 
         var notOffered = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        foreach (var (guid, o, inSidePack) in PackItems().Select(p => (p.Guid, p.Object, false)).Concat(SidePackComponents().Select(p => (p.Guid, p.Object, true)))) // M6 14 pack rules: the components in the side packs too
+        foreach (var (guid, o, inSidePack) in PackItems().Select(p => (p.Guid, p.Object, false)).Concat(SidePackSales().Select(p => (p.Guid, p.Object, true)))) // the components in the side packs too, and a piece the gear keep lets go where it lies
         {
             var caster = (o.ItemType & SelfEquipJudge.CasterType) != 0;
             if (!caster && S.TryGetAppraisal(guid, out var appraisal) && KeepAsideRule.NeedsAppraisal(o.ItemType) && book.Cantrips.GreatOf(appraisal, SpellNameOf) is { Count: > 0 } verdicts
@@ -175,14 +177,18 @@ public sealed partial class ResupplyRun
 
         if (answer.Step == SaleStep.KeptAside)
         {
-            _memory.KeptAside.Add(guid); // M5 7 F30: the note outlives the appraisal (a restart empties the ledger; the rule finds the item again)
-            Log($"sale: '{o.Name}' 0x{guid:X8} is kept aside ({answer.Detail}), worth a look: not offered");
+            Memory.KeptAside.Add(guid); // M5 7 F30: the note outlives the appraisal (a restart empties the ledger; the rule finds the item again)
+            if (_keptAsideLogged.Add(guid))
+            {
+                Log($"sale: '{o.Name}' 0x{guid:X8} is kept aside ({answer.Detail}), worth a look: not offered"); // once a visit: the visit asks the verdict before the outfit's answer and again after it
+            }
+
             return;
         }
 
         if (caster)
         {
-            _memory.KeptAside.Remove(guid); // M6 14 (the owner, 2026-11-16): a caster her gear rules do not need is sell loot, whatever the loot step noted
+            Memory.KeptAside.Remove(guid); // M6 14 (the owner, 2026-11-16): a caster her gear rules do not need is sell loot, whatever the loot step noted
         }
 
         switch (answer.Step)
@@ -205,6 +211,13 @@ public sealed partial class ResupplyRun
                 break;
             case SaleStep.Unsellable:
                 notOffered[answer.Detail!] = notOffered.GetValueOrDefault(answer.Detail!) + 1; // M6 2 d: never offered, counted by reason
+                break;
+            case SaleStep.Salvage:
+                if (_ruleLogged.Add(guid))
+                {
+                    Log($"sale: '{o.Name}' 0x{guid:X8} is kept for salvage ({answer.Detail}): not offered"); // no sale memory: the hold ends when the material's bags are full
+                }
+
                 break;
             case SaleStep.Table:
                 // M6 14 pack rules (PackRuleBook): every other item gets its class and rule, logged once a trip (a component is named by the components rule's own line)

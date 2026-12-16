@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Globalization;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -115,7 +116,7 @@ public readonly record struct DropVerdict(int Level, int MinDrops, int MaxDrops,
 public static class DeathDropModel
 {
     /// <summary>ACE's <c>coinstack</c> (273): pyreals are excluded from the candidates (their own half-loss is separate).</summary>
-    public const uint CoinWcid = 273;
+    public const uint CoinWcid = WeenieIds.Pyreal;
 
     /// <summary>The level from which wielded items are candidates (<c>Player_Death.cs</c> <c>canDropWielded = level >= 35</c>).</summary>
     public const int WieldedDropLevel = 35;

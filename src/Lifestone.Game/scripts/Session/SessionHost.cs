@@ -132,7 +132,7 @@ public sealed partial class SessionHost : Node
     /// M3 2.1 s2b: gives the stand-in its cast (<see cref="StandInVisit.CastPlanner"/>, so an offline cast plays its words, gestures and effect scripts outside the checks too). The dat reads (the SpellTable, the SpellComponentTable and the
     /// player's motion table under <see cref="StandInCastPlanner.FromDats"/>, then the plan of every profile spell the stand-in can cast: the animations' lengths) run on a worker thread at below-normal priority, so none runs on the
     /// game thread in the frames after Enter; the game thread only stores the finished planner, in <see cref="_Process"/>, on the frame after the worker is done. A cast before then, or of a spell outside the profile, is planned on the
-    /// thread that casts it (the planner caches it): <c>TODO(m3-standin-cast-plan-lazy)</c>, named in the log line.
+    /// thread that casts it (the planner caches it): <c>m3-standin-cast-plan-lazy</c>, named in the log line.
     /// </summary>
     private void StartCastPlanner(Lifestone.Data.Dat.DatSet dats, StandInVisit visit, StandInVisit? replay)
     {

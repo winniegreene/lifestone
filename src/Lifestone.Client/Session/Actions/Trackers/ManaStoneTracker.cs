@@ -6,7 +6,7 @@ using Lifestone.Net.Session;
 namespace Lifestone.Client.Session.Actions.Trackers;
 
 /// <summary>
-/// <see cref="IActionApi.UseManaStone"/>: GameAction 0x0035 UseWithTarget {stone, target}, retail <c>CM_Inventory::Event_UseWithTargetEvent</c> (11.6096 0x006AD3E0), closing <c>TODO(m4-gear-mana)</c>.
+/// <see cref="IActionApi.UseManaStone"/>: GameAction 0x0035 UseWithTarget {stone, target}, retail <c>CM_Inventory::Event_UseWithTargetEvent</c> (11.6096 0x006AD3E0).
 /// ACE (<c>ManaStone.HandleActionUseOnTarget</c>, ACE 95ef426d <c>ManaStone.cs:59-233</c>) answers in one step with no motion: the F7E0 line "The Mana Stone gives N points of mana to ..." (ChatMessageType Broadcast), the stone's destroy roll
 /// ("The Mana Stone is destroyed." and 0x0024 for a retail charge, whose ManaStoneDestroyChance is 1), then GameEvent 0x01C7 UseDone. A refusal is a line and a UseDone with a code ("You have no items equipped that need mana.", 0x0036), or, for an item
 /// already full, the line "The X is already full of mana." and a UseDone 0.

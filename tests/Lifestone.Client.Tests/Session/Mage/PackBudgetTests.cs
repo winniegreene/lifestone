@@ -60,7 +60,7 @@ public sealed class PackBudgetTests
 
         foreach (var measure in (PackUseMeasure?[])[HerHour(), null])
         {
-            var budget = PackBudgetRule.Plan(Capacity, MageLootThresholds.DefaultLoadLinePercent, burden, 2_000, lines, measure, ditchDrinks: true);
+            var budget = PackBudgetRule.Plan(Capacity, MageLootThresholds.DefaultLoadLinePercent, burden, 2_000, lines, measure, ditchDrinks: true, potionsOut: true);
             foreach (var d in drinks)
             {
                 Assert.Equal((d.Held, 0), (budget.SellOf(d.Wcid), budget.Cuts.Single(c => c.Line.Wcid == d.Wcid).Target));
@@ -83,7 +83,7 @@ public sealed class PackBudgetTests
         var burden = Fixed + SuppliesOf(lines) + 2_000;
         foreach (var measure in (PackUseMeasure?[])[HerHour(), null])
         {
-            var ditched = PackBudgetRule.Plan(Capacity, MageLootThresholds.DefaultLoadLinePercent, burden, 2_000, lines, measure, ditchDrinks: true);
+            var ditched = PackBudgetRule.Plan(Capacity, MageLootThresholds.DefaultLoadLinePercent, burden, 2_000, lines, measure, ditchDrinks: true, potionsOut: true);
             var kept = PackBudgetRule.Plan(Capacity, MageLootThresholds.DefaultLoadLinePercent, burden, 2_000, lines, measure);
             Assert.True(ditched.DrinksDitched);
             Assert.False(kept.DrinksDitched);

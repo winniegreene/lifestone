@@ -46,7 +46,7 @@ public sealed class HuntTally : IDisposable
     /// <summary>The arrows that hit the environment (the "hit the environment" chat lines; <c>blocked</c>, M4 P4 bow, report-only in its first gate). They are also counted in <see cref="Misses"/>.</summary>
     public int Blocked { get; private set; }
 
-    /// <summary>The environment misses since the last hit or evade (the walk-on rule's count, <see cref="HuntScenario.BlockedBeforeWalking"/>).</summary>
+    /// <summary>The environment misses since the last hit or evade (the walk-on rule's count, <see cref="HuntScenario.BlockedWalks"/>).</summary>
     public int BlockedRun { get; private set; }
 
     /// <summary>The times the hunt sent the player to a creature the client already knew (<c>seeks</c>, M4 P4 seek; report-only in its first gate, printed after <c>blocked=</c>).</summary>

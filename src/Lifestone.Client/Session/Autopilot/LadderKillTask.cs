@@ -45,6 +45,12 @@ public sealed class LadderKillTask
     private bool _counterLinePending;
     private DateTimeOffset? _gateHeldAt;
 
+    /// <summary>
+    /// True for a daily kill task carried under <c>--daily-quests=on</c> (<see cref="DailyQuests"/>): its ground is admitted by <see cref="RungOwner.KillTaskRefusal"/>'s daily rule (an outdoor ground away from home, her own band's gate).
+    /// False for every other kill task and for a daily under any other mode.
+    /// </summary>
+    public bool DailyOn { get; init; }
+
     /// <summary>A kill task over <paramref name="quest"/>, whose steps must be the kill-task shape (refused by name otherwise).</summary>
     /// <param name="quest">The quest.</param>
     public LadderKillTask(Quest quest)
@@ -112,7 +118,10 @@ public sealed class LadderKillTask
     /// <summary>The turn-ins read this process.</summary>
     public int TurnIns { get; private set; }
 
-    /// <summary>True while the hunt on <see cref="Ground"/> takes precedence over her rung's: the counter is armed and under the count, and no shut gate holds it (<see cref="GateHeld"/>).</summary>
+    /// <summary>
+    /// True while the hunt on <see cref="Ground"/> takes precedence over her rung's: the counter is armed and under the count, and no shut gate holds it (<see cref="GateHeld"/>). A ground that failed her is not read here:
+    /// the choice leaves it alone while its give-up stands (<see cref="ApproachHolds"/>, read as <see cref="RungAsk.SetAsideOf"/>).
+    /// </summary>
     public bool Steers => Phase == KillTaskPhase.Armed && _gateHeldAt is null;
 
     /// <summary>The errand the task owes now, as the quest station's range: the arm (<see cref="ArmSteps"/>) while unread and the quest's timer allows, the turn-in (<see cref="TurnInSteps"/>) when the counter is complete, else null.</summary>
@@ -208,7 +217,7 @@ public sealed class LadderKillTask
 
         var c = CultureInfo.InvariantCulture;
         var before = State;
-        if (line.Kind == ChatKind.System && QuestReads.ParseKillCounter(text) is { } counter && counter.Plural.StartsWith(Kill.Target!.Name, StringComparison.Ordinal))
+        if (line.Kind == ChatKind.System && QuestReads.ParseKillCounter(text) is { } counter && Kill.CountedNames.Any(n => counter.Plural.StartsWith(n, StringComparison.Ordinal)))
         {
             KillLines++;
             var jump = Counter is { } last && Phase == KillTaskPhase.Armed && counter.Killed != last + 1 && counter.Killed != last ? string.Create(c, $" (a jump: the last read was {last})") : string.Empty;
@@ -226,6 +235,15 @@ public sealed class LadderKillTask
             ReadFrom = "talk";
             Phase = read >= Count ? KillTaskPhase.Complete : KillTaskPhase.Armed;
             Note(log, before, $"the giver's count \"{text}\"", warn: false);
+            return true;
+        }
+
+        if (ArmTalk.ArmedReply is { } inProgress && text.Contains(inProgress, StringComparison.Ordinal))
+        {
+            // a giver whose in-progress reply carries no count (Zahir's, Corporal Massein's): armed, the count unread until the next kill line
+            Phase = KillTaskPhase.Armed;
+            ReadFrom = "talk";
+            Note(log, before, $"the giver's in-progress reply \"{text}\" (no count in it: the next kill line reads it)", warn: false);
             return true;
         }
 

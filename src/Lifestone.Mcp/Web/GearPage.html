@@ -48,6 +48,22 @@ dialog input[type=number] { width: 80px; }
 .tabs { display: flex; gap: 6px; margin-top: 8px; }
 .tabs button[aria-selected="true"] { background: var(--accent); color: var(--panel); }
 .hidden { display: none; }
+.live { margin: 12px 0 4px; }
+.liveframe.off video, .liveframe.off #livefull { display: none; }
+.liveframe.off .livebar { border-top: 0; }
+.livebar strong { color: var(--accent); }
+.liveframe { position: relative; background: #000; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.liveframe video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; object-fit: contain; }
+.livebar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--line); }
+.livebar .grow { flex: 1; }
+.liveframe:fullscreen { display: flex; flex-direction: column; border: 0; border-radius: 0; }
+.liveframe:fullscreen video { flex: 1; min-height: 0; height: 100%; aspect-ratio: auto; }
+.liveframe:fullscreen .livebar { position: absolute; left: 0; right: 0; bottom: 0; opacity: 0; transition: opacity .2s; }
+.liveframe:fullscreen:hover .livebar { opacity: .92; }
+.liveframe:-webkit-full-screen { display: flex; flex-direction: column; border: 0; border-radius: 0; }
+.liveframe:-webkit-full-screen video { flex: 1; min-height: 0; height: 100%; aspect-ratio: auto; }
+.liveframe:-webkit-full-screen .livebar { position: absolute; left: 0; right: 0; bottom: 0; opacity: 0; transition: opacity .2s; }
+.liveframe:-webkit-full-screen:hover .livebar { opacity: .92; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .fact { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 .fact .big { font-size: 20px; font-weight: 600; }
@@ -96,27 +112,18 @@ td.n, th.n { text-align: right; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; color: var(--muted); }
 .legend span { display: inline-flex; gap: 4px; align-items: center; }
 .frame .wtitle .marks { margin-left: 6px; }
-.tiles { display: flex; flex-wrap: wrap; gap: 8px; }
-.tile { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 6px; padding: 6px 12px; min-width: 150px; flex: 1 1 150px; }
-.tile b { display: block; font-size: 28px; line-height: 1.1; }
-.tile.on { border-left-color: var(--good); } .tile.ready { border-left-color: var(--ready); } .tile.blocked { border-left-color: var(--wait); }
+.active { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.rank { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; padding: 8px 10px; border-top: 1px solid var(--line); align-items: start; }
+.rank:first-child { border-top: none; }
+.rank > b { padding-top: 3px; display: flex; gap: 6px; align-items: center; }
+.rank .list { display: flex; flex-wrap: wrap; gap: 6px; border: 0; background: none; }
+.cantrip { display: grid; gap: 0 2px; text-align: left; color: var(--ink); border-color: var(--line); padding: 3px 10px; }
+.cantrip b { font-size: 14px; } .cantrip small { color: var(--muted); font-size: 12px; }
+.cantrip.t2 { border-color: #4f86d9; } .cantrip.t3 { border-color: #a35ad1; } .cantrip.t4 { border-color: #e8b52a; }
+.cantrip.dark { border-style: dashed; opacity: .7; }
+.idle { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; }
 .unlocks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; font-size: 13px; }
 .unlocks span.step { border: 1px solid var(--wait); border-radius: 12px; padding: 1px 9px; }
-.families { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-top: 8px; }
-.family { display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1.7fr); gap: 4px 14px; padding: 8px 10px; border-top: 1px solid var(--line); }
-.family:first-child { border-top: none; }
-.family.head { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding-top: 6px; padding-bottom: 6px; }
-.family .name { display: flex; gap: 7px; align-items: flex-start; font-weight: 600; }
-.family .name .mark { margin-top: 2px; }
-.family .name small { display: block; font-weight: 400; color: var(--muted); }
-.hold { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 6px; }
-.hold:last-child { margin-bottom: 0; }
-.hold > img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
-.hold .what { min-width: 0; flex: 1; }
-.hold .line { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
-.hold .sub { font-size: 12px; color: var(--muted); }
-.hold.spare { opacity: .6; }
-.link { border: none; padding: 0; background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font-size: 14px; text-align: left; }
 .chip { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid var(--line); color: var(--muted); }
 .chip.on { background: var(--good); border-color: var(--good); color: var(--panel); }
 .chip.ready { background: var(--ready); border-color: var(--ready); color: var(--panel); }
@@ -126,6 +133,13 @@ td.n, th.n { text-align: right; }
 .tier.t2, .tier.t3, .tier.t4 { font-weight: 600; }
 .tier.t2 { border-color: #4f86d9; } .tier.t3 { border-color: #a35ad1; } .tier.t4 { border-color: #e8b52a; }
 .tier.dark { opacity: .55; border-style: dashed; }
+.cant { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.slotnav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.group { margin-bottom: 10px; }
+.group > summary { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 6px 2px; scroll-margin-top: 8px; }
+.group > summary::before { content: "\25B8"; font-size: 12px; }
+.group[open] > summary::before { content: "\25BE"; }
+.group > summary span { font-size: 13px; font-weight: 400; color: var(--muted); }
 details > summary { cursor: pointer; margin: 14px 0 6px; font-size: 15px; font-weight: 600; color: var(--accent); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 6px; }
 .seg { display: inline-flex; }
@@ -150,9 +164,7 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
 .heat td, .heat th { text-align: right; font-variant-numeric: tabular-nums; }
 .heat td:first-child, .heat th:first-child { text-align: left; }
 @media (max-width: 760px) {
-  .family { grid-template-columns: 1fr; }
-  .family.head { display: none; }
-  .family .col::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .rank { grid-template-columns: 1fr; }
   .thing { grid-template-columns: 22px 34px minmax(0, 1fr); }
   .thing .magic, .thing .actions, .thing .more { grid-column: 3 / -1; justify-content: flex-start; }
 }
@@ -170,7 +182,7 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
 </header>
 <main>
  <div id="gearview">
-  <h2>Her cantrips</h2>
+  <h2>Cantrips working on her</h2>
   <div id="cantrips"><span class="muted">Reading her cantrips...</span></div>
   <div class="dollview">
     <section>
@@ -202,15 +214,16 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
     </div>
     <div class="muted" id="unplaced"></div>
   </section>
-  <h2>Everything she holds</h2>
+  <h2>Her pieces by slot</h2>
   <div class="filters">
     <span class="seg" id="wherefilter"></span>
     <span class="seg" id="tierfilter"></span>
     <input type="search" id="search" placeholder="Find a piece or a spell" aria-label="Find a piece or a spell">
   </div>
   <div class="muted" id="storenotes"></div>
+  <div class="slotnav" id="slotnav"></div>
   <div class="picks" id="picks"></div>
-  <div class="list" id="things"></div>
+  <div id="things"></div>
   <details id="armourbox">
     <summary>Her armour on each part of the body</summary>
     <div id="armour"></div>
@@ -219,6 +232,15 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
   <ul class="orders" id="orders"><li class="muted">None yet.</li></ul>
  </div>
  <div id="statsview" class="hidden">
+  <section id="live" class="live hidden">
+   <div class="liveframe off" id="liveframe">
+    <video id="livevideo" muted playsinline></video>
+    <div class="livebar">
+     <strong>Live</strong><span class="muted" id="livestatus">Paused. Press Play to watch her game live.</span><span class="grow"></span>
+     <button id="livepause">Play</button><button id="livefull">Full screen</button>
+    </div>
+   </div>
+  </section>
   <div class="muted" id="statswhen">Reading her record...</div>
   <div id="stats"></div>
  </div>
@@ -647,15 +669,15 @@ function renderLegend() {
     el("span", {}, "A piece with several cantrips shows its best; point at the gem for their names."));
 }
 
-// ---- her cantrips: one row for each thing they boost, what is on her beside what else she holds ----
+// ---- the cantrips working on her, by tier, at the top; then the ones on her that are not working and what would open them ----
 
 const MAJOR = 2;
 
-function allHolds() { return families().flatMap(f => f.holds); }
+function allHolds() { return families().flatMap(f => f.holds.map(h => ({ ...h, family: f.family, boosts: f.boosts, class: f.class }))); }
 function capital(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function partWords(parts) { return parts.map(p => String(p).replace(/_/g, " ")).join(", "); }
 
-// What a family boosts and how she holds it: "Run, a trained skill", "an attribute", "a ward".
+// What a cantrip boosts and how she holds it: "Run, a trained skill", "an attribute", "a ward".
 function boostWords(f) {
   const named = f.boosts && f.boosts !== f.family ? f.boosts + ", " : "";
   const held = { attribute: "an attribute", specialised: "a specialised skill", trained: "a trained skill", untrained: "a skill she has not trained" }[f.class];
@@ -664,17 +686,16 @@ function boostWords(f) {
   return /Ward$/.test(f.family) ? "A ward" : "Not an attribute or skill";
 }
 
+function needWords(n) { return "needs " + n.what + " " + n.need + " (" + (n.need - n.have) + " short)"; }
+
+// What a cantrip on a piece in the list is doing for her, beside its name; nothing for one merely put away.
 function chip(h) {
-  const spare = !h.better && (h.state === "ready" || h.state === "blocked" || h.state === "stored");
-  if (spare) return el("span", { class: "chip", title: "She already has one at least as good on." }, "Spare");
-  if (h.state === "blocked" || (h.state === "off" && h.need)) {
-    const n = h.need;
-    const short = n ? "Needs " + n.what + " " + n.need + " (" + (n.need - n.have) + " short)" : "Would stay off";
-    return el("span", { class: "chip " + (h.state === "off" ? "off" : "blocked"), title: capital(plainActivation(h.why)) + "." }, (h.state === "off" ? "Worn, off. " : "") + short);
-  }
-  const words = { on: "On", ready: "Ready to wear", off: "Worn, but off", covered: "Worn, but a better one counts", unwearable: "She cannot wear it", worn: "Worn",
-    stored: h.where === "koji" ? "With Koji" : "In her villa" }[h.state] || h.state;
-  return el("span", { class: "chip " + (h.state === "stored" || h.state === "covered" || h.state === "worn" || h.state === "unwearable" ? "" : h.state) }, words);
+  if (!h.better && (h.state === "ready" || h.state === "blocked" || h.state === "stored")) return el("span", { class: "chip", title: "She already has one at least as good on." }, "Spare");
+  if (h.need && (h.state === "blocked" || h.state === "off" || h.state === "stored"))
+    return el("span", { class: "chip " + (h.state === "off" ? "off" : "blocked"), title: capital(plainActivation(h.why)) + "." }, capital(needWords(h.need)));
+  if (h.state === "stored") return null;
+  const words = { on: "Working", ready: "Ready to wear", blocked: "Would stay off", off: "Not working", covered: "A better one counts", unwearable: "She cannot wear it", worn: "Worn" }[h.state] || h.state;
+  return el("span", { class: "chip " + (h.state === "on" || h.state === "ready" || h.state === "off" ? h.state : ""), title: h.why ? capital(plainActivation(h.why)) + "." : null }, words);
 }
 
 // A piece her game no longer knows is shown as it was last seen.
@@ -695,45 +716,19 @@ function inspect(guid, name) {
   document.getElementById("dollpanel").scrollIntoView({ behavior: "smooth" });
 }
 
-// One cantrip on one piece: where it is, whether it works, and what putting it on would cost her.
-function holdBox(h) {
-  const url = iconUrl(iconOf(h.icon));
-  const here = h.where === "worn" || h.where === "main" || h.where === "side";
-  const cost = [];
-  if (h.state !== "on" && h.state !== "covered" && h.takes_off && h.takes_off.length) cost.push("replaces " + h.takes_off.map(t => t.name || "a piece").join(" and "));
-  const lose = h.better && h.loses && h.loses.length ? el("div", { class: "sub bad" }, "She would lose " + h.loses.join(", ") + ".") : null;
-  const armour = h.better && h.less_armour && h.less_armour.length ? el("div", { class: "sub" }, "Less armour on her " + partWords(h.less_armour) + ".") : null;
+// One cantrip on her: its name and bonus, and the piece it is on; a click inspects the piece.
+function cantripButton(h, dark) {
   const piece = pieceOf(h.guid);
-  return el("div", { class: "hold" + (!h.better && h.state !== "on" && h.state !== "off" ? " spare" : "") },
-    url ? el("img", { src: url, alt: "" }) : null,
-    el("div", { class: "what" },
-      el("div", { class: "line" }, gemMark(h.tier, TIERS[h.tier] + " cantrip"), el("b", {}, TIERS[h.tier] + (h.bonus ? " +" + fmt(h.bonus) : "")),
-        here ? el("button", { class: "link", title: "Inspect it", onclick: () => inspect(h.guid, h.piece) }, h.piece) : el("span", {}, h.piece), chip(h)),
-      el("div", { class: "sub" }, [placeWords(h.where, h.place), ...cost, seenWords(h.seen_utc)].filter(x => x).join(" · ")), lose, armour),
-    h.better && h.state === "ready" && piece ? el("button", { onclick: () => ask("wear", piece) }, "Wear...") : null);
+  const group = piece ? groupTitle(homeOf(piece)) : "";
+  return el("button", { class: "cantrip t" + h.tier + (dark ? " dark" : ""), title: boostWords(h) + ". Click to inspect the piece.", onclick: () => inspect(h.guid, h.piece) },
+    el("b", {}, h.family + (h.bonus ? " +" + fmt(h.bonus) : "")),
+    el("small", {}, [h.piece, group.toLowerCase()].filter(x => x).join(" · ")));
 }
-
-function familyRow(f) {
-  const on = f.holds.filter(h => h.state === "on");
-  const rest = f.holds.filter(h => h.state !== "on");
-  return el("div", { class: "family" },
-    el("div", { class: "name" }, gemMark(f.tier, "The best she holds: " + TIERS[f.tier]), el("div", {}, f.family, el("small", {}, boostWords(f)))),
-    el("div", { class: "col", "data-label": "On her now" }, on.length ? on.map(holdBox) : el("span", { class: "muted" }, "Nothing")),
-    el("div", { class: "col", "data-label": "Also hers" }, rest.length ? rest.map(holdBox) : el("span", { class: "muted" }, "")));
-}
-
-function familyTable(list) {
-  return el("div", { class: "families" },
-    el("div", { class: "family head" }, el("div", {}, "Boosts"), el("div", {}, "On her now"), el("div", {}, "Also hers")),
-    list.map(familyRow));
-}
-
-function tile(cls, n, words) { return el("div", { class: "tile " + cls }, el("b", {}, n), words); }
 
 // The requirements that keep a better Major or higher cantrip off her, nearest first: "Arcane Lore 231: Major Mana Conversion Prowess".
 function unlockLine(holds) {
-  const waiting = holds.filter(h => h.tier >= MAJOR && h.better && h.need).sort((a, b) => (a.need.need - a.need.have) - (b.need.need - b.need.have));
-  if (!waiting.length) return null;
+  const waiting = holds.filter(h => h.tier >= MAJOR && h.better && h.need && h.state !== "stored").sort((a, b) => (a.need.need - a.need.have) - (b.need.need - b.need.have));
+  if (!waiting.length) return [];
   const whats = [...new Set(waiting.map(h => h.need.what))];
   return whats.map(what => {
     const rows = waiting.filter(h => h.need.what === what);
@@ -747,25 +742,19 @@ function renderCantrips() {
   const a = state.armour || {};
   const c = state.cantrips || {};
   if (a.missing) { box.replaceChildren(el("span", { class: "muted" }, "Not shown until her armour sheet can be read.")); return; }
-  const list = families();
-  const great = list.filter(f => f.tier >= MAJOR);
-  const minor = list.filter(f => f.tier < MAJOR);
   const holds = allHolds();
-  const count = test => holds.filter(h => h.tier >= MAJOR && test(h)).length;
-  const away = count(h => h.state === "stored" && h.better);
-  const wasOpen = document.getElementById("minorbox");
-  const minorBox = el("details", { id: "minorbox", open: wasOpen ? wasOpen.open : false },
-    el("summary", {}, "Minor only: " + minor.length + (minor.length === 1 ? " boost" : " boosts") + ", " + minor.filter(f => f.on).length + " on her"),
-    familyTable(minor));
+  // A game that does not say which worn cantrips work gives "worn": those are listed, and said not to be known.
+  const on = holds.filter(h => h.state === "on" || (!c.judged && h.state === "worn"));
+  const off = holds.filter(h => h.state === "off").sort((x, y) => y.tier - x.tier || x.family.localeCompare(y.family));
   box.replaceChildren(...[
-    el("div", { class: "tiles" },
-      tile("on", count(h => h.state === "on"), "Major or better on her"),
-      tile("ready", count(h => h.state === "ready" && h.better), "more she could wear now"),
-      tile("blocked", count(h => h.state === "blocked" && h.better), "more held back by a requirement"),
-      away ? tile("", away, "more put away") : null),
-    ...[unlockLine(holds) || []].flat(),
-    great.length ? familyTable(great) : el("div", { class: "muted" }, "She holds no Major or better cantrip."),
-    minor.length ? minorBox : null,
+    el("div", { class: "active" }, [4, 3, 2, 1].map(tier => {
+      const rows = on.filter(h => h.tier === tier).sort((x, y) => x.family.localeCompare(y.family));
+      return el("div", { class: "rank" }, el("b", {}, gemMark(tier, TIERS[tier]), TIERS[tier]),
+        rows.length ? el("div", { class: "list" }, rows.map(h => cantripButton(h))) : el("span", { class: "muted" }, "None"));
+    })),
+    off.length ? el("div", { class: "idle" }, el("b", {}, "On her but not working:"),
+      off.map(h => el("span", { class: "chip off", title: h.why ? capital(plainActivation(h.why)) + "." : null }, h.spell + " on " + h.piece + (h.need ? ", " + needWords(h.need) : "")))) : null,
+    ...unlockLine(holds),
     c.unread ? el("div", { class: "muted" }, c.unread + (c.unread === 1 ? " piece has" : " pieces have") + " not been looked at closely, so any cantrips there are not counted.") : null,
     c.judged ? null : el("div", { class: "muted" }, "Her game does not say which cantrips on worn pieces are working.")
   ].filter(x => x));
@@ -910,19 +899,48 @@ function renderArmour() {
     el("div", { class: "muted" }, "Her armour with her spells; the redder, the weaker. Point at a number for it without spells."));
 }
 
-// ---- everything she holds: worn, carried and put away in one list, filtered and searched ----
+// ---- her pieces by slot: worn, carried and put away, each under the slot it is for, filtered and searched ----
 
 const openRows = new Set();
+const closedGroups = new Set();
 let whereShown = "all", tierShown = "any", sought = "";
 
-// A worn piece's place in plain words, from the sheet's slot names; armour says the parts it covers.
-const SLOT_WORDS = { NeckWear: "neck", WristWearLeft: "wrist", WristWearRight: "wrist", FingerWearLeft: "finger", FingerWearRight: "finger", TrinketOne: "trinket",
-  Held: "in hand", MeleeWeapon: "weapon", MissileWeapon: "weapon", TwoHanded: "weapon", Shield: "shield", MissileAmmo: "ammunition", Cloak: "cloak" };
-function kindWords(p) {
-  const slots = String(p.slot || "").split("|").filter(s => s);
-  if (slots.length && SLOT_WORDS[slots[0]]) return SLOT_WORDS[slots[0]];
-  if (slots.length > 1 && slots.every(s => /Wear$/.test(s))) return slots.includes("ChestWear") ? "shirt" : "pants";
-  return Array.isArray(p.coverage) ? partWords(p.coverage) : "";
+// The slots in the order listed. The first nineteen are listed even when she has nothing for them, so an empty slot shows.
+const GROUPS = [
+  ["head", "Head"], ["chest", "Chest"], ["abdomen", "Abdomen"], ["upper_arm", "Upper arms"], ["lower_arm", "Lower arms"], ["hand", "Gloves"],
+  ["upper_leg", "Upper legs"], ["lower_leg", "Lower legs"], ["foot", "Shoes"], ["neck", "Necklace"], ["wrist", "Bracelets"], ["finger", "Rings"],
+  ["trinket", "Trinket"], ["cloak", "Cloak"], ["shirt", "Shirt"], ["pants", "Pants"], ["weapon", "Weapon"], ["shield", "Shield"], ["ammunition", "Ammunition"],
+  ["sigil", "Aetheria"], ["unknown", "Slot not known yet"]];
+const ALWAYS_LISTED = 19;
+function groupTitle(key) { const g = GROUPS.find(x => x[0] === key); return g ? g[1] : ""; }
+
+// A piece over several parts of the body is listed once, under the first of these it covers: a coat under Chest, boots under Shoes, leggings under Upper legs.
+const BODY_ORDER = ["chest", "head", "hand", "foot", "upper_leg", "abdomen", "lower_leg", "upper_arm", "lower_arm"];
+const ARMOUR_BITS = { HeadWear: "head", HandWear: "hand", FootWear: "foot", ChestArmor: "chest", AbdomenArmor: "abdomen", UpperArmArmor: "upper_arm",
+  LowerArmArmor: "lower_arm", UpperLegArmor: "upper_leg", LowerLegArmor: "lower_leg" };
+
+// The slots a piece takes, from the sheet's slot names (where it is worn, or may be); without them, the parts it covers. Empty: not known.
+function slotsOfPiece(p) {
+  const names = String(p.slot || "").split("|").filter(x => x);
+  for (const [test, key] of [[/^Neck/, "neck"], [/^Wrist/, "wrist"], [/^Finger/, "finger"], [/^Trinket/, "trinket"], [/^Cloak/, "cloak"], [/^Sigil/, "sigil"],
+    [/^(Held|MeleeWeapon|MissileWeapon|TwoHanded)$/, "weapon"], [/^Shield$/, "shield"], [/Ammo$/, "ammunition"]]) {
+    if (names.some(n => test.test(n))) return [key];
+  }
+  const armour = names.map(n => ARMOUR_BITS[n]).filter(x => x);
+  if (armour.length) return armour;
+  // Only the under-clothing places: a shirt goes on the chest and arms, trousers on the legs.
+  if (names.length) return [names.some(n => /^(Chest|UpperArm|LowerArm)Wear$/.test(n)) ? "shirt" : "pants"];
+  return Array.isArray(p.coverage) ? p.coverage : [];
+}
+
+function homeOf(p) {
+  const slots = slotsOfPiece(p);
+  return BODY_ORDER.find(k => slots.includes(k)) || slots[0] || "unknown";
+}
+
+// The parts a piece covers, said when it covers more than the one it is listed under.
+function coverWords(p) {
+  return Array.isArray(p.coverage) && p.coverage.length > 1 ? "covers " + partWords(p.coverage) : "";
 }
 
 function things() {
@@ -937,14 +955,18 @@ function things() {
 
 const WHERE_ORDER = ["worn", "main", "side", "villa", "koji"];
 const topTier = t => holdsOf(t.p.guid).reduce((m, h) => Math.max(m, h.tier), 0);
+const armourOf = t => t.p.al ? (t.p.al.now ?? t.p.al.base ?? 0) : 0;
+function filtering() { return whereShown !== "all" || tierShown !== "any" || sought.trim() !== ""; }
 
 function shownThings() {
   const words = sought.trim().toLowerCase();
   return things().filter(t =>
     (whereShown === "all" || (whereShown === "worn" && t.kind === "worn") || (whereShown === "carried" && t.kind === "carried") || (whereShown === "away" && (t.kind === "villa" || t.kind === "koji"))) &&
     (tierShown === "any" || topTier(t) >= (tierShown === "major" ? MAJOR : 1)) &&
-    (!words || [t.p.name, kindWords(t.p), ...(t.p.spells || [])].join(" ").toLowerCase().includes(words)))
-    .sort((a, b) => topTier(b) - topTier(a) || WHERE_ORDER.indexOf(a.where) - WHERE_ORDER.indexOf(b.where) || String(a.p.name).localeCompare(String(b.p.name)));
+    (!words || [t.p.name, groupTitle(homeOf(t.p)), partWords(slotsOfPiece(t.p)), ...(t.p.spells || [])].join(" ").toLowerCase().includes(words)))
+    // Within a slot: what she wears, then the best cantrips, then where it is and its armour.
+    .sort((a, b) => (b.kind === "worn") - (a.kind === "worn") || topTier(b) - topTier(a) || WHERE_ORDER.indexOf(a.where) - WHERE_ORDER.indexOf(b.where)
+      || armourOf(b) - armourOf(a) || String(a.p.name).localeCompare(String(b.p.name)));
 }
 
 function protectionWords(p) { return p && typeof p === "object" ? Object.entries(p).map(([k, v]) => k + " " + fmt(v)).join(" · ") : ""; }
@@ -967,12 +989,14 @@ function moreOf(t) {
   add("All spells", describe(p.spells));
   if (p.part_share) add("Share of her armour", Object.entries(p.part_share).map(([k, v]) => partWords([k]) + " " + (typeof v === "number" ? Math.round(v * 100) + "%" : describe(v))).join(", "));
   if (Array.isArray(p.effects) && p.effects.length) add("What it gives her", p.effects.map(e => e.stat + " " + signed(e.delta)).join(", "));
-  const w = t.kind === "carried" ? p.if_worn : null;
+  const w = t.kind === "worn" ? null : p.if_worn;
   if (w) {
     add("Wearing it takes off", (w.takes_off || []).map(g => { const x = pieceOf(g); return x ? x.name : "a piece"; }).join(", ") || "nothing");
     add("Her armour would change", armourChange(w.parts) || "not at all");
     add("Her stats would change", (w.effects || []).map(e => e.stat + " " + signed(e.delta)).join(", "));
   }
+  // A piece put away is judged against her only while her game is running.
+  if (t.kind !== "worn" && t.kind !== "carried" && p.examined !== false && !p.wearable) add("If she wore it", "not worked out: her game has not judged it");
   return rows.length ? el("dl", {}, rows) : el("span", { class: "muted" }, "Nothing more is known about it.");
 }
 
@@ -993,11 +1017,19 @@ function thingRow(t) {
   const rest = (p.spells || []).filter(s => !named.has(s)).map(spellName).join(", ");
   const notes = [];
   if (p.examined === false) notes.push(el("div", { class: "note muted" }, "Not looked at closely yet."));
-  if (kind === "carried" && p.wearable && p.wearable.ok === false && p.wearable.why !== "unexamined") notes.push(el("div", { class: "note bad" }, "She cannot wear it: " + plainWield(p.wearable.why) + "."));
+  if (kind !== "worn" && p.wearable && p.wearable.ok === false && p.wearable.why !== "unexamined") notes.push(el("div", { class: "note bad" }, "She cannot wear it: " + plainWield(p.wearable.why) + "."));
   if (p.activates && p.activates.ok === false && (p.spells || []).length) notes.push(el("div", { class: "note bad" }, (kind === "worn" ? "Its magic is off: " : "Its magic would stay off: ") + plainActivation(p.activates.why) + "."));
+  // For a cantrip better than the one on her: what putting this piece on would cost.
+  const better = holds.find(h => h.better && h.state !== "on" && h.state !== "off" && h.takes_off);
+  if (better) {
+    if (better.takes_off.length) notes.push(el("div", { class: "note muted" }, "Wearing it replaces " + better.takes_off.map(x => x.name || "a piece").join(" and ") + "."));
+    if (better.loses && better.loses.length) notes.push(el("div", { class: "note bad" }, "She would lose " + better.loses.join(", ") + "."));
+    if (better.less_armour && better.less_armour.length) notes.push(el("div", { class: "note muted" }, "Less armour on her " + partWords(better.less_armour) + "."));
+  }
   if (pinned) notes.push(el("div", { class: "note good" }, pinWords(pinned)));
   if (discards().has(key)) notes.push(el("div", { class: "note bad" }, "Set to be discarded."));
   const buttons = [el("button", { "aria-expanded": String(openRows.has(key)), onclick: () => { if (!openRows.delete(key)) openRows.add(key); renderThings(); } }, openRows.has(key) ? "Less" : "More")];
+  if (kind !== "villa") buttons.push(el("button", { title: kind === "koji" ? "Read Koji's own look at it" : null, onclick: () => inspect(p.guid, p.name) }, "Inspect"));
   if (kind === "carried") buttons.push(el("button", { onclick: () => ask("wear", p), disabled: p.wearable && p.wearable.ok === false }, "Wear..."));
   if (kind === "worn" || kind === "carried") buttons.push(el("button", { onclick: () => ask("pin", p) }, "Pin..."));
   if (pinned) buttons.push(el("button", { onclick: () => send("/api/unpin", { guid: p.guid }, "Unpin " + p.name) }, "Unpin"));
@@ -1010,9 +1042,12 @@ function thingRow(t) {
     url ? el("img", { src: url, alt: "" }) : el("span"),
     el("div", {},
       el("div", {}, p.name || "A piece not seen yet"),
-      el("div", { class: "rest" }, [placeWords(t.where, p.place), kindWords(p), p.al ? "armour " + fmt(p.al.now ?? p.al.base) : "", seenWords(p.seen_utc)].filter(x => x).join(" · "))),
+      el("div", { class: "rest" }, [placeWords(t.where, p.place), coverWords(p), p.al ? "armour " + fmt(p.al.now ?? p.al.base) : "", seenWords(p.seen_utc)].filter(x => x).join(" · "))),
     el("div", { class: "magic" },
-      el("div", { class: "spells" }, holds.map(h => el("span", { class: "tier t" + h.tier + (h.state === "off" || h.state === "blocked" ? " dark" : ""), title: h.state === "off" ? "Worn, but off" : h.state === "blocked" ? "Would stay off if worn" : null }, gemMark(h.tier, TIERS[h.tier] + " cantrip"), h.spell))),
+      el("div", { class: "spells" }, holds.map(h => {
+        const dark = h.state === "off" || h.state === "blocked" || (h.state === "stored" && h.need);
+        return el("span", { class: "cant" }, el("span", { class: "tier t" + h.tier + (dark ? " dark" : "") }, gemMark(h.tier, TIERS[h.tier] + " cantrip"), h.spell), chip(h));
+      })),
       rest ? el("div", { class: "rest" }, rest) : null,
       notes),
     el("div", { class: "actions" }, buttons),
@@ -1024,6 +1059,21 @@ function segment(id, choices, current, set) {
     el("button", { "aria-pressed": String(value === current), onclick: () => { set(value); renderThings(); } }, words)));
 }
 
+// One slot: what she has on there (a piece listed under another slot says which), then its pieces.
+function slotGroup(key, title, rows, wornThere) {
+  const on = wornThere.map(t => (t.p.name || "a piece") + (homeOf(t.p) !== key ? " (listed under " + groupTitle(homeOf(t.p)) + ")" : ""));
+  const words = key === "unknown" ? "Her game has not said where these go; it will once she plays on this version." : on.length ? "On her: " + on.join(", ") : "Nothing on her";
+  return el("details", { class: "group", id: "slot-" + key, open: !closedGroups.has(key), ontoggle: e => { if (e.target.open) closedGroups.delete(key); else closedGroups.add(key); } },
+    el("summary", {}, title + (rows.length ? " (" + rows.length + ")" : ""), el("span", {}, words)),
+    rows.length ? el("div", { class: "list" }, rows.map(thingRow)) : null);
+}
+
+function jumpTo(key) {
+  closedGroups.delete(key);
+  const g = document.getElementById("slot-" + key);
+  if (g) { g.open = true; g.scrollIntoView({ behavior: "smooth" }); }
+}
+
 function renderThings() {
   if (!state) return;
   const all = things();
@@ -1031,7 +1081,15 @@ function renderThings() {
   segment("wherefilter", [["all", "All " + all.length], ["worn", "Worn " + n(t => t.kind === "worn")], ["carried", "Carried " + n(t => t.kind === "carried")], ["away", "Put away " + n(t => t.kind === "villa" || t.kind === "koji")]], whereShown, v => { whereShown = v; });
   segment("tierfilter", [["any", "Any"], ["cantrip", "With a cantrip"], ["major", "Major or better"]], tierShown, v => { tierShown = v; });
   const shown = shownThings();
-  document.getElementById("things").replaceChildren(...(shown.length ? shown.map(thingRow) : [el("div", { class: "thing" }, el("span"), el("span"), el("span", { class: "muted" }, "Nothing matches."))]));
+  const worn = all.filter(t => t.kind === "worn");
+  const groups = [];
+  GROUPS.forEach(([key, title], i) => {
+    const rows = shown.filter(t => homeOf(t.p) === key);
+    const wornThere = worn.filter(t => slotsOfPiece(t.p).includes(key));
+    if (rows.length || (!filtering() && (i < ALWAYS_LISTED || wornThere.length))) groups.push({ key, title, rows, wornThere });
+  });
+  document.getElementById("slotnav").replaceChildren(...groups.filter(g => g.rows.length).map(g => el("button", { onclick: () => jumpTo(g.key) }, g.title + " " + g.rows.length)));
+  document.getElementById("things").replaceChildren(...(groups.length ? groups.map(g => slotGroup(g.key, g.title, g.rows, g.wornThere)) : [el("div", { class: "muted" }, "Nothing matches.")]));
   picks("picks", shown.filter(t => t.kind !== "worn").map(t => ({ p: t.p, kind: t.kind })));
 }
 
@@ -1178,6 +1236,148 @@ function drawOrders() {
 
 // ---- the Stats tab: her whole life as this character, from GET /api/stats (the career tool) ----
 
+// ---- the live view: GET /live.mp4 is her game window as fragmented H.264, played through the browser's own Media Source ----
+const LIVE_RETRY_MS = 3000;
+const LIVE_LAG_MAX = 7;  // seconds behind the newest picture before the player jumps to it; a fragment is 2 s, so 2 to 4 s behind is normal
+const LIVE_CUSHION = 3;  // seconds behind the newest picture the player lands after a jump, a fragment and a half
+const LIVE_KEEP = 20;    // seconds of played video kept in the player
+const LIVE_HOLD_MS = 400; // the first picture waits this long, so a fragment that arrives a little late does not stall the player
+const live = { holding: false, held: false, running: false, id: 0, ctl: null, url: null, timer: null, paused: true, available: null, blocked: false, probing: false };
+
+function liveStatus(text) { document.getElementById("livestatus").textContent = text; }
+function liveWanted() { return statsShown() && document.visibilityState === "visible" && !live.paused && live.available !== false && !live.blocked; }
+
+// Whether the server has a live view; the panel shows only when it has.
+async function probeLive() {
+  live.probing = true;
+  try {
+    const r = await fetch("/api/live", { cache: "no-store" });
+    live.available = r.ok && (await r.json()).available === true;
+    document.getElementById("live").classList.toggle("hidden", !live.available);
+  } catch (e) {
+    console.info("live view: " + e.message); // asked again at the next switch to this tab
+  } finally {
+    live.probing = false;
+  }
+}
+
+// The live view starts paused and shows a bar alone; Play opens the picture. Leaving the Stats tab pauses it again.
+function setLivePaused(paused) {
+  live.paused = paused;
+  document.getElementById("livepause").textContent = paused ? "Play" : "Pause";
+  document.getElementById("liveframe").classList.toggle("off", paused);
+  if (paused) liveStatus("Paused. Press Play to watch her game live.");
+  syncLive();
+}
+
+function syncLive() {
+  if (statsShown() && live.available === null && !live.probing) probeLive();
+  if (liveWanted() && !live.running) startLive();
+  else if (!liveWanted() && live.running) stopLive(live.paused ? "Paused. Press Play to watch her game live." : "Not watching.");
+}
+
+function liveRelease() {
+  live.running = false;
+  live.id++;
+  if (live.ctl) live.ctl.abort();
+  live.ctl = null;
+  clearTimeout(live.timer);
+  const video = document.getElementById("livevideo");
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  if (live.url) URL.revokeObjectURL(live.url);
+  live.url = null;
+}
+
+function stopLive(note) {
+  liveRelease();
+  liveStatus(note);
+}
+
+// Keeps playing near the newest picture and drops what was played long ago.
+function keepLive(video, buffer) {
+  const b = video.buffered;
+  if (!b.length) return;
+  const end = b.end(b.length - 1);
+  if (video.currentTime < b.start(0)) video.currentTime = b.start(0);
+  if (video.paused && !live.holding) {
+    if (live.held) video.play().catch(() => {});
+    else { // the first picture of this connection: hold it a moment
+      live.held = live.holding = true;
+      setTimeout(() => { live.holding = false; video.play().catch(() => {}); }, LIVE_HOLD_MS);
+    }
+  }
+  if (end - video.currentTime > LIVE_LAG_MAX) video.currentTime = end - LIVE_CUSHION;
+  if (!buffer.updating && b.start(0) < video.currentTime - LIVE_KEEP) buffer.remove(b.start(0), video.currentTime - LIVE_KEEP / 2);
+}
+
+async function startLive() {
+  live.running = true;
+  const id = ++live.id;
+  const ctl = new AbortController();
+  live.ctl = ctl;
+  const video = document.getElementById("livevideo");
+  video.muted = true;
+  try {
+    if (!live.available) { live.running = false; return; }
+    const MS = window.ManagedMediaSource || window.MediaSource;
+    if (!MS) { live.blocked = true; throw new Error("this browser has no Media Source, which the live view plays through"); }
+    liveStatus("Connecting to her game...");
+    const res = await fetch("/live.mp4", { headers: { "X-Gear-Token": TOKEN }, cache: "no-store", signal: ctl.signal });
+    if (!res.ok) throw new Error((await res.text()).trim() || "HTTP " + res.status);
+    const type = 'video/mp4; codecs="' + res.headers.get("X-Video-Codec") + '"';
+    if (!MS.isTypeSupported(type)) { live.blocked = true; throw new Error("this browser cannot play " + type); }
+    const ms = new MS();
+    live.url = URL.createObjectURL(ms);
+    video.disableRemotePlayback = true;
+    video.src = live.url;
+    await new Promise(resolve => ms.addEventListener("sourceopen", resolve, { once: true }));
+    const buffer = ms.addSourceBuffer(type);
+    let failed = false;
+    buffer.addEventListener("error", () => { failed = true; });
+    const idle = () => buffer.updating ? new Promise(resolve => buffer.addEventListener("updateend", resolve, { once: true })) : Promise.resolve();
+    const reader = res.body.getReader();
+    live.held = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || id !== live.id) break;
+      await idle();
+      buffer.appendBuffer(value);
+      await idle();
+      if (failed) throw new Error("the browser could not play what her game sent");
+      keepLive(video, buffer);
+    }
+    if (id === live.id) throw new Error("the picture stopped");
+  } catch (e) {
+    if (id !== live.id) return; // stopped on purpose
+    liveRelease();
+    console.info("live view: " + e.message);
+    liveStatus(live.blocked ? "The live view cannot play here: " + e.message + "." : "No picture: " + e.message + ". Trying again...");
+    if (!live.blocked) live.timer = setTimeout(syncLive, LIVE_RETRY_MS);
+  }
+}
+
+function liveFull() {
+  const frame = document.getElementById("liveframe"), video = document.getElementById("livevideo");
+  if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  if (frame.requestFullscreen) frame.requestFullscreen().catch(() => {});
+  else if (frame.webkitRequestFullscreen) frame.webkitRequestFullscreen();
+  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); // an iPhone's browser fills the screen with the video alone
+}
+
+(() => {
+  const video = document.getElementById("livevideo");
+  const size = () => { if (video.videoWidth) liveStatus("Live: " + video.videoWidth + " by " + video.videoHeight + ", H.264"); };
+  video.addEventListener("resize", size);
+  video.addEventListener("playing", size);
+  video.addEventListener("dblclick", liveFull);
+  document.getElementById("livefull").addEventListener("click", liveFull);
+  document.getElementById("livepause").addEventListener("click", () => setLivePaused(!live.paused));
+  document.addEventListener("visibilitychange", syncLive);
+  window.addEventListener("pagehide", () => { if (live.running) liveRelease(); });
+})();
+
 const STATS_MS = 30000; // the game rewrites her record once a minute; the page reads it at most every 30 s
 let statsAt = 0;
 let statsBusy = false;
@@ -1190,6 +1390,8 @@ function showTab(which) {
   document.getElementById("tabgear").setAttribute("aria-selected", String(!toStats));
   document.getElementById("tabstats").setAttribute("aria-selected", String(toStats));
   if (toStats) refreshStats();
+  else setLivePaused(true);
+  syncLive();
 }
 document.getElementById("tabgear").addEventListener("click", () => showTab("gear"));
 document.getElementById("tabstats").addEventListener("click", () => showTab("stats"));

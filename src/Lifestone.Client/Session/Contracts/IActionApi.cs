@@ -335,7 +335,7 @@ public interface IActionApi
     HealHandle Drink(uint item, ActionSource source = ActionSource.Host);
 
     /// <summary>
-    /// Uses a charged mana stone (a Mana Charge) on the player or on one of the player's items (GameAction 0x0035 {stone, target}, retail <c>CM_Inventory::Event_UseWithTargetEvent</c>, 11.6096 0x006AD3E0; closes <c>TODO(m4-gear-mana)</c>).
+    /// Uses a charged mana stone (a Mana Charge) on the player or on one of the player's items (GameAction 0x0035 {stone, target}, retail <c>CM_Inventory::Event_UseWithTargetEvent</c>, 11.6096 0x006AD3E0).
     /// ACE (<c>ManaStone.HandleActionUseOnTarget</c>, ACE 95ef426d <c>ManaStone.cs:59-233</c>): on the player the stone's mana goes to every equipped item below its maximum, rationed evenly until the stone is empty or every item full (:121-190), with the line
     /// "The Mana Stone gives N points of mana to the following items: ...", then "Your items are fully charged." or "You need M more mana ..."; on an item it fills that item (:192-225, "The Mana Stone gives N points of mana to the X."). Then the stone's destroy roll
     /// (:235-252; a retail charge's ManaStoneDestroyChance is 1, so it is consumed: 0x0024) and UseDone 0. No motion, no busy chain. Lane Heal (one use with a UseDone at a time; it holds nothing after its UseDone).
@@ -1061,6 +1061,15 @@ public interface IActionApi
     /// <param name="source">Who is asking.</param>
     ActionHandle SetAfk(bool afk, string? message, ActionSource source = ActionSource.Host) =>
         throw new NotSupportedException("IActionApi.SetAfk is not implemented by this view (M5 6)");
+
+    /// <summary>
+    /// <c>/afk msg</c>: stores the away message and leaves the mode as it is (GameAction 0x0010 SetAfkMessage alone; retail's <c>CM_Communication::Event_SetAFKMessage</c> 11.6096 0x006A5260). ACE
+    /// stores it, an empty one as its default line, and answers nothing (<c>HandleActionSetAFKMessage</c>, <c>Player_Networking.cs:447-453</c>, @95ef426d), so the outcome is <see cref="ActionOutcomeKind.Sent"/>. Lane Chat.
+    /// </summary>
+    /// <param name="message">The away message; empty for ACE's default line.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle SetAfkMessage(string message, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.SetAfkMessage is not implemented by this view");
 
     /// <summary>
     /// Writes (or with an empty <paramref name="inscription"/>, clears) the inscription of <paramref name="item"/>: GameAction 0x00BF SetInscription (retail <c>CM_Writing::Event_SetInscription</c>, 11.6096 0x006AA810, sent by the

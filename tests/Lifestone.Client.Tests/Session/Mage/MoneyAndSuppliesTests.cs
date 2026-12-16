@@ -70,9 +70,6 @@ public sealed class MoneyAndSuppliesTests
         }
     }
 
-    [Fact]
-    public void Under_two_mana_potions_a_trip_is_due_on_the_outskirts_M6_8() => Assert.Equal(2, Outskirts.Supplies.StockOf(379)!.TripUnder); // it was 0 while the line kept one potion; M6 8 (the owner, 2026-11-11): she drinks instead of resting, home is a short walk, and with none held she rested at mana 0 (live 06:45 UTC)
-
     [Theory]
     [InlineData(15, 2)]
     [InlineData(16, 3)]

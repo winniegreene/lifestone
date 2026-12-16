@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 
@@ -18,8 +19,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// with <see cref="CombatEventKind.DefenseHit"/> or <see cref="CombatEventKind.DefenseEvaded"/>, naming the attacker; <c>Creature_Combat.cs</c> and <c>Player_Combat.cs</c> of ACE @95ef426d), and the Magic-typed chat lines a
 /// creature's spell writes to its target (<c>SpellProjectile.cs</c> 810-845: "&lt;source&gt; &lt;verb&gt; you for &lt;n&gt; points with &lt;spell&gt;." and "&lt;source&gt; casts &lt;spell&gt; and drains ...";
 /// <c>WorldObject_Magic.cs</c> 199: "You resist the spell cast by &lt;source&gt;"; 1429: "&lt;source&gt; casts &lt;spell&gt; on you"), published as <see cref="ChatReceived"/>. ACE also sets the player's CurrentAttacker
-/// (a 0x02D9 the reducer stores, which the fight does not read), so the fight takes each notice's name: the attacker is the nearest living creature of that name in the object table
-/// (<see cref="WorldObjectTable.NearestLivingCreatureNamed"/>).</para>
+/// (a 0x02D9 the reducer stores, which the fight does not read), so the fight takes each notice's name and resolves it to a creature by the one rule the threat board shares
+/// (<see cref="AttackerResolution"/>: the swinger of that name, else the nearest living creature of it that can have struck her).</para>
 /// <para><b>Walking.</b> The fight walks only when no attacker can be cast at from where the player stands (out of range or no clear line, the same line rule as the pick), by the walk it already has. M6 6 B2
 /// (<c>m5-defend-walk-to</c>): the walk goes toward the nearest such attacker: a leg (<see cref="IFightWalk.BeginLegTo"/>) to the spot nearest the mage on the straight line to it (<see cref="IFightWalk.CellsOnLine"/>, the floor's
 /// room middles in those cells, <see cref="IFightWalk.FloorSpots"/>) that is within the cast range of it with a clear line, at most <see cref="MaxDefenceWalksTo"/> legs an attacker. A walk that cannot trace the line or offers no
@@ -32,7 +33,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <para><b>M6 14 (<c>m6-life-through</c>, the owner's rule of 2026-11-12).</b> Before the tour's walk, the step and the hold: an attacker no bolt reaches from here that stands within the life spells' range is cast at where
 /// she stands, with Drain Health Other or Harm Other (<see cref="DefenceMove.Life"/>; <c>FightScenario.LifeThrough.cs</c>): ACE asks no line of a spell with no projectile.</para>
 /// <para><b>M6 fight targeting (run 9, 2026-11-20 19:51 to 2026-11-21 04:58 UTC; docs/session.md section 120).</b> Who struck: a damage or evasion notice with no swing order is pinned only on a creature that can have
-/// struck her (<see cref="BlowCanBeFrom"/>, <c>m6-blow-unpinned</c>), never on a far one by its name. What first: an attacker with no shot from here is moved to before any life spell, a sidestep and then a walk to a spot
+/// struck her (<see cref="AttackerResolution"/>, <c>m6-blow-unpinned</c>), never on a far one by its name. What first: an attacker with no shot from here is moved to before any life spell, a sidestep and then a walk to a spot
 /// with a line (<see cref="DefenceLineSpot"/>, <c>m6-line-first</c>), at most <see cref="MaxDefenceWalksTo"/> searches; the life spell is cast when neither finds a spot, the leg to it cannot be planned, or the searches
 /// are spent (the owner's rule of 2026-11-16: a creature no move reaches is fought with Life Magic).</para>
 /// </remarks>
@@ -174,8 +175,14 @@ public sealed partial class FightScenario
     /// <summary>The kills of creatures the fight fought as self-defence (<c>defended=</c> on the verdict line, report-only): a kill notice that named the target while the target was an attacker.</summary>
     public int Defended => _defended;
 
-    /// <summary>The creatures that attacked the player and are still fought or waited for (a test reads it).</summary>
-    internal int AttackersNow => _attackers.Count;
+    /// <summary>
+    /// How many creatures are attacking her now, as the threat board counts them (<see cref="AttackingHer"/> over <see cref="FightOptions.DefendForgetSeconds"/>): alive, heard inside that window, the fight's killed and dropped
+    /// creatures set aside. The vitals policy's heal-spend count, the mana loop, the field wear's quiet read and the combine's safety read count by it. A read only; 0 while self-defence is off.
+    /// </summary>
+    internal int AttackersNow(IGameSessionView session, double clock) => AttackingHer(session, clock, _options.DefendForgetSeconds).Count;
+
+    /// <summary>The guids of the creatures that attacked the player and are still fought or waited for, in the order they became attackers: the self-defence list the pick reads (a test reads it).</summary>
+    internal uint[] AttackerGuids => [.. _attackers.ConvertAll(a => a.Guid)];
 
     private void SubscribeDefence(IGameSessionView session)
     {
@@ -298,8 +305,8 @@ public sealed partial class FightScenario
     /// <summary>How a melee swing the server's order names is heard (<see cref="Attacker.Heard"/>).</summary>
     private const string HeardSwing = "swing order";
 
-    /// <summary>M6 14 (the swing order): how long after a creature's swing order a blow notice of its name is taken for its blow (Lifestone's own: a swing's strikes land within its animation).</summary>
-    public const double SwingBlowSeconds = 3;
+    /// <summary>How long after a creature's swing order a blow notice of its name is taken for its blow (<see cref="AttackerResolution.SwingBlowSeconds"/>, the rule the threat board shares).</summary>
+    public const double SwingBlowSeconds = AttackerResolution.SwingBlowSeconds;
 
     /// <summary>The swing orders that named the mage (report-only count).</summary>
     public int SwingOrders { get; private set; }
@@ -353,36 +360,40 @@ public sealed partial class FightScenario
         (swinger.LastAt, swinger.Heard, swinger.SwingAt, swinger.StruckAt, swinger.StruckClose) = (now, HeardSwing, now, now, true);
     }
 
-    /// <summary>The attacker of <paramref name="name"/> whose swing order came last, within <see cref="SwingBlowSeconds"/>; null when none did.</summary>
-    private Attacker? SwingerNamed(string name, double now)
+    /// <summary>The fight's own swing orders, read by <see cref="AttackerResolution.Resolve"/> without a copy.</summary>
+    private readonly struct FightSwings(List<Attacker> attackers) : ISwingSource
     {
-        Attacker? best = null;
-        foreach (var a in _attackers)
-        {
-            if (now - a.SwingAt <= SwingBlowSeconds && string.Equals(a.Name, name, StringComparison.Ordinal) && (best is null || a.SwingAt > best.SwingAt))
-            {
-                best = a;
-            }
-        }
+        public int Count => attackers.Count;
 
-        return best;
+        public void Read(int index, out uint guid, out string name, out double at) => (guid, name, at) = (attackers[index].Guid, attackers[index].Name, attackers[index].SwingAt);
     }
 
-    /// <summary>True when <paramref name="guid"/> is one of the creatures that attacked the player and are still fought.</summary>
-    private bool IsAttacker(uint guid)
+    private Func<uint, bool>? _setAside;
+
+    /// <summary>The creatures the fight has set aside: what it killed and what it dropped after its hold bound. The resolution of a notice and every ask of the threat board take it as their skip.</summary>
+    private Func<uint, bool> SetAside => _setAside ??= guid => _killed.Contains(guid) || _defenceDropped.Contains(guid);
+
+    /// <summary>The attacker <paramref name="guid"/>, or null when it is none of the creatures that attacked the player and are still fought.</summary>
+    private Attacker? AttackerOf(uint guid)
     {
         foreach (var a in _attackers)
         {
             if (a.Guid == guid)
             {
-                return true;
+                return a;
             }
         }
 
-        return false;
+        return null;
     }
 
-    /// <summary>A creature of <paramref name="name"/> attacked the player: it becomes (or stays) an attacker the fight fights before its targets.</summary>
+    /// <summary>True when <paramref name="guid"/> is one of the creatures that attacked the player and are still fought.</summary>
+    private bool IsAttacker(uint guid) => AttackerOf(guid) is not null;
+
+    /// <summary>
+    /// A creature of <paramref name="name"/> attacked the player: it becomes (or stays) an attacker the fight fights before its targets. Which creature is no rule of the fight's: the notice's name is resolved to one by
+    /// <see cref="AttackerResolution.Resolve"/>, the one rule the threat board uses for the same notices; the fight sets aside what it killed and what it dropped, and says in its own words what the rule found.
+    /// </summary>
     private void NoteAttacker(string name, string how)
     {
         if (_view is null || Stage != "fight" || string.IsNullOrEmpty(name) || _view.State.Self.Position is not { } at)
@@ -390,39 +401,40 @@ public sealed partial class FightScenario
             return;
         }
 
-        if (how is HeardDamage or HeardEvasion && SwingerNamed(name, _view.Clock.Now) is { } swinger)
-        {
-            // M6 14: the server's swing order named the creature that swung; the notice's name is matched to it, not to the nearest of that name.
-            SwingBlows++;
-            swinger.LastAt = _view.Clock.Now;
-            NoteStruck(swinger, how, swinger.LastAt, in at);
-            swinger.StruckClose = true; // stuck to her by the server's own order
-            return;
-        }
-
-        var objects = _view.State.Objects;
-        if (objects.NearestLivingCreatureNamed(name, at, _view.State.Self.Guid, out var dropped, _view.Live) && _defenceDropped.Contains(dropped))
-        {
-            return; // dropped after its hold bound (7-F5): the profile's targets stay
-        }
-
-        if (!objects.NearestLivingCreatureNamed(name, at, _view.State.Self.Guid, out var guid, _view.Live) || _killed.Contains(guid))
-        {
-            if (!_defenceUnseen.Contains(name))
-            {
-                _defenceUnseen.Add(name);
-                _log.Warn(LogCategory, $"self-defence: {name} attacked ({how}) but no living creature of that name is in the object table; nothing to fight back at (TODO(m5-defend-attacker-unseen))");
-            }
-
-            return;
-        }
-
-        if (how is HeardDamage or HeardEvasion && !BlowCanBeFrom(guid, name, how, in at))
-        {
-            return; // M6 fight targeting (m6-blow-unpinned): the nearest of that name cannot have struck her; the hitter is not known, and nothing far is taken by its name
-        }
-
+        var blow = how is HeardDamage or HeardEvasion;
+        var found = AttackerResolution.Resolve(_view, in at, name, blow, new FightSwings(_attackers), SetAside);
         var now = _view.Clock.Now;
+        switch (found.How)
+        {
+            case AttackerFound.Swing:
+                // M6 14: the server's swing order named the creature that swung; the notice's name is matched to it, not to the nearest of that name.
+                var swinger = AttackerOf(found.Guid)!; // the rule read it from this list
+                SwingBlows++;
+                swinger.LastAt = now;
+                NoteStruck(swinger, how, swinger.LastAt, in at);
+                swinger.StruckClose = true; // stuck to her by the server's own order
+                return;
+            case AttackerFound.SetAside when _defenceDropped.Contains(found.Nearest):
+                return; // dropped after its hold bound (7-F5): the profile's targets stay
+            case AttackerFound.Unseen or AttackerFound.SetAside:
+                if (!_defenceUnseen.Contains(name))
+                {
+                    _defenceUnseen.Add(name);
+                    _log.Warn(LogCategory, $"self-defence: {name} attacked ({how}) but no living creature of that name is in the object table; nothing to fight back at (TODO(m5-defend-attacker-unseen))");
+                }
+
+                return;
+            case AttackerFound.OutOfReach:
+                LogBlowUnpinned(name, how, in found);
+                return; // M6 fight targeting (m6-blow-unpinned): the nearest of that name cannot have struck her; the hitter is not known, and nothing far is taken by its name
+            case AttackerFound.OnlyBearer:
+                // The only living creature of the name: the server's notice names its attacker, so the name is its identity, wherever its record has it (a sticky creature's stale record, TODO(m6-sticky-walk-back);
+                // a missile). No other creature can have struck her. Logged, so a record this far off is seen.
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: a blow of {name} ({how}) with no swing order: 0x{found.Guid:X8}, {(double.IsPositiveInfinity(found.Away) ? "with no position" : string.Create(CultureInfo.InvariantCulture, $"{found.Away:0.0} m off by the fight's record"))}, past the {found.Reach:0.#} m a blow of its kind comes from, is the only living {name} in the table: the notice is its (m6-blow-unpinned: the name is an identity)"));
+                break;
+        }
+
+        var guid = found.Guid;
         foreach (var known in _attackers)
         {
             if (known.Guid == guid)
@@ -444,86 +456,29 @@ public sealed partial class FightScenario
         }
     }
 
-    /// <summary>
-    /// ACE's <c>MissileRangeCap</c>, the farthest a creature's missile flies: 85 yards over ACE's <c>MetersToYards</c> 1.094 (<c>Creature_Missile.cs:402-403</c>, applied in <c>GetMaxMissileRange</c> :406-416 @95ef426d), 77.7 m.
-    /// </summary>
-    public const double AceMissileRangeCapMetres = 85.0 / 1.094;
+    /// <summary>ACE's missile range cap, 77.7 m (<see cref="AttackerResolution.AceMissileRangeCapMetres"/>, the rule the threat board shares).</summary>
+    public const double AceMissileRangeCapMetres = AttackerResolution.AceMissileRangeCapMetres;
 
     /// <summary>The blow notices with no swing order whose nearest creature of the name stood past where its blow can come from (report-only count, <c>m6-blow-unpinned</c>).</summary>
     public int BlowsUnpinned { get; private set; }
 
-    /// <summary>Which rule says how far a creature's kind can strike from (<see cref="BlowCanBeFrom"/>).</summary>
-    private enum BlowReach : byte
-    {
-        /// <summary>A melee blow: the far-blow measure's reach, <see cref="LivePositionBlowMetres"/>.</summary>
-        Melee,
-
-        /// <summary>A thrown weapon whose range a ground profile records (<see cref="Grounds.GroundRanged.RangeMetres"/>, through the bestiary).</summary>
-        RecordedThrow,
-
-        /// <summary>A thrown weapon or a launcher by the world database's creature table, its range not recorded: ACE's cap, <see cref="AceMissileRangeCapMetres"/>.</summary>
-        MissileCap,
-    }
-
-    /// <summary>The farthest a blow of <paramref name="o"/>'s kind can come from, in metres, and the rule (<see cref="BlowReach"/>). One read of the bestiary (a dictionary read once it is loaded).</summary>
-    private static double BlowReachOf(WorldObject o, out BlowReach rule)
-    {
-        var kind = Bestiary.Find(o.Weenie.WeenieClassId);
-        if (kind?.Offence.Ranged is { Spell: false, RangeMetres: > 0 } thrown)
-        {
-            rule = BlowReach.RecordedThrow;
-            return Math.Max(LivePositionBlowMetres, thrown.RangeMetres);
-        }
-
-        if (kind?.Timing is { } timing && (timing.Thrown || timing.Launcher))
-        {
-            rule = BlowReach.MissileCap;
-            return AceMissileRangeCapMetres;
-        }
-
-        rule = BlowReach.Melee;
-        return LivePositionBlowMetres;
-    }
-
     /// <summary>
     /// M6 fight targeting (<c>m6-blow-unpinned</c>; run 9, 2026-11-20 19:51 to 2026-11-21 04:58 UTC, the Tusker Holding): a damage or evasion notice names its attacker by name alone, and with no swing order of that name in the last
     /// <see cref="SwingBlowSeconds"/> the fight took the nearest living creature of the name. In run 9 that was 32 Tusker Slaves 9.6 to 32.7 m off (stuck on ledges and lower floors), and 253 Harm Other and drain decisions went at
-    /// them while the Slaves at her went on striking; no swing order named her from any of them in the 10 s before any of those casts. A blow is now pinned on that nearest creature only when it can have struck her: it stands
-    /// within its kind's reach by the fight's record (<see cref="BlowReachOf"/>: a melee blow's <see cref="LivePositionBlowMetres"/>, the far-blow measure's own; a thrower's recorded range; a launcher's or an unrecorded
-    /// thrower's ACE cap). Else the hitter is not known: nothing is pinned, the fight keeps its target and fights what is near, and one line says so with the numbers.
+    /// them while the Slaves at her went on striking; no swing order named her from any of them in the 10 s before any of those casts. The rule that now pins a blow only on a creature that can have struck her is
+    /// <see cref="AttackerResolution"/>'s; where it pins none, nothing is pinned, the fight keeps its target and fights what is near, and this line says so with the numbers.
     /// </summary>
-    private bool BlowCanBeFrom(uint guid, string name, string how, in CellFrame mage)
+    private void LogBlowUnpinned(string name, string how, in ResolvedAttacker found)
     {
-        if (!_view!.State.Objects.TryGet(guid, out var o))
-        {
-            return false;
-        }
-
-        var reach = BlowReachOf(o, out var rule);
-        var away = StandsAt(_view, o) is { } it ? it.ToGlobal().DistanceTo(mage.ToGlobal()) : double.PositiveInfinity;
-        if (away <= reach)
-        {
-            return true;
-        }
-
-        if (_view.State.Objects.LivingCreaturesNamed(name, _view.State.Self.Guid, _view.Live) == 1)
-        {
-            // The only living creature of the name: the server's notice names its attacker, so the name is its identity, wherever its record has it (a sticky creature's stale record, TODO(m6-sticky-walk-back);
-            // a missile). No other creature can have struck her. Logged, so a record this far off is seen.
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: a blow of {name} ({how}) with no swing order: 0x{guid:X8}, {(double.IsPositiveInfinity(away) ? "with no position" : string.Create(CultureInfo.InvariantCulture, $"{away:0.0} m off by the fight's record"))}, past the {reach:0.#} m a blow of its kind comes from, is the only living {name} in the table: the notice is its (m6-blow-unpinned: the name is an identity)"));
-            return true;
-        }
-
         BlowsUnpinned++;
-        var reachText = rule switch
+        var reachText = found.Rule switch
         {
-            BlowReach.RecordedThrow => string.Create(CultureInfo.InvariantCulture, $"its recorded throw's {reach:0.#} m (the bestiary's ranged attack)"),
-            BlowReach.MissileCap => string.Create(CultureInfo.InvariantCulture, $"ACE's missile cap {reach:0.#} m (it throws or shoots by the world database's creature table; Creature_Missile.cs:403)"),
-            _ => string.Create(CultureInfo.InvariantCulture, $"a melee blow's reach {reach:0.#} m (the far-blow measure's, FightScenario.LivePositionBlowMetres; ACE's MaxMeleeRange 0.75 m and the two bodies, Monster_Navigation.cs:28)"),
+            BlowReach.RecordedThrow => string.Create(CultureInfo.InvariantCulture, $"its recorded throw's {found.Reach:0.#} m (the bestiary's ranged attack)"),
+            BlowReach.MissileCap => string.Create(CultureInfo.InvariantCulture, $"ACE's missile cap {found.Reach:0.#} m (it throws or shoots by the world database's creature table; Creature_Missile.cs:403)"),
+            _ => string.Create(CultureInfo.InvariantCulture, $"a melee blow's reach {found.Reach:0.#} m (the far-blow measure's, FightScenario.LivePositionBlowMetres; ACE's MaxMeleeRange 0.75 m and the two bodies, Monster_Navigation.cs:28)"),
         };
-        var place = double.IsPositiveInfinity(away) ? "has no position the fight can read" : string.Create(CultureInfo.InvariantCulture, $"stands {away:0.0} m off by the fight's record");
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: a blow of {name} ({how}) came with no swing order of that name in the last {SwingBlowSeconds:0} s, and the nearest {name} 0x{guid:X8} {place}, past {reachText}: it cannot have struck her, so the hitter is not known; nothing is pinned by the name, the fight keeps its target 0x{_target:X8} and fights what is near (m6-blow-unpinned, {BlowsUnpinned} this fight)"));
-        return false;
+        var place = double.IsPositiveInfinity(found.Away) ? "has no position the fight can read" : string.Create(CultureInfo.InvariantCulture, $"stands {found.Away:0.0} m off by the fight's record");
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: a blow of {name} ({how}) came with no swing order of that name in the last {SwingBlowSeconds:0} s, and the nearest {name} 0x{found.Nearest:X8} {place}, past {reachText}: it cannot have struck her, so the hitter is not known; nothing is pinned by the name, the fight keeps its target 0x{_target:X8} and fights what is near (m6-blow-unpinned, {BlowsUnpinned} this fight)"));
     }
 
     /// <summary>The attackers the struck proof let the fight cast at with no line by the test (<see cref="StruckProof"/>; report-only count).</summary>
@@ -562,7 +517,7 @@ public sealed partial class FightScenario
     /// (<c>Monster_Tick.cs:118-119</c>, <c>UpdatePosition(false)</c>; one more at its first swing, <c>Monster_Melee.cs:342-346</c>), where retail's client moves it itself. So after her own steps (a corpse's walk, a leg) the
     /// tusker on her is known where it stood before, often round the tunnel's bend, and the line test, right about that spot, is wrong about the creature. A blow is the better witness: an attacker whose blow came within
     /// <see cref="StruckProofSeconds"/> and that <see cref="NoteStruck"/> found close is cast at with no line by the test. A bolt that does meet a wall is bounded as any other (three misses and the block, the shot rule).
-    /// <c>TODO(m6-sticky-position)</c>, answered by <c>m6-live-position</c> (<see cref="StandsAt"/>): the client does move a sticky creature's body with her as retail does, and the fight now reads that body where the
+    /// <c>m6-sticky-position</c>, answered by <c>m6-live-position</c> (<see cref="StandsAt"/>): the client does move a sticky creature's body with her as retail does, and the fight now reads that body where the
     /// session draws bodies, so the line test judges the creature where it is drawn. The proof stays for what the body cannot answer: a host that draws no bodies (the headless runner), a creature whose body the seam
     /// refuses (<see cref="LivePositions"/>' fall backs), and the seconds in which the body itself has walked back to the server's stale position (when a stick ends with that position still queued, retail's
     /// interpolation returns the body to it until the next swing: <c>TODO(m6-sticky-walk-back)</c>, measured offline in <c>AvatarStickyFollowTests</c>). At a blow the body is in its stick, beside her, so
@@ -594,7 +549,7 @@ public sealed partial class FightScenario
         {
             a.StruckLogged = true;
             StruckProofs++;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {a.Name} 0x{a.Guid:X8} struck the mage {clock - a.StruckAt:0.0} s ago ({a.Heard}): it stands at her, whatever the line test says of its last known position (0x{it.CellId:X8} [{it.Origin.X:0.#} {it.Origin.Y:0.#} {it.Origin.Z:0.#}], {distance:0.#} m from her at 0x{here.CellId:X8} [{here.Origin.X:0.#} {here.Origin.Y:0.#} {here.Origin.Z:0.#}]; a monster in melee follows her with no position sent, Monster_Tick.cs:118-119); it is cast at (m6-struck-proof, TODO(m6-sticky-position))"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {a.Name} 0x{a.Guid:X8} struck the mage {clock - a.StruckAt:0.0} s ago ({a.Heard}): it stands at her, whatever the line test says of its last known position (0x{it.CellId:X8} [{it.Origin.X:0.#} {it.Origin.Y:0.#} {it.Origin.Z:0.#}], {distance:0.#} m from her at 0x{here.CellId:X8} [{here.Origin.X:0.#} {here.Origin.Y:0.#} {here.Origin.Z:0.#}]; a monster in melee follows her with no position sent, Monster_Tick.cs:118-119); it is cast at (m6-struck-proof)"));
         }
 
         return true;
@@ -1248,20 +1203,47 @@ public sealed partial class FightScenario
     }
 
     /// <summary>
-    /// M5 7 loot retry: the creature attacking the player now, or null: the most recent attacker that is alive in the object table (not killed, not gone) and attacked within <see cref="FightOptions.DefendForgetSeconds"/>. A read only; the pick prunes the list.
+    /// The threat board's answer to "is one attacking her" for the fight's presence reads: a living creature that may be attacked (no player) and was heard attacking her inside <paramref name="seconds"/> (a swing order that
+    /// named her, or a notice resolved to its creature by <see cref="AttackerResolution"/>), at any distance, with what the fight killed or dropped set aside (<see cref="SetAside"/>); of several, the one heard last.
+    /// The board is the session's: an attack heard before the fight began counts, and a creature's Dead motion, its leaving the table or its death ends it. None while self-defence is off (<see cref="FightOptions.DefendForgetSeconds"/> 0).
     /// </summary>
-    private Attacker? AttackerNow(IGameSessionView session, double clock)
+    private ThreatAnswer AttackingHer(IGameSessionView session, double clock, double seconds)
     {
-        Attacker? found = null;
+        if (_options.DefendForgetSeconds <= 0)
+        {
+            return default;
+        }
+
+        var query = new ThreatQuery(double.PositiveInfinity, seconds, ThreatHeard.Attacks, ThreatStanding.Attackers) { Skip = SetAside, Latest = true };
+        return ThreatBoard.For(session).Ask(session, in query, clock);
+    }
+
+    /// <summary>
+    /// The creature attacking the player now, or null: the most recent attacker that is alive in the object table and attacked within <see cref="FightOptions.DefendForgetSeconds"/>, as the threat board answers
+    /// (<see cref="AttackingHer"/>). A read only.
+    /// </summary>
+    internal ThreatAnswer? AttackerNow(IGameSessionView session, double clock)
+    {
+        var heard = AttackingHer(session, clock, _options.DefendForgetSeconds);
+        return heard.Any ? heard : null;
+    }
+
+    /// <summary>
+    /// How many of the list's creatures are alive and were heard within <see cref="FightOptions.DefendForgetSeconds"/>, as the list's presence read counted them before the board answered it. The raw list keeps a creature
+    /// killed since the last pick until the pick; this count does not. The count's shadow compares this one with the board's (<see cref="AttackersNow"/>).
+    /// </summary>
+    private int AttackersLive(IGameSessionView session, double clock)
+    {
+        var live = 0;
         foreach (var a in _attackers)
         {
-            if (!_killed.Contains(a.Guid) && !TargetGone(session.State.Objects, a.Guid) && clock - a.LastAt <= _options.DefendForgetSeconds && (found is null || a.LastAt > found.LastAt))
+            if (!_killed.Contains(a.Guid) && !TargetGone(session.State.Objects, a.Guid) && clock - a.LastAt <= _options.DefendForgetSeconds)
             {
-                found = a;
+                live++;
             }
         }
 
-        return found;
+        return live;
     }
 
     /// <summary>The kill notice named the target: when the target was an attacker, the kill is a defended one (<c>defended=</c>).</summary>

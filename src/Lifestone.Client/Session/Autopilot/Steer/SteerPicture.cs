@@ -72,10 +72,10 @@ public static partial class SteerPicture
     public static IReadOnlyList<string> Sections { get; } = ["skills", "attributes", "spells", "buffs", "inventory", "equipped", "quests", QueueSection, "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor", ArmourSection, DollSection, RecentSection];
 
     /// <summary>
-    /// Every section a <c>sheet</c> order may name: <see cref="Sections"/>, <see cref="ExamineSection"/>, which refuses an order with no <c>guid</c> (<c>no-guid</c>), and <see cref="SettingsSection"/>, her settings file, which the
-    /// timed save leaves out.
+    /// Every section a <c>sheet</c> order may name: <see cref="Sections"/>, <see cref="ExamineSection"/>, which refuses an order with no <c>guid</c> (<c>no-guid</c>), <see cref="AwaySection"/>, which judges the pieces the order gives,
+    /// and <see cref="SettingsSection"/>, her settings file. The timed save leaves these three out.
     /// </summary>
-    public static IReadOnlyList<string> AllSections { get; } = [.. Sections, ExamineSection, SettingsSection];
+    public static IReadOnlyList<string> AllSections { get; } = [.. Sections, ExamineSection, AwaySection, SettingsSection];
 
     /// <summary>The section the desk answers from its own history (<see cref="SteerHistory"/>): the last 15 minutes of game stats.</summary>
     public const string RecentSection = "recent";
@@ -83,9 +83,9 @@ public static partial class SteerPicture
     /// <summary>The queue's section; the desk also mirrors its body to <see cref="OrderDesk.QueueFile"/> whenever the queue moved (M7 slice S3).</summary>
     public const string QueueSection = "queue";
 
-    private const uint HealthMax = 1;
-    private const uint StaminaMax = 3;
-    private const uint ManaMax = 5;
+    private const uint HealthMax = MageTemplate.MaxHealth;
+    private const uint StaminaMax = MageTemplate.MaxStamina;
+    private const uint ManaMax = MageTemplate.MaxMana;
 
     /// <summary>The live picture.</summary>
     /// <param name="input">Its sources.</param>
@@ -184,7 +184,7 @@ public static partial class SteerPicture
             WriteStock(w, session, logic);
             WriteNullable(w, "burden", self.Inventory.Burden);
             WriteNullable(w, "free_slots", self.Inventory is { IsKnown: true, ListsComplete: true } ? PackView.MainPackFree(state) : null); // the pack's own read, with or without a run; null until whole lists arrive (it answers the whole capacity before them, and counts only what it heard when a description's lists could not be read)
-            w.WriteNumber("pyreals", q.CoinValue);
+            w.WriteNumber("pyreals", PurseView.CoinUnreadAsZero(state));
 
             CountBuffs(q, session.Clock.Now, margin, out var up, out var due);
             w.WriteStartObject("buffs");
@@ -470,7 +470,7 @@ public static partial class SteerPicture
     }
 
     /// <summary>
-    /// The ordered hunt (<c>queue.lease</c>): its ground, its end, where it stands, what it counted and the risks it runs past (each warning's token), and <c>due</c>, the trophy job the rung read displaced (<c>job:&lt;quest&gt;</c>), or
+    /// The ordered hunt (<c>queue.lease</c>): its ground, its end, where it stands, its tries when it asked for more than one (<c>tries</c>, <c>tries_failed</c>), what it counted and the risks it runs past (each warning's token), and <c>due</c>, the trophy job the rung read displaced (<c>job:&lt;quest&gt;</c>), or
     /// null. Null with no lease.
     /// </summary>
     private static void WriteLease(Utf8JsonWriter w, HuntLease? lease, AutopilotScenario? scenario)
@@ -491,6 +491,12 @@ public static partial class SteerPicture
         WriteNullable(w, "wcid", lease.Until.Wcid);
         w.WriteEndObject();
         w.WriteString("phase", lease.Phase switch { LeasePhase.Armed => "armed", LeasePhase.On => "on", _ => "ended" });
+        if (lease.Tries > 1)
+        {
+            w.WriteNumber("tries", lease.Tries); // only an order that asked for more than one try
+            w.WriteNumber("tries_failed", lease.FailedTries);
+        }
+
         w.WriteNumber("kills", progress.Kills);
         w.WriteNumber("fight_s", progress.FightSeconds);
         w.WriteString("first_kill_utc", progress.FirstKillUtc is { } first ? SteerJson.Utc(first) : null);
@@ -566,7 +572,8 @@ public static partial class SteerPicture
         w.WriteNumber("attackers", AttackersOnHer(session));
         w.WriteNumber("window_s", window);
         w.WriteNumber("recent_hits", board.Window(null, now, window).Hits);
-        var last = board.LastHitAt;
+        var lull = board.Lull(now, window);
+        var last = lull.LastAt;
         if (double.IsNegativeInfinity(last))
         {
             w.WriteNull("last_hit_s");
@@ -575,7 +582,7 @@ public static partial class SteerPicture
         else
         {
             w.WriteNumber("last_hit_s", Math.Round(now - last, 1));
-            w.WriteString("last_hit_by", board.LastHitBy.Length == 0 ? null : board.LastHitBy);
+            w.WriteString("last_hit_by", lull.LastBy.Length == 0 ? null : lull.LastBy);
         }
 
         w.WriteEndObject();
@@ -675,6 +682,9 @@ public static partial class SteerPicture
                     break;
                 case ArmourSection:
                     WriteArmourSheet(w, session, args);
+                    break;
+                case AwaySection:
+                    WriteAwaySheet(w, session, args);
                     break;
                 case DollSection:
                     WriteDollSheet(w, session, args.Ui);
@@ -819,10 +829,10 @@ public static partial class SteerPicture
     public static string RuleWord(StockRule rule) => rule switch
     {
         StockRule.Fills => "fills",
-        StockRule.KeptForRecall => "kept-for-recall",
         StockRule.Carried => "carried",
         StockRule.FloorOnly => "floor-only",
         StockRule.DrinksCovered => "drinks-covered",
+        StockRule.PotionsOut => "potions-out",
         StockRule.AccountOnly => "account-only",
         StockRule.SkipOnly => "skip-only",
         _ => "normal",

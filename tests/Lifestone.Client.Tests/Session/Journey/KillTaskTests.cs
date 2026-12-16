@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
@@ -120,7 +121,7 @@ public sealed class KillTaskTests
         Assert.Equal("chat:" + QuestReads.TaskComplete, spec.Arguments[JourneyStations.UntilArgument]);
         Assert.False(spec.Arguments.ContainsKey(JourneyStations.WantArgument));
         Assert.Single(rig.Lines("is the kill task's arm"));
-        Assert.Single(rig.Lines("kill: counter lines 10; the last: \"You have killed 10 Blood Shreths! Your task is complete!\" (n=10, complete=yes); complete=yes"));
+        Assert.Single(rig.Lines("kill: counter lines 10; the last: \"You have killed 10 Blood Shreths! Your task is complete!\" (n=10, complete=yes); the server's count 10/10; complete=yes"));
         Assert.Contains(rig.Lines("quest_step: n=1 kind=kill"), l => l.Contains("ok=yes", StringComparison.Ordinal) && l.Contains("counter=10/10 complete=yes lines=10 until=met", StringComparison.Ordinal));
         Assert.Contains(rig.Lines("quest_step: n=2 kind=talk"), l => l.Contains("reward_line=1200", StringComparison.Ordinal));
         Assert.Contains("quest: key=test-kill-task from=home steps=3/3 done=yes xp=+1200 reward_line=1200 timer=saved ok=yes fail=none", Assert.Single(rig.Lines("quest: key=")), StringComparison.Ordinal);
@@ -140,6 +141,27 @@ public sealed class KillTaskTests
         Assert.Equal("kill:not-complete:3/10", ((QuestRun)run).FailName);
         Assert.Contains("steps=1/3 done=no", Assert.Single(rig.Lines("quest: key=")), StringComparison.Ordinal);
         Assert.Empty(rig.Lines("quest_step: n=2"));
+    }
+
+    /// <summary>
+    /// Dora's run massein-walk-r2 (game-console.txt 2026-12-10 03:04:38 UTC): a kill step whose fight read no counter line failed <c>kill:not-complete:0/40</c> while the server's count stood at 20. The count is the server's last counter line,
+    /// read the same way by every kill task's reader: the quest step (since the step, else before it) and the ladder's kill task (<see cref="LadderKillTask.Read"/>). A round begun before the step keeps its kills.
+    /// </summary>
+    [Fact]
+    public void The_servers_count_carries_into_a_kill_step_and_both_readers_read_it_alike()
+    {
+        const string carried = "You have killed 4 Blood Shreths! You must kill 10 to complete your task.";
+        var (rig, _, killed, kill) = Rig();
+        rig.System(carried); // the round so far, counted before this step
+
+        var (run, status) = rig.Run(new QuestRun(rig.Context(), Task(), JourneyPlans.FromHome, Fight(kill, killed, 0, [])));
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Equal("kill:not-complete:4/10", ((QuestRun)run).FailName);
+        Assert.Single(rig.Lines("kill: counter lines 0; the last: none; the server's count 4/10 (read before this step)"));
+        var task = new LadderKillTask(Task());
+        Assert.True(task.Read(new ChatLine(0, ChatKind.System, 0, null, 0, carried), rig.R.H.Log));
+        Assert.Equal(4, task.Counter);
     }
 
     [Fact]
@@ -164,7 +186,7 @@ public sealed class KillTaskTests
         var (run, status) = rig.Run(new QuestRun(rig.Context(), Task(), JourneyPlans.FromHome, Fight(kill, killed, 12, [])));
 
         Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Equal("kill:not-complete:0/10", ((QuestRun)run).FailName);
+        Assert.Equal("kill:not-complete:?/10", ((QuestRun)run).FailName); // no counter line read: the server's count is not known, never a typed 0
         Assert.Single(rig.Lines("kill: counter lines 0; the last: none"));
     }
 

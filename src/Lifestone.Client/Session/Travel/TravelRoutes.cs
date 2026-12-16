@@ -61,7 +61,7 @@ public readonly record struct PortalFacing(double W, double X, double Y, double 
 }
 
 /// <summary>
-/// A portal gem a hop into a place may be replaced by (M6 item 4 T3a, closing <c>TODO(m6-gem-in-travel-file)</c>): the Aphus Lassel Portal Gem. Every value is a world SQL row named in <see cref="Source"/>: the weenie, its spell (PropertyDataId 28)
+/// A portal gem a hop into a place may be replaced by (M6 item 4 T3a): the Aphus Lassel Portal Gem. Every value is a world SQL row named in <see cref="Source"/>: the weenie, its spell (PropertyDataId 28)
 /// and the spell's destination position.
 /// </summary>
 /// <param name="Key">The gem's key.</param>
@@ -73,7 +73,8 @@ public readonly record struct PortalFacing(double W, double X, double Y, double 
 /// <param name="DestOrigin">The spell's destination point.</param>
 /// <param name="ReplacesHopsInto">The place whose portal hops the gem replaces.</param>
 /// <param name="Source">The SQL tables and rows the values come from.</param>
-public sealed record TravelGem(string Key, string Name, uint Wcid, uint Spell, string SpellName, uint DestCell, Vector3 DestOrigin, string ReplacesHopsInto, string Source)
+/// <param name="CooldownSeconds">The weenie's CooldownDuration (PropertyFloat 167), or 0 when it has none; ACE keeps no timer for a gem, so the client holds it off for this long after a use.</param>
+public sealed record TravelGem(string Key, string Name, uint Wcid, uint Spell, string SpellName, uint DestCell, Vector3 DestOrigin, string ReplacesHopsInto, string Source, double CooldownSeconds = 0)
 {
     /// <summary>The landblock the gem drops in.</summary>
     public uint DestLandblock => DestCell >> 16;
@@ -136,6 +137,13 @@ public sealed record TravelEdge(
     /// <summary>True when a character of <paramref name="level"/> may use the portal (ACE's MinLevel and MaxLevel).</summary>
     /// <param name="level">The character's level.</param>
     public bool Admits(int level) => (MinLevel is not { } min || level >= min) && (MaxLevel is not { } max || level <= max);
+
+    /// <summary>PortalBitmask.NoVitae (ACE.Entity/Enum/PortalBitmask.cs @95ef426d): ACE's <c>Portal.CheckUseRequirements</c> refuses a character with vitae (Portal.cs:221-225).</summary>
+    public const int NoVitaeBit = 0x100;
+
+    /// <summary>True when the portal's NoVitae bit refuses a character who has vitae.</summary>
+    /// <param name="hasVitae">The character carries a vitae enchantment.</param>
+    public bool RefusesVitae(bool hasVitae) => hasVitae && (Bitmask & NoVitaeBit) != 0;
 }
 
 /// <summary>The levels a route or way home admits: the highest MinLevel and the lowest MaxLevel on its portals (and the ground entry's own).</summary>
@@ -242,14 +250,22 @@ public sealed record TravelDangerTable(uint Weenie, string Name, int MinLevel, i
 /// <param name="Note">A named note, or null.</param>
 public sealed record TravelRoute(string Key, string GroundKey, string Start, IReadOnlyList<TravelStep> Steps, TravelRun? Run, string? Note)
 {
+    /// <summary>An outdoor ground's walk from the last drop to its arrival, bent through these points (the route's own <c>via</c>, only on a route with no run), or null for the straight walk.</summary>
+    public TravelViaPlan? Via { get; init; }
+
     /// <summary>The gate of the route's portals (the ground entry's own gate is added by <see cref="Admits"/>).</summary>
     public TravelGate Gate { get; } = TravelGate.Of(Steps.Select(s => s.Edge));
 
-    /// <summary>True when <paramref name="level"/> passes every portal of the route and the entry's own gate.</summary>
+    /// <summary>The first portal of the route whose NoVitae bit refuses a character with vitae, or null.</summary>
+    /// <param name="hasVitae">The character carries a vitae enchantment.</param>
+    public TravelEdge? VitaeRefuser(bool hasVitae) => Steps.Select(s => s.Edge).FirstOrDefault(e => e.RefusesVitae(hasVitae));
+
+    /// <summary>True when <paramref name="level"/> passes every portal of the route and the entry's own gate, and no portal's NoVitae bit refuses her.</summary>
     /// <param name="level">The character's level.</param>
     /// <param name="entryMinLevel">The ground entry's MinLevel, or null.</param>
     /// <param name="entryMaxLevel">The ground entry's MaxLevel, or null.</param>
-    public bool Admits(int level, int? entryMinLevel = null, int? entryMaxLevel = null) => Gate.With(entryMinLevel, entryMaxLevel).Admits(level);
+    /// <param name="hasVitae">The character carries a vitae enchantment.</param>
+    public bool Admits(int level, int? entryMinLevel = null, int? entryMaxLevel = null, bool hasVitae = false) => Gate.With(entryMinLevel, entryMaxLevel).Admits(level) && VitaeRefuser(hasVitae) is null;
 }
 
 /// <summary>The walk from where a character arrived to the first portal of a way home, given per arriving edge.</summary>
@@ -268,9 +284,10 @@ public sealed record WayHome(string Key, string From, IReadOnlyList<TravelStep> 
     /// <summary>The gate of the way's portals.</summary>
     public TravelGate Gate { get; } = TravelGate.Of(Steps.Select(s => s.Edge));
 
-    /// <summary>True when <paramref name="level"/> passes every portal of the way.</summary>
+    /// <summary>True when <paramref name="level"/> passes every portal of the way and no portal's NoVitae bit refuses her.</summary>
     /// <param name="level">The character's level.</param>
-    public bool Admits(int level) => Gate.Admits(level);
+    /// <param name="hasVitae">The character carries a vitae enchantment.</param>
+    public bool Admits(int level, bool hasVitae = false) => Gate.Admits(level) && !Steps.Any(s => s.Edge.RefusesVitae(hasVitae));
 }
 
 /// <summary>What <see cref="TravelRoutes.FirstAdmitted"/> and <see cref="TravelRoutes.WayHomeFrom"/> decided.</summary>
@@ -328,8 +345,10 @@ public sealed class TravelRoutes
         IReadOnlyList<WayHome> waysHome,
         IReadOnlyList<TravelGem> gems,
         IReadOnlyList<TravelDangerTable> dangerCells,
-        IReadOnlyList<RoomWayOut> waysOut)
+        IReadOnlyList<RoomWayOut> waysOut,
+        IReadOnlyList<TravelGem> shortcutGems)
     {
+        ShortcutGems = shortcutGems;
         Name = name;
         Sources = sources;
         StartLifestone = startLifestone;
@@ -379,6 +398,9 @@ public sealed class TravelRoutes
     /// <summary>The portal gems that replace a hop (M6 4 T3a).</summary>
     public IReadOnlyList<TravelGem> Gems { get; }
 
+    /// <summary>Portal gems that take the body to a place from anywhere, a leg the planner chooses over the portals when it is cheaper (<c>shortcut_gems</c>; <see cref="TravelGem.ReplacesHopsInto"/> is the place the gem drops in).</summary>
+    public IReadOnlyList<TravelGem> ShortcutGems { get; }
+
     /// <summary>The danger map (M6 7 Z): the outdoor encounter generators of the island, by table.</summary>
     public IReadOnlyList<TravelDangerTable> DangerCells { get; }
 
@@ -411,7 +433,8 @@ public sealed class TravelRoutes
     /// <param name="entryMaxLevel">The ground entry's MaxLevel, or null.</param>
     /// <param name="avoid">M6 7 M: route keys that failed this run: the first admitted route not among them; when every admitted route is among them, the first admitted one (an avoided route is last, never removed).</param>
     /// <param name="bodyPlace">M6 8 B1: the place the body stands in, or null: a route that starts there comes first (a body in Crater Lake Village walks the crater, it does not go home first); a route that starts neither there nor at the file's start is skipped (no walk is known from the body to its start).</param>
-    public RouteChoice FirstAdmitted(string groundKey, int level, int? entryMinLevel = null, int? entryMaxLevel = null, IReadOnlyCollection<string>? avoid = null, string? bodyPlace = null)
+    /// <param name="hasVitae">She carries vitae: a route through a portal with NoVitae is skipped by name (<c>travel:route-refused</c> names it when none is left).</param>
+    public RouteChoice FirstAdmitted(string groundKey, int level, int? entryMinLevel = null, int? entryMaxLevel = null, IReadOnlyCollection<string>? avoid = null, string? bodyPlace = null, bool hasVitae = false)
     {
         var all = RoutesFor(groundKey);
         var routes = (IReadOnlyList<TravelRoute>)[.. all.Where(r => r.Start == bodyPlace), .. all.Where(r => r.Start != bodyPlace && r.Start == StartPlace)];
@@ -423,7 +446,7 @@ public sealed class TravelRoutes
         TravelRoute? avoided = null;
         foreach (var r in routes)
         {
-            if (r.Admits(level, entryMinLevel, entryMaxLevel))
+            if (r.Admits(level, entryMinLevel, entryMaxLevel, hasVitae))
             {
                 if (avoid is null || !avoid.Contains(r.Key))
                 {
@@ -439,8 +462,8 @@ public sealed class TravelRoutes
             return new RouteChoice(TravelOutcome.Admitted, avoided, null);
         }
 
-        var gates = string.Join(", ", routes.Select(r => $"{r.Key} {r.Gate.With(entryMinLevel, entryMaxLevel)}"));
-        return new RouteChoice(TravelOutcome.Refused, null, $"travel:route-refused: level {level} passes no route of '{groundKey}' ({gates})");
+        var gates = string.Join(", ", routes.Select(r => $"{r.Key} {r.Gate.With(entryMinLevel, entryMaxLevel)}{(r.VitaeRefuser(hasVitae) is { } v ? $" NoVitae at {v.Key}" : "")}"));
+        return new RouteChoice(TravelOutcome.Refused, null, $"travel:route-refused: level {level}{(hasVitae ? " with vitae" : "")} passes no route of '{groundKey}' ({gates})");
     }
 
     /// <summary>
@@ -449,7 +472,8 @@ public sealed class TravelRoutes
     /// </summary>
     /// <param name="placeOrLandblock">A place key, a way home's key or a landblock in hex.</param>
     /// <param name="level">The character's level.</param>
-    public WayHomeChoice WayHomeFrom(string placeOrLandblock, int level)
+    /// <param name="hasVitae">She carries vitae: a way through a NoVitae portal is skipped.</param>
+    public WayHomeChoice WayHomeFrom(string placeOrLandblock, int level, bool hasVitae = false)
     {
         var place = PlaceOf(placeOrLandblock);
         var ways = WaysHome.Where(w => string.Equals(w.Key, placeOrLandblock, StringComparison.Ordinal) || string.Equals(w.From, placeOrLandblock, StringComparison.Ordinal) || (place is not null && w.From == place.Key)).ToArray();
@@ -460,13 +484,13 @@ public sealed class TravelRoutes
 
         foreach (var w in ways)
         {
-            if (w.Admits(level))
+            if (w.Admits(level, hasVitae))
             {
                 return new WayHomeChoice(TravelOutcome.Admitted, w, null);
             }
         }
 
-        return new WayHomeChoice(TravelOutcome.Refused, null, $"travel:way-home-refused: level {level} passes no way home from '{placeOrLandblock}' ({string.Join(", ", ways.Select(w => $"{w.Key} {w.Gate}"))})");
+        return new WayHomeChoice(TravelOutcome.Refused, null, $"travel:way-home-refused: level {level}{(hasVitae ? " with vitae" : "")} passes no way home from '{placeOrLandblock}' ({string.Join(", ", ways.Select(w => $"{w.Key} {w.Gate}{(w.Steps.FirstOrDefault(s => s.Edge.RefusesVitae(hasVitae)) is { } v ? $" NoVitae at {v.Edge.Key}" : "")}"))})");
     }
 
     /// <summary>The place one of whose landblocks is <paramref name="landblock"/>, or null: <see cref="PlaceOf"/>'s landblock answer from a table built once, with no allocation (the live picture reads it at every write; M7 slice S2).</summary>
@@ -614,6 +638,7 @@ public sealed class TravelRoutes
                 throw Fail("$.gems", "has a duplicated key");
             }
 
+            var shortcutGems = (IReadOnlyList<TravelGem>?)top.OptionalList("shortcut_gems", (o, p) => ReadGem(o, p, placeKeys)) ?? [];
             var danger = top.List("danger_cells", ReadDanger);
             var waysOut = (IReadOnlyList<RoomWayOut>?)top.OptionalList("ways_out", ReadWayOut) ?? [];
             top.End();
@@ -627,7 +652,7 @@ public sealed class TravelRoutes
                 throw Fail("$.ways_out", $"'{chained.Key}' ends in a room a way out starts from (a way out must end where the planner joins)");
             }
 
-            return new TravelRoutes(name, sources, lifestone, startPlace, places, edges, routes, ways, gems, danger, waysOut);
+            return new TravelRoutes(name, sources, lifestone, startPlace, places, edges, routes, ways, gems, danger, waysOut, shortcutGems);
         }
 
         private TravelPlace ReadPlace(Obj o, string path)
@@ -692,6 +717,7 @@ public sealed class TravelRoutes
             var destOrigin = o.Vector("dest_origin");
             var into = o.Text("replaces_hops_into");
             var source = o.Text("source");
+            var cooldown = o.Has("cooldown_s") ? o.Number("cooldown_s", 0, 3600) : 0;
             o.End();
             if (!places.TryGetValue(into, out var place))
             {
@@ -703,7 +729,7 @@ public sealed class TravelRoutes
                 throw Fail(path + ".dest_cell", $"landblock 0x{destCell >> 16:X4} is not a landblock of place '{into}'");
             }
 
-            return new TravelGem(key, name, wcid, spell, spellName, destCell, destOrigin, into, source);
+            return new TravelGem(key, name, wcid, spell, spellName, destCell, destOrigin, into, source, cooldown);
         }
 
         private TravelEdge ReadEdge(Obj o, string path, Dictionary<string, TravelPlace> places)
@@ -732,7 +758,7 @@ public sealed class TravelRoutes
             var destOrigin = o.Vector("dest_origin");
             var min = o.IntOrNull("min_level", 1, 275);
             var max = o.IntOrNull("max_level", 1, 275);
-            var bitmask = o.Int("bitmask", 0, TravelEdge.BitmaskAllFlags); // the Olthoi Tunnels carry 0x33D. TODO(travel-bitmask-gates): NoVitae and NoNewAccounts (Portal.cs:221-227) are not read for a hop
+            var bitmask = o.Int("bitmask", 0, TravelEdge.BitmaskAllFlags); // the Olthoi Tunnels carry 0x33D
             var source = o.Text("source");
             var note = o.OptionalText("note");
             var walkOut = o.OptionalList("walk_out", ReadVia);
@@ -904,27 +930,35 @@ public sealed class TravelRoutes
                 });
                 var metres = r.Number("metres", 0, 100000);
                 var source = r.Text("source");
-                var via = r.OptionalObject("via", (v, q) =>
-                {
-                    var below = v.Int("below_level", 1, 275);
-                    var points = v.List("points", (a, ap) =>
-                    {
-                        var cell = a.Hex("cell");
-                        var origin = a.Vector("origin");
-                        var why = a.Text("why");
-                        a.End();
-                        return new TravelVia(cell, origin, why);
-                    });
-                    var viaSource = v.Text("source");
-                    v.End();
-                    return points.Count == 0 ? throw Fail(q + ".points", "is empty") : new TravelViaPlan(below, points, viaSource);
-                });
+                var via = r.OptionalObject("via", ReadViaPlan);
                 r.End();
                 return new TravelRun(to.Wcid, to.Name, to.Guid, to.Cell, to.Origin, metres, source, to.Facing, via);
             });
+            var walkVia = o.OptionalObject("via", ReadViaPlan); // an outdoor ground's walk from the last drop: on a route with no run only
+            if (walkVia is not null && run is not null)
+            {
+                throw Fail(path + ".via", "is given beside a run: a run's bends are its own via");
+            }
+
             var note = o.OptionalText("note");
             o.End();
-            return new TravelRoute(key, ground, start, steps, run, note);
+            return new TravelRoute(key, ground, start, steps, run, note) { Via = walkVia };
+        }
+
+        private TravelViaPlan ReadViaPlan(Obj v, string q)
+        {
+            var below = v.Int("below_level", 1, 275);
+            var points = v.List("points", (a, ap) =>
+            {
+                var cell = a.Hex("cell");
+                var origin = a.Vector("origin");
+                var why = a.Text("why");
+                a.End();
+                return new TravelVia(cell, origin, why);
+            });
+            var viaSource = v.Text("source");
+            v.End();
+            return points.Count == 0 ? throw Fail(q + ".points", "is empty") : new TravelViaPlan(below, points, viaSource);
         }
 
         private WayHome ReadWay(Obj o, string path, Dictionary<string, TravelEdge> edges, Dictionary<string, TravelPlace> places)
@@ -1037,6 +1071,8 @@ public sealed class TravelRoutes
             var v = e.GetDouble();
             return v >= min && v <= max ? v : throw _reader.Fail(Path(name), $"{v} is outside {min}..{max}");
         }
+
+        public bool Has(string name) => _element.TryGetProperty(name, out _);
 
         public double? NumberOrNull(string name, double min, double max)
         {

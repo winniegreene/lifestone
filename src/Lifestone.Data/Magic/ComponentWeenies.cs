@@ -20,8 +20,8 @@ public readonly record struct ComponentWeenie(uint ComponentId, uint Wcid, strin
 /// scarabs of the high spells.
 /// </summary>
 /// <remarks>
-/// <para>Not in the map: the "Pea" weenies (8284-8357, 20963, 25729; the dat's components 113 to 191 except 187, 188 and 190), a separate family that no player formula uses, and the Dark Scarab (37117, maximum stack 1,
-/// the void school's). An id outside the map is a loud failure of the kit (<see cref="TryGetByComponent"/> is false), never a guess.</para>
+/// <para>Every weenie of WeenieType SpellComponent in the world database is here (read-only SELECT, 2026-12-09) but the "Pea" weenies (8284-8357, 20963, 25729; the dat's components 113 to 191 except 187, 188 and 190), a separate family
+/// that no player formula uses (<c>FociComponents.IsPea</c> in the client). The Dark Scarab (37117, stack 1) and the void school's five (43347 to 43351) are components 192 and 194 to 198 of the DualDidMapper. An id outside the map is a loud failure of the kit (<see cref="TryGetByComponent"/> is false), never a guess.</para>
 /// </remarks>
 public static class ComponentWeenies
 {
@@ -108,7 +108,13 @@ public static class ComponentWeenies
         new(187, 9148, "Moo Juice", 100, 0.001f),
         new(188, 20631, "Prismatic Taper", 1000, 1f),
         new(190, 25730, "Banyan Talisman", 100, 0.1f),
+        new(192, 37117, "Dark Scarab", 1, 0.1f),
         new(193, 37155, "Mana Scarab", 100, 0.03f),
+        new(194, 43347, "Nightshade", 100, 1f),
+        new(195, 43349, "Soulweed", 100, 1f),
+        new(196, 43348, "Shadowroot", 100, 1f),
+        new(197, 43351, "Bottled Rage", 100, 1f),
+        new(198, 43350, "Essence of Kemeroi", 100, 1f),
     ];
 
     private static readonly FrozenDictionary<uint, ComponentWeenie> ById = All.ToFrozenDictionary(c => c.ComponentId);

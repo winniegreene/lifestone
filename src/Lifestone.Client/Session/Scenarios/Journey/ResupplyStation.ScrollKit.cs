@@ -46,20 +46,22 @@ public static class ScrollSupply
     /// <param name="info">The scroll's spell.</param>
     /// <param name="held">What the pack holds, by weenie class.</param>
     /// <param name="holdsFocus">True when she holds the spell's school's focus or buys it on this trip.</param>
-    /// <param name="accountName">The account's name (read only without the focus; hashed, never logged).</param>
+    /// <param name="accountName">The account's name (no longer read: nothing of the full formula is bought).</param>
     /// <param name="ground">The ground (its vendors' <c>sells</c>).</param>
-    public static ScrollSupplyPlan Plan(SpellInfo info, IReadOnlyDictionary<uint, int> held, bool holdsFocus, string? accountName, HuntingGround ground)
+    /// <param name="rebuffMarginSeconds">The run's re-buff margin (<see cref="BuffOptions.RebuffMarginSeconds"/>), for the passes of a buff.</param>
+    public static ScrollSupplyPlan Plan(SpellInfo info, IReadOnlyDictionary<uint, int> held, bool holdsFocus, string? accountName, HuntingGround ground, double rebuffMarginSeconds)
     {
         ArgumentNullException.ThrowIfNull(info);
         ArgumentNullException.ThrowIfNull(held);
         ArgumentNullException.ThrowIfNull(ground);
-        var formula = holdsFocus ? "foci" : "full";
-        if (!holdsFocus && string.IsNullOrEmpty(accountName))
+        if (!holdsFocus)
         {
-            return new ScrollSupplyPlan(formula, [], $"TODO(m6-scroll-components-account): no {info.School} focus is held and the trip was given no account name, so the full formula cannot be named");
+            // The owner's ruling (2026-12-10): no full-formula component is ever bought. Without the focus ACE casts the school on the account's full formula (Player.HasFoci, Player_Spells.cs:458-488; SpellFormula.GetCurrentFormula, SpellFormula.cs:383-386 @95ef426d); the scroll is still bought and read, and the school's spells wait for the focus.
+            return new ScrollSupplyPlan($"none ({info.School}: no focus held, so its spells wait and no full-formula component is bought)", [], null);
         }
 
-        var passes = PassesOf(info, holdsFocus);
+        const string formula = "foci";
+        var passes = PassesOf(info, holdsFocus, rebuffMarginSeconds);
         var components = new List<ScrollComponent>();
         foreach (var (component, perCast) in AccountFormula.Counts(info, holdsFocus, accountName))
         {
@@ -81,10 +83,11 @@ public static class ScrollSupply
     /// </summary>
     /// <param name="info">The scroll's spell.</param>
     /// <param name="holdsFocus">True when she holds the spell's school's focus or buys it on this trip.</param>
-    public static int PassesOf(SpellInfo info, bool holdsFocus)
+    /// <param name="rebuffMarginSeconds">The run's re-buff margin (<see cref="BuffOptions.RebuffMarginSeconds"/>).</param>
+    public static int PassesOf(SpellInfo info, bool holdsFocus, double rebuffMarginSeconds)
     {
         ArgumentNullException.ThrowIfNull(info);
-        return holdsFocus || info.Duration <= 0 ? Passes : Math.Max(Passes, BurnPlan.CastsPerCycle(info.Duration, BuffOptions.DefaultRebuffMarginSeconds, PackBudgetRule.SupplyMinutes));
+        return holdsFocus || info.Duration <= 0 ? Passes : Math.Max(Passes, BurnPlan.CastsPerCycle(info.Duration, rebuffMarginSeconds, PackBudgetRule.SupplyMinutes));
     }
 }
 
@@ -108,7 +111,7 @@ public sealed partial class ResupplyRun
     private readonly Dictionary<uint, ScrollSupplyPlan> _scrollKits = [];
     private readonly Dictionary<uint, LearnLine> _kitLearns = [];
 
-    private bool SuppliesScrolls => CharacterPolicy.For(S.State.Self.Name).SuppliesScrolls;
+    private bool SuppliesScrolls => S.State.Policy.SuppliesScrolls;
 
     /// <summary>A scroll's components read against the pack and the ground's vendors, or null with the named unknown in <paramref name="stop"/>.</summary>
     private ScrollSupplyPlan? ReadKit(HuntingGround ground, LearnLine learn, IEnumerable<ResupplyBuy> trip, out string stop)
@@ -128,7 +131,7 @@ public sealed partial class ResupplyRun
         }
 
         var focus = LevelFloor.FocusOf(info.School);
-        var read = ScrollSupply.Plan(info, held, AccountFormula.HoldsFocus(held, info.School) || (focus != 0 && trip.Any(b => b.Line.Wcid == focus)), _options.AccountName, ground);
+        var read = ScrollSupply.Plan(info, held, AccountFormula.HoldsFocus(held, info.School) || (focus != 0 && trip.Any(b => b.Line.Wcid == focus)), _options.AccountName, ground, Context.Facts.Buff.RebuffMarginSeconds);
         if (read.Unknown is not null)
         {
             stop = read.Unknown;
@@ -193,11 +196,11 @@ public sealed partial class ResupplyRun
             return buys;
         }
 
-        foreach (var (wcid, line) in _memory.ComponentShopping.ToList())
+        foreach (var (wcid, line) in Memory.ComponentShopping.ToList())
         {
             if (NoLongerBurned(wcid, line))
             {
-                _memory.ComponentShopping.Remove(wcid);
+                Memory.ComponentShopping.Remove(wcid);
                 Log(Text($"learn: components: shopping list: {line.Name} {wcid}: off the list: no spell that wanted it still burns it (the formula moved to the school's focus)"));
                 continue;
             }
@@ -205,7 +208,7 @@ public sealed partial class ResupplyRun
             var held = GearInventory.CountOf(S.State, [], wcid);
             if (held >= line.Want)
             {
-                _memory.ComponentShopping.Remove(wcid);
+                Memory.ComponentShopping.Remove(wcid);
                 Log(Text($"learn: components: shopping list: {line.Name} {wcid}: filled (held {held} of {line.Want})"));
                 continue;
             }
@@ -241,9 +244,9 @@ public sealed partial class ResupplyRun
             return;
         }
 
-        if (DerivedLine(name, want, ground.Key, _memory.ComponentShopping.TryGetValue(wcid, out var listed) ? listed : null) is { } derived)
+        if (DerivedLine(name, want, ground.Key, Memory.ComponentShopping.TryGetValue(wcid, out var listed) ? listed : null) is { } derived)
         {
-            _memory.ComponentShopping[wcid] = derived;
+            Memory.ComponentShopping[wcid] = derived;
         }
 
         Log(Text($"resupply: the buff passes found the pack short of {name} {wcid}, and no stock line of {ground.Key} carries it: its line is the formulas' ({want}: {ComponentNeeds.PassesKept} passes of the lines that burn it); it is on the shopping list, bought {(ground.VendorSelling(wcid) is { } v ? "at " + v.Name : "at the first home vendor whose shop (0062) lists it on this walk")} (m6-component-derived)"));
@@ -261,7 +264,7 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        foreach (var (wcid, line, held) in ListedHere(_memory.ComponentShopping, w => ground.VendorSelling(w) is not null, [.. visit.Buys.Select(b => b.Line.Wcid)], w => opened.Entries.Any(e => e.WeenieClassId == w), w => GearInventory.CountOf(S.State, [], w)))
+        foreach (var (wcid, line, held) in ListedHere(Memory.ComponentShopping, w => ground.VendorSelling(w) is not null, [.. visit.Buys.Select(b => b.Line.Wcid)], w => opened.Entries.Any(e => e.WeenieClassId == w), w => GearInventory.CountOf(S.State, [], w)))
         {
             Log(Text($"learn: components: shopping list: {line.Name} {wcid}: check before: no vendor the profile lists sells it, and {visit.Vendor.Name}'s shop (0062, {opened.Entries.Length} rows) lists it: buy {line.Want - held} here (held {held} of {line.Want}) (m6-component-derived)"));
             foreach (var h in BuyLine(ground, visit.Vendor, guid, new ResupplyBuy(new StockLine(wcid, line.Name, line.Want, 1, 1), visit.Vendor, held, line.Want - held))) { yield return h; }
@@ -444,7 +447,7 @@ public sealed partial class ResupplyRun
             }
         }
 
-        foreach (var (wcid, line) in _memory.ComponentShopping)
+        foreach (var (wcid, line) in Memory.ComponentShopping)
         {
             var spells = line.Spells ?? [];
             targets[wcid] = targets.TryGetValue(wcid, out var had)
@@ -461,7 +464,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private IEnumerable<ActionHandle?> BuyScrollKits(HuntingGround ground)
     {
-        if (!SuppliesScrolls || (_kitLearns.Count == 0 && _memory.ComponentShopping.Count == 0))
+        if (!SuppliesScrolls || (_kitLearns.Count == 0 && Memory.ComponentShopping.Count == 0))
         {
             yield break;
         }
@@ -491,13 +494,7 @@ public sealed partial class ResupplyRun
         Log(buys.Count == 0
             ? Text($"learn: components: check before: {targets.Count} component line(s) of the trip's scrolls and the shopping list read against the pack: nothing more to buy on this walk")
             : Text($"learn: components: check before: short after the walk: {string.Join(", ", buys.Select(b => $"{b.Line.Name} {b.Line.Wcid} x{b.Count}"))}: bought now, straight after the scrolls"));
-        if (buys.Count > 0 && S.State.Self.Position is { } now)
-        {
-            foreach (var visit in ResupplyPlanner.Order(buys, [], ResupplyPlanner.WorldMetres(now.CellId, now.Origin)))
-            {
-                foreach (var h in VisitVendor(ground, visit, [])) { yield return h; }
-            }
-        }
+        foreach (var h in TownVisitLate(ground, buys, [], "the scroll kits' components")) { yield return h; }
 
         var after = GearInventory.CountAll(S.State, out _);
         foreach (var t in targets.Values)
@@ -505,7 +502,7 @@ public sealed partial class ResupplyRun
             var have = after.GetValueOrDefault(t.Wcid);
             if (have >= t.Want)
             {
-                if (_memory.ComponentShopping.Remove(t.Wcid))
+                if (Memory.ComponentShopping.Remove(t.Wcid))
                 {
                     Log(Text($"learn: components: shopping list: {t.Name} {t.Wcid}: filled (held {have} of {t.Want})"));
                 }
@@ -514,7 +511,7 @@ public sealed partial class ResupplyRun
             }
 
             var why = ground.VendorSelling(t.Wcid) is null ? Text($"no vendor of {ground.Home.Town} sells it") : "the purse ran out or the buy was refused (the buy said why above)";
-            _memory.ComponentShopping[t.Wcid] = new ComponentShoppingLine(t.Name, t.Want, why, t.Spells);
+            Memory.ComponentShopping[t.Wcid] = new ComponentShoppingLine(t.Name, t.Want, why, t.Spells);
             if (ground.VendorSelling(t.Wcid) is null && ground.TownStockOf(t.Wcid) is not null)
             {
                 // M6 item 14 (m6-goldscarab): not a gap: the stop on the way out buys it; the list only waits for the pack to hold it
@@ -540,8 +537,8 @@ public sealed partial class ResupplyRun
         }
 
         var held = GearInventory.CountOf(S.State, [], wcid);
-        var want = Math.Max(ComponentNeeds.Shared.WantOf(wcid), _memory.ComponentShopping.TryGetValue(wcid, out var listed) ? listed.Want : 0);
-        var plan = ManaScarabRestock.Plan(S.State.Self.Spellbook, Context.Spells, held, want, ScrivenerCatalog.Default, ground.Home.Town, ground.Vendors, TownInput(ground), Context.Routes, LeverDoors.Default);
+        var want = Math.Max(ComponentNeeds.Shared.WantOf(wcid), Memory.ComponentShopping.TryGetValue(wcid, out var listed) ? listed.Want : 0);
+        var plan = ManaScarabRestock.Plan(S.State.Self.Spellbook, Context.Spells, held, want, ScrivenerCatalog.Default, ground.Home.Town, ground.Vendors, TownNetworkTrip.InputOf(S.State, Context.Routes, ground.Home.LifestoneCell, RecallRead().Castable, fromBody: false), Context.Routes, LeverDoors.Default);
         if (!plan.Needed)
         {
             return; // no spell of her book burns it (or the book is not read): nothing goes on the list

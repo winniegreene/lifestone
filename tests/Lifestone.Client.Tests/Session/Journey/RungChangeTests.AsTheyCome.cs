@@ -96,6 +96,7 @@ public sealed partial class RungChangeTests
         Assert.Single(t.Lines("no corpse is opened on a travel leg (m6-travel-no-loot"));
         Assert.Equal(2, t.Travel.Requests.Count(r => r.Destination.Name == "entry-front")); // planned again after the one fight-back
         Assert.Empty(t.Lines("run past: measuring:")); // nothing was heard: the run past's own rule never judged it
+        Assert.Empty(t.Lines("aggro: " + TravelLeg.DeadlyChaserWhy)); // one she beats: its largest hit of 11 leaves her time
     }
 
     /// <summary>

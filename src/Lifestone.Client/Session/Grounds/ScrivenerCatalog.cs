@@ -31,7 +31,7 @@ public enum ScrivenerLineKind
     /// <summary>M6 7 AD: the stamina-to-mana line (Stamina to Mana Self, I to VI): its level is the one whose press nets the most at the character's stamina, not the highest she can cast (<see cref="Mage.ScrivenerLearnPlan.DanceTarget"/>).</summary>
     Dance,
 
-    /// <summary>M6 7 AK (the owner, 2026-11-06: buff everything, and bootstrap): a creature self buff (I to IV): its level is the highest at the ladder's <see cref="Ladder.PlanBuffChance"/> on the skill the bootstrap reaches (<see cref="Mage.BuffReach"/>).</summary>
+    /// <summary>M6 7 AK (the owner, 2026-11-06: buff everything, and bootstrap): a creature self buff (I to VI for Focus, Willpower and the masteries; I to IV for the rest): its level is the highest at the ladder's <see cref="Ladder.PlanBuffChance"/> on the skill the bootstrap reaches (<see cref="Mage.BuffReach"/>).</summary>
     SelfBuff,
 
     /// <summary>M6 7 AK: an item armor line cast on each worn piece, by the same bar: Impenetrability and Bludgeon Bane, and from M6 14 (<c>m6-banes</c>) the six other banes (Piercing, Blade, Lightning, Flame, Frost, Acid), each I to VI. One level is bought first at home when the bar's level is sold only in another town (<see cref="Mage.ScrivenerLearnPlan"/>).</summary>

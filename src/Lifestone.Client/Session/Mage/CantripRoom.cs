@@ -31,14 +31,19 @@ public readonly record struct CarriedLoot(uint Guid, string Name, long Value, lo
 /// <param name="BySlot">M6 14 (the slots): true when the swap's measure is the value (the slots bind, the burden does not).</param>
 /// <param name="ForValue">M6 14 (the slots): the swap's find's value.</param>
 /// <param name="Want">M6 14 want room: true when the drop makes room for the item the fight's quest wants (<see cref="MageLootRules.IsQuestWant"/>), which outranks every sell loot line.</param>
+/// <param name="Reserve">True when the drop makes the slots kept free whole again (<c>pack_slots_kept_free</c>), for no find of the corpse.</param>
 /// <param name="ForCantrips">The cantrips of the piece the drop makes room for when it is no useful great cantrip (<see cref="CantripGrade"/>), or null.</param>
-public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string ForName, bool Swap = false, double ForRatio = 0, bool BySlot = false, long ForValue = 0, bool Want = false, string? ForCantrips = null)
+public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string ForName, bool Swap = false, double ForRatio = 0, bool BySlot = false, long ForValue = 0, bool Want = false, string? ForCantrips = null, bool Reserve = false)
 {
     /// <summary>What the dropped item is, for its line: sell loot, or a cantrip piece of a lower grade.</summary>
     private string What => Loot.Cantrips.Any ? "a cantrip piece of a lower grade: " + Loot.Cantrips : "sell loot, the lowest value per burden she carries";
 
     /// <summary>The line the drop logs before it is sent: what, its value, burden and value per burden, and why.</summary>
-    public string Reason => Want
+    public string Reason => Reserve
+        ? string.Create(
+            CultureInfo.InvariantCulture,
+            $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: sell loot, the lowest value she carries) to make the slots kept free whole again")
+        : Want
         ? string.Create(
             CultureInfo.InvariantCulture,
             $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: {What}) to make room for the wanted item '{ForName}' 0x{ForGuid:X8} (m6-want-room: a quest's want outranks every sell loot line)")
@@ -195,9 +200,6 @@ public readonly record struct CantripOverLine(int Percent, string Why, char SetB
 /// </remarks>
 public static class CantripRoom
 {
-    /// <summary>ACE's PropertyBool Retained (91): ACE refuses the sale of a retained item (Player_Commerce.cs 268-273 @95ef426d); the sale keeps it, so the drop does too.</summary>
-    public const uint RetainedBool = 91;
-
     /// <summary>The heaviest pieces <see cref="PackFill"/> names.</summary>
     public const int HeaviestNamed = 5;
 
@@ -227,6 +229,26 @@ public static class CantripRoom
         {
             return false;
         }
+
+        return IsUsefulGreatPiece(state, guid, appraisal, spellName, plan, log, where);
+    }
+
+    /// <summary>
+    /// <see cref="IsUsefulGreatPiece(GameState, uint, Func{uint, string}, CantripPlan, Action{string}, string)"/> for a piece whose appraisal the caller holds: one in the buff bot's bank or the villa's chests, which her state no longer
+    /// carries.
+    /// </summary>
+    /// <param name="state">The session's read model (her skills, the item's name for the log).</param>
+    /// <param name="guid">The item.</param>
+    /// <param name="appraisal">The item's appraisal.</param>
+    /// <param name="spellName">The name of a spell id (the SpellTable's), or null for an id it does not know.</param>
+    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/>.</param>
+    /// <param name="log">Writes the decision line, or null for none.</param>
+    /// <param name="where">Where the decision is made, for the line.</param>
+    public static bool IsUsefulGreatPiece(GameState state, uint guid, Appraisal appraisal, Func<uint, string?> spellName, CantripPlan? plan = null, Action<string>? log = null, string where = "the packs")
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(appraisal);
+        ArgumentNullException.ThrowIfNull(spellName);
 
         // The owner, 2026-11-22: a piece that needs a defence skill is never picked up, so it is no keeper either: the sale reads it as loot (SaleVerdict's M6 safe load row) and the pack layout no longer holds it in the
         // review pack (live, sprint 15: 23 such pieces there, 12,427 burden).
@@ -331,9 +353,14 @@ public static class CantripRoom
             : default;
     }
 
+    /// <summary>The rule a <see cref="CarriedLoot"/> of <see cref="SellLoot"/> carries when only the wait for the next outfit search holds the piece.</summary>
+    public const string UnweighedRule = "outfit-unweighed";
+
     /// <summary>
     /// The sell loot she carries in her main pack that the make-room rule may drop (see the class remarks), in the main pack's order: every item, not worn, that <paramref name="book"/>'s verdict sells and no keep of the field
-    /// stands on (<see cref="FieldKeep"/>). Allocates one list.
+    /// stands on (<see cref="FieldKeep"/>). A piece held only for the next outfit search (looted since the last one, in no planned outfit: <see cref="SaleContext.OutfitUnweighed"/>, no <see cref="SaleContext.OutfitHolds"/>)
+    /// is sell loot here too, the lowest value first like any other: the hold ends at the next town visit, so left alone it fills the pack for as long as a hunt runs without one (live run-fresh-m6r16, 2026-12-13: 62 pieces
+    /// looted between 11:28Z and 13:54Z held under outfit-held, none droppable, the reserve never whole). Allocates one list.
     /// </summary>
     /// <param name="state">The session's read model (the inventory and the objects).</param>
     /// <param name="book">The verdict's context: the session's (<see cref="SaleContext.For"/>), or a fight's over it (<see cref="FieldBook"/>).</param>
@@ -351,7 +378,8 @@ public static class CantripRoom
             }
 
             var answer = SaleVerdict.Of(entry.Guid, o, false, book);
-            if (answer.Action != PackAction.Sell)
+            var unweighed = answer.Action == PackAction.Keep && answer.Rule == SaleVerdict.OutfitHeldRule && book.OutfitHolds(entry.Guid) is null;
+            if (answer.Action != PackAction.Sell && !unweighed)
             {
                 Count(census, "pack rule " + answer.Rule + " (" + answer.Action.ToString().ToLowerInvariant() + ")");
                 continue;
@@ -365,8 +393,8 @@ public static class CantripRoom
 
             // M6 14 (live ladder42 19:51:19 UTC): every item the pack rules sell is sell loot (gear, trade goods, scrolls the scroll rule leaves, essences, healing kits, salvage), not gear and trade goods alone
             var grade = GradeOf(entry.Guid, o, book);
-            list.Add(new CarriedLoot(entry.Guid, o.Name, o.Weenie.Value ?? 0, o.Weenie.Burden ?? 0, answer.Rule, grade));
-            Count(census, grade.Any ? "sell loot with a cantrip" : "sell loot");
+            list.Add(new CarriedLoot(entry.Guid, o.Name, o.Weenie.Value ?? 0, o.Weenie.Burden ?? 0, unweighed ? UnweighedRule : answer.Rule, grade));
+            Count(census, unweighed ? "sell loot, an outfit piece no search has weighed" : grade.Any ? "sell loot with a cantrip" : "sell loot");
         }
 
         return list;
@@ -467,6 +495,7 @@ public static class CantripRoom
         ArgumentNullException.ThrowIfNull(sellLoot);
         var load = Fighter.LootContext.Of(state);
         var droppable = new HashSet<uint>(sellLoot.Select(s => s.Guid));
+        var keptAside = SaleDesk.For(state).Memory.KeptAside;
         int worn = 0, aside = 0, rest = 0;
         long wornBurden = 0, asideBurden = 0, restBurden = 0;
         var heavy = new List<(string Name, long Burden)>();
@@ -487,7 +516,7 @@ public static class CantripRoom
             }
 
             long burden = o.Weenie.Burden ?? 0;
-            if (SaleMemory.Shared.KeptAside.Contains(item.Guid))
+            if (keptAside.Contains(item.Guid))
             {
                 aside++;
                 asideBurden += burden;

@@ -120,10 +120,16 @@ public static partial class RecipeOutcomes
     /// <summary>A recipe's line arrived, and the result the file expects did not.</summary>
     public const string NoResult = "no-result";
 
+    /// <summary>
+    /// The seconds a recipe's created item is waited for after its success line and UseDone (Lifestone's own bound). ACE sends the create, the line and the UseDone together (<c>RecipeManager.cs</c> <c>CreateDestroyItems</c>), but the client can read the pack
+    /// before the create is handled: live, one-window.log 2026-12-13 15:36:25, the line came at .213, the check at .229, and the nugget was in her saved pack. Only a <see cref="NoResult"/> waits; a refusal or a roll's fail line is read at once.
+    /// </summary>
+    public const double ResultWaitSeconds = 3;
+
     /// <summary>The confirmation type of the crafting chance dialog (ACE's <c>ConfirmationType.CraftInteraction</c>, @95ef426d <c>ACE.Entity/Enum/ConfirmationType.cs:10</c>).</summary>
     public const uint CraftDialogType = 5;
 
-    private const uint BusyCode = 0x001D;
+    private const uint BusyCode = WeenieErrorText.YoureTooBusy;
     private const uint CombatModeCode = 0x043A;
     private const uint UntrainedCode = 0x043B;
     private const uint RequirementsCode = 0x0437;

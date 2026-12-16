@@ -131,8 +131,8 @@ public sealed partial class FightScenario
             pick = picker.Decide(in _snap, clock);
         }
 
-        // M5 7 F21 (D92): a drain only when it beats Heal Self; M6 sprint (m6-pick-priced, docs/session.md section 163): a move dearer than the bolt in hand only when the way out admits its own price (FightScenario.PickGate.cs).
-        pick = PricedPick(session, clock, guid, pick);
+        // M5 7 F21 (D92): a drain only when it beats Heal Self (FightScenario.PickGate.cs).
+        pick = DrainJudgedPick(session, clock, guid, pick);
 
         switch (pick.Kind)
         {
@@ -495,7 +495,7 @@ public sealed partial class FightScenario
     /// </summary>
     private uint AllowedDebuffsOf(uint wcid)
     {
-        if (_options.OpenerTries <= 0 || _options.ArenaHere)
+        if (_options.ArenaHere)
         {
             return 0;
         }
@@ -539,7 +539,7 @@ public sealed partial class FightScenario
     internal static string? LineOf(DebuffKind kind) => DebuffLines.TryGetValue(kind, out var line) ? line : null;
 
     /// <summary>
-    /// Which Drain Health Other levels (VI 1242, VII 2328) are offered now: known, paid for, the mana over the floor and the target in range; M6 14 drain resistance: none on a target whose kind lets no drain through
+    /// Which Drain Health Other levels (VI and VII) are offered now: known, paid for, the mana over the floor and the target in range; M6 14 drain resistance: none on a target whose kind lets no drain through
     /// (<see cref="FightSnapshot.TargetHealthDrainResistance"/> 0).
     /// </summary>
     private void FillDrainOffer(ref FightSnapshot s, PlayerQualities q, double distance)
@@ -559,11 +559,11 @@ public sealed partial class FightScenario
                 continue;
             }
 
-            if (levels[i].Info.Id == 1242)
+            if (levels[i].Info.Id == DrainPicker.LevelVI)
             {
                 s.DrainVI = true;
             }
-            else if (levels[i].Info.Id == 2328)
+            else if (levels[i].Info.Id == DrainPicker.LevelVII)
             {
                 s.DrainVII = true;
             }
@@ -723,7 +723,7 @@ public sealed partial class FightScenario
 
         if (ArenaProfile.ExtraNamed(StaminaDrainLine) is not { } line)
         {
-            NoteStaminaDrain("pick: TODO(f10-stamina-drain-line): the profile holds no Drain Stamina Other line; Revitalize Self");
+            NoteStaminaDrain("pick: the profile holds no Drain Stamina Other line (a ground names the line it supplies); Revitalize Self");
             return false;
         }
 
@@ -750,7 +750,7 @@ public sealed partial class FightScenario
         }
 
         var distance = at.ToGlobal().DistanceTo(here.ToGlobal());
-        if (distance > CastRange(info, lifeSkill.Init + lifeSkill.Ranks) || (!_options.IgnoreLine && !LineIsClear(session, in here, _target)) || !FillSnapshot(session, clock, in here, _target))
+        if (distance > CastRange(info, lifeSkill.Init + lifeSkill.Ranks) || !DrainLineOpen(session, in here, _target) || !FillSnapshot(session, clock, in here, _target))
         {
             return false;
         }

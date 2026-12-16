@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Hosting;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Xunit.Abstractions;
@@ -128,7 +129,7 @@ public sealed class HeadlessClimbTests(ITestOutputHelper output)
 
         public ApWorld World { get; }
 
-        public AutopilotOptions Options { get; } = new() { Job = AutopilotJob.LevelUp, LadderQuests = false };
+        public AutopilotOptions Options { get; } = new() { Job = AutopilotJob.LevelUp, LadderQuests = false, CharacterPolicy = Policies.Climber() }; // a climber's file, as the headless host's --settings-file gives it
 
         public MemoryCheckpointStore Store { get; } = new();
 
@@ -344,6 +345,31 @@ public sealed class HeadlessClimbTests(ITestOutputHelper output)
         // the den job has no rung to move to: its headless run is the one scenario of before
         var den = new Rig(output);
         Assert.Throws<ArgumentException>(() => new HeadlessClimbScenario(new AutopilotOptions(), den.Kits, den.World.Trip.Context().Log));
+    }
+
+    /// <summary>
+    /// The level up job plays only a character whose own file says <c>plays_as = climber</c>: with no file given to the headless host, or a file that says another word, the climb fails at once by name, before any kit is built and
+    /// before anything is sent, in place of a policy it would have guessed (the grant gate's cheat-free refusal reads it).
+    /// </summary>
+    [Fact]
+    public void The_climb_fails_at_once_by_name_with_no_file_given_or_a_file_that_does_not_say_climber_and_runs_with_one_that_does()
+    {
+        foreach (var policy in new CharacterPolicy?[] { null, Policies.Of("plays_as = other"), CharacterPolicy.Other })
+        {
+            var rig = new Rig(output);
+            using var climb = new HeadlessClimbScenario(rig.Options with { CharacterPolicy = policy }, rig.Kits, rig.World.Trip.Context().Log);
+
+            Assert.Equal(ScenarioStatus.Failed, rig.Run(climb));
+            Assert.Contains("plays_as = climber", climb.Failure, StringComparison.Ordinal);
+            Assert.Contains("Autopilot-Winnie.ini", climb.Failure, StringComparison.Ordinal); // the file the character is read from: named for the climber the job plays
+            Assert.Empty(rig.Kits.MadeOn);
+            Assert.Equal(AutopilotMode.Off, climb.Logic.Mode);
+        }
+
+        var ok = new Rig(output);
+        using var playing = ok.NewClimb();
+        Assert.Equal(ScenarioStatus.Running, ok.Run(playing, until: () => ok.Kits.MadeOn.Count > 0, frames: 2000));
+        Assert.NotEmpty(ok.Kits.MadeOn);
     }
 
     [Fact]

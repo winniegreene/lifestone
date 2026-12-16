@@ -76,6 +76,15 @@ public sealed class VendorCounterTests
             return pack;
         }
 
+        /// <summary>Junk in the main pack until it has no free slot.</summary>
+        public void FillMain()
+        {
+            for (var i = 0; Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(Rig.State) > 0; i++)
+            {
+                Own("Pebble", 70_000 + (uint)i, MiscType, 1);
+            }
+        }
+
         /// <summary>An item inside a side pack.</summary>
         public uint OwnIn(uint pack, string name, uint wcid, uint itemType, uint value, ushort? stack = null, ushort? maxStack = null)
         {
@@ -125,6 +134,31 @@ public sealed class VendorCounterTests
             return result;
         }
 
+        /// <summary>The counter's open of <paramref name="vendor"/>, driven to its end.</summary>
+        public VendorOpenResult OpenThroughCounter(uint vendor)
+        {
+            var result = new VendorOpenResult();
+            using var script = VendorCounter.Open(View, vendor, result, VendorCounterHost.ClockUntil(View), 2).GetEnumerator();
+            ActionHandle? wait = null;
+            for (var i = 0; i < 400; i++)
+            {
+                if (wait is not { IsCompleted: false })
+                {
+                    if (!script.MoveNext())
+                    {
+                        return result;
+                    }
+
+                    wait = script.Current;
+                }
+
+                Step();
+            }
+
+            Assert.Fail("the open did not end in 400 frames");
+            return result;
+        }
+
         public bool Logged(string part) => Lines.Any(l => l.Contains(part, StringComparison.Ordinal));
 
         public int Held(uint wcid) => GearInventory.CountOf(Rig.State, [], wcid);
@@ -167,6 +201,28 @@ public sealed class VendorCounterTests
         Assert.Equal(("not-sold", 0, 0), (notSold.Refusal, notSold.Bought, open.Shops.Buys));
         Assert.Null(notSold.Entry);
         Assert.False(notOpen.Ok || notSold.Ok);
+    }
+
+    [Fact]
+    public void The_counters_open_is_open_only_when_the_server_says_yes_and_this_vendors_shop_shows()
+    {
+        var c = new Counter(1_000);
+        Assert.False(VendorCounter.IsOpen(c.View, VendorRig.Thelnoth));
+
+        var open = c.OpenThroughCounter(VendorRig.Thelnoth);
+        Assert.True(open.Opened, open.Answer);
+        Assert.True(VendorCounter.IsOpen(c.View, VendorRig.Thelnoth));
+        Assert.Equal(1, c.Shops.Uses);
+
+        // An open of an object no shop answers for: not open, and the answer is named for the caller's line.
+        const uint NoShop = 0x80009999;
+        var bare = new Counter(1_000);
+        var silent = bare.OpenThroughCounter(NoShop);
+        Assert.NotEqual(ActionOutcomeKind.Confirmed, silent.Handle!.Outcome!.Value.Kind);
+        Assert.False(silent.Opened);
+        Assert.Equal(0, bare.Shops.Uses);
+        Assert.False(VendorCounter.IsOpen(bare.View, NoShop));
+        Assert.False(string.IsNullOrEmpty(silent.Answer));
     }
 
     [Fact]
@@ -217,9 +273,10 @@ public sealed class VendorCounterTests
     public void A_full_pack_is_pack_full_and_a_side_pack_is_judged_by_the_container_slots()
     {
         var c = new Counter(1_000).Open();
-        c.Room = 0;
+        c.FillMain();
         var full = c.Buy(c.Request(1));
-        Assert.Equal(("pack-full", "the main pack has no free slot", 0), (full.Refusal, full.Why, c.Shops.Buys));
+        Assert.Equal(("pack-full", 0), (full.Refusal, c.Shops.Buys));
+        Assert.StartsWith("no pack has a free slot", full.Why, StringComparison.Ordinal);
 
         var packs = new Counter(1_000).Open();
         for (var i = 0; i < GearKit.ContainerCapacity; i++)
@@ -233,6 +290,26 @@ public sealed class VendorCounterTests
         packs.Room = 0; // the main pack is not what a side pack takes
         var noSlot = packs.Buy(packs.Request(1) with { ContainerSlot = true });
         Assert.Equal(("pack-full", "0 container slots are free for the 1 Ware", 0), (noSlot.Refusal, noSlot.Why, packs.Shops.Buys));
+    }
+
+    [Fact]
+    public void A_buy_with_the_main_pack_full_and_a_side_pack_with_room_is_judged_ok_as_ACE_counts_every_pack()
+    {
+        // ACE: Vendor.BuyItems_ValidateTransaction counts GetFreeInventorySlots with the side packs, and FinalizeBuyTransaction places the ware in the first side pack with room.
+        var c = new Counter(1_000).Open();
+        var pack = c.Rig.NextGuid();
+        c.Rig.Arrive(pack, "Pack", 136, 0x200, 65, itemsCapacity: 24); // ACE sends every container's ItemsCapacity
+        c.Rig.Put(pack, containerType: 1);
+        c.Rig.Tick();
+        c.FillMain();
+        Assert.Equal(0, Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(c.Rig.State));
+        Assert.True(Lifestone.Client.Session.Quartermaster.PackView.ReceiveRoom(c.Rig.State) > 0);
+
+        var result = c.Buy(c.Request(1));
+
+        Assert.Null(result.Refusal);
+        Assert.Equal(1, c.Shops.Buys);
+        Assert.Null(c.Judged.Single().Refusal);
     }
 
     [Fact]

@@ -1,5 +1,9 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
@@ -10,14 +14,24 @@ public sealed class AutopilotSettingsFileTests
 {
     private const string OwnerExample =
         "[Settings]\n" +
+        Who +
         "gates = check            ; check | ignore\n" +
         "restock = trip           ; trip | grant | stop\n" +
-        "leave_after_retreats = 0 ; 0 = never give up\n" +
         "stop_at_level = none\n" +
         "stop_after_minutes = none\n" +
         "loot = off\n" +
         "buff_bot = on\n" +
         "pick = file\n" +
+        "potions_max_level = 14\n" +
+        "potions_to_carry = 20\n" +
+        "recall_dance = report\n" +
+        "press_waits_for_best = on\n" +
+        "start_only_lines = none\n" +
+        "taper_keep_with_bot = 750\n" +
+        "taper_keep_self_buffed = 1500\n" +
+        "taper_trip_under = 25\n" +
+        "leave_without_mana = off\nshared_fight_answers = off\npack_slots_kept_free = 3\nsurvival_hold_seconds = 6\nsurvival_aside_seconds = 30\nindoor_target_band = off\nplan_cast_chance = 95\nwall_hits = 3\nfinish = none\nfight_back_cap = none\ntrip_wait_seconds = none\nkoji_portals = off\ntimer_to_level = none\n" +
+        "walk_group = off\ndaily_quests = off\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\nsalvage = off\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n" +
         "\n" +
         "[Grounds]                ; never | command | auto | from-to\n" +
         "tusker-armory = 50-80\n" +
@@ -25,6 +39,10 @@ public sealed class AutopilotSettingsFileTests
         "\n" +
         "[Items]                  ; KEEP | DROP by exact item name; no entry = KEEP\n" +
         "Some Junk Item = DROP\n" +
+        "\n" +
+        "[Salvage]\n" +
+        "peridot = 8, 5\n" +
+        "steel = 8, 10\n" +
         "\n" +
         "[Display]\n" +
         "pc_window = 1920x1080\n" +
@@ -34,7 +52,13 @@ public sealed class AutopilotSettingsFileTests
         "graphics = high\n";
 
     /// <summary>The <c>[Settings]</c> lines past the first three, at their defaults, for a text that is complete.</summary>
-    private const string Rest = "stop_at_level = none\nstop_after_minutes = none\nloot = off\nbuff_bot = on\npick = file\n";
+    /// <summary>The keys that say who the character is, first in a new file's <c>[Settings]</c> (<c>plays_as</c> to <c>look</c>), at their defaults.</summary>
+    private const string Who = "plays_as = other\ncheat_free = on\nbanks_with_buff_bot = on\nendurance_for_coordination = off\nlook = none\n";
+
+    private const string Rest = "stop_at_level = none\nstop_after_minutes = none\nloot = off\nbuff_bot = on\npick = file\npotions_max_level = 14\npotions_to_carry = 20\nrecall_dance = on\npress_waits_for_best = on\nstart_only_lines = none\ntaper_keep_with_bot = 750\ntaper_keep_self_buffed = 1500\ntaper_trip_under = 25\nleave_without_mana = off\nshared_fight_answers = off\npack_slots_kept_free = 3\nsurvival_hold_seconds = 6\nsurvival_aside_seconds = 30\nindoor_target_band = off\nplan_cast_chance = 95\nwall_hits = 3\nfinish = none\nfight_back_cap = none\ntrip_wait_seconds = none\nkoji_portals = off\ntimer_to_level = none\nwalk_group = off\ndaily_quests = off\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\nsalvage = off\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n";
+
+    /// <summary>The <c>[Salvage]</c> section at its defaults, as it is added to a file that lacks it.</summary>
+    private const string SalvageRest = "\n[Salvage]\n; material = off | lowest workmanship, full bags to gather. A material not listed is off; any salvage material may be named.\nperidot = 8, 5\nsteel = 8, 10\n";
 
     /// <summary>The <c>[Display]</c> section at its defaults, as it is added at a file's end.</summary>
     private const string DisplayRest = "\n[Display]\npc_window = 1920x1080\nmac_window = fullscreen\npc_ui_scale = 1\nmac_ui_scale = 2\ngraphics = high\n";
@@ -47,7 +71,7 @@ public sealed class AutopilotSettingsFileTests
         var read = AutopilotSettingsFile.Parse(OwnerExample, Known);
         Assert.Empty(read.Problems);
         var s = read.Settings;
-        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip, 0), (s.Gates, s.Restock, s.LeaveAfterRetreats));
+        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip), (s.Gates, s.Restock));
         Assert.Equal(AutopilotGroundUse.Auto, s.GroundUse("tusker-armory"));
         Assert.Equal((AutopilotGroundUse.Auto, AutopilotGroundUse.Command, AutopilotGroundUse.Command), (s.GroundUseAt("tusker-armory", 50), s.GroundUseAt("tusker-armory", 49), s.GroundUseAt("tusker-armory", 81)));
         Assert.Equal(new AutopilotLevelRange(50, 80), s.RangeOf("tusker-holding"));
@@ -62,14 +86,35 @@ public sealed class AutopilotSettingsFileTests
     }
 
     [Fact]
+    public void Salvage_is_off_until_said_and_a_file_s_salvage_section_alone_is_its_materials()
+    {
+        var bare = AutopilotSettingsFile.Parse("[Settings]\ngates = check\n", Known).Settings;
+        Assert.Equal(SalvageMode.Off, bare.Salvage);
+        Assert.Equal([(34u, new SalvageWant(8, 5)), (64u, new SalvageWant(8, 10))], bare.SalvageWants.Select(w => (w.Key, w.Value!)));
+        Assert.True(AutopilotSettingsFile.LacksSalvage("[Settings]\ngates = check\n"));
+
+        var read = AutopilotSettingsFile.Parse("[Settings]\nsalvage = Report\n[Salvage]\nSteel = 7 , 3\nperidot = off\n", Known);
+        Assert.Empty(read.Problems);
+        Assert.Equal(SalvageMode.Report, read.Settings.Salvage);
+        Assert.Equal(new SalvageWant(7, 3), read.Settings.SalvageWants[64]);
+        Assert.Null(read.Settings.SalvageWants[34]);
+        Assert.False(AutopilotSettingsFile.LacksSalvage("[Salvage]\n"));
+
+        // what the file reads it writes back
+        var written = AutopilotSettingsFile.Write("[Settings]\nsalvage = on\n[Salvage]\nsteel = 7, 3\n", read.Settings);
+        var again = AutopilotSettingsFile.Parse(written, Known).Settings;
+        Assert.Equal((SalvageMode.Report, new SalvageWant(7, 3)), (again.Salvage, again.SalvageWants[64]));
+    }
+
+    [Fact]
     public void Case_whitespace_and_both_comment_marks_are_tolerated()
     {
         var read = AutopilotSettingsFile.Parse(
-            "# a comment\r\n  [ settings ]  # after a section\r\n  GATES=Ignore\r\n\tRestock =  GRANT ;x\r\nLeave_After_Retreats= 3#x\r\n[GROUNDS]\r\nTusker-Armory = NEVER\r\nTusker-Holding = 1 - 9 \r\n[ladder]\r\n 1 - 9 = Tusker-Quarters ,tusker-holding \r\n[items]\r\nPack #2 = keep\r\n",
+            "# a comment\r\n  [ settings ]  # after a section\r\n  GATES=Ignore\r\n\tRestock =  GRANT ;x\r\n[GROUNDS]\r\nTusker-Armory = NEVER\r\nTusker-Holding = 1 - 9 \r\n[ladder]\r\n 1 - 9 = Tusker-Quarters ,tusker-holding \r\n[items]\r\nPack #2 = keep\r\n",
             Known);
         Assert.Empty(read.Problems);
         var s = read.Settings;
-        Assert.Equal((AutopilotGates.Ignore, AutopilotRestock.Grant, 3), (s.Gates, s.Restock, s.LeaveAfterRetreats));
+        Assert.Equal((AutopilotGates.Ignore, AutopilotRestock.Grant), (s.Gates, s.Restock));
         Assert.Equal(AutopilotGroundUse.Never, s.GroundUse("tusker-armory"));
         Assert.Equal(new AutopilotLevelRange(1, 9), s.RangeOf("tusker-holding"));
         Assert.Equal(["tusker-quarters", "tusker-holding"], Assert.Single(s.OldLadder).Grounds); // an old section is still read, to be turned into ranges
@@ -90,8 +135,12 @@ public sealed class AutopilotSettingsFileTests
     [InlineData("[Grounds]\ntusker-armory = 80-50", 2, AutopilotSettingsProblemKind.BadBand)]
     [InlineData("[Grounds]\ntusker-armory = 0-50", 2, AutopilotSettingsProblemKind.BadBand)]
     [InlineData("[Items]\nSome Junk Item = sell", 2, AutopilotSettingsProblemKind.NotAWord)]
-    [InlineData("[Settings]\nleave_after_retreats = -1", 2, AutopilotSettingsProblemKind.NotACount)]
-    [InlineData("[Settings]\nleave_after_retreats = two", 2, AutopilotSettingsProblemKind.NotACount)]
+    [InlineData("[Salvage]\nunobtainium = 8, 5", 2, AutopilotSettingsProblemKind.UnknownMaterial)]
+    [InlineData("[Salvage]\nsteel = 11, 5", 2, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[Salvage]\nsteel = 8", 2, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[Salvage]\nsteel = 8, 5\nSteel = off", 3, AutopilotSettingsProblemKind.Duplicate)]
+    [InlineData("[Settings]\npotions_to_carry = -1", 2, AutopilotSettingsProblemKind.NotACount)]
+    [InlineData("[Settings]\npotions_to_carry = two", 2, AutopilotSettingsProblemKind.NotACount)]
     [InlineData("[Settings]\ngates = check\nGates = ignore", 3, AutopilotSettingsProblemKind.Duplicate)]
     [InlineData("[Grounds]\ntusker-armory = auto\nTusker-Armory = never", 3, AutopilotSettingsProblemKind.Duplicate)]
     [InlineData("[Items]\nA Thing = DROP\nA Thing = KEEP", 3, AutopilotSettingsProblemKind.Duplicate)]
@@ -118,10 +167,428 @@ public sealed class AutopilotSettingsFileTests
 
         // Kept out: the values are those the good lines give, and a default where none did.
         var good = read.Settings;
-        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip, 0), (good.Gates, good.Restock, good.LeaveAfterRetreats));
+        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip), (good.Gates, good.Restock));
         Assert.DoesNotContain("moon-base", good.Grounds.Keys);
         Assert.Empty(good.Ladder);
         Assert.True(good.OldLadder.Count <= 1);
+    }
+
+    /// <summary>The Mana Potion rule's two keys: the defaults are the owner's figures, a good value is read, and a bad one is named by its line and leaves the default.</summary>
+    [Theory]
+    [InlineData("", null, null, false)] // no line: both defaults
+    [InlineData("[Settings]\npotions_max_level = 25\npotions_to_carry = 3", 25, 3, false)]
+    [InlineData("[Settings]\npotions_max_level = 275\npotions_to_carry = 1", 275, 1, false)] // the top level, the smallest count
+    [InlineData("[Settings]\npotions_to_carry = 0", null, null, true)] // a count starts at 1
+    [InlineData("[Settings]\npotions_to_carry = many", null, null, true)]
+    [InlineData("[Settings]\npotions_max_level = 0", null, null, true)] // levels start at 1
+    [InlineData("[Settings]\npotions_max_level = 276", null, null, true)] // past ACE's level cap
+    [InlineData("[Settings]\npotions_max_level = none", null, null, true)]
+    public void The_potion_rules_two_keys_are_read_with_the_owner_s_figures_as_defaults_and_a_bad_value_is_named(string text, int? maxLevel, int? carry, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        if (bad)
+        {
+            Assert.Equal(AutopilotSettingsProblemKind.NotACount, read.Problems[0].Kind);
+            Assert.Equal(2, read.Problems[0].Line);
+        }
+
+        Assert.Equal((maxLevel ?? AutopilotSettings.DefaultPotionsMaxLevel, carry ?? AutopilotSettings.DefaultPotionsToCarry), (read.Settings.PotionsMaxLevel, read.Settings.PotionsToCarry));
+        Assert.Equal((read.Settings.PotionsMaxLevel, read.Settings.PotionsToCarry), (OwnerFigures.Of(read.Settings).Potions.MaxLevel, OwnerFigures.Of(read.Settings).Potions.ToCarry));
+    }
+
+    /// <summary>The retired keys of the old way-out reserve load, change nothing and are each named in one warning.</summary>
+    [Fact]
+    public void An_old_file_with_the_retired_potion_keys_loads_ignores_them_and_names_each()
+    {
+        var read = AutopilotSettingsFile.Parse("[Settings]\nmana_potions = 3\nmana_potions_under_level = 25\npotions_to_carry = 7", Known);
+
+        Assert.Equal(7, read.Settings.PotionsToCarry);
+        Assert.Equal(AutopilotSettings.DefaultPotionsMaxLevel, read.Settings.PotionsMaxLevel);
+        Assert.Equal(2, read.Problems.Count);
+        Assert.Contains(read.Problems, p => p.Text.Contains("'mana_potions' is retired", StringComparison.Ordinal));
+        Assert.Contains(read.Problems, p => p.Text.Contains("'mana_potions_under_level' is retired", StringComparison.Ordinal));
+    }
+
+    /// <summary>The owner's figures moved into the file (press_waits_for_best, start_only_lines, the taper keeps and trip line): absent is today's figure, a set value is read and written back, a bad one is named and leaves it.</summary>
+    [Theory]
+    [InlineData("press_waits_for_best", "", "on", false)]
+    [InlineData("press_waits_for_best", "off", "off", false)]
+    [InlineData("press_waits_for_best", "sometimes", "on", true)]
+    [InlineData("start_only_lines", "", "none", false)]
+    [InlineData("start_only_lines", "Coordination Self,  Armor Self", "Coordination Self, Armor Self", false)]
+    [InlineData("start_only_lines", "Armor Self,", "none", true)]
+    [InlineData("start_only_lines", "Armor Self, Armor Self", "none", true)]
+    [InlineData("taper_keep_with_bot", "", "750", false)]
+    [InlineData("taper_keep_with_bot", "900", "900", false)]
+    [InlineData("taper_keep_with_bot", "0", "750", true)]
+    [InlineData("taper_keep_self_buffed", "", "1500", false)]
+    [InlineData("taper_keep_self_buffed", "2000", "2000", false)]
+    [InlineData("taper_keep_self_buffed", "lots", "1500", true)]
+    [InlineData("taper_trip_under", "", "25", false)]
+    [InlineData("taper_trip_under", "40", "40", false)]
+    [InlineData("taper_trip_under", "-3", "25", true)]
+    public void The_owner_s_moved_figures_default_to_today_s_are_read_and_a_bad_value_is_named(string key, string given, string expected, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(given.Length == 0 ? string.Empty : $"[Settings]\n{key} = {given}", Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        if (bad)
+        {
+            Assert.Equal(2, read.Problems[0].Line);
+            Assert.Contains(key, read.Problems[0].ToString(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(expected, AutopilotSettingsFile.SettingText(read.Settings, key));
+        var figures = OwnerFigures.Of(read.Settings);
+        var held = key switch
+        {
+            "press_waits_for_best" => figures.PressWaitsForBest ? "on" : "off",
+            "start_only_lines" => figures.StartOnlyLines.Count == 0 ? "none" : string.Join(", ", figures.StartOnlyLines),
+            "taper_keep_with_bot" => figures.Taper.KeepWithBot.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "taper_keep_self_buffed" => figures.Taper.KeepSelfBuffed.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _ => figures.Taper.TripUnder.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        Assert.Equal(expected, held);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(expected, AutopilotSettingsFile.SettingText(again.Settings, key));
+    }
+
+    [Fact]
+    public void The_potion_keys_are_written_back_and_the_fixtures_hold_the_defaults()
+    {
+        var settings = new AutopilotSettings { PotionsMaxLevel = 33, PotionsToCarry = 4 };
+        var written = AutopilotSettingsFile.Write(null, settings);
+        var again = AutopilotSettingsFile.Parse(written, Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal((33, 4), (again.Settings.PotionsMaxLevel, again.Settings.PotionsToCarry));
+        Assert.Contains("\r\npotions_max_level = 33\r\npotions_to_carry = 4\r\n", written, StringComparison.Ordinal);
+        Assert.Contains($"potions_max_level = {AutopilotSettings.DefaultPotionsMaxLevel}\npotions_to_carry = {AutopilotSettings.DefaultPotionsToCarry}\n", Rest, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("", RecallDanceMode.On, false)] // no line: on by the owner's ruling
+    [InlineData("[Settings]\nrecall_dance = on", RecallDanceMode.On, false)]
+    [InlineData("[Settings]\nrecall_dance = off", RecallDanceMode.Off, false)]
+    [InlineData("[Settings]\nrecall_dance = maybe",RecallDanceMode.On, true)] // a bad value is named and leaves the default
+    public void The_recall_dance_key_is_read_defaults_to_on_and_is_written_back(string text, RecallDanceMode mode, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(mode, read.Settings.RecallDance);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(mode, again.Settings.RecallDance);
+    }
+
+    [Fact]
+    public void A_file_that_still_holds_the_retired_death_recovery_key_loads_and_names_the_line()
+    {
+        const string Old = "[Settings]\ndeath_recovery = off\nloot = on\n";
+        var read = AutopilotSettingsFile.Parse(Old, Known);
+        var problem = Assert.Single(read.Problems);
+        Assert.Equal(AutopilotSettingsProblemKind.UnknownSetting, problem.Kind);
+        Assert.Contains("death_recovery", problem.ToString(), StringComparison.Ordinal);
+        Assert.NotEqual(AutopilotSettingsFile.Parse(string.Empty, Known).Settings.Loot, read.Settings.Loot); // the other lines are read
+    }
+
+    [Theory]
+    [InlineData("", LeaveWithoutManaMode.Off, false)] // no line: today's rule
+    [InlineData("[Settings]\nleave_without_mana = off", LeaveWithoutManaMode.Off, false)]
+    [InlineData("[Settings]\nleave_without_mana = report", LeaveWithoutManaMode.Report, false)]
+    [InlineData("[Settings]\nleave_without_mana = on", LeaveWithoutManaMode.On, false)]
+    [InlineData("[Settings]\nleave_without_mana = maybe", LeaveWithoutManaMode.Off, true)] // a bad value is named and read as off
+    public void The_leave_without_mana_key_is_read_defaults_to_off_and_is_written_back(string text, LeaveWithoutManaMode mode, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.All(read.Problems, problem => Assert.Contains("leave_without_mana", problem.ToString(), StringComparison.Ordinal));
+        Assert.Equal(mode, read.Settings.LeaveWithoutMana);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(mode, again.Settings.LeaveWithoutMana);
+    }
+
+    [Theory]
+    [InlineData("", SharedFightAnswersMode.Off, false)] // no line: today's rules
+    [InlineData("[Settings]\nshared_fight_answers = off", SharedFightAnswersMode.Off, false)]
+    [InlineData("[Settings]\nshared_fight_answers = report", SharedFightAnswersMode.Report, false)]
+    [InlineData("[Settings]\nshared_fight_answers = on", SharedFightAnswersMode.On, false)]
+    [InlineData("[Settings]\nshared_fight_answers = maybe", SharedFightAnswersMode.Off, true)] // a bad value is named and read as off
+    public void The_shared_fight_answers_key_is_read_defaults_to_off_and_is_written_back(string text, SharedFightAnswersMode mode, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.All(read.Problems, problem => Assert.Contains("shared_fight_answers", problem.ToString(), StringComparison.Ordinal));
+        Assert.Equal(mode, read.Settings.SharedFightAnswers);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(mode, again.Settings.SharedFightAnswers);
+    }
+
+    [Theory]
+    [InlineData("", 3, false)] // no line: the owner's 3
+    [InlineData("[Settings]\npack_slots_kept_free = 0", 0, false)]
+    [InlineData("[Settings]\npack_slots_kept_free = 3", 3, false)]
+    [InlineData("[Settings]\npack_slots_kept_free = 10", 10, false)]
+    [InlineData("[Settings]\npack_slots_kept_free = 11", 3, true)] // over 10: named and read as 3
+    [InlineData("[Settings]\npack_slots_kept_free = -1", 3, true)]
+    [InlineData("[Settings]\npack_slots_kept_free = some", 3, true)]
+    public void The_pack_slots_kept_free_key_is_read_defaults_to_3_and_is_written_back(string text, int slots, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.All(read.Problems, problem => Assert.Contains("pack_slots_kept_free", problem.ToString(), StringComparison.Ordinal));
+        Assert.Equal(slots, read.Settings.PackSlotsKeptFree);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(slots, again.Settings.PackSlotsKeptFree);
+    }
+
+    [Theory]
+    [InlineData("[Settings]\nsurvival_hold_seconds = 1", 1, 30, false)]
+    [InlineData("[Settings]\nsurvival_hold_seconds = 60", 60, 30, false)]
+    [InlineData("[Settings]\nsurvival_hold_seconds = 61", 6, 30, true)]
+    [InlineData("[Settings]\nsurvival_hold_seconds = 0", 6, 30, true)]
+    [InlineData("[Settings]\nsurvival_hold_seconds = some", 6, 30, true)]
+    [InlineData("[Settings]\nsurvival_aside_seconds = 5", 6, 5, false)]
+    [InlineData("[Settings]\nsurvival_aside_seconds = 600", 6, 600, false)]
+    [InlineData("[Settings]\nsurvival_aside_seconds = 4", 6, 30, true)]
+    [InlineData("[Settings]\nsurvival_aside_seconds = 601", 6, 30, true)]
+    [InlineData("[Settings]\nsurvival_aside_seconds = some", 6, 30, true)]
+    [InlineData("[Settings]\ngates = ignore", 6, 30, false)] // absent: the defaults
+    public void The_survival_keys_are_read_default_to_6_and_30_and_are_written_back(string text, int hold, int aside, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.All(read.Problems, problem => Assert.Contains("survival_", problem.ToString(), StringComparison.Ordinal));
+        Assert.Equal((hold, aside), (read.Settings.SurvivalHoldSeconds, read.Settings.SurvivalAsideSeconds));
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal((hold, aside), (again.Settings.SurvivalHoldSeconds, again.Settings.SurvivalAsideSeconds));
+    }
+
+    [Theory]
+    [InlineData("", IndoorTargetBandMode.Off, false)] // no line: today's rule
+    [InlineData("[Settings]\nindoor_target_band = off", IndoorTargetBandMode.Off, false)]
+    [InlineData("[Settings]\nindoor_target_band = report", IndoorTargetBandMode.Report, false)]
+    [InlineData("[Settings]\nindoor_target_band = on", IndoorTargetBandMode.On, false)]
+    [InlineData("[Settings]\nindoor_target_band = maybe", IndoorTargetBandMode.Off, true)] // a bad value is named and read as off
+    public void The_indoor_target_band_key_is_read_defaults_to_off_and_is_written_back(string text, IndoorTargetBandMode mode, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(mode, read.Settings.IndoorTargetBand);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(mode, again.Settings.IndoorTargetBand);
+    }
+
+    [Theory]
+    [InlineData("", 95, false)] // no line: the owner's 95
+    [InlineData("[Settings]\nplan_cast_chance = 90", 90, false)]
+    [InlineData("[Settings]\nplan_cast_chance = 1", 1, false)]
+    [InlineData("[Settings]\nplan_cast_chance = 100", 100, false)]
+    [InlineData("[Settings]\nplan_cast_chance = 0", 95, true)]
+    [InlineData("[Settings]\nplan_cast_chance = 101", 95, true)]
+    [InlineData("[Settings]\nplan_cast_chance = most", 95, true)]
+    public void The_plan_cast_chance_key_is_read_defaults_to_95_is_written_back_and_reaches_every_pick(string text, int percent, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(percent, read.Settings.PlanCastChancePercent);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(percent, again.Settings.PlanCastChancePercent);
+
+        // The one value reaches the state's figures and the ladder her scenario reads; the default leaves the committed ladder itself.
+        var chance = percent / 100.0;
+        Assert.Equal(chance, OwnerFigures.Of(read.Settings).PlanCastChance);
+        var ladder = AutopilotGroundRules.Of("Autopilot-Test.ini", read.Settings).Ladder;
+        Assert.Equal(chance, ladder.PlanCastChance);
+        Assert.Equal(percent == 95, ReferenceEquals(ladder, LadderLoader.WarMage));
+    }
+
+    [Theory]
+    [InlineData("", 3, false)] // no line: the owner's 3
+    [InlineData("[Settings]\nwall_hits = 1", 1, false)]
+    [InlineData("[Settings]\nwall_hits = 10", 10, false)]
+    [InlineData("[Settings]\nwall_hits = 0", 3, true)]
+    [InlineData("[Settings]\nwall_hits = 11", 3, true)]
+    [InlineData("[Settings]\nwall_hits = many", 3, true)]
+    public void The_wall_hits_key_is_read_defaults_to_3_is_written_back_and_reaches_the_state(string text, int hits, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(hits, read.Settings.WallHits);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(hits, again.Settings.WallHits);
+        Assert.Equal(hits, OwnerFigures.Of(read.Settings).WallHits);
+        Assert.Equal(AutopilotSettings.DefaultWallHits, OwnerFigures.Defaults.WallHits);
+    }
+
+    /// <summary>The <c>tries_before_moving_on</c> key: 3 with no line, 1 to 10 read and written back, a value outside it a problem with the 3 kept, and the one figure reaches the state's.</summary>
+    [Theory]
+    [InlineData("", 3, false)] // no line: the default
+    [InlineData("[Settings]\nwall_hits = 4", 3, false)] // a file without the key
+    [InlineData("[Settings]\ntries_before_moving_on = 1", 1, false)]
+    [InlineData("[Settings]\ntries_before_moving_on = 2", 2, false)]
+    [InlineData("[Settings]\ntries_before_moving_on = 5", 5, false)]
+    [InlineData("[Settings]\ntries_before_moving_on = 10", 10, false)]
+    [InlineData("[Settings]\ntries_before_moving_on = 0", 3, true)]
+    [InlineData("[Settings]\ntries_before_moving_on = 11", 3, true)]
+    [InlineData("[Settings]\ntries_before_moving_on = many", 3, true)]
+    public void The_tries_before_moving_on_key_is_read_defaults_to_3_is_written_back_and_reaches_the_state(string text, int tries, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(tries, read.Settings.TriesBeforeMovingOn);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(tries, again.Settings.TriesBeforeMovingOn);
+        Assert.Equal(tries, OwnerFigures.Of(read.Settings).TriesBeforeMovingOn);
+        Assert.Equal(AutopilotSettings.DefaultTriesBeforeMovingOn, OwnerFigures.Defaults.TriesBeforeMovingOn);
+        Assert.Equal(3, AutopilotSettings.DefaultTriesBeforeMovingOn);
+        Assert.False(AutopilotSettingsFile.SettingRows.Single(r => r.Key == "tries_before_moving_on").AtStart); // read in play at each ask, not only at the start
+    }
+
+    [Theory]
+    [InlineData("", FinishGoals.None, false)] // no line: none
+    [InlineData("[Settings]\nfinish = none", FinishGoals.None, false)]
+    [InlineData("[Settings]\nfinish = all", FinishGoals.All, false)]
+    [InlineData("[Settings]\nfinish = wand,villa", FinishGoals.Wand | FinishGoals.Villa, false)]
+    [InlineData("[Settings]\nfinish = VILLA", FinishGoals.Villa, false)]
+    [InlineData("[Settings]\nfinish = wand,wand", FinishGoals.None, true)]
+    [InlineData("[Settings]\nfinish = house", FinishGoals.None, true)]
+    public void The_finish_key_is_read_defaults_to_none_and_is_written_back(string text, FinishGoals goals, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(goals, read.Settings.Finish);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(goals, again.Settings.Finish);
+    }
+
+    [Theory]
+    [InlineData("", null, false)] // no line: none, each place keeps its own cap
+    [InlineData("[Settings]\nfight_back_cap = none", null, false)]
+    [InlineData("[Settings]\nfight_back_cap = 1", 1, false)]
+    [InlineData("[Settings]\nfight_back_cap = 20", 20, false)]
+    [InlineData("[Settings]\nfight_back_cap = 0", null, true)]
+    [InlineData("[Settings]\nfight_back_cap = 21", null, true)]
+    [InlineData("[Settings]\nfight_back_cap = many", null, true)]
+    public void The_fight_back_cap_key_is_read_defaults_to_none_is_written_back_and_reaches_the_state(string text, int? cap, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(cap, read.Settings.FightBackCap);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(cap, again.Settings.FightBackCap);
+        var figures = OwnerFigures.Of(read.Settings);
+        Assert.Equal(cap ?? Skirmish.MaxWalkFightBacks, Skirmish.FightBackCap(figures, station: false));
+        Assert.Equal(cap ?? Skirmish.MaxStationFightBacks, Skirmish.FightBackCap(figures, station: true));
+        Assert.Null(OwnerFigures.Defaults.FightBackCap);
+    }
+
+    /// <summary>The <c>trip_wait_seconds</c> key: none by default, 45 in the sprint's file, a limit of 10 to 600 seconds read and written back, and its note names the fight-back's own wait.</summary>
+    [Theory]
+    [InlineData("", null, false)] // no line: none
+    [InlineData("[Settings]\ntrip_wait_seconds = none", null, false)]
+    [InlineData("[Settings]\ntrip_wait_seconds = 10", 10, false)]
+    [InlineData("[Settings]\ntrip_wait_seconds = 45", 45, false)]
+    [InlineData("[Settings]\ntrip_wait_seconds = 600", 600, false)]
+    [InlineData("[Settings]\ntrip_wait_seconds = 9", null, true)]
+    [InlineData("[Settings]\ntrip_wait_seconds = 601", null, true)]
+    [InlineData("[Settings]\ntrip_wait_seconds = soon", null, true)]
+    public void The_trip_wait_seconds_key_is_read_defaults_to_none_and_is_written_back(string text, int? seconds, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(seconds, read.Settings.TripWaitSeconds);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(seconds, again.Settings.TripWaitSeconds);
+        Assert.Equal((int)AutopilotScenario.KeeperTripLullSeconds, AutopilotSettingsFile.Sprint().TripWaitSeconds); // Qwinnie's file: the fight-back's own wait, 45 s
+        Assert.Contains($"\r\ntrip_wait_seconds = {(int)AutopilotScenario.KeeperTripLullSeconds}\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("trip_wait_seconds = none", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Equal(10, AutopilotSettings.MinTripWaitSeconds); // the lull's own seconds (HostileWatch.AttackQuietSeconds); the key's note says 10
+        Assert.Contains($"none = a hunt's trip waits for the lull as long as it takes, and a fight-back's trip leaves after {AutopilotScenario.KeeperTripLullSeconds:0} s", AutopilotSettingsFile.Template, StringComparison.Ordinal);
+        Assert.Contains($"trip_wait_seconds: none | {AutopilotSettings.MinTripWaitSeconds} to {AutopilotSettings.MaxTripWaitSeconds}.", AutopilotSettingsFile.Template, StringComparison.Ordinal);
+    }
+
+    /// <summary>The <c>timer_to_level</c> key: none by default and in the first file, a level 2 to 275 read and written back, and 80 in the sprint's file.</summary>
+    [Theory]
+    [InlineData("", null, false)] // no line: no clock
+    [InlineData("[Settings]\ntimer_to_level = none", null, false)]
+    [InlineData("[Settings]\ntimer_to_level = 2", 2, false)]
+    [InlineData("[Settings]\ntimer_to_level = 80", 80, false)]
+    [InlineData("[Settings]\ntimer_to_level = 275", 275, false)]
+    [InlineData("[Settings]\ntimer_to_level = 1", null, true)]
+    [InlineData("[Settings]\ntimer_to_level = 276", null, true)]
+    [InlineData("[Settings]\ntimer_to_level = soon", null, true)]
+    public void The_timer_to_level_key_is_read_defaults_to_none_and_is_written_back(string text, int? level, bool bad)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(bad ? 1 : 0, read.Problems.Count);
+        Assert.Equal(level, read.Settings.TimerToLevel);
+        var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known);
+        Assert.Empty(again.Problems);
+        Assert.Equal(level, again.Settings.TimerToLevel);
+        Assert.Null(AutopilotSettingsFile.First().TimerToLevel);
+        Assert.Equal(AutopilotSettingsFile.SprintTimerLevel, AutopilotSettingsFile.Sprint().TimerToLevel);
+        Assert.Contains("\r\ntimer_to_level = 80\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The <c>[QuestCash]</c> section: a quest's key (the whole catalog, the first levels' quests too) with <c>gate</c> or a whole number of pyreals, read, written back and handed to the run; no line, no cash hold; the fresh climber's file has Worcer's.</summary>
+    [Theory]
+    [InlineData("", null, null, false, null)] // no section: no cash hold
+    [InlineData("[QuestCash]\nworcer-heirlooms = gate", "worcer-heirlooms", null, true, null)]
+    [InlineData("[questcash]\nWorcer-Heirlooms = GATE", "worcer-heirlooms", null, true, null)]
+    [InlineData("[QuestCash]\nworcer-heirlooms = 35000", "worcer-heirlooms", 35000L, true, null)]
+    [InlineData("[QuestCash]\nacademy = 1", "academy", 1L, true, null)] // a first-level quest is in the file here
+    [InlineData("[QuestCash]\nworcer-heirlooms = 0", null, null, false, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[QuestCash]\nworcer-heirlooms = -5", null, null, false, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[QuestCash]\nworcer-heirlooms = lots", null, null, false, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[QuestCash]\nworcer-heirlooms = 999999999999", null, null, false, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[QuestCash]\nno-such-quest = gate", null, null, false, AutopilotSettingsProblemKind.UnknownQuest)]
+    [InlineData("[QuestCash]\nBad_Name = gate", null, null, false, AutopilotSettingsProblemKind.BadQuestName)]
+    [InlineData("[QuestCash]\nworcer-heirlooms = gate\nworcer-heirlooms = 5", "worcer-heirlooms", null, true, AutopilotSettingsProblemKind.Duplicate)]
+    public void The_quest_cash_section_is_read_written_back_and_reaches_the_run(string text, string? key, long? pyreals, bool held, AutopilotSettingsProblemKind? problem)
+    {
+        var read = AutopilotSettingsFile.Parse(text, Known, AutopilotSettingsFile.QuestKeys());
+        Assert.Equal(problem is null ? [] : [problem.Value], read.Problems.Select(p => p.Kind));
+        Assert.Equal(held ? 1 : 0, read.Settings.QuestCash.Count);
+        if (held)
+        {
+            Assert.Equal(pyreals, read.Settings.QuestCash[key!].Pyreals);
+            Assert.Equal(pyreals, OwnerFigures.Of(read.Settings).CashOf(key!)!.Value.Pyreals);
+            var again = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, read.Settings), Known, AutopilotSettingsFile.QuestKeys());
+            Assert.Empty(again.Problems);
+            Assert.Equal(read.Settings.QuestCash, again.Settings.QuestCash);
+        }
+        else
+        {
+            Assert.Null(OwnerFigures.Of(read.Settings).CashOf("worcer-heirlooms"));
+        }
+
+        Assert.Null(OwnerFigures.Defaults.CashOf("worcer-heirlooms"));
+        Assert.False(AutopilotSettingsFile.First().QuestCash.ContainsKey("worcer-heirlooms")); // the first file holds none
+        Assert.True(AutopilotSettingsFile.Sprint().QuestCash["worcer-heirlooms"].IsGate); // a fresh climber's file has the gate's
+        Assert.Contains("\r\nworcer-heirlooms = gate\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_quest_cash_line_is_edited_and_taken_out_like_any_other()
+    {
+        var set = AutopilotSettingsFile.Edit(null, "QuestCash", "worcer-heirlooms", "20000", Known, AutopilotSettingsFile.QuestKeys());
+        Assert.Null(set.Refusal);
+        Assert.Contains("worcer-heirlooms = 20000", set.Text, StringComparison.Ordinal);
+        var gone = AutopilotSettingsFile.Edit(set.Text, "QuestCash", "worcer-heirlooms", string.Empty, Known, AutopilotSettingsFile.QuestKeys());
+        Assert.DoesNotContain("worcer-heirlooms = 20000", gone.Text, StringComparison.Ordinal);
+        Assert.Equal(AutopilotSettingsProblemKind.NotAWord, AutopilotSettingsFile.Edit(null, "QuestCash", "worcer-heirlooms", "many", Known).Refusal);
     }
 
     [Fact]
@@ -141,8 +608,8 @@ public sealed class AutopilotSettingsFileTests
     [InlineData(OwnerExample, true)]
     [InlineData(AutopilotSettingsFile.Template, false)]
     [InlineData("", false)]
-    [InlineData("[Display]\r\npc_window = 800x600\r\nmac_window = 2560x1440\r\npc_ui_scale = 3\r\nmac_ui_scale = 1\r\ngraphics = default\r\n[Settings]\r\ngates = ignore\r\nrestock = stop\r\nleave_after_retreats = 4\r\nstop_at_level = 80\r\nstop_after_minutes = 90\r\nloot = on\r\nbuff_bot = off\r\npick = rating", true)] // no line ending at the end
-    [InlineData("; the owner's notes\n[Settings]\ngates=check\nleave_after_retreats = 0\nrestock = trip\n" + Rest + "[Spells]\nwhatever\n[Grounds]\ntusker-armory = maybe\n" + DisplayRest, true)] // bad lines stay as written
+    [InlineData("[Display]\r\npc_window = 800x600\r\nmac_window = 2560x1440\r\npc_ui_scale = 3\r\nmac_ui_scale = 1\r\ngraphics = default\r\n[Settings]\r\nplays_as = other\r\ncheat_free = on\r\nbanks_with_buff_bot = on\r\nendurance_for_coordination = off\r\nlook = none\r\ngates = ignore\r\nrestock = stop\r\nstop_at_level = 80\r\nstop_after_minutes = 90\r\nloot = on\r\nbuff_bot = off\r\npick = rating\r\npotions_max_level = 14\r\npotions_to_carry = 20\r\nrecall_dance = report\r\npress_waits_for_best = on\r\nstart_only_lines = none\r\ntaper_keep_with_bot = 750\r\ntaper_keep_self_buffed = 1500\r\ntaper_trip_under = 25\r\nleave_without_mana = off\r\nshared_fight_answers = off\r\npack_slots_kept_free = 3\r\nsurvival_hold_seconds = 6\r\nsurvival_aside_seconds = 30\r\nindoor_target_band = off\r\nplan_cast_chance = 95\r\nwall_hits = 3\r\nfinish = none\r\nfight_back_cap = none\r\ntrip_wait_seconds = none\r\nkoji_portals = off\r\ntimer_to_level = none\r\nwalk_group = off\r\ndaily_quests = off\r\ngear_keep = on\r\noutfit_armour = off\r\noutfit_outdoor = off\r\ngate_first = off\r\nquest_exit_recall = off\r\nmana_charges_at_once = off\r\nsalvage = off\r\nevery_spell = on\r\ngate_scrolls_first = on\r\nhour_load = on\r\nhour_trip = off\r\nlight_town_stock = on\r\nself_buff_cutover = on\r\ntown_sale = on\r\nvilla = on\r\nrebuff_margin_seconds = 300\r\nbuff_hard_margin_seconds = 30\r\nbuff_lookahead_margin_seconds = 60\r\nbuff_mana_wait_seconds = 180\r\nbuff_transfer_tries = 8\r\ndefend_forget_seconds = 20\r\ndefend_hold_seconds = 30\r\nloot_walk_seconds = 20\r\nloot_aggro_metres = 6\r\ndrain_until_percent = 75\r\nheal_below_percent = 75\r\nheal_until_percent = 90\r\nheal_kit_chance_percent = 70\r\nwatchdog_recoveries = 2\r\nfight_hold_spot = report\r\nfight_walk_worth = on\r\nfight_life_through = on\r\nfight_survival_mana = off\r\nfight_ignore_line = off\r\ndeath_rebuff = on\r\ndeath_recover_corpse = on\r\ngear_spares = report\r\noutfit_score = on\r\noutfit_search = on\r\noutfit_field = off\r\nhub_gem = on\r\ntravel_aggro = pull\r\nwalk_portal_run = on\r\nhop_use_reach = on\r\nwalk_losing_group = cost\r\nlever_doors = on\r\nbuilding_legs = off\r\nwalk_awareness = own\r\nplayer_rules = on\r\nleave_by_recall = off\r\nexit_portal_cells = closed\r\nplate_crossing = off\r\nvitals_infight_potion = on\r\ntries_before_moving_on = 3\r\n\r\n[Salvage]\r\nperidot = 8, 5\r\nsteel = 8, 10", true)] // no line ending at the end
+    [InlineData("; a file's notes\n[Settings]\n" + Who + "gates=check\nrestock = trip\n" + Rest + "[Spells]\nwhatever\n[Grounds]\ntusker-armory = maybe\n" + SalvageRest + DisplayRest, true)] // bad lines stay as written
     public void Writing_the_values_read_gives_back_the_text_but_for_missing_keys(string text, bool settingsComplete)
     {
         var read = AutopilotSettingsFile.Parse(text);
@@ -195,8 +662,8 @@ public sealed class AutopilotSettingsFileTests
         var settings = new AutopilotSettings();
         settings.Items["Junk"] = AutopilotItemKeep.Drop;
         settings.Grounds["tusker-armory"] = AutopilotGroundUse.Auto;
-        var written = AutopilotSettingsFile.Write("[Settings]\ngates = check\nrestock = trip\nleave_after_retreats = 0\n" + Rest + "\n[Grounds]\n; my note\n\n; the end\n", settings);
-        Assert.Equal("[Settings]\ngates = check\nrestock = trip\nleave_after_retreats = 0\n" + Rest + "\n[Grounds]\n; my note\ntusker-armory = auto\n\n; the end\n\n[Items]\nJunk = DROP\n" + DisplayRest, written);
+        var written = AutopilotSettingsFile.Write("[Settings]\n" + Who + "gates = check\nrestock = trip\n" + Rest + "\n[Grounds]\n; my note\n\n; the end\n", settings);
+        Assert.Equal("[Settings]\n" + Who + "gates = check\nrestock = trip\n" + Rest + "\n[Grounds]\n; my note\ntusker-armory = auto\n\n; the end\n\n[Items]\nJunk = DROP\n" + SalvageRest + DisplayRest, written);
     }
 
     [Fact]
@@ -206,11 +673,34 @@ public sealed class AutopilotSettingsFileTests
         settings.Grounds["tusker-armory"] = AutopilotGroundUse.Auto;
         var written = AutopilotSettingsFile.Write(null, settings);
         Assert.StartsWith("; Lifestone autopilot settings", written, StringComparison.Ordinal);
-        Assert.Contains("are read when the game starts.\r\ngates = check\r\nrestock = trip\r\nleave_after_retreats = 0\r\nstop_at_level = none\r\nstop_after_minutes = none\r\nloot = off\r\nbuff_bot = on\r\npick = file\r\n\r\n[Grounds]", written, StringComparison.Ordinal);
+        Assert.Contains("are read when the game starts.\r\nplays_as = other\r\ncheat_free = on\r\nbanks_with_buff_bot = on\r\nendurance_for_coordination = off\r\nlook = none\r\ngates = check\r\nrestock = trip\r\nstop_at_level = none\r\nstop_after_minutes = none\r\nloot = off\r\nbuff_bot = on\r\npick = file\r\npotions_max_level = 14\r\npotions_to_carry = 20\r\nrecall_dance = on\r\npress_waits_for_best = on\r\nstart_only_lines = none\r\ntaper_keep_with_bot = 750\r\ntaper_keep_self_buffed = 1500\r\ntaper_trip_under = 25\r\nleave_without_mana = off\r\nshared_fight_answers = off\r\npack_slots_kept_free = 3\r\nsurvival_hold_seconds = 6\r\nsurvival_aside_seconds = 30\r\nindoor_target_band = off\r\nplan_cast_chance = 95\r\nwall_hits = 3\r\nfinish = none\r\nfight_back_cap = none\r\ntrip_wait_seconds = none\r\nkoji_portals = off\r\ntimer_to_level = none\r\nwalk_group = off\r\ndaily_quests = off\r\ngear_keep = on\r\noutfit_armour = off\r\noutfit_outdoor = off\r\ngate_first = off\r\nquest_exit_recall = off\r\nmana_charges_at_once = off\r\nsalvage = off\r\nevery_spell = on\r\ngate_scrolls_first = on\r\nhour_load = on\r\nhour_trip = off\r\nlight_town_stock = on\r\nself_buff_cutover = on\r\ntown_sale = on\r\nvilla = on\r\nrebuff_margin_seconds = 300\r\nbuff_hard_margin_seconds = 30\r\nbuff_lookahead_margin_seconds = 60\r\nbuff_mana_wait_seconds = 180\r\nbuff_transfer_tries = 8\r\ndefend_forget_seconds = 20\r\ndefend_hold_seconds = 30\r\nloot_walk_seconds = 20\r\nloot_aggro_metres = 6\r\ndrain_until_percent = 75\r\nheal_below_percent = 75\r\nheal_until_percent = 90\r\nheal_kit_chance_percent = 70\r\nwatchdog_recoveries = 2\r\nfight_hold_spot = report\r\nfight_walk_worth = on\r\nfight_life_through = on\r\nfight_survival_mana = off\r\nfight_ignore_line = off\r\ndeath_rebuff = on\r\ndeath_recover_corpse = on\r\ngear_spares = report\r\noutfit_score = on\r\noutfit_search = on\r\noutfit_field = off\r\nhub_gem = on\r\ntravel_aggro = pull\r\nwalk_portal_run = on\r\nhop_use_reach = on\r\nwalk_losing_group = cost\r\nlever_doors = on\r\nbuilding_legs = off\r\nwalk_awareness = own\r\nplayer_rules = on\r\nleave_by_recall = off\r\nexit_portal_cells = closed\r\nplate_crossing = off\r\nvitals_infight_potion = on\r\ntries_before_moving_on = 3\r\n\r\n[Grounds]", written, StringComparison.Ordinal);
         Assert.EndsWith("VeryHigh draw distance).\r\npc_window = 1920x1080\r\nmac_window = fullscreen\r\npc_ui_scale = 1\r\nmac_ui_scale = 2\r\ngraphics = high\r\n", written, StringComparison.Ordinal);
         Assert.Contains("written here at the next save.\r\ntusker-armory = auto\r\n\r\n[Items]", written, StringComparison.Ordinal);
         Assert.DoesNotContain("[Ladder]", written, StringComparison.Ordinal);
         Assert.Empty(AutopilotSettingsFile.Parse(written).Problems);
+    }
+
+    /// <summary>The table of keys (<c>AutopilotSettingsFile.Table.cs</c>): each row's default is a value the reader takes, its note and its line are in a new file, and the line reads back.</summary>
+    [Fact]
+    public void Every_row_of_the_table_is_in_the_template_and_its_default_reads_back()
+    {
+        var defaults = new AutopilotSettings();
+        var written = AutopilotSettingsFile.Write(null, defaults);
+        var again = AutopilotSettingsFile.Parse(written);
+        Assert.Empty(again.Problems);
+        Assert.All(AutopilotSettingsFile.SettingRows.Concat(AutopilotSettingsFile.DisplayRows), row =>
+        {
+            var text = row.Value.Text(defaults);
+            Assert.Equal(text, row.Value.Read(row.Key, text).Canonical);
+            Assert.Contains(row.Key.Replace("pc_", string.Empty, StringComparison.Ordinal).Replace("mac_", string.Empty, StringComparison.Ordinal), row.Help, StringComparison.Ordinal); // its own note, not another row's
+            Assert.Contains(row.Help, AutopilotSettingsFile.Template, StringComparison.Ordinal);
+            Assert.Contains($"\r\n{row.Key} = {text}\r\n", written, StringComparison.Ordinal);
+            Assert.Equal(text, AutopilotSettingsFile.SettingText(again.Settings, row.Key));
+        });
+
+        // Template's note of the keys read at the start names the [Settings] rows so marked.
+        var atStart = AutopilotSettingsFile.SettingRows.Where(r => r.AtStart).Select(r => r.Key).ToList();
+        Assert.Contains($"\r\n; {string.Join(", ", atStart.SkipLast(1))} and {atStart[^1]} are read when the game starts.\r\n", AutopilotSettingsFile.Template, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -230,7 +720,7 @@ public sealed class AutopilotSettingsFileTests
             case "item[": s.Items["[x]"] = AutopilotItemKeep.Drop; break;
             case "range": s.SetRange("tusker-armory", 5, 4); break;
             case "range0": s.SetRange("tusker-armory", 0, 4); break;
-            default: s.LeaveAfterRetreats = -1; break;
+            default: s.PotionsToCarry = -1; break;
         }
 
         Assert.Throws<ArgumentException>(() => AutopilotSettingsFile.Write(null, s));
@@ -253,7 +743,7 @@ public sealed class AutopilotSettingsFileTests
         var read = AutopilotSettingsFile.Parse(text, catalog);
         Assert.Empty(read.Problems);
         var s = read.Settings;
-        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip, 0), (s.Gates, s.Restock, s.LeaveAfterRetreats));
+        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip), (s.Gates, s.Restock));
 
         // The ranges make one band per ground rung, its ground then its alternates that have a profile, in the ladder's order.
         var rungs = ladder.Rungs.Where(r => r.Kind == LadderRungKind.Ground && r.GroundKey is not null && !r.Pending).ToList();
@@ -326,7 +816,7 @@ public sealed class AutopilotSettingsFileTests
 
         var converted = AutopilotSettingsFile.ConvertLadder(old, Known, "Autopilot-Test.ini")!;
 
-        Assert.Equal("[Grounds]\ntusker-quarters = never\ntusker-armory = 50-80\n\n[Items]\nSome Junk Item = DROP\n\n[Settings]\ngates = check\nrestock = trip\nleave_after_retreats = 0\n" + Rest + DisplayRest, converted.Text); // a missing section is added at the end
+        Assert.Equal("[Grounds]\ntusker-quarters = never\ntusker-armory = 50-80\n\n[Items]\nSome Junk Item = DROP\n\n[Settings]\n" + Who + "gates = check\nrestock = trip\n" + Rest + SalvageRest + DisplayRest, converted.Text); // a missing section is added at the end
         Assert.Contains(converted.Notes, n => n.StartsWith("tusker-holding is command in [Grounds]: kept command", StringComparison.Ordinal));
         Assert.Contains(converted.Notes, n => n.StartsWith("tusker-quarters is never in [Grounds]: kept never", StringComparison.Ordinal));
         Assert.Equal(["tusker-armory"], Assert.Single(AutopilotSettingsFile.Parse(converted.Text, Known).Settings.Ladder).Grounds);
@@ -334,7 +824,7 @@ public sealed class AutopilotSettingsFileTests
 
     private static void AssertSame(AutopilotSettings expected, AutopilotSettings actual)
     {
-        Assert.Equal((expected.Gates, expected.Restock, expected.LeaveAfterRetreats), (actual.Gates, actual.Restock, actual.LeaveAfterRetreats));
+        Assert.Equal((expected.Gates, expected.Restock), (actual.Gates, actual.Restock));
         Assert.Equal(AutopilotSettingsFile.SettingKeys.Concat(AutopilotSettingsFile.DisplayKeys).Select(k => AutopilotSettingsFile.SettingText(expected, k)), AutopilotSettingsFile.SettingKeys.Concat(AutopilotSettingsFile.DisplayKeys).Select(k => AutopilotSettingsFile.SettingText(actual, k)));
         Assert.Equal(expected.Grounds.Keys.Order(StringComparer.Ordinal), actual.Grounds.Keys.Order(StringComparer.Ordinal));
         Assert.All(expected.Grounds, g => Assert.Equal((g.Value, expected.RangeOf(g.Key)), (actual.GroundUse(g.Key), actual.RangeOf(g.Key))));

@@ -61,6 +61,22 @@ public sealed class LivePositionsTests
     }
 
     [Fact]
+    public void A_walk_takes_a_creature_where_its_body_stands_and_a_placed_thing_where_the_server_put_it()
+    {
+        const uint Chest = 0x80001002;
+        var live = Live();
+        var creature = Make(Tusker, At(Den, 100, 25));
+        var chest = Make(Chest, At(Den, 100, 25), itemType: 0x200); // ACE ItemType.Container
+        _bodies.Set(Tusker, new LiveBody(At(Den, 100, 21), InWorld: true, Hidden: false, ServerPositionPending: false));
+        _bodies.Set(Chest, new LiveBody(At(Den, 100, 21), InWorld: true, Hidden: false, ServerPositionPending: false));
+
+        Assert.Equal(At(Den, 100, 21), live.PlaceOf(creature));
+        Assert.Equal(At(Den, 100, 25), live.PlaceOf(chest));
+        Assert.Equal(At(Den, 100, 25), LivePositions.ReportsOnly.PlaceOf(creature));
+        Assert.Null(live.PlaceOf(Make(Tusker, null)));
+    }
+
+    [Fact]
     public void An_object_the_server_gives_no_position_stands_nowhere_whatever_a_body_shows()
     {
         var live = Live();
@@ -258,7 +274,7 @@ public sealed class LivePositionsTests
 
     private static CellFrame At(uint cell, float x, float y) => new(cell, new AcFrame(new Vector3(x, y, 0f), Quaternion.Identity));
 
-    private static WorldObject Make(uint guid, CellFrame? position, bool isSelf = false)
+    private static WorldObject Make(uint guid, CellFrame? position, bool isSelf = false, uint itemType = 0x10)
     {
         var weenie = new WeenieDesc
         {
@@ -266,7 +282,7 @@ public sealed class LivePositionsTests
             Name = "Tusker",
             WeenieClassId = 100,
             IconId = 0x06000001,
-            ItemType = 0x10,
+            ItemType = itemType,
             ObjectDescriptionFlags = WorldObjectTable.AttackableFlag,
         };
         var physics = new PhysicsDesc { Flags = PhysicsDescFlags.None, State = PhysicsState.None, Timestamps = new PhysicsTimestamps(1, 1, 1, 1, 1, 1, 1, 1, 1) };

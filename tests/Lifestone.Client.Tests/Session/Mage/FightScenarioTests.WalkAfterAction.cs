@@ -90,6 +90,31 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
+    public void The_loot_steps_own_walk_for_a_line_asked_inside_a_pick_ups_chain_begins_at_its_end_m6_walk_after_action()
+    {
+        // Run fresh-m6r7h, 11:40:55.119 UTC: the pick-up #5046 of one corpse held the Inventory lane, the next corpse had no line, and the loot step's walk for a line began at once (leg 23, check after: under an action).
+        var r = new Rig(fight: LootRetryFight(kills: 2) with { LootAggroMetres = 0 }) { Corpses = true, PickUpBusySeconds = AcePickUpBusy };
+        r.ItemsOfCreature[SlaveA] = [(0x80004001, 49227, 0x80, 4000, 50, "Frost Skeleton Minion Essence (50)")];
+        r.Add(SlaveA, TuskerSlave, OtherFloorCell, 30);
+        r.Splash[SlaveA] = r.Add(SlaveB, TuskerSlave, Den, 33, hitsToKill: 100); // dies with the first; its corpse has no line from where she stands
+        var walk = new FakeWalk { TicksPerLeg = 100_000, StuckUnderAction = true, BlockedCell = Den, KeepBlockedCell = true };
+        walk.Floor.Add(SpotAt(OtherFloorCell, 27));
+        walk.ClearFromCells.Add(OtherFloorCell);
+        var scenario = r.Scenario(walk);
+        for (var i = 0; i < 4000 && walk.Legs == 0; i++)
+        {
+            r.Frame(scenario, FrameSeconds);
+        }
+
+        var all = string.Join(" | ", r.Log.Lines.Where(l => l.Contains("walk", StringComparison.Ordinal) || l.Contains("loot", StringComparison.Ordinal)).TakeLast(30));
+        Assert.True(walk.Legs == 1 && r.Picked.Count == 1, $"legs {walk.Legs}, picked {r.Picked.Count}: " + all);
+        Assert.Equal(0, walk.BegunUnderAction);
+        Assert.Equal(0, scenario.WalksUnderAction);
+        Assert.Equal(1, LinesWith(r, "walk: check before: ACE still holds her in an action (the Inventory lane holds a move's chain"));
+        Assert.Equal(1, LinesWith(r, "walk: the server's end came"));
+    }
+
+    [Fact]
     public void A_walk_asked_with_no_action_under_way_starts_at_once_m6_walk_after_action()
     {
         var r = new Rig();

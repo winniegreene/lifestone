@@ -155,11 +155,11 @@ public sealed class FociComponentsTests
     [Fact]
     public void An_unmapped_component_that_is_no_pea_is_kept_and_named()
     {
-        var verdict = FociComponents.Judge(37117, Component, true, BookOfLevelsOneToSix())!.Value; // the Dark Scarab, the void school's
+        var verdict = FociComponents.Judge(99999, Component, true, BookOfLevelsOneToSix())!.Value; // a component weenie no table names (no SELECT of the world database returns it)
 
         Assert.Equal(PackAction.Keep, verdict.Action);
         Assert.Equal(FociComponents.RuleUnknown, verdict.Rule);
-        Assert.Contains("TODO(m6-pack-rule-unknown)", verdict.Why, StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO", verdict.Why, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -179,15 +179,15 @@ public sealed class FociComponentsTests
     public void The_float_is_the_spend_rounded_up_to_whole_coin_stacks(long spend, long expected) => Assert.Equal(expected, CoinFloat.Of(spend));
 
     [Fact]
-    public void The_live_pack_at_the_abode_spends_17070_at_home_and_16275_in_town_so_the_float_is_two_stacks()
+    public void The_live_pack_at_the_abode_spends_17070_at_home_and_nothing_in_town_so_the_float_is_one_stack()
     {
         var held = new Dictionary<uint, int> { [20631] = 281, [688] = 20, [686] = 20, [377] = 33, [379] = 100, [27319] = 13, [27322] = 9, [687] = 100, [690] = 63, [1643] = 2, [772] = 4 };
 
         var spend = CoinFloat.Spend(GroundCatalog.Get("tusker-abode"), w => held.GetValueOrDefault(w), allFociHeld: true, out var home, out var town);
 
         Assert.Equal(569 * 30, home); // the Prismatic Taper to its keep of 850; the account formula's lines are not bought while every focus is held
-        Assert.Equal(21 * 775, town); // the Mana Tincture under its trip line 10, to its keep 30
-        Assert.Equal(50_000, CoinFloat.Of(spend)); // 52,094 held: 2,094 over it, under the 10,000 note's 11,500, so no note; the slots come from the components sold
+        Assert.Equal(0, town); // no tincture line (the owner, 2026-12-11), and the Pyreal Scarab's 63 stand over its trip line 40
+        Assert.Equal(25_000, CoinFloat.Of(spend));
     }
 
     [Fact]

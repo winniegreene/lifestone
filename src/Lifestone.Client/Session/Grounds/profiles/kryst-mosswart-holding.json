@@ -1,0 +1,172 @@
+{
+  "key": "kryst-mosswart-holding",
+  "name": "Mosswart Holding by Kryst",
+  "kind": "outdoor",
+  "sources": {
+    "landblocks": "the high word of each outdoor cell below (1 landblock(s))",
+    "arrival": "the first place of the hunt: outdoor.cells[0], at its stop point, the cell nearest Kryst's drop (0xE822002A); an outdoor ground has no portal, so the heading is not used",
+    "walk": "not used by an outdoor ground: the hunt's cell travels are the travel seam's point goals (HuntScenario.NextCell, TravelPurpose.Cell), not a room-graph walk; these are the dungeon walk's defaults (no doorways, stop within 1.0 m, no dwell, a leg at most WayfindScenario.LegMarginSeconds = 300 s)",
+    "storeys": "none: an outdoor ground has no storeys",
+    "no_go": "none: the hunt keeps out of no cell by a list; it keeps to dry, walkable terrain (outdoor.cells[].terrain and HuntGround.SeekHeight)",
+    "targets": "none: an outdoor ground's creatures are outdoor.creatures",
+    "level_band": "the one creature the daily counts: Mosswart Townsfolk (wcid 35389), level 80 (weenie_properties_int type 25 of weenie 35389, the pinned world SQL)",
+    "portal": "none: the way in is the travel file's route (portals to Kryst's drop (0xE822002A), then on foot to the arrival; travel-routes.json grounds.kryst-mosswart-holding)",
+    "home": "Holtburg, as every ground: her lifestone in cell 0xA9B40019 (TravelStations.HoltburgLifestone); the ground is left by Lifestone Recall or the travel file's way home",
+    "vendors": "none: the hunt's selling and its kit buying are the journey's shop stations at Holtburg (HuntOptions, ShopStations), not this profile",
+    "spell_plan": "none: the hunters fight with a melee weapon or a bow (FighterTemplate); an outdoor ground has no spell plan",
+    "components": "none: no spell plan, no components",
+    "supplies": "none: an outdoor ground buys nothing from its profile (D48, m5-plan.md section 4.5 row m0): the hunters shop at the journey stations at Holtburg (HuntOptions, ShopStations) and carry no spell components, so the section is empty: no stock lines, no kit and a purse of 0; burden_trip_percent 90 is the section default and is not used by an outdoor ground",
+    "hold_spots": "none: today's hunt stands at its cells and holds no spot",
+    "respawn": "none listed: the creatures are linked children of Linkable Monster Generator ( 5 Min.) instances (weenie 7924, its generator row's delay 300 s; landblock_instance_link), not slots a dungeon fight holds",
+    "tour": "none: the hunt visits outdoor.cells in their order",
+    "outdoor": "cells: every outdoor cell that holds a placed Mosswart Townsfolk (wcid 35389; SELECT obj_Cell_Id, origin_X, origin_Y FROM landblock_instance WHERE weenie_Class_Id=35389 AND landblock 0xEB1D to 0xEB1D: 14 placed on outdoor cells, in 9 cells; the cell from the origin, x // 24 * 8 + y // 24 + 1), less the 2 cell(s) that also hold an encounter row (the encounter table: their roll's creatures are not this ground's), in nearest-first order from Kryst's drop (0xE822002A); north and east are the cell's centre on the map (global metres / 240 - 102); the stop point is the cell's centre, z 0 because the terrain height is read from the dats; creatures: Mosswart Townsfolk only, spawn_mass 1 because each is a generator's linked child that stands until killed and comes back by the generator (not a roll of an encounter); acquire_radius_m 60 as the other outdoor grounds; cell_cap every cell; expected_yield_per_spot the sum of spawn_mass in the band. The daily mosswart kill task's ground (docs/session.md section 115)."
+  },
+  "landblocks": [
+    "0xEB1D"
+  ],
+  "arrival": {
+    "cell": "0xEB1D0030",
+    "origin": {
+      "x": 132,
+      "y": 180,
+      "z": 0
+    },
+    "heading": {
+      "w": 1,
+      "z": 0
+    }
+  },
+  "walk": {
+    "doorway_lean": 0,
+    "stop_within_m": 1.0,
+    "stop_dwell_s": 0,
+    "leg_s": 300
+  },
+  "storeys": [],
+  "no_go": [],
+  "targets": [],
+  "level_band": {
+    "min": 80,
+    "max": 80
+  },
+  "portal": null,
+  "home": {
+    "town": "Holtburg",
+    "lifestone_cell": "0xA9B40019",
+    "lifestone_point": {
+      "x": 84,
+      "y": 7.7,
+      "z": 94
+    }
+  },
+  "vendors": [],
+  "spell_plan": [],
+  "components": [],
+  "supplies": {
+    "stock": [],
+    "kit": [],
+    "burden_trip_percent": 90,
+    "purse": {
+      "coin": 0,
+      "notes": []
+    }
+  },
+  "hold_spots": [],
+  "respawn": {
+    "generators": [],
+    "slots": []
+  },
+  "tour": [],
+  "outdoor": {
+    "cells": [
+      {
+        "cell": "0xEB1D0030",
+        "north": -78.05,
+        "east": 86.55,
+        "terrain": "dry",
+        "spot": {
+          "x": 132,
+          "y": 180,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB1D0038",
+        "north": -78.05,
+        "east": 86.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 156,
+          "y": 180,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB1D0037",
+        "north": -78.15,
+        "east": 86.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 156,
+          "y": 156,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB1D003E",
+        "north": -78.25,
+        "east": 86.75,
+        "terrain": "dry",
+        "spot": {
+          "x": 180,
+          "y": 132,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB1D0035",
+        "north": -78.35,
+        "east": 86.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 156,
+          "y": 108,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB1D002D",
+        "north": -78.35,
+        "east": 86.55,
+        "terrain": "dry",
+        "spot": {
+          "x": 132,
+          "y": 108,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB1D0026",
+        "north": -78.25,
+        "east": 86.45,
+        "terrain": "dry",
+        "spot": {
+          "x": 108,
+          "y": 132,
+          "z": 0
+        }
+      }
+    ],
+    "creatures": [
+      {
+        "wcid": 35389,
+        "name": "Mosswart Townsfolk",
+        "level": 80,
+        "spawn_mass": 1
+      }
+    ],
+    "acquire_radius_m": 60,
+    "cell_cap": 7,
+    "expected_yield_per_spot": 1
+  }
+}

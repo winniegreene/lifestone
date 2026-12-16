@@ -111,7 +111,7 @@ public readonly record struct KindOnHer(double PerSecond, double LargestHit, Att
 /// the body armour of her registry (<see cref="FightLines.BodyArmour"/>), and the Impenetrability and that type's bane the session's <see cref="ArmourBuffLedger"/> holds on every worn piece (the lowest across them). Read once each
 /// <see cref="ArmourReadSeconds"/> a type, and at once when her registry changes.</item>
 /// <item><b>Her resistance:</b> her registry's multipliers against the hit's own damage type (<see cref="FightLines.ResistanceMod"/>), read again whenever the registry changes: a landed Tusker's Gift (ResistBludgeon x2.85, 240 s) raises the line
-/// at the next read and its removal lowers it (<c>TODO(m6-holding-gift-live)</c>, answered).</item>
+/// at the next read and its removal lowers it.</item>
 /// <item><b>The fight's measure:</b> the damage a second and the biggest recent hit the caller's <see cref="RecentHits"/> reads.</item>
 /// </list>
 /// M6 14 retreat attackers (live 2026-11-14 10:59:18 UTC, the climber's death on the Holding's approach: the run leg's line was the Holding's Rampager, bludgeon, under the bot's bludgeon protection, 10%, while two Infected Assailers, acid,
@@ -141,9 +141,10 @@ public sealed class LiveFightLine
     private readonly double[] _armourAt = [.. Enumerable.Repeat(double.NegativeInfinity, 4 * TypeBits.Length)];
     private readonly ArmourRead[] _armour = [.. Enumerable.Repeat(new ArmourRead(double.NaN, 0, 0, 0, 0, null), 4 * TypeBits.Length)];
     private readonly Func<uint, double> _spellResistance;
+    private readonly Func<uint, double> _standing;
 
     /// <summary>A reader with no timings until its owner gives them (<see cref="Times"/>).</summary>
-    public LiveFightLine() => _spellResistance = bits => Resistance(_enchantments, bits);
+    public LiveFightLine() => (_spellResistance, _standing) = (bits => Resistance(_enchantments, bits), bits => Vulnerability(_enchantments, bits));
 
     /// <summary>
     /// M6 14 attack timing: the creatures' attack timings the lines read (<see cref="CreatureAttackTimes.For"/> of the session's dats, set by the reader's owner); <see cref="CreatureAttackTimes.None"/> until then, each creature's line then
@@ -153,6 +154,9 @@ public sealed class LiveFightLine
 
     /// <summary>M6 14 attack timing: her resistance against a spell of the DamageType bits given (her registry's, as last read; a spell takes no armour).</summary>
     public Func<uint, double> SpellResistance => _spellResistance;
+
+    /// <summary>The vulnerability on her now against a spell of the DamageType bits given (her registry's, as last read), for <see cref="AttackTiming.Laid"/>.</summary>
+    public Func<uint, double> SpellVulnerability => _standing;
 
     /// <summary>The line now on <paramref name="ground"/> for the character of <paramref name="state"/>.</summary>
     /// <param name="state">The read model.</param>
@@ -178,16 +182,17 @@ public sealed class LiveFightLine
         }
 
         Registry(q.Enchantments);
-        var type = Worst(state, now, _types, out var armour, out var resistance);
+        var passes = PassesOf(_hitter.Wcid);
+        var type = Worst(state, now, _types, out var armour, out var resistance, passes.Armour, passes.Life);
         var timing = Times.Of(_hitter.Wcid, _hitter.Name);
         var input = new FightLineInput(ground.Key, healthMax, _hitter, _pack, armour.Factor, resistance, incoming.PerSecond, incoming.BiggestHit, ground.FightRetreatHealthPercent)
         {
             Timing = timing,
-            SpellPerSecond = timing.SpellPerSecond(_spellResistance),
-            LargestSpellHit = timing.LargestSpellHit(_spellResistance),
+            SpellPerSecond = timing.SpellPerSecond(_spellResistance, null, _standing),
+            LargestSpellHit = timing.LargestSpellHit(_spellResistance, _standing),
             ArmourPieces = armour.Pieces,
             ArmourUnread = armour.Unread,
-            BodyArmour = _body,
+            BodyArmour = passes.Life ? 0 : _body,
             Impenetrability = armour.Impenetrability,
             Bane = armour.Bane,
             ArmourNote = type == 0x4 ? armour.Note : string.Create(CultureInfo.InvariantCulture, $"read against its damage 0x{type:X}{(armour.Note is null ? string.Empty : ": " + armour.Note)}"),
@@ -225,13 +230,14 @@ public sealed class LiveFightLine
             var p = present[i];
             if (facts.Find(p.Wcid) is { } fact)
             {
-                var type = Worst(state, now, fact.DamageTypes, out var armour, out var resistance);
+                var passes = PassesOf(p.Wcid);
+                var type = Worst(state, now, fact.DamageTypes, out var armour, out var resistance, passes.Armour, passes.Life);
                 var timing = Times.Of(p.Wcid, p.Name);
                 reads[i] = new AttackerRead(p.Guid, p.Wcid, p.Name, fact, type, double.IsNaN(armour.Factor) ? 1.0 : armour.Factor, resistance)
                 {
                     Timing = timing,
-                    SpellPerSecond = timing.SpellPerSecond(_spellResistance, her.Magic),
-                    LargestSpellHit = timing.LargestSpellHit(_spellResistance),
+                    SpellPerSecond = timing.SpellPerSecond(_spellResistance, her.Magic, _standing),
+                    LargestSpellHit = timing.LargestSpellHit(_spellResistance, _standing),
                     StrikesLand = timing.StrikesLand(timing.Ranged ? her.Missile : her.Melee),
                     Measure = measure?.Invoke(p.Name),
                     KindPresent = KindCount(present, p.Name),
@@ -268,18 +274,31 @@ public sealed class LiveFightLine
         return Resistance(_enchantments, element);
     }
 
-    /// <summary>M6 14 retreat attackers: what reaches her of an unarmoured hit of <paramref name="damageTypes"/> now (the worst of its bits: her armour against it times her live resistance), and which bit that is.</summary>
+    /// <summary>
+    /// M6 14 retreat attackers: what reaches her now of an unarmoured hit of weenie <paramref name="wcid"/> of <paramref name="damageTypes"/> (the worst of its bits: her armour against it times her live resistance, through
+    /// the creature's own IgnoreMagicArmor and IgnoreMagicResist, <see cref="PassesOf"/>), and which bit that is.
+    /// </summary>
     /// <param name="state">The read model.</param>
+    /// <param name="wcid">The hitter's weenie class (0: none, its hit meets all her magic).</param>
     /// <param name="damageTypes">The DamageType bits (0: the worst of the seven).</param>
     /// <param name="now">The session clock.</param>
     /// <param name="type">The worst bit.</param>
-    public double FactorFor(GameState state, uint damageTypes, double now, out uint type)
+    public double FactorFor(GameState state, uint wcid, uint damageTypes, double now, out uint type)
     {
         ArgumentNullException.ThrowIfNull(state);
         Registry(state.Self.Qualities.Enchantments);
-        type = Worst(state, now, damageTypes, out var armour, out var resistance);
+        var passes = PassesOf(wcid);
+        type = Worst(state, now, damageTypes, out var armour, out var resistance, passes.Armour, passes.Life);
         return (double.IsNaN(armour.Factor) ? 1.0 : armour.Factor) * resistance;
     }
+
+    /// <summary>
+    /// Whether weenie <paramref name="wcid"/>'s own attacks pass her armour's magic and her life magic: its IgnoreMagicArmor and IgnoreMagicResist (weenie_properties_bool 66 and 65, the bestiary's behaviour table).
+    /// ACE reads both off the attacker for every hit, a bare body part's too (Monster_Melee.GetArmorMod, Monster_Melee.cs:426-427; Creature.GetResistanceMod, Creature_Properties.cs:102 @95ef426d); a weapon's own
+    /// flags add to these in <see cref="ArmedOn"/>. Neither for a weenie the bestiary does not hold.
+    /// </summary>
+    /// <param name="wcid">The weenie class.</param>
+    public static (bool Armour, bool Life) PassesOf(uint wcid) => Bestiary.Find(wcid)?.Defence is { } d ? (d.IgnoresMagicArmour == true, d.IgnoresMagicResist == true) : (false, false);
 
     /// <summary>
     /// One creature of weenie <paramref name="wcid"/>'s damage a second on her now over the outcomes of its arms (<see cref="CreatureArms"/>), each at its chance: the hit, damage type and attack times of what
@@ -301,22 +320,23 @@ public sealed class LiveFightLine
         var her = DefenceRead.Of(state.Self.Qualities);
         var outcomes = new ArmedOutcome[armed.Length];
         var (perSecond, largest) = (0.0, 0.0);
+        var passes = PassesOf(wcid);
         for (var i = 0; i < armed.Length; i++)
         {
             var (attack, timing) = armed[i];
             var (factor, hit, critical) = (0.0, 0.0, 0.0);
             if (attack.Attack is { } a)
             {
-                var passLife = kind.Defence.IgnoresMagicResist == true || attack.Weapon?.IgnoresMagicResist == true;
-                var passArmour = kind.Defence.IgnoresMagicArmour == true || attack.Weapon?.IgnoresMagicArmour == true;
+                var passLife = passes.Life || attack.Weapon?.IgnoresMagicResist == true;
+                var passArmour = passes.Armour || attack.Weapon?.IgnoresMagicArmour == true;
                 Worst(state, now, a.DamageType, out var armour, out var resistance, passArmour, passLife);
                 (factor, hit, critical) = ((double.IsNaN(armour.Factor) ? 1.0 : armour.Factor) * resistance, FightLines.MeanHit(a.Hitter), FightLines.CriticalHit(a.Hitter));
             }
 
-            var rate = timing.PerSecondOn(hit, factor, _spellResistance, her);
+            var rate = timing.PerSecondOn(hit, factor, _spellResistance, her, _standing);
             outcomes[i] = new ArmedOutcome(attack, timing, factor, rate);
             perSecond += attack.Chance * rate;
-            largest = attack.Chance > 0 ? Math.Max(largest, Math.Max(critical * factor, timing.LargestSpellHit(_spellResistance))) : largest;
+            largest = attack.Chance > 0 ? Math.Max(largest, Math.Max(critical * factor, timing.LargestSpellHit(_spellResistance, _standing))) : largest;
         }
 
         return new ArmedOnHer(perSecond, largest, outcomes);
@@ -341,9 +361,9 @@ public sealed class LiveFightLine
         }
 
         var timing = Times.Of(wcid, name);
-        var factor = FactorFor(state, fact.DamageTypes, now, out _);
-        var perSecond = timing.PerSecondOn(FightLines.MeanHit(fact.Hitter), factor, _spellResistance, DefenceRead.Of(state.Self.Qualities)); // ACE's evade and resist rolls on her defences
-        return new KindOnHer(perSecond, FightLines.CriticalHit(fact.Hitter) * factor, timing, factor, null);
+        var factor = FactorFor(state, wcid, fact.DamageTypes, now, out _);
+        var perSecond = timing.PerSecondOn(FightLines.MeanHit(fact.Hitter), factor, _spellResistance, DefenceRead.Of(state.Self.Qualities), _standing); // ACE's evade and resist rolls on her defences
+        return new KindOnHer(perSecond, Math.Max(FightLines.CriticalHit(fact.Hitter) * factor, timing.LargestSpellHit(_spellResistance, _standing)), timing, factor, null);
     }
 
     /// <summary>
@@ -365,6 +385,24 @@ public sealed class LiveFightLine
         }
 
         return worst > 0 ? worst : 1.0;
+    }
+
+    /// <summary>The vulnerability on her against <paramref name="types"/>: the largest over its bits (<see cref="FightLines.VulnerabilityMod"/>), 1 with none.</summary>
+    /// <param name="enchantments">Her registry.</param>
+    /// <param name="types">The spell's damage type bits.</param>
+    public static double Vulnerability(ImmutableArray<EnchantmentDesc> enchantments, uint types)
+    {
+        var mask = types == 0 ? 0x7Fu : types;
+        var worst = 1.0;
+        for (var bit = 1u; bit <= 0x40; bit <<= 1)
+        {
+            if ((mask & bit) != 0 && FightLines.ResistanceKey(bit) is var key and > 0)
+            {
+                worst = Math.Max(worst, FightLines.VulnerabilityMod(enchantments, key));
+            }
+        }
+
+        return worst;
     }
 
     /// <summary>The armour line of the ledger that cuts <paramref name="type"/>: Bludgeon Bane, or one of the six (<see cref="ArmourBanes"/>), or null.</summary>

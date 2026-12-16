@@ -4,6 +4,7 @@ using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.World;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
@@ -215,7 +216,7 @@ public abstract class ShopLeg : StationLeg
     {
         var stuckBefore = S.Actions.Move.ServerMoveToStuckEnds;
         RenaldOpenGuid = renald;
-        RenaldOpen = S.Actions.OpenVendor(renald, ActionSource.Host);
+        RenaldOpen = VendorCounter.SendOpen(S, renald, ActionSource.Host);
         yield return RenaldOpen;
         var stuckAfter = S.Actions.Move.ServerMoveToStuckEnds;
         if (!RefusedAfterStuckMoveTo(RenaldOpen.Outcome, stuckBefore, stuckAfter))
@@ -229,7 +230,7 @@ public abstract class ShopLeg : StationLeg
 
         RenaldOpenGuid = NpcGuid != 0 ? NpcGuid : renald;
         var again = S.Actions.Move.ServerMoveToStuckEnds;
-        RenaldOpen = S.Actions.OpenVendor(RenaldOpenGuid, ActionSource.Host);
+        RenaldOpen = VendorCounter.SendOpen(S, RenaldOpenGuid, ActionSource.Host);
         yield return RenaldOpen;
         Log($"{what}, the recovery's open: {Describe(RenaldOpen)} (server MoveTos ended stuck: {again} -> {S.Actions.Move.ServerMoveToStuckEnds})");
     }
@@ -458,7 +459,7 @@ public sealed class VendorFactsStation : IStation
 /// <summary>The vendor-facts station's run (see <see cref="VendorFactsStation"/>).</summary>
 public sealed class VendorFactsRun : ShopLeg
 {
-    private const uint PyrealWcid = 273;
+    private const uint PyrealWcid = WeenieIds.Pyreal;
     private const int PyrealGrant = 100;
     private const long PyrealFloor = 50;
     private const uint ShirtWcid = 130;
@@ -516,7 +517,7 @@ public sealed class VendorFactsRun : ShopLeg
         }
 
         _vendorWindow = true; // the window opens with the send (VendorFrameSampler)
-        var open = S.Actions.OpenVendor(thelnoth, ActionSource.Host);
+        var open = VendorCounter.SendOpen(S, thelnoth, ActionSource.Host);
         yield return open;
         var opened = Confirmed(open, "(a) OpenVendor Thelnoth") && S.State.Vendor is { } && S.State.Vendor.Vendor == thelnoth;
         Check(opened, "(a): the vendor model holds Thelnoth's 0062 after the open");
@@ -555,7 +556,7 @@ public sealed class VendorFactsRun : ShopLeg
         var kitsBefore = InPack(StationItems.KitWcid);
         var predicted = stock.PriceToBuy(row, 1);
         var coinsBefore = Coins();
-        var buy = S.Actions.Buy(thelnoth, [(row.Guid, 1u)], ActionSource.Host);
+        var buy = VendorCounter.SendBuy(S, thelnoth, [(row.Guid, 1u)], ActionSource.Host);
         yield return buy;
         var bought = Confirmed(buy, "(a) Buy 1 kit") && buy.Result is { } r && r.Matched;
         foreach (var h in Until(() => InPack(StationItems.KitWcid).Count > kitsBefore.Count, 5)) { yield return h; }
@@ -577,7 +578,7 @@ public sealed class VendorFactsRun : ShopLeg
 
         var payoutPredicted = S.State.Vendor?.PayoutFor(newKit) ?? 0;
         var coinsMid = Coins();
-        var sell = S.Actions.Sell(thelnoth, [fresh[0]], ActionSource.Host);
+        var sell = VendorCounter.SendSell(S, thelnoth, [fresh[0]], ActionSource.Host);
         yield return sell;
         var sold = Confirmed(sell, "(a) Sell the new kit back") && sell.Result is { } sr && sr.Matched;
         foreach (var h in Pause(1)) { yield return h; }
@@ -605,7 +606,7 @@ public sealed class VendorFactsRun : ShopLeg
         }
 
         var coinsBefore = Coins();
-        var sell = S.Actions.Sell(thelnoth, [_bracers], ActionSource.Host);
+        var sell = VendorCounter.SendSell(S, thelnoth, [_bracers], ActionSource.Host);
         yield return sell;
         foreach (var h in Pause(1)) { yield return h; }
 
@@ -618,7 +619,7 @@ public sealed class VendorFactsRun : ShopLeg
 
     /// <summary>
     /// True when <paramref name="item"/> is a sale item for Renald: the vendor's test takes it (<paramref name="buys"/>, <c>VendorStock.Buys</c>) and ACE's own sale refusals do not apply
-    /// (<see cref="VendorStock.Unsellable"/>: Player_Commerce.cs:268 @95ef426d; closes <c>TODO(m4-vendor-food-unsellable)</c>: the refusal is the Retained / IsSellable clause, not the Food type, so other food sells).
+    /// (<see cref="VendorStock.Unsellable"/>: Player_Commerce.cs:268 @95ef426d: the refusal is the Retained / IsSellable clause, not the Food type, so other food sells).
     /// </summary>
     /// <param name="item">The pack item.</param>
     /// <param name="buys">The vendor's own test of the item.</param>
@@ -709,7 +710,7 @@ public sealed class VendorFactsRun : ShopLeg
 
         var predicted = stock.PayoutFor(shirt);
         var coinsBefore = Coins();
-        var sell = S.Actions.Sell(renald, [_shirt], ActionSource.Host);
+        var sell = VendorCounter.SendSell(S, renald, [_shirt], ActionSource.Host);
         yield return sell;
         var confirmed = Confirmed(sell, "(b) Sell the item") && sell.Result is { } r && r.Matched;
         foreach (var h in Pause(1)) { yield return h; }
@@ -749,7 +750,7 @@ public sealed class VendorFactsRun : ShopLeg
 
         var predicted = stock.PayoutFor(bracers);
         var coinsBefore = Coins();
-        var sell = S.Actions.Sell(renald, [_bracers], ActionSource.Host);
+        var sell = VendorCounter.SendSell(S, renald, [_bracers], ActionSource.Host);
         yield return sell;
         var confirmed = Confirmed(sell, "(b) Sell the granted Bracers") && sell.Result is { Matched: true };
         foreach (var h in Pause(1)) { yield return h; }

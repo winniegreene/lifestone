@@ -115,6 +115,12 @@ public readonly record struct SurvivalInput
     /// <summary>The layer may end this activity.</summary>
     public bool MayLeave { get; init; }
 
+    /// <summary>The <c>leave_without_mana</c> setting (<see cref="LeaveWithoutManaMode"/>): which answer of the leave with no payable heal acts.</summary>
+    public LeaveWithoutManaMode LeaveMode { get; init; }
+
+    /// <summary>True when a heal or a drain can be paid now by the guard's own read, whatever her mana (<see cref="HealPayable"/> is true unread when her mana is at or over the leave line); set only when <see cref="LeaveMode"/> is not off.</summary>
+    public bool HealPayableRead { get; init; }
+
     /// <summary>True when the caller is the fight: the answer is <see cref="SurvivalRule.DecideFight"/>'s.</summary>
     public bool InFight { get; init; }
 
@@ -130,7 +136,8 @@ public readonly record struct SurvivalInput
 /// <param name="Reason">Why.</param>
 /// <param name="Why">The reason and the numbers, for the one log line.</param>
 /// <param name="DrainTarget">With <see cref="SurvivalVerdict.TakeMana"/> or <see cref="SurvivalVerdict.Heal"/>: the attacker to drain, or 0 for her own spells.</param>
-public readonly record struct SurvivalDecision(SurvivalVerdict Verdict, SurvivalReason Reason, string Why, uint DrainTarget = 0);
+/// <param name="Report">With <see cref="LeaveWithoutManaMode.Report"/>: the line naming both answers of the leave where they differ, else null.</param>
+public readonly record struct SurvivalDecision(SurvivalVerdict Verdict, SurvivalReason Reason, string Why, uint DrainTarget = 0, string? Report = null);
 
 /// <summary>M6 16 E3.0: an activity's ask of the survival layer (<see cref="SurvivalRule.Decide"/> under the ladder's lines, bound where the activity is made). The fight's is <c>FightScenario.Survival</c>.</summary>
 /// <param name="input">The frame's reads.</param>
@@ -148,13 +155,33 @@ public static partial class SurvivalRule
 
     /// <summary>
     /// The one leave for want of mana, outside a fight and in it (docs/autopilot-rules.md, "Staying alive": no fight path leaves on a mana line; one layer decides go, wait or leave): where the activity may be left, attacked, no heal
-    /// payable, her mana under the ladder's leave line and her health under its leave line (or the guard paid nothing). Mana alone never leaves.
+    /// payable, her mana under the ladder's leave line (not with <c>leave_without_mana</c> on) and her health under its leave line (or the guard paid nothing). Mana alone never leaves.
     /// </summary>
     /// <param name="input">The frame's reads.</param>
     /// <param name="lines">The ladder's lines.</param>
     /// <param name="healPayable">A heal can be paid now (outside a fight the guard's read, in it the fight's own spell or drain).</param>
     private static bool LeavesWithNoHeal(in SurvivalInput input, LadderSurvival lines, bool healPayable) =>
+        input.LeaveMode == LeaveWithoutManaMode.On
+            ? input.MayLeave && input.Attacked && !(input.InFight ? healPayable : input.HealPayableRead) && (input.GuardNothingPaid || input.HealthPercent < lines.LeaveHealth)
+            : LeavesWithManaLine(in input, lines, healPayable);
+
+    private static bool LeavesWithManaLine(in SurvivalInput input, LadderSurvival lines, bool healPayable) =>
         input.MayLeave && input.Attacked && !healPayable && input.ManaPercent < lines.LeaveMana && (input.GuardNothingPaid || input.HealthPercent < lines.LeaveHealth);
+
+    /// <summary>The report line when the leave with the mana line and the leave without it answer differently (<see cref="LeaveWithoutManaMode.Report"/>), else null.</summary>
+    private static string? LeaveReport(in SurvivalInput input, LadderSurvival lines)
+    {
+        if (input.LeaveMode != LeaveWithoutManaMode.Report || input.InFight)
+        {
+            return null;
+        }
+
+        var today = LeavesWithManaLine(in input, lines, input.HealPayable);
+        var without = input.MayLeave && input.Attacked && !input.HealPayableRead && (input.GuardNothingPaid || input.HealthPercent < lines.LeaveHealth);
+        return today == without
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"leave without mana (report): the mana line says {(today ? "leave" : "stay")}, the rule without it says {(without ? "leave" : "stay")}; health {input.HealthPercent:0}% against {(input.GuardNothingPaid ? "the guard's line (nothing paid)" : lines.LeaveHealth + "%")}, mana {input.ManaPercent:0}% against {lines.LeaveMana}%, heal payable {(input.HealPayableRead ? "yes" : "no")}");
+    }
 
     private static SurvivalDecision NoHealLeave(string why) => new(SurvivalVerdict.Leave, SurvivalReason.NoMana, why);
 
@@ -164,6 +191,12 @@ public static partial class SurvivalRule
     public static SurvivalDecision Decide(in SurvivalInput input, LadderSurvival lines)
     {
         ArgumentNullException.ThrowIfNull(lines);
+        var decided = DecideNow(in input, lines);
+        return LeaveReport(in input, lines) is { } report ? decided with { Report = report } : decided;
+    }
+
+    private static SurvivalDecision DecideNow(in SurvivalInput input, LadderSurvival lines)
+    {
         if (input.InFight)
         {
             return DecideFight(in input, lines); // M6 16 E3.0: the layer's own answer in a fight (SurvivalRule.Fight.cs); report-only until the stages of D119 flip
@@ -179,7 +212,7 @@ public static partial class SurvivalRule
         if (LeavesWithNoHeal(in input, lines, input.HealPayable))
         {
             var count = input.Attackers?.Count ?? 0;
-            return NoHealLeave(string.Create(CultureInfo.InvariantCulture, $"{numbers}; health under {(input.GuardNothingPaid ? "the guard's line" : lines.LeaveHealth + "%")}, mana under {lines.LeaveMana}%, no heal payable, {count} attacker(s) read"));
+            return NoHealLeave(string.Create(CultureInfo.InvariantCulture, $"{numbers}; health under {(input.GuardNothingPaid ? "the guard's line" : lines.LeaveHealth + "%")}{(input.LeaveMode == LeaveWithoutManaMode.On ? string.Empty : $", mana under {lines.LeaveMana}%")}, no heal payable, {count} attacker(s) read"));
         }
 
         if (input.HostileNear || !input.MayWait)
@@ -187,11 +220,11 @@ public static partial class SurvivalRule
             return new SurvivalDecision(SurvivalVerdict.Go, SurvivalReason.None, numbers);
         }
 
-        var (health, mana, stamina) = input.Held ? (lines.BackHealth, lines.BackMana, lines.BackStamina) : (lines.WaitHealth, lines.WaitMana, lines.WaitStamina);
+        var (health, mana, stamina) = lines.LinesFor(input.Held);
         var word = input.Held ? "still under" : "under";
         if (input.HealthPercent < health)
         {
-            return new SurvivalDecision(SurvivalVerdict.Wait, SurvivalReason.Heal, string.Create(CultureInfo.InvariantCulture, $"{numbers}; health {word} {health}%, on to {lines.BackHealth}%"));
+            return new SurvivalDecision(SurvivalVerdict.Wait, SurvivalReason.Heal, string.Create(CultureInfo.InvariantCulture, $"{numbers}; health {word} {health}%, on to {lines.HealOnTo}%"));
         }
 
         if (input.StaminaLinePercent is { } need)

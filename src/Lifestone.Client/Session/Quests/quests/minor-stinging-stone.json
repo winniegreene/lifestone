@@ -14,6 +14,48 @@
   "steps": [
     {
       "kind": "go",
+      "what": "to the Warden in the Facility Hub",
+      "place": {
+        "cell": "0x8A020187",
+        "point": [
+          13.805,
+          -48.4688,
+          0.005
+        ],
+        "name": "the Warden's stand beside the Blackmire Temple portal"
+      },
+      "target": {
+        "wcid": 42126,
+        "name": "Warden"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ace_world (read-only SELECT through server/runtime/mariadb-ace.cnf): SELECT HEX(guid), HEX(obj_Cell_Id), origin_X, origin_Y, origin_Z FROM landblock_instance WHERE weenie_Class_Id = 42126: guid 0x78A020DD (a child of the generator 0x78A020C8, landblock_instance_link: the server sends him with a dynamic guid, found by his class), cell 0x8A020187, 6.4 m from the Blackmire Temple portal 42151 (guid 0x78A02082); by the Town Network to the Facility Hub (travel-routes.json network-to-facility-hub, MinLevel 10); the walk from the hub's drop to him and on to the portal is TownNetworkWalkDatTests.The_facility_hubs_drop_reaches_the_warden_and_his_stand_the_blackmire_temple_portal",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "use the Warden: he flags her for the Blackmire Temple portal",
+      "place": null,
+      "target": {
+        "wcid": 42126,
+        "name": "Warden"
+      },
+      "item": null,
+      "expect": {
+        "reply": "a Burun Ruuk village near the Blackmire Swamp Temple",
+        "stamp": "fachubblackmireportal_flag",
+        "item": null
+      },
+      "source": "ace_world (read-only SELECTs through server/runtime/mariadb-ace.cnf): weenie_properties_emote object_Id 42126: the Use set (category 7, id 60257, probability 1) runs InqIntStat Level 45-999 (stat 25, message Level_45-999_11); its TestSuccess set (category 22, id 60290) runs SetQuestCompletions fachubblackmireportal_flag 1 (EmoteType 70), then InqQuest fachubblackmire@11; without the permanent lore quest fachubblackmire (quest row 2706) its QuestFailure set (category 13, id 60279) Tells 'Near 21.7S, 47.7E you'll find a Burun Ruuk village near the Blackmire Swamp Temple.'; quest row 2707 fachubblackmireportal_flag (min_Delta 0, max_Solves 1) is the Blackmire Temple portal's QuestRestriction (weenie_properties_string object_Id 42151 type 37; ACE Portal.CheckUseRequirements, WorldObjects/Portal.cs:246-257); a second Use stamps it again and says the same, so the step is the same on every fetch; QuestCatalogSqlTests.The_wardens_use_flags_her_for_the_blackmire_temple_portal",
+      "todo": null
+    },
+    {
+      "kind": "go",
       "what": "to the Minor Stinging Stone",
       "place": {
         "cell": "0xBA600100",
@@ -34,7 +76,7 @@
         "stamp": null,
         "item": null
       },
-      "source": "the pinned world SQL v0.9.296 (cache/m6/4/world.sqlite, read offline; cache/m6/villa/writ-caves.md): SELECT obj_Cell_Id, origin_X, origin_Y, origin_Z FROM landblock_instance WHERE guid = 0x7BA60011: weenie 6319, cell 0xBA600100; by the Town Network, the Facility Hub and the Blackmire Temple portal 42151 (travel-routes.json network-to-facility-hub, facility-hub-to-blackmire; MinLevel 10 and 45, checked by the trip rule's gates, not a file level); the run from the drop 0xBB64001B is TownNetworkWalkDatTests.The_run_from_the_drop_reaches_the_minor_stone(minor-stinging-stone); the cave has no door; the guards: eleven Sewer Rats (7106, level 50, Health 150) stand in the stone's room within 1 to 10 m of it, two Mosswart Zealots (8429, level 40) and three Mosswart Soul Trappers (8430, level 50) at the cave's mouth 0xBA600103, one generator 0x7BA6001F (wcid 7925, 600 s); fire resist 0.51 (rats), 0.25 (mosswarts): a fire mage hurts all of them",
+      "source": "the pinned world SQL v0.9.296 (cache/m6/4/world.sqlite, read offline; cache/m6/villa/writ-caves.md): SELECT obj_Cell_Id, origin_X, origin_Y, origin_Z FROM landblock_instance WHERE guid = 0x7BA60011: weenie 6319, cell 0xBA600100; by the Town Network, the Facility Hub and the Blackmire Temple portal 42151 (travel-routes.json network-to-facility-hub, facility-hub-to-blackmire; MinLevel 10 and 45, checked by the trip rule's gates, not a file level; the Blackmire Temple portal's QuestRestriction fachubblackmireportal_flag is the Warden's stamp, the step before); the run from the drop 0xBB64001B is TownNetworkWalkDatTests.The_run_from_the_drop_reaches_the_minor_stone(minor-stinging-stone); the cave has no door; the guards: eleven Sewer Rats (7106, level 50, Health 150) stand in the stone's room within 1 to 10 m of it, two Mosswart Zealots (8429, level 40) and three Mosswart Soul Trappers (8430, level 50) at the cave's mouth 0xBA600103, one generator 0x7BA6001F (wcid 7925, 600 s); fire resist 0.51 (rats), 0.25 (mosswarts): a fire mage hurts all of them",
       "todo": null
     },
     {

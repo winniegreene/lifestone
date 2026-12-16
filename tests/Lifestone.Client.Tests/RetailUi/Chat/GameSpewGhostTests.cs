@@ -10,7 +10,7 @@ using Lifestone.Data.Ui;
 namespace Lifestone.Client.Tests.RetailUi.Chat;
 
 /// <summary>
-/// <c>TODO(g4-spew-ghost)</c> (docs/retail-ui.md section 21.3): a transparent window repainted in place must leave no trace of what it showed before.
+/// <c>g4-spew-ghost</c> (docs/retail-ui.md section 21.3): a transparent window repainted in place must leave no trace of what it showed before.
 /// The spew box has no art of its own, so its rows are glyphs over whatever the surface held; a dirty rectangle repaints from the surface's erased state
 /// (<c>UIRegion::EraseSelf</c>, 11.6096 0x0069FFE0) or the old glyphs show through the new ones.
 /// </summary>

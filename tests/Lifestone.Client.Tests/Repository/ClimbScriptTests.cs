@@ -12,6 +12,15 @@ public sealed class ClimbScriptTests
     private static readonly string Module = RepositoryFiles.PathOf("tools", "lib", "Climb.psm1");
 
     [Fact]
+    public void The_headless_steps_are_given_the_settings_file_the_game_plays_her_by_and_the_game_step_reads_its_own_store()
+    {
+        var text = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; $c = Get-ClimbCommands -Minutes 0 -TargetLevel 10 -PlayTimeoutSeconds 100 -Climber Winnie -SettingsFile 'cache/x/Autopilot-Winnie.ini'; 'CREATE ' + ($c.Create -join ' '); 'JOURNEY ' + ($c.Journey -join ' '); 'LEVELUP ' + ($c.LevelUp -join ' ')").Output;
+        Assert.Contains("CREATE run --disable-build-servers --no-build --project src/Lifestone.Headless -- --scenario=climber-create --account=test --fresh-character --settings-file=cache/x/Autopilot-Winnie.ini", text, StringComparison.Ordinal);
+        Assert.Contains("JOURNEY run --disable-build-servers --no-build --project src/Lifestone.Headless -- --scenario=journey --journey=climber --account=test --settings-file=cache/x/Autopilot-Winnie.ini", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("--settings-file", text.Split("LEVELUP")[1], StringComparison.Ordinal); // the game reads the user data's own file
+    }
+
+    [Fact]
     public void Plan_only_prints_the_three_command_lines_and_starts_nothing()
     {
         var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-Minutes", "90", "-TargetLevel", "12");
@@ -19,6 +28,8 @@ public sealed class ClimbScriptTests
         Assert.Equal(0, plan.ExitCode);
         Assert.Contains("--scenario=climber-create --account=test --fresh-character", plan.Output, StringComparison.Ordinal);
         Assert.Contains("--scenario=journey --journey=climber --account=test", plan.Output, StringComparison.Ordinal);
+        Assert.Equal(2, plan.Output.Split("--settings-file=", StringSplitOptions.None).Length - 1); // the creation and the journey read the settings file the game plays her by
+        Assert.Contains("Autopilot-Winnie.ini", plan.Output.Split("--settings-file=")[1], StringComparison.Ordinal);
         Assert.Contains("-Account test -Character Winnie -Offscreen -IsolateUserData -KeepServer -NoBuild -TimeoutSeconds 6300", plan.Output, StringComparison.Ordinal);
         Assert.Contains("\"-GameArgs:--autopilot-job=level-up --autopilot-start --autopilot-minutes=90 --autopilot-level=12 --max-fps=60 --mute --fight-loot=on\"", plan.Output, StringComparison.Ordinal);
         Assert.Contains("-PlanOnly: nothing was started", plan.Output, StringComparison.Ordinal);
@@ -225,6 +236,25 @@ public sealed class ClimbScriptTests
     }
 
     [Fact]
+    public void The_level_stop_at_the_ladders_top_is_a_clean_end_the_script_counts_as_success()
+    {
+        var result = Pwsh(
+            "-Command",
+            "Import-Module '" + Module + "' -Force; "
+            + "$text = \"[ladder] at=done n=9 level=126 rung=armory kills=40 health=300`nautopilot done ok=yes cycles=9 stop=level kills=40 deaths=0 granted=0 places=0\"; "
+            + "$l = Get-ClimbLevelUpVerdict -ExitCode 0 -Text $text; Write-Output ('OK=' + $l.Ok + ' STOP=' + $l.Stop + ' LEVEL=' + $l.Level); Write-Output (Format-ClimbVerdict -Create $null -Journey $null -LevelUp $l -Minutes 5); "
+            + "$bad = Get-ClimbLevelUpVerdict -ExitCode 1 -Text $text; Write-Output ('BADOK=' + $bad.Ok)");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("OK=True STOP=level LEVEL=126", result.Output, StringComparison.Ordinal);
+        Assert.Contains("[climb] verdict level_start=n/a level_end=126 rung=armory", result.Output, StringComparison.Ordinal);
+        Assert.Contains("BADOK=False", result.Output, StringComparison.Ordinal); // a nonzero game exit is still a failure
+        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-SkipCreate", "-TargetLevel", "126");
+        Assert.Equal(0, plan.ExitCode);
+        Assert.Contains("--autopilot-level=126", plan.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Finish_passes_the_end_goals_to_the_level_up_job_and_the_default_passes_none()
     {
         var plain = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-TargetLevel", "80");
@@ -275,14 +305,16 @@ public sealed class ClimbScriptTests
     }
 
     /// <summary>
-    /// Qwinnie's settings file: the sprint's template is copied into her user data when she has none, a file she has is kept, and any other climber is left to the game; -PlanOnly says what it would write and writes nothing.
-    /// The user data is the climb's isolated folder on each system, as Dora's slot is read.
+    /// A climber's settings file: the template named after her (Qwinnie's the sprint's, Winnie's the first file of a climber) is copied into her user data when she has none, a file she has is kept, and a climber with no template
+    /// of her own is left to the game; -PlanOnly says what it would write and writes nothing. The user data is the climb's isolated folder on each system, as Dora's slot is read.
     /// </summary>
     [Fact]
-    public void Qwinnies_settings_file_is_written_from_the_sprint_template_only_when_she_has_none()
+    public void A_climbers_settings_file_is_written_from_the_template_named_after_her_only_when_she_has_none()
     {
         var dir = Path.Combine(Path.GetTempPath(), "lifestone-climb-settings-" + Guid.NewGuid().ToString("N"));
         var template = RepositoryFiles.PathOf("tools", "templates", "Autopilot-Qwinnie.ini");
+        var winnieTemplate = RepositoryFiles.PathOf("tools", "templates", "Autopilot-Winnie.ini");
+        var none = Path.Combine(dir, "no-such-template.ini");
         try
         {
             var result = Pwsh(
@@ -294,7 +326,8 @@ public sealed class ClimbScriptTests
                 + $"Set-Content -LiteralPath (Join-Path '{dir}' 'Autopilot-Qwinnie.ini') -Value 'hers'; "
                 + $"Write-Output ('AGAIN=' + (Set-ClimbSettingsFile -UserData '{dir}' -Climber Qwinnie -Template '{template}')); "
                 + $"Write-Output ('KEPT=' + (Get-Content -LiteralPath (Join-Path '{dir}' 'Autopilot-Qwinnie.ini') -Raw).Trim()); "
-                + $"Write-Output ('WINNIE=' + (Set-ClimbSettingsFile -UserData '{dir}' -Climber Winnie -Template '{template}')); "
+                + $"Write-Output ('WINNIE=' + (Set-ClimbSettingsFile -UserData '{dir}' -Climber Winnie -Template '{winnieTemplate}')); "
+                + $"Write-Output ('OTHER=' + (Set-ClimbSettingsFile -UserData '{dir}' -Climber Mary -Template '{none}')); "
                 + "Write-Output ('WIN=' + (Get-ClimbUserDataFolder -RepoRoot 'R' -Platform windows)); "
                 + "Write-Output ('MAC=' + (Get-ClimbUserDataFolder -RepoRoot 'R' -Platform macos))");
 
@@ -304,10 +337,54 @@ public sealed class ClimbScriptTests
             Assert.Contains("FIRST=settings file: written:", result.Output, StringComparison.Ordinal);
             Assert.Contains("AGAIN=settings file: kept:", result.Output, StringComparison.Ordinal);
             Assert.Contains("KEPT=hers", result.Output, StringComparison.Ordinal);
-            Assert.Contains("WINNIE=settings file: not-hers:", result.Output, StringComparison.Ordinal);
-            Assert.False(File.Exists(Path.Combine(dir, "Autopilot-Winnie.ini")));
+            Assert.Contains("WINNIE=settings file: written:", result.Output, StringComparison.Ordinal);
+            Assert.Equal(File.ReadAllText(winnieTemplate), File.ReadAllText(Path.Combine(dir, "Autopilot-Winnie.ini"))); // a climber's first file: plays_as = climber, the traditional mage's creation
+            Assert.Contains("OTHER=settings file: not-hers:", result.Output, StringComparison.Ordinal);
+            Assert.False(File.Exists(Path.Combine(dir, "Autopilot-Mary.ini")));
             Assert.Contains("WIN=" + Path.Combine("R", "cache", "godot", "roaming", "Godot", "app_userdata", "Lifestone"), result.Output, StringComparison.Ordinal);
             Assert.Contains("MAC=" + Path.Combine("R", "cache", "godot", "home", "Library", "Application Support", "Godot", "app_userdata", "Lifestone"), result.Output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A kept settings file is not rewritten, but its line says how its [Settings] differ from the template: a changed value, a template key it lacks and a key the template does not have; a file equal to the
+    /// template says so.
+    /// </summary>
+    [Fact]
+    public void A_kept_settings_file_says_how_it_differs_from_the_template()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lifestone-climb-kept-" + Guid.NewGuid().ToString("N"));
+        var template = RepositoryFiles.PathOf("tools", "templates", "Autopilot-Qwinnie.ini");
+        var file = Path.Combine(dir, "Autopilot-Qwinnie.ini");
+        var call = $"Import-Module '{Module}' -Force; Write-Output (Set-ClimbSettingsFile -UserData '{dir}' -Climber Qwinnie -Template '{template}')";
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var text = File.ReadAllText(template);
+            File.WriteAllText(file, text);
+            var same = Pwsh("-Command", call);
+            Assert.Equal(0, same.ExitCode);
+            Assert.Contains("settings file: kept:", same.Output, StringComparison.Ordinal);
+            Assert.Contains("her [Settings] are the template's", same.Output, StringComparison.Ordinal);
+
+            var edited = System.Text.RegularExpressions.Regex.Replace(text, @"^daily_quests = on\r?\n", "", System.Text.RegularExpressions.RegexOptions.Multiline)
+                .Replace("walk_group = report", "walk_group = off", StringComparison.Ordinal)
+                .Replace("[Settings]", "[Settings]\nretired_key = on", StringComparison.Ordinal);
+            Assert.NotEqual(text, edited);
+            File.WriteAllText(file, edited);
+            var differs = Pwsh("-Command", call);
+            Assert.Equal(0, differs.ExitCode);
+            Assert.Contains("walk_group = off (template: report)", differs.Output, StringComparison.Ordinal);
+            Assert.Contains("1 template key(s) missing: daily_quests", differs.Output, StringComparison.Ordinal);
+            Assert.Contains("1 key(s) the template does not have: retired_key", differs.Output, StringComparison.Ordinal);
+            Assert.Equal(edited, File.ReadAllText(file)); // read only: the file is as she left it
         }
         finally
         {

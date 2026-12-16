@@ -1,4 +1,6 @@
 using System.Globalization;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -12,7 +14,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// <summary>
 /// M6 14 entry recharge (live 2026-11-13 19:34 to 19:36 UTC, cache/m6/14/live/ladder1/step3-levelup.log: the climber at level 51 reached the Tusker Barracks' entry front at mana 81 of 362 and stamina 210 of 252 after a fight on the island;
 /// the recharge stood still waiting for 90% of the stamina, a Tusker Guard hit her for 2, and the rung change failed <c>enter-recharge:not-full</c>). The rung change over the stand-in ACE (<see cref="RungRig"/>, the scripted caster answering
-/// her presses and drinks): the recharge goes by its rule (<see cref="RechargeRule"/>: a spell, a drink or going on, never a rest), an attack is fought back and the recharge runs again up to <see cref="RungChangeStation.MaxRechargeFightBacks"/> times, and a hop into a
+/// her presses and drinks): the recharge goes by its rule (<see cref="RechargeRule"/>: a spell, a drink or going on, never a rest), an attack is fought back and the recharge runs again up to <see cref="Skirmish.MaxStationFightBacks"/> times, and a hop into a
 /// ground's hostile approach is topped up for where nothing stands in reach. The ground is the Temple 40+ re-keyed as the Barracks (<c>RungChangeTests</c>' stand-in shape: no town stock), with the Barracks' own entry, fight section and
 /// approach facts.
 /// </summary>
@@ -118,7 +120,7 @@ public sealed class RungChangeRechargeTests
         var (run, status) = t.RunStation(new RungChangeStation(), Context(t, ground), 1200, each: () =>
         {
             var recharging = t.Lines("enter_check: before").Count > 0;
-            if (recharging && spawned < RungChangeStation.MaxRechargeFightBacks + 1 && (spawned == 0 || t.Lines($"enter_recharge: fight-back {spawned} ended").Count > 0))
+            if (recharging && spawned < Skirmish.MaxStationFightBacks + 1 && (spawned == 0 || t.Lines($"enter_recharge: fight-back {spawned} ended").Count > 0))
             {
                 t.Attacker(Guard + (uint)spawned++, "Tusker Guard", 3f);
             }
@@ -126,10 +128,35 @@ public sealed class RungChangeRechargeTests
 
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.Contains(" fail=" + RungChangeStation.RechargeAttacked + " ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Equal(RungChangeStation.MaxRechargeFightBacks, t.Lines("enter_recharge: attack ").Count);
-        Assert.Single(t.Lines($"enter_recharge: fight-back {RungChangeStation.MaxRechargeFightBacks} ended"));
+        Assert.Equal(Skirmish.MaxStationFightBacks, t.Lines("enter_recharge: attack ").Count);
+        Assert.Single(t.Lines($"enter_recharge: fight-back {Skirmish.MaxStationFightBacks} ended"));
         Assert.Contains(t.Lines("FAILED: "), l => l.Contains(RungChangeStation.RechargeAttacked + ": attacked again after 3 fight-backs", StringComparison.Ordinal));
         Assert.Contains(t.Lines("rung_change_leg: "), l => l.Contains("kind=enter ", StringComparison.Ordinal) && l.Contains("ok=no fought_back=3", StringComparison.Ordinal));
+        Assert.Equal(-1, First(t, "use:" + Hex(ground.Entry!.Guid)));
+    }
+
+    /// <summary>Her settings file's <c>fight_back_cap</c> is the station's cap: at 2 the recharge fails the entry by name after two fight-backs, where the station's own cap answers three.</summary>
+    [Fact]
+    public void Her_settings_files_fight_back_cap_bounds_the_recharges_fight_backs()
+    {
+        var (t, ground) = Rig(mana: 426, stamina: 275, approach: false);
+        t.R.H.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[Settings]\nfight_back_cap = 2").Settings);
+        SpentOnTheIsland(t);
+        var spawned = 0;
+        var (run, status) = t.RunStation(new RungChangeStation(), Context(t, ground), 1200, each: () =>
+        {
+            var recharging = t.Lines("enter_check: before").Count > 0;
+            if (recharging && spawned < 3 && (spawned == 0 || t.Lines($"enter_recharge: fight-back {spawned} ended").Count > 0))
+            {
+                t.Attacker(Guard + (uint)spawned++, "Tusker Guard", 3f);
+            }
+        });
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Contains(" fail=" + RungChangeStation.RechargeAttacked + " ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.Equal(2, t.Lines("enter_recharge: attack ").Count);
+        Assert.Contains(t.Lines("enter_recharge: attack 1 of at most 2: "), l => l.Contains("Tusker Guard", StringComparison.Ordinal));
+        Assert.Contains(t.Lines("FAILED: "), l => l.Contains(RungChangeStation.RechargeAttacked + ": attacked again after 2 fight-backs", StringComparison.Ordinal));
         Assert.Equal(-1, First(t, "use:" + Hex(ground.Entry!.Guid)));
     }
 
@@ -172,15 +199,15 @@ public sealed class RungChangeRechargeTests
         Assert.Contains(t.Lines("enter_check: before entry:tusker-barracks: "), l => l.EndsWith("the recharge first, by the vitals policy", StringComparison.Ordinal)); // the door's guard fills her instead
     }
 
-    /// <summary>With mana drinks held on a ground that drinks for its rests, the targets are the potions' lines (the owner's M6 8: the bar does not stand), and a drink goes where it costs fewer seconds a point than a press.</summary>
+    /// <summary>With mana drinks held, the targets stay the ground's bar and a drink goes where it costs fewer seconds a point than a press.</summary>
     [Fact]
-    public void With_drinks_held_the_targets_are_the_potions_lines_and_the_recharge_drinks()
+    public void With_drinks_held_the_recharge_drinks_where_it_costs_fewer_seconds_a_point_than_a_press()
     {
         var (t, ground) = Rig(mana: 95, stamina: 20, tinctures: 10); // little stamina: a press gives a few points, a drink 50
         var (_, status) = t.RunStation(new RungChangeStation(), Context(t, ground), 1200);
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(16)));
-        Assert.Contains(t.Lines("top_up_check: before hub-barracks: "), l => l.Contains("the potions' lines (mana 75%, stamina 15%", StringComparison.Ordinal) && l.Contains("(mana 320, stamina 42)", StringComparison.Ordinal));
+        Assert.True(t.Lines("top_up_check: before hub-barracks: ").Any(l => l.Contains("the bar", StringComparison.Ordinal)), string.Join(" || ", t.Lines("top_up_check: before hub-barracks: ")));
         Assert.Contains("under the floor: the drink, fewer seconds a point than any press", t.Lines("top_up: recharge policy: ")[0], StringComparison.Ordinal);
         Assert.NotEmpty(t.Caster.ManaTincturesDrunk);
         Assert.True(First(t, "drink:") >= 0 && First(t, "drink:") < First(t, "use:" + Hex(Routes.Edge("hub-barracks").Guid)), string.Join(" ", t.Events));

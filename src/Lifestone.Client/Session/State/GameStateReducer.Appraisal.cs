@@ -24,6 +24,7 @@ internal sealed partial class GameStateReducer
         ArgumentNullException.ThrowIfNull(message);
         var appraisal = _state.Appraisals.Add(message, _clock.Now);
         NoteDoorLock(appraisal);
+        ReleaseUnknownHeld(appraisal);
         Changed();
         if (_log.IsEnabled(LogSeverity.Debug))
         {
@@ -37,6 +38,25 @@ internal sealed partial class GameStateReducer
         }
 
         Publish(new AppraisalReceived(appraisal.Guid, appraisal.Success, appraisal.Flags, appraisal.Sequence));
+    }
+
+    /// <summary>
+    /// A held entry with no world object that the server says it does not know (ACE's empty 0x00C9 for a guid it cannot find, <see cref="Appraisal.IsNotFound"/>) is stale: the item is not the player's. It is released as a
+    /// 0x0024 would, so the pack counts again (the gear verify's recovery asks for exactly this answer).
+    /// </summary>
+    private void ReleaseUnknownHeld(Appraisal appraisal)
+    {
+        var inventory = _state.Self.Inventory;
+        if (!appraisal.IsNotFound || !inventory.IsKnown || !inventory.Contains(appraisal.Guid) || _state.Objects.Contains(appraisal.Guid))
+        {
+            return;
+        }
+
+        _log.Warn(
+            ObjectsLogCategory,
+            "a held entry has no world object and the server knows no such item: released",
+            new LogField("guid", appraisal.Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)));
+        Leave(appraisal.Guid, InventoryChangeKind.Removed, GameEventTypes.IdentifyObjectResponse);
     }
 
     /// <summary>

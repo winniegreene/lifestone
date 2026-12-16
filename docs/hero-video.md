@@ -297,7 +297,24 @@ film whatever covers the window. It needs ffmpeg 8 or later on PATH; a minimised
 up run, the way `soak.ps1 -Record` does: the shared recording functions in `tools/WindowCapture.psm1` (`Test-WindowCaptureFfmpeg`,
 `Start-WindowRecording`, `Stop-WindowRecording`, `Get-WindowRecordingFiles`), segmented MPEG-TS `rec-NNN.ts` plus `segments.csv`,
 `record.txt` and `ffmpeg.log`, and `--video-sync-marker` in the game arguments. Steps 1 and 2 are headless and are not recorded. The
-folder is a launch argument only (default `<OutDir>ecord`). Without ffmpeg 8 or later the script refuses before anything starts;
+folder is a launch argument only (default `<OutDir>
+ecord`). Without ffmpeg 8 or later the script refuses before anything starts;
 `-PlanOnly` prints the recording plan with a placeholder for the window handle.
 
 The M4 list's stats shot is an edit crop (1.67x) of a take made with ffmpeg before the composer, so the attribute numbers read at 720p.
+
+## 10. M6 sprint recording
+
+M6's video is Qwinnie's sprint, recorded from the game window and not filmed as separate takes: the hero is cut from this one
+recording. `tools/climb.ps1 -Record -OneWindow` runs the whole sprint in one game window and one process and records it from the
+character screen on (the game holds at the character list until the recording has begun). The recording is the window capture of
+section 9 (`tools/WindowCapture.psm1`, segmented `rec-NNN.ts`). `-Record` also sets the hero cut's screen: `--clean-hud` (no
+diagnostic text), `--video-chat`, `--video-cantrip-look` (each ideal great cantrip she loots is shown in the examine window for 3 s)
+and `--video-timer`. The timer is the clock since her creation, under the indicators. It stops at level 80 (`-TimerLevel`, default 80)
+and stays on screen. Her settings file's `timer_to_level` (80 in Qwinnie's template) shows the same clock without `-Record`; a given
+`--video-timer` wins. `LevelClock` decides what it reads: the time since her `CreationTimestamp` (PropertyInt 98, in the
+PlayerDescription) until the level message (PrivateUpdatePropertyInt of PropertyInt 25) takes her to the level, then that time, with
+her level beside it once she is past it ("Time to Lvl 80: 49:55:39 (now Lvl 82)"). ACE keeps no time of a level-up, so the stop is
+written to `LevelClock-<character>.txt` beside her settings file; a reload (`climb.ps1 -SkipCreate`) shows the same time. With no
+creation time there is no clock, and past the level with nothing kept the clock reads "not known"; each is a loud TODO in the log. The sprint itself goes on to level 126, where the game exits gracefully. The cut of at most 30 s and the long cut
+are made from that recording by the edit of section 4; the owner judges the frames.

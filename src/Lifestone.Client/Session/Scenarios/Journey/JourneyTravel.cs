@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 using AutopilotTravelRule = Lifestone.Client.Session.Autopilot.AutopilotTravelRule;
@@ -99,7 +100,7 @@ public static class JourneyGrounds
     public static bool Indoors(CellFrame? position) => position is { } at && (at.CellId & 0xFFFF) >= 0x100;
 
     private static HuntingGround DungeonOrThrow(HuntingGround? dungeon) =>
-        dungeon ?? throw new ArgumentNullException(nameof(dungeon), "the den is the journey's dungeon ground (JourneyContext.Dungeon, --fight-ground): a caller that names StationWhere.Den passes it (TODO(journey-ground-option) closed by M5 item 2 k2)");
+        dungeon ?? throw new ArgumentNullException(nameof(dungeon), "the den is the journey's dungeon ground (JourneyContext.Dungeon, --fight-ground): a caller that names StationWhere.Den passes it");
 
     /// <summary>True when <paramref name="position"/> is at <paramref name="where"/>: Holtburg's landblock, a landblock of the journey's dungeon ground (<paramref name="dungeon"/>), a landblock of the belt's or the forest's hunt cells; always for Here.</summary>
     /// <param name="where">Where.</param>
@@ -217,6 +218,9 @@ public sealed partial class JourneyTravel : IJourneyTravel
     /// </summary>
     public JourneyContext? Context { get; internal set; }
 
+    /// <summary>The context's travel file, or the embedded one when the travel has no context.</summary>
+    private TravelRoutes Routes => Context?.Routes ?? TravelRoutes.Default;
+
     /// <inheritdoc />
     public bool Busy => _current is { Done: false } || _rung is { Done: false };
 
@@ -300,7 +304,7 @@ public sealed partial class JourneyTravel : IJourneyTravel
                     return None(request);
                 }
 
-                var wayHome = _dungeon is null ? null : WayHomeRule.Choose(_dungeon, session.State.Self.Spellbook);
+                var wayHome = _dungeon is null ? null : WayHomeRule.Choose(_dungeon, session.State.Self.Spellbook, Routes);
                 var near = session.State.Self.Position is { } stands && _dungeon is not null && WayHomeRule.StandsNear(_dungeon, stands.CellId);
                 if (wayHome is { Kind: WayHomeKind.Walk } && near)
                 {
@@ -356,12 +360,12 @@ public sealed partial class JourneyTravel : IJourneyTravel
                     return Untied(request, front, "the way to its portal's front");
                 }
 
-                if (CharacterPolicy.For(_character).CheatFree)
+                if (session.State.Policy.CheatFree)
                 {
                     return ClimberGround(session, request, now);
                 }
 
-                if (_facts.TeleportBudget == 0 && _dungeon is { } own && WayHomeRule.HomeOnFoot(own) && _runners is not null)
+                if (_facts.TeleportBudget == 0 && _dungeon is { } own && WayHomeRule.HomeOnFoot(own, Routes) && _runners is not null)
                 {
                     return ClimberGround(session, request, now); // M6 7 H: a journey with no place in its budget (a cheat-free stand-in for the climber, LowRungDeathLiveTests) reaches an outdoor ground on foot as the climber does, not by a refused place
                 }
@@ -417,7 +421,7 @@ public sealed partial class JourneyTravel : IJourneyTravel
         var destination = request.Destination;
         var to = destination.Location.Position;
         var from = session.State.Self.Position;
-        if (_dungeon is null || !WayHomeRule.HomeOnFoot(_dungeon) || _runners is null)
+        if (_dungeon is null || !WayHomeRule.HomeOnFoot(_dungeon, Routes) || _runners is null)
         {
             const string failure = "travel:ground:climber-no-place";
             _log.Warn(LogCategory, $"journey travel: REFUSED the {request.Purpose} travel to '{destination.Name}': the climber is never placed (place=0), and {(_dungeon is null ? "the journey has no ground" : _runners is null ? "the host gave no runner" : $"{_dungeon.Key} is not an outdoor ground hunted from {_dungeon.Home.Town} on foot")}: {failure} (TODO(m6-first-tie-walk))");
@@ -597,13 +601,13 @@ public sealed partial class JourneyTravel : IJourneyTravel
 
     /// <summary>
     /// An object goal (lane J2a's note: the destination is then only a hint; the host's runner builds the goal from the whole request) is reached when
-    /// the player stands within its range of the object's current position in the same landblock. A goal that needs sight is never decided here (the
+    /// the player stands within its range of the object's current position (<see cref="LivePositions.PlaceOf"/>) in the same landblock. A goal that needs sight is never decided here (the
     /// runner reads the line of sight), nor an object with no position.
     /// </summary>
     private static bool WithinObjectRange(IGameSessionView session, TravelRequest request)
     {
         if (request.NeedSight || request.Range <= 0 || session.State.Self.Position is not { } at
-            || !session.State.Objects.TryGet(request.ObjectGuid, out var o) || o.Position is not { } it || at.CellId >> 16 != it.CellId >> 16)
+            || !session.State.Objects.TryGet(request.ObjectGuid, out var o) || session.Live.PlaceOf(o) is not { } it || at.CellId >> 16 != it.CellId >> 16)
         {
             return false;
         }
@@ -770,11 +774,11 @@ public sealed partial class JourneyTravel : IJourneyTravel
 
                     return End(TravelStatus.Arrived, null);
                 case RecallStatus.Failed:
-                    if (recall.Refusal == 0x049E)
+                    if (RecallRefusal.Of(recall.Refusal) == RecallRefusalKind.NoLifestoneTie)
                     {
-                        owner._facts.LifestoneTied = false;
+                        owner._facts.NoteRecallRefused(recall.Refusal, recall.TeleportSeen);
                     }
-                    else if (recall.Refusal == 0x04A3 && ground is not null)
+                    else if (RecallRefusal.Of(recall.Refusal) == RecallRefusalKind.NoPortalTie && ground is not null)
                     {
                         owner._facts.SetPortalTie(ground, PortalTie.Untied);
                         owner._log.Warn(LogCategory, $"journey travel: the recall to {ground} was refused untied (WeenieError 0x04A3 YouMustLinkToPortalToRecall): the tie is untied; the next travel there is the travel rule's (the rung change for a routed ground, else the first tie's walk: TODO(m6-first-tie-walk))");
@@ -788,12 +792,13 @@ public sealed partial class JourneyTravel : IJourneyTravel
                         return End(TravelStatus.Failed, "travel:" + slot);
                     }
 
-                    if (home && recall.SpellId == RecallHome.LifestoneRecallSpell && recall.RefusedForComponents)
+                    if (home && recall.SpellId == RecallHome.LifestoneRecallSpell && RecallRefusal.InText(recall.Detail, RecallRefusalKind.Components))
                     {
                         // M6, the recall's components (live 2026-11-18 20:29:54 UTC: this leg's cast was refused 0x0400 and the fact stayed unset until the recall-home station was refused too, 50 s later): the seam names it as that
                         // station does (M6 7 AV), so the caller's recovery and every later way-home decision of the run leave the recall out.
-                        owner._facts.LifestoneRecallUnavailable = true;
-                        owner._log.Info(LogCategory, "journey travel: recall-unavailable:components: ACE refused Lifestone Recall for a missing component (0x0400): the recall counts as not available for the rest of this run");
+                        owner._log.Info(LogCategory, owner._facts.NoteRecallComponentsRefused(session.State, owner.Context?.Spells, RecallHome.LifestoneRecallSpell)
+                            ? "journey travel: recall-unavailable:stock: ACE refused Lifestone Recall (0x0400) while the pack is short of a stock line she keeps: a supply shortage, the recall is the way home again once the buy has restocked it"
+                            : "journey travel: recall-unavailable:components: ACE refused Lifestone Recall for a missing component (0x0400): the recall counts as not available for the rest of this run");
                     }
 
                     var step = recall.Failure is { } f && f.StartsWith("recall:", StringComparison.Ordinal) ? f["recall:".Length..] : recall.Failure ?? "unknown";

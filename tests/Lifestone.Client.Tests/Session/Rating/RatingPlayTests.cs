@@ -323,6 +323,28 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.True(RatedTargets.Choose([kinds[1]], 60, 0, 0.01)[2].Target); // the only thing left is hunted
     }
 
+    /// <summary>Ruling 6's report-only step on a hand-written ground: the kinds of its slots carry her numbers, and each kind where the ground's own list and the rating's choice differ is one sentence.</summary>
+    [Fact]
+    public void A_hand_written_grounds_list_is_set_against_the_ratings_choice_kind_by_kind()
+    {
+        var her = new SpotHer("Synthetic Mage", 30, "test", 0.01, new Dictionary<uint, SpotKill>
+        {
+            [236] = new(236, "Female Tusker", 900, 12, null, null, [0.001]),
+            [99] = new(99, "Synthetic Drudge", 50, 4, null, null, [0.0], Attackable: false),
+        });
+        var kinds = RatedTargets.KindsOf([236, 236, 99, 7], her);
+        Assert.Equal(
+            [new RatedTargetKind(236, 2, 900, 12, 0.001), new RatedTargetKind(99, 1, 50, null, 0.0), new RatedTargetKind(7, 1, 0, null, null)],
+            kinds); // a kind ACE does not let be attacked has no kill; a kind she has no number on has none either
+
+        var burrow = GroundCatalog.Get(Burrow); // its list fights Female Tusker 236 and 22589 and names nothing else
+        var roles = new Dictionary<uint, (bool Target, string Why)> { [236] = (false, "why-236"), [22589] = (true, "why-22589"), [99] = (true, "why-99"), [7] = (false, "why-7") };
+        var differ = RatedTargets.AgainstList(burrow, roles, wcid => "kind " + wcid);
+        Assert.Equal(
+            ["kind 99 (99): the list does not name it, the rating would hunt it: why-99", "kind 236 (236): the list fights it, the rating would skip it: why-236"],
+            differ); // 22589 and 7 agree: hunted by both, skipped by both
+    }
+
     private sealed class Folder(string folder) : IRatingStore
     {
         public string? Read(string name) => Path.Combine(folder, name) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
@@ -379,6 +401,9 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
             Assert.DoesNotContain(lines, l => l.Contains("first-departure", StringComparison.Ordinal));
             Assert.Contains(lines, l => l.StartsWith("rating-pick: ground=holtburg-outskirts xp_h=unrated", StringComparison.Ordinal) && l.Contains("TODO(rating-outdoor-ground)", StringComparison.Ordinal));
             Assert.Contains(lines, l => l.StartsWith("rating-pick: ground=" + Burrow + " xp_h=", StringComparison.Ordinal));
+            var targets = Assert.Single(lines, l => l.StartsWith("rating-targets: ground=" + Burrow + " report-only: kinds=", StringComparison.Ordinal)); // ruling 6's report-only step on the hand-written ground
+            output.WriteLine(targets);
+            Assert.Contains("(the ground's own list stands;", targets, StringComparison.Ordinal);
             Assert.Equal(Burrow, play.Last!.Today);
             Assert.False(play.Last.Leaves);
 

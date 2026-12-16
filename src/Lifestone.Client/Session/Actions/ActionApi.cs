@@ -48,13 +48,10 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
     /// ACE's <c>WeenieError.YoureTooBusy</c> as a UseDone code. ACE sends it at once, as the refusal of the action it just received (<c>VerifyBusy</c>, <c>Player_Magic.cs</c> 375-383; <c>Player_Use.cs</c> 154-157 and 199-202
     /// @95ef426d), so it is never an older action's late end and never pays an owed UseDone (M6 14 recall unblock).
     /// </summary>
-    internal const uint BusyUseDoneCode = 0x001D;
+    internal const uint BusyUseDoneCode = WeenieErrorText.YoureTooBusy;
 
     /// <summary>True for <c>--retail-cast-any-mode</c>: the cast guard is off for this session (<see cref="Trackers.StanceGuards"/>). Default false.</summary>
     internal bool RetailCastAnyMode { get; set; }
-
-    /// <summary>True for <c>--allow-climber-grant</c> (M6 0 F5, 0-R4): the session may grant or place the climber (<see cref="Contracts.PlayerTools"/> refuses it otherwise). Default false.</summary>
-    internal bool AllowClimberGrant { get; set; }
 
     /// <summary>M6 15: the player's rules on the automation (every spell it casts is on a spell bar, every drink on the shortcut bar); <c>--autopilot-player-rules=off</c> turns <see cref="PlayerRulesGate.On"/> off.</summary>
     internal PlayerRulesGate PlayerRules { get; }
@@ -984,7 +981,7 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
         var problem = item == 0 ? "no item to wield" : location == EquipMask.None ? "no location to wield it at" : null;
         if (problem is null && !State.Self.Inventory.Find(item).Held && ItemMoveVisibility.InSight(this, item))
         {
-            // Retail-gap S10 (closes TODO(m4-drag-wield-from-container)): an item the player sees but does not hold is picked up and wielded by ACE (GetAndWieldItem's world branch), as retail's paperdoll asks.
+            // Retail-gap S10: an item the player sees but does not hold is picked up and wielded by ACE (GetAndWieldItem's world branch), as retail's paperdoll asks.
             return Accept(new WieldFromWorldTracker(handle, item, location));
         }
 
@@ -1003,6 +1000,11 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
     public ActionHandle MoveToPack(uint item, uint container = 0, uint placement = 0, ActionSource source = ActionSource.Host)
     {
         CheckThread("IActionApi.MoveToPack");
+        if (source != ActionSource.Ui)
+        {
+            placement = (uint)RareItems.SlotFor(State, item, container, (int)Math.Min(placement, int.MaxValue)); // the rares hold a side pack's first slots
+        }
+
         var handle = NewHandle(
             ActionKind.MoveToPack,
             source,
@@ -1036,6 +1038,11 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
     public ActionHandle PickUp(uint item, uint container = 0, int placement = 0, ActionSource source = ActionSource.Host)
     {
         CheckThread("IActionApi.PickUp");
+        if (source != ActionSource.Ui)
+        {
+            placement = RareItems.SlotFor(State, item, container, placement); // the rares hold a side pack's first slots
+        }
+
         var handle = NewHandle(ActionKind.PickUp, source, "PickUp item=" + ActionText.Hex(item) + " container=" + ActionText.Hex(container) + " placement=" + placement);
         var problem = item == 0 ? "no item to pick up" : placement < 0 ? "the placement must be 0 or more" : null;
         return Accept(new PickUpTracker(handle, item, container, placement), problem is null ? null : Refused(problem));
@@ -1123,6 +1130,13 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
 
         return now < _teleportQuietUntil ? "within " + ActionText.Count((long)(ActionPolicy.LoginCompleteBusyMarginSeconds * 1000)) + " ms of the LoginComplete after an own teleport" : null;
     }
+
+    /// <summary>
+    /// Why a move or a give must wait for her last cast: ACE keeps her busy from the cast's start to the end of its recoil, a fixed second after the spell lands, and sends the UseDone there (<c>MagicState.OnCastStart</c> sets
+    /// <c>IsBusy</c>, <c>Player.FinishCast</c> clears it and sends the UseDone, Player_Magic.cs 935-995 @95ef426d), while <c>HandleActionPutItemInContainer_Verify</c> answers a move with "You're too busy!" (0x001D) while it is
+    /// set (Player_Inventory.cs 800-815). The wait ends with the cast's lane hold, which the cast's own timeout bounds. Null when none is out.
+    /// </summary>
+    internal string? CastEndWait() => UnendedCast() is null ? null : "her last cast has not ended: ACE keeps her busy until its UseDone, and refuses an item move with 0x001D until then";
 
     /// <inheritdoc/>
     public ActionHandle MergeStack(uint from, uint to, int amount, ActionSource source = ActionSource.Host)
@@ -1592,6 +1606,14 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
     }
 
     /// <inheritdoc/>
+    public ActionHandle SetAfkMessage(string message, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.SetAfkMessage");
+        var handle = NewHandle(ActionKind.SetAfk, source, "SetAfkMessage (" + ActionText.Count((message ?? string.Empty).Length) + " characters)");
+        return Accept(new SetAfkMessageTracker(handle, message ?? string.Empty));
+    }
+
+    /// <inheritdoc/>
     public ActionHandle Quit(ActionSource source)
     {
         CheckThread("IActionApi.Quit");
@@ -1921,7 +1943,7 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
 
     private bool _giveChainNoted;
 
-    /// <summary>Logs <c>TODO(m4-give-chain)</c> once per session, the first time a give holds the Inventory lane after its confirmation (2.1-R7).</summary>
+    /// <summary>Logs the give-chain note once per session, the first time a give holds the Inventory lane after its confirmation (2.1-R7).</summary>
     internal void NoteGiveChain()
     {
         if (_giveChainNoted)
@@ -1930,7 +1952,7 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
         }
 
         _giveChainNoted = true;
-        Log.Warn(SessionLog.Category, "TODO(m4-give-chain): a give holds the Inventory lane for " + ActionText.Count((long)(ActionPolicy.BusyChainGiveSeconds * 1000)) + " ms after its confirmation, the cautious reading: ACE's busy state after an accepted give was not captured");
+        Log.Warn(SessionLog.Category, "give-chain: a give holds the Inventory lane for " + ActionText.Count((long)(ActionPolicy.BusyChainGiveSeconds * 1000)) + " ms after its confirmation, the cautious reading: ACE sets no busy state for a give (Player_Inventory.cs HandleActionGiveObjectRequest sets no IsBusy; only StartPickup does, :762)");
     }
 
     /// <summary>LoginComplete went out for the current arrival.</summary>

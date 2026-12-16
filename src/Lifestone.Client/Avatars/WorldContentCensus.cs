@@ -75,7 +75,7 @@ public static class WorldContentCensus
     private const uint LifeStone = 0x4000;
     private const uint Portal = 0x40000;
     private const uint BindStone = 0x8000000;
-    private const uint CreatureItemType = 0x10;
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     /// <summary>The kind of an object from its weenie description.</summary>
     public static WorldContentKind Classify(WeenieDesc weenie)

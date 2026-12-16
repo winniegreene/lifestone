@@ -18,6 +18,16 @@ public enum BotCarriedWhere
     Worn,
 }
 
+/// <summary>What the server described an item with, which his examination of it does not carry: how it is drawn and where it is worn.</summary>
+/// <param name="ItemType">Its ItemType.</param>
+/// <param name="ValidLocations">The <c>EquipMask</c> bits it may be worn at, or 0.</param>
+/// <param name="Priority">Its ClothingPriority (CoverageMask), or 0.</param>
+/// <param name="IconId">Its icon, or 0.</param>
+/// <param name="UnderlayId">Its icon underlay, or 0.</param>
+/// <param name="OverlayId">Its icon overlay, or 0.</param>
+/// <param name="UiEffects">Its UI effects word.</param>
+public sealed record BotItemFace(uint ItemType, uint ValidLocations, uint Priority, uint IconId, uint UnderlayId, uint OverlayId, uint UiEffects);
+
 /// <summary>One thing Koji carries, as his client's read model holds it.</summary>
 /// <param name="Guid">Its object id.</param>
 /// <param name="Wcid">Its weenie class id (0 when the read model has no description of it yet).</param>
@@ -28,7 +38,8 @@ public enum BotCarriedWhere
 /// <param name="IsPack">True for a side pack (a container): dropping or giving it would take everything in it.</param>
 /// <param name="Burden">Its burden as the server described it, or null.</param>
 /// <param name="Value">Its value in pyreals as the server described it, or null.</param>
-public sealed record BotCarried(uint Guid, uint Wcid, string? Name, int Stack, BotCarriedWhere Where, uint Container, bool IsPack, int? Burden, long? Value);
+/// <param name="Face">Its icon and where it is worn, or null while the read model has no description of it.</param>
+public sealed record BotCarried(uint Guid, uint Wcid, string? Name, int Stack, BotCarriedWhere Where, uint Container, bool IsPack, int? Burden, long? Value, BotItemFace? Face = null);
 
 /// <summary>The round in hand, for the picture.</summary>
 /// <param name="For">The payer's name.</param>
@@ -357,7 +368,7 @@ public static class BotPicture
     }
 
     /// <summary>
-    /// What the inventory file says, in brief: each item's id, name, stack, place, kind, bank entry and appraisal's sequence, and the packs' slots. It changes exactly when the file's text would (but its time), and is far
+    /// What the inventory file says, in brief: each item's id, name, stack, place, kind, bank entry, appraisal's sequence and face, and the packs' slots. It changes exactly when the file's text would (but its time), and is far
     /// cheaper than the file, so the desk builds the file only when it changes.
     /// </summary>
     /// <param name="s">The snapshot.</param>
@@ -369,7 +380,7 @@ public static class BotPicture
         {
             var seq = s.Appraisals is { } a && a.TryGetValue(i.Guid, out var appraisal) ? appraisal.Sequence : -1;
             var e = s.Bank.OfItem(i.Guid);
-            b.Append(System.Globalization.CultureInfo.InvariantCulture, $"{i.Guid:X8}|{i.Wcid}|{i.Name}|{i.Stack}|{i.Where}|{i.Container:X8}|{i.IsPack}|{i.Burden}|{i.Value}|{e?.Number}|{e?.Giver}|{seq};");
+            b.Append(System.Globalization.CultureInfo.InvariantCulture, $"{i.Guid:X8}|{i.Wcid}|{i.Name}|{i.Stack}|{i.Where}|{i.Container:X8}|{i.IsPack}|{i.Burden}|{i.Value}|{e?.Number}|{e?.Giver}|{seq}|{i.Face?.GetHashCode()};");
         }
 
         foreach (var p in s.Packs ?? [])
@@ -446,6 +457,20 @@ public static class BotPicture
             if (i.Value is { } value)
             {
                 w.WriteNumber("value", value);
+            }
+
+            if (i.Face is { } face)
+            {
+                w.WriteNumber("item_type", face.ItemType);
+                w.WriteNumber("valid_locations", face.ValidLocations);
+                w.WriteNumber("priority", face.Priority);
+                w.WriteStartObject("icon");
+                w.WriteNumber("id", face.IconId);
+                w.WriteNumber("underlay", face.UnderlayId);
+                w.WriteNumber("overlay", face.OverlayId);
+                w.WriteNumber("type", face.ItemType);
+                w.WriteNumber("effects", face.UiEffects);
+                w.WriteEndObject();
             }
 
             if (s.Bank.OfItem(i.Guid) is { } e)

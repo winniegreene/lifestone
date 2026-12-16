@@ -25,15 +25,15 @@ namespace Lifestone.Client.Session.Scenarios;
 /// again at every pick, so it goes on until the attacker is dead, gone, out of the life spells' range, or castable with a bolt again (a clear line with no drop standing: then the bolt, which kills faster, takes it).</para>
 /// <para><b>What.</b> <see cref="LifeThroughRule"/>: Drain Health Other while the drain picker finds a level worth a cast and it takes at least what Harm Other would, else Harm Other (the highest level the book holds,
 /// her Life Magic casts at the fight's cast chance and the pack pays: <see cref="FightDrain.FillHarm"/>). She knows no Harm Other and the drain no longer pays: the walk and the sidestep stand as before, named once.</para>
-/// <para><b>Its place among the fight's rules</b> (the order of <c>Choose</c>): the retreat's drink for the recall (<see cref="ReserveStep"/>), the emergency (its potion, heal, drain and finishing bolt), the mana reserve, the
+/// <para><b>Its place among the fight's rules</b> (the order of <c>Choose</c>): the retreat's drink for the recall (<see cref="RecallDrinkStep"/>), the emergency (its potion, heal, drain and finishing bolt), the
 /// buff refresh, then self-defence: an attacker with a line is the bolt's as before; with none, Heal Self first while the health is under the drain line (<see cref="HealDecide"/>, as before a walk), then this rule, then
-/// the walk. Before each of its casts the way out is asked as for a bolt (<see cref="WayOutHoldsCast"/>: a press, a potion or the leaving in its place) and the mana order runs as before a bolt
+/// the walk. Before each of its casts the mana order runs as before a bolt
 /// (<see cref="BoltNeedsMana"/>). A life cast needs the mana a bolt of its cost would (<see cref="FloorFor"/>: the try floor under Mana Conversion, the whole cost without it). One the server refuses for mana (0x0401,
 /// nothing charged) is no miss: from then on a life cast waits for its whole cost (<see cref="GearCasts.ManaCeiling"/>), which the server cannot refuse, until one lands. With the mana under a life cast's and under a
 /// bolt's as well, the mana order funds it as it funds a bolt; with the mana over a bolt's and under the life cast's the walk stands as before, named. Keeping her alive comes first, the mana that takes her home second,
 /// the kill third.</para>
 /// <para><b>Nothing here loops.</b> The loop of 2026-11-12 13:00 UTC cast at an unreachable tusker 48 times because two rules undid each other's stop. Here one count per attacker stops it and nothing takes the stop back:
-/// <see cref="LifeThroughMissesBeforeAside"/> casts in a row that did not land (resisted, fizzled, out of range, unproven, refused) set the attacker aside for <see cref="LifeThroughAsideSeconds"/>
+/// her settings file's tries before she moves on (<see cref="OwnerFigures.TriesBeforeMovingOn"/>) casts in a row that did not land (resisted, fizzled, out of range, unproven, refused) set the attacker aside for <see cref="LifeThroughAsideSeconds"/>
 /// (<c>m6-life-through-aside</c>), and so do <see cref="LifeThroughMaxCasts"/> casts at one attacker that left it alive (<c>m6-life-through-bound</c>); while it is aside the walk and the sidestep stand as before.</para>
 /// <para><b>The kill and the health model.</b> ACE writes "With &lt;spell&gt; you drain N points of health from &lt;name&gt;." for a landed Harm Other, the killing one included (<c>WorldObject_Magic.cs:548</c>, before
 /// <c>HandleBoostTransferDeath</c>, <c>:600</c>), and sends the kill notice as for any kill (<c>Creature_Death.cs:58-78</c>). The line proves the cast (<see cref="CastChatProof"/>), its N comes off the target's modelled
@@ -41,9 +41,6 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </remarks>
 public sealed partial class FightScenario
 {
-    /// <summary>The life casts in a row at one attacker that did not land before it is set aside (Lifestone's own: three, as the bolt's misses before it walks).</summary>
-    public const int LifeThroughMissesBeforeAside = 3;
-
     /// <summary>How long an attacker set aside is left to the walk and the sidestep, in seconds (the shot rule's own drop, <see cref="ShotLedger.DropSeconds"/>).</summary>
     public const double LifeThroughAsideSeconds = ShotLedger.DropSeconds;
 
@@ -54,7 +51,7 @@ public sealed partial class FightScenario
     public const int LifeThroughMaxCasts = 40;
 
     /// <summary>
-    /// The health taken for a target whose maximum no ground row, no appraisal and, M6 16 E1b, no bestiary record gives (the drain rule's own, <c>TODO(m5-drain-target-stats)</c>: far larger than the caps, so the caps
+    /// The health taken for a target whose maximum no ground row, no appraisal and, M6 16 E1b, no bestiary record gives (the drain rule's own: far larger than the caps, so the caps
     /// decide): a class the bestiary does not hold, named once (<c>TODO(engine-bestiary-unknown-kind)</c>, <see cref="TargetStatsOf"/>).
     /// </summary>
     public const uint LifeThroughUnknownHealth = 10_000;
@@ -351,7 +348,7 @@ public sealed partial class FightScenario
                     DrainWhy.OutOfRange => "Drain Health Other: it stands out of every level's range",
                     _ => "Drain Health Other: no level is offered",
                 };
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"m6-life-through: no life cast at {name} 0x{guid:X8}, {distance:0.#} m off, which no bolt reaches from here ({(dropped ? dropReason : distance > _range ? "past the bolt's range" : "no clear line")}): {harmText}; {drainText}; her health {health} of {healthMax}, mana {mana} of {manaMax}, its modelled health {targetHealth}{(maxHealth > 0 ? string.Create(CultureInfo.InvariantCulture, $" of {maxHealth}") : " (its maximum is not known, TODO(m5-drain-target-stats))")}: the walk and the sidestep stand as before"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"m6-life-through: no life cast at {name} 0x{guid:X8}, {distance:0.#} m off, which no bolt reaches from here ({(dropped ? dropReason : distance > _range ? "past the bolt's range" : "no clear line")}): {harmText}; {drainText}; her health {health} of {healthMax}, mana {mana} of {manaMax}, its modelled health {targetHealth}{(maxHealth > 0 ? string.Create(CultureInfo.InvariantCulture, $" of {maxHealth}") : " (its maximum is not known, TODO(engine-bestiary-unknown-kind))")}: the walk and the sidestep stand as before"));
         }
 
         return false;
@@ -387,11 +384,6 @@ public sealed partial class FightScenario
         _boltTarget = guid; // M6 one target: the creature she attacks, by Life Magic here (FightScenario.OneTarget.cs)
         if (plan.Kind == LifePlanKind.Mana)
         {
-            if (WayOutHoldsCast(session, clock, plan.Cost, kill: false, "the life cast"))
-            {
-                return ScenarioStatus.Running; // the way out's: a press, a potion or the leaving in the cast's place (FightScenario.WayOut.cs)
-            }
-
             if (!_options.Mana.On)
             {
                 BeginManaWait(clock);
@@ -409,13 +401,6 @@ public sealed partial class FightScenario
             return ScenarioStatus.Running;
         }
 
-        var harm = plan.Spell == LifeThroughSpell.Harm;
-        var killsLast = harm && plan.TargetHealth > 0 && plan.TargetHealth <= Math.Round(plan.Harm.MinHarm * plan.Resist) && OnlyAttacker(session, in here, clock) == guid; // a landed Harm Other takes at least its least (at the kind's drain resistance): the last attacker's kill
-        if (WayOutHoldsCast(session, clock, plan.Cost, killsLast, "the life cast"))
-        {
-            return ScenarioStatus.Running;
-        }
-
         var boltNeed = _triesSpent ? _manaNeeded : _manaFloor;
         if (_options.Mana.On && boltNeed > 0 && plan.Mana >= boltNeed && BoltNeedsMana(session, clock))
         {
@@ -425,7 +410,8 @@ public sealed partial class FightScenario
         var why = plan.Dropped ? plan.DropReason : plan.Distance > _range ? string.Create(CultureInfo.InvariantCulture, $"it stands past the bolt's range {_range:0.#} m") : "no clear line from here";
         var modelled = plan.TargetMax > 0
             ? string.Create(CultureInfo.InvariantCulture, $"{plan.TargetHealth} of {plan.TargetMax} ({(plan.HealthKnown ? TargetHealthModel.Name(plan.HealthSource) : "assumed full")})")
-            : string.Create(CultureInfo.InvariantCulture, $"{plan.TargetHealth} (its maximum is not known, TODO(m5-drain-target-stats))");
+            : string.Create(CultureInfo.InvariantCulture, $"{plan.TargetHealth} (its maximum is not known, TODO(engine-bestiary-unknown-kind))");
+        var harm = plan.Spell == LifeThroughSpell.Harm;
         string spellName;
         if (harm)
         {
@@ -460,7 +446,7 @@ public sealed partial class FightScenario
     }
 
     /// <summary>
-    /// The end of a life cast (from <see cref="DrainStep"/>): a landing takes the count of misses back; an end that did not land is a miss, and <see cref="LifeThroughMissesBeforeAside"/> of them in a row set the attacker
+    /// The end of a life cast (from <see cref="DrainStep"/>): a landing takes the count of misses back; an end that did not land is a miss, and <see cref="OwnerFigures.TriesBeforeMovingOn"/> of them in a row set the attacker
     /// aside. True when the kill notice came with the cast and the kill is settled here (the phase is the pick's); false leaves the drain step's own end (the dead wait, or the pick).
     /// </summary>
     private bool LifeThroughEnded(IGameSessionView session, double clock, CastEnd end, string why, bool targetGone)
@@ -509,8 +495,8 @@ public sealed partial class FightScenario
         {
             state.Misses++;
             LifeThroughMisses++;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"m6-life-through: {spell} at {name} 0x{guid:X8} did not land ({end.Name()}{(why.Length > 0 ? ": " + why : string.Empty)}): miss {state.Misses} of {LifeThroughMissesBeforeAside} in a row"));
-            if (state.Misses >= LifeThroughMissesBeforeAside)
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"m6-life-through: {spell} at {name} 0x{guid:X8} did not land ({end.Name()}{(why.Length > 0 ? ": " + why : string.Empty)}): miss {state.Misses} of {session.State.OwnerFigures.TriesBeforeMovingOn} in a row"));
+            if (state.Misses >= session.State.OwnerFigures.TriesBeforeMovingOn)
             {
                 SetLifeAside(state, guid, name, clock, string.Create(CultureInfo.InvariantCulture, $"{state.Misses} life casts in a row at it did not land, the last: {end.Name()} (m6-life-through-aside)"));
             }

@@ -12,7 +12,7 @@ namespace Lifestone.Client.Tests.Session.Housing;
 /// M6 item 16, slice E5b: the Crude Lockpick buy at the vendor counter (<c>VendorCounter.Buy</c>), over the scripted vendor (<see cref="VendorRig"/>, <see cref="ScriptedShop"/>): the Merchant at his catalog place
 /// (<see cref="LockpickFacts.Merchant"/>) with the lockpick at the catalog's price, the body beside him. What these prove: a buy the coin covers runs as before, with its line and lines; a buy the coin does not cover is paid from a
 /// trade note of the main pack changed at his counter (the slice's one behaviour change: it was the stop <c>lockpick:purse-short</c> before the walk); at a counter whose mask takes no note the stop <c>lockpick:purse-short</c> stands.
-/// The Merchant's own mask is not in the corpus notes (<c>TODO(m6-lockpick-note-mask)</c>): the masks here are the tests'.
+/// The Merchant's mask has the PromissoryNote bit (read-only SELECT, weenie 1387, type 74); the masks here are the tests'.
 /// </summary>
 public sealed class LockpickBuyStationTests
 {
@@ -94,7 +94,7 @@ public sealed class LockpickBuyStationTests
 
         Assert.True(status == ScenarioStatus.Succeeded, cottage.Dump); // before E5b: the stop lockpick:purse-short before the walk ("the coin 100 does not cover one Crude Lockpick at 233")
         Assert.True(cottage.Logged("lockpick: check before: purse-short: the coin 100 does not cover one Crude Lockpick at 233"), cottage.Dump); // the rule's own line stays
-        Assert.True(cottage.Logged("lockpick: the coin 100 is short of 233; the trade notes held (10000) cover the rest: a note is changed at the Merchant's counter before the buy (TODO(m6-lockpick-note-mask)"), cottage.Dump);
+        Assert.True(cottage.Logged("lockpick: the coin 100 is short of 233; the trade notes held (10000) cover the rest: a note is changed at the Merchant's counter before the buy (his MerchandiseItemTypes, weenie 1387, has the PromissoryNote bit"), cottage.Dump);
         Assert.True(cottage.Logged("lockpick: purse: the coin was short: changed Trade Note (10,000) to coin at the Merchant: paid 10000 pyreals (the coin 100 -> 10100)"), cottage.Dump);
         Assert.True(cottage.Logged("lockpick: paid from the purse: 1 trade note(s) changed to coin at the Merchant before the buy"), cottage.Dump);
         Assert.True(cottage.Logged($"lockpick: check after the buy: the lockpicks 0 -> 1, the coin 10100 -> {10_100 - price}"), cottage.Dump);
@@ -122,7 +122,7 @@ public sealed class LockpickBuyStationTests
         var (run, status) = cottage.Buy();
 
         Assert.True(status == ScenarioStatus.Succeeded, cottage.Dump);
-        Assert.True(cottage.Logged("lockpick: the coin 100 is short of 233; the trade notes held (10000) cover the rest: a note is changed at the Merchant's counter before the buy (TODO(m6-lockpick-note-mask)"), cottage.Dump);
+        Assert.True(cottage.Logged("lockpick: the coin 100 is short of 233; the trade notes held (10000) cover the rest: a note is changed at the Merchant's counter before the buy (his MerchandiseItemTypes, weenie 1387, has the PromissoryNote bit"), cottage.Dump);
         Assert.True(cottage.Logged($"lockpick: purse: Trade Note (10,000) 0x{note:X8} (x1) lies in the side pack 0x{pack:X8}: a single note, sold where it lies"), cottage.Dump);
         Assert.True(cottage.Logged("lockpick: purse: the coin was short: changed Trade Note (10,000) to coin at the Merchant: paid 10000 pyreals (the coin 100 -> 10100)"), cottage.Dump);
         Assert.True(cottage.Logged($"lockpick_buy: held_before=0 held_after=1 price={price} purse_before=100 purse_after={10_100 - price} ok=yes reason=bought"), cottage.Dump);

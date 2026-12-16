@@ -22,7 +22,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 public sealed class AutopilotRestartBookTests(ITestOutputHelper output)
 {
     private const string Character = "BSD Mage";
-    private const uint Her = 0x50000A12;
+    private const uint Her = VendorRig.Player; // the scripted world's player: what she buys lands in her pack
     private const uint Another = 0x50000A13;
     private const string TuskKey = "tusk-female";
 
@@ -205,7 +205,7 @@ public sealed class AutopilotRestartBookTests(ITestOutputHelper output)
         foreach (var id in new[] { "m1.1", "m1.2", "q" })
         {
             Assert.Equal(("refused", "guard-character"), second.Result(id));
-            Assert.Equal("the saved queue was another character's (guid 0x50000A12 in the file, 0x50000A13 now)", second.Report(id).GetProperty("detail").GetString());
+            Assert.Equal($"the saved queue was another character's (guid 0x{Her:X8} in the file, 0x{Another:X8} now)", second.Report(id).GetProperty("detail").GetString());
         }
 
         Assert.Equal(("failed", "m1.1:refused:guard-character"), second.Result("m1")); // the envelope ends by its items
@@ -371,7 +371,7 @@ public sealed class AutopilotRestartBookTests(ITestOutputHelper output)
         var notes = EventTexts(second, "notice").Where(t => t.StartsWith("order book:", StringComparison.Ordinal)).ToList();
         Assert.Equal(2, notes.Count);
         Assert.Equal(second.Orders.BookNote, notes[1]);
-        Assert.StartsWith("order book: set aside: another character (guid 0x50000A12 in the file, 0x50000A13 now", notes[1], StringComparison.Ordinal);
+        Assert.StartsWith($"order book: set aside: another character (guid 0x{Her:X8} in the file, 0x{Another:X8} now", notes[1], StringComparison.Ordinal);
         Assert.Equal(2, second.Orders.BookNotes);
     }
 
@@ -677,9 +677,20 @@ public sealed class AutopilotRestartBookTests(ITestOutputHelper output)
             }
         }
 
-        public IReadOnlyList<string> ReportIds() => [.. Files.Keys.Where(k => k.StartsWith("outbox/", StringComparison.Ordinal)).Select(k => k["outbox/".Length..^".json".Length])];
+        /// <summary>A report with no stamp set reads as written after everything (inside the sweep's lookback, never old enough to tidy).</summary>
+        public Dictionary<string, DateTimeOffset> ReportWritten { get; } = new(StringComparer.Ordinal);
 
-        public string ReadReport(string id) => Files[$"outbox/{id}.json"];
+        public int ReportReads { get; private set; }
+
+        public IReadOnlyList<SteerReportStamp> ReportStamps() => [.. Files.Keys.Where(k => k.StartsWith("outbox/", StringComparison.Ordinal)).Select(k => k["outbox/".Length..^".json".Length]).Select(id => new SteerReportStamp(id, ReportWritten.GetValueOrDefault(id, DateTimeOffset.MaxValue)))];
+
+        public void DeleteReport(string id) => Files.Remove($"outbox/{id}.json");
+
+        public string ReadReport(string id)
+        {
+            ReportReads++;
+            return Files[$"outbox/{id}.json"];
+        }
 
         private void Guard(string op)
         {

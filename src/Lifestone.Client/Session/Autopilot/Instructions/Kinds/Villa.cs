@@ -18,6 +18,11 @@ internal static class Villa
             return InstructionKinds.Bad("villa names its until: step or owned");
         }
 
+        if (VillaOrderRule.UntilOf([until]) == VillaUntil.Walk)
+        {
+            return InstructionKinds.Bad("villa's until walk is a test line of the chat or the desk, not an instruct item's");
+        }
+
         return LineRefusal([until]) ?? InstructionKinds.Line("villa " + (VillaOrderRule.UntilOf([until]) == VillaUntil.Owned ? "owned" : "step"));
     }
 
@@ -26,6 +31,6 @@ internal static class Villa
     public static InstructionBind? LineRefusal(IReadOnlyList<string> words)
     {
         ArgumentNullException.ThrowIfNull(words);
-        return VillaOrderRule.UntilOf(words) is null ? InstructionKinds.Bad("villa takes [step|owned]: step runs the schedule's next step, owned every step until the house is hers") : null;
+        return VillaOrderRule.UntilOf(words) is null ? InstructionKinds.Bad("villa takes [step|owned|walk]: step runs the schedule's next step, owned every step until the house is hers, walk the purchase's walk alone (a test line under --villa-walk-only=on)") : null;
     }
 }

@@ -320,7 +320,7 @@ public sealed partial class JourneyLegRunner : Node
         JourneyScenario.BindPitLog(log); // M6 4 R2: TODO(m6-abode-pits) reaches the run's log file
         var login = LoginName(account); // hashed by the kit and the floors, never stored, logged or printed
         var keeper = JourneyStations.CreateKeeper(plan, session, spells, arguments, log, login); // M6 1 w: the keeper's floors read the login name, not the key
-        var factory = JourneyStations.Create(plan, arguments, dats, login, ground); // M6 0 F8: the stations read the run's ground (the rung's), not the command line's default
+        var factory = JourneyStations.Create(plan, arguments, dats, login, ground, session.State.Policy); // M6 0 F8: the stations read the run's ground (the rung's), not the command line's default
         var runners = new GodotJourneyRunnerHost(mode, services, dats, den, ground, log, thinking); // the thinking thread: the autopilot's alone (it holds its decisions while the thread computes); the journey check and the climber's start plan as before
         // M6 5 Q2: the quest timers' file, user://quests/<character>.json (QuestTimers.FileName), shared by the Godot journeys and the autopilot (AutopilotHost builds its legs here); IsolateUserData isolates it.
         var questStore = new UserDataCheckpointStore(ProjectSettings.GlobalizePath("user://" + Lifestone.Client.Session.Quests.QuestTimers.FileName(plan.Character)));

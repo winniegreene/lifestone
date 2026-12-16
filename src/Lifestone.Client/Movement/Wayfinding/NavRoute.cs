@@ -122,6 +122,12 @@ public sealed record NavGoal
     /// <summary>An indoor cell the goal names (data for the room graph), or null.</summary>
     public uint? CellId { get; init; }
 
+    /// <summary>
+    /// For a point goal that is a place to be, not an exact spot (an outdoor cell visited to look for targets): when a static covers the point's own node, the plan's goal moves to the nearest open node within this many
+    /// metres, and the runner walks to it (<see cref="NavPlanResult.MovedGoal"/>). 0 (the default): a blocked point is <c>goal-blocked</c>.
+    /// </summary>
+    public float OpenWithin { get; init; }
+
     /// <summary>Whether this is an object goal.</summary>
     public bool IsObject => Guid is not null;
 
@@ -306,6 +312,9 @@ public sealed class NavRoute
 /// </summary>
 public sealed record NavPlanResult
 {
+    /// <summary>The open point the plan went to instead of a goal whose own node a static covers (<see cref="NavGoal.OpenWithin"/>), or null.</summary>
+    public NavPoint? MovedGoal { get; init; }
+
     /// <summary>What the plan came to.</summary>
     public NavStatus Status { get; init; }
 

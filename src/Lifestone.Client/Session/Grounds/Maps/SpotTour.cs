@@ -33,7 +33,7 @@ public sealed record SpotPace(double StandSecondsPerKill, double WalkPauseSecond
 /// <param name="LegMetres">The walk from the stop before it, over ways she can take; for the first stop, the walk back from the last.</param>
 public sealed record MapTourStop(int Candidate, uint Cell, Vector3 Point, IReadOnlyList<int> Hits, float LegMetres);
 
-/// <summary>A dungeon walked as a round of stops (<see cref="SpotRanking.Rank(DungeonMap, SpotHer, int, ICollection{string}?, out MapTour?)"/>): what the bot makes of a ground whose one spot leaves her idle.</summary>
+/// <summary>A dungeon walked as a round of stops (<see cref="SpotRanking.Rank(DungeonMap, SpotHer, int, ICollection{string}?, out MapTour?, DoorShut?)"/>): what the bot makes of a ground whose one spot leaves her idle.</summary>
 /// <param name="Stops">The stops in the round's order, the first the best spot's.</param>
 /// <param name="Slots">How many slots the round kills.</param>
 /// <param name="WalkMetres">The metres of one round.</param>
@@ -56,19 +56,25 @@ public static partial class SpotRanking
     /// <param name="most">How many spots to keep.</param>
     /// <param name="asked">Where to add the keys of the mixed packs judged by the share rule, or null.</param>
     /// <param name="tour">The tour.</param>
-    public static DungeonMap Rank(DungeonMap map, SpotHer her, int most, ICollection<string>? asked, out MapTour? tour)
+    /// <param name="doors">What the map's doors shut to her (<see cref="ShutDoors"/>): its ways are not walked, and the slots and candidates behind them are left out; null for every door open.</param>
+    public static DungeonMap Rank(DungeonMap map, SpotHer her, int most, ICollection<string>? asked, out MapTour? tour, DoorShut? doors = null)
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(her);
-        var context = new Context(map, her, asked);
-        var ranked = Rank(map, her, most, context);
+        var walked = doors is { Candidates.Count: > 0 } ? map with { Candidates = [.. map.Candidates.Where(c => !doors.Candidates.Contains(c.Id))] } : map;
+        var context = new Context(walked, her, asked)
+        {
+            Shut = doors is null ? new HashSet<MapWay>() : new HashSet<MapWay>(doors.Ways.Select(i => map.Ways[i]), ReferenceEqualityComparer.Instance),
+            Behind = doors?.Slots ?? new HashSet<int>(),
+        };
+        var ranked = Rank(walked, her, most, context);
         tour = ranked.BestSpots.Count == 0 ? null : context.Tour(ranked.BestSpots[0]);
-        return ranked;
+        return ranked with { Candidates = map.Candidates };
     }
 
     private sealed partial class Context
     {
-        /// <summary>The walked tour that starts at <paramref name="first"/>, the best spot (the rule is <see cref="Rank(DungeonMap, SpotHer, int, ICollection{string}?, out MapTour?)"/>'s).</summary>
+        /// <summary>The walked tour that starts at <paramref name="first"/>, the best spot (the rule is <see cref="Rank(DungeonMap, SpotHer, int, ICollection{string}?, out MapTour?, DoorShut?)"/>'s).</summary>
         public MapTour? Tour(MapSpot first)
         {
             if (her.RunMetresPerSecond is not { } speed || speed <= 0 || her.Pace.WalkSpeedShare <= 0)
@@ -122,7 +128,7 @@ public static partial class SpotRanking
 
         /// <summary>Her walk from a stop to every room, over the ways she can take (<see cref="Opens"/>).</summary>
         private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> From(Stand stop) =>
-            SpotFacts.Distances(map, [(stop.C.Cell, stop.C.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.Reaches));
+            SpotFacts.Distances(map, [(stop.C.Cell, stop.C.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
 
         /// <summary>
         /// What a round pays an hour in a session (docs/rating.md, "A session on a ground"). A round leaves her idle only while she walks: its walking seconds over its kills. A stop whose shots

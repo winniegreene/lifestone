@@ -205,7 +205,7 @@ public sealed class AutopilotDenRunTests(ITestOutputHelper output)
         var rung = LadderLoader.WarMage.Rungs[0];
         var lines = ScrivenerLearnPlan.LinesFor(rung, ScrivenerCatalog.Default, null, ScrivenerLearnPlan.DenRunLines).Select(l => l.Name).ToList();
         Assert.Equal(["Primary Portal Tie", "Primary Portal Recall"], lines.Take(2));
-        Assert.DoesNotContain("Primary Portal Tie", ScrivenerLearnPlan.LinesFor(rung, ScrivenerCatalog.Default).Select(l => l.Name));
+        Assert.Contains("Primary Portal Tie", ScrivenerLearnPlan.LinesFor(rung, ScrivenerCatalog.Default).Select(l => l.Name)); // a travel line of every climb too; the order only reads it first
 
         // Off the order nothing is added.
         var plain = AtHome();

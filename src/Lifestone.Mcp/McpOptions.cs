@@ -25,7 +25,9 @@ public enum McpRole
 /// <param name="RunsRoot">A folder of run folders (cache/avatar): each call reads the one whose status.json was written last; null with <paramref name="RunDirectory"/>.</param>
 /// <param name="WebPort">The gear page's port on 127.0.0.1 (docs/gear-page.md), or null when the server serves no page.</param>
 /// <param name="WebOnly">True: the page alone, with no stdio protocol; the process lives until it is stopped.</param>
-public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole Role, string? HideFile, string? BotDirectory = null, string? RunsRoot = null, int? WebPort = null, bool WebOnly = false)
+/// <param name="LiveScript">The script that captures her game window for the page's live view (tools/live-view.ps1), or null: the page has none.</param>
+/// <param name="LiveMatch">The text her game's command line holds, which names the window <paramref name="LiveScript"/> captures; set with it.</param>
+public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole Role, string? HideFile, string? BotDirectory = null, string? RunsRoot = null, int? WebPort = null, bool WebOnly = false, string? LiveScript = null, string? LiveMatch = null)
 {
     /// <summary>Parses the command line, or returns why it cannot.</summary>
     /// <param name="args">The arguments.</param>
@@ -35,7 +37,7 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
     {
         ArgumentNullException.ThrowIfNull(args);
         options = null;
-        string? run = null, root = null, log = null, hide = null, bot = null;
+        string? run = null, root = null, log = null, hide = null, bot = null, liveScript = null, liveMatch = null;
         int? webPort = null;
         var webOnly = false;
         var role = McpRole.Observer;
@@ -77,6 +79,12 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
 
                     webOnly = true;
                     break;
+                case "--mcp-live-script":
+                    liveScript = value;
+                    break;
+                case "--mcp-live-match":
+                    liveMatch = value;
+                    break;
                 case "--mcp-role":
                     if (!TryRole(value, out role))
                     {
@@ -85,7 +93,7 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
 
                     break;
                 default:
-                    return $"unknown-option: {name} (the options are --mcp-run-dir, --mcp-runs-root, --mcp-log, --mcp-role, --mcp-hide-file, --mcp-bot-dir, --mcp-web and --mcp-web-only)";
+                    return $"unknown-option: {name} (the options are --mcp-run-dir, --mcp-runs-root, --mcp-log, --mcp-role, --mcp-hide-file, --mcp-bot-dir, --mcp-web, --mcp-web-only, --mcp-live-script and --mcp-live-match)";
             }
         }
 
@@ -109,7 +117,20 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
             return "web-needs-owner: --mcp-web serves the owner's gear page, so it needs --mcp-role=owner";
         }
 
-        options = new McpOptions(hasRun ? run : null, string.IsNullOrWhiteSpace(log) ? null : log, role, string.IsNullOrWhiteSpace(hide) ? null : hide, string.IsNullOrWhiteSpace(bot) ? null : bot, hasRoot ? root : null, webPort, webOnly);
+        var hasScript = !string.IsNullOrWhiteSpace(liveScript);
+        var hasMatch = !string.IsNullOrWhiteSpace(liveMatch);
+        if (hasScript != hasMatch)
+        {
+            return "live-needs-both: --mcp-live-script (the capture script) and --mcp-live-match (the text her game's command line holds) go together";
+        }
+
+        if (hasScript && webPort is null)
+        {
+            return "live-needs-port: the live view is part of the gear page, so --mcp-live-script needs --mcp-web=<port>";
+        }
+
+        options = new McpOptions(hasRun ? run : null, string.IsNullOrWhiteSpace(log) ? null : log, role, string.IsNullOrWhiteSpace(hide) ? null : hide, string.IsNullOrWhiteSpace(bot) ? null : bot, hasRoot ? root : null, webPort, webOnly,
+            hasScript ? liveScript : null, hasMatch ? liveMatch : null);
         return null;
     }
 

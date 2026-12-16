@@ -345,7 +345,7 @@ public sealed class GameContainerPanel : UiElement
         if (_items is not null)
         {
             _items.ItemActivated += OnItemActivated;
-            _items.ItemExamined += OnItemExamined; // 3.2-R28 (closes TODO(m4-itemlist-examine) here): a right click on an entry examines it, as on the inventory page
+            _items.ItemExamined += OnItemExamined; // 3.2-R28: a right click on an entry examines it, as on the inventory page
             _items.DragSource = true; // an entry is dragged out to a pack, a side pack, a paperdoll slot or the world view (M4 2.2 s3; the container's own cell is not a source)
         }
 

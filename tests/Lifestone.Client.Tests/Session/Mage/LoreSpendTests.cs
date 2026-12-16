@@ -228,7 +228,7 @@ public sealed class LoreSpendTests(ITestOutputHelper output)
         {
             var q = h.State.Self.Qualities;
             var skills = new QualitiesSkills(q);
-            return new LoreSpendFacts(LoreSpend.WornWants(judge, [shoes], skills), StandingLore.OwnOf(q, _ => false, out var why), why, judge.Context(skills), judge.Wear, Rate, "the test's rate");
+            return new LoreSpendFacts(LoreSpend.WornWants(judge, [shoes], skills), StandingLore.OwnOf(q, [], out var why), why, judge.Context(skills), judge.Wear, Rate, "the test's rate");
         }
 
         var facts = Read();
@@ -264,7 +264,7 @@ public sealed class LoreSpendTests(ITestOutputHelper output)
         Assert.True(h.State.Self.Qualities.TryGetSkill(MageTemplate.ArcaneLore, out var held) && held.AdvancementClass >= SkillRules.TrainedClass);
         var gloves = new WornPiece(Gloves, "Gloves", 0x2, 0x20, 0x8000, Appraised(Gloves, new() { [5] = 90, [107] = 800, [108] = 800, [109] = lore + 40 }, MajorWarMagicAptitude));
         var judge = Judge();
-        LoreSpendFacts Read() => LoreSpend.Facts(h.State.Self.Qualities, _ => false, tripPick: null, () => judge, [], [gloves], Rate, "the test's rate");
+        LoreSpendFacts Read() => LoreSpend.Facts(h.State.Self.Qualities, [], tripPick: null, () => judge, [], [gloves], Rate, "the test's rate");
 
         var asked = LoreSpend.WornWant(judge, [gloves], gloves, new QualitiesSkills(h.State.Self.Qualities));
         var facts = Read();
@@ -302,8 +302,9 @@ public sealed class LoreSpendTests(ITestOutputHelper output)
         Assert.Contains(decision.Others, o => o.StartsWith("'Low' 0x80000001", StringComparison.Ordinal) && o.Contains("light it too", StringComparison.Ordinal));
 
         // her own Arcane Enlightenment Self counts at the highest level her book holds (V: +30 in the world's spell table), the bot's lines never
-        Assert.Equal(30, StandingLore.OwnEnlightenmentPoints(id => id is 678 or 682));
-        Assert.Equal(StandingLore.Of(q, botApplies: false, out _) + 30, StandingLore.OwnOf(q, id => id == 682, out var why));
+        BuffStatMod? Script(uint id) => id switch { 678 => new(678, 0x9010, MageTemplate.ArcaneLore, 10), 682 => new(682, 0x9010, MageTemplate.ArcaneLore, 30), _ => null };
+        Assert.Equal(30, StandingLore.OwnEnlightenmentPoints([678u, 682u], Script));
+        Assert.Equal(StandingLore.Of(q, botApplies: false, out _) + 30, StandingLore.OwnOf(q, [682u], out var why, Script));
         Assert.Contains("her own Arcane Enlightenment Self: +30", why, StringComparison.Ordinal);
         Assert.True(EverySpellPlan.GearNeedsLore([("Shoes", 275), ("Ring", 237)], 209, out var need));
         Assert.Contains("'Shoes' asks Arcane Lore 275 against her unbuffed 209", need, StringComparison.Ordinal);

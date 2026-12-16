@@ -197,6 +197,48 @@ public sealed class WarSpellPickerTests
         Assert.Equal(2.0, unscaled.Hits(Volley, 8, castTarget: true), 2); // the factor settles on what was measured
     }
 
+    // The level VII bolt and volley: power 300 and base mana 35 each (the live caster audit and cast lines), so only the gesture and the hits differ. War Magic 370 with the mastery bonus gives the mean hits those lines log, 173 and 71.
+    private static readonly WarOption BoltVII = Option(2128, "Ilservian's Flame", 300, 35, 55);
+    private static readonly WarOption VolleyVII = Option(2130, "Infernae", 300, 35, 55);
+
+    private static WarMage Dora(double maxHealth) => new(370, 300, 400, maxHealth, GearScore.MasteryBonus);
+
+    [Theory]
+    [InlineData(538)] // the Bronze Statue of a Grievver: at the mean hit both need four casts
+    [InlineData(140)] // at the mean hit both need one cast, and the volley's can fall short
+    public void A_volley_that_needs_the_bolts_casts_at_the_mean_loses_because_its_hits_are_not_certain(int health)
+    {
+        var picker = new WarSpellPicker(new WarPickSettings());
+        var mage = Dora(health);
+        var target = new[] { new WarTarget(2.7, 1.0) };
+        var meanCast = picker.MeanHit(VolleyVII, mage.WarSkill, mage.DamageRating) * picker.Hits(VolleyVII, 2.7, castTarget: true);
+        Assert.Equal(
+            Math.Ceiling(health / picker.MeanHit(BoltVII, mage.WarSkill, mage.DamageRating)),
+            Math.Ceiling(health / meanCast));
+        Assert.Equal(0, picker.Choose([BoltVII, VolleyVII], target, in mage, out var seconds, out var bolt, out _));
+        Assert.Equal(bolt, seconds);
+        Assert.Equal(WarSpellPicker.Unusable.None, picker.Evaluate(VolleyVII, target, in mage, out var volley, out _, out var volleyCasts));
+        picker.Evaluate(BoltVII, target, in mage, out _, out _, out var boltCasts);
+        Assert.True(volley > bolt, $"volley {volley:0.00} s vs bolt {bolt:0.00} s");
+        Assert.True(volleyCasts > boltCasts, $"volley {volleyCasts:0.00} casts vs bolt {boltCasts:0.00}");
+        var picks = new WarPicks(picker, new Recording(), "fight");
+        picks.SetOptions([BoltVII, VolleyVII]);
+        Assert.Null(picks.Pick(target, in mage)); // the same through the fight's kept pick: the bolt
+    }
+
+    [Fact]
+    public void A_volley_whose_hits_are_certain_still_wins_the_tie_of_casts_by_its_shorter_gesture()
+    {
+        var picker = new WarSpellPicker(new WarPickSettings());
+        for (var i = 0; i < 300; i++)
+        {
+            picker.VolleyFactor.Note(3, 2.0); // every projectile lands: the factor at its ceiling, 5 of 5
+        }
+
+        var mage = Dora(140);
+        Assert.Equal(1, picker.Choose([BoltVII, VolleyVII], [new WarTarget(2.7, 1.0)], in mage, out _, out _, out _));
+    }
+
     [Fact]
     public void A_volley_casts_end_line_is_the_rings_with_the_volley_label_and_moves_its_own_factor()
     {

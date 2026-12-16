@@ -118,6 +118,23 @@ public sealed class ArmourBuffLedgerTests
     // ------------------------------------------------------------------------------------------------ the ledger
 
     [Fact]
+    public void A_line_the_pass_left_at_its_mana_limit_is_left_only_until_the_wait_ends()
+    {
+        var ledger = new ArmourBuffLedger();
+        Assert.False(ledger.LeftAtLimit(Impen, 0)); // no pass has named a line: the wait starts at minus infinity
+
+        ledger.PassLeft.Add(Impen);
+        ledger.PassLeftUntil = 500;
+        Assert.True(ledger.LeftAtLimit(Impen, 499.9)); // named, and the clock is before the end of the wait
+        Assert.False(ledger.LeftAtLimit(Impen, 500)); // due again at the end of the wait
+        Assert.False(ledger.LeftAtLimit(Impen, 501));
+        Assert.False(ledger.LeftAtLimit(Bane, 499.9)); // a line the pass did not name is never left
+
+        ledger.PassLeft.Clear();
+        Assert.False(ledger.LeftAtLimit(Impen, 499.9)); // the next pass names none
+    }
+
+    [Fact]
     public void A_recorded_line_has_its_remaining_seconds_until_the_cast_duration_ends_and_nothing_before_or_after()
     {
         var ledger = new ArmourBuffLedger();

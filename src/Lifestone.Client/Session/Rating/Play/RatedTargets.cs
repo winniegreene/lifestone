@@ -1,4 +1,6 @@
 using System.Globalization;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Grounds.Maps;
 
 namespace Lifestone.Client.Session.Rating;
 
@@ -79,5 +81,46 @@ public static class RatedTargets
         }
 
         return roles;
+    }
+
+    /// <summary>The kinds of a ground's slots as <see cref="Choose"/> reads them: each kind's slots counted, and her kill of it as <paramref name="her"/> rates it (none for a kind she has no kill of).</summary>
+    /// <param name="slotWcids">Each slot's kind, one entry a slot.</param>
+    /// <param name="her">Her numbers on the kinds.</param>
+    public static RatedTargetKind[] KindsOf(IEnumerable<uint> slotWcids, SpotHer her)
+    {
+        ArgumentNullException.ThrowIfNull(slotWcids);
+        ArgumentNullException.ThrowIfNull(her);
+        return [.. slotWcids.GroupBy(w => w).Select(g => her.Kills.TryGetValue(g.Key, out var kill)
+            ? new RatedTargetKind(g.Key, g.Count(), kill.Xp, kill.Attackable ? kill.SecondsPerKill : null, kill.Death.Count > 0 ? kill.Death[0] : null)
+            : new RatedTargetKind(g.Key, g.Count(), 0, null, null))];
+    }
+
+    /// <summary>
+    /// Where a hand-written ground's own list and the rating's choice differ, one sentence a kind in wcid order: a kind the list fights that the rating would skip, and a kind the list avoids or does not name that the
+    /// rating would hunt. Empty when they agree. Reads only: ruling 6's report-only step, before the lists go.
+    /// </summary>
+    /// <param name="ground">The ground and its list.</param>
+    /// <param name="roles">The rating's roles (<see cref="Choose"/>).</param>
+    /// <param name="nameOf">A kind's name.</param>
+    public static IReadOnlyList<string> AgainstList(HuntingGround ground, IReadOnlyDictionary<uint, (bool Target, string Why)> roles, Func<uint, string> nameOf)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(roles);
+        ArgumentNullException.ThrowIfNull(nameOf);
+        var differ = new List<string>();
+        foreach (var (wcid, (target, why)) in roles.OrderBy(r => r.Key))
+        {
+            var listed = ground.RoleOf(wcid);
+            if (listed == GroundRole.Target && !target)
+            {
+                differ.Add($"{nameOf(wcid)} ({wcid}): the list fights it, the rating would skip it: {why}");
+            }
+            else if (listed != GroundRole.Target && target)
+            {
+                differ.Add($"{nameOf(wcid)} ({wcid}): the list {(listed == GroundRole.Avoid ? "avoids it" : "does not name it")}, the rating would hunt it: {why}");
+            }
+        }
+
+        return differ;
     }
 }

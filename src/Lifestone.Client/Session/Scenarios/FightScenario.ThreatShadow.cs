@@ -7,12 +7,14 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M6 16 E2b (docs/automation-engine.md E2 and section 3, "shadow first"; m6-plan.md D139): the fight's part of the threat board's shadow. Report-only: the fight's three detectors of "who is near, who attacks her" decide
-/// exactly as before; the session's <see cref="ThreatBoard"/> is asked each one's question beside it and a difference is one line when it appears, changes or ends (<see cref="ThreatDetectorShadow"/>).
+/// M6 16 E2b (docs/automation-engine.md E2 and section 3, "shadow first"; m6-plan.md D139): the fight's part of the threat board's shadow. Report-only: the fight's three detectors of "who is near, who attacks her" that
+/// still answer from their own models decide exactly as before; the session's <see cref="ThreatBoard"/> is asked each one's question beside it and a difference is one line when it appears, changes or ends (<see cref="ThreatDetectorShadow"/>).
 /// <list type="bullet">
-/// <item><c>fight-defence</c>, the self-defence list (<c>FightScenario.SelfDefence.cs</c>: the creatures a notice or a hostile spell line named in the fight stage, each kept by its guid until it is dead, gone or quiet for
-/// <see cref="FightOptions.DefendForgetSeconds"/>; no reach). Asked once a step in the fight stage: "is one attacking her" against every attack heard within that window from a living creature at any distance, the killed
-/// set aside.</item>
+/// <item><c>fight-attackers</c>, the self-defence list's count (<c>FightScenario.SelfDefence.cs</c>: the creatures a notice, a hostile spell line or a swing order named in the fight stage, each kept by its guid until it is dead,
+/// gone, dropped or quiet for <see cref="FightOptions.DefendForgetSeconds"/>; no reach). Asked once a step in the fight stage: the list's living creatures heard inside that window (<see cref="AttackersLive"/>; the raw list keeps a
+/// creature killed since the last pick until the pick) against every creature heard attacking her inside that window, living, at any distance, what the fight killed or dropped set aside (<see cref="SetAside"/>). The fight's
+/// presence reads (<see cref="AttackerNow"/>, <see cref="AttackerOn"/>) and its counts (<see cref="AttackersNow"/>: the vitals policy, the mana loop, the field wear's quiet read, the combine's safety read) ask the board and have
+/// no lane of their own: this lane is what shows the list and the board apart.</item>
 /// <item><c>fight-refresh</c>, the buff refresh's hostile read (<see cref="RefreshHostile"/>: a damage notice within <see cref="RefreshQuietSeconds"/> of the decision that saw it, or a living target within the refresh's
 /// reach) against a hit within that window or a target within that reach.</item>
 /// <item><c>fight-pull-rest</c>, the pull rest's read (<see cref="PullRestHostile"/>: the hurt target in range, or a creature of the ground within the rule's aggro reach with a clear line) against a creature of the ground
@@ -23,8 +25,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </summary>
 public sealed partial class FightScenario
 {
-    /// <summary>The lane's word of the self-defence list.</summary>
-    public const string DefenceDetector = "fight-defence";
+    /// <summary>The lane's word of the self-defence list's count.</summary>
+    public const string AttackersDetector = "fight-attackers";
 
     /// <summary>The lane's word of the buff refresh's hostile read.</summary>
     public const string RefreshDetector = "fight-refresh";
@@ -32,7 +34,7 @@ public sealed partial class FightScenario
     /// <summary>The lane's word of the pull rest's read.</summary>
     public const string PullRestDetector = "fight-pull-rest";
 
-    private ThreatDetectorShadow? _shadowDefence;
+    private ThreatDetectorShadow? _shadowAttackers;
     private ThreatDetectorShadow? _shadowRefresh;
     private ThreatDetectorShadow? _shadowPullRest;
     private ThreatShadowShare? _shadowShare;
@@ -66,11 +68,11 @@ public sealed partial class FightScenario
             }
 
             _shadowGroundWcids = [.. ground];
-            _shadowDefence = new ThreatDetectorShadow(session, DefenceDetector, line, _log, LogCategory, hearsSince: true);
+            _shadowAttackers = new ThreatDetectorShadow(session, AttackersDetector, line, _log, LogCategory, hearsSince: true);
             _shadowRefresh = new ThreatDetectorShadow(session, RefreshDetector, line, _log, LogCategory, hearsSince: true);
             _shadowPullRest = new ThreatDetectorShadow(session, PullRestDetector, line, _log, LogCategory);
             var share = new ThreatShadowShare();
-            share.Add(_shadowDefence.Lane);
+            share.Add(_shadowAttackers.Lane);
             share.Add(_shadowRefresh.Lane);
             share.Add(_shadowPullRest.Lane);
             _shadowShare = share;
@@ -84,7 +86,7 @@ public sealed partial class FightScenario
     }
 
     /// <summary>
-    /// Each step: the shadows are made at the first (and with them the session's board when no one made it before, so the board hears what the fight's own list hears); in the fight stage, the self-defence list beside
+    /// Each step: the shadows are made at the first (and with them the session's board when no one made it before, so the board hears what the fight's own list hears); in the fight stage, the self-defence list's count beside
     /// the board (report-only). Allocates nothing while the two agree.
     /// </summary>
     private void ThreatShadowStep(IGameSessionView session, double clock)
@@ -94,8 +96,9 @@ public sealed partial class FightScenario
             return;
         }
 
-        var query = new ThreatQuery(double.PositiveInfinity, _options.DefendForgetSeconds, ThreatHeard.Attacks, ThreatStanding.Attackers) { Skip = _shadowKilled };
-        _shadowDefence!.Answered(clock, in query, AttackerNow(session, clock) is not null); // the list keeps one creature a notice, by its guid; the board every living creature of a name heard: only "is one attacking her" is compared
+        var query = new ThreatQuery(double.PositiveInfinity, _options.DefendForgetSeconds, ThreatHeard.Attacks, ThreatStanding.Attackers) { Skip = SetAside };
+        var live = AttackersLive(session, clock);
+        _shadowAttackers!.Answered(clock, in query, live > 0, count: live); // both hold the creature a swing order or a notice names (one rule, AttackerResolution): whether one is attacking her, and how many
     }
 
     /// <summary>True when a hostile is in reach for the buff refresh (<see cref="RefreshHostileOwn"/> decides, as ever); the board is asked the same beside it (report-only).</summary>

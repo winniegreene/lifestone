@@ -68,6 +68,11 @@ as the stop file is. Each file has one writer.
 | `inbox\<seq>-<id>.json` | harness | One order. Written as `.tmp` and renamed, so it is never seen half-written |
 | `taken\` | client | Orders it has read, moved out of the inbox |
 | `outbox\<id>.json` | client | The order's latest report, replaced atomically |
+
+**The outbox stays small.** Every order, the gear page's read-only sheet reads included (one `mcp-<seq>-<pid>` order a panel read, about 3,000 an hour), leaves a report. The desk owns the clean-up (`SteerSpool`):
+
+- **Retention.** An ended report stays one hour (`EndedRetention`): the MCP server and the page read a report within minutes of its order, a doll render's (which ends after its call answered) being the slowest, and ids are never reused. After that the tidy pass deletes it, with no archive: the order's outcome is in `events.ndjson`. It runs every 10 minutes, 500 files a turn, and never touches a running report, a kept id, or the newest 100 reports (the page reads her last drawn picture from the newest 50).
+- **The start sweep is bounded.** It opens only reports written within 24 hours before the client started (the longest take-by is 86,400 s, so an order the last client left running is in that span), at most 1,000 a turn. Older ones are the tidy pass's, which reads them after the first picture is out: an ended one is deleted, one still running and written before this client started answers `refused:restarted` as the sweep would. The sweep still runs ahead of every write and of the inbox (S4): a report written first would be rewritten `restarted` by it.
 | `status.json` | client | The live picture, every 2 s and on any change |
 | `status-in-world.json` | client | The live picture as it last was while she was in the world (the same body), written with each picture in the world; after a log off `status.json` shows character select, and this keeps her last real picture |
 | `events.ndjson` | client | Append-only event stream |
@@ -211,7 +216,7 @@ arguments and the ground, and `AutopilotOptions.Task` is fixed for a scenario's 
 | The rung was already checked | A fresh scenario's first check treats a due move-on as `failed:rung-ground-mismatch` and ends the run. Carried, it takes the normal `rung-moved` route instead |
 | Level already spent | Each seat spends again, and a refusal at a cycle start stops the run, unlike a refusal mid-fight |
 | Trip loop guard, failed quests, buy-trip tried | The guards that stop retry loops are wiped, so a seat could restart a loop they had ended |
-| Retreats on this ground (`_retreatsHere`), watchdog recoveries | `retreat:again:<ground>` and the recovery limit stop firing across seats, though the cycle number is carried |
+| Watchdog recoveries | The recovery limit stops firing across seats, though the cycle number is carried (a ground that failed her is set aside in the process's `ApproachHolds`, which a seat does not touch) |
 | The book the last whole pass stood on (`_passBook`) | The Known state runs a whole start pass again, or walks home for one: 18 lines and about 7 minutes. Seats could then keep the character from fighting |
 
 Several Policy orders coalesce into one seat. Hard floor: one seat a minute (`seat-rate`). That number is a first guess, to be set in the slice. Pins and keeps take no seat (M7 S7): each is in force at her next safe point's read, shown by `status.queue.policy.read_revision`.
@@ -251,7 +256,7 @@ Thirty-five kinds: the 29 below, `command`, M7 S3's `instruct`, `queue_edit`, `p
 | Kind | Args | Answer | Slice |
 |---|---|---|---|
 | `ping` | none | Report with the desk's state. Measures latency | 1 |
-| `sheet` | `section`: skills, attributes, spells, buffs, inventory, equipped, quests, queue, gear, spellbar, nearby, chat, actions, house, vendor, armour, doll, recent (`SteerPicture.Sections`: each answers with `section` alone), examine, which needs `guid`, and settings, her settings file, which the timed save leaves out (`SteerPicture.AllSections`); optional `since` (a running total: chat and actions give the entries from it on) and `limit` (rows, from 1); a second `nearby` within a second is `too-soon`. `armour` is what her armour does to her: each part of the body against each damage type, each worn piece and each carried armour, clothing or jewellery piece (the shape: [instructions.md](instructions.md) section 16, "2026-11-26, the armour sheet") | `sheets\<section>.json` . `doll` and `examine`: below, "The doll and examine sheets" | 1 (M7 S2: queue to vendor, since, limit; 2026-11-26: armour; gear page: doll, examine) |
+| `sheet` | `section`: skills, attributes, spells, buffs, inventory, equipped, quests, queue, gear, spellbar, nearby, chat, actions, house, vendor, armour, doll, recent (`SteerPicture.Sections`: each answers with `section` alone), examine, which needs `guid`, away, which takes `pieces`, and settings, her settings file; the timed save leaves out those three (`SteerPicture.AllSections`); optional `since` (a running total: chat and actions give the entries from it on) and `limit` (rows, from 1); a second `nearby` within a second is `too-soon`. `armour` is what her armour does to her: each part of the body against each damage type, each worn piece and each carried armour, clothing or jewellery piece; `away` is the carried piece's row for each piece the order gives that she does not hold (the shape of both: [instructions.md](instructions.md) section 16, "2026-11-26, the armour sheet") | `sheets\<section>.json` . `doll` and `examine`: below, "The doll and examine sheets" | 1 (M7 S2: queue to vendor, since, limit; 2026-11-26: armour; gear page: doll, examine) |
 | `capture` | `name` (a token) | `shots\<name>.png`, and its main-thread cost in the report | 2 |
 | `doll_render` | none, or `stance`: `combat` (the default) or `rest` | `shots\doll-<stance>.png`, her figure alone (below, "The doll picture"); refusals `bad-args`, `no-doll`, `busy`, `too-soon` (one every `OrderDesk.MinDollSeconds`, 10 s), `no-stance`, `no-figure` | gear page |
 
@@ -306,7 +311,7 @@ rule would live in the MCP server's roles.
 - The ladder's only live alternates today are `tusker-cavern` (cave), `tusker-habitat` (abode), `tusker-temple-fort-tethana` and `tusker-barracks` (quarters), and
   `tusker-temple-fort-tethana`, `black-spawn-den-aluvian` and `tusker-quarters` (holding). `hills-citadel` is pending. All six are named in `travel-routes.json`, but no
   run has been there on one of these rungs.
-- `set_tuning` candidates: `--fight-opener-tries`, the `--fight-loot*` family, `--fight-drain-under`, `--fight-drain-until`, `--fight-stamina-full`,
+- `set_tuning` candidates: the `--fight-loot*` family, `--fight-drain-under`, `--fight-drain-until`, `--fight-stamina-full`,
   `--fight-heal-damage-weight` and `--fight-emergency-*`. Run-shape options such as `--fight-seconds` and `--fight-ground` stay out, and so does
   `--fight-max-level`, because the rung sets its own cap.
 - There's no rotation in the autopilot, so "add a spell" is three orders: `learn_spell`, `set_stock`, and `allow_spell` if it was denied. The
@@ -342,7 +347,7 @@ rule would live in the MCP server's roles.
 | Buy and equip this armor | `buy_item`, then `equip` (*as built, M7 slice S5:* one `instruct` with `buy`, then `equip`) |
 | Run this quest now | `run_quest` |
 | Switch armor sets | `wear_set` |
-| Choose a dungeon | `hunt` (an `instruct` item, or `/hunt <ground> <minutes\|kills\|level\|item> <n> [wcid]`) |
+| Choose a dungeon | `hunt` (an `instruct` item, or `/hunt <ground> <minutes\|kills\|level\|item> <n> [wcid] [tries <n>]`) |
 
 ### Loot: keep, sort, sell, store (requested 2026-11-09; proposed, needs its own design pass)
 
@@ -410,7 +415,7 @@ M7 slice S2 (2026-11-22) adds, besides the fields above: `observe_only`; `place.
 
 M7 adds two reads so a reader never does the sums itself. `xp.to_target` is the experience from `xp.total` to the total for `goals.target_level`, from the same XpTable list as `to_next`; it is null with no table, no target, or when she is at or past it. `run_tally` is what this game process did since the dial's first frame with a session (`started_utc`; the dial owns the one tally, so it counts while no desk is open, and is null only before that frame; not `run`, which names the run folder). `seconds` is wall time since `started_utc`; `autopilot_seconds` is the dial's run clock (`AutopilotScenario.SecondsUsed`, carried across rung moves), null with no scenario. `cycles`, `deaths`, `retreats`, `trips` and `spent_xp` add up the rises of the dial's tallies (`Totals` plus `CycleTally`; `cycles` the cycles ended), so a rung move's new scenario, which counts from 0 again, loses nothing; a scenario the dial replaced is read once more first, and a hand-back's carried tallies are a new baseline, not a rise. `kills` counts the server's kill notices (GameEvent 0x01AD, `PlayerKilledSomething`) from the bus's own count: the open fight's kills count at once, before its cycle adds them. `last_kill_utc` and `last_kill` are the newest notice counted. `xp_start`, `level_start` and `pyreals_start` are read when her description is first known with a level, and `xp_gained` is `xp.total` less `xp_start`, never negative. A desk reopened after a fault goes on in the same tally, with what came while no desk was open (`SteerRunTally`).
 
-`stock` is the trip trigger's own judgment of each line, read through the reading twin (`LogisticsCounters.OutlookOf`), the same one the HUD shows; it is an empty array until the counters have counted. `held` is what she holds; `trip_under` is the line the trigger judges against, not the profile's figure: the keep for a line she tops up for her hunt, the kept count for the Mana Potion she keeps for her recall, 0 for a carried or suspended line. `stop_under` is the line's stop figure and `keep` the count a trip buys up to. `rule` is how the trigger treats the line: `normal`, `fills`, `kept-for-recall`, `carried`, `floor-only`, `drinks-covered`, `account-only` or `skip-only`. `call` is its call now: `none`, `due` (a trip is due for it), `held-back` (low, but the trip waits for the purse), `waits-for-trip` (low, bought on the next trip) or `at-floor` (the spells that use it are put away). A reader takes a line as low by `call`, never by its own sum; `v` is unchanged, since the fields are only added.
+`stock` is the trip trigger's own judgment of each line, read through the reading twin (`LogisticsCounters.OutlookOf`), the same one the HUD shows; it is an empty array until the counters have counted. `held` is what she holds; `trip_under` is the line the trigger judges against, not the profile's figure: the keep for a line she tops up for her hunt, 0 for a carried or suspended line. `stop_under` is the line's stop figure and `keep` the count a trip buys up to. `rule` is how the trigger treats the line: `normal`, `fills`, `potions-out`, `carried`, `floor-only`, `drinks-covered`, `account-only` or `skip-only`. `call` is its call now: `none`, `due` (a trip is due for it), `held-back` (low, but the trip waits for the purse), `waits-for-trip` (low, bought on the next trip) or `at-floor` (the spells that use it are put away). A reader takes a line as low by `call`, never by its own sum; `v` is unchanged, since the fields are only added.
 
 `dial` comes straight from the existing `AutopilotStatus`. Reading the rest must not allocate on most frames, because it's written from the game
 thread's data on a timer.
@@ -487,7 +492,7 @@ record is open, and null otherwise (no record, no character yet, or the record s
   "v": 1, "version": 7, "character_guid": "0x50000A12",
   "hold_rung": "cave", "grounds": { "quarters": "tusker-barracks" },
   "deny": [ "..." ], "learn": [ 0 ], "stock": [ { "wcid": 0, "keep": 0, "trip_under": 0, "stop_under": 0 } ],
-  "openers": { "0": "..." }, "raise": null, "tuning": { "--fight-opener-tries": "2" },
+  "openers": { "0": "..." }, "raise": null, "tuning": { "--fight-loot-walk-s": "15" },
   "protected": [ 0 ], "sets": { "name": [ 0 ] }, "buy": [ { "wcid": 0, "count": 1 } ]
 }
 ```
@@ -500,8 +505,8 @@ record is open, and null otherwise (no record, no character yet, or the record s
 
 The climber is a hard-coded name: `MageTemplate.ClimberName` and `AutopilotOptions.LadderCharacter` are both `"Winnie"`. It's used in two ways, and each needs its own fix.
 
-**As a gate: does this character get climber behaviour?** These become one predicate, `MageTemplate.IsClimber(name)`, with a repo test in the style of
-`RungOwnerRepositoryTests` so no name check creeps back:
+**As a gate: does this character get climber behaviour?** This was one table of roles read by name; it is now the character's own settings file (`plays_as = climber`, [session.md](session.md) section 220, "Who she is"), made into a policy
+(`CharacterPolicy.Of`) carried on the state (`GameState.Policy`), with `EngineRatchetTests` (`RoleAskedByName`, `NameAsMode`) and `ClimberIdentityTests` so no name check creeps back. The gates, now each a read of the policy:
 
 | Area | Where |
 |---|---|
@@ -520,7 +525,7 @@ lists it, `HeadlessOptions` refuses `--character` for climber-create, and the se
 Stock lists built for account `test` must also be derived per account, because the component formula hashes the account name. The new account touches `TestAccounts.cs`,
 `Play.psm1` and CLAUDE.md's accounts rule, and `-AddAccount` needs the owner's go-ahead.
 
-**Built so far.** One predicate, `MageTemplate.IsClimber`, with a repository test that fails any other comparison to the climber name. `--autopilot-climber=NAME` picks the climber for the level up job, `--journey=qwinnie` is her journey, `--scenario=climber-create --account=qwinnie` creates her, and the accounts rule, `TestAccounts`, `Play.psm1`, `climb.ps1 -Climber` and the purge lists know her. Not built: per-account stock lists. The profiles' lists are sized on the account `test`'s formula, so components for schools she has no focus for may be wrong until they are derived for her account. The foci schools (War, Life) don't depend on it.
+**Built so far.** The policy is the character's file's (`CharacterPolicy.Of`, laid on `GameState.Policy` by the host that read the file), and `GearScenario.WrongCharacter`, the grant gate and every other gate read it, with repository tests that fail any comparison to the climber name or a role asked by name. `--autopilot-climber=NAME` names the character the level up job plays and whose file is read (any name; the job stops by name unless the file says `plays_as = climber`), `--journey=qwinnie` is her journey, `--scenario=climber-create --account=qwinnie` creates her, and the accounts rule, `TestAccounts`, `Play.psm1`, `climb.ps1 -Climber` and the purge lists know her. Not built: per-account stock lists. The profiles' lists are sized on the account `test`'s formula, so components for schools she has no focus for may be wrong until they are derived for her account. The foci schools (War, Life) don't depend on it.
 
 ## 11. Testing without the model
 
@@ -683,7 +688,6 @@ Checked by `check_citations.py`. Paths are relative to `src/`, unless they start
 | Lifestone.Client/Session/Autopilot/AutopilotScenario.cs | 307 | private int? _passBook; |
 | Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs | 729 | private bool _ladderSpendOwed; |
 | Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs | 790 | private void LadderSpendCut() |
-| Lifestone.Client/Session/Autopilot/AutopilotScenario.Retreat.cs | 58 | private int _retreatsHere; |
 | Lifestone.Client/Session/Autopilot/AutopilotWatchdogs.cs | 25 | private int _recoveries; |
 | Lifestone.Client/Session/Autopilot/RungOwner.cs | 110 | var job = named is null ? TrophyJob(ladder, ask) : null; |
 | Lifestone.Client/Session/Mage/DeathHandler.cs | 1541 | var gate = RungOwner.CorpseRun(ladder, new RungAsk( |

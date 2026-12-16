@@ -418,7 +418,6 @@ public sealed class GameCombatPanelTests(DatSetFixture fixture) : IClassFixture<
         }
 
         Assert.Empty(s.Rig.Manager.Dialogs.OpenDialogs); // no NotInM3 message any more
-        Assert.DoesNotContain(s.Rig.Log.Lines, l => l.Contains("TODO(m3-melee-attack)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]

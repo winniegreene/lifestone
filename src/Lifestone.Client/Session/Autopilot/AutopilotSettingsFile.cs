@@ -3,9 +3,28 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Autopilot;
+
+/// <summary>
+/// What a quest's hold waits for in coin (<c>[QuestCash]</c>): <c>gate</c> (<see cref="Pyreals"/> null), the focus the plan names first and the next rung's gate scrolls she lacks, or a whole number of pyreals (1 or more) her coin
+/// with the carried loot's payout must reach.
+/// </summary>
+/// <param name="Pyreals">The pyreals, or null for <c>gate</c>.</param>
+public readonly record struct QuestCashWant(long? Pyreals)
+{
+    /// <summary>The word of the <c>gate</c> value.</summary>
+    public const string GateWord = "gate";
+
+    /// <summary>True for <c>gate</c>.</summary>
+    public bool IsGate => Pyreals is null;
+
+    /// <summary>The file's text: <c>gate</c> or the number.</summary>
+    public override string ToString() => Pyreals is { } n ? n.ToString(CultureInfo.InvariantCulture) : GateWord;
+}
 
 /// <summary>Whether the entry gates hold her (<c>gates</c>). The fights' own retreats stay either way.</summary>
 public enum AutopilotGates
@@ -15,6 +34,16 @@ public enum AutopilotGates
 
     /// <summary>The entry gates (level bands, buffs, quests, the rating's survive verdict) do not hold her.</summary>
     Ignore,
+}
+
+/// <summary>How the character plays (<c>plays_as</c>): the one word the character's policy follows (<see cref="Mage.CharacterPolicy"/>).</summary>
+public enum AutopilotPlaysAs
+{
+    /// <summary>Any other character: BSD Mage, a fighter, a test character. The default of a file with no such line.</summary>
+    Other,
+
+    /// <summary>She is built and played by the war mage's ladder (the level up job's character).</summary>
+    Climber,
 }
 
 /// <summary>What she does when a supply runs low (<c>restock</c>).</summary>
@@ -162,6 +191,305 @@ public sealed class AutopilotSettings
     /// <summary>The <c>pick</c> setting: who picks her ground among those the file allows; <see cref="AutopilotPick.File"/> is <c>--rating-in-play</c>'s default, off.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.File;
 
+    /// <summary>The default of <see cref="PressWaitsForBest"/>: the vitals policy's press waits for the cheapest level's whole give to fit (docs/autopilot-rules.md, "Her fight and her mana").</summary>
+    public const bool DefaultPressWaitsForBest = true;
+
+    /// <summary>The default of <see cref="TaperKeepWithBot"/>: the owner's ruling of 2026-11-27 (docs/autopilot-rules.md, "The cut-over from the buff bot").</summary>
+    public const int DefaultTaperKeepWithBot = 750;
+
+    /// <summary>The default of <see cref="TaperKeepSelfBuffed"/>: the same ruling.</summary>
+    public const int DefaultTaperKeepSelfBuffed = 1500;
+
+    /// <summary>The default of <see cref="TaperTripUnder"/>: the same ruling.</summary>
+    public const int DefaultTaperTripUnder = 25;
+
+    /// <summary>The <c>press_waits_for_best</c> setting: true waits for the cheapest level's whole give to fit; false sends the cheapest level whose whole give fits now (<see cref="Lifestone.Client.Session.Contracts.OwnerFigures"/>).</summary>
+    public bool PressWaitsForBest { get; set; } = DefaultPressWaitsForBest;
+
+    /// <summary>The <c>start_only_lines</c> setting: the buff lines cast only at a pass's start, by name; every other line is kept up in a fight. Empty is none.</summary>
+    public List<string> StartOnlyLines { get; } = [];
+
+    /// <summary>The <c>taper_keep_with_bot</c> setting: the Prismatic Taper keep while she works with the buff bot.</summary>
+    public int TaperKeepWithBot { get; set; } = DefaultTaperKeepWithBot;
+
+    /// <summary>The <c>taper_keep_self_buffed</c> setting: the Prismatic Taper keep once she buffs herself.</summary>
+    public int TaperKeepSelfBuffed { get; set; } = DefaultTaperKeepSelfBuffed;
+
+    /// <summary>The default of <see cref="PotionsMaxLevel"/>: the owner, 2026-12-14: levels 1 to 14.</summary>
+    public const int DefaultPotionsMaxLevel = 14;
+
+    /// <summary>The default of <see cref="PotionsToCarry"/>: the fresh climb's pack budget, "need 20: its line 10 and 75 min of her use (3 used in 23.4 min)" (<c>cache/m6/sprint/run-fresh-m6r16/one-window.log</c>, 2026-12-12T14:27:44Z).</summary>
+    public const int DefaultPotionsToCarry = 20;
+
+    /// <summary>The <c>potions_max_level</c> setting: the highest level at which she carries Mana Potions; over it she buys, keeps and drinks none and sells those held.</summary>
+    public int PotionsMaxLevel { get; set; } = DefaultPotionsMaxLevel;
+
+    /// <summary>The <c>potions_to_carry</c> setting: the Mana Potions she carries while her level is at or under <see cref="PotionsMaxLevel"/>.</summary>
+    public int PotionsToCarry { get; set; } = DefaultPotionsToCarry;
+
+    /// <summary>The <c>taper_trip_under</c> setting: the Prismatic Taper count under which she goes to town for tapers.</summary>
+    public int TaperTripUnder { get; set; } = DefaultTaperTripUnder;
+
+    /// <summary>The <c>recall_dance</c> setting: whether, with her mana under the recall's cost and no mana drink held, she presses Lifestone Recall again until a cast starts (<see cref="RecallDanceMode"/>); on by the owner's ruling of 2026-12-09.</summary>
+    public RecallDanceMode RecallDance { get; set; } = RecallDanceMode.On;
+
+    /// <summary>The <c>leave_without_mana</c> setting: whether the leave with no payable heal drops its mana condition (<see cref="LeaveWithoutManaMode"/>); off until a run proves it.</summary>
+    public LeaveWithoutManaMode LeaveWithoutMana { get; set; } = LeaveWithoutManaMode.Off;
+
+    /// <summary>The <c>shared_fight_answers</c> setting: whether the fights answer a blocked shot, a left-alone attacker and the Harm Other level by one rule each (<see cref="SharedFightAnswersMode"/>); off until a run proves it.</summary>
+    public SharedFightAnswersMode SharedFightAnswers { get; set; } = SharedFightAnswersMode.Off;
+
+    /// <summary>The <c>koji_portals</c> setting: whether her way out asks the buff bot for a portal where her ground's way in starts at one of his (<see cref="Scenarios.Journey.KojiPortalRule"/>); off until a run proves it.</summary>
+    public bool KojiPortals { get; set; }
+
+    /// <summary>The default of <see cref="PackSlotsKeptFree"/>: the owner's figure (2026-12-09).</summary>
+    public const int DefaultPackSlotsKeptFree = 3;
+
+    /// <summary>The <c>pack_slots_kept_free</c> setting: the main-pack slots plain sell loot leaves empty for finds that matter (coin, scrolls she can learn, great cantrips, a quest's wants, wear upgrades, the kit's stones); 0 to 10.</summary>
+    public int PackSlotsKeptFree { get; set; } = DefaultPackSlotsKeptFree;
+
+    /// <summary>The default of <see cref="SurvivalHoldSeconds"/>, in seconds.</summary>
+    public const int DefaultSurvivalHoldSeconds = 6;
+
+    /// <summary>The <c>survival_hold_seconds</c> setting: how long the health floor's hold over a station's fight waits for the action lanes to free before it is given up; 1 to 60.</summary>
+    public int SurvivalHoldSeconds { get; set; } = DefaultSurvivalHoldSeconds;
+
+    /// <summary>The default of <see cref="SurvivalAsideSeconds"/>, in seconds.</summary>
+    public const int DefaultSurvivalAsideSeconds = 30;
+
+    /// <summary>The <c>survival_aside_seconds</c> setting: how long the survival layer starts no new wait after one ended with nothing done; 5 to 600.</summary>
+    public int SurvivalAsideSeconds { get; set; } = DefaultSurvivalAsideSeconds;
+
+    /// <summary>The <c>indoor_target_band</c> setting: whether a dungeon's pick is banded by the rung's target margin as an outdoor ground's is (<see cref="IndoorTargetBandMode"/>); off until a run proves it.</summary>
+    public IndoorTargetBandMode IndoorTargetBand { get; set; } = IndoorTargetBandMode.Off;
+
+    /// <summary>The default of <see cref="PlanCastChancePercent"/>: the ladder's bar of combat, the owner's figure.</summary>
+    public const int DefaultPlanCastChancePercent = 95;
+
+    /// <summary>The default of <see cref="PlanCastChance"/>, as a chance.</summary>
+    public const double DefaultPlanCastChance = DefaultPlanCastChancePercent / 100.0;
+
+    /// <summary>The <c>plan_cast_chance</c> setting: the chance, in percent, a spell level must be cast at for every pick of hers (the ladder's plan, the rung's bolt line, the gear keeps); 1 to 100.</summary>
+    public int PlanCastChancePercent { get; set; } = DefaultPlanCastChancePercent;
+
+    /// <summary><see cref="PlanCastChancePercent"/> as a chance.</summary>
+    public double PlanCastChance => PlanCastChancePercent / 100.0;
+
+    /// <summary>The default of <see cref="WallHits"/>: Lifestone's own bound, two tries from nearer, one from the side, then the next target.</summary>
+    public const int DefaultWallHits = 3;
+
+    /// <summary>The most <see cref="WallHits"/> the file takes.</summary>
+    public const int MaxWallHits = 10;
+
+    /// <summary>The <c>wall_hits</c> setting: the bolts into the world on one outdoor target before the fight leaves it for the next; 1 to <see cref="MaxWallHits"/>.</summary>
+    public int WallHits { get; set; } = DefaultWallHits;
+
+    /// <summary>The <c>finish</c> setting: the end goals the level stop waits for (<see cref="FinishRule"/>); <see cref="FinishGoals.None"/> by default.</summary>
+    public FinishGoals Finish { get; set; } = FinishGoals.None;
+
+    /// <summary>The most <see cref="FightBackCap"/> the file takes: a bound against a mistyped count, not a game fact.</summary>
+    public const int MaxFightBackCap = 20;
+
+    /// <summary>
+    /// The <c>fight_back_cap</c> setting (M6 D151 R7): one cap on the fight-backs of every walk and every station, 1 to <see cref="MaxFightBackCap"/>; null (<c>none</c>, the default) keeps each place's own cap,
+    /// the walks' <c>Skirmish.MaxWalkFightBacks</c> and the stations' <c>Skirmish.MaxStationFightBacks</c>.
+    /// </summary>
+    public int? FightBackCap { get; set; }
+
+    /// <summary>The fewest <see cref="TripWaitSeconds"/> the file takes: the lull itself is that many seconds with no hit (<see cref="HostileWatch.AttackQuietSeconds"/>), so a shorter limit could never be reached by a lull.</summary>
+    public const int MinTripWaitSeconds = (int)HostileWatch.AttackQuietSeconds;
+
+    /// <summary>The most <see cref="TripWaitSeconds"/> the file takes: a bound against a mistyped count, not a game fact.</summary>
+    public const int MaxTripWaitSeconds = 600;
+
+    /// <summary>
+    /// The <c>trip_wait_seconds</c> setting: how long a trip she owes waits for a lull before she leaves by Lifestone Recall, <see cref="MinTripWaitSeconds"/> to <see cref="MaxTripWaitSeconds"/>; null (<c>none</c>, the default)
+    /// keeps each place's own wait, the hunt's with no limit and a fight-back's <c>AutopilotScenario.KeeperTripLullSeconds</c>.
+    /// </summary>
+    public int? TripWaitSeconds { get; set; }
+
+    /// <summary>The <c>timer_to_level</c> setting: the level the on-screen clock since her creation stops at (<c>RetailUi.LifestonePanels.LevelClock</c>); null (<c>none</c>, the default) shows no clock.</summary>
+    public int? TimerToLevel { get; set; }
+
+    /// <summary>The <c>walk_group</c> setting, <c>--walk-group</c>'s value at the start; off is the option's default.</summary>
+    public Movement.Wayfinding.WalkGroupMode WalkGroup { get; set; } = Movement.Wayfinding.WalkGroupMode.Off;
+
+    /// <summary>The <c>daily_quests</c> setting, <c>--daily-quests</c>'s value at the start; off is the option's default.</summary>
+    public DailyQuestMode DailyQuests { get; set; } = DailyQuestMode.Off;
+
+    /// <summary>The <c>gear_keep</c> setting, <c>--gear-keep</c>'s value at the start; on is the option's default.</summary>
+    public Quartermaster.GearJudgeMode GearKeep { get; set; } = Quartermaster.GearJudgeMode.On;
+
+    /// <summary>The <c>outfit_armour</c> setting, <c>--outfit-armour</c>'s value at the start; off is the option's default.</summary>
+    public Quartermaster.GearJudgeMode OutfitArmour { get; set; } = Quartermaster.GearJudgeMode.Off;
+
+    /// <summary>The <c>outfit_outdoor</c> setting, <c>--outfit-outdoor</c>'s value at the start; off is the option's default.</summary>
+    public Quartermaster.GearJudgeMode OutfitOutdoor { get; set; } = Quartermaster.GearJudgeMode.Off;
+
+    /// <summary>The <c>gate_first</c> setting, <c>--autopilot-gate-first</c>'s value at the start; off is the option's default.</summary>
+    public bool GateFirst { get; set; }
+
+    /// <summary>The <c>quest_exit_recall</c> setting, <c>--quest-exit-recall</c>'s value at the start; off is the option's default.</summary>
+    public bool QuestExitRecall { get; set; }
+
+    /// <summary>The <c>mana_charges_at_once</c> setting, <c>--mana-charges-at-once</c>'s value at the start; off is the option's default.</summary>
+    public bool ManaChargesAtOnce { get; set; }
+
+    /// <summary>The <c>every_spell</c> setting, <c>--autopilot-every-spell</c>'s value at the start; on is the option's default.</summary>
+    public bool EverySpell { get; set; } = true;
+
+    /// <summary>The <c>gate_scrolls_first</c> setting, <c>--autopilot-gate-scrolls-first</c>'s value at the start; on is the option's default.</summary>
+    public bool GateScrollsFirst { get; set; } = true;
+
+    /// <summary>The <c>hour_load</c> setting, <c>--autopilot-hour-load</c>'s value at the start; on is the option's default. The hour's minutes and top line stay the options' own.</summary>
+    public bool HourLoad { get; set; } = true;
+
+    /// <summary>The <c>hour_trip</c> setting, <c>--autopilot-hour-trip</c>'s value at the start; off is the option's default.</summary>
+    public bool HourTrip { get; set; }
+
+    /// <summary>The <c>light_town_stock</c> setting, <c>--autopilot-light-town-stock</c>'s value at the start; on is the option's default.</summary>
+    public bool LightTownStock { get; set; } = true;
+
+    /// <summary>The <c>self_buff_cutover</c> setting, <c>--autopilot-self-buff-cutover</c>'s value at the start; on is the option's default.</summary>
+    public Mage.SelfBuffCutover SelfBuffCutover { get; set; } = Mage.SelfBuffCutover.On;
+
+    /// <summary>The <c>town_sale</c> setting, <c>--autopilot-town-sale</c>'s value at the start; on is the option's default.</summary>
+    public Scenarios.Journey.TownSaleMode TownSale { get; set; } = Scenarios.Journey.TownSaleMode.On;
+
+    /// <summary>The <c>villa</c> setting, <c>--autopilot-villa</c>'s value at the start; on is the option's default.</summary>
+    public bool Villa { get; set; } = true;
+
+    /// <summary>The <c>rebuff_margin_seconds</c> setting, <c>--buff-rebuff-margin-s</c>'s value at the start; the option's default is <see cref="Mage.BuffOptions.DefaultRebuffMarginSeconds"/>.</summary>
+    public int RebuffMarginSeconds { get; set; } = (int)new Mage.BuffOptions().RebuffMarginSeconds; // read from the options' own default: the RebuffMargins ratchet allows no other line that names the constant
+
+    /// <summary>The <c>buff_hard_margin_seconds</c> setting, <c>--buff-hard-margin-s</c>'s value at the start; the option's default is <see cref="Mage.BuffOptions.DefaultHardMarginSeconds"/>.</summary>
+    public int BuffHardMarginSeconds { get; set; } = (int)Mage.BuffOptions.DefaultHardMarginSeconds;
+
+    /// <summary>The <c>buff_lookahead_margin_seconds</c> setting, <c>--buff-lookahead-margin-s</c>'s value at the start; the option's default is <see cref="Mage.BuffOptions.DefaultLookaheadMarginSeconds"/>.</summary>
+    public int BuffLookaheadMarginSeconds { get; set; } = (int)Mage.BuffOptions.DefaultLookaheadMarginSeconds;
+
+    /// <summary>The <c>buff_mana_wait_seconds</c> setting, <c>--buff-mana-wait-s</c>'s value at the start; the option's default is <see cref="Mage.BuffOptions.DefaultManaWaitSeconds"/>.</summary>
+    public int BuffManaWaitSeconds { get; set; } = (int)Mage.BuffOptions.DefaultManaWaitSeconds;
+
+    /// <summary>The <c>buff_transfer_tries</c> setting, <c>--buff-transfer-tries</c>'s value at the start; the option's default is <see cref="Mage.BuffOptions.DefaultTransferTries"/>.</summary>
+    public int BuffTransferTries { get; set; } = Mage.BuffOptions.DefaultTransferTries;
+
+    /// <summary>The <c>defend_forget_seconds</c> setting, <c>--fight-defend-forget-s</c>'s value at the start; the option's default is <see cref="Scenarios.FightOptions.DefaultDefendForgetSeconds"/>.</summary>
+    public int DefendForgetSeconds { get; set; } = (int)Scenarios.FightOptions.DefaultDefendForgetSeconds;
+
+    /// <summary>The <c>defend_hold_seconds</c> setting, <c>--fight-defend-hold-s</c>'s value at the start; the option's default is <see cref="Scenarios.FightOptions.DefaultDefendHoldSeconds"/>.</summary>
+    public int DefendHoldSeconds { get; set; } = (int)Scenarios.FightOptions.DefaultDefendHoldSeconds;
+
+    /// <summary>The <c>loot_walk_seconds</c> setting, <c>--fight-loot-walk-s</c>'s value at the start; the option's default is <see cref="Scenarios.FightOptions.DefaultLootWalkSeconds"/>.</summary>
+    public int LootWalkSeconds { get; set; } = (int)Scenarios.FightOptions.DefaultLootWalkSeconds;
+
+    /// <summary>The <c>loot_aggro_metres</c> setting, <c>--fight-loot-aggro-m</c>'s value at the start; the option's default is <see cref="Scenarios.FightOptions.DefaultLootAggroMetres"/>.</summary>
+    public int LootAggroMetres { get; set; } = (int)Scenarios.FightOptions.DefaultLootAggroMetres;
+
+    /// <summary>The <c>drain_until_percent</c> setting, <c>--fight-drain-until</c>'s value at the start; the option's default is <see cref="Scenarios.FightOptions.DefaultDrainUntilPercent"/>.</summary>
+    public int DrainUntilPercent { get; set; } = Scenarios.FightOptions.DefaultDrainUntilPercent;
+
+    /// <summary>The <c>heal_below_percent</c> setting, <c>--heal-below</c>'s value at the start; the option's default is <see cref="Fighter.RecoveryOptions.DefaultBelowPercent"/>.</summary>
+    public int HealBelowPercent { get; set; } = Fighter.RecoveryOptions.DefaultBelowPercent;
+
+    /// <summary>The <c>heal_until_percent</c> setting, <c>--heal-until</c>'s value at the start, raised to <see cref="HealBelowPercent"/> when under it; the option's default is <see cref="Fighter.RecoveryOptions.DefaultUntilPercent"/>.</summary>
+    public int HealUntilPercent { get; set; } = Fighter.RecoveryOptions.DefaultUntilPercent;
+
+    /// <summary>The <c>heal_kit_chance_percent</c> setting, <c>--heal-chance</c>'s value at the start in percent; the option's default is <see cref="Fighter.RecoveryOptions.DefaultChance"/>.</summary>
+    public int HealKitChancePercent { get; set; } = (int)(Fighter.RecoveryOptions.DefaultChance * 100 + 0.5);
+
+    /// <summary>The <c>watchdog_recoveries</c> setting, <c>--autopilot-watchdog-recoveries</c>'s value at the start; the option's default is <see cref="AutopilotWatchdogs.DefaultMaxRecoveries"/>.</summary>
+    public int WatchdogRecoveries { get; set; } = AutopilotWatchdogs.DefaultMaxRecoveries;
+
+    // Each default of the keys below is read from its option's own parser (a new options record holds it), so no second copy of it stands here.
+
+    /// <summary>The <c>fight_hold_spot</c> setting, <c>--fight-hold-spot</c>'s value at the start.</summary>
+    public Grounds.HoldSpotMode FightHoldSpot { get; set; } = new Scenarios.FightOptions().HoldSpot;
+
+    /// <summary>The <c>fight_walk_worth</c> setting, <c>--fight-walk-worth</c>'s value at the start.</summary>
+    public Grounds.WalkWorthMode FightWalkWorth { get; set; } = new Scenarios.FightOptions().WalkWorth;
+
+    /// <summary>The <c>fight_life_through</c> setting, <c>--fight-life-through</c>'s value at the start.</summary>
+    public bool FightLifeThrough { get; set; } = new Scenarios.FightOptions().LifeThrough;
+
+    /// <summary>The <c>fight_survival_mana</c> setting, <c>--fight-survival-mana</c>'s value at the start.</summary>
+    public bool FightSurvivalMana { get; set; } = new Scenarios.FightOptions().SurvivalMana;
+
+    /// <summary>The <c>fight_ignore_line</c> setting, <c>--fight-ignore-line</c>'s value at the start.</summary>
+    public bool FightIgnoreLine { get; set; } = new Scenarios.FightOptions().IgnoreLine;
+
+    /// <summary>The <c>death_rebuff</c> setting, <c>--death-rebuff</c>'s value at the start.</summary>
+    public bool DeathRebuff { get; set; } = new Scenarios.DeathOptions().Rebuff;
+
+    /// <summary>The <c>death_recover_corpse</c> setting, <c>--death-recover-corpse</c>'s value at the start.</summary>
+    public bool DeathRecoverCorpse { get; set; } = new Scenarios.DeathOptions().RecoverCorpse;
+
+    /// <summary>The <c>gear_spares</c> setting, <c>--gear-spares</c>'s value at the start.</summary>
+    public Quartermaster.GearJudgeMode GearSpares { get; set; } = new AutopilotOptions().GearSpares;
+
+    /// <summary>The <c>outfit_score</c> setting, <c>--outfit-score</c>'s value at the start.</summary>
+    public Quartermaster.GearJudgeMode OutfitScore { get; set; } = new AutopilotOptions().OutfitScore;
+
+    /// <summary>The <c>outfit_search</c> setting, <c>--outfit-search</c>'s value at the start. The option reads off without the outfit score, and the setting leaves that to it.</summary>
+    public Quartermaster.GearJudgeMode OutfitSearch { get; set; } = new AutopilotOptions().OutfitSearch;
+
+    /// <summary>The <c>outfit_field</c> setting, <c>--outfit-field</c>'s value at the start. The option reads off without the outfit search on, and the setting leaves that to it.</summary>
+    public Quartermaster.GearJudgeMode OutfitField { get; set; } = new AutopilotOptions().OutfitField;
+
+    /// <summary>The <c>hub_gem</c> setting, <c>--hub-gem</c>'s value at the start.</summary>
+    public bool HubGem { get; set; } = new AutopilotOptions().HubGem;
+
+    /// <summary>The <c>travel_aggro</c> setting, <c>--travel-aggro</c>'s value at the start; the session reads it, so the host also lays it on the live session (<see cref="AutopilotDisplay.ApplyToSession"/>).</summary>
+    public Movement.Wayfinding.TravelAggroMode TravelAggro { get; set; } = new SessionOptions().TravelAggro;
+
+    /// <summary>The <c>walk_portal_run</c> setting, <c>--walk-portal-run</c>'s value at the start; the session reads it, so the host also lays it on the live session (<see cref="AutopilotDisplay.ApplyToSession"/>).</summary>
+    public Movement.Wayfinding.WalkPortalRunMode WalkPortalRun { get; set; } = new SessionOptions().WalkPortalRun;
+
+    /// <summary>The <c>hop_use_reach</c> setting, <c>--hop-use-reach</c>'s value at the start; the session reads it, so the host also lays it on the live session (<see cref="AutopilotDisplay.ApplyToSession"/>).</summary>
+    public Movement.Wayfinding.HopUseReachMode HopUseReach { get; set; } = new SessionOptions().HopUseReach;
+
+    /// <summary>The <c>walk_losing_group</c> setting, <c>--walk-losing-group</c>'s value at the start; the session reads it, so the host also lays it on the live session. It acts only with <c>travel_aggro = pull</c>.</summary>
+    public Movement.Wayfinding.LosingGroupMode WalkLosingGroup { get; set; } = new SessionOptions().LosingGroup;
+
+    /// <summary>The <c>lever_doors</c> setting, <c>--lever-doors</c>'s value at the start; the session reads it, so the host also lays it on the live session.</summary>
+    public bool LeverDoors { get; set; } = new SessionOptions().LeverDoors;
+
+    /// <summary>The <c>building_legs</c> setting, <c>--building-legs</c>'s value at the start; the session reads it, so the host also lays it on the live session.</summary>
+    public bool BuildingLegs { get; set; } = new SessionOptions().BuildingLegs;
+
+    /// <summary>The <c>walk_awareness</c> setting, <c>--walk-awareness</c>'s value at the start; the session reads it, so the host also lays it on the live session.</summary>
+    public Movement.Wayfinding.WalkAwarenessMode WalkAwareness { get; set; } = new SessionOptions().WalkAwareness;
+
+    /// <summary>The <c>player_rules</c> setting, <c>--autopilot-player-rules</c>'s value at the start; the session reads it, so the host also lays it on the live session.</summary>
+    public bool PlayerRules { get; set; } = new SessionOptions().PlayerRules;
+
+    /// <summary>The <c>leave_by_recall</c> setting, <c>--leave-by-recall</c>'s value at the start; the ground checks read it, so the host lays it as the run's (<see cref="AutopilotDisplay.ApplyToSession"/>).</summary>
+    public bool LeaveByRecall { get; set; } = new SessionOptions().LeaveByRecall;
+
+    /// <summary>The <c>exit_portal_cells</c> setting, <c>--exit-portal-cells</c>'s value at the start; the ground checks read it, so the host lays it as the run's.</summary>
+    public Grounds.ExitPortalCellsMode ExitPortalCells { get; set; } = new SessionOptions().ExitPortalCells;
+
+    /// <summary>The <c>plate_crossing</c> setting, <c>--plate-crossing</c>'s value at the start; the session's walks and the ground checks read it, so the host lays it on the live session and as the run's.</summary>
+    public Movement.Wayfinding.PlateCrossingMode PlateCrossing { get; set; } = new SessionOptions().PlateCrossing;
+
+    /// <summary>The <c>vitals_infight_potion</c> setting, <c>--vitals-infight-potion</c>'s value at the start: the vitals keeper is made from the run's arguments with the file's switches.</summary>
+    public bool VitalsInFightPotion { get; set; } = new Vitals.VitalsOptions().InFightPotion;
+
+    /// <summary>The default of <see cref="TriesBeforeMovingOn"/>: Lifestone's own figure for every place that gives up on a thing after a few tries, the first and two more.</summary>
+    public const int DefaultTriesBeforeMovingOn = 3;
+
+    /// <summary>The most <see cref="TriesBeforeMovingOn"/> the file takes: a bound against a mistyped count, not a game fact.</summary>
+    public const int MaxTriesBeforeMovingOn = 10;
+
+    /// <summary>
+    /// The <c>tries_before_moving_on</c> setting: how many tries (a miss, a refusal, a failed walk, a cast, a stop at the buff bot) she gives a thing before she goes on to the next thing or the next way; 1 to <see cref="MaxTriesBeforeMovingOn"/>.
+    /// Each place keeps its own count (in a row, in all, or within a window) and its own end; only the figure is this one.
+    /// </summary>
+    public int TriesBeforeMovingOn { get; set; } = DefaultTriesBeforeMovingOn;
+
+    /// <summary>The <c>[QuestCash]</c> lines: a quest's key and what its hold waits for in coin. A quest with no line has no cash hold.</summary>
+    public Dictionary<string, QuestCashWant> QuestCash { get; } = new(StringComparer.Ordinal);
+
     /// <summary>The quests the file gives the word <c>now</c>: run first, once, at the run's start; otherwise <c>command</c> (<see cref="Quests"/> holds them so).</summary>
     public HashSet<string> QuestsNow { get; } = new(StringComparer.Ordinal);
 
@@ -180,14 +508,26 @@ public sealed class AutopilotSettings
     /// <summary>The <c>graphics</c> display value, both systems.</summary>
     public AutopilotGraphics Graphics { get; set; } = AutopilotGraphics.High;
 
+    /// <summary>The <c>plays_as</c> setting: <see cref="AutopilotPlaysAs.Climber"/> makes her the level up job's character, built and played by the war mage's ladder; <see cref="AutopilotPlaysAs.Other"/> (the default) is any other character.</summary>
+    public AutopilotPlaysAs PlaysAs { get; set; } = AutopilotPlaysAs.Other;
+
+    /// <summary>The <c>cheat_free</c> setting: on (the default) means that, as a climber, the server mod never grants her an item, experience or a place; off is for the character whose build scenario grants her what she needs. Read only for a climber.</summary>
+    public bool CheatFree { get; set; } = true;
+
+    /// <summary>The <c>banks_with_buff_bot</c> setting: on (the default) means that, as a climber, she gives the buff bot pieces to hold and asks them back. Read only for a climber.</summary>
+    public bool BanksWithBuffBot { get; set; } = true;
+
+    /// <summary>The <c>endurance_for_coordination</c> setting: on means she is created with the traditional mage's Endurance and Coordination swapped (<see cref="Mage.MageTemplate.ClimberCreationValue"/>); off (the default) keeps the template.</summary>
+    public bool EnduranceForCoordination { get; set; }
+
+    /// <summary>The <c>look</c> setting: her gender and face at creation (<see cref="Scenarios.ClimberLooks"/>); null (<c>none</c>, the default) is the intent's gender and the face character creation rolls.</summary>
+    public Scenarios.ClimberLooks.ClimberLook? Look { get; set; }
+
     /// <summary>The <c>gates</c> setting.</summary>
     public AutopilotGates Gates { get; set; } = AutopilotGates.Check;
 
     /// <summary>The <c>restock</c> setting.</summary>
     public AutopilotRestock Restock { get; set; } = AutopilotRestock.Trip;
-
-    /// <summary>The <c>leave_after_retreats</c> setting: she leaves a ground after this many retreats; 0 never.</summary>
-    public int LeaveAfterRetreats { get; set; }
 
     /// <summary>The grounds named in the file by key, in file order; a ground given a level range is <see cref="AutopilotGroundUse.Auto"/> here and has its range in <see cref="Ranges"/>.</summary>
     public OrderedDictionary<string, AutopilotGroundUse> Grounds { get; } = new(StringComparer.Ordinal);
@@ -238,6 +578,14 @@ public sealed class AutopilotSettings
 
     /// <summary>The items named in the file by exact name, in file order.</summary>
     public OrderedDictionary<string, AutopilotItemKeep> Items { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The <c>salvage</c> setting: whether she salvages the materials of <see cref="SalvageWants"/> (<see cref="SalvageGoals"/>); off until a run proves it.</summary>
+    public SalvageMode Salvage { get; set; } = SalvageMode.Off;
+
+    /// <summary>
+    /// The <c>[Salvage]</c> lines by ACE's material id, in file order: a null want is <c>off</c>. A file without the section has the owner's first two materials, peridot (34) and steel (64) at workmanship 8, five and ten bags.
+    /// </summary>
+    public OrderedDictionary<uint, SalvageWant?> SalvageWants { get; } = new() { [34] = new SalvageWant(8, 5), [64] = new SalvageWant(8, 10) };
 
     /// <summary>The ground's word; <see cref="AutopilotGroundUse.Command"/> for a ground not in the file. A ground given a range is <see cref="AutopilotGroundUse.Auto"/>; <see cref="GroundUseAt"/> reads its range.</summary>
     public AutopilotGroundUse GroundUse(string key) => Grounds.TryGetValue(key, out var use) ? use : AutopilotGroundUse.Command;
@@ -385,6 +733,9 @@ public enum AutopilotSettingsProblemKind
 
     /// <summary>A key or value an edit cannot write: empty, or holding a line break, or a value holding ';' or '#' (<see cref="AutopilotSettingsFile.Edit"/>).</summary>
     BadText,
+
+    /// <summary>A material of <c>[Salvage]</c> no salvage has.</summary>
+    UnknownMaterial,
 }
 
 /// <summary>A line of the settings file kept out of the values.</summary>
@@ -421,12 +772,32 @@ public sealed record AutopilotLadderConversion(string Text, IReadOnlyList<string
 /// <summary>
 /// A character's autopilot settings file, <c>Autopilot-&lt;character&gt;.ini</c>: where she hunts and what she carries, in words (docs/session.md section 220). Read and written as text; the host
 /// keeps the file. A line that cannot be read is kept out of the values and named with its line number. Writing keeps every line the owner wrote, changes only the values that differ, and adds new keys at
-/// their section's end.
+/// their section's end. The <c>[Settings]</c> and <c>[Display]</c> keys and <c>Template</c> are in <c>AutopilotSettingsFile.Table.cs</c>.
 /// </summary>
 public static partial class AutopilotSettingsFile
 {
     /// <summary>The sections, in the order a new file has them.</summary>
-    public static IReadOnlyList<string> Sections { get; } = ["Settings", "Grounds", "Items", "Quests", DisplaySection];
+    public static IReadOnlyList<string> Sections { get; } = ["Settings", "Grounds", "Items", SalvageSection, "Quests", QuestCashSection, DisplaySection];
+
+    /// <summary>The section of the salvage materials: <c>material = off | lowest workmanship, full bags</c>.</summary>
+    public const string SalvageSection = "Salvage";
+
+    /// <summary>The word of a material she does not salvage.</summary>
+    public const string SalvageOffWord = "off";
+
+    /// <summary>The highest workmanship a <c>[Salvage]</c> line takes, an item's highest.</summary>
+    public const int MaxSalvageWorkmanship = 10;
+
+    /// <summary>The most bags a <c>[Salvage]</c> line takes: a bound against a mistyped count, not a game fact.</summary>
+    public const int MaxSalvageBags = 100;
+
+    private const string SalvageComment = "; material = off | lowest workmanship, full bags to gather. A material not listed is off; any salvage material may be named.";
+
+    /// <summary>The section of the quests' cash holds: <c>quest-key = gate | pyreals</c>.</summary>
+    public const string QuestCashSection = "QuestCash";
+
+    /// <summary>The keys of every quest of the catalog, the ladder's first-level quests too (<see cref="QuestKeys"/> leaves those out).</summary>
+    public static IReadOnlySet<string> AllQuestKeys() => QuestCatalog.All.Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The section of the window, the UI scale and the graphics, read by the launchers before the game starts and, for the graphics, by the game at its start.</summary>
     public const string DisplaySection = "Display";
@@ -434,100 +805,23 @@ public static partial class AutopilotSettingsFile
     /// <summary>The old section a file may still have: read once, its bands turned into ground ranges, and taken out (<see cref="ConvertLadder"/>).</summary>
     public const string OldLadderSection = "Ladder";
 
-    /// <summary>The <c>gates</c> key.</summary>
-    public const string GatesKey = "gates";
-
-    /// <summary>The <c>restock</c> key.</summary>
-    public const string RestockKey = "restock";
-
-    /// <summary>The <c>leave_after_retreats</c> key.</summary>
-    public const string LeaveAfterRetreatsKey = "leave_after_retreats";
-
-    /// <summary>The <c>stop_at_level</c> key: <c>none</c> or a level; replaces <c>--autopilot-level</c>, which overrides it for one release.</summary>
-    public const string StopAtLevelKey = "stop_at_level";
-
-    /// <summary>The <c>stop_after_minutes</c> key: <c>none</c> or minutes; replaces <c>--autopilot-minutes</c>, which overrides it for one release.</summary>
-    public const string StopAfterMinutesKey = "stop_after_minutes";
-
-    /// <summary>The <c>loot</c> key: <c>on</c> or <c>off</c>; replaces <c>--fight-loot</c>, which overrides it for one release.</summary>
-    public const string LootKey = "loot";
-
-    /// <summary>The <c>buff_bot</c> key: <c>on</c> or <c>off</c>; replaces <c>--autopilot-buff-bot</c>, which overrides it for one release.</summary>
-    public const string BuffBotKey = "buff_bot";
-
-    /// <summary>The <c>pick</c> key: <c>file</c>, <c>report</c> or <c>rating</c>; replaces <c>--rating-in-play</c>, which overrides it for one release.</summary>
-    public const string PickKey = "pick";
+    /// <summary>The keys of settings the file no longer holds, with what a line that still names one is told: it is kept out and the rest of the file stands (the owner, 2026-12-14: the Mana Potion settings are potions_max_level and potions_to_carry).</summary>
+    private static readonly Dictionary<string, string> RetiredKeys = new(StringComparer.Ordinal)
+    {
+        ["mana_potions"] = "the way out keeps no reserve; potions_to_carry is the count she carries",
+        ["mana_potions_under_level"] = "use potions_max_level, the highest level at which she carries Mana Potions",
+        ["leave_after_retreats"] = "a ground that fails her is set aside for one buff cycle at its first failure, so no count of retreats is kept",
+        ["opener_tries"] = "tries_before_moving_on is the one count of tries every place gives a thing before it goes on, the opener's casts too",
+    };
 
     /// <summary>The quest word that runs a quest first, once, at the run's start; replaces <c>--autopilot-start-quest</c>, which overrides it for one release.</summary>
     public const string NowWord = "now";
-
-    /// <summary>The <c>[Settings]</c> keys, in the order a new file has them.</summary>
-    public static IReadOnlyList<string> SettingKeys { get; } = [GatesKey, RestockKey, LeaveAfterRetreatsKey, StopAtLevelKey, StopAfterMinutesKey, LootKey, BuffBotKey, PickKey];
-
-    /// <summary>The <c>pc_window</c> key.</summary>
-    public const string PcWindowKey = "pc_window";
-
-    /// <summary>The <c>mac_window</c> key.</summary>
-    public const string MacWindowKey = "mac_window";
-
-    /// <summary>The <c>pc_ui_scale</c> key.</summary>
-    public const string PcUiScaleKey = "pc_ui_scale";
-
-    /// <summary>The <c>mac_ui_scale</c> key.</summary>
-    public const string MacUiScaleKey = "mac_ui_scale";
-
-    /// <summary>The <c>graphics</c> key.</summary>
-    public const string GraphicsKey = "graphics";
-
-    /// <summary>The <c>[Display]</c> keys, in the order a new file has them.</summary>
-    public static IReadOnlyList<string> DisplayKeys { get; } = [PcWindowKey, MacWindowKey, PcUiScaleKey, MacUiScaleKey, GraphicsKey];
 
     /// <summary>The word of no stop rule.</summary>
     public const string NoneWord = "none";
 
     /// <summary>The word of a window that fills the screen.</summary>
     public const string FullScreenWord = "fullscreen";
-
-    /// <summary>The UI scale's top, <c>--ui-scale</c>'s (<c>OptionCatalog.RetailUi.cs</c>).</summary>
-    public const int MaxUiScale = 16;
-
-    /// <summary>The highest <c>stop_at_level</c>, ACE's level cap (<see cref="AutopilotOptions.MaxLevel"/>).</summary>
-    public const int MaxStopLevel = AutopilotOptions.MaxLevel;
-
-    /// <summary>The highest <c>stop_after_minutes</c>, <c>--autopilot-minutes</c>' (<see cref="AutopilotOptions.MaxMinutes"/>).</summary>
-    public const int MaxStopMinutes = (int)AutopilotOptions.MaxMinutes;
-
-    /// <summary>The text a new file starts from: the sections and what their words mean.</summary>
-    public const string Template =
-        "; Lifestone autopilot settings for one character: where she hunts and what she carries, in words.\r\n" +
-        "; A line the client cannot read is named in its log and left as it is; its setting keeps its default.\r\n" +
-        "\r\n" +
-        "[Settings]\r\n" +
-        "; gates: check | ignore. Only the entry gates (level bands, buffs, quests, the rating's survive verdict); the retreats in a fight always stay.\r\n" +
-        "; restock: trip | grant | stop. grant only for a character whose rules allow cheats.\r\n" +
-        "; leave_after_retreats: she leaves a ground after this many retreats; 0 = never give up.\r\n" +
-        "; stop_at_level: none | a level: the run stops when she reaches it. stop_after_minutes: none | minutes: the run's own time limit.\r\n" +
-        "; loot: on | off: whether she loots her kills. buff_bot: on | off: whether she stops at the buff bot at home.\r\n" +
-        "; pick: file | report | rating. file = her main ground then its alternates; report = the same, the rating's would-switch logged; rating = the rating may switch among the grounds auto at her level.\r\n" +
-        "; stop_at_level, stop_after_minutes, loot, buff_bot and pick are read when the game starts.\r\n" +
-        "\r\n" +
-        "[Grounds]\r\n" +
-        "; never | command | auto | from-to. command = only by a hunt order from the keyboard or the MCP; auto = the ladder or the rating may pick it if its gate allows.\r\n" +
-        "; from-to = auto at those levels and command outside them. Where several ranges hold a level, the first listed is her ground there and the rest its alternates in order.\r\n" +
-        "; A level no range holds keeps the built-in ladder's choice (the first levels' quests). A ground not listed is command, and is written here at the next save.\r\n" +
-        "\r\n" +
-        "[Items]\r\n" +
-        "; KEEP | DROP by exact item name; an item not listed is kept.\r\n" +
-        "\r\n" +
-        "[Quests]\r\n" +
-        "; off | command | auto | level | from-to, by the quest's key; a kill task or a trophy turn-in is a quest here. off = never run, not even by an order; command = only by an order from the keyboard or the MCP;\r\n" +
-        "; auto = she runs it by herself when its own rules (its level band, its gate, its timer) allow; level = auto from that level up; from-to = auto at those levels. Below or past them it is command.\r\n" +
-        "; now = run it first, once, at the run's start, then command.\r\n" +
-        "; The first levels' quests (the Training Academy, the Pathwarden chest) are the ladder's and are not listed. A quest not listed keeps the game's own word, and is written here at the next save.\r\n" +
-        "\r\n" +
-        "[Display]\r\n" +
-        "; Read when the game starts. pc_ = Windows and Linux, mac_ = macOS. window: WxH | fullscreen (the whole screen at its own resolution).\r\n" +
-        "; ui_scale: the UI's whole-number scale, 1 to 16 (1 = retail's pixel-for-pixel UI). graphics: high | default (high = top texture detail, anisotropic filtering, VeryHigh draw distance).\r\n";
 
     /// <summary>The file's name for <paramref name="character"/>; a character a file name cannot hold becomes an underscore (<see cref="ScreenLayoutFile.FileNamePart"/>).</summary>
     public static string FileName(string character) => $"Autopilot-{ScreenLayoutFile.FileNamePart(character)}.ini";
@@ -606,13 +900,13 @@ public static partial class AutopilotSettingsFile
     /// </summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(QuestCatalog.All, LadderLoader.WarMage);
 
-    /// <summary><see cref="QuestDefaults()"/> over <paramref name="quests"/>, less the quest rungs of <paramref name="ladder"/>.</summary>
+    /// <summary><see cref="QuestDefaults()"/> over <paramref name="quests"/>, less the quest rungs of <paramref name="ladder"/> and the dailies (<see cref="DailyQuests"/>: <c>--daily-quests</c> decides them).</summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(IEnumerable<Quest> quests, Ladder ladder)
     {
         ArgumentNullException.ThrowIfNull(quests);
         ArgumentNullException.ThrowIfNull(ladder);
         var rungs = LadderRungQuests(ladder);
-        return [.. quests.Where(q => !rungs.Contains(q.Key)).Select(q => KeyValuePair.Create(q.Key, PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command))];
+        return [.. quests.Where(q => !rungs.Contains(q.Key) && !DailyQuests.Is(q.Key)).Select(q => KeyValuePair.Create(q.Key, PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command))];
     }
 
     /// <summary>The keys of the quests the file holds: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are.</summary>
@@ -625,8 +919,8 @@ public static partial class AutopilotSettingsFile
     public static bool PickedByHerself(Quest quest) =>
         quest is not null && !IsKillTask(quest) && (quest.Ladder is not null || quest.Steps.Any(s => s.Kind == QuestStepKind.HuntUntil && s.Ground is not null));
 
-    /// <summary>True for a kill task: a quest with a kill step (<see cref="LadderKillTask"/>).</summary>
-    public static bool IsKillTask(Quest quest) => quest is not null && quest.Steps.Any(s => s.Kind == QuestStepKind.Kill);
+    /// <summary>True for a kill task the file decides: a quest with a kill step (<see cref="LadderKillTask"/>), not a daily (<see cref="DailyQuests"/>, which <c>--daily-quests</c> decides).</summary>
+    public static bool IsKillTask(Quest quest) => quest is not null && quest.Steps.Any(s => s.Kind == QuestStepKind.Kill) && !DailyQuests.Is(quest.Key);
 
     private static HashSet<string> LadderRungQuests(Ladder ladder) => ladder.Rungs.Where(r => r.Kind == LadderRungKind.Quest).SelectMany(r => r.QuestKeys).ToHashSet(StringComparer.Ordinal);
 
@@ -640,17 +934,72 @@ public static partial class AutopilotSettingsFile
     public static string SprintText() => Write(null, Sprint());
 
     /// <summary>
-    /// Qwinnie's sprint file: <see cref="FirstTo"/> at <see cref="SprintTopLevel"/> with no level stop (M6 D149), looting on, and the owner's two quest lines: the Tusker Guard kill task <c>auto</c>, and the Atlan wand from <see cref="SprintWandLevel"/>. Every other
-    /// quest keeps today's word.
+    /// Qwinnie's sprint file: <see cref="FirstTo"/> at <see cref="SprintTopLevel"/> with no level stop (M6 D149), looting on, and the owner's two quest lines: the Tusker Guard kill task <c>auto</c>, and the Atlan wand from <see cref="SprintWandLevel"/>; the on-screen clock to <see cref="SprintTimerLevel"/>. Every other
+    /// quest keeps today's word. The rules of play the sprint turns on are on, and <see cref="SprintHeldGround"/> is <c>command</c>.
     /// </summary>
     public static AutopilotSettings Sprint()
     {
         var settings = FirstTo(SprintTopLevel);
+        settings.PlaysAs = AutopilotPlaysAs.Climber;
+        settings.EnduranceForCoordination = true; // the owner's ruling of 2026-11-18: Endurance 100 and Coordination 10 at creation
+        settings.Look = Scenarios.ClimberLooks.AuburnPigtails; // the owner's choice of 2026-11-28
         settings.Loot = true;
         settings.SetQuestWord(SprintKillTask, AutopilotQuestUse.Auto);
         settings.SetQuestLevels(SprintWand, new AutopilotQuestLevels(SprintWandLevel, null));
+        settings.Finish = FinishGoals.Wand | FinishGoals.Villa; // the sprint's end goals (M6 D151): the Atlan wand and the villa
+        settings.TimerToLevel = SprintTimerLevel;
+        settings.QuestCash[SprintCashQuest] = new QuestCashWant(null); // the first dungeon pays for the next gate
+        settings.WalkGroup = Movement.Wayfinding.WalkGroupMode.Report;
+        settings.DailyQuests = DailyQuestMode.On;
+        settings.GearKeep = Quartermaster.GearJudgeMode.On;
+        settings.OutfitArmour = Quartermaster.GearJudgeMode.On;
+        settings.OutfitOutdoor = Quartermaster.GearJudgeMode.On;
+        settings.GateFirst = true;
+        settings.QuestExitRecall = true;
+        settings.ManaChargesAtOnce = true;
+        settings.TripWaitSeconds = (int)AutopilotScenario.KeeperTripLullSeconds; // the fight-back's own wait, so one figure serves the hunt's owed trip too
+        settings.SetWord(SprintHeldGround, AutopilotGroundUse.Command);
         return settings;
     }
+
+    /// <summary>
+    /// The first file of a climber that plays the war mage's ladder, cheat-free, created with the traditional mage's attributes: <see cref="First()"/> with <c>plays_as = climber</c>
+    /// (<c>tools/templates/Autopilot-Winnie.ini</c>, the climb launcher's copy for the ladder's own character).
+    /// </summary>
+    public static AutopilotSettings FirstClimber()
+    {
+        var settings = First();
+        settings.PlaysAs = AutopilotPlaysAs.Climber;
+        return settings;
+    }
+
+    /// <summary>
+    /// The first file of the live test character (<c>tools/templates/Autopilot-Dora.ini</c>, her launcher's copy): <see cref="FirstClimber"/> with the cheat-free guards off, since her build scenario grants her level, spells and supplies
+    /// (docs/session.md section 219), no buff bot bank (the owner, 2026-12-10: his reset drops only the climbers' pieces), and the swapped Endurance and Coordination at creation.
+    /// </summary>
+    public static AutopilotSettings FirstTestClimber()
+    {
+        var settings = FirstClimber();
+        settings.CheatFree = false;
+        settings.BanksWithBuffBot = false;
+        settings.EnduranceForCoordination = true;
+        return settings;
+    }
+
+    /// <summary>The text of <see cref="FirstClimber"/> over <see cref="Template"/>.</summary>
+    public static string FirstClimberText() => Write(null, FirstClimber());
+
+    /// <summary>The text of <see cref="FirstTestClimber"/> over <see cref="Template"/>.</summary>
+    public static string FirstTestClimberText() => Write(null, FirstTestClimber());
+
+    /// <summary>The ground Qwinnie's file holds: <c>command</c>, so only an order sends her there.</summary>
+    public const string SprintHeldGround = "tusker-holding";
+
+    /// <summary>The quest whose hold waits for the next gate's coin in a fresh climber's file (<c>[QuestCash]</c>).</summary>
+    public const string SprintCashQuest = "worcer-heirlooms";
+
+    /// <summary>The level the sprint's on-screen clock stops at: M6's gate (M6 D151).</summary>
+    public const int SprintTimerLevel = 80;
 
     /// <summary>The kill task the owner set <c>auto</c> in Qwinnie's file.</summary>
     public const string SprintKillTask = "tusker-guard-kill-task";
@@ -934,6 +1283,20 @@ public static partial class AutopilotSettingsFile
                 }
 
                 return null;
+            case QuestCashSection:
+                foreach (var (k, v) in one.QuestCash)
+                {
+                    settings.QuestCash[k] = v;
+                }
+
+                return null;
+            case SalvageSection:
+                foreach (var (k, v) in one.SalvageWants)
+                {
+                    settings.SalvageWants[k] = v;
+                }
+
+                return null;
             default:
                 foreach (var (k, v) in one.Items)
                 {
@@ -960,6 +1323,16 @@ public static partial class AutopilotSettingsFile
                 settings.QuestLevels.Remove(key.ToLowerInvariant());
                 settings.QuestsNow.Remove(key.ToLowerInvariant());
                 return null;
+            case QuestCashSection:
+                settings.QuestCash.Remove(key.ToLowerInvariant());
+                return null;
+            case SalvageSection:
+                if (SalvageMaterials.ByName(key) is { } material)
+                {
+                    settings.SalvageWants.Remove(material.Id);
+                }
+
+                return null;
             default:
                 settings.Items.Remove(key);
                 return null;
@@ -976,6 +1349,11 @@ public static partial class AutopilotSettingsFile
         var problems = new List<AutopilotSettingsProblem>();
         var settings = new AutopilotSettings();
         var lines = Scan(text ?? string.Empty, knownGrounds, problems, knownQuests);
+        if (lines.Any(l => l.Header == SalvageSection))
+        {
+            settings.SalvageWants.Clear(); // the section is in the file: its lines alone are the materials
+        }
+
         foreach (var line in lines.Where(l => l.Good))
         {
             switch (line.Section)
@@ -1000,6 +1378,12 @@ public static partial class AutopilotSettingsFile
                     break;
                 case "Items":
                     settings.Items[line.Key!] = ParseWord<AutopilotItemKeep>(line.Canonical!)!.Value;
+                    break;
+                case SalvageSection:
+                    settings.SalvageWants[SalvageMaterials.ByName(line.Key!)!.Id] = ParseSalvage(line.Canonical!).Want;
+                    break;
+                case QuestCashSection:
+                    settings.QuestCash[line.Key!] = new QuestCashWant(line.Canonical == QuestCashWant.GateWord ? null : long.Parse(line.Canonical!, CultureInfo.InvariantCulture));
                     break;
                 case "Quests":
                     if (line.QuestLevels is { } levels)
@@ -1073,6 +1457,11 @@ public static partial class AutopilotSettingsFile
                 }
 
                 output.Add(Plain($"[{section}]", newline));
+                if (section == SalvageSection)
+                {
+                    output.Add(Plain(SalvageComment, newline));
+                }
+
                 at = output.Count;
             }
 
@@ -1104,6 +1493,9 @@ public static partial class AutopilotSettingsFile
         return added == 0 ? null : Write(text, settings);
     }
 
+    /// <summary>True for a file with no <c>[Salvage]</c> section, one written before it: the start saves it, so its materials and the <c>salvage</c> key are there to edit.</summary>
+    public static bool LacksSalvage(string? text) => text is not null && !Scan(text, null, []).Any(l => l.Header == SalvageSection);
+
     /// <summary>The canonical text of a word: KEEP and DROP upper-case, every other word lower-case.</summary>
     public static string Word<T>(T value)
         where T : struct, Enum => typeof(T) == typeof(AutopilotItemKeep) ? value.ToString().ToUpperInvariant() : value.ToString().ToLowerInvariant();
@@ -1116,6 +1508,9 @@ public static partial class AutopilotSettingsFile
 
     [GeneratedRegex(@"^([0-9]+)\s*-\s*([0-9]+)$")]
     private static partial Regex BandPattern();
+
+    /// <summary>The most pyreals a <c>[QuestCash]</c> line takes: a bound against a mistyped count, not a game fact.</summary>
+    public const long MaxQuestCash = 100_000_000;
 
     [GeneratedRegex(@"^[0-9]+$")]
     private static partial Regex LevelPattern();
@@ -1134,74 +1529,35 @@ public static partial class AutopilotSettingsFile
         return null;
     }
 
-    private static void Apply(AutopilotSettings settings, string key, string canonical)
-    {
-        switch (key)
-        {
-            case GatesKey:
-                settings.Gates = ParseWord<AutopilotGates>(canonical)!.Value;
-                break;
-            case RestockKey:
-                settings.Restock = ParseWord<AutopilotRestock>(canonical)!.Value;
-                break;
-            case LeaveAfterRetreatsKey:
-                settings.LeaveAfterRetreats = int.Parse(canonical, CultureInfo.InvariantCulture);
-                break;
-            case StopAtLevelKey:
-                settings.StopAtLevel = canonical == NoneWord ? null : int.Parse(canonical, CultureInfo.InvariantCulture);
-                break;
-            case StopAfterMinutesKey:
-                settings.StopAfterMinutes = canonical == NoneWord ? null : int.Parse(canonical, CultureInfo.InvariantCulture);
-                break;
-            case LootKey:
-                settings.Loot = canonical == "on";
-                break;
-            case BuffBotKey:
-                settings.BuffBot = canonical == "on";
-                break;
-            case PickKey:
-                settings.Pick = ParseWord<AutopilotPick>(canonical)!.Value;
-                break;
-            case PcWindowKey:
-                settings.PcWindow = ParseWindow(canonical)!;
-                break;
-            case MacWindowKey:
-                settings.MacWindow = ParseWindow(canonical)!;
-                break;
-            case PcUiScaleKey:
-                settings.PcUiScale = int.Parse(canonical, CultureInfo.InvariantCulture);
-                break;
-            case MacUiScaleKey:
-                settings.MacUiScale = int.Parse(canonical, CultureInfo.InvariantCulture);
-                break;
-            case GraphicsKey:
-                settings.Graphics = ParseWord<AutopilotGraphics>(canonical)!.Value;
-                break;
-        }
-    }
+    private static void Apply(AutopilotSettings settings, string key, string canonical) => RowByKey[key].Value.Set(settings, canonical);
 
     /// <summary>The file text of a <c>[Settings]</c> or <c>[Display]</c> key's value in <paramref name="settings"/>.</summary>
     public static string SettingText(AutopilotSettings settings, string key)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        static string Number(int? n) => n is { } v ? v.ToString(CultureInfo.InvariantCulture) : NoneWord;
-        return key switch
+        return RowByKey.TryGetValue(key, out var row) ? row.Value.Text(settings) : throw new ArgumentException($"no key {key} in [Settings] or [{DisplaySection}]", nameof(key));
+    }
+
+    private static string SalvageText(SalvageWant? want) => want is null ? SalvageOffWord : string.Create(CultureInfo.InvariantCulture, $"{want.MinWorkmanship}, {want.FullBags}");
+
+    // A [Salvage] line's value: its canonical text, or null when it is neither 'off' nor 'workmanship, bags'; the want is null for 'off'.
+    private static (string? Canonical, SalvageWant? Want) ParseSalvage(string value)
+    {
+        if (string.Equals(value, SalvageOffWord, StringComparison.OrdinalIgnoreCase))
         {
-            GatesKey => Word(settings.Gates),
-            RestockKey => Word(settings.Restock),
-            LeaveAfterRetreatsKey => settings.LeaveAfterRetreats.ToString(CultureInfo.InvariantCulture),
-            StopAtLevelKey => Number(settings.StopAtLevel),
-            StopAfterMinutesKey => Number(settings.StopAfterMinutes),
-            LootKey => settings.Loot ? "on" : "off",
-            BuffBotKey => settings.BuffBot ? "on" : "off",
-            PickKey => Word(settings.Pick),
-            PcWindowKey => settings.PcWindow.ToString(),
-            MacWindowKey => settings.MacWindow.ToString(),
-            PcUiScaleKey => Number(settings.PcUiScale),
-            MacUiScaleKey => Number(settings.MacUiScale),
-            GraphicsKey => Word(settings.Graphics),
-            _ => throw new ArgumentException($"no key {key} in [Settings] or [{DisplaySection}]", nameof(key)),
-        };
+            return (SalvageOffWord, null);
+        }
+
+        var parts = value.Split(',');
+        if (parts.Length != 2
+            || !int.TryParse(parts[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var workmanship) || workmanship is < 1 or > MaxSalvageWorkmanship
+            || !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var bags) || bags is < 1 or > MaxSalvageBags)
+        {
+            return (null, null);
+        }
+
+        var want = new SalvageWant(workmanship, bags);
+        return (SalvageText(want), want);
     }
 
     private static string BandKey(int from, int to) => string.Create(CultureInfo.InvariantCulture, $"{from}-{to}");
@@ -1209,14 +1565,14 @@ public static partial class AutopilotSettingsFile
     private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings)
     {
         var wanted = new Dictionary<(string, string), string>();
-        foreach (var key in SettingKeys)
+        foreach (var row in SettingRows)
         {
-            wanted[("Settings", key)] = SettingText(settings, key);
+            wanted[("Settings", row.Key)] = row.Value.Text(settings);
         }
 
-        foreach (var key in DisplayKeys)
+        foreach (var row in DisplayRows)
         {
-            wanted[(DisplaySection, key)] = SettingText(settings, key);
+            wanted[(DisplaySection, row.Key)] = row.Value.Text(settings);
         }
 
         foreach (var (key, use) in settings.Grounds)
@@ -1229,6 +1585,19 @@ public static partial class AutopilotSettingsFile
             wanted[("Items", name)] = Word(keep);
         }
 
+        foreach (var (material, want) in settings.SalvageWants)
+        {
+            if (SalvageMaterials.ById(material) is { } m)
+            {
+                wanted[(SalvageSection, m.Name.ToLowerInvariant())] = SalvageText(want);
+            }
+        }
+
+        foreach (var (key, want) in settings.QuestCash)
+        {
+            wanted[(QuestCashSection, key)] = want.ToString();
+        }
+
         foreach (var (key, use) in settings.Quests)
         {
             wanted[("Quests", key)] = settings.QuestsNow.Contains(key) ? NowWord : settings.QuestLevelsOf(key)?.ToString() ?? Word(use);
@@ -1239,17 +1608,12 @@ public static partial class AutopilotSettingsFile
 
     private static void Check(AutopilotSettings settings)
     {
-        if (settings.LeaveAfterRetreats < 0)
+        foreach (var row in SettingRows.Concat(DisplayRows))
         {
-            throw new ArgumentException($"{LeaveAfterRetreatsKey} is {settings.LeaveAfterRetreats}, not 0 or more", nameof(settings));
-        }
-
-        foreach (var key in SettingKeys.Concat(DisplayKeys))
-        {
-            var text = SettingText(settings, key);
-            if (ReadSetting(key, text).Canonical != text)
+            var text = row.Value.Text(settings);
+            if (row.Value.Read(row.Key, text).Canonical != text)
             {
-                throw new ArgumentException($"{key} = {text} is not a value the file can hold", nameof(settings));
+                throw new ArgumentException($"{row.Key} = {text} is not a value the file can hold", nameof(settings));
             }
         }
 
@@ -1276,6 +1640,27 @@ public static partial class AutopilotSettingsFile
             if (settings.QuestLevelsOf(key) is { } levels && (levels.From < 1 || levels.To < levels.From))
             {
                 throw new ArgumentException($"the levels {levels} of {key} are not a level of 1 or more, nor from-to with 1 <= from <= to", nameof(settings));
+            }
+        }
+
+        foreach (var (key, want) in settings.QuestCash)
+        {
+            if (!IsGroundKey(key))
+            {
+                throw new ArgumentException($"'{key}' is not a quest's key (lower-case words joined by '-')", nameof(settings));
+            }
+
+            if (want.Pyreals is < 1)
+            {
+                throw new ArgumentException($"the cash of {key} is {want.Pyreals}, not gate or 1 pyreal or more", nameof(settings));
+            }
+        }
+
+        foreach (var (material, want) in settings.SalvageWants)
+        {
+            if (SalvageMaterials.ById(material) is null || ParseSalvage(SalvageText(want)).Canonical is null)
+            {
+                throw new ArgumentException($"salvage of material {material} = {SalvageText(want)} is not a value the file can hold", nameof(settings));
             }
         }
 
@@ -1415,11 +1800,17 @@ public static partial class AutopilotSettingsFile
                     var keys = section == DisplaySection ? DisplayKeys : SettingKeys;
                     if (!keys.Contains(normal))
                     {
+                        if (section == "Settings" && RetiredKeys.TryGetValue(normal, out var retired))
+                        {
+                            Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retired}");
+                            continue;
+                        }
+
                         Problem(AutopilotSettingsProblemKind.UnknownSetting, $"no {(section == DisplaySection ? "display key" : "setting")} '{key}' (the keys of [{section}] are {string.Join(", ", keys)})");
                         continue;
                     }
 
-                    var read = ReadSetting(normal, value);
+                    var read = RowByKey[normal].Value.Read(normal, value);
                     if (read.Canonical is null)
                     {
                         Problem(read.Kind, read.Why);
@@ -1572,6 +1963,57 @@ public static partial class AutopilotSettingsFile
                     break;
                 }
 
+                case QuestCashSection:
+                {
+                    normal = key.ToLowerInvariant();
+                    if (!IsGroundKey(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.BadQuestName, $"'{key}' is not a quest's name (lower-case words joined by '-')");
+                        continue;
+                    }
+
+                    if (string.Equals(value, QuestCashWant.GateWord, StringComparison.OrdinalIgnoreCase))
+                    {
+                        canonical = QuestCashWant.GateWord;
+                    }
+                    else if (LevelPattern().IsMatch(value) && long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var pyreals) && pyreals is >= 1 and <= MaxQuestCash)
+                    {
+                        canonical = pyreals.ToString(CultureInfo.InvariantCulture);
+                    }
+                    else
+                    {
+                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a quest's cash is {QuestCashWant.GateWord} or a whole number of pyreals, 1 to {MaxQuestCash:N0}");
+                        continue;
+                    }
+
+                    if (knownQuests is not null && !AllQuestKeys().Contains(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.UnknownQuest, $"no quest '{normal}' in the quest catalog");
+                        continue;
+                    }
+
+                    break;
+                }
+
+                case SalvageSection:
+                {
+                    if (SalvageMaterials.ByName(key) is not { } material)
+                    {
+                        Problem(AutopilotSettingsProblemKind.UnknownMaterial, $"no salvage material '{key}'");
+                        continue;
+                    }
+
+                    normal = material.Name.ToLowerInvariant();
+                    canonical = ParseSalvage(value).Canonical;
+                    if (canonical is null)
+                    {
+                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a material is {SalvageOffWord} or a lowest workmanship (1 to {MaxSalvageWorkmanship}) and a number of full bags (1 to {MaxSalvageBags}), as '8, 5'");
+                        continue;
+                    }
+
+                    break;
+                }
+
                 case "Items":
                 {
                     normal = key;
@@ -1596,53 +2038,6 @@ public static partial class AutopilotSettingsFile
         }
 
         return lines;
-    }
-
-    // A [Settings] or [Display] key's value in its file text, or null with the problem's kind and words.
-    private static (string? Canonical, AutopilotSettingsProblemKind Kind, string Why) ReadSetting(string key, string value)
-    {
-        static (string?, AutopilotSettingsProblemKind, string) Count(string key, string value, int low, int high, bool none, string what)
-        {
-            if (none && string.Equals(value, NoneWord, StringComparison.OrdinalIgnoreCase))
-            {
-                return (NoneWord, default, string.Empty);
-            }
-
-            return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= low && n <= high
-                ? (n.ToString(CultureInfo.InvariantCulture), default, string.Empty)
-                : (null, AutopilotSettingsProblemKind.NotACount, string.Create(CultureInfo.InvariantCulture, $"{key} is {(none ? NoneWord + " or " : string.Empty)}{what}, a whole number {low} to {high}"));
-        }
-
-        (string?, AutopilotSettingsProblemKind, string) Pick<T>()
-            where T : struct, Enum => WordOrNull<T>(value) is { } word ? (word, default, string.Empty) : (null, AutopilotSettingsProblemKind.NotAWord, $"{key} is one of {Words(typeof(T))}");
-
-        switch (key)
-        {
-            case GatesKey:
-                return Pick<AutopilotGates>();
-            case RestockKey:
-                return Pick<AutopilotRestock>();
-            case LeaveAfterRetreatsKey:
-                return Count(key, value, 0, int.MaxValue, false, "a count");
-            case StopAtLevelKey:
-                return Count(key, value, 1, MaxStopLevel, true, "a level");
-            case StopAfterMinutesKey:
-                return Count(key, value, 1, MaxStopMinutes, true, "minutes");
-            case LootKey:
-            case BuffBotKey:
-                return value.ToLowerInvariant() is "on" or "off" ? (value.ToLowerInvariant(), default, string.Empty) : (null, AutopilotSettingsProblemKind.NotAWord, $"{key} is one of on | off");
-            case PickKey:
-                return Pick<AutopilotPick>();
-            case PcUiScaleKey:
-            case MacUiScaleKey:
-                return Count(key, value, 1, MaxUiScale, false, "the UI's scale");
-            case GraphicsKey:
-                return Pick<AutopilotGraphics>();
-            default:
-                return ParseWindow(value) is { } window
-                    ? (window.ToString(), default, string.Empty)
-                    : (null, AutopilotSettingsProblemKind.NotAWord, string.Create(CultureInfo.InvariantCulture, $"{key} is {FullScreenWord} or WxH, {AutopilotWindow.MinWidth}x{AutopilotWindow.MinHeight} to {AutopilotWindow.MaxSide}x{AutopilotWindow.MaxSide}"));
-        }
     }
 
     /// <summary>A window's file text, <c>fullscreen</c> or <c>WxH</c> (whatever its case, spaces allowed round the x), or null when it is neither or out of range.</summary>

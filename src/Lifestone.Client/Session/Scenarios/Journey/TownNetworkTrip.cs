@@ -223,7 +223,7 @@ public sealed record TownTripVerdict(TownTripCandidate Candidate, TownTripPlan? 
 public sealed record TownTripChoice(TownTripPlan? Chosen, IReadOnlyList<TownTripVerdict> Verdicts, string? Stop, string Why);
 
 /// <summary>
-/// M6 4 t4a (D40, D43, D44; closes <c>TODO(m6-scrivener-town-network)</c> and <c>TODO(m6-buy-trip-town-network)</c>): the town a trip by the Town Network goes to, as a pure rule over the travel file
+/// M6 4 t4a (D40, D43, D44): the town a trip by the Town Network goes to, as a pure rule over the travel file
 /// (<see cref="TravelRoutes"/>) and the lever doors (<see cref="LeverDoors"/>). A candidate (a town and its vendor) is admitted when:
 /// <list type="number">
 /// <item>the vendor's town is a travel place (the place whose landblocks hold his landblock, else the place named as the town): else <c>off-network</c>;</item>
@@ -289,15 +289,28 @@ public static class TownNetworkTrip
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(context);
         var here = state.Self.Position ?? throw new InvalidOperationException("the body's position is unknown");
-        var start = PlaceKeyOf(here.CellId >> 16, context.Routes) ?? PlaceKeyOf(context.Dungeon.Home.LifestoneCell >> 16, context.Routes);
+        var input = InputOf(state, context.Routes, context.Dungeon.Home.LifestoneCell, RecallReadiness.Of(state, context.Facts, context.Spells).Castable);
+        return input with { AlsoStart = [.. context.Routes.PlacesAt((ushort)(here.CellId >> 16)).Select(p => p.Key).Where(k => k != input.StartPlace)] };
+    }
+
+    /// <summary>
+    /// The one builder of the trip's input. The start is the travel place holding the body's landblock, else the home lifestone's; an unread position falls to the home's. Callers differ only in <paramref name="fromBody"/> (the resupply's
+    /// trips start from the home's place always) and in how they read the recall.
+    /// </summary>
+    /// <param name="state">The game state (the body's position, the level).</param>
+    /// <param name="routes">The travel file.</param>
+    /// <param name="homeLifestoneCell">The ground's home lifestone cell: the fallback start, and the travel file's start test.</param>
+    /// <param name="recallCastable">Lifestone Recall is the way home now (<see cref="RecallReadiness.Read.Castable"/>).</param>
+    /// <param name="fromBody">False: the start is the home's place whatever the body's.</param>
+    public static TownTripInput InputOf(GameState state, TravelRoutes routes, uint homeLifestoneCell, bool recallCastable, bool fromBody = true)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(routes);
         return new TownTripInput(
-            start,
+            (fromBody && state.Self.Position is { } at ? PlaceKeyOf(at.CellId >> 16, routes) : null) ?? PlaceKeyOf(homeLifestoneCell >> 16, routes),
             state.Self.Qualities.Level,
-            RecallReadiness.Of(state, context.Facts, context.Spells).Castable,
-            context.Routes.StartLifestone.Cell >> 16 == context.Dungeon.Home.LifestoneCell >> 16)
-        {
-            AlsoStart = [.. context.Routes.PlacesAt((ushort)(here.CellId >> 16)).Select(p => p.Key).Where(k => k != start)],
-        };
+            recallCastable,
+            routes.StartLifestone.Cell >> 16 == homeLifestoneCell >> 16);
     }
 
     /// <summary>The verdict for one candidate (see the class).</summary>
@@ -406,6 +419,26 @@ public static class TownNetworkTrip
         }
 
         return new(chosen.Plan, verdicts, null, $"chose {chosen.Why} (the first admitted){tail}");
+    }
+
+    /// <summary>
+    /// True when the file has a way from where she stands into the travel place <paramref name="placeKey"/>: the same search <see cref="Judge"/> makes (the body's place, then the other places of her landblock). False when no edge
+    /// leads on from there, which the quest station's go step refuses as <c>no-route</c>. An unread start (<see cref="TownTripInput.StartPlace"/> null) is no route.
+    /// </summary>
+    /// <param name="input">The character, as <see cref="InputOf(GameState, JourneyContext)"/> reads her.</param>
+    /// <param name="placeKey">The destination's travel place.</param>
+    /// <param name="routes">The travel file.</param>
+    public static bool Reaches(TownTripInput input, string placeKey, TravelRoutes routes)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(placeKey);
+        ArgumentNullException.ThrowIfNull(routes);
+        if (routes.Places.FirstOrDefault(p => p.Key == placeKey) is not { } place || input.StartPlace is not { } start)
+        {
+            return false;
+        }
+
+        return new[] { start }.Concat(input.AlsoStart).Any(s => s == place.Key || HopsTo(place, s, input.Level, routes) is not null);
     }
 
     /// <summary>The portals from <paramref name="start"/> into <paramref name="place"/>: an edge into the place reached from the start directly or by the start's way home up to that edge's place; null when none.</summary>

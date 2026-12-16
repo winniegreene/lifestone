@@ -86,6 +86,26 @@ public sealed partial class FightScenarioTests
         Assert.Equal(0, PackRoomMemory.For(r.View.State).LoadLeftKeepers); // kept: no trip is called for it
     }
 
+    /// <summary>
+    /// run-fresh-m6r16 13:50:49Z: the breastplate carried a wear-review note, yet the verdict sold it (a piece that needs a defence skill is sell loot whatever noted it), and the room's drop was refused as "kept aside since the
+    /// plan" with the reserve short. Here the ewer is noted before the plan reads the pack and its appraisal asks Melee Defense: the drop goes ahead.
+    /// </summary>
+    [Fact]
+    public void A_piece_the_verdict_sells_is_dropped_though_a_review_note_older_than_the_plan_names_it()
+    {
+        var (r, _) = CantripRig(186, SellLoot);
+        var answer = KeepAsideRuleTests.Answer(SilverEwer);
+        r.View.State.Appraisals.Add(answer with { IntProperties = answer.IntProperties.Add(SelfEquipJudge.UseRequiresSkillInt, 6) }, 0); // ACE's skill 6: Melee Defense
+        Lifestone.Client.Session.Quartermaster.SaleDesk.For(r.View.State).Memory.KeptAside.Add(SilverEwer);
+        var scenario = r.Scenario(new FakeWalk());
+
+        Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
+
+        Assert.Equal([SilverEwer, GoldPlatter], r.Dropped);
+        Assert.Contains(Leggings, r.Picked);
+        Assert.Equal(0, LinesWith(r, "is kept aside since the plan"));
+    }
+
     [Fact]
     public void A_drop_answered_busy_is_sent_again_after_the_wait_and_the_piece_is_still_taken()
     {

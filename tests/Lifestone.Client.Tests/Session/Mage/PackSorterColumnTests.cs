@@ -30,7 +30,7 @@ public sealed class PackSorterColumnTests
         return r;
     }
 
-    private static PackSorter Sorter(RecordingLogSink log) => new(new PackRules(null), _ => false, _ => false, log, "test", "the start-up audit");
+    private static PackSorter Sorter(RecordingLogSink log) => new(new PackRules(null, new PackMemory()), _ => false, _ => false, log, "test", "the start-up audit");
 
     private static uint[] Column(WorldActionRig r) => [.. r.H.State.Self.Inventory.SidePacks.Select(e => e.Guid)];
 

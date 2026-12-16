@@ -693,7 +693,6 @@ public sealed class GameWorldKeysTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Equal(1, opened);
         Assert.Single(g.Login.Log.Entries, static e => e.Category == GameWorldKeys.Category && e.Message.StartsWith("Open Help opens Lifestone's About panel", StringComparison.Ordinal));
         Assert.Single(g.Login.Log.Entries, static e => e.Category == GameWorldKeys.Category && e.Message.StartsWith("Display Plugin Manager does nothing", StringComparison.Ordinal));
-        Assert.DoesNotContain(g.Login.Log.Entries, static e => e.Message.Contains("TODO(s04-keystone-help)", StringComparison.Ordinal) || e.Message.Contains("TODO(s04-plugin-manager)", StringComparison.Ordinal));
     }
 
     // ACCWeenieObject::ObjectsInRange (11.6096 0x0058CFD0) with ignoreZDelta set takes Position::xy_distance: the flat distance between centres, no radii, no height.
@@ -711,6 +710,5 @@ public sealed class GameWorldKeysTests(DatSetFixture fixture) : IClassFixture<Da
         g.Login.Run(1.2);
         Assert.Equal(dropped ? 0u : Far, g.Selection.Selected);
         Assert.Equal(dropped ? 1 : 0, g.Keys.RangeDrops);
-        Assert.DoesNotContain(g.Login.Log.Entries, static e => e.Message.Contains("TODO(s04-range-radii)", StringComparison.Ordinal));
     }
 }

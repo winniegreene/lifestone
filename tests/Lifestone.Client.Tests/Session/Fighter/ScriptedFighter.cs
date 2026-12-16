@@ -157,7 +157,7 @@ internal sealed class ScriptedFighter
     /// <summary>The StackableMerges the rig applied (M4 P5a fix r4).</summary>
     public int MergesSeen { get; private set; }
 
-    /// <summary>True to answer appraisals (GameAction 0x00C8) with the item's mana (the gear's recharge; closes TODO(m4-gear-mana)); off by default, as a rig that answers them itself (<c>HuntScriptRig</c>) shares this fighter.</summary>
+    /// <summary>True to answer appraisals (GameAction 0x00C8) with the item's mana (the gear's recharge); off by default, as a rig that answers them itself (<c>HuntScriptRig</c>) shares this fighter.</summary>
     public bool Appraises { get; set; }
 
     /// <summary>The appraisals the rig answered (with <see cref="Appraises"/>), by guid, in order.</summary>

@@ -1,0 +1,388 @@
+{
+  "key": "dryreach-tumerok-siege",
+  "name": "Tumerok Siege by Dryreach",
+  "kind": "outdoor",
+  "sources": {
+    "landblocks": "the high word of each outdoor cell below (8 landblock(s))",
+    "arrival": "the first place of the hunt: outdoor.cells[0], at its stop point, the cell nearest Dryreach's drop (0xDA75002B); an outdoor ground has no portal, so the heading is not used",
+    "walk": "not used by an outdoor ground: the hunt's cell travels are the travel seam's point goals (HuntScenario.NextCell, TravelPurpose.Cell), not a room-graph walk; these are the dungeon walk's defaults (no doorways, stop within 1.0 m, no dwell, a leg at most WayfindScenario.LegMarginSeconds = 300 s)",
+    "storeys": "none: an outdoor ground has no storeys",
+    "no_go": "none: the hunt keeps out of no cell by a list; it keeps to dry, walkable terrain (outdoor.cells[].terrain and HuntGround.SeekHeight)",
+    "targets": "none: an outdoor ground's creatures are outdoor.creatures",
+    "level_band": "the one creature the daily counts: Tumerok Gladiator (wcid 227), level 80 (weenie_properties_int type 25 of weenie 227, the pinned world SQL)",
+    "portal": "none: the way in is the travel file's route (portals to Dryreach's drop (0xDA75002B), then on foot to the arrival; travel-routes.json grounds.dryreach-tumerok-siege)",
+    "home": "Holtburg, as every ground: her lifestone in cell 0xA9B40019 (TravelStations.HoltburgLifestone); the ground is left by Lifestone Recall or the travel file's way home",
+    "vendors": "none: the hunt's selling and its kit buying are the journey's shop stations at Holtburg (HuntOptions, ShopStations), not this profile",
+    "spell_plan": "none: the hunters fight with a melee weapon or a bow (FighterTemplate); an outdoor ground has no spell plan",
+    "components": "none: no spell plan, no components",
+    "supplies": "none: an outdoor ground buys nothing from its profile (D48, m5-plan.md section 4.5 row m0): the hunters shop at the journey stations at Holtburg (HuntOptions, ShopStations) and carry no spell components, so the section is empty: no stock lines, no kit and a purse of 0; burden_trip_percent 90 is the section default and is not used by an outdoor ground",
+    "hold_spots": "none: today's hunt stands at its cells and holds no spot",
+    "respawn": "none listed: the creatures are linked children of Linkable Monster Generator ( 5 Min.) instances (weenie 7924, its generator row's delay 300 s; landblock_instance_link), not slots a dungeon fight holds",
+    "tour": "none: the hunt visits outdoor.cells in their order",
+    "outdoor": "cells: every outdoor cell that holds a placed Tumerok Gladiator (wcid 227; SELECT obj_Cell_Id, origin_X, origin_Y FROM landblock_instance WHERE weenie_Class_Id=227 AND landblock 0xDA74 to 0xDC77: 54 placed on outdoor cells, in 26 cells; the cell from the origin, x // 24 * 8 + y // 24 + 1), less the 0 cell(s) that also hold an encounter row (the encounter table: their roll's creatures are not this ground's), in nearest-first order from Dryreach's drop (0xDA75002B); north and east are the cell's centre on the map (global metres / 240 - 102); the stop point is the cell's centre, z 0 because the terrain height is read from the dats; creatures: Tumerok Gladiator only, spawn_mass 1 because each is a generator's linked child that stands until killed and comes back by the generator (not a roll of an encounter); acquire_radius_m 60 as the other outdoor grounds; cell_cap every cell; expected_yield_per_spot the sum of spawn_mass in the band. The daily tumerok kill task's ground (docs/session.md section 115)."
+  },
+  "landblocks": [
+    "0xDA74",
+    "0xDA76",
+    "0xDA77",
+    "0xDB75",
+    "0xDB76",
+    "0xDB77",
+    "0xDC74",
+    "0xDC75"
+  ],
+  "arrival": {
+    "cell": "0xDB75001B",
+    "origin": {
+      "x": 84,
+      "y": 60,
+      "z": 0
+    },
+    "heading": {
+      "w": 1,
+      "z": 0
+    }
+  },
+  "walk": {
+    "doorway_lean": 0,
+    "stop_within_m": 1.0,
+    "stop_dwell_s": 0,
+    "leg_s": 300
+  },
+  "storeys": [],
+  "no_go": [],
+  "targets": [],
+  "level_band": {
+    "min": 80,
+    "max": 80
+  },
+  "portal": null,
+  "home": {
+    "town": "Holtburg",
+    "lifestone_cell": "0xA9B40019",
+    "lifestone_point": {
+      "x": 84,
+      "y": 7.7,
+      "z": 94
+    }
+  },
+  "vendors": [],
+  "spell_plan": [],
+  "components": [],
+  "supplies": {
+    "stock": [],
+    "kit": [],
+    "burden_trip_percent": 90,
+    "purse": {
+      "coin": 0,
+      "notes": []
+    }
+  },
+  "hold_spots": [],
+  "respawn": {
+    "generators": [],
+    "slots": []
+  },
+  "tour": [],
+  "outdoor": {
+    "cells": [
+      {
+        "cell": "0xDB75001B",
+        "north": -8.15,
+        "east": 73.55,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 60,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB750023",
+        "north": -8.15,
+        "east": 73.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 108,
+          "y": 60,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB750024",
+        "north": -8.05,
+        "east": 73.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 108,
+          "y": 84,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB750019",
+        "north": -8.35,
+        "east": 73.55,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 12,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDA74003C",
+        "north": -8.85,
+        "east": 73.15,
+        "terrain": "dry",
+        "spot": {
+          "x": 180,
+          "y": 84,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDA740022",
+        "north": -9.05,
+        "east": 72.85,
+        "terrain": "dry",
+        "spot": {
+          "x": 108,
+          "y": 36,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDA740015",
+        "north": -8.75,
+        "east": 72.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 60,
+          "y": 108,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB760012",
+        "north": -7.45,
+        "east": 73.45,
+        "terrain": "dry",
+        "spot": {
+          "x": 60,
+          "y": 36,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB760004",
+        "north": -7.25,
+        "east": 73.25,
+        "terrain": "dry",
+        "spot": {
+          "x": 12,
+          "y": 84,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB760008",
+        "north": -6.85,
+        "east": 73.25,
+        "terrain": "dry",
+        "spot": {
+          "x": 12,
+          "y": 180,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDA760028",
+        "north": -6.85,
+        "east": 72.85,
+        "terrain": "dry",
+        "spot": {
+          "x": 108,
+          "y": 180,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDA760018",
+        "north": -6.85,
+        "east": 72.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 60,
+          "y": 180,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDA770016",
+        "north": -6.25,
+        "east": 72.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 60,
+          "y": 132,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDA77001F",
+        "north": -6.15,
+        "east": 72.75,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 156,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDA770006",
+        "north": -6.25,
+        "east": 72.45,
+        "terrain": "dry",
+        "spot": {
+          "x": 12,
+          "y": 132,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB77001D",
+        "north": -6.35,
+        "east": 73.55,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 108,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB77001C",
+        "north": -6.45,
+        "east": 73.55,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 84,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB760035",
+        "north": -7.15,
+        "east": 73.85,
+        "terrain": "dry",
+        "spot": {
+          "x": 156,
+          "y": 108,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDB760034",
+        "north": -7.25,
+        "east": 73.85,
+        "terrain": "dry",
+        "spot": {
+          "x": 156,
+          "y": 84,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDC75001B",
+        "north": -8.15,
+        "east": 74.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 60,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDC740020",
+        "north": -8.45,
+        "east": 74.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 180,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDC74001F",
+        "north": -8.55,
+        "east": 74.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 156,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDC740018",
+        "north": -8.45,
+        "east": 74.25,
+        "terrain": "dry",
+        "spot": {
+          "x": 60,
+          "y": 180,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDC740028",
+        "north": -8.45,
+        "east": 74.45,
+        "terrain": "dry",
+        "spot": {
+          "x": 108,
+          "y": 180,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDC74001D",
+        "north": -8.75,
+        "east": 74.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 84,
+          "y": 108,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xDC750039",
+        "north": -8.35,
+        "east": 74.75,
+        "terrain": "dry",
+        "spot": {
+          "x": 180,
+          "y": 12,
+          "z": 0
+        }
+      }
+    ],
+    "creatures": [
+      {
+        "wcid": 227,
+        "name": "Tumerok Gladiator",
+        "level": 80,
+        "spawn_mass": 1
+      }
+    ],
+    "acquire_radius_m": 60,
+    "cell_cap": 26,
+    "expected_yield_per_spot": 1
+  }
+}

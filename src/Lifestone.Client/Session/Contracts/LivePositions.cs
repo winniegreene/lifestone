@@ -75,7 +75,7 @@ public interface ILiveBodies
 public readonly record struct LiveReading(CellFrame? At, LiveSource Source, LiveFallback Fallback, CellFrame? Body, CellFrame? Report);
 
 /// <summary>
-/// M6 item 14 (<c>m6-live-position</c>, closing <c>TODO(m6-sticky-position)</c>): the one answer to "where does this creature stand now". The game keeps two records. The body the screen draws
+/// M6 item 14 (<c>m6-live-position</c>): the one answer to "where does this creature stand now". The game keeps two records. The body the screen draws
 /// (<c>AvatarBody.Position</c>) is retail's client physics: between the server's reports it moves a creature itself (interpolation, MoveTo, and the sticky follow of a monster in melee). The session's
 /// <see cref="WorldObject.Position"/> is only the server's last report, and ACE sends none for a monster that sticks to the player (<c>Monster_Tick.cs:118-119</c>: the update runs with the broadcast off). The Cave's
 /// run of 2026-11-12 (UTC) judged tuskers by the report alone: 85 times in two and a half hours an attacker beside her "had no clear line" from a spot it had left, and she walked while it went on hitting her.
@@ -106,6 +106,7 @@ public sealed class LivePositions
 
     private const string LogCategory = "live-position";
     private const int MaxLoggedObjects = 256;
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     private readonly ILiveBodies? _bodies;
     private readonly SessionClock? _clock;
@@ -161,6 +162,17 @@ public sealed class LivePositions
     /// <summary>Where <paramref name="o"/> stands now (<see cref="Read"/>'s <see cref="LiveReading.At"/>), or null when the server's record gives it no position.</summary>
     /// <param name="o">The object.</param>
     public CellFrame? At(WorldObject o) => Read(o).At;
+
+    /// <summary>
+    /// Where a walk or a reach takes <paramref name="o"/> to stand: a creature where it stands now (<see cref="At"/>), anything else where the server last reported it, for a placed thing does not walk. The one rule of
+    /// the quest steps' range test, their pick of a step's creature and their walk's aim, and the walker's arrival at an object.
+    /// </summary>
+    /// <param name="o">The object.</param>
+    public CellFrame? PlaceOf(WorldObject o)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        return (o.ItemType & CreatureItemType) != 0 ? At(o) : o.Position;
+    }
 
     /// <summary>
     /// M6 14: how long a place named in a movement order stands as the server's newest word when no position report has come since (Lifestone's own: a creature the server placed five seconds ago has had

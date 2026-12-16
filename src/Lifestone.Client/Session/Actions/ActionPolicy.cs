@@ -195,8 +195,8 @@ internal static class ActionPolicy
     internal const double BusyChainContainerSeconds = 1.35;
 
     /// <summary>
-    /// A give's chain after its confirmation: the turn toward the receiver took 0.70 s (capture C4 run 4). Whether ACE keeps the player busy after an accepted give was not captured; a give is held like a pick-up as the
-    /// cautious reading (<c>TODO(m4-give-chain)</c>), and a refused give holds nothing.
+    /// A give's chain after its confirmation: the turn toward the receiver took 0.70 s (capture C4 run 4). ACE keeps the player busy after a give for no time: <c>Player.HandleActionGiveObjectRequest</c> (Player_Inventory.cs:3190) checks <c>IsBusy</c> but never sets it, and only <c>StartPickup</c> (:762) does. A give is held like a pick-up as the
+    /// cautious reading, and a refused give holds nothing.
     /// </summary>
     internal const double BusyChainGiveSeconds = 0.70;
 

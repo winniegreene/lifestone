@@ -75,7 +75,7 @@ public sealed class WayfindScenarioTests(DatSetFixture fixture, ITestOutputHelpe
     [RequiresDatsFact]
     public void An_indoor_end_is_planned_through_the_room_graph_and_arrived_in_its_room_and_the_back_leg_leaves_by_the_door_M5_2_k1()
     {
-        // M5 item 2 k1 (closes TODO(wayfind-indoor)): Holtburg's lifestone (0xA9B40019) to Renald's front room 0xA9B4013F, the shop goal (docs/wayfinding.md: 57 m, 0 rungs), and back out to the lifestone.
+        // M5 item 2 k1: Holtburg's lifestone (0xA9B40019) to Renald's front room 0xA9B4013F, the shop goal (docs/wayfinding.md: 57 m, 0 rungs), and back out to the lifestone.
         // The goal's position is the room graph's own room frame (the dat tests' rule: the scenario does not guess a room's floor, TODO(wayfind-indoor-default)).
         const uint FrontRoom = 0xA9B4013F;
         var floor = new RoomGraph(LandblockCellSet.Load(new CellStructureLibrary(Dats), LandblockCoord.Holtburg)).RoomFrame(FrontRoom)!.Value.Origin;

@@ -187,9 +187,9 @@ public sealed class StorageQuestMaterialsTests
         public PlacedThing Chest { get; }
 
         /// <summary>An item in the chest, with its burden and stack.</summary>
-        public void InChest(uint guid, string name, uint wcid, int burden, ushort stack)
+        public void InChest(uint guid, string name, uint wcid, int burden, ushort stack, uint itemType = 0x80)
         {
-            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name, itemType: 0x80);
+            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name, itemType: itemType);
             Rig.H.R.Reducer.OnCreateObject(
                 Rig.H.R.Context,
                 basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize, WeenieClassId = wcid, ContainerId = Chest.Guid, Burden = (ushort)burden, StackSize = stack } },
@@ -340,5 +340,50 @@ public sealed class StorageQuestMaterialsTests
         Assert.True(basement.LineOf("storage:take-back-no-room: quest materials stay in the chest, her packs have no room for them") >= 0, basement.Dump);
         Assert.True(basement.LineOf("chests=2 ok=no reason=take-back-no-room") >= 0, basement.Dump); // the fetch looked in both unseen chests
         Assert.Equal([storedMote], VillaChestMemory.For(basement.Rig.State).Holding(basement.Chest.Guid).Select(t => t.Guid)); // the memory still names it: the next fetch is due
+    }
+
+    /// <summary>
+    /// What the chests never keep comes back out (<see cref="VillaSchedule.ComesBack"/>), check, act, check: a trade note and a caster seen in the open chest go to her main pack while it keeps
+    /// <see cref="Lifestone.Client.Session.Quartermaster.GearKeep.TakeBackFreeSlots"/> free, and any other thing stays. With her main pack at that line they stay in the chest by name and the trip still ends well.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_storage_trip_brings_a_trade_note_and_a_caster_back_out_of_the_chest_while_her_main_pack_keeps_its_free_slots(bool packAtTheLine)
+    {
+        var basement = new Basement();
+        const uint note = 0x80005689, baton = 0x800083D4, scroll = 0x80003002;
+        basement.InChest(note, "Trade Note (50,000)", 3_000_020, 1, 2, VendorStock.PromissoryNoteType);
+        basement.InChest(baton, "Nether Baton", 3_000_021, 50, 1, Lifestone.Client.Session.Mage.SelfEquipJudge.CasterType);
+        basement.InChest(scroll, "Scroll of Fiery Blessing", 3_000_022, 5, 1);
+        if (packAtTheLine)
+        {
+            for (uint i = 0; i < Lifestone.Client.Session.Mage.GearKit.PackCapacity - Lifestone.Client.Session.Quartermaster.GearKeep.TakeBackFreeSlots; i++)
+            {
+                basement.Rig.Arrive(0x80004000 + i, "Stone", 3_000_001, 0x80, 1);
+                basement.Rig.Put(0x80004000 + i);
+            }
+        }
+
+        basement.Rig.Tick();
+
+        var status = basement.Run(new StorageTripStation([], back: false, fetch: true)); // the trip the schedule sends for them: it opens every chest unread or seen holding one
+
+        Assert.True(status == ScenarioStatus.Succeeded, basement.Dump);
+        var inventory = basement.Rig.State.Self.Inventory;
+        var held = VillaChestMemory.For(basement.Rig.State).Holding(basement.Chest.Guid);
+        Assert.False(inventory.Contains(scroll), basement.Dump);
+        if (packAtTheLine)
+        {
+            Assert.False(inventory.Contains(note) || inventory.Contains(baton), basement.Dump);
+            Assert.True(basement.LineOf($"storage: take back: 2 trade note(s) or caster(s) stay in the chest 0x{basement.Chest.Guid:X8}: her main pack keeps 5 free slots") >= 0, basement.Dump);
+            Assert.Equal([note, baton, scroll], held.Select(t => t.Guid));
+            Assert.Equal([VendorStock.PromissoryNoteType, Lifestone.Client.Session.Mage.SelfEquipJudge.CasterType, 0x80u], held.Select(t => t.ItemType)); // the memory names their kinds: the next town trip weighs the take-back
+            return;
+        }
+
+        Assert.True(inventory.Contains(note) && inventory.Contains(baton), basement.Dump);
+        Assert.True(basement.LineOf($"storage: take back: 'Nether Baton' 0x{baton:X8} from the chest 0x{basement.Chest.Guid:X8}: the chests never keep a trade note or a caster") >= 0, basement.Dump);
+        Assert.Equal([scroll], held.Select(t => t.Guid)); // the chest keeps the scroll, and its memory no longer names the note or the caster
     }
 }

@@ -6,6 +6,8 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
@@ -243,4 +245,67 @@ public sealed class WarBoltPickTests
         Assert.StartsWith(plain, why, StringComparison.Ordinal);
         Assert.EndsWith("the pack's components not judged before the cast (the pack is not read or settled, or it holds no War Magic focus and no account name is given)", why, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The one level rule (<see cref="WarBoltPick.TopLevel"/>) in each caller's mode: a cap, <see cref="WarBoltPick.NoCap"/>, the usable filter, the bar, a <c>fits</c> test after the bar, and what no level reaching the bar answers
+    /// (-1; <see cref="WarBoltPick.Choose"/> casts the lowest power). Then <see cref="LifeStrike.Choose"/>'s picks and why text, which are the rows' answers from before it asked the rule.
+    /// </summary>
+    [Fact]
+    public void The_level_rule_answers_each_callers_mode()
+    {
+        uint[] ids = [1, 2, 3, 4, 5];
+        var table = ids.ToDictionary(i => i, i => Bolt(i, i * 50));
+        SpellInfo? All(uint id) => table[id];
+        Assert.True(WarBoltPick.Reaches(120, 100, Floor) && !WarBoltPick.Reaches(120, 150, Floor));
+        Assert.True(WarBoltPick.Reaches(400, 250, Floor));
+
+        (string Row, int Cap, Func<uint, SpellInfo?> Usable, uint Skill, Func<SpellInfo, bool>? Fits, int Expected)[] rows =
+        [
+            ("the top level that reaches the bar", WarBoltPick.NoCap, All, 120, null, 1),
+            ("a cap under the top", 1, All, 120, null, 0),
+            ("a cap over the line is the line", 99, All, 400, null, 4),
+            ("NoCap reaches the last level", WarBoltPick.NoCap, All, 400, null, 4),
+            ("a cap of 3 at a skill that reaches all", 3, All, 400, null, 2),
+            ("nothing usable", WarBoltPick.NoCap, _ => null, 400, null, -1),
+            ("the usable filter drops the top passing level", WarBoltPick.NoCap, id => id == 2 ? null : table[id], 120, null, 0),
+            ("every level under the bar", WarBoltPick.NoCap, All, 10, null, -1),
+            ("fits fails after the bar", WarBoltPick.NoCap, All, 120, info => info.Power != 100, 0),
+            ("fits never asked below the bar", WarBoltPick.NoCap, All, 10, _ => throw new InvalidOperationException("fits asked of a level under the bar"), -1),
+        ];
+        foreach (var (row, cap, usable, skill, fits, expected) in rows)
+        {
+            Assert.True(expected == WarBoltPick.TopLevel(ids, cap, usable, skill, Floor, fits), row);
+        }
+
+        var under = new List<uint>();
+        Assert.Equal(1, WarBoltPick.TopLevel(ids, WarBoltPick.NoCap, All, 120, Floor, under: (info, _) => under.Add(info.Id)));
+        Assert.Equal([5u, 4u, 3u], under); // the usable levels above the pick that miss the bar, top first
+
+        // TopLevel answers -1 above; Choose casts the lowest power when none reaches the bar
+        Assert.Equal(1u, WarBoltPick.Choose(table, ids, 10, Floor, out _)?.Id);
+
+        var harm = new Dictionary<uint, SpellInfo>
+        {
+            [1175] = HarmOther(1175, "Harm Other V", 225, 20f),
+            [1176] = HarmOther(1176, "Harm Other VI", 275, 20f),
+            [2070] = HarmOther(2070, "Harm Other VII", 325, 10f),
+        };
+        var zefir = KindNumbers.Of(2610);
+        string Pick(uint skill, double bar, double metres, params uint[] refused) =>
+            LifeStrike.Choose(harm, _ => true, refused.ToHashSet(), skill, 300, bar, zefir, metres, 50, out var why) is { } pick ? $"{pick.Spell.Id}: {why}" : "none: " + why;
+
+        const uint mid = 275; // her Life Magic: VII (power 325) casts at 0.03, VI (power 275) reaches the bar
+        Assert.True(GearCasts.Chance(mid, 325) < Floor && GearCasts.Chance(mid, 275) >= Floor);
+
+        // Each answer below was produced by LifeStrike.Choose before it asked the level rule: the highest known level, a refusal, the bar, then the range.
+        Assert.Equal("2070: Harm Other VII (2070): lands 0.990 (Life Magic 390 against Magic Defense 46), takes 42 to 79 x resistance 1, 49.5 expected of its 50 health; no projectile, so no wall stops it", Pick(390, 0.5, 8.7));
+        Assert.Equal("1176: Harm Other VI (1176): lands 1.000 (Life Magic 390 against Magic Defense 46), takes 33 to 63 x resistance 1, 48 expected of its 50 health; no projectile, so no wall stops it; skipped: Harm Other VII was refused on this leg", Pick(390, 0.5, 8.7, 2070));
+        Assert.Equal("none: no Harm Other level can be cast at it: Harm Other VII was refused on this leg; Harm Other VI was refused on this leg; Harm Other V was refused on this leg", Pick(390, 0.5, 8.7, 2070, 1176, 1175));
+        Assert.Equal("1176: Harm Other VI (1176): lands 0.499 (Life Magic 275 against Magic Defense 46), takes 33 to 63 x resistance 1, 24 expected of its 50 health; no projectile, so no wall stops it; skipped: Harm Other VII casts at 0.03 on Life Magic 275", Pick(mid, 0.5, 8.7));
+        Assert.Equal("1176: Harm Other VI (1176): lands 1.000 (Life Magic 390 against Magic Defense 46), takes 33 to 63 x resistance 1, 48 expected of its 50 health; no projectile, so no wall stops it; skipped: Harm Other VII reaches 10 m, the target stands 15 m off", Pick(390, 0.5, 15));
+        Assert.Equal("none: no Harm Other level can be cast at it: Harm Other VII casts at 0.00 on Life Magic 10; Harm Other VI casts at 0.00 on Life Magic 10; Harm Other V casts at 0.00 on Life Magic 10", Pick(10, 0.5, 8.7));
+    }
+
+    private static SpellInfo HarmOther(uint id, string name, uint power, float range) =>
+        WorldActionRig.Spell(id, SpellType.Boost) with { Name = name, School = MagicSchool.LifeMagic, Power = power, BaseMana = 30, BaseRangeConstant = range, BaseRangeMod = 0f };
 }

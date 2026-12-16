@@ -3,6 +3,7 @@ using System.Text;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -43,7 +44,8 @@ public readonly record struct SidePack(uint Guid, string Name, int Capacity, int
 /// <param name="Wcid">Its weenie class id.</param>
 /// <param name="ItemType">Its ItemType bits.</param>
 /// <param name="Container">The pack that holds it: the player's id for the main pack, a side pack's id, 0 when it is worn or not held.</param>
-public readonly record struct PackItem(uint Guid, string Name, uint Wcid, uint ItemType, uint Container);
+/// <param name="Rare">True for a rare find (<see cref="RareItems"/>).</param>
+public readonly record struct PackItem(uint Guid, string Name, uint Wcid, uint ItemType, uint Container, bool Rare = false);
 
 /// <summary>A move the sort plans: the item, the job of the pack it is in and of the pack it goes to, the container to send it to and why.</summary>
 /// <param name="Guid">The item.</param>
@@ -95,8 +97,11 @@ public sealed class PackRules
 
     /// <summary>The rules of a ground (its stock, kit, components and purse); null for a ground-less run (the types alone decide).</summary>
     /// <param name="ground">The ground, or null.</param>
-    public PackRules(HuntingGround? ground)
+    /// <param name="packs">The session's pack memory (<see cref="SaleDesk.Packs"/>): its <see cref="PackMemory.Shed"/> is the default of <see cref="Shed"/>.</param>
+    public PackRules(HuntingGround? ground, PackMemory packs)
     {
+        ArgumentNullException.ThrowIfNull(packs);
+        Shed = packs.Shed.Contains;
         if (ground is null)
         {
             return;
@@ -129,8 +134,8 @@ public sealed class PackRules
         }
     }
 
-    /// <summary>M5 7 D139 (d): true for an empty mana stone beyond the keep (<see cref="ItemManaKeeper.Shed"/>), which is loot to sell in the main pack, not kit; the process's <see cref="PackMemory.Shed"/> unless set.</summary>
-    public Func<uint, bool> Shed { get; init; } = PackMemory.Shared.Shed.Contains;
+    /// <summary>M5 7 D139 (d): true for an empty mana stone beyond the keep (<see cref="ItemManaKeeper.Shed"/>), which is loot to sell in the main pack, not kit; the session's <see cref="PackMemory.Shed"/> unless set.</summary>
+    public Func<uint, bool> Shed { get; init; }
 
     /// <summary>The job of the pack an item belongs in (see the class remarks).</summary>
     /// <param name="item">The item.</param>
@@ -138,6 +143,11 @@ public sealed class PackRules
     /// <param name="rotation">True when the self-equip took it off.</param>
     public PackJob JobOf(in PackItem item, bool keptAside, bool rotation)
     {
+        if (item.Rare)
+        {
+            return PackJob.Review; // a rare find is held in the last pack
+        }
+
         if ((item.ItemType & (MoneyType | NoteType)) != 0 || _notes.Contains(item.Wcid))
         {
             return PackJob.Main;
@@ -146,6 +156,11 @@ public sealed class PackRules
         if ((item.ItemType & ComponentType) != 0 || _components.Contains(item.Wcid))
         {
             return PackJob.Components;
+        }
+
+        if (PackRuleBook.IsPortalGem(item.Name) || SelfBuffGems.Of(item.Wcid) is not null)
+        {
+            return PackJob.Components; // the owner, 2026-12-13: a portal gem and an eternal buff gem (Blackmoor's Favor) she keeps live in the components pack
         }
 
         if ((item.ItemType & ManaStoneType) != 0 && Shed(item.Guid))
@@ -164,10 +179,13 @@ public sealed class PackRules
     /// <summary>Why <see cref="JobOf"/> chose the job, for the log.</summary>
     public string WhyOf(in PackItem item, bool keptAside, bool rotation) => JobOf(item, keptAside, rotation) switch
     {
+        _ when item.Rare => "a rare find",
         PackJob.Main when (item.ItemType & MoneyType) != 0 => "coin",
         PackJob.Main when (item.ItemType & NoteType) != 0 || _notes.Contains(item.Wcid) => "a trade note",
         PackJob.Main when (item.ItemType & ManaStoneType) != 0 => "an empty mana stone beyond the keep, to sell",
         PackJob.Main => "loot to sell",
+        PackJob.Components when PackRuleBook.IsPortalGem(item.Name) => "a portal gem she keeps",
+        PackJob.Components when SelfBuffGems.Of(item.Wcid) is not null => "an eternal buff gem she keeps",
         PackJob.Components => "a spell component",
         PackJob.Kit when rotation => "taken off by the self-equip",
         PackJob.Kit when (item.ItemType & ManaStoneType) != 0 => "a mana stone",
@@ -191,11 +209,28 @@ public sealed class PackRules
 
         return where switch
         {
+            _ when item.Rare => false,
             PackJob.Kit => (item.ItemType & EquipmentTypes) != 0 && job is PackJob.Main or PackJob.Review,
             PackJob.Review => false, // the owner, 2026-11-16: only the pieces the owner wants to see (the great-cantrip ones) stay in the review pack; anything else goes back to the main pack when it has room
             _ => false,
         };
     }
+}
+
+/// <summary>One merge of two part stacks of a portal gem, before the sort moves them.</summary>
+/// <param name="From">The stack merged away.</param>
+/// <param name="To">The stack it joins.</param>
+/// <param name="Amount">How many go.</param>
+/// <param name="ToSize">The target's size before.</param>
+/// <param name="Name">The gem's name.</param>
+public readonly record struct PackMerge(uint From, uint To, int Amount, int ToSize, string Name)
+{
+    /// <summary>The merge as the log prints it.</summary>
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"packs: merge '{Name}' 0x{From:X8} (x{Amount}) into 0x{To:X8} (x{ToSize})");
+
+    /// <summary>The read-back after a confirmed merge: the target grew by the amount.</summary>
+    /// <param name="state">The read model.</param>
+    public bool Landed(GameState state) => state.Objects.TryGet(To, out var o) && GearInventory.StackOf(state, o) >= ToSize + Amount;
 }
 
 /// <summary>
@@ -208,9 +243,29 @@ public sealed class PackLayout
     /// <summary>The items a side pack holds when its description sent no ItemsCapacity: 24, the Pack's and the Sack's (ACE weenies 136 and 166, PropertyInt 6 ItemsCapacity, the pinned world SQL v0.9.296).</summary>
     public const int SidePackCapacity = 24;
 
+    private const uint ContainersCapacityProperty = 7;
+
     private static readonly PackJob[] SideJobs = [PackJob.Components, PackJob.Kit, PackJob.Review];
 
     private readonly SidePack?[] _packs = new SidePack?[4];
+
+    private Func<PackItem, bool>? _unjudged;
+
+    /// <summary>The items the last <see cref="Sort"/> left where they are because no verdict could be given yet (<see cref="IsUnjudged"/>).</summary>
+    public int Unjudged { get; private set; }
+
+    /// <summary>
+    /// True for a caster or a wearable the session holds no appraisal of. The keep-aside verdict (<see cref="CantripRoom"/>) reads the appraisal's
+    /// cantrips, so with none it answers "not kept" for a piece it simply has not seen: a sort that took that for a verdict moved a held great piece out of the review pack at a login's start-up audit, before the worn-set restore appraised
+    /// it, and the next start moved it back (live run-reload-m6r16c, 2026-12-13 18:26:25 and 18:28:33). Such a piece stays where it is until it is appraised; the field's make-room rule keeps it for the same reason (<see cref="CantripRoom.KeepUnappraised"/>).
+    /// </summary>
+    /// <param name="state">The session's read model (its appraisals).</param>
+    /// <param name="item">The item.</param>
+    public static bool IsUnjudged(GameState state, in PackItem item)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return KeepAsideRule.NeedsAppraisal(item.ItemType) && !state.Appraisals.TryGet(item.Guid, out _);
+    }
 
     /// <summary>M6 8 D: the side packs the layout wants, one for each side job (components, kit, review). Fewer leave the last jobs to the main pack (<c>TODO(m5-pack-short)</c>); the resupply buys the rest (<see cref="Lifestone.Client.Session.Scenarios.Journey.ResupplyPlanner.PackBuy"/>).</summary>
     public static int PacksWanted => SideJobs.Length;
@@ -220,14 +275,15 @@ public sealed class PackLayout
     public static int SidePacksShort(GameState state) => Math.Max(0, PacksWanted - SidePacks(state).Count);
 
     /// <summary>
-    /// M6 8 D: the container slots free: ACE's <c>ContainerCapacity</c> of a player (7 plus the extra-pack-slot augmentation's, which this count does not know: <see cref="Lifestone.Client.Session.Mage.GearKit.ContainerCapacity"/>, a floor) less the side packs and the foci held
+    /// M6 8 D: the container slots free: ACE's <c>ContainerCapacity</c> of a player (7 plus the extra-pack-slot augmentation's, <c>Player.cs</c> 173 @95ef426d; read from her PropertyInt 7 ContainersCapacity when the server sent it, else <see cref="Lifestone.Client.Session.Mage.GearKit.ContainerCapacity"/>, the floor) less the side packs and the foci held
     /// (<c>Container.GetFreeContainerSlots</c>, <c>Container.cs</c> 226-229 @95ef426d; a foci takes a slot, <c>CountContainers</c> 207-212).
     /// </summary>
     /// <param name="state">The session's read model.</param>
     public static int ContainerRoom(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return Math.Max(0, GearKit.ContainerCapacity - state.Self.Inventory.SidePacks.Count);
+        var capacity = state.Self.Qualities.TryGetInt(ContainersCapacityProperty, out var sent) && sent > GearKit.ContainerCapacity ? sent : GearKit.ContainerCapacity;
+        return Math.Max(0, capacity - state.Self.Inventory.SidePacks.Count);
     }
 
     private PackLayout(uint owner, int mainCapacity, int mainCount, string why)
@@ -293,7 +349,8 @@ public sealed class PackLayout
     /// <param name="rules">The rules.</param>
     /// <param name="keptAside">True for a guid the keep-aside rule kept.</param>
     /// <param name="rotation">True for a guid the self-equip took off.</param>
-    public static PackLayout Assign(uint owner, int mainCapacity, int mainCount, IReadOnlyList<SidePack> packs, IReadOnlyList<PackItem> items, PackRules rules, Func<uint, bool> keptAside, Func<uint, bool> rotation)
+    /// <param name="unjudged">True for an item with no verdict yet (<see cref="IsUnjudged"/>): it votes for no pack's job and the sort leaves it where it is; null: every item has one.</param>
+    public static PackLayout Assign(uint owner, int mainCapacity, int mainCount, IReadOnlyList<SidePack> packs, IReadOnlyList<PackItem> items, PackRules rules, Func<uint, bool> keptAside, Func<uint, bool> rotation, Func<PackItem, bool>? unjudged = null)
     {
         ArgumentNullException.ThrowIfNull(packs);
         ArgumentNullException.ThrowIfNull(items);
@@ -306,6 +363,11 @@ public sealed class PackLayout
         var counts = new int[packs.Count, 4];
         foreach (var item in items)
         {
+            if (unjudged?.Invoke(item) == true)
+            {
+                continue;
+            }
+
             for (var p = 0; p < packs.Count; p++)
             {
                 if (packs[p].Guid == item.Container)
@@ -355,6 +417,7 @@ public sealed class PackLayout
 
         var done = new PackLayout(owner, mainCapacity, mainCount, why.ToString());
         Array.Copy(layout._packs, done._packs, done._packs.Length);
+        done._unjudged = unjudged;
         return done;
     }
 
@@ -369,7 +432,7 @@ public sealed class PackLayout
     public static PackLayout Of(GameState state, PackRules rules, Func<uint, bool> keptAside, Func<uint, bool> rotation)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return Assign(state.Self.Guid, MainCapacityOf(state), state.Self.Inventory.Pack.Count, SidePacks(state), Items(state), rules, keptAside, rotation);
+        return Assign(state.Self.Guid, MainCapacityOf(state), state.Self.Inventory.Pack.Count, SidePacks(state), Items(state), rules, keptAside, rotation, item => IsUnjudged(state, item));
     }
 
     /// <summary>The main pack's capacity: the player weenie's ItemsCapacity when it was sent, else <see cref="GearKit.PackCapacity"/> (as <see cref="Quartermaster.PackView.MainPackFree"/>).</summary>
@@ -407,7 +470,7 @@ public sealed class PackLayout
         {
             if (entry.ContainerType == 0 && state.Objects.TryGet(entry.Guid, out var o))
             {
-                list.Add(new PackItem(entry.Guid, o.Name, o.Weenie.WeenieClassId, o.ItemType, state.Self.Guid));
+                list.Add(new PackItem(entry.Guid, o.Name, o.Weenie.WeenieClassId, o.ItemType, state.Self.Guid, RareItems.Is(o)));
             }
         }
 
@@ -417,12 +480,40 @@ public sealed class PackLayout
             {
                 if (entry.ContainerType == 0 && state.Objects.TryGet(entry.Guid, out var o))
                 {
-                    list.Add(new PackItem(entry.Guid, o.Name, o.Weenie.WeenieClassId, o.ItemType, side.Guid));
+                    list.Add(new PackItem(entry.Guid, o.Name, o.Weenie.WeenieClassId, o.ItemType, side.Guid, RareItems.Is(o)));
                 }
             }
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// The next merge among the part stacks of the portal gems she holds, in any pack (<see cref="StackMerge.TryPlanFor"/>): the sort runs these before its moves, so five single gems take one slot, in the main pack or the components pack,
+    /// and the move needs one free slot. A stack whose merge was refused is in <paramref name="skip"/>. The one place for both callers of the sort (the packs sorter and the town visit).
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="skip">The sources whose merge was refused.</param>
+    /// <param name="merge">The merge.</param>
+    public static bool NextMerge(GameState state, HashSet<uint> skip, out PackMerge merge)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(skip);
+        merge = default;
+        var scratch = new List<uint>();
+        var seen = new HashSet<uint>();
+        foreach (var item in Items(state))
+        {
+            if (!PackRuleBook.IsPortalGem(item.Name) || !seen.Add(item.Wcid) || !StackMerge.TryPlanFor(state, item.Wcid, scratch, skip, out var from, out var to, out var amount))
+            {
+                continue;
+            }
+
+            merge = new PackMerge(from, to, amount, state.Objects.TryGet(to, out var target) ? GearInventory.StackOf(state, target) : 0, item.Name);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -447,10 +538,17 @@ public sealed class PackLayout
         }
 
         var moves = new List<PackMove>();
+        Unjudged = 0;
         foreach (var item in items)
         {
             if ((item.ItemType & PackRules.ContainerType) != 0 || GearKit.MageFociWcids.Contains(item.Wcid))
             {
+                continue;
+            }
+
+            if (_unjudged?.Invoke(item) == true)
+            {
+                Unjudged++;
                 continue;
             }
 
@@ -481,7 +579,41 @@ public sealed class PackLayout
             moves.Add(new PackMove(item.Guid, item.Name, from, to, container, rules.WhyOf(item, aside, off)));
         }
 
+        PinRares(items, moves);
         return moves;
+    }
+
+    /// <summary>The rares already in the last pack that stand behind another item go back to its first slots, the last first, so their order holds.</summary>
+    private void PinRares(IReadOnlyList<PackItem> items, List<PackMove> moves)
+    {
+        if (_packs[(int)PackJob.Review] is not { } last)
+        {
+            return;
+        }
+
+        var leading = true;
+        var behind = new List<PackItem>();
+        foreach (var item in items)
+        {
+            if (item.Container != last.Guid)
+            {
+                continue;
+            }
+
+            if (!item.Rare)
+            {
+                leading = false;
+            }
+            else if (!leading)
+            {
+                behind.Add(item);
+            }
+        }
+
+        for (var i = behind.Count - 1; i >= 0; i--)
+        {
+            moves.Add(new PackMove(behind[i].Guid, behind[i].Name, PackJob.Review, PackJob.Review, last.Guid, "a rare find, to the first slots"));
+        }
     }
 
     /// <summary>
@@ -539,7 +671,7 @@ public sealed class LayoutTakeAll(PackRules rules, Func<uint, bool> keptAside, F
             return 0; // a side pack or a foci goes back to its side slot (ACE places it)
         }
 
-        var job = rules.JobOf(new PackItem(item.Guid, item.Name, item.Weenie.WeenieClassId, item.ItemType, 0), keptAside(item.Guid), rotation(item.Guid));
+        var job = rules.JobOf(new PackItem(item.Guid, item.Name, item.Weenie.WeenieClassId, item.ItemType, 0, RareItems.Is(item)), keptAside(item.Guid), rotation(item.Guid));
         if (job == PackJob.Main)
         {
             return 0;
@@ -553,14 +685,11 @@ public sealed class LayoutTakeAll(PackRules rules, Func<uint, bool> keptAside, F
     public override string Describe() => "take all, each item into the pack of its job (D121)";
 }
 
-/// <summary>M5 7 D121, D125: what the pack layout and the self-equip remember over the process (item guids are unique within a session).</summary>
+/// <summary>M5 7 D121, D125: what the pack layout and the self-equip remember over the session (item guids are unique within a session).</summary>
 public sealed class PackMemory
 {
     /// <summary>The pieces the self-equip took off for an upgrade: kept in the kit pack as rotation gear and never sold.</summary>
     public HashSet<uint> Rotation { get; } = [];
-
-    /// <summary>The finds the self-equip judged interesting but did not wear (to the review pack, never sold).</summary>
-    public HashSet<uint> Interesting { get; } = [];
 
     /// <summary>M5 7 D139 (d): the empty mana stones beyond the keep (<see cref="ItemManaKeeper.Shed"/>): loot to sell in the main pack, never moved back to the kit pack.</summary>
     public HashSet<uint> Shed { get; } = [];
@@ -570,9 +699,6 @@ public sealed class PackMemory
     /// requirement she does not meet yet, or a swap that waits for peace mode. Released at the next gear phase's start, where each is judged again.
     /// </summary>
     public HashSet<uint> WearReview { get; } = [];
-
-    /// <summary>The memory of the run.</summary>
-    public static PackMemory Shared { get; } = new();
 }
 
 /// <summary>

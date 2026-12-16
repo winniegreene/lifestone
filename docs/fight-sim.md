@@ -289,7 +289,7 @@ win), or stalled (900 s with neither side won: Lifestone's own bound).
 `packs` choose from are the spells the client's ladder fight casts at that creature (`tools/fight-sim/WarCap.cs`
 `LiveSpells`, the client's own functions called):
 
-- **The cap.** The highest level of the war line she casts at the ladder's plan chance (`Ladder.PlanCastChance`) on
+- **The cap.** The highest level of the war line she casts at her settings file's plan chance (`Ladder.PlanCastChance`) on
   her current War Magic, buffs in: `SpellPlan.LevelAt`, the live level `AutopilotScenario.BoltLevel` logs as
   `ladder: bolt: ... cap=`, at most the fight's last level (`FightScenario.Levels`). A spell is cast when its level (the
   client's `WarSpellData` row, else ACE's) is at most the cap and its own chance reaches the plan chance
@@ -442,7 +442,7 @@ count it), through the client's own functions (`tools/fight-sim/OpenerPick.cs`, 
   to 1 s before it), so the live bolt cycle reads under the 3.41 s from release to release.
 - **The cast.** The line and level are the fight's (`FightScenario.LineOf`, `VulnerabilityLineOf`,
   `ChooseOpenerLevel` at the ladder's plan chance under the fight's cap; the kit's components are not read), its tries
-  `FightScenario.OpenerRules` at `FightOptions.DefaultOpenerTries` (3: a fizzle and a resist each cast again twice), and
+  `FightScenario.OpenerRules` at `AutopilotSettings.DefaultTriesBeforeMovingOn` (3: a fizzle and a resist each cast again twice), and
   a target under half its health is not opened (`FightScenario.OpenerMinHealthFraction`). Each cast's fizzle, resist,
   seconds and mana are ACE's (`Strikes.CastChance`, `LandChance`, `CastSeconds`, `CalculateManaUsage`).
 - **Its wait for proof.** The client proves an opener by the server's end of the cast (the `CastSpell ... Sent: ... the
@@ -478,7 +478,11 @@ last creature, which is what `s to clear` and the measure's live clear seconds b
   them to land. A projectile strikes within the 1.0 s recoil up to 15 m at 15 m/s, so this waits only on a far first cast.
 - **Her vitals at the first try** are `--start-health`, `--start-stamina` and `--start-mana` (default her maxima), or
   with `--starts` the next of a list in turn (`HerFight.StartOf`: fight f takes entry f modulo the list's length). A list
-  is played, not its mean, because her vitals rules have edges: the emergency heals below its line, and a press is cast
+  is played, not its mean. A fight from her maxima never reaches a stamina run-down, so the dance's Revitalize Self
+  shows only at the biggest packs: Qwinnie at level 81 against Armored Tusker (`matchup 11540 --her Qwinnie --at-once 4`,
+  stamina 392) casts 0.00 Revitalize Self a fight at 1 to 5 on her and 0.01 at 6; with `--start-stamina 100` the same
+  command casts 1.00, 1.00, 1.03 and 1.16 at 1 to 4 on her (2026-12-09). The vitals policy's own run-down is proved by
+  `PolicyRevitalizeTests`. Her vitals rules have edges: the emergency heals below its line, and a press is cast
   only when its whole give fits her missing mana. Dora's lone Drudge Ravener kills at level 40 show it
   (`b2612031654-02`, the decide line at each first cast, and for the two the emergency opened its potion check's
   health and mana with the vitals policy line's stamina: 141/302/104 at 17:36:07.177 and 125/267/249 at 17:44:53.687):

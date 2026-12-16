@@ -156,6 +156,7 @@ public sealed partial class ResupplyStationTests
     [Theory]
     [InlineData(LaneFailure, 2)] // a body in the lane: one more walk after the wait, then the stop is skipped for this trip
     [InlineData("travel:run:blocked: no path: no-route to 0xA9B40100", 1)] // any other failure: one walk a trip, as every vendor
+    [InlineData("travel:run:blocked: no path: npc-in-lane", 1)] // the marker without its guid is not a body in the lane: the parse is pinned
     public void M6_14_a_walk_that_keeps_failing_is_named_the_robe_stays_on_and_only_a_lane_failure_is_walked_twice(string failure, int expected)
     {
         var f = new FloorHome(coins: 10_000, notes: false);
@@ -241,7 +242,7 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void A_pinned_robe_holds_the_leather_swap_by_name_and_the_trip_goes_on() => WithPackMemory(() =>
+    public void A_pinned_robe_holds_the_leather_swap_by_name_and_the_trip_goes_on()
     {
         // The state of the purse that pays (the swap is made without the pin); the robe is pinned (docs/instructions.md section 4, "Pins and keeps")
         var f = new FloorHome(coins: 10_000, notes: false);
@@ -258,7 +259,7 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(f.Robe, f.Inventory.EquippedAt(0x7F00)); // the robe stays on
         Assert.DoesNotContain(f.Home.Lines, l => l.Contains("leather: swap: check before", StringComparison.Ordinal));
         Assert.Null(run.Failure);
-    });
+    }
 
     [Fact]
     public void M6_14_a_trip_with_no_gear_phase_plans_no_leather_and_says_nothing_of_it()

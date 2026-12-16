@@ -440,7 +440,7 @@ public static class SoakTallies
 
         var live = autopilot.State == Lifestone.Client.Session.Autopilot.AutopilotState.Fight && autopilot.CurrentRun is Lifestone.Client.Session.Scenarios.Journey.IStationInner { Scenario: Lifestone.Client.Session.Scenarios.IStoppableFight fight } ? fight.Kills : 0; // the fight in progress (its kills join the tally when it ends)
         snapshot.Kills = autopilot.Totals.Kills + autopilot.CycleTally.Kills + live;
-        snapshot.Deaths = autopilot.Totals.Deaths + autopilot.CycleTally.Deaths;
+        snapshot.Deaths = autopilot.DeathsNow;
         snapshot.Cycles = autopilot.Cycles;
         snapshot.HitMax = autopilot.HitMax; // M5 7 F16: the vitals and the biggest hit
         snapshot.StanceChanges = autopilot.StanceChanges; // M5 7 F25

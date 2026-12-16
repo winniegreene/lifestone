@@ -111,7 +111,7 @@ public static class DungeonMapBuilder
 
     /// <summary>
     /// The map of one dungeon the split found (<see cref="DungeonSplit"/>), without its spots: each part's layout from its arrival (storeys named by landblock when there is more than one part), the generators the
-    /// world SQL places in the part's cells with their slots (a slot whose row names no point takes its generator's, <see cref="MapSlot.Scattered"/>), the portals in, out and within, and the draft's notes on them.
+    /// world SQL places in the part's cells with their slots (a slot ACE scatters stands at the middle of its scatter, <see cref="MapSlot.Scattered"/>), the portals in, out and within, and the draft's notes on them.
     /// </summary>
     /// <param name="plan">The dungeon.</param>
     /// <param name="graphOf">The room graph of a landblock, at the lean the split reached its parts at.</param>
@@ -202,7 +202,7 @@ public static class DungeonMapBuilder
 
                 var creature = creatures.GetValueOrDefault(slot.Wcid);
                 wcids.Add(slot.Wcid);
-                slots.Add(new MapSlot(slots.Count, slot.Generator, slot.Wcid, creature?.Name ?? "(no name)", creature?.Level, slot.Cell, slot.Point ?? generator.Point, slot.Point is null, Probability: slot.Probability, DelaySeconds: slot.DelaySeconds, StandsIn: standsIn[i]));
+                slots.Add(new MapSlot(slots.Count, slot.Generator, slot.Wcid, creature?.Name ?? "(no name)", creature?.Level, slot.Cell, slot.Point ?? generator.Point, slot.Point is null || slot.ScatterRadius is not null, Probability: slot.Probability, DelaySeconds: slot.DelaySeconds, StandsIn: standsIn[i]));
             }
 
             notes.AddRange(draft.Notes.Where(n => mine.Keys.Any(g => n.Contains($"0x{g:X8}", StringComparison.Ordinal)) || wcids.Any(w => n.Contains($"creature {w} ", StringComparison.Ordinal))));

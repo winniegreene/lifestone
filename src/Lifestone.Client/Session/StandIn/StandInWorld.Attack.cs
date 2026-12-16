@@ -10,7 +10,7 @@ using Lifestone.Net.Types;
 namespace Lifestone.Client.Session.StandIn;
 
 /// <summary>
-/// The stand-in's answer to the player's attacks (M4 1.2 s3, retired by M4 4.1 t2: D23, D26; <c>TODO(m4-standin-attack)</c> and <c>m4-standin-tusker-retire</c> closed as retired). The stand-in holds no creature, so a melee attack
+/// The stand-in's answer to the player's attacks (M4 1.2 s3, retired by M4 4.1 t2: D23, D26; <c>m4-standin-attack</c> and <c>m4-standin-tusker-retire</c> closed as retired). The stand-in holds no creature, so a melee attack
 /// (0x0008) or a missile attack (0x000A) names a guid it does not hold, and ACE ends such an attack with <c>OnAttackDone</c> alone: the GameEvent 0x01A7 AttackDone with <c>ActionCancelled</c> (<c>Player_Melee.cs</c> 226, which sends
 /// it whatever the cause), the power bar reset. The refusals ahead of the target in ACE's order are kept: the wrong combat mode (<c>Player_Melee.cs</c> 55-66, <c>Player_Missile.cs</c> 44-55: 01A7 alone), a busy player
 /// (<c>Player_Melee.cs</c> 68-73, <c>Player_Missile.cs</c> 57-62: 028A <c>YoureTooBusy</c> first), a launcher or its ammunition missing (<c>Player_Missile.cs</c> 84-87: 01A7 alone), and then the target that cannot be found

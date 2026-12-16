@@ -115,7 +115,7 @@ public sealed class GameInventoryPage : IGamePanel, IDisposable
         _sidePacks.ItemSelected += OnContainerSelected;
         _pack.ItemSelected += OnPackSelected;
         _pack.ItemActivated += OnPackActivated;
-        _pack.ItemExamined += OnExamined; // M4 3.2 s4c (closes TODO(m4-itemlist-examine)): a right click on an item examines it
+        _pack.ItemExamined += OnExamined; // M4 3.2 s4c: a right click on an item examines it
         _sidePacks.ItemExamined += OnExamined;
         _top.ItemExamined += OnExamined;
 

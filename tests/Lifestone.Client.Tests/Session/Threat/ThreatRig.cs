@@ -84,6 +84,15 @@ internal sealed class ThreatRig
     public void DeadMotion(uint guid) =>
         Rig.R.H.R.Bus.Publish(new ObjectMotionChanged(guid, false, false, new ServerMotionState { MovementType = MovementType.Interpreted, Forward = WorldObjectTable.DeadMotionLowWord }));
 
+    private ushort _motions = 100;
+
+    /// <summary>The server kills <paramref name="guid"/>: its Dead motion arrives through the reducer, which stores it on the creature (it is no living creature of the table) and then tells the bus, as a kill does.</summary>
+    public void Kill(uint guid)
+    {
+        var h = Rig.R.H.R;
+        h.Reducer.OnUpdateMotion(h.Context, new UpdateMotionMsg(guid, 1, _motions++, 1, false, new ServerMotionState { MovementType = MovementType.Interpreted, Forward = WorldObjectTable.DeadMotionLowWord }));
+    }
+
     /// <summary>A watch as the outer loop builds it.</summary>
     public HostileWatch OuterWatch() => new(View, Ground, OuterReach);
 

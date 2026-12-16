@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Xunit;
@@ -5,7 +6,7 @@ using Xunit;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// <c>m6-lineless-target</c>: a creature with no clear line, whose walk the tour answers with a hold each time, is set aside after <see cref="FightScenario.LinelessHoldsBeforeSetAside"/> picks in a row (live 2026-12-06, Mount Lethe:
+/// <c>m6-lineless-target</c>: a creature with no clear line, whose walk the tour answers with a hold each time, is set aside after <see cref="AutopilotSettings.DefaultTriesBeforeMovingOn"/> picks in a row (live 2026-12-06, Mount Lethe:
 /// the same Virindi Observer 0x8000300B picked and skipped 441 times in 41 minutes while the tour held). Over the scripted caster; nothing here needs a server.
 /// </summary>
 public sealed partial class FightScenarioTests
@@ -24,15 +25,15 @@ public sealed partial class FightScenarioTests
         }
 
         Assert.True(scenario.LinelessSetAside.ContainsKey(TuskerGuid), "the creature with no line is set aside");
-        Assert.Equal(1, LinesWith(r, $"set aside: 0x{TuskerGuid:X8} (Tusker Slave) had no clear line in {FightScenario.LinelessHoldsBeforeSetAside} picks in a row and the walk held each time"));
-        Assert.Equal(FightScenario.LinelessHoldsBeforeSetAside, scenario.Tally.BlockedPicks);
+        Assert.Equal(1, LinesWith(r, $"set aside: 0x{TuskerGuid:X8} (Tusker Slave) had no clear line in {AutopilotSettings.DefaultTriesBeforeMovingOn} picks in a row and the walk held each time"));
+        Assert.Equal(AutopilotSettings.DefaultTriesBeforeMovingOn, scenario.Tally.BlockedPicks);
 
         for (var i = 0; i < 100; i++)
         {
             r.Frame(scenario);
         }
 
-        Assert.Equal(FightScenario.LinelessHoldsBeforeSetAside, scenario.Tally.BlockedPicks); // out of the pick: its line is not swept again
+        Assert.Equal(AutopilotSettings.DefaultTriesBeforeMovingOn, scenario.Tally.BlockedPicks); // out of the pick: its line is not swept again
     }
 
     /// <summary>A pick whose walk is a leg (a walk may bring a line) is no run of holds: the creature stays in the pick.</summary>
@@ -48,7 +49,7 @@ public sealed partial class FightScenarioTests
             r.Frame(scenario);
         }
 
-        Assert.True(scenario.Tally.BlockedPicks > FightScenario.LinelessHoldsBeforeSetAside, $"{scenario.Tally.BlockedPicks} blocked picks");
+        Assert.True(scenario.Tally.BlockedPicks > AutopilotSettings.DefaultTriesBeforeMovingOn, $"{scenario.Tally.BlockedPicks} blocked picks");
         Assert.Empty(scenario.LinelessSetAside);
         Assert.Equal(0, LinesWith(r, "set aside:"));
     }

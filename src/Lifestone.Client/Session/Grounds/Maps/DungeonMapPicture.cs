@@ -306,7 +306,7 @@ public static class DungeonMapPicture
             var at = P(slot.Point);
             var inRoom = Here(slot.Cell);
             var where = inRoom ? string.Empty : slot.StandsIn is { } body ? Invariant($", in 0x{slot.Cell:X8}, standing in 0x{body:X8}") : Invariant($", in 0x{slot.Cell:X8}, no room of the map");
-            s.Append(Invariant($"<circle cx=\"{at.X:0.#}\" cy=\"{at.Y:0.#}\" r=\"3.2\" fill=\"{(inRoom ? kinds[slot.Wcid] : "#fff")}\" stroke=\"{(inRoom ? "#fff" : kinds[slot.Wcid])}\" stroke-width=\"{(inRoom ? 0.8 : 1.6)}\"><title>{Escape(slot.Name)}{(slot.Level is { } l ? $", level {l}" : string.Empty)} (slot {slot.Id}{(slot.Scattered ? ", placed at its generator" : string.Empty)}{where})</title></circle>"));
+            s.Append(Invariant($"<circle cx=\"{at.X:0.#}\" cy=\"{at.Y:0.#}\" r=\"3.2\" fill=\"{(inRoom ? kinds[slot.Wcid] : "#fff")}\" stroke=\"{(inRoom ? "#fff" : kinds[slot.Wcid])}\" stroke-width=\"{(inRoom ? 0.8 : 1.6)}\"><title>{Escape(slot.Name)}{(slot.Level is { } l ? $", level {l}" : string.Empty)} (slot {slot.Id}{(slot.Scattered ? ", scattered round this point" : string.Empty)}{where})</title></circle>"));
             labels.Add(Box(at, 3));
         }
 

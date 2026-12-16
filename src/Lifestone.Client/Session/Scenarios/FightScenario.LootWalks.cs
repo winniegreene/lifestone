@@ -52,8 +52,6 @@ public sealed partial class FightScenario
     /// <summary>The slack, in seconds, for a corpse created in the same tick as the kill notice that names it (the packets of one tick are applied in their order).</summary>
     private const double SplashCreateSlackSeconds = 1.0;
 
-    private const string CorpsePrefix = "Corpse of ";
-
     private readonly List<KillClaim> _claims = [];
     private readonly List<(uint Guid, double At)> _freshCorpses = [];
     private string? _killPendingName; // the name of the creature _killPendingGuid named
@@ -148,7 +146,7 @@ public sealed partial class FightScenario
 
             if (PairedCorpse(session, claim) is { } corpse && corpse.Position is { } lies)
             {
-                var name = corpse.Name![CorpsePrefix.Length..];
+                var name = corpse.Name![MageLootRules.CorpsePrefixLength(corpse.Name)..];
                 var created = CreatedAt(corpse.Guid);
                 var away = session.State.Self.Position is { } own ? own.ToGlobal().DistanceTo(lies.ToGlobal()) : double.NaN;
                 _log.Info(
@@ -183,13 +181,13 @@ public sealed partial class FightScenario
         foreach (var (guid, at) in _freshCorpses)
         {
             if (at < claim.At - SplashCreateSlackSeconds || !session.State.Objects.TryGet(guid, out var o) || o.Position is null || o.Name is not { } corpseName
-                || !corpseName.StartsWith(CorpsePrefix, StringComparison.Ordinal) || corpseName.Length - CorpsePrefix.Length <= bestLength
-                || !NoticeNames(claim.Text, corpseName[CorpsePrefix.Length..]) || MageLootRules.IsOwnCorpse(corpseName, session.State.Self.Name) || _loot!.Reserved(session, o))
+                || MageLootRules.CorpsePrefixLength(corpseName) is not (> 0 and var skip) || corpseName.Length - skip <= bestLength
+                || !NoticeNames(claim.Text, corpseName[skip..]) || MageLootRules.IsOwnCorpse(corpseName, session.State.Self.Name) || _loot!.Reserved(session, o))
             {
                 continue;
             }
 
-            (best, bestLength) = (o, corpseName.Length - CorpsePrefix.Length);
+            (best, bestLength) = (o, corpseName.Length - skip);
         }
 
         return best;
@@ -403,12 +401,24 @@ public sealed partial class FightScenario
     /// walkable cells only (<see cref="IFightWalk.BeginLegTo"/>). The Walk phase runs it; its end, its give-up or its drop for an attacker or a heal hands the frame back to the loot step, which looks at the corpse again. True when the
     /// leg began; false with why not.
     /// </summary>
+    private CellFrame _lootAskSpot;
+    private string _lootAskNote = string.Empty;
+    private string _lootAskWhy = string.Empty;
+
     private bool BeginLootWalk(IGameSessionView session, double clock, uint corpse, in CellFrame spot, string note, string purposeWhy, out string why)
     {
         if (_walk is null)
         {
             why = "the fight has no walk (TODO(m3-fight-no-walker))";
             return false;
+        }
+
+        if (WalkWaitsForAction(session, clock, LegAsk.LootWalk, "loot walk", detail: note, guid: corpse))
+        {
+            // The leg begins at ACE's end of her action (FightScenario.WalkAfterAction.cs); the ask keeps the spot and the words.
+            (_lootAskSpot, _lootAskNote, _lootAskWhy) = (spot, note, purposeWhy);
+            why = string.Empty;
+            return true;
         }
 
         if (!_walk.BeginLegTo(session, clock, in spot, out var leg))

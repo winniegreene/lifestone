@@ -7,11 +7,12 @@ namespace Lifestone.Mcp.Web;
 
 /// <summary>
 /// The gear page's own settings, from the gitignored <c>server/runtime/gear-page.json</c> (docs/gear-page.md, "Settings"):
-/// <c>{"tailnet_host":"...","allowed_login":"..."}</c>. No file: the page is local only.
+/// <c>{"tailnet_host":"...","allowed_login":"...","tailnet_port":8787}</c>, the port being optional. No file: the page is local only.
 /// </summary>
 /// <param name="TailnetHost">The machine's tailnet name that <c>tailscale serve</c> answers on, or null.</param>
 /// <param name="AllowedLogin">The one tailnet login the page serves through <c>tailscale serve</c>, or null.</param>
-public sealed record GearPageConfig(string? TailnetHost, string? AllowedLogin)
+/// <param name="TailnetPort">The HTTPS port <c>tailscale serve</c> answers on when it is not 443, or null.</param>
+public sealed record GearPageConfig(string? TailnetHost, string? AllowedLogin, int? TailnetPort = null)
 {
     /// <summary>The settings file's name, in the checkout's <c>server/runtime</c>.</summary>
     public const string FileName = "gear-page.json";
@@ -42,9 +43,15 @@ public sealed record GearPageConfig(string? TailnetHost, string? AllowedLogin)
 
             foreach (var property in root.EnumerateObject())
             {
-                if (property.Name is not ("tailnet_host" or "allowed_login") || property.Value.ValueKind != JsonValueKind.String)
+                var ok = property.Name switch
                 {
-                    return "bad-gear-config: " + FileName + " holds only tailnet_host and allowed_login, each a string";
+                    "tailnet_host" or "allowed_login" => property.Value.ValueKind == JsonValueKind.String,
+                    "tailnet_port" => property.Value.ValueKind == JsonValueKind.Number,
+                    _ => false,
+                };
+                if (!ok)
+                {
+                    return "bad-gear-config: " + FileName + " holds only tailnet_host and allowed_login (strings) and tailnet_port (a number)";
                 }
             }
 
@@ -60,7 +67,23 @@ public sealed record GearPageConfig(string? TailnetHost, string? AllowedLogin)
                 return "bad-gear-config: tailnet_host is a host name alone (no scheme, port or path)";
             }
 
-            config = new GearPageConfig(host, login);
+            int? port = null;
+            if (root.TryGetProperty("tailnet_port", out var number))
+            {
+                if (host is null)
+                {
+                    return "bad-gear-config: tailnet_port needs tailnet_host";
+                }
+
+                if (!number.TryGetInt32(out var value) || value is < 1 or > 65535)
+                {
+                    return "bad-gear-config: tailnet_port is a port number from 1 to 65535";
+                }
+
+                port = value;
+            }
+
+            config = new GearPageConfig(host, login, port);
             return null;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
@@ -103,7 +126,9 @@ public sealed class PageGuard
         ArgumentException.ThrowIfNullOrEmpty(token);
         var p = port.ToString(CultureInfo.InvariantCulture);
         _localHosts = ["127.0.0.1:" + p, "localhost:" + p];
-        _tailnetHosts = config.TailnetHost is { } host ? [host, host + ":443"] : [];
+        _tailnetHosts = config.TailnetHost is { } host
+            ? [host, host + ":443", .. config.TailnetPort is { } served ? [host + ":" + served.ToString(CultureInfo.InvariantCulture)] : Array.Empty<string>()]
+            : [];
         _login = config.AllowedLogin is { } login ? Encoding.UTF8.GetBytes(login.ToLowerInvariant()) : null;
         _token = Encoding.UTF8.GetBytes(token);
     }
@@ -143,15 +168,20 @@ public sealed class PageGuard
             }
         }
 
-        if (request.Method == "POST")
+        if (request.Method == "POST" && !HasToken(request))
         {
-            if (request.HeaderCount(TokenHeader) != 1 || request.Header(TokenHeader) is not { } token
-                || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(token), _token))
-            {
-                return "token: an order needs the token of the page this server served (reload the page)";
-            }
+            return "token: an order needs the token of the page this server served (reload the page)";
         }
 
         return null;
+    }
+
+    /// <summary>True when the request carries this process's token. The live view asks it of a GET too, so another site cannot start the capture.</summary>
+    /// <param name="request">The request.</param>
+    public bool HasToken(PageRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return request.HeaderCount(TokenHeader) == 1 && request.Header(TokenHeader) is { } token
+            && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(token), _token);
     }
 }

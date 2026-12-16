@@ -99,6 +99,23 @@ public static class RatedSpotHer
     /// <summary>Her retreat line in a ranked fight: none. The simulator's figure the ranking was built on is her death (<c>fight-sim kills</c>: dead, out of mana or stalled), not a retreat.</summary>
     public const double RetreatShare = 0;
 
+    /// <summary>
+    /// The one measure of a pack she cannot beat: its death chance with the heals her mana pays (<see cref="GroupRating.DeathTailHealed"/>), rated from the pull lines as the ranking rates it, over
+    /// <see cref="GroundPickRule.DeathBar"/> (1 %, the simulator's healed bar: <c>Kills.HealedBar</c> in tools/fight-sim). The walks' walls and the way in's discs read it; the no-heal tail and the won or lost call do not.
+    /// </summary>
+    /// <param name="her">Her sheet.</param>
+    /// <param name="pack">The pack; rated again for the fight in place (<see cref="ForFight"/>).</param>
+    /// <param name="times">The creatures' attack times.</param>
+    /// <param name="paces">The creatures' paces.</param>
+    public static GroupRating Unbeatable(HerSheet her, Span<GroupMember> pack, CreatureAttackTimes times, CreaturePaces paces)
+    {
+        ForFight(her, pack, times, paces);
+        return GroupRating.Of(her, pack, SessionStart.AtPullLines(her, pack, RetreatShare), GroundPickRule.DeathBar);
+    }
+
+    /// <summary>True when <paramref name="fight"/>'s healed death chance is over the bar (<see cref="Unbeatable"/>).</summary>
+    public static bool Walls(in GroupRating fight) => fight.DeathTailHealed > GroundPickRule.DeathBar;
+
     /// <summary>The largest pack of one kind the ranking's one-kind numbers reach (<see cref="SpotKill.Death"/>: one to six).</summary>
     public const int MostOfOneKind = 6;
 

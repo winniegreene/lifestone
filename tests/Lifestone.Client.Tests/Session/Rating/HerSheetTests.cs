@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
@@ -161,15 +162,35 @@ public sealed class HerSheetTests(DatSetFixture fixture) : IClassFixture<DatSetF
     }
 
     /// <summary>
-    /// Her cast seconds are ACE's: the gestures, then the link from the cast gesture back to Ready. ACE's own figures for the level 82 sheet (<c>tools\fight-sim.ps1 rate-check</c>, L0, 2026-11-30, <c>Strikes.CastSeconds</c>):
-    /// Inferno's Gift 3.3007 s and Adja's Intervention 3.3174 s, where the cast plan's fixed second of recoil gave 3.7341 and 3.1507.
+    /// Her cast seconds are ACE's: the gestures, then the fixed second of recoil ACE waits before it frees a player who is not a PK type (<c>Player.FinishCast</c>, Player_Magic.cs:982 @95ef426d), not the motion
+    /// table's link back to Ready, which gave Inferno's Gift 3.3007 s and Adja's Intervention 3.3174 s. The simulator's fight plays the opener's cast at 3.73 s (<c>fight-sim matchup 14800 --her Qwinnie</c>,
+    /// <c>cache/m6/b31-scarabs/sim-q-14800.txt</c>: "its debuff cast seconds 3.73 s").
     /// </summary>
     [RequiresDatsFact]
-    public void Her_cast_seconds_end_with_the_gesture_s_own_link_back_to_ready()
+    public void Her_cast_seconds_end_with_ACE_s_fixed_second_of_recoil()
     {
         var tables = HerTables.FromDats(fixture.Dats, "qwinnie");
-        Assert.Equal(3.3007, tables.CastSeconds!(2170)!.Value, 4);
-        Assert.Equal(3.3174, tables.CastSeconds!(2073)!.Value, 4);
+        Assert.Equal(3.7341, tables.CastSeconds!(2170)!.Value, 4);
+        Assert.Equal(3.1507, tables.CastSeconds!(2073)!.Value, 4);
+    }
+
+    /// <summary>
+    /// The recoil reaches the kill: against one Armored Tusker (11540) her kill behind Inferno's Gift takes each of the opener's tries 0.4334 s longer than with the gesture's link back to Ready
+    /// (3.7341 s against 3.3007 s, the test above).
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_recoil_lengthens_a_kill_behind_her_vulnerability()
+    {
+        var tables = HerTables.FromDats(fixture.Dats, "qwinnie");
+        var linked = tables with { CastSeconds = id => id == 2170 ? 3.3007 : tables.CastSeconds!(id) };
+        HashSet<uint> book = [85, 2128, 2170]; // Flame Bolt VI and VII, Inferno's Gift
+        var read = new HerRead("recoil", 81) { WarMagic = 390, LifeMagic = 400, ManaConversion = 274, StaminaMax = 408, ManaMax = 417, Knows = book.Contains };
+        var tusker = Bestiary.Find(11540)!;
+        var (her, link) = (KindRating.Of(HerSheet.Build(read, tables), tusker).Best, KindRating.Of(HerSheet.Build(read, linked), tusker).Best);
+
+        Assert.True(her.Vulnerable && link.Vulnerable);
+        var tries = (her.SecondsPerKill - link.SecondsPerKill) / (3.7341 - 3.3007);
+        Assert.True(tries >= 1 - 1e-3, $"the opener's tries {tries:0.###}");
     }
 
     /// <summary>Her book's war spells of one projectile are all read, by shape and level; a blast is not one. Her vulnerability is the level her fight opens with, and her rest's casts are her book's.</summary>

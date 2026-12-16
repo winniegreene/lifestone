@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -47,11 +48,12 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        var open = S.Actions.OpenVendor(guid, ActionSource.Automation);
-        yield return open;
-        if (open.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || S.State.Vendor is not { } opened || opened.Vendor != guid)
+        var open = new VendorOpenResult();
+        foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
+
+        if (!open.Opened)
         {
-            Fail(Text($"town stock: {vendor.Name}'s shop did not open: {Describe(open)}"));
+            Fail(Text($"town stock: {vendor.Name}'s shop did not open: {open.Answer}"));
             yield break;
         }
 

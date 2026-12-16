@@ -18,9 +18,6 @@ public sealed partial class ResupplyRun
     /// <summary>The most appraisals the gear phase asks for in one visit.</summary>
     public const int GearAppraisalCap = 40;
 
-    /// <summary>The most stone uses in one visit (each is a refill or a capture, appraised again after).</summary>
-    public const int MaxStoneUses = 6;
-
     /// <summary>The items the sorts moved to their pack.</summary>
     public int PackMoves { get; private set; }
 
@@ -47,15 +44,16 @@ public sealed partial class ResupplyRun
     private PackRules? _packRules;
 
     /// <summary>
-    /// The owner, 2026-11-16: the review pack holds only the pieces the owner wants to see, the useful great-cantrip ones (<see cref="CantripRoom.IsUsefulGreatPiece(GameState, uint, IReadOnlyDictionary{uint, Lifestone.Data.Magic.SpellInfo}, CantripPlan, Action{string}, string)"/>);
-    /// every other kept item stays in the main pack. M6 14 useful cantrips: a piece in the review pack whose great cantrips are not useful is sorted back to the main pack, where the sale offers it as sell loot; each piece's verdict is logged once.
+    /// The review pack holds the kept gear she carries. A piece the gear keep judged is one when the keep holds it (docs/rating.md, "The gear keep", "The sale"); any other, a caster or a piece no keep has judged yet, when it
+    /// casts a useful great cantrip (<see cref="CantripRoom.IsUsefulGreatPiece(GameState, uint, IReadOnlyDictionary{uint, Lifestone.Data.Magic.SpellInfo}, CantripPlan, Action{string}, string)"/>). A piece that is none is
+    /// sorted back to the main pack as sell loot.
     /// </summary>
-    private bool ReviewPiece(uint guid) => CantripRoom.IsUsefulGreatPiece(S.State, guid, Context.Spells, log: Log);
+    private bool ReviewPiece(uint guid) => GearKeepMemory.Deciding(S.State)(guid) is { } answer ? answer.Held : CantripRoom.IsUsefulGreatPiece(S.State, guid, Context.Spells, log: Log);
 
     private PackLayout Layout(HuntingGround ground)
     {
-        _packRules ??= new PackRules(ground);
-        var layout = PackLayout.Of(S.State, _packRules, ReviewPiece, PackMemory.Shared.Rotation.Contains);
+        _packRules ??= new PackRules(ground, Packs);
+        var layout = PackLayout.Of(S.State, _packRules, ReviewPiece, Packs.Rotation.Contains);
         layout.Publish();
         return layout;
     }
@@ -66,13 +64,35 @@ public sealed partial class ResupplyRun
     /// </summary>
     internal IEnumerable<ActionHandle?> SortPacks(HuntingGround ground, string why)
     {
+        var skip = new HashSet<uint>();
+        while (PackLayout.NextMerge(S.State, skip, out var merge))
+        {
+            Log(merge + $" ({why})");
+            var joined = S.Actions.MergeStack(merge.From, merge.To, merge.Amount, ActionSource.Automation);
+            yield return joined;
+            if (joined.Outcome is { Kind: ActionOutcomeKind.Confirmed } && merge.Landed(S.State))
+            {
+                Log(merge + ": done");
+            }
+            else
+            {
+                skip.Add(merge.From);
+                Log(merge + ": " + Describe(joined) + " (counted, the stacks stay as they are)");
+            }
+        }
+
         var layout = Layout(ground);
         Log(Text($"packs: layout ({why}): {layout.Why}; {layout.SlotsLine()}"));
         var stays = new List<string>();
-        var moves = layout.Sort(PackLayout.Items(S.State), _packRules!, ReviewPiece, PackMemory.Shared.Rotation.Contains, stays);
+        var moves = layout.Sort(PackLayout.Items(S.State), _packRules!, ReviewPiece, Packs.Rotation.Contains, stays);
         foreach (var line in stays)
         {
             Log(line);
+        }
+
+        if (layout.Unjudged > 0)
+        {
+            Log(Text($"packs: {layout.Unjudged} caster(s) and wearable(s) not appraised yet stay in their packs ({why}): the sort that follows their appraisal judges them"));
         }
 
         foreach (var move in moves)
@@ -127,7 +147,7 @@ public sealed partial class ResupplyRun
 
         foreach (var h in SelfEquip(ground, judge, skills)) { yield return h; }
 
-        foreach (var h in RefillWornMana(ground)) { yield return h; } // M6 item 14: the worn items' mana by the time to the next visit (ItemManaRefillStep.cs), in KeepItemMana's place
+        foreach (var h in RefillWornMana(ground)) { yield return h; } // M6 item 14: the worn items' mana by the time to the next visit (ItemManaRefillStep.cs)
 
         foreach (var h in ShedStones(ground, "after the mana")) { yield return h; }
 
@@ -299,8 +319,7 @@ public sealed partial class ResupplyRun
             }
             else if (choice.Kind == SelfEquipKind.Review && S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.MainPack)
             {
-                PackMemory.Shared.Interesting.Add(candidate.Guid);
-                _memory.KeptAside.Add(candidate.Guid); // never offered to a vendor
+                Memory.KeptAside.Add(candidate.Guid); // never offered to a vendor
                 if (judge.Wear is not null)
                 {
                     KeepForReview(candidate, "the wear pick's review"); // M6 14 (m6-armour): reviewed again at the next visit, then worn or released to the sale
@@ -361,7 +380,7 @@ public sealed partial class ResupplyRun
             }
 
             Log(Text($"gear: the held caster 0x{choice.Replaces:X8} to {where}"));
-            PackMemory.Shared.Rotation.Add(choice.Replaces); // rotation gear wherever it lands: never sold
+            Packs.Rotation.Add(choice.Replaces); // rotation gear wherever it lands: never sold
             var off = S.Actions.MoveToPack(choice.Replaces, into, 0, ActionSource.Automation);
             yield return off;
             if (off.Outcome is not { Kind: ActionOutcomeKind.Confirmed })
@@ -414,7 +433,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private void CasterAurasAfterSwap(SelfEquipChoice choice)
     {
-        var lines = CasterAuraCheck.AfterSwap(S.State, S.Clock.Now, BuffOptions.DefaultRebuffMarginSeconds);
+        var lines = CasterAuraCheck.AfterSwap(S.State, S.Clock.Now, Context.Facts.Buff.RebuffMarginSeconds);
         Log(Text($"gear: caster auras after the swap to '{choice.Name}' 0x{choice.Guid:X8} from 0x{choice.Replaces:X8}: {CasterAuraCheck.Describe(lines)}"));
         if (lines.Any(l => l.Verdict == CasterAuraVerdict.Owed))
         {
@@ -514,7 +533,7 @@ public sealed partial class ResupplyRun
 
         foreach (var s in stones.Where(s => s.Charged))
         {
-            PackMemory.Shared.Shed.Remove(s.Guid); // a stone that captured mana since is kit again
+            Packs.Shed.Remove(s.Guid); // a stone that captured mana since is kit again
         }
 
         var kit = Layout(ground).ContainerOf(PackJob.Kit);
@@ -540,7 +559,7 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
-            PackMemory.Shared.Shed.Add(stone.Guid);
+            Packs.Shed.Add(stone.Guid);
             var again = _shedGuids.Contains(stone.Guid);
             if (!again)
             {
@@ -579,119 +598,11 @@ public sealed partial class ResupplyRun
         }
     }
 
-    /// <summary>M5 7 D125: the worn items' mana kept with the mage's stones (see <see cref="ItemManaKeeper"/>).</summary>
-    private IEnumerable<ActionHandle?> KeepItemMana(HuntingGround ground)
-    {
-        for (var use = 0; use < MaxStoneUses; use++)
-        {
-            var worn = ItemManaKeeper.WornOf(S.State);
-            var stones = new List<HeldStone>();
-            var junk = new List<DrainTarget>();
-            foreach (var item in PackLayout.Items(S.State))
-            {
-                if (!S.TryGetAppraisal(item.Guid, out var a))
-                {
-                    continue;
-                }
-
-                if ((item.ItemType & PackRules.ManaStoneType) != 0)
-                {
-                    stones.Add(new HeldStone(item.Guid, item.Name, a.ItemMana, a.Float(ItemEfficiencyFloat) ?? ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(item.Wcid))); // M5 7 S2b: the efficiency from the appraisal (PropertyFloat 87, assessed), else the world SQL table
-                }
-                else if (item.Container == S.State.Self.Guid && a.ItemMana is > 0 && a.ItemMaxMana is > 0 && !_memory.KeptAside.Contains(item.Guid) && !PackMemory.Shared.Rotation.Contains(item.Guid)
-                    && a.Bool(RetainedBool) != true && _packRules!.JobOf(item, false, false) == PackJob.Main && (item.ItemType & (PackRules.MoneyType | PackRules.NoteType)) == 0)
-                {
-                    var value = S.State.Objects.TryGet(item.Guid, out var o) ? o.Weenie.Value ?? 0 : 0;
-                    junk.Add(new DrainTarget(item.Guid, item.Name, a.ItemMana.Value, a.ItemMaxMana.Value, value, Payout(ground, item.ItemType, value))); // M5 7 S2b: the payout the drain gives up
-                }
-            }
-
-            var weighed = new List<string>();
-            var step = ItemManaKeeper.Next(worn, stones, junk, S.State.Self.Guid, weighed, CasterInput(ground));
-            foreach (var line in weighed)
-            {
-                Log(line); // M5 7 S2b: every junk item weighed, the mana's worth against the payout
-            }
-
-            var stepLine = step.ToString();
-            Log(stepLine);
-            if (step.Caster is { } decision && !stepLine.StartsWith("caster mana:", StringComparison.Ordinal))
-            {
-                Log(decision.ToString()); // M6 2 c: the caster's own line (a swap or a rewield is the step's line already)
-            }
-
-            // M6 2 b: the caster's decision, acted on with check, act, check (M5 D141)
-            if (step.Caster is { Act: CasterManaAct.SwapToSpare } swap)
-            {
-                var swapped = false;
-                foreach (var h in WieldCaster(ground, swap.Spare, "the caster's mana: the held caster is out, the charged spare", ok => swapped = ok)) { yield return h; }
-                if (!swapped)
-                {
-                    yield break;
-                }
-
-                continue;
-            }
-
-            if (step.Caster is { Act: CasterManaAct.Rewield } again)
-            {
-                var rewielded = false;
-                foreach (var h in RewieldCaster(ground, again.Caster, again.Name, ok => rewielded = ok)) { yield return h; }
-                if (!rewielded)
-                {
-                    yield break;
-                }
-
-                continue;
-            }
-
-            if (step.Caster is { Act: CasterManaAct.WantStone } want)
-            {
-                _casterWant = want; // the floor's charge line (GearFloor), bought on this trip's walk
-                Log("gear mana: the caster's want joins the floor: " + want.Reason);
-            }
-
-            if (step.Act == ItemManaAct.None)
-            {
-                yield break;
-            }
-
-            var handle = S.Actions.UseManaStone(step.Stone, step.Target, ActionSource.Automation);
-            yield return handle;
-            Log(Text($"gear mana: the stone 0x{step.Stone:X8}: {Describe(handle)}"));
-            if (handle.Outcome is not { Kind: ActionOutcomeKind.Confirmed })
-            {
-                yield break;
-            }
-
-            if (step.Act == ItemManaAct.Refill)
-            {
-                StoneRefills++;
-                PackTally.AddRefill();
-                foreach (var w in worn)
-                {
-                    foreach (var h in Reappraise(w.Guid)) { yield return h; }
-                }
-            }
-            else
-            {
-                StoneCaptures++;
-                PackTally.AddCapture();
-                foreach (var h in Until(() => !S.State.Self.Inventory.Contains(step.Target), 3)) { yield return h; }
-            }
-
-            foreach (var h in Reappraise(step.Stone)) { yield return h; }
-        }
-    }
-
     /// <summary>ACE's PropertyFloat ItemEfficiency (87), an assessment property (PropertyFloat.cs:102-103).</summary>
-    private const uint ItemEfficiencyFloat = 87;
+    private const uint ItemEfficiencyFloat = AppraisalIds.ItemEfficiency;
 
     /// <summary>D96's payout at the ground's best buyer of the type (<see cref="MageLootThresholds.PayoutOf"/>).</summary>
     private static long Payout(HuntingGround ground, uint itemType, long value) => new MageLootThresholds { Buyers = ground.LootBuyers }.PayoutOf(itemType, value);
-
-    /// <summary>ACE's PropertyBool Retained (91): a retained item refuses a stone's drain (ManaStone.cs:91-92).</summary>
-    private const uint RetainedBool = 91;
 
     private readonly List<string> _equipRefused = [];
     private CasterManaDecision? _casterWant;
@@ -783,7 +694,7 @@ public sealed partial class ResupplyRun
                 yield break;
             }
 
-            PackMemory.Shared.Rotation.Add(old);
+            Packs.Rotation.Add(old);
             var off = S.Actions.MoveToPack(old, into, 0, ActionSource.Automation);
             yield return off;
             Log(Text($"gear: the held caster 0x{old:X8} to {where}: {Describe(off)}"));
@@ -851,7 +762,7 @@ public sealed partial class ResupplyRun
         var on = new WieldResult();
         foreach (var h in Wardrobe.PutOn(S, new WieldRequest(guid) { Name = name, Location = SelfEquipJudge.Held }, on)) { yield return h; } // M6 16 E5e1: the one wield routine
         var ok = S.State.Self.Inventory.EquippedAt(SelfEquipJudge.Held) == guid;
-        Log(Text($"gear: rewield '{name}' 0x{guid:X8}: {on.Outcome(Describe)}; check after: {(ok ? "held, its spells back with its mana" : "not held (refused)")}"));
+        Log(Text($"gear: rewield '{name}' 0x{guid:X8}: {on.Outcome(Describe)}; check after: {(ok ? SelfEquipJudge.RewieldSpellsLine(S.State.Appraisals.TryGet(guid, out var rewielded) && !rewielded.IsNotFound ? rewielded : null, new QualitiesSkills(S.State.Self.Qualities)) : "not held (refused)")}"));
         if (ok)
         {
             SelfEquips++;
@@ -873,7 +784,7 @@ public sealed partial class ResupplyRun
 
     /// <summary>
     /// M6 2 b: the gear floor (<see cref="GearFloor"/>) of this trip: its lines join the buy list BESIDE the kit (never <c>supplies.kit</c>), first, so the caster is paid before the stock; the charge line is the caster's mana want
-    /// (<see cref="KeepItemMana"/>). False with the trip failed by name when no caster is held and none can be bought (<see cref="GearFloor.NoCaster"/>); a missing spare that cannot be bought is the same stop's line, logged, and the trip
+    /// (<see cref="RefillWornMana"/>). False with the trip failed by name when no caster is held and none can be bought (<see cref="GearFloor.NoCaster"/>); a missing spare that cannot be bought is the same stop's line, logged, and the trip
     /// goes on (the autopilot's audit is the stop for it, slice e).
     /// </summary>
     private bool PlanFloor(HuntingGround ground)
@@ -975,7 +886,16 @@ public sealed partial class ResupplyRun
         if (OutfitSearchModeOn(ground) == GearJudgeMode.On)
         {
             // --outfit-search=on: the plan first, so the single-piece pass wears what it names and nothing else (ResupplyStation.ArmourSet.cs)
-            foreach (var h in OutfitPlanPass(ground, judge, report: false)) { yield return h; }
+            if (OutfitStands(out var stands))
+            {
+                Log(Text($"outfit: the visit's answer stands at the equip pass ({stands}): the armour math is not run again"));
+                _wornAtOutfit = [.. SelfEquipJudge.Worn(S.State).Select(w => w.Guid)]; // what the answer put on before is on already: only a piece put on now is told
+            }
+            else
+            {
+                Log(Text($"outfit: the armour math runs at the equip pass: {stands}"));
+                foreach (var h in OutfitPlanPass(ground, judge, report: false, "the equip pass")) { yield return h; }
+            }
 
             if (_outfit is { } outfit)
             {
@@ -1332,9 +1252,9 @@ public sealed partial class ResupplyRun
     /// <summary>M6 14 (<c>m6-armour</c>): keeps <paramref name="candidate"/> from the sale until the next visit's gear phase reviews it (<see cref="PackMemory.WearReview"/>), logged with <paramref name="why"/>.</summary>
     private void KeepForReview(GearCandidate candidate, string why)
     {
-        if (PackMemory.Shared.WearReview.Add(candidate.Guid))
+        if (Packs.WearReview.Add(candidate.Guid))
         {
-            _memory.KeptAside.Add(candidate.Guid);
+            Memory.KeptAside.Add(candidate.Guid);
             Log(Text($"gear: wear pick: '{candidate.Name}' 0x{candidate.Guid:X8} kept for the review at the next visit ({why}): pack rule gear-review"));
         }
     }
@@ -1342,18 +1262,17 @@ public sealed partial class ResupplyRun
     /// <summary>M6 14 (<c>m6-armour</c>): at the gear phase's start the pieces kept at the last visit are released to this visit's review (worn, kept again, or sold by the pack rules).</summary>
     private void ReleaseWearReview()
     {
-        if (PackMemory.Shared.WearReview.Count == 0)
+        if (Packs.WearReview.Count == 0)
         {
             return;
         }
 
-        foreach (var guid in PackMemory.Shared.WearReview)
+        foreach (var guid in Packs.WearReview)
         {
-            _memory.KeptAside.Remove(guid);
-            PackMemory.Shared.Interesting.Remove(guid);
+            Memory.KeptAside.Remove(guid);
         }
 
-        Log(Text($"gear: wear pick: {PackMemory.Shared.WearReview.Count} piece(s) kept at the last visit are reviewed again now"));
-        PackMemory.Shared.WearReview.Clear();
+        Log(Text($"gear: wear pick: {Packs.WearReview.Count} piece(s) kept at the last visit are reviewed again now"));
+        Packs.WearReview.Clear();
     }
 }

@@ -16,7 +16,7 @@ public sealed class MapPageLayoutTests(DatSetFixture fixture) : IClassFixture<Da
     private static string CacheFolder()
     {
         var root = CheckoutLocator.EnclosingCheckouts(AppContext.BaseDirectory).FirstOrDefault()
-            ?? throw new InvalidOperationException("TODO(panel-layout-dump): the test is not running inside a checkout");
+            ?? throw new InvalidOperationException("the test is not running inside a checkout");
         return Path.Combine(root, "cache", "map");
     }
 

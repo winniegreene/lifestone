@@ -52,6 +52,7 @@ public sealed class WardrobeTests
     {
         var rig = new VendorRig(1000, Climber(35, frost: frost));
         rig.State.Self.Name = character;
+        rig.State.Policy = character == MageTemplate.ClimberName ? Policies.Climber() : CharacterPolicy.Other;
         return rig;
     }
 
@@ -72,7 +73,7 @@ public sealed class WardrobeTests
         var wardrobe = Wardrobe.For(Session(MageTemplate.ClimberName).State);
 
         // Before: the town trip read the keep-aside in force (her default list) and wore the ring; the worn restorer and a plain fight's own judge read the ground's block alone (none here) and passed it over.
-        var groundBlockAlone = new SelfEquipJudge(ground.Loot?.KeepAside?.SpellNames() ?? [], Fire, id => spells.TryGetValue(id, out var s) ? s.Name : null);
+        var groundBlockAlone = new SelfEquipJudge(ground.Loot?.KeepAside?.SpellNames() ?? [], Fire, id => spells.TryGetValue(id, out var s) ? s.Name : null, [0x4]);
         Assert.Equal(SelfEquipKind.None, groundBlockAlone.Judge(FocusRing(), [], new Skills()).Kind);
 
         // Now: one answer, the trip's.
@@ -133,7 +134,7 @@ public sealed class WardrobeTests
         Assert.Empty(judge.UsefulCantrips(worn.Single(w => w.Name == "Strength Cap").Appraisal)); // Major Strength is on no list: the names do not protect the cap
 
         // Before: the armour rule asked the list's names alone, and the plain cap's armour took the Major Strength off her head.
-        var namesAlone = new SelfEquipJudge(KeepAsideRule.SettingFor(ground, MageTemplate.ClimberName)!.SpellNames(), Fire, id => spells.TryGetValue(id, out var s) ? s.Name : null);
+        var namesAlone = new SelfEquipJudge(KeepAsideRule.SettingFor(ground, Policies.Climber())!.SpellNames(), Fire, id => spells.TryGetValue(id, out var s) ? s.Name : null, [0x4]);
         Assert.Equal(SelfEquipKind.Replace, namesAlone.Judge(Held(rig, plain), worn, new Skills()).Kind);
 
         // Now: the owner's rule is asked of the piece itself.
@@ -167,6 +168,9 @@ public sealed class WardrobeTests
         Assert.Contains("Fire Sceptre", why, StringComparison.Ordinal);
     }
 
+    /// <summary>Her settings file's <c>plan_cast_chance</c> as the state carries it: this fixture's Frost Bolt II casts at 0.9 and not at 0.95.</summary>
+    private static void PlanChance(GameState state, int percent) => state.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[Settings]\nplan_cast_chance = " + percent).Settings);
+
     [Fact]
     public void E5e2_the_element_is_the_rungs_first_at_every_site_where_the_fights_own_judge_read_the_plans_family_alone()
     {
@@ -175,7 +179,9 @@ public sealed class WardrobeTests
         Assert.Equal(Cold, SelfEquipJudge.ElementOf(ground.PlanFor(6)?.Family)); // before E5e2: what the fight's own judge read
 
         // E5e2's one rule, the rung's first, stands where the fight's own choice is not known: her book holds no bolt the SpellTable given names.
-        var wardrobe = Wardrobe.For(Session(MageTemplate.ClimberName).State);
+        var seen = Session(MageTemplate.ClimberName).State;
+        PlanChance(seen, 90);
+        var wardrobe = Wardrobe.For(seen);
         var read = wardrobe.JudgeOn(ground, new Dictionary<uint, SpellInfo>(), out var blind);
         Assert.Equal(Fire, read.Element);
         Assert.Contains("the rung's element fire 0x10", blind.ElementSource, StringComparison.Ordinal);
@@ -204,7 +210,7 @@ public sealed class WardrobeTests
         var worn = SelfEquipJudge.Worn(rig.State);
 
         // Before: the fight's own judge read no damage types: the mean of the seven protections, (2.0 + 6 x 0.5) / 7 = 0.71, under the worn cap's 1.0: left alone. The trip scored it against bludgeon, x2.0, and replaced.
-        var meanOfSeven = new SelfEquipJudge([], 0, static _ => null);
+        var meanOfSeven = new SelfEquipJudge([], 0, static _ => null, [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40]);
         Assert.Equal(SelfEquipKind.None, meanOfSeven.Judge(Held(rig, looted), worn, new Skills()).Kind);
 
         // Now: one answer, the trip's.
@@ -223,6 +229,7 @@ public sealed class WardrobeTests
         // Mana Conversion bonus of +10%.
         var rig = new VendorRig(1000, Climber(35, manaConversion: true, frost: false)); // M6 16 E5e3: the Flame Bolt alone in her book, so the fight's line on the outskirts is her rung's
         rig.State.Self.Name = MageTemplate.ClimberName;
+        rig.State.Policy = Policies.Climber();
         var spells = Spells();
         spells[FlameBoltI] = spells[FlameBoltI] with { BaseMana = 10 }; // the bolt's base mana as the other tests state Flame Bolt I
         var ground = GroundCatalog.Get("holtburg-outskirts");
@@ -397,12 +404,16 @@ public sealed class WardrobeTests
     }
 
     [Fact]
-    public void Unstated_the_trip_reads_the_dens_chance_and_the_field_its_own_fights_and_a_stated_chance_is_read_by_both()
+    public void Unstated_the_trip_reads_her_settings_files_plan_chance_and_the_field_its_own_fights_and_a_stated_chance_is_read_by_both()
     {
-        var wardrobe = Wardrobe.For(new VendorRig().State);
+        var state = new VendorRig().State;
+        var wardrobe = Wardrobe.For(state);
 
-        Assert.Equal(BuffOptions.DefaultCastChance, wardrobe.KeepCastChance); // the den job states nothing: the trip's 0.9, as before
+        Assert.Equal(0.95, wardrobe.KeepCastChance); // the den job states nothing: the file's default plan_cast_chance, 95
         Assert.Equal(0.8, wardrobe.KeepCastChanceIn(0.8)); // and the field its own fight's, as before
+
+        state.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[Settings]\nplan_cast_chance = 90").Settings); // another value in her file moves the fallback
+        Assert.Equal(0.9, wardrobe.KeepCastChance);
 
         wardrobe.StateKeepCastChance(LadderLoader.WarMage.PlanCastChance, "the test's level up job");
 
@@ -428,12 +439,13 @@ public sealed class WardrobeTests
             Assert.Equal(job == "level-up" ? AutopilotJob.LevelUp : AutopilotJob.Den, options.Job);
             var fight = JourneyStations.DenFightBuff(job == "level-up" ? ladderSpec : AutopilotScenario.FightSpec, BuffOptions.FromArguments(arguments), arguments).CastChance;
             var wardrobe = Wardrobe.For(new VendorRig().State);
+            var chanceStated = AutopilotScenario.FightCastChance(options) is not null;
             if (AutopilotScenario.FightCastChance(options) is var (chance, source))
             {
                 wardrobe.StateKeepCastChance(chance, source);
             }
 
-            Assert.Equal(fight, wardrobe.KeepCastChance); // the trip's and the sale's
+            Assert.Equal(chanceStated ? fight : AutopilotSettings.DefaultPlanCastChance, wardrobe.KeepCastChance); // the trip's and the sale's: the job's, else her file's plan chance
             Assert.Equal(fight, wardrobe.KeepCastChanceIn(fight)); // the field's
         }
 
@@ -499,14 +511,14 @@ public sealed class WardrobeTests
     }
 
     /// <summary>Focus and Self 100, War Magic trained with <paramref name="warRanks"/> ranks (current skill (100 + 100) / 4 + ranks), the book holding Flame Bolt I and Frost Bolt II.</summary>
-    private static PlayerDescriptionMsg Climber(int warRanks, bool manaConversion = false, bool frost = true) => new()
+    internal static PlayerDescriptionMsg Climber(int warRanks, bool manaConversion = false, bool frost = true, uint[]? book = null) => new()
     {
         IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 6),
         Attributes = [new AttributeDesc(1, 0, 100, 0), new AttributeDesc(MageTemplate.Focus, 0, 100, 0), new AttributeDesc(MageTemplate.Self, 0, 100, 0)],
         Skills = manaConversion
             ? [new SkillDesc(MageTemplate.WarMagic, (ushort)warRanks, 1, 2u, 0, 0u, 0, 0), new SkillDesc(MageTemplate.ManaConversion, 0, 1, 2u, 0, 0u, 0, 0)] // trained: (Focus + Self) / 6 = 33
             : [new SkillDesc(MageTemplate.WarMagic, (ushort)warRanks, 1, 2u, 0, 0u, 0, 0)],
-        Spells = frost ? ImmutableDictionary<uint, float>.Empty.Add(FlameBoltI, 2f).Add(FrostBoltII, 2f) : ImmutableDictionary<uint, float>.Empty.Add(FlameBoltI, 2f),
+        Spells = book is not null ? book.Aggregate(ImmutableDictionary<uint, float>.Empty, (d, id) => d.Add(id, 2f)) : frost ? ImmutableDictionary<uint, float>.Empty.Add(FlameBoltI, 2f).Add(FrostBoltII, 2f) : ImmutableDictionary<uint, float>.Empty.Add(FlameBoltI, 2f),
     };
 
     /// <summary>The two bolts' rows: the powers are the SpellTable's for a level I and a level II war spell (1 and 50).</summary>
@@ -518,7 +530,7 @@ public sealed class WardrobeTests
 
     private static uint _event = 7000;
 
-    private static uint Caster(VendorRig rig, string name, uint element, double bonus, bool wielded = false, uint[]? spells = null) =>
+    internal static uint Caster(VendorRig rig, string name, uint element, double bonus, bool wielded = false, uint[]? spells = null) =>
         Piece(rig, name, SelfEquipJudge.CasterType, SelfEquipJudge.Held, 0, wielded ? SelfEquipJudge.Held : 0, element == 0 ? null : new() { [SelfEquipJudge.DamageTypeInt] = (int)element }, new() { [AppraisalIds.ElementalDamageMod] = bonus }, spells);
 
     /// <summary>A piece she holds, appraised (illustrative, not world data): in the main pack, or worn at <paramref name="wornAt"/>.</summary>
@@ -540,7 +552,7 @@ public sealed class WardrobeTests
             (ints ?? []).ToImmutableDictionary(),
             ImmutableDictionary<uint, long>.Empty,
             ImmutableDictionary<uint, bool>.Empty,
-            (floats ?? []).ToImmutableDictionary(),
+            (floats ?? new Dictionary<uint, double> { [13] = 1, [14] = 1, [15] = 1, [16] = 1, [17] = 1, [18] = 1, [19] = 1 }).ToImmutableDictionary(), // unlisted floats: the protections read at 1
             ImmutableDictionary<uint, string>.Empty,
             ImmutableDictionary<uint, uint>.Empty,
             [.. spells ?? []],
@@ -605,6 +617,7 @@ public sealed class WardrobeTests
     {
         var rig = new VendorRig(1000, Climber(35));
         var state = rig.State;
+        PlanChance(state, 90);
         var ground = GroundCatalog.Get("holtburg-outskirts");
         Caster(rig, "Wand", 0, 1.0, wielded: true);
         Caster(rig, "Fire Sceptre", Fire, 1.1);
@@ -613,7 +626,7 @@ public sealed class WardrobeTests
 
         var sale = SaleContext.For(state, ground, MageTemplate.ClimberName, Spells());
 
-        Assert.StartsWith("the best caster for the cold line the fight uses", sale.CasterNeed(cold), StringComparison.Ordinal); // 0.9, as before the slice
+        Assert.StartsWith("the best caster for the cold line the fight uses", sale.CasterNeed(cold), StringComparison.Ordinal); // nothing stated: her file's plan_cast_chance, here 90
     }
 
     private sealed class Lines(List<string> lines) : Lifestone.Client.Diagnostics.ILogSink

@@ -1,3 +1,4 @@
+using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Contracts;
@@ -6,6 +7,7 @@ using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
+using Lifestone.Net.Session;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -201,27 +203,6 @@ public sealed class OrderErrandArmTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void An_errand_whose_sale_first_drops_it_ends_failed_by_the_drop_with_no_results()
-    {
-        var (w, autopilot, _, context) = Den(logistics: (spec, c) => ReferenceEquals(spec, AutopilotScenario.ErrandRoomTripSpec)
-            ? new ScriptedRun(spec.Name, _ =>
-            {
-                c.OrderQuests.Remove(Key); // the entry is gone by the time the errand is asked again
-                return ScenarioStatus.Succeeded;
-            }, () => "sold=1 bought=0")
-            : null);
-        autopilot.FreeSlotsForTest = 0; // the errand room reads no free slot for what the buy brings: the sale first
-        var order = Errand(Buy1);
-        Assert.Null(autopilot.AskOrder(order));
-
-        w.Run(autopilot, a => order.Ended || a.StopName is not null, 20000);
-
-        Assert.Equal((ScenarioOrderState.Failed, $"failed:errand:{Key}:{AutopilotScenario.NotInBookToken}"), (order.State, order.Outcome));
-        Assert.Null(order.Results);
-        Assert.NotNull(context());
-    }
-
-    [Fact]
     public void A_running_errand_shows_its_step_in_the_orders_detail()
     {
         JourneyContext? made = null;
@@ -273,5 +254,97 @@ public sealed class OrderErrandArmTests(ITestOutputHelper output)
         var warning = Assert.Single(order.Warnings);
         Assert.StartsWith($"gate-shut:{rung}: step {index} ({QuestStepKinds.Word(step.Kind)}) on {step.Ground}: the {rung} gate reads shut live: ", warning, StringComparison.Ordinal);
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot order: o-tusk quest {tusk.Key}: check before: warning gate-shut:{rung}: ", StringComparison.Ordinal) && l.Contains("the order runs past it", StringComparison.Ordinal));
+    }
+
+    // ------------------------------------------------------------------------------------------------ the town stop first (docs/autopilot-rules.md, "Errands do not wait for a sale")
+
+    /// <summary>At home with the kit held and five gems only Monyra the Jeweler of Holtburg buys in her pack; the quest station of the tusk is scripted and counts the gems she still holds when it begins.</summary>
+    private (ApWorld World, AutopilotScenario Autopilot, List<uint> Gems, Func<int> Held) SaleWorld(uint firstGem)
+    {
+        var w = new ApWorld(AutopilotRig.Den, output)
+        {
+            Prime = c =>
+            {
+                c.Facts.LifestoneTied = true;
+                c.Facts.SetPortalTie(AutopilotRig.Den, PortalTie.Tied);
+            },
+        };
+        w.OwnKit();
+        var gems = AutopilotTownSaleTests.SaleGems(w, firstGem);
+        var held = -1;
+        w.Factory.Script = spec => spec.Kind switch
+        {
+            StationKinds.Quest => new ScriptedRun(spec.Name, step =>
+            {
+                held = step == 0 ? gems.Count(g => w.Trip.Vendor.State.Self.Inventory.Contains(g)) : held;
+                return ScenarioStatus.Succeeded;
+            }, () => $"key={spec.Arguments[JourneyPlans.QuestArgument]} from=home steps=3/3 done=yes xp=+0 reward_line=0 timer=saved ok=yes fail=none"),
+            StationKinds.Logistics => new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "sold=0 bought=0"),
+            _ => null,
+        };
+        var autopilot = w.Autopilot(AutopilotOptions.FromArguments(CommandLineArgument.ParseAll([AutopilotOptions.TownSaleOption + "=on"])));
+        autopilot.TrophyQuests = [TrophyQuestTests.TuskFemale()];
+        return (w, autopilot, gems, () => held);
+    }
+
+    [Fact]
+    public void A_quest_order_taken_at_home_before_the_town_stop_says_it_waits_for_it_and_starts_at_her_way_out_with_the_loot_sold()
+    {
+        var tusk = TrophyQuestTests.TuskFemale();
+        var (w, autopilot, gems, held) = SaleWorld(0x8F7F9000);
+        var order = new ScenarioOrder("o-tusk", ScenarioOrderKind.Quest, tusk.Key);
+        Assert.Null(autopilot.AskOrder(order));
+        var waited = new List<string>();
+        var said = new List<string>();
+
+        w.Run(autopilot, a => order.Ended || a.StopName is not null, 20000, perFrame: _ =>
+        {
+            if (order.State == ScenarioOrderState.Taken && (said.Count == 0 || said[^1] != order.Detail))
+            {
+                said.Add(order.Detail);
+            }
+
+            if (order.State == ScenarioOrderState.Taken && order.Detail == AutopilotScenario.TownStopWaitDetail)
+            {
+                waited.Add(AutopilotRig.Kinds(w).LastOrDefault() ?? "none"); // the run that last began when the order said it waits
+            }
+        });
+
+        var kinds = AutopilotRig.Kinds(w);
+        var errand = Array.IndexOf(kinds, "quest");
+        var sale = Array.IndexOf(kinds, "town-sale");
+        Assert.Equal((ScenarioOrderState.Done, "task-done:quest:" + tusk.Key), (order.State, order.Outcome));
+        Assert.True(waited.Count > 0 && waited.All(k => k != "quest"), string.Join(",", waited)); // a plain state of the taken order, said before the errand began
+        Assert.True(sale >= 0 && sale < errand, string.Join(",", kinds)); // the stop's sale, then the order's errand
+        Assert.Single(kinds, k => k == "town-sale"); // once a stay
+        Assert.Equal(0, held()); // no gem was in her pack when the quest began
+        Assert.Equal(0, gems.Count(g => w.Trip.Vendor.State.Self.Inventory.Contains(g)));
+        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot order: o-tusk quest {tusk.Key}: check before: it waits for the town stop", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={tusk.Key}: errand home: check before: it starts from home and she stands at home before the town stop has run", StringComparison.Ordinal));
+        Assert.Equal(AutopilotScenario.TownStopWaitDetail, said[0]); // taken first, and it said why it waits
+        Assert.Contains(said, d => d.Contains("errand runs", StringComparison.Ordinal)); // the call began: the detail no longer says it waits
+    }
+
+    [Fact]
+    public void A_quest_order_taken_after_a_trips_visit_starts_at_once_and_the_stop_is_not_asked_again()
+    {
+        var tusk = TrophyQuestTests.TuskFemale();
+        var (w, autopilot, _, _) = SaleWorld(0x8F7FA000);
+        var trip = new ScenarioOrder("o-trip", ScenarioOrderKind.Trip);
+        Assert.Null(autopilot.AskOrder(trip));
+        w.Run(autopilot, a => trip.Ended || a.StopName is not null, 20000);
+        Assert.Equal((ScenarioOrderState.Done, "trip-done"), (trip.State, trip.Outcome));
+        var made = w.Factory.Made.Count;
+        var order = new ScenarioOrder("o-tusk", ScenarioOrderKind.Quest, tusk.Key);
+        Assert.Null(autopilot.AskOrder(order));
+
+        w.Run(autopilot, a => order.Ended || a.StopName is not null, 20000);
+
+        var after = AutopilotRig.Kinds(w, made);
+        Assert.Equal((ScenarioOrderState.Done, "task-done:quest:" + tusk.Key), (order.State, order.Outcome));
+        Assert.Equal("quest", after[0]); // the trip was her visit: the order's errand is the next thing she did
+        Assert.DoesNotContain("town-sale", after);
+        Assert.DoesNotContain(w.Lines, l => l.Contains("before the town stop has run", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("it waits for the town stop", StringComparison.Ordinal));
     }
 }

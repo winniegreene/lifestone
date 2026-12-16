@@ -1150,7 +1150,7 @@ public sealed partial class OrderDesk
         }
 
         _probedAt[section] = session.Clock.Now;
-        var sheet = BuildSheet(section, session, logic, utc, since, limit is { } l ? (int)Math.Min(l, int.MaxValue) : null, ExamineGuid(order));
+        var sheet = BuildSheet(section, session, logic, utc, since, limit is { } l ? (int)Math.Min(l, int.MaxValue) : null, ExamineGuid(order), section == SteerPicture.AwaySection ? SteerPicture.AwayPieces(order) : null);
         _spool.Post(new SteerWrite(SteerWriteKind.Replace, path, sheet));
         return Make(order, SteerState.Done, "sheet:" + section, path, session, logic, utc, string.Create(CultureInfo.InvariantCulture, $"{{\"chars\":{sheet.Length}}}"));
     }
@@ -1163,9 +1163,9 @@ public sealed partial class OrderDesk
     /// <summary>Offers the live picture, and while she is in the world its in-world copy (<see cref="SteerSpool.InWorldStatusFile"/>).</summary>
     private void PostStatus(IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) => _spool.PostStatus(BuildStatus(session, logic, utc), InWorld(session));
 
-    /// <summary>One section's sheet, built fresh: a probe's with its <c>since</c>, <c>limit</c> and <c>guid</c>, a save's with none (the newest rows of <c>chat</c> and <c>actions</c>).</summary>
-    private string BuildSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, long? since = null, int? limit = null, uint? guid = null) =>
-        section == SteerPicture.RecentSection ? logic.History.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid));
+    /// <summary>One section's sheet, built fresh: a probe's with its <c>since</c>, <c>limit</c>, <c>guid</c> and <c>pieces</c>, a save's with none (the newest rows of <c>chat</c> and <c>actions</c>).</summary>
+    private string BuildSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, long? since = null, int? limit = null, uint? guid = null, IReadOnlyList<Lifestone.Client.Session.Mage.WornPiece>? away = null) =>
+        section == SteerPicture.RecentSection ? logic.History.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid, away));
 
     private void SaveSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) =>
         _spool.Post(new SteerWrite(SteerWriteKind.Replace, SheetPath(section), BuildSheet(section, session, logic, utc)));
@@ -2333,7 +2333,7 @@ public sealed class SteerEventStream(Action<string> write, long boot = 0, long s
         }
 
         var (t, c) = (scenario.Totals, scenario.CycleTally);
-        var now = (t.Deaths + c.Deaths, t.Retreats + c.Retreats, t.Trips + c.Trips, t.Reconnects + c.Reconnects, t.SpentXp + c.SpentXp, t.Learned + c.Learned);
+        var now = (scenario.DeathsNow, t.Retreats + c.Retreats, t.Trips + c.Trips, t.Reconnects + c.Reconnects, t.SpentXp + c.SpentXp, t.Learned + c.Learned);
         if (!ReferenceEquals(scenario, _scenario))
         {
             _scenario = scenario;

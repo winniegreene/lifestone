@@ -73,7 +73,7 @@ public sealed partial class FightScenario
     private int _pullDrinkBusy;
 
     /// <summary>ACE's WeenieError YoureTooBusy, the UseDone of a use sent while a motion still runs.</summary>
-    private const uint PullDrinkBusyCode = 0x1D;
+    private const uint PullDrinkBusyCode = WeenieErrorText.YoureTooBusy;
 
     /// <summary>The tries a too-busy drink gets before the potions stand aside (Lifestone's own: a kill's last motion is over within two seconds).</summary>
     public const int PullDrinkBusyTries = 4;
@@ -145,7 +145,7 @@ public sealed partial class FightScenario
             return true; // M6 14: Heal Self first, while the mana pays it over the pull's own; the next Choose asks again
         }
 
-        if (rule.ToFloors && PullPressBegins(session, clock, mana, manaMax, stamina, staminaMax))
+        if ((rule.ToFloors || (ManaPotionRule.Carries(session.State) && ManaDrinks.Fits(session.State, _scratch))) && PullPressBegins(session, clock, mana, manaMax, stamina, staminaMax))
         {
             SayHealShort(acting: true);
             return true; // M6 8 (the owner): Stamina to Mana first; the next Choose asks again
@@ -162,7 +162,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if (rule.Potions && mana < plan.ManaTarget && ManaDrinks.Fits(session.State, _scratch) && PullRestDrinkBegins(session, clock, mana, manaMax, in plan))
+        if (ManaPotionRule.Carries(session.State) && mana < plan.ManaTarget && ManaDrinks.Fits(session.State, _scratch) && PullRestDrinkBegins(session, clock, mana, manaMax, in plan))
         {
             return true; // M6 8: the potion first; the next Choose asks again (another potion, the rest for what is still short, or the pull)
         }
@@ -467,9 +467,9 @@ public sealed partial class FightScenario
         return true;
     }
 
-    /// <summary>The ground's rest rule as it stands now: with a Mana Potion held and the potions in use, the potion line's (<see cref="GroundPullRest.WithPotionsInUse"/>); M6 14: for the climber under the policy, its lines (<see cref="PolicyPullRule"/>).</summary>
+    /// <summary>The ground's rest rule as it stands now: the ground's own, or for the climber under the policy its lines (<see cref="PolicyPullRule"/>).</summary>
     private GroundPullRest? PullRule(IGameSessionView session) =>
-        PolicyPullRule(session, _ground.PullRest is { Potions: true, PotionManaPercent: > 0 } rule ? rule.WithPotionsInUse(PotionsInUse(session)) : _ground.PullRest);
+        PolicyPullRule(session, _ground.PullRest);
 
     /// <summary>
     /// M6 14: the stamina the rest before a pull begins under now (the rule as it stands, <see cref="PullRule"/>: the fullness bar's share, else the stamina's own), or 0 with no rule or no stamina line. The mana loop's press
@@ -518,7 +518,7 @@ public sealed partial class FightScenario
     public int PullRestPotions { get; private set; }
 
     /// <summary>
-    /// M6 8 (the owner's decision of 2026-11-11): the check before a rest for mana on a ground whose rule says <see cref="GroundPullRest.Potions"/>: a Mana Potion is held and not set aside, so it
+    /// The check before a rest for mana while potions are drunk in place of a rest (<see cref="ManaPotionRule.Carries(GameState)"/>): a Mana Potion is held and not set aside, so it
     /// is drunk (25 mana in 1.5 to 2.5 s against 0.2 to 0.3 a second of regeneration). No rest is counted and no posture changes. False: none held, or set aside: the rest as before.
     /// </summary>
     private bool PullRestDrinkBegins(IGameSessionView session, double clock, uint mana, uint manaMax, in PullRestPlan plan)
@@ -716,7 +716,7 @@ public sealed partial class FightScenario
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out _stretchStamina, out var staminaMax);
         q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
         _stretchAt = clock;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: waiting {(RestPolicy.PostureOf(session.State, RestPosture.Stand) == RestPosture.Lie ? "lying down where nothing is in sight" : "on her feet")} in peace: mana {_stretchMana} of {manaMax}, stamina {_stretchStamina} of {staminaMax}, health {health} of {healthMax}; the rest policy's posture; ACE standing in peace: {PullRestRule.StaminaPerSecondAtOne:0.##} stamina and {PullRestRule.HealthPerSecondAtOne:0.##} health a second before her enchantments"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: waiting {(RestPolicy.PostureOf(session.State) == RestPosture.Lie ? "lying down where nothing is in sight" : "on her feet")} in peace: mana {_stretchMana} of {manaMax}, stamina {_stretchStamina} of {staminaMax}, health {health} of {healthMax}; the rest policy's posture; ACE standing in peace: {VitalsPolicy.StaminaAtOne:0.##} stamina and {VitalsPolicy.HealthAtOne:0.##} health a second before her enchantments"));
     }
 
     /// <summary>A stretch of the wait ends: one line with the seconds and the rates reached, set against ACE's standing rate.</summary>
@@ -734,7 +734,7 @@ public sealed partial class FightScenario
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         NoteRestStaminaRate(seconds, _stretchStamina, stamina, staminaMax); // M6 rest dance: the measured standing rate, against which the rest point weighs Revitalize Self
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: stretch: standing in peace, {seconds:0.#} s, stamina {_stretchStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _stretchStamina) / seconds : 0):0.##} a second, ACE {PullRestRule.StaminaPerSecondAtOne:0.##} before Rejuvenation), mana {_stretchMana} -> {mana} ({(seconds > 0 ? ((double)mana - _stretchMana) / seconds : 0):0.##} a second)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: stretch: standing in peace, {seconds:0.#} s, stamina {_stretchStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _stretchStamina) / seconds : 0):0.##} a second, ACE {VitalsPolicy.StaminaAtOne:0.##} before Rejuvenation), mana {_stretchMana} -> {mana} ({(seconds > 0 ? ((double)mana - _stretchMana) / seconds : 0):0.##} a second)"));
     }
 
     /// <summary>

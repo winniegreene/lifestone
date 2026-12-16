@@ -10,7 +10,7 @@
 //      source's resist and the creatures on her, M6 heal spend);
 //   3. the bolt, at the target the kill order keeps (TargetSwitch.Decide, folded over the creatures on her: the most damage a second removed for each second of casting).
 // What the fight does that is not played here is named where it would bite (InFight.cs Gaps): the finishing bolt over the emergency's heal (FightScenario.Emergency.cs FinishStep), the drain rule behind a set-aside emergency
-// (FightScenario.Drain.cs), potions, the way out's mana reserve, the buffs' upkeep, the components' level floor.
+// (FightScenario.Drain.cs), potions (ManaPotionRule), the buffs' upkeep, the components' level floor.
 
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Grounds;

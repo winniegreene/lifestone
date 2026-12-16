@@ -41,7 +41,7 @@ public sealed partial class AutopilotScenario
 
         var c = CultureInfo.InvariantCulture;
         _buffOptions ??= _options.Buff ?? new BuffOptions();
-        var margin = _buffOptions.StartMarginSeconds ?? BuffOptions.OneBuffCycleSeconds; // the home station's start pass margin, as JourneyStations sets it for StartPassArgument
+        var margin = _buffOptions.StartPassMarginSeconds; // the home station's start pass margin, as JourneyStations sets it for StartPassArgument
         var casts = BuffReads(session).PassCastsNow(_clock, _homePassCasts, margin);
         var mana = ManaWords(session);
         var read = casts < 0
@@ -71,7 +71,7 @@ public sealed partial class AutopilotScenario
         _homeManaSkipped = false;
         var c = CultureInfo.InvariantCulture;
         _buffOptions ??= _options.Buff ?? new BuffOptions();
-        var casts = BuffReads(session).PassCastsNow(_clock, _homePassCasts, _buffOptions.StartMarginSeconds ?? BuffOptions.OneBuffCycleSeconds);
+        var casts = BuffReads(session).PassCastsNow(_clock, _homePassCasts, _buffOptions.StartPassMarginSeconds);
         var line = string.Create(c, $"{HomePassManaPrefix}check after (m6-home-pass-mana): the {station} station begun with no mana need ended ok={(ok ? "yes" : "no")}; {ManaWords(session)}; a pass begun now would cast {(casts < 0 ? "a count in doubt" : casts.ToString(c) + " line(s)")} ({fields})");
         if (ok)
         {

@@ -34,8 +34,8 @@ namespace Lifestone.Loopback.Tests.Session;
 /// <para><b>What it proves.</b> (a) <see cref="The_Throwaway_at_level_10_without_Lifestone_Recall_runs_to_the_Burrow_by_the_Refuge_and_home_by_portals"/>: <see cref="ThrowawayReset"/> leaves <c>test-tools</c> with no Throwaway; the build
 /// (<see cref="MageBuildScenario"/>, not fresh, level 10, then <see cref="ThrowawayReset.Refill"/>'s one level-up: 11) withholds Lifestone Recall 1635 from its spell grant (<c>withheldSpells</c>; the mod's <c>spell learn</c> simply does not
 /// teach it, no server write removes it), so the book lacks it as the climber's does below 16 (D43); one setup place (D10's, counted) puts it at Holtburg's point of interest, the travel file's start; then one journey of two
-/// stations: <c>rung-change</c> direction=out to the Tusker Burrow (the Facility Hub's Burrow portal is 15, so the travel file's <c>by-refuge</c>: Holtburg's Town Network portal, the hub's Refuge portal 43002 (10), the 609 m island run to the
-/// entry 22663, the Use; present in landblock 0x5748), and <c>rung-change</c> direction=home (no Lifestone Recall: the Burrow's Surface portal 22664, then the island's way home by portals to Holtburg). Both <c>rung_change:</c> lines are
+/// stations: <c>rung-change</c> direction=out to the Tusker Burrow (the Facility Hub's Burrow portal is 15, so the travel file's <c>by-refuge</c>: Holtburg's Town Network portal, the hub's Refuge portal 43002 (10), the island run to the
+/// entry 22663 (609.2 m in a straight line, the route file's hint; the walk itself is planned at run time and keeps clear of the file's danger cells), the Use; present in landblock 0x5748), and <c>rung-change</c> direction=home (no Lifestone Recall: the Burrow's Surface portal 22664, then the island's way home by portals to Holtburg). Both <c>rung_change:</c> lines are
 /// printed; each must say <c>ok=yes</c>, the out run's <c>enter</c> leg must end in 0x5748 and the home run's last leg in Holtburg.
 /// (b) <see cref="The_Throwaway_at_level_60_runs_to_the_Holding_by_the_Barracks_drop"/>: the same reset and build to level 60 (61 after the refill; the book keeps Lifestone Recall), the setup place at Holtburg, then
 /// <c>rung-change</c> direction=out to the Tusker Holding (the travel file's first route since M6 7 J, <c>by-facility-hub-barracks</c>: Holtburg's Town Network portal, the Facility Hub, the hub's Barracks portal (40), the island run of about 1.5 km to the
@@ -153,7 +153,7 @@ public sealed class RungChangeLiveTests(ITestOutputHelper output)
 
         // (1) the build (D39, D10): created, raised to the level, the arena spells granted but the withheld ones; M6 4 F6: the ground's supplies granted (the components and the purse); then the vitals refilled by one level-up.
         var buildLog = new RecordingLogSink();
-        var kit = GearKit.KitPlan.For(ground, SpellTableData.Load(dats).Spells, account, stockOnly: true); // a kit-less ground: the foci and the stock (TODO(m6-loopback-burrow-kit) closed, M6 5)
+        var kit = GearKit.KitPlan.For(ground, SpellTableData.Load(dats).Spells, account, stockOnly: true); // a kit-less ground: the foci and the stock (m6-loopback-burrow-kit closed, M6 5)
         var build = new MageBuildScenario(table, HeadlessCharacter.RetailSkillClasses(dats), buildLog, freshCharacter: false, kitPlan: kit, level: level, characterName: Throwaway, withheldSpells: withheld);
         Assert.Equal(MageBuild.Traditional, build.Plan.Build); // M6 4 F6: the climber's creation (Winnie's: 10, 10, 10, 100, 100, 100; no Melee Defense)
         Assert.Same(MageShares.Dance, MageTemplate.SharesAt(level)); // and the climber's experience shares at this level (LevelUpSpend's XpSpendRule follows the level's shares)

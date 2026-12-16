@@ -149,14 +149,23 @@ internal interface ISkirmishHost
     /// <param name="lacking">The shortfall in words.</param>
     bool WaitsForMana(uint guid, SpellInfo spell, string lacking) => false;
 
-    /// <summary>The retreat line in words when her health is under it, else null.</summary>
-    /// <param name="health">Her health in words.</param>
-    string? HealthUnderLine(out string health);
+    /// <summary>
+    /// Asked before each fight-back pick on a walking fight-back: when her health is under the host's retreat line, the host sets the retreat due (<see cref="RetreatDue"/>, why <c>health</c>) and the words come back; else null.
+    /// The default, a host that keeps no retreat line, never leaves on health.
+    /// </summary>
+    /// <param name="name">The attacker's name, for the retreat's words.</param>
+    /// <param name="guid">The attacker.</param>
+    string? LeavesOnHealth(string? name, uint guid) => null;
 
     /// <summary>A cast, a kill or the dance's mana the host counts (the crossing's measure).</summary>
     /// <param name="what">Which.</param>
     /// <param name="netted">The mana a dance cast netted.</param>
     void Counted(SkirmishTally what, double netted = 0);
+
+    /// <summary>Told when a creature the skirmish was fighting is found dead (the kill's guid and name), so a host that loots its kills can note it. Nothing by default: a travel leg takes no loot.</summary>
+    /// <param name="guid">The creature.</param>
+    /// <param name="name">Its name.</param>
+    void Killed(uint guid, string name) { }
 
     /// <summary>The host's measure gives the way on up, in words, or null.</summary>
     string? GivesUp();

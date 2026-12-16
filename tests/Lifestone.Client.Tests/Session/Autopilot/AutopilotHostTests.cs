@@ -752,6 +752,20 @@ public sealed partial class AutopilotHostTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void An_unattended_run_that_reaches_the_ladders_top_level_ends_with_exit_code_0()
+    {
+        var rig = new Rig(output, Den, new AutopilotOptions { Level = 126 });
+        rig.Host.Toggle(rig.View, Option);
+        Assert.True(rig.RunUntil(() => rig.Fighting()));
+        rig.World.Level(126);
+        Assert.True(rig.RunUntil(() => rig.Host.Mode == AutopilotMode.Done));
+        var end = Assert.IsType<AutopilotUnattendedEnd>(rig.Host.UnattendedEnd);
+        Assert.Equal(0, end.ExitCode);
+        Assert.Contains("stop=level ok=yes", end.Decision, StringComparison.Ordinal);
+        rig.Host.Dispose();
+    }
+
+    [Fact]
     public void M5_7_s1_an_unattended_run_that_fails_ends_with_exit_code_1()
     {
         // The buff station fails every time (a scripted failure): past the cycle's recoveries the run stops by name with ok=no.

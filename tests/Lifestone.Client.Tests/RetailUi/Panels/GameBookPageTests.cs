@@ -475,7 +475,6 @@ public sealed class GameBookPageTests(DatSetFixture fixture) : IClassFixture<Dat
         ground.Parent = null;
         rig.Login.Run(1.5);
         Assert.False(rig.Shown); // out of the world: measured at landblock 0x0000
-        Assert.DoesNotContain(rig.Login.Log.Lines, static l => l.Contains("TODO(book-range-no-position)", StringComparison.Ordinal));
         Assert.Single(rig.Login.Log.Lines, static l => l.Contains("TODO(book-range-cell0-origin)", StringComparison.Ordinal)); // the corner is a placeholder, said once
     }
 }

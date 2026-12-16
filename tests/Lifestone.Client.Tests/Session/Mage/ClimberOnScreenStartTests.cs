@@ -22,6 +22,9 @@ public sealed class ClimberOnScreenStartTests
     private const string Climber = "Qwinnie";
     private const uint OldGuid = 0x50000020;
 
+    // The two characters of these tests: the sprint's file (swapped attributes, her look) and the first file of a climber (the traditional mage's).
+    private static CharacterPolicy Policy(string climber) => climber == "Qwinnie" ? Policies.ModelClimber() : Policies.Climber();
+
     private static MageTemplate.ClimberCreationPlan Plan(bool buffBot = true) => MageTemplate.PlanClimberCreation(52, _ => 8, id => id == MageTemplate.WarMagic ? 28 : 20, buffBot);
 
     // ------------------------------------------------------------------------------------------------ the plan
@@ -34,17 +37,17 @@ public sealed class ClimberOnScreenStartTests
     {
         var classes = HeadlessCharacterTests.StandInClasses();
         var credits = Plan(buffBot);
-        var plan = ClimberChargenPlan.From(climber, classes, credits);
-        var intent = MageTemplate.ClimberCreationIntent(climber, classes, credits);
+        var plan = ClimberChargenPlan.From(climber, classes, credits, Policy(climber));
+        var intent = MageTemplate.ClimberCreationIntent(climber, classes, credits, Policy(climber));
 
         Assert.Equal(climber, plan.Name);
         Assert.Equal(HeadlessCharacter.Heritage, plan.Heritage); // Aluvian
-        Assert.Equal(ClimberLooks.Of(climber)?.Gender ?? HeadlessCharacter.Gender, plan.Gender); // her look's (Qwinnie: a woman, the owner's 2026-11-28), else the intent's (male)
+        Assert.Equal(Policy(climber).Look?.Gender ?? HeadlessCharacter.Gender, plan.Gender); // her look's (Qwinnie: a woman, the owner's 2026-11-28), else the intent's (male)
         Assert.Equal(0, plan.StartArea); // Holtburg's Training Academy
         Assert.Equal([intent.Strength, intent.Endurance, intent.Quickness, intent.Coordination, intent.Focus, intent.Self], plan.Attributes.Select(a => (uint)a));
         foreach (var id in ClimberChargenPlan.AttributeIds)
         {
-            Assert.Equal((int)MageTemplate.ClimberCreationValue(climber, id), plan.AttributeTarget(id)); // the policy's values (Qwinnie: Endurance 100, Coordination 10; Winnie: the other way)
+            Assert.Equal((int)MageTemplate.ClimberCreationValue(Policy(climber), id), plan.AttributeTarget(id)); // the policy's values (Qwinnie: Endurance 100, Coordination 10; Winnie: the other way)
         }
 
         Assert.Equal(intent.SkillAdvancementClasses, plan.Skills);
@@ -61,8 +64,8 @@ public sealed class ClimberOnScreenStartTests
     public void The_plan_names_each_way_a_built_character_differs_from_the_template_and_ignores_what_the_screens_choose()
     {
         var classes = HeadlessCharacterTests.StandInClasses();
-        var plan = ClimberChargenPlan.From(Climber, classes, Plan());
-        var intent = MageTemplate.ClimberCreationIntent(Climber, classes, Plan()) with { Gender = plan.Gender }; // the plan's gender is her look's (ClimberLooks)
+        var plan = ClimberChargenPlan.From(Climber, classes, Plan(), Policy(Climber));
+        var intent = MageTemplate.ClimberCreationIntent(Climber, classes, Plan(), Policy(Climber)) with { Gender = plan.Gender }; // the plan's gender is her look's (ClimberLooks)
 
         Assert.Empty(plan.Mismatches(intent with { TemplateOption = 4, ClassId = 9, Name = "x", Appearance = intent.Appearance with { HairStyle = 3 } })); // the screens' own
         var skills = intent.SkillAdvancementClasses.ToArray();
@@ -222,7 +225,7 @@ public sealed class ClimberOnScreenStartTests
             }
 
             var s = session();
-            var create = s.Actions.CreateCharacter(MageTemplate.ClimberCreationIntent(name, HeadlessCharacterTests.StandInClasses(), plan), ActionSource.Ui); // what the summary page holds (ClimberChargenDriverTests)
+            var create = s.Actions.CreateCharacter(MageTemplate.ClimberCreationIntent(name, HeadlessCharacterTests.StandInClasses(), plan, Policy(name)), ActionSource.Ui); // what the summary page holds (ClimberChargenDriverTests)
             return new ScreenFrameOp(op => FinishSteps(op, s, create, name));
         }
 
@@ -292,7 +295,7 @@ public sealed class ClimberOnScreenStartTests
         {
             var table = ScriptedMage.SyntheticTable();
             Screens = new FakeScreens(() => Runner!.Session, Plan());
-            Scenario = new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), Plan(), Log, climber: Climber, screens: Screens);
+            Scenario = new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), Plan(), Log, climber: Climber, policy: Policy(Climber), screens: Screens);
             Runner = HeadlessRunner.StartWith(
                 new HeadlessRunOptions { Session = new SessionOptions { Account = "test" }, QuitAfterSeconds = 600 },
                 new HostLogin(Scenario),
@@ -313,7 +316,7 @@ public sealed class ClimberOnScreenStartTests
                         Server.Characters.Insert(0, new Lifestone.Tests.Shared.Net.AceCharacter(OldGuid, Climber));
                     }
 
-                    Mage = ScriptedMage.Fresh(table, Server, Climber, MageBuild.Traditional);
+                    Mage = ScriptedMage.Fresh(table, Server, Climber, MageBuild.Traditional, Policy(Climber));
                     Mage.Attach();
                     Server.AnswerDeletes = true;
                     Purge = new ScriptedPurge(Server);
@@ -372,7 +375,7 @@ public sealed class ClimberOnScreenStartTests
         Assert.Equal("done", run.Scenario.Stage);
         Assert.True(run.Scenario.OnScreen);
         Assert.Equal(["select", "delete", "chargen", "finish"], run.Screens.Calls);
-        Assert.Equal(ClimberChargenPlan.From(Climber, HeadlessCharacterTests.StandInClasses(), Plan()), run.Screens.Opened!, new PlanComparer());
+        Assert.Equal(ClimberChargenPlan.From(Climber, HeadlessCharacterTests.StandInClasses(), Plan(), Policy(Climber)), run.Screens.Opened!, new PlanComparer());
         Assert.Equal("fresh=recreated purged=1 granted=0 template=ok level=1", run.Scenario.VerdictFields()); // the headless step's verdict, word for word
         Assert.True(run.Log.AnyLineContains("verdict fresh=recreated purged=1 granted=0 template=ok level=1"));
         Assert.DoesNotContain(run.Server.Sent, o => o.Opcode == MessageOpcodes.CharacterLogOff); // she stays in the world: the journey follows in the same session

@@ -162,6 +162,26 @@ public sealed partial class FightScenarioTests
         Assert.True(r.Now >= 120, "it was shot at only after its block");
     }
 
+    /// <summary>The wall count is her settings file's <c>wall_hits</c>, read from the state at each hit: at 2 the second hit blocks the target and only the first steps.</summary>
+    [Fact]
+    public void Her_settings_files_wall_hits_is_the_count_that_blocks_a_target()
+    {
+        var r = BeltRig(level: 5);
+        r.R.H.State.OwnerFigures = Lifestone.Client.Session.Contracts.OwnerFigures.Of(Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Parse("[Settings]\nwall_hits = 2").Settings);
+        var scout = r.Add(ScoutGuid, BanderlingScout, BeltCell, 45, "Banderling Scout");
+        r.Script(Shot.Wall, Shot.Wall);
+        var walk = new FakeWalk();
+        var scenario = r.Scenario(walk);
+
+        Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
+
+        Assert.True(scout.Dead);
+        Assert.Equal(2, scenario.Tally.WallHits);
+        Assert.Single(walk.Spots); // hit 1 stepped; the second blocked
+        Assert.Equal(1, LinesWith(r, "wall stay: wall hit 1 of 2 on 0x80003001 (Banderling Scout)"));
+        Assert.Equal(1, LinesWith(r, "wall hit 2 of 2 on 0x80003001 (Banderling Scout): it is blocked for 120 s"));
+    }
+
     [Fact]
     public void A_dungeons_wall_hit_still_walks_the_tour_and_never_says_wall_stay()
     {

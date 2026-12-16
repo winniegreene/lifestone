@@ -99,7 +99,7 @@ public sealed partial class FightScenarioTests
     {
         var (r, walk) = WantLootRig(defendForget: 5);
         var golem = r.Add(GolemGuid, NubilousGolem, CraterArrival, FortyEightMetresOff, "Nubilous Golem");
-        r.Add(0x80002001, Virindi, CraterArrival, PlayerY - 10, "Virindi", hitsToKill: 100_000); // no target of the caves, 30 m behind her: it hits and never dies
+        r.Add(0x80002001, Virindi, CraterArrival, PlayerY - 10, "Virindi", hitsToKill: 100_000, flags: Attackable); // no target of the caves, 30 m behind her: it hits and never dies
         var scenario = r.Scenario(walk);
         var hit = false;
         var attackAt = double.NaN;

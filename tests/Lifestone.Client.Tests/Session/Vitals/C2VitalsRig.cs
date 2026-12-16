@@ -96,7 +96,7 @@ internal sealed record C2Character
 /// <see cref="IActionApi.Move"/>, and a <see cref="Pump"/> that answers what the keeper sent as ACE does, through the real decoder: a kit use (the vital, the line, the Structure, UseDone, the Ready F74C; the
 /// capture's order, as <see cref="HealRig"/>), a drink (the vital, the line, the stack, the Ready, UseDone), a self cast (the cost, the effect: Heal Self's points, Revitalize's boost, Stamina to Mana by
 /// <see cref="BuffStatMods.Transfer"/>; a fizzle on demand), and a combat mode change (0x02CD). Vitals regenerate every second at the rig's rates times ACE's stance factors (<c>Creature_Vitals.cs</c> 210-236 at
-/// 95ef426d: 0.5 in a combat mode, sitting 2.5, lying down 3.0, health and stamina only), with the posture read from the commands the spy took. All three maxima are 200. The regeneration rates are ACE's (<see cref="AceHealthPerTick"/> and its siblings, M4 P5a fix F-abil); the costs are the rig's.
+/// 95ef426d: 0.5 in a combat mode, lying down 3.0, health and stamina only), with the posture read from the commands the spy took. All three maxima are 200. The regeneration rates are ACE's (<see cref="AceHealthPerTick"/> and its siblings, M4 P5a fix F-abil); the costs are the rig's.
 /// </summary>
 internal sealed class C2VitalsRig
 {
@@ -535,7 +535,7 @@ internal sealed class C2VitalsRig
         {
             var dt = now - _last;
             var combat = R.H.State.Self.Qualities.CombatMode is not (0 or CombatModes.NonCombat);
-            var stance = combat ? 0.5 : Spy.Posture switch { VitalsKeeper.SitCommand => 2.5, VitalsKeeper.LieCommand => 3.0, _ => 1.0 };
+            var stance = combat ? 0.5 : Spy.Posture == VitalsKeeper.LieCommand ? 3.0 : 1.0;
             _hAcc += dt * HealthRegen * stance;
             _sAcc += dt * StaminaRegen * stance;
             _mAcc += dt * ManaRegen;
@@ -779,8 +779,8 @@ internal sealed class C2VitalsRig
                 return;
             }
 
-            Posture = command is VitalsKeeper.SitCommand or VitalsKeeper.LieCommand ? command : command == MotionCommands.Ready ? 0 : Posture;
-            if (command is VitalsKeeper.SitCommand or VitalsKeeper.LieCommand or MotionCommands.Ready)
+            Posture = command == VitalsKeeper.LieCommand ? command : command == MotionCommands.Ready ? 0 : Posture;
+            if (command is VitalsKeeper.LieCommand or MotionCommands.Ready)
             {
                 Echo?.Invoke(command);
             }

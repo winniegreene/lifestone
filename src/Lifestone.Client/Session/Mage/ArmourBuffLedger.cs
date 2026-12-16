@@ -32,7 +32,7 @@ public interface IArmourLedgerStore
 }
 
 /// <summary>
-/// The armour lines' memory (M4 4.1 lane b; plan section 4.8, closes <c>TODO(m3-buff-armour-memory)</c>): for each worn piece and armour line (Impenetrability, Bludgeon Bane) the spell on it and when it ends, kept
+/// The armour lines' memory (M4 4.1 lane b; plan section 4.8): for each worn piece and armour line (Impenetrability, Bludgeon Bane) the spell on it and when it ends, kept
 /// outside the <see cref="BuffCycle"/> so that a second cycle object on the same session knows what the first cast. The server sends no enchantment registry for an item, so the client has to remember (ACE sends the
 /// registry of the player only; an item's enchantment ids come in an appraisal and carry no clock, <c>AppraiseInfo.cs</c> 494-503).
 /// </summary>
@@ -56,6 +56,9 @@ public sealed class ArmourBuffLedger
 
     /// <summary>M6 7 AN: the session clock at which <see cref="PassLeft"/> counts as due again.</summary>
     public double PassLeftUntil { get; set; } = double.NegativeInfinity;
+
+    /// <summary>True while the line <paramref name="name"/> is one the last pass left at its mana limit and <paramref name="now"/> (session clock seconds) is before <see cref="PassLeftUntil"/>: not due yet, so no stop is made for it.</summary>
+    public bool LeftAtLimit(string name, double now) => now < PassLeftUntil && PassLeft.Contains(name);
 
     private readonly Dictionary<uint, Dictionary<string, ArmourEntry>> _pieces = [];
     private readonly List<uint> _scratch = [];

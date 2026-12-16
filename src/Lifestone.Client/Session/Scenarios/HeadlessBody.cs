@@ -239,7 +239,7 @@ public sealed class HeadlessBody(DatSet dats, ILogSink log, string category, Fun
     /// <param name="name">The runner's name.</param>
     /// <param name="confirmBudgetMilliseconds">The confirmation budget per step.</param>
     public NavRunner NewRunner(INavPathSource source, string name, double confirmBudgetMilliseconds) =>
-        new(Move!, new ControllerNavBody(Walker!.Controller), source, Confirmer, Audit, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = confirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = _pilotOn ? _pilot ??= new GhostPilotHost(Walker.Controller) : null, PilotDoors = _pilotDoors }, _log, _creatures);
+        new(Move!, new ControllerNavBody(Walker!.Controller), source, Confirmer, Audit, WalkRunnerOptions.Live(name, confirmBudgetMilliseconds) with { Pilot = _pilotOn ? _pilot ??= new GhostPilotHost(Walker.Controller) : null, PilotDoors = _pilotDoors }, _log, _creatures);
 
     private bool _pilotOn;
     private bool _pilotDoors;

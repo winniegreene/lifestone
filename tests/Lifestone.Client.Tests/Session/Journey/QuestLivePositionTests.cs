@@ -88,6 +88,44 @@ public sealed class QuestLivePositionTests
         Assert.Single(after.Lines("walk fight-back: check after: the walk to to Brighteyes went on after 1 fight-back(s): it arrived"));
     }
 
+    private const uint Walker = 0x7F68200E;
+
+    private static QuestThing WalkingTailor => new(22643, "Walking Tailor");
+
+    /// <summary>A talk step to a person who is a creature, last reported 26 m east of her start; with <paramref name="bodyEastOfReport"/> given, the session draws its body that far east of the report.</summary>
+    private static QuestRig TalkTo(float? bodyEastOfReport)
+    {
+        var rig = new QuestRig();
+        rig.Npc(Walker, WalkingTailor.Name, WalkingTailor.Wcid!.Value, QuestRig.HomeCell, new Vector3(110, 7.7f, 94), creature: true);
+        if (bodyEastOfReport is { } metres)
+        {
+            Assert.True(rig.R.H.State.Objects.TryGet(Walker, out var person));
+            rig.Draw(new ScriptedBodies().StandEast(Walker, person.Position!.Value, metres));
+        }
+
+        rig.OnUse[Walker] = () => rig.Tell(Walker, WalkingTailor.Name, "I will reward you well.");
+        var quest = QuestRig.Quest("test-walk-aim", new QuestDone(null, "reward you well", null), null, QuestRig.Step(0, QuestStepKind.Talk, "her intro", target: WalkingTailor, expect: new QuestExpect("reward you well", null, null)));
+        var (_, status) = rig.Run(new QuestRun(rig.Context(), quest, JourneyPlans.FromHome, null));
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        return rig;
+    }
+
+    [Fact]
+    public void A_steps_person_drawn_away_from_its_report_is_walked_to_where_it_stands()
+    {
+        // before (the report alone): the walk aims at the report, 26 m east of her start
+        var before = TalkTo(bodyEastOfReport: null);
+        var aimed = Assert.Single(before.Travel.Requests, r => r.ObjectGuid == Walker);
+        Assert.Equal(110f, aimed.Destination.Location.Position.Local.X, 0.01f);
+        Assert.Single(before.Lines("reach=walk: Walking Tailor (0x7F68200E) is 26.0 m away"));
+
+        // after: its body stands 10 m west of the report: the range test and the walk's aim read the body (LivePositions.PlaceOf)
+        var after = TalkTo(bodyEastOfReport: -10);
+        var drawn = Assert.Single(after.Travel.Requests, r => r.ObjectGuid == Walker);
+        Assert.Equal(100f, drawn.Destination.Location.Position.Local.X, 0.01f);
+        Assert.Single(after.Lines("reach=walk: Walking Tailor (0x7F68200E) is 16.0 m away"));
+    }
+
     [Fact]
     public void An_attacker_last_reported_3_m_from_her_and_drawn_30_m_off_is_no_longer_the_steps_attacker()
     {

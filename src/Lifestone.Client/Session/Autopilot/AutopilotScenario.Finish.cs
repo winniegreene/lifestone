@@ -38,7 +38,7 @@ public sealed partial class AutopilotScenario
     private bool _finishStartUnread; // that read left the villa unread (the pack, the house status): FinishWatch reads again until it is read
     private readonly HashSet<FinishGoals> _finishUnreachableSaid = []; // the goals named out of reach or off in a WARN, each once a run
     private int _finishRollSpendCycle = -1; // the cycle whose check last owed a spend for the wand's roll
-    private readonly HashSet<string> _finishWorkHeld = new(StringComparer.Ordinal); // the work the hold asked for that started nothing, each villa step it started, and an errand that was cut or ended still callable: not asked by the hold again until a town trip ends or a set-aside passes
+    private readonly HashSet<string> _finishWorkHeld = new(StringComparer.Ordinal); // the work the hold asked for that started nothing, each villa step it started, an errand that was cut or ended still callable, and a turn-in the fight ended for that started nothing: not asked again in the fight until a town trip ends or a set-aside passes
     private double _finishWorkReadAt = double.NaN;
     private FinishWork? _finishWork; // the fight's last read of the work that can start now
     private string? _finishWorkWaitLogged;
@@ -270,7 +270,7 @@ public sealed partial class AutopilotScenario
     /// <summary>The wand's errand as its own rule decides it now, or null when the quests are not read or the catalog holds no such errand.</summary>
     private LadderErrandCall? WandCall() =>
         LadderInput() is { } input
-            ? AutopilotQuestRule.LadderCalls(input with { Quests = [.. input.Quests.Where(q => q.Key == FinishRule.WandKey)] }, QuestsAside, QuestsHeld).FirstOrDefault()
+            ? AutopilotQuestRule.LadderCalls(input with { Quests = [.. input.Quests.Where(q => q.Key == FinishRule.WandKey)] }, QuestsAside).FirstOrDefault()
             : null;
 
     private bool TrophyPlaceKnown(TrophyQuestCall call) =>
@@ -326,7 +326,7 @@ public sealed partial class AutopilotScenario
     private FinishWork? FinishWorkNow(IGameSessionView session, bool atTripEnd = false)
     {
         // The vitae burn's own hunt is not ended for a goal's step: the burn is bounded by the corpse's rot, and the work is read again when it is over.
-        if (!FinishHolds || _questTripActive || _villaActive || (_tripPending && !atTripEnd) || _errandRoomPending is not null || _finalStop is not null || Burn.Burning)
+        if (!FinishHolds || _questTripActive || _villaActive || (_tripPending && !atTripEnd) || _errandPending is not null || _finalStop is not null || Burn.Burning)
         {
             return null;
         }
@@ -338,12 +338,9 @@ public sealed partial class AutopilotScenario
         var level = session.State.Self.Qualities.Level;
         if (asked.HasFlag(FinishGoals.TurnIns) && KillTasksOn && _options.LadderQuests && FinishOpen(session, FinishGoals.TurnIns))
         {
-            var now = session.Clock.Time.GetUtcNow();
             foreach (var task in _options.KillTasks)
             {
-                // A task whose tries are spent is left to the way home's own call, which sets it aside (KillTaskErrand): the fight is not ended for a start that cannot happen.
-                if (task.Phase == KillTaskPhase.Complete && task.ErrandSteps(_context.QuestTimersInUse, now) is not null && KillTaskErrandRefusal(task, level) is null && !held.Contains(task.Key)
-                    && _killTaskTries.GetValueOrDefault(task.Key) < KillTaskTriesARun && AsideWaitsForVitae(session, task.Key) is null)
+                if (TurnInCanStart(session, task, held))
                 {
                     return new(FinishGoals.TurnIns, task.Key, $"the kill task {task.Key} reads complete and its talk is owed");
                 }
@@ -391,12 +388,12 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        if (_hostiles is { } watch && watch.InReach(_clock, out var what))
+        if (!_departureWait.Quiet(_hostiles, _clock))
         {
             if (_finishWorkWaitLogged != work.Key)
             {
                 _finishWorkWaitLogged = work.Key;
-                _log.Info(LogCategory, $"{FinishLinePrefix}work: check before: {work.Why}: the fight ends in the next lull ({what}) and the cycle's check starts it");
+                _log.Info(LogCategory, $"{FinishLinePrefix}work: check before: {work.Why}: the fight ends in the next lull ({_departureWait.Holding(_hostiles, _clock)}) and the cycle's check starts it");
             }
 
             return false;
@@ -405,7 +402,7 @@ public sealed partial class AutopilotScenario
         _finishWork = null;
         _finishWorkWaitLogged = null;
         _errandDueWhy = $"the hold's goal {FinishRule.Name(work.Goal)} can go on ({work.Key})";
-        _log.Info(LogCategory, $"{FinishLinePrefix}work: act: {work.Why}, and no hostile is in reach: the fight ends and the cycle's check starts it");
+        _log.Info(LogCategory, $"{FinishLinePrefix}work: act: {work.Why}, and the lull came ({LastHitNow()}): the fight ends and the cycle's check starts it");
         _story.Add(_clock, AutopilotPlain.FinishWork(FinishPlain(work.Goal)));
         return true;
     }

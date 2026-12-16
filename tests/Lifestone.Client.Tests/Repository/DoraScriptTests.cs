@@ -85,6 +85,46 @@ public sealed class DoraScriptTests : IDisposable
         Assert.Contains("--leave-by-recall=on", Game("-System pc -LeaveByRecall"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Her settings file carries who she is (plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look: her template tools/templates/Autopilot-Dora.ini): with no file her template is copied, a file she has is kept but for those keys,
+    /// which are set where they differ and added where they are missing, and -PlanOnly writes nothing. The game plays her by it and its level up job stops by name without plays_as = climber.
+    /// </summary>
+    [Fact]
+    public void Her_play_keys_are_put_in_her_file_from_her_template_and_the_rest_of_a_file_she_has_is_kept()
+    {
+        var template = RepositoryFiles.PathOf("tools", "templates", "Autopilot-Dora.ini");
+        var path = Path.Combine(_folder, "slot", "Autopilot-Dora.ini");
+        string Run(string body) => Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; {body}").Output;
+
+        var keys = Run($"(Get-DoraPlayKeys -Template '{template}').GetEnumerator() | ForEach-Object {{ $_.Key + '=' + $_.Value }}");
+        Assert.Equal("plays_as=climber|cheat_free=off|banks_with_buff_bot=off|endurance_for_coordination=on|look=none", string.Join('|', keys.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
+
+        // No file: planned, then written from the template.
+        Assert.Contains("play keys: would write", Run($"(Set-DoraPlayKeys -Path '{path}' -Template '{template}' -PlanOnly).Lines"), StringComparison.Ordinal);
+        Assert.False(File.Exists(path));
+        Assert.Contains("play keys: written", Run($"(Set-DoraPlayKeys -Path '{path}' -Template '{template}').Lines"), StringComparison.Ordinal);
+        Assert.Equal(File.ReadAllText(template), File.ReadAllText(path));
+
+        // A file written before the keys, or from a climber's: her other lines stay, the keys are hers.
+        File.WriteAllText(path, "[Settings]\nloot = on\ncheat_free = on ; the climbers' word\nplays_as = other\n[Grounds]\ntusker-armory = 50-126\n");
+        var plan = Run($"(Set-DoraPlayKeys -Path '{path}' -Template '{template}' -PlanOnly).Lines");
+        Assert.Contains("play keys: cheat_free = on -> off (would be set)", plan, StringComparison.Ordinal);
+        Assert.Contains("play keys: plays_as = other -> climber (would be set)", plan, StringComparison.Ordinal);
+        Assert.Contains("play keys: banks_with_buff_bot = none -> off (would be set)", plan, StringComparison.Ordinal); // a key the file lacks is added
+        Assert.Contains("cheat_free = on ; the climbers' word", File.ReadAllText(path)); // -PlanOnly changed nothing
+        Run($"Set-DoraPlayKeys -Path '{path}' -Template '{template}' | Out-Null");
+        var read = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Parse(File.ReadAllText(path));
+        Assert.Empty(read.Problems);
+        Assert.Equal((Lifestone.Client.Session.Autopilot.AutopilotPlaysAs.Climber, false, false, true), (read.Settings.PlaysAs, read.Settings.CheatFree, read.Settings.BanksWithBuffBot, read.Settings.EnduranceForCoordination));
+        Assert.True(read.Settings.Loot); // her other lines stand
+        Assert.Equal(new Lifestone.Client.Session.Autopilot.AutopilotLevelRange(50, 126), read.Settings.RangeOf("tusker-armory"));
+        Assert.Contains("play keys: stand", Run($"(Set-DoraPlayKeys -Path '{path}' -Template '{template}').Lines"), StringComparison.Ordinal);
+
+        // The build reads the file the game plays her by.
+        var build = Run("$c = Get-DoraCommands -Level 40 -SettingsFile 'cache/slot/Autopilot-Dora.ini'; ($c.Build -join ' ')");
+        Assert.EndsWith("--settings-file=cache/slot/Autopilot-Dora.ini", build.Trim(), StringComparison.Ordinal);
+    }
+
     /// <summary>A generated ground's proof that she leaves only by Lifestone Recall is read for the launcher: its plates, empty for a proof without the field (docs/session.md section 217.4, "Leaving by recall").</summary>
     [Fact]
     public void A_ground_she_leaves_by_recall_names_its_plates()
@@ -155,6 +195,15 @@ public sealed class DoraScriptTests : IDisposable
         Assert.Contains("the build needs -Level", Pwsh("-File", Script, "-Plan", "-Hunt", "tusker-barracks").Output, StringComparison.Ordinal);
         Assert.Contains("'no-such-ground' is not a hunting ground's key", Pwsh("-File", Script, "-Plan", "-Level", "40", "-Hunt", "no-such-ground").Output, StringComparison.Ordinal);
         Assert.Contains("it needs -Hunt or -Walk", Pwsh("-File", Script, "-Plan", "-Level", "40", "-QuestWalk", "tusks", "-Hop").Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_copy_is_refused_beside_the_switches_it_sets_and_a_recording_needs_a_test()
+    {
+        Assert.Contains("-Level, -Build, -SkipBuild and -Settings are refused beside it", Pwsh("-File", Script, "-Plan", "-CopyOf", "Qwinnie", "-Level", "40", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
+        Assert.Contains("-Level, -Build, -SkipBuild and -Settings are refused beside it", Pwsh("-File", Script, "-Plan", "-CopyOf", "Qwinnie", "-Settings", "Mine", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
+        Assert.Contains("not Dora herself", Pwsh("-File", Script, "-Plan", "-CopyOf", "Dora", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
+        Assert.Contains("-Record records her test", Pwsh("-File", Script, "-Plan", "-Level", "40", "-Record").Output, StringComparison.Ordinal);
     }
 
     /// <summary>

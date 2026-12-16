@@ -1,5 +1,4 @@
 using System.Numerics;
-using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
@@ -12,8 +11,8 @@ using Lifestone.Client.Tests.Session.Mage;
 namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
-/// M6 16 Q8 (the one fight-back, part 2): the quest steps' kill and their walks' defence cast through the skirmish (<c>QuestStepLeg.Skirmish.cs</c>), the old loop kept behind <c>--autopilot-quest-own-kill-loop</c>. Each changed
-/// decision is shown on one state, before (the old loop, <see cref="QuestRig.OwnKillLoop"/>) where it differs, and after (the skirmish), over the stand-in ACE of the quest walk's tests (<see cref="QuestRig"/>).
+/// M6 16 Q8 (the one fight-back, part 2): the quest steps' kill and their walks' defence cast through the skirmish (<c>QuestStepLeg.Skirmish.cs</c>). Each decision is shown on one state, over the stand-in ACE of the quest
+/// walk's tests (<see cref="QuestRig"/>).
 /// </summary>
 public sealed class QuestSkirmishTests
 {
@@ -27,9 +26,9 @@ public sealed class QuestSkirmishTests
 
     private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
 
-    private static QuestRig Rig(bool ownLoop = false)
+    private static QuestRig Rig()
     {
-        var rig = new QuestRig { OwnKillLoop = ownLoop };
+        var rig = new QuestRig();
         rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
         rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
         rig.CastAt = (_, target) => rig.Kill(target);
@@ -59,30 +58,16 @@ public sealed class QuestSkirmishTests
 
     private static int CastsAt(QuestRig rig, uint guid) => rig.Events.Count(e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith($"@{guid:X8}", StringComparison.Ordinal));
 
-    /// <summary>The option: off by default (the skirmish), on is the old loop; registered; the autopilot hands it to the journey's facts.</summary>
-    [Fact]
-    public void The_old_loop_is_an_option_off_by_default()
-    {
-        Assert.True(OptionCatalog.Registry.IsKnown(AutopilotOptions.QuestOwnKillLoopOption));
-        Assert.False(AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(["--autopilot-job=level-up"])).QuestOwnKillLoop);
-        var on = AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(["--autopilot-job=level-up", AutopilotOptions.QuestOwnKillLoopOption]));
-        Assert.Empty(on.Errors);
-        Assert.True(on.QuestOwnKillLoop);
-        Assert.False(AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(["--autopilot-job=level-up", AutopilotOptions.QuestOwnKillLoopOption + "=off"])).QuestOwnKillLoop);
-        Assert.False(new JourneyFacts().QuestOwnKillLoop);
-    }
-
     /// <summary>
-    /// The 90 s wait and the mana line. State: a Jungle Reaver bites her walk, her mana and stamina at 0 (nothing to cast, nothing to dance with), no regeneration. The old loop (off by default, unchanged) waits up to 90 s for the
-    /// mana, then the walk fails <c>go:walk-fight:kill:no-mana</c>. Before, the skirmish failed by the same name at once. After: no fight path leaves on a mana line (docs/autopilot-rules.md, "Staying alive"): with the Reaver on
-    /// her there is no rest, so the skirmish leaves it at once and the same walk goes on.
+    /// The 90 s wait and the mana line. State: a Jungle Reaver bites her walk, her mana and stamina at 0 (nothing to cast, nothing to dance with), no regeneration. No fight path leaves on a mana line (docs/autopilot-rules.md,
+    /// "Staying alive"): with the Reaver on her there is no rest, so the skirmish leaves it at once and the same walk goes on.
     /// </summary>
     [Fact]
     public void With_no_mana_and_no_dance_an_attacker_is_left_at_once_and_the_walk_goes_on()
     {
-        QuestRig Attacked(bool ownLoop, out ScenarioStatus status, out double seconds)
+        QuestRig Attacked(out ScenarioStatus status, out double seconds)
         {
-            var rig = Rig(ownLoop);
+            var rig = Rig();
             rig.Caster.ManaRegenPerSecond = 0;
             rig.Caster.SetVitals(0, 0);
             FirstWalkAttacked(rig, () => rig.Attacker(Reaver, ReaverName, 3f));
@@ -93,12 +78,7 @@ public sealed class QuestSkirmishTests
             return rig;
         }
 
-        var old = Attacked(ownLoop: true, out var oldStatus, out var oldSeconds);
-        Assert.Equal(ScenarioStatus.Failed, oldStatus);
-        Assert.Contains(" fail=go:walk-fight:kill:no-mana", Assert.Single(old.Lines("quest: key=test-go")), StringComparison.Ordinal);
-        Assert.True(oldSeconds >= QuestStepLeg.RestSeconds); // the old loop's wait
-
-        var rig = Attacked(ownLoop: false, out var status, out var seconds);
+        var rig = Attacked(out var status, out var seconds);
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
         Assert.True(seconds < 10, $"{seconds:0.0} s"); // no wait: nothing rests under attack
         Assert.Single(rig.Lines($"fight-back: mana 0 is under "), l => l.Contains($"with '{ReaverName}' 0x{Reaver:X8} attacking: no dance pays and no spare drink is held: left; the walk goes on", StringComparison.Ordinal));
@@ -174,14 +154,14 @@ public sealed class QuestSkirmishTests
     }
 
     /// <summary>
-    /// The reach. State: a Jungle Reaver 30 m off casts a bolt at her walk (past the old loop's 15 m cast range, inside her bolt's own range). Before: the old loop walks to it. After: the skirmish casts from where she stands, no walk.
+    /// The reach. State: a Jungle Reaver 30 m off casts a bolt at her walk (inside her bolt's own range). The skirmish casts from where she stands, no walk.
     /// </summary>
     [Fact]
     public void An_attacker_inside_her_bolts_range_is_bolted_from_where_she_stands_with_no_chase()
     {
-        QuestRig Attacked(bool ownLoop)
+        QuestRig Attacked()
         {
-            var rig = Rig(ownLoop);
+            var rig = Rig();
             FirstWalkAttacked(rig, () =>
             {
                 rig.Creature(Reaver, ReaverName, 30f);
@@ -192,8 +172,7 @@ public sealed class QuestSkirmishTests
             return rig;
         }
 
-        Assert.Contains(Attacked(ownLoop: true).Travel.Requests, r => r.Destination.Name == ReaverName); // before: the chase
-        var after = Attacked(ownLoop: false);
+        var after = Attacked();
         Assert.DoesNotContain(after.Travel.Requests, r => r.Destination.Name == ReaverName);
         Assert.Equal(1, CastsAt(after, Reaver));
         Assert.Single(after.Lines("fight-back: 'Jungle Reaver' 0x80001950 is dead"));

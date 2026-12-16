@@ -15,6 +15,9 @@ public readonly record struct ApproachHostileRead(GroundApproachHostile Hostile,
 {
     /// <summary>M6 14 attack timing: the hostile's attack timing the loss was read at (null: the named fallback).</summary>
     public AttackTiming? Timing { get; init; }
+
+    /// <summary>Its largest spell hit on her, with the vulnerability its own book lays (<see cref="AttackTiming.LargestSpellHit"/>); 0 when none is priced.</summary>
+    public double LargestSpellHit { get; init; }
 }
 
 /// <summary>The approach check's answer (<see cref="ApproachCheck.Judge"/>).</summary>
@@ -61,10 +64,11 @@ public static class ApproachCheck
     /// <param name="approach">The approach's facts.</param>
     /// <param name="healthMax">Her maximum health now (0: unread).</param>
     /// <param name="recallReady">True when her book holds Lifestone Recall (the way out the leave time is measured on).</param>
-    /// <param name="factorFor">What reaches her of an unarmoured hit of the DamageType bits given (the worst bit) and which bit it is.</param>
+    /// <param name="factorFor">What reaches her of an unarmoured hit of the weenie and DamageType bits given (the worst bit) and which bit it is.</param>
     /// <param name="timingOf">M6 14 attack timing: each hostile's attack timing by weenie and name, or null: the named 2.75 s fallback.</param>
     /// <param name="spellFactor">M6 14 attack timing: her resistance to a spell of the DamageType bits given, or null: a hostile's spells are not priced in the camp's loss.</param>
-    public static ApproachVerdict Judge(string ground, GroundApproach approach, uint healthMax, bool recallReady, Func<uint, (double Factor, uint Type)> factorFor, Func<uint, string, AttackTiming>? timingOf = null, Func<uint, double>? spellFactor = null)
+    /// <param name="standing">The vulnerability on her now against the DamageType bits given (<see cref="AttackTiming.Laid"/>), or null: none.</param>
+    public static ApproachVerdict Judge(string ground, GroundApproach approach, uint healthMax, bool recallReady, Func<uint, uint, (double Factor, uint Type)> factorFor, Func<uint, string, AttackTiming>? timingOf = null, Func<uint, double>? spellFactor = null, Func<uint, double>? standing = null)
     {
         ArgumentNullException.ThrowIfNull(approach);
         ArgumentNullException.ThrowIfNull(factorFor);
@@ -78,13 +82,14 @@ public static class ApproachCheck
                 continue;
             }
 
-            var (factor, type) = factorFor(h.DamageTypes);
+            var (factor, type) = factorFor(h.Wcid, h.DamageTypes);
             var timing = timingOf?.Invoke(h.Wcid, h.Name) ?? FightLines.TimingOrFallback(hitter, null);
-            var loss = FightLines.LossWhileLeaving(hitter, h.Pack, factor, timing, spellFactor is null ? 0 : timing.SpellPerSecond(spellFactor));
+            var largestSpell = spellFactor is null ? 0 : timing.LargestSpellHit(spellFactor, standing);
+            var loss = FightLines.LossWhileLeaving(hitter, h.Pack, factor, timing, spellFactor is null ? 0 : timing.SpellPerSecond(spellFactor, null, standing), largestSpell);
             var share = healthMax == 0 ? double.PositiveInfinity : 100.0 * loss / healthMax;
             if (worst is null || share > worst.Value.Share)
             {
-                worst = new ApproachHostileRead(h, type, factor, loss, share) { Timing = timing };
+                worst = new ApproachHostileRead(h, type, factor, loss, share) { Timing = timing, LargestSpellHit = largestSpell };
             }
         }
 
@@ -109,7 +114,7 @@ public static class ApproachCheck
         var hostile = w.Hostile;
         var numbers = string.Create(
             c,
-            $"the worst camp is {hostile.Pack} x '{hostile.Name}' (weenie {hostile.Wcid}, level {hostile.Level}, damage 0x{w.DamageType:X}): hit {hostile.Hitter!.Hit} x factor {w.Factor:0.####} at {FightLines.TimingOrFallback(hostile.Hitter, w.Timing).Short()} for the {FightLines.LeaveSeconds:0.##} s of a recall, and a critical of {FightLines.CriticalHit(hostile.Hitter) * w.Factor:0.#}: {w.Loss:0.#} of her {healthMax} health ({w.Share:0.#}%, the line {line}%)");
+            $"the worst camp is {hostile.Pack} x '{hostile.Name}' (weenie {hostile.Wcid}, level {hostile.Level}, damage 0x{w.DamageType:X}): hit {hostile.Hitter!.Hit} x factor {w.Factor:0.####} at {FightLines.TimingOrFallback(hostile.Hitter, w.Timing).Short()} for the {FightLines.LeaveSeconds:0.##} s of a recall, and a critical of {FightLines.CriticalHit(hostile.Hitter) * w.Factor:0.#}{(w.LargestSpellHit > 0 ? string.Create(c, $" or a spell's top of {w.LargestSpellHit:0.#}") : string.Empty)}: {w.Loss:0.#} of her {healthMax} health ({w.Share:0.#}%, the line {line}%)");
         return new ApproachVerdict(
             survivable,
             ground,
@@ -138,7 +143,7 @@ public static class ApproachCheck
         var healthMax = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max) ? max : 0u;
         var recall = state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell);
         reader.SpellFactorFor(state, 0); // her registry as now, for the spells' resistance
-        return Judge(ground.Key, approach, healthMax, recall, types => (reader.FactorFor(state, types, now, out var type), type), reader.Times.Of, reader.SpellResistance);
+        return Judge(ground.Key, approach, healthMax, recall, (wcid, types) => (reader.FactorFor(state, wcid, types, now, out var type), type), reader.Times.Of, reader.SpellResistance, reader.SpellVulnerability);
     }
 
     /// <summary>The ground whose approach holds <paramref name="cell"/> (an outdoor cell of its approach's landblocks), the first of <paramref name="grounds"/>, or null.</summary>

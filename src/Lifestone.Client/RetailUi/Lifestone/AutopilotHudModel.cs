@@ -25,6 +25,12 @@ public sealed record AutopilotHudView(
     IReadOnlyList<string> SuppliesLines,
     IReadOnlyList<string> Story)
 {
+    /// <summary>The rare notice at the right of the title line; empty when there is none.</summary>
+    public string Notice { get; init; } = string.Empty;
+
+    /// <summary>The notice where the full one does not fit.</summary>
+    public string ShortNotice { get; init; } = string.Empty;
+
     /// <summary>What she is doing now, every line.</summary>
     public string Now => string.Join("\n", NowLines);
 
@@ -96,8 +102,20 @@ public static class AutopilotHudModel
             input.Next.Count > 0 ? input.Next : ["Nothing planned yet."],
             ProgressLines(input),
             input.Supplies is { Count: > 0 } supplies ? supplies : [SuppliesUnread],
-            story.Length > 0 ? story : ["Nothing yet."]);
+            story.Length > 0 ? story : ["Nothing yet."])
+        {
+            Notice = RareNotice(input.Rares, brief: false),
+            ShortNotice = RareNotice(input.Rares, brief: true),
+        };
     }
+
+    /// <summary>The notice of the rare finds not yet clicked away: the one's name, or how many.</summary>
+    private static string RareNotice(IReadOnlyList<string>? rares, bool brief) => rares switch
+    {
+        null or { Count: 0 } => string.Empty,
+        { Count: 1 } => brief ? "Rare found!" : "Rare: " + rares[0],
+        _ => string.Create(CultureInfo.InvariantCulture, $"{rares.Count} rares found"),
+    };
 
     /// <summary>A span as hh:mm:ss; hours past 99 keep their digits, and a negative span reads 00:00:00.</summary>
     /// <param name="seconds">The span in seconds.</param>

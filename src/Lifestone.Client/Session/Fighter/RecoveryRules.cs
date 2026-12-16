@@ -64,9 +64,6 @@ public readonly record struct RecoveryInput(
 /// </summary>
 public static class HealChance
 {
-    /// <summary>The slope of the logistic (ACE <c>SkillCheck.GetSkillChance</c> factor).</summary>
-    public const double Slope = 0.03;
-
     /// <summary>ACE's effective skill (<c>Healer.DoSkillCheck</c> 250): the Healing plus the kit's BoostValue, times 1.5 for a specialised skill and 1.1 otherwise (single-precision factors, banker's rounding, as ACE).</summary>
     public static int Effective(int healingSkill, int boostValue, bool specialised) =>
         (int)Math.Round((healingSkill + boostValue) * (specialised ? 1.5f : 1.1f));
@@ -75,8 +72,8 @@ public static class HealChance
     public static int Difficulty(int missingHealth, bool inCombatMode) =>
         (int)Math.Round(missingHealth * 2 * (inCombatMode ? 1.1f : 1.0f));
 
-    /// <summary>The logistic: 1 / (1 + e^(-0.03 (effective - difficulty))).</summary>
-    public static double Chance(int effective, int difficulty) => 1.0 / (1.0 + Math.Exp(-Slope * (effective - difficulty)));
+    /// <summary>The logistic: 1 / (1 + e^(-0.03 (effective - difficulty))), the one skill curve (<see cref="Casting.ManaConversionModel.SkillChance(int, int, float)"/>, ACE's float factor).</summary>
+    public static double Chance(int effective, int difficulty) => Casting.ManaConversionModel.SkillChance(effective, difficulty);
 
     /// <summary>The chance that a kit use heals the player now.</summary>
     /// <param name="healingSkill">The Healing skill's current value.</param>
@@ -102,7 +99,7 @@ public enum HealingSkillState
 }
 
 /// <summary>
-/// The hunt's recovery rule (M4 3.1 s3, spec DoD 9 and 10, section 5.7; closes <c>TODO(m4-hunt-recovery)</c>): pure, allocation-free per decision, from the health, the kit's uses, the potions held, the estimated chance
+/// The hunt's recovery rule (M4 3.1 s3, spec DoD 9 and 10, section 5.7): pure, allocation-free per decision, from the health, the kit's uses, the potions held, the estimated chance
 /// (<see cref="HealChance"/>) and the options (<see cref="RecoveryOptions"/>).
 /// </summary>
 /// <remarks>

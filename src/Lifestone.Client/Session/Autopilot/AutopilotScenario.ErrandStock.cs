@@ -18,9 +18,11 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <item><b>The need</b> (<see cref="ErrandStockOf"/>) is derived each time it is asked, from the quest file, what she holds, the hunt ground's spawn data and her own burn there, or the model before she has hunted it.</item>
 /// <item><b>Every trip buys to it.</b> A logistics trip that begins while such an errand is due states the need (<see cref="StateErrandStock"/>), and the visit's burden budget holds the taper line at its trip line plus the
 /// need, under the load line (<see cref="PackBudgetRule.Plan"/>).</item>
-/// <item><b>At home and short</b> (<see cref="ErrandStocksFirst"/>): the errand asked from home with fewer tapers than that makes a trip first (<c>trigger=errand-stock</c>) and is asked again at its end. A trip that just
-/// ended with no kill since has bought what the load line and the purse allow, so the errand goes with what she has and the line says the chance that gives: never a second trip.</item>
+/// <item><b>At home and short</b> (<see cref="ErrandStocksFirst"/>): the errand asked from home with fewer tapers than that makes a trip first (<c>trigger=errand-stock</c>), its call kept (<see cref="ErrandCall"/>), and
+/// is asked again at the trip's end (<see cref="ErrandPendingStarts"/>, <c>AutopilotScenario.ErrandPending.cs</c>). A trip that just ended with no kill since has bought what the load line and the purse allow, so the errand goes with what she has and the line says
+/// the chance that gives: never a second trip.</item>
 /// </list>
+/// No trip is made for a sale first: an errand never waits for one (docs/autopilot-rules.md, "Errands do not wait for a sale").
 /// </summary>
 public sealed partial class AutopilotScenario
 {
@@ -30,6 +32,9 @@ public sealed partial class AutopilotScenario
     private readonly List<uint> _stockScratch = [];
     private readonly HashSet<string> _stockUnreadSaid = new(StringComparer.Ordinal);
     private PlainErrandStock? _errandStockPlain;
+
+    /// <summary>The run's kills when the last logistics trip ended well (-1: none yet): a trip ended and no kill since means it just bought what the load line and the purse allow (the check after).</summary>
+    private int _tripEndedAtKills = -1;
 
     /// <summary>
     /// The need of the open hunt of the errand <paramref name="key"/> as she stands, or null: the errand has no hunt for a dropped item still open, or a part of the derivation cannot be read. An unread part is named
@@ -84,7 +89,7 @@ public sealed partial class AutopilotScenario
             }
             else
             {
-                var gain = ErrandRoomRule.GainOf(quest, null, Held, w => HeldCopy(state, w));
+                var gain = ErrandGainRule.GainOf(quest, Held, w => HeldBurdenEach(state, w));
                 need = HuntStockRule.Need(key, open.Step, open.Held, carrier, carrierWhy, taper.Wcid, taper.Name, burn, MageLootThresholds.LoadLineOf(ground)) is { } sized
                     ? sized with { GainBurden = gain.Burden, GainUnknown = gain.Unknown }
                     : null;
@@ -120,13 +125,13 @@ public sealed partial class AutopilotScenario
 
         var state = session.State;
         HuntStockNeed? need = null;
-        if (_errandRoomPending is { Ladder: true } waiting)
+        if (_errandPending is { Ladder: true } waiting)
         {
             need = ErrandStockOf(waiting.Key, state);
         }
         else if (_options.LadderQuests && LadderInput() is { } input)
         {
-            foreach (var call in AutopilotQuestRule.LadderCalls(input, QuestsAside, QuestsHeld, beforeOut: true))
+            foreach (var call in AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut: true))
             {
                 if (call.Runs && Picks(input.Level).Allows(call.Quest.Key) && ErrandRoll(call.Quest.Key)?.Wait is null && ErrandWield(call.Quest.Key) is null && ErrandStockOf(call.Quest.Key, state) is { } due)
                 {
@@ -228,15 +233,30 @@ public sealed partial class AutopilotScenario
             return true;
         }
 
-        if (_errandRoomPending is { } waiting && !string.Equals(waiting.Key, key, StringComparison.Ordinal))
+        if (_errandPending is { } waiting && !string.Equals(waiting.Key, key, StringComparison.Ordinal))
         {
-            ErrandRoomDropped($"was replaced by the stock trip before the errand {key} (one trip's call at a time)");
+            ErrandPendingDropped($"was replaced by the stock trip before the errand {key} (one trip's call at a time)");
         }
 
-        _errandRoomPending = new ErrandCall(then, forced, key, from, ladder, reason, why, steps) { Trigger = HuntStockRule.Trigger };
+        _errandPending = new ErrandCall(then, forced, key, from, ladder, reason, why, steps, ErrandWait.Stock);
         _errandStockPlain = new PlainErrandStock(need.WareName, target - held, need.Item.Name, need.Missing, need.Corpses);
         Say($"{prefix} check before: {reading}: {target - held} under the target: act: the logistics station first (trigger={HuntStockRule.Trigger}), then the errand from home ({HuntStockRule.Tag})", loud: false);
         status = BeginRun(AutopilotState.Trip, ErrandStockTripSpec, $"{why}: the stock trip before the errand {key} (trigger={HuntStockRule.Trigger})");
         return true;
+    }
+
+    /// <summary>The burden each of a held copy of weenie <paramref name="wcid"/> (the stack's burden over its size); null when she holds none.</summary>
+    private int? HeldBurdenEach(GameState state, uint wcid)
+    {
+        GearInventory.Collect(state, _stockScratch);
+        foreach (var guid in _stockScratch)
+        {
+            if (state.Objects.TryGet(guid, out var item) && item.Weenie.WeenieClassId == wcid)
+            {
+                return (item.Weenie.Burden ?? 0) / Math.Max(1, GearInventory.StackOf(state, item));
+            }
+        }
+
+        return null;
     }
 }

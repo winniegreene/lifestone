@@ -34,14 +34,7 @@ public static partial class SteerPicture
         w.WriteStartObject("settings");
         foreach (var key in AutopilotSettingsFile.SettingKeys)
         {
-            if (key == AutopilotSettingsFile.LeaveAfterRetreatsKey)
-            {
-                w.WriteNumber(key, settings.LeaveAfterRetreats);
-            }
-            else
-            {
-                w.WriteString(key, AutopilotSettingsFile.SettingText(settings, key));
-            }
+            w.WriteString(key, AutopilotSettingsFile.SettingText(settings, key));
         }
 
         w.WriteEndObject();

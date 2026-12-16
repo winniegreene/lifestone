@@ -25,46 +25,28 @@
   },
   "ManaDeciders": {
     "src/Lifestone.Client/Session/Autopilot/SurvivalRule.ManaLoop.cs": 2,
-    "src/Lifestone.Client/Session/Mage/BuffCycle.cs": 2,
+    "src/Lifestone.Client/Session/Mage/BuffCycle.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.ManaLoop.cs": 9,
     "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.Recharge.cs": 5,
     "src/Lifestone.Client/Session/Vitals/VitalsKeeper.cs": 1
   },
-  "WayOutLine": {},
   "BuffPasses": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1,
-    "src/Lifestone.Client/Session/Mage/DeathHandler.cs": 1,
-    "src/Lifestone.Client/Session/Mage/RebuffHostLogic.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/BuffScenario.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Refresh.cs": 3
+    "src/Lifestone.Client/Session/Mage/BuffPasses.cs": 1
   },
   "BoltPickers": {
     "src/Lifestone.Client/Session/Mage/WarSpellPicker.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.Castable.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.Picker.cs": 5,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1
   },
   "VendorSends": {
-    "src/Lifestone.Client/Session/Housing/LockpickBuyStation.cs": 1,
-    "src/Lifestone.Client/Session/Quartermaster/VendorCounter.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/HuntScenario.Vendor.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/Journey/BuyTripStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.cs": 4,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Learn.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.TownStock.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ShopStations.cs": 8
+    "src/Lifestone.Client/Session/Quartermaster/VendorCounter.cs": 3,
+    "src/Lifestone.Client/Session/Scenarios/HuntScenario.Vendor.cs": 3
   },
   "WieldSends": {
-    "src/Lifestone.Client/Session/Fighter/GearRecharge.cs": 2,
     "src/Lifestone.Client/Session/Quartermaster/Wardrobe.Wield.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/FighterBuildScenario.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/GearScenario.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/HuntScenario.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/MageBuildScenario.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/HuntScenario.cs": 3
   },
   "EquipJudges": {
     "src/Lifestone.Client/Session/Quartermaster/Wardrobe.cs": 1
@@ -73,23 +55,12 @@
     "src/Lifestone.Client/Session/Quartermaster/TripDesk.cs": 1
   },
   "PackViews": {
-    "src/Lifestone.Client/Session/Actions/Trackers/VendorTrackers.cs": 3,
-    "src/Lifestone.Client/Session/Autopilot/Steer/SteerHistory.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/Steer/SteerPicture.cs": 1,
     "src/Lifestone.Client/Session/Contracts/PlayerQualities.cs": 2,
     "src/Lifestone.Client/Session/Contracts/VendorEvents.cs": 1,
-    "src/Lifestone.Client/Session/Fighter/FighterKit.cs": 1,
-    "src/Lifestone.Client/Session/Fighter/LootRules.cs": 1,
     "src/Lifestone.Client/Session/Housing/VillaRules.cs": 1,
-    "src/Lifestone.Client/Session/Mage/ArmourSet.cs": 5,
-    "src/Lifestone.Client/Session/Mage/GearKit.cs": 3,
-    "src/Lifestone.Client/Session/Mage/MageSpendingPlanner.cs": 2,
-    "src/Lifestone.Client/Session/Mage/XpSpendRule.cs": 1,
-    "src/Lifestone.Client/Session/QualitiesWeenie.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/HuntScenario.Vendor.cs": 4,
+    "src/Lifestone.Client/Session/Quartermaster/PackView.cs": 1,
+    "src/Lifestone.Client/Session/Quartermaster/PurseView.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/BuyTripStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/HoltburgStations.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/PathwardenStation.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStation.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/ShopStations.cs": 3,
     "src/Lifestone.Client/Session/StandIn/StandInWorld.Vendor.cs": 6,
@@ -97,22 +68,13 @@
     "src/Lifestone.Client/Session/State/GameStateReducer.Vendor.cs": 3
   },
   "CreatureReaders": {
-    "src/Lifestone.Client/Session/Bestiary/Bestiary.cs": 11,
-    "src/Lifestone.Client/Session/Vitals/AttackTiming.cs": 4,
-    "src/Lifestone.Client/Session/Vitals/CreatureFacts.cs": 2,
-    "src/Lifestone.Client/Session/Vitals/DefenceRead.cs": 1,
-    "src/Lifestone.Client/Session/Vitals/DrainResist.cs": 1
+    "src/Lifestone.Client/Session/Bestiary/Bestiary.cs": 17
   },
   "NameAsMode": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotOptions.cs": 3,
-    "src/Lifestone.Client/Session/Mage/CharacterPolicy.cs": 1,
-    "src/Lifestone.Client/Session/Mage/MageTemplate.cs": 6,
-    "src/Lifestone.Client/Session/Mage/RebuffHostLogic.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/ClimberCreateScenario.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/GearScenario.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyPlans.cs": 3,
-    "src/Lifestone.Headless/Program.cs": 1
+    "src/Lifestone.Client/Session/Mage/MageTemplate.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyPlans.cs": 2
   },
+  "RoleAskedByName": {},
   "ContextSideChannels": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 3,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.DenRun.cs": 3,
@@ -124,50 +86,30 @@
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStation.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.EverySpell.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Gear.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegCrossing.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegFireDance.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 4
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 3
   },
   "SaleDeciders": {
     "src/Lifestone.Client/Session/Fighter/SellRules.cs": 1,
     "src/Lifestone.Client/Session/Quartermaster/SaleVerdict.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.PackRoom.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/ShopStations.cs": 1
   },
   "LullReads": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Jobs.cs": 3,
-    "src/Lifestone.Client/Session/Autopilot/HostileWatch.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/Steer/SteerPicture.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegDance.cs": 4,
-    "src/Lifestone.Client/Session/Threat/ThreatBoard.cs": 8,
+    "src/Lifestone.Client/Session/Threat/ThreatBoard.cs": 7,
     "src/Lifestone.Client/Session/Threat/ThreatDetectorShadow.cs": 1
   },
   "KillModels": {
     "src/Lifestone.Client/Session/Casting/ManaConversionModel.cs": 1,
-    "src/Lifestone.Client/Session/Fighter/RecoveryRules.cs": 1,
-    "src/Lifestone.Client/Session/Mage/WearScore.cs": 1,
-    "src/Lifestone.Client/Session/Quests/RecipeChance.cs": 1,
-    "src/Lifestone.Client/Session/Rating/KindRating.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/GearScenario.cs": 1,
-    "src/Lifestone.Client/Session/StandIn/StandInWorld.Heal.cs": 1
+    "src/Lifestone.Client/Session/Rating/KindRating.cs": 2
   },
-  "WayOutPotionKeep": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.WayOutPotion.cs": 1,
-    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/PackBudgetRead.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.PackRoom.cs": 1,
-    "src/Lifestone.Client/Session/Vitals/ManaDrinks.cs": 1
-  },
+  "WayOutPotionKeep": {},
   "WayOutPotionKeep.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandStock.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Trips.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotSettingsPlay.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/StartupAudit.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/Steer/SteerPicture.cs": 1,
-    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 10,
+    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 6,
     "src/Lifestone.Client/Session/Quartermaster/TripDesk.Orders.cs": 3,
-    "src/Lifestone.Client/Session/Quartermaster/TripDesk.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/PackBudgetRead.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.PackRoom.cs": 1
   },
@@ -181,80 +123,64 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Trips.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 2
   },
-  "TripLoopKills": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 2
-  },
-  "TaperLines": {
-    "src/Lifestone.Client/Session/Grounds/AutoGround.cs": 1,
-    "src/Lifestone.Client/Session/Grounds/AutoKit.cs": 3
-  },
+  "TripLoopKills": {},
+  "TaperLines": {},
   "LearnPlanInputs": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.JobNeeds.cs": 1,
-    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/EverySpellKeep.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Learn.cs": 1
+    "src/Lifestone.Client/Session/Mage/LadderPlan.cs": 1
   },
   "SuspendedLines": {
-    "src/Lifestone.Client/Session/Mage/EverySpellPlan.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/PackBudgetRead.cs": 1
+    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 1
   },
   "FightBackCaps": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/HealStations.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.Recharge.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 2
   },
   "FightBackSeconds": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Jobs.cs": 1,
     "src/Lifestone.Client/Session/Mage/DeathHandler.cs": 1
   },
   "OnHerWindows": {
-    "src/Lifestone.Client/Session/Mage/RebuffDriver.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/AttackWatch.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/AttackWatch.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/DeathOptions.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/HuntScenario.SelfDefence.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1
   },
   "WalkStopChains": {
     "src/Lifestone.Client/Session/Mage/DeathHandler.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 2
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1
   },
   "WalkStopChains.asks": {
     "src/Lifestone.Client/Session/Mage/DeathHandler.cs": 4,
     "src/Lifestone.Client/Session/Scenarios/Journey/PortalHopLeg.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegRunPast.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/RunPastReader.cs": 1
   },
   "LaneHostile": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Leather.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1
   },
   "LaneHostile.asks": {
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Leather.cs": 1
   },
-  "QuestWalkHold": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Hunt.cs": 1
-  },
+  "QuestWalkHold": {},
   "QuestWalkHold.asks": {
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestRun.Hold.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Hunt.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1
   },
-  "WastedBoltCount": {
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.WallStay.cs": 1
-  },
+  "WastedBoltCount": {},
   "GiveUpSeconds": {},
+  "WayOutNeed": {},
   "GiveUpReads": {
     "src/Lifestone.Client/Session/Scenarios/FightScenario.LifeThrough.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.Lineless.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.LootCut.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.WallStay.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 4
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 3
   },
   "GiveUpReads.asks": {
     "src/Lifestone.Client/Session/Scenarios/FightScenario.LifeThrough.cs": 2,
@@ -267,17 +193,12 @@
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Hunt.cs": 2
   },
   "BlockedShotAnswer": {
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.ShotCheck.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Hunt.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.Line.cs": 1
   },
   "BlockedShotAnswer.asks": {
     "src/Lifestone.Client/Session/Scenarios/FightScenario.ShotCheck.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Hunt.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.Line.cs": 1
   },
   "NoBoltBooking": {
@@ -288,24 +209,17 @@
   },
   "LifeMagicTakeover": {
     "src/Lifestone.Client/Session/Scenarios/FightScenario.SelfDefence.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Fight.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1
   },
   "LifeMagicTakeover.asks": {
     "src/Lifestone.Client/Session/Scenarios/FightScenario.ShotCheck.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.LifeStrike.cs": 1
   },
   "DrainLineTest": {
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Emergency.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.ManaLoop.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Picker.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.SurvivalShadow.cs": 2
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Drain.cs": 1
   },
   "DrainGathers": {
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.ManaLoop.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.VitalsPolicy.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.ManaLoop.cs": 1
   },
   "DrainGathers.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotVitalsGuard.cs": 1,
@@ -313,7 +227,8 @@
     "src/Lifestone.Client/Session/Scenarios/FightScenario.ManaLoop.cs": 1,
     "src/Lifestone.Client/Session/Vitals/FightEmergency.cs": 1
   },
-  "LeftReleaseOnAttack": {
+  "LeftReleaseOnAttack": {},
+  "LeftReleaseOnAttack.asks": {
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1
   },
@@ -321,117 +236,103 @@
     "src/Lifestone.Client/Session/Casting/CastCycleMeter.cs": 1
   },
   "FightChanceCopies": {
-    "src/Lifestone.Client/Session/Autopilot/ApproachCrossing.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.JobNeeds.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 2,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Wardrobe.cs": 1,
-    "src/Lifestone.Client/Session/Grounds/AutoGround.cs": 1,
-    "src/Lifestone.Client/Session/Grounds/AutoKit.cs": 2,
-    "src/Lifestone.Client/Session/Mage/CasterTerms.cs": 1,
-    "src/Lifestone.Client/Session/Mage/EverySpellPlan.cs": 1,
-    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 1,
-    "src/Lifestone.Client/Session/Mage/ScrollKeepRule.cs": 1,
-    "src/Lifestone.Client/Session/Quartermaster/Wardrobe.cs": 1,
-    "src/Lifestone.Client/Session/Rating/HerSheet.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/BuyTripStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/EverySpellKeep.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Learn.cs": 2
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1,
+    "src/Lifestone.Client/Session/Mage/LadderPlan.cs": 4,
+    "src/Lifestone.Client/Session/Scenarios/Journey/EverySpellKeep.cs": 1
   },
   "BoltLevelChoice": {
+    "src/Lifestone.Client/Session/Scenarios/Journey/WarBoltPick.cs": 2
+  },
+  "BoltLevelChoice.asks": {
     "src/Lifestone.Client/Session/Grounds/AutoGround.cs": 1,
     "src/Lifestone.Client/Session/Grounds/AutoKit.cs": 1,
     "src/Lifestone.Client/Session/Mage/BoltElement.cs": 1,
     "src/Lifestone.Client/Session/Mage/CasterKeep.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.Element.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.WarPick.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/WarBoltPick.cs": 2
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 2
   },
   "FightBackElement": {
-    "src/Lifestone.Client/Session/Grounds/AutoKit.cs": 1,
-    "src/Lifestone.Client/Session/Mage/CastElement.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/WarBoltPick.cs": 1
+    "src/Lifestone.Client/Session/Mage/CastElement.cs": 1
   },
   "FightBackElement.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotVitalsGuard.cs": 1,
+    "src/Lifestone.Client/Session/Grounds/AutoKit.cs": 1,
     "src/Lifestone.Client/Session/Mage/HuntBurnModel.cs": 1,
     "src/Lifestone.Client/Session/Quartermaster/Wardrobe.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Element.cs": 2
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Element.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/Journey/WarBoltPick.cs": 1
   },
-  "HarmOtherLevel": {
-    "src/Lifestone.Client/Session/Vitals/LifeStrike.cs": 2
-  },
+  "HarmOtherLevel": {},
+  "HarmOtherLevel.asks": {},
   "DrainSpellIds": {
-    "src/Lifestone.Client/Session/Mage/ArenaProfile.cs": 2,
-    "src/Lifestone.Client/Session/Mage/FightDebuffs.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.PickGate.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Picker.cs": 2,
-    "src/Lifestone.Client/Session/Vitals/DrainPicker.cs": 3
+    "src/Lifestone.Client/Session/Vitals/DrainPicker.cs": 2
   },
   "ComponentsHeld": {
     "src/Lifestone.Client/Session/Scenarios/FightScenario.WarPick.cs": 5
   },
   "DrainHealLine": {
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Drain.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Refresh.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Drain.cs": 1
   },
   "DrainHealLine.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotOptions.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Refresh.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.VitalsPolicy.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Refresh.cs": 2
   },
-  "HealOnToLines": {
+  "HealOnToLines": {},
+  "HealOnToLines.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Survival.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/SurvivalRule.Fight.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/SurvivalRule.cs": 2
   },
-  "PolicyRevitalize": {
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 3
+  "PolicyRevitalize": {},
+  "PolicyRevitalize.asks": {
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1,
+    "src/Lifestone.Client/Session/Vitals/VitalsKeeper.cs": 1
+  },
+  "DanceDeciders": {
+    "src/Lifestone.Client/Session/Vitals/DanceRevitalize.cs": 1
+  },
+  "DanceDeciders.asks": {
+    "src/Lifestone.Client/Session/Mage/BuffCycle.cs": 1,
+    "src/Lifestone.Client/Session/Rating/RestMana.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.RestDance.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 2,
+    "src/Lifestone.Client/Session/Vitals/ManaOrder.cs": 1,
+    "src/Lifestone.Client/Session/Vitals/VitalsPolicy.cs": 1
   },
   "RecallMana": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 2,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Retreat.cs": 1,
-    "src/Lifestone.Client/Session/Mage/DeathHandler.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelStations.cs": 2,
-    "src/Lifestone.Client/Session/Vitals/ManaWayOut.cs": 2
+    "src/Lifestone.Client/Session/Vitals/ManaWayOut.cs": 3
   },
   "RecallMana.asks": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.WayOut.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 2
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Retreat.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 4
   },
-  "RecallStationMana": {
-    "src/Lifestone.Client/Session/Housing/LockpickBuyStation.cs": 1,
-    "src/Lifestone.Client/Session/Housing/RentStation.cs": 1,
-    "src/Lifestone.Client/Session/Housing/StorageTripStation.cs": 1,
-    "src/Lifestone.Client/Session/Housing/VillaPurchaseStation.cs": 1,
-    "src/Lifestone.Client/Session/Housing/WritHandInStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/BuyTripStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/LogisticsStation.cs": 1
-  },
+  "RecallStationMana": {},
   "DrinkWaits": {
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Hunt.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegRunOnly.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/ManaDance.cs": 1
+    "src/Lifestone.Client/Session/Vitals/DrinkWaits.cs": 4
   },
   "DrinkBounds": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1
+    "src/Lifestone.Client/Session/Vitals/DrinkWaits.cs": 1
   },
-  "WalkManaStop": {
-    "src/Lifestone.Client/Session/Quests/QuestTrapStops.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.Recharge.cs": 2
+  "WalkManaStop": {},
+  "WalkManaStop.asks": {
+    "src/Lifestone.Client/Session/Quests/QuestTrapStops.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.Recharge.cs": 1
   },
   "RegenRates": {
-    "src/Lifestone.Client/Session/Vitals/PullRestRule.cs": 3,
+    "src/Lifestone.Client/Session/Vitals/PullRestRule.cs": 1,
     "src/Lifestone.Client/Session/Vitals/VitalsPolicy.cs": 1
   },
   "FightRest": {
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 5,
-    "src/Lifestone.Client/Session/Vitals/PullRestRule.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1,
+    "src/Lifestone.Client/Session/Vitals/RestPolicy.cs": 1
+  },
+  "FightRest.asks": {
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1,
+    "src/Lifestone.Client/Session/Vitals/PullRestRule.cs": 1,
+    "src/Lifestone.Client/Session/Vitals/StaminaStep.cs": 1,
+    "src/Lifestone.Client/Session/Vitals/VitalsKeeper.cs": 1
   },
   "DeathHealthLines": {
     "src/Lifestone.Client/Session/Mage/DeathHandler.cs": 4,
@@ -443,23 +344,20 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1
   },
   "RecallFizzleCap": {
-    "src/Lifestone.Client/Session/Fighter/RecallHome.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelStations.cs": 1
   },
   "RecallFizzleCap.asks": {
     "src/Lifestone.Client/Session/Fighter/RecallHome.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelStations.cs": 1
   },
   "RecallCastable": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Retreat.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/WayHome.cs": 1,
     "src/Lifestone.Client/Session/Vitals/ApproachCheck.cs": 1
   },
   "RecallCastable.asks": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotBuyTripRule.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotTravelRule.cs": 1,
     "src/Lifestone.Client/Session/Housing/HouseLeg.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/BuyTripStation.cs": 1,
@@ -472,31 +370,29 @@
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1
   },
   "RecallRefusals": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 2,
-    "src/Lifestone.Client/Session/Fighter/RecallHome.cs": 2,
+    "src/Lifestone.Client/Session/Fighter/RecallRefusal.cs": 7
+  },
+  "RecallRefusals.asks": {
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 3,
+    "src/Lifestone.Client/Session/Fighter/RecallHome.cs": 1,
     "src/Lifestone.Client/Session/Mage/DeathHandler.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/DenRunStation.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyContext.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/JourneyTravel.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelStations.cs": 3
+    "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelStations.cs": 2
   },
   "TieLost": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/DenRunStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyTravel.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelStations.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyContext.cs": 1
   },
   "TieLost.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Restart.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Learn.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/VisitPreface.cs": 1
   },
   "HomeRead": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotTravelRule.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.cs": 1
+    "src/Lifestone.Client/Session/Autopilot/AutopilotTravelRule.cs": 1
   },
   "RouteInputs": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotQuestRule.cs": 1,
@@ -523,29 +419,20 @@
     "src/Lifestone.Client/Session/Scenarios/Journey/PortalHopLeg.cs": 1
   },
   "MoveToStall": {
-    "src/Lifestone.Client/Movement/PlayerMovementController.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/PortalHopLeg.cs": 2
+    "src/Lifestone.Client/Movement/PlayerMovementController.cs": 2
   },
   "PortalReach": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyRunLeg.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/PortalHopLeg.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyRunLeg.cs": 1
   },
   "RunSpeeds": {
-    "src/Lifestone.Client/Movement/Checks/WalkScenarios.cs": 1,
-    "src/Lifestone.Client/Session/Grounds/GroundTour.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/WayfindScenario.cs": 1,
-    "src/Lifestone.Game/scripts/Player/PlayerFramesRunner.cs": 1
+    "src/Lifestone.Client/Movement/Checks/WalkScenarios.cs": 1
   },
   "TownTripInputs": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotBuyTripRule.cs": 2,
-    "src/Lifestone.Client/Session/Housing/HouseLeg.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/BuyTripStation.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Learn.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TownNetworkTrip.cs": 2
+    "src/Lifestone.Client/Session/Scenarios/Journey/TownNetworkTrip.cs": 3
   },
   "HomePassStands": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BotStop.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BuffBot.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BuffBot.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.DenRun.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Restart.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 3
@@ -554,18 +441,11 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 3
   },
   "StartMarginFallback": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BotStop.cs": 2,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.HomePassMana.cs": 2,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.PassBesideBot.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 2
+    "src/Lifestone.Client/Session/Mage/BuffOptions.cs": 1
   },
   "RebuffMargins": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotRestart.cs": 1,
-    "src/Lifestone.Client/Session/Mage/BurnPlan.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightOptions.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Refresh.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Gear.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.ScrollKit.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Refresh.cs": 1
   },
   "BotStopTries": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BuffBot.cs": 1,
@@ -576,82 +456,70 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BuffBot.cs": 7,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1
   },
-  "BuffChanceCopy": {
-    "src/Lifestone.Client/Session/Mage/EverySpellPlan.cs": 1
-  },
+  "BuffChanceCopy": {},
   "BookTopLevel": {
-    "src/Lifestone.Client/Session/Mage/BuffReach.cs": 1,
-    "src/Lifestone.Client/Session/Mage/EverySpellPlan.cs": 1
+    "src/Lifestone.Client/Session/Mage/BuffReach.cs": 1
   },
   "BotHour": {
-    "src/Lifestone.Client/Session/Grounds/BuffBotFee.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/BuffBotStation.cs": 1
   },
   "BuffVitalsGate": {
-    "src/Lifestone.Client/Session/Scenarios/BuffScenario.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyStations.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/FighterBuffGate.cs": 3
   },
   "ErrandLineDue": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandLapse.cs": 1
   },
   "PassLineCount": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BotStop.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 4,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 3,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1
   },
-  "WearReviewKeep": {
-    "src/Lifestone.Client/Session/Quartermaster/SaleVerdict.cs": 1
-  },
+  "WearReviewKeep": {},
   "SharedMemories": {
+    "src/Lifestone.Client/Session/Quartermaster/SaleDesk.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.cs": 1
+  },
+  "SharedMemories.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.PackColumn.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Villa.cs": 3,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1,
     "src/Lifestone.Client/Session/Mage/CantripRoom.cs": 1,
     "src/Lifestone.Client/Session/Mage/DeathHandler.Replace.cs": 2,
-    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 7,
-    "src/Lifestone.Client/Session/Mage/PackLayout.cs": 1,
-    "src/Lifestone.Client/Session/Mage/WornRestorer.cs": 2,
-    "src/Lifestone.Client/Session/Quartermaster/SaleVerdict.cs": 3,
+    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 4,
+    "src/Lifestone.Client/Session/Mage/WornRestorer.cs": 1,
+    "src/Lifestone.Client/Session/Quartermaster/SaleVerdict.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.CantripFetch.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.LootGear.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.LootRoom.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/Journey/ItemManaRefillStep.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyStations.cs": 3,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Gear.cs": 14,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.SaleVerdict.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.cs": 1
   },
   "FieldCantripKeep": {
     "src/Lifestone.Client/Session/Mage/CantripRoom.cs": 1
   },
   "RetainedFlag": {
-    "src/Lifestone.Client/Session/Mage/CantripRoom.cs": 1,
-    "src/Lifestone.Client/Session/Quartermaster/SaleVerdict.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Gear.cs": 2
+    "src/Lifestone.Client/Session/Contracts/VendorStock.cs": 1
   },
   "BuyLoadLine": {
-    "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 1,
-    "src/Lifestone.Client/Session/Mage/TownStock.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.EverySpell.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Learn.cs": 1
+    "src/Lifestone.Client/Session/Mage/MageLootRules.cs": 1
   },
   "BuyLoadLine.asks": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandRoom.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandStock.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.FullAudit.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.HourLoad.cs": 4,
     "src/Lifestone.Client/Session/Mage/LogisticsCounters.cs": 1,
     "src/Lifestone.Client/Session/Mage/MageLootRules.cs": 1,
+    "src/Lifestone.Client/Session/Mage/TownStock.cs": 1,
     "src/Lifestone.Client/Session/Quartermaster/Wardrobe.Terms.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/PackBudgetRead.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/PackBudgetRead.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.EverySpell.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Learn.cs": 1
   },
   "LadderErrandPick": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandSlot.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandStock.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Finish.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.HomeJob.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 5
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 3
   },
   "LadderErrandPick.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Finish.cs": 2,
@@ -668,10 +536,9 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandSlot.cs": 1
   },
   "ErrandCalledAgain.asks": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandSlot.cs": 6,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandSlot.cs": 3,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 4,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.SetAside.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.SubFightWatch.cs": 2
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.SetAside.cs": 1
   },
   "ErrandDone": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1,
@@ -682,7 +549,7 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1
   },
   "KillTaskTurnIn": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Finish.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Finish.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KillTask.cs": 1
   },
   "KillTaskTurnIn.asks": {
@@ -691,41 +558,38 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 3
   },
-  "ErrandSaleFirst": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ErrandRoom.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1
-  },
   "QuestDoneOnce": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotQuestRule.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.JobNeeds.cs": 2,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 3,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.StartQuest.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/LadderKillTask.cs": 2
   },
-  "RetreatCounts": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Retreat.cs": 2,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyContext.cs": 1
-  },
   "GroundHoldStores": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.SetAside.cs": 2,
-    "src/Lifestone.Client/Session/Autopilot/RaceLostRoute.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyContext.cs": 4,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegCrossing.cs": 1
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.SetAside.cs": 1
   },
-  "StopLull": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 2,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Lease.cs": 1
-  },
+  "StopLull": {},
   "StopLull.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Jobs.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 4,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Survival.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1
   },
+  "InReachByHand": {
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ItemDrops.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Lease.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Orders.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.PackColumn.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Restart.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.StartInPlace.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Steer.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Storage.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.SubFightWatch.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Survival.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 5,
+    "src/Lifestone.Client/Session/Autopilot/LullWait.cs": 2
+  },
   "OwedTripWait": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 2
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 1
   },
   "OwedTripWait.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BuffBot.cs": 1,
@@ -736,21 +600,125 @@
   "ManaLeave": {
     "src/Lifestone.Client/Session/Autopilot/SurvivalRule.cs": 1
   },
-  "WalkHealthLeave": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegRunPast.cs": 1
-  },
+  "WalkHealthLeave": {},
   "FighterRetreatShare": {
     "src/Lifestone.Client/Session/Fighter/RecoveryRules.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/HuntScenario.cs": 2
+    "src/Lifestone.Client/Session/Scenarios/HuntScenario.cs": 1
   },
   "UnkeptPromises": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.HomePassMana.cs": 1,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.HomePassMana.cs": 1
+  },
+  "TargetPicks": {
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Drain.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Emergency.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.LootCut.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.SelfDefence.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/HealStations.Skirmish.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.ThreatShadow.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 3,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSkirmishHost.cs": 1
+  },
+  "RunnerSetups": {
+    "src/Lifestone.Client/Movement/Checks/WalkScenarios.cs": 1,
+    "src/Lifestone.Client/Movement/Wayfinding/OfflineWalkRig.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/DeathApproach.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/RoutePlay.Exit.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/RoutePlay.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/WalkRunnerOptions.cs": 1,
+    "src/Lifestone.Game/scripts/Player/PlayerFramesRunner.cs": 1,
+    "src/Lifestone.Game/scripts/Session/GameApproachWalk.cs": 1,
+    "src/Lifestone.WorldWalk/RoomWalks.cs": 1
+  },
+  "RecallStationMana.asks": {
+    "src/Lifestone.Client/Session/Housing/LockpickBuyStation.cs": 1,
+    "src/Lifestone.Client/Session/Housing/RentStation.cs": 1,
+    "src/Lifestone.Client/Session/Housing/StorageTripStation.cs": 1,
+    "src/Lifestone.Client/Session/Housing/VillaPurchaseStation.cs": 1,
+    "src/Lifestone.Client/Session/Housing/WritHandInStation.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/BuyTripStation.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/LogisticsStation.cs": 1
+  },
+  "DrinkWaits.asks": {
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.RecallUnpaid.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Hunt.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegRunOnly.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/ManaDance.cs": 1
+  },
+  "DrinkBounds.asks": {
+    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1
+  },
+  "FightStartChoice": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1,
-    "src/Lifestone.Client/Session/Casting/ShotCheck.cs": 1,
-    "src/Lifestone.Client/Session/Mage/WearScore.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Lineless.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.WallStay.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/JourneyStations.cs": 1
+  },
+  "PyrealWcidCopies": {
+    "src/Lifestone.Client/Session/Contracts/AceFactIds.cs": 1,
+    "src/Lifestone.Net/Messages/House/HouseMessages.cs": 1
+  },
+  "CreatureItemTypeCopies": {
+    "src/Lifestone.Client/RetailUi/Core/ItemUseRules.cs": 1,
+    "src/Lifestone.Client/RetailUi/Radar/RadarRules.cs": 1,
+    "src/Lifestone.Client/Session/Contracts/AceFactIds.cs": 1
+  },
+  "BusyCodeCopies": {
+    "src/Lifestone.Client/Session/Contracts/WeenieErrorText.cs": 1
+  },
+  "MagicChatTypeCopies": {
+    "src/Lifestone.Client/Session/Contracts/AceFactIds.cs": 1
+  },
+  "RenaldFrontRoomCellCopies": {
+    "src/Lifestone.Client/Session/Scenarios/Journey/ShopStations.cs": 1
+  },
+  "ItemEfficiencyIdCopies": {
+    "src/Lifestone.Client/Session/Contracts/Appraisal.cs": 1
+  },
+  "HealingKitWcidCopies": {
+    "src/Lifestone.Client/Session/Fighter/FighterKit.cs": 2
+  },
+  "PrismaticTaperWcidCopies": {
+    "src/Lifestone.Client/Session/Mage/GearKit.cs": 1
+  },
+  "DrainFirstLevelId": {
+    "src/Lifestone.Client/Session/Mage/ArenaProfile.cs": 1,
+    "src/Lifestone.Client/Session/Vitals/DrainPicker.cs": 1
+  },
+  "ArmourConstantCopies": {
+    "src/Lifestone.Client/Session/Mage/ArmorReport.cs": 1
+  },
+  "VitalIdCopies": {
+    "src/Lifestone.Client/Session/Mage/MageTemplate.cs": 1
+  },
+  "AsideSecondsCopies": {
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1
+  },
+  "DanceSecondsPerManaCopies": {
+    "src/Lifestone.Client/Session/Mage/FightPicker.cs": 1
+  },
+  "MeanWeightCopies": {
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Refresh.cs": 1
+  },
+  "RevitalizeCastCapCopies": {
+    "src/Lifestone.Client/Session/Vitals/VitalsPolicy.cs": 1
+  },
+  "ComponentStackCopies": {
+    "src/Lifestone.Client/Session/Mage/GearKit.cs": 1
+  },
+  "XpCallCapCopies": {
+    "src/Lifestone.Client/Session/Mage/XpSpendRule.cs": 1
+  },
+  "SidestepDirectionCopies": {
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.SelfDefence.cs": 1
+  },
+  "ManaStoneRefillShareCopies": {
+    "src/Lifestone.Client/Session/Mage/ItemManaKeeper.cs": 1
+  },
+  "TriesFigureCopies": {
+    "src/Lifestone.Client/Session/Autopilot/AutopilotSettingsFile.cs": 1
   }
 }

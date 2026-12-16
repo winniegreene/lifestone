@@ -445,7 +445,7 @@ public sealed class DeathTallyTests
     public void A_purge_that_removes_nothing_is_counted_because_the_reducer_publishes_it_empty()
     {
         // ACE sends 0x02C6 at every player death (Player_Death.cs 211-216) even when the unbuffed player holds nothing a purge takes; the reducer changes nothing and publishes an empty
-        // EnchantmentChanged (TODO(m3-purge-empty) closed), so the tally counts the unbuffed death's purge too. The bad-only purge (0x0312) is ACE-never and still not published when empty.
+        // EnchantmentChanged, so the tally counts the unbuffed death's purge too. The bad-only purge (0x0312) is ACE-never and still not published when empty.
         Started();
         Vitae(0.95f);
         Purge();

@@ -400,53 +400,6 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
-    public void M6_14_the_way_out_keeps_its_mana_a_life_cast_under_the_line_is_refused_and_the_one_that_kills_the_last_attacker_goes()
-    {
-        // The line: Lifestone Recall 50 and one Drain Health Other I 10. Mana 70 pays the recall; Harm Other IV's 40 would leave 30.
-        var r = CaveRig(HarmOneToFour, Unending(), mana: 70);
-        r.ManaRegenPerSecond = 0;
-        var tusker = AddCrimsonback(r);
-        var walk = TorchWalk();
-        var scenario = ToTheFight(r, r.Scenario(walk));
-        scenario.ArmWayOut(ManaWayOut.LineOf(50, 10));
-
-        for (var i = 0; i < 40; i++)
-        {
-            if (i % 8 == 0)
-            {
-                SpellHit(r);
-            }
-
-            r.Frame(scenario);
-        }
-
-        Assert.Empty(r.CastSpells);
-        Assert.True(scenario.WayOutRefused);
-        Assert.Equal(0, walk.Legs); // she does not walk off either: the autopilot's next frame takes her home
-        Assert.Equal(1, LinesWith(r, "way out: the life cast is refused: mana 70 of "));
-        Assert.Equal(1, LinesWith(r, ", 40 for it would leave it under the line=60 (Lifestone Recall 50 + Drain Health Other I 10), with an attacker on her, no press that pays and no Mana Potion in use; she leaves"));
-
-        // The same mana, the attacker at 10 health: a landed Harm Other IV takes at least 16, the last attacker dies, and a dead attacker ends what the mana was held back from.
-        var last = CaveRig(HarmOneToFour, Unending(), mana: 70);
-        last.ManaRegenPerSecond = 0;
-        var dying = AddCrimsonback(last);
-        dying.Health = 10;
-        var lastScenario = ToTheFight(last, last.Scenario(TorchWalk()));
-        lastScenario.ArmWayOut(ManaWayOut.LineOf(50, 10));
-        SpellHit(last);
-        for (var i = 0; i < 40 && !dying.Dead; i++)
-        {
-            last.Frame(lastScenario);
-        }
-
-        Assert.True(dying.Dead);
-        Assert.Equal([HarmFour], last.CastSpells);
-        Assert.False(lastScenario.WayOutRefused);
-        Assert.Equal(1, LinesWith(last, "way out: the life cast goes: mana 70 of "));
-        Assert.True(tusker.Health == 110);
-    }
-
-    [Fact]
     public void M6_14_a_life_cast_the_mana_does_not_pay_waits_for_the_mana_order_and_then_goes_with_no_walk()
     {
         var r = CaveRig(HarmOneToFour, Unending(), mana: 4);
@@ -601,7 +554,7 @@ public sealed partial class FightScenarioTests
         Assert.True(thing.Dead);
         Assert.Equal([HarmFour, HarmFour, HarmFour], r.CastSpells); // 24, 24 and the last 12
         Assert.Equal(0, walk.Legs);
-        Assert.Equal(3, LinesWith(r, "m6-life-through: Unheard Thing 0x80002001, 10 m off, cannot be reached by the bolt (no clear line from here): Harm Other IV (1174) at it through the obstacle: its modelled health 10000 (its maximum is not known, TODO(m5-drain-target-stats))"));
+        Assert.Equal(3, LinesWith(r, "m6-life-through: Unheard Thing 0x80002001, 10 m off, cannot be reached by the bolt (no clear line from here): Harm Other IV (1174) at it through the obstacle: its modelled health 10000 (its maximum is not known, TODO(engine-bestiary-unknown-kind))"));
         Assert.Equal(1, LinesWith(r, "TODO(engine-bestiary-unknown-kind): Unheard Thing (class 999999999) is no kind of the bestiary"));
         Assert.Equal((1, 1), (scenario.Defended, scenario.LifeThroughKills));
     }

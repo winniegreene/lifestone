@@ -41,7 +41,7 @@ public sealed class RebuffFixTests
         {
             R = new WorldActionRig();
             Caster = new ScriptedCaster(R, 426, 275);
-            Options = new BuffOptions { RebuffMarginSeconds = Margin, Auto = true };
+            Options = new BuffOptions { RebuffMarginSeconds = Margin };
             View = new FixView(R);
         }
 

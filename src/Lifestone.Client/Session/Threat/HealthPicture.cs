@@ -76,9 +76,9 @@ public readonly record struct HealthForgotten(uint Guid, double Health, int Max,
 /// the parsers both models read them with: <see cref="FightTally.Classify"/> and <see cref="FightScenario.DealtTarget"/> for a war spell's line, <see cref="FightTally.TryHarmDealt"/> for a Harm Other's), a creature's Dead
 /// motion and <see cref="ObjectDeleted"/>. A Drain Health Other's take is told by the caster of the drain (<see cref="Took"/>): its gain line names her gain and the creature's name only, and the caster alone knows the guid
 /// and the spell's loss and cap.</para>
-/// <para><b>Whose line.</b> A damage line names its creature by name alone. M6 16 Q5: where the caster knows the creature its cast is at (the skirmish, <see cref="Aim"/>), a line naming that creature's name while the aim
-/// holds is that creature's; else the picture gives it to the nearest living creature of that name where the client draws it, the fight's rule (the fight's own bolts tell no aim yet: two creatures of one name near her
-/// in a fight can still trade damage until the server's next word on either, <c>TODO(engine-health-attribution)</c>).</para>
+/// <para><b>Whose line.</b> A damage line names its creature by name alone. While a fight runs, its ledger of casts in flight names the creature (<see cref="IDealtLines"/>: the oldest cast of the line's spell at a creature
+/// of that name still owed a projectile, else the creature it casts at), so the picture and the fight's own model put each line on one creature. Where a skirmish knows the creature its cast is at (<see cref="Aim"/>), a line
+/// naming that creature's name while the aim holds is that creature's. Else the picture gives it to the nearest living creature of that name where the client draws it.</para>
 /// <para><b>The same blow.</b> ACE sends the selected target's new health as a blow lands and writes the damage line after it, so a line within <see cref="SameBlowSeconds"/> of the server's word is in that word and is not
 /// taken off again (the fight's rule and its number).</para>
 /// <para><b>Regeneration.</b> ACE adds a creature's HealthRate to its health once a heartbeat while it is under its maximum, with no other factor for a creature that is no player and bears no regeneration enchantment
@@ -103,7 +103,7 @@ public sealed class HealthPicture
     /// </summary>
     public const double AimHoldSeconds = 10.0;
 
-    private const uint CreatureItemType = 0x10; // ACE ItemType.Creature
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     private static readonly ConditionalWeakTable<GameState, HealthPicture> PerSession = new();
 
@@ -111,6 +111,7 @@ public sealed class HealthPicture
     private readonly Dictionary<uint, Entry> _entries = [];
     private readonly List<uint> _gone = [];
     private readonly Dictionary<string, (uint Guid, double At)> _aims = new(StringComparer.Ordinal);
+    private IDealtLines? _ledger;
 
     private HealthPicture(IGameSessionView session)
     {
@@ -167,6 +168,9 @@ public sealed class HealthPicture
     /// <summary>M6 16 Q5: her damage lines given to the creature her caster aimed at (<see cref="Aim"/>), not by the nearest rule, this session.</summary>
     public long AimedLines { get; private set; }
 
+    /// <summary>Her damage lines given to the creature a fight's ledger of casts in flight named (<see cref="IDealtLines"/>), this session.</summary>
+    public long LedgerLines { get; private set; }
+
     /// <summary>The creature forgotten last, with its health just before.</summary>
     public HealthForgotten LastForgotten { get; private set; }
 
@@ -217,7 +221,7 @@ public sealed class HealthPicture
     }
 
     /// <summary>
-    /// M6 16 Q5 (<c>TODO(engine-health-attribution)</c>, decided for the casters that know their target): her cast is at <paramref name="guid"/>. Until <see cref="Release"/>, another aim at a creature of the same name, the
+    /// M6 16 Q5: her cast is at <paramref name="guid"/>. Until <see cref="Release"/>, another aim at a creature of the same name, the
     /// creature's death or <see cref="AimHoldSeconds"/>, a damage line naming its name is its own, not the nearest creature's of that name. A caster that knows no target tells nothing, and the nearest rule stands.
     /// Allocates only for a name aimed at the first time.
     /// </summary>
@@ -237,6 +241,20 @@ public sealed class HealthPicture
         if (guid != 0 && _session.State.Objects.TryGet(guid, out var o) && !string.IsNullOrEmpty(o.Name) && _aims.TryGetValue(o.Name, out var aim) && aim.Guid == guid)
         {
             _aims.Remove(o.Name);
+        }
+    }
+
+    /// <summary>A fight's ledger names the creature of each war line from now on, until <see cref="EndLedger"/> (one fight runs at a time; a later one takes the place).</summary>
+    /// <param name="ledger">The fight.</param>
+    internal void UseLedger(IDealtLines ledger) => _ledger = ledger;
+
+    /// <summary>The fight <paramref name="ledger"/> ended: its lines are named by the aim and the nearest rule again.</summary>
+    /// <param name="ledger">The fight.</param>
+    internal void EndLedger(IDealtLines ledger)
+    {
+        if (ReferenceEquals(_ledger, ledger))
+        {
+            _ledger = null;
         }
     }
 
@@ -328,6 +346,7 @@ public sealed class HealthPicture
 
         string victim;
         long amount;
+        var war = false;
         if (FightTally.TryHarmDealt(line.Text, out amount, out _, out var harmed))
         {
             victim = harmed.ToString();
@@ -335,6 +354,7 @@ public sealed class HealthPicture
         else if (FightTally.Classify(line.Text, out amount, out _) == MagicLineKind.DamageDealt)
         {
             victim = FightScenario.DealtTarget(line.Text);
+            war = true;
         }
         else
         {
@@ -343,6 +363,14 @@ public sealed class HealthPicture
 
         var state = _session.State;
         var now = _session.Clock.Now;
+        if (war && amount > 0 && victim.Length > 0 && _ledger?.DealtGuid(victim, line.Text) is { } owned and not 0 && EntryOf(owned, now) is { } cast)
+        {
+            Lines++;
+            LedgerLines++;
+            Deal(cast, amount, now); // the fight's cast in flight at that creature
+            return;
+        }
+
         if (amount > 0 && victim.Length > 0 && AimedAt(victim, now) is var aimed and not 0 && EntryOf(aimed, now) is { } mark)
         {
             Lines++;
@@ -504,4 +532,13 @@ public sealed class HealthPicture
         public double Regen;
         public HealthShadowState? Shadow;
     }
+}
+
+/// <summary>A caster that knows which creature each of her war damage lines is from: the fight, by its ledger of casts in flight (<see cref="HealthPicture.UseLedger"/>).</summary>
+internal interface IDealtLines
+{
+    /// <summary>The creature the line <paramref name="text"/> naming <paramref name="victim"/> is from, or 0 when the caster cannot tell (the picture's own rules then name it).</summary>
+    /// <param name="victim">The name the line gives.</param>
+    /// <param name="text">The line.</param>
+    uint DealtGuid(string victim, string text);
 }

@@ -34,7 +34,7 @@ public sealed partial class AutopilotHostTests
         var order = Assert.IsType<ScenarioOrder>(entry.Order);
         Assert.Equal((ScenarioOrderKind.Hunt, CommandEntryState.Waiting), (order.Kind, entry.State));
         var ask = order.Hunt!;
-        var lease = new HuntLease(order.Id, ask.Ground, ask.Until, dial.Utc, ask.Saved);
+        var lease = new HuntLease(order.Id, ask.Ground, ask.Until, dial.Utc, ask.Saved, ask.Tries);
         dial.Leases!.Arm(lease);
         foreach (var warning in warnings)
         {

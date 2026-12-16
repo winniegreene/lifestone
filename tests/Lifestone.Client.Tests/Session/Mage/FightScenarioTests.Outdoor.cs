@@ -1,4 +1,6 @@
 using Lifestone.Client.Options;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
@@ -104,7 +106,7 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
-    public void A_fight_given_no_target_margin_does_not_band_the_pick_and_logs_the_TODO_once_M6_0_F5()
+    public void A_fight_given_no_target_margin_does_not_band_the_pick_and_logs_that_once_M6_0_F5()
     {
         var r = new Rig(fight: new FightOptions { Ground = Belt }, characterLevel: 5);
         PlayerTo(r, BeltCell);
@@ -114,8 +116,31 @@ public sealed partial class FightScenarioTests
         r.Run(scenario);
 
         Assert.Empty(scenario.BandSkipped);
-        Assert.Equal(1, LinesWith(r, "TODO(m6-fight-no-target-margin)"));
+        Assert.Equal(1, LinesWith(r, "targets: the fight has no rung, so no target margin"));
         Assert.Equal(0, LinesWith(r, "targets: the band follows the character"));
+    }
+
+    /// <summary>
+    /// F-0049, F-0134: a dungeon's pick under the <c>indoor_target_band</c> setting. The default den's Tusker Slave is level 80 (black-spawn-den-aluvian.json), above a level-12 mage's top of 17 at a margin of 5.
+    /// Off and report take it as today (report names it once); on skips it; a fight with no margin bands nothing in any mode.
+    /// </summary>
+    [Theory]
+    [InlineData(IndoorTargetBandMode.Off, 5, 0, true)]
+    [InlineData(IndoorTargetBandMode.Report, 5, 1, true)]
+    [InlineData(IndoorTargetBandMode.On, 5, 0, false)]
+    [InlineData(IndoorTargetBandMode.On, null, 0, true)]
+    [InlineData(IndoorTargetBandMode.Report, null, 0, true)]
+    public void A_dungeons_pick_is_banded_by_the_margin_only_under_the_mode(IndoorTargetBandMode mode, int? margin, int reportLines, bool casts)
+    {
+        var r = new Rig(fight: new FightOptions { TargetMargin = margin }, characterLevel: 12);
+        r.Add(0x80004001, 1628, Den, 30);
+        var scenario = new FightScenario(r.Kit, r.Table, r.Buff, r.Fight, new FakeWalk(), r.R.H.Log, endSession: false, stages: FightStages.Mode) { IndoorTargetBand = () => mode };
+
+        r.Run(scenario, maxSeconds: 40);
+
+        Assert.Equal(casts, r.CastTargets.Count > 0);
+        Assert.Equal(reportLines, LinesWith(r, "targets: indoor band (report): at level 12 + 5 the pick would skip Tusker Slave (80)"));
+        Assert.Equal(mode == IndoorTargetBandMode.On && margin is not null ? 1 : 0, LinesWith(r, "targets: the band follows the character"));
     }
 
     [Fact]
@@ -132,6 +157,32 @@ public sealed partial class FightScenarioTests
         Assert.NotEmpty(r.CastTargets);
         Assert.All(r.CastTargets, t => Assert.Equal(SharkGuid, t));
         Assert.Equal(1, scenario.Defended);
+    }
+
+    /// <summary>
+    /// Dora's run massein-walk-r2 (game-console.txt 2026-12-10 03:04:35 to 03:04:38 UTC): a quest's kill step on an outdoor ground walked to its arrival and failed the settle, "not a walkable cell (floor cell no)": an outdoor ground has no
+    /// storeys. The fight's start follows the ground, whoever starts it: standing on an outdoor ground she fights from where she stands. The ladder's fight and a quest step's fight are built from their own specs and both start so.
+    /// </summary>
+    [Fact]
+    public void On_an_outdoor_ground_every_callers_fight_starts_where_she_stands_with_no_place_and_no_settle()
+    {
+        var callers = new[]
+        {
+            ("the ladder's hunt", AutopilotScenario.FightSpec),
+            ("a quest's kill step", QuestStation.FightSpec("quest-test-kill-1", Belt, null, QuestStation.UntilChat(Lifestone.Client.Session.Quests.QuestReads.TaskComplete))),
+        };
+        foreach (var (who, spec) in callers)
+        {
+            var r = BeltRig();
+            var fight = JourneyStations.DenFightOptions(spec, r.Fight, []);
+            Assert.False(fight.ResumeOnGround); // neither caller asks: the ground decides
+            var scenario = ToTheFight(r, new FightScenario(r.Kit, r.Table, r.Buff, fight, new FakeWalk(), r.R.H.Log, endSession: false, stages: FightStages.Place | FightStages.Mode));
+
+            Assert.True(BeltGround.StandsOn(BeltCell), who);
+            Assert.Contains(r.R.H.Log.Lines, l => l.Contains($"fight: she stands on {BeltGround.Name} already (cell 0x{BeltCell:X8}): no walk to the arrival", StringComparison.Ordinal));
+            Assert.DoesNotContain(r.R.H.Log.Lines, l => l.Contains("stage teleporting", StringComparison.Ordinal) || l.Contains("stage settle", StringComparison.Ordinal));
+            Assert.False(BeltGround.IsWalkable(BeltCell)); // the dungeon's floor rule reads no cell of an outdoor ground
+        }
     }
 
     [Fact]
@@ -196,6 +247,38 @@ public sealed partial class FightScenarioTests
         Assert.Contains("3 legs failed in a row", walk.Failure, StringComparison.Ordinal);
         Assert.Contains("not present on the ground", walk.Failure, StringComparison.Ordinal);
         Assert.Equal(2, walk.LegsRecovered);
+    }
+
+    [Fact]
+    public void The_outdoor_walk_with_no_terrain_height_anywhere_fails_by_name_and_a_spot_with_none_is_refused_F_0158()
+    {
+        var r = BeltRig();
+        var cells = BeltGround.Outdoor!.Cells;
+        using var walk = new OutdoorFightWalk(BeltGround, new ScriptedTravel(), (_, _, _) => null, r.Log);
+
+        Assert.False(walk.BeginLeg(r.View, 0, out var description));
+        Assert.Contains("has a terrain height", walk.Failure, StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO(", walk.Failure, StringComparison.Ordinal);
+        Assert.Equal(walk.Failure, description);
+        Assert.Empty(walk.FloorSpots);
+
+        var spot = new CellFrame(cells[1].Cell, new AcFrame(new System.Numerics.Vector3(cells[1].Spot.X, cells[1].Spot.Y, float.NaN), System.Numerics.Quaternion.Identity));
+        Assert.False(walk.BeginLegTo(r.View, 1, spot, out var refused));
+        Assert.Contains("has no terrain height", refused, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_unread_character_level_logs_once_without_a_TODO_tag_and_takes_the_grounds_band_F_0158()
+    {
+        var r = BeltRig(level: 0);
+        r.Add(SharkGuid, AdultReedshark, BeltCell, 30, "Adult Reedshark");
+        var scenario = r.Scenario(new FakeWalk());
+
+        r.Run(scenario);
+
+        Assert.Equal(1, LinesWith(r, "targets: the character's level is not known, so the band cannot follow it; the pick takes the ground's band 8-20"));
+        Assert.Equal(0, LinesWith(r, "TODO(m6-outdoor-band-level)"));
+        Assert.Empty(scenario.BandSkipped);
     }
 
     [Fact]

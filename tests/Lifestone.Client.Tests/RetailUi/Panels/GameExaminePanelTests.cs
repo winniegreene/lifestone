@@ -102,8 +102,6 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         Assert.Contains("Damage: 9 - 12, Bludgeoning", lines); // 3.2-R29: 12 less the profile's 0.25 variance share, then the greatest
         Assert.Contains("Speed: Average (40)", lines); // WeaponTimeToString's word, then the time (M5 7 S4)
         Assert.Contains(lines, l => l.StartsWith("Wield requires ", StringComparison.Ordinal) && l.EndsWith(" 100", StringComparison.Ordinal));
-        Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m4-examine-words)", StringComparison.Ordinal)); // closed (M5 7 S4)
-        Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m4-examine-damage-range)", StringComparison.Ordinal)); // closed
     }
 
     [Fact]
@@ -152,7 +150,6 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         Assert.Equal("8", level); // the int table is still sent
         Assert.Equal(["Health: 74 %", "Stamina: ???", "Mana: ???"], vitals);
         Assert.Equal(string.Empty, note);
-        Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m4-examine-failed-roll-text)", StringComparison.Ordinal));
 
         // No profile at all: every value unknown.
         (_, vitals, _) = GameExaminePanel.CreatureLines(Answered(CreatureAnswer(success: false), Npc), log);
@@ -249,9 +246,7 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         Assert.DoesNotContain(lines, static l => l.StartsWith("Ratings", StringComparison.Ordinal)); // built (M5 7 D137, L2): 307 is a creature's rating, which the item window does not read
         Assert.DoesNotContain(lines, l => l.StartsWith("Spells", StringComparison.Ordinal)); // an enchantment on the item is not one of its spells
         Assert.DoesNotContain(lines, l => l.StartsWith("Enchantments: not in", StringComparison.Ordinal)); // built (M5 7 S4): the enchantments are listed
-        Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m4-examine-ratings)", StringComparison.Ordinal));
 
-        Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m4-examine-enchantments)", StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------ an item's spells and magic (M5 7)
@@ -868,7 +863,6 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         Assert.Contains("Value: 1,200", g.Examine.Lines);
         Assert.Equal(0, g.Examine.IconCompositions);
         Assert.False(g.Examine.IconPending);
-        Assert.DoesNotContain(g.Rig.Log.Lines, static l => l.Contains("TODO(m4-examine-icon)", StringComparison.Ordinal));
         g.Examine.Close();
     }
 

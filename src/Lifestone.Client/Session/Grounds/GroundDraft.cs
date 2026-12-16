@@ -48,10 +48,16 @@ public sealed record DraftGenerator(uint Guid, uint Wcid, uint Cell, double? Del
 public sealed record DraftSlot(uint Generator, uint Guid, uint Cell, uint Wcid)
 {
     /// <summary>
-    /// M7 maps: where the slot's creature is placed, landblock-local: a link child's landblock_instance origin, or a profile row's origin when the row names a cell of the landblock; null when the row names none (the
-    /// slot takes the generator's cell, <c>TODO(ground-draft-scatter)</c>).
+    /// M7 maps: where the slot's creature is placed, landblock-local: a link child's landblock_instance origin, or where ACE puts what its profile row makes (<see cref="GroundDraft.SpawnAt"/>); for a scattered
+    /// slot, the middle of its scatter (<see cref="ScatterRadius"/>).
     /// </summary>
     public Vector3? Point { get; init; }
+
+    /// <summary>
+    /// Null for a slot ACE places exactly. For one a Scatter row places, the farthest ACE's scatter moves it from <see cref="Point"/> along x and along y, metres: its generator's GeneratorRadius (PropertyFloat 43,
+    /// 0 when absent; <c>GeneratorProfile.Spawn_Scatter</c>), summed down a chain of scattered generators. <c>PhysicsObj.SetScatterPositionInternal</c> draws each of x and y evenly within that radius.
+    /// </summary>
+    public float? ScatterRadius { get; init; }
 
     /// <summary>
     /// M7 maps: the slot's profile row's Probability (a link child takes the generator's first row's, GeneratorProfile / WorldObject_Generators.cs:589-625 @95ef426d): -1 is a profile the generator fills whenever it is
@@ -243,6 +249,9 @@ public static class GroundDraft
 
     /// <summary>RegenLocationType Scatter (0x2) and Specific (0x4) (ACE.Entity/Enum/RegenLocationType.cs @95ef426d). <c>GeneratorProfile.Spawn</c> tries Specific first, then Scatter; a row with neither stands at the generator (<c>Spawn_Default</c>).</summary>
     internal const long ScatterLocation = 0x02, SpecificLocation = 0x04;
+
+    /// <summary>PropertyFloat GeneratorRadius (ACE.Entity/Enum/Properties/PropertyFloat.cs @95ef426d line 56): how far a Scatter row's spawn lands from its generator.</summary>
+    internal const int GeneratorRadiusProperty = 43;
 
     /// <summary>PropertyInt GeneratorType (ACE.Entity/Enum/Properties/PropertyInt.cs @95ef426d line 145) and its value Relative (ACE.Entity/Enum/GeneratorType.cs): a Relative generator turns what it spawns by its own rotation too.</summary>
     internal const int GeneratorTypeProperty = 100, RelativeGenerator = 1;
@@ -436,7 +445,7 @@ public static class GroundDraft
         ["landblock_instance"] = r => (r.L("obj_Cell_Id") >> 16) == landblock,
         ["landblock_instance_link"] = _ => true,
         ["weenie_properties_generator"] = _ => true,
-        ["weenie_properties_float"] = r => r.L("type") is RegenerationIntervalProperty or SellPriceProperty,
+        ["weenie_properties_float"] = r => r.L("type") is RegenerationIntervalProperty or GeneratorRadiusProperty or SellPriceProperty,
         ["weenie_properties_int"] = r => r.L("type") is LevelProperty or ValueProperty or MerchandiseItemTypesProperty or MinLevelProperty or MaxLevelProperty or PortalBitmaskProperty or MaxGeneratedObjectsProperty or GeneratorTypeProperty,
         ["weenie_properties_attribute"] = _ => true, // M6 3 a1: the target stats
         ["weenie_properties_attribute_2nd"] = r => r.L("type") == MaxHealthVital,
@@ -574,7 +583,8 @@ public static class GroundDraft
         var instances = Rows("landblock_instance").Where(r => (r.L("obj_Cell_Id") >> 16) == landblock).ToDictionary(r => (uint)r.L("guid"));
         var profiles = Rows("weenie_properties_generator").GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.OrderBy(r => r.L("id")).ToArray());
         var ticks = Rows("weenie_properties_float").Where(r => r.L("type") == RegenerationIntervalProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.First().F("value"));
-        var caps = Rows("weenie_properties_int").Where(r => r.L("type") == MaxGeneratedObjectsProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => (int)g.First().L("value"));
+        var radii = Rows("weenie_properties_float").Where(r => r.L("type") == GeneratorRadiusProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => (float)g.First().F("value"));
+        var caps =Rows("weenie_properties_int").Where(r => r.L("type") == MaxGeneratedObjectsProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => (int)g.First().L("value"));
         var levels = Rows("weenie_properties_int").Where(r => r.L("type") == LevelProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => (int)g.First().L("value"));
         var names = Rows("weenie_properties_string").Where(r => r.L("type") == NameProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.First().S("value") ?? "(no name)");
         var types = Rows("weenie").ToDictionary(r => (uint)r.L("class_Id"), r => r.L("type"));
@@ -607,7 +617,14 @@ public static class GroundDraft
             return caps.TryGetValue(maker, out var cap) && cap > 0 && always > cap ? $"generator wcid {maker} keeps {cap} at once of the {always} its rows always make" : null;
         }
 
-        void Nested(uint top, uint maker, SqlRow row, uint atCell, Vector3 atPoint, Quaternion atTurn, bool scattered, int depth, List<uint> chain)
+        // How far ACE's scatter moves what a row puts at `at` (DraftSlot.ScatterRadius): a row with a cell of its own stands there; a Scatter row adds its placer's GeneratorRadius to the spread the placer stands with.
+        float? Spread(float? placerSpread, (uint Cell, Vector3 Point, bool Scattered, bool Absolute, Quaternion Turn) at, uint placer) =>
+            at.Absolute ? null : at.Scattered ? (placerSpread ?? 0f) + radii.GetValueOrDefault(placer) : placerSpread;
+
+        string Scatters(float spread, Vector3 middle) =>
+            string.Create(CultureInfo.InvariantCulture, $"ACE scatters it up to {spread:0.##} m along x and along y round ({middle.X:0.##}, {middle.Y:0.##}, {middle.Z:0.##}) (GeneratorProfile.Spawn_Scatter, PhysicsObj.SetScatterPositionInternal); its slots stand at that middle");
+
+        void Nested(uint top, uint maker, SqlRow row, uint atCell, Vector3 atPoint, Quaternion atTurn, float? spread, int depth, List<uint> chain)
         {
             var made = (uint)row.L("weenie_Class_Id");
             var named = $"generator 0x{top:X8}'s chain {string.Join(" > ", chain.Append(made))}";
@@ -635,10 +652,10 @@ public static class GroundDraft
                 return;
             }
 
-            scattered = at.Scattered || (scattered && !at.Absolute);
+            spread = Spread(spread, at, maker);
             if (at.Scattered)
             {
-                notes.Add($"TODO(ground-draft-scatter): {named} scatters generator wcid {made} round 0x{atCell:X8}; its slots take that generator's place");
+                notes.Add($"{named}: generator wcid {made} in 0x{at.Cell:X8}: {Scatters(spread!.Value, at.Point)}");
             }
 
             var own = profiles[made];
@@ -650,7 +667,7 @@ public static class GroundDraft
                 if (IsCreature(made))
                 {
                     // A creature that is also a generator stands as its maker's slot, as a linked one does (one she cannot attack too: the ranking judges it, docs/dungeon-maps.md "Open", maps-attackable).
-                    nestedSlots.Add(new DraftSlot(top, 0, at.Cell, made) { Point = scattered ? null : at.Point, Probability = row.F("probability", -1), DelaySeconds = row.IsNull("delay") ? null : row.F("delay") });
+                    nestedSlots.Add(new DraftSlot(top, 0, at.Cell, made) { Point = at.Point, ScatterRadius = spread, Probability = row.F("probability", -1), DelaySeconds = row.IsNull("delay") ? null : row.F("delay") });
                 }
 
                 foreach (var r in own)
@@ -663,7 +680,7 @@ public static class GroundDraft
 
                     if (profiles.ContainsKey(wcid))
                     {
-                        Nested(top, made, r, at.Cell, at.Point, at.Turn, scattered, depth + 1, [.. chain, made]);
+                        Nested(top, made, r, at.Cell, at.Point, at.Turn, spread, depth + 1, [.. chain, made]);
                         continue;
                     }
 
@@ -678,14 +695,15 @@ public static class GroundDraft
                         continue;
                     }
 
+                    var slotSpread = Spread(spread, spot, made);
                     if (spot.Scattered)
                     {
-                        notes.Add($"TODO(ground-draft-scatter): {named}'s profile row {r.L("id")} (wcid {wcid}) scatters round 0x{at.Cell:X8}; its slots take that generator's place");
+                        notes.Add($"{named}'s profile row {r.L("id")} (wcid {wcid}) in 0x{spot.Cell:X8}: {Scatters(slotSpread!.Value, spot.Point)}");
                     }
 
                     for (var i = 0; i < Math.Max(1, r.L("max_Create")); i++)
                     {
-                        nestedSlots.Add(new DraftSlot(id, 0, spot.Cell, wcid) { Point = spot.Scattered || (scattered && !spot.Absolute) ? null : spot.Point, Probability = r.F("probability", -1), DelaySeconds = r.IsNull("delay") ? delay : r.F("delay") });
+                        nestedSlots.Add(new DraftSlot(id, 0, spot.Cell, wcid) { Point = spot.Point, ScatterRadius = slotSpread, Probability = r.F("probability", -1), DelaySeconds = r.IsNull("delay") ? delay : r.F("delay") });
                     }
                 }
 
@@ -753,21 +771,25 @@ public static class GroundDraft
 
                 if (profiles.ContainsKey(made))
                 {
-                    Nested(guid, wcid, row, cell, OriginOf(g), TurnOf(g), scattered: false, depth: 1, [wcid]);
+                    Nested(guid, wcid, row, cell, OriginOf(g), TurnOf(g), spread: null, depth: 1, [wcid]);
                     continue;
                 }
 
-                var rowCell = row.IsNull("obj_Cell_Id") ? 0u : (uint)row.L("obj_Cell_Id");
-                Vector3? rowPoint = rowCell == 0 || rowCell >> 16 != landblock ? null : OriginOf(row);
-                if (rowCell == 0 || rowCell >> 16 != landblock)
+                if (SpawnAt(row, cell, OriginOf(g), TurnOf(g), relative.Contains(wcid), landblock) is not { } spot)
                 {
-                    notes.Add($"TODO(ground-draft-scatter): generator 0x{guid:X8}'s profile row {row.L("id")} (wcid {made}) names no cell of the landblock; its slots take the generator's cell 0x{cell:X8}");
-                    rowCell = cell;
+                    notes.Add($"generator 0x{guid:X8}'s profile row {row.L("id")} (wcid {made}) names a cell outside landblock 0x{landblock:X4}, where ACE's spawn fails (GeneratorProfile.VerifyLandblock); left out");
+                    continue;
+                }
+
+                var slotSpread = Spread(null, spot, wcid);
+                if (spot.Scattered)
+                {
+                    notes.Add($"generator 0x{guid:X8}'s profile row {row.L("id")} (wcid {made}) in 0x{spot.Cell:X8}: {Scatters(slotSpread!.Value, spot.Point)}");
                 }
 
                 for (var i = 0; i < Math.Max(1, row.L("max_Create")); i++)
                 {
-                    slots.Add(new DraftSlot(guid, 0, rowCell, made) { Point = rowPoint, Probability = row.F("probability", -1), DelaySeconds = row.IsNull("delay") ? delay : row.F("delay") });
+                    slots.Add(new DraftSlot(guid, 0, spot.Cell, made) { Point = spot.Point, ScatterRadius = slotSpread, Probability = row.F("probability", -1), DelaySeconds = row.IsNull("delay") ? delay : row.F("delay") });
                 }
             }
 
@@ -856,7 +878,8 @@ public static class GroundDraft
     /// Where ACE puts what a profile row makes (<c>GeneratorProfile.Spawn</c> @95ef426d). A Specific row with a cell of its own puts it there, and one with none at the generator's point plus the row's origin turned by
     /// the generator's rotation (<c>Spawn_Specific</c>, under the server property <c>use_generator_rotation_offset</c>: ACE's default true, PropertyManager.cs:607, and the bundled shard's own row 1, a read-only SELECT of
     /// ace_shard.config_properties_boolean on 2026-11-30), in the generator's cell. It takes the row's rotation, turned by the generator's too when the generator is Relative. A Scatter row puts it round the generator
-    /// (<c>Spawn_Scatter</c>): <see cref="DraftSlot.Point"/> is not known, so it is marked scattered. Any other row puts it at the generator (<c>Spawn_Default</c>). Null when the row names a cell of another landblock,
+    /// (<c>Spawn_Scatter</c>): the point is the middle of the scatter, the generator's point plus the row's origin unturned when the row names no cell (a row's own cell and point are thrown out), and it is marked
+    /// scattered (<see cref="DraftSlot.ScatterRadius"/>). Any other row puts it at the generator (<c>Spawn_Default</c>). Null when the row names a cell of another landblock,
     /// where <c>VerifyLandblock</c> fails the spawn. <c>Absolute</c> is true for a row with a cell of its own: where it puts its creature does not hang on where the generator stands.
     /// </summary>
     /// <param name="row">The profile row.</param>
@@ -879,7 +902,12 @@ public static class GroundDraft
             return (cell, point + Vector3.Transform(OriginOf(row), turn), false, false, relative ? TurnOf(row) * turn : TurnOf(row));
         }
 
-        return (cell, point, (where & ScatterLocation) != 0, false, turn);
+        if ((where & ScatterLocation) != 0)
+        {
+            return (cell, row.IsNull("obj_Cell_Id") || row.L("obj_Cell_Id") == 0 ? point + OriginOf(row) : point, true, false, turn);
+        }
+
+        return (cell, point, false, false, turn);
     }
 
     /// <summary>
@@ -1165,6 +1193,52 @@ public static class GroundDraft
     }
 
     /// <summary>
+    /// Writes a creature's health and Magic Defense. A fact the bestiary's tables hold at the same number is named by reference (the profile's <c>from_bestiary</c>, so the profile holds no copy of a table
+    /// row); one it does not hold, or holds at another number, is written as the draft read it.
+    /// </summary>
+    /// <param name="w">The writer, inside the creature's object.</param>
+    /// <param name="c">The creature.</param>
+    internal static void WriteStats(Utf8JsonWriter w, DraftCreature c)
+    {
+        var table = Creatures.Bestiary.TableFactsOf(c.Wcid);
+        var byReference = new List<string>();
+        if (c.MaxHealth is { } health)
+        {
+            if (table is { } t && t.MaxHealth == health)
+            {
+                byReference.Add("max_health");
+            }
+            else
+            {
+                w.WriteNumber("max_health", health);
+            }
+        }
+
+        if (c.MagicDefense is { } magicDefense)
+        {
+            if (table is { } t && t.MagicDefence == magicDefense)
+            {
+                byReference.Add("magic_defence");
+            }
+            else
+            {
+                w.WriteNumber("magic_defence", magicDefense);
+            }
+        }
+
+        if (byReference.Count > 0)
+        {
+            w.WriteStartArray("from_bestiary");
+            foreach (var name in byReference)
+            {
+                w.WriteStringValue(name);
+            }
+
+            w.WriteEndArray();
+        }
+    }
+
+    /// <summary>
     /// The draft profile's JSON (the catalog's format, GroundCatalog's remarks): the dats' and the SQL's sections filled and sourced, the town half included (the arrival, the portal, the home lifestone and the vendors near it,
     /// each vendor with an empty <c>sells</c>: the wares are listed in <see cref="Summary"/>); every other hand-set value the <see cref="HandSet"/> marker, which the catalog refuses at load naming the field. The roles are
     /// proposed (<see cref="ProposedRole"/>: avoid for an exit by emote, target for the rest) and the level band is the proposed targets' levels only; the no-go cells are the exits' (portal objects and emote exits); the
@@ -1294,15 +1368,7 @@ public static class GroundDraft
                 }
 
                 w.WriteString("role", ProposedRole(world, c.Wcid) == GroundRole.Target ? "target" : "avoid");
-                if (c.MaxHealth is { } health)
-                {
-                    w.WriteNumber("max_health", health);
-                }
-
-                if (c.MagicDefense is { } magicDefense)
-                {
-                    w.WriteNumber("magic_defence", magicDefense);
-                }
+                WriteStats(w, c);
 
                 if (c.Attributes is { } six)
                 {

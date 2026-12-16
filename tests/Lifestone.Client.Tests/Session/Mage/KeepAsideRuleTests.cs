@@ -180,11 +180,24 @@ public sealed class KeepAsideRuleTests
     }
 
     [Fact]
+    public void The_rule_in_force_on_a_ground_is_the_profiles_block_else_the_policys_default_else_none()
+    {
+        var barracks = GroundCatalog.Get("tusker-barracks"); // no keep_aside block of its own
+        Assert.Same(KeepAsideRule.ClimberDefault, KeepAsideRule.For(barracks, Policies.Climber())!.Setting);
+        Assert.Same(KeepAsideRule.ClimberDefault, KeepAsideRule.For(barracks, Policies.TestClimber())!.Setting); // every climber, whatever its other keys
+        Assert.Null(KeepAsideRule.For(barracks, CharacterPolicy.Other));
+        var den = GroundCatalog.Get("black-spawn-den-aluvian"); // a block of its own wins for a climber and for no one else
+        Assert.NotNull(den.Loot?.KeepAside);
+        Assert.Same(den.Loot!.KeepAside, KeepAsideRule.For(den, Policies.Climber())!.Setting);
+        Assert.Same(den.Loot.KeepAside, KeepAsideRule.For(den, CharacterPolicy.Other)!.Setting);
+    }
+
+    [Fact]
     public void The_loot_plan_takes_a_keep_aside_piece_before_heavier_lower_value_loot_at_the_load_line_M6_14()
     {
         // The climber on the Barracks (no keep_aside block: her default runs) at 60 burden under the load line (100% of 17,850): a Major Focus ring (burden 15, Value 500) beside a mana stone the kit wants (burden 50, Value 40) and a
         // silver ewer (burden 60, Value 400). Before M6 14 the kit's stones went first and took the room; the ring was left over the line.
-        var rules = new MageLootRules(new FightOptions { Loot = true, Ground = "tusker-barracks", KeepAsideDefault = KeepAsideRule.DefaultFor(MageTemplate.ClimberName) }.EffectiveLootThresholds, Spells);
+        var rules = new MageLootRules(new FightOptions { Loot = true, Ground = "tusker-barracks", KeepAsideDefault = Policies.Climber().KeepAsideDefault }.EffectiveLootThresholds, Spells);
         var stone = new MageLootItem(3, "Mana Stone", PackRules.ManaStoneType, 40, 50);
         var ewer = new MageLootItem(4, "Silver Ewer", 0x80, 400, 60);
         var ring = rules.ItemFor(Find(2, "Ring", Jewelry, 15, 0x000C0000), Appraised(2, null, MajorFocus), held: false);
@@ -200,7 +213,7 @@ public sealed class KeepAsideRuleTests
         Assert.Equal(1, plan.WorthALookCount);
 
         // Any other character on the Barracks keeps nothing aside: the ring is plain loot, the stone the kit wants goes first, and the ring is left over the line.
-        var plain = new MageLootRules(new FightOptions { Loot = true, Ground = "tusker-barracks", KeepAsideDefault = KeepAsideRule.DefaultFor("BSD Mage") }.EffectiveLootThresholds, Spells);
+        var plain = new MageLootRules(new FightOptions { Loot = true, Ground = "tusker-barracks", KeepAsideDefault = CharacterPolicy.Other.KeepAsideDefault }.EffectiveLootThresholds, Spells);
         var plainRing = plain.ItemFor(Find(2, "Ring", Jewelry, 15, 0x000C0000), Appraised(2, null, MajorFocus), held: false);
         var before = plain.Plan("Corpse of Tusker Guard", "BSD Mage", [stone, ewer, plainRing], Burden, Capacity, freeSlots: 20, stonesWanted: 1);
         Assert.Null(plainRing.KeepAside);

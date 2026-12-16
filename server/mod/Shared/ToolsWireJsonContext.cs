@@ -22,10 +22,12 @@ namespace Lifestone.ServerTools;
 [JsonSerializable(typeof(CharPurgeData))]
 [JsonSerializable(typeof(SpellLearnData))]
 [JsonSerializable(typeof(ItemData))]
+[JsonSerializable(typeof(ItemCloneData))]
 [JsonSerializable(typeof(CorpsesData))]
 [JsonSerializable(typeof(VitalsData))]
 [JsonSerializable(typeof(NetData))]
 [JsonSerializable(typeof(PlacesData))]
+[JsonSerializable(typeof(PortalData))]
 internal sealed partial class ToolsWireJsonContext : JsonSerializerContext
 {
 }

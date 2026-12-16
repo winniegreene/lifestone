@@ -4,7 +4,7 @@ namespace Lifestone.Client.RetailUi.Panels;
 
 /// <summary>
 /// The paperdoll and the one selected object (retail-gap slice S16, docs/retail-ui.md section 23.5): the slots show the selected object's cell selected, a click on a slot selects its item, and a new selection flashes the
-/// figure's parts it covers (<see cref="PaperDollPartLighting"/>, closes <c>TODO(m3-paperdoll-part-lighting)</c>).
+/// figure's parts it covers (<see cref="PaperDollPartLighting"/>).
 /// </summary>
 /// <remarks>
 /// <para>

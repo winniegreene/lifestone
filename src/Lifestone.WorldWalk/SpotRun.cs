@@ -55,6 +55,19 @@ internal static class SpotRun
 
         // What a kill costs her beyond its casting and recovery: one live run's measure unless the caller gives its own (--pace).
         her = her with { Pace = options.Pace ?? SpotPace.MeasuredLive };
+        her = her with { ReachRule = options.PackReach };
+
+        // The doors (docs/dungeon-fit.md, "Doors"): her Lockpick and pick as given, her keys from her sheet, held to the packs' bar.
+        SpotDoorFacts? doorFacts = null;
+        if (options.WorldSql is { } sql)
+        {
+            using var zip = File.OpenRead(sql);
+            doorFacts = SpotDoorFacts.Read(zip);
+        }
+
+        var pick = new RouteLockpick(options.Lockpick, options.PickBonus, options.LockTries, her.DeathBar);
+        var keys = SpotDoorFacts.Keys(options.Sheet is { } sheet && File.Exists(sheet) ? File.ReadAllText(sheet) : null);
+        var shutDungeons = new ConcurrentBag<(string Key, bool Pays)>();
 
         // dungeon-fit (docs/dungeon-fit.md): with --spots-out the ranking goes to that folder and the maps run is only read, so one maps run serves every character and two characters can be ranked at once.
         var target = options.SpotsOut ?? options.Out;
@@ -75,7 +88,8 @@ internal static class SpotRun
                 }
 
                 var mine = new List<string>();
-                map = SpotRanking.Rank(map, her, 10, mine, out var tour);
+                var shut = doorFacts is null ? null : SpotRanking.ShutDoors(map, doorFacts.Doors(map), pick, keys);
+                map = SpotRanking.Rank(map, her, 10, mine, out var tour, shut);
                 foreach (var key in mine)
                 {
                     asked.TryAdd(key, 0);
@@ -83,6 +97,11 @@ internal static class SpotRun
                 var best = map.BestSpots.FirstOrDefault();
                 var closed = ClosedToHer(map, her.Level, her.Quests);
                 var pays = Math.Max(best?.XpPerHour ?? 0, tour?.XpPerHour ?? 0); // what the bot makes of the dungeon: its best spot held, or its round walked
+                var behind = shut is { Slots.Count: > 0 } || shut is { Cells.Count: > 0 } ? shut : null;
+                if (behind is not null)
+                {
+                    shutDungeons.Add((map.Header.Key, pays > 0));
+                }
 
                 // dungeon-fit: the kinds a spot fights, by weenie (a name can stand for several: four Burun Ruuk Seer weenies), most slots first, so the report can read her numbers on each.
                 var slotById = map.Slots.ToDictionary(s => s.Id);
@@ -169,6 +188,13 @@ internal static class SpotRun
                     quest = map.Entries.Count > 0 && map.Entries.All(e => e.Quest is not null),
                     kinds = best is null ? Array.Empty<object>() : KindsOf(best),
                     reason = best?.Reason,
+                    behind_doors = behind is null ? null : new
+                    {
+                        cells = behind.Cells.Count,
+                        doors = behind.Doors.Select(g => new { guid = $"0x{g.Door.Guid:X8}", wcid = g.Door.Wcid, cell = g.Door.Cell.ToString("X8", CultureInfo.InvariantCulture), how = g.How }),
+                        kinds = map.Slots.Where(s => behind.Slots.Contains(s.Id)).GroupBy(s => s.Wcid).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+                            .Select(g => new { wcid = g.Key, name = g.First().Name, slots = g.Count() }),
+                    },
                 }));
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -214,6 +240,9 @@ internal static class SpotRun
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: TODO(maps-burst-mixes): {SpotRanking.BurstsJudged(BurstMixes.Cut):N0} shots left out: more than {PackTick.MostMixes} mixes of the pack could come back at once even by the swap rule, so they were not judged and do not count as safe"));
         }
 
+        Console.WriteLine(doorFacts is null
+            ? "spots: TODO(dungeon-fit-doors): no --world-sql, so no door's lock is read and every door is walked as open"
+            : string.Create(CultureInfo.InvariantCulture, $"spots: doors: {shutDungeons.Count} dungeons have rooms or spawns behind a door she cannot open ({shutDungeons.Count(d => d.Pays)} of them pay); her Lockpick {(pick.Skill is { } sk ? sk.ToString(CultureInfo.InvariantCulture) : "untrained")}, {pick.Tries} tries a lock; keys held {keys.Count}; TODO(dungeon-fit-door-emotes): a door an emote unlocks is not modelled, nor a lever door's reset"));
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: between kills {her.Pace.StandSecondsPerKill:0.##} s where she stands and {her.Pace.WalkPauseSeconds:0.##} s before each walk of a round; her run {(her.RunMetresPerSecond is { } run ? $"{run:0.00} m/s, {100 * her.Pace.WalkSpeedShare:0}% of it over a routed walk" : "not known: no round is worked out")}"));
         if (options.Pace is null)
         {

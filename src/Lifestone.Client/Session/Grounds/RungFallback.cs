@@ -35,6 +35,6 @@ public static class RungFallback
     /// <param name="groundKey">A ground's profile key.</param>
     public static bool Names(LadderRung rung, string groundKey) => Of(rung) is { } fallback && string.Equals(fallback.GroundKey, groundKey, StringComparison.Ordinal);
 
-    /// <summary>True when the ground is outdoors, lists cells and has neither a portal nor an entry: it is walked to from its home (the rule <c>WayHomeRule.HomeOnFoot</c> reads, and no entry portal).</summary>
-    private static bool OnFoot(HuntingGround ground) => ground.Kind == GroundKind.Outdoor && ground.Portal is null && ground.Entry is null && ground.Outdoor is { Cells.Count: > 0 };
+    /// <summary>True when the ground has no entry portal and is walked to from its home (<see cref="Scenarios.Journey.WayHomeRule.HomeOnFoot"/>, read over the embedded travel file).</summary>
+    private static bool OnFoot(HuntingGround ground) => ground.Entry is null && Scenarios.Journey.WayHomeRule.HomeOnFoot(ground, Travel.TravelRoutes.Default);
 }

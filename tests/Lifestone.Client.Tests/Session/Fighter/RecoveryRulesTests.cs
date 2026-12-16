@@ -48,7 +48,7 @@ public sealed class RecoveryRulesTests
 
         Assert.InRange(low, 0.15, 0.18); // "about 17%": 5 of 6 uses failed at 43 of 188 health
         Assert.InRange(high, 0.95, 0.97); // "every use won" from 116 of 188 up
-        Assert.Equal(1.0 / (1.0 + Math.Exp(-0.03 * (264 - 319))), low, 12);
+        Assert.Equal(1.0 - (1.0 / (1.0 + Math.Exp(0.03f * (264 - 319)))), low, 12); // ACE's SkillCheck.GetSkillChance: the float factor times the int difference
     }
 
     [Fact]

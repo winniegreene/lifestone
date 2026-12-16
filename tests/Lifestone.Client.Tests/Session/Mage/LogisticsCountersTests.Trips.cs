@@ -73,11 +73,27 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal((LogisticsKind.Trip, "stock:Silver Scarab"), (paid.Kind, paid.Trigger));
     }
 
+    /// <summary>
+    /// The outskirts with the Mana Potion line given a trip line of 2 and Thelnoth's ware priced so that lifting the line clear takes a purse between the two sale payouts below (the line and the price are the test's scaffolding: the
+    /// rule's line has no trip line, and the planner's mechanics are the same for any line that has one).
+    /// </summary>
+    private static HuntingGround SprintGround(int price = 600)
+    {
+        var ground = Ground(Outskirts);
+        var vendors = ground.Vendors.Select(v => v with { Sells = [.. v.Sells.Select(w => w.Wcid == ManaPotion ? w with { Price = price } : w)] }).ToList();
+        return ground with { Vendors = vendors, Supplies = ground.Supplies with { Stock = [.. ground.Supplies.Stock.Select(l => l.Wcid == ManaPotion ? l with { TripUnder = 2 } : l)] } };
+    }
+
+    private static int ClearCost(HuntingGround ground, int held) => (LogisticsCounters.ClearOf(ground.Supplies.StockOf(ManaPotion)!) - held) * ground.PriceOf(ManaPotion)!.Value;
+
+    private static int PurseWanted(HuntingGround ground, int held = 1) => (int)(((ClearCost(ground, held) * 100L) + ground.Supplies.Purse.TripSpendPercent - 1) / ground.Supplies.Purse.TripSpendPercent);
+
     [Fact]
     public void The_sprints_purse_calls_no_Mana_Potion_trip_that_would_buy_a_handful()
     {
-        // 6,082 coin, the potions run under their trip line of 2: the old rule called the trip (230 pays one potion to the line); the trip's share, 3,649, does not lift the line clear (26: 25 potions, 5,750), so it waits by name.
-        var ground = Ground(Outskirts);
+        // The potions run under their trip line of 2 with 6,082 coin: the trip's share (60%, 3,649) does not pay the wares that lift the line clear, so it waits by name.
+        var ground = SprintGround();
+        Assert.True(ClearCost(ground, 1) > SprintPurse * ground.Supplies.Purse.TripSpendPercent / 100);
         var pack = new Pack(With(ground, ManaPotion, 1), burden: 100);
         pack.R.PrivateInt(PlayerQualities.CoinValueProperty, SprintPurse);
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
@@ -86,7 +102,7 @@ public sealed partial class LogisticsCountersTests
 
         Assert.Equal(LogisticsKind.None, verdict.Kind);
         Assert.True(counters.IsHeldBack(IndexOf(counters, ManaPotion)));
-        Assert.Equal(9_584, counters.HeldBackCoin(IndexOf(counters, ManaPotion))); // 5,750 is 60% of 9,584
+        Assert.Equal(PurseWanted(ground), counters.HeldBackCoin(IndexOf(counters, ManaPotion)));
     }
 
     /// <summary>The pack at 00:51 UTC: the stock at its keeps but one Mana Potion, the two Metal Caps and the Acid Zombie Essence the first kill dropped (13,988 Value) and 1,110 Value of older loot.</summary>
@@ -102,7 +118,7 @@ public sealed partial class LogisticsCountersTests
     [Fact]
     public void The_sale_counts_only_what_it_will_offer_so_the_sprints_first_sale_trip_is_not_called()
     {
-        var ground = Ground(Outskirts);
+        var ground = SprintGround();
         Assert.Equal(15_000, ground.Loot!.SaleTripValue);
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
         var pack = SprintPack(ground, robeWorn: true, coin: PurseAfterTheFirstVisit);
@@ -119,7 +135,8 @@ public sealed partial class LogisticsCountersTests
     [Fact]
     public void With_the_swap_done_the_caps_are_loot_again_and_the_sale_that_pays_the_want_is_one_trip()
     {
-        var ground = Ground(Outskirts);
+        var ground = SprintGround();
+        Assert.InRange(PurseWanted(ground) - PurseAfterTheFirstVisit, 1, 13_587); // the sale pays what the coin cannot
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
         var pack = SprintPack(ground, robeWorn: false, coin: PurseAfterTheFirstVisit);
 
@@ -128,7 +145,7 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal(15_098, counters.CarriedSaleValue(pack.State));
         var payout = (2 * 4_494) + 3_600 + 999;
         Assert.Equal(payout, counters.CarriedSalePayout(pack.State));
-        Assert.Equal((LogisticsKind.Trip, LogisticsCause.Sale, "sale"), (verdict.Kind, verdict.Cause, verdict.Trigger)); // 2,231 + 13,587 pays the potions clear of their line (a purse of 9,584)
+        Assert.Equal((LogisticsKind.Trip, LogisticsCause.Sale, "sale"), (verdict.Kind, verdict.Cause, verdict.Trigger)); // the coin and the sale together pay the potions clear of their line
         Assert.Equal(payout, verdict.SalePayout);
         Assert.Contains("the coin cannot pay what is wanted; its sale (about 13587 pyreals) does", verdict.Reason, StringComparison.Ordinal);
     }
@@ -136,10 +153,12 @@ public sealed partial class LogisticsCountersTests
     [Fact]
     public void A_sale_that_would_not_raise_enough_calls_no_trip_and_waits_by_name()
     {
-        var outskirts = Ground(Outskirts);
+        var outskirts = SprintGround();
         var ground = outskirts with { Loot = outskirts.Loot! with { SaleTripValue = 5_000 } }; // a line the loot reaches while its payout is still short of the want
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
-        var pack = SprintPack(ground, robeWorn: true, coin: 0); // the sale would pay 9,093, under the 9,584 the potions want
+        var want = PurseWanted(ground);
+        Assert.InRange(want, 9_094, 9_093 + 5_000); // the sale would pay 9,093, under what the potions want
+        var pack = SprintPack(ground, robeWorn: true, coin: 0);
 
         var verdict = counters.Check(pack.State);
 
@@ -147,20 +166,20 @@ public sealed partial class LogisticsCountersTests
         Assert.True(counters.SaleWaits);
         var note = counters.SaleWaitNote(pack.State);
         Assert.NotNull(note);
-        Assert.Contains("sale held back: the loot the sale would offer is worth 10104 Value (the sale line 5000) and would pay about 9093; with the purse 0 that is 9093, which does not pay Mana Potion (a purse of 9584)", note, StringComparison.Ordinal);
+        Assert.Contains($"sale held back: the loot the sale would offer is worth 10104 Value (the sale line 5000) and would pay about 9093; with the purse 0 that is 9093, which does not pay Mana Potion (a purse of {want})", note, StringComparison.Ordinal);
 
-        var richer = SprintPack(ground, robeWorn: true, coin: 9_584 - 9_093); // the coin that, with the sale, pays it
+        var richer = SprintPack(ground, robeWorn: true, coin: want - 9_093); // the coin that, with the sale, pays it
         var due = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
         Assert.Equal(LogisticsCause.Sale, due.Check(richer.State).Cause);
         Assert.False(due.SaleWaits);
         Assert.Null(due.SaleWaitNote(richer.State));
     }
 
-    /// <summary>The stock after the sprint's second visit: every line at its keep but the Mana Potion at 13 and the Silver Scarab at 1 (on its trip line).</summary>
+    /// <summary>The stock after the sprint's second visit: every line at its keep but the Mana Potion at 5 (over its trip line of 2, under its clear count) and the Silver Scarab at 1 (on its trip line).</summary>
     private static (LogisticsCounters Counters, HuntingGround Ground) AfterTheSecondVisit()
     {
-        var ground = Ground(Outskirts);
-        var stacks = ground.Supplies.Stock.Select(l => (l.Wcid, (uint)(l.Wcid == ManaPotion ? 13 : l.Wcid == SilverScarab ? 1 : l.Keep))).ToList();
+        var ground = SprintGround(230);
+        var stacks = ground.Supplies.Stock.Select(l => (l.Wcid, (uint)(l.Wcid == ManaPotion ? 5 : l.Wcid == SilverScarab ? 1 : l.Keep))).ToList();
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
         Assert.NotEqual(LogisticsKind.Unread, counters.Check(new Pack(stacks, burden: 100).State).Kind);
         return (counters, ground);
@@ -169,8 +188,8 @@ public sealed partial class LogisticsCountersTests
     [Fact]
     public void A_visit_lifts_every_line_clear_of_its_trip_line_the_cheapest_first_before_it_tops_any_up()
     {
-        // The third visit bought 27 Mana Potions (6,197) and no Silver Scarab: the potion is before the scarab in the profile and took the budget. With 3,000 to count (a share of 1,800) the scarab's one (338) comes first, then the
-        // potions toward their clear count of 26 (six fit the 1,462 left).
+        // The sprint's third visit bought potions and no Silver Scarab: the potion is before the scarab in the profile and took the budget. With 3,000 to count (a share of 1,800) the scarab's one (338) comes first, then the
+        // potions toward their clear count of 11 (six fit the 1,462 left).
         var (counters, ground) = AfterTheSecondVisit();
 
         var list = ResupplyPlanner.BuyList(ground, counters, 3_000);
@@ -208,7 +227,7 @@ public sealed partial class LogisticsCountersTests
         }
         else if (purse >= 6_082)
         {
-            Assert.Equal(LogisticsCounters.ClearOf(scarab), After(SilverScarab)); // the scarab off its trip line from the sprint's purse on; the potions take what is left
+            Assert.InRange(After(SilverScarab), LogisticsCounters.ClearOf(scarab), scarab.Keep); // the scarab off its trip line from the sprint's purse on; the rest tops up
         }
 
         Assert.True(list.Sum(b => (long)b.Count * ground.PriceOf(b.Line.Wcid)!.Value) <= (long)purse * ground.Supplies.Purse.TripSpendPercent / 100);

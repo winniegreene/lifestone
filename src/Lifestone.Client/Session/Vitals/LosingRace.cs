@@ -24,8 +24,52 @@ public static class RecallWayOut
     /// <summary>The seconds from the recall's send to the teleport: <see cref="CastSeconds"/> plus <see cref="AceDelaySeconds"/>.</summary>
     public const double Seconds = CastSeconds + AceDelaySeconds;
 
+    /// <summary>
+    /// The health the way out needs: the incoming over its seconds and one largest hit, the way out's margin. The one home of the sum that the race's line (<see cref="LosingRace"/>), the retreat lines and the approach check
+    /// (<see cref="FightLines"/>, <see cref="ApproachCheck"/>) read against her health.
+    /// </summary>
+    /// <param name="perSecond">The damage a second on her.</param>
+    /// <param name="largestHit">The largest single hit that can land.</param>
+    /// <param name="seconds">The way out's seconds: <see cref="Seconds"/> unless a cast in flight holds her hands first.</param>
+    public static double Need(double perSecond, double largestHit, double seconds = Seconds) => (Math.Max(0, perSecond) * Math.Max(0, seconds)) + Math.Max(0, largestHit);
+
     /// <summary>The way out in words, for the lines that use it.</summary>
     public static string Words => string.Create(CultureInfo.InvariantCulture, $"{Seconds:0.##} s (Lifestone Recall's cast {CastSeconds:0.##} s, the live median, and ACE's recall delay {AceDelaySeconds:0.#} s)");
+
+    /// <summary>The slowest of the same 135 live recall casts less their median (<see cref="CastSeconds"/>): 3.392 s less 2.449 s, to the next tenth. The escape's margin keeps it for a slow cast.</summary>
+    public const double SpreadSeconds = 1.0;
+
+    /// <summary>The seconds her health lasts at <paramref name="lossPerSecond"/> (infinity with no loss).</summary>
+    /// <param name="health">Her health now.</param>
+    /// <param name="lossPerSecond">The loss a second: the larger of the measured and the modelled (<see cref="LosingRace.Loss"/>).</param>
+    public static double SecondsToDeath(double health, double lossPerSecond) => lossPerSecond > 0 ? Math.Max(0, health) / lossPerSecond : double.PositiveInfinity;
+
+    /// <summary>
+    /// The escape's margin: the next cast she would start if she stayed and the recall's slow cast (<see cref="SpreadSeconds"/>). She leaves while one more cast still leaves the way out covered, not after it.
+    /// </summary>
+    /// <param name="nextCastSeconds">The seconds of the cast she would start next.</param>
+    public static double EscapeMarginSeconds(double nextCastSeconds) => Math.Max(0, nextCastSeconds) + SpreadSeconds;
+
+    /// <summary>
+    /// The escape: her time to death less the margin (<see cref="EscapeMarginSeconds"/>) has reached her time to get out (the cast in flight, the recall's cast and ACE's delay), while the way out still fits her time to death.
+    /// Under the way out a leave is too late and the race's other reads decide.
+    /// </summary>
+    /// <param name="secondsToDeath">Her time to death (<see cref="SecondsToDeath"/>).</param>
+    /// <param name="wayOutSeconds">Her time to get out.</param>
+    /// <param name="nextCastSeconds">The seconds of the cast she would start next.</param>
+    public static bool EscapeDue(double secondsToDeath, double wayOutSeconds, double nextCastSeconds) =>
+        !double.IsPositiveInfinity(secondsToDeath) && secondsToDeath >= wayOutSeconds && secondsToDeath - EscapeMarginSeconds(nextCastSeconds) <= wayOutSeconds;
+
+    /// <summary>
+    /// True when the race can be lost or the escape due within the next cast, so a caller that reads it only when it may matter must read it: her health at most one largest hit and the loss over the way out, the longest heal cast
+    /// seeded (<see cref="MeasuredHeals.DrainSecondsSeed"/>, <see cref="MeasuredHeals.SelfSecondsSeed"/>) and the slow recall's spread.
+    /// </summary>
+    /// <param name="health">Her health now.</param>
+    /// <param name="lossPerSecond">The loss a second: the larger of the measured and the modelled (<see cref="LosingRace.Loss"/>).</param>
+    /// <param name="largestHit">The largest single hit that can land.</param>
+    /// <param name="busySeconds">The seconds of the cast in flight.</param>
+    public static bool MayMatter(double health, double lossPerSecond, double largestHit, double busySeconds) =>
+        lossPerSecond > 0 && health <= Math.Max(0, largestHit) + (lossPerSecond * (Seconds + Math.Max(0, busySeconds) + Math.Max(MeasuredHeals.DrainSecondsSeed[^1], MeasuredHeals.SelfSecondsSeed[^1]) + SpreadSeconds));
 }
 
 /// <summary>One attacker on her, for the kills about to land (<see cref="LosingRace.Decide"/>).</summary>
@@ -108,7 +152,8 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
 /// <param name="Losing">Her health is falling (measured; with no trend measured, the two rates say so) and the heal she can sustain is under the incoming: every heal only slows the loss.</param>
 /// <param name="Lost">
 /// Losing, and she cannot kill what is on her before her health reaches the way out's need: not at the full incoming (<see cref="LosingRaceAnswer.KillsFirst"/>), and not at the net loss either (<see cref="LosingRaceAnswer.Held"/>: the
-/// kills take longer than her health lasts above the line, or the death-risk read says one more heal would leave too little for the way out): she leaves now, while the recall's seconds are still covered.
+/// kills take longer than her health lasts above the line, or the death-risk read says one more heal would leave too little for the way out): she leaves now, while the recall's seconds are still covered. Also the escape
+/// (<see cref="LosingRaceAnswer.EscapeDue"/>) when she does not kill first.
 /// </param>
 /// <param name="SecondsLeft">The seconds her health lasts at the incoming rate with no heal, after one largest hit.</param>
 /// <param name="SecondsNeeded">The seconds the next heal's cast and the way out need.</param>
@@ -170,6 +215,12 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
 
     /// <summary>Her health when the heal in flight lands, the health this answer was read at (<see cref="LosingRaceInput.HealInFlight"/>); NaN when it was read now.</summary>
     public double LandingHealth { get; init; } = double.NaN;
+
+    /// <summary>Her time to death: her health over the loss, the larger of the measured and the modelled (<see cref="RecallWayOut.SecondsToDeath"/>).</summary>
+    public double SecondsToDeath { get; init; } = double.PositiveInfinity;
+
+    /// <summary>Falling, and her time to death less the escape's margin has reached her time to get out (<see cref="RecallWayOut.EscapeDue"/>): she leaves now unless she kills first, whatever the heal she could sustain.</summary>
+    public bool EscapeDue { get; init; }
 }
 
 /// <summary>
@@ -215,7 +266,7 @@ public static class LosingRace
     /// <param name="i">The inputs.</param>
     public static LosingRaceInput? AtLanding(in LosingRaceInput i)
     {
-        var incoming = Math.Max(0, i.IncomingPerSecond);
+        var incoming = Loss(i.IncomingPerSecond, i.TrendPerSecond);
         var busy = Math.Max(0, i.BusySeconds);
         if (!(i.HealInFlight > 0) || !(busy > 0) || incoming <= 0 || i.Health - Math.Max(0, i.BiggestHit) <= incoming * busy)
         {
@@ -242,7 +293,7 @@ public static class LosingRace
             return a;
         }
 
-        var incoming = Math.Max(0, i.IncomingPerSecond);
+        var incoming = Loss(i.IncomingPerSecond, i.TrendPerSecond);
         var spent = casts * Math.Max(0, i.BoltSeconds);
         var left = (uint)Math.Max(0, Math.Floor(i.Health - (incoming * spent))); // the casts she spends on them are at the full incoming
         var survivors = Math.Max(0, incoming - share);
@@ -251,6 +302,7 @@ public static class LosingRace
             Health = left,
             IncomingPerSecond = survivors,
             IncomingAllPerSecond = double.NaN,
+            TrendPerSecond = null, // her trend counts the attackers about to die: the survivors' incoming is the modelled share
             Attackers = Math.Max(0, i.Attackers - near),
             AttackersHealth = i.AttackersHealth is { } all ? Math.Max(0, all - health) : null,
             Each = default,
@@ -311,14 +363,31 @@ public static class LosingRace
         return near;
     }
 
+    /// <summary>
+    /// The loss a second her health trend measures, heals in it, or 0 when it does not fall (<see cref="LosingRaceInput.TrendPerSecond"/>). A heal only adds health, so the incoming is at least this much: the race reads the larger of it and
+    /// the modelled incoming, for the heal that holds, the net loss and the way out's need alike. Live 2026-12-10 08:38:38 UTC (Dora, the Olthoi Brood Hive): 154 of 264 falling 21 a second, read as held on a modelled 11.6 a second against a heal of 11.9;
+    /// dead 3.2 s later.
+    /// </summary>
+    public static double MeasuredLoss(in LosingRaceInput i) => MeasuredLoss(i.TrendPerSecond);
+
+    /// <summary>The loss a second a health trend measures, or 0 when it does not fall or is not measured.</summary>
+    /// <param name="trendPerSecond">Her health's change a second (<see cref="HealthTrend"/>), or null.</param>
+    public static double MeasuredLoss(double? trendPerSecond) => trendPerSecond is { } t && t <= -HealthTrend.LeastChangePerSecond ? -t : 0;
+
+    /// <summary>The loss every reader of the race acts on: the larger of the modelled incoming and the measured loss (<see cref="MeasuredLoss(double?)"/>).</summary>
+    /// <param name="modelledPerSecond">The modelled incoming a second.</param>
+    /// <param name="trendPerSecond">Her health's change a second, or null.</param>
+    public static double Loss(double modelledPerSecond, double? trendPerSecond) => Math.Max(Math.Max(0, modelledPerSecond), MeasuredLoss(trendPerSecond));
+
     private static LosingRaceAnswer Read(in LosingRaceInput i)
     {
-        var incoming = Math.Max(0, i.IncomingPerSecond);
+        var measured = MeasuredLoss(in i);
+        var incoming = Loss(i.IncomingPerSecond, i.TrendPerSecond);
         var biggest = Math.Max(0, i.BiggestHit);
         var wayOut = Math.Max(0, i.WayOutSeconds);
         var next = Math.Max(0, i.NextCastSeconds);
         var needed = next + wayOut;
-        var need = (incoming * wayOut) + biggest;
+        var need = RecallWayOut.Need(incoming, biggest, wayOut);
         if (incoming <= 0)
         {
             return new LosingRaceAnswer(false, false, double.PositiveInfinity, needed, need) { HealHolds = true, LiveSeconds = double.PositiveInfinity, KillsFirst = true, OutlastsKills = true };
@@ -342,10 +411,17 @@ public static class LosingRace
         // the next heal and the way out need: read again at every pick, she leaves while the recall's seconds are still covered. Live, sprint 15 at 08:59:25: "the kill side not read (no attacker read on her)" made any loss lost.
         var outlasts = double.IsPositiveInfinity(kill) ? lasts >= needed : kill <= lasts;
         var deathRisk = left < needed;
-        var held = losing && !killsFirst && outlasts && !deathRisk;
+
+        // The escape: falling, she leaves while one more cast still leaves her time to get out covered, whatever heal she could sustain; the heal she could cast is not the heal she is casting (live 2026-12-10 09:52:34.887 UTC,
+        // Dora in the Olthoi Brood Hive: 112 of 261 falling 15.6 a second read as held on a heal of 18.1 she never cast; a 4.93 s cast went at 35.001 and she died 1.6 s short of the recall's teleport)
+        var toDeath = RecallWayOut.SecondsToDeath(i.Health, incoming);
+        var escape = falling && RecallWayOut.EscapeDue(toDeath, wayOut, next);
+        var held = losing && !killsFirst && outlasts && !deathRisk && !escape;
         var boltFits = !double.IsNaN(i.BoltSeconds) && live >= Math.Max(0, i.BoltSeconds) + next;
-        return new LosingRaceAnswer(losing, losing && !killsFirst && !held, left, needed, need)
+        return new LosingRaceAnswer(losing, (losing || escape) && !killsFirst && !held, left, needed, need)
         {
+            SecondsToDeath = toDeath,
+            EscapeDue = escape,
             Falling = falling,
             HealHolds = holds,
             KillSeconds = kill,
@@ -393,8 +469,12 @@ public static class LosingRace
         var dead = double.IsNaN(i.IncomingAllPerSecond) || Math.Abs(i.IncomingAllPerSecond - i.IncomingPerSecond) < 0.05 ? string.Empty
             : i.IncomingAllPerSecond > i.IncomingPerSecond ? string.Create(c, $" ({i.IncomingAllPerSecond:0.#}/s with the dead attackers' hits)")
             : string.Create(c, $" (her hits measure {i.IncomingAllPerSecond:0.#}/s over the last {RecentHits.AverageSeconds:0} s; the rest is the derived rate of attackers heard under {RecentHits.AverageSeconds:0} s)");
+        var measured = MeasuredLoss(in i);
+        var over = measured > Math.Max(0, i.IncomingPerSecond)
+            ? string.Create(c, $"; her measured loss of {measured:0.#}/s is over the modelled incoming, so the race reads it")
+            : string.Empty;
         var heal = i.HealPaid
-            ? string.Create(c, $"the heal she can sustain, {i.HealPerSecond:0.#}/s, {(a.HealHolds ? "holds" : "is under")} the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds ? " (" + kinds + ")" : string.Empty)}")
+            ? string.Create(c, $"the heal she can sustain, {i.HealPerSecond:0.#}/s, {(a.HealHolds ? "holds" : "is under")} the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds ? " (" + kinds + ")" : string.Empty)}{over}")
             : string.Create(c, $"her mana pays no heal (the heal she could sustain, {i.HealPerSecond:0.#}/s, counts nothing) against the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds2 ? " (" + kinds2 + ")" : string.Empty)}");
         var killed = double.IsPositiveInfinity(a.KillSeconds) ? "never" : a.KillSeconds.ToString("0.0", c) + " s";
         var kill = i.KillUnknown is { } why
@@ -402,7 +482,7 @@ public static class LosingRace
             : string.Create(c, $"{i.Attackers} attacker(s) with {i.AttackersHealth:0} health left at her {i.KillPerSecond:0.#} damage a second: killed in {killed}{(string.IsNullOrEmpty(i.KillDetail) ? string.Empty : " (" + i.KillDetail + ")")}");
         var live = double.IsPositiveInfinity(a.LiveSeconds) ? "no incoming" : string.Create(c, $"{a.LiveSeconds:0.0} s");
         var left = double.IsPositiveInfinity(a.SecondsLeft) ? "no incoming" : string.Create(c, $"{a.SecondsLeft:0.0} s");
-        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}{BusyWords(in i)}) need{(a.Losing && a.DeathRisk ? ": a death risk (a heal that does not land leaves her under the way out's need)" : string.Empty)}{HeldWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
+        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}{BusyWords(in i)}) need{(a.Losing && a.DeathRisk ? ": a death risk (a heal that does not land leaves her under the way out's need)" : string.Empty)}{EscapeWords(in i, in a)}{HeldWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
     }
 
     /// <summary>The cast in flight's clause of the way out (empty with none).</summary>
@@ -426,6 +506,11 @@ public static class LosingRace
             : a.OutlastsKills ? "she outlasts the kills" : "the kills take longer";
         return string.Create(c, $"; at the net loss of {a.NetLossPerSecond:0.0#}/s ({less}) she lasts {lasts} above the line, and kills in {killed}: {verdict}");
     }
+
+    /// <summary>The escape in words (empty when it is not due).</summary>
+    private static string EscapeWords(in LosingRaceInput i, in LosingRaceAnswer a) => a.EscapeDue
+        ? string.Create(CultureInfo.InvariantCulture, $"; the escape: her time to death, {a.SecondsToDeath:0.0} s (her health {i.Health} over the loss {Loss(i.IncomingPerSecond, i.TrendPerSecond):0.#}/s, the larger of the measured and the modelled), less the margin of {RecallWayOut.EscapeMarginSeconds(i.NextCastSeconds):0.0} s (the next cast {i.NextCastSeconds:0.0} s and a slow recall's {RecallWayOut.SpreadSeconds:0.0} s) reaches her time to get out, {i.WayOutSeconds:0.0#} s: she leaves now, whatever heal she could sustain")
+        : string.Empty;
 
     /// <summary>M6 the race against the kills: a held race's next move in words (empty when the race is not held).</summary>
     private static string HeldWords(in LosingRaceInput i, in LosingRaceAnswer a)

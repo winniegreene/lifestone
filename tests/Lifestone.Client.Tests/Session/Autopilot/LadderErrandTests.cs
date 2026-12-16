@@ -63,14 +63,15 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
     [InlineData(9, true, 10, false, "level-out-of-band", "the quest's own range 10-40 does not admit level 9")]
     [InlineData(9, true, 0, false, "level-out-of-band", "the quest names no level range of its own")]
     [InlineData(8, true, 1, false, "level-out-of-band", null)] // two under: only the next level's band is taken early
-    [InlineData(30, true, 1, false, "level-out-of-band", null)] // a band passed is never taken
+    [InlineData(30, true, 1, true, null, "past the ladder band from 10 before 30 once with the quest undone, and the quest's own range 1-40 still admits her")] // a band passed, range still admits her: called late
+    [InlineData(41, true, 1, false, "level-out-of-band", null)] // a band passed and the range out: skipped by name
     public void The_band_runs_from_from_level_up_to_below_before_level(int level, bool beforeOut, int rangeMin, bool runs, string? refusal, string? why)
     {
         var call = One(Input(level, quests: Errand(range: rangeMin == 0 ? null : new QuestLevel(rangeMin, 40))), beforeOut: beforeOut);
 
         Assert.Equal((runs, refusal), (call.Runs, call.Refusal));
         Assert.Equal(runs ? JourneyPlans.FromHome : null, call.From);
-        Assert.Equal(level == 30, call.Missed); // only a band passed is missed, never one not reached yet
+        Assert.Equal(level == 30 && !runs || level == 41, call.Missed); // only a band passed is missed, never one not reached yet
         Assert.Equal(runs && level == 9, call.Early);
         Assert.StartsWith($"autopilot quest: key={Key} due=yes errand=ladder from={(runs ? "home" : "none")} why=", call.Line, StringComparison.Ordinal);
         if (why is not null)
@@ -206,24 +207,22 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_due_errand_runs_from_home_before_the_trip_the_fight_stopped_for_and_counts_on_errands()
+    public void A_due_errand_called_at_the_fights_trip_runs_from_home_after_that_trip_and_counts_on_errands()
     {
         var quest = Errand();
         QuestTimers? timers = null;
         var (w, autopilot, t) = DueInTheFight(quest, (spec, _) => Completes(spec, quest, timers!));
         timers = t;
+        TripSellsAndEndsAtHome(w, []);
         w.Run(autopilot, a => a.LadderErrands > 0 && a.State == AutopilotState.KnownState, 20000);
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 20000);
 
         var spec = Assert.Single(Quests(w));
         Assert.Equal((Key, JourneyPlans.FromHome), (spec.Arguments[JourneyPlans.QuestArgument], spec.Arguments[JourneyPlans.FromArgument]));
-        var kinds = Kinds(w);
-        Assert.Equal("den-fight", kinds[Array.IndexOf(kinds, "quest") - 1]);
-        Assert.Equal("logistics", kinds[Array.IndexOf(kinds, "quest") + 1]); // the trip the fight stopped for is still made
+        AssertTripThenErrand(w); // the trip the fight stopped for is her way home: its visit sells and banks, then the errand starts from home
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key} due=yes errand=ladder from=home why=", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: ended key={Key} ok=yes done=yes xp=+100 timer=saved turn_ins=0 errands=1", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key} due=no errand=ladder from=none why=done-once: ", StringComparison.Ordinal) || l.StartsWith($"autopilot quest: key={Key} due=yes errand=ladder from=none why=done-once: ", StringComparison.Ordinal)); // the stop's way home: never again
         Assert.Equal(1, autopilot.LadderErrands);
         Assert.Equal(0, autopilot.TurnIns);
         Assert.Contains(" errands=1 turn_ins=0 health=", LastLadder(autopilot), StringComparison.Ordinal);
@@ -249,29 +248,6 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
         Assert.NotEqual(0x5FFFFFF0u, t.CharacterGuid);
         Assert.Equal(1, t.Get(Key)!.Completions); // her own completion, not the old one's second
         Assert.Equal(1, autopilot.LadderErrands);
-    }
-
-    /// <summary>The long round (2026-11-10): two of its three errands began on a trip called for burden (138% and 141%) and failed, the one that began light ran clean. Over the trip line the sale goes first.</summary>
-    [Fact]
-    public void An_errand_due_with_the_load_over_the_trip_line_waits_for_the_sale_and_runs_after_the_trip()
-    {
-        var quest = Errand();
-        QuestTimers? timers = null;
-        var (w, autopilot, t) = DueInTheFight(quest, (spec, _) => Completes(spec, quest, timers!));
-        timers = t;
-        autopilot.BurdenForTest = 141;
-        w.Run(autopilot, a => a.LadderErrands > 0 && a.State == AutopilotState.KnownState, 20000);
-        autopilot.RequestStop("test");
-        w.Run(autopilot, null, 20000);
-
-        var kinds = Kinds(w);
-        Assert.Equal("logistics", kinds[Array.IndexOf(kinds, "quest") - 1]); // the sale first, then the errand
-        Assert.Equal("den-fight", kinds[Array.IndexOf(kinds, "quest") - 2]);
-        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: check before: burden 141% is over the trip line ", StringComparison.Ordinal) && l.EndsWith("(m6-errand-after-sale)", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.Contains("after the sale trip (check after: burden 141%)", StringComparison.Ordinal) && l.Contains($"the ladder errand {Key} is due", StringComparison.Ordinal));
-        Assert.Single(Quests(w));
-        Assert.Equal(1, autopilot.LadderErrands);
-        Assert.Equal(1, t.Get(Key)!.Completions);
     }
 
     /// <summary>Long4's stop (2026-11-10): the stop's "recalling home before the stop" started the whole errand as its way home. A stop is a way home, not an errand: the errand is named and waits for the next run.</summary>
@@ -323,8 +299,24 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
 
         Assert.Empty(Quests(w));
         Assert.True(w.Lines.Count(l => l.StartsWith($"autopilot quest: key={Key} due=yes errand=ladder from=none why=level-out-of-band: ", StringComparison.Ordinal)) >= 2); // decided at each way home
-        var missed = Assert.Single(w.Lines, l => l.Contains("TODO(m6-ladder-errand-missed)", StringComparison.Ordinal));
+        var missed = Assert.Single(w.Lines, l => l.Contains("autopilot quest: ladder-errand-skipped", StringComparison.Ordinal));
         Assert.Contains($"key={Key} level=17", missed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_band_passed_with_the_quest_undone_runs_late_while_the_quests_own_range_admits_her()
+    {
+        var quest = Errand(from: 5, before: 10, range: new QuestLevel(1, 40)); // her level 17 is past the band, inside the range
+        QuestTimers? timers = null;
+        var (w, autopilot, t) = Climber(quest, (spec, _) => Completes(spec, quest, timers!));
+        timers = t;
+        w.Run(autopilot, a => a.LadderErrands > 0 && a.State == AutopilotState.KnownState, 20000);
+        autopilot.RequestStop("test");
+        w.Run(autopilot, null, 20000);
+
+        Assert.Equal(Key, Assert.Single(Quests(w)).Arguments[JourneyPlans.QuestArgument]);
+        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key} due=yes errand=ladder from=home why=", StringComparison.Ordinal) && l.Contains("called late", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("ladder-errand-skipped", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -349,18 +341,24 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
 
     /// <summary>
     /// M6 14 (the lead's ruling after live ladder42 20:20:15 UTC: the Atlan errand's first walk retreated by recall, <c>fail=go:hop:retreat:hop:recall</c>, and the errand was dropped for the whole run): a failed walk step leaves the errand
-    /// callable at the next way home, <see cref="AutopilotScenario.LadderErrandWalkTries"/> times; the next walk failure sets it aside for one buff cycle, never a loop.
+    /// callable at the next way home, her settings file's <c>tries_before_moving_on</c> times (3 with no line, here also 2 and 5 off the default); the next walk failure sets it aside for one buff cycle, never a loop.
     /// </summary>
-    [Fact]
-    public void A_failed_walk_leaves_the_errand_callable_within_its_tries()
+    [Theory]
+    [InlineData(AutopilotSettings.DefaultTriesBeforeMovingOn)]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void A_failed_walk_leaves_the_errand_callable_within_its_tries(int tries)
     {
         var (w, autopilot, _) = Climber(Errand(), (spec, _) => new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => Fields(spec, done: false, "go:hop:retreat:hop:recall")) { Failure = "go:hop:retreat:hop:recall: the hop leg retreated" });
-        w.Run(autopilot, a => a.State == AutopilotState.Fight && Kinds(w).Count(k => k == "logistics") >= AutopilotScenario.LadderErrandWalkTries + 3, 60000);
+        w.Trip.Vendor.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse($"[Settings]\ntries_before_moving_on = {tries}\n").Settings); // her file's figure; 3 is the same as no line
+
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && Kinds(w).Count(k => k == "logistics") >= tries + 3, 60000);
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 20000);
 
-        Assert.Equal(AutopilotScenario.LadderErrandWalkTries + 1, Quests(w).Count()); // three walks that failed stay callable, the fourth sets it aside
-        Assert.Equal(AutopilotScenario.LadderErrandWalkTries, w.Lines.Count(l => l.Contains("a walk step failed (", StringComparison.Ordinal) && l.Contains("the errand stays " + ErrandAgain.AfterWayEndText, StringComparison.Ordinal)));
+        Assert.Equal(tries + 1, Quests(w).Count()); // the walks that failed within the tries stay callable, the next sets it aside
+        Assert.Equal(tries, w.Lines.Count(l => l.Contains("a walk step failed (", StringComparison.Ordinal) && l.Contains("the errand stays " + ErrandAgain.AfterWayEndText, StringComparison.Ordinal)));
+        Assert.Contains(w.Lines, l => l.Contains($"a walk step failed (1 of {tries} this run)", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key} due=yes errand=ladder from=none why=set-aside: ", StringComparison.Ordinal));
         Assert.False(autopilot.StopName?.StartsWith("failed:", StringComparison.Ordinal) ?? false, autopilot.StopName);
     }
@@ -432,10 +430,10 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
         QuestTimers? timers = null;
         var (w, autopilot, t) = DueInTheFight(quest, (spec, _) => Completes(spec, quest, timers!, () => world!.Level(22))); // the Lodge's band ends at 21
         (world, timers) = (w, t);
+        TripSellsAndEndsAtHome(w, []);
         w.Run(autopilot, null, 20000);
 
-        var kinds = Kinds(w);
-        Assert.Equal("logistics", kinds[Array.IndexOf(kinds, "quest") + 1]);
+        AssertTripThenErrand(w);
         Assert.Equal("rung-moved:cave", autopilot.StopName);
         Assert.Contains(w.Lines, l => l.Contains("ladder: rung: asked by the cycle's check: level=22", StringComparison.Ordinal)); // RungOwner.Decide, by the existing path
     }
@@ -483,7 +481,7 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
 
         Assert.Empty(Quests(w));
         Assert.DoesNotContain(w.Lines, l => l.Contains("errand=ladder", StringComparison.Ordinal));
-        Assert.DoesNotContain(w.Lines, l => l.Contains("m6-ladder-errand-missed", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("ladder-errand-skipped", StringComparison.Ordinal));
         Assert.Contains(" errands=0 turn_ins=0 health=", LastLadder(autopilot), StringComparison.Ordinal);
     }
 }

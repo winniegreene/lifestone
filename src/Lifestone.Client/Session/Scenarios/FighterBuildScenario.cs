@@ -4,6 +4,7 @@ using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.World.Data;
 using Lifestone.Net.Session;
@@ -152,7 +153,7 @@ public sealed class FighterBuildScenario : IScenario
     /// </param>
     /// <param name="account">The account's name (see <paramref name="spells"/>).</param>
     /// <param name="endSession">True (the headless host's): log in, build, place in Holtburg, log off and quit. False (the journey's <c>build-verify</c> station): the session already holds the character in the world, so the scenario skips the login, never places (the journey puts the character where the station needs it) and never logs off, and ends at <c>done</c> in the world. Not with <paramref name="recreate"/>.</param>
-    /// <param name="rechargeGear">True (the journey's <c>build-verify</c> station; closes <c>TODO(m4-gear-mana)</c>): after the kit is worn and packed, appraise the magic gear's mana and use the kit's mana charge when a piece runs low (<see cref="GearRecharge"/>, step (e3)); the verdict adds <c>gear_mana_min= recharged=</c>. For a template with gear only; report-only, it never fails the build.</param>
+    /// <param name="rechargeGear">True (the journey's <c>build-verify</c> station): after the kit is worn and packed, appraise the magic gear's mana and use the kit's mana charge when a piece runs low (<see cref="GearRecharge"/>, step (e3)); the verdict adds <c>gear_mana_min= recharged=</c>. For a template with gear only; report-only, it never fails the build.</param>
     /// <param name="recreate">When the entered character's innate attributes differ from the template's, delete it through the client's retail character delete (ACE frees the name once it is pending deletion), wait for the list to show it pending, create the template's character and build that; the mod's purge is never used. Without it a mismatch fails the build (<c>template=mismatch:...</c>) before anything is bought. For the Brawler and the Archer only.</param>
     /// <param name="freshCharacter">Delete the template's live character from the character list (never entering it), create the template's and build it, then refill the vitals by one level-up (the character ends one level above the template's) and purge the old copies of the name with the mod before the placing; the verdict gains <c>fresh=recreated|created purged=&lt;n&gt; refill=none|level-up:&lt;a&gt;-&gt;&lt;b&gt;|failed</c>. For the Brawler and the Archer only, with <paramref name="endSession"/> and not with <paramref name="recreate"/>.</param>
     public FighterBuildScenario(XpTableData table, IReadOnlyList<uint> retailClasses, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, FighterTemplate? template = null, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo>? spells = null, string? account = null, bool recreate = false, bool endSession = true, bool rechargeGear = false, bool freshCharacter = false)
@@ -294,7 +295,7 @@ public sealed class FighterBuildScenario : IScenario
         // The gear: gear=<in place>/<pieces> gear_magic=on|off|n/a spells_active=<active>/<wanted> pack=<main-pack items>/102.
         var gear = _template.Kit.Gear is null ? string.Empty : _gearReading is { } g ? string.Create(CultureInfo.InvariantCulture, $" gear={g.Worn}/{g.Total} gear_magic={g.Magic} spells_active={g.SpellsField}") : " gear=not_entered";
         var pack = _pack < 0 || _template.Kit.Gear is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" pack={_pack}/{GearKit.PackCapacity}");
-        // The gear's mana (closes TODO(m4-gear-mana)): gear_mana_min=<the lowest piece's percent after the recharge> recharged=<charges used>[:<problem>], only when the caller asked for the recharge.
+        // The gear's mana: gear_mana_min=<the lowest piece's percent after the recharge> recharged=<charges used>[:<problem>], only when the caller asked for the recharge.
         var mana = _recharge?.VerdictFields() ?? string.Empty;
         return string.Create(CultureInfo.InvariantCulture, $"fighter={state} level={_level} {template} kit={_kit} wielded={_wielded} worn={_worn}{magic}{gear}{mana}{pack}{recreated}{fresh}");
     }
@@ -808,7 +809,7 @@ public sealed class FighterBuildScenario : IScenario
             return packed;
         }
 
-        // (e3) the gear's mana (closes TODO(m4-gear-mana)): appraised, and the kit's charge used when a piece runs low; only when the caller asked (the journey's build-verify). It never fails the build.
+        // (e3) the gear's mana: appraised, and the kit's charge used when a piece runs low; only when the caller asked (the journey's build-verify). It never fails the build.
         if (_recharge?.Step(session) is { } charging)
         {
             return charging;
@@ -1104,7 +1105,7 @@ public sealed class FighterBuildScenario : IScenario
 
                 return Send(
                     "take off a piece that is not in the kit, which holds the place of the " + item.Name + " (object 0x" + blocker.ToString("X8", CultureInfo.InvariantCulture) + ")",
-                    session.Actions.Unwield(blocker, ActionSource.Host));
+                    Wardrobe.SendTakeOff(session, new WieldBlocker(blocker, item.Name) { Source = ActionSource.Host }));
             }
 
             if (carried == 0)
@@ -1124,7 +1125,10 @@ public sealed class FighterBuildScenario : IScenario
             }
 
             var label = (line.Role == FighterRole.Weapon ? "wield " : "wear the ") + item.Name + " at 0x" + ((uint)item.ValidLocations).ToString("X", CultureInfo.InvariantCulture);
-            return Send(label, session.Actions.Wield(carried, (EquipMask)WieldSlotChoice.Choose(inventory, (uint)item.ValidLocations), ActionSource.Host));
+            var wield = new WieldResult();
+            return Wardrobe.Send(session, new WieldRequest(carried) { Name = item.Name, Location = WieldSlotChoice.Choose(inventory, (uint)item.ValidLocations), Source = ActionSource.Host }, wield) is { } sent
+                ? Send(label, sent)
+                : Fail(session, $"wielding: {wield.Why}");
         }
 
         return null;
@@ -1166,7 +1170,7 @@ public sealed class FighterBuildScenario : IScenario
             return Fail(session, $"wielding: {what} was taken off but the inventory model still shows it wielded");
         }
 
-        return Send($"take off {what} to the pack (ACE refuses the Mace while a launcher is wielded) (object 0x{hex})", session.Actions.Unwield(guid, ActionSource.Host));
+        return Send($"take off {what} to the pack (ACE refuses the Mace while a launcher is wielded) (object 0x{hex})", Wardrobe.SendTakeOff(session, new WieldBlocker(guid, what) { Source = ActionSource.Host }));
     }
 
     private static bool IsWornWithin(PlayerInventory inventory, uint guid, GearItem item) =>

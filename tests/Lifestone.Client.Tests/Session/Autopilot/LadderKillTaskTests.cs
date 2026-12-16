@@ -175,6 +175,25 @@ public sealed class LadderKillTaskTests
     }
 
     [Fact]
+    public void A_task_s_ground_that_failed_her_is_set_aside_for_a_buff_cycle_and_her_rung_s_own_stands_until_it_is_handed_back()
+    {
+        // docs/autopilot-rules.md, "A ground that fails her is set aside once for a buff cycle": an errand's ground is held by the one rule, so the task does not send her back to it at the next way out.
+        var task = Armed();
+        string? aside = "fight-retreat:" + Barracks + ": the retreat from " + Barracks;
+        string? SetAside(string ground) => ground == Barracks ? aside : null;
+
+        var held = RungOwner.Decide(L, Ask(55, task, Armory) with { SetAsideOf = SetAside });
+        Assert.Equal((LadderStepKind.Hunt, Armory), (held.Decision.Kind, held.Decision.Rung!.GroundKey)); // her own rung's ground stands
+        Assert.False(held.KillTask!.Steers);
+        Assert.Equal($"set-aside: {Barracks} failed her and is set aside for one buff cycle: {aside}", held.KillTask.Refused);
+
+        aside = null; // handed back when its buff cycle has passed
+        var back = RungOwner.Decide(L, Ask(55, task, Armory) with { SetAsideOf = SetAside });
+        Assert.Equal("kill-task:tusker-guard-kill-task", back.Reason);
+        Assert.True(back.KillTask is { Steers: true, Refused: null });
+    }
+
+    [Fact]
     public void The_portal_the_gate_and_a_trial_come_first_by_name()
     {
         var task = Armed();

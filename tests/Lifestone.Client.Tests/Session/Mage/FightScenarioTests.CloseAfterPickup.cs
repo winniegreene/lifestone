@@ -45,7 +45,7 @@ public sealed partial class FightScenarioTests
         var r = new Rig(fight: LootRetryFight(kills: 3, defendForget: 5)) { Corpses = true, PickSeconds = 1.35 };
         StockCorpse(r);
         var a = r.Add(SlaveA, TuskerSlave, Den, 30);
-        r.Add(VirindiGuid, Virindi, Den, 40, "Virindi", hitsToKill: 100_000); // 20 m off, 10 m from the corpse: not beside it, in range with a line
+        r.Add(VirindiGuid, Virindi, Den, 40, "Virindi", hitsToKill: 100_000, flags: Attackable); // 20 m off, 10 m from the corpse: not beside it, in range with a line
         var scenario = r.Scenario(new FakeWalk());
         var hit = false;
         uint first = 0;
@@ -96,7 +96,7 @@ public sealed partial class FightScenarioTests
         var r = new Rig(fight: LootRetryFight(kills: 3, defendForget: 5)) { Corpses = true, PickSeconds = 1.35 };
         StockCorpse(r);
         var a = r.Add(SlaveA, TuskerSlave, Den, 30);
-        r.Add(VirindiGuid, Virindi, Den, 40, "Virindi", hitsToKill: 100_000);
+        r.Add(VirindiGuid, Virindi, Den, 40, "Virindi", hitsToKill: 100_000, flags: Attackable);
         var scenario = r.Scenario(new FakeWalk());
         var hit = false;
 

@@ -69,7 +69,8 @@ public interface IGroundTour
     /// <param name="cell">The cell the player stands in.</param>
     /// <param name="objects">The session's object table.</param>
     /// <param name="now">The session clock in seconds.</param>
-    void Look(uint cell, WorldObjectTable objects, double now)
+    /// <param name="live">Where the creatures stand now (the session's <see cref="LivePositions"/>), or null for the server's last reports.</param>
+    void Look(uint cell, WorldObjectTable objects, double now, LivePositions? live = null)
     {
     }
 

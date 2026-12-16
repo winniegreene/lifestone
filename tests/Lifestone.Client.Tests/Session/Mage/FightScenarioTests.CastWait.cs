@@ -13,7 +13,7 @@ public sealed partial class FightScenarioTests
     [Fact]
     public void A_spell_whose_casts_take_longer_than_the_seed_is_named_once_then_judged_by_its_own_answers_M6_sprint()
     {
-        var (r, scenario, _, _) = Engaged();
+        var (r, scenario, _, _) = Engaged(attackable: true); // the board answers who attacks her: an attacker is a creature that may be attacked
         r.Caster.CastSeconds = 5.5; // every cast answered 5.5 s after it reaches the server, as Vitality Siphon's 5.0 to 5.9 s answers
         var answered = r.BoltAnswers.Count();
 
@@ -32,7 +32,7 @@ public sealed partial class FightScenarioTests
     [Fact]
     public void A_cast_waiting_far_past_its_spells_longest_answer_is_still_named_M6_sprint()
     {
-        var (r, scenario, _, _) = Engaged();
+        var (r, scenario, _, _) = Engaged(attackable: true); // the board answers who attacks her: an attacker is a creature that may be attacked
         r.Caster.CastSeconds = 2.0;
         for (var i = 0; i < 45; i++)
         {

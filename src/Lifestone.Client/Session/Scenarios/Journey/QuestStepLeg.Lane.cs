@@ -24,11 +24,8 @@ public abstract partial class QuestStepLeg
     /// <summary>The walker's failure words before the guid of the body in the lane (<c>NavRunner</c>'s <c>no path: npc-in-lane:0x&lt;guid&gt;</c>).</summary>
     private const string LaneMarker = "npc-in-lane:0x";
 
-    /// <summary>The mana drinks one kill or defence takes outside the skirmish (the skirmish's own bound on its drinks, <c>Skirmish.NoManaDrinksBound</c>).</summary>
-    private const int DrinksBound = 8;
-
-    /// <summary>The seconds a drink's answer and the mana's rise are waited for (the skirmish's: ACE's drink motion is 2.5 s from the magic stance).</summary>
-    private const double DrinkSeconds = 6;
+    /// <summary>The seconds a drink's answer and the mana's rise are waited for.</summary>
+    private static readonly double DrinkSeconds = Vitals.DrinkWaits.Seconds(Vitals.DrinkWait.ManaAnswer);
 
     private readonly HashSet<uint> _laneFought = [];
     private readonly List<uint> _drinkScratch = [];
@@ -90,9 +87,10 @@ public abstract partial class QuestStepLeg
         WalkFightBacks++;
         var teleportsBefore = Teleports;
         var name = NameOf(guid);
-        Log(string.Create(c, $"walk fight-back {fights + 1}: check before: the walk to {what} is blocked by '{name}' 0x{guid:X8}, a hostile creature standing where the plan cannot go round ({Distance(guid):0.0} m away; {LastTravelFailure}): she fights it, as a travel leg fights one in her way, then walks on; health {(S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var hpMax) ? $"{hp}/{hpMax}" : "?")}, mana {Mana()}, cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+        Log(string.Create(c, $"walk fight-back {fights + 1}: check before: the walk to {what} is blocked by '{name}' 0x{guid:X8}, a hostile creature standing where the plan cannot go round ({Distance(guid):0.0} m away; {LastTravelFailure}): she fights it, then walks on; health {(S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var hpMax) ? $"{hp}/{hpMax}" : "?")}, mana {Mana()}, cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
         Say(AutopilotPlain.FightsInTheWay(name, what));
         foreach (var h in AsWalkFailure(LaneFight(guid))) { yield return h; }
+        foreach (var h in LootSlain()) { yield return h; }
 
         Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight in the lane on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
         Log(string.Create(c, $"walk fight-back {fights + 1}: '{name}' 0x{guid:X8} {(Alive(guid) ? "still stands (the fight left it)" : "is dead")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
@@ -159,7 +157,7 @@ public abstract partial class QuestStepLeg
         rest.Recovered = false;
         var q = S.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
-        if (rest.Drinks < DrinksBound && ManaDrinks.Find(S.State, _drinkScratch, out var drinkGuid, out var drink, out _, out var held))
+        if (rest.Drinks < Vitals.DrinkWaits.ManaDrinksBound && ManaDrinks.Find(S.State, _drinkScratch, out var drinkGuid, out var drink, out _, out var held))
         {
             rest.Drinks++;
             Log(string.Create(c, $"kill: {lacking}: a mana drink first: {drink.Name} 0x{drinkGuid:X8} (+{drink.Boost}, {held} drink(s) held besides the recall's kept potion); check after: the mana read again"));

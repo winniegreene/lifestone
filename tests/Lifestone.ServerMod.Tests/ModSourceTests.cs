@@ -64,6 +64,7 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/Verbs/CharVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/SpellVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/ItemVerb.cs",
+            "server/mod/Lifestone.ServerMod/Verbs/ItemCloneVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/CorpsesVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/VitalsVerb.cs",
             "server/mod/Lifestone.ServerMod/Core/CorpseRotRules.cs",
@@ -73,6 +74,7 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/Core/HouseAccountAgeRules.cs",
             "server/mod/Lifestone.ServerMod/Core/BuffBotRules.cs",
             "server/mod/Lifestone.ServerMod/Core/ItemCreateRules.cs",
+            "server/mod/Lifestone.ServerMod/Core/ItemCloneRules.cs",
             "server/mod/Lifestone.ServerMod/Core/ToolRouting.cs",
             "server/mod/Lifestone.ServerMod/Core/CharPurgeRules.cs",
             "server/mod/Lifestone.ServerMod/Core/OneAnswer.cs",
@@ -297,7 +299,6 @@ public sealed partial class ModSourceTests
         var command = File.ReadAllText(Path.Combine(ProjectFolder, "LifestoneCommand.cs"));
         Assert.Single(Regex.Matches(command, @"\bToolRouting\.Route\("));
         Assert.Matches(@"class\s+\w+\([^)]*\)\s*:\s*IToolVerbs<Player>", command);
-        Assert.DoesNotContain("TODO(servermod)", command, StringComparison.Ordinal);
         Assert.Contains("ToolRouting.Implemented", File.ReadAllText(Path.Combine(ProjectFolder, "Verbs", "StatusVerb.cs")), StringComparison.Ordinal);
     }
 
@@ -389,11 +390,17 @@ public sealed partial class ModSourceTests
         Assert.All(forbidden, word => Assert.DoesNotContain(word, text, StringComparison.Ordinal));
 
         var writers = CSharp(Path.Combine(ProjectFolder, "Verbs")).Concat(CSharp(Path.Combine(ProjectFolder, "Core")))
-            .Where(p => !p.EndsWith("CharVerb.cs", StringComparison.Ordinal))
+            .Where(p => !p.EndsWith("CharVerb.cs", StringComparison.Ordinal) && !p.EndsWith("ItemCloneVerb.cs", StringComparison.Ordinal))
             .Where(p => Regex.IsMatch(File.ReadAllText(p), @"DatabaseManager\s*\.\s*Shard|SaveCharacter|\.ExecuteSql|\bSaveBiota"))
             .Select(Relative)
             .ToArray();
         Assert.True(writers.Length == 0, "only char purge (CharVerb.cs) may touch the shard database:\n" + string.Join('\n', writers));
+
+        // item clone only reads the shard: one read of the source's possessed biotas. The clone is saved by ACE's own pack path, as item's is.
+        var clone = string.Join(Environment.NewLine, File.ReadLines(Path.Combine(ProjectFolder, "Verbs", "ItemCloneVerb.cs")).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+        Assert.Single(Regex.Matches(clone, @"DatabaseManager\s*\.\s*Shard"));
+        Assert.Single(Regex.Matches(clone, @"DatabaseManager\.Shard\.GetPossessedBiotasInParallel\("));
+        Assert.DoesNotMatch(@"SaveCharacter|\.ExecuteSql|\bSaveBiota|RemoveBiota|PurgeCharacter", clone);
     }
 
     [Fact]

@@ -293,6 +293,10 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
                 foreach (var ware in v.Sells)
                 {
                     shop.Rows.Add((-1, ++_row, ware.Name, ware.Wcid, MiscType, ware.Price));
+                    if (ComponentWeenies.All.FirstOrDefault(w => w.Wcid == ware.Wcid) is { Wcid: not 0 } component)
+                    {
+                        shop.MaxStacks[ware.Wcid] = (ushort)component.MaxStack; // a component row's stack as the world data gives it, so a buy of hundreds fits in a few slots as live
+                    }
                 }
 
                 shop.AddTradeNotes(() => ++_row);
@@ -315,6 +319,12 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
                 }
             }
 
+            if (Ground.Supplies.StockOf(Lifestone.Client.Session.Fighter.FighterKit.ManaPotionWcid) is null)
+            {
+                // the owner, 2026-12-14: no ground from level 15 on stocks the Mana Potion, so she holds the way out's kept potions the start buy brought, not a stock line's
+                Own("Mana Potion", Lifestone.Client.Session.Fighter.FighterKit.ManaPotionWcid, MiscType, 1, (ushort)Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultPotionsToCarry);
+            }
+
             foreach (var note in Ground.Supplies.Purse.Notes)
             {
                 for (var i = 0; i < note.Count; i++)
@@ -324,7 +334,7 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
             }
         }
 
-        public HuntingGround Ground { get; }
+        public HuntingGround Ground { get; set; }
 
         public VendorRig Vendor { get; }
 
@@ -399,13 +409,12 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
     private static Func<StockLine, int> AllLow(HuntingGround g) => l => g.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1);
 
     [Theory]
-    [InlineData(Den, "Archmage Cindrue", "Thelnoth Cort the Healer", "Archmage Cindrue", 1)]
-    [InlineData(Temple, "Shopkeeper Yoshi Deshi", "Zisaha bint Jaidka the Mage", "Zisaha bint Jaidka the Mage", 2)] // M6 8 I: Zisaha sells the purse notes, so the fort converts its coin too
-    public void The_forced_trip_recalls_home_walks_to_the_vendors_buys_spends_the_experience_and_recalls_back_with_no_grant_and_no_place(string key, string first, string second, string? notes, int notesAt)
+    [InlineData(Den, "Archmage Cindrue", null, "Archmage Cindrue", 1)] // the note seller is the visit's last stop (TownVisitRoute), and the notes are bought there after the wear; no Mana Potion line, so Thelnoth is no stop (the owner, 2026-12-14)
+    [InlineData(Temple, "Zisaha bint Jaidka the Mage", null, "Zisaha bint Jaidka the Mage", 1)] // no Mana Potion line, so Yoshi Deshi is no stop (the owner, 2026-12-14); M6 8 I: Zisaha sells the purse notes, so the fort converts its coin too
+    public void The_forced_trip_recalls_home_walks_to_the_vendors_buys_spends_the_experience_and_recalls_back_with_no_grant_and_no_place(string key, string first, string? second, string? notes, int notesAt)
     {
-        // The coin above the floor goes into notes at the note vendor's counter right after the buy walk's last visit to him (CoinNoteFold; the den's Cindrue first, the fort's Zisaha second), keeping the buys after him as coin,
-        // so no walk back to him is made at the trip's end; the meet at his counter is a request with no walk
-        List<string> vendors = [first, second];
+        // The note seller is the route's last stop (TownVisitRoute): the buys there, then the wear, then the coin above the floor goes into notes at his counter, which she already stands at (the meet is a request with no walk)
+        List<string> vendors = second is null ? [first] : [first, second];
         if (notes is not null)
         {
             vendors.Insert(notesAt, notes);
@@ -415,6 +424,10 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
         var run = trip.Start(forced: true);
 
         var status = trip.Run(run);
+        if (notes is not null && trip.Logged("recovery buy-room"))
+        {
+            vendors.RemoveAt(notesAt); // the rig's rows carry no MaxStackSize, so the buys need the slots the coin holds: the notes were bought in the stop, before the buys (buy-room), and the walk's last step has none left to meet
+        }
 
         var fields = run.VerdictFields();
         output.WriteLine(fields);
@@ -426,6 +439,8 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
         Assert.Equal(trip.Ground.ArrivalDestination().Location.Position.CellId, trip.Travel.Requests[^1].Destination.Location.Position.CellId);
         Assert.Equal(vendors, trip.Travel.Requests.Where(r => r.Purpose == TravelPurpose.Vendor).Select(r => r.Destination.Name));
         Assert.Equal(notes is not null, trip.Logged("purse: bought "));
+        Assert.True(trip.Logged("town visit: the route: 1. " + first), "the route is planned and logged first");
+        Assert.True(trip.Logged("town visit: check after:") && !trip.Logged("walked to more than once"), "each vendor is walked to once");
         Assert.True(trip.Logged("walking: purpose=home"));
         Assert.True(trip.Logged($"walking: purpose=vendor:{first}"));
         Assert.True(trip.Logged($"walking: purpose=vendor:{second}"));

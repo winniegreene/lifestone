@@ -73,9 +73,15 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
     }
 
     [Fact]
-    public void The_town_stock_is_the_Abodes_four_lines_and_the_Platinum_Scarab_of_level_VII()
+    public void The_town_stock_is_the_Abodes_scarab_lines_no_tincture_and_the_Platinum_Scarab_of_level_VII()
     {
         var ground = Holding;
+        foreach (var wcid in new uint[] { 27319, 27322 }) // the Health and the Mana Tincture: the owner, 2026-12-11: she buys neither
+        {
+            Assert.Null(ground.TownStockOf(wcid));
+            Assert.Null(Abode.TownStockOf(wcid));
+        }
+
         foreach (var abode in Abode.TownStock.Where(l => !l.FeeOnly)) // D138: the Abode's fee line is merged into the Holding's own Platinum Scarab line (BuffBotFeeTests)
         {
             var here = ground.TownStockOf(abode.Wcid);
@@ -87,7 +93,7 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Equal(("Platinum Scarab", BuffBotFee.BaseKeep, 6, 15_500, 4, "Uziz", 1824u), (platinum.Name, platinum.Keep, platinum.TripUnder, platinum.Price, platinum.Burden, platinum.Town, platinum.Vendor.Wcid)); // ceil(1.55 x 10,000 - 0.1); the keep is the fee's, larger than the profile's 15 (the owner's ruling of 2026-11-23), the trip line the profile's 6
         var seller = ScrivenerCatalog.Default.ScarabSellers.Single(s => s.Wcid == 1824);
         Assert.Equal(15_500, (int)Math.Ceiling((seller.SellRate * seller.SaleOf(8897)!.Value) - 0.1)); // the catalog's seller row (Vendor.GetSellCost)
-        Assert.Equal(5, ground.TownStock.Count);
+        Assert.Equal(3, ground.TownStock.Count); // the Gold, the Pyreal and the Platinum Scarab
     }
 
     [Fact]
@@ -112,8 +118,8 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Equal(Abode.Vendors.Select(v => v.Wcid).Order(), ground.Vendors.Select(v => v.Wcid).Order());
         Assert.DoesNotContain(ground.Vendors, v => v.Wcid == 20214); // the Scrivener of Item Magic, the den's (D143's learn line)
         Assert.Empty(ground.Learn);
-        Assert.Equal(new[] { 377u, 379u }, ground.Vendors.Single(v => v.Wcid == 715).Sells.Select(w => w.Wcid)); // Thelnoth sells the Potion of Healing now
-        Assert.Equal(new StockLine(377, "Potion of Healing", 30, 6, 0), ground.Supplies.StockOf(377));
+        Assert.Empty(ground.Vendors.Single(v => v.Wcid == 715).Sells); // Thelnoth sells no Potion of Healing (the owner, 2026-12-11) and no Mana Potion (2026-12-14)
+        Assert.Null(ground.Supplies.StockOf(377));
         Assert.DoesNotContain("TODO(m6-holding-supplies)", ground.Sources["supplies"], StringComparison.Ordinal);
         Assert.Contains("closes m6-holding-supplies", ground.Sources["supplies"], StringComparison.Ordinal);
         Assert.Contains("TODO(m6-derived-supplies)", ground.Sources["supplies"], StringComparison.Ordinal); // the burn is still the ladder's model, named

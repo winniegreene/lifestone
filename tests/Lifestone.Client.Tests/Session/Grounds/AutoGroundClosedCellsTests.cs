@@ -111,6 +111,20 @@ public sealed class AutoGroundClosedCellsTests
     }
 
     [Fact]
+    public void Under_exit_portal_cells_clearance_the_exit_s_cell_and_the_cells_past_it_stay_walkable()
+    {
+        var off = Profile(Inputs([Spot(S3RoomKit.C), Spot(S3RoomKit.A)]));
+        var on = AutoGround.Generate(Inputs([Spot(S3RoomKit.C), Spot(S3RoomKit.A)]) with { ExitPortalCellsByClearance = true });
+        var profile = JsonNode.Parse(on.Json)!.AsObject();
+
+        Assert.Equal(["0x40400101", "0x40400102"], Cells(off["no_go"])); // off: B, the exit's cell, and C past it, as before
+        Assert.Empty(Cells(profile["no_go"]));
+        Assert.Contains("0x40400102", Cells(profile["tour"]));
+        Assert.Equal("0x40400102", HoldCell(profile));
+        Assert.Contains("--exit-portal-cells=clearance", profile["sources"]!["no_go"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_locked_door_shuts_the_doorway_it_stands_in()
     {
         var notes = new List<string>();

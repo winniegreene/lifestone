@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Session;
@@ -116,6 +117,25 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     }
 
     /// <summary>
+    /// Why the level up job may not start under <paramref name="options"/>, naming the file and the key, or null when it may (the other jobs have no such rule): the job plays the war mage's ladder, and only a character whose own settings file says
+    /// <c>plays_as = climber</c> is one. A host with no store (no file read), a missing file and a file written before the key (a line absent reads <c>other</c>) refuse at once: no policy is guessed for a character that plays the ladder.
+    /// </summary>
+    /// <param name="options">The parsed options, with the character's settings file's rules when the host read it.</param>
+    public static string? PolicyRefusal(AutopilotOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Job != AutopilotJob.LevelUp || options.CharacterPolicy is { WarLadder: true })
+        {
+            return null;
+        }
+
+        var key = AutopilotSettingsFile.PlaysAsKey + " = " + AutopilotSettingsFile.Word(AutopilotPlaysAs.Climber);
+        return options.GroundRules?.File is { } file
+            ? $"the level-up job plays the war mage's ladder, and {file} does not say {key}: it says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(AutopilotPlaysAs.Other)}, or has no such line (a file written before the key); add {key} to it (a first file from tools/templates has it)"
+            : $"the level-up job plays the war mage's ladder, and no settings file was read for {options.Climber} ({AutopilotSettingsFile.FileName(options.Climber)}): this host has no store for it, or it was not given one; {key} in that file is what makes a character a climber";
+    }
+
+    /// <summary>
     /// The journey plan the play host builds the job's parts on (M6 item 0 a6): <see cref="JourneyPlans.Climber"/> in the level up job (Winnie on the account test; its character is the session's login name and its checkpoint file is
     /// Winnie's own, <see cref="AutopilotHostOptions.CheckpointFileName"/>), <see cref="JourneyPlans.Mage"/> in the den job, unchanged.
     /// </summary>
@@ -131,6 +151,18 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
         var climber = JourneyPlans.ClimberFor(options.Climber);
         return ground is { Kind: GroundKind.Dungeon } ? climber with { Ground = StationWhere.Den } : climber;
+    }
+
+    /// <summary>
+    /// Binds the menu's read-only quest timers to the character in the world, in memory only: the file is named for the character's name, which a re-created character keeps, so records under another guid
+    /// are dropped from what the menu shows (<see cref="QuestTimers.BindTo"/>; a run saves its own binding). Null when there is no session yet, the guid is not known, or nothing changed.
+    /// </summary>
+    /// <param name="timers">The timers the menu read.</param>
+    /// <param name="session">The session, or null before one exists.</param>
+    public static QuestTimersBind? BindMenuTimers(QuestTimers timers, IGameSessionView? session)
+    {
+        ArgumentNullException.ThrowIfNull(timers);
+        return session is null ? null : timers.BindTo(session.State.Self.Guid);
     }
 
     /// <summary>The character's level (PropertyInt 25) in the read model, or 0 when the state has none.</summary>
@@ -314,7 +346,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     private static HuntingGround? Asked(IGameSessionView view, string? named, string path, out string why, ILogSink? log, Func<string, int, string?>? stands = null, GateStartRead? start = null, LadderTrial? trial = null, LadderKillTask? killTask = null, ApproachHolds? holds = null, string? namedGround = null, OrderedHunt? ordered = null, bool holdsReportOnly = false, AutopilotGroundRules? grounds = null)
     {
         ArgumentNullException.ThrowIfNull(view);
-        var ask = new RungAsk(LevelOf(view), view.State.Self.Position?.CellId, view.State.Self.Qualities, AutopilotScenario.GateKnows(view), null, named) { StandsByAnother = stands, StartRead = start, Trial = trial, PlanWar = SpellPlan.PlanWarOf(view.XpTable), KillTask = killTask, AheadHeld = holds is null ? null : holds.IsHeld, VitaeHeld = holds is null || holdsReportOnly ? null : holds.Vitae.HeldWhy, HoldsReportOnly = holdsReportOnly, NamedGround = namedGround, Ordered = ordered, Grounds = grounds }; // M6 sprint: the vitae burn's hold
+        var ask = new RungAsk(LevelOf(view), view.State.Self.Position?.CellId, view.State.Self.Qualities, AutopilotScenario.GateKnows(view), null, named) { StandsByAnother = stands, StartRead = start, Trial = trial, PlanWar = SpellPlan.PlanWarOf(view.XpTable), KillTask = killTask, AheadHeld = holds is null ? null : holds.IsHeld, SetAsideOf = holds is null ? null : holds.GivenUpOf, VitaeHeld = holds is null || holdsReportOnly ? null : holds.Vitae.HeldWhy, HoldsReportOnly = holdsReportOnly, NamedGround = namedGround, Ordered = ordered, Grounds = grounds }; // M6 sprint: the vitae burn's hold
         var choice = RungOwner.Decide(LadderLoader.WarMage, ask);
         trial?.Note(choice.Trial, ask.Level, path, log ?? NullLogSink.Instance); // M6 item 14: the trial's start or its refusal, by name
         if (start is not null && log is not null)
@@ -1393,7 +1425,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
                         continue;
                     }
 
-                    if (o.Under <= 0 || (o.Rule is not (StockRule.Normal or StockRule.Fills or StockRule.KeptForRecall) && o.Call != StockCall.WaitsForTrip))
+                    if (o.Under <= 0 || (o.Rule is not (StockRule.Normal or StockRule.Fills) && o.Call != StockCall.WaitsForTrip))
                     {
                         continue; // a line that calls no trip of its own: carried, floor-only, suspended, a skip-only line not short
                     }

@@ -41,10 +41,19 @@ public sealed record DoraBuildPlan(CharacterBuild Build, int Level, long TotalXp
     /// </summary>
     public IReadOnlyList<DoraGrant> Outfit { get; init; } = [];
 
+    /// <summary>The source's sheet when the build is a copy of a climber (<see cref="DoraCopy.Plan"/>), else null: her own build.</summary>
+    public DoraCopySheet? Copy { get; init; }
+
+    /// <summary>For a copy, the experience each raise ends at: the source's spent on the stat (<see cref="DoraCopy.Remaining"/>); null for her own build, whose raises end at their ranks' XpTable price.</summary>
+    public IReadOnlyDictionary<(MageStatKind Kind, uint Id), uint>? Spent { get; init; }
+
+    /// <summary>For a copy, each item the source wears or wields: cloned by the mod's <c>item clone</c> and worn in the same slot. Empty for her own build.</summary>
+    public IReadOnlyList<DoraCopyItem> Clones => Copy?.Worn ?? [];
+
     /// <summary>The plan in one line, for the log.</summary>
     public string Describe() => string.Create(
         CultureInfo.InvariantCulture,
-        $"dora build: '{Build.Name}' ({Build.StartLine}) at level {Level}: {TotalXp:N0} experience; trains {(Train.Count == 0 ? "nothing" : string.Join(", ", Train.Select(t => $"{MageTemplate.SkillName(t.Skill)} ({t.Cost})")))}; "
+        $"dora build: '{Build.Name}' ({Build.StartLine}) at level {Level}: {TotalXp:N0} experience{(Copy is { } copy ? $"; a copy of {copy.Name} (0x{copy.Guid:X8}): {Clones.Count} worn items cloned ({string.Join(", ", Clones.Select(i => $"{i.Name} at 0x{i.Slot:X}"))})" : string.Empty)}; trains {(Train.Count == 0 ? "nothing" : string.Join(", ", Train.Select(t => $"{MageTemplate.SkillName(t.Skill)} ({t.Cost})")))}; "
         + $"raises {string.Join(", ", Raises.Select(r => $"{r.Name} {r.Ranks}"))}; {Spells.Count} spells; outfit {string.Join(", ", Outfit.Select(i => $"{i.Wcid} ({i.What})"))}; supplies by the ground '{GroundKey}': {string.Join(", ", Items.Select(i => $"{i.Count} x {i.Wcid} ({i.What})"))}");
 }
 
@@ -86,7 +95,8 @@ public readonly record struct DoraHeld(uint Guid, uint Wcid, int Stack, uint Val
 /// <param name="Clear">
 /// What her pack clear removes before her supply fit (<see cref="DoraBuild.ClearOf"/>, the lines that go), in order; null until her pack has been read by the pack rules, which the step asks for by <see cref="DoraStepKind.Sort"/>.
 /// </param>
-public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int Credits, IReadOnlyDictionary<uint, uint> Start, IReadOnlyDictionary<(MageStatKind Kind, uint Id), DoraStat> Stats, IReadOnlyList<uint> SpellsWanted, int SpellsKnown, IReadOnlyList<DoraHeld> Held, IReadOnlyDictionary<uint, int>? Caps = null, bool InAcademy = false, bool Bound = true, IReadOnlySet<uint>? OutfitLeft = null, int ForeignSpells = 0, uint ForeignSpell = 0, IReadOnlyDictionary<uint, string>? KitBlocked = null, IReadOnlyList<DoraClearLine>? Clear = null);
+/// <param name="Cloned">For a copy, each clone made this run: the source item's guid to the clone's.</param>
+public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int Credits, IReadOnlyDictionary<uint, uint> Start, IReadOnlyDictionary<(MageStatKind Kind, uint Id), DoraStat> Stats, IReadOnlyList<uint> SpellsWanted, int SpellsKnown, IReadOnlyList<DoraHeld> Held, IReadOnlyDictionary<uint, int>? Caps = null, bool InAcademy = false, bool Bound = true, IReadOnlySet<uint>? OutfitLeft = null, int ForeignSpells = 0, uint ForeignSpell = 0, IReadOnlyDictionary<uint, string>? KitBlocked = null, IReadOnlyList<DoraClearLine>? Clear = null, IReadOnlyDictionary<uint, uint>? Cloned = null);
 
 /// <summary>One item of her main pack or side packs as her pack clear reads it.</summary>
 /// <param name="Guid">The item.</param>
@@ -147,6 +157,9 @@ public enum DoraStepKind
     /// it is not larger than the amount, else the amount is split off it.
     /// </summary>
     Trim,
+
+    /// <summary>Ask the mod's <c>item clone</c> verb for a clone of the source's item <see cref="DoraStep.Item"/> (weenie <see cref="DoraStep.Id"/>, worn at <see cref="DoraStep.Mask"/>).</summary>
+    Clone,
 
     /// <summary>Ask the mod's <c>item</c> verb for the weenie <see cref="DoraStep.Id"/>, a stack of <see cref="DoraStep.Amount"/>.</summary>
     Spawn,
@@ -281,7 +294,7 @@ public static class DoraBuildSteps
         foreach (var r in plan.Raises)
         {
             var stat = her.Stats[(r.Kind, r.Id)];
-            if (stat.Ranks >= r.Ranks)
+            if (plan.Spent is null ? stat.Ranks >= r.Ranks : DoraCopy.Remaining(plan, xp, r, stat) == 0)
             {
                 continue;
             }
@@ -291,7 +304,7 @@ public static class DoraBuildSteps
                 return new(DoraStepKind.Fault, $"{r.Name} is untrained, so it cannot be raised: neither her creation nor her credits bought it");
             }
 
-            var cost = (long)r.XpRemaining(xp, stat.Spent);
+            var cost = plan.Spent is null ? (long)r.XpRemaining(xp, stat.Spent) : DoraCopy.Remaining(plan, xp, r, stat);
             if (cost <= 0 || cost > uint.MaxValue)
             {
                 return new(DoraStepKind.Fault, string.Create(c, $"{r.Name}: {stat.Ranks} of {r.Ranks} ranks but {cost:N0} experience still to spend (the read model and the XpTable disagree)"));
@@ -299,7 +312,7 @@ public static class DoraBuildSteps
 
             return cost > her.AvailableXp
                 ? new(DoraStepKind.Recreate, string.Create(c, $"{r.Name} {stat.Ranks} -> {r.Ranks} costs {cost:N0} and she holds {her.AvailableXp:N0} unspent: her experience went to something the build does not raise"))
-                : new(DoraStepKind.Raise, string.Create(c, $"raise {r.Name} {stat.Ranks} -> {r.Ranks} for {cost:N0} experience"), cost, r);
+                : new(DoraStepKind.Raise, string.Create(c, $"raise {r.Name} {stat.Ranks} -> {r.Ranks} for {cost:N0} experience{(plan.Spent is { } spent ? $" (to {spent[(r.Kind, r.Id)]:N0} spent, {plan.Copy!.Name}'s)" : string.Empty)}"), cost, r);
         }
 
         if (her.SpellsWanted.Count > 0)
@@ -321,6 +334,36 @@ public static class DoraBuildSteps
             {
                 return new(DoraStepKind.Wear, string.Create(c, $"wear {piece.Wcid} ({piece.What}, 0x{held.Guid:X8})"), Id: piece.Wcid, Item: held.Guid, Mask: held.ValidLocations);
             }
+        }
+
+        // A copy's worn items: each cloned from the source's, then worn or wielded in the source's slot, before her supplies so the fit weighs them and before her buff pass so her armour lines land on them.
+        foreach (var piece in plan.Clones)
+        {
+            if (her.Cloned is null || !her.Cloned.TryGetValue(piece.Guid, out var clone))
+            {
+                return new(DoraStepKind.Clone, string.Create(c, $"clone {plan.Copy!.Name}'s {piece.Name} (wcid {piece.Wcid}, 0x{piece.Guid:X8}), worn at 0x{piece.Slot:X}"), Id: piece.Wcid, Item: piece.Guid, Mask: piece.Slot);
+            }
+
+            var held = her.Held.FirstOrDefault(h => h.Guid == clone);
+            if (held.Guid == 0)
+            {
+                return new(DoraStepKind.Fault, string.Create(c, $"the clone 0x{clone:X8} of {piece.Name} is not among what she holds"));
+            }
+
+            if (held.Location == piece.Slot)
+            {
+                continue;
+            }
+
+            if ((piece.Slot & (uint)EquipMask.Selectable) == 0)
+            {
+                return new(DoraStepKind.Wear, string.Create(c, $"wear the clone of {piece.Name} ({piece.Wcid}, 0x{clone:X8}) at 0x{piece.Slot:X}"), Id: piece.Wcid, Item: clone, Mask: piece.Slot);
+            }
+
+            var inTheWay = her.Held.FirstOrDefault(h => h.Guid != clone && h.Location != 0 && (h.Location & piece.Slot) != 0);
+            return inTheWay.Guid != 0
+                ? new(DoraStepKind.Unwield, string.Create(c, $"put {inTheWay.Wcid} (0x{inTheWay.Guid:X8}) back in the pack: it is where the clone of {piece.Name} goes"), Item: inTheWay.Guid)
+                : new(DoraStepKind.Wield, string.Create(c, $"wield the clone of {piece.Name} ({piece.Wcid}, 0x{clone:X8}) at 0x{piece.Slot:X}"), Item: clone, Mask: piece.Slot);
         }
 
         var trimRead = false;
@@ -463,18 +506,26 @@ public static class DoraBuildSteps
             {
                 return string.Create(c, $"she has {r.Name} at {stat.Ranks} ranks, above the build's {r.Ranks}");
             }
+
+            // After her buff pass a skill gains experience by use (ACE Proficiency.OnSuccessUse, Player_Magic.cs:587 for Mana Conversion on each cast): hers, as her played experience is; ranks stay strict.
+            if (!played && plan.Spent is { } spent && her.Stats.TryGetValue((r.Kind, r.Id), out var copied) && copied.Spent > spent[(r.Kind, r.Id)])
+            {
+                return string.Create(c, $"she has {copied.Spent:N0} experience in {r.Name}, above the {spent[(r.Kind, r.Id)]:N0} {plan.Copy!.Name} has");
+            }
         }
 
         if (her.ForeignSpells > 0)
         {
-            return string.Create(c, $"her book holds {her.ForeignSpells} spell(s) that are no player spell of the build (spell {her.ForeignSpell} among them: no scroll in the world teaches it)");
+            return plan.Copy is { } source
+                ? string.Create(c, $"her book holds {her.ForeignSpells} spell(s) that {source.Name}'s does not (spell {her.ForeignSpell} among them)")
+                : string.Create(c, $"her book holds {her.ForeignSpells} spell(s) that are no player spell of the build (spell {her.ForeignSpell} among them: no scroll in the world teaches it)");
         }
 
         foreach (var skill in plan.Untrained)
         {
             if (her.Stats.TryGetValue((MageStatKind.Skill, skill), out var stat) && !stat.Untrained)
             {
-                return string.Create(c, $"she has {MageTemplate.SkillName(skill)} trained, which the build's credits do not reach by level {plan.Level}");
+                return string.Create(c, $"she has {DoraCopy.SkillName(skill)} trained, which the build's credits do not reach by level {plan.Level}");
             }
         }
 
@@ -492,13 +543,17 @@ public static class DoraBuild
     public const string LogCategory = "dora";
 
     /// <summary>
-    /// The build with no file: her policy's creation (<see cref="MageTemplate.ClimberCreationValue"/>, <see cref="CharacterPolicy.TestClimber"/>), which is the model climber's: the same six values the dungeon fit's own
+    /// The build with no file: the creation her settings file gives her (<see cref="MageTemplate.ClimberCreationValue"/> over <paramref name="policy"/>), which is the model climber's with the first file of the live test character: the same six values the dungeon fit's own
     /// build file of Qwinnie holds (docs/dungeon-fit.md, "The check").
     /// </summary>
-    public static CharacterBuild Default { get; } = new(
+    /// <param name="policy">How she plays, from her settings file.</param>
+    public static CharacterBuild DefaultFor(CharacterPolicy policy) => new(
         "the model climber as created",
         null,
-        CharacterBuild.AttributeNames.ToDictionary(a => a.Id, a => MageTemplate.ClimberCreationValue(TestAccounts.DoraCharacter, a.Id)));
+        CharacterBuild.AttributeNames.ToDictionary(a => a.Id, a => MageTemplate.ClimberCreationValue(policy, a.Id)));
+
+    /// <summary>The build with no file for the first file of the live test character (<see cref="AutopilotSettingsFile.FirstTestClimber"/>): <see cref="DefaultFor"/> over its policy.</summary>
+    public static CharacterBuild Default { get; } = DefaultFor(CharacterPolicy.Of(AutopilotSettingsFile.FirstTestClimber()));
 
     /// <summary>The plan of <paramref name="build"/> at <paramref name="level"/>.</summary>
     /// <param name="table">The dat's XpTable.</param>
@@ -686,6 +741,34 @@ public static class DoraBuild
     }
 
     /// <summary>
+    /// The weenies that do not come off while the build dresses her (the blockers of <see cref="PathwardenWear.Plan"/>): her outfit's, and those of the copy's clones she already wears.
+    /// A creation garment of a cloned weenie is not a clone, so it comes off for the clone.
+    /// </summary>
+    /// <param name="outfit">The outfit's weenies.</param>
+    /// <param name="worn">What she wears now.</param>
+    /// <param name="clones">The guids of the copy's clones.</param>
+    public static HashSet<uint> StaysOn(IEnumerable<uint> outfit, IReadOnlyCollection<PathwardenWear.WornPiece> worn, IEnumerable<uint> clones)
+    {
+        var mine = clones.ToHashSet();
+        return outfit.Concat(worn.Where(w => mine.Contains(w.Guid)).Select(w => w.Wcid)).ToHashSet();
+    }
+
+    /// <summary>
+    /// The one rule behind <see cref="KitBlocked"/> and the play gear step: the worn piece that keeps the kit piece <paramref name="wcid"/> from being worn (the wear rule's blocker), or null when none does or its coverage and places are not known.
+    /// A held copy's own header gives its coverage and places, else the supply table's places and coverage (<see cref="GearFloor.RobeCoverage"/>: its ClothingPriority, else its ValidLocations' high bits).
+    /// </summary>
+    /// <param name="wcid">The kit piece's weenie.</param>
+    /// <param name="worn">What she wears now.</param>
+    /// <param name="outfit">Her outfit's weenies: the pieces that do not come off.</param>
+    /// <param name="held">A held copy: its guid, ClothingPriority and ValidLocations; null when she holds none.</param>
+    /// <param name="pinned">True for a pinned worn piece, or null: none.</param>
+    public static PathwardenWear.WornPiece? KitBlockerOf(uint wcid, IReadOnlyCollection<PathwardenWear.WornPiece> worn, ISet<uint> outfit, Func<uint, (uint Guid, uint Coverage, uint Valid)?> held, Func<uint, bool>? pinned = null)
+    {
+        var (guid, coverage, valid) = held(wcid) ?? (0u, GearFloor.RobeCoverage(wcid), (uint)(GearKit.FloorWeenieOf(wcid)?.ValidLocations ?? 0));
+        return coverage == 0 && valid == 0 ? null : PathwardenWear.Plan(guid, worn, coverage, valid, outfit, pinned).Blocker;
+    }
+
+    /// <summary>
     /// The worn kit lines of <paramref name="ground"/> her outfit blocks, each with the name of the piece in the way: the climber's wear rule (<see cref="PathwardenWear.Plan"/>, the one the step <see cref="DoraStepKind.Wear"/>
     /// reads) names a worn piece that does not come off (the Pathwarden set's own, or a pinned one) over the kit piece's parts. Such a piece is never worn, so it is not granted, and a copy she holds goes with her pack clear.
     /// On tusker-temple-fort-tethana the Dho War Master Robe (5910, ClothingPriority 0x13F00 and burden 200 by a read-only SELECT of <c>ace_world.weenie_properties_int</c> types 4 and 5) lies under the Pathwarden Robe
@@ -710,14 +793,7 @@ public static class DoraBuild
                 continue;
             }
 
-            // A held copy's own header, else the supply table's places and the floor's robe coverage (GearFloor.RobeCoverage: the supply table keeps no ClothingPriority).
-            var (guid, coverage, valid) = held(line.Wcid) ?? (0u, GearFloor.RobeCoverage(line.Wcid), (uint)(GearKit.FloorWeenieOf(line.Wcid)?.ValidLocations ?? 0));
-            if (coverage == 0 && valid == 0)
-            {
-                continue;
-            }
-
-            if (PathwardenWear.Plan(guid, worn, coverage, valid, outfit, pinned).Blocker is { } blocker)
+            if (KitBlockerOf(line.Wcid, worn, outfit, held, pinned) is { } blocker)
             {
                 blocked[line.Wcid] = string.Create(CultureInfo.InvariantCulture, $"{line.Name} ({line.Wcid}), the kit's worn piece of '{ground.Key}': {blocker.Name} (wcid {blocker.Wcid}) covers its parts and does not come off");
             }
@@ -1240,14 +1316,14 @@ public static class DoraBuild
         _ => recovered ? VitalsMove.Fail : VitalsMove.Recover,
     };
 
-    /// <summary>Her creation intent: the climber's skills at creation (<see cref="MageTemplate.ClimberCreationIntent"/>) with the build's six starting attributes.</summary>
+    /// <summary>Her creation intent: the climber's skills at creation (<see cref="MageTemplate.ClimberCreationIntent"/>) with the build's six starting attributes, which stand in place of the policy's.</summary>
     /// <param name="retailClasses">The heritage's own skill classes.</param>
     /// <param name="creation">The climber's creation credits.</param>
     /// <param name="build">The build.</param>
     public static CharacterCreateIntent Intent(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan creation, CharacterBuild build)
     {
         ArgumentNullException.ThrowIfNull(build);
-        return MageTemplate.ClimberCreationIntent(TestAccounts.DoraCharacter, retailClasses, creation) with
+        return MageTemplate.ClimberCreationIntent(TestAccounts.DoraCharacter, retailClasses, creation, CharacterPolicy.Other) with
         {
             Strength = build.Start[MageTemplate.Strength],
             Endurance = build.Start[MageTemplate.Endurance],

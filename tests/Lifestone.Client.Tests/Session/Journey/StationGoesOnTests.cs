@@ -42,12 +42,13 @@ public sealed class StationGoesOnTests
     [Theory]
     [InlineData("climber")]
     [InlineData("qwinnie")]
-    public void The_climbers_first_bot_stop_goes_on_and_no_other_station_does(string plan)
+    public void The_climbers_start_journey_has_no_bot_stop_and_no_station_goes_on(string plan)
     {
         var journey = JourneyPlans.All.Concat(JourneyPlans.Climbers).First(p => p.Name == plan);
         foreach (var station in journey.Stations)
         {
-            Assert.Equal(station.Kind == StationKinds.BuffBot, station.GoesOn);
+            Assert.NotEqual(StationKinds.BuffBot, station.Kind); // the trip's stop is the last step before the hunt
+            Assert.False(station.GoesOn);
         }
     }
 }

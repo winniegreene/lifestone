@@ -16,7 +16,7 @@ public sealed class GameState
     internal GameState()
     {
         Containers = new ContainerViews(Self.Inventory, Objects);
-        Appraisals.Keep = guid => Self.Inventory.Find(guid).Kind == InventoryPlaceKind.Equipped; // M6 14: a worn piece's appraisal is never the one the bound drops
+        Appraisals.Keep = guid => Self.Inventory.Find(guid).Held; // a held piece's appraisal is never the one the bound drops: the field's make-room keeps an unappraised wearable, so an evicted one blocks a pack slot for good
     }
 
     /// <summary>The session's phase (the network session's phases; an offline session reports the phase of its stand-in data).</summary>
@@ -49,6 +49,18 @@ public sealed class GameState
 
     /// <summary>The account's characters, in server order.</summary>
     public CharacterListState Characters { get; } = new();
+
+    /// <summary>True for a character whose kit holds Mana Potions at any level (a fighter's: <see cref="Vitals.ManaPotionRule.Carries(GameState)"/>); set by the vitals keeper built in the fighters' order.</summary>
+    public bool KitHoldsManaPotions { get; set; }
+
+    /// <summary>The owner's figures from her settings file that the engine reads from the state (<see cref="Contracts.OwnerFigures"/>); written from the file, and the file's defaults for a run with no file.</summary>
+    public OwnerFigures OwnerFigures { get; set; } = OwnerFigures.Defaults;
+
+    /// <summary>
+    /// How the character in the world plays (<see cref="Mage.CharacterPolicy"/>), made from its own settings file by the host that read it and laid before anything acts: <see cref="Mage.CharacterPolicy.Other"/> until then, and for a character with no file.
+    /// The one place a site reads who she is; no site asks her name.
+    /// </summary>
+    public Mage.CharacterPolicy Policy { get; set; } = Mage.CharacterPolicy.Other;
 
     /// <summary>The player's own state.</summary>
     public SelfState Self { get; } = new();

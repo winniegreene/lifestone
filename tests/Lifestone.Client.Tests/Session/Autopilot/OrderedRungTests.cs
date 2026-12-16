@@ -351,4 +351,39 @@ public sealed class OrderedRungTests(ITestOutputHelper output)
             Assert.Equal((next.Key, ground, "order-hunt:" + Id), (choice.Decision.Rung!.Key, choice.Decision.Rung.GroundKey, choice.Reason));
         }
     }
+
+    /// <summary>
+    /// An order that goes back to a ground that failed her (docs/autopilot-rules.md, "A ground that fails her is set aside once for a buff cycle", an order's tries): the set-aside binds the ladder and no one else, so the order
+    /// still steers there and still fights it by the rung her level plays, as at the first try, while the ladder's own choice on the same ask leaves the ground for another rung.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_ground_set_aside_is_held_for_the_ladder_and_the_order_that_goes_back_to_it_fights_it_by_the_rung_her_level_plays(bool leaving)
+    {
+        const int level = 39;
+        var band = L.RungFor(level);
+        var ground = band.GroundKey!;
+        var fresh = RungOwner.Decide(L, Ask(level, ground, ground, leaving));
+        Assert.Equal((band.Key, ground, "order-hunt:" + Id), (fresh.Decision.Rung?.Key, fresh.Ground?.Key, fresh.Reason)); // the first try
+
+        var holds = new ApproachHolds { Clock = () => 0 };
+        holds.GiveUp(ground, "fight-retreat:" + ground + ": scripted", kind: GroundFailure.FightRetreat);
+        RungAsk Asked(string? ordered) => Ask(level, ground, ordered, leaving) with
+        {
+            AheadHeld = holds.IsHeld,
+            SetAsideOf = holds.GivenUpOf,
+            Approach = leaving ? key => holds.AbandonedOf(key) is { } why ? new ApproachVerdict(true, key, key + "'s approach is survivable", null, []) { Abandoned = why } : null : null, // the way out's verdict reads the set-aside as a give-up
+        };
+
+        var ladder = RungOwner.Decide(L, Asked(null));
+        Assert.NotEqual(band.Key, ladder.Decision.Rung?.Key); // the ladder leaves a ground set aside for another rung's
+        Assert.True(holds.IsHeld(ground));
+
+        var retry = RungOwner.Decide(L, Asked(ground));
+        Assert.True(retry.Ordered is { Steers: true, Refused: null }, retry.Ordered?.Refused);
+        Assert.Equal((band.Key, ground, "order-hunt:" + Id), (retry.Decision.Rung?.Key, retry.Ground?.Key, retry.Reason)); // the same rung and ground as the first try
+        Assert.Equal(fresh.HeldLevel, retry.HeldLevel);
+        Assert.True(holds.IsHeld(ground)); // and the hold stands for everything else
+    }
 }

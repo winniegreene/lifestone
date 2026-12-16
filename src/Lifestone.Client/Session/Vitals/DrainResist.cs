@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 
@@ -10,7 +11,7 @@ namespace Lifestone.Client.Session.Vitals;
 /// ("You gain 0 points of health due to casting ..."), and she died 12 s later; Heal Self VI was worth about 9.4 health a second). The share of a Drain Health Other's take, and of a Harm Other's, that a creature kind lets through:
 /// ACE's <c>HandleCastSpell_Transfer</c> takes <c>round(current health x Proportion x drainMod)</c> before the TransferCap (<c>WorldObject_Magic.cs</c> 719-726 @95ef426d), and <c>HandleCastSpell_Boost</c> scales a Harm Other's roll by
 /// the same mod (474-491); the mod is the target's <c>GetResistanceMod(HealthDrain)</c>, its <c>ResistHealthDrain</c> (float property 125) times a natural resistance of 1 and its life-resist rating, which no creature of the profiles has
-/// (<c>Creature_Properties.cs</c> 154-158, 207-208). Closes <c>TODO(m5-drain-resistance-mods)</c>.
+/// (<c>Creature_Properties.cs</c> 154-158, 207-208).
 /// </summary>
 /// <remarks>
 /// <para><b>The fact.</b> Every ground profile's creature entries carry their kind's value where the world copy says something other than 1 (<c>resist_health_drain</c>: a target's, an approach hostile's, an outdoor creature's;
@@ -34,7 +35,7 @@ public static class DrainResist
     /// override aside).
     /// </summary>
     /// <param name="wcid">The weenie class id.</param>
-    public static double RecordedOf(uint wcid) => Catalog.Value.TryGetValue(wcid, out var resist) ? resist : Grounds.CreatureTable.Find(wcid)?.ResistHealthDrain ?? 1.0;
+    public static double RecordedOf(uint wcid) => Catalog.Value.TryGetValue(wcid, out var resist) ? resist : Bestiary.TableRowOf(wcid)?.ResistHealthDrain ?? 1.0;
 
     /// <summary>
     /// M6 undrainable fills: the stamina-drain resistance of weenie class <paramref name="wcid"/>, its <c>ResistStaminaDrain</c> (float property 72) as the bestiary records it from the world database

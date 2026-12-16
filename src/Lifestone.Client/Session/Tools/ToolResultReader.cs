@@ -75,6 +75,13 @@ internal static class ToolResultReader
         return new ItemResult(d.Guid, d.Wcid, d.Name ?? string.Empty, d.Stack, d.Requested, d.MaxStack, d.Clamped);
     }
 
+    /// <summary>An <c>item clone</c> reply's result.</summary>
+    internal static ItemCloneResult ItemClone(ToolReply reply)
+    {
+        var d = Data<ItemCloneData>(reply);
+        return new ItemCloneResult(d.Guid, d.SourceGuid, d.Source ?? string.Empty, d.Wcid, d.Name ?? string.Empty, d.Stack, d.Ints, d.Floats, d.Bools, d.Strings, d.Dids, d.Iids, d.Spells, d.Dropped ?? [], d.Remapped ?? []);
+    }
+
     /// <summary>A <c>corpses rot</c> reply's result. A landblock that is not a cell id, or a count that is negative or above the other, is data of the wrong shape.</summary>
     internal static CorpsesResult Corpses(ToolReply reply)
     {
@@ -96,6 +103,15 @@ internal static class ToolResultReader
         return d.Health > d.MaxHealth || d.Stamina > d.MaxStamina || d.Mana > d.MaxMana
             ? throw new ToolDataException("the reply's vitals are above their maximums")
             : new VitalsResult(new VitalTriple(d.HealthBefore, d.StaminaBefore, d.ManaBefore), new VitalTriple(d.Health, d.Stamina, d.Mana), new VitalTriple(d.MaxHealth, d.MaxStamina, d.MaxMana));
+    }
+
+    /// <summary>A <c>portal</c> reply's result. A kind this client does not know is data of the wrong shape.</summary>
+    internal static PortalResult Portal(ToolReply reply)
+    {
+        var d = Data<PortalData>(reply);
+        return d.Kind is ToolVerbs.PortalTies or ToolVerbs.PortalTie
+            ? new PortalResult(d.Kind, d.TieOne, d.TieTwo)
+            : throw new ToolDataException("the portal reply's kind is not one this client reads");
     }
 
     private static SpellOutcomeKind SpellOutcome(string? word) => word switch

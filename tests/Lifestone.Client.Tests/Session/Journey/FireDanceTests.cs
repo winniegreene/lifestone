@@ -9,15 +9,12 @@ using Xunit.Abstractions;
 namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
-/// M6 14 fire dance (the owner, 2026-11-15: at her level the stamina dance replaces the potions, and dancing under fire is ordinary retail play; live <c>cache/m6/14/live/ladder23</c> 02:51:52 UTC: the Reedshark Ravagers gave her no lull and
-/// she recalled on the mana line, "Ilservian's Flame (35 mana) would take the mana 151 under the way out's reserve line=120", health 185 of 204, hit about 2 a blow). What these prove, at her level-68 shape
-/// (<see cref="StaminaDanceTests.Her"/>): at the live numbers she dances under fire (Revitalize Self VI first, its expected cost within the 31 over the line; then the press, after which the bolt clears the line) and the way out holds
-/// the leaving for the round; losing, she leaves; with no Revitalize Self the dance does not cover her and she leaves as before; two barren rounds, or the stamina and the mana both spent, she leaves, each by name.
+/// The fire dance (the owner, 2026-11-15: at her level the stamina dance replaces the potions, and dancing under fire is ordinary retail play), at her level-68 shape (<see cref="StaminaDanceTests.Her"/>): with the mana under the
+/// bolt's (Ilservian's Flame, 35) she dances under fire (Revitalize Self VI first, then the press) instead of leaving; losing, she leaves; with no Revitalize Self the dance does not cover her and she leaves as before; two barren
+/// rounds, or the stamina and the mana both spent, she leaves, each by name. No mana reserve: the target is the bolt's cost.
 /// </summary>
 public sealed class FireDanceTests(ITestOutputHelper output)
 {
-    private static readonly WayOutLine Line = ManaWayOut.LineOf(50, 70); // Lifestone Recall 50 + Heal Self VI 70: the live line=120
-
     private const uint Bolt = 35; // Ilservian's Flame
 
     private static GameState At(Dictionary<uint, Lifestone.Data.Magic.SpellInfo> table, uint mana, uint stamina, int[]? revitalize = null)
@@ -29,41 +26,45 @@ public sealed class FireDanceTests(ITestOutputHelper output)
         return state;
     }
 
-    private static FireDanceStep Decide(GameState state, Dictionary<uint, Lifestone.Data.Magic.SpellInfo> table, uint health, double incoming, bool afterRevitalize = false, int barren = 0)
+    private static FireDanceStep Decide(GameState state, Dictionary<uint, Lifestone.Data.Magic.SpellInfo> table, uint health, double incoming, bool afterRevitalize = false, int barren = 0, uint bolt = Bolt)
     {
         var round = StaminaDance.Round(state, table, out var why);
         var q = state.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
-        var input = new FireDanceInput(Line, Bolt, mana, manaMax, stamina, staminaMax, health, incoming, afterRevitalize, barren);
+        var input = new FireDanceInput(bolt, mana, manaMax, stamina, staminaMax, health, incoming, afterRevitalize, barren);
         return FireDance.Decide(in input, round, why, StaminaPress.Levels(state, table));
     }
 
-    /// <summary>The live shape: mana 151, stamina 29 (10% after the run), health 185, the Ravagers' 6.9 a second measured: she dances (Revitalize, then the press), the way out holds, and after the round the bolt goes.</summary>
+    /// <summary>Mana 20 under the bolt's 35, stamina 29, health 185, the Ravagers' 6.9 a second measured: Revitalize Self VI's most 70 is not paid by the 20 held, so the press from the stamina held goes toward the bolt's cost.</summary>
     [Fact]
-    public void At_the_Ravagers_live_shape_she_dances_under_fire_and_bolts_on_with_no_retreat()
+    public void With_the_mana_under_the_bolt_and_under_a_revitalize_she_presses_from_the_stamina_held()
     {
         var table = StaminaDanceTests.Table();
-        Assert.False(ManaWayOut.Spend(new WayOutSpend(WayOutSpendKind.Bolt, 151, Bolt, Line, Attackers: true)).Yes); // the live refusal: 151 < 35 + 120
 
-        var first = Decide(At(table, 151, 29), table, 185, 6.9);
+        var first = Decide(At(table, 20, 29), table, 185, 6.9);
+        output.WriteLine(first.Why);
+        Assert.Equal((FireDanceMove.Press, FireDance.GoPress), (first.Move, first.Token));
+        Assert.Contains($"toward {Bolt} (the bolt's {Bolt})", first.Why, StringComparison.Ordinal);
+        Assert.Contains("the mana does not pay it", first.Why, StringComparison.Ordinal);
+        Assert.True(StaminaPress.Levels(At(table, 20, 29), table)[first.Index].BaseMana <= 20);
+    }
+
+    /// <summary>A dear bolt (120) and mana 75, which pays Revitalize Self VI's most 70: the round opens with the Revitalize, and after it the press, at a level the mana pays.</summary>
+    [Fact]
+    public void With_the_mana_paying_a_revitalize_the_round_opens_with_it_and_then_presses()
+    {
+        var table = StaminaDanceTests.Table();
+
+        var first = Decide(At(table, 75, 29), table, 185, 6.9, bolt: 120);
         output.WriteLine(first.Why);
         Assert.Equal((FireDanceMove.Revitalize, FireDance.GoRevitalize, 5), (first.Move, first.Token, first.Index)); // Revitalize Self VI
-        Assert.Contains("within the 31 over the line", first.Why, StringComparison.Ordinal);
+        Assert.Contains("are paid by the 75 held", first.Why, StringComparison.Ordinal);
 
-        // the way out holds the leaving for the round at the line, as for a press
-        var held = ManaWayOut.Decide(new WayOutInput(true, 120, Line, Attackers: true, KillPending: false, Press: false, Refused: true, Dance: true));
-        Assert.Equal((false, "hold:dance"), (held.Yes, held.Why));
-
-        // Revitalize landed: stamina 29 + 120, mana 151 less its cost: the round's press, at a level whose most leaves the recall paid
-        var round = StaminaDance.Round(At(table, 137, 149), table, out _)!.Value;
-        var press = Decide(At(table, 137, 149), table, 181, 6.9, afterRevitalize: true);
+        var press = Decide(At(table, 30, 149), table, 181, 6.9, afterRevitalize: true, bolt: 120);
         output.WriteLine(press.Why);
         Assert.Equal((FireDanceMove.Press, FireDance.GoPress), (press.Move, press.Token));
-        Assert.True(StaminaPress.Levels(At(table, 137, 149), table)[press.Index].BaseMana + Line.RecallCost <= 137);
-        Assert.True(137 + press.Gives >= Bolt + Line.Line, $"{press.Gives}: the round lifts the mana over the bolt and the line");
-        Assert.True(ManaWayOut.Spend(new WayOutSpend(WayOutSpendKind.Bolt, 137 + (uint)press.Gives, Bolt, Line, Attackers: true)).Yes); // then she bolts on
-        Assert.InRange(round.Cost, 10, 20); // Revitalize Self VI's expected cost on Mana Conversion 264: about the live 14
+        Assert.True(StaminaPress.Levels(At(table, 30, 149), table)[press.Index].BaseMana <= 30);
     }
 
     /// <summary>Losing (the last seconds' hits kill her within 5 s at her health), she leaves: the dance holds no leaving then.</summary>
@@ -71,11 +72,9 @@ public sealed class FireDanceTests(ITestOutputHelper output)
     public void In_a_fight_she_is_losing_she_leaves_by_name()
     {
         var table = StaminaDanceTests.Table();
-        var losing = Decide(At(table, 151, 29), table, 30, 7);
+        var losing = Decide(At(table, 20, 29), table, 30, 7);
         Assert.Equal((FireDanceMove.Leave, FireDance.Losing), (losing.Move, losing.Token));
         Assert.Contains("the hits win: 7 a second over 5 s is 35 against her health 30", losing.Why, StringComparison.Ordinal);
-        var d = ManaWayOut.Decide(new WayOutInput(true, 120, Line, Attackers: true, KillPending: false, Press: false, Refused: true, Losing: true, Dance: true));
-        Assert.Equal((true, ManaWayOut.Leave), (d.Yes, d.Why));
     }
 
     /// <summary>No Revitalize Self in the book: the dance does not cover her, and she leaves as before, the dance's why named.</summary>
@@ -83,29 +82,28 @@ public sealed class FireDanceTests(ITestOutputHelper output)
     public void A_dance_that_does_not_cover_her_leaves_as_before()
     {
         var table = StaminaDanceTests.Table();
-        var none = Decide(At(table, 151, 29, revitalize: []), table, 185, 6.9);
+        var none = Decide(At(table, 20, 29, revitalize: []), table, 185, 6.9);
         Assert.Equal((FireDanceMove.Leave, FireDance.Uncovered), (none.Move, none.Token));
         Assert.Equal("the stamina dance does not cover her: no Revitalize Self level the book holds and the pack pays: the potions stay", none.Why);
-        Assert.True(ManaWayOut.Decide(new WayOutInput(true, 120, Line, Attackers: true, KillPending: false, Press: false, Refused: true)).Yes);
     }
 
-    /// <summary>Two barren rounds in a row, or the stamina and the mana both run out (no stamina to press, and the Revitalize's expected cost over the 5 over the line), she leaves, each by name.</summary>
+    /// <summary>Two barren rounds in a row, or the stamina and the mana both run out (no stamina to press, and the mana held under the Revitalize's expected cost), she leaves, each by name.</summary>
     [Fact]
     public void Two_barren_rounds_or_the_stamina_and_mana_spent_she_leaves_by_name()
     {
         var table = StaminaDanceTests.Table();
-        var barren = Decide(At(table, 151, 29), table, 185, 2, barren: FireDance.BarrenRounds);
+        var barren = Decide(At(table, 20, 29), table, 185, 2, barren: FireDance.BarrenRounds);
         Assert.Equal((FireDanceMove.Leave, FireDance.Barren), (barren.Move, barren.Token));
         Assert.StartsWith("2 rounds in a row landed nothing or netted no mana", barren.Why, StringComparison.Ordinal);
 
-        var spent = Decide(At(table, 125, 0), table, 185, 2);
+        var spent = Decide(At(table, 3, 0), table, 185, 2);
         output.WriteLine(spent.Why);
         Assert.Equal((FireDanceMove.Leave, FireDance.Spent), (spent.Move, spent.Token));
-        Assert.Contains("the line refuses it", spent.Why, StringComparison.Ordinal);
+        Assert.Contains("the mana does not pay it", spent.Why, StringComparison.Ordinal);
         Assert.EndsWith("the stamina and the mana have run out", spent.Why, StringComparison.Ordinal);
 
-        // over the line by 5 with stamina held: the press from the stamina held instead of the Revitalize the line refuses
-        var held = Decide(At(table, 125, 200), table, 185, 2);
+        // the mana under the Revitalize's cost but over a press level's, with stamina held: the press from the stamina held instead of the Revitalize the mana does not pay
+        var held = Decide(At(table, 25, 200), table, 185, 2);
         Assert.Equal(FireDanceMove.Press, held.Move);
     }
 

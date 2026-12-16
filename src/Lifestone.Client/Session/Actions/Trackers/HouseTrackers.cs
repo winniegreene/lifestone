@@ -217,7 +217,7 @@ internal sealed class HouseRecallTracker(ActionHandle handle)
     /// <summary>The ACE name of a WeenieError that refuses the house recall, or null.</summary>
     internal static string? RefusalName(uint code) => code switch
     {
-        0x001D => "YoureTooBusy",
+        WeenieErrorText.YoureTooBusy => "YoureTooBusy",
         0x047F => "YouMustOwnHouseToUseCommand",
         0x0498 => "YouHaveMovedTooFar",
         0x04CC => "YouHaveBeenInPKBattleTooRecently",

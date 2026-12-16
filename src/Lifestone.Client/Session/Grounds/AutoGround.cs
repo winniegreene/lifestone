@@ -60,6 +60,13 @@ public sealed record AutoCrossing(ushort Landblock, string? Dungeon, double Metr
     public bool Own { get; init; }
 }
 
+/// <summary>A walk of the chain taken that she is judged not to survive, and no chain goes round it: a figure to show with the route, never a reason to refuse it.</summary>
+/// <param name="Kind">crossing (a walk through another dungeon, <c>SpotRanking.Crossing</c>) or creatures (a surface walk near a group she loses to, <see cref="WayInCreatures.JudgeWalk"/>).</param>
+/// <param name="FromPortal">The portal that put her at the walk's start, or 0 for the start; with <paramref name="ToPortal"/> it names the walk.</param>
+/// <param name="ToPortal">The portal the walk goes to.</param>
+/// <param name="Text">The judge's own line: what she meets and her chance of dying.</param>
+public sealed record AutoRisk(string Kind, uint FromPortal, uint ToPortal, string Text);
+
 /// <summary>A way from a start to a dungeon's arrival: a chain of portals the search found, or the travel file's own routes to the entry portal, or the reason there is neither.</summary>
 /// <param name="Hops">The searched chain's hops in order; empty when the search found none.</param>
 /// <param name="Refusal">Why there is no way in, a named TODO, or null.</param>
@@ -84,13 +91,16 @@ public sealed record AutoRoute(IReadOnlyList<AutoHop> Hops, string? Refusal, IRe
     /// <summary>The chain's walks through other dungeons, in order (<see cref="AutoCrossing.Own"/> left out): a ground reached by any is for questing, not one to pick for levelling by default.</summary>
     public IReadOnlyList<AutoCrossing> Crossings => [.. Hops.Select(h => h.Crossing).OfType<AutoCrossing>().Where(c => !c.Own)];
 
-    /// <summary>The walks through other dungeons the search judged she does not survive, each a line naming the walk and why; the chain goes round them.</summary>
+    /// <summary>The walks of the chain that she is not judged to survive and no chain goes round, in the chain's order. Empty for a chain with none: the search prefers a chain with none, and takes the fewest when every chain has some.</summary>
+    public IReadOnlyList<AutoRisk> Risks { get; init; } = [];
+
+    /// <summary>The walks through other dungeons the search judged she does not survive and went round, each a line naming the walk and why.</summary>
     public IReadOnlyList<string> CrossingsRefused { get; init; } = [];
 
     /// <summary>The surface walks the land graph joins no way for, each a line naming the walk and why; the chain goes round them.</summary>
     public IReadOnlyList<string> LandRefused { get; init; } = [];
 
-    /// <summary>The surface walks whose route enters the wake of a group she loses to (<see cref="WayInCreatures.JudgeWalk"/>), each a line naming the walk and the groups; the chain goes round them.</summary>
+    /// <summary>The surface walks whose route enters the wake of a group she loses to (<see cref="WayInCreatures.JudgeWalk"/>), each a line naming the walk and the groups, that the search went round.</summary>
     public IReadOnlyList<string> CreaturesRefused { get; init; } = [];
 
     /// <summary>True when the search judged each surface walk by the creatures near its route (<see cref="AutoGround.WayIn"/>'s <c>creatures</c>).</summary>
@@ -104,6 +114,9 @@ public sealed record AutoRoute(IReadOnlyList<AutoHop> Hops, string? Refusal, IRe
 /// <param name="World">The draft's SQL part, town half included when the home is known.</param>
 public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCells Cells, DraftWorld World)
 {
+    /// <summary>Her settings file's taper figures the ground's taper line is made from (<see cref="Contracts.TaperFigures.Defaults"/> when the caller reads no file).</summary>
+    public Contracts.TaperFigures Taper { get; init; } = Contracts.TaperFigures.Defaults;
+
     /// <summary>The dungeon's map, or null when none was built: the hazards and the hold spot's check read it.</summary>
     public DungeonMap? Map { get; init; }
 
@@ -124,6 +137,9 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
 
     /// <summary>The ranking's best spot, or null when no ranking was read.</summary>
     public AutoSpot? Spot => Spots.Count > 0 ? Spots[0] : null;
+
+    /// <summary>Why the draft is of a part of the dungeon's map past its arrival's (<see cref="AutoGround.GroundPart"/>), or null for the arrival's part.</summary>
+    public string? PartWhy { get; init; }
 
     /// <summary>The way in's walks through other dungeons (<see cref="AutoRoute.Crossings"/>): with any, the profile's <c>reached_through</c> names them.</summary>
     public IReadOnlyList<AutoCrossing> ReachedThrough { get; init; } = [];
@@ -172,6 +188,12 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
 
     /// <summary>What a pressure plate's touch does (<c>MapWorld.PlateFacts</c>), or null: a plate in a walkable cell then refuses the ground by name.</summary>
     public Func<MapObject, MapPlateFacts>? PlateFactsOf { get; init; }
+
+    /// <summary>True under <c>--exit-portal-cells=clearance</c> (<see cref="ExitPortalCells"/>): an exit portal's cell stays walkable and the walk keeps off the portal by its clearance.</summary>
+    public bool ExitPortalCellsByClearance { get; init; }
+
+    /// <summary>The buff bot's portal the profile names as its way in (<see cref="KojiWayIn"/>), or null: no <c>way_in</c> is written.</summary>
+    public Lifestone.ServerTools.BuffBotPortalSide? KojiPortal { get; init; }
 }
 
 /// <summary>A door the server places locked, and the doorway it shuts to her: the two cells it joins.</summary>
@@ -261,13 +283,18 @@ public static class AutoGround
         walk["leg_s"] = LegSeconds;
         sources["walk"] = $"the draft's doorway lean {N(cells.DoorwayLean)}; the leg's stop rules are the runner's own (AutoGround.StopWithinMetres, StopDwellSeconds, LegSeconds), the dungeons' common ones";
 
+        if (inputs.PartWhy is { } part)
+        {
+            notes.Add(part);
+        }
+
         if (inputs.PastWalkedCrossings.Count > 0)
         {
             notes.Add($"TODO(auto-ground-walked-crossings): {inputs.PastWalkedCrossings.Count} cell(s) are reached only by walking across a floorless cell whose floor another cell holds ({string.Join(", ", inputs.PastWalkedCrossings.Take(6).Select(Hex))}); a profile has no field for such a way, so they are on no storey");
         }
 
         // A creature standing in a cell that is on no storey stands on a walkway whose floor another cell holds: the profile's galleries section names those cells, and it is not derived.
-        if (map?.Slots.Where(s => s.StandsIn is { } stood && !walkable.Contains(stood)).Select(s => s.StandsIn!.Value).Distinct().Order().ToArray() is { Length: > 0 } walkways)
+        if (map?.Slots.Where(s => s.StandsIn is { } stood && stood >> 16 == cells.Landblock && !walkable.Contains(stood)).Select(s => s.StandsIn!.Value).Distinct().Order().ToArray() is { Length: > 0 } walkways)
         {
             refusals.Add($"TODO(auto-ground-galleries): {walkways.Length} cell(s) a creature stands in are on no storey ({string.Join(", ", walkways.Take(6).Select(Hex))}): floorless cells over a floor another cell holds; the profile's galleries section is not derived, so the walk has no way over them");
         }
@@ -315,7 +342,9 @@ public static class AutoGround
         var noGo = CellsOf(root["no_go"]).ToHashSet();
         var targetKinds = root["targets"]!.AsArray().Where(t => t!["role"]!.GetValue<string>() == "target").Select(t => t!["wcid"]!.GetValue<uint>()).ToHashSet();
         var cutByPack = PackCuts(inputs, world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell)).Select(s => s.Cell).Distinct().Order(), targetKinds);
-        var hunted = world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell) && !cutByPack.ContainsKey(s.Cell)).Select(s => s.Cell).ToArray();
+        var (hunted, keptCuts, tourRisks) = TourCells([.. world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell)).Select(s => s.Cell)], cutByPack);
+        cutByPack = keptCuts;
+        notes.AddRange(tourRisks);
         var cuts = new List<MapWalkCut>();
         foreach (var (cell, why) in cutByPack)
         {
@@ -401,6 +430,7 @@ public static class AutoGround
             };
         }
 
+        KojiWayIn.Write(root, inputs.KojiPortal);
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         return new AutoGroundResult(inputs.Key, json, refusals, notes) { Cuts = cuts };
     }
@@ -501,7 +531,7 @@ public static class AutoGround
     /// </summary>
     private static (Dictionary<uint, string> Closed, Dictionary<uint, string> BehindDoor) Hazards(AutoGroundInputs inputs, JsonObject root, JsonObject sources, HashSet<uint> walkable, List<string> refusals, List<string> notes)
     {
-        var exits = inputs.World.ExitCells;
+        var exits = ExitPortalCells.Closed(inputs.World, inputs.ExitPortalCellsByClearance);
         var hazardText = "no map was read, so no trap, plate or hot spot was looked for (TODO(auto-ground-hazards))";
         if (inputs.Map is { } map)
         {
@@ -609,12 +639,13 @@ public static class AutoGround
             cut = withDoors;
         }
 
-        if (cut.Count > 0)
+        if (cut.Count > 0 || inputs.ExitPortalCellsByClearance)
         {
             root["no_go"] = new JsonArray([.. exits.Concat(cut).Distinct().Order().Select(c => (JsonNode)Hex(c))]);
         }
 
-        var exitText = exits.Count == 0 ? "none" : string.Join(", ", exits.Select(Hex));
+        var exitText = (exits.Count == 0 ? "none" : string.Join(", ", exits.Select(Hex)))
+            + (inputs.ExitPortalCellsByClearance ? $"; under {ExitPortalCells.Option}={ExitPortalCells.ClearanceValue} the exit portals' own cells ({string.Join(", ", inputs.World.Exits.Select(e => Hex(e.Cell)).Distinct().Order())}) stay walkable, and the walk keeps off each portal by the pilot's portal clearance (PortalKeepOff.ClearanceMetres)" : string.Empty);
         var byDoors = cut.Where(behindDoor.ContainsKey).ToArray();
         var byExitCells = cut.Where(c => !behindDoor.ContainsKey(c)).ToArray();
         sources["no_go"] = $"the pinned world SQL: the exit portals' cells and the cells of creatures whose emote is an exit ({exitText})"
@@ -810,9 +841,7 @@ public static class AutoGround
 
         var world = inputs.World;
         var delays = world.Slots.Select(s => world.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds).OfType<double>().ToArray();
-        var kinds = world.Slots.GroupBy(s => s.Wcid).Select(g => her.Kills.TryGetValue(g.Key, out var kill)
-            ? new Rating.RatedTargetKind(g.Key, g.Count(), kill.Xp, kill.Attackable ? kill.SecondsPerKill : null, kill.Death.Count > 0 ? kill.Death[0] : null)
-            : new Rating.RatedTargetKind(g.Key, g.Count(), 0, null, null)).ToArray();
+        var kinds = Rating.RatedTargets.KindsOf(world.Slots.Select(s => s.Wcid), her);
         return Rating.RatedTargets.Choose(kinds, delays.Length > 0 ? delays.Average() : 0, SpotPace.MeasuredLive.StandSecondsPerKill, her.DeathBar);
     }
 
@@ -915,13 +944,9 @@ public static class AutoGround
                 row!["family"] = family;
             }
 
-            // No bolt cap: where no live cap governs, the row's level caps the fight (FightScenario.PlanCap), so every row names at least the highest level of the line her book casts at the ladder's chance.
+            // No bolt cap: where no live cap governs, the row's level caps the fight (FightScenario.PlanCap), so every row names at least the highest level of the line her book casts at her plan chance.
             var ids = Mage.WarSpellData.BoltLineIds[chosen];
-            var top = 0;
-            for (var i = Math.Min(Scenarios.FightScenario.Levels, ids.Count); i >= 1 && top == 0; i--)
-            {
-                top = her.Book.Contains(ids[i - 1]) && her.Spells.TryGetValue(ids[i - 1], out var known) && Scenarios.GearCasts.Chance(her.WarMagic, known.Power) >= LadderLoader.WarMage.PlanCastChance ? i : 0;
-            }
+            var top = Scenarios.Journey.WarBoltPick.TopLevel(ids, Scenarios.FightScenario.Levels, id => her.Book.Contains(id) ? her.Spells.GetValueOrDefault(id) : null, her.WarMagic, her.CastChance) + 1;
 
             var raisedRows = plan.Where(r => r!["spell_level"]!.GetValue<int>() < top).ToArray();
             foreach (var row in raisedRows)
@@ -930,7 +955,7 @@ public static class AutoGround
             }
 
             levels = [.. plan.Select(r => r!["spell_level"]!.GetValue<int>()).Distinct().Order()];
-            var capped = $"; no bolt cap: the highest level of {family} her book casts at the ladder's chance {N(LadderLoader.WarMage.PlanCastChance)} on War Magic {her.WarMagic} is {top}{(raisedRows.Length == 0 ? ", and no copied row names less" : $", so {raisedRows.Length} copied row(s) that named less name it (FightScenario.PlanCap caps a fight with no live cap at the row's level)")}";
+            var capped = $"; no bolt cap: the highest level of {family} her book casts at her plan chance {N(her.CastChance)} on War Magic {her.WarMagic} is {top}{(raisedRows.Length == 0 ? ", and no copied row names less" : $", so {raisedRows.Length} copied row(s) that named less name it (FightScenario.PlanCap caps a fight with no live cap at the row's level)")}";
             notes.Add($"kit element: {element.Text}{capped}");
             sources["spell_plan"] = $"the family is derived for this dungeon (AutoKit.Element): {element.Text}{capped}. The level bands are copied: {inputs.KitSource}";
 
@@ -998,12 +1023,12 @@ public static class AutoGround
         if (taperLine is not null && burn is not null && taper is not null)
         {
             var bot = AutoKit.Bot(her, Lifestone.ServerTools.BuffBotWire.Default.Lines, LadderLoader.WarMage.PlanBuffChance);
-            var (keep, trip, stop) = AutoKit.TaperLine(taper.SlotsACast);
-            var after = AutoKit.TaperLine(taper.SlotsACast, selfBuffed: true);
+            var (keep, trip, stop) = AutoKit.TaperLine(taper.SlotsACast, inputs.Taper);
+            var after = AutoKit.TaperLine(taper.SlotsACast, inputs.Taper, selfBuffed: true);
             var was = $"{taperLine["keep"]}, {taperLine["trip_under"]}, {taperLine["stop_under"]}";
             (taperLine["keep"], taperLine["trip_under"], taperLine["stop_under"]) = (keep, trip, stop);
             string Lasts(int kept) => taper.MeanPerHour > 0 ? $"{N((kept - trip) / taper.MeanPerHour)} hours" : "not known";
-            var counts = $"Prismatic Taper keep {keep}, trip_under {trip}, stop_under {stop} (copied: {was}): the owner's line while she works with the buff bot (2026-11-27, AutoKit.TaperLine; TODO(taper-line-player-setting): to be a setting of the player's); the stop line one over the {taper.SlotsACast} a cast needs. For information: this dungeon's casts burn a mean of {N(taper.MeanPerHour)} tapers an hour, so the {keep - trip} over the trip line last {Lasts(keep)}";
+            var counts = $"Prismatic Taper keep {keep}, trip_under {trip}, stop_under {stop} (copied: {was}): the owner's line while she works with the buff bot (2026-11-27, AutoKit.TaperLine; her settings file's taper_keep_with_bot and taper_trip_under); the stop line one over the {taper.SlotsACast} a cast needs. For information: this dungeon's casts burn a mean of {N(taper.MeanPerHour)} tapers an hour, so the {keep - trip} over the trip line last {Lasts(keep)}";
             var standing = bot is null ? "her standing against the cut-over is not read (TODO(auto-ground-kit-bot): the bot's spells were not read from the SpellTable)" : $"the cut-over ({N(100 * AutoKit.CutOverShare)}% of the bot's lines cast on herself at level VII): her book and her skills as saved cast {bot.Hers} of the {bot.Lines} at the buff cycle's chance {N(LadderLoader.WarMage.PlanBuffChance)}{(bot.Missing.Count == 0 ? string.Empty : $" (not {string.Join(", ", bot.Missing)})")}, {N(100.0 * bot.Hers / bot.Lines)}%: {(bot.CutOver ? "she is past it" : "she is short of it")}";
             notes.Add($"TODO(auto-ground-kit-cut-over): {standing}. After it the owner's line is keep {after.Keep}, trip_under {after.TripUnder}, stop_under {after.StopUnder}, which lasts {Lasts(after.Keep)} here. It is not switched on: the line written is the one with the bot, because the run time has no rule yet that stays out past the bot's buffs");
             notes.Add($"kit burn: {burn.Text}");
@@ -1026,10 +1051,10 @@ public static class AutoGround
         {
             if (taperLine is not null)
             {
-                (taperLine["keep"], taperLine["trip_under"]) = (AutoKit.TaperKeepWithBot, Math.Max(AutoKit.TaperTripUnder, taperLine["stop_under"]!.GetValue<int>()));
+                (taperLine["keep"], taperLine["trip_under"]) = (inputs.Taper.KeepWithBot, Math.Max(inputs.Taper.TripUnder, taperLine["stop_under"]!.GetValue<int>()));
             }
 
-            notes.Add($"TODO(auto-ground-kit-counts): {(taperLine is null ? "the Prismatic Taper's line is copied" : $"the Prismatic Taper's keep {AutoKit.TaperKeepWithBot} and trip line are the owner's (AutoKit.TaperKeepWithBot, AutoKit.TaperTripUnder)")}; its stop line is copied, and how long the keep lasts here is not known: {why}");
+            notes.Add($"TODO(auto-ground-kit-counts): {(taperLine is null ? "the Prismatic Taper's line is copied" : $"the Prismatic Taper's keep {inputs.Taper.KeepWithBot} and trip line are the owner's (her settings file's taper_keep_with_bot and taper_trip_under)")}; its stop line is copied, and how long the keep lasts here is not known: {why}");
             copied.Add("the Prismatic Taper's stop line");
         }
 
@@ -1077,6 +1102,44 @@ public static class AutoGround
     }
 
     /// <summary>
+    /// The part of a dungeon its ground is drafted on. A draft holds the rooms one arrival reaches over doorways in one landblock, and the map's other parts are reached only through the dungeon's inner portals
+    /// (<see cref="DungeonMap.Parts"/>), so a ground spans one part. It is the part whose walkable cells hold the ranking's best spot that any part holds, and the way in ends at that part's arrival.
+    /// </summary>
+    /// <param name="map">The dungeon's map.</param>
+    /// <param name="spots">The ranking's spots, best first.</param>
+    /// <param name="arrival">The arrival named for the dungeon: a cell of its first part.</param>
+    /// <param name="walkableOf">A part's walkable cells from the dats (<see cref="GroundDraft.Cells"/> from the part's arrival); each part is asked once at most.</param>
+    /// <returns>The part and the spot that chose it, or null for the part of <paramref name="arrival"/>: no spot is held by another part.</returns>
+    public static (MapPart Part, AutoSpot By, int Rank)? GroundPart(DungeonMap map, IReadOnlyList<AutoSpot> spots, uint arrival, Func<MapPart, IReadOnlyCollection<uint>> walkableOf)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(spots);
+        ArgumentNullException.ThrowIfNull(walkableOf);
+        if (map.Parts.Count < 2 || spots.Count == 0)
+        {
+            return null;
+        }
+
+        var walkable = new Dictionary<MapPart, IReadOnlyCollection<uint>>();
+        IReadOnlyCollection<uint> Of(MapPart p) => walkable.TryGetValue(p, out var c) ? c : walkable[p] = walkableOf(p);
+        var own = map.Parts.FirstOrDefault(p => p.Arrival == arrival) ?? map.Parts.FirstOrDefault(p => p.Landblock == arrival >> 16 && Of(p).Contains(arrival)) ?? map.Parts[0];
+        for (var i = 0; i < spots.Count; i++)
+        {
+            if (Of(own).Contains(spots[i].Cell))
+            {
+                return null;
+            }
+
+            if (map.Parts.FirstOrDefault(p => p != own && p.Landblock == spots[i].Cell >> 16 && Of(p).Contains(spots[i].Cell)) is { } other)
+            {
+                return (other, spots[i], i + 1);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The hold spot: the ranking's best spot that is a walkable cell outside the no-go set, the spots before it passed over by name; none when no ranked spot is. Returns the spot taken, or null.
     /// </summary>
     private static AutoSpot? HoldSpot(AutoGroundInputs inputs, JsonObject root, JsonObject sources, HashSet<uint> walkable, IReadOnlyDictionary<uint, string> closed, List<string> notes)
@@ -1118,6 +1181,23 @@ public static class AutoGround
         sources["hold_spots"] = $"none: no spot of the ranking's {inputs.Spots.Count} is a walkable cell outside the no-go set ({string.Join("; ", passed)}) (TODO(auto-ground-spot-cell)); {inputs.Spots[0].Source}";
         notes.Add($"TODO(auto-ground-spot-cell): no ranked spot is a walkable cell outside the no-go set, so the ground has no hold spot: {string.Join("; ", passed)}");
         return null;
+    }
+
+    /// <summary>
+    /// The tour's cells: the slots' cells the packs do not cut. When every cell with a target is cut she can still stand in them, so the tour keeps them all and each cut becomes a note naming what she meets: her chance of
+    /// dying is a figure on the ground, never a reason for it to have no tour. A ground with no target slot at all keeps no cell, and the caller refuses it.
+    /// </summary>
+    /// <param name="slotCells">The cell of each target slot in a walkable cell outside the no-go set.</param>
+    /// <param name="cutByPack">The cells <see cref="PackCuts"/> cut, with the reason.</param>
+    internal static (uint[] Hunted, IReadOnlyDictionary<uint, string> Cut, IReadOnlyList<string> Risks) TourCells(IReadOnlyList<uint> slotCells, IReadOnlyDictionary<uint, string> cutByPack)
+    {
+        var free = slotCells.Where(c => !cutByPack.ContainsKey(c)).ToArray();
+        if (free.Length > 0 || cutByPack.Count == 0)
+        {
+            return (free, cutByPack, []);
+        }
+
+        return ([.. slotCells], new Dictionary<uint, string>(), [.. cutByPack.Select(c => $"tour risk {Hex(c.Key)}: {c.Value}; every cell with a target is cut for such a pack, so the tour keeps it")]);
     }
 
     /// <summary>
@@ -1581,7 +1661,8 @@ public static class AutoGround
     /// Every metre between two hops is counted, a walk inside a dungeon's too: each is ground the walk proof must cross and creatures stand on, and a portal costs her nothing.</item>
     /// </list>
     /// A walk inside a dungeon in a landblock that is no place of <paramref name="known"/> crosses another dungeon (<see cref="AutoHop.Crossing"/>). Either chain may take one; <paramref name="crossing"/> judges each a chain takes, and one
-    /// she is not judged to survive is taken out and the chain searched again (<c>TODO(auto-ground-crossing-pack)</c>), so the way goes round it.
+    /// she is not judged to survive is taken out and the chain searched again (<c>TODO(auto-ground-crossing-pack)</c>), so the way goes round it while a way round exists. When every chain has one, the chain with the fewest is the way in
+    /// and each such walk is an <see cref="AutoRisk"/> on the route: her chance of dying is a figure, never a reason to refuse the way in.
     /// A found chain is a hint: the walk proof judges it, and a walk it refuses is handed back in <paramref name="refusedWalks"/> for the next-best chain.
     /// </summary>
     /// <param name="portals">Every placed portal with its gates (<c>MapWorld.Portals</c>).</param>
@@ -1600,7 +1681,7 @@ public static class AutoGround
     /// <param name="landRefuses">Why the land joins no way on foot for a chain's surface walk (the land graph's components of its two ends, docs/wayfinding.md, "The land graph"), or null when it joins one or cannot say. A walk it refuses is
     /// taken out and the chain searched again (<c>TODO(auto-ground-way-in-land)</c>), as a crossing she does not survive is. Null: no walk is judged by the land.</param>
     /// <param name="creatures">Why a chain's surface walk is refused for the creatures near its route (<see cref="WayInCreatures.JudgeWalk"/>, <c>TODO(auto-ground-way-in-creatures)</c>), or null when none closes it. A walk it
-    /// refuses is taken out and the chain searched again, as the land's. Null: no walk is judged by its creatures.</param>
+    /// refuses is gone round while a way round exists, and taken as a risk when none does (crossing's rule). Null: no walk is judged by its creatures.</param>
     public static AutoRoute WayIn(IReadOnlyList<MapPortal> portals, uint startCell, Vector3 startPoint, uint arrival, int level, IReadOnlySet<string> quests, IReadOnlySet<uint>? proven = null, TravelRoutes? known = null, Func<uint, bool>? surface = null,
         IReadOnlySet<(uint From, uint To)>? refusedWalks = null, Func<AutoHop, AutoCrossing>? crossing = null, Func<uint, bool>? reachesOutside = null, Func<AutoHop, string?>? landRefuses = null, Func<AutoHop, string?>? creatures = null)
     {
@@ -1660,9 +1741,10 @@ public static class AutoGround
         // The crossings judged so far, by the walk's two guids, and the ones she is not judged to survive: no chain takes those.
         var judged = new Dictionary<(uint From, uint To), AutoCrossing>();
         var unsafeWalks = new HashSet<(uint From, uint To)>();
-        var refusedLines = new List<string>();
+        var refusedLines = new Dictionary<(uint From, uint To), string>();
         var landLines = new List<string>();
-        var creatureLines = new List<string>();
+        var creatureLines = new Dictionary<(uint From, uint To), string>();
+        AutoRoute? risky = null; // the chain with the fewest walks she is not judged to survive, kept while a chain with none is looked for
 
         // Dijkstra over where a hop puts her. The cost is (portals taken, portals new to the travel file, metres walked), compared in that order for the short chain and metres first for the long one.
         var open = portals.Where(Passes).ToArray();
@@ -1729,29 +1811,29 @@ public static class AutoGround
             return new AutoRoute(hops, null, shut) { Long = metresFirst };
         }
 
-        // A chain's crossings are judged once it takes them; a crossing she is not judged to survive is taken out and the search runs again, so the chain goes round it. Each pass takes out one walk more, so it ends.
+        // A chain's walks are judged once it takes them. A walk the land joins no way for is a wall: she cannot get through, and the search runs again without it. A walk she is not judged to survive is no wall: the search goes round it
+        // while a way round exists, and when every chain has one, the chain with the fewest is the way in and each such walk is a figure on the route (AutoRoute.Risks). Each pass takes out one walk more, so it ends.
         AutoRoute? Judged(double cap, bool metresFirst)
         {
             while (Chain(cap, metresFirst) is { } found)
             {
                 var hops = found.Hops.ToList();
-                var refused = false;
-                for (var i = 0; i < hops.Count && !refused; i++)
+                var blocked = false;
+                var risks = new List<AutoRisk>();
+                for (var i = 0; i < hops.Count && !blocked; i++)
                 {
                     var walk = (hops[i].FromPortal, hops[i].Portal.Guid);
                     if (!hops[i].InDungeon && landRefuses?.Invoke(hops[i]) is { } unjoined)
                     {
                         unsafeWalks.Add(walk);
                         landLines.Add($"TODO(auto-ground-way-in-land): the walk of {N(hops[i].WalkMetres)} m (straight) on the surface from {Hex(hops[i].From)} to '{hops[i].Portal.Name}' {Hex(hops[i].Portal.Guid)}: {unjoined}");
-                        refused = true;
+                        blocked = true;
                         continue;
                     }
 
                     if (!hops[i].InDungeon && creatures?.Invoke(hops[i]) is { } deadly)
                     {
-                        unsafeWalks.Add(walk);
-                        creatureLines.Add(deadly);
-                        refused = true;
+                        risks.Add(new AutoRisk("creatures", walk.FromPortal, walk.Guid, deadly));
                         continue;
                     }
 
@@ -1765,21 +1847,33 @@ public static class AutoGround
                         judged[walk] = verdict = crossing?.Invoke(hops[i]) ?? hops[i].Crossing! with { Why = "no map and no fight numbers were given to judge it" };
                     }
 
+                    hops[i] = hops[i] with { Crossing = verdict };
                     if (verdict.Refused is { } why)
                     {
-                        unsafeWalks.Add(walk);
-                        refusedLines.Add($"TODO(auto-ground-crossing-pack): the walk of {N(hops[i].WalkMetres)} m (straight) through the dungeon 0x{verdict.Landblock:X4}{(verdict.Dungeon is { } k ? $" ({k})" : string.Empty)} from {Hex(hops[i].From)} to '{hops[i].Portal.Name}' {Hex(hops[i].Portal.Guid)}: {why}");
-                        refused = true;
-                    }
-                    else
-                    {
-                        hops[i] = hops[i] with { Crossing = verdict };
+                        risks.Add(new AutoRisk("crossing", walk.FromPortal, walk.Guid, $"TODO(auto-ground-crossing-pack): the walk of {N(hops[i].WalkMetres)} m (straight) through the dungeon 0x{verdict.Landblock:X4}{(verdict.Dungeon is { } k ? $" ({k})" : string.Empty)} from {Hex(hops[i].From)} to '{hops[i].Portal.Name}' {Hex(hops[i].Portal.Guid)}: {why}"));
                     }
                 }
 
-                if (!refused)
+                if (blocked)
                 {
-                    return found with { Hops = hops, CrossingsRefused = [.. refusedLines], LandRefused = [.. landLines], CreaturesRefused = [.. creatureLines], CreaturesJudged = creatures is not null };
+                    continue;
+                }
+
+                if (risks.Count == 0)
+                {
+                    return found with { Hops = hops, CrossingsRefused = [.. refusedLines.Values], LandRefused = [.. landLines], CreaturesRefused = [.. creatureLines.Values], CreaturesJudged = creatures is not null };
+                }
+
+                // The chain takes a walk she is not judged to survive: it is kept when it takes fewer than the best so far, and the walks are taken out so the search looks for a way round.
+                if (risky is null || risks.Count < risky.Risks.Count)
+                {
+                    risky = found with { Hops = hops, Risks = risks, CreaturesJudged = creatures is not null };
+                }
+
+                foreach (var risk in risks)
+                {
+                    unsafeWalks.Add((risk.FromPortal, risk.ToPortal));
+                    (risk.Kind == "crossing" ? refusedLines : creatureLines)[(risk.FromPortal, risk.ToPortal)] = risk.Text;
                 }
             }
 
@@ -1823,7 +1917,19 @@ public static class AutoGround
             return far;
         }
 
-        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m{(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}{(refusedLines.Count > 0 ? $" and the {refusedLines.Count} walk(s) through other dungeons she is not judged to survive ({string.Join("; ", refusedLines)})" : string.Empty)}{(landLines.Count > 0 ? $" and the {landLines.Count} surface walk(s) the land graph joins no way for ({string.Join("; ", landLines)})" : string.Empty)}{(creatureLines.Count > 0 ? $" and the {creatureLines.Count} surface walk(s) whose route enters the wake of a group she loses to ({string.Join("; ", creatureLines)})" : string.Empty)}";
+        // Every chain meets a walk she is not judged to survive: the chain with the fewest is the way in, and what she meets is a figure on the route, not a reason to refuse it.
+        if (risky is not null)
+        {
+            var taken = risky.Risks.Select(r => (r.FromPortal, r.ToPortal)).ToHashSet();
+            return risky with
+            {
+                CrossingsRefused = [.. refusedLines.Where(p => !taken.Contains(p.Key)).Select(p => p.Value)],
+                LandRefused = [.. landLines],
+                CreaturesRefused = [.. creatureLines.Where(p => !taken.Contains(p.Key)).Select(p => p.Value)],
+            };
+        }
+
+        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m{(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}{(landLines.Count > 0 ? $" and the {landLines.Count} surface walk(s) the land graph joins no way for ({string.Join("; ", landLines)})" : string.Empty)}";
         return new AutoRoute([], known is null
             ? refusal
             : $"{refusal}; and no route of {TravelRoutes.FileName} that her level passes runs to an entry portal she passes ({tried}). TODO(auto-ground-way-in-tie): a route of the file with no leg, the recall to a tie she holds, names no portal, so it is matched to no dungeon, and no walk proves that the tie can be made", shut);
@@ -1907,6 +2013,7 @@ public static class AutoGround
         notes.AddRange(route.CrossingsRefused.Select(r => $"{r}; the way in goes round it"));
         notes.AddRange(route.LandRefused.Select(r => $"{r}; the way in goes round it"));
         notes.AddRange(route.CreaturesRefused.Select(r => $"{r}; the way in goes round it"));
+        notes.AddRange(route.Risks.Select(r => $"way in risk: {r.Text}; no chain goes round it, so the way in takes it: her chance of dying is a figure on the route, not a reason to refuse it"));
         if (route.Crossings.Count > 0)
         {
             notes.Add($"the way in is reached through {route.Crossings.Select(c => c.Landblock).Distinct().Count()} other dungeon(s) ({string.Join(", ", route.Crossings.Select(c => $"0x{c.Landblock:X4}").Distinct())}): the profile's reached_through says so: a ground for questing, not one to pick for levelling by default. Nothing reads the field yet");

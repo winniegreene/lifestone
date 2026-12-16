@@ -199,7 +199,7 @@ public static partial class SurvivalRule
 
         var payable = f.SelfHealPayable || f.DrainPayable;
         var dying = false;
-        var underLadder = input.HealthPercent < (input.Held ? lines.BackHealth : lines.WaitHealth);
+        var underLadder = input.HealthPercent < lines.HealthLine(input.Held);
         var underFight = input.HealthPercent < (input.Held ? f.EmergencySafePercent : f.EmergencyLinePercent);
         if (underLadder || underFight)
         {

@@ -11,7 +11,7 @@ internal enum ToolScope
     /// <summary>A player's session, but not the player in the world (<c>places</c>).</summary>
     Session,
 
-    /// <summary>The player in a landblock (<c>where</c>, <c>place</c>, <c>xp</c>, <c>quest</c>, <c>char</c>, <c>spell</c>, <c>item</c>, <c>corpses</c>, <c>vitals</c>).</summary>
+    /// <summary>The player in a landblock (<c>where</c>, <c>place</c>, <c>xp</c>, <c>quest</c>, <c>char</c>, <c>spell</c>, <c>item</c>, <c>item clone</c>, <c>corpses</c>, <c>vitals</c>, <c>portal</c>).</summary>
     Player,
 }
 
@@ -58,11 +58,17 @@ internal interface IToolVerbs<in TPlayer>
     /// <summary>Runs <c>item</c> for a player in the world.</summary>
     void Item(TPlayer player, ItemRequest request);
 
+    /// <summary>Runs <c>item clone</c> for a player in the world (the caller receives the clone).</summary>
+    void ItemClone(TPlayer player, ItemCloneRequest request);
+
     /// <summary>Runs <c>corpses rot</c> for a player in the world (the landblock searched is the player's own).</summary>
     void CorpsesRot(TPlayer player, CorpsesRotRequest request);
 
     /// <summary>Runs <c>vitals</c> for a player in the world (the player's own vitals only).</summary>
     void Vitals(TPlayer player, VitalsRequest request);
+
+    /// <summary>Runs <c>portal tie</c> or <c>portal ties</c> for a player in the world (the player's own ties only).</summary>
+    void Portal(TPlayer player, PortalRequest request);
 
     /// <summary>A request type the parser makes but no verb here handles: a mod bug, answered as failed.</summary>
     void Unhandled(ToolRequest request);
@@ -96,7 +102,7 @@ internal static class ToolRouting
     {
         StatusRequest or NetRequest => ToolScope.Console,
         PlacesRequest => ToolScope.Session,
-        WhereRequest or PlacePoiRequest or PlaceLocRequest or XpRequest or QuestRequest or CharPurgeRequest or SpellLearnRequest or ItemRequest or CorpsesRotRequest or VitalsRequest => ToolScope.Player,
+        WhereRequest or PlacePoiRequest or PlaceLocRequest or XpRequest or QuestRequest or CharPurgeRequest or SpellLearnRequest or ItemRequest or ItemCloneRequest or CorpsesRotRequest or VitalsRequest or PortalRequest => ToolScope.Player,
         _ => null,
     };
 
@@ -195,11 +201,17 @@ internal static class ToolRouting
             case ItemRequest item:
                 verbs.Item(player, item);
                 return;
+            case ItemCloneRequest clone:
+                verbs.ItemClone(player, clone);
+                return;
             case CorpsesRotRequest rot:
                 verbs.CorpsesRot(player, rot);
                 return;
             case VitalsRequest vitals:
                 verbs.Vitals(player, vitals);
+                return;
+            case PortalRequest portal:
+                verbs.Portal(player, portal);
                 return;
             default:
                 verbs.Unhandled(request);

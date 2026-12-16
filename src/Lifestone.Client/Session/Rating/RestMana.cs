@@ -12,9 +12,9 @@ namespace Lifestone.Client.Session.Rating;
 public readonly record struct RestMana(double PerSecond, double PressesPerSecond, int Presses, int Revitalizes)
 {
     /// <summary>
-    /// The mana her presses net inside one fight: from a full stamina bar, the press that nets the most from the stamina she holds (<see cref="ManaOrder.BestNetLevel"/>) again and again until none nets,
-    /// each at its cast chance and its mean cost after her Mana Conversion. No Revitalize Self and no regeneration: the fight's vitals policy sends neither (the simulator's fight plays none, and live her
-    /// stamina and mana ran dry together: docs/rating.md section 8, "The session").
+    /// The mana her presses net from one stamina bar inside a fight: from a full bar, the press that nets the most from the stamina she holds (<see cref="ManaOrder.BestNetLevel"/>) again and again until none
+    /// nets, each at its cast chance and its mean cost after her Mana Conversion, with no Revitalize Self and no regeneration. Past the bar a fight dances at <see cref="PressesPerSecond"/> when the dance
+    /// casts Revitalize Self (<see cref="SessionStart.PressSeconds"/>).
     /// </summary>
     public double PoolMana { get; init; }
 
@@ -36,7 +36,7 @@ public readonly record struct RestMana(double PerSecond, double PressesPerSecond
     /// <summary>
     /// Her mana back a second at rest: her regeneration (mana takes no stance, Creature_Vitals.cs:102-236 @95ef426d) and the stamina dance played at its means from a full stamina bar, by the client's own rules:
     /// <list type="bullet">
-    /// <item>Revitalize Self goes when the refill's rule sends it (<see cref="ManaOrder.RevitalizeLevelOf(ReadOnlySpan{RevitalizeLevel}, uint, uint, uint, uint, uint, out RefillFit)"/>: the best level, once its top roll
+    /// <item>Revitalize Self goes when the refill's rule sends it (<see cref="VitalsPolicy.DanceRevitalize"/>: the best level, once its top roll
     /// fits the stamina she is missing). It restores its row's mean (<see cref="BuffStatMods.Revitalize"/>; ACE's uniform roll, <c>HandleCastSpell_Boost</c>, WorldObject_Magic.cs:474), cut at her maximum.</item>
     /// <item>Else the press that nets the most from the stamina held (<see cref="ManaOrder.BestNetLevel"/>), by ACE's transfer (<see cref="BuffStatMods.Transfer"/>, <c>HandleCastSpell_Transfer</c>).</item>
     /// <item>Each cast takes the server's seconds and the client loop's, goes at its cast chance, and costs its mean mana after her Mana Conversion, or a fizzle's (<see cref="ManaConversionModel.FizzleMana"/>).</item>
@@ -78,7 +78,7 @@ public readonly record struct RestMana(double PerSecond, double PressesPerSecond
 
             var held = (uint)Math.Floor(stamina);
             double took;
-            var refill = ManaOrder.RevitalizeLevelOf(boosts, uint.MaxValue, 0, held, her.StaminaMax, 0, out _);
+            var refill = VitalsPolicy.DanceRevitalize(boosts, new RevitalizeAsk(uint.MaxValue, 0, held, her.StaminaMax), out _);
             if (refill >= 0)
             {
                 var level = boostFills[refill];

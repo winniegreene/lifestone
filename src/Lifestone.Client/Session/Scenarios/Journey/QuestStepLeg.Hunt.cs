@@ -7,10 +7,10 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// The quest's hunt (<see cref="QuestHunt"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): while she stands in the hunt's dungeon, a creature she sees is fought as an attacker is. "Sees": a living creature that may
-/// be attacked (<see cref="HostileReach.LivingCreature"/>), in the dungeon, within <see cref="QuestStepLeg.CastRange"/> of her where the session draws it, not run past, and with a clear line by the shot check. A creature
-/// the check finds blocked is dropped from where it was measured (<see cref="ShotLedger.Drop(uint, string, double, string, ShotDropKind, ShotPlace?)"/>), so a wall hides it until she or it moves. Nothing is walked toward:
-/// what she sees is handed to the skirmish from where she stands, so the hunt never chases. The creature a walk stops for is the fight-back's on that read (<see cref="HeldForFight"/>).
+/// The quest's hunt (<see cref="QuestHunt"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): while she stands in the hunt's dungeon, a creature in reach is fought as an attacker is. "In reach": a living creature
+/// that may be attacked (<see cref="HostileReach.LivingCreature"/>), in the dungeon, within <see cref="QuestStepLeg.CastRange"/> of her where the session draws it, not run past or left, and not dropped by the shot ledger. A wall
+/// does not hide it: its shot is read, and a blocked one gets the walk fight-back's answer to a blocked line (<see cref="Skirmish.AnswerShot"/>: the bounded step for a line, then Life Magic, then the run past), as on the
+/// ladder's hunt, whose tour walks toward a creature it has no line to. Nothing beyond the reach is walked toward. The creature a walk stops for is the fight-back's on that read (<see cref="HeldForFight"/>).
 /// </summary>
 public abstract partial class QuestStepLeg
 {
@@ -19,11 +19,22 @@ public abstract partial class QuestStepLeg
     private bool _armedSeen;
     private bool _noBoltNamed;
 
+    /// <summary>Why the shot at <see cref="_seen"/> was blocked at its read, or null when the line was clear.</summary>
+    private string? _seenBlocked;
+
     /// <summary>The creature the walk last stopped for and where she and it stood at that read (<see cref="SeenStopsWalk"/>), until the fight-back takes it (<see cref="ArmSeen"/>) or the next walk read; null when none.</summary>
     private (uint Guid, ShotPlace Place)? _walkSeen;
 
     /// <summary>True once <see cref="HeldForFight"/> has named the hold of <see cref="_walkSeen"/>.</summary>
     private bool _walkSeenSaid;
+
+    private bool _enoughSaid;
+
+    /// <summary>True once she has what the quest's hunt is for (the quest run's hold read: the hand-in reaches its level and the coin pays the next rung's way in); the hunt then stands down and only an attacker is fought.</summary>
+    protected virtual bool HuntHasEnough => false;
+
+    /// <summary>The share of her capacity the quest's loot may fill, in percent (over 100 while the quest run's cash still falls short).</summary>
+    protected virtual int LootLoadPercent => 100;
 
     /// <summary>The quest's hunt, or null (the quest run sets it from its file).</summary>
     protected QuestHunt? HuntIn { get; init; }
@@ -35,7 +46,7 @@ public abstract partial class QuestStepLeg
     protected bool Hunting => HuntIn is { } hunt && S.State.Self.Position is { } at && hunt.In(at.CellId);
 
     /// <summary>
-    /// The creature she sees now (see the class), or 0. Read once a frame: the nearest candidate's shot is checked; a blocked one is dropped from that place and the next frame reads the next.
+    /// The creature in reach now (see the class), or 0. Read once a frame: the nearest candidate, its shot read for the fight-back's answer and the lines.
     /// </summary>
     protected uint SeenTarget()
     {
@@ -46,15 +57,26 @@ public abstract partial class QuestStepLeg
         }
 
         (_seenRead, _seen) = (now, 0);
-        if (!Hunting || S.State.Self.Position is not { } here || Context.Facts.QuestOwnKillLoop)
+        if (!Hunting || S.State.Self.Position is not { } here)
         {
-            return 0; // the old kill loop (QuestOwnKillLoop) fights attackers only: it has no hunt, so nothing is seen for it to stand on
+            return 0;
         }
 
         if (HeldForFight(now, in here) is var held and not 0)
         {
             (_seen, LastSightAt) = (held, now);
             return held;
+        }
+
+        if (HuntHasEnough)
+        {
+            if (!_enoughSaid)
+            {
+                _enoughSaid = true;
+                Log("hunt: she has enough: the hand-in reaches its level and her coin with the loot pays the next rung's way in; she hunts nothing she passes now and fights only what attacks her (docs/autopilot-rules.md, \"A quest's dungeon is hunted\")");
+            }
+
+            return 0;
         }
 
         var hunt = HuntIn!;
@@ -93,20 +115,18 @@ public abstract partial class QuestStepLeg
             return 0;
         }
 
+        // the read hands its creature to the walk's fight-back, so a blocked line is the fight-back's to answer, never a drop here (docs/autopilot-rules.md, "A quest's dungeon is hunted")
         var shot = _shots.Before(S.Actions.Shots, S, bolt.Id, best, name);
-        if (shot.Answer == ShotAnswer.Blocked)
-        {
-            var place = S.State.Objects.TryGet(best, out var seen) && live.At(seen) is { } there ? new ShotPlace(here, there) : (ShotPlace?)null;
-            _shots.Drop(best, name, now, "not in sight: the shot is blocked: " + shot.Why, ShotDropKind.Blocked, place);
-            return 0;
-        }
-
+        _seenBlocked = Skirmish.AnswerShot(shot, Skirmish.ShotFight.FightBack, Context.Facts.SharedFightAnswers) == Skirmish.ShotMove.Cast ? null : shot.Why;
         _seen = best;
         LastSightAt = now;
         return best;
     }
 
-    /// <summary>The walk's stop for a creature she sees (after the walk's own attacker rule), or null. A stop keeps the read for the fight-back (<see cref="HeldForFight"/>); each walk read starts afresh.</summary>
+    /// <summary>The line to the creature in reach in words: clear, or blocked and what the fight-back does about it.</summary>
+    private string SeenLine() => _seenBlocked is { } why ? $"with no line from here ({why}): the fight-back answers the blocked line" : "with a clear line";
+
+    /// <summary>The walk's stop for a creature in reach (after the walk's own attacker rule), or null. A stop keeps the read for the fight-back (<see cref="HeldForFight"/>); each walk read starts afresh.</summary>
     private string? SeenStopsWalk()
     {
         _walkSeen = null;
@@ -120,7 +140,7 @@ public abstract partial class QuestStepLeg
             (_walkSeen, _walkSeenSaid) = ((guid, new ShotPlace(here, there)), false);
         }
 
-        return string.Create(CultureInfo.InvariantCulture, $"'{NameOf(guid)}' 0x{guid:X8} is in sight {Distance(guid):0.0} m away with a clear line: she hunts what she sees in this dungeon (the quest's hunt)");
+        return string.Create(CultureInfo.InvariantCulture, $"'{NameOf(guid)}' 0x{guid:X8} is in reach {Distance(guid):0.0} m away {SeenLine()}: she hunts what she passes in this dungeon (the quest's hunt)");
     }
 
     /// <summary>
@@ -136,30 +156,55 @@ public abstract partial class QuestStepLeg
         }
 
         var guid = held.Guid;
-        if (!S.State.Objects.TryGet(guid, out var o) || !HostileReach.LivingCreature(S.State, o) || S.Live.At(o) is not { } at || PassedBy(guid)
-            || _shots.IsDropped(guid, now, in here, in at, FightScenario.ShotDropMovedMetres)
-            || here.ToGlobal().DistanceTo(held.Place.Caster.ToGlobal()) > FightScenario.ShotDropMovedMetres || at.ToGlobal().DistanceTo(held.Place.Target.ToGlobal()) > FightScenario.ShotDropMovedMetres)
+        var cause = HoldEndedBecause(guid, now, in here, held.Place);
+        if (cause is not null)
         {
             _walkSeen = null;
+            Log(string.Create(CultureInfo.InvariantCulture, $"hunt: 0x{guid:X8} is no longer held as the walk's stop read it: {cause}; the read of what she sees takes the next one"));
             return 0;
         }
 
         if (!_walkSeenSaid)
         {
             _walkSeenSaid = true;
-            Log(string.Create(CultureInfo.InvariantCulture, $"hunt: '{NameOf(guid)}' 0x{guid:X8} is held as the walk's stop read it: a clear line {held.Place.Metres:0.0} m off, she and it within {FightScenario.ShotDropMovedMetres:0.#} m of where it was read; it is the fight-back's target, and its line is checked again before the bolt"));
+            Log(string.Create(CultureInfo.InvariantCulture, $"hunt: '{NameOf(guid)}' 0x{guid:X8} is held as the walk's stop read it: {held.Place.Metres:0.0} m off, she and it within {FightScenario.ShotDropMovedMetres:0.#} m of where it was read; it is the fight-back's target, and its line is checked again before the bolt"));
         }
 
         return guid;
     }
 
-    /// <summary>Hands the creature she sees to the skirmish (see the class): it stands within the cast range with a clear line, so no walk and no second check.</summary>
+    /// <summary>Why the hold of the walk's stop ends, in words, or null while it stands (the tests of <see cref="HeldForFight"/>, in one place so each drop names its cause).</summary>
+    private string? HoldEndedBecause(uint guid, double now, in CellFrame here, ShotPlace place)
+    {
+        if (!S.State.Objects.TryGet(guid, out var o) || !HostileReach.LivingCreature(S.State, o) || S.Live.At(o) is not { } at)
+        {
+            return "it is gone or no longer a living creature";
+        }
+
+        if (PassedBy(guid))
+        {
+            return "she ran past it";
+        }
+
+        if (_shots.IsDropped(guid, now, in here, in at, FightScenario.ShotDropMovedMetres))
+        {
+            return "the shot ledger dropped it";
+        }
+
+        var herMoved = here.ToGlobal().DistanceTo(place.Caster.ToGlobal());
+        var itMoved = at.ToGlobal().DistanceTo(place.Target.ToGlobal());
+        return herMoved > FightScenario.ShotDropMovedMetres || itMoved > FightScenario.ShotDropMovedMetres
+            ? string.Create(CultureInfo.InvariantCulture, $"she moved {herMoved:0.0} m and it moved {itMoved:0.0} m since it was read (the limit is {FightScenario.ShotDropMovedMetres:0.#} m each)")
+            : null;
+    }
+
+    /// <summary>Hands the creature in reach to the skirmish (see the class): it stands within the cast range, so no walk here; the skirmish reads its line before each bolt and answers a blocked one.</summary>
     private void ArmSeen(uint guid)
     {
         _walkSeen = null; // the hand-over is done
         _armed = guid;
         _armedSeen = true;
         LastSightAt = S.Clock.Now;
-        Log($"hunt: target {NameOf(guid)} (0x{guid:X8}, wcid {WcidOf(guid)}) in sight at {Distance(guid):0.0} m with a clear line, health {KnownHealthOf(guid)}: handed to the skirmish (the quest's hunt)");
+        Log($"hunt: target {NameOf(guid)} (0x{guid:X8}, wcid {WcidOf(guid)}) in reach at {Distance(guid):0.0} m {SeenLine()}, health {KnownHealthOf(guid)}: handed to the skirmish (the quest's hunt)");
     }
 }

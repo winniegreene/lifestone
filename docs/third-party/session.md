@@ -29,6 +29,7 @@ Paths are under ACEmulator/ACE @95ef426d (AGPL-3.0); the header names the source
 |---|---|---|
 | `Session/Contracts/WeenieErrorText.cs` (M3 4.2 x1) | `Source/ACE.Entity/Enum/WeenieError.cs`, `Source/ACE.Entity/Enum/WeenieErrorWithString.cs` (the XML summaries) | The message text of each code; "_" and a WithString text's blank gap become the `{0}` slot. The chat types (0x1A, 7, 0) are numbers read from 11.6096 `ClientCommunicationSystem::HandleFailureEvent` 0x00572760; no retail text is copied. |
 | `Session/Contracts/DeathMessageText.cs` | `Source/ACE.Server/Entity/Strings.cs` (the DeathMessage lists), `Source/ACE.Server/Entity/DeathMessage.cs` | The killer, victim and broadcast forms of each death message, as templates to read the victim and the killer back out of; the random choice is not kept. |
+| `Session/Quartermaster/SalvageMaterials.cs` | `Source/ACE.Server/WorldObjects/Player_Crafting.cs` (`MaterialSalvage`, `CalcNumUnits`), `Source/ACE.Entity/Enum/MaterialType.cs` | Each salvage material's id, name and bag weenie, and the units one item gives. |
 
 ### Re-expressed retail behaviour (each type cites its functions)
 

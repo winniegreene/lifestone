@@ -192,7 +192,6 @@ public sealed class RungGateRuleTests
         Assert.All(L.Rungs.SkipWhile(r => r.Key != "burrow"), r => Assert.NotNull(L.GateOf(r.Key)));
         Assert.All(L.Gates.SelectMany(g => g.Lines), l => Assert.True(RungGateRule.LineOf(BuffProfiles.Climber, l.Line).Spells.Count >= l.Level, l.Line));
         Assert.Equal([("Armor Self", 4, true), ("Bludgeon Protection Self", 4, true)], Gate.Lines.Where(l => l.Line is "Armor Self" or "Bludgeon Protection Self").Select(l => (l.Line, l.Level, l.Highest)));
-        Assert.DoesNotContain("TODO(m6-gate-past-the-cave)", L.Sources["rung_gate"], StringComparison.Ordinal); // closed: the Quarters and the Holding have their gates
         Assert.Contains("D135", L.Sources["rung_gate"], StringComparison.Ordinal);
     }
 

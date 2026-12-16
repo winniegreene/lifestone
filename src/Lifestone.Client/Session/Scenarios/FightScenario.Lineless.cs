@@ -6,13 +6,10 @@ namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
 /// A creature with no clear line and no walk toward one is set aside (docs/session.md section 31, "The clear-line pick and the wall shots"). The pick skips a creature behind a wall and asks the walk for a leg; when the tour holds
-/// instead, the same creature is picked and skipped again a second later. After <see cref="LinelessHoldsBeforeSetAside"/> such picks in a row it is out of the pick for <see cref="WallBlockSeconds"/>, logged by name.
+/// instead, the same creature is picked and skipped again a second later. After her settings file's tries before she moves on (<see cref="OwnerFigures.TriesBeforeMovingOn"/>) such picks in a row it is out of the pick for <see cref="WallBlockSeconds"/>, logged by name.
 /// </summary>
 public sealed partial class FightScenario
 {
-    /// <summary>The picks in a row that find a creature with no clear line and end in a hold before it is set aside (Lifestone's own bound).</summary>
-    public const int LinelessHoldsBeforeSetAside = 3;
-
     private readonly Dictionary<uint, int> _linelessHolds = [];
     private readonly Dictionary<uint, double> _linelessUntil = [];
     private readonly List<uint> _blockedThisPick = [];
@@ -38,7 +35,7 @@ public sealed partial class FightScenario
         foreach (var guid in _blockedThisPick)
         {
             var count = _linelessHolds.GetValueOrDefault(guid) + 1;
-            if (count < LinelessHoldsBeforeSetAside)
+            if (count < session.State.OwnerFigures.TriesBeforeMovingOn)
             {
                 _linelessScratch.Add(guid);
                 _linelessHolds[guid] = count;

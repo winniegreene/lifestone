@@ -17,15 +17,15 @@ public sealed class ThreatBoardAllocationTests
 {
     private const string Guard = "Tusker Guard";
 
-    /// <summary>A floor with targets and strangers near and far, and two kinds heard attacking.</summary>
+    /// <summary>A floor with targets and strangers near and far, every one of them heard attacking by a swing order that named her (the board holds attackers by creature).</summary>
     private static ThreatRig Busy()
     {
         var t = new ThreatRig();
         _ = t.Board;
         for (var i = 0; i < 12; i++)
         {
-            t.Creature(Guard, t.Listed, 4 + (i * 5));
-            t.Creature("Stranger", ThreatRig.Unlisted, 6 + (i * 5));
+            t.Swing(t.Creature(Guard, t.Listed, 4 + (i * 5)));
+            t.Swing(t.Creature("Stranger", ThreatRig.Unlisted, 6 + (i * 5)));
         }
 
         t.Hit(Guard, 9);
@@ -47,7 +47,7 @@ public sealed class ThreatBoardAllocationTests
         var now = t.Now;
         Assert.Equal(ThreatAnswerKind.Attacked, board.Ask(view, in inReach, now).Kind);
         Assert.Equal(4, board.Ask(view, in standing, now).Count); // the targets at 4, 9, 14 and 19 m
-        Assert.Equal(15, board.Ask(view, in onHer, now).Count); // both kinds heard: 8 targets (4 to 39 m) and 7 strangers (6 to 36 m) within 40 m
+        Assert.Equal(15, board.Ask(view, in onHer, now).Count); // every creature swung: 8 targets (4 to 39 m) and 7 strangers (6 to 36 m) within 40 m
         Assert.Equal(8, board.Ask(view, in awake, now).Count); // 4 of each within 22 m
 
         var sum = 0.0;
@@ -117,7 +117,8 @@ public sealed class ThreatBoardAllocationTests
         });
         var guard = board.Find(Guard)!;
         Assert.True(guard.Hits > 100 && guard.Attacks > 200 && guard.Swings >= 100 && board.Deaths >= 100 && board.Kills >= 100, $"{guard.Hits} hits, {guard.Attacks} attacks, {guard.Swings} swings");
-        Assert.Equal((Creature, 4242u, "seen"), (guard.Guid, guard.Wcid, guard.WcidSource));
+        Assert.Equal((4242u, "seen"), (guard.Wcid, guard.WcidSource));
+        Assert.Equal((Creature, Guard), (board.FindCreature(Creature)!.Guid, board.FindCreature(Creature)!.Name)); // the only living Guard: every notice and swing is its
     }
 
     /// <summary>M6 16 Q2: the outer loop's watch asks the board and allocates nothing when it answers no (its words allocate only for a true answer).</summary>

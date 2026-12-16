@@ -189,7 +189,6 @@ public sealed class StandInWorldTests
         Assert.Equal(ActionOutcomeKind.Confirmed, key.Last.Outcome!.Value.Kind);
         Assert.Equal(SessionPhase.CharacterSelect, rig.Session.State.Phase);
         Assert.Contains(Lines(rig.Session), l => l.Text.StartsWith("Logging off", StringComparison.Ordinal));
-        Assert.DoesNotContain(log.Entries, e => e.Message.Contains("TODO(g6-logoff-confirm)", StringComparison.Ordinal)); // retail-exact: the key never asks
         Assert.Contains(log.Entries, e => e.Message.Contains("without asking", StringComparison.Ordinal));
     }
 

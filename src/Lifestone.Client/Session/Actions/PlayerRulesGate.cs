@@ -279,6 +279,11 @@ internal sealed class PlayerRulesGate
         {
             var kind = kinds[i];
             var slot = DrinkBarRule.SlotOfKind(state, kind.Wcid);
+            if (!DrinkBarRule.Drunk(state, kind.Wcid))
+            {
+                continue;
+            }
+
             if (slot >= 0)
             {
                 _drinkSlots[kind.Wcid] = slot;

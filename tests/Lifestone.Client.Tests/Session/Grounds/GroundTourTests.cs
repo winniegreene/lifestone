@@ -1,5 +1,8 @@
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Net.Messages;
 using static Lifestone.Client.Tests.Session.Grounds.TwoStoreyGround;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
@@ -59,7 +62,7 @@ public sealed class GroundTourTests
         Assert.Equal(L(1), tour.Next(T(2), 4));
 
         // From L(5) (x 50) the walk back to T(1) is 50 + 20 + 10 = 80 m, 7.7 s at 10.4 m/s; plus the 60 s margin: the return is due at 661 - 67.7 = 593.3.
-        var walkBack = Metres(L(5), T(1)) / GroundTour.DefaultRunMetresPerSecond;
+        var walkBack = Metres(L(5), T(1)) / tour.DefaultRunMetresPerSecond;
         var turn = 661 - walkBack - GroundTour.ReturnMarginSeconds;
         Assert.Equal(L(3), tour.Next(L(5), turn - 1)); // not before: the low storey's standing Guards
         Assert.False(tour.Returning);
@@ -93,7 +96,7 @@ public sealed class GroundTourTests
 
         // Due far off (at 100 it is 561 s away): leaving is right. The return, once it is time, counts from the other storey.
         Assert.Equal(L(1), tour.Next(T(1), 100));
-        var walkBack = Metres(L(5), T(1)) / GroundTour.DefaultRunMetresPerSecond;
+        var walkBack = Metres(L(5), T(1)) / tour.DefaultRunMetresPerSecond;
         var turn = 661 - walkBack - GroundTour.ReturnMarginSeconds;
         Assert.Equal(T(1), tour.Next(L(5), turn + 0.1));
         Assert.Equal((1, true), (tour.Returns, tour.Returning));
@@ -125,10 +128,28 @@ public sealed class GroundTourTests
     }
 
     [Fact]
+    public void The_walk_backs_default_follows_her_live_run_skill_and_names_the_slowest_run_when_it_is_not_read()
+    {
+        var log = new RecordingLogSink();
+        var tour = Tour(log: log);
+        Assert.Equal(GroundTour.UnreadRunMetresPerSecond, tour.RunMetresPerSecond);
+        Assert.Contains(log.Lines, l => l.Contains("her Run skill is not read", StringComparison.Ordinal));
+
+        foreach (var quickness in new uint[] { 100u, 400u })
+        {
+            var q = new PlayerQualities { IsKnown = true };
+            q.Attributes[Lifestone.Client.Session.Mage.MageTemplate.Quickness] = new AttributeDesc(Lifestone.Client.Session.Mage.MageTemplate.Quickness, 0, quickness, 0);
+            q.Skills[Lifestone.Client.Session.Mage.MageTemplate.Run] = new SkillDesc(Lifestone.Client.Session.Mage.MageTemplate.Run, 0, 1, 2u, 0, 0u, 0, 0); // trained, no ranks
+            tour.Her = q; // Run is Quickness over 1 (CreaturePace.RunFormula), so her Run is the quickness
+            Assert.Equal(CreaturePace.RunSpeed((int)quickness), tour.RunMetresPerSecond, 9);
+        }
+    }
+
+    [Fact]
     public void The_walk_back_uses_the_measured_run_speed()
     {
         var tour = Tour();
-        Assert.Equal(GroundTour.DefaultRunMetresPerSecond, tour.RunMetresPerSecond);
+        Assert.Equal(tour.DefaultRunMetresPerSecond, tour.RunMetresPerSecond);
         Assert.Equal(L(3), tour.Next(L(5), 0)); // 20 m
         tour.LegArrived(L(3), 4); // 20 m in 4 s: 5 m/s
         Assert.Equal(5, tour.RunMetresPerSecond, 6);

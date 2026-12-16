@@ -17,10 +17,9 @@ public sealed partial class AutopilotScenario
     private GameState? _wardrobeState;
 
     /// <summary>
-    /// The chance the job's fight casts at, with who says so; null when the job says nothing (the den job with no option: its fight casts at <see cref="Mage.BuffOptions.DefaultCastChance"/>, which the wardrobe reads
-    /// unstated). The same rule as the fight's own options (<see cref="Scenarios.Journey.JourneyStations.DenFightBuff"/>): the command line's <c>--buff-cast-chance</c> wins when given, whatever the job; else the level up
-    /// job's fight is given the ladder's <c>plan_cast_chance</c> (D41). M6 16 E5e2: before, the level up job stated the ladder's chance whatever the command line said, so with the option given the fight cast at one chance
-    /// and the keeps read another; and on the den job the trip read the default while the field read the fight's.
+    /// The chance the job's fight casts at, with who says so; null when the job says nothing (the den job with no option: its fight casts at <see cref="Mage.BuffOptions.DefaultCastChance"/>, and the wardrobe reads
+    /// her settings file's <c>plan_cast_chance</c> unstated). The same rule as the fight's own options (<see cref="Scenarios.Journey.JourneyStations.DenFightBuff"/>): the command line's <c>--buff-cast-chance</c> wins
+    /// when given, whatever the job; else the level up job's fight is given her settings file's <c>plan_cast_chance</c>.
     /// </summary>
     /// <param name="options">The autopilot's options.</param>
     internal static (double Chance, string Source)? FightCastChance(AutopilotOptions options)
@@ -30,7 +29,7 @@ public sealed partial class AutopilotScenario
             return (given, "the command line's --buff-cast-chance, the chance the fight casts at whatever the job");
         }
 
-        return options.Job == AutopilotJob.LevelUp ? (LadderLoader.WarMage.PlanCastChance, "the level up job: the ladder's plan_cast_chance, the chance its fight casts at (D41)") : null;
+        return options.Job == AutopilotJob.LevelUp ? (options.GroundRules?.Settings.PlanCastChance ?? AutopilotSettings.DefaultPlanCastChance, "the level up job: her settings file's plan_cast_chance, the chance its fight casts at") : null;
     }
 
     /// <summary>States the job's ground and the chance its fight casts at to the session's wardrobe, once a session's read model. A reconnect keeps the model: <c>GameSession</c> makes one in its constructor.</summary>
@@ -46,7 +45,7 @@ public sealed partial class AutopilotScenario
         var wardrobe = Wardrobe.For(session.State);
         wardrobe.StateGround(_ground, _context.Spells); // M6 16 E5e2: the job's ground, for a rearm with no ground at hand (the recovery table, the recall home)
         var outfitDesk = OutfitScoreDesk.For(session.State);
-        outfitDesk.Arm(_options.OutfitScore, _log, () => _clock, _options.OutfitSearch, _options.GearKeep, _options.OutfitOutdoor, _options.OutfitArmour, _options.OutfitField); // --outfit-score, --outfit-search, --gear-keep, --outfit-outdoor, --outfit-armour and --outfit-field (docs/rating.md, sections 12 to 15; docs/session.md section 65)
+        outfitDesk.Arm(_options.OutfitScore, _log, () => _clock, _options.OutfitSearch, _options.GearKeep, _options.OutfitOutdoor, _options.OutfitArmour, _options.OutfitField, _options.GearSpares); // --outfit-score, --outfit-search, --gear-keep, --outfit-outdoor, --outfit-armour, --outfit-field and --gear-spares (docs/rating.md, sections 12 to 15; docs/session.md section 65)
         outfitDesk.NextGrounds = NextGroundsOf;
         outfitDesk.AroundGrounds = AroundGroundsOf;
         GearKeepMemory.For(session.State).Jobs = GearKeepJobs; // the gear keep's utility lines: the rolls of the ladder errands she will take
@@ -62,7 +61,7 @@ public sealed partial class AutopilotScenario
 
         wardrobe.StateKeepCastChance(chance, source);
         _log.Info(LogCategory, _options.FightCastChanceGiven is null
-            ? string.Create(CultureInfo.InvariantCulture, $"ladder: the gear keeps' cast chance: {chance} (the ladder's plan_cast_chance, D41: the field's make-room rule and the town trip's sale keep a caster by the chance the fight casts at)")
-            : string.Create(CultureInfo.InvariantCulture, $"wardrobe: the gear keeps' cast chance: {chance} (--buff-cast-chance: the fight casts at the command line's chance{(_options.Job == AutopilotJob.LevelUp ? string.Create(CultureInfo.InvariantCulture, $", not the ladder's plan_cast_chance {LadderLoader.WarMage.PlanCastChance}") : string.Empty)}, and the field's make-room rule and the town trip's sale keep a caster by it)"));
+            ? string.Create(CultureInfo.InvariantCulture, $"ladder: the gear keeps' cast chance: {chance} (her settings file's plan_cast_chance: the field's make-room rule and the town trip's sale keep a caster by the chance the fight casts at)")
+            : string.Create(CultureInfo.InvariantCulture, $"wardrobe: the gear keeps' cast chance: {chance} (--buff-cast-chance: the fight casts at the command line's chance{(_options.Job == AutopilotJob.LevelUp ? string.Create(CultureInfo.InvariantCulture, $", not her settings file's plan_cast_chance {(_options.GroundRules?.Settings.PlanCastChance ?? AutopilotSettings.DefaultPlanCastChance)}") : string.Empty)}, and the field's make-room rule and the town trip's sale keep a caster by it)"));
     }
 }

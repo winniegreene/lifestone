@@ -5,7 +5,7 @@ namespace Lifestone.Client.Session.Mage;
 
 /// <summary>
 /// The buff cycle's six options (M3 2.1 s0b; plan decisions D10 and D24; M4 4.1 lane a; registered in <c>OptionCatalog.Buff.cs</c>): the cast chance a level must reach, the re-buff margin, the transfer tries of the mana loop and the
-/// bound of its regeneration wait, and the re-buff driver's switch and check interval (<see cref="RebuffDriver"/>). Immutable; <see cref="FromArguments"/> is the parser both hosts call.
+/// bound of its regeneration wait, and the re-buff driver's start switch and check interval (<see cref="RebuffDriver"/>). Immutable; <see cref="FromArguments"/> is the parser both hosts call.
 /// </summary>
 public sealed record BuffOptions
 {
@@ -24,14 +24,8 @@ public sealed record BuffOptions
     /// <summary>M5 7 F24, lowered by F25 (D93) from 120 s: the default of <c>--buff-hard-margin-s</c>, the hard floor: a line with less than this left (or already lapsed) is recast by the fight between its casts, whatever is in reach (the emergency case; the lookahead at a lull keeps the lines above it).</summary>
     public const double DefaultHardMarginSeconds = 30;
 
-    /// <summary>M5 7 F25 (D93): the default of <c>--buff-lookahead-margin-s</c>, Lifestone's own: the seconds added to the fight's mean length to give the lookahead's horizon at a lull.</summary>
+    /// <summary>M5 7 F25 (D93): the default of <c>--buff-lookahead-margin-s</c>, Lifestone's own: the lookahead's horizon at a lull, in seconds.</summary>
     public const double DefaultLookaheadMarginSeconds = 60;
-
-    /// <summary>
-    /// M5 7 F25 (D93): the default of <c>--buff-fight-seed-s</c>, the seed of the fight's mean length (from its first hit taken to the lull): soak round 3's den run, 39 engagements read from its hit lines (a 10 s quiet gap ends one,
-    /// the lull at the last hit plus the 10 s quiet), a mean of 90 s (24 s to 272 s). The hit gaps do not see a creature standing in reach without hitting, so the measured lulls come later; the fight's own mean replaces the seed.
-    /// </summary>
-    public const double DefaultFightSeedSeconds = 90;
 
     /// <summary>
     /// D126 (a): one buff cycle in seconds, the start pass's margin on the autopilot (<c>--buff-start-margin-s</c>): the level-80 profile's lines are all VI, 2,700 s each (M5 7 F12; <c>ArenaProfile</c>'s durations), so a start's or a
@@ -47,6 +41,21 @@ public sealed record BuffOptions
     /// <summary>The least <c>--buff-auto-check-s</c> accepts.</summary>
     public const double MinAutoCheckSeconds = 1;
 
+    /// <summary>The option that names <see cref="RebuffMarginSeconds"/>.</summary>
+    public const string RebuffMarginOption = "--buff-rebuff-margin-s";
+
+    /// <summary>The option that names <see cref="HardMarginSeconds"/>.</summary>
+    public const string HardMarginOption = "--buff-hard-margin-s";
+
+    /// <summary>The option that names <see cref="LookaheadMarginSeconds"/>.</summary>
+    public const string LookaheadMarginOption = "--buff-lookahead-margin-s";
+
+    /// <summary>The option that names <see cref="TransferTries"/>.</summary>
+    public const string TransferTriesOption = "--buff-transfer-tries";
+
+    /// <summary>The option that names <see cref="ManaWaitSeconds"/>.</summary>
+    public const string ManaWaitOption = "--buff-mana-wait-s";
+
     /// <summary>The ACE cast chance (<see cref="Scenarios.GearCasts.Chance"/>) a level must reach to be cast, in (0, 1] (<c>--buff-cast-chance</c>).</summary>
     public double CastChance { get; init; } = DefaultCastChance;
 
@@ -60,10 +69,13 @@ public sealed record BuffOptions
     /// </summary>
     public double? StartMarginSeconds { get; init; }
 
+    /// <summary>The margin a station's start pass asks: <see cref="StartMarginSeconds"/>, else one buff cycle (<see cref="OneBuffCycleSeconds"/>), as <c>JourneyStations</c> sets it for its start pass.</summary>
+    public double StartPassMarginSeconds => StartMarginSeconds ?? OneBuffCycleSeconds;
+
     /// <summary>M5 7 F24: the seconds a line may have left before the fight recasts it between its casts, with a hostile in reach or not (<c>--buff-hard-margin-s</c>; the soft margin <see cref="RebuffMarginSeconds"/> recasts only in a lull).</summary>
     public double HardMarginSeconds { get; init; } = DefaultHardMarginSeconds;
 
-    /// <summary>M5 7 F25: the seconds added to the fight's mean length for the lookahead's horizon at a lull (<c>--buff-lookahead-margin-s</c>): a line with less left than the mean plus this is recast at the lull.</summary>
+    /// <summary>M5 7 F25: the lookahead's horizon at a lull, in seconds (<c>--buff-lookahead-margin-s</c>): a line with less left than this is recast at the lull.</summary>
     public double LookaheadMarginSeconds { get; init; } = DefaultLookaheadMarginSeconds;
 
     /// <summary>
@@ -95,16 +107,16 @@ public sealed record BuffOptions
     /// <summary>M6 7 AT: where a pass notes the components it found the pack short of (<see cref="Mage.ComponentNeeds"/>), so the logistics counters call the trip that buys them; null (the default): the pass notes nothing. The autopilot's own passes get the session's.</summary>
     public ComponentNeeds? ComponentNeeds { get; init; }
 
-    /// <summary>M5 7 F25: the seed of the fight's mean length, in seconds (<c>--buff-fight-seed-s</c>), until the fight has measured its own.</summary>
-    public double FightSeedSeconds { get; init; } = DefaultFightSeedSeconds;
-
     /// <summary>The tries of Stamina to Mana (and of Revitalize) in a row that may fizzle before the cycle fails (<c>--buff-transfer-tries</c>).</summary>
     public int TransferTries { get; init; } = DefaultTransferTries;
 
     /// <summary>The bound of the regeneration wait, in seconds on the session clock (<c>--buff-mana-wait-s</c>).</summary>
     public double ManaWaitSeconds { get; init; } = DefaultManaWaitSeconds;
 
-    /// <summary>True when the re-buff driver starts passes by itself (<c>--buff-auto on</c>; default off, M4 4.1).</summary>
+    /// <summary>
+    /// True when the play host's re-buff driver is switched on at the start of the run (<c>--buff-auto on</c>; default off). <see cref="RebuffHostLogic"/> is its only reader: a driver is constructed enabled or not by its own argument,
+    /// and the pass that closes a buff station is <see cref="Scenarios.BuffScenario.EndPass"/>.
+    /// </summary>
     public bool Auto { get; init; }
 
     /// <summary>
@@ -152,7 +164,7 @@ public sealed record BuffOptions
                     }
 
                     break;
-                case "--buff-rebuff-margin-s":
+                case RebuffMarginOption:
                     var margin = OptionValues.Double(argument, errors, o.RebuffMarginSeconds);
                     if (errors.Count == known && margin >= 0)
                     {
@@ -176,7 +188,7 @@ public sealed record BuffOptions
                     }
 
                     break;
-                case "--buff-hard-margin-s":
+                case HardMarginOption:
                     var hard = OptionValues.Double(argument, errors, o.HardMarginSeconds);
                     if (errors.Count == known && hard >= 0)
                     {
@@ -188,7 +200,7 @@ public sealed record BuffOptions
                     }
 
                     break;
-                case "--buff-lookahead-margin-s":
+                case LookaheadMarginOption:
                     var ahead = OptionValues.Double(argument, errors, o.LookaheadMarginSeconds);
                     if (errors.Count == known && ahead >= 0)
                     {
@@ -200,19 +212,7 @@ public sealed record BuffOptions
                     }
 
                     break;
-                case "--buff-fight-seed-s":
-                    var seed = OptionValues.Double(argument, errors, o.FightSeedSeconds);
-                    if (errors.Count == known && seed > 0)
-                    {
-                        o = o with { FightSeedSeconds = seed };
-                    }
-                    else if (errors.Count == known)
-                    {
-                        errors.Add($"{argument.Name}: '{argument.Value}' is not more than 0");
-                    }
-
-                    break;
-                case "--buff-transfer-tries":
+                case TransferTriesOption:
                     var tries = OptionValues.Int(argument, errors, o.TransferTries);
                     if (errors.Count == known && tries >= 1)
                     {
@@ -224,7 +224,7 @@ public sealed record BuffOptions
                     }
 
                     break;
-                case "--buff-mana-wait-s":
+                case ManaWaitOption:
                     var wait = OptionValues.Double(argument, errors, o.ManaWaitSeconds);
                     if (errors.Count == known && wait > 0)
                     {

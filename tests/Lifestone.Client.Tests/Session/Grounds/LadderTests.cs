@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
@@ -204,8 +205,10 @@ public sealed class LadderTests
         Assert.Equal(
             new[] { (1, 1), (1, 2), (2, 2), (2, 3), (3, 3), (3, 4), (4, 5), (5, 7) }, // M6 barracks and armory (2026-11-21): the Abode 25-39 on 185 to 234, the Barracks 40-49 on 237 to 265, the Armory from 50 on 267 to 343. M6 14 (D135): the study's bands (the Burrow 10-14 on 110 to 133, the Lodge from 15 on 139, the Cave 21-24, the Abode 25-41 on 185 to 241, the Quarters 42-64 on 245 to 288, the Holding from 65 on 290). Before it, M6 14 (2026-11-13): the Temple 20-40's IV-IV left with its rung; the Cave to 39 (base 234: IV), the Abode from 40 (237: IV). M6 item 14: the Burrow is III (144 at level 16 on the climber's split; it was II on 141). M6 7 AY: the Lodge starts at II: the pack's want
             ladder.Rungs.Select(r => (r.SpellLevel.Min, r.SpellLevel.Max)));
-        Assert.Equal(0.95, ladder.PlanCastChance);
-        Assert.Contains("D41", ladder.Sources["plan_cast_chance"], StringComparison.Ordinal);
+        Assert.Equal(AutopilotSettings.DefaultPlanCastChance, ladder.PlanCastChance); // her settings file's value; the ladder file holds none
+        Assert.False(ladder.Sources.ContainsKey("plan_cast_chance"));
+        Assert.Same(ladder, ladder.WithPlanCastChance(0.95));
+        Assert.Equal(0.9, ladder.WithPlanCastChance(0.9).PlanCastChance);
         Assert.Equal((2.0, 5), (ladder.HealthHits, ladder.HealthPayPercent));
         Assert.Equal(new Lifestone.Client.Session.Mage.StatCap(5, 10, 277), ladder.StatCap); // M6 7 finish (the owner, 2026-11-08): each stat aims at 5%, none passes 10%
         Assert.True(ladder.Sources.ContainsKey("stat_cap")); // M6 7 R: named ladder values, their reasons in the sources
@@ -225,8 +228,6 @@ public sealed class LadderTests
 
     [Theory]
     [InlineData("top_level", "$.top_level")]
-    [InlineData("plan_cast_chance", "$.plan_cast_chance")]
-    [InlineData("sources.plan_cast_chance", "$.sources.plan_cast_chance")]
     [InlineData("sources", "$.sources")]
     [InlineData("rungs[2].move_on", "$.rungs[2].move_on")]
     [InlineData("rungs[2].route", "$.rungs[2].route")]
@@ -395,13 +396,13 @@ public sealed class LadderTests
         foreach (var chance in new[] { 0.0, 1.01, -0.5 })
         {
             var planChance = Copy();
-            planChance["plan_cast_chance"] = chance; // M6 1 a: the plan's chance is in (0, 1]
-            Assert.Equal("$.plan_cast_chance", Assert.Throws<LadderException>(() => Parse(planChance)).JsonPath);
+            planChance["plan_buff_chance"] = chance; // the buff bar is in (0, 1]
+            Assert.Equal("$.plan_buff_chance", Assert.Throws<LadderException>(() => Parse(planChance)).JsonPath);
         }
 
         var text = Copy();
-        text["plan_cast_chance"] = "0.95";
-        Assert.Equal("$.plan_cast_chance", Assert.Throws<LadderException>(() => Parse(text)).JsonPath);
+        text["plan_buff_chance"] = "0.75";
+        Assert.Equal("$.plan_buff_chance", Assert.Throws<LadderException>(() => Parse(text)).JsonPath);
     }
 
     [Fact]

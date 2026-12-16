@@ -35,7 +35,7 @@ public sealed class TargetHealthModel
     /// <summary>The longest a QueryHealth is awaited before the choice goes on the model (the brief).</summary>
     public const double QueryWaitSeconds = 1.0;
 
-    /// <summary>A drain that gave under this many points sets drains on that creature off (the owner's 20; <c>MeasuredHeals.MinDrainHeal</c> is the same figure).</summary>
+    /// <summary>A drain that gave under this many points sets drains on that creature off (the owner's 20).</summary>
     public const double MinDrainYield = 20;
 
     /// <summary>A drain that gave under this share of the model's expectation sets drains on that creature off.</summary>

@@ -117,6 +117,16 @@ public sealed class AmbientSoundPlayerTests
     public void The_direction_is_none_inside_fourteen_metres_else_one_of_eight_sectors_split_at_two_to_one(float x, float y, int expected) =>
         Assert.Equal(expected, AmbientSoundPlayer.CalcDirection(x, y));
 
+    /// <summary>Retail's new-cell branch scans when the viewer's cell is outdoors or sees outside: a doorway EnvCell is outdoors for the ambient, a sealed one is not.</summary>
+    [Theory]
+    [InlineData(0u, null, true)] // outdoors: no EnvCell
+    [InlineData(0xA9B40001u, null, true)] // an outdoor land cell id
+    [InlineData(0xA9B40105u, true, true)] // a doorway EnvCell
+    [InlineData(0xA9B40105u, false, false)] // a building interior or dungeon cell
+    [InlineData(0xA9B40105u, null, false)] // not known to see outside: indoors
+    public void A_listener_in_a_doorway_cell_counts_as_outdoors(uint cell, bool? seenOutside, bool outdoors) =>
+        Assert.Equal(outdoors, AmbientSoundPlayer.ListenerOutdoors(cell, seenOutside));
+
     [Fact]
     public void The_sector_headings_are_retails_compass_in_radians()
     {

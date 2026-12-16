@@ -330,8 +330,8 @@ public static class WayInCreatures
     }
 
     /// <summary>
-    /// The groups of <paramref name="spots"/> rated on her, each rating asked once a group's kinds: a group closes its disc when its presence times the fight's death chance is over <paramref name="deathBar"/>, the bar the way in's
-    /// crossings are judged by. A group she wins has a death chance within the bar, so it never closes one.
+    /// The groups of <paramref name="spots"/> rated on her, each rating asked once a group's kinds: a group closes its disc when its presence times the fight's death chance with her heals (<see cref="WayInRating.Death"/>, the
+    /// simulator's measure) is over <paramref name="deathBar"/>, the bar the way in's crossings are judged by (<c>GroundPickRule.DeathBar</c>, 1 %). The no-heal race's won or lost does not close one.
     /// </summary>
     /// <param name="spots">The spots.</param>
     /// <param name="rate">Her rating of a group's kinds, or null when one has no numbers.</param>
@@ -353,7 +353,7 @@ public static class WayInCreatures
 
                 var risk = rating is { } r ? group.Presence * r.Death : 0;
                 var radius = rating is { } w ? NavCreatures.AggroRadius((float)(w.WakeMetres + group.SpreadMetres)) + MarginMetres : 0;
-                yield return new WayInDisc(spot, group, rating, risk, radius, rating is { Won: false } && risk > deathBar);
+                yield return new WayInDisc(spot, group, rating, risk, radius, rating is not null && risk > deathBar);
             }
         }
     }
@@ -432,6 +432,76 @@ public static class WayInCreatures
         return new WayInWalk([summary, .. lines], refusal, [.. discs.Where(d => d.Closes)]);
     }
 
+    /// <summary>
+    /// The walk searched round the groups near it, by the walks' own planner over <paramref name="map"/> (docs/session.md section 200.6): each closed disc a wall, as a live walk's creature she cannot beat is
+    /// (<see cref="WalkAwareness.WallFor"/>), and each other rated disc a cost. The route in global metres, or null with the planner's reason when no plan keeps out of every wall.
+    /// </summary>
+    /// <param name="map">The tiles of the landblocks round the walk.</param>
+    /// <param name="from">Her start.</param>
+    /// <param name="goal">The portal she walks to, as an object goal within its use range.</param>
+    /// <param name="discs">The rated groups near the walk (<see cref="Rate"/>).</param>
+    /// <param name="why">The planner's status and reason when there is no route; else its length.</param>
+    public static IReadOnlyList<Vector2>? Search(NavMap map, NavPoint from, NavGoal goal, IReadOnlyList<WayInDisc> discs, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(goal);
+        ArgumentNullException.ThrowIfNull(discs);
+        var planner = new PathPlanner(map) { Creatures = new NavCreatures() };
+        planner.Creatures.Set(discs.Where(d => d.Rating is not null && d.RadiusMetres > 0).Select((d, i) => d.Closes
+            ? Wall((uint)i + 1, d.Spot.Global, d.RadiusMetres)
+            : new NavCreature((uint)i + 1, d.Spot.Global, (float)d.RadiusMetres)));
+        var plan = planner.Plan(from, goal);
+        if (plan.Status != NavStatus.Found || plan.Route is not { } route)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"no plan keeps out of the {discs.Count(d => d.Closes)} closed disc(s): {plan.Status}{(plan.Reason is { } reason ? " " + reason : string.Empty)}");
+            return null;
+        }
+
+        var line = route.Vertices.Select(v => v.Global).ToList();
+        why = string.Create(CultureInfo.InvariantCulture, $"the planner's search round the closed discs, {route.ArcLength:0.#} m; {ClosestPasses(line, discs)}");
+        return line;
+    }
+
+    /// <summary>
+    /// A closed disc as the walks' planner keeps out of it: a wall of its radius and <see cref="WalkAwareness.WallMarginMetres"/>, as a live walk's creature she cannot beat is (<see cref="WalkAwareness.WallFor"/>), at
+    /// <see cref="WalkAwareness.AvoidWeight"/>. The one wall of the generator's search (<see cref="Search"/>) and of the walk proof's body (<see cref="WayInWalls"/>), so the route the generator accepts round a disc is the
+    /// route the body plans, and <see cref="FirstEntered"/> checks it against the disc itself.
+    /// </summary>
+    /// <param name="id">The wall's id on the creature layer: not a game object's.</param>
+    /// <param name="centre">The disc's centre, global metres.</param>
+    /// <param name="radiusMetres">The disc's radius.</param>
+    public static NavCreature Wall(uint id, Vector2 centre, double radiusMetres) =>
+        new(id, centre, (float)radiusMetres, Weight: WalkAwareness.AvoidWeight, Wall: (float)radiusMetres + WalkAwareness.WallMarginMetres);
+
+    /// <summary>For each kind of the closed discs, the nearest the route comes to the edge of one of its discs, in metres outside it, nearest first.</summary>
+    /// <param name="route">The route, global metres.</param>
+    /// <param name="discs">The rated groups.</param>
+    public static string ClosestPasses(IReadOnlyList<Vector2> route, IEnumerable<WayInDisc> discs)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(discs);
+        var nearest = new Dictionary<uint, double>();
+        foreach (var d in discs.Where(d => d.Closes))
+        {
+            var clear = Enumerable.Range(0, Math.Max(0, route.Count - 1)).Select(i => (double)SegmentDistance(d.Spot.Global, route[i], route[i + 1])).DefaultIfEmpty(double.PositiveInfinity).Min() - d.RadiusMetres;
+            foreach (var k in d.Group.Kinds)
+            {
+                nearest[k.Wcid] = Math.Min(nearest.GetValueOrDefault(k.Wcid, double.PositiveInfinity), clear);
+            }
+        }
+
+        return nearest.Count == 0
+            ? "no closed disc near it"
+            : "closest pass outside each closed kind's discs: " + string.Join(", ", nearest.OrderBy(p => p.Value).Select(p => string.Create(CultureInfo.InvariantCulture, $"{Bestiary.Find(p.Key)?.Identity.Name ?? "?"} (wcid {p.Key}) {p.Value:0.0} m")));
+    }
+
+    private static float SegmentDistance(Vector2 p, Vector2 a, Vector2 b)
+    {
+        var ab = b - a;
+        var t = ab.LengthSquared() > 0f ? Math.Clamp(Vector2.Dot(p - a, ab) / ab.LengthSquared(), 0f, 1f) : 0f;
+        return Vector2.Distance(p, a + (t * ab));
+    }
+
     /// <summary>The closed discs as the ground's <c>.creatures.json</c> holds them, for the walk proof (<see cref="ReadClosed"/>).</summary>
     public static string ClosedJson(IEnumerable<WayInDisc> discs, double deathBar)
     {
@@ -478,6 +548,25 @@ public static class WayInCreatures
         }
 
         return null;
+    }
+}
+
+/// <summary>
+/// The closed discs of a ground's way in as a walk's creature layer (<see cref="INavCreatureFeed"/>): each a wall (<see cref="WayInCreatures.Wall"/>), so the walk proof's body plans round them as the generator's search did.
+/// Every disc is given whatever the distance: the search knew them all from the start, and a plan that met one only at the runner's look would not be the route the search judged.
+/// </summary>
+/// <param name="closed">The closed discs (<see cref="WayInCreatures.ReadClosed"/>).</param>
+public sealed class WayInWalls(IReadOnlyList<WayInClosed> closed) : INavCreatureFeed
+{
+    /// <inheritdoc/>
+    public void Fill(Vector2 from, float maxMetres, List<NavCreature> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+        for (var i = 0; i < closed.Count; i++)
+        {
+            into.Add(WayInCreatures.Wall((uint)i + 1, closed[i].Centre, closed[i].RadiusMetres));
+        }
     }
 }
 

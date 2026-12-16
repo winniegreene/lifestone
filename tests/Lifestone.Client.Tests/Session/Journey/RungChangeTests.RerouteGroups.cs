@@ -139,7 +139,7 @@ public sealed partial class RungChangeTests
         Assert.True(status == ScenarioStatus.Failed, trace);
         Assert.Contains(" fail=retreat:run:walked-back ", run.VerdictFields(), StringComparison.Ordinal);
         var reroute = Assert.Single(t.Lines("the walk is stopped: aggro: reroute: the group of 'Acidic Coral Golem' 0x80012B5D (4)"));
-        Assert.Contains("its discs, each 0.5 m wider, are a wall to the walker's planner (--walk-losing-group=wall)", reroute, StringComparison.Ordinal);
+        Assert.Contains("its discs, each 1.5 m wider, are a wall to the walker's planner (--walk-losing-group=wall)", reroute, StringComparison.Ordinal);
         var leave = Assert.Single(t.Lines("the walk is stopped: aggro: no way round: the group of 'Acidic Coral Golem' 0x80012B5D is more than she takes at once (0 of 5)"));
         Assert.Contains("after its reroute with it a wall", leave, StringComparison.Ordinal);
         Assert.Contains("she does not run past it; she leaves by the leg's retreat", leave, StringComparison.Ordinal);

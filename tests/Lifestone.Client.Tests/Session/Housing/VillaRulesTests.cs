@@ -57,25 +57,21 @@ public sealed class VillaRulesTests
     {
         var now = new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
         var timers = new QuestTimers("villa-test");
-        var first = WritRule.NextFetch(WritFacts.Caves, timers, now, out var why);
-        Assert.Equal("minor-stinging-stone", first!.QuestKey); // the Shivering run carries its walk TODO; the Stinging run walks on the dats
-        Assert.DoesNotContain("TODO(", why.Split("; waiting:")[0], StringComparison.Ordinal); // the Stinging file carries no step TODO
-        Assert.Contains("TODO(villa-shivering-igloo-walk)", why, StringComparison.Ordinal);
+        string[] order = ["minor-shivering-stone", "minor-stinging-stone", "minor-smoldering-stone", "minor-sparking-stone"]; // every cave walks on the dats: the list's order, the nearest run first
+        for (var n = 0; n < order.Length; n++)
+        {
+            var next = WritRule.NextFetch(WritFacts.Caves, timers, now, out var why);
+            Assert.Equal(order[n], next!.QuestKey);
+            Assert.DoesNotContain("TODO(", why, StringComparison.Ordinal); // no cave is passed by and no file carries a step TODO
+            timers.Complete(QuestCatalog.Get(order[n]), now.AddMinutes(-20 + (5 * n)), QuestTimers.HowItem);
+        }
 
-        timers.Complete(QuestCatalog.Get("minor-stinging-stone"), now.AddMinutes(-15), QuestTimers.HowItem);
-        Assert.Equal("minor-smoldering-stone", WritRule.NextFetch(WritFacts.Caves, timers, now, out var second)!.QuestKey);
-        Assert.DoesNotContain("TODO(m6-fight-element-line)", second, StringComparison.Ordinal); // closed by the element line (m6/14-atlan): the Smoldering file carries no step TODO now
-
-        timers.Complete(QuestCatalog.Get("minor-smoldering-stone"), now.AddMinutes(-10), QuestTimers.HowItem);
-        Assert.Equal("minor-sparking-stone", WritRule.NextFetch(WritFacts.Caves, timers, now, out _)!.QuestKey);
-
-        timers.Complete(QuestCatalog.Get("minor-sparking-stone"), now.AddMinutes(-5), QuestTimers.HowItem);
         Assert.Null(WritRule.NextFetch(WritFacts.Caves, timers, now, out var waiting));
-        Assert.Contains("minor-stinging-stone due 2026-11-20T12:45:00Z", waiting, StringComparison.Ordinal);
-        Assert.Contains("minor-smoldering-stone due 2026-11-20T12:50:00Z", waiting, StringComparison.Ordinal);
-        Assert.Equal("minor-stinging-stone", WritRule.NextFetch(WritFacts.Caves, timers, now.AddMinutes(46), out _)!.QuestKey); // its hour passed first
-        timers.Complete(QuestCatalog.Get("minor-stinging-stone"), now.AddMinutes(46), QuestTimers.HowItem);
-        Assert.Equal("minor-smoldering-stone", WritRule.NextFetch(WritFacts.Caves, timers, now.AddMinutes(51), out _)!.QuestKey); // the hour passed
+        Assert.Contains("minor-shivering-stone due 2026-11-20T12:40:00Z", waiting, StringComparison.Ordinal);
+        Assert.Contains("minor-sparking-stone due 2026-11-20T12:55:00Z", waiting, StringComparison.Ordinal);
+        Assert.Equal("minor-shivering-stone", WritRule.NextFetch(WritFacts.Caves, timers, now.AddMinutes(41), out _)!.QuestKey); // its hour passed first
+        timers.Complete(QuestCatalog.Get("minor-shivering-stone"), now.AddMinutes(41), QuestTimers.HowItem);
+        Assert.Equal("minor-stinging-stone", WritRule.NextFetch(WritFacts.Caves, timers, now.AddMinutes(46), out _)!.QuestKey); // the hour passed
     }
 
     [Fact]

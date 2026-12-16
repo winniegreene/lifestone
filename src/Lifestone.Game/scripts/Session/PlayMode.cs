@@ -47,7 +47,7 @@ namespace Lifestone.Game.Sessions;
 /// <see cref="SessionHost.Reconnect"/>). The player's walker has the session's <c>QualitiesWeenie</c> (the server's Run and Jump skills), and a server MoveTo
 /// takes control from the keys (<c>PhysicsPlayerBody.ServerControl</c>).</para>
 /// <para><b>Placeholders, labelled:</b> the shell's windows without content are named in the game screen's note (<c>GamePlayScreen</c>), and a one-line status (<see cref="PlayStatusLine"/>) shows the stage outside the shell (the shell's spew box and chat replace it, G4 g2); the log-off key
-/// does not ask first, as retail's key does not (<c>TODO(g6-logoff-confirm)</c> is closed as retail-exact; the options panel's Exit button asks).</para>
+/// does not ask first, as retail's key does not (<c>g6-logoff-confirm</c> is closed as retail-exact; the options panel's Exit button asks).</para>
 /// <para><b>Picking and selection</b> (G5 W7, docs/avatars.md §18): a left click on the world selects the object under the pointer (or clears), a double click Uses it
 /// through <c>Actions.Use</c>; <see cref="Selection"/> is the one selected object, cleared by its delete, a teleport and a log off, and <see cref="Picking"/> is the
 /// <see cref="ISelectionProjector"/> the retail UI layer is given.</para>
@@ -384,7 +384,7 @@ public sealed partial class PlayMode : Node, IPlayWorld
     private void PrepareScriptTable(uint scriptTableId) => ServerObjectParticles.PrepareScriptTable(_services, scriptTableId);
 
     /// <summary>
-    /// Plays the sound hooks (M3 1.3 s1; the M2 stub <c>TODO(g5-w10-sounds)</c>, which dropped them, is gone): the avatars' effect events (animation hooks, the server's F750 sounds) and
+    /// Plays the sound hooks (M3 1.3 s1; the M2 stub <c>g5-w10-sounds</c>, which dropped them, is gone): the avatars' effect events (animation hooks, the server's F750 sounds) and
     /// the living statics' hooks go to a <see cref="SoundHookRouter"/> over the audio service's retail sound player. The audio service is made after play mode (it comes with the portal view), so this
     /// runs from <see cref="AttachPortal"/>. With no audio service the events are dropped and counted (<c>AvatarSet.Stats.EffectEventsDropped</c>), loudly, once.
     /// </summary>

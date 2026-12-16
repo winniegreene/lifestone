@@ -33,6 +33,10 @@ public sealed partial class AutopilotScenario
 
         public BotLinesRead ReadBotLines(IGameSessionView session, BuffBotProfile profile) => autopilot.ReadBotLines(session, profile);
 
+        public BotLinesRead ReadOwnLines(IGameSessionView session) => autopilot.ReadPassLines(session, static _ => true, 0);
+
+        public IStationRun? OwnPassBeforeOutfit(IGameSessionView session) => autopilot.OwnPassHere(session, "before her outfit is judged", autopilot.ReadPassLines(session, static _ => true, 0).Down);
+
         public IStationRun? FeeStop(IGameSessionView session, FeeStopAsk ask) => autopilot.FeeStopBegin(ask);
 
         public void FeeStopEnded(IGameSessionView session, bool ok, string fields) => autopilot.FeeStopEnd(ok, fields);
@@ -42,18 +46,21 @@ public sealed partial class AutopilotScenario
     /// Her whole home pass (<see cref="BuffSpec"/>) after a failed stop, the bot's lines she knows among its own, as the home arrow runs it: the keeper's vitals pass to the station's needs first (its mana rule,
     /// <c>HomePassManaNeed</c>), then the pass; null when the read says nothing of hers is due.
     /// </summary>
-    private IStationRun? OwnPassAfterFailedStop(IGameSessionView session, BuffBotProfile profile)
+    private IStationRun? OwnPassAfterFailedStop(IGameSessionView session, BuffBotProfile profile) => OwnPassHere(session, "after the failed stop", null, ReadBotLines(session, profile).Words() + ") (m6-bot-fail-own-pass");
+
+    /// <summary>Her whole home pass where she stands, as <see cref="OwnPassAfterFailedStop"/> runs it, for <paramref name="when"/> (the log's words); null when nothing of hers is due.</summary>
+    private IStationRun? OwnPassHere(IGameSessionView session, string when, IReadOnlyList<string>? down, string? read = null)
     {
-        var read = ReadBotLines(session, profile);
+        read ??= down is { Count: > 0 } ? "down: " + string.Join(", ", down) : "no line of hers is down";
         _buffOptions ??= _options.Buff ?? new BuffOptions();
-        var casts = BuffReads(session).PassCastsNow(_clock, _botLineCasts, _buffOptions.StartMarginSeconds ?? BuffOptions.OneBuffCycleSeconds);
+        var casts = BuffReads(session).PassCastsNow(_clock, _botLineCasts, _buffOptions.StartPassMarginSeconds);
         if (casts == 0)
         {
-            _log.Info(LogCategory, "buff bot: her own pass after the failed stop: none: nothing of hers is due (" + read.Words() + ") (m6-bot-fail-own-pass)");
+            _log.Info(LogCategory, $"buff bot: her own pass {when}: none: nothing of hers is due ({read})");
             return null;
         }
 
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: her own pass after the failed stop: act: the keeper's vitals pass, then her home pass, where she stands ({(casts < 0 ? "the lines it casts are read by the pass itself" : casts.ToString(CultureInfo.InvariantCulture) + " line(s): " + string.Join(", ", _botLineCasts))}) (m6-bot-fail-own-pass)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: her own pass {when}: act: the keeper's vitals pass, then her home pass, where she stands ({(casts < 0 ? "the lines it casts are read by the pass itself" : casts.ToString(CultureInfo.InvariantCulture) + " line(s): " + string.Join(", ", _botLineCasts))}) (m6-bot-fail-own-pass)"));
         var station = _factory.Create(BuffSpec);
         var needs = HomePassManaNeed(AutopilotState.Buff, BuffSpec, BuffSpec.NeedsOverride ?? station.Needs);
         return new KeeperThenPass(_context.Keeper, new VitalsNeeds((int)Math.Ceiling(needs.MinHealthPercent), (int)Math.Ceiling(needs.MinStaminaPercent), (int)Math.Ceiling(needs.MinManaPercent)), () => station.Start(_context));
@@ -133,12 +140,15 @@ public sealed partial class AutopilotScenario
     /// The bot's lines as her own pass knows them: each line of <paramref name="profile"/> her pass wants (her book holds a level, its school trained) is up while a buff of the line stands (<see cref="BuffCycle.ReadLines"/>), down
     /// when the pass would cast it now (<see cref="BuffCycle.PassCastsNow(double, List{string}, double)"/>), and known with no level otherwise. Unread when the pass's own read is in doubt.
     /// </summary>
-    private BotLinesRead ReadBotLines(IGameSessionView session, BuffBotProfile profile)
+    private BotLinesRead ReadBotLines(IGameSessionView session, BuffBotProfile profile) => ReadPassLines(session, name => BuffBotCover.Covers(profile, name), profile.Lines.Count);
+
+    /// <summary>The lines of her pass that <paramref name="covers"/> takes, as <see cref="ReadBotLines"/> splits them; <paramref name="of"/> is the count they are lines of (0: her own, none of them another's).</summary>
+    private BotLinesRead ReadPassLines(IGameSessionView session, Func<string, bool> covers, int of)
     {
         _buffOptions ??= _options.Buff ?? new BuffOptions();
         var cycle = BuffReads(session);
         var now = session.Clock.Now;
-        if (cycle.PassCastsNow(now, _botLineCasts, _buffOptions.StartMarginSeconds ?? BuffOptions.OneBuffCycleSeconds) < 0)
+        if (cycle.PassCastsNow(now, _botLineCasts, _buffOptions.StartPassMarginSeconds) < 0)
         {
             return BotLinesRead.None;
         }
@@ -148,16 +158,16 @@ public sealed partial class AutopilotScenario
         List<string> up = [], down = [], none = [], left = [];
         foreach (var line in _botLineStates)
         {
-            if (!BuffBotCover.Covers(profile, line.Line.Name))
+            if (!covers(line.Line.Name))
             {
                 continue;
             }
 
-            var waits = now < ledger.PassLeftUntil && ledger.PassLeft.Contains(line.Line.Name); // as PassLinesDown counts them: a line the last pass left at its mana limit is never a stop (M6 7 AN)
+            var waits = ledger.LeftAtLimit(line.Line.Name, now); // as PassLinesDown counts them: a line the last pass left at its mana limit is never a stop (M6 7 AN)
             (line.Active ? up : waits ? left : _botLineCasts.Contains(line.Line.Name) ? down : none).Add(line.Line.Name);
         }
 
-        return new BotLinesRead(up, down, none, Math.Max(0, profile.Lines.Count - up.Count - down.Count - none.Count - left.Count), LeftAtLimit: left);
+        return new BotLinesRead(up, down, none, Math.Max(0, of - up.Count - down.Count - none.Count - left.Count), LeftAtLimit: left);
     }
 
     /// <summary>The fee's stop begins: the HUD says so, then the factory makes the buy-trip in its fee mode; null, by name, when the factory makes none.</summary>
@@ -187,6 +197,14 @@ public sealed partial class AutopilotScenario
         NotePlain(_state, _state, "the stop for the fee's scarabs ended", story: false);
     }
 
+    /// <summary>Begins her own whole pass after a failed bot stop. The count is set after the run begins, because a run of another state clears it.</summary>
+    private ScenarioStatus BotFallbackPass(int pass, string why)
+    {
+        var run = BeginRun(AutopilotState.Buff, BuffSpec, why);
+        _botFallbackPass = pass; // the pass's end reads the bot's lines she knows (BotFallbackCheckAfter)
+        return run;
+    }
+
     /// <summary>
     /// The home arrow's check after her pass that followed a failed stop: the bot's lines as her pass knows them. A line she knows still down gets one named recovery (the pass again); still down after it, she goes on
     /// without them, warned by name (<see cref="BotFallbackShort"/>) with the story's sentence. Null: the pass's end goes on.
@@ -209,9 +227,7 @@ public sealed partial class AutopilotScenario
         if (pass == 1)
         {
             _log.Warn(LogCategory, $"buff bot: her own pass after the failed stop: recovery=pass-again: still down: {string.Join(", ", read.Down)} (m6-bot-fail-own-pass)");
-            var again = BeginRun(AutopilotState.Buff, BuffSpec, "home: recovery=pass-again: a line of the bot's she knows is still down after her own pass");
-            _botFallbackPass = 2;
-            return again;
+            return BotFallbackPass(2, "home: recovery=pass-again: a line of the bot's she knows is still down after her own pass");
         }
 
         // docs/autopilot-rules.md, "A run never ends for doing badly": she goes on without them, by name; the bot's stop is asked again at her next time home and her own pass recasts each line by its own rules.

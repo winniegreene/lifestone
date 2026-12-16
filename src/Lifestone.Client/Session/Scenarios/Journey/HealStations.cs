@@ -151,9 +151,6 @@ public sealed partial class HarmHealRun : StationLeg
     /// <summary>M5 7 P7p: the longest the pre-check waits for the reach to clear, in seconds, the steps included.</summary>
     public const double HostileWaitSeconds = 60;
 
-    /// <summary>M6 6 I (<c>m5-station-defend</c>): the fight-backs the pre-check makes at most before it falls back to the step away (Lifestone's own, as the run leg's cap).</summary>
-    public const int MaxFightBacks = 3;
-
     private readonly HarmHealOptions? _options;
     private readonly string? _accountName;
     private string? _notStarted;
@@ -245,7 +242,7 @@ public sealed partial class HarmHealRun : StationLeg
     /// (<see cref="HostileReach"/>). One that stands there is named and the station steps away from it on foot (<see cref="StepAwayMetres"/>, at most <see cref="MaxStepAways"/> times, inside <see cref="HostileWaitSeconds"/>),
     /// listening and looking again after each step; still attacked, the station fails <c>precondition:hostile-in-reach:&lt;name&gt;</c> before any harm.
     /// M6 6 I (<c>m5-station-defend</c>, M5 D88): an attacker is fought first (<see cref="FightBack"/>: a War Magic bolt, the run leg's pick <see cref="WarBoltPick"/>); the step away stays the named fallback when no fight-back is possible (no caster wielded, no bolt
-    /// known, the attacker left short of a bolt's mana, out of cast range, a timeout) or when <see cref="MaxFightBacks"/> are spent.
+    /// known, the attacker left short of a bolt's mana, out of cast range, a timeout) or when <see cref="Skirmish.FightBackCap"/> are spent.
     /// </summary>
     private IEnumerable<ActionHandle?> ClearOfHostiles()
     {
@@ -259,7 +256,7 @@ public sealed partial class HarmHealRun : StationLeg
         {
             foreach (var h in Pause(HostileListenSeconds)) { yield return h; }
 
-            // M6 16 Q1: the session's threat board answers: the nearest living creature that may be attacked, of a name heard attacking her since the watch last began to listen (its start or its last clear), within the reach,
+            // M6 16 Q1: the session's threat board answers: the nearest living creature that may be attacked, heard attacking her since the watch last began to listen (its start or its last clear), within the reach,
             // where the session draws it; the later of two at one distance, as the old scan took it. The watch stays for its lines (each name heard, once) and the names in the pre-check's words.
             var now = S.Clock.Now;
             var query = ThreatQuery.OnHer(HostileReachMetres, now - _listenFrom) with { Since = _listenFrom, TiesToLast = true };
@@ -281,9 +278,9 @@ public sealed partial class HarmHealRun : StationLeg
             // M6 6 I (D88, check, act, check): fight back first; the step away is the fallback with its reason named.
             if (waited <= HostileWaitSeconds)
             {
-                if (FoughtBack >= MaxFightBacks)
+                if (FoughtBack >= Skirmish.FightBackCap(S.State.OwnerFigures, station: true))
                 {
-                    Log($"pre-check: no fight-back of '{name}' 0x{guid:X8}: {FoughtBack} fight-back(s) are spent (at most {MaxFightBacks}); the step away follows");
+                    Log($"pre-check: no fight-back of '{name}' 0x{guid:X8}: {FoughtBack} fight-back(s) are spent (at most {Skirmish.FightBackCap(S.State.OwnerFigures, station: true)}); the step away follows");
                 }
                 else
                 {

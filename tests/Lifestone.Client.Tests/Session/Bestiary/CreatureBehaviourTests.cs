@@ -266,7 +266,7 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
     }
 
     /// <summary>
-    /// M6 16 E1e, the heartbeat (closes <c>TODO(engine-bestiary-heartbeat)</c>): the three regeneration rates are vital points a heartbeat, and the table now holds the heartbeat's seconds (HeartbeatInterval, ACE's 5
+    /// M6 16 E1e, the heartbeat: the three regeneration rates are vital points a heartbeat, and the table now holds the heartbeat's seconds (HeartbeatInterval, ACE's 5
     /// where the weenie states none: WorldObject_Tick.cs:47-48 @95ef426d), so the record gives each rate a second. The intervals pinned are the server's own objects' (<c>tools/fight-sim.ps1 creature</c>, 2026-11-17:
     /// "(health regeneration 0.05 every 2 s)" for weenie 5595, "0.85 every 10 s" for 24495, "0.15 every 480 s" for 72277, "75 every 2 s" for 21383, "-0.4 every 1 s" for 36766, no heartbeat for 32966,
     /// "0.5 every 5 s" for 1608). No caller of the automation reads them yet.
@@ -341,7 +341,7 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
 
         // Three were outside the table until M6 16 E1e: the Low B belt's cattle, Auroch Bull 20, Auroch Cow 181 and Auroch Yearling 182. The world database types them WeenieType.Cow (weenie.type 15), not Creature
         // (10): ACE's Cow is a Creature with its own class (WorldObjects/Cow.cs:7), and the tables took weenie.type 10 only, as the first SELECTs did. The generator takes both types now
-        // (TODO(engine-bestiary-cattle) closed): their rows read VisualAwarenessRange 22, the pinned value, a Tolerance of 64 (they attack only after they are attacked) and experience 420, 445 and 108.
+        //: their rows read VisualAwarenessRange 22, the pinned value, a Tolerance of 64 (they attack only after they are attacked) and experience 420, 445 and 108.
         uint[] cattle = [20, 181, 182];
         Assert.All(cattle, wcid => Assert.Equal(22f, CreatureAwareness.MetresOf(wcid)));
         Assert.All(cattle, wcid => Assert.Equal((22.0, 64), (CreatureBehaviour.Find(wcid)!.VisualAwarenessMetres, CreatureBehaviour.Find(wcid)!.Tolerance)));
@@ -470,5 +470,6 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal(CreatureBehaviourRow.MaxStaminaFormula, Of(vitals.Stamina));
         Assert.Equal(CreatureBehaviourRow.MaxManaFormula, Of(vitals.Mana));
         Assert.Equal(GroundDraft.MaxHealthFormula, Of(vitals.Health));
+        Assert.Equal((double)vitals.Health.Attribute1Multiplier / vitals.Health.Divisor, Lifestone.Client.Session.Mage.FightDebuffs.HealthPerEndurance); // Frailty's health drop reads the dats' slope
     }
 }

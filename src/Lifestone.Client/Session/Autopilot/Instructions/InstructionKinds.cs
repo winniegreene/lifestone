@@ -16,7 +16,7 @@ namespace Lifestone.Client.Session.Autopilot.Instructions;
 public static partial class InstructionKinds
 {
     /// <summary>The registry's version: the live picture writes it (<c>registry.version</c>). Raised by hand when a row's name, arguments or binding change.</summary>
-    public const int Version = 8;
+    public const int Version = 10;
 
     /// <summary>
     /// The refusals every job item may meet beside its own: the kill switch, a person's stop, the envelope's guard, the queue's cap, the same intent queued, a stub; and from M7 slice S4 the game's restart since the picture the
@@ -86,7 +86,7 @@ public static partial class InstructionKinds
                 "quests",
                 [new("key", ArgType.Key, true, "the quest's key (catalog kind=quests)"), new("from_step", ArgType.Integer, false, "the step to start at (1 is the first); absent: the whole quest")],
                 "The quest's errand by the start-quest path, from home.",
-                [.. trip, "unknown-quest", "level-out-of-band", "level-out-of-range", "done-once", "not-due", "not-selected", AutopilotQuestRule.SetAsideRefusal, AutopilotQuestRule.HeldThisCycle],
+                [.. trip, "unknown-quest", "level-out-of-band", "level-out-of-range", "done-once", "not-due", "not-selected", AutopilotQuestRule.SetAsideRefusal, AutopilotQuestRule.SupplyHeldRefusal, AutopilotQuestRule.NoGroundRefusal],
                 ResumeKind.Goal,
                 "quest",
                 QuestLine),
@@ -167,8 +167,9 @@ public static partial class InstructionKinds
                     new("until", ArgType.Choice, true, "what ends it: minutes of fight there from the first kill, kills there, her level, a held count of an item, or tapers: she sets off with the full keep of Prismatic Tapers and it ends once she holds under 25 there", ["minutes", "kills", "level", "item", "tapers"]),
                     new("n", ArgType.Integer, false, "the minutes, the kills, the level, or the count of the item (1 or more); required with every until but tapers, which takes none"),
                     new("wcid", ArgType.Wcid, false, "with until=item, and only then: the item's weenie class id"),
+                    new("tries", ArgType.Integer, false, "how many failures of the ground end the order (1 to 10; absent: 1). After a failure she is home alive and goes back to the ground until that many have happened, then the order ends failed"),
                 ],
-                "Hunts a named ground until its end is met, then back to the ladder by her own rung; a cancel ends it at the next lull.",
+                "Hunts a named ground until its end is met, then back to the ladder by her own rung; a cancel ends it at the next lull. With tries N she goes back to a ground that failed her until N failures have happened.",
                 [.. JobRefusals, .. OrderRefusals, "until-required", "unknown", "unfightable", "not-level-up", "trial-steers", "level:unread", "portal", "portal:no-entry", "level:rung-quest:<rung>"],
                 ResumeKind.Goal,
                 "hunt",

@@ -13,16 +13,20 @@ public sealed class OrderGateTests
     /// <summary>The six profiles the design names as the grounds no rung names (docs/instructions.md section 13, the gate row): the inputs, not the answers.</summary>
     private static readonly string[] DesignUnnamed = ["black-spawn-den-sho", "cave-of-alabree", "crater-caves", "low-b-belt", "low-north-forest-mix", "tusker-temple-20-40"];
 
+    /// <summary>The daily kill tasks' outdoor grounds (docs/session.md section 115): no rung names them either, and no order gate holds them (no entry portal); the daily rule gives each her own band's gate.</summary>
+    private static readonly string[] DailyGrounds = ["dryreach-tumerok-siege", "kryst-mosswart-holding"];
+
     private static Ladder WarMage => LadderLoader.WarMage;
 
     private static bool Named(string ground) => WarMage.Rungs.Any(r => r.GroundKey == ground || r.Alternates.Any(a => a.GroundKey == ground));
 
     [Fact]
-    public void The_designs_six_profiles_are_the_ground_profiles_no_rung_of_the_ladder_names()
+    public void The_designs_six_profiles_and_the_daily_grounds_are_the_ground_profiles_no_rung_of_the_ladder_names()
     {
         var unnamed = GroundCatalog.All.Select(g => g.Key).Where(k => !Named(k)).Order(StringComparer.Ordinal).ToList();
 
-        Assert.Equal(DesignUnnamed.Order(StringComparer.Ordinal), unnamed);
+        Assert.Equal(DesignUnnamed.Concat(DailyGrounds).Order(StringComparer.Ordinal), unnamed);
+        Assert.All(DailyGrounds, g => Assert.Null(OrderGate.Of(WarMage, g, out _)));
     }
 
     [Fact]
@@ -98,5 +102,39 @@ public sealed class OrderGateTests
 
         Assert.Null(gate);
         Assert.Contains("no-such-ground has no ground profile", none, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("black-spawn-den-sho")]
+    [InlineData("cave-of-alabree")]
+    [InlineData("crater-caves")]
+    [InlineData("low-b-belt")]
+    [InlineData("low-north-forest-mix")]
+    [InlineData("tusker-temple-20-40")]
+    public void A_kill_task_on_a_ground_no_rung_names_passes_the_gate_of_its_entrys_least_level_or_is_refused_by_the_rule_that_reads_none(string ground)
+    {
+        var entry = GroundCatalog.Get(ground).Entry;
+        var level = entry is null ? 40 : Math.Max(entry.MinLevel ?? 1, 1);
+        var refusal = RungOwner.KillTaskRefusal(WarMage, ground, level, out var gate);
+
+        if (entry is null)
+        {
+            Assert.StartsWith("portal: ", refusal, StringComparison.Ordinal); // no entry portal: the level range cannot be read
+        }
+        else if (AutopilotScenario.GroundRefusal(ground) is { } unfightable)
+        {
+            Assert.Equal("unfightable: " + unfightable, refusal);
+        }
+        else if (OrderGate.Of(WarMage, ground, out var none) is { } expected)
+        {
+            Assert.Null(refusal);
+            Assert.Same(expected, gate);
+        }
+        else
+        {
+            Assert.StartsWith("gate: ", refusal, StringComparison.Ordinal);
+            Assert.EndsWith(none!, refusal, StringComparison.Ordinal);
+            Assert.DoesNotContain("TODO", refusal, StringComparison.Ordinal);
+        }
     }
 }

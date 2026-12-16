@@ -235,12 +235,6 @@ public static class JourneyPlans
     public const string TripForced = "forced";
 
     /// <summary>
-    /// M6 14 sell first (an owner ruling, 2026-11-17): the value of <see cref="TripArgument"/> for the sale before an errand from home (<c>trigger=errand-room</c>, <c>Autopilot.ErrandRoomRule</c>): forced as <see cref="TripForced"/> is (the
-    /// autopilot's room check before the errand decided it), named by its own trigger.
-    /// </summary>
-    public const string TripErrandRoom = "errand-room";
-
-    /// <summary>
     /// The value of <see cref="TripArgument"/> for the trip that buys a hunt's stock before an errand from home (<c>trigger=errand-stock</c>, <c>Quests.HuntStockRule</c>; docs/session.md section 131): forced as
     /// <see cref="TripForced"/> is (the autopilot's stock check before the errand decided it), named by its own trigger.
     /// </summary>
@@ -450,7 +444,7 @@ public static class JourneyPlans
 
     /// <summary>
     /// M6 item 0 a3a (D7) and a3b: the climber's first journey (<c>--scenario=journey --journey=climber</c>, <c>test</c>): Winnie, created by <c>--scenario=climber-create --fresh-character</c>, takes the Training Academy's own skip from its start cell by play (<see cref="AcademyStation"/> on <c>quests/academy-skip.json</c>, M6 0 F7, D37: Jonathan's Exit Token given back, the server's teleport to
-    /// Holtburg; the full route <c>academy</c> waits for item 4's ramps), then does the Pathwarden quest in Holtburg and wears its four pieces. No build-verify (the climber is built by what it earns, never by a grant), no teleport budget and no place of any kind (<see cref="JourneyPlan.CheatFree"/>: a known state that is not the
+    /// Holtburg; the full route <c>academy</c> waits for item 4's ramps), then does the Pathwarden quest in Holtburg and wears its four pieces. The buff bot's stop is not a station of this plan: the first town trip runs it as the last step before the hunt (docs/autopilot-rules.md, "The buffs are the last step before the hunt"). No build-verify (the climber is built by what it earns, never by a grant), no teleport budget and no place of any kind (<see cref="JourneyPlan.CheatFree"/>: a known state that is not the
     /// Academy's start stops by name); not part of the gate's three plans. The <see cref="AcademyExitScenario"/> bridge stays for the other characters' baselines and is no longer used for Winnie.
     /// </summary>
     public static JourneyPlan Climber { get; } = new(
@@ -461,18 +455,11 @@ public static class JourneyPlans
         0,
         [
             new("academy", StationKinds.Academy, null, AcademySkipSeconds, new Dictionary<string, string>(StringComparer.Ordinal) { [QuestArgument] = AcademyStation.SkipKey }),
-            new(BuffBotStation.StationName, StationKinds.BuffBot, null, BotFirstSeconds, new Dictionary<string, string>(StringComparer.Ordinal) { [BuffBotStation.WhenArgument] = BuffBotStation.WhenBotOn }, GoesOn: true), // M6 sprint (owner ruling 2026-11-19): the bot first, as she arrives beside it from the Academy
             new("pathwarden", StationKinds.Pathwarden, null, PathwardenSeconds),
         ])
     {
         CheatFree = true,
     };
-
-    /// <summary>
-    /// The start-up's stop at the buff bot (Lifestone's own budget): run 5's first round took 84 s with a 43 s walk (2026-11-19 14:27:28 to 14:28:52 UTC, step3-levelup.log); from the Academy's exit she arrives at the Holtburg
-    /// lifestone, in the bot's own cell (0xA9B40019).
-    /// </summary>
-    public const double BotFirstSeconds = 300;
 
     /// <summary>The skip's expected seconds (Lifestone's own, M6 0 F7): five walks between the start rooms of about 10 s each, the greeter's give, the three pick-ups and wears, Jonathan's talk and give with their settles about 60 s, the server's teleport, and the margin.</summary>
     public const double AcademySkipSeconds = 150;
@@ -489,15 +476,24 @@ public static class JourneyPlans
     /// <summary>The live test character's plan (docs/session.md section 219): the climber's stations on her own account. Her grants are her build scenario's, in another process; the game's run of her grants nothing.</summary>
     public static JourneyPlan TestClimber { get; } = Climber with { Name = "dora", Character = TestAccounts.DoraCharacter, Account = TestAccounts.Dora };
 
-    /// <summary>The journey plan of a climber (<see cref="Climber"/>, <see cref="ModelClimber"/> or <see cref="TestClimber"/>).</summary>
-    /// <param name="climber">The climber's name.</param>
-    public static JourneyPlan ClimberFor(string climber) =>
-        string.Equals(climber, MageTemplate.ModelClimberName, StringComparison.OrdinalIgnoreCase) ? ModelClimber
-        : string.Equals(climber, TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase) ? TestClimber
-        : Climber;
-
     /// <summary>The climbers' journeys (<c>--journey=climber</c>, <c>--journey=qwinnie</c>).</summary>
     public static IReadOnlyList<JourneyPlan> Climbers { get; } = [Climber, ModelClimber];
+
+    // Every plan of a climber: the journeys' two and the live test character's.
+    private static readonly JourneyPlan[] PlaysAsClimber = [Climber, ModelClimber, TestClimber];
+
+    /// <summary>
+    /// The journey plan of a climber (<see cref="Climber"/>, <see cref="ModelClimber"/> or <see cref="TestClimber"/>): the plan whose own character is <paramref name="climber"/> (any case); for any other name the ladder's plan made for that character
+    /// (its own checkpoint, quest timers and order book are named for it), and the ladder's for none.
+    /// </summary>
+    /// <param name="climber">The climber's name.</param>
+    public static JourneyPlan ClimberFor(string climber) =>
+        PlaysAsClimber.FirstOrDefault(p => string.Equals(p.Character, climber, StringComparison.OrdinalIgnoreCase)) ?? (string.IsNullOrWhiteSpace(climber) ? Climber : Climber with { Character = climber.Trim() });
+
+    /// <summary>The climber whose journey runs on the account <paramref name="account"/> (ordinal): the model's on <c>qwinnie</c>, the ladder's on <c>test</c> and on any account that holds no climber's journey.</summary>
+    /// <param name="account">The test account's key, or null.</param>
+    public static JourneyPlan ClimberOn(string? account) =>
+        Climbers.FirstOrDefault(p => string.Equals(p.Account, account, StringComparison.Ordinal)) ?? Climber;
 
     /// <summary>The plan named <paramref name="name"/> (<c>mage</c>, <c>melee</c>, <c>archer</c>, a hero plan or <c>climber</c>; case-insensitive), or null.</summary>
     /// <param name="name">The plan's name (<c>--journey=</c>).</param>

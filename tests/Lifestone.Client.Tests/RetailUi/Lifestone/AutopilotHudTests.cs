@@ -101,6 +101,12 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
             AutopilotPlain.GearLetGo("Studded Leather Boots", "Koji the Enchanter"),
             AutopilotPlain.GearNeverWorks("Kite Shield"),
             AutopilotPlain.GearToVilla("Koji the Enchanter", 2),
+            AutopilotPlain.GearTooFar("Gold Necklace", 30),
+            AutopilotPlain.GearTrimmedVilla("Gold Necklace", 80),
+            AutopilotPlain.GearSpareOutdone("Gold Necklace", "Heavy Necklace"),
+            AutopilotPlain.BuffsBeforeOutfit(7),
+            AutopilotPlain.BuffsBeforeOutfit(null),
+            AutopilotPlain.GearWeakSpare("Gold Necklace", "Silver Necklace"),
             AutopilotPlain.FoundPieceWorn("Gold Necklace", "Crater Caves"),
             AutopilotPlain.GearTrimmed("Studded Leather Boots", "Koji the Enchanter", 80),
         };
@@ -139,6 +145,20 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
 
     // ------------------------------------------------------------------ no dats
 
+    /// <summary>Her portal tie on the HUD: the way back from town by Primary Portal Recall, and the way in that ties at the ground's portal, each says why.</summary>
+    [Fact]
+    public void The_recall_by_her_portal_tie_and_the_tie_on_the_way_in_say_why()
+    {
+        var recall = AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.DenTravel, AutopilotState.Trip) with { PortalRecall = true });
+        Assert.Equal(new PlainNow("Recalling to Crater Caves.", "Supplies done; her portal tie takes her straight back.", "Recalled to Crater Caves by her portal tie."), recall);
+
+        var walk = AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.DenTravel, AutopilotState.Trip));
+        Assert.Equal("Travelling to Crater Caves.", walk.Doing); // no tie: the walk's words, as before
+
+        var ties = AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RungChange, direction: "out") with { TiesPortal = true });
+        Assert.Equal(new PlainNow("Moving to Tusker Retreat.", "She ties to its portal on the way in, so after town she can recall straight back.", "Moving on to Tusker Retreat; tying to its portal on the way in."), ties);
+    }
+
     [Fact]
     public void Every_move_is_described_in_plain_words_and_an_unknown_one_says_so()
     {
@@ -155,6 +175,8 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
                     Facts(state, kind, AutopilotState.Fight, direction: "home", retreating: true, inGround: true, quest: quest),
                     Facts(state, kind, urgent: true, quest: quest),
                     Facts(state, kind, stopPending: true, quest: quest),
+                    Facts(state, kind, AutopilotState.Trip, direction: "out", quest: quest) with { PortalRecall = true },
+                    Facts(state, kind, direction: "out", quest: quest) with { TiesPortal = true },
                 }.SelectMany(WithVilla))
                 {
                     var plain = AutopilotPlain.Describe(variant);
@@ -178,6 +200,11 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal(new PlainNow("Hunting in Crater Caves.", "Back to hunting.", "Back in Crater Caves."), AutopilotPlain.Describe(Facts(AutopilotState.Fight, StationKinds.DenFight, AutopilotState.Buff, hunted: true, left: true)));
         Assert.Null(AutopilotPlain.Describe(Facts(AutopilotState.Fight, StationKinds.DenFight, AutopilotState.Upkeep, hunted: true)).Story); // a heal in place is no news
         Assert.Equal("Left Crater Caves: too dangerous to stay.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, retreating: true, inGround: true)).Story);
+        Assert.Equal("Went home: the next stone's cave cannot be reached from here: home first.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome) with { NextStoneFromHome = true }).Story);
+        Assert.Equal("Left Crater Caves: to sell and bank first, then the quest Nen Ai's Errand.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, inGround: true) with { ErrandAfterHome = "the quest Nen Ai's Errand" }).Story); // an errand called on the ground waits for her visit at home
+        Assert.Equal("Too dangerous to stay.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, retreating: true) with { ErrandAfterHome = "the quest Nen Ai's Errand" }).Why); // a retreat's reason comes first
+        Assert.Equal("In town before heading out: she sells and banks first, then the quest Nen Ai's Errand.", AutopilotPlain.TownStopFirst("the quest Nen Ai's Errand")); // an errand called at home before her stop there
+        Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.TownStopFirst("the quest Nen Ai's Errand")));
         var tapers = Order(new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, new StockLine(0x1234, "Prismatic Taper", 500, 300, 50), 2, 300, 0, 0));
         Assert.Equal("Left Crater Caves: low on Prismatic Tapers (2 left).", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RungChange, direction: "home", retreating: true, order: tapers, inGround: true, supplies: true)).Story); // a quest's fight left for its trip
         Assert.Equal("Moving on to Tusker Retreat.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RungChange, direction: "out")).Story);
@@ -223,7 +250,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
             Assert.True(AutopilotPlain.Jargon(text) is null, $"{cause}: jargon in: {text}");
         }
 
-        foreach (var argument in new[] { JourneyPlans.TripForced, JourneyPlans.TripErrandRoom, JourneyPlans.TripErrandStock, JourneyPlans.TripTopUp, JourneyStations.TripByCounters, null })
+        foreach (var argument in new[] { JourneyPlans.TripForced, JourneyPlans.TripErrandStock, JourneyPlans.TripTopUp, JourneyStations.TripByCounters, null })
         {
             Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.TripReason(null, argument)));
         }
@@ -342,6 +369,21 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Throws<ArgumentOutOfRangeException>(() => story.Back(AutopilotStory.Capacity));
     }
 
+    /// <summary>The clock above the band reads plain: counting, stopped at its level, past it with her level beside it, and a stop time not known.</summary>
+    [Theory]
+    [InlineData(80, 0L, 1, "Time to Lvl 80: 00:00:00")]
+    [InlineData(80, 43_471L, 47, "Time to Lvl 80: 12:04:31")]
+    [InlineData(80, 179_739L, 80, "Time to Lvl 80: 49:55:39")]
+    [InlineData(80, 179_739L, 82, "Time to Lvl 80: 49:55:39 (now Lvl 82)")]
+    [InlineData(80, null, 82, "Time to Lvl 80: not known (now Lvl 82)")]
+    [InlineData(10, 400_000L, 10, "Time to Lvl 10: 111:06:40")]
+    public void The_clock_to_a_level_reads_plain(int stopLevel, long? seconds, int level, string text)
+    {
+        var line = AutopilotPlain.Clock(stopLevel, seconds, level);
+        Assert.Equal(text, line);
+        Assert.True(AutopilotPlain.Jargon(line) is null, $"jargon '{AutopilotPlain.Jargon(line)}' in: {line}");
+    }
+
     [Theory]
     [InlineData(800, 600, 500, null, 20, 180, 476)] // the dat layout's chat at 800x600: (0,500); no timer
     [InlineData(800, 600, 500, 60, 64, 180, 432)] // the video timer under the indicators: the band starts under it
@@ -425,6 +467,17 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal([AutopilotHudModel.SuppliesUnread], AutopilotHudModel.Format(Input(AutopilotMode.Running)).SuppliesLines);
         Assert.Equal(Supplies, AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Supplies = Supplies }).SuppliesLines);
         Assert.Equal(string.Join("\n", Supplies), AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Supplies = Supplies }).Supplies);
+    }
+
+    [Theory]
+    [InlineData(1, "Rare: Zefir's Crystal", "Rare found!")]
+    [InlineData(3, "3 rares found", "3 rares found")]
+    public void The_rare_notice_names_one_find_or_counts_them_in_plain_words(int count, string notice, string brief)
+    {
+        var view = AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Rares = [.. Enumerable.Repeat("Zefir's Crystal", count)] });
+
+        Assert.Equal((notice, brief), (view.Notice, view.ShortNotice));
+        Assert.Null(AutopilotPlain.Jargon(view.Notice));
     }
 
     [Fact]
@@ -559,7 +612,11 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
 
         public event Action? Changed;
 
-        public AutopilotHudInput Read() => input;
+        public AutopilotHudInput Read() => Dismissed ? input with { Rares = null } : input;
+
+        public bool Dismissed { get; private set; }
+
+        public void DismissRares() => Dismissed = true;
 
         public void Raise() => Changed?.Invoke();
     }
@@ -647,6 +704,30 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         {
             output.WriteLine($"wrote {frame}");
         }
+
+        // the rare notice: at the right end of the title line, gone when clicked
+        var title = (UiTextElement)window.GetChildRecursive(AutopilotHud.TitleId)!;
+        var notice = (UiTextElement)window.GetChildRecursive(AutopilotHud.NoticeId)!;
+        Assert.False(notice.Visible);
+        var found = new FakeFeed(Busy() with { Rares = ["Zefir's Crystal"] });
+        hud.Wire(found);
+        rig.Frame();
+        Assert.True(notice.Visible);
+        Assert.Contains(notice.Text, (string[])["Rare: Zefir's Crystal", "Rare found!"]);
+        Assert.Equal(title.Box.Y0, notice.Box.Y0);
+        Assert.Equal(window.Box.Width - AutopilotHud.Pad, notice.Box.X0 + notice.Box.Width);
+        output.WriteLine($"{width}x{height}: the notice '{notice.Text}' at x {notice.Box.X0}, {notice.Box.Width} wide");
+        if (UiReviewFrames.Save(rig, fixture, $"autopilot-hud-rare-{width}x{height}", width, height) is { } noticed)
+        {
+            output.WriteLine($"wrote {noticed}");
+        }
+
+        rig.Click(notice);
+        rig.Frame();
+        Assert.True(found.Dismissed);
+        Assert.False(notice.Visible);
+        hud.Wire(feed);
+        rig.Frame();
 
         hud.Toggle();
         rig.Frame();

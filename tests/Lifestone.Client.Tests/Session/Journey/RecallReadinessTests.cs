@@ -366,4 +366,114 @@ public sealed class RecallReadinessTests(DatSetFixture fixture) : IClassFixture<
         Assert.Contains("0x1234 has no way home by portals (TODO(m6-way-home)", home.Reason, StringComparison.Ordinal);
         Assert.EndsWith("the recall as before, its refusal stops the run by name", home.Reason, StringComparison.Ordinal);
     }
+
+    // ------------------------------------------------------------------------------------------------ Primary Portal Recall
+
+    private const uint PortalRecallSpell = 48;
+    private const string TempleKey = "tusker-temple-fort-tethana";
+
+    private static Dictionary<uint, SpellInfo> PortalTable() => new()
+    {
+        [PortalRecallSpell] = WorldActionRig.Spell(PortalRecallSpell, SpellType.Enchantment) with { Name = "Primary Portal Recall", School = MagicSchool.ItemEnchantment, Formula = Row().Formula, FormulaVersion = 1 },
+    };
+
+    private static TravelDecision Out(Pack p, PortalTie tie, JourneyFacts facts)
+    {
+        var ground = GroundCatalog.Get(TempleKey);
+        facts.SetPortalTie(ground.Key, tie);
+        var input = AutopilotTravelRule.Input(p.State, ground, facts, Routes, RungDirection.Out, null, PortalTable()) with { Where = RungWhere.Home };
+        return AutopilotTravelRule.Out(input, bookRead: true, Routes);
+    }
+
+    /// <summary>
+    /// The sprint's death (live, level 10: Primary Portal Recall learned with no Foci of Artifice and no full-formula component, den-travel cast it, ACE refused it 0x0400 three times): the travel choice counts the recall as the way only
+    /// when ACE would take the cast, on a tie known to stand and on an unknown one; with the focus and the foci formula's components it is the way again.
+    /// </summary>
+    [Fact]
+    public void Primary_Portal_Recall_with_no_focus_and_no_formula_is_not_the_way_out_and_with_the_focus_it_is()
+    {
+        var p = new Pack(knowsRecall: false);
+        p.State.Self.Spellbook.Learn(PortalRecallSpell);
+        var facts = new JourneyFacts { FormulaAccount = Account };
+
+        foreach (var tie in new[] { PortalTie.Tied, PortalTie.Unknown })
+        {
+            var without = Out(p, tie, facts);
+            Assert.False(without.PortalRecall, without.Reason);
+            Assert.Contains("the recall is not taken", without.Reason, StringComparison.Ordinal);
+            Assert.Contains("portal-recall-short:components", without.Reason, StringComparison.Ordinal);
+        }
+
+        p.GiveItemFocus();
+        p.GiveFormula(GearKit.FociFormulaCounts(PortalTable()[PortalRecallSpell].Formula));
+        foreach (var tie in new[] { PortalTie.Tied, PortalTie.Unknown })
+        {
+            var with = Out(p, tie, facts);
+            Assert.True(with is { Way: TravelWay.DenTravel, PortalRecall: true }, with.Reason);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ a refusal for a stock line she keeps
+
+    /// <summary>
+    /// Live 2026-12-13 23:35:22 UTC: Lifestone Recall refused 0x0400 at the villa with 2 Prismatic Tapers held, and "not available for the rest of this run" stood until a restart, though the taper buy was the cure. A refusal while the pack is short of
+    /// the Prismatic Taper line is the supply's: the recall is held out only while the count stays under the cast's, and the buy gives it back (the facts' one rule, read by the readiness and the travel rule).
+    /// </summary>
+    [Fact]
+    public void A_recall_refused_while_the_taper_line_is_short_is_a_shortage_and_the_buy_gives_the_recall_back()
+    {
+        var foci = GearKit.FociFormulaCounts(Row().Formula);
+        var p = new Pack();
+        p.GiveItemFocus();
+        p.GiveFormula(foci, without: SpellFormulaRules.PrismaticTaperId);
+        var facts = new JourneyFacts { FormulaAccount = Account };
+
+        Assert.True(facts.NoteRecallComponentsRefused(p.State, Table(), Recall));
+
+        Assert.False(facts.LifestoneRecallUnavailable); // not a missing kit
+        Assert.True(facts.RecallUnavailable(p.State));
+        Assert.False(RecallReadiness.Of(p.State, facts, Table()).Castable);
+        Assert.False(RecallReadiness.Of(p.State, facts, null).Castable); // the fact stands without a spell table too
+        var held = HomeFrom(p, facts, "dryreach", Table());
+        Assert.NotEqual(TravelWay.Recall, AutopilotTravelRule.Home(held, bookRead: true, Routes).Way);
+
+        var taper = WeenieOf(SpellFormulaRules.PrismaticTaperId);
+        p.Give(taper.Wcid, taper.Name, foci[SpellFormulaRules.PrismaticTaperId] - 1);
+        Assert.True(facts.RecallUnavailable(p.State), "still one short of one cast");
+
+        p.Give(taper.Wcid, taper.Name, 1);
+        Assert.False(facts.RecallUnavailable(p.State)); // the stock is back: read from the counts
+        Assert.True(RecallReadiness.Of(p.State, facts, Table()).Castable);
+        Assert.Equal(TravelWay.Recall, AutopilotTravelRule.Home(HomeFrom(p, facts, "dryreach", Table()), bookRead: true, Routes).Way);
+        Assert.Null(facts.RecallStockRefusal);
+    }
+
+    [Fact]
+    public void A_recall_refused_for_a_component_that_is_not_a_kept_stock_line_stays_unavailable_for_the_run_even_when_it_is_held_later()
+    {
+        var foci = GearKit.FociFormulaCounts(Row().Formula);
+        var p = new Pack();
+        p.GiveItemFocus();
+        p.GiveFormula(foci, without: 6); // the Pyreal Scarab: the kit, not a stock line
+        var facts = new JourneyFacts { FormulaAccount = Account };
+
+        Assert.False(facts.NoteRecallComponentsRefused(p.State, Table(), Recall));
+
+        Assert.True(facts.LifestoneRecallUnavailable);
+        var scarab = WeenieOf(6);
+        p.Give(scarab.Wcid, scarab.Name, foci[6]);
+        Assert.True(facts.RecallUnavailable(p.State));
+        Assert.False(RecallReadiness.Of(p.State, facts, Table()).Castable);
+    }
+
+    [Fact]
+    public void A_recall_refused_when_the_pack_cannot_be_judged_is_the_runs_fact_as_before()
+    {
+        var p = new Pack(); // no focus and no account name: not judged
+        var facts = new JourneyFacts();
+
+        Assert.False(facts.NoteRecallComponentsRefused(p.State, Table(), Recall));
+
+        Assert.True(facts.LifestoneRecallUnavailable);
+    }
 }

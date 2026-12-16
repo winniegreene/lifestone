@@ -37,7 +37,7 @@ public sealed class SalvageRulesTests
         var r = SalvageRig.Holding(
             new SalvageRig.Held(0x80000401, 1, 75, Structure: 99),
             new SalvageRig.Held(0x80000402, 1, 75, Structure: 100),
-            new SalvageRig.Held(0x80000403, 1, 75, Flags: SalvageRules.RetainedFlag),
+            new SalvageRig.Held(0x80000403, 1, 75, Flags: VendorStock.RetainedFlag),
             new SalvageRig.Held(0x80000404, 1, 53),
             new SalvageRig.Held(0x80000405, 1, 3));
         var o = r.H.State.Objects;

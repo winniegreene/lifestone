@@ -22,7 +22,7 @@ public readonly record struct BuffLegMeasures(long CastScripts, long CastSounds,
 /// <param name="GearFields">The gear scenario's verdict fields (<c>gear=wielded worn=n ...</c>; <c>GearScenario.VerdictFields</c>).</param>
 /// <param name="Cycle">What the ordered pass left (<c>BuffScenario.CycleResult</c>), or null when it never ended.</param>
 /// <param name="Forced">What the forced re-buff pass left (<c>BuffScenario.ForcedResult</c>), or null (always null with the driver on: there is no forced pass).</param>
-/// <param name="DriverOn">True when the run used the re-buff driver (<c>--buff-auto on</c>, M4 4.1 lane c): <paramref name="Driver"/> then takes the forced pass's place.</param>
+/// <param name="DriverOn">True when the run used the re-buff driver (<c>BuffScenario.EndPass</c> is the driver's, M4 4.1 lane c): <paramref name="Driver"/> then takes the forced pass's place.</param>
 /// <param name="Driver">What the driver's pass left (<c>BuffScenario.DriverResult</c>), or null when it never ended.</param>
 /// <param name="RebuffSeconds">The session seconds from the cycle's end to the driver pass's end (<c>BuffScenario.DriverRebuffSeconds</c>), NaN when the pass never ended.</param>
 /// <param name="UnattendedEnd">M5 7 F24: the autopilot's own station ended with the ordered cycle; no driver or forced pass is judged.</param>
@@ -33,7 +33,7 @@ public sealed record BuffLegScenarioResult(bool ScenarioSucceeded, string? Failu
 /// <c>buff done ok=&lt;true|false&gt; gear= worn= cast=ok|fizzled|failed|n/a buffs=&lt;active&gt;/&lt;wanted&gt; rebuffed= forced= min_remaining_s= levels= cycle_s= cast_scripts= cast_sounds= cast_windows=
 /// cast_frame_max_ms= sounds_server= fizzles= misses= surpassed= cast_scripts_expected=[ frame_over_50=yes][ driver=on rebuff_lines= rebuff_s=]</c> (no name, no account). <c>cast_scripts_expected</c> is the casts the passes made
 /// (cycle plus forced, or plus the driver's), to read against <c>cast_scripts</c> (the effects the cast windows saw: cluster-k3 gap 1); <c>frame_over_50=yes</c> is <c>cast_frame_max_ms</c> over <see cref="FrameWarnMs"/>.
-/// <b>With the driver</b> (<c>--buff-auto on</c>, M4 4.1 lane c; DoD 14) there is no forced pass: <c>rebuffed=</c>, <c>buffs=</c>, <c>min_remaining_s=</c> and the rest of the pass fields are the <b>driver's pass</b>,
+/// <b>With the driver</b> (<c>BuffScenario.EndPass</c> is the driver's: the mage's journey, M4 4.1 lane c; DoD 14) there is no forced pass: <c>rebuffed=</c>, <c>buffs=</c>, <c>min_remaining_s=</c> and the rest of the pass fields are the <b>driver's pass</b>,
 /// <c>forced=no</c> is printed, and the line ends with <c>driver=on rebuff_lines=&lt;lines the pass cast&gt; rebuff_s=&lt;session seconds from the cycle's end to the pass's end&gt;</c> (<c>rebuff_s</c> report-only).
 /// The judgement of the driver run is <c>rebuffed=yes</c> from the driver's pass, as the forced run's is from the forced pass, and since M4 4.2 J1 (DoD 14; m4-plan.md section 4.9 row j) that a driver pass ended
 /// (<c>driver=none</c> otherwise), that it cast at least one line (<c>rebuff_lines &gt;= 1</c>) and that no forced pass landed (<c>forced=no</c>). A run without the driver (the fighters' journeys: the forced pass by design,

@@ -28,6 +28,28 @@ internal static class AutopilotRig
     public static readonly string[] CycleNames = ["n", "state", "why", .. AutopilotTally.FieldNames, "casters", "s"]; // M6 2 e: casters= is a state read between the tally and s=, not a tally field
     public static readonly string[] DoneNames = ["ok", "cycles", "stop", .. AutopilotTally.FieldNames, "s"];
 
+    /// <summary>The creature <see cref="CreatureStands"/> puts in the world.</summary>
+    public const uint StandingCreature = 0x80000BD1;
+
+    /// <summary>A target creature of <paramref name="ground"/> (a Tusker Guard by name) standing <paramref name="metres"/> from her. It never hits unless the test says so (<see cref="CreatureHits"/>).</summary>
+    public static void CreatureStands(ApWorld w, HuntingGround ground, float metres = 6)
+    {
+        var at = w.Trip.View.State.Self.Position!.Value;
+        var r = w.Trip.Vendor.H.R;
+        var basis = ReducerHarness.Create(StandingCreature, ReducerHarness.Stamps(), ReducerHarness.Position(at.CellId, at.Frame.Origin.X + metres, at.Frame.Origin.Y, at.Frame.Origin.Z), name: "Tusker Guard");
+        r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, WeenieClassId = ground.TargetWcids()[0] } }, isUpdate: false);
+    }
+
+    /// <summary>The standing creature leaves the world.</summary>
+    public static void CreatureGone(ApWorld w)
+    {
+        var r = w.Trip.Vendor.H.R;
+        r.Reducer.OnDeleteObject(r.Context, new DeleteObjectMsg(StandingCreature, 1));
+    }
+
+    /// <summary>A Tusker Guard's hit on her, as the server sends it.</summary>
+    public static void CreatureHits(ApWorld w) => w.Trip.Vendor.R.Server((p, seq) => AceM3Writers.DefenderNotification(p, seq, "Tusker Guard", 4, 0.1, 1, 4, false, 0));
+
     /// <summary>A scripted station run: <see cref="Body"/> is stepped until it returns a status.</summary>
     internal sealed class ScriptedRun(string name, Func<int, ScenarioStatus?> body, Func<string> fields) : IStationRun
     {
@@ -140,6 +162,9 @@ internal static class AutopilotRig
         /// <summary>M5 7 D141: makes the run of the specs it names (a station that acts on the session before it ends); null, or a null answer: the factory's own.</summary>
         public Func<StationSpec, IStationRun?>? Script { get; set; }
 
+        /// <summary>The needs a scripted station declares (the real station's, for a test of its precondition), or null for none.</summary>
+        public Func<StationSpec, StationNeeds?>? ScriptedNeeds { get; set; }
+
         /// <summary>Says which of the specs it is asked for fail, and with what failure text (M5 4 F1, 4-R6): the run ends <see cref="ScenarioStatus.Failed"/> at its first step (a death station dies first, so the autopilot's tally sees the death).</summary>
         public Func<StationSpec, string?>? FailWith { get; set; }
 
@@ -148,6 +173,9 @@ internal static class AutopilotRig
 
         /// <summary>The needs of the fight station made (M5 4 F1, 4-R7: a peace need the scripted ACE never answers holds the station in the peace phase).</summary>
         public StationNeeds? FightNeeds { get; set; }
+
+        /// <summary>The recall-home station's needs as the real station declares them (the mana share); none by default.</summary>
+        public StationNeeds? RecallNeeds { get; set; }
 
         /// <summary>M5 7 F14: the scripted recall home is refused with 0x049E until a scripted bind station has tied (a mage bound to no lifestone); false: the recall always lands.</summary>
         public bool RefuseRecallUntilBound { get; set; }
@@ -197,7 +225,7 @@ internal static class AutopilotRig
             var arrival = g.ArrivalDestination().Location.Position;
             if (Script?.Invoke(spec) is { } scripted)
             {
-                return new Station(spec.Name, StationNeeds.None, _ => scripted);
+                return new Station(spec.Name, ScriptedNeeds?.Invoke(spec) ?? StationNeeds.None, _ => scripted);
             }
 
             if (Wedge?.Invoke(spec) == true)
@@ -242,7 +270,7 @@ internal static class AutopilotRig
                     ? new ScriptedRun(spec.Name, _ => { c.Facts.SetPortalTie(g.Key, PortalTie.Untied); return ScenarioStatus.Failed; }, () => "den=none portal_tied=no") { Failure = "den-travel: Primary Portal Recall refused: YouMustLinkToPortalToRecall 0x04A3; travel:ground:untied" }
                     : new ScriptedRun(spec.Name, _ => Stand(arrival.CellId, arrival.Local), () => "route=recall")),
                 StationKinds.RecallHome when RefuseRecallComponents && !RecallRefusedOnce => new Station(spec.Name, StationNeeds.None, c => new ScriptedRun(spec.Name, _ => { RecallRefusedOnce = true; c.Facts.LifestoneRecallUnavailable = true; return ScenarioStatus.Failed; }, () => "recalls=0 recall_why=recall:cast") { Failure = "recall-home: recall:cast: ServerError (code 0x400) YouDontHaveAllTheComponents 0x0400: the server refused the cast" }),
-                StationKinds.RecallHome => new Station(spec.Name, StationNeeds.None, _ => RefuseRecallUntilBound && !Bound
+                StationKinds.RecallHome => new Station(spec.Name, RecallNeeds ?? StationNeeds.None, _ => RefuseRecallUntilBound && !Bound
                     ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => "recalls=0") { Failure = "recall-home: recall: cast: ACE refused: YouMustLinkToLifestoneToRecall 0x049E (the character is bound to no lifestone)" }
                     : new ScriptedRun(spec.Name, _ => Stand(g.Home.LifestoneCell, g.Home.LifestonePoint), () => "recalls=1")),
                 StationKinds.Bind => new Station(spec.Name, StationNeeds.None, c => new ScriptedRun(
@@ -286,7 +314,7 @@ internal static class AutopilotRig
                     },
                     () => "deaths=1 corpse_recovered=yes route=recall rebuffed=yes")),
                 StationKinds.Logistics => Relaxed(_real.Create(spec)),
-                StationKinds.TownSale => Relaxed(OwnSaleMemory(_looting.Create(spec))),
+                StationKinds.TownSale => Relaxed(_looting.Create(spec)),
                 _ => throw new NotSupportedException("the autopilot asked for kind " + spec.Kind),
             };
         }
@@ -310,12 +338,6 @@ internal static class AutopilotRig
         }
 
         private static Station Relaxed(IStation real) => new(real.Name, StationNeeds.None, real.Start);
-
-        /// <summary>
-        /// The catalog's town stop with a sale memory of its own: the session's (<see cref="SaleMemory.Shared"/>) is one for the whole test run, and the rigs give every test the same guids, so an item this sale keeps aside would turn
-        /// another test's villa step into a storage trip.
-        /// </summary>
-        private static ResupplyStation OwnSaleMemory(IStation real) => new(Assert.IsType<ResupplyStation>(real).Options with { Memory = new SaleMemory() });
     }
 
     internal sealed class ApWorld
@@ -446,6 +468,12 @@ internal static class AutopilotRig
                 {
                     Trip.Own(line.Name, line.Wcid, VendorRig.MiscType, 1, (ushort)count);
                 }
+            }
+
+            if (Ground.Supplies.StockOf(Lifestone.Client.Session.Fighter.FighterKit.ManaPotionWcid) is null)
+            {
+                // the owner, 2026-12-14: no ground from level 15 on stocks the Mana Potion, so she holds the way out's kept potions the start buy brought, not a stock line's
+                Trip.Own("Mana Potion", Lifestone.Client.Session.Fighter.FighterKit.ManaPotionWcid, VendorRig.MiscType, 1, (ushort)Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultPotionsToCarry);
             }
 
             foreach (var note in Ground.Supplies.Purse.Notes)

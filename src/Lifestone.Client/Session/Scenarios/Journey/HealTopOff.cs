@@ -11,7 +11,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// The health part of the walk's top-off in a lull (the owner, 2026-11-24: after a fight on a travel leg she heals to full before she walks on; docs/autopilot-rules.md, "Moving"). Pure: which Heal Self she casts next, or why none.
 /// The levels are those her book holds and her pack pays, up to the heal she would cast (<see cref="VitalsMeans.Pick"/> at the ladder's plan chance, the reserve's own pick), each with its roll from the world database
 /// (<see cref="BuffStatMods.HealSelf"/>). She casts the highest level whose least roll fits in the health she is missing, so no cast is wasted on its floor; she is full when the missing health is under the least roll of her lowest level.
-/// A heal is paid only above the way out's reserve, so the reserve rule stands: under it, the mana comes first.
+/// A heal is cast when her mana pays its most cost; no mana reserve is held back (the owner's ruling R4). Short of it, the mana comes first.
 /// </summary>
 internal static class HealTopOff
 {
@@ -25,7 +25,7 @@ internal static class HealTopOff
         ArgumentNullException.ThrowIfNull(spells);
         var book = state.Self.Spellbook;
         var held = LevelFloor.HeldFor(state, DatReaderWriter.Enums.MagicSchool.LifeMagic);
-        var cap = VitalsMeans.Pick(state.Self.Qualities, book, spells, VitalsLine.HealSelf, LadderLoader.WarMage.PlanCastChance, out var pickWhy, held) is { } pick ? pick.Id : 0u;
+        var cap = VitalsMeans.Pick(state.Self.Qualities, book, spells, VitalsLine.HealSelf, state.OwnerFigures.PlanCastChance, out var pickWhy, held) is { } pick ? pick.Id : 0u;
         var levels = new List<HealLevel>();
         for (var i = 0; i < VitalsMeans.HealSelf.Count; i++)
         {
@@ -57,9 +57,8 @@ internal static class HealTopOff
     /// <param name="health">Her health.</param>
     /// <param name="healthMax">Her maximum health.</param>
     /// <param name="mana">Her mana.</param>
-    /// <param name="reserve">The way out's reserve (0: none).</param>
     /// <param name="levels">The levels (<see cref="Levels"/>), lowest first.</param>
-    public static HealStep Next(uint health, uint healthMax, uint mana, uint reserve, ReadOnlySpan<HealLevel> levels)
+    public static HealStep Next(uint health, uint healthMax, uint mana, ReadOnlySpan<HealLevel> levels)
     {
         var c = CultureInfo.InvariantCulture;
         var missing = healthMax > health ? healthMax - health : 0u;
@@ -84,12 +83,12 @@ internal static class HealTopOff
         }
 
         var level = levels[pick];
-        if (mana < (ulong)level.Ceiling + reserve)
+        if (mana < level.Ceiling)
         {
-            return new HealStep(HealMove.ManaFirst, pick, string.Create(c, $"health {health} of {healthMax}: {level.Name} costs up to {level.Ceiling}, and mana {mana} would go under the way out's reserve {reserve}: the mana first"));
+            return new HealStep(HealMove.ManaFirst, pick, string.Create(c, $"health {health} of {healthMax}: {level.Name} costs up to {level.Ceiling}, and mana is {mana}: the mana first"));
         }
 
-        return new HealStep(HealMove.Heal, pick, string.Create(c, $"health {health} of {healthMax}: {level.Name} ({level.Least} to {level.Most}) for the {missing} missing, up to {level.Ceiling} mana of {mana} over the reserve {reserve}"));
+        return new HealStep(HealMove.Heal, pick, string.Create(c, $"health {health} of {healthMax}: {level.Name} ({level.Least} to {level.Most}) for the {missing} missing, up to {level.Ceiling} mana of {mana}"));
     }
 }
 
@@ -110,7 +109,7 @@ internal enum HealMove : byte
     /// <summary>Heal Self at <see cref="HealStep.Level"/>.</summary>
     Heal,
 
-    /// <summary>A heal is due, but it would take her mana under the way out's reserve: the mana dance first.</summary>
+    /// <summary>A heal is due, but her mana does not pay it: the mana dance first.</summary>
     ManaFirst,
 }
 

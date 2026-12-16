@@ -103,11 +103,12 @@ public sealed partial class ResupplyStationTests
         private uint _row = 0x80006000;
         private uint _item = 0x80007000;
 
+        /// <param name="sidePackCapacity">The ItemsCapacity the side packs are sent with (ACE sends 24); null sends none, so the all-packs read is unknown.</param>
         /// <param name="sidePacks">M6 8 D: the side packs the player holds (the layout wants three: <see cref="PackLayout.PacksWanted"/>); fewer, and the trip buys the rest at the vendor whose <c>sells</c> lists the Pack.</param>
         /// <param name="ground">M6 item 14 (m6-goldscarab): the ground when it is not the catalog's of <paramref name="key"/> (a profile a test changed by <c>with</c>: a town stock line it has not).</param>
-        public Home(string key, int coins, Func<StockLine, int>? held = null, bool notes = true, Func<GroundVendor, bool>? absent = null, Lifestone.Net.Messages.PlayerDescriptionMsg? description = null, int sidePacks = 3, HuntingGround? ground = null)
+        public Home(string key, int coins, Func<StockLine, int>? held = null, bool notes = true, Func<GroundVendor, bool>? absent = null, Lifestone.Net.Messages.PlayerDescriptionMsg? description = null, int sidePacks = 3, HuntingGround? ground = null, byte? sidePackCapacity = null)
         {
-            Ground = ground ?? GroundCatalog.Get(key);
+            Ground = Lifestone.Client.Tests.Session.Grounds.TestManaPotion.With(ground ?? GroundCatalog.Get(key)); // the Mana Potion line the later grounds no longer carry (the owner, 2026-12-14), for the stations' mechanics
             Vendor = new VendorRig(coins, description);
             Shops = new ScriptedShop(Vendor);
             Travel = new WalkingTravel(Vendor);
@@ -132,7 +133,7 @@ public sealed partial class ResupplyStationTests
             for (var i = 0; i < sidePacks; i++)
             {
                 var pack = Vendor.NextGuid();
-                Vendor.Arrive(pack, "Pack", 136, 0x200, 65);
+                Vendor.Arrive(pack, "Pack", 136, 0x200, 65, itemsCapacity: sidePackCapacity);
                 Vendor.R.Raw(AceM3Writers.PutObjInContainer(VendorRig.Player, 8_000 + (uint)i, pack, VendorRig.Player, 0, 1)); // a side pack (ContainerType 1)
             }
 
@@ -205,6 +206,7 @@ public sealed partial class ResupplyStationTests
         /// <param name="character">M6 14 (m6-lore-cantrips): the journey's character (the climber's keep-aside has a default).</param>
         public ResupplyRun Start(ResupplyOptions? options = null, IReadOnlyDictionary<uint, SpellInfo>? spells = null, Action<JourneyFacts>? facts = null, string character = "BSD Mage")
         {
+            LayFileOf(character);
             var context = new JourneyContext
             {
                 Character = character,
@@ -219,9 +221,26 @@ public sealed partial class ResupplyStationTests
         }
 
         /// <summary>A station the catalog made (<see cref="JourneyStations.Create(JourneyPlan, IReadOnlyList{string}, DatSet?)"/>), started over this home as <see cref="Start(ResupplyOptions?, IReadOnlyDictionary{uint, SpellInfo}?, Action{JourneyFacts}?, string)"/> starts its own.</summary>
-        public ResupplyRun Start(IStation station, string character = "BSD Mage") => Start(station, new JourneyContext { Character = character, Account = "test", Log = Vendor.H.Log, Travel = Travel, Spells = new Dictionary<uint, SpellInfo>(), Dungeon = Ground });
+        public ResupplyRun Start(IStation station, string character = "BSD Mage")
+        {
+            LayFileOf(character);
+            return Start(station, new JourneyContext { Character = character, Account = "test", Log = Vendor.H.Log, Travel = Travel, Spells = new Dictionary<uint, SpellInfo>(), Dungeon = Ground });
+        }
 
         private static ResupplyRun Start(IStation station, JourneyContext context) => (ResupplyRun)station.Start(context);
+
+        // The fixture's two climbers: the file each stands for is laid on the state (the policy), as a host lays the character's own; any other name is a character with no such file.
+        private void LayFileOf(string character)
+        {
+            if (string.Equals(character, MageTemplate.ClimberName, StringComparison.Ordinal))
+            {
+                Vendor.State.Policy = Policies.Climber();
+            }
+            else if (string.Equals(character, MageTemplate.ModelClimberName, StringComparison.Ordinal))
+            {
+                Vendor.State.Policy = Policies.ModelClimber();
+            }
+        }
 
         public ScenarioStatus Run(ResupplyRun run, int frames = 400) => Stations.Run(run, frames, pump: Shops.Pump);
 
@@ -233,7 +252,7 @@ public sealed partial class ResupplyStationTests
     private static StockLine Line(HuntingGround ground, string name) => ground.Supplies.Stock.Single(s => s.Name == name);
 
     [Theory]
-    [InlineData(Den, "Archmage Cindrue", "Thelnoth Cort the Healer")]
+    [InlineData(Den, "Thelnoth Cort the Healer", "Archmage Cindrue")] // the note seller is the route's last stop
     [InlineData(Temple, "Shopkeeper Yoshi Deshi", "Zisaha bint Jaidka the Mage")]
     public void Every_line_under_its_keep_is_bought_back_to_it_in_the_shortest_walk_and_the_carried_lines_never(string key, string first, string second)
     {
@@ -246,7 +265,7 @@ public sealed partial class ResupplyStationTests
         var g = home.Ground;
         var expected = g.Supplies.Stock.Where(l => !g.IsCarried(l.Wcid)).ToList();
         Assert.Equal(expected.Select(l => l.Wcid), run.BuyList.Select(b => b.Line.Wcid));
-        Assert.All(run.BuyList, b => Assert.Equal(b.Line.Keep - (b.Line.TripUnder - 1), b.Count));
+        Assert.All(run.BuyList, b => Assert.Equal(b.Line.Keep - Math.Max(0, b.Line.TripUnder - 1), b.Count));
         Assert.All(run.BuyList, b => Assert.Same(g.VendorSelling(b.Line.Wcid), b.Vendor));
         Assert.Equal([first, second], run.Visits.Select(v => v.Vendor.Name));
         Assert.All(home.Travel.Requests, r => Assert.Equal(TravelPurpose.Vendor, r.Purpose));
@@ -517,9 +536,8 @@ public sealed partial class ResupplyStationTests
 
             if (loot)
             {
-                var visit = Assert.Single(run.Visits);
+                var visit = Assert.Single(run.Visits, v => v.Sell);
                 Assert.Equal(buyer, visit.Vendor.Name);
-                Assert.True(visit.Sell);
                 Assert.True(home.Logged($"walking: purpose=vendor:{buyer} (0 lines to buy, 3 items to sell)"));
                 Assert.Equal(1, run.Sold);
                 Assert.Equal(90, run.Earned); // floor(0.9 x 100 + 0.1)
@@ -564,7 +582,7 @@ public sealed partial class ResupplyStationTests
     [InlineData(Temple)]
     public void The_vendor_is_met_by_guid_where_he_stands_and_his_live_place_is_logged_beside_the_profiles(string key)
     {
-        var g = GroundCatalog.Get(key);
+        var g = Lifestone.Client.Tests.Session.Grounds.TestManaPotion.With(GroundCatalog.Get(key));
         var seller = g.VendorSelling(Line(g, "Mana Potion").Wcid)!;
         var home = new Home(key, g.Supplies.Purse.Coin + g.PriceOf(Line(g, "Mana Potion").Wcid)!.Value + 50, held: l => l.Name == "Mana Potion" ? l.Keep - 1 : l.Keep); // the coin back at the floor after the buy: no notes walk
         var outdoors = (seller.Cell & 0xFFFF0000) | 0x000F;
@@ -590,7 +608,7 @@ public sealed partial class ResupplyStationTests
     [Fact]
     public void A_vendor_in_a_room_in_front_of_him_is_walked_to_as_a_point_and_opened_beyond_his_reach_with_no_second_walk_while_a_same_cell_vendor_keeps_his_object_goal()
     {
-        var g = GroundCatalog.Get(Den);
+        var g = Lifestone.Client.Tests.Session.Grounds.TestManaPotion.With(GroundCatalog.Get(Den));
         var cindrue = g.VendorSelling(Line(g, "Prismatic Taper").Wcid)!;
         var thelnoth = g.VendorSelling(Line(g, "Mana Potion").Wcid)!;
         Assert.NotEqual(cindrue.Cell, cindrue.StopCell);
@@ -902,7 +920,6 @@ public sealed partial class ResupplyStationTests
 
         Assert.Equal(1, run.Sold);
         Assert.False(home.Vendor.State.Self.Inventory.Contains(shirt));
-        Assert.False(home.Logged("TODO(m5-resupply-kept-list)"));
     }
 
     [Fact]
@@ -936,13 +953,13 @@ public sealed partial class ResupplyStationTests
         var barracks = GroundCatalog.Get("tusker-barracks");
         Assert.Null(barracks.Loot?.KeepAside);
         Assert.Equal(GroundCatalog.Get(Den).Loot!.KeepAside, KeepAsideRule.ClimberDefault);
-        Assert.Equal(KeepAsideRule.ClimberDefault, KeepAsideRule.SettingFor(barracks, MageTemplate.ClimberName));
-        Assert.Null(KeepAsideRule.SettingFor(barracks, "BSD Mage")); // no default for any other character
+        Assert.Equal(KeepAsideRule.ClimberDefault, KeepAsideRule.SettingFor(barracks, Policies.Climber()));
+        Assert.Null(KeepAsideRule.SettingFor(barracks, CharacterPolicy.Other)); // no default for any other character
         var holding = GroundCatalog.Get("tusker-holding");
-        Assert.Same(holding.Loot!.KeepAside, KeepAsideRule.SettingFor(holding, MageTemplate.ClimberName));
+        Assert.Same(holding.Loot!.KeepAside, KeepAsideRule.SettingFor(holding, Policies.Climber()));
 
         // The fight's loot runs it on the Barracks (the journey sets the default from the plan's character): a Major Focus ring is kept aside whatever it is worth, and counted worth a look.
-        var fight = new FightOptions { Loot = true, Ground = "tusker-barracks", KeepAsideDefault = KeepAsideRule.DefaultFor(MageTemplate.ClimberName) };
+        var fight = new FightOptions { Loot = true, Ground = "tusker-barracks", KeepAsideDefault = Policies.Climber().KeepAsideDefault };
         Assert.Null((fight with { KeepAsideDefault = null }).EffectiveLootThresholds.KeepAside);
         var spells = new Dictionary<uint, SpellInfo> { [2574] = WorldActionRig.Spell(2574, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Major Focus" } };
         var rules = new MageLootRules(fight.EffectiveLootThresholds, spells);
@@ -1095,6 +1112,20 @@ public sealed partial class ResupplyStationTests
     /// M6 2 b: the outskirts home of a climber at <paramref name="level"/>: the stock full (no stock line to buy), the Pathwarden Robe worn (the chest covered), the Training Wand wielded or not, Archmage Cindrue's Wand row a caster
     /// (ItemType 0x8000, as ACE creates it), and ACE's side of the gear phase and the equip pass: each Identify answered plain, each wield and move as ACE answers it, or every wield refused.
     /// </summary>
+    /// <summary>The spells the gates due at <paramref name="level"/> ask of an empty book (<see cref="ScrivenerLearnPlan.GateWant"/>), for a test whose character holds them so the visit buys no gate scroll.</summary>
+    private static IEnumerable<uint> GateSpellsOf(int level)
+    {
+        var catalog = ScrivenerCatalog.Default;
+        var empty = new Spellbook { IsKnown = true };
+        foreach (var line in catalog.Lines)
+        {
+            if (ScrivenerLearnPlan.GateWant(LadderLoader.WarMage, level, catalog, line, empty) is { } want && catalog.LineSpells(line.Name).FirstOrDefault(sp => sp.Level == want.Level) is { } spell)
+            {
+                yield return spell.SpellId;
+            }
+        }
+    }
+
     private sealed class FloorHome
     {
         private int _seen;
@@ -1105,10 +1136,15 @@ public sealed partial class ResupplyStationTests
         /// <param name="notes">True: the purse's trade note is held too.</param>
         /// <param name="gauntlets">True (the default): the chest's Pathwarden Gauntlets are worn; false: the hands are left to the test.</param>
         /// <param name="description">M6 16 E5e5: her description when a test reads her skills (an untrained defence against a piece's limit); null: the rig's plain one.</param>
-        public FloorHome(int level = 10, bool training = true, bool refuseWield = false, int coins = 10_000, bool notes = true, bool gauntlets = true, PlayerDescriptionMsg? description = null)
+        public FloorHome(int level = 10, bool training = true, bool refuseWield = false, int coins = 10_000, bool notes = true, bool gauntlets = true, PlayerDescriptionMsg? description = null, Func<StockLine, int>? held = null)
         {
-            Home = new Home("holtburg-outskirts", coins, notes: notes, description: description);
+            Home = new Home("holtburg-outskirts", coins, held: held, notes: notes, description: description, ground: GroundCatalog.Get("holtburg-outskirts").WithBlows()); // the outskirts name no damage types, so the armour has none to weigh without this
             RefuseWield = refuseWield;
+            foreach (var gateSpell in GateSpellsOf(level))
+            {
+                Home.Vendor.State.Self.Spellbook.Learn(gateSpell); // the level 10 climber's gate lines are known: the visit buys none of them, which these tests are not about
+            }
+
             var r = Home.Vendor.R;
             r.PrivateInt(25, level);
             var rows = Home.ShopOf(2472).Rows;
@@ -1261,13 +1297,14 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void A_pin_does_not_stop_the_rewield_of_a_caster_whose_spells_dropped_the_same_caster_off_and_back_on() => WithPackMemory(() =>
+    public void A_pin_does_not_stop_the_rewield_of_a_caster_whose_spells_dropped_the_same_caster_off_and_back_on()
     {
         // docs/instructions.md section 4, "Pins and keeps": a pin means "stays worn", so the same caster off and back on is allowed
         var f = new FloorHome();
         f.OwnSpareWand();
         f.Ints[f.Training] = new() { [107] = 100, [108] = 500 };
         Lifestone.Client.Session.Quartermaster.Wardrobe.For(f.Home.Vendor.State).StatePins(new HashSet<uint> { f.Training }, 1);
+        using var isolated = CasterSpellsDropped.Isolate();
         CasterSpellsDropped.Shared.Mark("Training Wand", [f.Training]);
         try
         {
@@ -1281,7 +1318,7 @@ public sealed partial class ResupplyStationTests
         {
             CasterSpellsDropped.Shared.Reset();
         }
-    });
+    }
 
     [Fact]
     public void M6_2_b_a_caster_whose_spells_dropped_is_wielded_again_with_check_act_check_and_the_flag_clears()
@@ -1289,6 +1326,7 @@ public sealed partial class ResupplyStationTests
         var f = new FloorHome();
         f.OwnSpareWand(); // two casters: the floor buys nothing
         f.Ints[f.Training] = new() { [107] = 100, [108] = 500 }; // mana back after a refill, its spells still off
+        using var isolated = CasterSpellsDropped.Isolate();
         CasterSpellsDropped.Shared.Mark("Training Wand", [f.Training]);
         try
         {
@@ -1351,7 +1389,7 @@ public sealed partial class ResupplyStationTests
             (ints ?? []).ToImmutableDictionary(),
             ImmutableDictionary<uint, long>.Empty,
             (bools ?? []).ToImmutableDictionary(),
-            (floats ?? []).ToImmutableDictionary(),
+            (floats ?? new Dictionary<uint, double> { [13] = 1, [14] = 1, [15] = 1, [16] = 1, [17] = 1, [18] = 1, [19] = 1 }).ToImmutableDictionary(), // unlisted floats: the seven protections read at 1, as ACE sends them (an unread piece scores armour 0)
             ImmutableDictionary<uint, string>.Empty,
             ImmutableDictionary<uint, uint>.Empty,
             [],

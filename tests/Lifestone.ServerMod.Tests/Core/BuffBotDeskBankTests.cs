@@ -89,3 +89,54 @@ public sealed class BuffBotDeskBankTests
         Assert.Empty(desk.Waiting);
     }
 }
+
+/// <summary>A portal ask in the bot's day: served at once when he is free and held in <see cref="BuffBotPhase.Portal"/> until <see cref="BuffBotDesk.PortalEnded"/>; kept with the busy line through a round or another portal, then served in order.</summary>
+public sealed class BuffBotDeskPortalTests
+{
+    private const uint Qwinnie = 0x50000A01;
+    private const uint Dora = 0x50000A03;
+
+    private static BuffBotCaller At(uint guid) => new(guid, guid == Qwinnie ? "Qwinnie" : "Dora", 40);
+
+    private static BuffBotHook Portal(string words) => new(BuffBotHookKind.Portal, Portal: words);
+
+    [Fact]
+    public void A_free_bot_opens_a_portal_at_once_and_is_busy_until_it_ends()
+    {
+        var desk = new BuffBotDesk(BuffBotLedger.Outfit());
+        var acts = desk.Hear(At(Qwinnie), Portal("left"), 0);
+        var open = Assert.Single(acts, a => a.Kind == BuffBotActKind.Portal);
+        Assert.Equal((Qwinnie, "left"), (open.Player, open.Text));
+        Assert.Equal(BuffBotPhase.Portal, desk.Phase);
+        Assert.Equal(0, desk.Ledger.CreditsOf(Qwinnie));
+
+        var busy = desk.Hear(At(Dora), Portal("right"), 1);
+        Assert.Contains(busy, a => a.Kind == BuffBotActKind.Tell && a.Player == Dora && a.Text == BuffBotWire.Busy);
+        Assert.DoesNotContain(busy, a => a.Kind == BuffBotActKind.Portal);
+        desk.Hear(At(Dora), Portal("RIGHT"), 2); // the same ask again is kept once
+        Assert.Single(desk.Waiting);
+
+        var next = desk.PortalEnded(5);
+        var served = Assert.Single(next, a => a.Kind == BuffBotActKind.Portal);
+        Assert.Equal((Dora, "right"), (served.Player, served.Text));
+        Assert.Equal(BuffBotPhase.Portal, desk.Phase);
+        Assert.DoesNotContain(desk.PortalEnded(9), a => a.Kind == BuffBotActKind.Portal);
+        Assert.Equal(BuffBotPhase.Idle, desk.Phase);
+    }
+
+    [Fact]
+    public void In_a_round_a_portal_ask_waits_and_a_profile_word_waits_behind_a_portal()
+    {
+        var desk = new BuffBotDesk(BuffBotLedger.Outfit());
+        desk.Hear(At(Qwinnie), new BuffBotHook(BuffBotHookKind.Word, BuffBotWire.All), 0);
+        var kept = desk.Hear(At(Dora), Portal("left"), 1);
+        Assert.Contains(kept, a => a.Kind == BuffBotActKind.Tell && a.Text == BuffBotWire.Busy);
+        var after = desk.RoundEnded(BuffBotRoundEnd.Completed, null, 40);
+        Assert.Contains(after, a => a.Kind == BuffBotActKind.Portal && a.Player == Dora);
+        Assert.Equal(BuffBotPhase.Portal, desk.Phase);
+
+        var word = desk.Hear(At(Qwinnie), new BuffBotHook(BuffBotHookKind.Word, BuffBotWire.All), 41);
+        Assert.Contains(word, a => a.Kind == BuffBotActKind.Tell && a.Text == BuffBotWire.Busy);
+        Assert.Contains(desk.PortalEnded(45), a => a.Kind == BuffBotActKind.Round);
+    }
+}

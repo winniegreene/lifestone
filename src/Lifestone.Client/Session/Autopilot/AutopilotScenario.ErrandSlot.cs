@@ -31,6 +31,12 @@ public sealed partial class AutopilotScenario
 
         /// <summary>The logistics trip's end at home (<see cref="HomeJobAtTripEnd"/>): a probe of the check after it, so the gates that end clears are not read.</summary>
         TripEnd,
+
+        /// <summary>The way home's pick (<see cref="QuestErrand"/>): its own guards have run, so no gate here, and no early errand before the walk out.</summary>
+        WayHome,
+
+        /// <summary>The probe of the errand that waited for its trip (<see cref="HomeJobAtTripEnd"/>): no gate, that trip end counted.</summary>
+        AfterTrip,
     }
 
     /// <summary>A guard's refusal of a ladder errand now.</summary>
@@ -41,7 +47,8 @@ public sealed partial class AutopilotScenario
     /// <summary>The answer to "is a ladder errand due now?": the errand to start, or the guard's refusal (both null: none is due).</summary>
     /// <param name="Call">The errand the cycle's check starts.</param>
     /// <param name="Refusal">The guard that refused, before any pick.</param>
-    private readonly record struct ErrandNow(LadderErrandCall? Call, ErrandRefusal? Refusal);
+    /// <param name="Waiting">The level-up's pick past a slot, start-quest or owed refusal, for its log line only.</param>
+    private readonly record struct ErrandNow(LadderErrandCall? Call, ErrandRefusal? Refusal, LadderErrandCall? Waiting = null);
 
     /// <summary>What holds the way's one errand for this trip, in a line's words, or null while it is free.</summary>
     private string? ErrandSlotHolder => _questTripTried ? _errandSlotBy ?? "an errand" : null;
@@ -88,7 +95,7 @@ public sealed partial class AutopilotScenario
             _log.Info(LogCategory, $"autopilot quest: {reason}: the way's one errand, held by {ErrandSlotHolder}, is free again (m6-errand-slot)");
         }
 
-        (_questTripTried, _trophyTripTried, _cutErrandRanAgain, _errandSlotBy) = (false, false, false, null);
+        (_questTripTried, _trophyTripTried, _errandSlotBy) = (false, false, null);
     }
 
     /// <summary>The way home finds the slot held: logged once a hold, so the line names why no ladder errand is called there.</summary>
@@ -112,23 +119,24 @@ public sealed partial class AutopilotScenario
     private string ErrandCallableAgain(string key, string why)
     {
         _again.AfterWayEnd(key, _wayEnds, why);
-        return _again.Text(key, _wayEnds, _cycle);
+        return _again.Text(key, _wayEnds);
     }
 
-    /// <summary>The errands held for the rest of this cycle: what <see cref="AutopilotQuestRule.LadderCalls"/> refuses as <see cref="AutopilotQuestRule.HeldThisCycle"/>.</summary>
-    private IReadOnlyDictionary<string, string> QuestsHeld => _again.HeldIn(_cycle);
-
-    /// <summary>A scripted test's hold of <paramref name="key"/> for the rest of the cycle, as a sub-fight's leave holds it.</summary>
-    internal void QuestHeldForTest(string key, string why) => _again.HoldForCycle(key, _cycle, why);
-
-    /// <summary>The cycle <paramref name="ended"/> ended: the errands held for it are named, callable again from the next.</summary>
-    private void ErrandsHeldCycleEnded(int ended)
+    /// <summary>A scripted test's <see cref="LadderErrandNow"/>: <paramref name="asker"/> is an <see cref="ErrandAsker"/>'s name; the keys of the errand, the refusal and the waiting pick.</summary>
+    internal (string? Call, string? Refusal, string? Waiting) LadderErrandNowForTest(string asker, bool log)
     {
-        if (_again.HeldIn(ended) is { Count: > 0 } held)
-        {
-            _log.Info(LogCategory, $"autopilot quest: the cycle ended: {string.Join(", ", held.Keys)} held for that cycle may be called again");
-        }
+        var now = LadderErrandNow(Enum.Parse<ErrandAsker>(asker), log);
+        return (now.Call?.Quest.Key, now.Refusal?.Token, now.Waiting?.Quest.Key);
     }
+
+    /// <summary>A scripted test's errand that ended undone: it waits for the next way's end.</summary>
+    internal void ErrandWaitsForTest(string key) => ErrandCallableAgain(key, "a test's wait");
+
+    /// <summary>A scripted test's fresh cycle for the cycle's check: it has not asked in this cycle.</summary>
+    internal void ErrandCycleFreshForTest() => _errandCycleAsked = -1;
+
+    /// <summary>A scripted test's hold of the way's one errand.</summary>
+    internal void ErrandSlotHeldForTest() => ErrandSlotHoldForTask();
 
     /// <summary>
     /// When the errand <paramref name="key"/>, which <paramref name="purpose"/> called and which ended undone, is called again, in a line's words: its set-aside, the order that ended with it, the villa's or the kill task's own
@@ -143,7 +151,7 @@ public sealed partial class AutopilotScenario
             QuestPurpose.KillTask => "the kill task's own call asks it again, within its tries",
             QuestPurpose.Trophy => "the trophy stays held; " + ErrandAgain.AfterWayEndText,
             QuestPurpose.StartQuest when QuestOf(key)?.Ladder is null => "the start quest is asked once a process run: nothing calls it again unasked",
-            _ => _again.Text(key, _wayEnds, _cycle),
+            _ => _again.Text(key, _wayEnds),
         };
 
     // ------------------------------------------------------------------------------------------------ is a ladder errand due now
@@ -156,9 +164,28 @@ public sealed partial class AutopilotScenario
     /// <param name="log">False for a probe: no decision line.</param>
     private ErrandNow LadderErrandNow(ErrandAsker asker, bool log)
     {
-        if (LadderErrandGate(asker, out var input) is { } refused)
+        TrophyQuestInput? input;
+        ErrandRefusal? refused = null;
+        if (asker is ErrandAsker.WayHome or ErrandAsker.AfterTrip)
+        {
+            input = LadderInput();
+        }
+        else
+        {
+            refused = LadderErrandGate(asker, out input);
+        }
+
+        // the level-up's log line names an errand due behind a refusal the fight can outlast, so that refusal still picks, with no log
+        var waits = asker == ErrandAsker.LevelUp && log && refused is { Token: "slot" or "start-quest" or "owed" };
+        if (refused is not null && !waits)
         {
             return new(null, refused);
+        }
+
+        input ??= LadderInput();
+        if (input is null)
+        {
+            return new(null, null);
         }
 
         if (asker == ErrandAsker.Cycle)
@@ -166,15 +193,21 @@ public sealed partial class AutopilotScenario
             LadderCheckAsked();
         }
 
-        var atHome = asker == ErrandAsker.TripEnd || (_session is { } s && Classify(s.State, _ground) == AutopilotPlace.Home); // at home the next move is the walk out (AutopilotQuestRule.EarlyTag)
-        var call = LadderErrandCalled(input!, AskerWords(asker), log, beforeOut: atHome, atTripEnd: asker == ErrandAsker.TripEnd);
-        return new(asker == ErrandAsker.TripEnd && call is not null && !string.Equals(call.From, JourneyPlans.FromHome, StringComparison.Ordinal) ? null : call, null);
+        var beforeOut = refused is null && (asker == ErrandAsker.TripEnd || (asker is ErrandAsker.Cycle or ErrandAsker.LevelUp && _session is { } s && Classify(s.State, _ground) == AutopilotPlace.Home)); // at home the next move is the walk out (AutopilotQuestRule.EarlyTag)
+        var call = LadderErrandCalled(input, AskerWords(asker), log && refused is null, beforeOut, atTripEnd: asker is ErrandAsker.TripEnd or ErrandAsker.AfterTrip);
+        if (call is not null && refused is null && asker is ErrandAsker.Cycle or ErrandAsker.LevelUp or ErrandAsker.TripEnd && _session is { } read && read.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level) && GateFirstErrandRefusal(call, level, log) is { } shut)
+        {
+            return new(null, shut, call); // the next rung is open to her (--autopilot-gate-first, rule 2): she changes rung, and the errand is asked again at a later check while its window is open
+        }
+
+        return refused is not null ? new(null, refused, call) : new(asker == ErrandAsker.TripEnd && call is not null && !string.Equals(call.From, JourneyPlans.FromHome, StringComparison.Ordinal) ? null : call, null);
     }
 
     private static string AskerWords(ErrandAsker asker) => asker switch
     {
         ErrandAsker.Cycle => "the cycle's check",
         ErrandAsker.LevelUp => "the level-up's ask",
+        ErrandAsker.WayHome => "the way home",
         _ => "the check after the trip",
     };
 
@@ -221,9 +254,9 @@ public sealed partial class AutopilotScenario
             return new("start-quest", $"the start quest {start} is named and not asked yet: it goes first, at the run's start (AutopilotScenario.StartQuest.cs); the ladder errands are asked after it");
         }
 
-        if ((asker != ErrandAsker.TripEnd && _tripPending) || _errandRoomPending is not null)
+        if ((asker != ErrandAsker.TripEnd && _tripPending) || _errandPending is not null)
         {
-            return new("owed", $"{(_tripPending && asker != ErrandAsker.TripEnd ? "a trip is owed" : "a sale waits")}{(_errandRoomPending is { } waiting ? " for the errand " + waiting.Key : string.Empty)}, and it goes first");
+            return new("owed", $"{(_tripPending && asker != ErrandAsker.TripEnd ? "a trip is owed" : _errandPending is { Wait: ErrandWait.Home } ? "her way home or town stop waits" : "a stock trip waits")}{(_errandPending is { } waiting ? " for the errand " + waiting.Key : string.Empty)}, and it goes first");
         }
 
         input = LadderInput();
@@ -241,7 +274,7 @@ public sealed partial class AutopilotScenario
 
         if (refused.Token == "owed")
         {
-            // M7 S3 (scenario#2, #3): an errand begun while a trip is owed or a sale waits would end that trip unmade; the chain, if open, waits for the next cycle's check
+            // an errand begun while a trip is owed or a stock trip waits would end that trip unmade; the chain, if open, waits for the next cycle's check
             if (_errandCycleAsked != _cycle)
             {
                 _errandCycleAsked = _cycle;

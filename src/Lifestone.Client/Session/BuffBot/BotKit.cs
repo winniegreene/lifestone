@@ -39,6 +39,12 @@ public sealed record BotRaise(BotRaiseKind Kind, uint Id, string Name, int Ranks
 /// <param name="Own">True for the bot's own materials, kept in its side pack (never the main pack: the bank, D141).</param>
 public sealed record BotGrant(uint Wcid, int Count, string What, bool Own);
 
+/// <summary>A skill the kit trains with the credits the creation left, before its raise.</summary>
+/// <param name="Skill">The skill id.</param>
+/// <param name="Name">Its name, for the log.</param>
+/// <param name="Cost">The credits it costs the Sho (the dat's SkillTable).</param>
+public sealed record BotTrain(uint Skill, string Name, int Cost);
+
 /// <summary>The real bot's whole kit (<see cref="BotKit.Plan"/>): the creation, what the experience buys, the spells it learns and the items it holds.</summary>
 /// <param name="Intent">The character creation intent.</param>
 /// <param name="Picks">The skills the creation credits buy, in order.</param>
@@ -48,6 +54,15 @@ public sealed record BotGrant(uint Wcid, int Count, string What, bool Own);
 /// <param name="Items">The items it holds.</param>
 public sealed record BotKitPlan(CharacterCreateIntent Intent, IReadOnlyList<MageTemplate.ClimberPick> Picks, int CreditsLeft, IReadOnlyList<BotRaise> Raises, IReadOnlyList<uint> Spells, IReadOnlyList<BotGrant> Items)
 {
+    /// <summary>The skills it trains after the creation, before the raises.</summary>
+    public IReadOnlyList<BotTrain> Trains { get; init; } = [];
+
+    /// <summary>The portals it ties (its settings, <see cref="KojiSettings"/>); none by default.</summary>
+    public IReadOnlyList<KojiPortal> Ties { get; init; } = [];
+
+    /// <summary>The summon each side casts (<see cref="BotPortals.Summon"/>), with its spell table entry.</summary>
+    public IReadOnlyDictionary<BuffBotPortalSide, SpellInfo> Summons { get; init; } = new Dictionary<BuffBotPortalSide, SpellInfo>();
+
     /// <summary>The experience the raises cost in all: what the kit grants (<c>xp</c> verb).</summary>
     public long Xp => Raises.Sum(r => r.Xp);
 
@@ -55,6 +70,7 @@ public sealed record BotKitPlan(CharacterCreateIntent Intent, IReadOnlyList<Mage
     public string Describe() => string.Create(
         CultureInfo.InvariantCulture,
         $"bot kit: {Intent.Name}, heritage {Intent.Heritage}; picks {string.Join(", ", Picks.Select(p => $"{MageTemplate.SkillName(p.Skill)} {(p.Class == HeadlessCharacter.SpecializedSkill ? "specialised" : "trained")} ({p.Cost})"))}, {CreditsLeft} credits left; "
+        + $"trains {(Trains.Count == 0 ? "none" : string.Join(", ", Trains.Select(t => $"{t.Name} ({t.Cost})")))}; summons {(Summons.Count == 0 ? "none" : string.Join(", ", Summons.OrderBy(k => k.Key).Select(k => $"{BuffBotPortalWire.SideWord(k.Key)} {k.Value.Name} ({k.Value.Id}, power {k.Value.Power}, {k.Value.PortalLifetime:0} s)")))}; ties {(Ties.Count == 0 ? "none" : string.Join(", ", Ties.Select(t => $"{BuffBotPortalWire.SideWord(t.Side)} {t.Name} ({t.Wcid})")))}; "
         + $"raises {string.Join(", ", Raises.Select(r => $"{r.Name} +{r.Ranks} ({r.Xp:N0} xp)"))}; {Xp:N0} xp in all; {Spells.Count} spells; items {string.Join(", ", Items.Select(i => $"{i.Count} x {i.Wcid} ({i.What})"))}");
 }
 
@@ -65,7 +81,7 @@ public sealed record BotKitPlan(CharacterCreateIntent Intent, IReadOnlyList<Mage
 /// <remarks>
 /// <para><b>Its numbers are a player's.</b> The stand-in's are a weenie's (its mana's InitLevel alone is 610, BuffBotRules); a player raises each attribute, vital and skill only to its XpTable's top rank (the table's
 /// counts: <see cref="XpTableData"/>). So the kit raises Focus, Self, Endurance and Strength to the top attribute rank, Mana and Stamina to the top vital rank, Creature Enchantment and Life Magic to the top specialised rank
-/// and Mana Conversion to the top trained rank: what a player at the cap holds. <c>BotKitDatTests</c> reads the ranks, the experience and the skills they give from the dats.</para>
+/// and Mana Conversion and Item Enchantment (trained with the credits the creation leaves, for his portals: <see cref="BotPortals"/>) to the top trained rank: what a player at the cap holds. <c>BotKitDatTests</c> reads the ranks, the experience and the skills they give from the dats.</para>
 /// <para><b>Strength is the bank's size.</b> A player carries 150 burden a point of Strength (ACE <c>GetEncumbranceCapacity</c>, Player_Inventory.cs 46-51 @95ef426d) and is refused an item past three times that
 /// (<c>HasEnoughBurdenToAddToInventory</c>, 53-57). At creation's Strength 10 that is 4,500: the Koujia Breastplate, Sleeves and Leggings weigh 5,037 together (world weenies 6003, 6005, 6004, PropertyInt 5: a read-only
 /// SELECT, 2026-11-22), and the first live kit was refused its sleeves with the starting gear and the breastplate at 3,315 (the run of 2026-11-22 01:29 UTC). Raised to its top, Strength carries 30,000 before the bot slows
@@ -74,8 +90,8 @@ public sealed record BotKitPlan(CharacterCreateIntent Intent, IReadOnlyList<Mage
 /// Focus and Self 100: Endurance is the dance's stamina); the heritage's own skill classes, then Creature Enchantment and Life Magic specialised and Mana Conversion trained, by the heritage's SkillTable costs.</para>
 /// <para><b>Its materials</b> (<see cref="BotGrant.Own"/>), and whatever the creation put in its main pack, go in its side packs (its Pack, weenie 136, 24 slots: a read-only SELECT; and the creation's Sack), so its main pack is all bank
 /// (<see cref="BotKitSteps"/>). A focus is the one exception: it needs a pack slot (PropertyBool RequiresBackpackSlot, ACE WorldObject.cs 459-460 @95ef426d), so it sits beside the side packs, not in the bank's item
-/// slots, and stays. The materials are the two foci of the schools it casts (ACE
-/// <c>HasFoci</c>, Player_Spells.cs 460-486 @95ef426d: Enchantment 15268, Verdancy 15270), the foci formula's components of every spell it casts (<c>GearKit.FociFormulaCounts</c>) at the monarchy's outfit, and its purse.</para>
+/// slots, and stays. The materials are the foci of the schools it casts (ACE
+/// <c>HasFoci</c>, Player_Spells.cs 460-486 @95ef426d: Enchantment 15268, Artifice 15269, Verdancy 15270), the foci formula's components of every spell it casts (<c>GearKit.FociFormulaCounts</c>) at the monarchy's outfit, and its purse.</para>
 /// </remarks>
 public static class BotKit
 {
@@ -86,7 +102,7 @@ public static class BotKit
     public const uint PackWcid = 136;
 
     /// <summary>The Pyreal: its purse.</summary>
-    public const uint PyrealWcid = 273;
+    public const uint PyrealWcid = WeenieIds.Pyreal;
 
     /// <summary>
     /// Its caster, the Training Wand (weenie 12748): the one the creation gives it (its saved items, a read-only SELECT, 2026-11-22). ACE refuses the magic combat mode with no caster wielded (Player_Combat.cs 872-882 @95ef426d;
@@ -114,7 +130,43 @@ public static class BotKit
         ArgumentNullException.ThrowIfNull(skills);
         var heritage = charGen.GetHeritage(ShoHeritage);
         var (picks, left) = Credits((int)heritage.SkillCredits, id => charGen.GetSkillTrainedCost(id, ShoHeritage, skills), id => charGen.GetSkillSpecializedCost(id, ShoHeritage, skills));
-        return new BotKitPlan(Intent(TestAccounts.BuffBotCharacter, retailClasses, picks), picks, left, Raises(xp), BuffBotWire.AllSpells, Items(spells));
+        var train = charGen.GetSkillTrainedCost(MageTemplate.ItemEnchantment, ShoHeritage, skills);
+        if (train <= 0 || train > left)
+        {
+            throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"TODO(m6-koji-portal-train): Item Enchantment costs the Sho {train} credits and the creation leaves {left}"));
+        }
+
+        var skill = PortalSkill(skills, xp);
+        var summons = new Dictionary<BuffBotPortalSide, SpellInfo>
+        {
+            [BuffBotPortalSide.Left] = BotPortals.Summon(spells, BuffBotPortalSide.Left, skill),
+            [BuffBotPortalSide.Right] = BotPortals.Summon(spells, BuffBotPortalSide.Right, skill),
+        };
+        IReadOnlyList<uint> learn = [.. BuffBotWire.AllSpells, BotPortals.PrimaryTie, BotPortals.SecondaryTie, .. summons.OrderBy(k => k.Key).Select(k => k.Value.Id)];
+        return new BotKitPlan(Intent(TestAccounts.BuffBotCharacter, retailClasses, picks), picks, left, Raises(xp), learn, Items(spells, learn))
+        {
+            Trains = [new BotTrain(MageTemplate.ItemEnchantment, MageTemplate.SkillName(MageTemplate.ItemEnchantment), train)],
+            Summons = summons,
+        };
+    }
+
+    /// <summary>
+    /// His Item Enchantment once the kit is whole, counted low: the SkillTable formula over Focus and Self at creation's <see cref="MageTemplate.HighAttribute"/> plus the attribute list's top rank, plus the trained list's
+    /// top rank, without the trained class's own bonus (ACE's, read live). The summon level is picked against it.
+    /// </summary>
+    /// <param name="skills">The dat's SkillTable.</param>
+    /// <param name="xp">The dat's XpTable.</param>
+    public static uint PortalSkill(SkillTableData skills, XpTableData xp)
+    {
+        ArgumentNullException.ThrowIfNull(skills);
+        ArgumentNullException.ThrowIfNull(xp);
+        var attribute = MageTemplate.HighAttribute + (uint)(xp.AttributeXpList.Count - 1);
+        if (!skills.TryGetSkill(MageTemplate.ItemEnchantment, out var entry) || !entry.Formula.TryCalculate(attribute, attribute, out var part))
+        {
+            throw new InvalidDataException("TODO(m6-koji-portal-skill): the SkillTable has no Item Enchantment formula");
+        }
+
+        return part + (uint)(xp.TrainedSkillXpList.Count - 1);
     }
 
     /// <summary>What the creation credits buy, in <see cref="CreationOrder"/>; throws by name when one does not fit (the bot needs all three: a gap is a loud fault, never a smaller bot).</summary>
@@ -188,19 +240,23 @@ public static class BotKit
             Top(BotRaiseKind.Skill, MageTemplate.CreatureEnchantment, MageTemplate.SkillName(MageTemplate.CreatureEnchantment), xp.SpecializedSkillXpList),
             Top(BotRaiseKind.Skill, MageTemplate.LifeMagic, MageTemplate.SkillName(MageTemplate.LifeMagic), xp.SpecializedSkillXpList),
             Top(BotRaiseKind.Skill, MageTemplate.ManaConversion, MageTemplate.SkillName(MageTemplate.ManaConversion), xp.TrainedSkillXpList),
+            Top(BotRaiseKind.Skill, MageTemplate.ItemEnchantment, MageTemplate.SkillName(MageTemplate.ItemEnchantment), xp.TrainedSkillXpList),
             Top(BotRaiseKind.Vital, MageTemplate.MaxMana, "Mana", xp.VitalXpList),
             Top(BotRaiseKind.Vital, MageTemplate.MaxStamina, "Stamina", xp.VitalXpList),
         ];
     }
 
     /// <summary>
-    /// The items (see the class): what it wears, its side pack, its two foci, the foci formula's components of every spell it casts at the monarchy's outfit, and its purse. A component of those formulas other than the
-    /// Prismatic Taper and the Platinum Scarab has no outfit count, and throws by name.
+    /// The items (see the class): what it wears, its side pack, the foci of the schools it casts, the foci formula's components of every spell it casts at the monarchy's outfit, and its purse. The portal spells' scarabs
+    /// (Copper for the ties, the summons' own) are his keep, <see cref="BuffBotWire.ScarabKeep"/> each; any other component of those formulas but the Prismatic Taper and the Platinum Scarab has no outfit count, and throws by name.
     /// </summary>
     /// <param name="spells">The spell table.</param>
-    public static IReadOnlyList<BotGrant> Items(IReadOnlyDictionary<uint, SpellInfo> spells)
+    /// <param name="learn">The spells it learns, <see cref="BuffBotWire.AllSpells"/> when null.</param>
+    public static IReadOnlyList<BotGrant> Items(IReadOnlyDictionary<uint, SpellInfo> spells, IReadOnlyList<uint>? learn = null)
     {
         ArgumentNullException.ThrowIfNull(spells);
+        learn ??= BuffBotWire.AllSpells;
+        var portalComponents = new HashSet<uint>();
         var items = new List<BotGrant>();
         items.AddRange(BuffBotWire.Worn.Select(w => new BotGrant(w, 1, "worn", Own: false)));
         items.Add(new BotGrant(CasterWcid, 1, "its caster", Own: false));
@@ -208,7 +264,7 @@ public static class BotKit
 
         var schools = new SortedSet<uint>();
         var components = new SortedDictionary<uint, int>();
-        foreach (var id in BuffBotWire.AllSpells)
+        foreach (var id in learn)
         {
             var info = spells.TryGetValue(id, out var s) ? s : throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"TODO(m6-bot-kit-spell): the spell table has no spell {id}"));
             schools.Add(info.School switch
@@ -221,6 +277,10 @@ public static class BotKit
             foreach (var (component, n) in GearKit.FociFormulaCounts(info.Formula))
             {
                 components[component] = Math.Max(components.GetValueOrDefault(component), n);
+                if (info.MetaSpellType is SpellType.PortalLink or SpellType.PortalSummon)
+                {
+                    portalComponents.Add(component);
+                }
             }
         }
 
@@ -232,6 +292,7 @@ public static class BotKit
             {
                 BuffBotWire.TaperWcid => BuffBotWire.RestockTo, // a full stack, what he asks his payers to bring him back to (the stand-in's ledger keeps OutfitTapers)
                 BuffBotWire.FeeWcid => BuffBotWire.OutfitScarabs,
+                _ when portalComponents.Contains(component) => BuffBotWire.ScarabKeep,
                 _ => throw new InvalidDataException($"TODO(m6-bot-kit-component): the foci formula needs {weenie.Name} ({weenie.Wcid}), which has no outfit count"),
             };
             items.Add(new BotGrant(weenie.Wcid, count, weenie.Name, Own: true));

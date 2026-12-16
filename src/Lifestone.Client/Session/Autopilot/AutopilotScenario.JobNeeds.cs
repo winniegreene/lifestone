@@ -13,8 +13,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// M6 14 the Atlan wand (the owner, 2026-11-16): what the jobs she is about to take need, read at each cycle's start of the level up job (<see cref="LadderJobNeeds"/>). The jobs are the ladder errands of her band (D118: a quest file's
 /// <c>ladder</c> band holds her level, it was never recorded done, and the run's quest selection runs it; one set aside after a failure is still a job). Two needs, both from the quest files' facts:
 /// <list type="bullet">
-/// <item>the skill a roll needs (a recipe step's <see cref="QuestStep.RecipeSkill"/>: the Atlan wand's Alchemy): the credit order's need (D136, <see cref="SkillCreditPlan.OrderOf"/>), so the level-up spend trains it from her banked credits
-/// (closes <c>TODO(m6-credit-need)</c>);</item>
+/// <item>the skill a roll needs (a recipe step's <see cref="QuestStep.RecipeSkill"/>: the Atlan wand's Alchemy): the credit order's need (D136, <see cref="SkillCreditPlan.OrderOf"/>), so the level-up spend trains it from her banked credits;</item>
 /// <item>the bolt line a hunt needs (<see cref="JobBolt.Needs"/>: the line the hunted creatures take best, when it is not fire): the learn plan's order lines (<see cref="LogisticsCounters.OrderLines"/>, the trip's
 /// <c>LearnTravelLines</c>), so a trip buys and reads it by the plan's chance rule; and the errand waits for one trip's learn when the book lacks the line's planned level (<see cref="ErrandWaitsForLearn"/>).</item>
 /// </list>
@@ -27,9 +26,9 @@ public sealed partial class AutopilotScenario
     private string _jobNeedsText = string.Empty;
     private readonly HashSet<string> _jobLearnWaited = new(StringComparer.Ordinal);
 
-    /// <summary>The quests whose ladder band holds <paramref name="level"/>, never recorded done and run by the selection. One set aside after a failure is still a job: it is weighed again, and its needs are bought meanwhile.</summary>
+    /// <summary>The quests whose ladder band holds <paramref name="level"/>, run by the selection. One set aside after a failure is still a job: it is weighed again, and its needs are bought meanwhile.</summary>
     private IReadOnlyList<Quest> LadderJobs(int level) =>
-        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && level >= band.FromLevel && level < band.BeforeLevel && !LadderQuestDone(q.Key) && Picks(level).Allows(q.Key))];
+        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && level >= band.FromLevel && level < band.BeforeLevel && Picks(level).Allows(q.Key))];
 
     /// <summary>
     /// M6 14 (the Atlan wand's ingot): true when a quest station's <c>fail=</c> is a lost roll (<c>combine:failed-roll</c> or <c>apply:failed-roll</c>, <see cref="RecipeOutcomes.FailedRoll"/>): the roll's sources are gone and ACE's fail result is in
@@ -37,12 +36,6 @@ public sealed partial class AutopilotScenario
     /// </summary>
     /// <param name="fail">The station's <c>fail=</c> token, or null.</param>
     internal static bool RecipeRollLost(string? fail) => fail is not null && fail.EndsWith(":" + RecipeOutcomes.FailedRoll, StringComparison.Ordinal);
-
-    /// <summary>
-    /// M6 14 (the lead's ruling after live ladder42 20:20:15 UTC: the Atlan errand's first walk retreated by recall and the errand was failed for the run): the walk steps of a ladder errand that may fail before the errand is
-    /// set aside (Lifestone's own bound: three tries, as the fight's misses before it walks); until then a failed walk leaves it callable at the next way home.
-    /// </summary>
-    public const int LadderErrandWalkTries = 3;
 
     /// <summary>
     /// Each errand's failed walks, by its key, with the last one's stop (docs/session.md section 213.4). The move-on's hand-over and a re-seat carry them (<see cref="ErrandWalkCarry"/>); they count from nothing when the errand's
@@ -77,16 +70,21 @@ public sealed partial class AutopilotScenario
 
         var edgeKey = fail[(fail.IndexOf(TownNetworkTrip.QuestGatePrefix, StringComparison.Ordinal) + TownNetworkTrip.QuestGatePrefix.Length)..];
         var edge = _context.Routes.Edges.FirstOrDefault(e => e.Key == edgeKey);
-        _log.Warn(LogCategory, $"autopilot quest: key={key}: {stop}: the portal {edge?.Name ?? edgeKey} asks the quest {edge?.QuestRestriction ?? "the travel file does not name"}, which she does not hold: no walk try changes that, so the errand is set aside at once");
-        return edge is null ? null : (what, minutes) => AutopilotPlain.PortalNeedsQuest(what, edge.Name, minutes);
+        _log.Warn(LogCategory, $"autopilot quest: key={key}: {stop}: the portal {edge?.Name ?? edgeKey} asks the quest {edge?.QuestRestriction ?? "the travel file does not name"}, which she does not hold: no walk try changes that, so the errand is set aside until she holds it");
+        if (edge?.QuestRestriction is { } flag)
+        {
+            _gateFlags[key] = flag;
+        }
+
+        return edge is null ? null : (what, _) => AutopilotPlain.PortalNeedsQuest(what, edge.Name);
     }
 
-    /// <summary>Counts a failed walk of <paramref name="key"/>'s errand, ended by <paramref name="stop"/>; true while the count is within <see cref="LadderErrandWalkTries"/>.</summary>
+    /// <summary>Counts a failed walk of <paramref name="key"/>'s errand, ended by <paramref name="stop"/>; true while the count is within her settings file's tries before she moves on (<see cref="TriesBeforeMovingOn"/>): until then a failed walk leaves the errand callable at the next way home.</summary>
     private bool ErrandWalkTry(string key, string stop)
     {
         var fails = (_errandWalkFails.TryGetValue(key, out var was) ? was.Fails : 0) + 1;
         _errandWalkFails[key] = new ErrandWalkCarry(key, fails, stop);
-        return fails <= LadderErrandWalkTries;
+        return fails <= TriesBeforeMovingOn;
     }
 
     /// <summary>The walk counts a hand-over or a re-seat carries, or null when none failed.</summary>
@@ -100,7 +98,7 @@ public sealed partial class AutopilotScenario
         foreach (var c in carried ?? [])
         {
             _errandWalkFails[c.Key] = c;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={c.Key}: {c.Fails} of {LadderErrandWalkTries} walk tries failed earlier in this process run, {by}, the last by {c.Stop}: the count goes on"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={c.Key}: {c.Fails} of {TriesBeforeMovingOn} walk tries failed earlier in this process run, {by}, the last by {c.Stop}: the count goes on"));
         }
     }
 
@@ -157,11 +155,11 @@ public sealed partial class AutopilotScenario
         JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) : null;
 
     /// <summary>
-    /// The owner's ruling of 2026-11-25: the level-up spend's read of the wield rule of a ladder errand her run takes (<see cref="WieldSpend.Goal"/>: ladder errands on, the quest allowed, not done yet), or null. The path starts below the
+    /// The owner's ruling of 2026-11-25: the level-up spend's read of the wield rule of a ladder errand her run takes (<see cref="WieldSpend.Goal"/>: ladder errands on, the quest allowed), or null. The path starts below the
     /// errand's band, so the errand's band is not asked.
     /// </summary>
     private WieldSpendFacts? LadderWieldFacts(Lifestone.Data.CharacterCreation.XpTableData table) =>
-        _options.LadderQuests ? WieldSpend.Goal(table, LadderLoader.WarMage, q => Picks().Keeps(q.Key) && !LadderQuestDone(q.Key)) : null;
+        _options.LadderQuests ? WieldSpend.Goal(table, LadderLoader.WarMage, q => Picks().Keeps(q.Key)) : null;
 
     private readonly HashSet<string> _rollWaitNoted = new(StringComparer.Ordinal);
 
@@ -312,7 +310,7 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        var lacking = ScrivenerLearnPlan.Needs(_ground, rung, ladder.PlanCastChance, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, ladder, null, [.. bolts.Select(b => b.Line)])
+        var lacking = ladder.LearnNeeds(_ground, rung, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, null, [.. bolts.Select(b => b.Line)])
             .Where(n => bolts.Any(b => b.Line == n.Line.Name) && n.Kind is LearnNeedKind.Due or LearnNeedKind.OffHome)
             .ToList();
         if (lacking.Count == 0)

@@ -84,6 +84,17 @@ public sealed record PositionComparison(string ServerLoc, string? Line, double? 
 /// <param name="Destination">Where the server is sending the player.</param>
 public sealed record PlaceResult(string Kind, string? Name, CellFrame Destination);
 
+/// <summary>The mod's <c>portal</c> reply (<see cref="PlayerTools.GrantPortalTie"/>, <see cref="PlayerTools.ReadPortalTies"/>): the player's two portal ties as ACE holds them.</summary>
+/// <param name="Kind"><c>tie</c> or <c>ties</c>.</param>
+/// <param name="TieOne">LinkedPortalOneDID, the Primary tie's portal weenie, 0 for none.</param>
+/// <param name="TieTwo">LinkedPortalTwoDID, the Secondary tie's portal weenie, 0 for none.</param>
+public sealed record PortalResult(string Kind, uint TieOne, uint TieTwo)
+{
+    /// <summary>The tie of a side: <see cref="TieOne"/> for the Primary (left), <see cref="TieTwo"/> for the Secondary (right).</summary>
+    /// <param name="primary">True for the Primary tie.</param>
+    public uint TieOf(bool primary) => primary ? TieOne : TieTwo;
+}
+
 /// <summary>The mod's <c>xp</c> reply (<see cref="PlayerTools.AddXp"/>), after ACE applied it.</summary>
 /// <param name="Requested">The amount asked for.</param>
 /// <param name="Added">The amount ACE added for this request alone, even with other experience granted in the same world
@@ -206,6 +217,24 @@ public sealed record SpellLearnResult(IReadOnlyList<SpellLearnEntry> Spells, int
 /// <param name="MaxStack">The item's maximum stack size, or null when it does not stack.</param>
 /// <param name="Clamped">True when <paramref name="Stack"/> is below <paramref name="Requested"/>.</param>
 public sealed record ItemResult(uint Guid, uint Wcid, string Name, int Stack, int? Requested, int? MaxStack, bool Clamped);
+
+/// <summary>The mod's <c>item clone</c> reply (<see cref="PlayerTools.CloneItem"/>): the clone in the pack, the item it copies, and how many of the item's rows it carries.</summary>
+/// <param name="Guid">The clone's id.</param>
+/// <param name="SourceGuid">The item cloned.</param>
+/// <param name="Source">The character whose item it is.</param>
+/// <param name="Wcid">The weenie class id.</param>
+/// <param name="Name">The item's name.</param>
+/// <param name="Stack">The clone's stack size.</param>
+/// <param name="Ints">The int rows copied.</param>
+/// <param name="Floats">The float rows copied.</param>
+/// <param name="Bools">The bool rows copied.</param>
+/// <param name="Strings">The string rows copied.</param>
+/// <param name="Dids">The data id rows copied.</param>
+/// <param name="Iids">The instance id rows copied.</param>
+/// <param name="Spells">The item spells copied.</param>
+/// <param name="Dropped">The rows left out, each named.</param>
+/// <param name="Remapped">The instance ids re-pointed from the source character to this one.</param>
+public sealed record ItemCloneResult(uint Guid, uint SourceGuid, string Source, uint Wcid, string Name, int Stack, int Ints, int Floats, int Bools, int Strings, int Dids, int Iids, int Spells, IReadOnlyList<string> Dropped, IReadOnlyList<string> Remapped);
 
 /// <summary>How a <see cref="PlayerTools.SpawnItem"/> request ended (<see cref="ItemOutcomes.Of"/>).</summary>
 public enum ItemOutcome

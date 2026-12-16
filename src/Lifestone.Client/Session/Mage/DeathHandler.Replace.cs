@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
@@ -182,9 +183,13 @@ public sealed partial class DeathHandler
     }
 
     /// <summary>The take-back's rule: a corpse entry whose slot the replacement already fills stays on the corpse (see <see cref="DeathReplace.LeftOnCorpse"/>).</summary>
-    private LayoutTakeAll MakeTakeAll(IGameSessionView session) => new(
-        new PackRules(_ground),
-        SaleMemory.Shared.KeptAside.Contains,
-        PackMemory.Shared.Rotation.Contains,
-        _replacedKinds.Count == 0 ? null : item => DeathReplace.LeftOnCorpse(item, _replacedKinds, session.State));
+    private LayoutTakeAll MakeTakeAll(IGameSessionView session)
+    {
+        var packs = SaleDesk.For(session.State).Packs;
+        return new(
+            new PackRules(_ground, packs),
+            SaleDesk.For(session.State).Memory.KeptAside.Contains,
+            packs.Rotation.Contains,
+            _replacedKinds.Count == 0 ? null : item => DeathReplace.LeftOnCorpse(item, _replacedKinds, session.State));
+    }
 }

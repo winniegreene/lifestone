@@ -74,7 +74,8 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
     /// <param name="Rate">ManaRate (negative, a second).</param>
     /// <param name="At">The session clock of the read.</param>
     /// <param name="Out">True once the server said it is out of mana (since the read).</param>
-    public readonly record struct Reading(string Name, int Mana, int MaxMana, double Rate, double At, bool Out);
+    /// <param name="Refused">ACE's activation refusal at the read (<see cref="SelfEquipJudge.ActivationUnmet"/>), or null when met or not read.</param>
+    public readonly record struct Reading(string Name, int Mana, int MaxMana, double Rate, double At, bool Out, string? Refused = null);
 
     /// <summary>The reads so far, by guid.</summary>
     public IReadOnlyDictionary<uint, Reading> Reads => _reads;
@@ -115,7 +116,7 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
         var since = known ? now - last.At : double.NaN;
         var rate = appraisal.Float(5) ?? 0.0;
         var max = appraisal.ItemMaxMana.Value;
-        _reads[guid] = new Reading(name, mana, max, rate, now, false);
+        _reads[guid] = new Reading(name, mana, max, rate, now, false, skills is null ? null : SelfEquipJudge.ActivationUnmet(appraisal, skills));
         ReadCount++;
         if (_fieldBefore.Remove(guid, out var was))
         {
@@ -198,14 +199,22 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
             _fieldNextAt = now; // the field refill looks at once
         }
 
-        log.Warn(category, string.Create(CultureInfo.InvariantCulture, $"gear mana: ALARM: the server says \"{text}\" at {now:0.0} s ({(isOut ? "its spells drop in 2 s (Player_Tick.cs:681-699)" : "under 120 s left (Player_Tick.cs:662-679)")}); the refill: {RefillPlan(isOut, now)}"));
+        var refused = isOut ? guids.Select(g => _reads[g].Refused).FirstOrDefault(r => r is not null) : null;
+
+        log.Warn(category, string.Create(CultureInfo.InvariantCulture, $"gear mana: ALARM: the server says \"{text}\" at {now:0.0} s ({(isOut ? "its spells drop in 2 s (Player_Tick.cs:681-699)" : "under 120 s left (Player_Tick.cs:662-679)")}); the refill: {RefillPlan(isOut, now, refused)}"));
         return true;
     }
 
     /// <summary>M6 item 14: what the refill does about an alarm, for its line: the field's use of a charged stone she holds, else the home visit's refill (and, for an item that ran out, its wearing again).</summary>
-    private string RefillPlan(bool isOut, double now)
+    private string RefillPlan(bool isOut, double now, string? refused = null)
     {
         var home = string.Create(CultureInfo.InvariantCulture, $"the next home visit (expected in about {Memory.SecondsToNextVisit(now) / 60:0} min)");
+        if (isOut && refused is not null)
+        {
+            // The home visit's re-wear reads the same rule and leaves the piece on (named spells-stay-off), so no wear is promised
+            return home + $" refills it, but ACE's activation refuses its spells ({refused}; CheckUseRequirements, WorldObject_Use.cs:191-324, asked once at the wield by TryActivateSpells, Player_Inventory.cs:313-334): no wear brings them back until that is met (named: spells-stay-off)";
+        }
+
         if (isOut)
         {
             return home + " refills it from a charged stone, a capture from loot or bought charges, and wears it again, which alone brings its spells back (Player_Inventory.cs:313-315)";
@@ -323,7 +332,8 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
 
         var next = Memory.SecondsToNextVisit(now);
         var due = WornManaRefill.Due(worn, next, 0).Where(d => !d.Out && !_silent.Contains(d.Item.Guid)).ToList(); // an item that is out, or whose spells are off, is the home visit's: mana alone does not bring its spells back
-        if (due.Count == 0)
+        var ready = due.Count == 0 && Memory.ChargesAtOnce ? WornManaRefill.ReadyCharge(worn, stones) : null;
+        if (due.Count == 0 && ready is null)
         {
             return;
         }
@@ -342,7 +352,7 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
         }
 
         // A stone goes on the player; only a Mana Charge (always full: its one use destroys it) may go on the due item itself. An empty stone used on a worn item would drain and destroy it (ManaStone.cs:84-113).
-        var pick = WornManaRefill.PickUse(due, worn, stones, next, 0);
+        var pick = ready ?? WornManaRefill.PickUse(due, worn, stones, next, 0);
         if (pick.Target != 0 && !CasterManaRule.ChargeMana.ContainsKey(state.Objects.TryGet(pick.Stone.Guid, out var o) ? o.Weenie.WeenieClassId : 0))
         {
             var gains = WornManaRefill.PourOnPlayer(pick.Stone.Mana ?? 0, worn, out var left);
@@ -356,7 +366,9 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
         }
 
         _fieldPick = pick;
-        log.Info(category, string.Create(CultureInfo.InvariantCulture, $"gear mana: field refill: check before: {due[0].Why} (the field's rule: empty before she is next home, in about {next / 60:0} min); use {pick.Why}"));
+        log.Info(category, ready is null
+            ? string.Create(CultureInfo.InvariantCulture, $"gear mana: field refill: check before: {due[0].Why} (the field's rule: empty before she is next home, in about {next / 60:0} min); use {pick.Why}")
+            : "gear mana: field refill: check before: nothing is due; use " + pick.Why);
         _fieldUse = session.Actions.UseManaStone(pick.Stone.Guid, pick.Target == 0 ? state.Self.Guid : pick.Target, ActionSource.Automation);
     }
 
@@ -371,15 +383,34 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
 /// M6 2 b (the mage half of <c>m4-gear-mana-reactivate</c>, slice c's <see cref="CasterManaInput.SpellsDropped"/>): the items whose spells ACE removed when they ran dry. Set from <see cref="WornManaWatch.OnChat"/>'s "Your X is out of
 /// Mana." line (ACE's <c>HandleManaDepleted</c>, Player_Tick.cs:681-699 @95ef426d: the spells go at 0 and only a wield brings them back, Player_Inventory.cs:313-315); cleared at the item's next wield (<see cref="Clear"/>, called by
 /// the resupply's wields). The chat names the item, not its guid: the guids the watch had read under that name are marked, and the name itself, so a caster never read is matched by name (two casters of one name are both marked
-/// until one is wielded: the safe side, a rewield too many). Shared by the run's scenarios as <see cref="PackMemory.Shared"/> is: the watch lives in the autopilot, the wield in the resupply.
+/// until one is wielded: the safe side, a rewield too many). Shared by the run's scenarios as <c>SaleDesk.Packs</c> is: the watch lives in the autopilot, the wield in the resupply.
 /// </summary>
 public sealed class CasterSpellsDropped
 {
     private readonly HashSet<uint> _guids = [];
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
 
-    /// <summary>The run's one memory.</summary>
-    public static CasterSpellsDropped Shared { get; } = new();
+    private static readonly CasterSpellsDropped Run = new();
+    private static readonly AsyncLocal<CasterSpellsDropped?> Scoped = new();
+
+    /// <summary>The run's one memory, or the test's own while an <see cref="Isolate"/> scope is open on this flow.</summary>
+    public static CasterSpellsDropped Shared => Scoped.Value ?? Run;
+
+    /// <summary>
+    /// Test seam: until the returned scope is disposed, <see cref="Shared"/> is a fresh memory on this async flow only, so a test that marks a caster does not show its mark (matched by name as well as guid) to
+    /// tests running in parallel.
+    /// </summary>
+    public static IDisposable Isolate()
+    {
+        var previous = Scoped.Value;
+        Scoped.Value = new CasterSpellsDropped();
+        return new Scope(previous);
+    }
+
+    private sealed class Scope(CasterSpellsDropped? previous) : IDisposable
+    {
+        public void Dispose() => Scoped.Value = previous;
+    }
 
     /// <summary>Marks the item <paramref name="name"/> (and the <paramref name="guids"/> read under it) as out of mana, its spells dropped.</summary>
     /// <param name="name">The name in the chat line.</param>

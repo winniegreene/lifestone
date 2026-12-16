@@ -17,6 +17,9 @@ internal abstract class InventoryTracker(ActionHandle handle, uint item) : Actio
     /// <inheritdoc/>
     internal override string? Refusal(ActionApi api) => WorldTrackers.NotInWorld(api) ?? Precondition(api.State.Self.Inventory.Find(Item), api);
 
+    /// <inheritdoc/>
+    internal override string? WaitReason(ActionApi api) => api.CastEndWait();
+
     /// <summary>Why the action cannot go given where the model has the item, or null.</summary>
     protected abstract string? Precondition(InventoryPlace place, ActionApi api);
 

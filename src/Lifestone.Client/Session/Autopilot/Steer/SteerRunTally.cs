@@ -13,13 +13,13 @@ namespace Lifestone.Client.Session.Autopilot.Steer;
 /// <param name="SpentXp">The experience spent on the trips.</param>
 public readonly record struct SteerRunCounts(int Cycles, int Deaths, int Retreats, int Trips, long SpentXp)
 {
-    /// <summary>The counts of <paramref name="scenario"/>: <see cref="AutopilotScenario.Totals"/> plus <see cref="AutopilotScenario.CycleTally"/>, as the event stream sums them.</summary>
+    /// <summary>The counts of <paramref name="scenario"/>: <see cref="AutopilotScenario.Totals"/> plus <see cref="AutopilotScenario.CycleTally"/>, as the event stream sums them, the deaths from <see cref="AutopilotScenario.DeathsNow"/>.</summary>
     /// <param name="scenario">The scenario.</param>
     public static SteerRunCounts Of(AutopilotScenario scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         var (t, c) = (scenario.Totals, scenario.CycleTally);
-        return new SteerRunCounts(scenario.Cycles, t.Deaths + c.Deaths, t.Retreats + c.Retreats, t.Trips + c.Trips, t.SpentXp + c.SpentXp);
+        return new SteerRunCounts(scenario.Cycles, scenario.DeathsNow, t.Retreats + c.Retreats, t.Trips + c.Trips, t.SpentXp + c.SpentXp);
     }
 }
 

@@ -358,7 +358,7 @@ public sealed class DenRunStation : IStation
 
             if (!SpellManaMet)
             {
-                Fail("den-run:tie:no-mana", string.Create(CultureInfo.InvariantCulture, $"the mana did not come back for Primary Portal Tie {tieRecord.TieSpell} within {SpellManaSeconds:0} s (mana {Vital(MageTemplate.MaxMana)})"));
+                Fail("den-run:tie:no-mana", string.Create(CultureInfo.InvariantCulture, $"the mana did not come back for Primary Portal Tie {tieRecord.TieSpell} within {Vitals.ManaWayOut.SpellManaSeconds:0} s (mana {Vital(MageTemplate.MaxMana)})"));
             }
 
             HopStep = "tie:cast";
@@ -493,13 +493,10 @@ public sealed class DenRunStation : IStation
             }
 
             var refusal = Refusal(this, cast);
-            if (refusal != 0 && !TeleportSince(cast.TravelMark))
+            var teleported = TeleportSince(cast.TravelMark);
+            if (refusal != 0 && !teleported)
             {
-                if (refusal == 0x049E)
-                {
-                    Context.Facts.LifestoneTied = false;
-                }
-
+                Context.Facts.NoteRecallRefused(refusal, teleported);
                 Fail("den-run:home:refused", "Lifestone Recall was refused: " + Named(refusal));
             }
 

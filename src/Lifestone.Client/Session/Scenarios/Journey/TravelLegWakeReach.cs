@@ -4,7 +4,7 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// The travel leg's guarded walk as a host of the wake rule (<see cref="WakeReachWalk"/>). <see cref="AttackerStopsWalk"/> reads it after the run past and
+/// The travel leg's guarded walk as a host of the wake rule (<see cref="WakeReachWalk"/>). <see cref="AttackerStops"/> reads it after the run past and
 /// the as-they-come rule. A pull's fight-back takes only the group's members (<see cref="_fightOnly"/>); a reroute plans the walk again with no fight.
 /// Not on the walk back of a retreat or on the run-only road. docs/session.md section 200.6.
 /// </summary>
@@ -66,8 +66,14 @@ internal abstract partial class TravelLeg : IWakeReachHost
     /// <summary>True when <paramref name="stopped"/> is the rule's leave (<c>--walk-losing-group=wall</c>): the guarded walk leaves by its retreat.</summary>
     private bool TakeWakeLeave(string stopped) => _wake?.TakeLeave(stopped) == true;
 
+    /// <summary>True when <paramref name="stopped"/> is the rule's stop before a creature she cannot beat: the guarded walk fails by <see cref="WakeReachWalk.DeadlyOnRoute"/>.</summary>
+    private bool TakeWakeDeadly(string stopped) => _wake?.TakeDeadly(stopped) == true;
+
     /// <summary>The rule's words when the walk's <paramref name="failure"/> is a plan round a wall that found no way (<see cref="WakeReachWalk.NoWayRound"/>), else null.</summary>
     private string? WakeNoWayRound(string failure, string walk) => _wake?.NoWayRound(failure, walk);
+
+    /// <summary>The rule's words when the walk's <paramref name="failure"/> is a plan that found no way out of the walls of creatures she cannot beat (<see cref="WakeReachWalk.DeadlyNoWay"/>), else null.</summary>
+    private string? WakeDeadlyNoWay(string failure, string walk) => _wake?.DeadlyNoWay(failure, walk);
 
     /// <summary>True when <paramref name="guid"/> is among the attackers the run past read this frame (<see cref="_runPresent"/>).</summary>
     private bool HeardOnHer(uint guid)

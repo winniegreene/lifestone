@@ -17,12 +17,12 @@ public sealed class AutopilotHourLoadTests(ITestOutputHelper output)
     private const string Temple2040 = "tusker-temple-20-40";
 
     [Fact]
-    public void On_a_comfortable_ground_the_hours_trip_ends_the_cycle_at_its_minutes_as_a_forced_trip_and_the_cycle_line_says_so()
+    public void With_the_hour_trip_option_on_a_comfortable_ground_the_hours_trip_ends_the_cycle_at_its_minutes_as_a_forced_trip_and_the_cycle_line_says_so()
     {
         // the scripted fight has no vitals policy: each kill notes the floor the real fight's policy would work out (ladder40 18:15:00 UTC, the Quarters: "floors mana 105 health 33"); the first comfort read, at the first fight frame,
         // is unread (no floor yet), the second, 60 s in, comfortable; the hour is 90 s
         var w = new ApWorld(Temple2040, output, sidePacks: 3, onKill: (world, _) => CycleLoad.For(world.Trip.Vendor.H.State).NoteHealthFloor(33));
-        var autopilot = w.Autopilot(new AutopilotOptions { HourLoad = new CycleLoadSettings(true, 1.5, 150) });
+        var autopilot = w.Autopilot(new AutopilotOptions { HourLoad = new CycleLoadSettings(true, 1.5, 150), HourTrip = true }); // the old clocked trip, restored by --autopilot-hour-trip on
         Assert.Equal(ScenarioStatus.Running, w.Run(autopilot, a => a.Cycles == 1));
         autopilot.RequestStop("test");
         w.Run(autopilot);
@@ -38,6 +38,19 @@ public sealed class AutopilotHourLoadTests(ITestOutputHelper output)
         Assert.Contains(w.Lines, l => l.Contains("trigger=forced", StringComparison.Ordinal)); // the station runs the trip: its own counters know nothing of the hour
         var fought = Int(cycle, "kills") * KillSeconds;
         Assert.InRange(fought, 90 - (2 * KillSeconds), 90 + (2 * KillSeconds)); // the scripted fight kills every 2 s from its first frame: the trip at the minute and a half
+    }
+
+    [Fact]
+    public void By_default_the_cycles_minutes_call_no_trip_and_the_hour_trigger_never_fires()
+    {
+        var w = new ApWorld(Temple2040, output, sidePacks: 3, onKill: (world, _) => CycleLoad.For(world.Trip.Vendor.H.State).NoteHealthFloor(33));
+        var autopilot = w.Autopilot(new AutopilotOptions { HourLoad = new CycleLoadSettings(true, 1.5, 150), TripAfterKills = 60 }); // 120 s of kills: past the hour's 90 s
+        w.Run(autopilot, a => a.Cycles == 1);
+        autopilot.RequestStop("test");
+        w.Run(autopilot);
+        Assert.True(Int(autopilot.Lines[0], "kills") >= 60); // the forced trip after 60 kills ended the cycle, not the minutes
+        Assert.DoesNotContain(w.Lines, l => l.Contains("trigger=hour", StringComparison.Ordinal) || l.Contains("the hour's trip", StringComparison.Ordinal));
+        Assert.Null(autopilot.HourTripInSeconds); // no timer to an hour's trip that is not asked
     }
 
     [Fact]

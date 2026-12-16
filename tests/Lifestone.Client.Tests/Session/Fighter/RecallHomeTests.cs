@@ -123,6 +123,8 @@ public sealed class RecallHomeTests
 
         Assert.Equal("recall:cast", t.Recall.Failure);
         Assert.Contains("YouMustLinkToLifestoneToRecall 0x049E", t.Recall.Detail, StringComparison.Ordinal);
+        Assert.Equal(RecallRefusal.NoLifestoneTie, t.Recall.Refusal); // the code the callers read is the one the detail names
+        Assert.False(t.Recall.TeleportSeen);
         Assert.Contains("WorldObject_Magic.cs:1087-1093", t.Recall.Detail, StringComparison.Ordinal);
         Assert.Equal(0, t.Recall.Recalls);
         Assert.Matches(@"^recalls=0 recall_s=\d+\.\d recall_fizzles=0 recall_why=recall:cast$", t.Recall.Fields);
@@ -292,10 +294,10 @@ public sealed class RecallHomeTests
     [InlineData(0x0401u, "YouDontHaveEnoughManaToCast")]
     public void ACEs_recall_refusals_are_named_with_their_codes(uint code, string name)
     {
-        var text = RecallHome.NameOfRefusal(code);
+        var text = RecallRefusal.Name(code);
         Assert.NotNull(text);
         Assert.StartsWith(name + " 0x", text, StringComparison.Ordinal);
-        Assert.Null(RecallHome.NameOfRefusal(0x1234));
+        Assert.Null(RecallRefusal.Name(0x1234));
     }
 
     private static void AssertWeaponBack(C1cRecallRig t)

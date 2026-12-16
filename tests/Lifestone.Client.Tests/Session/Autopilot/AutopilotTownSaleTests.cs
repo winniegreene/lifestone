@@ -35,11 +35,23 @@ public sealed class AutopilotTownSaleTests(ITestOutputHelper output)
             },
         };
         w.OwnKit();
+        gems = SaleGems(w);
+        return w;
+    }
+
+    /// <summary>
+    /// Strength 122 (150 x 122 = 18,300, <c>EncumbranceSystem.EncumbranceCapacity</c>, the log's capacity), 15,000 burden (82%) and five gems of 769 burden each (3,845) that only Monyra the Jeweler of Holtburg buys, in her pack. Returns
+    /// the gems' guids, which start at <paramref name="first"/>: a range of the caller's own, as the session's sale memory is one for the whole test run and the rigs' guid counters give every test the same guids.
+    /// </summary>
+    /// <param name="w">The world.</param>
+    /// <param name="first">The first gem's guid.</param>
+    internal static List<uint> SaleGems(ApWorld w, uint first = 0x8F7F0000)
+    {
         var vendor = w.Trip.Vendor;
-        gems = [];
+        var gems = new List<uint>();
         for (var i = 0; i < 5; i++)
         {
-            var guid = 0x8F7F0000 + (uint)i; // a range of this file's own: the session's sale memory is one for the whole test run, and the rigs' guid counters give every test the same guids
+            var guid = first + (uint)i;
             var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Black Garnet", itemType: 0x800);
             vendor.H.R.Reducer.OnCreateObject(
                 vendor.H.R.Context,
@@ -51,7 +63,7 @@ public sealed class AutopilotTownSaleTests(ITestOutputHelper output)
 
         vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute(1, 1, 0, 122, 0)); // Strength: 0 ranks over a start of 122
         vendor.R.PrivateInt(PlayerInventory.EncumbranceProperty, 15_000);
-        return w;
+        return gems;
     }
 
     private static AutopilotOptions Options(string mode) => AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(mode == "default" ? [] : ["--autopilot-town-sale=" + mode]));
@@ -82,7 +94,7 @@ public sealed class AutopilotTownSaleTests(ITestOutputHelper output)
                 Assert.Equal(0, held);
                 Assert.Empty(shadows);
                 Assert.Contains("the stop at home sells 5 item(s), burden 3845, load 82% -> 61%, before she heads out; the burden line ", load, StringComparison.Ordinal);
-                Assert.All(w.Trip.Travel.Requests, r => Assert.True(r.Purpose == TravelPurpose.Bind || (r.Purpose == TravelPurpose.Vendor && r.Destination.Name == "Monyra the Jeweler"), $"{r.Purpose} {r.Destination.Name}")); // in town: the step off the lifestone or the one buyer
+                Assert.All(w.Trip.Travel.Requests, r => Assert.True(r.Purpose == TravelPurpose.Bind || (r.Purpose == TravelPurpose.Vendor && r.Destination.Name is "Monyra the Jeweler" or "Archmage Cindrue"), $"{r.Purpose} {r.Destination.Name}")); // in town: the step off the lifestone, the one buyer, and the note seller for the sale's coin
                 Assert.Contains(w.Lines, l => l.StartsWith("town sale: check after: sold=5 ", StringComparison.Ordinal));
                 break;
             case "report":

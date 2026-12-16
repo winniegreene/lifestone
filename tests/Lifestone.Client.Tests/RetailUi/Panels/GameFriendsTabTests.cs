@@ -155,6 +155,5 @@ public sealed class GameFriendsTabTests(DatSetFixture fixture) : IClassFixture<D
         Assert.Equal("Your friends list has been cleared.", tab.Lines[^1]);
         Assert.Empty(tab.Rows);
         Assert.True(rig.Login.RunUntil(() => rig.World.SocialSends.ContainsKey(GameActionTypes.RemoveAllFriends), 3), "/friends remove -all sent no RemoveAllFriends");
-        Assert.DoesNotContain(rig.Login.Log.Lines, static l => l.Contains("TODO(s05-friends-s08)", StringComparison.Ordinal));
     }
 }

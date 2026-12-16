@@ -280,7 +280,7 @@ public sealed class AttackSequenceReducerTests
         r.Done(0); // a swing over with nothing started
 
         Assert.Equal(AttackSequenceState.Idle, r.Seq.State);
-        // The motions changed nothing; only the 0x01A7 is published (every 0x01A7 is, changed or not: TODO(m4-attack-done-event) closed), and it shows the sequence still Idle.
+        // The motions changed nothing; only the 0x01A7 is published (every 0x01A7 is, changed or not: m4-attack-done-event closed), and it shows the sequence still Idle.
         var notice = Assert.Single(r.Changes);
         Assert.Equal(AttackSequenceState.Idle, notice.State);
         Assert.Equal(0, notice.Number);

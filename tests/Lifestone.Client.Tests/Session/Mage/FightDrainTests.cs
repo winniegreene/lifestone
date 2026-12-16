@@ -128,6 +128,20 @@ public sealed class FightDrainTests(DatSetFixture fixture) : IClassFixture<DatSe
     }
 
     [RequiresDatsFact]
+    public void The_emergency_heal_is_the_best_Heal_Self_level_the_mana_pays_and_none_is_named()
+    {
+        var spells = SpellTableData.Load(fixture.Dats).Spells;
+        var ids = VitalsMeans.HealSelf;
+        uint[] ceilings = [.. ids.Reverse().Select(id => GearCasts.ManaCeiling(spells[id], 0))]; // highest level first, costs from the spell table
+        Assert.Equal(0, FightDrain.BestPayable(ceilings, uint.MaxValue)); // all payable: the top level
+        var mana = ceilings[1] - 1; // one short of the second level
+        var fit = FightDrain.BestPayable(ceilings, mana);
+        Assert.True(fit >= 2, "the top two levels are not payable");
+        Assert.True(ceilings[fit] <= mana && (fit == 0 || ceilings[fit - 1] > mana), "the highest payable level");
+        Assert.Equal(-1, FightDrain.BestPayable(ceilings, ceilings.Min() - 1)); // none payable: named by -1
+    }
+
+    [RequiresDatsFact]
     [Trait("Tier", "Exhaustive")]
     public void The_dats_spell_rows_equal_the_profile_ids_powers_and_costs_of_the_line()
     {
@@ -188,6 +202,35 @@ public sealed class FightDrainTests(DatSetFixture fixture) : IClassFixture<DatSe
         Assert.Equal(0, scenario.Drains);
         Assert.True(scenario.Heals >= 1);
         Assert.Contains(r.Log.Lines, l => l.Contains("health: heal: ", StringComparison.Ordinal) && l.Contains("no target in reach", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Short of the top Heal Self level's mana with no mana drink held and no press known, the normal heal casts the highest level her mana pays now, by the emergency's rule (FightDrain.FitHeal); with a Mana Potion held
+    /// the top level stands as before, so no lower level is cast. The scripted table's Heal Self costs 10 a level to V and 70 at VI (ScriptedCaster.BuildTable), so mana 60 pays V and not VI.
+    /// </summary>
+    [Fact]
+    public void Short_of_the_top_Heal_Self_with_no_mana_drink_the_normal_heal_casts_the_best_level_she_can_pay()
+    {
+        const uint HealSelfV = 1160;
+        const uint HealSelfVI = 1161; // the highest level whose cast chance reaches 0.9 at the scripted Life Magic
+        List<uint> Heals(uint manaPotions)
+        {
+            var r = new FightManaTests.Rig(mana: 60, stamina: 200, manaPotions: manaPotions, knowsDrain: true, knowsDance: false, fight: new FightOptions { EmergencyFloorPercent = 0 }); // the normal heal alone
+            r.Caster.ManaRegenPerSecond = 0;
+            r.Caster.HealthPerCast = 10;
+            r.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);
+            r.Caster.SetHealth(max * 30 / 100);
+            var scenario = r.Scenario();
+            r.Run(scenario, 15, 0.1, () => r.Caster.Answered.Any(a => VitalsMeans.HealSelf.Contains(a.Spell)));
+            return [.. r.Caster.Answered.Where(a => VitalsMeans.HealSelf.Contains(a.Spell)).Select(a => a.Spell)];
+        }
+
+        var dry = Heals(0);
+        Assert.NotEmpty(dry); // was none: the top level's 70 was unpaid and nothing was cast
+        Assert.Equal(HealSelfV, dry[0]);
+
+        var withPotion = Heals(3);
+        Assert.All(withPotion, id => Assert.Equal(HealSelfVI, id)); // the mana order pays for the full heal first
     }
 
     [Fact]

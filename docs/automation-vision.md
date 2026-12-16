@@ -125,6 +125,8 @@ Every action returns a **handle** that completes on server confirmation, an erro
 
 - *As built (M5 items 4 and 7):* there is one built-in mission, not a saved, named queue: `AutopilotScenario` walks the journey's own stations (buff, travel, fight, trip, death) in cycles with the fight's external stop, the upkeep, the stop rules (`--autopilot-minutes`, `--autopilot-level`, a typed `/stop`), the watchdogs and the reconnect (D57), and since item 7 an audit at every start, reconnect and `/auto` plus a recovery table (`StartupAudit`, `RecoveryTable`, D141, D145). It plays BSD Mage on one ground's profile; saved, named missions are not built (`docs/session.md` section 54).
 
+- *As built (M6):* the one mission is now the level up job (`--autopilot-job=level-up`): `AutopilotScenario` plays the war mage's ladder (`ladder/war-mage.json`, levels 1 to 126) rung by rung, with the ladder's quest errands, the settings file's kill tasks and the three daily kill tasks (`--daily-quests`), the Atlan wand and the villa as named goals of a run (`--autopilot-finish`, `--autopilot-villa`), and a character's own settings file for the choices (`docs/session.md` sections 54, 61, 115, 118, 213 and 220). Saved, named missions are still not built.
+
 **F. Scripting.**
 1. An **expression language** for conditions, actions and chat templates (the UB-style need).
 2. A **full scripting tier** with a sandbox and budgets, for example: 250 µs per tick per character; 2 MB per script state; no file, network or reflection access; coroutines yield on every action. The language is an open question (§5): Lua (MoonSharp) or C# scripts.
@@ -144,6 +146,7 @@ Every action returns a **handle** that completes on server confirmation, an erro
 - Presets: a buff bot (with a selfless-buffer variant), a trade broker, and a follow-and-carry mule.
 - ACE supplies real fellowship, allegiance and XP pass-up, so none of that is re-implemented.
 - Check ACE's session and multi-account limits before relying on them (verify the config).
+- *As built (M6):* the buff bot is `Koji the Enchanter`, a real character on its own account, run by its own windowless client (`docs/session.md`, map topic "The buff bot and its bank"). A trade broker and a mule are not built.
 
 **I. Player tools (the dev / cheat layer).**
 - Conveniences such as teleporting to places, item search and add, adding XP and respec are built-in tools. **Real play never uses an admin account** (owner's decision, 2026-10-11).

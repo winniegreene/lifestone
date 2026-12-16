@@ -99,31 +99,36 @@ function Get-DoraBindVerdict {
 
 function Get-DoraCommands {
     <#
-      The run's command lines as argument arrays: Build is dotnet's (the headless host's --scenario=dora-build; with -Hop and -GroundsDir it is given the folder as --dora-grounds-dir), Game is pwsh's (tools\play.ps1), Order is the line tools\order.ps1 gives her desk.
+      The run's command lines as argument arrays: Build is dotnet's (the headless host's --scenario=dora-build, given -Copy as --dora-copy; with -Hop and -GroundsDir it is given the folder as --dora-grounds-dir), Game is pwsh's (tools\play.ps1), Order is the line tools\order.ps1 gives her desk.
       The game's window, view and HUD are Qwinnie's watched run's (tools\lib\Climb.psm1, Get-ClimbCommands with -SteerRun): 1920x1080, the level up job, the steer desk open for looking and for
-      command orders. Hers differ only in her own account, name, desk folder and user data, and no buff bot.
+      command orders. Hers differ only in her own account, name, desk folder and user data, and no buff bot (with -Copy, the buff bot as her copied file has it).
       -LandGraph is passed to the game as --autopilot-land-graph: a generated ground whose walks were proved on the land graph is refused by a game without it (GeneratedGrounds.LandGraphRefusal).
       -File is her settings file as Read-AutopilotSettingsFile read it (tools\lib\AutopilotSettings.psm1), or $null: a [Settings] key it holds decides, so the option is not passed (pick), unless her launcher's
       switch was given (-Rating), which is passed and noted. Her window and UI scale are its [Display] values for -System, unless -FullScreen, -Resolution or -UiScale is given. Her loot stays on and the buff bot off
-      whatever the file says: she fights and loots as a player with no buff bot, her build's rule (CLAUDE.md, Accounts). Notes holds each override. -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild
+      whatever the file says: she fights and loots as a player with no buff bot, her build's rule (CLAUDE.md, Accounts); with -Copy her copied file's buff_bot decides, as her source's does (the owner, 2026-12-10). Notes holds each override. -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild
       (docs/development.md, "The build stamp"). -LeaveByRecall passes --leave-by-recall=on (docs/session.md section 217.4, "Leaving by recall"). -OutfitScore, -OutfitSearch and -GearKeep pass --outfit-score, --outfit-search and --gear-keep (report or on;
-      not passed: off), each needing the one before (the gear's outfit work, docs/rating.md section 12). -GameOption entries are appended last, as given, each noted; Get-GameOptionRefusal (tools\lib\GameOption.psm1) checks
+      not passed: the game's own default, on), each needing the one before (the gear's outfit work, docs/rating.md section 12). -GameOption entries are appended last, as given, each noted; Get-GameOptionRefusal (tools\lib\GameOption.psm1) checks
       them first. Own maps each option the launcher sets itself to the switch that sets it ('' for her build's rules).
     #>
     param(
-        [int] $Level, [string] $Build = '', [switch] $Fresh, [string] $Hunt = '', [string] $Walk = '', [string] $QuestWalk = '', [string] $Order = '', [switch] $Hop,
+        [int] $Level, [string] $Build = '', [string] $Copy = '', [switch] $Fresh, [string] $Hunt = '', [string] $Walk = '', [string] $QuestWalk = '', [string] $Order = '', [switch] $Hop,
         [int] $HuntMinutes = 30, [int] $TimeoutSeconds = 3600, [string] $SessionsDir = 'cache/dora/sessions',
-        [string] $Rating = '', [string] $GroundsDir = '', [string] $LandGraph = '', [switch] $FullScreen, [string] $Resolution = '', [int] $UiScale = 0, $File = $null, [string] $System = 'pc', [string] $Settings = '', [switch] $AllowStaleBuild, [switch] $LeaveByRecall,
+        [string] $Rating = '', [string] $GroundsDir = '', [string] $LandGraph = '', [switch] $FullScreen, [string] $Resolution = '', [int] $UiScale = 0, $File = $null, [string] $System = 'pc', [string] $Settings = '', [string] $SettingsFile = '', [switch] $AllowStaleBuild, [switch] $LeaveByRecall,
         [string] $OutfitScore = '', [string] $OutfitSearch = '', [string] $GearKeep = '', [string[]] $GameOption = @())
     $ground = if ($Hunt) { $Hunt } else { $Walk }
     $buildLine = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--', '--scenario=dora-build', '--account=dora', "--dora-level=$Level", "--record-session=$SessionsDir")
     if ($Build) { $buildLine += "--dora-build=$Build" }
+    # -Copy: the copy sheet tools\lib\DoraCopy.psm1 wrote, of the climber she is built as a copy of (docs/session.md section 219, "A copy of a climber").
+    if ($Copy) { $buildLine += "--dora-copy=$Copy" }
     if ($Fresh) { $buildLine += '--fresh-character' }
     if ($Hop -and $ground) {
         $buildLine += "--dora-hop=$ground"
         # The build reads the hop's ground from the same folder the game hunts from (docs/session.md section 219, "-Hop").
         if ($GroundsDir) { $buildLine += "--dora-grounds-dir=$GroundsDir" }
     }
+
+    # The headless host has no store for her settings file: -SettingsFile (its repository-relative path) is her build's --settings-file, whose plays_as, cheat_free and creation keys are her policy there.
+    if ($SettingsFile) { $buildLine += "--settings-file=$SettingsFile" }
 
     $notes = @()
     $fileName = if ($File -and $File.Path) { Split-Path -Leaf $File.Path } else { '' }
@@ -134,10 +139,11 @@ function Get-DoraCommands {
     $gameArgs += ' --autopilot-climber=Dora'
     if ($Settings) { $gameArgs += " --settings=$Settings" }
     $gameArgs += ' --autopilot-steer-dir=cache/avatar/dora --autopilot-steer-observe --autopilot-stop-file=cache/avatar/dora/stop --autopilot-steer-orders'
-    # No buff bot: her buffs are her own (docs/session.md section 219), her build's rule, so this stays whatever her file says. The ladder's quests and the villa are not hers either; a quest walk selects its one quest so
-    # the order is not refused by the run's selection. Her gates are her file's gates (check or ignore).
-    $gameArgs += ' --autopilot-buff-bot=off --autopilot-villa=off'
-    if ((Test-AutopilotSettingDecides -File $File -Key 'buff_bot') -and $File.Settings['buff_bot'] -ne 'off') { $notes += "the buff bot: her build's rule (no buff bot) overrides $fileName's buff_bot = $($File.Settings['buff_bot']) (--autopilot-buff-bot=off is passed)" }
+    # No buff bot: her buffs are her own (docs/session.md section 219), her build's rule, so this stays whatever her file says; a copy asks the bot as its source does, so its copied file decides (the owner, 2026-12-10).
+    # The ladder's quests and the villa are not hers either; a quest walk selects its one quest so the order is not refused by the run's selection. Her gates are her file's gates (check or ignore).
+    if (-not $Copy) { $gameArgs += ' --autopilot-buff-bot=off' }
+    $gameArgs += ' --autopilot-villa=off'
+    if (-not $Copy -and (Test-AutopilotSettingDecides -File $File -Key 'buff_bot') -and $File.Settings['buff_bot'] -ne 'off') { $notes += "the buff bot: her build's rule (no buff bot) overrides $fileName's buff_bot = $($File.Settings['buff_bot']) (--autopilot-buff-bot=off is passed)" }
     $gameArgs += if ($QuestWalk) { " --autopilot-ladder-quests=$QuestWalk" } else { ' --autopilot-ladder-quests=off' }
     # The rating in play (docs/rating.md, "In play"): her file's pick, or -Rating over it. With on she switches ground by herself, onto a ground that is auto in her settings file. She may share Qwinnie's ground (the owner, 2026-12-02).
     if ($Rating) {
@@ -235,6 +241,55 @@ function Set-DoraPreferences {
     return ($lines -join "`n") + "`n"
 }
 
+function Get-DoraPlayKeys {
+    <#
+      Who she is, as her settings file says it: the [Settings] keys of her template (tools\templates\Autopilot-Dora.ini, which AutopilotSettingsFile.FirstTestClimberText writes) that make her policy
+      (CharacterPolicy.Of): plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination and look. Returns them as an ordered table, key to word.
+    #>
+    param([string] $Template)
+    $read = Read-AutopilotSettingsFile -Path $Template
+    if (-not $read.Found) { throw "her settings template is missing: $Template" }
+    $keys = [ordered]@{}
+    foreach ($key in 'plays_as', 'cheat_free', 'banks_with_buff_bot', 'endurance_for_coordination', 'look') {
+        if (-not $read.Settings.ContainsKey($key)) { throw "her settings template holds no $key line: $Template" }
+        $keys[$key] = $read.Settings[$key]
+    }
+    return $keys
+}
+
+function Set-DoraPlayKeys {
+    <#
+      Her settings file with her play keys (Get-DoraPlayKeys) in it, checked after it is written: a file she has is kept as it is but for those keys, set where they differ and added where they are missing; with none, her template is
+      copied (the first file of the live test character). The game plays her by this file (the level up job stops by name when it does not say plays_as = climber), so her launcher puts them there before the game starts. -PlanOnly writes nothing.
+      Returns @{ Lines } with a line for the change or for what stands.
+    #>
+    param([string] $Path, [string] $Template, [switch] $PlanOnly)
+    $keys = Get-DoraPlayKeys -Template $Template
+    $lines = [System.Collections.Generic.List[string]]::new()
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        $lines.Add($(if ($PlanOnly) { "play keys: would write $Path from $Template (her first file)" } else { "play keys: written: $Path from $Template (her first file)" }))
+        if (-not $PlanOnly) {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
+            Copy-Item -LiteralPath $Template -Destination $Path
+        }
+    }
+    else {
+        $had = (Read-AutopilotSettingsFile -Path $Path).Settings
+        $changed = @($keys.Keys | Where-Object { -not $had.ContainsKey($_) -or $had[$_] -ne $keys[$_] })
+        if ($changed.Count -eq 0) { $lines.Add('play keys: stand: ' + (($keys.Keys | ForEach-Object { "$_ = $($keys[$_])" }) -join ', ')) }
+        else {
+            foreach ($key in $changed) { $lines.Add("play keys: $key = $(if ($had.ContainsKey($key)) { $had[$key] } else { 'none' }) -> $($keys[$key])$(if ($PlanOnly) { ' (would be set)' })") }
+            if (-not $PlanOnly) { Set-Content -LiteralPath $Path -Value (Set-DoraPreferences -Text (Get-Content -LiteralPath $Path -Raw) -Section 'Settings' -Values $keys) -NoNewline -Encoding utf8NoBOM }
+        }
+    }
+    if (-not $PlanOnly) {
+        $now = (Read-AutopilotSettingsFile -Path $Path).Settings
+        $off = @($keys.Keys | Where-Object { -not $now.ContainsKey($_) -or $now[$_] -ne $keys[$_] })
+        if ($off.Count -gt 0) { throw "her settings file $Path does not read back $($off -join ', ') as her template has them" }
+    }
+    return @{ Lines = @($lines) }
+}
+
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
 
-Export-ModuleMember -Function Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands
+Export-ModuleMember -Function Get-DoraPlayKeys, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands

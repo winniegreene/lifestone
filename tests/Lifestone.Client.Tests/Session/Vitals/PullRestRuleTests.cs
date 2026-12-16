@@ -111,13 +111,12 @@ public sealed class PullRestRuleTests
         Assert.True(plan.Wanted);
         Assert.Equal(90u, plan.StaminaTarget);
         Assert.Equal((80 / 0.6 * 1.5) + 30, plan.BoundSeconds, 3); // standing in peace: StaminaRate 3 a 5 s heartbeat (weenie 1), stance factor 1
-        Assert.Equal(0.6, PullRestRule.StaminaPerSecondAtOne, 3);
-        Assert.Equal(0.06, PullRestRule.HealthPerSecondAtOne, 3);
+        Assert.Equal(0.6, VitalsPolicy.StaminaAtOne, 3);
+        Assert.Equal(0.06, VitalsPolicy.HealthAtOne, 3);
     }
 
     [Theory]
     [InlineData(RestPosture.Stand, 1.0)]
-    [InlineData(RestPosture.Sit, 2.5)]
     [InlineData(RestPosture.Lie, 3.0)]
     public void The_vitals_keepers_stance_factors_are_aces(RestPosture posture, double factor) => Assert.Equal(factor, PullRestRule.HealthStance(posture));
 
@@ -130,8 +129,7 @@ public sealed class PullRestRuleTests
         var rule = GroundCatalog.Get(ground).PullRest;
 
         Assert.NotNull(rule);
-        var line = full > 0 ? 75 : 0; // M6 8 (the owner, 2026-11-11): the dungeons' potion line: no potion at 75% mana or over, and stamina 15% in the bar's place; the outskirts keep their own floors
-        Assert.Equal(new GroundPullRest(mana, health, until, 24, stamina, full, Potions: true, PotionManaPercent: line, PotionStaminaPercent: full > 0 ? 15 : 0), rule); // M6 8: a held Mana Potion is drunk before a rest for mana
+        Assert.Equal(new GroundPullRest(mana, health, until, 24, stamina, full), rule); // no potion field: the Mana Potion rule is ManaPotionRule's
     }
 
     [Theory]

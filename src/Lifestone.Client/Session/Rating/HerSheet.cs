@@ -77,27 +77,18 @@ public sealed record HerTables(Func<uint, SpellInfo?> Spell, Func<uint, double?>
     public DebuffRows Debuffs { get; init; } = DebuffRows.Standard;
 
     /// <summary>
-    /// The chance her fight casts at, and so the bar of her opener, her dance, her refill and her heal: the level up job's, the ladder's plan chance (<c>AutopilotScenario.FightCastChance</c>, D41). A caller whose fight casts at another chance (a command line's
+    /// The chance her fight casts at, and so the bar of her opener, her dance, her refill and her heal: the level up job's, her settings file's plan chance (<c>AutopilotScenario.FightCastChance</c>). A caller whose fight casts at another chance (a command line's
     /// <c>--buff-cast-chance</c>) gives it.
     /// </summary>
-    public double FightCastChance { get; init; } = Grounds.LadderLoader.WarMage.PlanCastChance;
+    public double FightCastChance { get; init; } = Autopilot.AutopilotSettings.DefaultPlanCastChance;
 
     /// <summary>
     /// The server's seconds for one cast: the windup gestures and the cast gesture at ACE's cast speed (<c>SpellFormula.GetCastTime</c>, SpellFormula.cs:319-338 @95ef426d; <see cref="CastGesturePlanner.Plan"/>), then the
-    /// motion table's link from the cast gesture back to Ready at speed 1, after which she is free again (<c>Player.FinishCast</c>, Player_Magic.cs:935-971; <c>MotionTable.GetAnimationLength</c>,
-    /// Physics/Animation/MotionTable.cs:478-492). The link's length differs by gesture, so it is read, not taken as <see cref="CastGesturePlanner.RecoilSeconds"/>.
+    /// recoil, after which she is free again. ACE frees a player who is not a PK type after a fixed 1.0 s (<c>Player.FinishCast</c>, Player_Magic.cs:982 @95ef426d: <c>FastTick</c> is <c>IsPKType</c>,
+    /// Player_Tick.cs:154), not at the motion table's return to Ready (0.567 s from MagicClap): <see cref="CastGesturePlanner.RecoilSeconds"/>.
     /// </summary>
-    public static double ServerCastSeconds(SpellInfo spell, SpellComponentTableData components, MotionTableData table, IAnimationSource animations, string accountName)
-    {
-        var plan = CastGesturePlanner.Plan(spell, components, table, animations, accountName);
-        var gesture = MotionCommands.Ready;
-        foreach (var step in plan.Steps)
-        {
-            gesture = step.Kind == CastStepKind.CastGesture ? step.Motion : gesture;
-        }
-
-        return plan.EffectTime + CastGesturePlanner.AceAnimationLength(table, animations, MotionCommands.Magic, MotionCommands.Ready, gesture);
-    }
+    public static double ServerCastSeconds(SpellInfo spell, SpellComponentTableData components, MotionTableData table, IAnimationSource animations, string accountName) =>
+        CastGesturePlanner.Plan(spell, components, table, animations, accountName).EffectTime + CastGesturePlanner.RecoilSeconds;
 
     /// <summary>The tables from the dats, the casts timed for <paramref name="accountName"/> (her formulas' tapers are hashed from it: <c>SpellFormula.GetPlayerFormula</c>).</summary>
     public static HerTables FromDats(Lifestone.Data.Dat.DatSet dats, string accountName)
@@ -287,7 +278,7 @@ public sealed record HerSheet
     /// <summary>Her mana back a second at rest (<see cref="Rest"/>), her upkeep paid (<see cref="UpkeepManaPerSecond"/>); never under 0.</summary>
     public double RestManaPerSecond => Math.Max(0, Rest.PerSecond - UpkeepManaPerSecond);
 
-    /// <summary>Her resistance to a creature spell's DamageType bits, as <see cref="AttackTiming.SpellPerSecond(Func{uint, double}?, double?)"/> asks it. One delegate a sheet.</summary>
+    /// <summary>Her resistance to a creature spell's DamageType bits, as <see cref="AttackTiming.SpellPerSecond(Func{uint, double}?, double?, Func{uint, double}?)"/> asks it. One delegate a sheet.</summary>
     public Func<uint, double> SpellResistance
     {
         get

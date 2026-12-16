@@ -1,5 +1,6 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Vitals;
@@ -41,12 +42,12 @@ public sealed class StationRestoreTests
         }
     }
 
-    private static (C2VitalsRig Rig, RecordingLogSink Log, IStationRun Run, Probe Probe) Make(C2Character character, bool keeper = true, bool fight = false)
+    private static (C2VitalsRig Rig, RecordingLogSink Log, IStationRun Run, Probe Probe) Make(C2Character character, bool keeper = true, bool fight = false, string stationName = "quest-atlan-wand-hunt-4", StationNeeds? needs = null)
     {
         var rig = new C2VitalsRig(character);
         var log = new RecordingLogSink();
         var probe = new Probe();
-        var station = new ScenarioStation("quest-atlan-wand-hunt-4", DenFightNeeds, _ => probe, _ => "probe=ran", (_, status) => status == ScenarioStatus.Succeeded, fightGuard: fight ? state => JourneyStations.EmergencyGuard(state, new FightOptions()) : null);
+        var station = new ScenarioStation(stationName, needs ?? DenFightNeeds, _ => probe, _ => "probe=ran", (_, status) => status == ScenarioStatus.Succeeded, fightGuard: fight ? state => JourneyStations.EmergencyGuard(state, new FightOptions()) : null);
         var context = new JourneyContext { Character = "Qwinnie", Account = "test", Log = log, Travel = new PlaceTravel(), Spells = rig.Table, Keeper = keeper ? rig.Keeper : null };
         return (rig, log, station.Start(context), probe);
     }
@@ -134,5 +135,29 @@ public sealed class StationRestoreTests
         Assert.Equal(0, bareProbe.Steps);
         Assert.Equal("precondition:health:no-keeper", bareRun.Failure);
         Assert.Contains(bareLog.Entries, e => e.Message == "station quest-atlan-wand-hunt-4: precondition health:no-keeper does not hold at its first step: ended without running (why=precondition:health:no-keeper)");
+    }
+
+    /// <summary>
+    /// Live 2026-12-09 09:18:32 UTC (Qwinnie, level 68, mana 175 of 391): the keeper's pass ended with no bar-filler to use, and the buff station's own first-step check still ended it <c>why=precondition:mana</c>.
+    /// From level 36, or with Mana Conversion trained, the mana-only miss at the buff station is a warning and the station runs; under level 36 without Mana Conversion, and at any other station, it stays a failure.
+    /// </summary>
+    [Fact]
+    public void The_buff_station_goes_on_at_its_first_step_when_only_mana_is_short_and_she_never_rests_to_recharge()
+    {
+        var buffNeeds = new StationNeeds(MinManaPercent: JourneyStations.MageBuffManaPercent);
+        var (rig, log, run, probe) = Make(new C2Character { Level = 68, Mana = 100, MaxMana = 391 }, stationName: StationPreconditions.BuffStationName, needs: buffNeeds);
+        rig.Session.State.Self.Name = MageTemplate.ClimberName;
+        rig.Session.State.Policy = Policies.Climber();
+
+        Assert.Equal(ScenarioStatus.Succeeded, RunToEnd(rig, run));
+        Assert.Equal(1, probe.Steps);
+        Assert.Contains(log.Entries, e => e.Message.Contains("precondition mana: the need (60%) is not met", StringComparison.Ordinal) && e.Message.Contains("she goes on", StringComparison.Ordinal));
+
+        // Another station keeps the stop.
+        var (otherRig, _, other, otherProbe) = Make(new C2Character { Level = 68, Mana = 100, MaxMana = 391 }, needs: buffNeeds);
+        otherRig.Session.State.Self.Name = MageTemplate.ClimberName;
+        otherRig.Session.State.Policy = Policies.Climber();
+        Assert.Equal(ScenarioStatus.Failed, RunToEnd(otherRig, other));
+        Assert.Equal(0, otherProbe.Steps);
     }
 }

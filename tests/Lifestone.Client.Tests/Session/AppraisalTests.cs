@@ -79,6 +79,12 @@ public sealed class AppraisalTests
                 [AppraisalIds.WieldDifficulty] = 250,
                 [AppraisalIds.WieldType2] = 7,
                 [AppraisalIds.WieldDifficulty2] = 40,
+                [273] = 8, // the third and fourth pairs by ACE's ids (PropertyInt.cs @95ef426d), typed so a wrong id in AppraisalIds fails
+                [274] = 0x25,
+                [275] = 3,
+                [276] = 2,
+                [277] = 0x2F,
+                [278] = 300,
             },
             Strings = new Dictionary<uint, string>
             {
@@ -101,7 +107,7 @@ public sealed class AppraisalTests
         Assert.Equal(21, a.Material);
         Assert.Equal(3, a.StackSize);
         Assert.Equal(75, a.ArmorLevel);
-        Assert.Equal([new WieldRequirement(2, 0x28, 250), new WieldRequirement(7, 0, 40)], a.WieldRequirements);
+        Assert.Equal([new WieldRequirement(2, 0x28, 250), new WieldRequirement(7, 0, 40), new WieldRequirement(8, 0x25, 3), new WieldRequirement(2, 0x2F, 300)], a.WieldRequirements);
         Assert.Null(a.UsesLeft);
         Assert.Null(a.Level);
     }
@@ -343,5 +349,24 @@ public sealed class AppraisalTests
         Assert.False(r.H.State.Appraisals.TryGet(Base, out _)); // the oldest of the others went instead
         Assert.False(r.H.State.Appraisals.TryGet(Base + 1, out _));
         Assert.True(r.H.State.Appraisals.TryGet(Base + 2, out _));
+    }
+
+    [Fact]
+    public void A_piece_in_her_pack_keeps_its_appraisal_past_the_bound()
+    {
+        // Live: 62 of her 102 main-pack slots read "not appraised: never dropped blind" after the loot step appraised hundreds of corpse items; the pick-ups of coin met no free slot
+        var r = new WorldActionRig();
+        const uint Shoes = 0x80019061, Base = 0x80030000;
+        r.Describe(pack: [new ContentDesc(Shoes, 0)]);
+        Assert.True(r.H.State.Self.Inventory.Find(Shoes).Held);
+        Answer(r, Shoes, new AceAppraisal { Success = true, Ints = new Dictionary<uint, int> { [AppraisalIds.Value] = 12608 } });
+        for (uint i = 0; i < 257; i++)
+        {
+            Answer(r, Base + i, new AceAppraisal { Success = true });
+        }
+
+        Assert.Equal(256, r.H.State.Appraisals.Count);
+        Assert.Equal(12608, Latest(r, Shoes).Value);
+        Assert.False(r.H.State.Appraisals.TryGet(Base, out _));
     }
 }

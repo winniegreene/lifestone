@@ -9,9 +9,6 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="LadderSpendOwed">A spend that failed or was cut is owed to the next cycle's start.</param>
 /// <param name="PassBook">The spellbook's size when the last whole pass ended: without it the known state runs a whole start pass again.</param>
 /// <param name="PassHomeWalked">She walked home for a pass that has not run yet.</param>
-/// <param name="RetreatCycle">The cycle of the retreats counted.</param>
-/// <param name="RetreatGround">The ground of the retreats counted.</param>
-/// <param name="RetreatsHere">The retreats counted, for <c>retreat:again:&lt;ground&gt;</c>.</param>
 /// <param name="WatchdogRecoveries">The watchdog recoveries this cycle.</param>
 /// <param name="TripLoop">The trip loop guard's state.</param>
 /// <param name="SetAside">The quests and villa steps set aside after a failure, each with its time left and its count; null: none.</param>
@@ -23,9 +20,6 @@ public sealed record AutopilotSeatCarry(
     bool LadderSpendOwed,
     int? PassBook,
     bool PassHomeWalked,
-    int RetreatCycle,
-    string? RetreatGround,
-    int RetreatsHere,
     int WatchdogRecoveries,
     (int Idle, long HoldUntilKills, int Holds) TripLoop,
     IReadOnlyList<SetAsideCarry>? SetAside,
@@ -54,9 +48,6 @@ public sealed partial class AutopilotScenario
         _ladderSpendOwed,
         _passBook,
         _passHomeWalked,
-        _retreatCycle,
-        _retreatGround,
-        _retreatsHere,
         _watchdogs.Recoveries,
         _tripLoop.State,
         _seatAside ?? _aside.Carry(_clock),
@@ -67,7 +58,6 @@ public sealed partial class AutopilotScenario
     {
         (_ladderChecked, _ladderSpentLevel, _ladderSpendOwed) = (carry.LadderChecked, carry.LadderSpentLevel, carry.LadderSpendOwed);
         (_passBook, _passHomeWalked) = (carry.PassBook, carry.PassHomeWalked);
-        (_retreatCycle, _retreatGround, _retreatsHere) = (carry.RetreatCycle, carry.RetreatGround, carry.RetreatsHere);
         _watchdogs.RestoreRecoveries(carry.WatchdogRecoveries);
         _tripLoop.Restore(carry.TripLoop);
         _seatAside = carry.SetAside; // taken at the first tick, when the clock is read (AsideSeated)

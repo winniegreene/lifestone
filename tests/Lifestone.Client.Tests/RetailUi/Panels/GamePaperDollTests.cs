@@ -408,7 +408,7 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Equal([WeaponSlot, 0x100001E2u, 0x100001E3u], expected.Keys.Where(s => doll.SlotList(s)!.Visible).Order());
     }
 
-    // M5 7 D122 (closes TODO(m3-paperdoll-tooltips)): gmPaperDollUI::UpdateItemSlotTooltip (11.6096 0x004A5200) names what an empty slot takes, and a filled
+    // M5 7 D122: gmPaperDollUI::UpdateItemSlotTooltip (11.6096 0x004A5200) names what an empty slot takes, and a filled
     // slot's item, worn or wielded, with how to take it off.
     [RequiresLocalDatsFact]
     public void Each_slot_s_tooltip_names_what_it_takes_when_empty_and_its_item_worn_or_wielded_when_filled()
@@ -431,7 +431,7 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Equal("Drag weapons here to wield them", Tip(WeaponSlot));
     }
 
-    // M5 7 D122 (closes TODO(m4-paperdoll-figure-select)): the left button over the figure selects the worn item under the mouse, or the player where nothing covers the part
+    // M5 7 D122: the left button over the figure selects the worn item under the mouse, or the player where nothing covers the part
     // (gmPaperDollUI::ListenToElementMessage 0x004A5FA0, message 28 with parameter 7; GetPaperDollItemUnderMouse).
     [RequiresLocalDatsFact]
     public void A_left_click_on_the_figure_selects_the_worn_item_under_it_or_the_player()
@@ -1107,7 +1107,6 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         var figure = g.Doll.Figure!;
         ICreatureView view = figure;
         Assert.Equal(0.4f, view.Translucency);
-        Assert.DoesNotContain(g.Rig.Log.Lines, static l => l.Contains("TODO(paperdoll-figure-translucency)", StringComparison.Ordinal));
     }
 
     // UpdateItemSlotTooltip (0x004A5200) names the item NAME_APPROPRIATE (GetObjectNameWide 0x0058F8E0): the plural of a stack, the material in front.

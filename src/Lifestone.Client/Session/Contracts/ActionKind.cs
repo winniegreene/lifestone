@@ -168,7 +168,7 @@ public enum ActionKind
     /// <summary><see cref="IActionApi.Sell"/>.</summary>
     Sell,
 
-    /// <summary><see cref="IActionApi.UseManaStone"/> (closes <c>TODO(m4-gear-mana)</c>; appended).</summary>
+    /// <summary><see cref="IActionApi.UseManaStone"/>; appended.</summary>
     UseManaStone,
 
     /// <summary><see cref="PlayerTools.RotCorpses"/> (M4 hero step; appended).</summary>
@@ -350,6 +350,12 @@ public enum ActionKind
 
     /// <summary><see cref="PlayerTools.FillVitals"/> (appended).</summary>
     ToolVitals,
+
+    /// <summary><see cref="PlayerTools.GrantPortalTie"/> (appended).</summary>
+    ToolPortalTie,
+
+    /// <summary><see cref="PlayerTools.ReadPortalTies"/> (appended).</summary>
+    ToolPortalTies,
 }
 
 /// <summary>The height of an attack (ACE's <c>AttackHeight</c>, the value on the wire; retail's group box 0x10000056 selects it).</summary>

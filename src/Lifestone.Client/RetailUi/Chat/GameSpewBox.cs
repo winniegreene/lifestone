@@ -59,7 +59,7 @@ public sealed class GameSpewBox : IUiNoticeSink, IUiElementListener, IUiGlobalLi
         Window = window;
         window.SetMouseVisible(false);
         // The window has no art: its rows are bare glyphs on a transparent surface, so a repaint must erase its dirty pieces first or the old glyphs show through the new
-        // (the g2 review frame's ghost, TODO(g4-spew-ghost), closed in g3a). The layout's 0x51 is false for the window and its list; the two virtual calls the retail PostInit makes
+        // (the g2 review frame's ghost, g4-spew-ghost, closed in g3a). The layout's 0x51 is false for the window and its list; the two virtual calls the retail PostInit makes
         // after UIElement::PostInit are SetVisible(1) and, probably, the click-through above, so retail's own reason it does not ghost is open (TODO(g4-erase-exe)).
         window.SetShouldEraseBackground(true);
         _list = window.GetChildRecursive(ListBoxId) as UiListBox;

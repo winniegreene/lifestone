@@ -3,6 +3,7 @@ using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Vitals;
@@ -40,7 +41,8 @@ public static class LifeStrike
     /// <param name="metres">Its distance.</param>
     /// <param name="health">Its health in points (the model's, else its maximum).</param>
     /// <param name="why">The choice, or why none, in words.</param>
-    public static LifeStrikePick? Choose(IReadOnlyDictionary<uint, SpellInfo> table, Func<uint, bool> known, IReadOnlySet<uint> refused, uint lifeMagic, uint initPlusRanks, double minChance, in KindNumbers kind, double metres, uint health, out string why)
+    /// <param name="componentFloor">A level that reached the chance bar is passed over when this names a component the pack is short of for it (<see cref="WarBoltPick.ComponentFloor"/>); null: no floor.</param>
+    public static LifeStrikePick? Choose(IReadOnlyDictionary<uint, SpellInfo> table, Func<uint, bool> known, IReadOnlySet<uint> refused, uint lifeMagic, uint initPlusRanks, double minChance, in KindNumbers kind, double metres, uint health, out string why, Func<SpellInfo, string?>? componentFloor = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(known);
@@ -55,34 +57,51 @@ public static class LifeStrike
 
         var defence = (uint)Math.Max(0, kind.MagicDefence ?? 0);
         var skipped = new List<string>();
-        for (var i = VitalsMeans.HarmOther.Count - 1; i >= 0; i--)
-        {
-            var id = VitalsMeans.HarmOther[i];
-            if (!known(id) || !table.TryGetValue(id, out var info) || info.School != MagicSchool.LifeMagic || HarmOtherRows.RowOf(id) is not { } row)
+        SpellInfo? picked = null;
+        WarBoltPick.TopHarmOther(
+            id =>
             {
-                continue;
-            }
+                if (!known(id) || !table.TryGetValue(id, out var info) || info.School != MagicSchool.LifeMagic || HarmOtherRows.RowOf(id) is null)
+                {
+                    return null;
+                }
 
-            var range = FightScenario.CastRange(info, initPlusRanks);
-            if (refused.Contains(id))
+                if (refused.Contains(id))
+                {
+                    skipped.Add($"{info.Name} was refused on this leg");
+                    return null;
+                }
+
+                return info;
+            },
+            lifeMagic,
+            minChance,
+            info =>
             {
-                skipped.Add($"{info.Name} was refused on this leg");
-            }
-            else if (GearCasts.Chance(lifeMagic, info.Power) < minChance)
-            {
-                skipped.Add(string.Create(c, $"{info.Name} casts at {GearCasts.Chance(lifeMagic, info.Power):0.00} on Life Magic {lifeMagic}"));
-            }
-            else if (metres > range)
-            {
+                if (componentFloor?.Invoke(info) is { } need)
+                {
+                    skipped.Add($"{info.Name} needs {need}, which the pack lacks");
+                    return false;
+                }
+
+                var range = FightScenario.CastRange(info, initPlusRanks);
+                if (metres <= range)
+                {
+                    picked = info;
+                    return true;
+                }
+
                 skipped.Add(string.Create(c, $"{info.Name} reaches {range:0.#} m, the target stands {metres:0.#} m off"));
-            }
-            else
-            {
-                var land = LifeThroughRule.LandChance(lifeMagic, info.Power, defence);
-                var takes = land * Math.Min(row.MeanHarm * resist, health);
-                why = string.Create(c, $"{info.Name} ({info.Id}): lands {land:0.000} (Life Magic {lifeMagic} against Magic Defense {defence}), takes {Math.Abs(row.Boost)} to {row.MaxHarm} x resistance {resist:0.##}, {takes:0.#} expected of its {health} health; no projectile, so no wall stops it{(skipped.Count == 0 ? string.Empty : "; skipped: " + string.Join("; ", skipped))}");
-                return new LifeStrikePick(info, land, takes, why);
-            }
+                return false;
+            },
+            (info, chance) => skipped.Add(string.Create(c, $"{info.Name} casts at {chance:0.00} on Life Magic {lifeMagic}")));
+        if (picked is { } info)
+        {
+            var row = HarmOtherRows.RowOf(info.Id)!.Value;
+            var land = LifeThroughRule.LandChance(lifeMagic, info.Power, defence);
+            var takes = land * Math.Min(row.MeanHarm * resist, health);
+            why = string.Create(c, $"{info.Name} ({info.Id}): lands {land:0.000} (Life Magic {lifeMagic} against Magic Defense {defence}), takes {Math.Abs(row.Boost)} to {row.MaxHarm} x resistance {resist:0.##}, {takes:0.#} expected of its {health} health; no projectile, so no wall stops it{(skipped.Count == 0 ? string.Empty : "; skipped: " + string.Join("; ", skipped))}");
+            return new LifeStrikePick(info, land, takes, why);
         }
 
         why = skipped.Count == 0 ? "her book holds no Harm Other" : "no Harm Other level can be cast at it: " + string.Join("; ", skipped);

@@ -25,23 +25,13 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// </summary>
 public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
 {
-    private const uint Guard = 0x80000BD1;
+    private const uint Guard = StandingCreature;
 
     private const string Stops = "autopilot keeper: check before:";
 
-    private static void Hostile(ApWorld w, float metres = 6)
-    {
-        var at = w.Trip.View.State.Self.Position!.Value;
-        var r = w.Trip.Vendor.H.R;
-        var basis = ReducerHarness.Create(Guard, ReducerHarness.Stamps(), ReducerHarness.Position(at.CellId, at.Frame.Origin.X + metres, at.Frame.Origin.Y, at.Frame.Origin.Z), name: "Tusker Guard");
-        r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, WeenieClassId = w.Ground.TargetWcids()[0] } }, isUpdate: false);
-    }
+    private static void Hostile(ApWorld w, float metres = 6) => CreatureStands(w, w.Ground, metres);
 
-    private static void Gone(ApWorld w)
-    {
-        var r = w.Trip.Vendor.H.R;
-        r.Reducer.OnDeleteObject(r.Context, new DeleteObjectMsg(Guard, 1));
-    }
+    private static void Gone(ApWorld w) => CreatureGone(w);
 
     private static void Hit(ApWorld w, string who = "Male Tusker") =>
         w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, who, 4, 5, 0.1, false, 4, false, 0, who + " grazes your lower arm for 5 points of bludgeoning damage!"));
@@ -512,6 +502,26 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_stop_still_waits_while_a_creature_stands_in_reach_though_no_hit_lands()
+    {
+        var w = new ApWorld(Den, output);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is not null);
+        Hostile(w);
+        autopilot.RequestStop("test");
+        var until = w.Now + 30;
+        w.Run(autopilot, _ => w.Now >= until, 2000);
+
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the stop (request:test) waits for the lull, at most 120 s: Tusker Guard 0x80000BD1 at 6 m (reach 20 m); no hit heard on her", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("stop asked (stop-rule)", StringComparison.Ordinal));
+
+        Gone(w);
+        w.Run(autopilot, _ => w.Lines.Any(l => l.Contains("stop asked (stop-rule)", StringComparison.Ordinal)), 200);
+        Assert.Contains(w.Lines, l => l.Contains("stop asked (stop-rule)", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_counters_trip_waits_for_the_lull_by_name()
     {
         var ground = GroundCatalog.Get(Den);
@@ -598,7 +608,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
     }
 
     /// <summary>A level up run on the outskirts whose first kill burns a stock line under its stop line (sold at home, so a trip restocks it) with an attacker on her; every scrivener's line known, so nothing else calls a trip.</summary>
-    private ApWorld Climber(bool payable, out AutopilotScenario autopilot, out Func<bool> burned)
+    private ApWorld Climber(bool payable, out AutopilotScenario autopilot, out Func<bool> burned, RecallDanceMode? dance = null)
     {
         const string Outskirts = "holtburg-outskirts";
         var ground = GroundCatalog.Get(Outskirts);
@@ -618,7 +628,8 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         };
         w.Level(5);
         w.Quests = new QuestTimers("Keeper");
-        w.Quests.Complete(QuestCatalog.Get("worcer-heirlooms"), DateTimeOffset.UnixEpoch, QuestTimers.HowReply); // M6 8 B2a: level 5 is in the first ladder errand's band; recorded done, as this rig has no quest station (the errand is LadderErrandTests' subject)
+        w.Quests.Complete(QuestCatalog.Get("worcer-heirlooms"), DateTimeOffset.UnixEpoch, QuestTimers.HowReply); // M6 8 B2a: level 5 is in the band of the first two ladder errands (worcer-heirlooms, nen-ai-pet-drudge); recorded done, as this rig has no quest station (the errand is LadderErrandTests' subject)
+        w.Quests.Complete(QuestCatalog.Get("nen-ai-pet-drudge"), DateTimeOffset.UnixEpoch, QuestTimers.HowReply);
         var book = w.Trip.Vendor.State.Self.Spellbook;
         book.IsKnown = true;
         foreach (var spell in ScrivenerCatalog.Default.Spells)
@@ -629,7 +640,8 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         book.Learn(RecallHome.LifestoneRecallSpell);
         w.Prime = c => c.Facts.LifestoneRecallUnavailable = !payable;
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
-        autopilot = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Minutes = 30 });
+        autopilot = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Minutes = 30, GroundRules = dance is { } d ? AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse($"[Settings]{Environment.NewLine}recall_dance = {d.ToString().ToLowerInvariant()}{Environment.NewLine}").Settings) : null });
+        w.Factory.RecallNeeds = new RecallHomeStation().Needs;
         burned = () => done;
         return w;
     }
@@ -664,6 +676,53 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         Assert.Equal(JourneyPlans.TripForced, w.Factory.Made.Last(s => s.Kind == StationKinds.Logistics).Arguments[JourneyPlans.TripArgument]); // the stop line is what it restocks
     }
 
+    /// <summary>
+    /// The urgent recall's station finds her mana under its share (it was paid when the leave was decided, then a drain took it; scripted: the mana is set to 1 once the urgent trip begins), with an attacker on her and no drink held: the recall is never
+    /// cast unpaid (ACE refuses a cast whose cost is over the mana held: <c>Player.CalculateManaUsage</c>, <c>Player_Magic.cs</c>). Off: the station fails as before. Report: it says what it would press. On: she presses Lifestone Recall again, no fight-back (the owner, 2026-12-09).
+    /// </summary>
+    [Theory]
+    [InlineData(RecallDanceMode.Off, false, false)]
+    [InlineData(RecallDanceMode.Report, false, true)]
+    [InlineData(RecallDanceMode.On, true, false)]
+    public void The_urgent_recall_whose_mana_is_gone_answers_by_the_recall_dance_mode(RecallDanceMode mode, bool presses, bool reportLine)
+    {
+        var w = Climber(payable: true, out var autopilot, out var burned, mode);
+        var r = w.Trip.Vendor.H.R;
+        byte sequence = 0;
+        var next = 0.0;
+        var seen = double.NaN;
+        autopilot.StateChanged = t =>
+        {
+            if (t.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal))
+            {
+                r.Reducer.OnPrivateUpdate(r.Context, new PrivateUpdateMsg(PrivateUpdateKind.VitalCurrent, ++sequence, 6, 1, default, default, default)); // 6 is the mana: drained as the urgent run begins, applied now, before its station reads the need
+            }
+        };
+        w.Run(
+            autopilot,
+            _ => !double.IsNaN(seen) && w.Now >= seen + 30,
+            8000,
+            _ =>
+            {
+                if (double.IsNaN(seen) && w.Lines.Any(l => l.StartsWith("autopilot fight: urgent-trip: ", StringComparison.Ordinal) && l.Contains("Lifestone Recall is payable", StringComparison.Ordinal)))
+                {
+                    seen = w.Now;
+                    w.Trip.Vendor.R.Raw(AceWireWriters.PrivateUpdatePropertyInt(++sequence, CombatModes.Property, CombatModes.Magic)); // the scripted world holds no wand to switch with: she stands in the magic stance the fight left her in
+                }
+
+                if (w.Now >= next && burned() && (double.IsNaN(seen) || w.Now < seen + 20))
+                {
+                    next = w.Now + 3;
+                    Hit(w);
+                }
+            });
+
+        Assert.False(double.IsNaN(seen), "the urgent trip was decided");
+        Assert.DoesNotContain(w.Lines, l => l.Contains("she fights back (M5 D88), then the way home resumes", StringComparison.Ordinal) && l.Contains("the recall-home station's need mana does not hold", StringComparison.Ordinal));
+        Assert.Equal(presses, autopilot.RecallPressesSent > 0);
+        Assert.Equal(reportLine, w.Lines.Any(l => l.Contains("would press Lifestone Recall again", StringComparison.Ordinal) && l.Contains("recall_dance is report", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void A_stop_line_with_lifestone_recall_not_payable_fights_on_by_name_and_the_trip_waits_for_the_lull()
     {
@@ -696,19 +755,29 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
     }
 
     /// <summary>The Den's forced trip after two kills, with Lifestone Recall in her book and payable: the rig of the fight-back that owes a trip.</summary>
-    private ApWorld RecallReady(out AutopilotScenario autopilot)
+    private ApWorld RecallReady(out AutopilotScenario autopilot, int? tripWait = null, bool payable = true)
     {
-        var w = new ApWorld(Den, output)
-        {
-            Spells = new Dictionary<uint, SpellInfo> { [RecallHome.LifestoneRecallSpell] = WorldActionRig.Spell(RecallHome.LifestoneRecallSpell, SpellType.Boost, SpellFlags.SelfTargeted) with { Name = "Lifestone Recall", BaseMana = 0 } },
-        };
+        var w = new ApWorld(Den, output) { Spells = RecallSpells };
+        LearnRecall(w);
+        w.Prime = c => c.Facts.LifestoneRecallUnavailable = !payable;
+        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
+        autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 2, GroundRules = TripWaitRules(tripWait) });
+        return w;
+    }
+
+    private static readonly IReadOnlyDictionary<uint, SpellInfo> RecallSpells = new Dictionary<uint, SpellInfo> { [RecallHome.LifestoneRecallSpell] = WorldActionRig.Spell(RecallHome.LifestoneRecallSpell, SpellType.Boost, SpellFlags.SelfTargeted) with { Name = "Lifestone Recall", BaseMana = 0 } };
+
+    private static void LearnRecall(ApWorld w)
+    {
         var book = w.Trip.Vendor.State.Self.Spellbook;
         book.IsKnown = true;
         book.Learn(RecallHome.LifestoneRecallSpell);
-        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
-        autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 2 });
-        return w;
     }
+
+    /// <summary>Her settings file with <c>trip_wait_seconds</c> at <paramref name="seconds"/>, or none when null.</summary>
+    private static AutopilotGroundRules? TripWaitRules(int? seconds) => seconds is { } n
+        ? AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse($"[Settings]{Environment.NewLine}{AutopilotSettingsFile.TripWaitSecondsKey} = {n}{Environment.NewLine}").Settings)
+        : null;
 
     /// <summary>Runs the fight-back with an attacker on her every 3 s until <paramref name="until"/> holds.</summary>
     private static void Attacked(ApWorld w, AutopilotScenario autopilot, Func<AutopilotScenario, bool> until)
@@ -777,6 +846,117 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == AutopilotState.Travel && a.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal));
     }
 
+    private const string TripWaitingLine = "autopilot fight: the trip waits for the lull: ";
+    private const string Urgent = "autopilot fight: urgent-trip: ";
+
+    private static bool UrgentArrow(IEnumerable<AutopilotTransition> arrows) => arrows.Any(t => t.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal));
+
+    /// <summary>The forced trip owed with an attacker on her every 3 s, at the file's limit of 30 s: she waits the limit, then leaves by Lifestone Recall and the trip runs from home.</summary>
+    [Fact]
+    public void A_forced_trip_that_waited_the_files_limit_for_a_lull_leaves_by_lifestone_recall()
+    {
+        var w = RecallReady(out var autopilot, tripWait: 30);
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is not null);
+        Hostile(w);
+        Attacked(w, autopilot, _ => w.Lines.Any(l => l.StartsWith(TripWaitingLine + "the forced trip", StringComparison.Ordinal)));
+        var began = w.Now;
+        Attacked(w, autopilot, _ => w.Now >= began + 25);
+        Assert.Equal(AutopilotState.Fight, autopilot.State); // inside the limit: she fights on
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith(Urgent, StringComparison.Ordinal));
+
+        Attacked(w, autopilot, _ => UrgentArrow(arrows));
+        Assert.InRange(w.Now - began, 30, 36);
+        var wait = Assert.Single(w.Lines, l => l.StartsWith(TripWaitingLine + "the forced trip", StringComparison.Ordinal));
+        Assert.Contains(", at most 30 s (trip_wait_seconds)", wait, StringComparison.Ordinal);
+        var left = Assert.Single(w.Lines, l => l.StartsWith(Urgent + "the forced trip: no lull came in 30 s (trip_wait_seconds): ", StringComparison.Ordinal));
+        Assert.Contains("Lifestone Recall is payable", left, StringComparison.Ordinal);
+        Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == AutopilotState.Travel && a.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("buff refresh: leave asked", StringComparison.Ordinal));
+        w.Run(autopilot, a => a.State == AutopilotState.Trip);
+        Assert.Contains(RecallHomeStation.StationName, Kinds(w));
+
+        var told = Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text).ToList();
+        var said = Assert.Single(told, t => t.EndsWith(AutopilotPlain.NoLullRecall[1..], StringComparison.Ordinal));
+        Assert.Null(AutopilotPlain.Jargon(said));
+    }
+
+    /// <summary>The counters' trip, the other asker of the one wait: its line under the trip line with an attacker on her every 3 s leaves by Lifestone Recall at the file's limit.</summary>
+    [Fact]
+    public void The_counters_trip_that_waited_the_files_limit_for_a_lull_leaves_by_lifestone_recall()
+    {
+        var ground = GroundCatalog.Get(Den);
+        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
+        var lowered = false;
+        var w = new ApWorld(Den, output, atHome: false, onKill: (world, _) =>
+        {
+            if (!lowered)
+            {
+                lowered = true;
+                Hostile(world);
+                world.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1)); // under the trip line, not under the stop line
+            }
+        })
+        {
+            Spells = RecallSpells,
+        };
+        LearnRecall(w);
+        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
+        var autopilot = w.Autopilot(new AutopilotOptions { GroundRules = TripWaitRules(30) });
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        w.Run(autopilot, a => lowered);
+        Attacked(w, autopilot, _ => w.Lines.Any(l => l.StartsWith(TripWaitingLine, StringComparison.Ordinal)));
+        var began = w.Now;
+        Attacked(w, autopilot, _ => UrgentArrow(arrows));
+        Assert.InRange(w.Now - began, 28, 36); // the counters check each second; the wait began a check or two before its line
+
+        Assert.Single(w.Lines, l => l.StartsWith(Urgent, StringComparison.Ordinal) && l.Contains("no lull came in 30 s (trip_wait_seconds)", StringComparison.Ordinal) && l.Contains("Lifestone Recall is payable", StringComparison.Ordinal));
+        Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == AutopilotState.Travel && a.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal));
+        w.Run(autopilot, a => a.State == AutopilotState.Trip);
+        Assert.Contains(RecallHomeStation.StationName, Kinds(w));
+    }
+
+    /// <summary>The recall cannot be paid at the limit: she fights on and says why once, the trip goes at the lull as before.</summary>
+    [Fact]
+    public void A_trip_whose_wait_ran_the_limit_with_lifestone_recall_not_payable_fights_on_by_name_and_goes_at_the_lull()
+    {
+        var w = RecallReady(out var autopilot, tripWait: 20, payable: false);
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is not null);
+        Hostile(w);
+        Attacked(w, autopilot, _ => w.Lines.Any(l => l.StartsWith(TripWaitingLine + "the forced trip", StringComparison.Ordinal)));
+        var began = w.Now;
+        Attacked(w, autopilot, _ => w.Now >= began + 60);
+
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        Assert.Single(w.Lines, l => l.StartsWith(Urgent + "the forced trip: no lull came in 20 s (trip_wait_seconds): ", StringComparison.Ordinal) && l.Contains("Lifestone Recall is not payable (refused for components this run)", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("stop asked (forced-trip)", StringComparison.Ordinal));
+        w.Run(autopilot, a => a.State == AutopilotState.Trip, 2000); // the attacks stop: the lull
+        Assert.Equal(AutopilotState.Trip, autopilot.State);
+        Assert.Contains(w.Lines, l => l.Contains("stop asked (forced-trip)", StringComparison.Ordinal));
+    }
+
+    /// <summary>The fight-back that owes a trip leaves at the file's limit too, in place of its own 45 s: one figure for how long an owed trip waits.</summary>
+    [Fact]
+    public void A_fight_back_that_owes_a_trip_leaves_at_the_files_limit_in_place_of_its_own_wait()
+    {
+        var w = RecallReady(out var autopilot, tripWait: 20);
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        w.Run(autopilot, a => a.State == AutopilotState.Trip);
+        Hostile(w);
+        Hit(w);
+        w.Run(autopilot, a => a.State == AutopilotState.Fight);
+        var began = w.Now;
+        Attacked(w, autopilot, a => w.Now >= began + 15);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith(Urgent, StringComparison.Ordinal));
+
+        Attacked(w, autopilot, a => UrgentArrow(arrows));
+        Assert.InRange(w.Now - began, 20, AutopilotScenario.KeeperTripLullSeconds - 5);
+        Assert.Single(w.Lines, l => l.StartsWith(Urgent + "the fight-back owes a trip", StringComparison.Ordinal) && l.Contains("Lifestone Recall is payable", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(true, false, null, null, true, 60u, 50u, true, "mana 60 of 50 needed, the components held")]
     [InlineData(true, false, true, null, true, 50u, 50u, true, "mana 50 of 50 needed, the components held")]
@@ -787,5 +967,5 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
     [InlineData(true, false, null, null, false, 0u, 50u, false, "the mana is unread")]
     [InlineData(true, false, null, null, true, 49u, 50u, false, "mana 49 under 50")]
     public void The_urgent_recall_is_paid_or_named(bool known, bool unavailable, bool? tied, string? shortOf, bool manaRead, uint mana, uint cost, bool payable, string why) =>
-        Assert.Equal((payable, why), AutopilotScenario.UrgentRecallPayable(known, unavailable, tied, shortOf, manaRead, mana, cost));
+        Assert.Equal((payable, why), ManaWayOut.RecallPayable(known, unavailable, tied, shortOf, manaRead, mana, cost));
 }

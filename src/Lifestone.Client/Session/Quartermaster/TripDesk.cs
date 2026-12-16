@@ -184,7 +184,6 @@ public sealed partial class TripDesk
             reading.OrderLines = deciding.OrderLines;
         }
 
-        reading.KeptPotionAside = deciding.KeptPotionAside;
         return reading;
     }
 

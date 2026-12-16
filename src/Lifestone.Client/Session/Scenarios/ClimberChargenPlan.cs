@@ -32,14 +32,16 @@ public sealed record ClimberChargenPlan(string Name, uint Heritage, uint Gender,
     public const string ScreensOwn = "the appearance (rolled by character creation, save the face a climber's look sets: ClimberLooks), the profession template (retail's fit to the attributes and skills) and the class id are the screens' own: ACE reads the template for the title only and ignores the class id";
 
     /// <summary>The plan for <paramref name="name"/>: the climber's creation intent over the dats' retail classes and the credits' plan.</summary>
-    /// <param name="name">The climber's name (<see cref="MageTemplate.ClimberName"/> or <see cref="MageTemplate.ModelClimberName"/>).</param>
+    /// <param name="name">The climber's name.</param>
     /// <param name="retailClasses"><see cref="HeadlessCharacter.RetailSkillClasses"/> of the dats.</param>
     /// <param name="plan">What the credits pay for (<see cref="ClimberCreateScenario.PlanFromDats"/>).</param>
-    public static ClimberChargenPlan From(string name, IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan plan)
+    /// <param name="policy">How the character plays, from its settings file: its creation attributes and look.</param>
+    public static ClimberChargenPlan From(string name, IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan plan, CharacterPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        var intent = MageTemplate.ClimberCreationIntent(name, retailClasses, plan);
-        var look = ClimberLooks.Of(intent.Name);
+        ArgumentNullException.ThrowIfNull(policy);
+        var intent = MageTemplate.ClimberCreationIntent(name, retailClasses, plan, policy);
+        var look = policy.Look;
         return new ClimberChargenPlan(
             intent.Name,
             intent.Heritage,

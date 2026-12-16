@@ -54,7 +54,7 @@ public sealed class GameLogout
     public bool RequestEndCharacterSession() => Ask();
 
     /// <summary>
-    /// The options panel's "Exit Game" as retail does it (slice S03, D-S03-4; closes <c>TODO(g6-exit-game-confirm)</c>): <c>gmGameplayOptionsUI::ListenToElementMessage</c> (11.6096 0x0049E390)
+    /// The options panel's "Exit Game" as retail does it (slice S03, D-S03-4): <c>gmGameplayOptionsUI::ListenToElementMessage</c> (11.6096 0x0049E390)
     /// broadcasts action 0x10000027 and <c>gmGamePlayUI::HandleKeyPress</c> (0x004EAA80) sets quit-on-logout, the confirmation and the end at once, so nothing is asked; the epilogue is queued,
     /// which ends the session and closes the application. The quit path never reaches the mid-air check (<c>gmGamePlayUI::EndSession</c> 0x004EAE40), so none is made.
     /// </summary>

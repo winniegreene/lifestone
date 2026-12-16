@@ -69,7 +69,7 @@ public static class FightLines
         return ((1 - p) * hitter.Hit) + (p * CriticalHit(hitter));
     }
 
-    /// <summary>The health she loses while she leaves: the pack's hits over <see cref="LeaveSeconds"/> and one critical.</summary>
+    /// <summary>The health she loses while she leaves (<see cref="RecallWayOut.Need"/>): the pack's hits over <see cref="LeaveSeconds"/> and its largest hit, a critical or a spell's top.</summary>
     /// <param name="hitter">The place's hardest hitter.</param>
     /// <param name="pack">The attackers at once (a fact of the place's spawns; at least 1).</param>
     /// <param name="damageFactor">What reaches her of an unarmoured hit (1: no armour).</param>
@@ -77,12 +77,13 @@ public static class FightLines
     /// (<see cref="TimingOrFallback"/>).</param>
     /// <param name="spellPerSecond">The damage a second one of it deals her with its spells
     /// (<see cref="AttackTiming.SpellPerSecond(Func{uint, double}?)"/>), 0 when none is priced.</param>
-    public static double LossWhileLeaving(LadderHitter hitter, int pack, double damageFactor, AttackTiming? timing = null, double spellPerSecond = 0)
+    /// <param name="largestSpellHit">Its largest spell hit on her (<see cref="AttackTiming.LargestSpellHit"/>), 0 when none is priced: the largest hit is the larger of it and the critical.</param>
+    public static double LossWhileLeaving(LadderHitter hitter, int pack, double damageFactor, AttackTiming? timing = null, double spellPerSecond = 0, double largestSpellHit = 0)
     {
         ArgumentNullException.ThrowIfNull(hitter);
         var t = TimingOrFallback(hitter, timing);
         var perSecond = Math.Max(1, pack) * ((hitter.Hit * damageFactor * t.HitsPerSecond) + Math.Max(0, spellPerSecond));
-        return (perSecond * LeaveSeconds) + (CriticalHit(hitter) * damageFactor);
+        return RecallWayOut.Need(perSecond, Math.Max(CriticalHit(hitter) * damageFactor, largestSpellHit), LeaveSeconds);
     }
 
     /// <summary>
@@ -143,7 +144,7 @@ public static class FightLines
     /// <param name="biggestHit">The largest hit seen.</param>
     public static int MeasuredPercent(uint healthMax, double perSecond, double biggestHit)
     {
-        var loss = (Math.Max(0, perSecond) * LeaveSeconds) + Math.Max(0, biggestHit);
+        var loss = RecallWayOut.Need(perSecond, biggestHit, LeaveSeconds);
         return loss <= 0 ? MinPercent : LineOf(healthMax == 0 ? double.PositiveInfinity : 100.0 * loss / healthMax);
     }
 
@@ -184,7 +185,7 @@ public static class FightLines
 
         var measured = Math.Max(0, measuredPerSecond);
         var biggest = Math.Max(0, biggestHit);
-        var loss = (Math.Max(model, measured) * LeaveSeconds) + Math.Max(critical, biggest);
+        var loss = RecallWayOut.Need(Math.Max(model, measured), Math.Max(critical, biggest), LeaveSeconds);
         var share = healthMax == 0 ? double.PositiveInfinity : 100.0 * loss / healthMax;
         var percent = LineOf(share);
         var fallback = unknown > 0 || attackers.Count == 0;
@@ -281,6 +282,28 @@ public static class FightLines
         return mod;
     }
 
+    /// <summary>The part of <see cref="ResistanceMod"/> its vulnerabilities make: the standing multipliers over 1 on <paramref name="key"/> (<c>EnchantmentManager.GetVulnerabilityResistanceMod</c>), 1 with none.</summary>
+    /// <param name="enchantments">Her registry.</param>
+    /// <param name="key">The resistance's PropertyFloat key.</param>
+    public static double VulnerabilityMod(ImmutableArray<EnchantmentDesc> enchantments, uint key)
+    {
+        if (enchantments.IsDefaultOrEmpty || key == 0)
+        {
+            return 1.0;
+        }
+
+        var mod = 1.0;
+        for (var i = 0; i < enchantments.Length; i++)
+        {
+            if (enchantments[i].StatModValue > 1 && OnKey(enchantments[i], key, FloatKind, EnchantmentRules.Multiplicative) && Stands(enchantments, i, key, FloatKind, EnchantmentRules.Multiplicative))
+            {
+                mod *= enchantments[i].StatModValue;
+            }
+        }
+
+        return mod;
+    }
+
     /// <summary>
     /// The body armour her registry adds (Armor Self's, less an Imperil's): every additive body-armour enchantment, the strongest of each spell category standing, summed: the body armour ACE adds to every part of the body
     /// (Monster_Melee.cs:428-452 @95ef426d, as <c>Mage.ArmorReport</c> reads it). Allocation-free.
@@ -347,7 +370,7 @@ public static class FightLines
         var model = Math.Max(1, input.Pack) * ((hitter.Hit * factor * timing.HitsPerSecond) + Math.Max(0, input.SpellPerSecond));
         var measured = Math.Max(0, input.IncomingPerSecond);
         var critical = Math.Max(Math.Max(CriticalHit(hitter) * factor, input.LargestSpellHit), Math.Max(0, input.BiggestHit));
-        var loss = (Math.Max(model, measured) * LeaveSeconds) + critical;
+        var loss = RecallWayOut.Need(Math.Max(model, measured), critical, LeaveSeconds);
         var share = input.HealthMax == 0 ? double.PositiveInfinity : 100.0 * loss / input.HealthMax;
         return new DerivedLine(LineOf(share), true, loss, model, measured, critical, factor, input);
     }

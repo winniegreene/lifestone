@@ -88,7 +88,7 @@ public sealed class FighterKitTests
     [Fact]
     public void The_gear_kits_carry_one_Titan_Mana_Charge_in_the_main_pack_inside_the_burden_and_headroom_guards_and_never_sold()
     {
-        // Closes TODO(m4-gear-mana): ace_world's 9060 "Titan Mana Charge" (read-only SELECT 2026-10-24): ManaStone 37, ItemType 0x80000, 5,000 mana, burden 50, Value 9,000, no stack.
+        // ace_world's 9060 "Titan Mana Charge" (read-only SELECT 2026-10-24): ManaStone 37, ItemType 0x80000, 5,000 mana, burden 50, Value 9,000, no stack.
         foreach (var kit in new[] { FighterKit.Melee, FighterKit.Archer })
         {
             var line = kit.Items.Single(i => i.Role == FighterRole.ManaCharge);

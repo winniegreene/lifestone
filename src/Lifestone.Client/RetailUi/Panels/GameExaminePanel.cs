@@ -52,9 +52,9 @@ public enum ExamineKind
 /// </para>
 /// <para>
 /// <b>Magic and words.</b> The workmanship and weapon speed carry retail's words (<see cref="WorkmanshipWord"/>, <see cref="SpeedWord"/>: the client's own literals, read from the 11.6096 executable; closes
-/// <c>TODO(m4-examine-words)</c>). A magic item shows its spells by name in retail's place ("Spells: ..."), what activates them in retail's words ("Activation requires Arcane Lore: N, ..."; closes
-/// <c>TODO(m5-examine-activation-wording)</c> and <c>TODO(m5-examine-skill-limit)</c>), a caster's bonuses in retail's three lines (closes <c>TODO(m5-examine-caster-wording)</c>), and near the end the spellcraft, the mana now and at
-/// most ("Mana: N / M."), the mana it burns, each spell's description and the enchantments on the item (closes <c>TODO(m4-examine-enchantments)</c>). The lines are one a row, and a double-spaced line
+/// <c>m4-examine-words</c>). A magic item shows its spells by name in retail's place ("Spells: ..."), what activates them in retail's words ("Activation requires Arcane Lore: N, ..."; closes
+/// <c>TODO(m5-examine-activation-wording)</c> and <c>m5-examine-skill-limit</c>), a caster's bonuses in retail's three lines (closes <c>TODO(m5-examine-caster-wording)</c>), and near the end the spellcraft, the mana now and at
+/// most ("Mana: N / M."), the mana it burns, each spell's description and the enchantments on the item. The lines are one a row, and a double-spaced line
 /// (<c>ItemExamineUI::AddItemInfo</c> 0x004AE020's last argument 0) has a blank row before it (<see cref="AddSpaced"/>). The floaty's half of the window is <see cref="UiFloatyExamination"/>.
 /// </para>
 /// <para>
@@ -90,7 +90,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
     /// <summary>
     /// The item window's icon: the standalone layout 0x2100001C has it (244,12, 32 by 32), but the floaty's merged layout the gameplay layout uses has none (retail's <c>m_itemIcon</c> is then null: <c>ItemExamineUI::SetAppraiseInfo</c> 0x004B7ED0
-    /// skips it). Lifestone makes that element from the standalone layout as a child of the item field (<c>TODO(m4-examine-icon)</c>, closed; a deliberate addition: the owner wants the item's art on the panel; per the fidelity rule it is behind <c>--examine-icon on</c> (<see cref="UiServices.ExamineIcon"/>, default off = retail's window)) and draws the object's composed icon
+    /// skips it). Lifestone makes that element from the standalone layout as a child of the item field (<c>m4-examine-icon</c>, closed; a deliberate addition: the owner wants the item's art on the panel; per the fidelity rule it is behind <c>--examine-icon on</c> (<see cref="UiServices.ExamineIcon"/>, default off = retail's window)) and draws the object's composed icon
     /// in it (<c>IconData::RenderIcons</c> 0x0058DFB0: the type background, the underlay, the icon and its overlay, the glow), the same picture as the pack's cell; <see cref="IconId"/> names the icon.
     /// </summary>
     public const uint ItemIconId = 0x1000013B;
@@ -108,7 +108,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     public const uint LevelTextId = 0x1000014C;
 
     /// <summary>ItemType bit of a creature (<c>ITEM_TYPE::TYPE_CREATURE</c>).</summary>
-    public const uint CreatureItemType = 0x10;
+    public const uint CreatureItemType = ItemTypeIds.Creature;
 
     private static readonly ConditionalWeakTable<UiLoginContext, GameExaminePanel> ByContext = new();
 
@@ -1254,7 +1254,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         var made = desc is not null ? manager.CreateChildElement(field, layout!, desc) : null;
         if (made is null)
         {
-            manager.Services.Log.Warn("retailui", "gmExaminationUI: the standalone layout 0x2100001C gives no icon element 0x1000013B; the item window shows no icon (TODO(m4-examine-icon))");
+            manager.Services.Log.Warn("retailui", "gmExaminationUI: the standalone layout 0x2100001C gives no icon element 0x1000013B; the item window shows no icon");
         }
 
         return made;

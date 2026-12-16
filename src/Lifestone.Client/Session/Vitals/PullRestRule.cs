@@ -11,20 +11,8 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="AggroMetres"><c>fight.pull_aggro_metres</c>: the reach of the ground's creatures' sight (ACE <c>VisualAwarenessRange</c>, PropertyFloat 31): a living target within it, with a clear line, refuses or ends a rest.</param>
 /// <param name="StaminaPercent"><c>fight.pull_stamina_percent</c>: M6 7 AN: the same for the stamina share (0: stamina never rests).</param>
 /// <param name="FullPercent"><c>fight.pull_full_percent</c>: M6 7 AN (the owner, 2026-11-06): the fullness bar: stamina and mana both at this share or she never enters and never pulls: no refusal, no aside lets a pull through, an attacker alone is fought (M5 D88). 0: no bar.</param>
-/// <param name="Potions"><c>fight.pull_rest_potions</c> 1: M6 8 (the owner's decision of 2026-11-11: the autopilot sprints, and coin is no object before Mana Conversion at level 32): while Mana Potions are held, mana under the rest's target is drunk, not rested for (<c>FightScenario.PullRest.cs</c>, <c>m6-potion-before-rest</c>). Absent: the rest as before.</param>
-/// <param name="PotionManaPercent"><c>fight.pull_potion_mana_percent</c>: M6 8 (the owner's rules of 2026-11-11): while Mana Potions are in use the mana's line: under it a potion is drunk, at it or over none is and nothing waits for mana (0: the potions drink to the rest's own target).</param>
-/// <param name="PotionStaminaPercent"><c>fight.pull_potion_stamina_percent</c>: M6 8: while Mana Potions are in use the stamina's floor before a pull, in the bar's place: stamina that sits full regenerates nothing, so Stamina to Mana is pressed and she pulls on what it leaves.</param>
-/// <param name="ToFloors">Set by <see cref="WithPotionsInUse"/> only: mana and stamina rest to their floors, not to the until share.</param>
-public sealed record GroundPullRest(int ManaPercent, int HealthPercent, int UntilPercent, double AggroMetres, int StaminaPercent = 0, int FullPercent = 0, bool Potions = false, int PotionManaPercent = 0, int PotionStaminaPercent = 0, bool ToFloors = false)
-{
-    /// <summary>
-    /// M6 8 (the owner's rules of 2026-11-11): the rule as it stands while Mana Potions are held and in use. She does not need full mana: the mana's floor is <see cref="PotionManaPercent"/> and nothing rests past it; the fullness bar
-    /// does not stand (it would send her to rest for the stamina a Stamina to Mana press spent), and the stamina's floor is <see cref="PotionStaminaPercent"/>. With none held, the potions set aside, or no line written, the rule itself.
-    /// </summary>
-    /// <param name="inUse">A Mana Potion is held and the potions are not set aside.</param>
-    public GroundPullRest WithPotionsInUse(bool inUse) =>
-        Potions && inUse && PotionManaPercent > 0 ? this with { FullPercent = 0, ManaPercent = PotionManaPercent, StaminaPercent = PotionStaminaPercent, ToFloors = true } : this;
-}
+/// <param name="ToFloors">Set by the vitals policy's pull rule only (<c>FightScenario.PolicyPullRule</c>): mana and stamina rest to their floors, not to the until share.</param>
+public sealed record GroundPullRest(int ManaPercent, int HealthPercent, int UntilPercent, double AggroMetres, int StaminaPercent = 0, int FullPercent = 0, bool ToFloors = false);
 
 /// <summary>What <see cref="PullRestRule.Decide"/> reads.</summary>
 /// <param name="Mana">The mana now.</param>
@@ -76,13 +64,7 @@ public readonly record struct PullRestPressInput(uint Mana, uint ManaMax, uint M
 public static class PullRestRule
 {
     /// <summary>The mana a second before a rest was measured: ManaRate 1 a 5 s heartbeat x Mana Renewal Self II 1.25 (the climber's line at these rungs); live 0.25 (r3d 09:54:54 to 09:58:40, r3 08:15:39 to 08:19:12).</summary>
-    public const double SeedManaPerSecond = 0.25;
-
-    /// <summary>The health a second at the stance factor 1, standing in peace: HealthRate 0.3 a 5 s heartbeat (the human weenie's row; the attribute factor is 1 at Strength + 2 x Endurance up to 200).</summary>
-    public const double HealthPerSecondAtOne = 0.06;
-
-    /// <summary>The stamina a second at the stance factor 1, standing in peace: StaminaRate 3 a 5 s heartbeat (the human weenie's row, <c>Creature_Vitals.cs:102-150</c> @95ef426d).</summary>
-    public const double StaminaPerSecondAtOne = 0.6;
+    public const double SeedManaPerSecond = VitalsPolicy.ManaAtOne * 1.25;
 
     /// <summary>The bound's factor on the regeneration's time (Lifestone's own: a tick's rounding and a missed heartbeat fit in it).</summary>
     public const double BoundFactor = 1.5;
@@ -90,8 +72,8 @@ public static class PullRestRule
     /// <summary>The bound's margin, in seconds (Lifestone's own: six heartbeats).</summary>
     public const double BoundMarginSeconds = 30;
 
-    /// <summary>The longest one rest lasts, in seconds (as <see cref="VitalsOptions.DefaultRestCapSeconds"/>). It stays under the autopilot's fight watchdog: a ground's longest respawn plus 600 s without a kill.</summary>
-    public const double CapSeconds = VitalsOptions.DefaultRestCapSeconds;
+    /// <summary>The longest one rest lasts, in seconds (<see cref="RestPolicy.CapSeconds"/>).</summary>
+    public static double CapSeconds => RestPolicy.CapSeconds(RestAsker.Pull, null);
 
     /// <summary>
     /// M6 7 AD: the stamina share at which a rest presses (<see cref="ManaOrder.PreemptStaminaShare"/>, the same line). A press is worth most from a full bar: from S it nets 0.45 S - 10 and leaves S / 2, so a second press from half nets about 1: one press a refill. 0.9 and not 1:
@@ -125,12 +107,6 @@ public static class PullRestRule
         return level;
     }
 
-    /// <summary>M6 8 (the owner, 2026-11-11): true when a potion of <paramref name="boost"/> fits whole in what the mana lacks: one that would overflow is not drunk.</summary>
-    /// <param name="mana">The mana now.</param>
-    /// <param name="manaMax">The mana's maximum.</param>
-    /// <param name="boost">What the potion restores.</param>
-    public static bool PotionFits(uint mana, uint manaMax, uint boost) => manaMax >= mana && manaMax - mana >= boost;
-
     /// <summary>M6 7 AN: true when the ground's fullness bar stands and <paramref name="mana"/> or <paramref name="stamina"/> is under it: she does not enter, she does not pull.</summary>
     /// <param name="rule">The ground's rule, or null.</param>
     /// <param name="mana">The mana now.</param>
@@ -140,11 +116,10 @@ public static class PullRestRule
     public static bool UnderFullBar(GroundPullRest? rule, uint mana, uint manaMax, uint stamina, uint staminaMax) =>
         rule is { FullPercent: > 0 } r && ((manaMax > 0 && mana * 100.0 < r.FullPercent * (double)manaMax) || (staminaMax > 0 && stamina * 100.0 < r.FullPercent * (double)staminaMax));
 
-    /// <summary>The stance factor of <paramref name="posture"/> on health and stamina, in peace (ACE <c>GetStanceMod</c>): the vitals keeper's posture for a person who names one. The rest before a pull and the buff pass stand (1).</summary>
+    /// <summary>The stance factor of <paramref name="posture"/> on health and stamina, in peace (ACE <c>GetStanceMod</c>): the vitals keeper's posture. The rest before a pull and the buff pass stand (1).</summary>
     /// <param name="posture">The rest's posture.</param>
     public static double HealthStance(RestPosture posture) => posture switch
     {
-        RestPosture.Sit => 2.5,
         RestPosture.Lie => 3.0,
         _ => 1.0,
     };
@@ -175,8 +150,8 @@ public static class PullRestRule
         var healthTarget = rule.HealthPercent == 0 ? input.Health : Math.Max(input.Health, (uint)Math.Ceiling(input.HealthMax * (double)rule.UntilPercent / 100));
         var rate = input.ManaPerSecond > 0 ? input.ManaPerSecond : SeedManaPerSecond;
         var manaSeconds = (manaTarget - input.Mana) / rate;
-        var healthSeconds = (healthTarget - input.Health) / HealthPerSecondAtOne;
-        var staminaSeconds = staminaTarget > input.Stamina ? (staminaTarget - input.Stamina) / StaminaPerSecondAtOne : 0;
+        var healthSeconds = (healthTarget - input.Health) / VitalsPolicy.HealthAtOne;
+        var staminaSeconds = staminaTarget > input.Stamina ? (staminaTarget - input.Stamina) / VitalsPolicy.StaminaAtOne : 0;
         var bound = Math.Min(CapSeconds, (Math.Max(Math.Max(manaSeconds, healthSeconds), staminaSeconds) * BoundFactor) + BoundMarginSeconds);
         var mana = string.Create(CultureInfo.InvariantCulture, $"mana {input.Mana}/{input.ManaMax} under {manaFloor}%");
         var health = string.Create(CultureInfo.InvariantCulture, $"health {input.Health}/{input.HealthMax} under {rule.HealthPercent}%");

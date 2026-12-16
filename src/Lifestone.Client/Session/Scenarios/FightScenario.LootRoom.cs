@@ -31,7 +31,7 @@ public sealed partial class FightScenario
         public const double RoomSettleSeconds = 1.5;
 
         /// <summary>The ACE error "You're too busy!" (WeenieError 0x001D).</summary>
-        private const uint BusyCode = 0x001D;
+        private const uint BusyCode = WeenieErrorText.YoureTooBusy;
 
         private readonly Queue<RoomDrop> _roomQueue = new();
         private readonly HashSet<uint> _roomRefused = []; // drops ACE refused this fight: never planned again (no loop)
@@ -71,6 +71,8 @@ public sealed partial class FightScenario
         /// <summary>The seconds the corpse in hand spent making room (they do not count against <see cref="CorpseSeconds"/>).</summary>
         private double RoomSeconds(double clock) => _stage == Stage.MakingRoom ? clock - _roomStart : _roomSpent;
 
+        private HashSet<uint> _keptAtPlan = [];
+
         /// <summary>
         /// The sell loot the plan may drop for the corpse's great-cantrip pieces and, M6 14 hour load, for the swaps (<see cref="CantripRoom.SellLoot"/>), or null when the corpse holds nothing she does not hold that is not money (nothing is read
         /// then). A drop ACE refused earlier in the fight is left out.
@@ -95,8 +97,10 @@ public sealed partial class FightScenario
                 log.Info(LogCategory, "loot: " + casterLine);
             }
 
-            var loot = CantripRoom.SellLoot(state, CantripRoom.FieldBook(state, owner._ground, owner._spells, rules, keeps), quiet ? null : _census); // M6 16 E5c2: the rule book's verdict, with the field's own keeps named in one place (CantripRoom.FieldKeep); M6 sprint (m6-cantrip-fetch): the remembered corpse's room read writes nothing
+            var book = CantripRoom.FieldBook(state, owner._ground, owner._spells, rules, keeps);
+            var loot = CantripRoom.SellLoot(state, book, quiet ? null : _census); // M6 16 E5c2: the rule book's verdict, with the field's own keeps named in one place (CantripRoom.FieldKeep); M6 sprint (m6-cantrip-fetch): the remembered corpse's room read writes nothing
             loot.RemoveAll(c => _roomRefused.Contains(c.Guid));
+            _keptAtPlan = [.. book.Memory.KeptAside]; // a note older than this read is one the verdict already weighed: a piece it sells is dropped whatever an old review note says
             return loot;
         }
 
@@ -203,8 +207,9 @@ public sealed partial class FightScenario
         {
             var state = session.State;
             var loot = _roomDrop.Loot;
+            var memory = Quartermaster.SaleDesk.For(state).Memory;
             var place = state.Self.Inventory.Find(loot.Guid);
-            if (place.Kind != InventoryPlaceKind.MainPack || SaleMemory.Shared.KeptAside.Contains(loot.Guid))
+            if (place.Kind != InventoryPlaceKind.MainPack || (memory.KeptAside.Contains(loot.Guid) && !_keptAtPlan.Contains(loot.Guid)))
             {
                 log.Info(LogCategory, $"loot: room: '{loot.Name}' 0x{loot.Guid:X8} is {(place.Kind == InventoryPlaceKind.MainPack ? "kept aside since the plan" : "no longer in her main pack (" + place.Kind + ")")}: not dropped; the check after the drops reads the room");
                 return true;

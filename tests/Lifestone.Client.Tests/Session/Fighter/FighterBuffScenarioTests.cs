@@ -78,7 +78,7 @@ public sealed class FighterBuffScenarioTests
         public List<string> EquipmentOps => [.. Swap.Ops.Where(o => !o.StartsWith("mode:", StringComparison.Ordinal))];
 
         public BuffScenario Scenario(bool endSession = false) =>
-            new(Template, Swap.Caster.Table, Swap.Options with { Auto = false, RebuffMarginSeconds = 300 }, Swap.R.H.Log, endSession: endSession);
+            new(Template, Swap.Caster.Table, Swap.Options with { RebuffMarginSeconds = 300 }, Swap.R.H.Log, endSession: endSession);
 
         public ScenarioStatus Run(BuffScenario scenario, double maxSeconds = 6000, double dt = 0.25)
         {
@@ -208,6 +208,16 @@ public sealed class FighterBuffScenarioTests
         t.Swap.R.H.Log.Lines.ToList().ForEach(l => Assert.DoesNotContain("mana-futile", l, StringComparison.Ordinal));
     }
 
+    /// <summary>The scenario's precondition is the gate's (<see cref="FighterBuffGate.Pass"/>): stamina to 80% and mana to 30% in peace before the swap, never the mana share the journey's buff station asks.</summary>
+    [Fact]
+    public void A_fighters_precondition_is_the_gates_figures()
+    {
+        var scenario = new Rig(FighterTemplate.Archer, manaPotions: FighterKit.ArcherManaPotionCount).Scenario();
+
+        Assert.Equal(FighterBuffGate.Pass, scenario.Precondition);
+        Assert.Equal((80, 30), (scenario.Precondition!.Value.MinStaminaPercent, scenario.Precondition.Value.MinManaPercent));
+    }
+
     [Fact]
     public void A_refused_caster_fails_the_run_at_swap_in_with_the_Mace_back_in_hand_and_no_cast()
     {
@@ -299,7 +309,7 @@ public sealed class FighterBuffScenarioTests
         t.Swap.Caster.SetVitals(9, 25);
         t.Swap.Caster.ManaRegenPerSecond = 0.8;
         t.Swap.Caster.StaminaRegenPerSecond = 0.1;
-        var scenario = new BuffScenario(FighterTemplate.Archer, t.Swap.Caster.Table, t.Swap.Options with { Auto = false, RebuffMarginSeconds = 300 }, t.Swap.R.H.Log, endSession: false) { Precondition = null };
+        var scenario = new BuffScenario(FighterTemplate.Archer, t.Swap.Caster.Table, t.Swap.Options with { RebuffMarginSeconds = 300 }, t.Swap.R.H.Log, endSession: false) { Precondition = null };
         var status = t.Run(scenario);
 
         var lines = t.Swap.R.H.Log.Lines.ToList();

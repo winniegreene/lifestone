@@ -102,31 +102,25 @@ public sealed class SaleCopiesTests
     [Fact]
     public void M6_16_E5c2_the_fields_make_room_rule_is_the_rule_books_sell_loot_less_what_the_field_keeps_by_name()
     {
-        PackMemory.Shared.Rotation.Add(Helm);
-        try
-        {
-            var state = Pack();
-            var book = SaleContext.For(state, Den, "BSD Mage", NoSpells);
-            var census = new Dictionary<string, int>(StringComparer.Ordinal);
+        var state = Pack();
+        var packs = SaleDesk.For(state).Packs;
+        packs.Rotation.Add(Helm);
+        var book = SaleContext.For(state, Den, "BSD Mage", NoSpells);
+        var census = new Dictionary<string, int>(StringComparer.Ordinal);
 
-            var loot = CantripRoom.SellLoot(state, book, census);
+        var loot = CantripRoom.SellLoot(state, book, census);
 
-            // the kit and the gem, as before this slice; the hauberk is the difference that stays, by name: the rule book sells it (the town appraises first), the field never drops a piece it has not appraised
-            Assert.Equal([Kit, Garnet], loot.Select(l => l.Guid));
-            Assert.Equal(("gear-loot", PackAction.Sell), (SaleVerdict.Of(Hauberk, Item(state, Hauberk), false, book).Rule, SaleVerdict.Of(Hauberk, Item(state, Hauberk), false, book).Action));
-            Assert.Equal(CantripRoom.KeepUnappraised, CantripRoom.FieldKeep(Hauberk, Item(state, Hauberk), book));
-            Assert.Equal(1, census[CantripRoom.KeepUnappraised]);
-            Assert.Equal(1, census["pack rule gear-rotation (keep)"]); // the helm
-            Assert.Equal(1, census["pack rule gear-caster-kept (keep)"]); // the wand: her gear rules keep a caster she has not read
-            Assert.Equal(1, census["pack rule mana-stones (keep)"]);
-            Assert.Equal(1, census["pack rule drinks-in-use (keep)"]);
-            Assert.Equal(1, census["pack rule value-zero-drop (drop)"]); // the oil: the town's junk drop, never the field's
-            Assert.Equal(2, census["sell loot"]);
-        }
-        finally
-        {
-            PackMemory.Shared.Rotation.Remove(Helm);
-        }
+        // the kit and the gem, as before this slice; the hauberk is the difference that stays, by name: the rule book sells it (the town appraises first), the field never drops a piece it has not appraised
+        Assert.Equal([Kit, Garnet], loot.Select(l => l.Guid));
+        Assert.Equal(("gear-loot", PackAction.Sell), (SaleVerdict.Of(Hauberk, Item(state, Hauberk), false, book).Rule, SaleVerdict.Of(Hauberk, Item(state, Hauberk), false, book).Action));
+        Assert.Equal(CantripRoom.KeepUnappraised, CantripRoom.FieldKeep(Hauberk, Item(state, Hauberk), book));
+        Assert.Equal(1, census[CantripRoom.KeepUnappraised]);
+        Assert.Equal(1, census["pack rule gear-rotation (keep)"]); // the helm
+        Assert.Equal(1, census["pack rule gear-caster-kept (keep)"]); // the wand: her gear rules keep a caster she has not read
+        Assert.Equal(1, census["pack rule mana-stones (keep)"]);
+        Assert.Equal(1, census["pack rule drinks-in-use (keep)"]);
+        Assert.Equal(1, census["pack rule value-zero-drop (drop)"]); // the oil: the town's junk drop, never the field's
+        Assert.Equal(2, census["sell loot"]);
     }
 
     private static WorldObject Item(GameState state, uint guid) => state.Objects.TryGet(guid, out var o) ? o : throw new InvalidOperationException("not held");
@@ -206,56 +200,44 @@ public sealed class SaleCopiesTests
     [Fact]
     public void M6_16_E5c2_the_trip_triggers_sale_estimate_is_the_rule_books_and_a_check_reads_it_from_its_cache_while_the_pack_stands()
     {
-        PackMemory.Shared.Rotation.Add(Helm);
-        try
+        var state = Pack();
+        var packs = SaleDesk.For(state).Packs;
+        packs.Rotation.Add(Helm);
+        var counters = new LogisticsCounters(Den);
+
+        // Before this slice the estimate's own list counted 15,293: the helm 800 (rotation gear), the hauberk 3,000, the kit 120, the mana stone 5,000 (the kit keeps it), the Health Tincture 6,000 (a drink she uses) and
+        // the gem 373. The sale keeps the helm, the stone and the tincture, so the rule book's estimate is the hauberk, the kit and the gem.
+        Assert.Equal(3_000 + 120 + 373, counters.CarriedSaleValue(state));
+        var rate = Den.LootBuyers.Max(b => b.Rate); // every buyer of the den pays one rate
+        Assert.All(Den.LootBuyers, b => Assert.Equal(rate, b.Rate));
+        Assert.Equal((long)Math.Floor(3_000 * rate) + (long)Math.Floor(120 * rate) + (long)Math.Floor(373 * rate), counters.CarriedSalePayout(state));
+        Assert.Equal((3_493L, counters.CarriedSalePayout(state)), counters.SaleEstimate);
+
+        // the pack stands: the estimate is read from its cache, the verdict is not asked, nothing is allocated
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
         {
-            var state = Pack();
-            var counters = new LogisticsCounters(Den);
-
-            // Before this slice the estimate's own list counted 15,293: the helm 800 (rotation gear), the hauberk 3,000, the kit 120, the mana stone 5,000 (the kit keeps it), the Health Tincture 6,000 (a drink she uses) and
-            // the gem 373. The sale keeps the helm, the stone and the tincture, so the rule book's estimate is the hauberk, the kit and the gem.
-            Assert.Equal(3_000 + 120 + 373, counters.CarriedSaleValue(state));
-            var rate = Den.LootBuyers.Max(b => b.Rate); // every buyer of the den pays one rate
-            Assert.All(Den.LootBuyers, b => Assert.Equal(rate, b.Rate));
-            Assert.Equal((long)Math.Floor(3_000 * rate) + (long)Math.Floor(120 * rate) + (long)Math.Floor(373 * rate), counters.CarriedSalePayout(state));
-            Assert.Equal((3_493L, counters.CarriedSalePayout(state)), counters.SaleEstimate);
-
-            // the pack stands: the estimate is read from its cache, the verdict is not asked, nothing is allocated
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < 100; i++)
-            {
-                counters.CarriedSaleValue(state);
-            }
-
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-
-            // an input the stamps read changes (the rotation's memory): the estimate is worked out afresh
-            PackMemory.Shared.Rotation.Remove(Helm);
-            Assert.Equal(800 + 3_000 + 120 + 373, counters.CarriedSaleValue(state));
+            counters.CarriedSaleValue(state);
         }
-        finally
-        {
-            PackMemory.Shared.Rotation.Remove(Helm);
-        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        // an input the stamps read changes (the rotation's memory): the estimate is worked out afresh
+        packs.Rotation.Remove(Helm);
+        Assert.Equal(800 + 3_000 + 120 + 373, counters.CarriedSaleValue(state));
     }
 
     [Fact]
     public void M6_16_E5c2_the_start_up_audits_sale_gate_offers_what_the_sale_will_sell()
     {
-        PackMemory.Shared.Rotation.Add(Helm);
-        try
-        {
-            var state = Pack();
+        var state = Pack();
+        var packs = SaleDesk.For(state).Packs;
+        packs.Rotation.Add(Helm);
 
-            // Before this slice the gate's own list offered six: Old Helm (rotation gear), Diforsa Hauberk, Gifted Healing Kit, Greater Mana Stone (the kit keeps it), Health Tincture (a drink she uses) and Black Garnet.
-            Assert.Equal(["Diforsa Hauberk", "Gifted Healing Kit", "Black Garnet"], StartupAudit.SaleOffers(state, Den));
+        // Before this slice the gate's own list offered six: Old Helm (rotation gear), Diforsa Hauberk, Gifted Healing Kit, Greater Mana Stone (the kit keeps it), Health Tincture (a drink she uses) and Black Garnet.
+        Assert.Equal(["Diforsa Hauberk", "Gifted Healing Kit", "Black Garnet"], StartupAudit.SaleOffers(state, Den));
 
-            PackMemory.Shared.Rotation.Remove(Helm); // the helm is loot again
-            Assert.Equal(["Old Helm", "Diforsa Hauberk", "Gifted Healing Kit", "Black Garnet"], StartupAudit.SaleOffers(state, Den));
-        }
-        finally
-        {
-            PackMemory.Shared.Rotation.Remove(Helm);
-        }
+        packs.Rotation.Remove(Helm); // the helm is loot again
+        Assert.Equal(["Old Helm", "Diforsa Hauberk", "Gifted Healing Kit", "Black Garnet"], StartupAudit.SaleOffers(state, Den));
     }
 }

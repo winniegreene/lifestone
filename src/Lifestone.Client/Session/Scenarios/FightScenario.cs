@@ -8,7 +8,9 @@ using Lifestone.Client.Session.Actions.Trackers;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Client.Session.Tools;
 using Lifestone.Client.World;
 using Lifestone.Client.Session.Vitals;
@@ -65,13 +67,13 @@ public readonly record struct KillCorpse(uint Guid, string Name);
 /// <c>WorldObjectTable.NearestCreature</c> over the ground's target creatures (<see cref="GroundRules.TargetWcids"/>) on its walkable cells (<see cref="HuntingGround.IsWalkable"/>) within the cast's range: ACE's
 /// <c>min(BaseRangeConstant + (Init + Ranks) * BaseRangeMod, MaxRadarRange_Outdoors)</c> (<c>Player_Magic.cs</c> 495-505, which reads the skill's start level plus its ranks, not the buffed value; beyond it ACE answers UseDone
 /// <c>MissileOutOfRange</c> 0x0550). Each cast is a miss unless it is Confirmed (the projectile exists) <i>and</i> a damage line or the kill follows within the hit wait (<see cref="HitWaitFor(double, float)"/>: the projectile's
-/// flight to the target at its CreateObject velocity plus <see cref="HitWaitMarginSeconds"/>, at most <see cref="HitWaitMaxSeconds"/>; a resist line ends it at once, and the emergency reads every frame of it, M6 7 AA); <see cref="MissesBeforeWalking"/> misses in
+/// flight to the target at its CreateObject velocity plus <see cref="HitWaitMarginSeconds"/>, at most <see cref="HitWaitMaxSeconds"/>; a resist line ends it at once, and the emergency reads every frame of it, M6 7 AA); her settings file's tries before she moves on (<see cref="OwnerFigures.TriesBeforeMovingOn"/>) misses in
 /// a row, an out-of-range answer, or no target in range send the player along the floor to the next waypoint (<see cref="IFightWalk"/>). ACE turns the caster to a targeted spell's target itself (<c>Player_Magic.cs</c> about 827,
 /// <c>CreateTurnToChain2</c>), so the scenario never turns the player to cast.</para>
 /// <para><b>The mana</b> (M5 1 F1; D15, D27; <see cref="ManaOrder"/>, the mage's profile): the bolt is sent from its try floor (<see cref="ManaOrder.FloorOf"/>) with the Mana Conversion tries (<see cref="CastRules.WithManaTries"/>; a
 /// 0x0401 inside them is the mana's, not a miss); under the floor, or once the tries are spent (the ceiling then), the mana phase follows <see cref="ManaOrder.Decide"/>: the dance (<see cref="CastRules.ManaDance"/>, the
 /// level <see cref="ManaOrder.DanceLevelOf"/> chose, every press counted), a Mana Potion only when the stamina is too low for a transfer (the vital's update waited for, as the vitals keeper does), a rest in peace for stamina
-/// (non-combat until the decision's stamina target or <see cref="RestCapSeconds"/>; a health fall ends it early, named; then the magic mode again and the dance), or the wait for regeneration. Before a bolt, when
+/// (non-combat until the decision's stamina target or <see cref="RestPolicy.RestCapSeconds"/>; a health fall ends it early, named; then the magic mode again and the dance), or the wait for regeneration. Before a bolt, when
 /// <see cref="ManaOrder.PreemptTransfer"/> holds, the dance comes first ("transfer before stamina reaches its maximum", D27). <c>--cast-mana-tries 0</c> is today's ceiling wait exactly (the bolt waits for its
 /// ceiling). A mana wait runs from the first bolt not sent for mana to the next bolt sent (<c>mana_wait_s=</c>, <c>mana_wait_max_s=</c>).</para>
 /// <para><b>The level</b> (D10, D26): the highest level the book holds at the cast chance, capped by <see cref="FightOptions.MaxLevel"/>; chosen again (and logged once per change) when the enchantments, the
@@ -150,9 +152,6 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// </summary>
     public const double WallStopShortMetres = 4.0;
 
-    /// <summary>The misses in a row that send the player to the next waypoint.</summary>
-    public const int MissesBeforeWalking = 3;
-
     /// <summary>ACE's <c>Player.MaxRadarRange_Outdoors</c> (<c>Player.cs</c> 74), the cap of a spell's range.</summary>
     public const float MaxRange = 75f;
 
@@ -164,12 +163,6 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
     /// <summary>The Flame Bolt levels in play (I-VII; the profile's eighth spell is Incantation, D10).</summary>
     public const int Levels = 7;
-
-    /// <summary>
-    /// The most seconds a rest in peace for stamina lasts (M5 1 F1, <see cref="ManaStep.RestStamina"/>). Lifestone's own bound: item 0 measured 1.30 stamina a second at rest, so the mage's 275 come back from 0 in about 210 s;
-    /// past the cap the rest ends, named, and the order decides again.
-    /// </summary>
-    public const double RestCapSeconds = 300;
 
     /// <summary>
     /// The seconds the dance is set aside after one that spent every press without landing (M5 1 F1; the server's costs are not the model's, named). Lifestone's own: long enough for the order's potion, rest or wait to
@@ -205,6 +198,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         PullRest, // M6 7 AB: the rest before the next pull (FightScenario.PullRest.cs)
         Combine, // M6 14 combine: the no-roll combines of the until's chain at a safe moment (FightScenario.Combine.cs)
         FieldWear, // the outfit's re-check in the field at a quiet moment (FightScenario.OutfitField.cs)
+        Salvage, // the salvage window's press at a quiet moment (FightScenario.Salvage.cs)
     }
 
     /// <summary>The mana phase's own step (the new order; <c>--cast-mana-tries 0</c> keeps the ceiling wait).</summary>
@@ -239,7 +233,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// <summary>M6 1 F2: <see cref="ScrollKeepRule.Hook"/> over the session of the step; keeps nothing before the first step. M6 5 q4 (D57): composed with the fight's wants (<see cref="WantHook"/>).</summary>
     private Func<WorldObject, string?> KeepScrollHook(string groundKey, IReadOnlyDictionary<uint, SpellInfo> spells)
     {
-        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, groundKey, spells, () => _hookSession!.State.Self.Spellbook, () => _hookSession!.State.Self.Qualities, () => CharacterPolicy.For(_hookSession!.State.Self.Name).WarLadder, botCovers: () => BuffBotCover.For(_hookSession!.State).Covering); // M6 item 14 S3: no scroll of a line the buff bot casts is kept
+        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, groundKey, spells, () => _hookSession!.State.Self.Spellbook, () => _hookSession!.State.Self.Qualities, () => _hookSession!.State.Policy.WarLadder, () => _hookSession!.State.OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(_hookSession!.State).Covering); // M6 item 14 S3: no scroll of a line the buff bot casts is kept
         return WantHook(_options.Want, _wantRefused, item => _hookSession is null ? null : hook(item), _options.Until is null ? WantHeld : null); // M6 sprint: with no until, one held is the want met
     }
 
@@ -422,6 +416,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     private uint _seenMana;
     private uint _seenStamina;
     private uint _restHealth;
+    private bool _restLies;
+    private RestPose? _manaPoseMade;
+    private double _restCapSeconds = RestPolicy.RestCapSeconds;
     private int _dances;
     private int _dancesLanded;
     private int _manaPresses;
@@ -498,8 +495,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _gear = (stages & FightStages.Gear) != 0 ? new GearScenario(kit, log, arrivalSeconds, endSession: false, cast: false, spells) { Account = buff.AccountName } : null; // M6 1 w: the first cast's floor on the account's formula
         var travel = fight.Travel ?? new PlaceTravel(); // M4 P5b: one seam per scenario, shared by the place and the den exit
         _seam = new SeamLeg(travel);
-        // M6 1 F2 (e's wiring, 1-R2): a scroll of the plan's next level, or any VII, is kept aside (ScrollKeepRule); the loot step's keep-aside record is the sale's skip (SaleMemory.Shared.KeptAside).
-        _loot = fight.Loot ? new LootStep(log, new MageLootRules(fight.EffectiveLootThresholds with { KeepScroll = KeepScrollHook(_ground.Key, spells) }, spells), this) : null;
+        // M6 1 F2 (e's wiring, 1-R2): a scroll of the plan's next level, or any VII, is kept aside (ScrollKeepRule); the loot step's keep-aside record is the sale's skip (SaleDesk.Memory.KeptAside).
+        _loot = fight.Loot ? new LootStep(log, new MageLootRules(fight.EffectiveLootThresholds with { KeepScroll = KeepScrollHook(_ground.Key, spells), UntrainedScroll = item => _hookSession is null ? null : CarriedScrolls.UntrainedReason(item, _hookSession.State.Self.Qualities, spells) }, spells), this) : null;
         if (_loot is not null && fight.EffectiveLootThresholds.KeepAside is { } keepAside)
         {
             foreach (var missing in keepAside.NamesMissingFrom(spells))
@@ -556,6 +553,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
     /// <inheritdoc />
     long IStoppableFight.TargetDiedMidCast => _tally.TargetDiedMidCast;
+
+    /// <inheritdoc />
+    bool IStoppableFight.EmergencyAside(double clock) => _emergency.AsideNow(clock);
 
     /// <inheritdoc />
     public FightStopReason? StopReason => _stopRequest;
@@ -786,7 +786,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         for (var i = Math.Min(Math.Clamp(maxLevel, 1, Levels), line.Spells.Count) - 1; i >= 0; i--)
         {
-            if ((book is null || book.Knows(line.Spells[i].Id)) && GearCasts.Chance(skill, line.Spells[i].Power) >= castChance)
+            if ((book is null || book.Knows(line.Spells[i].Id)) && WarBoltPick.Reaches(skill, line.Spells[i].Power, castChance))
             {
                 why = string.Empty;
                 return i;
@@ -1155,6 +1155,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _volleyCasts?.CloseAll(); // M5 7 F24
         _ringCasts?.CloseAll(); // M5 7 F22: the ring casts still counting their hits are closed and logged
         DisposeHeals(); // M5 7 F19
+        _healthPicture?.EndLedger(this);
         _walk?.Dispose();
         _loot?.Dispose();
     }
@@ -1167,7 +1168,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return ScenarioStatus.Running;
         }
 
-        _cycle ??= new BuffCycle(session, _spells, _buffOptions, _log, ArmourBuffLedger.For(session.State), profile: _options.BuffProfile); // the session's armour memory (M4 4.1 lane c): a top-up after a login seeds it by appraisal
+        _cycle ??= BuffPasses.Pass(session, _spells, _buffOptions, _log, profile: _options.BuffProfile); // a top-up after a login seeds the session's armour memory by appraisal
         var due = _cycle.RebuffDue(clock, TopUpSeconds);
         if (due.Count == 0)
         {
@@ -1209,7 +1210,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return stopped;
         }
 
-        if (_options.ResumeOnGround)
+        // An outdoor ground has no floor to settle on and its arrival is only its first cell: whoever started the fight, on the ground already she fights from where she stands. A dungeon's place keeps the floor rule.
+        var standsOn = _ground.IsOutdoorFight() && session.State.Self.Position is { } here && _ground.StandsOn(here.CellId);
+        if (_options.ResumeOnGround || ((_stages & FightStages.Place) != 0 && standsOn))
         {
             Subscribe(session);
             _walk?.Prepare(session, clock);
@@ -1218,7 +1221,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return Fail(session, "place: " + resumeFailure);
             }
 
-            _log.Info(LogCategory, "fight: resumed on the ground: no walk to the arrival");
+            _log.Info(LogCategory, _options.ResumeOnGround
+                ? "fight: resumed on the ground: no walk to the arrival"
+                : $"fight: she stands on {_ground.Name} already (cell 0x{session.State.Self.Position!.Value.CellId:X8}): no walk to the arrival");
             Enter("mode-magic", clock);
             return ScenarioStatus.Running;
         }
@@ -1274,7 +1279,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         if (clock >= _settleUntil)
         {
             var cell = session.State.Self.Position?.CellId ?? 0;
-            if (!_ground.IsWalkable(cell))
+            if (!_ground.StandsOn(cell))
             {
                 // D12: the loop never fights from a cell off the ground's walkable cells; a settle that ends elsewhere is a loud failure, not a note (3.1-R4).
                 return Fail(session, $"settle: the player settled in cell 0x{cell:X8}, which is not a walkable cell of {_ground.Name} (floor cell no); the fight would start off the floor");
@@ -1346,7 +1351,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 _level = -1;
                 why = $"the spellbook does not hold spell {_options.SpellId} (the build learns it)";
             }
-            else if (!_spells.TryGetValue(_options.SpellId, out var named) || GearCasts.Chance(skill, named.Power) < _buffOptions.CastChance)
+            else if (!_spells.TryGetValue(_options.SpellId, out var named) || !WarBoltPick.Reaches(skill, named.Power, _buffOptions.CastChance))
             {
                 _level = -1;
                 why = $"spell {_options.SpellId} is not in the SpellTable or does not reach a cast chance of {_buffOptions.CastChance} at War Magic skill {skill}";
@@ -1436,7 +1441,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
     /// <summary>
     /// M5 3 m1 (D8, D48): the counts read at the fight's start, before the first cast. Every CARRIED stock line of the ground's supplies (no home vendor sells it: <see cref="HuntingGround.IsCarried"/>) that the kit holds and whose count in the pack is under its
-    /// <c>stop_under</c> stops the fight, named (the carried-stock stop, <c>TODO(m6-buy-trip-autopilot)</c> since M6 1 d (D44: the buy-trip station makes the restock, no plan runs it yet; <c>GearKit</c>'s stop text opens with the same tag): the Platinum Scarab stack is 2, under its stop line 3; the vendors of ... sell none (D8); <c>m5-mage-foci</c> when a school's focus is not held, the foci formula's precondition);
+    /// <c>stop_under</c> stops the fight, named (the carried-stock stop: the buy-trip station makes the restock and the autopilot queues it (<c>AutopilotBuyTripRule.Call</c>); this stop is the one a run without the autopilot makes; the Platinum Scarab stack is 2, under its stop line 3; the vendors of ... sell none (D8); <c>m5-mage-foci</c> when a school's focus is not held, the foci formula's precondition);
     /// a sold line under its line is only logged (the counters are m4's). A kit without the line (a test's hand-made one) is not checked; the stand-in arena has no stock.
     /// </summary>
     /// <returns>The stop in words, or null when every carried line holds.</returns>
@@ -1477,6 +1482,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return Fail(session, "fight: Blocked why=" + VitalsKeeper.KillSwitchWhy + ": the kill switch is on, the fight sends nothing more");
         }
 
+        if (_walk?.Tour is GroundTour liveTour)
+        {
+            liveTour.Her = session.State.Self.Qualities; // the walk back is measured at her live run until the tour has measured one
+        }
+
         var walkStatus = _walk?.Tick(session, now) ?? FightWalkStatus.Idle;
         if (!_options.ArenaHere)
         {
@@ -1484,7 +1494,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             NoteCrossingProgress(session.State.Self.Position?.CellId ?? 0, clock); // M6 7 D (m6-gate-den-storey-race)
             if (session.State.Self.Position is { } seenFrom)
             {
-                _walk?.Tour?.Look(seenFrom.CellId, session.State.Objects, clock); // F5 (D47): the tour learns from what the player sees (seen-empty slots, the targets the table holds)
+                _walk?.Tour?.Look(seenFrom.CellId, session.State.Objects, clock, session.Live); // F5 (D47): the tour learns from what the player sees (seen-empty slots, the targets the table holds)
             }
         }
 
@@ -1596,6 +1606,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         var walkCut = _loot is not null && _loot.WalkCutStep(session, clock); // M6 14 (m6-loot-walk-cut): the after-check of a corpse's walk ended with a key, read in every phase
         CastWaitWatch(session, clock); // M6 14 (m6-cast-wait): report-only
         ExpiryWatch(clock); // M6 14 upkeep mana: a buff line's lapse is named in every phase, not only at a decision
+        SalvageLeft(); // a rule above took the phase from a press: its window is not left open
         switch (_phase)
         {
             case Phase.Choose:
@@ -1621,6 +1632,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     return combining; // M6 14 combine: between kills, safe: the until's pairs are combined first
                 }
 
+                if (BeginSalvage(session, clock) is { } salvaging)
+                {
+                    return salvaging; // between kills, safe: what the sale would sell and her settings want salvaged
+                }
+
                 if (BeginFieldWear(session, clock) is { } wearing)
                 {
                     return wearing; // --outfit-field: a looted piece's re-check of the outfit at a quiet moment
@@ -1630,6 +1646,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             case Phase.Combine:
                 return CombineStep(session, clock);
+
+            case Phase.Salvage:
+                return SalvagePhase(session, clock);
 
             case Phase.FieldWear:
                 return FieldWearStep(session, clock);
@@ -1765,7 +1784,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _finishGuid = 0;
         _walkSight = false;
         _pickWhy = string.Empty; // M6 one target: this pick's own reason for the target line (FightScenario.OneTarget.cs)
-        if (ReserveStep(session, clock, recallOnly: true))
+        if (RecallDrinkStep(session))
         {
             return ScenarioStatus.Running; // M6 8: the retreat waits for the recall's mana: the potion comes before the heal
         }
@@ -1781,11 +1800,6 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             NoteRefreshBlocked("the emergency's finishing bolt came first");
             _defendingGuid = _finishGuid;
             return BeginTarget(session, clock, in here, _finishGuid, DefenceMove.Cast, leaving: false); // M6 7 Y: the bolt that kills the only attacker beats the emergency's heal (FightScenario.Emergency.cs)
-        }
-
-        if (ReserveStep(session, clock, recallOnly: false))
-        {
-            return ScenarioStatus.Running; // M6 8: with potions in use the mana is kept at the line and one bolt over it, before any bolt
         }
 
         if (RefreshStep(session, clock))
@@ -2046,11 +2060,6 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             ElementFor(session, guid); // M6 14 the element line: the bolt line that hits this creature hardest from her book (FightScenario.Element.cs)
         }
 
-        if (WayOutHoldsBolt(session, clock, in here, guid))
-        {
-            return ScenarioStatus.Running; // M6 7 BE: the mana is the way out's: a press in the bolt's place, or the autopilot leaves (FightScenario.WayOut.cs)
-        }
-
         if (_finishGuid != 0)
         {
             // M6 7 Y: the finishing bolt's mana was read before it was chosen (FinishStep); no refill comes before it
@@ -2300,7 +2309,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         if (!drainFirst && !_policyDecided && !_manaLoopHoldsPress && _danceCount > 0 && clock >= _danceAsideUntil && _manaConversion > 0 && ManaOrder.PreemptTransfer(s, sMax, m, mMax)) // M6 7 AD: D27's constants are level 80's (100 missing against a landing of 200): with no Mana Conversion the press is KeepOnePress's or the rest's; M6 14: not over the climber's loop holding a press that would overflow, nor behind the policy's decision (m6-vitals-policy)
         {
-            var index = CharacterPolicy.For(session.State.Self.Name).ManaBySum // the owner's ruling, 2026-11-08: pick by the sum
+            var index = session.State.Policy.ManaBySum // the owner's ruling, 2026-11-08: pick by the sum
                 ? ManaOrder.PressLevelOf(_danceLevels.AsSpan(0, _danceCount), s, m, _manaConversion, _options.Mana.TryChance, out _)
                 : ManaOrder.DanceLevelOf(_danceLevels.AsSpan(0, _danceCount), m, _manaConversion, _options.Mana.TryChance);
             if (index >= 0)
@@ -2317,17 +2326,14 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         if (m >= boltMana)
         {
             // M5 7 F5 (D88): between kills, the stamina under the share and the mana paying a Revitalize Self with the bolt still in hand: the stamina first (the order decides the level; no mana wait: the bolt is not short of mana).
-            // M6 stamina dance (b), docs/session.md section 121: the hook asks the decision's own refill test, the whole-roll RevitalizeLevelOf at the order's target (ManaOrder.TargetOf, the reserve ManaOrder.Decide keeps; the
-            // input's RevitalizeWholeRoll is set in ManaDecide), so a Revitalize the order would refuse (its top roll over what she is missing) never enters the mana phase, and the bolt is sent. M6 7 BE: with the way out
-            // armed a level must also be payable with the line and one bolt in hand (the highest-payable test, the hook's alone, as before). The two are asked apart because the whole-roll test is not monotone in its
-            // reserve: one call at the way out's reserve found Revitalize Self I's top roll to fit while the order, at its target, found VI's over the stamina missing and waited, so the hook fired every frame and no bolt
-            // went (FightScenarioTests.WayOut.cs, the potion tests). Run 9 cast 101 Revitalize VI from 80-90% stamina for 51 each (cache/m6/sprint/run9/step3-levelup.log).
+            // M6 stamina dance (b), docs/session.md section 121: the hook asks the order's own refill test, VitalsPolicy.DanceRevitalize at the order's target (ManaOrder.TargetOf, the reserve ManaOrder.Decide keeps),
+            // so a Revitalize the order would refuse (its top roll over what she is missing) never enters the mana phase, and the bolt is sent.
+            // Run 9 cast 101 Revitalize VI from 80-90% stamina for 51 each (cache/m6/sprint/run9/step3-levelup.log).
             // Behind the vitals policy's own decision the hook yields, as the two presses above do (PolicyHoldsRefill); the policy's hand-over to the mana order keeps it.
-            if (!drainFirst && !PolicyHoldsRefill && _manaNeeded > 0 && _refill.PercentAt(clock) > 0 && ManaOrder.StaminaUnder(s, sMax, _refill.Percent)
-                && (_wayOut is not { } wayOut || ManaOrder.RevitalizeLevelOf(_refill.Levels, m, wayOut.Line + _manaNeeded) >= 0))
+            if (!drainFirst && !PolicyHoldsRefill && _manaNeeded > 0 && _refill.PercentAt(clock) > 0 && ManaOrder.StaminaUnder(s, sMax, _refill.Percent))
             {
                 var reserve = ManaOrder.TargetOf(new ManaNeed(_manaNeeded, _manaFloor), _triesSpent);
-                if (ManaOrder.RevitalizeLevelOf(_refill.Levels, m, reserve, s, sMax, _staminaFloor, out var fit) >= 0)
+                if (VitalsPolicy.DanceRevitalize(_refill.Levels, new RevitalizeAsk(m, reserve, s, sMax, _staminaFloor), out var fit) >= 0)
                 {
                     _refillWaitNoted = false;
                     _manaPhase = ManaPhase.Decide;
@@ -2530,7 +2536,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 if (!peace.Succeeded)
                 {
                     _log.Warn(LogCategory, "mana: the non-combat mode for the rest was not entered (" + Describe(peace) + "); the order waits in the magic mode instead");
-                    _manaPhase = ManaPhase.Waiting;
+                    WaitInMagic();
                     return ScenarioStatus.Running;
                 }
 
@@ -2633,8 +2639,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             StaminaFloor = _staminaFloor,
             StaminaFullPercent = refillPercent,
             StaminaPotions = staminaPotions,
-            RevitalizeWholeRoll = true, // M6 stamina dance (b): with the hook's own whole-roll test above (BoltNeedsMana), so the two agree
-            BestNetPress = _manaConversion == 0 || CharacterPolicy.For(session.State.Self.Name).ManaBySum, // the owner's ruling, 2026-11-08: pick by the sum: the ladder's character at any Mana Conversion
+            BestNetPress = _manaConversion == 0 || session.State.Policy.ManaBySum, // the owner's ruling, 2026-11-08: pick by the sum: the ladder's character at any Mana Conversion
         };
         var decision = ManaOrder.Decide(in input, _danceLevels.AsSpan(0, clock < _danceAsideUntil ? 0 : _danceCount), _options.Mana, _refill.Levels);
         _decision = decision;
@@ -2658,15 +2663,6 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 StartDance(session, decision.DanceIndex, m, mMax, s, sMax, clock);
                 return ScenarioStatus.Running;
 
-            case ManaStep.Revitalize:
-                if (TryStaminaDrain(session, clock, decision.DanceIndex, s, sMax))
-                {
-                    return ScenarioStatus.Running; // M5 7 F10: a target in reach and the drain refills faster than Revitalize Self
-                }
-
-                StartRevitalize(session, decision.DanceIndex, m, mMax, s, sMax, clock, decision.Reason);
-                return ScenarioStatus.Running;
-
             case ManaStep.StaminaPotion:
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: Stamina Potion 0x{staminaPotion:X8} ({staminaPotions} held), stamina {s} of {sMax}, mana {m} of {mMax} ({decision.Reason})"));
                 _drinkStamina = true;
@@ -2681,22 +2677,46 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 _manaPhase = ManaPhase.Drinking;
                 return ScenarioStatus.Running;
 
-            case ManaStep.RestStamina when clock < _restAsideUntil:
-                // M5 1 fix A, 1-R3: a health fall ended the last rest a moment ago; wait in the magic mode (a bolt or a dance as the mana allows) instead of flipping modes beside whatever is hitting.
-                if (!_restAsideLogged)
+            default:
+                return RunStaminaChoice(session, clock, in decision, q, m, mMax, s, sMax);
+        }
+    }
+
+    /// <summary>Asks <see cref="VitalsPolicy.StaminaStep(in StaminaAsk)"/> what the order's stamina or wait step comes to and carries it out: the refill (the drain first), the rest in peace, or the wait in the magic mode.</summary>
+    private ScenarioStatus RunStaminaChoice(IGameSessionView session, double clock, in ManaDecision decision, PlayerQualities q, uint m, uint mMax, uint s, uint sMax)
+    {
+        var state = session.State;
+        var payable = _refill.IsAside(clock) ? 0 : VitalsPolicy.DanceRevitalize(_refill.Levels, new RevitalizeAsk(m, 0, s, sMax, Needed: true), out _) + 1; // the level the rest step casts before any rest, plus one; 0: none payable
+        var ask = new StaminaAsk(decision, RestAsker.Fight, s, sMax, payable, DrainWins: true, RestPolicy.Applies(state), RestPolicy.MayLieDown(state), clock < _restAsideUntil);
+        var choice = VitalsPolicy.StaminaStep(in ask);
+
+        switch (choice.Move)
+        {
+            case StaminaMove.DrainStamina:
+                if (TryStaminaDrain(session, clock, choice.Index, s, sMax))
                 {
-                    _restAsideLogged = true;
-                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: the rest for stamina is set aside for {_restAsideUntil - clock:0.#} more s (a health fall ended the last one: something is hitting); waiting in the magic mode, stamina {s} of {sMax}, mana {m} of {mMax}, {decision.Target} needed"));
+                    return ScenarioStatus.Running; // M5 7 F10: a target in reach and the drain refills faster than Revitalize Self
                 }
 
-                _manaPhase = ManaPhase.Waiting;
+                StartRevitalize(session, choice.Index, m, mMax, s, sMax, clock, choice.Why);
                 return ScenarioStatus.Running;
 
-            case ManaStep.RestStamina:
+            case StaminaMove.Revitalize:
+                StartRevitalize(session, choice.Index, m, mMax, s, sMax, clock, choice.Why);
+                return ScenarioStatus.Running;
+
+            case StaminaMove.Rest:
                 _rests++;
                 _restHealth = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _) ? health : 0;
                 _phaseSince = clock;
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: a rest in peace for stamina: stamina {s} of {sMax} to {decision.StaminaTarget} (at most {RestCapSeconds:0} s), mana {m} of {mMax}, {decision.Target} needed ({decision.Reason}); NonCombat now (ACE halves stamina regeneration in a combat mode, Creature_Vitals.cs GetStanceMod)"));
+                _restCapSeconds = choice.CapSeconds;
+                _restLies = choice.Posture == RestPosture.Lie;
+                if (_restLies)
+                {
+                    ManaPose.Begin();
+                }
+
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: a rest in peace for stamina: stamina {s} of {sMax} to {choice.Target} (at most {choice.CapSeconds:0} s), mana {m} of {mMax}, {decision.Target} needed ({choice.Why}); NonCombat now (ACE halves stamina regeneration in a combat mode, Creature_Vitals.cs GetStanceMod)"));
                 if (q.CombatMode == CombatModes.NonCombat)
                 {
                     _manaPhase = ManaPhase.Resting;
@@ -2710,27 +2730,38 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return ScenarioStatus.Running;
 
             default:
-                if (!_manaLogged)
+                if (decision.Step == ManaStep.RestStamina && clock < _restAsideUntil)
+                {
+                    // M5 1 fix A, 1-R3: a health fall ended the last rest a moment ago; wait in the magic mode (a bolt or a dance as the mana allows) instead of flipping modes beside whatever is hitting.
+                    if (!_restAsideLogged)
+                    {
+                        _restAsideLogged = true;
+                        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: the rest for stamina is set aside for {_restAsideUntil - clock:0.#} more s (a health fall ended the last one: something is hitting); waiting in the magic mode, stamina {s} of {sMax}, mana {m} of {mMax}, {decision.Target} needed"));
+                    }
+                }
+                else if (!_manaLogged)
                 {
                     _manaLogged = true;
                     _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"waiting for mana: the bolt needs {decision.Target} (up to {_manaNeeded}), the player has {m}; {decision.Reason}"));
                 }
 
-                _manaPhase = ManaPhase.Waiting;
+                WaitInMagic();
                 return ScenarioStatus.Running;
         }
     }
 
+    private RestPose ManaPose => _manaPoseMade ??= new RestPose(_log, LogCategory, "mana:");
+
+    private void WaitInMagic()
+    {
+        _manaPhase = ManaPhase.Waiting;
+    }
+
     /// <summary>Sends the dance (D27): the level <paramref name="index"/> of the dance levels pressed until it lands, at most <see cref="ManaOrderOptions.DancePresses"/> presses, every press counted.</summary>
-    private void StartDance(IGameSessionView session, int index, uint mana, uint manaMax, uint stamina, uint staminaMax, double clock, int maxFizzles = -1)
+    private void StartDance(IGameSessionView session, int index, uint mana, uint manaMax, uint stamina, uint staminaMax, double clock)
     {
         var level = _danceLevels[index];
         var rules = (_manaConversion == 0 ? _pressRules : _danceRules)!;
-        if (maxFizzles >= 0 && maxFizzles < rules.MaxFizzles)
-        {
-            rules = rules with { Name = string.Create(CultureInfo.InvariantCulture, $"{rules.Name}+fizzles({maxFizzles})"), MaxFizzles = maxFizzles }; // M6 sprint (m6-press-before-retreat): the way out's press retries no fizzle the recall cannot pay
-        }
-
         _manaCast ??= new CastAttempt(session.Actions, session.State, _log, _spells);
         _dances++;
         _manaPhase = ManaPhase.Dancing;
@@ -2821,7 +2852,6 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         if (StanceRefused(session, clock, end, _manaCast.LastOutcome, "the dance's Stamina to Mana Self"))
         {
-            WayOutPressEnded(session, landed: false); // M6 sprint (m6-stance-every-cast): no set-aside; the stance first, then the order decides again
             PullSpellAfter(session, landed: false, "the stance was refused"); // M6 rest dance: the rest point's press, if it was one
             (_preempting, _manaPhase) = (false, ManaPhase.Decide);
             return ScenarioStatus.Running;
@@ -2853,7 +2883,6 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         NoteManaLoopAfter(session, "press", end.Succeeded()); // M6 8 H: the check after the act: what it really moved
         PullSpellAfter(session, end.Succeeded()); // M6 rest dance: the rest point's own check after its press
-        WayOutPressEnded(session, end.Succeeded()); // M6 sprint (m6-press-before-retreat): the way out's own check after its press
         ReadRefill(session); // M5 7 F5: the scarabs the press used are gone from the pack: the payable levels read again
         _manaPhase = ManaPhase.Decide;
         if (_preempting)
@@ -2865,30 +2894,40 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         return ScenarioStatus.Running;
     }
 
-    /// <summary>The rest in peace for stamina: to the decision's stamina target or <see cref="RestCapSeconds"/>; a health fall ends it early, named; then the magic mode again.</summary>
+    /// <summary>The rest in peace for stamina: to the decision's stamina target or <see cref="RestPolicy.RestCapSeconds"/>; a health fall ends it early, named; then the magic mode again.</summary>
     private ScenarioStatus RestStep(IGameSessionView session, double clock)
     {
         var q = session.State.Self.Qualities;
-        if (q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _) && health < _restHealth)
+        uint? healthNow = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _) ? health : null;
+        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var s, out var sMax);
+        if (_restLies && ManaPose.Step(session.State, session.Actions, clock, quiet: !AttackerOn(session, clock)))
         {
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: the rest for stamina ends early after {clock - _phaseSince:0.#} s: the health fell from {_restHealth} to {health}; the magic mode again, and no rest for {RestAsideSeconds:0} s (the order waits in the magic mode, casting what the mana allows)"));
-            _restAsideUntil = clock + RestAsideSeconds;
-            _restAsideOpen = true;
-            _restAsideLogged = false;
-            _manaPhase = ManaPhase.ToMagic;
-            return ScenarioStatus.Running;
+            return ScenarioStatus.Running; // lying down under level 36, or the posture's check
         }
 
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var s, out var sMax);
-        if (s >= _decision.StaminaTarget)
+        var end = RestPolicy.Ends(RestAsker.Fight, clock - _phaseSince, s, _decision.StaminaTarget, _restHealth, healthNow, false, _restCapSeconds);
+        if (end != RestEnd.Goes && _restLies && ManaPose.StandFirst(session.Actions, clock))
         {
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: rested {clock - _phaseSince:0.#} s to stamina {s} of {sMax}; the magic mode again, then the dance"));
-            _manaPhase = ManaPhase.ToMagic;
+            return ScenarioStatus.Running; // she stands before any other action
         }
-        else if (clock - _phaseSince >= RestCapSeconds)
+
+        switch (end)
         {
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: the rest for stamina reached its cap of {RestCapSeconds:0} s at stamina {s} of {sMax} (target {_decision.StaminaTarget}); the magic mode again and the order decides again"));
-            _manaPhase = ManaPhase.ToMagic;
+            case RestEnd.Hit:
+                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: the rest for stamina ends early after {clock - _phaseSince:0.#} s: the health fell from {_restHealth} to {healthNow}; the magic mode again, and no rest while something is hitting her (the order waits in the magic mode, casting what the mana allows)"));
+                _restAsideUntil = clock; // a hit ends the rest and she rests again at the lull, which AttackerOn reads, not after a fixed wait
+                _restAsideOpen = true;
+                _restAsideLogged = false;
+                _manaPhase = ManaPhase.ToMagic;
+                break;
+            case RestEnd.Reached:
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: rested {clock - _phaseSince:0.#} s to stamina {s} of {sMax}; the magic mode again, then the dance"));
+                _manaPhase = ManaPhase.ToMagic;
+                break;
+            case RestEnd.Cap:
+                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: the rest for stamina reached its cap of {_restCapSeconds:0} s at stamina {s} of {sMax} (target {_decision.StaminaTarget}); the magic mode again and the order decides again"));
+                _manaPhase = ManaPhase.ToMagic;
+                break;
         }
 
         return ScenarioStatus.Running;
@@ -3207,10 +3246,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _log.Info(LogCategory, $"miss: the cast was not confirmed: {(last is { } outcome ? Describe(outcome) : end + ": " + report.Why)} (misses in a row {_missesInARow})");
         }
 
-        if (end == CastEnd.ServerError && RefusedForGood(in report))
+        if (end == CastEnd.ServerError && RefusedForGood(session, in report))
         {
             // M6 7 K: a permanent refusal never repeats every frame: the third in a row of the same code on the same spell drops it for the fight
-            DropWarSpell(report.SpellId, string.Create(CultureInfo.InvariantCulture, $"ACE refused it {RefusalRepeats} times in a row (0x{report.Code:X4}: {report.Why})"), component: false);
+            DropWarSpell(report.SpellId, string.Create(CultureInfo.InvariantCulture, $"ACE refused it {session.State.OwnerFigures.TriesBeforeMovingOn} times in a row (0x{report.Code:X4}: {report.Why})"), component: false);
             if (!GoOnAfterDrop(session, out var failed))
             {
                 return failed;
@@ -3227,7 +3266,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return ScenarioStatus.Running; // M6 8 L: a target the server will not let a bolt reach (below a ledge: no wall hit is ever seen) is dropped at the shared count
         }
 
-        if (_missesInARow >= MissesBeforeWalking)
+        if (_missesInARow >= session.State.OwnerFigures.TriesBeforeMovingOn)
         {
             return StartWalk(session, clock, $"{_missesInARow} misses in a row");
         }
@@ -3343,7 +3382,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return ScenarioStatus.Running; // M6 8 L
             }
 
-            if (_missesInARow >= MissesBeforeWalking)
+            if (_missesInARow >= session.State.OwnerFigures.TriesBeforeMovingOn)
             {
                 return StartWalk(session, clock, $"{_missesInARow} misses in a row");
             }
@@ -3698,6 +3737,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         SubscribeDefence(session); // M5 7 F4: self-defence hears the attacks on the player
         SubscribeHeals(session); // M5 7 F19 (D92): the measured heals hear ACE's chat lines
         _view = session;
+        HealthShadowReady()?.UseLedger(this); // the one health picture names her war lines' creatures by this fight's casts in flight
     }
 
     private IGameSessionView? _view;
@@ -3894,7 +3934,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             : string.Create(CultureInfo.InvariantCulture, $"loot=on looted={_loot.Looted} kept={_loot.Kept} loot_value={_loot.Value} loot_opened={_loot.Opened} loot_skipped_unreached={_loot.SkippedUnreached} loot_skipped_hostile={_loot.SkippedHostile} loot_walk_s={_loot.WalkedSeconds:0.#} loot_plan_kept={_loot.PlanKept} loot_plan_left={_loot.PlanLeft} loot_plan_value={_loot.PlanValue} corpses_opened={_loot.Opened} loot_left_aggro={_loot.AggroLeft} loot_left_decayed={_loot.DecayedLeft} worth_a_look={_loot.WorthALook} stack_merges={_loot.StackMerges} loot_busy_waits={_loot.BusyWaits} loot_left_busy={_loot.BusyLeft}{(_loot.GreatTaken + _loot.GreatLeft + _loot.RoomDrops > 0 ? $" great_cantrips_taken={_loot.GreatTaken} great_cantrips_left={_loot.GreatLeft} loot_room_drops={_loot.RoomDrops} loot_room_dropped_value={_loot.RoomDroppedValue}" : string.Empty)}{(_loot.SwapsMade + _loot.SwapsShort > 0 ? $" loot_swaps={_loot.SwapsMade} loot_swaps_short={_loot.SwapsShort}" : string.Empty)}{(_loot.TakenThenDropped + _loot.NextDropLeft > 0 ? $" loot_taken_dropped={_loot.TakenThenDropped} loot_taken_dropped_s={_loot.TakenThenDroppedSeconds:0} loot_next_drop_left={_loot.NextDropLeft} loot_next_drop_missed={_loot.NextDropMissed}" : string.Empty)}{(_loot.GivenUp > 0 ? $" loot_given_up={_loot.GivenUp} loot_left_queued={_loot.Queued} loot_left_unlooked={_loot.UnlookedLeft}" : string.Empty)}");
 
     /// <summary>
-    /// The guids the loot step picked up and saw held (M5 item 3 c2a, closes <c>TODO(m5-resupply-kept-list)</c>): the list the logistics station hands the resupply to sell. Read-only, in the order the items were kept; empty with looting off.
+    /// The guids the loot step picked up and saw held (M5 item 3 c2a): the list the logistics station hands the resupply to sell. Read-only, in the order the items were kept; empty with looting off.
     /// </summary>
     public IReadOnlyList<uint> LootKeptGuids => _loot?.KeptGuids ?? [];
 
@@ -3932,7 +3972,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             {
                 drop = "not in view";
             }
-            else if (!string.Equals(o.Name, CorpsePrefix + pair.Name, StringComparison.Ordinal))
+            else if (!MageLootRules.IsCorpseOf(o.Name, pair.Name))
             {
                 drop = $"it is '{o.Name}' now, not the corpse of '{pair.Name}'";
             }
@@ -4669,7 +4709,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             if (owner.AttackerNow(session, clock) is { } attacker)
             {
-                why = string.Create(CultureInfo.InvariantCulture, $"{attacker.Name} 0x{attacker.Guid:X8} attacked the mage {clock - attacker.LastAt:0.#} s ago");
+                why = string.Create(CultureInfo.InvariantCulture, $"{attacker.Name} 0x{attacker.Guid:X8} attacked the mage {clock - attacker.At:0.#} s ago");
                 return true;
             }
 
@@ -4758,9 +4798,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         /// the fight (false) while the corpse is still waited for (the miss after <see cref="CorpseAppearSeconds"/> is the seek's own, null); once it is there it is bound and put off. Looted, with only the finds' judging left, it is
         /// closed and done (nothing is left in it to retry), the finds not yet judged staying in the pack. Else it is put off (<see cref="Requeue"/>). True or false: the frame is answered; null: the stage goes on.
         /// </summary>
-        private bool? AttackerFirst(IGameSessionView session, double clock, Attacker attacker)
+        private bool? AttackerFirst(IGameSessionView session, double clock, ThreatAnswer attacker)
         {
-            var who = string.Create(CultureInfo.InvariantCulture, $"{attacker.Name} 0x{attacker.Guid:X8} attacked the mage {clock - attacker.LastAt:0.#} s ago");
+            var who = string.Create(CultureInfo.InvariantCulture, $"{attacker.Name} 0x{attacker.Guid:X8} attacked the mage {clock - attacker.At:0.#} s ago");
             switch (_stage)
             {
                 case Stage.Seek when _kill.Corpse == 0:
@@ -5458,18 +5498,21 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 }
             }
 
+            items = MageLootRules.WithPackMarks(items, state); // a pick-up that merges into a held stack takes no slot, and what her salvage takes is marked
             var context = LootContext.Of(state);
-            _packRules ??= new PackRules(owner._ground);
-            var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), PackMemory.Shared.Rotation.Contains); // M5 7 D121: each kept item to the pack of its job; the review pack holds the great-cantrip pieces only (the owner, 2026-11-16)
+            var packs = SaleDesk.For(state).Packs;
+            var memory = SaleDesk.For(state).Memory;
+            _packRules ??= new PackRules(owner._ground, packs);
+            var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), packs.Rotation.Contains); // M5 7 D121: each kept item to the pack of its job; the review pack holds the great-cantrip pieces only (the owner, 2026-11-16)
             layout.Publish();
             var sellLoot = RoomCandidates(state, items); // M6 14 keep every great cantrip and the hour load's swap: the sell loot she may drop to make room, read for a corpse with a find that may need it
             var baseLine = rules.Thresholds.LoadLinePercent;
             var cycle = CycleLoad.For(state);
             cycle.NoteCorpse();
-            var planRules = rules.WithTableFloor(TableFloorNow(session, cycle, context)); // the ground's loot table: sell loot that better loot would displace before the trip is not picked up (docs/loot-table.md)
+            var planRules = rules.WithSlotsKeptFree(owner.PackSlotsKeptFree?.Invoke()).WithTableFloor(TableFloorNow(session, cycle, context)); // the ground's loot table: sell loot that better loot would displace before the trip is not picked up (docs/loot-table.md)
             var loadLine = cycle.LineFor(baseLine, owner._ground.Jumps.Count > 0, session.Clock.Now); // M6 14 hour load: the cycle's rising line on a comfortable ground, else the base line
             var drinksDitched = DrinksDitchedNow(state); // M6 sprint (m6-loot-drinks-ditched, section 191): check before: the stamina dance's one read (DrinkDitch.Now), logged at each change
-            _plan = planRules.Plan(_corpseName, state.Self.Name, items, context.Burden, context.Capacity, Quartermaster.PackView.MainPackFree(state), layout, _packRules, ItemManaKeeper.StonesWanted(state), sellLoot, loadLine, CantripOverLineNow(state, cycle), WantOverLineNow(state, cycle), drinksDitched); // M6 sprint (m6-want-over-line, section 157): a wanted item over the line too; M5 7 S2b: the kit's stones are kept under the floors; M6 sprint (m6-cantrip-over-line); M6 sprint (m6-loot-drinks-ditched): no drink while the dance covers her mana
+            _plan = planRules.Plan(_corpseName, state.Self.Name, items, context.Burden, context.Capacity, Quartermaster.PackView.MainPackFree(state), layout, _packRules, ItemManaKeeper.StonesWanted(state), sellLoot, loadLine, CantripOverLineNow(state, cycle), WantOverLineNow(state, cycle), drinksDitched, ItemManaKeeper.StoneBar(state), !ManaPotionRule.Carries(state)); // M6 sprint (m6-want-over-line, section 157): a wanted item over the line too; M5 7 S2b: the kit's stones are kept under the floors; M6 sprint (m6-cantrip-over-line); M6 sprint (m6-loot-drinks-ditched): no drink while the dance covers her mana
             DrinksBeforeTake(state); // M6 sprint (m6-loot-drinks-ditched): the drinks held before the take, for the check after
             foreach (var line in _plan.DecisionLines())
             {
@@ -5483,15 +5526,16 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             foreach (var guid in _plan.KeptAsideGuids)
             {
-                SaleMemory.Shared.KeptAside.Add(guid); // M5 7 F30: the sale never offers it (M6 14: the scrolls kept and the quests' wants too; the soak line counts the rule's finds alone, once held: the done stage)
+                memory.KeptAside.Add(guid); // M5 7 F30: the sale never offers it (M6 14: the scrolls kept and the quests' wants too; the soak line counts the rule's finds alone, once held: the done stage)
             }
             PlanKept += _plan.KeptCount;
             PlanLeft += _plan.LeftCount;
             LootTally.Add(_plan.KeptCount, _plan.LeftCount); // M5 7 F29 (D96): the soak line's loot_kept= and loot_left=
             PackRoomMemory.For(state).NoteLoot(_plan); // M6 14 pack room (m6-pack-room): the items left over the load line call the full-pack trip; with the kept burden they are the loot's room at the next visit
+            cycle.NoteLoadLeft(_plan.Count(MageLootVerdict.Load), baseLine, owner._ground.Jumps.Count > 0, session.Clock.Now); // the full-pack trip at the cycle's top line (LogisticsCause.CycleFull)
             PlanValue += _plan.KeptValue;
             NextDropLeft += _plan.Count(MageLootVerdict.NextDrop); // M6 sprint (m6-loot-next-drop)
-            log.Info(LogCategory, $"loot: plan for 0x{_corpse:X8} ({rules.Thresholds}; burden {context.Burden} of {context.Capacity}, {_plan.FreeSlots} free slot(s); {layout.SlotsLine()}{(cycle.Begun ? "; " + cycle.LineWhy(baseLine, loadLine, session.Clock.Now) : string.Empty)}): {_plan.Summary()}{_plan.RouteSummary()}");
+            log.Info(LogCategory, $"loot: plan for 0x{_corpse:X8} ({planRules.Thresholds}; burden {context.Burden} of {context.Capacity}, {_plan.FreeSlots} free slot(s); {layout.SlotsLine()}{(cycle.Begun ? "; " + cycle.LineWhy(baseLine, loadLine, session.Clock.Now) : string.Empty)}): {_plan.Summary()}{_plan.RouteSummary()}");
             LogRoom(state, sellLoot);
             if (_plan.Count(MageLootVerdict.ValueUnknown) > 0 && !_unknownNamed)
             {
@@ -5499,7 +5543,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 log.Warn(LogCategory, $"{MageLootRules.ValueUnknownTodo}: {_plan.Count(MageLootVerdict.ValueUnknown)} item(s) of the corpse have no Value in their description or in an appraisal; the rule counts them as worth nothing");
             }
 
-            if (_plan.Kept.Count == 0)
+            if (_plan.Kept.Count == 0 && _plan.Drops.Count == 0) // the slots kept free made whole again is a visit's work even when nothing is taken
             {
                 Looted++;
                 DrinksCheckAfter(state); // M6 sprint (m6-loot-drinks-ditched): nothing taken: the check after reads the drinks held now
@@ -5561,6 +5605,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             log.Info(LogCategory, $"loot: corpse 0x{_corpse:X8} done: kept {kept} of {_plan!.Kept.Count} planned (value {value}); {looter.Summary}{named}");
             owner.NoteUntilCount(session, _kill.Name, _corpse, WantedBy(_kill)); // M6 14 want loot: hunt-until: N of 16
             owner.NoteFieldFinds(session, _plan.Kept); // --outfit-field: a piece the outfit search could weigh marks the outfit due
+            owner.WeighFinds(session, _plan.Kept);
             _wear.Clear();
             foreach (var guid in _plan.WorthALookGuids)
             {
@@ -5886,13 +5931,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         /// <summary>The nearest corpse named for <paramref name="k"/>'s creature within <see cref="CorpseRangeMetres"/> of where it lay, not handled and held by no other kill; 0 for none.</summary>
         private uint Nearest(IGameSessionView session, LootKill k)
         {
-            var wanted = MageLootRules.CorpseNameOf(k.Name);
             var origin = k.At.ToGlobal();
             var best = (double)CorpseRangeMetres;
             var found = 0u;
             foreach (var o in session.State.Objects.All)
             {
-                if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || o.Position is not { } p || !string.Equals(o.Name, wanted, StringComparison.Ordinal) || _handled.Contains(o.Guid) || Bound(o.Guid, k))
+                if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || o.Position is not { } p || !MageLootRules.IsCorpseOf(o.Name, k.Name) || _handled.Contains(o.Guid) || Bound(o.Guid, k))
                 {
                     continue;
                 }

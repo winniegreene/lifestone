@@ -68,7 +68,7 @@ public readonly record struct LootContext(int Burden, int Capacity, PlayerInvent
         var q = state.Self.Qualities;
         var strength = q.TryGetAttributeLevels(1, out _, out var raw) ? (buffed ? EnchantmentRules.EnchantAttribute(q.Enchantments, 1, raw) : raw) : UnknownStrength;
         q.TryGetInt(AugmentationCarryingProperty, out var augmentations);
-        return EncumbranceSystem.EncumbranceCapacity((int)strength, augmentations);
+        return Quartermaster.PackView.Capacity((int)strength, augmentations);
     }
 }
 
@@ -183,6 +183,11 @@ public class LootRules
         if (context.Inventory is { } inventory && inventory.Find(item.Guid).Held)
         {
             return LootDecision.AlreadyHeld;
+        }
+
+        if (RareItems.Is(item))
+        {
+            return LootDecision.Take; // docs/autopilot-rules.md, "Rare finds": no floor, type or burden bound leaves one
         }
 
         var weenie = item.Weenie;

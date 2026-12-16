@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -54,7 +55,8 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        _deathPackSorter ??= new PackSorter(new PackRules(_ground), g => CantripRoom.IsGreatPiece(session.State, g, _context.Spells), PackMemory.Shared.Rotation.Contains, _log, LogCategory, "after the death");
+        var packs = SaleDesk.For(session.State).Packs;
+        _deathPackSorter ??= new PackSorter(new PackRules(_ground, packs), g => CantripRoom.IsGreatPiece(session.State, g, _context.Spells), packs.Rotation.Contains, _log, LogCategory, "after the death");
         if (_deathPackSorter.Step(session))
         {
             return ScenarioStatus.Running;

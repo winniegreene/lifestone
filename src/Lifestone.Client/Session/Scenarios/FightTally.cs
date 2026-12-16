@@ -35,7 +35,7 @@ namespace Lifestone.Client.Session.Scenarios;
 public sealed class FightTally : IDisposable
 {
     /// <summary>ACE's <c>ChatMessageType.Magic</c> (ACE.Entity <c>ChatMessageType.cs</c> line 98).</summary>
-    public const uint MagicChatType = 0x07;
+    public const uint MagicChatType = ChatTypeIds.Magic;
 
     private const string CritPrefix = "Critical hit! ";
     private const string OverpowerPrefix = "Overpower! ";

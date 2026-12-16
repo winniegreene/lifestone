@@ -15,7 +15,7 @@ namespace Lifestone.Client.RetailUi.LifestonePanels;
 /// It shows while an autopilot is wired and not off, unless the Apps key hid it. It is placed every frame by <see cref="AutopilotHudPlace"/> and refreshed on the dial's change and once a second. A refresh measures
 /// each line's wrapped height (cached by text and width), lets <see cref="AutopilotHudFit"/> choose the lines each section keeps, sets only the texts that changed and stacks the sections. Game thread only.
 /// </remarks>
-public sealed class AutopilotHud : IUiGlobalListener, IDisposable
+public sealed class AutopilotHud : IUiGlobalListener, IUiElementListener, IDisposable
 {
     /// <summary>The layout's DID (<c>autopilot-hud.json</c>).</summary>
     public const uint LayoutId = 0x7F000004;
@@ -25,6 +25,9 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
 
     /// <summary>The title line.</summary>
     public const uint TitleId = 0x7F000402;
+
+    /// <summary>The rare notice at the right of the title line; a click takes it away.</summary>
+    public const uint NoticeId = 0x7F000403;
 
     /// <summary>The first section's heading; the others follow (0x7F000410-0x7F000415).</summary>
     public const uint FirstHeadingId = 0x7F000410;
@@ -60,6 +63,8 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
     private UiElement? _window;
     private UiTextElement? _title;
     private string _titleText = string.Empty;
+    private UiTextElement? _notice;
+    private int _titleWidth;
     private string _nowHeading = AutopilotHudModel.NowHeading;
     private (int X, int Y, int Width, int Height)? _placed;
     private long _lastRefresh;
@@ -248,7 +253,10 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
         }
 
         _title = _window.GetChildRecursive(TitleId) as UiTextElement;
-        var missing = _title is null;
+        _notice = _window.GetChildRecursive(NoticeId) as UiTextElement;
+        _notice?.SetMouseVisible(true);
+        _window.RegisterForElementMessages(this);
+        var missing = _title is null || _notice is null;
         for (var i = 0; i < Sections; i++)
         {
             _headings[i] = _window.GetChildRecursive(FirstHeadingId + (uint)i) as UiTextElement;
@@ -282,7 +290,10 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
         {
             _titleText = view.Title;
             _title?.SetText(view.Title);
+            _titleWidth = 0;
         }
+
+        PlaceNotice(view, placed.Width - (2 * Pad));
 
         if (!string.Equals(_nowHeading, view.NowHeading, StringComparison.Ordinal))
         {
@@ -353,6 +364,67 @@ public sealed class AutopilotHud : IUiGlobalListener, IDisposable
             body?.MoveTo(Pad + 4, y);
             y += height + SectionGap;
         }
+    }
+
+    /// <summary>The notice takes the right end of the title line, only as wide as its words, in its short form when the title leaves too little room.</summary>
+    private void PlaceNotice(AutopilotHudView view, int width)
+    {
+        if (_notice is not { } notice || _title is not { } title)
+        {
+            return;
+        }
+
+        if (view.Notice.Length == 0)
+        {
+            if (notice.Visible)
+            {
+                notice.SetVisible(false);
+            }
+
+            return;
+        }
+
+        if (_titleWidth == 0)
+        {
+            _titleWidth = TextWidth(title, _titleText, width);
+            title.ResizeTo(width, LineHeight);
+        }
+
+        var room = width - _titleWidth - SectionGap;
+        var text = view.Notice;
+        var wide = TextWidth(notice, text, width);
+        if (wide > room)
+        {
+            text = view.ShortNotice;
+            wide = TextWidth(notice, text, width);
+        }
+
+        notice.SetText(text);
+        notice.ResizeTo(wide, LineHeight);
+        notice.MoveTo(Pad + width - wide, title.Box.Y0);
+        notice.SetVisible(true);
+    }
+
+    private static int TextWidth(UiTextElement element, string text, int width)
+    {
+        element.SetText(text);
+        element.ResizeTo(width, Math.Max(element.Box.Height, 1));
+        element.RecalculateGlyphList();
+        return element.Glyphs.Lines.Count > 0 ? Math.Min(element.Glyphs.Lines[0].Width + 1, width) : 0;
+    }
+
+    /// <inheritdoc/>
+    public UiListenResult ListenToElementMessage(in UiElementMessage message)
+    {
+        if (message.MessageId == UiMessageIds.Click && _notice is not null && ReferenceEquals(message.Element, _notice))
+        {
+            _source?.DismissRares();
+            _notice.SetVisible(false);
+            _dirty = true;
+            return UiListenResult.Handled;
+        }
+
+        return UiListenResult.Default;
     }
 
     /// <summary>

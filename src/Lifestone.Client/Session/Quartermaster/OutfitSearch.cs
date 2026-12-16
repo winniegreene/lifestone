@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
@@ -246,7 +248,10 @@ public static class OutfitSearch
     public const double WaitSeconds = 30;
 
     /// <summary>A search the thinking thread did not finish in time.</summary>
-    public const string LateTodo = "TODO(outfit-search-late): the outfit search's exact scores did not finish inside its wait; she keeps what she wears this visit (no retry)";
+    /// <summary>The cores the visit's search scores on, the thinking thread among them, every one at below-normal priority (the owner, 2026-12-11; docs/thinking-thread.md).</summary>
+    public const int Cores = 4;
+
+    public const string LateTodo = "TODO(outfit-search-late): the outfit search and its exact scores did not finish inside its wait; she keeps what she wears this visit (no retry)";
 
     /// <summary>The covers reached the bound.</summary>
     public const string MaxSetsTodo = "TODO(outfit-max-sets): the body's covers reached the bound; the covers past it are not weighed";
@@ -259,15 +264,18 @@ public static class OutfitSearch
     public static string KeyOf(IEnumerable<OwnedArmour> pieces) => string.Join(",", pieces.Select(p => p.Guid).Order().Select(g => g.ToString("X8", CultureInfo.InvariantCulture)));
 
     /// <summary>
-    /// The Arcane Lore she can buy within <see cref="ReachLevels"/> levels: her lore on her own plus the ranks the experience between her level and that level buys on her lore's list (<see cref="XpTableData"/>), as if all of it
-    /// went to lore (<see cref="ReachShareTodo"/>), and never over <paramref name="ceiling"/> (<see cref="ArmourSetRule.LoreCeiling"/>). Null when her lore, the table or the ceiling is not read.
+    /// The Arcane Lore she can buy within <paramref name="ahead"/> levels: her lore on her own plus the ranks that <paramref name="share"/> of the experience between her level and that level buys on her lore's list
+    /// (<see cref="XpTableData"/>), and never over <paramref name="ceiling"/> (<see cref="ArmourSetRule.LoreCeiling"/>). With the share 1 it is an upper bound (<see cref="ReachShareTodo"/>). Null when her lore, the table or
+    /// the ceiling is not read.
     /// </summary>
     /// <param name="q">Her qualities.</param>
     /// <param name="table">The XpTable.</param>
     /// <param name="standing">Her Arcane Lore on her own now.</param>
     /// <param name="ceiling">The most Arcane Lore she can reach.</param>
     /// <param name="why">The reading in words.</param>
-    public static int? ReachLore(PlayerQualities q, XpTableData? table, int? standing, int? ceiling, out string why)
+    /// <param name="ahead">How many levels ahead.</param>
+    /// <param name="share">The share of that experience counted as spent on Arcane Lore, 0 to 1.</param>
+    public static int? ReachLore(PlayerQualities q, XpTableData? table, int? standing, int? ceiling, out string why, int ahead = ReachLevels, double share = 1)
     {
         ArgumentNullException.ThrowIfNull(q);
         var c = CultureInfo.InvariantCulture;
@@ -283,14 +291,15 @@ public static class OutfitSearch
             return now;
         }
 
-        return ReachLore(Math.Max(1, q.Level), skill.Ranks, skill.Experience, now, top, table.CharacterLevelXpList, skill.AdvancementClass >= SkillRules.SpecializedClass ? table.SpecializedSkillXpList : table.TrainedSkillXpList, out why);
+        return ReachLore(Math.Max(1, q.Level), skill.Ranks, skill.Experience, now, top, table.CharacterLevelXpList, skill.AdvancementClass >= SkillRules.SpecializedClass ? table.SpecializedSkillXpList : table.TrainedSkillXpList, out why, ahead, share);
     }
 
     /// <summary>The reach lore on the XpTable's lists (see the public overload).</summary>
-    internal static int ReachLore(int level, uint ranks, uint experience, int now, int top, IReadOnlyList<ulong> levels, IReadOnlyList<uint> list, out string why)
+    internal static int ReachLore(int level, uint ranks, uint experience, int now, int top, IReadOnlyList<ulong> levels, IReadOnlyList<uint> list, out string why, int ahead = ReachLevels, double share = 1)
     {
-        var to = Math.Min(level + ReachLevels, levels.Count - 1);
-        var budget = level >= levels.Count - 1 ? 0UL : levels[to] - levels[level];
+        var to = Math.Min(level + ahead, levels.Count - 1);
+        var all = level >= levels.Count - 1 ? 0UL : levels[to] - levels[level];
+        var budget = share >= 1 ? all : (ulong)(all * Math.Max(0, share));
         var spent = experience + budget;
         var rank = (int)ranks;
         while (rank + 1 < list.Count && list[rank + 1] <= spent)
@@ -299,13 +308,45 @@ public static class OutfitSearch
         }
 
         var reach = Math.Min(top, now + (rank - (int)ranks));
-        why = string.Create(CultureInfo.InvariantCulture, $"Arcane Lore {now} plus the {rank - (int)ranks} rank(s) the {budget} experience from level {level} to {to} buys, under the ceiling {top}: {reach}; {ReachShareTodo}");
+        var c = CultureInfo.InvariantCulture;
+        why = share >= 1
+            ? string.Create(c, $"Arcane Lore {now} plus the {rank - (int)ranks} rank(s) the {budget} experience from level {level} to {to} buys, under the ceiling {top}: {reach}; {ReachShareTodo}")
+            : string.Create(c, $"Arcane Lore {now} plus the {rank - (int)ranks} rank(s) that {share * 100:0.##}% of the {all} experience from level {level} to {to} buys ({budget}), under the ceiling {top}: {reach}");
         return reach;
     }
 
     /// <summary>
-    /// The search's game-thread part: the pool, dominance, the covers, the fills and the finalists of each profile, with their sheets and fast scores. The exact scores run after it (<see cref="OutfitSearchJob.RunExact"/>), then
-    /// <see cref="OutfitSearchJob.Finish"/> picks.
+    /// The search's game-thread part: its inputs frozen, nothing scored. <paramref name="frame"/> (<see cref="HerFrame.Frozen"/>) gives the profiles' sheets and the pool's skills; the pins are read now. The rest
+    /// runs on the thinking thread (<see cref="OutfitSearchStart.Run"/>), then <see cref="OutfitSearchJob.Finish"/> picks on the game thread.
+    /// </summary>
+    /// <param name="owned">Everything she owns, worn pieces as <see cref="ArmourPlace.Worn"/>.</param>
+    /// <param name="worn">What she wears and wields now.</param>
+    /// <param name="context">Her numbers and pins.</param>
+    /// <param name="terms">The wear pick's terms: the swap margin.</param>
+    /// <param name="profiles">The profiles, "now" first.</param>
+    /// <param name="frame">Her state frozen, or null where the profiles' sheets and the context's skills read no live state.</param>
+    /// <param name="time">The session's clock, which times the parts for the cost line; null: not timed.</param>
+    /// <param name="armour">The health key's mode (<c>--outfit-armour</c>).</param>
+    /// <param name="weighing">The pieces weighed as she looted them, or null: each is weighed in the pool.</param>
+    public static OutfitSearchStart Begin(IReadOnlyList<OwnedArmour> owned, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms, IReadOnlyList<OutfitProfile> profiles, HerFrame? frame, TimeProvider? time = null, GearJudgeMode armour = GearJudgeMode.Off, OutfitWeighing? weighing = null)
+    {
+        ArgumentNullException.ThrowIfNull(owned);
+        ArgumentNullException.ThrowIfNull(worn);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(terms);
+        ArgumentNullException.ThrowIfNull(profiles);
+        var started = time?.GetTimestamp() ?? 0;
+        var pinned = owned.Where(p => context.Pinned?.Invoke(p.Guid) == true).Select(p => p.Guid).ToHashSet();
+        var frozen = new GearContext(frame is null ? context.Skills : new QualitiesSkills(frame.Qualities), context.Element, context.DamageTypes, context.Useful, context.SpellName) { Pinned = pinned.Contains };
+        var over = new Dictionary<OutfitTerms, OutfitTerms>(ReferenceEqualityComparer.Instance);
+        OutfitTerms Over(OutfitTerms t) => frame is null ? t : over.TryGetValue(t, out var o) ? o : over[t] = t.Over(frame);
+        List<OutfitProfile> frozenProfiles = [.. profiles.Select(p => p with { Terms = Over(p.Terms) })];
+        return new OutfitSearchStart([.. owned], [.. worn], frozen, terms, frozenProfiles, time, armour, weighing, time is null ? 0 : time.GetElapsedTime(started).TotalMilliseconds);
+    }
+
+    /// <summary>
+    /// The search proper: the pool, dominance, the covers, the fills and the finalists of each profile, with their sheets and fast scores. The exact scores run after it (<see cref="OutfitSearchJob.RunExact"/>), then
+    /// <see cref="OutfitSearchJob.Finish"/> picks. The town visit runs both on the thinking thread (<see cref="Begin"/>).
     /// </summary>
     /// <param name="owned">Everything she owns (<see cref="ArmourStore.ViewAll(GameState, out int)"/>), worn pieces as <see cref="ArmourPlace.Worn"/>.</param>
     /// <param name="worn">What she wears and wields now (<see cref="SelfEquipJudge.Worn"/>): a piece the search does not weigh, the caster among them, stays in every outfit's sheet.</param>
@@ -314,7 +355,9 @@ public static class OutfitSearch
     /// <param name="profiles">The profiles, "now" first.</param>
     /// <param name="time">The session's clock, which times the two parts for the cost line; null: not timed.</param>
     /// <param name="armour">The health key's mode (<c>--outfit-armour</c>): off, the order without it; report, a second search with it for the log; on, every order with it.</param>
-    public static OutfitSearchJob Prepare(IReadOnlyList<OwnedArmour> owned, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms, IReadOnlyList<OutfitProfile> profiles, TimeProvider? time = null, GearJudgeMode armour = GearJudgeMode.Off)
+    /// <param name="weighing">The pieces weighed as she looted them, or null: each is weighed in the pool.</param>
+    /// <param name="gang">The helper threads the scores are shared with, or null: the asking thread alone. Every pick is the same either way.</param>
+    public static OutfitSearchJob Prepare(IReadOnlyList<OwnedArmour> owned, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms, IReadOnlyList<OutfitProfile> profiles, TimeProvider? time = null, GearJudgeMode armour = GearJudgeMode.Off, OutfitWeighing? weighing = null, BelowNormalGang? gang = null)
     {
         ArgumentNullException.ThrowIfNull(owned);
         ArgumentNullException.ThrowIfNull(worn);
@@ -322,30 +365,45 @@ public static class OutfitSearch
         ArgumentNullException.ThrowIfNull(terms);
         ArgumentNullException.ThrowIfNull(profiles);
         var started = time?.GetTimestamp() ?? 0;
-        var pool = Pool(owned, context, out var refused, out var dominated, out var vectors);
+        var pool = Pool(owned, context, out var refused, out var dominated, out var vectors, weighing);
         var tie = new OutfitHealthTie(terms.Weights.SwapMargin);
         var acting = armour == GearJudgeMode.On ? tie : null;
         double? Lit(OwnedArmour p) => vectors.GetValueOrDefault(p.Guid) is { Light: OutfitLight.Now, Lines.Count: > 0 } v ? v.Lines.Values.Sum() : null;
-        var runs = new List<OutfitProfileRun>();
-        foreach (var profile in profiles)
+        var runs = new OutfitProfileRun[profiles.Count];
+        var memo = weighing?.Scores ?? new OutfitFastMemo();
+        memo.KeepOnly(profiles.Select(p => p.Terms));
+        void One(int i)
         {
-            var cache = new Dictionary<string, OutfitCandidate>(StringComparer.Ordinal);
-            var run = Search(profile, pool, worn, dominated, Lit, acting, cache);
+            var cache = new ConcurrentDictionary<string, Lazy<OutfitCandidate>>(StringComparer.Ordinal);
+            var run = Search(profiles[i], pool, worn, dominated, Lit, acting, cache, memo, gang);
             if (armour == GearJudgeMode.Report)
             {
-                run.Would = Search(profile, pool, worn, dominated, Lit, tie, cache);
+                run.Would = Search(profiles[i], pool, worn, dominated, Lit, tie, cache, memo, gang);
             }
 
-            runs.Add(run);
+            runs[i] = run;
+        }
+
+        if (gang is null)
+        {
+            for (var i = 0; i < runs.Length; i++)
+            {
+                One(i);
+            }
+        }
+        else
+        {
+            gang.For(runs.Length, One);
         }
 
         return new OutfitSearchJob(runs, vectors, terms.Weights.SwapMargin, refused, time is null ? 0 : time.GetElapsedTime(started).TotalMilliseconds) { Time = time, Acting = acting, Tie = tie };
     }
 
     /// <summary>The pool: the pieces she can wield that need no defence skill (worn pieces always), less the dominated ones; ordered by shape, then guid.</summary>
-    internal static List<OwnedArmour> Pool(IReadOnlyList<OwnedArmour> owned, GearContext context, out int refused, out int dominated, out Dictionary<uint, OutfitVector> vectors)
+    internal static List<OwnedArmour> Pool(IReadOnlyList<OwnedArmour> owned, GearContext context, out int refused, out int dominated, out Dictionary<uint, OutfitVector> vectors, OutfitWeighing? weighing = null)
     {
         var kept = new List<(OwnedArmour Piece, OutfitVector Vector)>();
+        var stamp = weighing is null ? null : OutfitWeighing.StampOf(context.Skills);
         refused = 0;
         foreach (var p in owned.DistinctBy(p => p.Guid))
         {
@@ -358,7 +416,7 @@ public static class OutfitSearch
 
             if (a is { IsNotFound: false })
             {
-                kept.Add((p, OutfitVector.Of(p.Piece, context.Skills)));
+                kept.Add((p, weighing is null ? OutfitVector.Of(p.Piece, context.Skills) : weighing.Vector(p.Piece, context.Skills, stamp!)));
             }
         }
 
@@ -396,28 +454,36 @@ public static class OutfitSearch
     /// <param name="lit">The sum of a piece's line strengths when it is lit now and has a spell, else null: such a piece takes a free place on a tie (<see cref="Fill"/>). Null: none does.</param>
     /// <param name="tie">The health key every order takes, or null.</param>
     /// <param name="cache">The scored outfits, shared between two searches of one profile; null: its own.</param>
-    internal static OutfitProfileRun Search(OutfitProfile profile, IReadOnlyList<OwnedArmour> pool, IReadOnlyList<WornPiece> worn, int dominated, Func<OwnedArmour, double?>? lit = null, OutfitHealthTie? tie = null, Dictionary<string, OutfitCandidate>? cache = null)
+    /// <param name="memo">The fast scores by sheet, shared by every profile of one search; null: its own.</param>
+    /// <param name="gang">The helper threads, or null. The outfits each step weighs are scored on them first, then read in order, so every order and pick is the one the asking thread alone makes.</param>
+    internal static OutfitProfileRun Search(OutfitProfile profile, IReadOnlyList<OwnedArmour> pool, IReadOnlyList<WornPiece> worn, int dominated, Func<OwnedArmour, double?>? lit = null, OutfitHealthTie? tie = null, ConcurrentDictionary<string, Lazy<OutfitCandidate>>? cache = null, OutfitFastMemo? memo = null, BelowNormalGang? gang = null)
     {
+        memo ??= new OutfitFastMemo();
         lit ??= static _ => null;
         var run = new OutfitProfileRun(profile) { Pool = pool.Count, Dominated = dominated };
         var weighed = new HashSet<uint>(pool.Select(p => p.Guid));
         var fixedWorn = worn.Where(w => !weighed.Contains(w.Guid)).ToList();
         var wornByGuid = worn.ToDictionary(w => w.Guid);
-        cache ??= new Dictionary<string, OutfitCandidate>(StringComparer.Ordinal);
+        cache ??= new ConcurrentDictionary<string, Lazy<OutfitCandidate>>(StringComparer.Ordinal);
+        var sheets = 0;
 
-        OutfitCandidate Score(IReadOnlyList<OwnedArmour> pieces)
+        OutfitCandidate Score(IReadOnlyList<OwnedArmour> pieces) =>
+            cache.GetOrAdd(KeyOf(pieces), _ => new Lazy<OutfitCandidate>(
+                () =>
+                {
+                    var outfit = fixedWorn.Concat(pieces.Select(p => wornByGuid.TryGetValue(p.Guid, out var w) ? w : ArmourSetRule.AsWorn(p))).ToList();
+                    var sheet = profile.Terms.SheetOf(outfit, profile.Lore);
+                    Interlocked.Increment(ref sheets);
+                    return new OutfitCandidate([.. pieces.OrderBy(p => p.Guid)], sheet, memo.Fast(profile.Terms, sheet));
+                },
+                LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+
+        void Warm(List<List<OwnedArmour>> outfits)
         {
-            var key = KeyOf(pieces);
-            if (!cache.TryGetValue(key, out var scored))
+            if (gang is not null)
             {
-                var outfit = fixedWorn.Concat(pieces.Select(p => wornByGuid.TryGetValue(p.Guid, out var w) ? w : ArmourSetRule.AsWorn(p))).ToList();
-                var sheet = profile.Terms.SheetOf(outfit, profile.Lore);
-                scored = new OutfitCandidate([.. pieces.OrderBy(p => p.Guid)], sheet, profile.Terms.Fast(sheet));
-                cache[key] = scored;
-                run.Sheets++;
+                gang.For(outfits.Count, i => Score(outfits[i]));
             }
-
-            return scored;
         }
 
         int Better(OutfitCandidate a, OutfitCandidate b)
@@ -442,6 +508,8 @@ public static class OutfitSearch
         run.Covers = covers.Count;
         run.Bound = covers.Count >= ArmourSetRule.MaxSets;
         var wornRest = wornPieces.Where(p => !IsBody(p)).ToList();
+        List<OwnedArmour> CoverOutfit(List<OwnedArmour> cover) => [.. cover, .. wornRest.Where(p => IsJewellery(p) || (p.Piece.Coverage & CoverOf(cover)) == 0)];
+        Warm([.. covers.Select(CoverOutfit)]);
         var ranked = covers
             .Select(cover => (Cover: cover, Scored: Score([.. cover, .. wornRest.Where(p => IsJewellery(p) || (p.Piece.Coverage & CoverOf(cover)) == 0)])))
             .OrderBy(x => x.Scored, Comparer<OutfitCandidate>.Create(Better))
@@ -453,13 +521,23 @@ public static class OutfitSearch
             ranked.Add(wornBody);
         }
 
-        var filled = new List<OutfitCandidate> { run.Worn };
-        foreach (var cover in ranked)
+        var fills = new OutfitCandidate[ranked.Count + 1];
+        void FillOne(int i) => fills[i] = i < ranked.Count ? Fill(ranked[i], places, Score, lit, tie, warm: Warm) : Fill(wornBody, places, Score, lit, tie, start: wornRest, replace: false, warm: Warm);
+        if (gang is null)
         {
-            filled.Add(Fill(cover, places, Score, lit, tie));
+            for (var i = 0; i < fills.Length; i++)
+            {
+                FillOne(i);
+            }
+        }
+        else
+        {
+            gang.For(fills.Length, FillOne);
         }
 
-        var wornFilled = Fill(wornBody, places, Score, lit, tie, start: wornRest, replace: false);
+        var filled = new List<OutfitCandidate> { run.Worn };
+        filled.AddRange(fills[..ranked.Count]);
+        var wornFilled = fills[^1];
         run.Filled = wornFilled.Key != run.Worn.Key ? wornFilled : null;
 
         foreach (var c in filled.DistinctBy(c => c.Key).Order(Comparer<OutfitCandidate>.Create(Better)).Take(Finalists))
@@ -477,6 +555,7 @@ public static class OutfitSearch
             run.Finalists.Add(f);
         }
 
+        run.Sheets += sheets;
         return run;
     }
 
@@ -523,12 +602,14 @@ public static class OutfitSearch
     /// <param name="tie">The health key, or null.</param>
     /// <param name="start">The free-place pieces already chosen (what she wears there), kept; null: none.</param>
     /// <param name="replace">False to keep <paramref name="start"/> and skip the replacement pass: the places already filled stay as they are.</param>
-    internal static OutfitCandidate Fill(List<OwnedArmour> cover, IReadOnlyList<OwnedArmour> places, Func<IReadOnlyList<OwnedArmour>, OutfitCandidate> score, Func<OwnedArmour, double?> lit, OutfitHealthTie? tie, IReadOnlyList<OwnedArmour>? start = null, bool replace = true)
+    /// <param name="warm">Scores a step's outfits ahead of the step, on helper threads, or null.</param>
+    internal static OutfitCandidate Fill(List<OwnedArmour> cover, IReadOnlyList<OwnedArmour> places, Func<IReadOnlyList<OwnedArmour>, OutfitCandidate> score, Func<OwnedArmour, double?> lit, OutfitHealthTie? tie, IReadOnlyList<OwnedArmour>? start = null, bool replace = true, Action<List<List<OwnedArmour>>>? warm = null)
     {
         var chosen = start?.ToList() ?? [];
         var current = score([.. cover, .. chosen]);
         while (true)
         {
+            warm?.Invoke([.. places.Where(p => !chosen.Contains(p) && Fits(p, cover, chosen)).Select(p => (List<OwnedArmour>)[.. cover, .. chosen, p])]);
             OutfitCandidate? best = null;
             OwnedArmour? bestPiece = null;
             var bestLines = 0.0;
@@ -566,6 +647,7 @@ public static class OutfitSearch
         for (var i = replace ? 0 : chosen.Count; i < chosen.Count; i++)
         {
             var without = chosen.Where((_, j) => j != i).ToList();
+            warm?.Invoke([.. places.Where(p => !chosen.Contains(p) && Fits(p, cover, without)).Select(p => (List<OwnedArmour>)[.. cover, .. without, p])]);
             foreach (var p in places)
             {
                 if (chosen.Contains(p) || !Fits(p, cover, without))
@@ -584,6 +666,102 @@ public static class OutfitSearch
         }
 
         return current;
+    }
+}
+
+/// <summary>
+/// The fast scores by sheet (docs/rating.md, "The outfit search"): the fast score reads nothing but the sheet and its terms, so outfits that leave her numbers the same, a plain ring for another or a cantrip
+/// another piece already gives, share one score on the same terms; the now and reach profiles share their terms, and their outfits with no piece lit only at the reach lore share their sheets. A sheet is keyed
+/// by the SHA-256 of its numbers (<see cref="HerSheetJson.Key"/>), so a session's memo holds 32 bytes a sheet, not the sheet. Terms with a <see cref="OutfitTerms.FastKey"/> keep their scores from one visit to the
+/// next (the session's, <see cref="OutfitWeighing.Scores"/>) until a search no longer asks for that key. Thread-safe: each score runs once; one that throws is not kept.
+/// </summary>
+public sealed class OutfitFastMemo
+{
+    private readonly ConcurrentDictionary<(object Terms, string Sheet), Lazy<OutfitVerdict>> _scores = new();
+    private int _played;
+
+    /// <summary>The fast scores held.</summary>
+    public int Scored => _scores.Count;
+
+    /// <summary>The fast scores run (not read from the memo) since it was made.</summary>
+    public int Played => _played;
+
+    /// <summary>Drops the scores of every terms key but those of <paramref name="terms"/>: a pack her level no longer asks for, or a search's own terms.</summary>
+    /// <param name="terms">The terms of the search about to run.</param>
+    public void KeepOnly(IEnumerable<OutfitTerms> terms)
+    {
+        var keep = new HashSet<object>(terms.Select(KeyOf));
+        foreach (var key in _scores.Keys)
+        {
+            if (!keep.Contains(key.Terms))
+            {
+                _scores.TryRemove(key, out _);
+            }
+        }
+    }
+
+    /// <summary>The fast score of <paramref name="sheet"/> on <paramref name="terms"/>, run once a sheet's numbers and terms.</summary>
+    /// <param name="terms">The profile's terms.</param>
+    /// <param name="sheet">Her sheet in an outfit.</param>
+    public OutfitVerdict Fast(OutfitTerms terms, HerSheet sheet)
+    {
+        var key = (KeyOf(terms), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(HerSheetJson.Key(sheet)))));
+        var score = _scores.GetOrAdd(key, _ => new Lazy<OutfitVerdict>(() =>
+        {
+            Interlocked.Increment(ref _played);
+            return terms.Fast(sheet);
+        }, LazyThreadSafetyMode.ExecutionAndPublication));
+        try
+        {
+            return score.Value;
+        }
+        catch
+        {
+            _scores.TryRemove(new KeyValuePair<(object, string), Lazy<OutfitVerdict>>(key, score));
+            throw;
+        }
+    }
+
+    private static object KeyOf(OutfitTerms terms) => terms.FastKey ?? terms.Fast;
+}
+
+/// <summary>
+/// An outfit search between its game-thread part (<see cref="OutfitSearch.Begin"/>, which freezes the inputs) and its pick: <see cref="Run"/> runs the search and the exact scores on the thinking thread, reading only what
+/// <see cref="OutfitSearch.Begin"/> froze, and sets <see cref="Job"/>.
+/// </summary>
+public sealed class OutfitSearchStart
+{
+    private readonly IReadOnlyList<OwnedArmour> _owned;
+    private readonly IReadOnlyList<WornPiece> _worn;
+    private readonly GearContext _context;
+    private readonly WearTerms _terms;
+    private readonly TimeProvider? _time;
+    private readonly GearJudgeMode _armour;
+    private readonly OutfitWeighing? _weighing;
+
+    internal OutfitSearchStart(IReadOnlyList<OwnedArmour> owned, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms, IReadOnlyList<OutfitProfile> profiles, TimeProvider? time, GearJudgeMode armour, OutfitWeighing? weighing, double beginMs)
+    {
+        (_owned, _worn, _context, _terms, Profiles, _time, _armour, _weighing, BeginMilliseconds) = (owned, worn, context, terms, profiles, time, armour, weighing, beginMs);
+    }
+
+    /// <summary>The profiles, their terms over the frozen frame.</summary>
+    public IReadOnlyList<OutfitProfile> Profiles { get; }
+
+    /// <summary>The game-thread part's milliseconds.</summary>
+    public double BeginMilliseconds { get; }
+
+    /// <summary>The search after <see cref="Run"/>, or null before it ends.</summary>
+    public OutfitSearchJob? Job { get; private set; }
+
+    /// <summary>The search and its exact scores on <paramref name="cores"/> threads, the asking one among them, the helpers at below-normal priority. The thinking thread's.</summary>
+    /// <param name="cores">The threads that score; every pick is the same for any count.</param>
+    public void Run(int cores)
+    {
+        using var gang = new BelowNormalGang(Math.Max(0, cores - 1), "outfit-scores");
+        var job = OutfitSearch.Prepare(_owned, _worn, _context, _terms, Profiles, _time, _armour, _weighing, gang);
+        job.RunExact(gang);
+        job.BeginMilliseconds = BeginMilliseconds;
+        Job = job;
     }
 }
 
@@ -611,8 +789,11 @@ public sealed class OutfitSearchJob
     /// <summary>The health key at the swap margin, for the report's second search (<see cref="OutfitProfileRun.Would"/>).</summary>
     internal OutfitHealthTie? Tie { get; init; }
 
-    /// <summary>The game-thread part's milliseconds.</summary>
+    /// <summary>The search's milliseconds (<see cref="OutfitSearch.Prepare"/>): on the thinking thread when the visit runs it (<see cref="OutfitSearchStart.Run"/>).</summary>
     public double PrepareMilliseconds { get; }
+
+    /// <summary>The game-thread part's milliseconds (<see cref="OutfitSearch.Begin"/>), 0 when the search was not begun there.</summary>
+    public double BeginMilliseconds { get; internal set; }
 
     /// <summary>The exact scores' milliseconds on the thinking thread, 0 before they run.</summary>
     public double ExactMilliseconds { get; private set; }
@@ -621,9 +802,12 @@ public sealed class OutfitSearchJob
     /// The exact score of every finalist whose profile has one, the report's second search's among them (an outfit both share is scored once): one job, run on the thinking thread. Each carries the health lost a fight of its
     /// fast score, which the spot ranking does not read. The sheets are immutable; nothing of the live state is read here.
     /// </summary>
-    public void RunExact()
+    /// <param name="gang">The helper threads the finalists are shared with, or null.</param>
+    public void RunExact(BelowNormalGang? gang = null)
     {
         var started = Time?.GetTimestamp() ?? 0;
+        var due = new List<(OutfitCandidate Finalist, Func<HerSheet, OutfitVerdict> Exact)>();
+        var seen = new HashSet<OutfitCandidate>(ReferenceEqualityComparer.Instance);
         foreach (var run in Runs)
         {
             if (run.Profile.Terms.Exact is not { } exact)
@@ -633,8 +817,24 @@ public sealed class OutfitSearchJob
 
             foreach (var f in run.Finalists.Concat(run.Would?.Finalists ?? []))
             {
-                f.Exact ??= exact(f.Sheet) with { HealthLost = f.Fast.HealthLost };
+                if (f.Exact is null && seen.Add(f))
+                {
+                    due.Add((f, exact));
+                }
             }
+        }
+
+        void One(int i) => due[i].Finalist.Exact = due[i].Exact(due[i].Finalist.Sheet) with { HealthLost = due[i].Finalist.Fast.HealthLost };
+        if (gang is null)
+        {
+            for (var i = 0; i < due.Count; i++)
+            {
+                One(i);
+            }
+        }
+        else
+        {
+            gang.For(due.Count, One);
         }
 
         ExactMilliseconds = Time is null ? 0 : Time.GetElapsedTime(started).TotalMilliseconds;
@@ -663,7 +863,7 @@ public sealed class OutfitSearchJob
             }
         }
 
-        lines.Add(string.Create(c, $"outfit: cost {PrepareMilliseconds:0} ms on the game thread, {ExactMilliseconds:0} ms of exact scores on the thinking thread; {_refused} piece(s) out of the pool (unappraised, a wield unmet, or a defence skill needed)"));
+        lines.Add(string.Create(c, $"outfit: cost {BeginMilliseconds:0.#} ms on the game thread, {PrepareMilliseconds:0} ms of search and {ExactMilliseconds:0} ms of exact scores on the thinking thread; {_refused} piece(s) out of the pool (unappraised, a wield unmet, or a defence skill needed)"));
         return new OutfitSearchResult(PlanOf(Runs[0], Runs.FirstOrDefault(r => r.Profile.Name == "reach")), Runs, lines) { Tie = Acting };
     }
 

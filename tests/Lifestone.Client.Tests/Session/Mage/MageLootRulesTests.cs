@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Tests.Session.Fighter;
 using Lifestone.Tests.Shared.Net;
@@ -37,6 +38,25 @@ public sealed class MageLootRulesTests
         Assert.Equal(MageLootVerdict.Keep, plan.VerdictOf(4));
         Assert.Equal(1, plan.Count(MageLootVerdict.Pyreals));
         Assert.Equal(3, plan.Count(MageLootVerdict.Keep));
+    }
+
+    [Fact]
+    public void A_salvage_item_is_taken_whatever_the_floors_say_ranked_before_plain_loot_and_report_only_says_it()
+    {
+        var thresholds = new MageLootThresholds { MinValuePerBurden = 5 };
+        var acting = new MageLootItem(2, "Ring", Misc, 1, 100, Salvage: SalvageMode.On);
+        var plain = Item(3, 51, 10);
+
+        var plan = Plan(thresholds, [plain, acting]);
+
+        Assert.Equal([2u, 3u], plan.Kept);
+        Assert.Equal(MageLootVerdict.Salvage, plan.VerdictOf(2));
+        Assert.Contains(plan.DecisionLines(), l => l.Contains("kept Ring", StringComparison.Ordinal) && l.Contains(", for salvage", StringComparison.Ordinal));
+        Assert.Equal(MageLootVerdict.Load, Plan(thresholds, [acting], burden: Capacity).VerdictOf(2)); // the load line still bounds it
+
+        var reporting = Plan(thresholds, [plain, acting with { Salvage = SalvageMode.Report }]);
+        Assert.Equal([3u], reporting.Kept);
+        Assert.Contains(reporting.DecisionLines(), l => l.Contains("salvage = report: it would be picked up for salvage", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -111,6 +131,52 @@ public sealed class MageLootRulesTests
         Assert.Equal(3, none.Count(MageLootVerdict.Slots));
     }
 
+    [Theory]
+    [InlineData(2, 3, "SCA", "CS")] // 2 free, 3 kept: coin and the learnable scroll use the reserve, the plain find does not
+    [InlineData(3, 3, "SA", "S")] // the reserve is all that is free: only the scroll goes in
+    [InlineData(5, 3, "ABD", "AB")] // 5 free: sell loot takes the 2 above the reserve, the best two by value per burden
+    [InlineData(5, 3, "SAB", "SA")] // the scroll took one slot of the pool, so one plain find is left to take
+    [InlineData(1, 3, "MA", "M")] // the kit's stone may use the reserve
+    [InlineData(2, 0, "SCA", "CS")] // no reserve: as before, the slots bound every find alike
+    [InlineData(5, 0, "ABD", "ABD")]
+    public void The_slots_kept_free_bind_only_plain_sell_loot(int freeSlots, int kept, string finds, string expectedKept)
+    {
+        var scroll = new MageLootItem(1, "Scroll", Misc, 5, 5, KeepAside: "scroll: learnable");
+        MageLootItem[] all =
+        [
+            scroll,
+            Item(2, 50, 0, Money, "Pyreal"),
+            Item(3, 900, 10),
+            Item(4, 800, 10),
+            Item(5, 700, 10),
+            Item(6, 20, 1, PackRules.ManaStoneType, "Mana Stone"),
+        ];
+        var items = finds.Select(c => c switch { 'S' => all[0], 'C' => all[1], 'A' => all[2], 'B' => all[3], 'D' => all[4], _ => all[5] }).ToArray();
+
+        var plan = new MageLootRules(new MageLootThresholds { SlotsKeptFree = kept }).Plan("Corpse of Tusker Slave", "Amy", items, 0, Capacity, freeSlots, stonesWanted: 1);
+
+        var letter = new Dictionary<uint, char> { [1] = 'S', [2] = 'C', [3] = 'A', [4] = 'B', [5] = 'D', [6] = 'M' };
+        Assert.Equal(expectedKept.Order().ToArray(), plan.Kept.Select(g => letter[g]).Order().ToArray());
+        Assert.All(items.Where(i => !plan.Kept.Contains(i.Guid)), i => Assert.Equal(MageLootVerdict.Slots, plan.VerdictOf(i.Guid)));
+    }
+
+    [Fact]
+    public void Plain_sell_loot_may_swap_with_lower_sell_loot_but_never_into_the_reserve()
+    {
+        var items = new[] { Item(3, 900, 10) };
+        var cheap = new[] { new CarriedLoot(77, "Cheap", 10, 10, "the pack") };
+        var rules = new MageLootRules(new MageLootThresholds { SlotsKeptFree = 3 });
+
+        var swapped = rules.Plan("Corpse of Tusker Slave", "Amy", items, 0, Capacity, freeSlots: 3, sellLoot: cheap);
+        Assert.Equal([3u], swapped.Kept);
+        Assert.Equal([3u], swapped.Swaps.ToArray());
+        Assert.Equal(77u, Assert.Single(swapped.Drops).Loot.Guid); // the find takes the dropped piece's slot: the free slots stay 3
+
+        var none = rules.Plan("Corpse of Tusker Slave", "Amy", items, 0, Capacity, freeSlots: 3, sellLoot: []);
+        Assert.Empty(none.Kept);
+        Assert.Equal(MageLootVerdict.Slots, none.VerdictOf(3));
+    }
+
     [Fact]
     public void Pyreals_are_taken_over_the_floor_the_load_line_and_a_full_pack_and_use_a_slot()
     {
@@ -173,6 +239,17 @@ public sealed class MageLootRulesTests
         Assert.False(MageLootRules.IsOwnCorpse("Corpse of Amy", null));
         Assert.Equal("Corpse of Tusker Slave", MageLootRules.CorpseNameOf("Tusker Slave"));
     }
+
+    /// <summary>ACE names what a creature leaves <c>Corpse of</c> it, or <c>Treasure of</c> it for a wisp or a gout (Creature_Death.CreateCorpse, PropertyBool.TreasureCorpse).</summary>
+    [Theory]
+    [InlineData("Corpse of Gout", "Gout", true)]
+    [InlineData("Treasure of Gout", "Gout", true)]
+    [InlineData("Treasure of Cursed Wisp", "Wisp", false)]
+    [InlineData("Gout", "Gout", false)]
+    [InlineData("treasure of Gout", "Gout", false)]
+    [InlineData(null, "Gout", false)]
+    public void A_corpse_or_a_treasure_pile_is_the_creatures(string? objectName, string creature, bool its) =>
+        Assert.Equal(its, MageLootRules.IsCorpseOf(objectName, creature));
 
     [Fact]
     public void The_plan_is_the_rule_the_shared_looter_asks_item_by_item()
@@ -351,5 +428,45 @@ public sealed class MageLootRulesTests
                 "loot: kept Pyreal value 250 burden 0 v/b - payout 250 (floor 60, min payout 4000, max burden 150)",
             ],
             lines);
+    }
+    [Fact]
+    public void A_find_that_had_to_be_taken_brings_the_free_slots_under_the_reserve_and_the_lowest_value_sell_loot_goes()
+    {
+        var scroll = new MageLootItem(1, "Scroll", Misc, 5, 5, KeepAside: "scroll: learnable"); // kept aside: may use the reserve
+        var carried = new[]
+        {
+            new CarriedLoot(70, "Dear", 900, 10, "the pack"),
+            new CarriedLoot(71, "Cheap", 10, 10, "the pack"),
+            new CarriedLoot(72, "Cheaper", 5, 10, "the pack"),
+            new CarriedLoot(73, "Middling", 100, 10, "the pack"),
+        };
+        var rules = new MageLootRules(new MageLootThresholds { SlotsKeptFree = 3 });
+
+        var plan = rules.Plan("Corpse of Tusker Slave", "Amy", [scroll], 0, Capacity, freeSlots: 3, sellLoot: carried);
+
+        Assert.Equal([1u], plan.Kept); // the scroll takes one of the three free slots
+        Assert.Equal([72u], plan.Drops.Select(d => d.Loot.Guid).ToArray()); // one slot back: the lowest value goes
+        Assert.All(plan.Drops, d => Assert.True(d.Reserve));
+        Assert.Empty(plan.RoomMadeFor);
+
+        var worse = rules.Plan("Corpse of Tusker Slave", "Amy", [scroll], 0, Capacity, freeSlots: 0, sellLoot: carried);
+        Assert.Equal([72u, 71u, 73u], worse.Drops.Select(d => d.Loot.Guid).ToArray()); // no slot free: the scroll still goes in the reserve and the pack is made whole, the lowest value first
+
+        var whole = rules.Plan("Corpse of Tusker Slave", "Amy", [], 0, Capacity, freeSlots: 3, sellLoot: carried);
+        Assert.Empty(whole.Drops); // nothing under the reserve: nothing dropped
+
+        var off = new MageLootRules(new MageLootThresholds { SlotsKeptFree = 0 }).Plan("Corpse of Tusker Slave", "Amy", [scroll], 0, Capacity, freeSlots: 0, sellLoot: carried);
+        Assert.Empty(off.Drops);
+    }
+
+    [Fact]
+    public void The_slots_are_made_free_only_from_the_sell_loot_given_and_never_beyond_it()
+    {
+        Assert.Empty(MageLootRules.SlotDrops([], 0, 3)); // kit, components, quest items and keepers are not in the list: with no sell loot nothing is dropped
+        Assert.Empty(MageLootRules.SlotDrops(null, 0, 3));
+        Assert.Empty(MageLootRules.SlotDrops([new CarriedLoot(1, "A", 5, 1)], 3, 3));
+
+        var two = MageLootRules.SlotDrops([new CarriedLoot(1, "A", 50, 1), new CarriedLoot(2, "B", 5, 1)], 0, 3);
+        Assert.Equal([2u, 1u], two.Select(d => d.Guid).ToArray()); // all she has, the lowest value first, when it cannot make the whole reserve
     }
 }

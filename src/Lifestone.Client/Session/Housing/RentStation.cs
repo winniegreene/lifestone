@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Housing;
 
@@ -34,7 +35,7 @@ public sealed class RentStation(TimeSpan margin, bool back = true) : IStation
 
     /// <inheritdoc />
     /// <remarks>In peace, with the mana for the recall home.</remarks>
-    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: 20);
+    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: ManaWayOut.MinManaPercent);
 
     /// <inheritdoc />
     public IStationRun Start(JourneyContext context)

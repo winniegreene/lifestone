@@ -224,7 +224,7 @@ public sealed class RetreatAttackersTests
         Assert.All(GroundCatalog.Get("tusker-barracks").Approach!.Hostiles, h => Assert.NotNull(h.Hitter)); // the Barracks' three carry theirs
 
         // her state with no acid protection (the case the brief names): the worst camp, four Infected Assailers, takes 90% of her while she recalls: held
-        var held = ApproachCheck.Judge(holding.Key, approach, HealthMax, recallReady: true, t => Her(t, acid: 1.0));
+        var held = ApproachCheck.Judge(holding.Key, approach, HealthMax, recallReady: true, (_, t) => Her(t, acid: 1.0));
         Assert.False(held.Survivable);
         Assert.Equal((27800u, 0x20u), (held.Worst!.Value.Hostile.Wcid, held.Worst.Value.DamageType));
         Assert.Equal(191.0, held.Worst.Value.Loss, 1); // 4 x 439 x 0.045 every 2.75 s for the way out's 4.45 s is 127.9, and a critical of 63.2
@@ -232,25 +232,25 @@ public sealed class RetreatAttackersTests
         Assert.StartsWith("approach: ", held.Held, StringComparison.Ordinal);
 
         // under the bot's Caustic Boon (acid x0.35, as the live registry held it): 62 of 197 (32%), the line 35: survivable
-        var passed = ApproachCheck.Judge(holding.Key, approach, HealthMax, recallReady: true, t => Her(t, acid: 0.35));
+        var passed = ApproachCheck.Judge(holding.Key, approach, HealthMax, recallReady: true, (_, t) => Her(t, acid: 0.35));
         Assert.True(passed.Survivable, passed.Why);
         Assert.Equal(27800u, passed.Worst!.Value.Hostile.Wcid);
         Assert.Equal(66.9, passed.Worst.Value.Loss, 1); // 4 x 439 x 0.01575 every 2.75 s for 4.45 s is 44.8, and a critical of 22.1
 
         // unknown never sends her: an unread health, a book without Lifestone Recall
-        Assert.False(ApproachCheck.Judge(holding.Key, approach, 0, true, t => Her(t, 0.35)).Survivable);
-        Assert.Contains("her book holds no Lifestone Recall", ApproachCheck.Judge(holding.Key, approach, HealthMax, false, t => Her(t, 0.35)).Why, StringComparison.Ordinal);
+        Assert.False(ApproachCheck.Judge(holding.Key, approach, 0, true, (_, t) => Her(t, 0.35)).Survivable);
+        Assert.Contains("her book holds no Lifestone Recall", ApproachCheck.Judge(holding.Key, approach, HealthMax, false, (_, t) => Her(t, 0.35)).Why, StringComparison.Ordinal);
 
         // the Barracks' approach at the same state: survivable (its camps are tuskers, bludgeon)
-        Assert.True(ApproachCheck.Judge("tusker-barracks", GroundCatalog.Get("tusker-barracks").Approach!, HealthMax, true, t => Her(t, 1.0)).Survivable);
+        Assert.True(ApproachCheck.Judge("tusker-barracks", GroundCatalog.Get("tusker-barracks").Approach!, HealthMax, true, (_, t) => Her(t, 1.0)).Survivable);
     }
 
     [Fact]
     public void An_approach_she_cannot_survive_holds_the_trial_and_the_rung_by_name_and_she_hunts_her_own_ground()
     {
         var holding = GroundCatalog.Get("tusker-holding");
-        var unsurvivable = ApproachCheck.Judge(holding.Key, holding.Approach!, HealthMax, true, t => Her(t, acid: 1.0));
-        var survivable = ApproachCheck.Judge(holding.Key, holding.Approach!, HealthMax, true, t => Her(t, acid: 0.35));
+        var unsurvivable = ApproachCheck.Judge(holding.Key, holding.Approach!, HealthMax, true, (_, t) => Her(t, acid: 1.0));
+        var survivable = ApproachCheck.Judge(holding.Key, holding.Approach!, HealthMax, true, (_, t) => Her(t, acid: 0.35));
         Func<string, ApproachVerdict?> Judge(ApproachVerdict verdict) => key => key == holding.Key ? verdict : null;
         var ladder = LadderLoader.WarMage;
 
@@ -281,7 +281,7 @@ public sealed class RetreatAttackersTests
         var place = ApproachCheck.ApproachOf(GroundCatalog.All, deathCell);
         Assert.Equal("tusker-holding", place?.Key);
 
-        var verdict = ApproachCheck.Judge(place!.Key, place.Approach!, HealthMax, true, t => Her(t, acid: 1.0));
+        var verdict = ApproachCheck.Judge(place!.Key, place.Approach!, HealthMax, true, (_, t) => Her(t, acid: 1.0));
         var answer = CorpseApproachRule.Decide(verdict, 62, 30);
         Assert.False(answer.Walk);
         Assert.Equal(CorpseApproachRule.Unsurvivable, answer.Reason);
@@ -290,7 +290,7 @@ public sealed class RetreatAttackersTests
         Assert.Equal("approach", DeathLegVerdict.TripAbortApproach);
 
         Assert.Equal(3600, CorpseApproachRule.RotSeconds(10)); // the hour's floor
-        Assert.True(CorpseApproachRule.Decide(ApproachCheck.Judge(place.Key, place.Approach!, HealthMax, true, t => Her(t, 0.35)), 62, 30).Walk);
+        Assert.True(CorpseApproachRule.Decide(ApproachCheck.Judge(place.Key, place.Approach!, HealthMax, true, (_, t) => Her(t, 0.35)), 62, 30).Walk);
         Assert.Equal("no-approach", CorpseApproachRule.Decide(null, 62, 30).Reason);
     }
 

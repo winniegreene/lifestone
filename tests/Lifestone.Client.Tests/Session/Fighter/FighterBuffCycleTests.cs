@@ -156,14 +156,15 @@ public sealed class FighterBuffCycleTests
     [Fact]
     public void The_profile_reaches_the_cycle_through_the_host_logic_by_character_name_M4_P5a()
     {
-        Assert.True(BuffProfiles.Has("BSD Mage"));
-        Assert.True(BuffProfiles.Has("holtburg brawler"));
-        Assert.True(BuffProfiles.Has("Holtburg Archer"));
-        Assert.False(BuffProfiles.Has("Holtburg Hunter"));
-        Assert.False(BuffProfiles.Has(null));
-        Assert.Same(ArenaProfile.Buffs, BuffProfiles.For("BSD Mage"));
-        Assert.Same(FighterProfile.Brawler, BuffProfiles.For("Holtburg Brawler"));
-        Assert.Same(FighterProfile.Archer, BuffProfiles.For("HOLTBURG ARCHER"));
-        Assert.Null(BuffProfiles.For("Lifestone Smoke"));
+        var other = CharacterPolicy.Other;
+        Assert.True(BuffProfiles.Has("BSD Mage", other));
+        Assert.True(BuffProfiles.Has("holtburg brawler", other));
+        Assert.True(BuffProfiles.Has("Holtburg Archer", other));
+        Assert.False(BuffProfiles.Has("Holtburg Hunter", other));
+        Assert.False(BuffProfiles.Has(null, other));
+        Assert.Same(ArenaProfile.Buffs, BuffProfiles.For("BSD Mage", other));
+        Assert.Same(FighterProfile.Brawler, BuffProfiles.For("Holtburg Brawler", other));
+        Assert.Same(FighterProfile.Archer, BuffProfiles.For("HOLTBURG ARCHER", other));
+        Assert.Null(BuffProfiles.For("Lifestone Smoke", other));
     }
 }

@@ -462,10 +462,10 @@ public sealed class FightManaTests
     }
 
     [Fact]
-    public void A_rest_for_stamina_ended_by_a_health_fall_is_set_aside_and_the_fight_waits_in_the_magic_mode_while_a_tusker_hits_M5_1_fix_A_1_R3()
+    public void A_rest_for_stamina_ended_by_a_health_fall_ends_at_once_and_the_fight_returns_to_the_magic_mode_with_no_fixed_aside_M5_1_fix_A_1_R3()
     {
-        // No mana, almost no stamina, no potion: the order rests in peace for stamina. A tusker hits every half second. Before the fix every blow ended the rest, the mode flipped to magic and the order chose the rest again at once
-        // (one NonCombat round trip per blow, never a bolt, _rests climbing); now the rest is set aside for RestAsideSeconds after a health fall.
+        // No mana, almost no stamina, no potion: the order rests in peace for stamina. A tusker's blow ends the rest. The rules (docs/autopilot-rules.md, Her rest to recharge) set no wait after it:
+        // the next rest is asked at the lull, which AttackerOn reads, so the log names no seconds.
         var r = new Rig(mana: 2, stamina: 1);
         r.Caster.ManaRegenPerSecond = 0;
         r.Caster.StaminaRegenPerSecond = 0.05;
@@ -473,43 +473,13 @@ public sealed class FightManaTests
         var scenario = r.Scenario();
         r.Run(scenario, 20, 0.1, () => scenario.Rests > 0);
         Assert.Equal(1, scenario.Rests);
-        var restStart = r.Now;
         var strikes = new Striker(r, 0.5);
 
-        r.Run(scenario, 60, 0.1, () => strikes.Tick(restStart + FightScenario.RestAsideSeconds - 5));
-        Assert.True(strikes.Blows >= 40, "blows " + strikes.Blows);
-        Assert.Equal(1, scenario.Rests); // the blows ended the one rest; none began again
-        Assert.Equal(1, r.Caster.ModesSent.Count(m => m == (int)CombatMode.NonCombat));
-        Assert.Equal((int)CombatMode.Magic, r.Caster.ModesSent[^1]); // and the fight waits in the magic mode
-        Assert.Single(r.Log.Lines, l => l.Contains("the rest for stamina ends early", StringComparison.Ordinal) && l.Contains("no rest for 30 s", StringComparison.Ordinal));
-        Assert.Single(r.Log.Lines, l => l.Contains("the rest for stamina is set aside for", StringComparison.Ordinal));
-
-        // Past the aside the order may rest again, and the next blow ends that rest too: two rests in all, not one per blow.
-        r.Run(scenario, 60, 0.1, () => strikes.Tick(restStart + FightScenario.RestAsideSeconds + 10));
-        Assert.Equal(2, scenario.Rests);
-        Assert.Equal(2, r.Caster.ModesSent.Count(m => m == (int)CombatMode.NonCombat));
-    }
-
-    [Fact]
-    public void During_the_aside_the_fight_casts_what_the_mana_allows_without_leaving_the_magic_mode_M5_1_fix_A_1_R3()
-    {
-        var r = new Rig(mana: 2, stamina: 1);
-        r.Caster.ManaRegenPerSecond = 0;
-        r.Caster.StaminaRegenPerSecond = 0.05;
-        r.AddTusker();
-        var scenario = r.Scenario();
-        r.Run(scenario, 20, 0.1, () => scenario.Rests > 0);
-        var strikes = new Striker(r, 0.5);
-        r.Run(scenario, 20, 0.1, () => strikes.Tick(r.Now + 3) || r.Log.Lines.Any(l => l.Contains("is set aside for", StringComparison.Ordinal)));
-        Assert.Contains(r.Log.Lines, l => l.Contains("the rest for stamina is set aside for", StringComparison.Ordinal));
-        Assert.Empty(r.BoltAnswers);
-
-        r.Caster.SetVitals(mana: 400, stamina: 1); // the mana comes back (a potion, a friend): the aside does not stand in the way of a bolt
-        r.Run(scenario, 10, 0.1, () => r.BoltAnswers.Any());
-
-        Assert.NotEmpty(r.BoltAnswers);
-        Assert.Equal(1, scenario.Rests);
-        Assert.Equal(1, r.Caster.ModesSent.Count(m => m == (int)CombatMode.NonCombat));
+        r.Run(scenario, 20, 0.1, () => strikes.Tick(r.Now + 3) || r.Log.Lines.Any(l => l.Contains("the rest for stamina ends early", StringComparison.Ordinal)));
+        Assert.Contains(r.Log.Lines, l => l.Contains("the rest for stamina ends early", StringComparison.Ordinal) && l.Contains("no rest while something is hitting her", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Log.Lines, l => l.Contains("is set aside for", StringComparison.Ordinal));
+        r.Run(scenario, 5, 0.1, () => r.Caster.ModesSent.Contains((int)CombatMode.Magic));
+        Assert.Contains((int)CombatMode.Magic, r.Caster.ModesSent); // the fight is back in the magic mode
     }
 
     [Fact]
@@ -890,7 +860,7 @@ public sealed class FightManaTests
         Assert.Equal(vii, at126[^1]);
         Assert.Equal(at80.Count + 1, at126.Count);
         Assert.Contains(r.Log.Lines, l => l.Contains("Revitalize Self: level VII needs Platinum Scarab", StringComparison.Ordinal)); // the skip is named, once
-        var level = ManaOrder.RevitalizeLevelOf([.. at126.Select(id => new RevitalizeLevel(id, 60))], 400, 5);
+        var level = VitalsPolicy.DanceRevitalize([.. at126.Select(id => new RevitalizeLevel(id, 60))], new RevitalizeAsk(400, 5, 0, 400), out _);
         Assert.Equal(at126.Count - 1, level); // the order takes the highest the mana pays
     }
 

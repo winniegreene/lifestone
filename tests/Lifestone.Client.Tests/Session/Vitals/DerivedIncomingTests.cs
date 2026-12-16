@@ -84,7 +84,8 @@ public sealed class DerivedIncomingTests(DatSetFixture fixture, ITestOutputHelpe
         var golem = CreatureAttackTimes.For(fixture.Dats).Of(Golem, "Nubilous Golem");
         var meanHit = FightLines.MeanHit(CreatureFacts.All.Find(Golem)!.Hitter);
         const double Bludgeon = 0.145 * 0.35, Lightning = 0.35;
-        var whole = golem.PerSecondOn(meanHit, Bludgeon, _ => Lightning, null); // every strike and spell lands
+        var whole = golem.PerSecondOn(meanHit, Bludgeon, _ => Lightning, null); // every strike and spell lands, its Lightning Vulnerability IV (1.75: SELECT stat_Mod_Val FROM ace_world.spell WHERE id = 1087) standing on her
+        var bare = golem.PerSecondOn(meanHit, Bludgeon, _ => Lightning, null, _ => 1.75); // the same with that vulnerability not counted (the read before the threat model laid a book's own vulnerabilities)
         var rolled = golem.PerSecondOn(meanHit, Bludgeon, _ => Lightning, Sheet);
         output.WriteLine($"a golem on her sheet: {whole:0.###}/s every strike and spell landing, {rolled:0.###}/s with ACE's rolls (fight-sim 1.53)");
         Assert.InRange(rolled, 1.53 * 0.8, 1.53 * 1.2);
@@ -92,12 +93,14 @@ public sealed class DerivedIncomingTests(DatSetFixture fixture, ITestOutputHelpe
         // the guard's read of five new golems heard 2.4 s: the window's 36 over 10 s and the derived rate for the 7.6 s not heard, at least the derived (race2's rule)
         static double Incoming(double each) => Math.Max(5 * each, 3.6 + (5 * each * (1 - (2.4 / RecentHits.AverageSeconds))));
         LosingRaceInput At(double incoming) => new(162, incoming, 36, 11.9, 2.4, RecallWayOut.Seconds) { TrendPerSecond = -2.2, IncomingAllPerSecond = 3.6, Attackers = 5, AttackersHealth = 1235, KillPerSecond = 30.6 };
-        var before = LosingRace.Decide(At(Incoming(whole)));
+        var before = LosingRace.Decide(At(Incoming(bare)));
+        var laid = LosingRace.Decide(At(Incoming(whole)));
         var after = LosingRace.Decide(At(Incoming(rolled)));
-        output.WriteLine($"incoming {Incoming(whole):0.#}/s: {LosingRace.Verdict(before)}; with the rolls {Incoming(rolled):0.#}/s: {LosingRace.Verdict(after)}");
-        // every strike and spell landing: over the heal's 11.9 by about 0.2 a second, so five golems are not killed first at the full incoming, but at the net loss she outlasts their 40.4 s: held (M6 the race against the kills,
-        // docs/session.md section 140; it read lost before that rule)
-        Assert.True(before.Losing && !before.KillsFirst && before.Held && !before.Lost, LosingRace.Words(At(Incoming(whole)), before));
+        output.WriteLine($"incoming {Incoming(whole):0.#}/s: {LosingRace.Verdict(laid)}; without its vulnerability {Incoming(bare):0.#}/s: {LosingRace.Verdict(before)}; with the rolls {Incoming(rolled):0.#}/s: {LosingRace.Verdict(after)}");
+        // every strike and spell landing, its vulnerability not counted: over the heal's 11.9 by about 0.2 a second, so five golems are not killed first at the full incoming, but at the net loss she outlasts their 40.4 s: held (M6 the
+        // race against the kills, docs/session.md section 140; it read lost before that rule)
+        Assert.True(before.Losing && !before.KillsFirst && before.Held && !before.Lost, LosingRace.Words(At(Incoming(bare)), before));
+        Assert.True(laid.Lost, LosingRace.Words(At(Incoming(whole)), laid)); // with it standing on her the bolts hit 1.75 times harder: lost, as she recalled live
         Assert.True(LosingRace.Decide(At(21.7)).Lost); // the live read, 21.7 a second: 3.0 s above the line against the kills' 40.4 s, and the death-risk read; she recalled
         Assert.False(after.Lost || after.Losing);
         Assert.Equal("holding", LosingRace.Verdict(after)); // falling 2.2 a second, the heal holds: she heals and stays

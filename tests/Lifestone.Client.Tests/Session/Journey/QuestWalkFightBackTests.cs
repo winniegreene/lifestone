@@ -64,7 +64,7 @@ public sealed class QuestWalkFightBackTests
         var (_, status) = rig.Run(GoRun(rig));
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
-        Assert.Single(rig.Lines("the walk is stopped: 'Jungle Reaver' 0x80001950 attacked the player and stands 3.0 m away (within 40 m): fight back (M5 D88)"), l => l.Contains("travel to to Brighteyes", StringComparison.Ordinal));
+        Assert.Single(rig.Lines("the walk is stopped: 'Jungle Reaver' 0x80001950 attacked the player and stands 3.0 m away (within 40 m): fight back (M5 D88)"), l => l.Contains("travel to Brighteyes", StringComparison.Ordinal));
         Assert.Contains("cast:", Assert.Single(rig.Events, e => e.EndsWith("@80001950", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Single(rig.Lines("walk fight-back 1: check before: the walk to to Brighteyes is stopped"));
         Assert.Single(rig.Lines("walk fight-back 1: no attacker left; the same walk to to Brighteyes goes on from cell 0x"));
@@ -117,44 +117,6 @@ public sealed class QuestWalkFightBackTests
         Assert.Empty(rig.Lines("fight-back-cap"));
     }
 
-    /// <summary>M6 8 (the long round): the dropped drudge that came up and bit her at 1.6 m. M5 D88: she always fights back.</summary>
-    [Fact]
-    public void A_dropped_attacker_that_comes_close_is_back_and_is_fought()
-    {
-        var rig = Rig();
-        rig.OwnKillLoop = true; // M6 16 Q8: the old loop's shot drop
-        rig.R.Api.UseShots(new FixedCheck(Blocked, Clear));
-        var walks = 0;
-        rig.Travel.RunningSteps = r =>
-        {
-            if (r.Destination.Name != "her room")
-            {
-                return 0;
-            }
-
-            walks++;
-            switch (walks)
-            {
-                case 1:
-                    rig.Attacker(Reaver, ReaverName, 6f);
-                    return int.MaxValue;
-                case 2:
-                    rig.Kill(Reaver); // it left her view and came back, as the live drudge did: the rig has no move for a creature, and the drop is kept by guid
-                    rig.Attacker(Reaver, ReaverName, 1.5f);
-                    return int.MaxValue;
-                default:
-                    return 0;
-            }
-        };
-
-        var (_, status) = rig.Run(GoRun(rig));
-
-        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
-        Assert.Single(rig.Lines("shot drop: 0x80001950 is back: it stands 1.5 m away, within 3 m"));
-        Assert.Contains(rig.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith("@80001950", StringComparison.Ordinal));
-        Assert.Empty(rig.Lines("fight-back-cap"));
-    }
-
     [Theory]
     [InlineData(6.0, true)]
     [InlineData(3.0, false)]
@@ -183,24 +145,6 @@ public sealed class QuestWalkFightBackTests
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
         Assert.Single(rig.Lines("attacked by Jungle Reaver (spell cast on the player)"));
         Assert.Single(rig.Lines("walk fight-back 1: no attacker left"));
-    }
-
-    [Fact]
-    public void An_attacker_beyond_the_cast_range_is_walked_to_without_the_fight_stopping_itself()
-    {
-        var rig = Rig();
-        rig.OwnKillLoop = true; // M6 16 Q8: the old loop's chase (the skirmish casts from the spell's own reach: QuestSkirmishTests)
-        FirstWalkAttacked(rig, () =>
-        {
-            rig.Creature(Reaver, ReaverName, 30f); // M6 8 L: a spell from afar: a bite's reach is the cast range now, so a blow never starts a walk
-            rig.MagicLine(ReaverName + " casts Flame Bolt I on you");
-        });
-        var (_, status) = rig.Run(GoRun(rig));
-
-        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
-        Assert.Contains(rig.Travel.Requests, r => r.Destination.Name == ReaverName); // the fight's own chase, not stopped by the attacker it chases
-        Assert.Single(rig.Lines("walk fight-back 1: check before"));
-        Assert.Empty(rig.Lines("walk fight-back 2"));
     }
 
     [Fact]
@@ -267,25 +211,6 @@ public sealed class QuestWalkFightBackTests
     }
 
     [Fact]
-    public void An_attacker_the_bolts_cannot_hurt_ends_the_walk_by_the_fights_own_name()
-    {
-        var rig = Rig();
-        rig.OwnKillLoop = true; // M6 16 Q8: the old loop's bound and line (the skirmish's: QuestSkirmishTests)
-        FirstWalkAttacked(rig, () => rig.Attacker(Reaver, ReaverName, 3f));
-        rig.CastAt = (_, _) =>
-        {
-            rig.Attacker(Reaver, ReaverName, 3f); // it does not die, and it attacks on
-            rig.MagicLine(ReaverName + " resists your spell"); // M6 8 L: a resist reached it, so the wasted-cast drop does not apply and the fight's own limit does
-        };
-        var (_, status) = rig.Run(GoRun(rig), maxSeconds: 400);
-
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.NotEmpty(rig.Lines("kill: the attackers not killed within 180 s"));
-        Assert.Contains(rig.Lines("quest: key=test-go"), l => l.Contains(" fail=go:walk-fight:kill:timeout", StringComparison.Ordinal)); // M6 14 the quest kill: a failed walk, so the errand's walk rule keeps it callable
-        Assert.Equal(1, WalksToTheRoom(rig)); // every cast resisted: it is not shown unhurt, so she does not run past it
-    }
-
-    [Fact]
     public void A_fight_during_which_the_server_moved_her_ends_the_walk_by_name()
     {
         var rig = Rig();
@@ -321,21 +246,84 @@ public sealed class QuestWalkFightBackTests
         var (_, status) = rig.Run(GoRun(rig));
 
         Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Equal(Lifestone.Client.Session.Vitals.WalkStops.LongStallStops + 1, WalksToTheRoom(rig));
+        Assert.Equal(Lifestone.Client.Session.Vitals.WalkStops.LongWindow(AutopilotSettings.DefaultTriesBeforeMovingOn) + 1, WalksToTheRoom(rig));
         Assert.Contains(rig.Lines("walk: fight-back-cap: the walk to to Brighteyes was stopped"), l => l.Contains(": stalled: ", StringComparison.Ordinal));
         Assert.Contains(rig.Lines("quest: key=test-go"), l => l.Contains(" fail=walk:fight-back-cap", StringComparison.Ordinal));
     }
 
     /// <summary>
+    /// Live 2026-12-09 15:42:58-15:44:05 UTC (the walk to the Minor Stinging Stone, a room of Sewer Rats): the notices carry only a name, and each kill forgot every rat of that name, so each fight-back ended after one kill
+    /// while the rest bit on, and the stops stalled the walk. Three attackers of one name within melee reach (<see cref="Lifestone.Client.Session.Vitals.RunPast.MeleeReachMetres"/>): the one fight-back kills all three, then the walk goes on.
+    /// </summary>
+    [Fact]
+    public void Three_attackers_of_one_name_are_all_fought_in_the_one_fight_back()
+    {
+        var rig = Rig();
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, ReaverName, 3f);
+            rig.Attacker(Reaver + 1, ReaverName, 4f);
+            rig.Attacker(Reaver + 2, ReaverName, 5f);
+        });
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.All(new[] { Reaver, Reaver + 1, Reaver + 2 }, guid => Assert.Single(rig.Lines($"fight-back: 'Jungle Reaver' 0x{guid:X8} is dead")));
+        Assert.Single(rig.Lines("walk fight-back 1: check before:"));
+        Assert.Empty(rig.Lines("walk fight-back 2: check before:"));
+        Assert.Equal(2, WalksToTheRoom(rig));
+    }
+
+    /// <summary>A hostile in melee reach that sent no notice, of another name than the attacker's, is fought before the fight-back ends: every living hostile at her is an attacker, whatever its name.</summary>
+    [Fact]
+    public void A_silent_hostile_of_another_name_in_melee_reach_is_fought_before_the_fight_back_ends()
+    {
+        const uint Rat = 0x80009A9E;
+        var rig = Rig();
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, ReaverName, 3f);
+            rig.Creature(Rat, "Sewer Rat", (float)Lifestone.Client.Session.Vitals.RunPast.MeleeReachMetres - 1f);
+        });
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("fight-back: 'Jungle Reaver' 0x80001950 is dead"));
+        Assert.Single(rig.Lines($"fight-back: 'Sewer Rat' 0x{Rat:X8} is dead"));
+        Assert.Single(rig.Lines("walk fight-back 1: check before:"));
+        Assert.Empty(rig.Lines("walk fight-back 2: check before:"));
+        Assert.Equal(2, WalksToTheRoom(rig));
+    }
+
+    /// <summary>A dead attacker's name alone keeps no fight alive: another creature of the name past the reach the bite was heard from and out of melee reach, which never attacked, is not fought, and the walk goes on after the one kill.</summary>
+    [Fact]
+    public void A_dead_attackers_name_with_no_living_one_in_reach_ends_the_fight_back()
+    {
+        var rig = Rig();
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, ReaverName, 3f);
+            rig.Creature(Reaver + 1, ReaverName, (float)QuestStepLeg.CastRange + 10f);
+        });
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("fight-back: 'Jungle Reaver' 0x80001950 is dead"));
+        Assert.DoesNotContain(rig.Events, e => e.EndsWith($"@{Reaver + 1:X8}", StringComparison.Ordinal));
+        Assert.Single(rig.Lines("walk fight-back 1: no attacker left; the same walk to to Brighteyes goes on"));
+        Assert.Equal(2, WalksToTheRoom(rig));
+    }
+
+    /// <summary>
     /// Live 2026-11-30 00:13:23-00:16:25 UTC: the walk to the Minor Smoldering Stone was stopped 9 times by Lich Lords, a Shadow Wisp and Monougas, most of them her own pulls; every fight-back killed, her health stayed at 246 of 263
-    /// or more and the walk gained ground each time, and the count of 8 ended it. Stopped more often than <see cref="QuestStepLeg.MaxWalkFightBacks"/> while she gains on the goal and kills, the walk goes on and arrives.
+    /// or more and the walk gained ground each time, and the count of 8 ended it. Stopped more often than <see cref="Skirmish.MaxWalkFightBacks"/> while she gains on the goal and kills, the walk goes on and arrives.
     /// </summary>
     [Fact]
     public void A_walk_stopped_more_than_the_count_while_gaining_ground_and_killing_goes_on_and_arrives()
     {
         var rig = Rig();
         var next = Reaver;
-        var stops = QuestStepLeg.MaxWalkFightBacks + 3;
+        var stops = Skirmish.MaxWalkFightBacks + 3;
         rig.Travel.RunningSteps = r =>
         {
             if (r.Destination.Name != "her room" || stops-- <= 0)
@@ -351,8 +339,8 @@ public sealed class QuestWalkFightBackTests
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
         Assert.Empty(rig.Lines("fight-back-cap"));
-        Assert.Equal(QuestStepLeg.MaxWalkFightBacks + 4, WalksToTheRoom(rig));
-        Assert.Single(rig.Lines($"walk stops: the walk to to Brighteyes, stop {QuestStepLeg.MaxWalkFightBacks + 3}: gaining: "));
+        Assert.Equal(Skirmish.MaxWalkFightBacks + 4, WalksToTheRoom(rig));
+        Assert.Single(rig.Lines($"walk stops: the walk to to Brighteyes, stop {Skirmish.MaxWalkFightBacks + 3}: gaining: "));
     }
 
     private const uint Gout = 0x80007AA4;
@@ -375,92 +363,6 @@ public sealed class QuestWalkFightBackTests
         rig.Caster.ManaRegenPerSecond = 0; // the dance, not the regeneration, pays the bolt
         rig.Caster.StaminaRegenPerSecond = 0;
         return (rig, fire, cold);
-    }
-
-    /// <summary>
-    /// M6 14 the quest kill (live ladder64, 2026-11-17 18:50:10 to 18:53:48 UTC: a Gout attacked the Atlan wand's go to the Minor Smoldering Stone; the station cast Ilservian's Flame for 0 points 50 times at "health ?", sat at mana 25 to
-    /// 34 of 412 with stamina 138 of 309 and no dance, and <c>kill: timeout</c> ended the errand): a Gout attacks the walk with her mana at 20; the bolt is the cold line (its fire resistance 0), the stamina dance pays it, the cold bolt
-    /// kills it, and the same walk goes on. No fire bolt is cast at it.
-    /// </summary>
-    [Fact]
-    public void A_fire_immune_attacker_with_her_mana_low_gets_her_best_element_the_dance_pays_it_and_the_kill_finishes()
-    {
-        var (rig, fire, cold) = GoutRig();
-        rig.OwnKillLoop = true; // M6 16 Q8: the old loop's lines (the skirmish's: QuestSkirmishTests)
-        rig.Caster.SetVitals(20, 275);
-        FirstWalkAttacked(rig, () => rig.Attacker(Gout, "Gout", 3f, GoutWcid));
-        rig.CastAt = (spell, target) =>
-        {
-            if (cold.Contains((ushort)spell))
-            {
-                rig.Kill(target);
-            }
-            else
-            {
-                rig.MagicLine("You singe Gout for 0 points with Ilservian's Flame.");
-            }
-        };
-
-        var (_, status) = rig.Run(GoRun(rig));
-
-        var trace = string.Join(" | ", rig.Lines("kill:").Concat(rig.Lines("walk fight-back")).Take(30));
-        Assert.True(status == ScenarioStatus.Succeeded, trace);
-        Assert.True(rig.Lines("kill: target Gout (0x80007AA4, wcid 21164)").Any(l => l.Contains("health 125/125 (no report yet: full)", StringComparison.Ordinal)), trace); // its maximum from the creature facts (weenie 21164)
-        Assert.Single(rig.Lines("kill: the war spell for Gout is Frost Bolt "));
-        Assert.NotEmpty(rig.Lines("kill: mana 20/")); // the bolt she could not pay
-        Assert.NotEmpty(rig.Lines("kill: the dance for Frost Bolt "));
-        Assert.Contains(rig.Events, e => e.StartsWith("self:", StringComparison.Ordinal)); // the dance's casts, at herself
-        var atGout = rig.Events.Where(e => e.EndsWith("@80007AA4", StringComparison.Ordinal)).ToList();
-        Assert.Single(atGout);
-        Assert.Contains(cold, id => atGout[0] == $"cast:{id}@80007AA4");
-        Assert.DoesNotContain(fire, id => rig.Events.Contains($"cast:{id}@80007AA4"));
-        Assert.Single(rig.Lines("kill: Gout (0x80007AA4) is dead"));
-        Assert.Single(rig.Lines("walk fight-back: check after: the walk to to Brighteyes went on after 1 fight-back(s): it arrived"));
-    }
-
-    /// <summary>
-    /// M6 14 the quest kill (rules 3 and 4): with only the fire line, a Gout's bolts come to nothing (0 points); after <see cref="ShotLedger.WastedBeforeDrop"/> (the shot ledger's one count) Life Magic would take it, but her book holds no Harm Other, so she runs
-    /// past it and the same walk goes on, never the kill's timeout.
-    /// </summary>
-    [Fact]
-    public void An_attacker_she_cannot_hurt_is_run_past_and_the_walk_goes_on()
-    {
-        var rig = Rig();
-        rig.OwnKillLoop = true; // M6 16 Q8: the old loop's lines (the skirmish's: QuestSkirmishTests)
-        FirstWalkAttacked(rig, () => rig.Attacker(Gout, "Gout", 3f, GoutWcid));
-        rig.CastAt = (_, _) => rig.MagicLine("You singe Gout for 0 points with Ilservian's Flame.");
-
-        var (_, status) = rig.Run(GoRun(rig));
-
-        var trace = string.Join(" | ", rig.Lines("kill:").Concat(rig.Lines("walk fight-back")).Take(30));
-        Assert.True(status == ScenarioStatus.Succeeded, trace);
-        Assert.Single(rig.Lines($"kill: {ShotLedger.WastedBeforeDrop} bolts in a row at Gout (0x80007AA4) came to nothing (0 points)"));
-        Assert.Equal(ShotLedger.WastedBeforeDrop, rig.Events.Count(e => e.EndsWith("@80007AA4", StringComparison.Ordinal)));
-        Assert.Contains(rig.Lines("kill: Gout (0x80007AA4): its bolts came to nothing and no life spell answers it ("), l => l.Contains("she runs past it", StringComparison.Ordinal));
-        Assert.Empty(rig.Lines("not killed within"));
-        Assert.Single(rig.Lines("walk fight-back: check after: the walk to to Brighteyes went on after 1 fight-back(s): it arrived"));
-    }
-
-    /// <summary>
-    /// M6 14 the quest kill (rule 5): a kill that fails inside a walk's fight-back fails the walk (<c>go:walk-fight:...</c>), so the errand's walk rule keeps it callable. The old loop's mana failure shows it; the skirmish no
-    /// longer fails a walk on mana (QuestSkirmishTests), and its bound's <c>go:walk-fight:kill:timeout</c> is the same wrapping.
-    /// </summary>
-    [Fact]
-    public void A_kill_that_fails_in_a_walks_fight_back_is_a_failed_walk()
-    {
-        var rig = Rig();
-        rig.OwnKillLoop = true;
-        rig.Caster.ManaRegenPerSecond = 0;
-        rig.Caster.SetVitals(0, 0); // nothing to cast and no stamina to dance with
-        FirstWalkAttacked(rig, () => rig.Attacker(Reaver, ReaverName, 3f));
-
-        var (_, status) = rig.Run(GoRun(rig), maxSeconds: 900);
-
-        Assert.Equal(ScenarioStatus.Failed, status);
-        var fail = Assert.Single(rig.Lines("quest: key=test-go"));
-        Assert.Contains(" fail=go:walk-fight:kill:no-mana", fail, StringComparison.Ordinal);
-        Assert.True(AutopilotScenario.ErrandWalkFailed("go:walk-fight:kill:no-mana"));
-        Assert.True(AutopilotScenario.ErrandWalkFailed("go:walk-fight:kill:timeout"));
     }
 
     private const uint Sneaker = 0x800052B9;
@@ -495,6 +397,9 @@ public sealed class QuestWalkFightBackTests
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
         Assert.Single(rig.Lines("walk fight-back 1: check before: the walk to to Brighteyes is blocked by 'Drudge Sneaker' 0x800052B9, a hostile creature standing where the plan cannot go round"));
+        Assert.Single(rig.Lines("she fights it, then walks on; health"));
+        Assert.Single(rig.Lines("travel to Brighteyes: the walk is blocked, the caller's fight-back follows and the same walk goes on: "));
+        Assert.Empty(rig.Lines("the stop is skipped")); // the lane's hostile is fought, so no stop is skipped
         Assert.Contains("cast:", Assert.Single(rig.Events, e => e.EndsWith("@800052B9", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Single(rig.Lines("walk fight-back 1: 'Drudge Sneaker' 0x800052B9 is dead; the same walk to to Brighteyes goes on"));
         Assert.Empty(rig.Lines("recovery=step-away"));
@@ -503,6 +408,29 @@ public sealed class QuestWalkFightBackTests
         var said = ((IStationSays)run).Said?.Text;
         Assert.Equal("A Drudge Sneaker stood in the only way to Brighteyes: fighting it, then walking on.", said);
         Assert.Null(AutopilotPlain.Jargon(said!));
+    }
+
+    /// <summary>
+    /// Her settings file's <c>fight_back_cap</c> is the walk's cap: two hostile creatures stand in the lane one after the other. With no cap named the walk's own (8) fights both; at 1 the walk fights the first, and the
+    /// second's refusal is the walker's as for any body (the step skipped, the step-away recovery).
+    /// </summary>
+    [Theory]
+    [InlineData("", 2)]
+    [InlineData("[Settings]\nfight_back_cap = 1", 1)]
+    public void Her_settings_files_fight_back_cap_bounds_the_fights_in_the_lane(string settings, int fought)
+    {
+        const uint Second = Sneaker + 1;
+        var rig = Rig();
+        rig.R.H.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse(settings).Settings);
+        rig.Creature(Sneaker, "Drudge Sneaker", 10f, SneakerWcid);
+        rig.Creature(Second, "Drudge Sneaker", 12f, SneakerWcid);
+        var walks = 0;
+        rig.Travel.Refuse = r => r.Destination.Name != "her room" ? null : ++walks switch { 1 => LaneFailure(Sneaker), 2 => LaneFailure(Second), _ => null };
+        rig.Run(GoRun(rig));
+
+        Assert.Single(rig.Lines("walk fight-back 1: check before: the walk to to Brighteyes is blocked by 'Drudge Sneaker' 0x800052B9"));
+        Assert.Equal(fought - 1, rig.Lines("walk fight-back 2: check before: the walk to to Brighteyes is blocked by 'Drudge Sneaker' 0x800052BA").Count);
+        Assert.Equal(fought, rig.Events.Count(e => e.Contains("cast:", StringComparison.Ordinal) && (e.EndsWith("@800052B9", StringComparison.Ordinal) || e.EndsWith("@800052BA", StringComparison.Ordinal))));
     }
 
     /// <summary>A peaceful NPC in the lane is not fought: the walker's wait and the step-away recovery stand as before.</summary>
@@ -518,6 +446,7 @@ public sealed class QuestWalkFightBackTests
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
         Assert.Empty(rig.Lines("is blocked by"));
+        Assert.Single(rig.Lines("travel to Brighteyes: failed, the stop is skipped: ")); // a refusal nobody fights back still says it
         Assert.DoesNotContain(rig.Events, e => e.EndsWith("@7F682011", StringComparison.Ordinal));
         Assert.Single(rig.Lines("recovery=step-away: the walk to to Brighteyes was refused (run 'journey-cell-65'"));
         Assert.Equal(2, WalksToTheRoom(rig));

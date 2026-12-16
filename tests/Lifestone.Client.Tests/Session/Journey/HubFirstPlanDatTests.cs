@@ -344,7 +344,7 @@ public sealed class HubFirstPlanDatTests(DatSetFixture fixture, ITestOutputHelpe
         public string WaitFailure(IGameSessionView session, string reason) => reason;
 
         public NavRunner NewRunner(IGameSessionView session, INavPathSource source, string name) =>
-            new(_h.Api.Move, new ControllerNavBody(_walker.Controller), source, _confirmer, null, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = HeadlessJourneyRunnerHost.ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Thinking = Thinking }, _log); // the hosts' confirm budget (2 ms a frame)
+            new(_h.Api.Move, new ControllerNavBody(_walker.Controller), source, _confirmer, null, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = WalkRunnerOptions.ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Thinking = Thinking }, _log); // the hosts' confirm budget (2 ms a frame)
 
         public void FollowRoute(NavRunner runner)
         {

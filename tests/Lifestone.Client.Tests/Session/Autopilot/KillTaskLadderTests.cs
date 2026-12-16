@@ -24,10 +24,10 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
     private const string TurnIn = "Excellent, now go contemplate what you have learned from fighting the Tusker Guards. You may be able to apply these pratices in various different types of combat with a great variety of creatures.";
 
     /// <summary>The climber at level 55 with the task selected (the quest selection names it alone unless <paramref name="selected"/> says more: no other errand), every gate line up and the bot's hour standing, the Armory's and the Barracks' stock in the pack.</summary>
-    private (AutopilotMoveOnLoopTests.Climb Climb, List<StationSpec> Quests) Climb(LadderKillTask task, Func<StationSpec, int, AutopilotMoveOnLoopTests.Climb, ScenarioStatus?> talk, string selected = Key, IReadOnlyList<Quest>? trophies = null, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? more = null)
+    private (AutopilotMoveOnLoopTests.Climb Climb, List<StationSpec> Quests) Climb(LadderKillTask task, Func<StationSpec, int, AutopilotMoveOnLoopTests.Climb, ScenarioStatus?> talk, string selected = Key, IReadOnlyList<Quest>? trophies = null, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? more = null, int level = 55)
     {
         var selection = LadderQuestSelection.Parse(selected, QuestCatalog.All, out _)!;
-        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: 55, active: active, withOptions: o => (more ?? (static x => x))(o with { LadderQuests = true, QuestSelection = selection, KillTasks = [task] }), trophyQuests: trophies);
+        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: level, active: active, withOptions: o => (more ?? (static x => x))(o with { LadderQuests = true, QuestSelection = selection, KillTasks = [task] }), trophyQuests: trophies);
         foreach (var key in new[] { Barracks, Armory })
         {
             foreach (var line in GroundCatalog.Get(key).Supplies.Stock)
@@ -192,11 +192,74 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
         Assert.Empty(c.Stopped);
         var lines = TaskLines(c);
         Assert.Contains(lines, l => l.Contains("phase=complete counter=500/500 read=kill-line", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.Contains("the counter reads complete and no hostile is in reach: the fight ends; the turn-in follows", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("the counter reads complete and the lull came (no hit heard on her): the fight ends; the turn-in follows", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains(": errand: the turn-in (the counter reads complete)", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains(": turned in (the experience the station read: 20000000)", StringComparison.Ordinal));
         Assert.Contains(c.Lines, l => l.StartsWith("ladder: move-on: level 55: the kill task's hunt on tusker-barracks is over: back to her rung's own ground: ", StringComparison.Ordinal));
         Assert.Contains(c.Lines, l => l.StartsWith("autopilot cycle ", StringComparison.Ordinal) && l.Contains(" state=kill-task ", StringComparison.Ordinal)); // the Barracks' cycle closed by the task
+    }
+
+    /// <summary>
+    /// The turn-in is a departure: it leaves in a lull (docs/autopilot-rules.md, "A lull means no hits"), though a guard still stands near, and waits while its hits go on. Live 2026-12-14 01:45:11 to 01:50:29 UTC: 317 s
+    /// for a Tusker Guard 8.7 m away that had not hit her for 10 s.
+    /// </summary>
+    [Fact]
+    public void A_complete_kill_task_leaves_in_the_lull_with_a_guard_still_near_and_waits_while_it_hits()
+    {
+        var task = new LadderKillTask(QuestCatalog.Get(Key));
+        task.Read(new Lifestone.Client.Session.Contracts.ChatLine(0, Lifestone.Client.Session.Contracts.ChatKind.System, 0, null, 0, "You've killed 498 out of 500 Tusker Guards."), Lifestone.Client.Diagnostics.NullLogSink.Instance);
+        var (c, quests) = Climb(task, (_, step, x) => Talk(x, step, TurnIn, "You've earned 20,000,000 experience."), more: static o => o with { RungHoldsReportOnly = true });
+
+        c.Press();
+        c.Run(x => x.FightsOn(Barracks), frames: 4000);
+        Assert.True(c.FightsOn(Barracks), "the dial's start builds the first run on the Barracks");
+        CreatureStands(c.World, c.Ground);
+        CreatureHits(c.World);
+        Say(c, "You have killed 500 Tusker Guards! Your task is complete!");
+        var (lastHit, until) = (c.World.Now, c.World.Now + 60);
+        c.Run(x => x.World.Now >= until, frames: 1000, each: x =>
+        {
+            if (x.World.Now >= lastHit + 3)
+            {
+                lastHit = x.World.Now;
+                CreatureHits(x.World);
+            }
+        });
+
+        Assert.True(c.FightsOn(Barracks), "its hits hold the fight");
+        Assert.Contains(TaskLines(c), l => l.Contains(": the counter reads complete: the fight ends in the next lull (Tusker Guard hit her ", StringComparison.Ordinal));
+        Assert.DoesNotContain(c.Lines, l => l.StartsWith("autopilot fight: stop asked (kill-task-done)", StringComparison.Ordinal));
+
+        c.Run(x => x.Lines.Any(l => l.StartsWith("autopilot fight: stop asked (kill-task-done)", StringComparison.Ordinal)), frames: 1000);
+
+        Assert.InRange(c.World.Now - lastHit, HostileWatch.AttackQuietSeconds, HostileWatch.AttackQuietSeconds + 2); // the lull, not the guard's leaving
+        Assert.True(c.World.Trip.View.State.Objects.TryGet(StandingCreature, out _));
+        Assert.Contains(TaskLines(c), l => l.Contains("the counter reads complete and the lull came (Tusker Guard hit her 10", StringComparison.Ordinal));
+        c.Run(_ => quests.Count > 0, frames: 4000);
+        Assert.Equal(task.TurnInSteps, Assert.Single(quests).Arguments[JourneyPlans.StepsArgument]);
+    }
+
+    /// <summary>A turn-in that keeps failing leaves the count complete, and the task is set aside after its tries. On a ground that is her rung's own she fights on: the fight does not end for a talk that cannot start.</summary>
+    [Fact]
+    public void A_failed_turn_in_does_not_end_her_fight_again()
+    {
+        var task = new LadderKillTask(QuestCatalog.Get(Key));
+        task.Read(new Lifestone.Client.Session.Contracts.ChatLine(0, Lifestone.Client.Session.Contracts.ChatKind.System, 0, null, 0, "You've killed 498 out of 500 Tusker Guards."), Lifestone.Client.Diagnostics.NullLogSink.Instance);
+        var (c, quests) = Climb(task, (_, step, x) => Talk(x, step) is null ? null : ScenarioStatus.Failed, level: 45, more: static o => o with { RungHoldsReportOnly = true }); // the Barracks' own band
+
+        c.Press();
+        c.Run(x => x.FightsOn(Barracks), frames: 4000);
+        Say(c, "You have killed 500 Tusker Guards! Your task is complete!");
+        c.Run(x => quests.Count > 0, frames: 4000);
+        c.Run(x => x.FightsOn(Barracks), frames: 6000);
+        var until = c.World.Now + 120;
+        c.Run(x => x.World.Now >= until, frames: 1000);
+        c.Print();
+
+        Assert.True(c.FightsOn(Barracks), "she fights on the Barracks, her rung's own ground at 45");
+        Assert.Equal(KillTaskPhase.Complete, task.Phase);
+        Assert.Contains(TaskLines(c), l => l.Contains("its errand failed (failed:quest:tusker-guard-kill-task:kill-task-tries", StringComparison.Ordinal));
+        Assert.Single(c.Lines, l => l.StartsWith("autopilot fight: stop asked (kill-task-done)", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -52,7 +52,12 @@ public sealed partial class DeathScenario
     {
         if (_walk?.Tour is { } tour && session.State.Self.Position is { } at)
         {
-            tour.Look(at.CellId, session.State.Objects, clock);
+            if (tour is GroundTour ground)
+            {
+                ground.Her = session.State.Self.Qualities;
+            }
+
+            tour.Look(at.CellId, session.State.Objects, clock, session.Live);
         }
     }
 

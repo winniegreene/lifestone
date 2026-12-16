@@ -14,14 +14,11 @@ namespace Lifestone.Client.Session.Scenarios;
 /// M6 7 AM (gate A, stretch 3: a Flame Bolt stopped short of an outdoor target 11 times in 20 kills, and each time the fight took the tour's next cell and left a live target): outdoors, a bolt that hits the world keeps the
 /// fight on its target. The M5 7 F23 rule, "a bolt that hits a wall walks on" (<see cref="StartWalk"/> to the tour), is the right answer in a dungeon, where the next room is the way to a line; outdoors the tour's cell is
 /// 50 or more metres off and the target stands where it stood. Here the mage walks toward the target, to a spot with a better line (closer; the second time to the side as well), and the pick shoots again. After
-/// <see cref="WallHitsBeforeBlock"/> wall hits on one target it is blocked for <see cref="WallBlockSeconds"/> and the pick takes the next. A dungeon keeps the old rule.
+/// her settings file's <c>wall_hits</c> wall hits on one target (<see cref="Contracts.OwnerFigures.WallHits"/>, 3 by default) it is blocked for <see cref="WallBlockSeconds"/> and the pick takes the next. A dungeon keeps the old rule.
 /// </summary>
 public sealed partial class FightScenario
 {
-    /// <summary>The wall hits on one outdoor target before the pick gives it up for <see cref="WallBlockSeconds"/> (Lifestone's own bound: two tries from nearer, one from the side, then the next target).</summary>
-    public const int WallHitsBeforeBlock = 3;
-
-    /// <summary>How long a target that hit the bolt into the world <see cref="WallHitsBeforeBlock"/> times stays out of the pick, in seconds: the shot rule's one give-up time.</summary>
+    /// <summary>How long a target that hit the bolt into the world her <c>wall_hits</c> times stays out of the pick, in seconds: the shot rule's one give-up time.</summary>
     public const double WallBlockSeconds = ShotLedger.DropSeconds;
 
     /// <summary>The nearest the stay rule walks to a target, in metres: close enough for any bolt to find it, far enough not to be in a melee creature's arms before the first bolt.</summary>
@@ -90,13 +87,14 @@ public sealed partial class FightScenario
         var target = _target;
         var hit = _wallHitsOn.GetValueOrDefault(target) + 1;
         var name = session.State.Objects.TryGet(target, out var victim) ? victim.Name : "unknown";
-        if (hit >= WallHitsBeforeBlock)
+        var wallHits = session.State.OwnerFigures.WallHits;
+        if (hit >= wallHits)
         {
             _wallHitsOn.Remove(target);
             _wallBlockedUntil[target] = clock + WallBlockSeconds;
             _missesInARow = 0;
             _phase = Phase.Choose;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"wall stay: wall hit {hit} of {WallHitsBeforeBlock} on 0x{target:X8} ({name}): it is blocked for {WallBlockSeconds:0} s and the pick takes the next target"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"wall stay: wall hit {hit} of {wallHits} on 0x{target:X8} ({name}): it is blocked for {WallBlockSeconds:0} s and the pick takes the next target"));
             return true;
         }
 
@@ -130,7 +128,7 @@ public sealed partial class FightScenario
         _walkSight = false;
         _log.Info(LogCategory, string.Create(
             CultureInfo.InvariantCulture,
-            $"wall stay: wall hit {hit} of {WallHitsBeforeBlock} on 0x{target:X8} ({name}) {away:0.#} m off: walking toward it ({(hit >= 2 ? "closer and to the side" : "closer")}) to 0x{spot.CellId:X8} [{spot.Origin.X:0.#} {spot.Origin.Y:0.#}] on the terrain; the pick shoots again from there; {leg}"));
+            $"wall stay: wall hit {hit} of {wallHits} on 0x{target:X8} ({name}) {away:0.#} m off: walking toward it ({(hit >= 2 ? "closer and to the side" : "closer")}) to 0x{spot.CellId:X8} [{spot.Origin.X:0.#} {spot.Origin.Y:0.#}] on the terrain; the pick shoots again from there; {leg}"));
         _phase = Phase.Walk;
         return true;
     }

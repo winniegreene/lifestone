@@ -261,12 +261,12 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private ScenarioStatus? TaskFightBack(IGameSessionView session)
     {
-        if (_taskFightBackSpent || _hostiles is not { } watch || watch.Lull(_clock).Quiet || Classify(session.State, _ground) != AutopilotPlace.Ground || !watch.Nearest(out var guid, out var creature, out var metres))
+        if (_taskFightBackSpent || _hostiles is not { } watch || watch.Lull(_clock) is not { Quiet: false } lull || Classify(session.State, _ground) != AutopilotPlace.Ground || !watch.Nearest(out var guid, out var creature, out var metres))
         {
             return null;
         }
 
-        var heard = string.Create(CultureInfo.InvariantCulture, $"{watch.LastHitBy} attacked {_clock - watch.LastHitAt:0.#} s ago; {creature} 0x{guid:X8} at {metres:0.#} m (reach {watch.ReachMetres:0.#} m)");
+        var heard = string.Create(CultureInfo.InvariantCulture, $"{lull.LastBy} attacked {_clock - lull.LastAt:0.#} s ago; {creature} 0x{guid:X8} at {metres:0.#} m (reach {watch.ReachMetres:0.#} m)");
         return BeginTaskFightBack(guid, creature, "an attacker is on it (" + heard + ")");
     }
 
@@ -296,8 +296,9 @@ public sealed partial class AutopilotScenario
 
         var name = _options.Task.Name;
         var ran = _clock - _taskFightBackAt;
-        var quiet = _clock - Math.Max(watch.LastHitAt, _taskFightBackAt);
-        var last = double.IsFinite(watch.LastHitAt) ? string.Create(CultureInfo.InvariantCulture, $"the last attack by {watch.LastHitBy} {_clock - watch.LastHitAt:0.#} s ago") : "none heard at all";
+        var lull = watch.Lull(_clock);
+        var quiet = _clock - Math.Max(lull.LastAt, _taskFightBackAt);
+        var last = double.IsFinite(lull.LastAt) ? string.Create(CultureInfo.InvariantCulture, $"the last attack by {lull.LastBy} {_clock - lull.LastAt:0.#} s ago") : "none heard at all";
         if (ran >= TaskFightBackMaxSeconds)
         {
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot task: {name}: the fight-back reached its cap of {TaskFightBackMaxSeconds:0} s (TaskFightBackMaxSeconds; {last}): it stops and the task begins (the task's stations fight back with their own legs)"));
@@ -312,7 +313,7 @@ public sealed partial class AutopilotScenario
 
         if (quiet >= TaskFightBackLullSeconds && AttackerGone(watch) is { } gone)
         {
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot task: {name}: the fight-back is over after {ran:0.#} s (defend only): its attacker {_taskFightBackWho} 0x{_taskFightBackGuid:X8} {gone} and no attack for {quiet:0.#} s (the lull {TaskFightBackLullSeconds:0} s): the fight stops at this lull"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot task: {name}: the fight-back is over after {ran:0.#} s (defend only): its attacker {_taskFightBackWho} 0x{_taskFightBackGuid:X8} {gone} and no attack for {quiet:0.#} s (the lull {TaskFightBackLullSeconds:0} s; {last}): the fight stops at this lull"));
             return true;
         }
 

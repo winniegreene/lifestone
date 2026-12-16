@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Magic;
@@ -69,7 +70,7 @@ public sealed partial class FightScenario
 
         if (_options.LifeThrough)
         {
-            _drain.FillHarm(self.Qualities, self.Spellbook, held, _buffOptions.CastChance, _buffOptions.AccountName); // M6 14 (m6-life-through): the Harm Other level, by the Heal Self level's rule
+            _drain.FillHarm(self.Qualities, self.Spellbook, held, _buffOptions.CastChance, _buffOptions.AccountName, SharedFightAnswers?.Invoke() ?? Autopilot.SharedFightAnswersMode.Off, line => _log.Info(LogCategory, line)); // M6 14 (m6-life-through): the Harm Other level, by the Heal Self level's rule
         }
     }
 
@@ -89,8 +90,18 @@ public sealed partial class FightScenario
             return false; // its kind lets no drain through (an Armored Tusker's ResistHealthDrain is 0): no drain comes first, so the press and the refill stay open
         }
 
-        return session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) && _drain.Wanted(health, healthMax, clock);
+        return HealLineWanted(session, clock, out _, out _);
     }
+
+    /// <summary>The drain's one test of the health line: true while the drain rule holds (the health under the line, or not yet back at its until line). The drain, the heal and the refresh's floor all ask it.</summary>
+    private bool HealLineWanted(IGameSessionView session, double clock, out uint health, out uint healthMax)
+    {
+        (health, healthMax) = (0, 0);
+        return _drain.UnderPercent > 0 && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out health, out healthMax) && _drain.Wanted(health, healthMax, clock);
+    }
+
+    /// <summary>True when the line from <paramref name="here"/> to <paramref name="pick"/> is clear, or the fight ignores lines: the one line test of every drain pick.</summary>
+    private bool DrainLineOpen(IGameSessionView session, in CellFrame here, uint pick) => _options.IgnoreLine || LineIsClear(session, in here, pick);
 
     /// <summary>
     /// The rule's hook in <c>Choose</c>, with a target picked and the bolt's mana order passed: true when the fight cast (or began to cast) a drain at <paramref name="guid"/> and the phase is now the drain's. Everything it reads is read
@@ -99,7 +110,7 @@ public sealed partial class FightScenario
     private bool DrainDecideOwn(IGameSessionView session, double clock, in CellFrame here, uint guid) // M6 16 E3.0: the old DrainDecide, unchanged; the name is now its wrapper (FightScenario.SurvivalShadow.cs)
     {
         var q = session.State.Self.Qualities;
-        if (_drain.UnderPercent <= 0 || !q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) || !_drain.Wanted(health, healthMax, clock) || _drain.Count == 0)
+        if (!HealLineWanted(session, clock, out var health, out var healthMax) || _drain.Count == 0)
         {
             return false;
         }
@@ -146,12 +157,13 @@ public sealed partial class FightScenario
         if ((maxHealth == 0 || defence == 0) && !_drainUnknownNoted)
         {
             _drainUnknownNoted = true;
-            _log.Warn(LogCategory, $"health: the ground profile gives no {(maxHealth == 0 ? "max_health" : "magic_defence")} for target wcid {target.Weenie.WeenieClassId}; the drain pick assumes a large target where the health is unknown, and rolls a Magic Defense of 0 as ACE does, the 0.03 curve of her Life Magic alone (TODO(m5-drain-target-stats))");
+            _log.Warn(LogCategory, $"health: the ground profile gives no {(maxHealth == 0 ? "max_health" : "magic_defence")} for target wcid {target.Weenie.WeenieClassId}; the drain pick assumes a large target where the health is unknown, and rolls a Magic Defense of 0 as ACE does, the 0.03 curve of her Life Magic alone (TODO(engine-bestiary-unknown-kind))");
         }
 
         // A target of unknown size is taken as far larger than the caps (the caps decide); of unknown health, as unhurt.
         var targetHealth = maxHealth > 0 ? (uint)Math.Round(maxHealth * Math.Clamp(fraction, 0f, 1f)) : 10_000u;
         var s = new DrainSituation(health, healthMax, mana, life, lifeSkill.Init + lifeSkill.Ranks, targetHealth, (uint)defence, at.ToGlobal().DistanceTo(here.ToGlobal()), resist);
+        FitHeal(session, clock, mana); // the Heal Self the drain is weighed against and cast in its place
         _drain.Floors(conversion, _options.Mana, _manaReserve, _drainFloors);
         var choice = DrainPicker.Pick(_drain.Levels, _drainFloors.AsSpan(0, _drain.Count), in s);
         if (choice.Index < 0)
@@ -193,19 +205,14 @@ public sealed partial class FightScenario
     private bool HealDecideOwn(IGameSessionView session, double clock, string why) // M6 16 E3.0: the old HealDecide, unchanged; the name is now its wrapper (FightScenario.SurvivalShadow.cs)
     {
         var q = session.State.Self.Qualities;
-        if (_drain.UnderPercent <= 0 || !q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) || !_drain.Wanted(health, healthMax, clock) || !_drain.HasHeal)
+        if (!HealLineWanted(session, clock, out var health, out var healthMax) || !_drain.HasHeal)
         {
             return false;
         }
 
-        if (!q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || mana < _drain.HealCeiling)
+        if (!q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || !FitHeal(session, clock, mana))
         {
             return false; // the walk goes on; the mana comes back with the walk or the next bolt's order
-        }
-
-        if (WayOutRefusesHeal(session, clock, mana, _drain.HealCeiling, Picker.Rates.Read(clock).NextHitKills(health)))
-        {
-            return false; // M6 7 BE: the mana is the recall's (FightScenario.WayOut.cs)
         }
 
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"health: heal: {_drain.HealName} {why} at health {health} of {healthMax}, mana {mana}"));
@@ -213,6 +220,9 @@ public sealed partial class FightScenario
         _phase = Phase.Drain;
         return true;
     }
+
+    /// <summary>The Heal Self level for the mana held now, by <see cref="FightDrain.FitHeal"/>'s rule: true when it is payable now.</summary>
+    private bool FitHeal(IGameSessionView session, double clock, uint mana) => _drain.FitHeal(mana, (PotionsInUse(session) || OrderCanPress(session, clock)) && !OrderPaidNothing(session, clock));
 
     /// <summary>The drain's or the heal's cast ends: counted, the scarabs it used read again, and the fight chooses again.</summary>
     private ScenarioStatus DrainStep(IGameSessionView session, double clock)
@@ -441,7 +451,7 @@ internal sealed class FightDrain
     public const int MaxLevels = 7;
 
     /// <summary>The seconds the rule is set aside after a cast that did not land or a run of drains that did not bring the health to the safe line (Lifestone's own, as the refill's <see cref="FightRefill.AsideSeconds"/>).</summary>
-    public const double AsideSeconds = 30;
+    public const double AsideSeconds = FightScenario.RestAsideSeconds;
 
     /// <summary>The drains and heals in a row, none of them ending the low state, after which the rule is set aside: Lifestone's own bound, a few times what a run from half the health to three quarters needs.</summary>
     public const int MaxInARow = 8;
@@ -527,6 +537,8 @@ internal sealed class FightDrain
 
     /// <summary>M6 14: why <see cref="Harm"/> is null (<see cref="VitalsMeans.Pick"/>'s words: no level is known, none reaches the chance, none the pack can pay for); empty with a level.</summary>
     public string HarmWhy { get; private set; } = "Harm Other: not read yet";
+
+    private readonly HashSet<(uint, uint)> _harmSaid = [];
 
     /// <summary>The spell of the cast in flight (or last).</summary>
     public string LastName { get; private set; } = "Drain Health Other";
@@ -619,11 +631,76 @@ internal sealed class FightDrain
 
         _heal = null;
         _healIndex = -1;
+        (_fitCount, _top) = (0, null);
         if (book is not null && VitalsMeans.Pick(q, book, _spells, VitalsLine.HealSelf, castChance, out _, held, accountName) is { } heal) // M6 1 w: the guard that handed Pick the pack only when the Life focus was held is gone; Pick takes the account (h2)
         {
             _heal = heal;
             _healIndex = IndexOf(VitalsMeans.HealSelf, heal.Id);
+            _top = (heal, _healIndex);
+            for (var i = _healIndex; i >= 0; i--) // the levels at or under it that the book knows and the pack pays for: the emergency falls back to them when the mana is short
+            {
+                var id = VitalsMeans.HealSelf[i];
+                if (book.Knows(id) && _spells.TryGetValue(id, out var lower) && (held is null || !LevelFloor.ShortOf(held, lower, out _, accountName)))
+                {
+                    _fit[_fitCount++] = (lower, i);
+                }
+            }
         }
+    }
+
+    private readonly (SpellInfo Info, int Index)[] _fit = new (SpellInfo, int)[VitalsMeans.HealSelf.Count];
+    private int _fitCount;
+    private (SpellInfo Info, int Index)? _top;
+
+    /// <summary>The index in <paramref name="ceilings"/> (highest level first) of the first level whose mana ceiling the mana pays, or -1.</summary>
+    /// <param name="ceilings">Each level's mana ceiling, highest level first.</param>
+    /// <param name="mana">The mana held now.</param>
+    internal static int BestPayable(ReadOnlySpan<uint> ceilings, uint mana)
+    {
+        for (var i = 0; i < ceilings.Length; i++)
+        {
+            if (mana >= ceilings[i])
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// The one rule of the Heal Self level every heal reads (the fight's emergency and normal heal, the vitals guard's pick and its race): the top level <see cref="Fill"/> offered while a held mana drink or a press can pay
+    /// it, since the mana order pays for the full heal first (the owner, 2026-12-08); with neither, the highest offered level the mana held pays now. False, with the top level kept, when no offered level is payable now.
+    /// </summary>
+    /// <param name="mana">The mana held now.</param>
+    /// <param name="manaComes">True when a held mana drink or a press can pay the top level.</param>
+    public bool FitHeal(uint mana, bool manaComes)
+    {
+        if (_top is not { } top)
+        {
+            return false;
+        }
+
+        (_heal, _healIndex) = top;
+        if (manaComes)
+        {
+            return mana >= GearCasts.ManaCeiling(top.Info, 0);
+        }
+
+        Span<uint> ceilings = stackalloc uint[_fitCount];
+        for (var i = 0; i < _fitCount; i++)
+        {
+            ceilings[i] = GearCasts.ManaCeiling(_fit[i].Info, 0);
+        }
+
+        var at = BestPayable(ceilings, mana);
+        if (at < 0)
+        {
+            return false;
+        }
+
+        (_heal, _healIndex) = _fit[at];
+        return true;
     }
 
     /// <summary>
@@ -635,7 +712,9 @@ internal sealed class FightDrain
     /// <param name="held">What the pack holds when the level floor applies, else null.</param>
     /// <param name="castChance">The least cast chance.</param>
     /// <param name="accountName">The account's name (<see cref="BuffOptions.AccountName"/>), as <see cref="Fill"/> takes it.</param>
-    public void FillHarm(PlayerQualities q, Spellbook? book, IReadOnlyDictionary<uint, int>? held, double castChance, string? accountName = null)
+    /// <param name="mode"><c>shared_fight_answers</c>: on reads the level by the one rule the Life Magic strike reads (<see cref="WarBoltPick.TopLevel"/> with <see cref="WarBoltPick.ComponentFloor"/>); report keeps <see cref="VitalsMeans.Pick"/> and says once where the two differ.</param>
+    /// <param name="log">Where report says it.</param>
+    public void FillHarm(PlayerQualities q, Spellbook? book, IReadOnlyDictionary<uint, int>? held, double castChance, string? accountName = null, Autopilot.SharedFightAnswersMode mode = Autopilot.SharedFightAnswersMode.Off, Action<string>? log = null)
     {
         (_harm, _harmIndex, HarmWhy) = (null, -1, "Harm Other: the spellbook is not read");
         if (book is null)
@@ -644,6 +723,23 @@ internal sealed class FightDrain
         }
 
         var harm = VitalsMeans.Pick(q, book, _spells, VitalsLine.HarmOther, castChance, out var why, held, accountName);
+        if (mode != Autopilot.SharedFightAnswersMode.Off && GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var skill, out _))
+        {
+            var floor = WarBoltPick.ComponentFloor(held, accountName);
+            var ids = VitalsMeans.HarmOther;
+            var top = WarBoltPick.TopHarmOther(id => book.Knows(id) ? _spells.GetValueOrDefault(id) : null, skill, castChance, floor is null ? null : info => floor(info) is null);
+            var shared = top >= 0 ? _spells[ids[top]] : null;
+            if (mode == Autopilot.SharedFightAnswersMode.On)
+            {
+                harm = shared;
+                why = shared is null ? "Harm Other: no known level reaches the chance with the components held" : string.Empty;
+            }
+            else if (shared?.Id != harm?.Id && _harmSaid.Add((shared?.Id ?? 0u, harm?.Id ?? 0u)))
+            {
+                log?.Invoke($"shared fight answers (report): the Harm Other level for the drain: today {harm?.Name ?? "none"}; the shared rule (the top level she can cast and holds the components for) {shared?.Name ?? "none"}");
+            }
+        }
+
         HarmWhy = why;
         if (harm is not null && HarmOtherRows.RowOf(harm.Id) is not null)
         {

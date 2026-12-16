@@ -40,6 +40,8 @@ public sealed partial class FightScenarioTests
         Assert.All(r.CastTargets, t => Assert.Equal(TuskerGuid, t)); // no cast left the slave for the guard while it lived
         Assert.Equal(1, LinesWith(r, "target switch: keep 'Tusker Slave' 0x80001001 (200 left, "));
         Assert.Equal(1, LinesWith(r, "over 'Tusker Guard' 0x80001002 ("));
+        Assert.Contains(r.Log.Lines, l => l.Contains(" of it within 40 m", StringComparison.Ordinal)); // the count is the kind's living within the reach, not those on her
+        Assert.DoesNotContain(r.Log.Lines, l => l.Contains(" of it on her", StringComparison.Ordinal));
         Assert.Equal(1, LinesWith(r, "finishing the current target costs her no more health (M6 14 tactics)"));
         Assert.True(scenario.SwitchesWeighed >= 1);
         Assert.Equal(scenario.SwitchesWeighed, scenario.SwitchesKept);

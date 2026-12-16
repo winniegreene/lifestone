@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds.Maps;
@@ -167,6 +168,30 @@ public sealed class SkirmishLineTests
         Assert.Equal(1, Steps(rig));
         Assert.Equal(0, BoltsAtTheReaver(rig));
         Assert.Single(rig.Lines("and she has already stepped once for a line to it in this fight-back: the bolt is given up before it is paid for"));
+    }
+
+    /// <summary>
+    /// F-0166, the walk's fight-back, blocked from every place: off and report step once and then give the bolt up for Life Magic; on steps twice (<c>Skirmish.ClearSpotTries</c>) first. The fight-back already answers as the
+    /// shared rule does, so report has no line of its own.
+    /// </summary>
+    [Theory]
+    [InlineData(SharedFightAnswersMode.Off, 1, "and she has already stepped once for a line to it in this fight-back")]
+    [InlineData(SharedFightAnswersMode.Report, 1, "and she has already stepped once for a line to it in this fight-back")]
+    [InlineData(SharedFightAnswersMode.On, 2, "and she has already stepped 2 times for a line to it in this fight-back")]
+    public void The_steps_for_a_line_a_target_gets_follow_the_mode(SharedFightAnswersMode mode, int steps, string gaveUp)
+    {
+        var rig = Rig();
+        rig.R.Api.UseShots(new ScriptedShots(clearFromASpot: true, Blocked));
+        var context = rig.Context();
+        context.Facts.SharedFightAnswers = mode;
+        var run = new QuestRun(context, QuestRig.Quest("test-go", new QuestDone(null, "never said", null), null, QuestRig.Step(0, QuestStepKind.Go, "to Brighteyes", place: Room, target: Brighteyes), QuestRig.Step(1, QuestStepKind.Talk, "her intro", target: Brighteyes)), JourneyPlans.FromHome, null, "0-0");
+
+        rig.Run(run);
+
+        Assert.Equal(steps, Steps(rig));
+        Assert.Equal(0, BoltsAtTheReaver(rig));
+        Assert.Single(rig.Lines(gaveUp));
+        Assert.Empty(rig.Lines("shared fight answers (report)"));
     }
 
     /// <summary>The check's answers in order (the last repeated); every spot is on the ground where it is asked, and its line is <paramref name="clearFromASpot"/>.</summary>

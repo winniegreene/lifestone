@@ -13,7 +13,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
 /// M6 item 0 a3a (D5, D7) and F1 (D34): the climber's creation template. What these prove: War Magic is specialised first (no Alchemy, D34 amends D6), then Life Magic (specialised when the credits allow, else trained) and the other creation skills as far as the credits go; Melee Defense is never bought;
-/// a skill the credits cannot pay for is named in a loud line (<c>TODO(m6-climber-creation-credits)</c>); the intent is a level-1 traditional mage's (attributes 10, 10, 10, 100, 100, 100); the template check reads level 1, the classes and Melee Defense untrained;
+/// a skill the credits cannot pay for is named in a loud line; the intent is a level-1 traditional mage's (attributes 10, 10, 10, 100, 100, 100); the template check reads level 1, the classes and Melee Defense untrained;
 /// and, with the retail dats, the SkillTable's real costs pay War Magic and Life Magic specialised (28 + 20) inside the Aluvian heritage's 52 credits. The Winnie plumbing (the account list, the journey plan, the station kind and the quest file) is pinned at the end, with the Pathwarden wear plan (F1).
 /// </summary>
 public sealed class FreshClimberTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
@@ -56,7 +56,7 @@ public sealed class FreshClimberTests(DatSetFixture fixture, ITestOutputHelper o
 
         var lines = plan.LoudLines;
         Assert.Equal(3, lines.Count);
-        Assert.All(lines, l => Assert.StartsWith("TODO(m6-climber-creation-credits):", l, StringComparison.Ordinal));
+        Assert.All(lines, l => Assert.StartsWith("climber creation: the heritage's", l, StringComparison.Ordinal));
         Assert.Contains("Creature Enchantment trained", lines[0], StringComparison.Ordinal);
         Assert.Contains("cannot pay 8", lines[0], StringComparison.Ordinal);
         Assert.Contains("(48 spent at creation, 4 left)", lines[0], StringComparison.Ordinal);
@@ -91,7 +91,7 @@ public sealed class FreshClimberTests(DatSetFixture fixture, ITestOutputHelper o
     public void The_intent_is_a_level_one_traditional_mage_with_no_Alchemy_and_no_Melee_Defense()
     {
         var plan = Plan(52);
-        var intent = MageTemplate.ClimberCreationIntent(MageTemplate.ClimberName, StandInClasses(), plan);
+        var intent = MageTemplate.ClimberCreationIntent(MageTemplate.ClimberName, StandInClasses(), plan, Policies.Climber());
         Assert.Equal("Winnie", intent.Name);
         Assert.Equal((10u, 10u, 10u, 100u, 100u, 100u), (intent.Strength, intent.Endurance, intent.Quickness, intent.Coordination, intent.Focus, intent.Self));
         Assert.Equal(HeadlessCharacter.SpecializedSkill, intent.SkillAdvancementClasses[(int)MageTemplate.WarMagic]);
@@ -104,29 +104,30 @@ public sealed class FreshClimberTests(DatSetFixture fixture, ITestOutputHelper o
     }
 
     [Fact]
-    public void The_model_climber_is_created_with_Endurance_100_and_Coordination_10_and_Winnie_keeps_the_traditional_mage()
+    public void A_file_that_says_endurance_for_coordination_creates_with_Endurance_100_and_Coordination_10_and_any_other_keeps_the_traditional_mage()
     {
         var plan = Plan(52);
-        var intent = MageTemplate.ClimberCreationIntent(MageTemplate.ModelClimberName, StandInClasses(), plan); // the owner's ruling of 2026-11-18, for the sprint
+        var intent = MageTemplate.ClimberCreationIntent(MageTemplate.ModelClimberName, StandInClasses(), plan, Policies.ModelClimber()); // the owner's ruling of 2026-11-18, for the sprint
         Assert.Equal((10u, 100u, 10u, 10u, 100u, 100u), (intent.Strength, intent.Endurance, intent.Quickness, intent.Coordination, intent.Focus, intent.Self));
         Assert.Equal(330u, intent.Strength + intent.Endurance + intent.Quickness + intent.Coordination + intent.Focus + intent.Self); // the heritage's 330 (CharGenScreenTests)
-        var winnie = MageTemplate.ClimberCreationIntent(MageTemplate.ClimberName, StandInClasses(), plan);
+        var winnie = MageTemplate.ClimberCreationIntent(MageTemplate.ClimberName, StandInClasses(), plan, Policies.Climber());
         Assert.Equal((10u, 100u), (winnie.Endurance, winnie.Coordination));
         Assert.Equal(100u, MageTemplate.CreationValue(MageTemplate.Coordination)); // BSD Mage and the other mages keep the traditional template
 
-        Assert.True(MageTemplate.ClimberCheck(MageTemplate.ModelClimberName, Created(plan, MageTemplate.ModelClimberName), plan).AllMet);
-        var shortOnes = MageTemplate.ClimberCheck(MageTemplate.ModelClimberName, Created(plan), plan).Short.Select(c => c.Label).ToArray(); // a traditional copy under her name is short by the two swapped attributes
+        Assert.True(MageTemplate.ClimberCheck(Policies.ModelClimber(), Created(plan, Policies.ModelClimber()), plan).AllMet);
+        var shortOnes = MageTemplate.ClimberCheck(Policies.ModelClimber(), Created(plan), plan).Short.Select(c => c.Label).ToArray(); // a traditional copy under her name is short by the two swapped attributes
         Assert.Equal(["attribute 2 start", "attribute 4 start"], shortOnes);
-        Assert.False(MageTemplate.ClimberCheck(MageTemplate.ClimberName, Created(plan, MageTemplate.ModelClimberName), plan).AllMet);
+        Assert.False(MageTemplate.ClimberCheck(Policies.Climber(), Created(plan, Policies.ModelClimber()), plan).AllMet);
     }
 
-    private static PlayerQualities Created(MageTemplate.ClimberCreationPlan plan, string name = MageTemplate.ClimberName)
+    private static PlayerQualities Created(MageTemplate.ClimberCreationPlan plan, CharacterPolicy? policy = null)
     {
+        policy ??= Policies.Climber();
         var q = new PlayerQualities { IsKnown = true };
         q.Ints[PlayerQualities.LevelProperty] = 1;
         for (uint id = 1; id <= 6; id++)
         {
-            q.Attributes[id] = new AttributeDesc(id, 0, MageTemplate.ClimberCreationValue(name, id), 0);
+            q.Attributes[id] = new AttributeDesc(id, 0, MageTemplate.ClimberCreationValue(policy, id), 0);
         }
 
         foreach (var pick in plan.Paid)
@@ -141,7 +142,7 @@ public sealed class FreshClimberTests(DatSetFixture fixture, ITestOutputHelper o
     public void The_template_check_is_met_at_level_one_and_short_by_name_for_a_level_a_class_or_a_trained_Melee_Defense()
     {
         var plan = Plan(52);
-        var check = MageTemplate.ClimberCheck(MageTemplate.ClimberName, Created(plan), plan);
+        var check = MageTemplate.ClimberCheck(Policies.Climber(), Created(plan), plan);
         Assert.True(check.AllMet, check.Summary);
         Assert.Equal("ok", check.Summary);
         Assert.Equal(1 + 6 + plan.Paid.Count + 1, check.Checks.Count);
@@ -150,8 +151,8 @@ public sealed class FreshClimberTests(DatSetFixture fixture, ITestOutputHelper o
         q.Ints[PlayerQualities.LevelProperty] = 2; // an XP grant would show here: the climber is created at level 1 and gains only what it earns
         q.Skills[MageTemplate.LifeMagic] = q.Skills[MageTemplate.LifeMagic] with { AdvancementClass = HeadlessCharacter.UntrainedSkill };
         q.Skills[MageTemplate.MeleeDefense] = new SkillDesc(MageTemplate.MeleeDefense, 0, 1, HeadlessCharacter.TrainedSkill, 1, 0, 0, 0);
-        Assert.Equal(["level", "Life Magic class", "Melee Defense class (untrained)"], MageTemplate.ClimberCheck(MageTemplate.ClimberName, q, plan).Short.Select(c => c.Label));
-        Assert.False(MageTemplate.ClimberCheck(MageTemplate.ClimberName, new PlayerQualities(), plan).AllMet);
+        Assert.Equal(["level", "Life Magic class", "Melee Defense class (untrained)"], MageTemplate.ClimberCheck(Policies.Climber(), q, plan).Short.Select(c => c.Label));
+        Assert.False(MageTemplate.ClimberCheck(Policies.Climber(), new PlayerQualities(), plan).AllMet);
     }
 
     [RequiresDatsFact]
@@ -182,7 +183,7 @@ public sealed class FreshClimberTests(DatSetFixture fixture, ITestOutputHelper o
         var plan = JourneyPlans.ForName("climber");
         Assert.NotNull(plan);
         Assert.Equal(("Winnie", "test", 0), (plan.Character, plan.Account, plan.TeleportBudget));
-        Assert.Equal([StationKinds.Academy, StationKinds.BuffBot, StationKinds.Pathwarden], plan.Stations.Select(s => s.Kind)); // M6 0 a3b: the Academy by play first; M6 sprint (owner ruling 2026-11-19): the bot next, before the Pathwarden
+        Assert.Equal([StationKinds.Academy, StationKinds.Pathwarden], plan.Stations.Select(s => s.Kind)); // the Academy by play, then the Pathwarden; the buff bot is the first trip's last step (docs/autopilot-rules.md)
         Assert.DoesNotContain(JourneyPlans.All, p => p.Name == "climber");
         Assert.Contains(StationKinds.Pathwarden, StationKinds.All);
 

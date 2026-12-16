@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Tests.Session.Vitals;
@@ -8,6 +9,8 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// </summary>
 public sealed class WalkStopsTests
 {
+    private const int Window = AutopilotSettings.DefaultTriesBeforeMovingOn;
+
     private static readonly WalkStop[] Ladder44 =
     [
         new(457, 4, 4), new(285, 8, 8), new(268, 3, 3), new(266, 2, 2), new(255, 1, 1), new(182, 2, 2), new(165, 3, 3),
@@ -16,10 +19,10 @@ public sealed class WalkStopsTests
     [Fact]
     public void The_live_walk_that_gained_and_killed_at_every_stop_fights_on_at_its_eighth()
     {
-        var v = WalkStops.Judge(Ladder44, 95);
+        var v = WalkStops.Judge(Ladder44, 95, Window);
         Assert.False(v.Retreat, v.Why);
         Assert.StartsWith("gaining: 160 m on the goal over the last 3 stops by straight line, no route (255 m then, 95 m now), their fight-backs 6 kill(s) in 6 cast(s)", v.Why, StringComparison.Ordinal);
-        Assert.False(WalkStops.Judge(Ladder44.Take(2).ToList(), 268).Retreat); // fewer than three stops: nothing to judge
+        Assert.False(WalkStops.Judge(Ladder44.Take(2).ToList(), 268, Window).Retreat); // fewer than three stops: nothing to judge
     }
 
     /// <summary>
@@ -34,24 +37,24 @@ public sealed class WalkStopsTests
     [Fact]
     public void A_walk_held_back_while_it_kills_fights_on_while_the_longer_window_gains()
     {
-        var v = WalkStops.Judge(Sprint18Armory, 111);
+        var v = WalkStops.Judge(Sprint18Armory, 111, Window);
         Assert.False(v.Retreat, v.Why);
         Assert.StartsWith("held but winning: -13 m gained over the last 3 stops, 117 m over the last 6 by straight line, no route (228 m then, 111 m now)", v.Why, StringComparison.Ordinal);
 
         WalkStop[] early = [new(120, 2, 2), new(120.4, 1, 1), new(119.8, 2, 2)];
-        Assert.False(WalkStops.Judge(early, 119.5).Retreat); // a stall while killing, under six stops: she fights on
+        Assert.False(WalkStops.Judge(early, 119.5, Window).Retreat); // a stall while killing, under six stops: she fights on
     }
 
     [Fact]
     public void A_walk_that_stalls_retreats()
     {
         WalkStop[] stuck = [new(120, 2, 2), new(120.4, 1, 1), new(119.8, 2, 2), new(120, 2, 2), new(120.4, 1, 1), new(119.8, 2, 2)];
-        var v = WalkStops.Judge(stuck, 119.5);
+        var v = WalkStops.Judge(stuck, 119.5, Window);
         Assert.True(v.Retreat);
         Assert.StartsWith("stalled: 0.5 m gained on the goal over the last 6 stops by straight line, no route", v.Why, StringComparison.Ordinal);
 
         WalkStop[] futile = [new(120, 2, 0), new(120.4, 1, 0), new(119.8, 2, 0)];
-        Assert.StartsWith("stalled: 0.5 m gained on the goal over the last 3 stops by straight line, no route", WalkStops.Judge(futile, 119.5).Why, StringComparison.Ordinal);
+        Assert.StartsWith("stalled: 0.5 m gained on the goal over the last 3 stops by straight line, no route", WalkStops.Judge(futile, 119.5, Window).Why, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -90,7 +93,7 @@ public sealed class WalkStopsTests
     [MemberData(nameof(Measures))]
     public void The_gain_is_read_in_route_metres_left_when_known(string row, WalkStop[] stops, double metresNow, double? routeNow, bool retreat, string why)
     {
-        var v = WalkStops.Judge(stops, metresNow, routeNow);
+        var v = WalkStops.Judge(stops, metresNow, Window, routeNow);
         Assert.True(v.Retreat == retreat, $"{row}: {v.Why}");
         Assert.StartsWith(why, v.Why, StringComparison.Ordinal);
     }
@@ -99,8 +102,30 @@ public sealed class WalkStopsTests
     public void A_walk_whose_fight_backs_kill_nothing_retreats_while_it_still_gains()
     {
         WalkStop[] futile = [new(300, 5, 0), new(250, 4, 0), new(200, 6, 0)];
-        var v = WalkStops.Judge(futile, 150);
+        var v = WalkStops.Judge(futile, 150, Window);
         Assert.True(v.Retreat);
         Assert.Equal("not winning: the last 3 fight-backs made 15 cast(s) and no kill", v.Why);
+    }
+
+    /// <summary>The window is the caller's figure: at 2 two stops are judged and the long window is four, at 5 five and ten, and the default 3 reads as before.</summary>
+    [Theory]
+    [InlineData(2, 4)]
+    [InlineData(3, 6)]
+    [InlineData(5, 10)]
+    public void The_window_is_the_figure_the_caller_passes_and_the_long_window_is_twice_it(int window, int longWindow)
+    {
+        Assert.Equal(longWindow, WalkStops.LongWindow(window));
+
+        // a stall with nothing killed, at exactly the window's stops: judged at 2 and at 3, still too few to judge at 5
+        WalkStop[] futile = [new(120, 2, 0), new(120.4, 1, 0), new(119.8, 2, 0)];
+        var v = WalkStops.Judge(futile, 119.5, window);
+        Assert.Equal(window <= futile.Length, v.Retreat);
+        Assert.Contains(window <= futile.Length ? $"over the last {window} stops" : $"fewer than {window} stops to judge", v.Why, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_window_under_one_is_refused_by_name()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => WalkStops.Judge([], 100, 0));
     }
 }

@@ -122,7 +122,7 @@ public sealed partial class QuestRun
             var q = S.State.Self.Qualities;
             q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
             q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
-            var next = HealTopOff.Next(health, healthMax, mana, 0, levels);
+            var next = HealTopOff.Next(health, healthMax, mana, levels);
             Log($"trap: heal: {next.Why}{(levels.Length == 0 ? " (" + levelsWhy + ")" : string.Empty)}");
             if (next.Move == HealMove.Full)
             {

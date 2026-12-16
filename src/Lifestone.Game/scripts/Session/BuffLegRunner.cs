@@ -24,8 +24,7 @@ namespace Lifestone.Game.Sessions;
 /// <c>--login-check=all</c> (hooked by one line at the top of <see cref="LoginCheckRunner.Install"/>, as <see cref="ThrowawayLegRunner"/> is). The script is the scenario's; this node walks the character list and the
 /// arrival (the session host has already started the login), re-seats the wand, steps the scenario once per frame after the session host and play mode, and reads what only the engine can see: the cast-window
 /// counters of the avatar set (<c>AvatarStats.CastWindows/CastScripts/CastSounds</c>, read as deltas around the scenario), the worst frame while a cast window is open and the server sounds that sounded.
-/// <para><b>The <c>--buff-*</c> options</b> are read (M4 4.1 lane c; closes <c>TODO(m3-buff-leg-options)</c>); a bad value fails the leg at its first frame. With <c>--buff-auto on</c> the scenario runs no forced pass: the re-buff
-/// driver makes the pass from the margin of the shortest line (<see cref="BuffScenario"/>'s remarks), the review frames are of the driver's pass's cast, and a fourth frame shows the chat with the "[Lifestone] re-buffed" notice.
+/// <para><b>The <c>--buff-*</c> options</b> are read; a bad value fails the leg at its first frame. The leg always runs the forced pass (<see cref="BuffEndPass.Forced"/>): <c>--buff-auto</c> is the play host's driver switch and is ignored here.
 /// The armour ledger is kept in the user data (<see cref="ArmourLedgerFileStore"/>, <c>user://armour</c>) and read at the next login.</para>
 /// </summary>
 /// <remarks>
@@ -89,7 +88,6 @@ public sealed partial class BuffLegRunner : Node
     private RetailUiLayer? _ui;
     private Task<(SpellTableData Table, GearKit Kit, double BuildMilliseconds, BuffOptions Buff)>? _loading;
     private BuffScenario? _scenario;
-    private BuffOptions _buffOptions = new();
     private string? _optionError;
     private ActionHandle? _pending;
     private readonly SoundLegTally _sounds = new();
@@ -128,8 +126,6 @@ public sealed partial class BuffLegRunner : Node
     private int _shotHiddenFrames = -1;
     private int _shotsTaken;
     private bool _shotDone;
-    private bool _chatShotOwed;
-    private int _chatShotFrames = -1;
     private string _shotNote = "not taken";
     private readonly List<(Node Node, bool WasVisible)> _shotHidden = [];
 
@@ -152,6 +148,11 @@ public sealed partial class BuffLegRunner : Node
             Log.Error(LogCategory, "buff: " + error);
         }
 
+        if (buffOptions.Auto)
+        {
+            Log.Warn(LogCategory, "buff: --buff-auto is the play host's driver switch and is ignored by this leg, which runs the forced re-buff pass");
+        }
+
         var runner = new BuffLegRunner
         {
             Name = "BuffLegRunner",
@@ -159,7 +160,6 @@ public sealed partial class BuffLegRunner : Node
             _host = host,
             _mode = mode,
             _ui = ui,
-            _buffOptions = buffOptions,
             _optionError = errors.Count == 0 ? null : "bad buff option: " + string.Join("; ", errors),
             _shotPath = services.Options.Play.BuffShotPath,
         };
@@ -181,8 +181,7 @@ public sealed partial class BuffLegRunner : Node
         main.AddChild(runner);
         Log.Info(
             LogCategory,
-            "login check 'buff' installed: the test account enters BSD Mage, the wand is re-seated, the buff scenario runs in the game's session (gear, magic mode, cycle, "
-            + (buffOptions.Auto ? "the re-buff driver's pass from the shortest line's margin, no forced pass" : "forced re-buff pass") + "), then the game logs off and quits",
+            "login check 'buff' installed: the test account enters BSD Mage, the wand is re-seated, the buff scenario runs in the game's session (gear, magic mode, cycle, forced re-buff pass), then the game logs off and quits",
             ("scenario", BuffScenario.ScenarioName),
             ("buff_options", buffOptions.ToString()),
             ("review_frames", runner._shotPath is not null));
@@ -544,9 +543,9 @@ public sealed partial class BuffLegRunner : Node
     {
         var (table, kit, buildMilliseconds, buff) = _loading!.Result;
         Log.Info(LogCategory, "buff: the gear kit was built on the loading worker, off the game thread", ("build_ms", buildMilliseconds));
-        // The ledger of the armour lines is the session's, kept in the user data across a log-off (M4 4.1 lane c; closes TODO(m4-buff-armour-relog-time)): read by the cycle's seed after this login, saved when the scenario ends.
+        // The ledger of the armour lines is the session's, kept in the user data across a log-off (M4 4.1 lane c): read by the cycle's seed after this login, saved when the scenario ends.
         var store = new ArmourLedgerFileStore(new UserDataFiles(ProjectSettings.GlobalizePath("user://armour")), GodotLogSink.Instance);
-        _scenario = new BuffScenario(kit, table.Spells, buff, GodotLogSink.Instance, LoginScenario.DefaultArrivalSeconds, endSession: false, bars: new MageSpellBars(GodotLogSink.Instance), ledger: ArmourBuffLedger.For(session.State), store: store);
+        _scenario = new BuffScenario(kit, table.Spells, buff, GodotLogSink.Instance, LoginScenario.DefaultArrivalSeconds, endSession: false, bars: new MageSpellBars(GodotLogSink.Instance), store: store) { EndPass = BuffEndPass.Forced };
         _avatars = _mode.Avatars;
         if (_avatars is { } avatars)
         {
@@ -625,11 +624,8 @@ public sealed partial class BuffLegRunner : Node
 
     // ------------------------------------------------------------------------------------------------ the mid-cast frame
 
-    /// <summary>
-    /// True from the cast effect (the forced pass's, or the driver's pass's) until the third frame is taken (or given up), and, with the driver, from the end of the driver stage until the chat frame is taken: the scenario waits.
-    /// The wait for the chat frame starts only once the driver stage is over, or the driver (stepped by the scenario) could never finish.
-    /// </summary>
-    private bool ShotsOwed => (!_shotDone && !double.IsNaN(_shotEffectAt)) || (_chatShotOwed && _scenario is { Stage: not "driver" });
+    /// <summary>True from the cast effect until the third frame is taken (or given up): the scenario waits.</summary>
+    private bool ShotsOwed => !_shotDone && !double.IsNaN(_shotEffectAt);
 
     /// <summary>
     /// <c>--play-screenshot=PATH</c> without <c>--play-screenshot-after</c> (M3 2.1 fix A, 2.1-R9): the frames are of the <b>first cast of the cycle or the forced pass that plays a script on the player</b> (a buff on the player, with its target
@@ -640,12 +636,6 @@ public sealed partial class BuffLegRunner : Node
     /// </summary>
     private void StepShot()
     {
-        if (_chatShotOwed)
-        {
-            StepChatShot();
-            return;
-        }
-
         if (_shotPath is null || _shotDone || _avatars is null || _scenario is null)
         {
             return;
@@ -655,19 +645,14 @@ public sealed partial class BuffLegRunner : Node
         {
             // The frames are of the first cast of the cycle or the forced pass that plays a script on the player (a self buff's target effect). The gate's first run showed
             // that the forced pass alone can play none there (its line was a wand Aura, whose effect plays on the wand), so both stages are watched (M3 2.1 lead fix).
-            // With the driver (--buff-auto on) there is no forced pass and the frames are of the driver's pass's cast: only the driver stage is watched (M4 4.1 lane c).
-            var watched = _scenario.DriverOn
-                ? string.Equals(_scenario.Stage, "driver", StringComparison.Ordinal)
-                : string.Equals(_scenario.Stage, "cycle", StringComparison.Ordinal) || string.Equals(_scenario.Stage, "rebuff", StringComparison.Ordinal);
+            var watched = string.Equals(_scenario.Stage, "cycle", StringComparison.Ordinal) || string.Equals(_scenario.Stage, "rebuff", StringComparison.Ordinal);
             if (!watched)
             {
                 if (_shotBaseSet)
                 {
-                    // The cycle and the forced pass (or the driver's pass) are over and no cast effect was seen on the player.
+                    // The cycle and the forced pass are over and no cast effect was seen on the player.
                     _shotDone = true;
-                    _shotNote = _scenario.DriverOn
-                        ? "no cast of the driver's pass played a script on the player, so no frame was taken"
-                        : "no cast of the cycle or the forced pass played a script on the player, so no frame was taken";
+                    _shotNote = "no cast of the cycle or the forced pass played a script on the player, so no frame was taken";
                     Log.Warn(LogCategory, "buff: " + _shotNote);
                 }
 
@@ -717,52 +702,8 @@ public sealed partial class BuffLegRunner : Node
         {
             _shotDone = true;
             RestoreDeveloperHud();
-            if (_scenario.DriverOn)
-            {
-                // The fourth frame (<stem>-4.png): the chat with the "[Lifestone] re-buffed" notice, once the driver's pass is over.
-                _chatShotOwed = true;
-                _chatShotFrames = -1;
-                _shotNote = "taken: " + ShotDelaysSeconds.Length.ToString(CultureInfo.InvariantCulture) + " frames of the driver pass's cast; the chat frame is owed";
-            }
-            else
-            {
-                _shotNote = "taken: " + ShotDelaysSeconds.Length.ToString(CultureInfo.InvariantCulture) + " frames of the forced pass's cast";
-            }
+            _shotNote = "taken: " + ShotDelaysSeconds.Length.ToString(CultureInfo.InvariantCulture) + " frames of the forced pass's cast";
         }
-    }
-
-    /// <summary>
-    /// The fourth review frame of a driver run: once the driver stage is over (the "[Lifestone] re-buffed n lines" notice is in the chat) the developer HUD is hidden and, after <see cref="HiddenFramesBeforeShot"/> frames, the viewport
-    /// is saved to <c>&lt;stem&gt;-4.png</c>. The scenario is held for those few frames by <see cref="ShotsOwed"/>.
-    /// </summary>
-    private void StepChatShot()
-    {
-        if (_scenario is null || _shotPath is null || string.Equals(_scenario.Stage, "driver", StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        if (_chatShotFrames < 0)
-        {
-            _chatShotFrames = 0;
-            HideDeveloperHud();
-            return;
-        }
-
-        if (++_chatShotFrames < HiddenFramesBeforeShot + 1)
-        {
-            return;
-        }
-
-        var path = ShotPath(_shotPath, ShotDelaysSeconds.Length + 1);
-        var saved = ScreenshotWriter.Save(GetViewport(), path, LogCategory, ("frame", "buff-chat"), ("developer_hud", "hidden"));
-        _skipNextFrame = true;
-        Log.Info(LogCategory, (saved ? "buff: review frame 4 of 4, the chat with the driver's notice: " : "buff: the chat review frame could not be saved: ") + path);
-        _chatShotOwed = false;
-        RestoreDeveloperHud();
-        _shotNote = saved
-            ? "taken: " + ShotDelaysSeconds.Length.ToString(CultureInfo.InvariantCulture) + " frames of the driver pass's cast and 1 frame of the chat with its notice"
-            : "taken: " + ShotDelaysSeconds.Length.ToString(CultureInfo.InvariantCulture) + " frames of the driver pass's cast; the chat frame could not be saved";
     }
 
     private void GiveUpShots(string why)
@@ -912,7 +853,7 @@ public sealed partial class BuffLegRunner : Node
             scenario?.Gear.VerdictFields() ?? "gear=failed worn=0",
             scenario?.CycleResult,
             scenario?.ForcedResult,
-            scenario?.DriverOn ?? _buffOptions.Auto,
+            scenario?.DriverOn ?? false,
             scenario?.DriverResult,
             scenario?.DriverRebuffSeconds ?? double.NaN);
         var measures = new BuffLegMeasures(

@@ -1,0 +1,157 @@
+{
+  "key": "diamond-heart-trade",
+  "name": "The Diamond Heart trade (a Diamond Golem's heart for 3 Diamond Scarabs at the Black Hill Trophy Smith)",
+  "giver": {
+    "wcid": 24216,
+    "name": "Black Hill Trophy Smith"
+  },
+  "start": {
+    "cell": "0xA9B40019",
+    "point": [
+      84.0,
+      7.7,
+      94.0
+    ],
+    "name": "Holtburg's lifestone point"
+  },
+  "steps": [
+    {
+      "kind": "hunt-until",
+      "what": "one Diamond Heart from a Diamond Golem's corpse in the Empyrean Lightning Cisterns",
+      "place": null,
+      "target": {
+        "wcid": 4216,
+        "name": "Diamond Golem"
+      },
+      "item": {
+        "wcid": 7338,
+        "name": "Diamond Heart"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECTs through server/runtime/mariadb-ace.cnf, 2026-12-10): weenie_properties_create_list id 46637: Diamond Golem 4216 holds Diamond Heart 7338 at destination_Type 9 (Treasure) with shade 0.05, the chance a kill drops it (ACE CreateList.cs); 7421 (row 46699) and 15267 (row 46794) carry it at the same shade but stand on no ground she can reach. The ground is the Upper Empyrean Lightning Cistern (0x5273), entered from the Empyrean Lightning Propylaeum (0x5274): 37 Diamond Golem slots of 4216 in 0x5273 beside 31 Pyreal Golem, 11 Astyrrian and 4 Synnast (cache/dungeon-fit/maps/4d3305a57547/empyrean-lightning-propylaeum-5274.json); her level-80 best spot there hits 2 Diamond Golem, 2 Pyreal Golem and 2 Astyrrian (run 19b7a034bf12, fit.tsv rank 76). tools/auto-ground.ps1 made it for her at level 80 with these four targets (Diamond Golem and Pyreal Golem bludgeon 0x0004, Astyrrian and Synnast electric 0x0040: weenie_properties_body_part) and its walks inside passed; its way in is refused today (docs/session.md section 222), so a run without it reads no-ground. The heart has no MaxStackSize (weenie_properties_int type 11 absent on 7338), so one heart is one give; the count 1 is checked before the hunt, so a heart already held skips it",
+      "todo": null,
+      "count": 1,
+      "ground": "auto-upper-empyrean-lightning-cistern-5273",
+      "ground_from": "auto-ground",
+      "carriers": [
+        {
+          "wcid": 4216,
+          "shade": 0.05,
+          "row": 46637
+        }
+      ]
+    },
+    {
+      "kind": "recall",
+      "what": "home by Lifestone Recall, the heart in the pack",
+      "place": {
+        "cell": "0xA9B40019",
+        "point": [
+          84.0,
+          7.7,
+          94.0
+        ],
+        "name": "Holtburg's lifestone point"
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "the Propylaeum's surface entry carries NoRecall (PortalBitmask 0x31, weenie_properties_int type 111 of 14503), which bars a tie, not Lifestone Recall (spell 1635, in her book): the way home the atlan-wand errand takes after its hunt",
+      "todo": null,
+      "spell": 1635
+    },
+    {
+      "kind": "go",
+      "what": "to the Black Hill Trophy Smith",
+      "place": {
+        "cell": "0x4031001E",
+        "point": [
+          80.8736,
+          135.185,
+          163.205
+        ],
+        "name": "the Black Hill Trophy Smith, outdoors east of the Black Hill drop"
+      },
+      "target": {
+        "wcid": 24216,
+        "name": "Black Hill Trophy Smith"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-10): landblock_instance guid 0x74031005 (weenie_Class_Id 24216 Black Hill Trophy Smith): cell 0x40310000, origin (80.8736, 135.185, 163.205), the outdoor cell 0x4031001E (x 80.9 in column 3, y 135.2 in row 5). The place black-hill of travel-routes.json holds his landblock 0x4031 beside the drop 0x3E310004 (Holtburg, the Town Network, Danby's Outpost, the Desert March, the Black Hill portal 2328); the walk from the drop to him does not pass on the dats yet: planned at 1,050.2 m, the physics' ground probe refuses it 267.4 m along in 0x3C33003D (TownNetworkWalkDatTests.A_quest_giver_is_reached_from_his_towns_arrival, trophy-smith, pinned TODO(m6-black-hill-smith-walk)). Pagrok (24574) makes the same trade in cell 0x2B12011F, a dungeon no place of the travel file holds",
+      "todo": "TODO(m6-black-hill-smith-walk): the walk from the Black Hill drop to the smith stops at the ground probe 267.4 m along"
+    },
+    {
+      "kind": "give",
+      "what": "give the Black Hill Trophy Smith the Diamond Heart",
+      "place": null,
+      "target": {
+        "wcid": 24216,
+        "name": "Black Hill Trophy Smith"
+      },
+      "item": {
+        "wcid": 7338,
+        "name": "Diamond Heart"
+      },
+      "expect": {
+        "reply": "A heart of diamond.",
+        "stamp": null,
+        "item": {
+          "wcid": 7299,
+          "name": "Diamond Scarab"
+        }
+      },
+      "source": "the live world database (read-only SELECTs through server/runtime/mariadb-ace.cnf, 2026-12-10): weenie_properties_emote id 13557 (24216, category 6 Give, weenie_Class_Id 7338, quest NULL): TurnToTarget (order 0), Tell 'A heart of diamond.' (1), AwardXP amount_64 5,000 (2), Give 7299 stack 3 (3), Tell 'The materials toughness seems to have a direct correlation to the golems toughness.' (4)",
+      "todo": null
+    }
+  ],
+  "done": {
+    "stamp": null,
+    "reply": "The materials toughness seems to have a direct correlation to the golems toughness.",
+    "item": {
+      "wcid": 7299,
+      "name": "Diamond Scarab"
+    }
+  },
+  "timer_seconds": 0,
+  "level": {
+    "min": 50,
+    "max": null
+  },
+  "ladder": {
+    "from_level": 80,
+    "before_level": 276,
+    "once": false
+  },
+  "supply": {
+    "wcid": 7299,
+    "name": "Diamond Scarab",
+    "under": 50,
+    "source": "the owner's ruling of 2026-12-10 (do not give up on getting Diamond Scarabs) and his line Fifty of every scarab (docs/autopilot-rules.md; ScarabStock.Keep). Every player ring spell burns the Diamond Scarab: Searing Disc (1783) and the six other level I rings (1784 to 1789) name Diamond, Diamond (pwsh -File tools/fight-sim.ps1 cast 1783: 'formula: scarabs Diamond, Diamond'), the II rings (6189 to 6194, 6196) Platinum, Diamond (cast 6189). ACE burns each slot of a cast with the chance ComponentLoss x CDM x Power / skill (Spell.TryBurnComponents), so 50 is at least 25 level I ring casts. No vendor a player reaches sells it (Jeeves 6826 stands in 0x018A, which no placed portal reaches) and no loot code makes it: while she holds under 50, the hunt for a heart is wanted; a heart held is turned in whatever she holds"
+  },
+  "experience": {
+    "amount": 5000,
+    "kind": "fixed",
+    "max": null,
+    "percent": null,
+    "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-10): weenie_properties_emote_action of emote 13557, order 2, type 2 AwardXP, amount_64 5,000"
+  },
+  "sources": [
+    "the owner's ruling of 2026-12-10: do not give up on getting Diamond Scarabs; Qwinnie earns them",
+    "the live world database (read-only SELECTs through server/runtime/mariadb-ace.cnf, 2026-12-10): the Black Hill Trophy Smith 24216 (guid 0x74031005) gives 3 Diamond Scarabs 7299 for a Diamond Heart 7338 (emote 13557, quest column NULL: no stamp and no inquiry, so no timer: timer_seconds 0, due again as soon as it is done)",
+    "level: min 50 is the Propylaeum's surface portal 14503 MinLevel (weenie_properties_int type 86); ladder from 80: her level-80 dungeon-fit run 19b7a034bf12 and the simulator at her save (pwsh -File tools/fight-sim.ps1 matchup 4216 --her Qwinnie) are the numbers the ground was made from; before 276, past ACE's last level 275",
+    "supply: the hunt is wanted only while she holds under 50 Diamond Scarabs; a heart held is turned in at the next errand call whatever she holds (AutopilotQuestRule.SupplyHeld)"
+  ]
+}

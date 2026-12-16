@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 
@@ -29,7 +30,7 @@ public sealed class StartupAudit
     public const string PortalGapStop = "failed:audit:portal-untied";
 
     /// <summary>The refusal ACE sends when Primary Portal Recall is cast with no tie (<c>YouMustLinkToPortalToRecall</c>, @95ef426d ACE.Server <c>WorldObject_Magic.cs</c> 1107-1112, ACE.Entity <c>WeenieError.cs</c> 683).</summary>
-    public const string NoPortalTieRefusal = "0x04A3";
+    public const string NoPortalTieRefusal = RecallRefusal.NoPortalTieText;
 
     /// <summary>An audit begun for <paramref name="why"/> at <paramref name="startedAt"/>.</summary>
     /// <param name="why">What began it: <c>start</c>, <c>reconnect</c> or <c>resume</c> (M5 7 P7n: <c>/auto</c> or a hand-back).</param>
@@ -566,7 +567,7 @@ public sealed class StartupAudit
     /// </summary>
     /// <param name="state">The session's state (the character's name).</param>
     internal static IReadOnlyList<uint> AssumedFoci(GameState state) =>
-        CharacterPolicy.For(state.Self.Name).StarterFoci
+        state.Policy.StarterFoci
             ? [LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.WarMagic), LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.LifeMagic)]
             : [];
 

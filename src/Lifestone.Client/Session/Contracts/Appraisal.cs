@@ -13,6 +13,9 @@ public static class AppraisalIds
     /// <summary>PropertyInt 1 ItemType (a flag word).</summary>
     public const uint ItemType = 1;
 
+    /// <summary>PropertyFloat 87 ItemEfficiency (an assessment property, PropertyFloat.cs:102-103 @95ef426d): the share of a drained item's mana a mana stone takes (ManaStone.cs:108).</summary>
+    public const uint ItemEfficiency = 87;
+
     /// <summary>PropertyFloat 152 ElementalDamageMod (a caster's bonus to elemental damage: 1.03 is +3%; M5 7 F30).</summary>
     public const uint ElementalDamageMod = 152;
 
@@ -103,6 +106,24 @@ public static class AppraisalIds
     /// <summary>PropertyInt 272 WieldDifficulty2.</summary>
     public const uint WieldDifficulty2 = 272;
 
+    /// <summary>PropertyInt 273 WieldRequirements3 (ACE.Entity/Enum/Properties/PropertyInt.cs @95ef426d, an assessment property, so the appraisal carries it).</summary>
+    public const uint WieldType3 = 273;
+
+    /// <summary>PropertyInt 274 WieldSkillType3.</summary>
+    public const uint WieldSkill3 = 274;
+
+    /// <summary>PropertyInt 275 WieldDifficulty3.</summary>
+    public const uint WieldDifficulty3 = 275;
+
+    /// <summary>PropertyInt 276 WieldRequirements4.</summary>
+    public const uint WieldType4 = 276;
+
+    /// <summary>PropertyInt 277 WieldSkillType4.</summary>
+    public const uint WieldSkill4 = 277;
+
+    /// <summary>PropertyInt 278 WieldDifficulty4.</summary>
+    public const uint WieldDifficulty4 = 278;
+
     /// <summary>PropertyString 1 Name.</summary>
     public const uint Name = 1;
 
@@ -116,7 +137,7 @@ public static class AppraisalIds
     public const uint LongDescription = 16;
 }
 
-/// <summary>One wield requirement of an appraised item (PropertyInt 158 to 160, and the second set 270 to 272).</summary>
+/// <summary>One wield requirement of an appraised item: one of the four pairs, PropertyInt 158 to 160, 270 to 272, 273 to 275 and 276 to 278.</summary>
 /// <param name="Type">ACE's <c>WieldRequirement</c> (1 Skill, 2 RawSkill, 3 Attrib, 4 RawAttrib, 5 SecondaryAttrib, 6 RawSecondaryAttrib, 7 Level, 8 Training, ...).</param>
 /// <param name="Skill">The skill, attribute or stat the requirement names (0 for a level).</param>
 /// <param name="Difficulty">The value needed.</param>
@@ -357,20 +378,27 @@ public sealed class Appraisal
     /// <summary>A creature's maximum mana, when the profile shows its attributes, else null.</summary>
     public uint? CreatureManaMax => Creature?.ManaMax;
 
-    /// <summary>The wield requirements the item names (PropertyInt 158 to 160, then 270 to 272), in that order; empty when it has none.</summary>
+    // The four pairs ACE checks in turn (CheckWieldRequirements, Player_Inventory.cs:2107-2121 @95ef426d), type, skill and difficulty.
+    private static readonly (uint Type, uint Skill, uint Difficulty)[] WieldPairs =
+    [
+        (AppraisalIds.WieldType, AppraisalIds.WieldSkill, AppraisalIds.WieldDifficulty),
+        (AppraisalIds.WieldType2, AppraisalIds.WieldSkill2, AppraisalIds.WieldDifficulty2),
+        (AppraisalIds.WieldType3, AppraisalIds.WieldSkill3, AppraisalIds.WieldDifficulty3),
+        (AppraisalIds.WieldType4, AppraisalIds.WieldSkill4, AppraisalIds.WieldDifficulty4),
+    ];
+
+    /// <summary>The wield requirements the item names, the four pairs in ACE's order; a pair of type 0 or absent is none, as ACE's <c>CheckWieldRequirement</c> passes it. Empty when it has none.</summary>
     public IReadOnlyList<WieldRequirement> WieldRequirements
     {
         get
         {
-            var list = new List<WieldRequirement>(2);
-            if (Int(AppraisalIds.WieldType) is { } first and not 0)
+            var list = new List<WieldRequirement>(WieldPairs.Length);
+            foreach (var (type, skill, difficulty) in WieldPairs)
             {
-                list.Add(new WieldRequirement(first, Int(AppraisalIds.WieldSkill) ?? 0, Int(AppraisalIds.WieldDifficulty) ?? 0));
-            }
-
-            if (Int(AppraisalIds.WieldType2) is { } second and not 0)
-            {
-                list.Add(new WieldRequirement(second, Int(AppraisalIds.WieldSkill2) ?? 0, Int(AppraisalIds.WieldDifficulty2) ?? 0));
+                if (Int(type) is { } t and not 0)
+                {
+                    list.Add(new WieldRequirement(t, Int(skill) ?? 0, Int(difficulty) ?? 0));
+                }
             }
 
             return list;

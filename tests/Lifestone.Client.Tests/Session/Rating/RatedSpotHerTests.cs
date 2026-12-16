@@ -96,6 +96,39 @@ public sealed class RatedSpotHerTests(DatSetFixture fixture) : IClassFixture<Dat
     }
 
     /// <summary>
+    /// A ranked fight starts at the pull's lines with no stamina counted (<see cref="SessionStart.AtPullLines"/>), so the mana its kills take past her bar is paid by the dance: Revitalize Self refills her
+    /// stamina for the press after it, as the fight's vitals policy and the simulator's fights cast it (docs/rating.md, "A group"). One rule for the planner's wall (<see cref="RatedSpotHer.Unbeatable"/>)
+    /// and the fight's target rating (<see cref="RatedSpotHer.Of"/>'s death chances, read by <see cref="RatedTargets.Choose"/>); with no Revitalize Self the same fight is lost for her mana.
+    /// </summary>
+    [Fact]
+    public void Past_her_stamina_bar_the_dance_pays_the_kills_for_the_walls_and_the_targets_alike()
+    {
+        var dancer = RatingFixtures.Synthetic() with { Presses = [new FillLevel(0, 6, 60, 250, 3.0, BuffStatMods.StaminaToMana[5])], Revitalizes = [new BoostLevel(0, 6, 70, 250, 3.0, BuffStatMods.Revitalize[5])] };
+        var bare = dancer with { Revitalizes = [] };
+        var golem = RatingFixtures.Golem;
+
+        (GroupRating Wall, double Target, bool Hunted) Both(HerSheet her)
+        {
+            Span<GroupMember> pack = [GroupMember.Of(her, Bestiary.Find(golem)!, Times, Paces)];
+            var wall = RatedSpotHer.Unbeatable(her, pack, Times, Paces);
+            var kill = Rated(her, null, golem).Kills[golem];
+            var hunted = RatedTargets.Choose([new RatedTargetKind(golem, 1, kill.Xp, kill.SecondsPerKill, kill.Death[0])], 0, 0, Bar)[golem].Target;
+            return (wall, kill.Death[0], hunted);
+        }
+
+        var (wall, target, hunted) = Both(dancer);
+        Assert.True(SessionStart.AtPullLines(dancer, [Member(dancer, golem)], RatedSpotHer.RetreatShare).Mana < wall.ManaForKills); // her bar at the pull does not hold the kill
+        Assert.True(wall.Won && !RatedSpotHer.Walls(in wall), wall.Reason);
+        Assert.Equal(RatedSpotHer.Death(in wall, Bar), target);
+        Assert.True(hunted);
+
+        var (lost, lostTarget, lostHunted) = Both(bare);
+        Assert.Equal((FightVerdict.Lose, GroupRating.ManaReason), (lost.Verdict, lost.Reason));
+        Assert.True(RatedSpotHer.Walls(in lost));
+        Assert.True(lostTarget > Bar && !lostHunted);
+    }
+
+    /// <summary>
     /// Two kinds ACE lets nobody attack (SELECT value FROM weenie_properties_bool WHERE type = 19, PropertyBool.Attackable: 0 for both): Orcud the Beggar has no TargetingTactic and never fights; the Cow 5755 has one
     /// (weenie_properties_int type 68: 5), so ACE wakes it and it fights her unharmed.
     /// </summary>

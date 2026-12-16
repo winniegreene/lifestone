@@ -62,15 +62,48 @@ public static class RecallReadiness
         var known = state.Self.Spellbook.Knows(RecallHome.LifestoneRecallSpell);
         if (!known || spells is null || !spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var info))
         {
-            return new(known, facts.LifestoneRecallUnavailable, null, false) { Untied = facts.LifestoneTied == false };
+            return new(known, facts.RecallUnavailable(state), null, false) { Untied = facts.LifestoneTied == false };
         }
 
         var account = string.IsNullOrEmpty(accountName) ? facts.FormulaAccount : accountName;
         if (LevelFloor.HeldForAccount(state, info.School, account) is not { } held)
         {
-            return new(true, facts.LifestoneRecallUnavailable, null, false) { Untied = facts.LifestoneTied == false };
+            return new(true, facts.RecallUnavailable(state), null, false) { Untied = facts.LifestoneTied == false };
         }
 
-        return new(true, facts.LifestoneRecallUnavailable, LevelFloor.ShortOf(held, info, out var need, account) ? need : null, true) { Untied = facts.LifestoneTied == false };
+        return new(true, facts.RecallUnavailable(state), LevelFloor.ShortOf(held, info, out var need, account) ? need : null, true) { Untied = facts.LifestoneTied == false };
+    }
+
+    /// <summary>
+    /// Whether the ground's Primary Portal Recall can be cast now, judged as <see cref="Of"/> judges Lifestone Recall: ACE refuses a cast whose components the pack lacks (<c>Player_Magic.cs</c>:406, YouDontHaveAllTheComponents;
+    /// <c>HasComponentsForSpell</c>, 1227-1248) on the school's focus formula when the focus is held and the account's full formula when it is not (live: a climber that learned the recall with no Foci of Artifice and no full formula
+    /// was refused three times and stopped). A book without the spell is not castable; a pack that cannot be judged reads as castable, as <see cref="Of"/> does.
+    /// </summary>
+    /// <param name="state">The session's state.</param>
+    /// <param name="facts">The journey's facts (the account's name for the formula).</param>
+    /// <param name="spells">The spell table, or null: the components are not judged.</param>
+    /// <param name="spellId">The ground's Primary Portal Recall.</param>
+    /// <param name="accountName">The login name for the formula, or null for the facts'; hashed, never logged.</param>
+    public static (bool Castable, string? WhyNot) PortalRecall(GameState state, JourneyFacts facts, IReadOnlyDictionary<uint, SpellInfo>? spells, uint spellId, string? accountName = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(facts);
+        if (!state.Self.Spellbook.Knows(spellId))
+        {
+            return (false, null);
+        }
+
+        if (spells is null || !spells.TryGetValue(spellId, out var info))
+        {
+            return (true, null);
+        }
+
+        var account = string.IsNullOrEmpty(accountName) ? facts.FormulaAccount : accountName;
+        if (LevelFloor.HeldForAccount(state, info.School, account) is not { } held || !LevelFloor.ShortOf(held, info, out var need, account))
+        {
+            return (true, null);
+        }
+
+        return (false, string.Create(CultureInfo.InvariantCulture, $"Primary Portal Recall {spellId} is in the spellbook and the pack is short for one cast: {need} (portal-recall-short:components)"));
     }
 }

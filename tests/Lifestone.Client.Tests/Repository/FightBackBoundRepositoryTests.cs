@@ -15,6 +15,10 @@ public sealed class FightBackBoundRepositoryTests
 
     private static readonly Regex Read = new(@"\bFightBackSeconds\b", RegexOptions.CultureInvariant);
 
+    private static readonly Regex CapDeclared = new(@"\bconst\s+int\s+Max\w*FightBacks\b", RegexOptions.CultureInvariant);
+
+    private static readonly Regex LeavesOnHealthHost = new(@"\bstring\?\s+ISkirmishHost\.LeavesOnHealth\(", RegexOptions.CultureInvariant);
+
     private static readonly Regex Runs = new(@"\bSkirmish\.Run\(", RegexOptions.CultureInvariant);
 
     [Fact]
@@ -45,5 +49,36 @@ public sealed class FightBackBoundRepositoryTests
         Assert.Contains("HealStations.Skirmish.cs", hosts);
         Assert.Contains(hosts, h => h.StartsWith("QuestStepLeg", StringComparison.Ordinal));
         Assert.Contains("> FightBackSeconds", CheckoutFiles.ReadCSharpCode(Owner), StringComparison.Ordinal); // the loop's one read, for every host
+    }
+
+    /// <summary>
+    /// The caps of the fight-back have one owner too: <see cref="Skirmish.MaxWalkFightBacks"/> and <see cref="Skirmish.MaxStationFightBacks"/>, read only through <see cref="Skirmish.FightBackCap"/> with her settings file's
+    /// figures. Each host asks for the cap of its place, and only the travel leg leaves on health.
+    /// </summary>
+    [Theory]
+    [InlineData("TravelLegSafety.cs", "false", true)]
+    [InlineData("QuestStepLeg.cs", "false", false)]
+    [InlineData("HealStations.cs", "true", false)]
+    [InlineData("RungChangeStation.Recharge.cs", "true", null)]
+    public void Each_cap_is_the_skirmishs_and_each_host_keeps_its_answer(string file, string station, bool? leavesOnHealth)
+    {
+        var journey = "src/Lifestone.Client/Session/Scenarios/Journey/";
+        var declaring = CheckoutFiles.CSharpUnder("src/")
+            .Where(path => CapDeclared.IsMatch(CheckoutFiles.ReadCSharpCode(path)))
+            .ToArray();
+        Assert.True(declaring.SequenceEqual([Owner]), string.Join(",", declaring)); // no host keeps a cap of its own
+        Assert.Equal(8, Skirmish.MaxWalkFightBacks);
+        Assert.Equal(3, Skirmish.MaxStationFightBacks);
+
+        var code = CheckoutFiles.ReadCSharpCode(journey + file);
+        Assert.Matches(@"\bSkirmish\.FightBackCap\(S\.State\.OwnerFigures, station: " + station + @"\)", code);
+        Assert.DoesNotMatch(@"\bSkirmish\.Max\w*FightBacks\b", code); // the place's own cap is the reader's fallback, read nowhere else
+
+        var implementers = CheckoutFiles.CSharpUnder("src/")
+            .Where(path => LeavesOnHealthHost.IsMatch(CheckoutFiles.ReadCSharpCode(path)))
+            .Select(path => path[(path.LastIndexOf('/') + 1)..])
+            .ToArray();
+        Assert.Equal(["TravelLegSkirmishHost.cs"], implementers); // the null hosts take the interface's default
+        Assert.Equal(leavesOnHealth is true, CheckoutFiles.ReadCSharpCode(journey + file).Contains("string? LeavesOnHealth(", StringComparison.Ordinal)); // only the travel leg's own member
     }
 }

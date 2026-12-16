@@ -11,8 +11,8 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
 /// What a settings file's <c>[Settings]</c> make her do (docs/session.md section 220, "In play"): <c>gates = ignore</c> skips each entry gate (the rungs' gates, a gate read shut at the way out, the portals' level limits, the
-/// rating's survive verdict and portal limit) and leaves a ground's <c>never</c> word standing; <c>restock</c> over the counters' stock verdicts, <c>grant</c> refused for a cheat-free character; and the retreat count behind
-/// <c>leave_after_retreats</c>. Scripted reads only. The run's own acts (the retreat kept, the ground given up, the lease ended) are <see cref="AutopilotSettingsRunTests"/>.
+/// rating's survive verdict and portal limit) and leaves a ground's <c>never</c> word standing; <c>restock</c> over the counters' stock verdicts, <c>grant</c> refused for a cheat-free character. Scripted reads only. The run's own acts (the retreat kept, the restock stop and grant) are
+/// <see cref="AutopilotSettingsRunTests"/>.
 /// </summary>
 public sealed class AutopilotSettingsPlayTests
 {
@@ -28,7 +28,7 @@ public sealed class AutopilotSettingsPlayTests
         var settings = AutopilotSettingsFile.First();
         settings.Gates = gates;
         also?.Invoke(settings);
-        return AutopilotGroundRules.Of(File, settings, cheatFree: cheatFree);
+        return AutopilotGroundRules.Of(File, settings, policy: cheatFree ? Policies.Climber() : Policies.TestClimber());
     }
 
     /// <summary>Her qualities: War Magic specialised high, nothing else trained, so every rung gate's skill and lines read shut on a start with no buffs read.</summary>
@@ -165,13 +165,13 @@ public sealed class AutopilotSettingsPlayTests
     [Theory]
     [InlineData(true, AutopilotRestock.Trip)]
     [InlineData(false, AutopilotRestock.Grant)]
-    public void Grant_in_the_file_is_trip_for_a_cheat_free_character_by_name(bool cheatFree, AutopilotRestock inPlay)
+    public void Grant_in_the_file_is_trip_for_a_cheat_free_character(bool cheatFree, AutopilotRestock inPlay)
     {
         var rules = Rules(AutopilotGates.Check, s => s.Restock = AutopilotRestock.Grant, cheatFree);
         Assert.Equal(inPlay, rules.Restock);
         Assert.Equal(cheatFree, rules.Notes.Contains(AutopilotRestockRule.GrantRefusedLine(File)));
-        Assert.True(CharacterPolicy.For(MageTemplate.ModelClimberName).CheatFree); // a climber never may
-        Assert.False(CharacterPolicy.For(Lifestone.Client.Session.Credentials.TestAccounts.DoraCharacter).CheatFree); // Dora's policy has the cheat-free guards off
+        Assert.True(Policies.ModelClimber().CheatFree); // a climber never may
+        Assert.False(Policies.TestClimber().CheatFree); // the live test character's file has the cheat-free guards off
     }
 
     /// <summary>One scripted grant: the counts read at each step, each ask's outcome (null: not completed), and what it ends in.</summary>
@@ -293,33 +293,6 @@ public sealed class AutopilotSettingsPlayTests
         Assert.All(start.Grants, g => Assert.StartsWith($"restock: at the start: {g.Line.Name} {g.Held} is ", AutopilotRestockRule.StartGrantLine(g), StringComparison.Ordinal));
     }
 
-    // ---- leave after retreats ----
-
-    [Theory]
-    [InlineData(0, 5, null)]
-    [InlineData(1, 1, 1)]
-    [InlineData(3, 5, 3)]
-    public void The_retreats_of_one_ground_give_it_up_once_at_the_nth(int leaveAfter, int retreats, int? givenUpAt)
-    {
-        var count = new GroundRetreats();
-        int? at = null;
-        for (var i = 1; i <= retreats; i++)
-        {
-            if (count.Note("tusker-armory", leaveAfter) is { } line)
-            {
-                Assert.Null(at); // once
-                at = i;
-                Assert.Equal(GroundRetreats.LeftLine("tusker-armory", i), line);
-            }
-
-            count.Note("tusker-holding", leaveAfter); // another ground's retreats are its own
-        }
-
-        Assert.Equal(givenUpAt, at);
-        Assert.Equal(retreats, count.Of("tusker-armory"));
-        Assert.Equal("left tusker-armory after 3 retreats", GroundRetreats.LeftLine("tusker-armory", 3));
-    }
-
     // ---- the player's sentences ----
 
     [Fact]
@@ -328,7 +301,6 @@ public sealed class AutopilotSettingsPlayTests
         foreach (var text in new[]
                  {
                      AutopilotPlain.GatesIgnored,
-                     AutopilotPlain.LeftAfterRetreats("the Tusker Armory", 3),
                      AutopilotPlain.RestockStops("Prismatic Taper"),
                      AutopilotPlain.RestockGranted("Prismatic Taper", 300),
                      AutopilotPlain.RestockGrantFailed("Prismatic Taper"),

@@ -99,6 +99,12 @@ public sealed record VillaInput(
 
     /// <summary>The chest pieces of the armour set the wardrobe wants (<see cref="Quartermaster.ArmourSetPlan.At"/>): the storage trip takes them out and the set goes on (docs/session.md section 65, "The cantrip set").</summary>
     public IReadOnlyList<uint> SetFetch { get; init; } = [];
+
+    /// <summary>The things last seen in the chests that are never kept there (<see cref="VillaSchedule.ComesBack"/>), as many as her main pack takes now: the storage trip brings them back.</summary>
+    public IReadOnlyList<uint> TakeBack { get; init; } = [];
+
+    /// <summary>Why the storage trip should go and read the chests, or null: they are unread this session and were last seen over their ceiling, so what is never kept there may be filling them.</summary>
+    public string? ChestLook { get; init; }
 }
 
 /// <summary>
@@ -228,7 +234,7 @@ public static class VillaSchedule
 
         if (walkable.Count == 0)
         {
-            return new(goal, target, deadline, writsShort, stones, window, fastest, 0, last, false, "no-cave", head + ": no walkable cave (each carries its TODO)");
+            return new(goal, target, deadline, writsShort, stones, window, fastest, 0, last, false, "no-cave", head + ": every walkable writ cave is set aside (a failed fetch, or a portal's quest she does not hold) or carries its TODO");
         }
 
         var interval = Math.Max(0, window) / stones;
@@ -300,6 +306,39 @@ public static class VillaSchedule
 
         return new(VillaStep.None, "nothing-due", "no villa step is due at this boundary", null, pace, lines);
     }
+
+    /// <summary>
+    /// True for a kind of item the chests never take, whatever keeps it aside: a pack (ItemType Container, 0x200); a trade note, which is her purse and rides with her; and a caster. A caster her gear rules keep
+    /// (<see cref="CasterKeep"/>) is kept to be at hand, and with it in a chest the rule keeps the next one she finds; any other caster is sale loot. So no storage trip is made for one.
+    /// </summary>
+    public static bool NeverStored(uint itemType) => (itemType & ContainerType) != 0 || ComesBack(itemType);
+
+    /// <summary>True for a kind of item a chest holds that the trip takes back out (<see cref="NeverStored"/>, but a pack): a trade note goes back to her purse, and a caster to her gear rules, which keep it at hand or sell it.</summary>
+    public static bool ComesBack(uint itemType) => (itemType & (VendorStock.PromissoryNoteType | SelfEquipJudge.CasterType)) != 0;
+
+    /// <summary>
+    /// The store list cut to the room the chests have. With every chest read this session (<paramref name="used"/>), the kept pieces of the gear keep go in while a slot is free, and the other finds only while the chests
+    /// stay at <see cref="Quartermaster.GearKeep.BankFillTarget"/> of their item slots or under: full chests take nothing, so no trip is made for them. With a chest unread nothing is cut: the trip reads it.
+    /// </summary>
+    /// <param name="kept">The gear keep's pieces, in order.</param>
+    /// <param name="finds">The other finds, in order.</param>
+    /// <param name="used">The item slots in use over every chest, or null while a chest is unread.</param>
+    /// <param name="slots">The item slots of every chest.</param>
+    public static IReadOnlyList<uint> Fits(IReadOnlyList<uint> kept, IReadOnlyList<uint> finds, int? used, int slots)
+    {
+        ArgumentNullException.ThrowIfNull(kept);
+        ArgumentNullException.ThrowIfNull(finds);
+        if (used is not { } u)
+        {
+            return [.. kept.Concat(finds).Distinct()];
+        }
+
+        var first = kept.Distinct().Take(Math.Max(0, slots - u)).ToList();
+        var underCeiling = Math.Max(0, (int)Math.Floor(slots * Quartermaster.GearKeep.BankFillTarget) - u - first.Count);
+        return [.. first.Concat(finds.Except(first).Distinct().Take(underCeiling))];
+    }
+
+    private const uint ContainerType = 0x200;
 
     /// <summary>
     /// The storage trip's items: the held, unworn finds that are great-cantrip pieces or kept aside, in pack order. A pinned piece or a kept weenie is never one: the villa's chests take it out of her packs as a bank
@@ -405,6 +444,14 @@ public static class VillaSchedule
                         : (false, "walk-missing", set + ", but TODO(villa-house-portal-walk): no plan reaches the owned house's portal room, so the trip would stop at storage:house-portal-walk", null);
                 }
 
+                if (input.StoreItems == 0 && input.ChestFetch is null && (input.TakeBack.Count > 0 || input.ChestLook is not null))
+                {
+                    var back = input.ChestLook ?? string.Create(c, $"{input.TakeBack.Count} thing(s) in its chests are never kept there (trade notes and casters): they come back to her packs");
+                    return input.StorageWalkReady
+                        ? (true, "take-back", back + " at the town trip", null)
+                        : (false, "walk-missing", back + ", but TODO(villa-house-portal-walk): no plan reaches the owned house's portal room, so the trip would stop at storage:house-portal-walk", null);
+                }
+
                 if (input.StoreItems == 0 && input.ChestFetch is null)
                 {
                     return (false, "nothing-to-store", "no great-cantrip piece or kept-aside find is held off the body, and no quest material is seen in a chest", null);
@@ -504,6 +551,9 @@ public static class VillaStations
     /// <summary>The purchase's argument: the account's opening, round-trip UTC (<c>o</c>); absent, <see cref="VillaFacts.ClimberAccountOpensVillas"/>.</summary>
     public const string OpensAtArgument = "opens-at";
 
+    /// <summary>The purchase's argument: <c>yes</c> for the walk-only test (<see cref="WalkOnlySpec"/>).</summary>
+    public const string WalkOnlyArgument = "walk-only";
+
     /// <summary>The rent's argument: the margin in hours.</summary>
     public const string MarginHoursArgument = "margin-h";
 
@@ -569,6 +619,14 @@ public static class VillaStations
         return new StationSpec(VillaSchedule.Name(step), StationKinds.Villa, null, ExpectedSeconds, args);
     }
 
+    /// <summary>The purchase station's spec for the walk-only test (<c>/villa walk</c> under <c>--villa-walk-only=on</c>): the walk to the guardian, never the purchase.</summary>
+    public static StationSpec WalkOnlySpec() => new(
+        VillaSchedule.Name(VillaStep.Purchase),
+        StationKinds.Villa,
+        null,
+        ExpectedSeconds,
+        new Dictionary<string, string>(StringComparer.Ordinal) { [StepArgument] = VillaSchedule.Name(VillaStep.Purchase), [WalkOnlyArgument] = "yes" });
+
     /// <summary>The station of a villa spec; an unknown step fails by name.</summary>
     /// <param name="spec">The spec.</param>
     public static IStation Create(StationSpec spec)
@@ -579,7 +637,7 @@ public static class VillaStations
         {
             WritHandInStation.StationName => new WritHandInStation(spec.Arguments.TryGetValue(HalfPendingArgument, out var half) && half == "yes"),
             LockpickBuyStation.StationName => new LockpickBuyStation(),
-            VillaPurchaseStation.StationName => new VillaPurchaseStation(VillaFacts.Block1401, spec.Arguments.TryGetValue(OpensAtArgument, out var at) ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : VillaFacts.ClimberAccountOpensVillas),
+            VillaPurchaseStation.StationName => new VillaPurchaseStation(VillaFacts.Block1401, spec.Arguments.TryGetValue(OpensAtArgument, out var at) ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : VillaFacts.ClimberAccountOpensVillas, back: true, walkOnly: spec.Arguments.GetValueOrDefault(WalkOnlyArgument) == "yes"),
             StorageTripStation.StationName => new StorageTripStation(
                 Items(spec),
                 materials: QuestMaterials.Parse(spec.Arguments.GetValueOrDefault(MaterialsArgument)),

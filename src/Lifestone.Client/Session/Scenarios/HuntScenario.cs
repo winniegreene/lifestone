@@ -94,18 +94,15 @@ public sealed partial class HuntScenario : IScenario
     /// <summary>How often the Healing skill's value is read again, in seconds (the read may allocate while enchantments are on).</summary>
     public const double SkillRefreshSeconds = 5;
 
-    /// <summary>The health fraction under which a melee fight is abandoned.</summary>
-    public const float RetreatShare = 0.3f;
-
     /// <summary>
     /// The health fraction under which a missile fight is abandoned (<c>TODO(m4-archer-retreat)</c>, closed in part): the archer has 199 health and an Olthoi Nymph of level 30 hits for about 67, a third of it, so two blows left it at 32%, over
-    /// <see cref="RetreatShare"/>, and the third killed it (proof-per-test.log, MissileLiveTests). At 50% the second blow ends the fight and the hunt places the player back, with the shooter's 20 m between it and the next blow.
+    /// <see cref="RecoveryRules.RetreatShare"/>, and the third killed it (proof-per-test.log, MissileLiveTests). At 50% the second blow ends the fight and the hunt places the player back, with the shooter's 20 m between it and the next blow.
     /// </summary>
     public const float MissileRetreatShare = 0.5f;
 
     /// <summary>The retreat line of a hunt with <paramref name="weapon"/>.</summary>
     /// <param name="weapon">The hunt's weapon.</param>
-    public static float RetreatShareFor(HuntWeapon weapon) => weapon == HuntWeapon.Missile ? MissileRetreatShare : RetreatShare;
+    public static float RetreatShareFor(HuntWeapon weapon) => weapon == HuntWeapon.Missile ? MissileRetreatShare : (float)RecoveryRules.RetreatShare;
 
     /// <summary>The distance within which a listed melee target is looked for, in metres.</summary>
     public const float MeleeRange = 60f;
@@ -130,13 +127,6 @@ public sealed partial class HuntScenario : IScenario
     /// <see cref="OnFootMaxCells"/> for a ground that gives none; else <see cref="MaxCells"/>.
     /// </summary>
     public int CellLimit => OnFoot ? _ground.CellCap ?? OnFootMaxCells : MaxCells;
-
-    /// <summary>
-    /// The environment misses in a row (no hit or evade between) after which a missile hunt cancels the attack and walks on: ACE launches a real projectile and
-    /// auto-repeats from one MissileAttack, so a trunk between the shooter and the target is hit again and again (the live forest run: 104 arrows, no hit). The shape of M3's
-    /// <see cref="FightScenario.MissesBeforeWalking"/>; the count is fixed, not an option.
-    /// </summary>
-    public const int BlockedBeforeWalking = 3;
 
     /// <summary>
     /// How far from the ground's current cell the hunt looks for a creature it already knows when none is in the acquire range, in metres: the client holds the 3x3 landblocks around the player, and the
@@ -225,7 +215,7 @@ public sealed partial class HuntScenario : IScenario
     private bool _seekTodoLogged;
     private int _blockedWalks;
 
-    /// <summary>The times the walk-on rule fired (<see cref="BlockedBeforeWalking"/> environment misses in a row).</summary>
+    /// <summary>The times the walk-on rule fired (<see cref="Contracts.OwnerFigures.TriesBeforeMovingOn"/> environment misses in a row).</summary>
     public int BlockedWalks => _blockedWalks;
     private readonly List<uint> _scratch = [];
     private readonly HashSet<string> _sent = [];
@@ -896,7 +886,7 @@ public sealed partial class HuntScenario : IScenario
         return ScenarioStatus.Running;
     }
 
-    // ------------------------------------------------------------------------------------------------ health: the recovery rule's driver (TODO(m4-hunt-recovery), closed)
+    // ------------------------------------------------------------------------------------------------ health: the recovery rule's driver
 
     /// <summary>The health as a fraction of the maximum, or null when the vitals are not known.</summary>
     private static float? HealthShare(IGameSessionView session)
@@ -922,7 +912,7 @@ public sealed partial class HuntScenario : IScenario
 
     /// <summary>
     /// The health stage, the driver of <see cref="RecoveryRules"/>: run before the first fight (from the bind) and between kills (<see cref="BetweenKills"/>), never during a fight (the retreat at
-    /// <see cref="RetreatShare"/> stays the in-fight rule, <c>TODO(m4-hunt-infight-heal)</c>). Each look asks the rule (<see cref="RecoveryRules.Decide(in RecoveryInput, RecoveryOptions, out double)"/>): the kit by
+    /// <see cref="RecoveryRules.RetreatShare"/> stays the in-fight rule, <c>TODO(m4-hunt-infight-heal)</c>). Each look asks the rule (<see cref="RecoveryRules.Decide(in RecoveryInput, RecoveryOptions, out double)"/>): the kit by
     /// <c>UseWithTarget</c> on the player, a potion by <c>Drink</c>, a wait for regeneration (the stage <c>heal-wait</c>, this same look every tick), a loud failure, or nothing (the recovery is over). The Heal lane holds the
     /// busy chain: the next heal is sent as soon as the last one's outcome is in, and the lane releases it after the UseDone and the Ready.
     /// </summary>
@@ -1019,7 +1009,7 @@ public sealed partial class HuntScenario : IScenario
 
                 return ScenarioStatus.Running;
             default:
-                return Fail(session, string.Create(CultureInfo.InvariantCulture, $"recovery: {PctOf(current, max)} of the maximum health and nothing can heal (kit uses {(kit ? kitUses : 0)}, potions {(potion ? potions : 0)}, {_healSends} heal(s) sent): {(waited >= RecoveryRules.RegenSeconds ? $"still under heal-below {recovery.BelowPercent}% after {RecoveryRules.RegenSeconds:0} s of regeneration" : $"under the retreat share {RetreatShare * 100:0}%, so no regeneration wait")}; no fight is started or continued, the run returns (m4-hunt-recovery: the rule's loud failure)"));
+                return Fail(session, string.Create(CultureInfo.InvariantCulture, $"recovery: {PctOf(current, max)} of the maximum health and nothing can heal (kit uses {(kit ? kitUses : 0)}, potions {(potion ? potions : 0)}, {_healSends} heal(s) sent): {(waited >= RecoveryRules.RegenSeconds ? $"still under heal-below {recovery.BelowPercent}% after {RecoveryRules.RegenSeconds:0} s of regeneration" : $"under the retreat share {RecoveryRules.RetreatShare * 100:0}%, so no regeneration wait")}; no fight is started or continued, the run returns (m4-hunt-recovery: the rule's loud failure)"));
         }
     }
 
@@ -1102,7 +1092,7 @@ public sealed partial class HuntScenario : IScenario
     }
 
     /// <summary>ACE's <c>WeenieError.YoureTooBusy</c> (0x001D), a heal's UseDone while the player is still busy.</summary>
-    private const uint BusyCode = 0x001D;
+    private const uint BusyCode = WeenieErrorText.YoureTooBusy;
 
     /// <summary>A heal that was not confirmed: Healing untrained (0x04FC) sets the kit aside at once, any other refusal after two in a row (the rule then weighs the potions, or waits).</summary>
     private void NoteRefusal(bool kit, uint code)
@@ -1554,7 +1544,7 @@ public sealed partial class HuntScenario : IScenario
         if (missile && !_clearLineTodoLogged && !OnFoot)
         {
             _clearLineTodoLogged = true;
-            _log.Warn(LogCategory, "acquire: TODO(m4-missile-clear-line): the missile pick takes the nearest creature with no check of the line to it (M3's sweep, GameFightWalk.HasClearLine, needs the game host's physics world, which the hunt does not hold); a blocked shooter walks on after " + BlockedBeforeWalking.ToString(CultureInfo.InvariantCulture) + " environment misses in a row");
+            _log.Warn(LogCategory, "acquire: TODO(m4-missile-clear-line): the missile pick takes the nearest creature with no check of the line to it (M3's sweep, GameFightWalk.HasClearLine, needs the game host's physics world, which the hunt does not hold); a blocked shooter walks on after " + session.State.OwnerFigures.TriesBeforeMovingOn.ToString(CultureInfo.InvariantCulture) + " environment misses in a row");
         }
 
         if (Pick(session, listed, out var guid))
@@ -1876,7 +1866,7 @@ public sealed partial class HuntScenario : IScenario
             return EnterKillWait(session);
         }
 
-        if (_options.Weapon == HuntWeapon.Missile && _tally.BlockedRun >= BlockedBeforeWalking)
+        if (_options.Weapon == HuntWeapon.Missile && _tally.BlockedRun >= session.State.OwnerFigures.TriesBeforeMovingOn)
         {
             return WalkOn(session);
         }
@@ -1994,12 +1984,11 @@ public sealed partial class HuntScenario : IScenario
             return false;
         }
 
-        var wanted = "Corpse of " + _targetName;
         var origin = centre.ToGlobal();
         var best = (double)CorpseRangeMetres;
         foreach (var o in session.State.Objects.All)
         {
-            if (o.Position is not { } p || !string.Equals(o.Name, wanted, StringComparison.Ordinal) || _corpsesBefore.Contains(o.Guid))
+            if (o.Position is not { } p || !MageLootRules.IsCorpseOf(o.Name, _targetName) || _corpsesBefore.Contains(o.Guid))
             {
                 continue;
             }
@@ -2056,7 +2045,7 @@ public sealed partial class HuntScenario : IScenario
         return new TeleportDestination(Name, [], new WorldLocation(Name, new CellPosition(at.CellId, at.Frame.Origin), true, 0), "the hunt's corpse on foot (M4 P5b fix FA, P5b-R1)");
     }
 
-    /// <summary>True when the retreat rule (the health share under <see cref="RetreatShare"/>) or the hunt's seconds say the hunt must not wait for the corpse sequence.</summary>
+    /// <summary>True when the retreat rule (the health share under <see cref="RecoveryRules.RetreatShare"/>) or the hunt's seconds say the hunt must not wait for the corpse sequence.</summary>
     private bool GuardFires(IGameSessionView session) =>
         (HealthShare(session) is { } share && share < RetreatShareFor(_options.Weapon)) || (!double.IsNaN(_huntStart) && _clock - _huntStart > _options.Seconds);
 
@@ -2345,7 +2334,10 @@ public sealed partial class HuntScenario : IScenario
         return BetweenKills(session); // M4 3.1 s3: the recovery rule runs here, after the corpse sequence and the attack's Done and before the next acquire (never during a fight)
     }
 
-    /// <summary>The walk-on rule: <see cref="BlockedBeforeWalking"/> arrows in a row hit the environment, so the attack is cancelled, the target is skipped in this cell and the next pick (or the next cell) follows.</summary>
+    /// <summary>
+    /// The walk-on rule of a missile hunt: her settings file's tries before she moves on (<see cref="Contracts.OwnerFigures.TriesBeforeMovingOn"/>) arrows in a row hit the environment (ACE launches a real projectile and auto-repeats from one MissileAttack,
+    /// so a trunk between the shooter and the target is hit again and again: the live forest run, 104 arrows, no hit), so the attack is cancelled, the target is skipped in this cell and the next pick (or the next cell) follows.
+    /// </summary>
     private ScenarioStatus WalkOn(IGameSessionView session)
     {
         _blockedWalks++;

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.State;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
@@ -65,7 +66,7 @@ public static class StandInLifestone
 public sealed record StandInItemKind(string Name, int? MaxStack, bool Creatable = true, uint? Usable = null, uint? TargetType = null, uint? ItemType = null)
 {
     /// <summary>ACE's <c>coinstack</c> (273), the one weenie the stand-in knows by default: Pyreal, stacking to 25,000.</summary>
-    public const uint PyrealWcid = 273;
+    public const uint PyrealWcid = WeenieIds.Pyreal;
 
     /// <summary>What the stand-in knows when the visit names no weenies.</summary>
     public static IReadOnlyDictionary<uint, StandInItemKind> Default { get; } = new Dictionary<uint, StandInItemKind> { [PyrealWcid] = new("Pyreal", 25_000) };
@@ -181,7 +182,7 @@ public sealed record StandInVisit
     public Func<SpellInfo, CastPlan?>? CastPlanner { get; set; }
 
     /// <summary>
-    /// M3 3.1 fb (<c>TODO(m3-standin-cast-plan-lazy)</c> closed): makes the planner when a cast finds <see cref="CastPlanner"/> still null (the host's worker is not done, or no host made one), once, on the casting thread. The planner
+    /// M3 3.1 fb: makes the planner when a cast finds <see cref="CastPlanner"/> still null (the host's worker is not done, or no host made one), once, on the casting thread. The planner
     /// then plans any spell the stand-in knows when it is cast (<see cref="StandInCastPlanner.Plan"/> caches by spell id and is thread-safe), not only the ones a host planned ahead. Null: a cast with no planner plays none, as before.
     /// </summary>
     public Func<StandInCastPlanner>? CastPlannerFactory { get; set; }
@@ -795,7 +796,7 @@ public static partial class StandInSessions
     internal const uint AttackableFlag = 0x10;
 
     /// <summary>ITEM_TYPE::TYPE_CREATURE.</summary>
-    internal const uint CreatureItemType = 0x10;
+    internal const uint CreatureItemType = ItemTypeIds.Creature;
 
     /// <summary>ITEM_TYPE::TYPE_MISC.</summary>
     internal const uint MiscItemType = 0x80;

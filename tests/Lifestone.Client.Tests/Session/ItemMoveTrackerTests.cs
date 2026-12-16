@@ -610,7 +610,7 @@ public sealed class ItemMoveTrackerTests
         Assert.Equal(0, r.Sent(FakeSendKind.DropItem));
         r.R.Tick(0.2);
         Assert.Equal(1, r.Sent(FakeSendKind.DropItem));
-        Assert.Single(r.R.H.Log.Entries, e => e.Message.Contains("TODO(m4-give-chain)", StringComparison.Ordinal)); // 2.1-R7: logged when the give first holds the lane
+        Assert.Single(r.R.H.Log.Entries, e => e.Message.Contains("give-chain: a give holds", StringComparison.Ordinal)); // 2.1-R7: logged when the give first holds the lane
 
         var r2 = new Rig();
         r2.Api.Give(Alfrin, Staff, 1, ActionSource.Ui);

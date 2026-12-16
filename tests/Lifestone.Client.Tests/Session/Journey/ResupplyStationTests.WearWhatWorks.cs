@@ -43,6 +43,7 @@ public sealed partial class ResupplyStationTests
             Skills = [new SkillDesc(MageTemplate.WarMagic, 100, 1, 3u, 0, 0u, 0, 0), new SkillDesc(MageTemplate.ArcaneLore, 242, 1, 2u, 0, 0u, 0, 0)],
         });
         f.Home.Vendor.State.Self.Name = MageTemplate.ClimberName;
+        f.Home.Vendor.State.Policy = Policies.Climber();
         f.Home.Vendor.R.PrivateInt(SelfEquipJudge.HeritageGroupInt, 1); // her heritage: the helm is made for another (a piece that needs a defence skill is no keeper since the owner's ruling of 2026-11-22)
         f.OwnSpareWand();
         var dead = f.Home.OwnPiece("Tenassa Helm", 9_201, HeadWear, Head, value: 2_000);
@@ -68,7 +69,7 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void M6_16_E5e5_the_trip_takes_a_keeper_ACE_can_never_light_off_for_a_piece_that_works_keeps_it_through_the_sale_and_the_next_visit_does_not_put_it_back() => WithPackMemory(() =>
+    public void M6_16_E5e5_the_trip_takes_a_keeper_ACE_can_never_light_off_for_a_piece_that_works_keeps_it_through_the_sale_and_the_next_visit_does_not_put_it_back()
     {
         var (f, dead, working) = WearWhatWorksWorld();
         var inventory = f.Inventory;
@@ -108,12 +109,12 @@ public sealed partial class ResupplyStationTests
         Assert.True(inventory.Contains(dead) && inventory.Find(dead).Kind != InventoryPlaceKind.Equipped, lines);
         Assert.DoesNotContain(dead, Sold());
         Assert.DoesNotContain(f.Home.Vendor.H.Net.Of(FakeSendKind.DropItem), s => s.Guid == dead);
-    }); // the wear pick's review set is the process's (PackMemory.Shared): kept out of the other tests
+    }
 
     private const byte MainSlotsAfterTheSort = 5; // the 5 items the sort leaves in the main pack (the outskirts' 6 stock lines go to the side packs; 18 before M6 D148 removed the account formula's lines)
 
     [Fact]
-    public void A_piece_the_wear_pick_chose_is_not_sold_when_the_full_pack_refused_the_swap_and_the_equip_pass_after_the_sale_wears_it() => WithPackMemory(() =>
+    public void A_piece_the_wear_pick_chose_is_not_sold_when_the_full_pack_refused_the_swap_and_the_equip_pass_after_the_sale_wears_it()
     {
         // Live fault: with no free main-pack slot the gear phase refused every replace ("nothing sent"), and the sale then offered the very pieces the pick had chosen.
         var (f, dead, working) = WearWhatWorksWorld();
@@ -138,5 +139,5 @@ public sealed partial class ResupplyStationTests
         Assert.True(working == f.Inventory.EquippedAt(HeadWear), lines); // the pass after the sale wore it
         Assert.Equal(1, run.EquipReplaced);
         Assert.True(f.Inventory.Contains(dead) && f.Inventory.Find(dead).Kind != InventoryPlaceKind.Equipped, lines); // the displaced piece is what is left in the pack
-    }); // the wear pick's review set is the process's (PackMemory.Shared): kept out of the other tests
+    }
 }

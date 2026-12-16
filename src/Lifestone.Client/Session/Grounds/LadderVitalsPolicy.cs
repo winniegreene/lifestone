@@ -13,7 +13,7 @@ namespace Lifestone.Client.Session.Grounds;
 /// <param name="CastSecondsOther">The seconds of a cast on another creature (Drain Stamina Other, Drain Health Other) by level, I first: measured, the turn to face included.</param>
 /// <param name="CastSecondsBolt">The seconds of a bolt by level, I first: measured, send to the projectile.</param>
 /// <param name="PressWaitsForBest">True: a press waits until the cheapest level's whole give fits (experience an hour first: the mana runs down about one big press before it refills). False: the cheapest level whose whole give fits now goes
-/// (the bars stay nearer full, for one to three percent of the hour).</param>
+/// (the bars stay nearer full, for one to three percent of the hour). The ladder file holds no value: her settings file's <c>press_waits_for_best</c> decides in play, and this default stands for the offline readers.</param>
 public sealed record LadderVitalsPolicy(bool On, double BoltFirstChance, double HealthBurstFactor, double SeedOverheadSeconds, int SeedKills, IReadOnlyList<double> CastSecondsSelf, IReadOnlyList<double> CastSecondsOther, IReadOnlyList<double> CastSecondsBolt, bool PressWaitsForBest = true)
 {
     /// <summary>No policy: the section is absent (a ladder that does not name it keeps the sum rule).</summary>

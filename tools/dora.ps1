@@ -8,13 +8,27 @@
       2. runs one test in the game's window, with the view and the HUD of Qwinnie's watched run: -Hunt (the autopilot on a ground), -Walk (the way in to a ground), -QuestWalk (one quest's errand) or -Order (any line
          of docs\commands.md), given to her steer desk (cache\avatar\dora) once she is in the world; or -OwnMinutes, her own ladder with no order (the way to see her switch ground by herself, with -Rating on);
       3. stops her through her stop file when the test's order has ended.
-    She may share Qwinnie's ground (the owner, 2026-12-02). Everything is logged under cache\dora\<tag>. It never starts or stops the backend, and nothing here visits the buff bot.
+    She may share Qwinnie's ground (the owner, 2026-12-02). Everything is logged under cache\dora\<tag>. It never starts or stops the backend. Without -CopyOf nothing
+    here visits the buff bot; a copy asks him for buffs as its source does, by tells from her own account, and never banks with him (the owner, 2026-12-10).
 
 .PARAMETER Level
     The level she is built to (1 to the war mage's ladder's top).
 
 .PARAMETER Build
     The build file (the dungeon fit's format); default: the model climber's starting attributes.
+
+.PARAMETER CopyOf
+    A climber's name: she is re-created as an exact copy of that character as last saved in the shard (the owner, 2026-12-10; docs/session.md section 219, "A copy of a climber"): its level and
+    experience, innate attributes, the experience on each attribute, vital and skill, its trained and specialised skills, its spellbook and none more, a clone of each item it wears or wields (the
+    server mod's item clone) in the same slot, and its supply lines by count. The sheet is read by read-only SELECTs (tools\lib\DoraCopy.psm1) and written to <tag>\copy-sheet.json; the build's Done
+    step compares her sheet to it field by field, and after the build the launcher compares her saved clones' property rows to the source's items. Her settings file is written from the source's
+    Autopilot-<name>.ini as Autopilot-Dora-copy-<name>.ini: only the window changes, and the buff-bot lines are kept as the source has them, each logged; the game
+    is not given --autopilot-buff-bot=off, so she asks the bot for buffs as her source does (never his bank; the owner, 2026-12-10), and she is created in the bot's skill order when the
+    source's file does not turn him off. Implies -Fresh; refused with -Level, -Build, -SkipBuild and -Settings.
+
+.PARAMETER Record
+    Records her game window to <tag>\video.mp4 from her first live picture to the game's exit: ffmpeg's gfxcapture of the game window itself, never a screen region (tools\WindowCapture.psm1;
+    docs/hero-video.md section 9). Her window is looked for at most 120 s; with none her stop file is written and the run fails by name. Needs a test.
 
 .PARAMETER SkipBuild
     Run the test on her as she is.
@@ -52,7 +66,7 @@
 
 .PARAMETER LandGraph
     The world routes file the game's walks plan on (--autopilot-land-graph), under this checkout or the main one; the game gets its full path. Grounds whose walks were proved on the land graph
-    (toolsuto-ground.ps1 -LandGraph) need it: the game refuses them without it. Default none.
+    (tools\auto-ground.ps1 -LandGraph) need it: the game refuses them without it. Default none.
 
 .PARAMETER Hop
     With -Hunt or -Walk: the build places her at the ground's arrival (the server mod's place verb), so the test starts there. With -GroundsDir the ground may be a generated one: the build reads it
@@ -98,13 +112,13 @@
     Pass --leave-by-recall=on: a generated ground she leaves only by Lifestone Recall may be hunted (docs/session.md section 217.4, "Leaving by recall"). Without it the launcher refuses such a ground by name.
 
 .PARAMETER OutfitScore
-    The game's --outfit-score: report or on (default: not passed, off). Her gear ranked by her experience an hour with a survival floor (docs/rating.md section 12).
+    The game's --outfit-score: report or on (default: not passed, the game's own default, on). Her gear ranked by her experience an hour with a survival floor (docs/rating.md section 12).
 
 .PARAMETER OutfitSearch
-    The game's --outfit-search: report or on (default: not passed, off). Whole outfits planned at the town visit; needs -OutfitScore.
+    The game's --outfit-search: report or on (default: not passed, the game's own default, on). Whole outfits planned at the town visit; needs -OutfitScore.
 
 .PARAMETER GearKeep
-    The game's --gear-keep: report or on (default: not passed, off). What she banks, stores and sells is the outfit keep's; needs -OutfitSearch.
+    The game's --gear-keep: report or on (default: not passed, the game's own default, on). What she banks, stores and sells is the outfit keep's; needs -OutfitSearch.
 
 .PARAMETER GameOption
     Other game options, each --<name>=<value>, appended to the game's arguments in the order given, for a rule with no switch here. Refused by name: a malformed entry, a space in a value, an option
@@ -121,12 +135,17 @@
     pwsh -File tools\dora.ps1 -Level 40 -Hunt tusker-barracks -Plan
 
 .EXAMPLE
+    pwsh -File tools\dora.ps1 -CopyOf Qwinnie -Hunt tusker-armory -Record
+
+.EXAMPLE
     pwsh -File tools\dora.ps1 -Level 40 -Hunt tusker-barracks -GameOption '--walk-group=report','--autopilot-town-sale=report'
 #>
 [CmdletBinding()]
 param(
     [ValidateRange(0, 275)] [int] $Level = 0,
     [string] $Build = '',
+    [ValidatePattern('^([A-Za-z][A-Za-z0-9 ''-]{0,31})?$')] [string] $CopyOf = '',
+    [switch] $Record,
     [switch] $SkipBuild,
     [switch] $Fresh,
     [ValidatePattern('^([a-z0-9]+(-[a-z0-9]+)*)?$')] [string] $Hunt = '',
@@ -178,7 +197,10 @@ function Stop-Dora([string] $Why) { Write-Host "[dora] REFUSED: $Why"; exit 1 }
 $tests = @(@($Hunt, $Walk, $QuestWalk, $Order, $(if ($OwnMinutes) { 'own' }), $(if ($ServeMinutes) { 'serve' })) | Where-Object { $_ })
 if ($tests.Count -gt 1) { Stop-Dora 'one test a run: give one of -Hunt, -Walk, -QuestWalk, -Order, -OwnMinutes and -ServeMinutes' }
 if ($SkipBuild -and $tests.Count -eq 0) { Stop-Dora '-SkipBuild with no test leaves nothing to do' }
-if (-not $SkipBuild -and $Level -lt 1) { Stop-Dora 'the build needs -Level (or give -SkipBuild to test her as she is)' }
+if ($CopyOf -and ($Level -gt 0 -or $Build -or $SkipBuild -or $Settings)) { Stop-Dora '-CopyOf builds her to the source''s level, attributes and settings: -Level, -Build, -SkipBuild and -Settings are refused beside it' }
+if ($CopyOf -and $CopyOf -ieq 'Dora') { Stop-Dora '-CopyOf names the character she is a copy of: not Dora herself' }
+if ($Record -and $tests.Count -eq 0) { Stop-Dora '-Record records her test: give one of -Hunt, -Walk, -QuestWalk, -Order, -OwnMinutes and -ServeMinutes' }
+if (-not $SkipBuild -and -not $CopyOf -and $Level -lt 1) { Stop-Dora 'the build needs -Level (or give -SkipBuild to test her as she is)' }
 if ($SkipBuild -and ($Fresh -or $Build -or $Hop)) { Stop-Dora '-Fresh, -Build and -Hop are the build''s: they are refused with -SkipBuild' }
 if ($Hop -and -not ($Hunt -or $Walk)) { Stop-Dora '-Hop places her at a ground''s arrival: it needs -Hunt or -Walk (TODO(dora-hop-quest): a quest walk has no one start to hop to)' }
 if ($Order -and $Order -notmatch '^[A-Za-z0-9 ,_.:-]{1,200}$') { Stop-Dora '-Order is one order line of docs\commands.md (letters, digits, spaces and , _ . : -)' }
@@ -208,16 +230,65 @@ if ($LandGraph) {
     if ($landGraphFull -match '\s') { Stop-Dora "-LandGraph: '$landGraphFull' holds a space, and the game's arguments are split at spaces" }
 }
 $profilesDir = Join-Path $repoRoot 'src\Lifestone.Client\Session\Grounds\profiles'
+# -CopyOf: the source's sheet as last saved, read by read-only SELECTs (the backend's state is only read, never changed), and her settings file from the source's.
+$copy = $null
+$playTemplate = Join-Path $PSScriptRoot 'templates/Autopilot-Dora.ini'   # her first file: who she is (plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look); tests\Lifestone.Client.Tests pins it to AutopilotSettingsFile.FirstTestClimberText
+$copyNotes = [System.Collections.Generic.List[string]]::new()
+$copyJson = ''
+if ($CopyOf) {
+    Import-Module (Join-Path $PSScriptRoot 'lib/DoraCopy.psm1') -Force -DisableNameChecking
+    Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChecking
+    $runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
+    Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
+    $cfg = Get-LsConfig
+    $readShard = { param($sql) Invoke-LsSql -Cfg $cfg -Cnf $cfg.AceCnf -Database 'ace_shard' -Sql $sql -AllowFailure -TimeoutSec 60 }
+    try { $copy = Read-DoraCopySheet -Name $CopyOf -Invoke $readShard } catch { Stop-Dora "-CopyOf ${CopyOf}: $($_.Exception.Message)" }
+    $copyNotes.Add("copy: read from the shard's tables $((Get-DoraCopyTables) -join ', ')")
+    foreach ($line in (Format-DoraCopySheet -Sheet $copy)) { $copyNotes.Add($line) }
+    $Level = [int]$copy.level
+    $Fresh = [switch]$true
+    $copyJson = "cache/dora/$Tag/copy-sheet.json"
+    $safeName = ($copy.name -replace '[^A-Za-z0-9]', '-')
+    $sourceIni = Join-Path (Get-ClimbUserDataFolder -RepoRoot $mainRoot) "Autopilot-$($copy.name).ini"
+    if (-not (Test-Path -LiteralPath $sourceIni -PathType Leaf)) { Stop-Dora "-CopyOf ${CopyOf}: no settings file $sourceIni (her settings are written from the source's own)" }
+    $copySettings = New-DoraCopySettings -Text (Get-Content -LiteralPath $sourceIni -Raw) -Source $copy.name
+    # She is Dora, not the source: her own play keys (the cheat-free guards off, no bank with the buff bot) replace the source's, whatever its file says.
+    try { $playKeys = Get-DoraPlayKeys -Template $playTemplate } catch { Stop-Dora $_.Exception.Message }
+    $copySettings.Text = Set-DoraPreferences -Text $copySettings.Text -Section 'Settings' -Values $playKeys
+    $copySettings.Changes = @($copySettings.Changes) + @($playKeys.Keys | ForEach-Object { "[Settings] $_ = $($playKeys[$_]) (her play keys, not the source's)" })
+    # The source was created in the buff bot's skill order unless its file turns him off (Get-ClimbCommands, tools\lib\Climb.psm1): the copy is created the same way.
+    $copy['createdWithBuffBot'] = [bool]$copySettings.BuffBot
+    $copyNotes.Add("copy: created in the $(if ($copySettings.BuffBot) { 'buff bot''s' } else { 'no-bot' }) skill order, as $($copy.name)'s file has buff_bot")
+    $Settings = "Dora-copy-$safeName"
+    $keptLines = @($copySettings.Changes | Where-Object { $_.Contains(' kept (') }).Count
+    $copyNotes.Add("copy settings: Autopilot-$Settings.ini from $(Split-Path -Leaf $sourceIni): $($copySettings.Changes.Count - $keptLines) line(s) changed, $keptLines buff-bot line(s) kept")
+    foreach ($change in $copySettings.Changes) { $copyNotes.Add("copy settings: $change") }
+    # -Plan writes nothing in her user data: the file is read back from a scratch copy, which is then removed.
+    $copySettingsPath = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) "Autopilot-$Settings.ini"
+    $copyWriteTo = if ($Plan) { Join-Path ([IO.Path]::GetTempPath()) "lifestone-dora-plan-$PID.ini" } else { $copySettingsPath }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $copyWriteTo) | Out-Null
+    Set-Content -LiteralPath $copyWriteTo -Value $copySettings.Text -NoNewline -Encoding utf8NoBOM
+    foreach ($note in $copyNotes) { Write-Host "[dora] $note" }
+}
 if ($Resolution -and $FullScreen) { Stop-Dora '-FullScreen draws at the screen''s own size: give it or -Resolution, not both' }
 # Her settings file (docs/session.md section 220) beside her UserPreferences.ini: its [Settings] and [Display] decide where no switch of this launcher was given.
 $settingsPath = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) "Autopilot-$(if ($Settings) { $Settings } else { 'Dora' }).ini"
-$settingsFile = Read-AutopilotSettingsFile -Path $settingsPath
+if (-not $copy) {
+    # The game plays her by her file, and its level up job stops by name unless the file says plays_as = climber: her play keys are put there before it starts (her template when she has no file).
+    if ($Settings -and -not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) { Stop-Dora "-Settings $Settings`: no file $settingsPath (the game would write a first file in its place)" }
+    try { $play = Set-DoraPlayKeys -Path $settingsPath -Template $playTemplate -PlanOnly:$Plan } catch { Stop-Dora $_.Exception.Message }
+    foreach ($line in $play.Lines) { Write-Host "[dora] $line" }
+}
+$settingsFile = Read-AutopilotSettingsFile -Path $(if ($copy) { $copyWriteTo } else { $settingsPath })
+if ($copy -and $Plan) { Remove-Item -LiteralPath $copyWriteTo -Force; $settingsFile.Path = $settingsPath }
 if ($Settings -and -not $settingsFile.Found) { Stop-Dora "-Settings $Settings`: no file $settingsPath (the game would write a first file in its place)" }
+# The headless build has no store for her settings file: it reads the one the game plays her by (--settings-file, its repository-relative path).
+$playFile = [IO.Path]::GetRelativePath($repoRoot, $settingsPath).Replace('\', '/')
 $systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
 Write-Host "[dora] settings file: $settingsPath $(if ($settingsFile.Found) { "(its [Settings] and [Display] decide where no switch was given; system $systemWord)" } else { '(none yet: the launcher''s own switches; the game writes her first file)' })"
 $GameOption = @(Split-GameOptionList -GameOption $GameOption)
-$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -LandGraph $landGraphFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen `
-    -Resolution $Resolution -UiScale $UiScale -File $settingsFile -System $systemWord -Settings $Settings -AllowStaleBuild:$AllowStaleBuild -LeaveByRecall:$LeaveByRecall -OutfitScore $OutfitScore -OutfitSearch $OutfitSearch -GearKeep $GearKeep -GameOption $GameOption
+$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -LandGraph $landGraphFull -Level $Level -Build $Build -Copy $copyJson -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen `
+    -Resolution $Resolution -UiScale $UiScale -File $settingsFile -System $systemWord -Settings $Settings -SettingsFile $playFile -AllowStaleBuild:$AllowStaleBuild -LeaveByRecall:$LeaveByRecall -OutfitScore $OutfitScore -OutfitSearch $OutfitSearch -GearKeep $GearKeep -GameOption $GameOption
 if ($GameOption.Count -gt 0) {
     $why = Get-GameOptionRefusal -GameOption $GameOption -Own $commands.Own -Catalog (Get-GameCatalogOptions -RepoRoot $repoRoot) -Rule 'her build''s rules'
     if ($why) { Stop-Dora $why }
@@ -238,13 +309,24 @@ if ($ground) {
 }
 
 Write-Host "[dora] rating in play: $(if ($Rating) { $Rating } else { 'off' })"
-Write-Host "[dora] outfit: score $(if ($OutfitScore) { $OutfitScore } else { 'off' }), search $(if ($OutfitSearch) { $OutfitSearch } else { 'off' }), keep $(if ($GearKeep) { $GearKeep } else { 'off' })"
+Write-Host "[dora] outfit: score $(if ($OutfitScore) { $OutfitScore } else { 'the game default' }), search $(if ($OutfitSearch) { $OutfitSearch } else { 'the game default' }), keep $(if ($GearKeep) { $GearKeep } else { 'the game default' })"
 
 function Format-DoraLine([string[]] $Arguments) { return ($Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ' }
 Write-Host "[dora] out: $outDir"
 Write-Host "[dora] step 1 build: dotnet $(Format-DoraLine $commands.Build)$(if ($SkipBuild) { '   (skipped)' })"
 Write-Host "[dora] step 2 game:  pwsh $(Format-DoraLine $commands.Game)$(if ($tests.Count -eq 0) { '   (skipped: no test)' })"
 Write-Host "[dora] step 2 order: $(if ($commands.OrderLine) { "tools\order.ps1 -Run dora $($commands.OrderLine)" } else { 'none' })"
+# -Record: the game window itself by ffmpeg gfxcapture (tools\WindowCapture.psm1; docs/hero-video.md section 9), from her first live picture to the game's exit.
+$recordWindowSeconds = 120
+$recordSegmentSeconds = 600
+$recordFolder = Join-Path $outDir 'record'
+$ffmpegCheck = $null
+if ($Record) {
+    Import-Module (Join-Path $PSScriptRoot 'WindowCapture.psm1') -Force -DisableNameChecking
+    $ffmpegCheck = Test-WindowCaptureFfmpeg
+    if ($ffmpegCheck.Problems.Count -gt 0) { Stop-Dora ($ffmpegCheck.Problems -join '; ') }
+    Write-Host "[dora] record: on, the game window whose command line holds --autopilot-climber=Dora (looked for at most $recordWindowSeconds s from her first live picture) by ffmpeg gfxcapture into $recordFolder ($recordSegmentSeconds s segments), joined to $(Join-Path $outDir 'video.mp4') at the game's exit"
+}
 if ($Plan) { Write-Host '[dora] -Plan: nothing was started'; exit 0 }
 
 # Her build runs the headless host with --no-build and her test the game with -NoBuild, so each build in place must be this checkout's (docs/development.md, "The build stamp").
@@ -271,8 +353,13 @@ Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1
 $cfg = Get-LsConfig
 $state = Get-LsBackendState $cfg
 if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Write-Dora '[dora] REFUSED: the backend is not up with the Lifestone mod ready; the lead starts it (this script never does)'; exit 1 }
-Write-Dora "[dora] start tag=$Tag level=$Level build=$(if ($Build) { $Build } else { 'default' }) test=$(if ($commands.OrderLine) { $commands.OrderLine } else { 'none' }) hop=$([bool]$Hop) commit=$((& git -C $repoRoot rev-parse HEAD).Trim()) $($buildStamps -join ' ')"
+Write-Dora "[dora] start tag=$Tag level=$Level build=$(if ($copy) { "copy of $($copy.name)" } elseif ($Build) { $Build } else { 'default' }) test=$(if ($commands.OrderLine) { $commands.OrderLine } else { 'none' }) hop=$([bool]$Hop) commit=$((& git -C $repoRoot rev-parse HEAD).Trim()) $($buildStamps -join ' ')"
 foreach ($note in $commands.Notes) { Write-Dora "[dora] override: $note" }
+if ($copy) {
+    foreach ($note in $copyNotes) { Write-Dora "[dora] $note" }
+    Set-Content -LiteralPath (Join-Path $repoRoot $copyJson) -Value (ConvertTo-DoraCopyJson -Sheet $copy) -Encoding utf8NoBOM
+    Write-Dora "[dora] copy: the sheet of $($copy.name) is $copyJson; her settings file is $settingsPath"
+}
 
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'; $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 
@@ -307,6 +394,14 @@ if (-not $SkipBuild) {
     } while ($true)
     if ($bindWhy) { Write-Dora "[dora] FAIL build: $bindWhy (saved rows: $($bindRows -join '; '); asked for $([int]$bindClock.Elapsed.TotalSeconds) s)"; exit 1 }
     Write-Dora "[dora] build: her bind is saved in the shard ($($bindRows -join '; '))"
+    if ($copy) {
+        # Check after: her saved clones' property rows and item spells against the source's items, and the augmentations (the build's Done step compared the rest of her sheet).
+        try { $her = Read-DoraCopySheet -Name 'Dora' -Invoke $readShard } catch { Write-Dora "[dora] FAIL build: copy: $($_.Exception.Message)"; exit 1 }
+        $copyDiffs = @(Compare-DoraCopyItems -Source $copy -Her $her)
+        foreach ($d in $copyDiffs) { Write-Dora "[dora] copy: differs: $d" }
+        if ($copyDiffs.Count -gt 0) { Write-Dora "[dora] FAIL build: copy: her saved items are not $($copy.name)'s: $($copyDiffs.Count) difference(s)"; exit 1 }
+        Write-Dora "[dora] copy: her $(@($her.worn).Count) saved worn items are $($copy.name)'s $(@($copy.worn).Count), row by row (not compared: PropertyFloat 96 CheckpointTimestamp, PropertyInt 107 ItemCurMana and the wearer's guid); augmentations $(if (@($her.augmentations.Keys).Count) { (@($her.augmentations.Keys) | ForEach-Object { "$_ = $($her.augmentations[$_])" }) -join ', ' } else { 'none' })"
+    }
     Write-Dora "[dora] build: ok in $([int]$clock.Elapsed.TotalSeconds) s; her sheets are in cache\dora\sheet"
     $sheets = Join-Path $repoRoot 'cache/dora/sheet'
     if (Test-Path -LiteralPath $sheets) { Copy-Item -LiteralPath $sheets -Destination (Join-Path $outDir 'sheet') -Recurse }
@@ -340,6 +435,8 @@ $orderGiven = $false
 $ownSince = $null
 $serveSince = $null
 $stopped = ''
+$recording = $null
+$recordTried = $false
 $inWorldSeconds = 300   # the login, the world's load and her start checks: past it with no live picture the order is not given and the run is stopped by name
 while (-not $game.WaitForExit(2000)) {
     $now = [datetime]::UtcNow
@@ -356,6 +453,20 @@ while (-not $game.WaitForExit(2000)) {
             New-Item -ItemType Directory -Force -Path $desk | Out-Null
             Set-Content -LiteralPath $stopFile -Value $why -Encoding utf8
             Write-Dora "[dora] stop: $why; the stop file is written and she goes home at her next safe point"
+        }
+    }
+    if ($Record -and -not $recordTried -and -not $stopped -and $live) {
+        $recordTried = $true
+        $window = Find-LifestoneGameWindow -CommandLineLike '--autopilot-climber=Dora' -StableSeconds 3 -TimeoutSeconds $recordWindowSeconds
+        if ($window) {
+            $recording = Start-WindowRecording -FfmpegPath $ffmpegCheck.Path -Window $window -LimitSeconds $TimeoutSeconds -SegmentSeconds $recordSegmentSeconds -Folder $recordFolder -Label 'dora'
+            Write-Dora "[dora] record: started on her window $($window.Width)x$($window.Height) (hwnd $($window.Hwnd), pid $($window.Pid)) $([int]$gameClock.Elapsed.TotalSeconds) s after the game's start"
+        }
+        else {
+            $stopped = "-Record: no game window of hers within $recordWindowSeconds s of her first live picture"
+            New-Item -ItemType Directory -Force -Path $desk | Out-Null
+            Set-Content -LiteralPath $stopFile -Value $stopped -Encoding utf8
+            Write-Dora "[dora] stop: $stopped; the stop file is written"
         }
     }
     if (-not $orderGiven -and -not $stopped -and $live -and $ServeMinutes) {
@@ -377,6 +488,20 @@ while (-not $game.WaitForExit(2000)) {
 }
 $game.WaitForExit()
 if ($orderProcess -and -not $orderProcess.HasExited) { try { $orderProcess.Kill($true) } catch { } }
+$video = ''
+if ($Record) {
+    Stop-WindowRecording -Recording $recording -Label 'dora'
+    $segments = @(Get-ChildItem -LiteralPath $recordFolder -File -Filter 'rec-*.ts' -ErrorAction SilentlyContinue | Sort-Object Name)
+    if ($segments.Count -gt 0) {
+        # The segments joined without re-encoding: ffmpeg's concat demuxer reads the list beside them.
+        $list = Join-Path $recordFolder 'concat.txt'
+        Set-Content -LiteralPath $list -Value (($segments | ForEach-Object { "file '$($_.Name)'" }) -join "`n") -Encoding ascii
+        $videoPath = Join-Path $outDir 'video.mp4'
+        & $ffmpegCheck.Path -hide_banner -loglevel error -y -f concat -safe 0 -i $list -c copy -movflags +faststart $videoPath 2>&1 | ForEach-Object { Write-Dora "[dora] record: ffmpeg: $_" }
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $videoPath)) { $video = $videoPath }
+    }
+    Write-Dora "[dora] record: $(if ($video) { "$video, $([Math]::Round((Get-Item -LiteralPath $video).Length / 1MB, 1)) MB from $($segments.Count) segment(s)" } else { "FAIL: no video ($($segments.Count) segment(s) in $recordFolder)" })"
+}
 
 # Everything of the run into its folder: her desk's picture, events and sheets, and the game's own logs.
 foreach ($name in @('status.json', 'events.ndjson', 'sheets', 'outbox')) {
@@ -387,4 +512,4 @@ foreach ($name in @('status.json', 'events.ndjson', 'sheets', 'outbox')) {
 $gameLogs = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) 'logs'
 if (Test-Path -LiteralPath $gameLogs) { Copy-Item -LiteralPath $gameLogs -Destination (Join-Path $outDir 'game-logs') -Recurse }
 Write-Dora "[dora] done: the game exited with code $($game.ExitCode) after $([int]$gameClock.Elapsed.TotalSeconds) s; order_given=$orderGiven stop=$(if ($stopped) { $stopped } else { 'none' })"
-exit $(if ($game.ExitCode -eq 0 -and $orderGiven) { 0 } else { 1 })
+exit $(if ($game.ExitCode -eq 0 -and $orderGiven -and (-not $Record -or $video)) { 0 } else { 1 })

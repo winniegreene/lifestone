@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
@@ -17,7 +18,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <c>EnchantmentManager.cs</c> 925-939, all at 95ef426d): x2.5 at level VI, x2.85 at VII. The lead's arithmetic (<c>cache/m5/7/vuln-math.md</c>) puts a Slave's death at 10.1 s against 11.4 s at level 80 with the opener, a Guard's at a tie.</para>
 /// <para><b>The level</b> is the highest of the line that the ground's plan cap allows for the character's level (<see cref="PlanCap(Grounds.HuntingGround, int, FightOptions, out string)"/>, the bolt's own cap; M6 14: the ladder's live cap when the options carry it), the spellbook holds, whose cast chance from the current skill of its school reaches the
 /// threshold, and whose components the pack holds (<see cref="LevelFloor"/>: the foci formula's scarab and tapers, so VI at level 80 with Pyreal Scarabs and VII once the pack carries Platinum ones).</para>
-/// <para><b>The tries.</b> A resisted or fizzled cast is pressed again like a bolt, at most <see cref="FightOptions.OpenerTries"/> casts a target (<c>--fight-opener-tries</c>, Lifestone's own number; 0 turns openers off); the cast policy proves a landing
+/// <para><b>The tries.</b> A resisted or fizzled cast is pressed again like a bolt, at most her settings file's tries before she moves on (<see cref="OwnerFigures.TriesBeforeMovingOn"/>) casts a target, the first and the rest after a resist or a fizzle; the cast policy proves a landing
 /// by ACE's own chat line (<see cref="CastChatProof"/>, WorldObject_Magic.cs 409-421 and the resist at 192). A target already under half its health (<see cref="OpenerMinHealthFraction"/>) skips the opener: it is not worth the mana.
 /// One log line a target: <c>opener: &lt;spell&gt; on &lt;name&gt; 0x&lt;guid&gt;: landed</c>, <c>resisted after n</c> or <c>not cast (&lt;why&gt;)</c>; the verdict line carries <c>openers=</c> (report-only).</para>
 /// </remarks>
@@ -26,10 +27,8 @@ public sealed partial class FightScenario
     /// <summary>A target under this share of its health skips the opener (the owner's D89 brief: not worth it; Lifestone's own number).</summary>
     public const float OpenerMinHealthFraction = 0.5f;
 
-    private const int OpenerTriesMax = 10;
-
     private readonly List<uint> _openerSettled = [];
-    private readonly CastRules?[] _openerRules = new CastRules?[OpenerTriesMax + 1];
+    private readonly CastRules?[] _openerRules = new CastRules?[AutopilotSettings.MaxTriesBeforeMovingOn + 1];
     private readonly uint[] _openerIds = new uint[8];
     private CastAttempt? _openerCast;
     private CastChatProof? _openerProof;
@@ -121,7 +120,7 @@ public sealed partial class FightScenario
 
     private CastRules OpenerRulesFor(int remaining)
     {
-        remaining = Math.Clamp(remaining, 1, OpenerTriesMax);
+        remaining = Math.Clamp(remaining, 1, AutopilotSettings.MaxTriesBeforeMovingOn);
         if (_openerRules[remaining] is { } made)
         {
             return made;
@@ -134,7 +133,7 @@ public sealed partial class FightScenario
     /// <summary>The opener's cast rules with <paramref name="remaining"/> casts left on its target: a fizzle and a resist each pressed again while the casts last.</summary>
     internal static CastRules OpenerRules(int remaining)
     {
-        var again = Math.Clamp(remaining, 1, OpenerTriesMax) - 1;
+        var again = Math.Clamp(remaining, 1, AutopilotSettings.MaxTriesBeforeMovingOn) - 1;
         return new CastRules { Name = string.Create(CultureInfo.InvariantCulture, $"Opener({again + 1})"), MaxFizzles = again, MaxResists = again, CeilingBeforeRetry = true };
     }
 
@@ -163,7 +162,7 @@ public sealed partial class FightScenario
 
     /// <summary>
     /// Called by the pick once a target is chosen and before its bolt: true when the opener was started (the phase is <see cref="Phase.Opener"/>), false when the target has none due (none named, already landed or given up,
-    /// under half health, no level castable, openers off). Allocation-free for a target with no opener named.
+    /// under half health, no level castable). Allocation-free for a target with no opener named.
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="clock">The fight's clock.</param>
@@ -171,7 +170,7 @@ public sealed partial class FightScenario
     /// <param name="picked">The debuff line the picker chose (its score won), cast in place of the profile's opener; null for the profile's.</param>
     private bool TryBeginOpener(IGameSessionView session, double clock, uint guid, string? picked = null)
     {
-        if (_options.OpenerTries <= 0 || _options.ArenaHere || _options.SpellId != 0)
+        if (_options.ArenaHere || _options.SpellId != 0)
         {
             return false;
         }
@@ -238,11 +237,6 @@ public sealed partial class FightScenario
 
         var spell = line.Spells[level];
         var info2 = _spells[spell.Id];
-        if (PickPriceRefused(session, clock, GearCasts.ManaCeiling(info2, 0), info2.Name))
-        {
-            return false; // M6 sprint (m6-pick-priced, docs/session.md section 163): not settled; the bolt in hand goes, and the opener is asked again at a later decision (FightScenario.PickGate.cs)
-        }
-
         (_openerSpell, _openerSpellId) = (info2.Name, info2.Id);
         _openerCast ??= new CastAttempt(session.Actions, session.State, _log, _spells);
         _openerProof ??= new CastChatProof(session.State, _spells);
@@ -252,7 +246,7 @@ public sealed partial class FightScenario
                 Levels = _openerIds,
                 Index = level,
                 Target = guid,
-                Rules = OpenerRulesFor(_options.OpenerTries - _openerTries),
+                Rules = OpenerRulesFor(session.State.OwnerFigures.TriesBeforeMovingOn - _openerTries),
                 Purpose = "fight opener",
                 ManaTryFloor = _options.Mana.On ? FloorFor(info2) : 0,
                 Proof = _openerProof,
@@ -351,9 +345,9 @@ public sealed partial class FightScenario
                 // M6 14 airborne: held in the air past the bound: the moment's, not the opener's; not settled, so the pick may press it again (the tries bound it).
                 _log.Info(LogCategory, $"opener: {spell} on {name} 0x{guid:X8}: held in the air ({report.Why}); not settled");
                 break;
-            case CastEnd.ManaShort when _openerTries < _options.OpenerTries:
+            case CastEnd.ManaShort when _openerTries < session.State.OwnerFigures.TriesBeforeMovingOn:
                 // Nothing was cast: the mana order funds the next cast, then the pick brings the target back and the opener is pressed again (the tries bound it).
-                _log.Info(LogCategory, $"opener: {spell} on {name} 0x{guid:X8}: short of mana (try {_openerTries} of {_options.OpenerTries}); the mana order first");
+                _log.Info(LogCategory, $"opener: {spell} on {name} 0x{guid:X8}: short of mana (try {_openerTries} of {session.State.OwnerFigures.TriesBeforeMovingOn}); the mana order first");
                 BeginManaWait(clock);
                 _manaPhase = ManaPhase.Decide;
                 _phase = Phase.Mana;

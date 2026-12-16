@@ -136,6 +136,23 @@ public sealed partial class TownNetworkWalkDatTests
         }
     }
 
+    /// <summary>
+    /// The way down Nen Ai's stair (the file's step 18) from where the live body stood after the gives: the cider's give walked her to (83.30, 185.97), 0.98 m west of the
+    /// way's first point, the top of the stair (live m6r7 one-window.log 04:05:17.453 UTC, `player in cell 0xD8530100 at (83.30, 185.97, 36.41)`). That point is within the
+    /// 1 m a passed point is counted in, but she had not walked it: the plan must keep it, and the physics confirms the way from there.
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_way_down_Nen_Ais_stair_keeps_its_head_from_where_the_give_left_her()
+    {
+        var q = QuestCatalog.Get("nen-ai-pet-drudge");
+        var step = q.Steps.Single(s => s.Kind == QuestStepKind.Go && s.Way is not null && s.Place!.Cell == 0xD8530101 && s.Way[0].Cell == 0xD8530100);
+        var at = new CellFrame(0xD8530100, new AcFrame(new Vector3(83.30f, 185.97f, 36.41f), Quaternion.Identity));
+        using var rig = Rig(at);
+        var walk = AuthoredWalk(rig, at, step.Way!, step.Place!.Cell, step.Place.Point!.Value);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"quest-walk name=nen-ai-stair-down metres={walk.Metres:0.00} pass={(walk.Ok ? "yes" : "no")} {walk.Why}"));
+        Assert.True(walk.Ok, walk.Why);
+    }
+
     /// <summary>M6 8 (the long round): from the foot of the stair, in the portal's room where the live body stood, a body reaches the point short of the Stone Cathedral portal. The portal's own front lies past it, and the walk there touched the portal.</summary>
     [RequiresDatsFact]
     public void A_body_walks_from_the_cathedral_stairs_foot_to_short_of_the_portal()

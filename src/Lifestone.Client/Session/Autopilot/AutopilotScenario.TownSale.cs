@@ -22,6 +22,12 @@ public sealed partial class AutopilotScenario
     /// <summary>True once this stay at home asked the stop's sale (or a logistics trip made it): a stop sells once.</summary>
     private bool _townSaleAsked;
 
+    /// <summary>
+    /// True once this stay at home's stop has run: the way out was reached (the sale, the bot's stop and her pass come before it) or a logistics trip made the visit. An errand from home called at home before it waits for it
+    /// (<see cref="ErrandHomeFirst"/>); a call after it starts at once, so a stay's stop is waited for once. Not handed over: a run started in the middle of a stay goes through the way out again.
+    /// </summary>
+    private bool _townStopDone;
+
     /// <summary>The run that began last before this stay at home, which names the stop in the log.</summary>
     private string _townSaleAfter = "the start";
 
@@ -68,7 +74,7 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        _townSaleAsked = state == AutopilotState.Trip && spec.Kind == StationKinds.Logistics;
+        _townSaleAsked = _townStopDone = state == AutopilotState.Trip && spec.Kind == StationKinds.Logistics;
         _townSaleAfter = spec.Name;
     }
 

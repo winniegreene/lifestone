@@ -19,7 +19,7 @@ namespace Lifestone.Client.Session.Scenarios;
 public sealed partial class FightScenario
 {
     /// <summary>The Drain Health Other level the emergency always casts (id 1237, level I).</summary>
-    public const uint EmergencySpellId = 1237;
+    public const uint EmergencySpellId = DrainPicker.LevelI;
 
     private const int EmergencyCandidateCap = 16;
     private const string ResistSuffix = " resists your spell"; // ACE's line, WorldObject_Magic.cs 192 @95ef426d (FightTally reads the same)
@@ -56,7 +56,7 @@ public sealed partial class FightScenario
     public const double EmergencyQuerySeconds = 1.0;
 
     /// <summary>
-    /// M5 7 F19: the health taken for a target whose maximum health is known nowhere (Lifestone's own, as F7's large-target assumption, <c>TODO(m5-drain-target-stats)</c>). M6 16 E1b: that is no longer every creature
+    /// M5 7 F19: the health taken for a target whose maximum health is known nowhere (Lifestone's own, as F7's large-target assumption. M6 16 E1b: that is no longer every creature
     /// outside the ground's list: the fight's read (<see cref="TargetStatsOf"/>) gives the bestiary's health, so this stands only for a class the bestiary does not hold, or holds with no maximum health, before its appraisal:
     /// named once a class, <c>TODO(engine-bestiary-unknown-kind)</c>.
     /// </summary>
@@ -163,7 +163,7 @@ public sealed partial class FightScenario
             if (!_emergencyUnavailableNoted)
             {
                 _emergencyUnavailableNoted = true;
-                _log.Warn(LogCategory, "emergency: no Drain Health Other level and no Heal Self is offered (not in the spellbook, not paid for by the pack's scarabs and tapers, or no transfer row); the drain rule decides instead (TODO(f16-drain-one-supplies))");
+                _log.Warn(LogCategory, "emergency: no Drain Health Other level and no Heal Self is offered (not in the spellbook, not paid for by the pack's scarabs and tapers, or no transfer row); the drain rule decides instead");
             }
 
             return EmergencyIdle(session, clock, mana, "no drain and no heal is offered");
@@ -200,7 +200,6 @@ public sealed partial class FightScenario
         var life = GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var current, out _) ? current : initPlusRanks; // the chance is read at the skill now, buffs up
         var defence = best != 0 && objects.TryGet(best, out var defender) ? (uint)TargetStatsOf(defender.Weenie.WeenieClassId).Defence : 0u;
         var count = 0;
-        var spared = 0;
         var read = Picker.Rates.Read(clock);
         if (read.NextHitKills(health))
         {
@@ -218,12 +217,6 @@ public sealed partial class FightScenario
                     continue;
                 }
 
-                if (WayOutSparesDrain(session, clock, mana, GearCasts.ManaCeiling(levels[i].Info, 0), read.NextHitKills(health)))
-                {
-                    spared++; // M6 7 BE: passed over, so that a cheaper level may still go
-                    continue;
-                }
-
                 var candidate = DrainCandidate(in levels[i], in situation, best, out var formula);
                 if (count > 0 && candidate.CastSeconds * EmergencySecondsMargin > secondsLeft)
                 {
@@ -237,6 +230,7 @@ public sealed partial class FightScenario
         }
 
         // M5 7 F21 (D92, the owner): Heal Self against each drain candidate in health a second; a drain is cast only when it scores more, a tie goes to Heal Self.
+        FitHeal(session, clock, mana); // none payable leaves the top level, which HealSelfCandidate refuses
         var canSelf = HealSelfCandidate(missing, mana, life, out var self);
         // M6 14 tactics: the emergency picks by the health a landed cast gives her a second now (HealPick.ChooseNow: no mana time for mana she holds, no damage credit), as the vitals guard's pick does.
         var choice = HealPick.ChooseNow(in self, canSelf, _healCandidates.AsSpan(0, count), out var selfRate, out var bestDrain, out var bestRate);
@@ -271,17 +265,7 @@ public sealed partial class FightScenario
             : "the drain scores more than Heal Self";
         if (choice == HealPick.Nothing)
         {
-            if (spared > 0)
-            {
-                WayOutNoHeal(mana); // M6 7 BE: it could pay a drain, but not with the recall still paid: she leaves
-            }
-
-            return spared == 0 && EmergencyIdle(session, clock, mana, count == 0 && best == 0 && _emergencyUndrainable > 0 ? "no creature in reach takes a drain and Heal Self is not paid for" : "no drain and no Heal Self is paid for at this mana"); // the mana order pays for the heal, or the fight goes on (FightScenario.ManaUnderFire.cs)
-        }
-
-        if (WayOutRefusesHeal(session, clock, mana, (uint)Math.Ceiling(choice == HealPick.HealSelf ? self.Mana : _healCandidates[choice].Mana), read.NextHitKills(health)))
-        {
-            return false; // M6 7 BE: the mana is the recall's: she leaves (FightScenario.WayOut.cs)
+            return EmergencyIdle(session, clock, mana, count == 0 && best == 0 && _emergencyUndrainable > 0 ? "no creature in reach takes a drain and Heal Self is not paid for" : "no drain and no Heal Self is paid for at this mana"); // the mana order pays for the heal, or the fight goes on (FightScenario.ManaUnderFire.cs)
         }
 
         if (choice == HealPick.HealSelf)
@@ -386,7 +370,7 @@ public sealed partial class FightScenario
         _tally.NoteMiss();
         _missesInARow++;
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"miss: the bolt was resisted {clock - _awaitSince:0.00} s after the cast; the wait ends (misses in a row {_missesInARow})"));
-        if (_missesInARow >= MissesBeforeWalking)
+        if (_missesInARow >= session.State.OwnerFigures.TriesBeforeMovingOn)
         {
             return StartWalk(session, clock, $"{_missesInARow} misses in a row");
         }
@@ -696,7 +680,7 @@ public sealed partial class FightScenario
                 return 0;
             }
 
-            if (_options.IgnoreLine || LineIsClear(session, in here, _emergencyGuids[best]))
+            if (DrainLineOpen(session, in here, _emergencyGuids[best]))
             {
                 (healthFraction, distance) = (_emergencyHealth[best], _emergencyDistance[best]);
                 return _emergencyGuids[best];

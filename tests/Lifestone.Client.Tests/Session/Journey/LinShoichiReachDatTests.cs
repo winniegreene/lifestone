@@ -5,6 +5,7 @@ using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Physics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session;
 using Lifestone.Client.World;
@@ -227,7 +228,7 @@ public sealed class LinShoichiReachDatTests(DatSetFixture fixture, ITestOutputHe
         public string WaitFailure(IGameSessionView session, string reason) => reason;
 
         public NavRunner NewRunner(IGameSessionView session, INavPathSource source, string name) =>
-            new(_h.Api.Move, new ControllerNavBody(_walker.Controller), source, _confirmer, null, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = HeadlessJourneyRunnerHost.ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true }, Log) { BodyFeed = _bodies };
+            new(_h.Api.Move, new ControllerNavBody(_walker.Controller), source, _confirmer, null, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = WalkRunnerOptions.ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true }, Log) { BodyFeed = _bodies };
 
         public void FollowRoute(NavRunner runner)
         {

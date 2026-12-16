@@ -68,7 +68,7 @@ public sealed partial class FightScenarioTests
             r.Frame(scenario);
         }
 
-        Assert.Equal(0, scenario.AttackersNow);
+        Assert.Empty(scenario.AttackerGuids);
         Assert.Equal(5, scenario.BlowsUnpinned);
         Assert.Equal(5, LinesWith(r, "self-defence: a blow of Tusker Slave (damage notice) came with no swing order of that name in the last 3 s, and the nearest Tusker Slave 0x80004001 stands 12.0 m off by the fight's record, past a melee blow's reach 4 m (the far-blow measure's, FightScenario.LivePositionBlowMetres"));
         Assert.Equal(0, LinesWith(r, "attacked (damage notice)"));
@@ -88,7 +88,7 @@ public sealed partial class FightScenarioTests
         MeleeHit(r, SlaveName);
         r.Frame(scenario);
 
-        Assert.Equal(1, scenario.AttackersNow);
+        Assert.Single(scenario.AttackerGuids);
         Assert.Equal(0, scenario.BlowsUnpinned);
         Assert.Equal(1, LinesWith(r, "self-defence: Tusker Slave 0x80004001 attacked (damage notice); fighting it before the targets"));
 
@@ -97,7 +97,7 @@ public sealed partial class FightScenarioTests
         MeleeHit(r, SlaveName);
         r.Frame(scenario);
 
-        Assert.Equal(2, scenario.AttackersNow);
+        Assert.Equal(2, scenario.AttackerGuids.Length);
         Assert.Equal((1, 1), (scenario.SwingOrders, scenario.SwingBlows));
         Assert.Equal(0, scenario.BlowsUnpinned);
         Assert.False(near.Dead);
@@ -113,7 +113,7 @@ public sealed partial class FightScenarioTests
         MeleeHit(r);
         r.Frame(scenario);
 
-        Assert.Equal(1, scenario.AttackersNow);
+        Assert.Single(scenario.AttackerGuids);
         Assert.Equal(0, scenario.BlowsUnpinned);
         Assert.Equal(1, LinesWith(r, "self-defence: a blow of Virindi (damage notice) with no swing order: 0x80002001, 20.0 m off by the fight's record, past the 4 m a blow of its kind comes from, is the only living Virindi in the table: the notice is its (m6-blow-unpinned: the name is an identity)"));
         Assert.Equal(1, LinesWith(r, "self-defence: Virindi 0x80002001 attacked (damage notice)"));
@@ -139,7 +139,7 @@ public sealed partial class FightScenarioTests
         MeleeHit(r, "Archer");
         r.Frame(scenario);
 
-        Assert.Equal(2, scenario.AttackersNow);
+        Assert.Equal(2, scenario.AttackerGuids.Length);
         Assert.Equal(0, scenario.BlowsUnpinned);
         Assert.Equal(1, LinesWith(r, "self-defence: Thrower 0x80004001 attacked (damage notice)"));
         Assert.Equal(1, LinesWith(r, "self-defence: Archer 0x80002001 attacked (damage notice)"));

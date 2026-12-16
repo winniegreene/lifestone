@@ -250,7 +250,7 @@ internal sealed class StandInResponder
 
         public OutboundTicket SendQueryHealth(uint guid) => owner.World?.QueryHealth(guid) ?? throw new NotSupportedException(NoServer);
 
-        // M4 1.2 s3: the stand-in's melee swing, missile shot and cancel (StandInWorld.Attack.cs; closes TODO(m4-standin-attack)). The third field of a melee or missile send is the power or accuracy's bits.
+        // M4 1.2 s3: the stand-in's melee swing, missile shot and cancel (StandInWorld.Attack.cs). The third field of a melee or missile send is the power or accuracy's bits.
         public OutboundTicket SendMeleeAttack(uint target, uint height, float power) => owner.Record(GameActionTypes.TargetedMeleeAttack, target, height, BitConverter.SingleToUInt32Bits(power)).MeleeAttack(target, height, power);
 
         public OutboundTicket SendMissileAttack(uint target, uint height, float accuracy) => owner.Record(GameActionTypes.TargetedMissileAttack, target, height, BitConverter.SingleToUInt32Bits(accuracy)).MissileAttack(target, height, accuracy);
@@ -275,7 +275,7 @@ internal sealed class StandInResponder
 
         public OutboundTicket SendChangeCombatMode(uint mode) => owner.Record(GameActionTypes.ChangeCombatMode, mode, 0, 0).ChangeCombatMode(mode);
 
-        // M4 2.1 s3: the container and item-move sends are answered (StandInWorld.Containers.cs, StandInWorld.Moves.cs; closes TODO(m4-standin-item-moves)).
+        // M4 2.1 s3: the container and item-move sends are answered (StandInWorld.Containers.cs, StandInWorld.Moves.cs).
         // M3 3.2 db: the suicide is the death the stand-in plays (StandInWorld.Death.cs); ACE answers an AddSpellFavorite with nothing, so the stand-in keeps the bar for its next description.
         public OutboundTicket SendNoLongerViewingContents(uint container) => owner.Record(GameActionTypes.NoLongerViewingContents, container, 0, 0).StopViewing(container);
 
@@ -292,7 +292,7 @@ internal sealed class StandInResponder
         public OutboundTicket SendGiveObject(uint target, uint item, int amount) =>
             owner.Record(GameActionTypes.GiveObjectRequest, target, item, unchecked((uint)amount)).Give(target, item, amount);
 
-        // M4 3.2 s3: the vendor, appraisal and shortcut sends are answered (StandInWorld.Vendor.cs, StandInWorld.Appraise.cs; closes TODO(m4-standin-vendor)). A trade needs the visit's vendors (StandInVisit.Vendors); a shortcut change is kept for the next description.
+        // M4 3.2 s3: the vendor, appraisal and shortcut sends are answered (StandInWorld.Vendor.cs, StandInWorld.Appraise.cs). A trade needs the visit's vendors (StandInVisit.Vendors); a shortcut change is kept for the next description.
         public OutboundTicket SendBuy(uint vendor, IReadOnlyList<(uint item, uint amount)> items) => owner.Record(GameActionTypes.BuyItems, vendor, (uint)items.Count, 0).Buy(vendor, items);
 
         public OutboundTicket SendSell(uint vendor, IReadOnlyList<(uint item, uint amount)> items) => owner.Record(GameActionTypes.SellItems, vendor, (uint)items.Count, 0).Sell(vendor, items);

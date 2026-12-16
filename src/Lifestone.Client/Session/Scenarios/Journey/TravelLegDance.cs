@@ -99,7 +99,7 @@ internal abstract partial class TravelLeg
     }
 
     /// <summary>
-    /// The top-off's next heal on her live state (<see cref="HealTopOff.Next"/>): her health, her mana, the way out's reserve (<see cref="ReserveLine"/>; none: 0) and the levels she may cast (<paramref name="levels"/>). Full when her health
+    /// The top-off's next heal on her live state (<see cref="HealTopOff.Next"/>): her health, her mana and the levels she may cast (<paramref name="levels"/>). Full when her health
     /// is not read.
     /// </summary>
     protected HealStep HealDue(out HealLevel[] levels)
@@ -111,7 +111,7 @@ internal abstract partial class TravelLeg
             return new HealStep(HealMove.Full, -1, "her health or mana is not read: no heal judged");
         }
 
-        return HealTopOff.Next(health, healthMax, mana, ReserveLine(out _)?.Line ?? 0u, levels);
+        return HealTopOff.Next(health, healthMax, mana, levels);
     }
 
     /// <summary>
@@ -228,11 +228,12 @@ internal abstract partial class TravelLeg
         var c = CultureInfo.InvariantCulture;
         var board = ThreatBoard.For(S);
         var now = S.Clock.Now;
-        if (!(board.LastHitAt == _lullAfter))
+        var lastHit = board.Lull(now, _lull.Seconds).LastAt; // the last hit is the lull's own, whatever the window
+        if (!(lastHit == _lullAfter))
         {
             // a new hit (or a dance newly owed): the lull's window is read after the last hit, and the gate is read at the lull's start
-            (_lullAfter, _lull) = (board.LastHitAt, LullWindow(board));
-            _lullNextRead = board.LastHitAt + _lull.Seconds;
+            (_lullAfter, _lull) = (lastHit, LullWindow(board, lastHit));
+            _lullNextRead = lastHit + _lull.Seconds;
         }
 
         var lull = board.Lull(now, _lull.Seconds);
@@ -268,10 +269,9 @@ internal abstract partial class TravelLeg
     /// to the next, ACE's attack loop over the dats, <see cref="AttackTiming.Seconds"/>; the named fallback where it is not derived), so every attacker still on her would have attacked again in it; at most
     /// <see cref="FightBackHeardSeconds"/> (the old lull). With no kind read, the old lull.
     /// </summary>
-    private (double Seconds, string Why) LullWindow(ThreatBoard board)
+    private (double Seconds, string Why) LullWindow(ThreatBoard board, double last)
     {
         var c = CultureInfo.InvariantCulture;
-        var last = board.LastHitAt;
         if (double.IsNegativeInfinity(last))
         {
             return (FightBackHeardSeconds, "no hit heard on her this session");

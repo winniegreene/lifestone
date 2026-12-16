@@ -88,6 +88,95 @@ public sealed class NavCreatureTests
     }
 
     /// <summary>
+    /// The plan's walls for creatures she cannot beat (docs/session.md section 200.6, F-1172): a barrier across the tile with an opening, two creatures in the opening. Read as ones she cannot beat (the walk's reader), each wake
+    /// disc is a wall from the feed: with a gap between the two walls the route goes through it, out of both; with the walls meeting there is no plan, where priced discs (the same creatures read as ones she beats, and every
+    /// creature before the reader) let the route walk through them. A mover's wall is grown by its speed over <see cref="WalkAwareness.MoverHorizonSeconds"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(72f, 120f, true)]
+    [InlineData(86f, 106f, false)]
+    public void Between_two_deadly_creatures_the_route_takes_the_gap_and_with_none_no_plan_stands(float south, float north, bool gap)
+    {
+        var tile = Flat().Box(95, 0, 97, 75).Box(95, 117, 97, 191); // an opening from y 76 to 116; each disc is 11.48 m (the bestiary's 10 m for weenie 7, a 1 m body, hers)
+        var table = new WorldObjectTable();
+        table.Set(At(1, P(96, south)));
+        table.Set(At(2, P(96, north)));
+        table.WalkAwareness.Reader = _ => new CreatureRead(true, null);
+        var planner = new PathPlanner(Map(tile)) { Creatures = new NavCreatures() };
+        var into = new List<NavCreature>();
+        new HostileCreatureFeed(table, self: 99).Fill(P(20, 96).Global, 200f, into);
+        planner.Creatures.Set(into);
+        Assert.All(into, c => Assert.Equal(c.Radius + WalkAwareness.WallMarginMetres, c.Wall));
+
+        var walled = planner.Plan(P(20, 96), NavGoal.ToPoint(P(170, 96)));
+        Assert.Equal(gap ? NavStatus.Found : NavStatus.NoPath, walled.Status);
+        if (gap)
+        {
+            Assert.All(into, c => Assert.True(MinDistance(walled.Route!, c.Centre) >= c.Wall - 0.01f, $"the route keeps out of the wall round 0x{c.Guid:X8}: {MinDistance(walled.Route!, c.Centre):F2} m, the wall {c.Wall:F2} m"));
+        }
+
+        table.WalkAwareness.Reader = _ => new CreatureRead(false, null); // ones she beats: a cost, never a wall
+        new HostileCreatureFeed(table, self: 99).Fill(P(20, 96).Global, 200f, into);
+        planner.Creatures.Set(into);
+        Assert.All(into, c => Assert.Equal(0f, c.Wall));
+        Assert.Equal(NavStatus.Found, planner.Plan(P(20, 96), NavGoal.ToPoint(P(170, 96))).Status);
+
+        table.WalkAwareness.Reader = _ => new CreatureRead(true, 4f);
+        Assert.True(table.TryGet(1, out var mover));
+        mover.Velocity = new Vector3(4f, 0f, 0f);
+        new HostileCreatureFeed(table, self: 99).Fill(P(20, 96).Global, 200f, into);
+        Assert.Equal(into.Single(c => c.Guid == 1).Radius + WalkAwareness.WallMarginMetres + (4f * WalkAwareness.MoverHorizonSeconds), into.Single(c => c.Guid == 1).Wall, 3);
+        Assert.Equal(into.Single(c => c.Guid == 2).Radius + WalkAwareness.WallMarginMetres, into.Single(c => c.Guid == 2).Wall, 3);
+    }
+
+    /// <summary>
+    /// A wall's margin covers the runner's cross-track allowance (<see cref="NavRunner.CrossTrackMetres"/>: the body runs that far off its route before it tracks back), so a body anywhere within it of a route round the wall stays
+    /// out of the wake disc. Live 2026-12-10 08:38:27 to 08:38:30 UTC (Dora, Olthoi Brood Hive 0x584B): the Augmented Olthoi's disc 25.5 m (its sight 24 m by the world database, its body 1.01 m, hers 0.48 m), the plan's wall 26.0 m,
+    /// her body came to 25.5 m (<c>creature_min_m=25.5</c>) and it woke. On master the route keeps 26.0 m and a body 1 m off it stands 25.0 m from the Olthoi, inside its disc.
+    /// </summary>
+    [Fact]
+    public void A_body_within_the_runners_cross_track_of_a_route_round_a_wall_stays_out_of_the_wake_disc()
+    {
+        var table = new WorldObjectTable();
+        table.Set(At(1, P(95, 96)));
+        table.WalkAwareness.Reader = _ => new CreatureRead(true, null);
+        var into = new List<NavCreature>();
+        new HostileCreatureFeed(table, self: 99).Fill(P(20, 96).Global, 200f, into);
+        var olthoi = Assert.Single(into);
+        var planner = new PathPlanner(Map(Flat())) { Creatures = new NavCreatures() };
+        planner.Creatures.Set(into);
+
+        var round = planner.Plan(P(20, 96), NavGoal.ToPoint(P(170, 96)));
+        Assert.Equal(NavStatus.Found, round.Status);
+        var nearest = MinDistance(round.Route!, olthoi.Centre);
+        Assert.True(nearest - NavRunner.CrossTrackMetres > olthoi.Radius, $"a body {NavRunner.CrossTrackMetres} m off the route stands {nearest - NavRunner.CrossTrackMetres:F2} m from the creature, its wake disc {olthoi.Radius:F2} m");
+    }
+
+    /// <summary>
+    /// A goal ringed by creatures she beats, on a node a building's stamp blocks, with a use range as its stop (the villa guardian 0x79DAF03A's spot, live 2026-12-10 01:41:59 UTC, F-1172): reached at the nearest open node within
+    /// the stop. The ring is a cost only. On master the blocked node failed the plan <c>goal-blocked</c>; a goal with no stop beyond the default still does.
+    /// </summary>
+    [Fact]
+    public void A_goal_on_a_blocked_node_ringed_by_creatures_she_beats_is_reached_within_its_stop()
+    {
+        var planner = new PathPlanner(Map(Flat().Box(148, 94, 152, 98))) { Creatures = new NavCreatures() };
+        var goal = P(148.3f, 96.5f);
+        planner.Creatures.Set(Enumerable.Range(0, 6).Select(i => new NavCreature((uint)i + 1, goal.Global + (8f * new Vector2(MathF.Cos(i * MathF.PI / 3f), MathF.Sin(i * MathF.PI / 3f))), 19.48f)));
+
+        var reached = planner.Plan(P(20, 96), NavGoal.ToPoint(goal) with { StopTolerance = 1.5f, PassTolerance = 1.5f });
+        Assert.Equal(NavStatus.Found, reached.Status);
+        Assert.InRange(Vector2.Distance(reached.Route!.End.Global, goal.Global), 0f, 1.5f);
+        Assert.Equal((NavStatus.GoalBlocked, "goal-blocked"), (planner.Plan(P(20, 96), NavGoal.ToPoint(goal)).Status, planner.Plan(P(20, 96), NavGoal.ToPoint(goal)).Reason));
+    }
+
+    private static WorldObject At(uint guid, NavPoint at)
+    {
+        var o = Make(guid, 0x10, 0x10, 7, 0f);
+        o.Position = NavMap.ToCellFrame(at);
+        return o;
+    }
+
+    /// <summary>
     /// --walk-losing-group=wall (docs/session.md section 200.6): a creature with a wall is gone round outside the wall's whole disc, not only priced; in the only gap a wall fails the plan where a priced disc would not
     /// (<see cref="A_creature_in_the_only_gap_costs_the_route_but_never_fails_the_plan"/>); and the feed carries the board's wall, widened by its margin.
     /// </summary>

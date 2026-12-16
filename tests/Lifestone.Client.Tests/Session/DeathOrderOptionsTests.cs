@@ -100,7 +100,7 @@ public sealed class DeathOrderOptionsTests
     [Fact]
     public void A_bad_on_off_value_is_an_error_and_keeps_the_default()
     {
-        // The one on/off parser is shared by every death on/off option; each is wired by name here (the corpse fact folded in by the M4 polish fold; the retired decoy option is refused by name in DeathDecoyOptionsTests).
+        // The one on/off parser is shared by every death on/off option; each is wired by name here (the corpse fact folded in by the M4 polish fold).
         var o = Parse("--death-rebuff=maybe", "--death-fight=perhaps", "--death-recover-corpse=maybe");
 
         Assert.Equal(3, o.Errors.Count);
@@ -130,7 +130,7 @@ public sealed class DeathOrderOptionsTests
     }
 
     [Fact]
-    public void The_four_options_are_registered_for_the_main_scene_and_the_headless_host_after_the_retired_decoys_entry()
+    public void The_four_options_are_registered_for_the_main_scene_and_the_headless_host_in_the_death_group()
     {
         var group = OptionCatalog.Death();
 
@@ -142,8 +142,7 @@ public sealed class DeathOrderOptionsTests
         Assert.Equal("on|off", rebuff.Value);
         Assert.Equal("on|off", fight.Value);
         var names = group.Options.Select(o => o.Name).ToList();
-        Assert.True(names.IndexOf("--death-decoys") < names.IndexOf("--death-rebuff"));
-        Assert.Equal(["--death-rebuff", "--death-fight", "--death-fight-kills", "--death-fight-seconds"], names.Skip(names.IndexOf("--death-decoys") + 1));
+        Assert.Equal(["--death-rebuff", "--death-fight", "--death-fight-kills", "--death-fight-seconds"], names.Skip(names.IndexOf("--death-rebuff")));
     }
 
     [Fact]

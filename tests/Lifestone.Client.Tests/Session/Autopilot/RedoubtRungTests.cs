@@ -202,6 +202,29 @@ public sealed class RedoubtRungTests
     }
 
     [Fact]
+    public void The_cave_of_alabree_without_recall_leaves_by_its_surface_portal_and_walks_to_the_lifestone()
+    {
+        // The Surface portal 4938 drops at 0xA7B3001E; 0xA7B3 is a landblock of the place holtburg (the entry portal's), so the way home is the exit and the walk, not the named stop.
+        var ground = GroundCatalog.Get("cave-of-alabree");
+        Assert.Equal("holtburg", TravelRoutes.Default.PlaceOf(RungRoute.Hex(ground.Exit!.Destination >> 16))!.Key);
+        var walk = RungRoute.Decide(new(ground, RungDirection.Home, RungWhere.AtGround, "cave-of-alabree", 6, false, false, false, PortalTie.Unknown, false), TravelRoutes.Default);
+        Assert.Null(walk.Stop);
+        Assert.Equal("exit-walk-home", walk.RouteKey);
+        Assert.Equal([RungLegKind.Hop, RungLegKind.WalkHome], walk.Legs.Select(l => l.Kind));
+        Assert.Equal(4938u, walk.Legs[0].Portal!.Wcid);
+    }
+
+    [Fact]
+    public void A_climber_on_the_islands_surface_with_no_recall_has_the_islands_way_home_not_the_named_stop()
+    {
+        // m6r7 one-window.log 2026-12-08T03:58:39Z: standing in 0xF87F (an island landblock with encounter rows of the island's generators, in no portal's row) the place was unknown and the way home a named stop.
+        Assert.Equal("island", TravelRoutes.Default.PlaceOf("0xF87F")?.Key);
+        var home = RungRoute.Decide(new(GroundCatalog.Get("tusker-lodge"), RungDirection.Home, RungWhere.Elsewhere, "0xF87F", 15, false, false, false, PortalTie.Unknown, false), TravelRoutes.Default);
+        Assert.Null(home.Stop);
+        Assert.NotEmpty(home.Legs);
+    }
+
+    [Fact]
     public void The_outdoor_ground_is_never_taken_by_an_approachs_verdict_because_the_alternate_rule_reads_an_approach_and_a_portal()
     {
         // TODO(m6-redoubt-alternate): an alternate is taken for a held rung by its approach's verdict and its entry portal; the outdoor ground has neither, so a hold of the Redoubt never puts her there

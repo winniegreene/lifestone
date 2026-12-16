@@ -1,5 +1,14 @@
 using System.Numerics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Journey;
+using Lifestone.Client.World;
+using Lifestone.Data.World;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Vitals;
@@ -111,5 +120,53 @@ public sealed class RunPastTests
         var narrow = RunPast.MeanSecondsInRange(10, 22, 7.7);
         Assert.InRange(wide, 22.0 / 7.7, (22.0 + 40.8) / 7.7); // noticed at 22 m at most, then out of 40.8 m
         Assert.True(narrow < wide && narrow > 0);
+    }
+
+    /// <summary>
+    /// The reader is the one owner of the judgement: <see cref="RunPastHer.Of"/> builds her side from her health and the line it is given (the line's share of her maximum below her health; her Run skill not read: speed 0 and every creature
+    /// keeps pace), and <see cref="RunPastReader.Judge"/> answers what <see cref="RunPast.Judge"/> answers, logging a line only when the verdict changed for the attacker.
+    /// </summary>
+    [Theory]
+    [InlineData(15.0, false, false, 205.0)]
+    [InlineData(40.0, false, false, 130.0)]
+    [InlineData(40.0, true, false, 130.0)]
+    [InlineData(15.0, false, true, 205.0)]
+    public void The_reader_judges_and_logs_once_a_change(double percent, bool blocked, bool atGoal, double above)
+    {
+        var q = new PlayerQualities { IsKnown = true };
+        q.Attributes[2] = new AttributeDesc(2, 0, 0, 0);
+        q.Vitals[MageTemplate.MaxHealth] = new VitalDesc(MageTemplate.MaxHealth, 300, 0, 0, 250); // 300 maximum, 250 now
+        var her = RunPastHer.Of(q, percent, $"{percent:0}% (a line)", blocked, atGoal);
+        var speed = CreaturePace.Her(q, out var speedWhy);
+        Assert.Equal((speed ?? 0, blocked, atGoal, above, $"{percent:0}% (a line)"), (her.Speed, her.Blocked, her.AtGoal, her.HealthAboveLine, her.LineWhy));
+        Assert.Equal(speed is null ? speedWhy + ": every creature keeps pace" : speedWhy, her.SpeedWhy);
+
+        const uint Guid = 0x80003053;
+        var rig = new QuestRig();
+        var here = rig.R.H.State.Self.Position!.Value;
+        var basis = ReducerHarness.Create(Guid, ReducerHarness.Stamps(), new AcPosition(here.CellId, here.Origin + new Vector3(1.6f, 0, 0), Quaternion.Identity), name: "Tusker");
+        rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, basis with
+        {
+            Physics = basis.Physics with { MotionTableId = 0x09000069 },
+            Weenie = basis.Weenie with { Name = "Tusker", WeenieClassId = 2608, ItemType = HostileReach.CreatureItemType, ObjectDescriptionFlags = HostileReach.AttackableFlag },
+        }, isUpdate: false);
+        using var watch = new AttackWatch(rig.Session, _ => { });
+        watch.Start();
+        var g = here.ToGlobal();
+        var reader = new RunPastReader();
+        var a = reader.Read(rig.Session, watch, new PresentAttacker(Guid, 2608, "Tusker", 1.6), new Vector2((float)g.X, (float)g.Y), null, her.Speed, new CreaturePaces(_ => 3.5));
+
+        var lines = new List<string>();
+        var v = reader.Judge(Guid, in her, in a, lines.Add);
+        var plain = RunPast.Judge(in her, in a);
+        Assert.Equal((plain.Call, plain.Reason, plain.Why), (v.Call, v.Reason, v.Why));
+        Assert.Single(lines);
+        Assert.StartsWith($"run past: {v.Reason}: ", lines[0], StringComparison.Ordinal);
+        _ = reader.Judge(Guid, in her, in a, lines.Add); // the same verdict: no second line
+        Assert.Single(lines);
+        var door = her with { AtGoal = true, Blocked = false };
+        var again = reader.Judge(Guid, in door, in a, lines.Add);
+        Assert.Equal(again.Reason != v.Reason ? 2 : 1, lines.Count); // a changed verdict is logged, an unchanged one is not
+        Assert.Equal("at-goal", again.Reason);
     }
 }

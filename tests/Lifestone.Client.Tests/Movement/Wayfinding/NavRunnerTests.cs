@@ -105,6 +105,50 @@ public sealed class NavRunnerTests(ITestOutputHelper output)
         Assert.False(rig.Body.HoldRun);
     }
 
+    /// <summary>
+    /// The live loop at Kryst's shore (journey-bind-101, step3-levelup.log 05:46 to 06:20 UTC; Dora's journey-bind-45 at the same cell): the body walks, is turned back off the route, replans and walks again, so every plan makes progress
+    /// on its own route and the stuck clock never runs out. The run never comes nearer its goal than its first few metres, so it ends Blocked by name within <see cref="NavRunner.NoGainSeconds"/>, with every key released.
+    /// </summary>
+    [Fact]
+    public void A_walk_that_replans_and_never_comes_nearer_its_goal_ends_Blocked_by_name_within_its_bound()
+    {
+        var rig = new S5Rig(50f, 50f, heading: 0f);
+        rig.Runner.Start(S5Rig.To(50f, 150f), rig.Body.Now);
+
+        var pushes = 0;
+        while (!rig.Runner.IsDone && rig.Body.Now < NavRunner.NoGainSeconds + 30)
+        {
+            rig.Frame();
+            if (rig.Body.Xy.Y > 55f)
+            {
+                rig.Body.Xy = new Vector2(pushes++ % 2 == 0 ? 46f : 54f, 50f); // the shore turns her back, off the route, under the teleport bound
+            }
+        }
+
+        output.WriteLine($"{rig.Runner.State} at {rig.Body.Now:F1} s after {pushes} pushes: {rig.Runner.FailureReason}; {rig.Runner.VerdictFields()}");
+        Assert.True(pushes > 10, $"{pushes} pushes"); // the loop ran: walks, replans and walks again
+        Assert.True(rig.Runner.Replans > 10, rig.Runner.VerdictFields());
+        Assert.Equal(NavRunState.Blocked, rig.Runner.State);
+        Assert.Contains("no-gain: ", rig.Runner.FailureReason, StringComparison.Ordinal);
+        Assert.InRange(rig.Body.Now, NavRunner.NoGainSeconds, NavRunner.NoGainSeconds + 1);
+        Assert.False(rig.Body.Holds(MotionCommands.WalkForward));
+        Assert.False(rig.Body.HoldRun);
+    }
+
+    [Fact]
+    public void A_long_walk_that_keeps_coming_nearer_its_goal_is_not_ended_by_the_gain_bound()
+    {
+        var rig = new S5Rig(10f, 10f, heading: 0f);
+        rig.Body.RunRate = 0.2f; // 0.8 m/s: the walk to the goal takes longer than the bound
+        rig.Runner.Start(S5Rig.To(10f, 180f), rig.Body.Now);
+
+        var state = rig.RunFor(NavRunner.NoGainSeconds + 60);
+
+        output.WriteLine($"{state} at {rig.Body.Now:F1} s: {rig.Runner.FailureReason}");
+        Assert.True(rig.Body.Now > NavRunner.NoGainSeconds, $"{rig.Body.Now:F1} s");
+        Assert.DoesNotContain("no-gain", rig.Runner.FailureReason ?? string.Empty, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("MoveForward", MotionCommands.WalkForward)]
     [InlineData("TurnLeft", MotionCommands.TurnLeft)] // the key the runner holds too: its own entry must go

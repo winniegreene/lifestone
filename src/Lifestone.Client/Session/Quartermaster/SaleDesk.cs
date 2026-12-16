@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
 
@@ -30,6 +31,12 @@ public sealed class SaleDesk
         ArgumentNullException.ThrowIfNull(state);
         return PerSession.GetValue(state, static s => new SaleDesk(s));
     }
+
+    /// <summary>What the trips' sales remember this session.</summary>
+    public SaleMemory Memory { get; } = new();
+
+    /// <summary>What the pack layout and the self-equip remember this session.</summary>
+    public PackMemory Packs { get; } = new();
 
     /// <summary>The character's name the job stated (the keep-aside default), or null.</summary>
     public string? Character { get; private set; }

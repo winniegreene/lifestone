@@ -25,7 +25,7 @@ public enum ThreatStanding : byte
     /// <summary>The living creatures of the ground's target list, whether they hit her or not.</summary>
     Targets,
 
-    /// <summary>Only the living creatures that may be attacked and whose name was heard attacking her inside the window.</summary>
+    /// <summary>Only the living creatures that may be attacked and that were heard attacking her inside the window: each creature itself (a swing order that named her, or a notice resolved to it by <see cref="AttackerResolution"/>), never another of its name.</summary>
     Attackers,
 
     /// <summary>Any living creature that may be attacked (no player), whatever it did.</summary>
@@ -46,7 +46,7 @@ public readonly record struct ThreatQuery(double ReachMetres, double QuietSecond
 
     /// <summary>
     /// True when an attack inside the window answers by itself, wherever its creature stands or whether it stands at all (the outer loop's watch: "attacked 3 s ago"); it counts an attack younger than the window. False: an attack
-    /// counts only through a creature of its name standing within the reach (<see cref="ThreatStanding.Attackers"/>, which counts an attack no older than the window: the two detectors' own comparisons).
+    /// counts only through the creature that made it, standing within the reach (<see cref="ThreatStanding.Attackers"/>, which counts an attack no older than the window: the two detectors' own comparisons).
     /// </summary>
     public bool AttackAlone { get; init; }
 
@@ -65,6 +65,12 @@ public readonly record struct ThreatQuery(double ReachMetres, double QuietSecond
     /// </summary>
     public bool TiesToLast { get; init; }
 
+    /// <summary>
+    /// True: of the creatures heard attacking her inside the window (<see cref="ThreatStanding.Attackers"/>) the answer names the one heard most recently, the nearer of two heard together; false, the default: the nearest.
+    /// The fight's presence reads name the latest attacker in their lines; the answer's count and whether any answers are the same either way.
+    /// </summary>
+    public bool Latest { get; init; }
+
     /// <summary>The outer loop's question (<c>HostileWatch.InReach</c>): a hit inside <paramref name="quietSeconds"/>, or a living creature of <paramref name="targets"/> within <paramref name="reachMetres"/>.</summary>
     /// <param name="reachMetres">The aggro reach.</param>
     /// <param name="quietSeconds">The attack quiet.</param>
@@ -72,7 +78,7 @@ public readonly record struct ThreatQuery(double ReachMetres, double QuietSecond
     public static ThreatQuery InReach(double reachMetres, double quietSeconds, IReadOnlyList<uint> targets) =>
         new(reachMetres, quietSeconds, ThreatHeard.Hits, ThreatStanding.Targets) { Targets = targets, AttackAlone = true };
 
-    /// <summary>The travel legs' question (<c>AttackWatch.HeardWithin</c> and <c>HostileReach</c>): the living creatures of a name heard attacking her inside <paramref name="quietSeconds"/> that stand within <paramref name="reachMetres"/>.</summary>
+    /// <summary>The travel legs' question (<c>AttackWatch.HeardWithin</c> and <c>HostileReach</c>): the living creatures heard attacking her inside <paramref name="quietSeconds"/> that stand within <paramref name="reachMetres"/>.</summary>
     /// <param name="reachMetres">The reach.</param>
     /// <param name="quietSeconds">How recent the attack.</param>
     /// <param name="here">Where she stands as the asker reads her, or null.</param>
@@ -102,7 +108,7 @@ public enum ThreatAnswerKind : byte
 /// <param name="Guid">The nearest creature that counts within the reach, or 0 (also 0 for <see cref="ThreatAnswerKind.Attacked"/>: the notices name no guid).</param>
 /// <param name="Name">The attacker's name (<see cref="ThreatAnswerKind.Attacked"/>) or the nearest creature's, or empty.</param>
 /// <param name="Metres">The nearest creature's distance, or NaN.</param>
-/// <param name="At">The session time of the attack that answers, or of the last attack heard from the nearest creature's name; negative infinity when none was heard.</param>
+/// <param name="At">The session time of the attack that answers, or of the last attack heard from the nearest creature itself; negative infinity when none was heard.</param>
 /// <param name="Count">How many creatures that count stand within the reach (0 for <see cref="ThreatAnswerKind.Attacked"/>: the bodies are not read then).</param>
 public readonly record struct ThreatAnswer(ThreatAnswerKind Kind, uint Guid, string Name, double Metres, double At, int Count)
 {
@@ -115,7 +121,7 @@ public readonly record struct ThreatAnswer(ThreatAnswerKind Kind, uint Guid, str
 /// <param name="Name">Its name.</param>
 /// <param name="Wcid">Its weenie class.</param>
 /// <param name="Metres">How far it stands from her, to where the asking session draws it.</param>
-/// <param name="HeardAt">The session time of the last attack heard from its name inside the query's window, or negative infinity (a query that does not ask who was heard).</param>
+/// <param name="HeardAt">The session time of the last attack heard from this creature inside the query's window, or negative infinity (a query that does not ask who was heard).</param>
 public readonly record struct ThreatStander(uint Guid, string Name, uint Wcid, double Metres, double HeardAt);
 
 /// <summary>The board's answer to "is she in a lull" (<see cref="ThreatBoard.Lull"/>).</summary>
@@ -131,7 +137,8 @@ public readonly record struct ThreatLull(bool Quiet, string LastBy, double LastA
 public readonly record struct ThreatWindow(int Hits, double Damage, double Biggest);
 
 /// <summary>
-/// One creature kind that attacked her, as the notices name it (a name: the damage and evasion notices and the spell lines carry no guid). Kept by the <see cref="ThreatBoard"/> for the session.
+/// One creature kind that attacked her, as the notices name it (a name: the damage and evasion notices and the spell lines carry no guid). Kept by the <see cref="ThreatBoard"/> for the session as the roster of kinds: what
+/// each did to her (its hits, damage and times, for a window and for a kind's attack timing). Who attacks her now is no question of this roster: that is <see cref="ThreatCreature"/>, by guid.
 /// </summary>
 public sealed class ThreatAttacker
 {
@@ -150,31 +157,22 @@ public sealed class ThreatAttacker
     /// <summary>Where <see cref="Wcid"/> comes from: <c>seen</c> (the object table), <c>bestiary</c> (the one kind of the name), <c>unread</c>, or why it is unknown.</summary>
     public string WcidSource { get; internal set; } = "unread";
 
-    /// <summary>
-    /// The guid of the last creature of this name an event named: the server's swing order aimed at her (ACE <c>Monster_Melee.cs</c> <c>DoSwingMotion</c>: a motion with StickToObject and her guid as its target). 0 when no event
-    /// named one, or when that creature died or left the object table since.
-    /// </summary>
-    public uint Guid { get; internal set; }
-
-    /// <summary>The session time <see cref="Guid"/> was named at, or negative infinity.</summary>
-    public double GuidAt { get; internal set; } = double.NegativeInfinity;
-
     /// <summary>The session time it was first heard at this session.</summary>
     public double FirstAt { get; }
 
     /// <summary>The session time of its last hit (health taken), or negative infinity.</summary>
     public double LastHitAt { get; internal set; } = double.NegativeInfinity;
 
-    /// <summary>The session time of its last attack, landed or not, or negative infinity (a kind known only by a swing order or an enchantment).</summary>
+    /// <summary>The session time of its last attack, a swing order that named her included, or negative infinity (a kind known only by an enchantment).</summary>
     public double LastAttackAt { get; internal set; } = double.NegativeInfinity;
 
-    /// <summary>How its last attack was heard (<c>damage notice</c>, <c>evasion notice</c>, <c>spell damage</c>, ...), or empty.</summary>
+    /// <summary>How its last attack was heard (<c>swing order</c>, <c>damage notice</c>, <c>evasion notice</c>, <c>spell damage</c>, ...), or empty.</summary>
     public string LastHow { get; internal set; } = string.Empty;
 
     /// <summary>Its hits this session.</summary>
     public int Hits { get; internal set; }
 
-    /// <summary>Its attacks this session, hits included.</summary>
+    /// <summary>The notices of its attacks this session, hits included (a swing order is counted in <see cref="Swings"/>, not here: the notice that follows it is the same attack).</summary>
     public int Attacks { get; internal set; }
 
     /// <summary>The health its hits took this session.</summary>
@@ -191,6 +189,42 @@ public sealed class ThreatAttacker
 }
 
 /// <summary>
+/// One creature that attacked her, by its guid: what the board answers "who attacks her" from. A swing order that named her (ACE <c>Monster_Melee.cs</c> <c>DoSwingMotion</c>: a motion with StickToObject and her guid as its
+/// target) is an attack by the creature that sent it, at once; a damage, evasion or spell notice, which names a name alone, is resolved to its creature by <see cref="AttackerResolution"/>, the rule the fight's own list uses.
+/// A creature leaves the board when it dies, leaves the object table or is set aside by the asker (<see cref="ThreatQuery.Skip"/>).
+/// </summary>
+public sealed class ThreatCreature
+{
+    internal ThreatCreature(uint guid, string name, double now)
+    {
+        Guid = guid;
+        Name = name;
+        FirstAt = now;
+    }
+
+    /// <summary>The creature's guid.</summary>
+    public uint Guid { get; }
+
+    /// <summary>Its name, as the notices name it.</summary>
+    public string Name { get; }
+
+    /// <summary>The session time it was first heard attacking her.</summary>
+    public double FirstAt { get; }
+
+    /// <summary>The session time of its last attack on her, landed or not, a swing order included, or negative infinity.</summary>
+    public double AttackAt { get; internal set; } = double.NegativeInfinity;
+
+    /// <summary>The session time of its last hit (a notice that took health, resolved to it), or negative infinity.</summary>
+    public double HitAt { get; internal set; } = double.NegativeInfinity;
+
+    /// <summary>The session time of its last swing order that named her, or negative infinity.</summary>
+    public double SwingAt { get; internal set; } = double.NegativeInfinity;
+
+    /// <summary>How its last attack was heard (<c>swing order</c>, <c>damage notice</c>, <c>evasion notice</c>, <c>spell damage</c>, ...).</summary>
+    public string LastHow { get; internal set; } = string.Empty;
+}
+
+/// <summary>
 /// M6 16 E2a (docs/automation-engine.md section 2.2, m6-plan.md D139): the threat board, one picture a session of who attacks her and who is near. Today that question is answered by eight detectors, each with its own reach, its own
 /// quiet window, its own attacker list and its own reading of the damage lines, and most of them die with the scenario that made them (a scenario is rebuilt at every rung move). The board hangs off the session's state
 /// (<see cref="For"/>, the pattern of <c>PackRoomMemory</c>), hears the event bus once, and answers queries whose parameters are the detectors' differences (<see cref="ThreatQuery"/>). In this slice it decides nothing: each detector
@@ -201,12 +235,16 @@ public sealed class ThreatAttacker
 /// swing orders (<see cref="ObjectMotionChanged"/> with her guid as the object stuck to: the one event that names an attacker's guid), a creature's Dead motion and <see cref="ObjectDeleted"/> (a named guid is forgotten), her death
 /// (<see cref="PlayerDied"/>) and her kills (<see cref="PlayerKilledSomething"/>). It adds a handler to each channel and changes nothing for the handlers already there (the bus dispatches in subscription order and catches a handler
 /// that throws).</para>
-/// <para><b>What it holds.</b> For each name that attacked her (<see cref="ThreatAttacker"/>): its weenie class, the guid a swing order named, the times of its last hit and last attack, its hits, attacks and damage; a ring of the last
-/// <see cref="HitRing"/> hits for windows (<see cref="Window"/>); the last hit and the last attack from anyone; her last death and kill. A swing order and an enchantment are kept apart from the attacks: no detector hears them as
-/// attacks today, so no query counts them.</para>
+/// <para><b>What it holds.</b> Two things, and each answers its own question. <i>Who attacks her</i> is held by creature (<see cref="ThreatCreature"/>, by guid): a swing order that names her is an attack by the creature that sent
+/// it, at once (it comes before the notice of its strike by one attack animation); a damage, evasion or spell notice, which names a name alone, is resolved to one creature by <see cref="AttackerResolution"/>, the rule the
+/// fight's self-defence list uses too (the swinger of that name within <see cref="AttackerResolution.SwingBlowSeconds"/>, else the nearest living creature of the name that can have struck her; a notice that names no creature
+/// credits none). A creature leaves when it dies (Dead motion), leaves the table, or is set aside by the asker's <see cref="ThreatQuery.Skip"/>; a query's window is its reader's own. A same-name neighbour that did not attack
+/// is no attacker. <i>What the kinds did to her</i> is held by name (<see cref="ThreatAttacker"/>, the roster of kinds): weenie class, times of the last hit and attack, hits, damage, for a window (<see cref="Window"/>) and for a
+/// kind's attack timing; a notice that resolves to no creature is on the roster and the last-attack clocks alone. Besides: a ring of the last <see cref="HitRing"/> hits for windows; the last hit and the last attack from anyone
+/// (a swing order is an attack); her last death and kill. An enchantment is no attack.</para>
 /// <para><b>Positions</b> are the one world picture: a creature stands where the asking session's <see cref="IGameSessionView.Live"/> says (the body the client draws when it can be trusted, else the server's report).</para>
-/// <para><b>Allocation.</b> Game thread only. A query allocates nothing. The feed allocates nothing for a defence notice of a name already held, a swing order, a removal, a death; a new name allocates its entry once; a damage line
-/// allocates what its classification allocates (<see cref="ThreatLines"/>).</para>
+/// <para><b>Allocation.</b> Game thread only. A query allocates nothing. The feed allocates nothing for a defence notice of a name and a creature already held, a swing order, a removal, a death; a new name and a new creature
+/// allocate their entries once; a damage line allocates what its classification allocates (<see cref="ThreatLines"/>).</para>
 /// <para><b>The creatures</b> (M6 16 Eperf). A query that reads bodies walked the whole object table, and a frame of a fight asks up to thirteen (the outer loop's lane and twelve more): 80 microseconds a frame in a room of
 /// 237 objects with 30 creatures (EngineFrameCostTests). The board keeps the table's creatures (every object whose description has the creature bit), in the table's own order, and draws the list again when the table says
 /// its objects changed (<see cref="WorldObjectTable.Version"/>: an object added, replaced, removed or described anew), so no query is answered from a list the table has left behind; every query still reads each creature's
@@ -220,14 +258,20 @@ public sealed class ThreatBoard
     /// <summary>The names the board keeps at most; past it the one heard longest ago is forgotten.</summary>
     public const int MaxAttackers = 128;
 
-    private const uint CreatureItemType = 0x10; // ACE ItemType.Creature
+    /// <summary>The creatures the board keeps at most; past it the one heard longest ago is forgotten (a creature that dies or leaves the table is forgotten at once, so the bound holds a very long run).</summary>
+    public const int MaxCreatures = 256;
+
+    private const uint CreatureItemType = ItemTypeIds.Creature;
     private const uint AttackableFlag = 0x10; // ObjectDescriptionFlag.Attackable
+    private const string HowSwing = "swing order";
 
     private static readonly ConditionalWeakTable<GameState, ThreatBoard> PerSession = new();
 
     private readonly IGameSessionView _session;
     private readonly Dictionary<string, ThreatAttacker> _byName = new(StringComparer.Ordinal);
     private readonly List<ThreatAttacker> _attackers = [];
+    private readonly Dictionary<uint, ThreatCreature> _byGuid = [];
+    private readonly List<ThreatCreature> _striking = [];
     private readonly Dictionary<string, ThreatShadowLane> _lanes = new(StringComparer.Ordinal);
     private readonly double[] _hitAt = new double[HitRing];
     private readonly ThreatAttacker?[] _hitBy = new ThreatAttacker?[HitRing];
@@ -319,6 +363,17 @@ public sealed class ThreatBoard
     /// <summary>The kind named <paramref name="name"/>, or null when it was never heard.</summary>
     /// <param name="name">The name, as the notices name it.</param>
     public ThreatAttacker? Find(string name) => name is not null && _byName.TryGetValue(name, out var found) ? found : null;
+
+    /// <summary>The creatures held: those that attacked her and have not died, left the table or been forgotten for the bound (<see cref="MaxCreatures"/>).</summary>
+    public int CreatureCount => _striking.Count;
+
+    /// <summary>The creature number <paramref name="index"/> (in the order first heard).</summary>
+    /// <param name="index">Its number.</param>
+    public ThreatCreature CreatureAt(int index) => _striking[index];
+
+    /// <summary>The creature <paramref name="guid"/>, or null when it was never heard attacking her or has gone.</summary>
+    /// <param name="guid">Its guid.</param>
+    public ThreatCreature? FindCreature(uint guid) => _byGuid.TryGetValue(guid, out var found) ? found : null;
 
     /// <summary>
     /// The weenie class of the kind named <paramref name="name"/>: the one read when it attacked (a living creature of the name in the object table), else one in the table now, else the bestiary's name read
@@ -461,9 +516,9 @@ public sealed class ThreatBoard
                 }
             }
             else if (o.IsSelf || o.Guid == self || (o.DescriptionFlags & AttackableFlag) == 0 || (o.DescriptionFlags & WorldObjectTable.PlayerFlag) != 0
-                || (query.Standing == ThreatStanding.Attackers && !HeardInside(in query, o.Name, now, out at)))
+                || (query.Standing == ThreatStanding.Attackers && !HeardInside(in query, o.Guid, now, out at)))
             {
-                continue; // not one that may be attacked, or not heard attacking inside the window
+                continue; // not one that may be attacked, or not itself heard attacking inside the window
             }
 
             if ((query.Skip is { } skip && skip(o.Guid)) || live.At(o) is not { } p)
@@ -479,7 +534,7 @@ public sealed class ThreatBoard
 
             count++;
             into?.Add(new ThreatStander(o.Guid, o.Name ?? "creature", o.Weenie.WeenieClassId, d, at));
-            if (d < metres || (query.TiesToLast && d == metres))
+            if (query.Latest ? at > heardAt || (at == heardAt && d < metres) : d < metres || (query.TiesToLast && d == metres))
             {
                 (nearest, metres, heardAt) = (o, d, at);
             }
@@ -522,24 +577,35 @@ public sealed class ThreatBoard
         }
 
         (_creaturesOf, _creaturesVersion) = (objects, objects.Version);
+        if (ReferenceEquals(objects, _session.State.Objects))
+        {
+            for (var i = _striking.Count - 1; i >= 0; i--)
+            {
+                if (!objects.TryGet(_striking[i].Guid, out _))
+                {
+                    Forget(_striking[i].Guid); // it left the table by a way that sent no event: its guid names no attacker any more
+                }
+            }
+        }
+
         return _creatures;
     }
 
     private bool AnyHeard(in ThreatQuery query, double now)
     {
         var at = query.Heard == ThreatHeard.Hits ? LastHitAt : LastAttackAt;
-        return at >= query.Since && now - at <= query.QuietSeconds; // the newest of all: when it is outside the window, every name is
+        return at >= query.Since && now - at <= query.QuietSeconds; // the newest of all: when it is outside the window, every creature is
     }
 
-    private bool HeardInside(in ThreatQuery query, string? name, double now, out double at)
+    private bool HeardInside(in ThreatQuery query, uint guid, double now, out double at)
     {
         at = double.NegativeInfinity;
-        if (name is null || !_byName.TryGetValue(name, out var who))
+        if (!_byGuid.TryGetValue(guid, out var who))
         {
             return false;
         }
 
-        at = query.Heard == ThreatHeard.Hits ? who.LastHitAt : who.LastAttackAt;
+        at = query.Heard == ThreatHeard.Hits ? who.HitAt : who.AttackAt;
         return at >= query.Since && now - at <= query.QuietSeconds;
     }
 
@@ -568,11 +634,11 @@ public sealed class ThreatBoard
         var notice = e.Kind switch { CombatEventKind.DefenseHit => 1, CombatEventKind.DefenseEvaded => 2, _ => 0 }; // the board's one read of the defence notices (the one line the ThreatDetectors ratchet counts here)
         if (notice == 1)
         {
-            NoteHit(e.Who, e.Damage, "damage notice");
+            NoteHit(e.Who, e.Damage, "damage notice", blow: true);
         }
         else if (notice == 2)
         {
-            NoteAttack(e.Who, "evasion notice"); // an evaded swing is an attack heard, no hit
+            NoteAttack(e.Who, "evasion notice", blow: true); // an evaded swing is an attack heard, no hit
         }
     }
 
@@ -586,10 +652,10 @@ public sealed class ThreatBoard
         switch (line.Kind)
         {
             case ThreatLineKind.Hit:
-                NoteHit(line.Source, line.Amount, line.How);
+                NoteHit(line.Source, line.Amount, line.How, blow: false);
                 break;
             case ThreatLineKind.Attack:
-                NoteAttack(line.Source, line.How);
+                NoteAttack(line.Source, line.How, blow: false);
                 break;
             default:
                 if (_byName.TryGetValue(line.Source, out var known))
@@ -601,7 +667,7 @@ public sealed class ThreatBoard
         }
     }
 
-    /// <summary>A swing order that names her: the creature's own guid, the one event that gives one (the notices that follow name it by its name alone).</summary>
+    /// <summary>A swing order that names her: the creature's own guid, the one event that gives one (the notices that follow name it by its name alone). It is an attack by that creature, now.</summary>
     private void OnMotion(in ObjectMotionChanged e)
     {
         if (e.IsSelf || e.Motion is not { } motion)
@@ -623,12 +689,16 @@ public sealed class ThreatBoard
 
         var now = _session.Clock.Now;
         var who = Entry(o.Name, now);
-        (who.Guid, who.GuidAt) = (e.Guid, now);
+        (who.LastAttackAt, who.LastHow) = (now, HowSwing);
         who.Swings++;
         if (who.Wcid == 0)
         {
             (who.Wcid, who.WcidSource) = (o.Weenie.WeenieClassId, "seen");
         }
+
+        var creature = CreatureOf(e.Guid, o.Name, now);
+        (creature.AttackAt, creature.SwingAt, creature.LastHow) = (now, now, HowSwing);
+        (LastAttackAt, LastAttackBy) = (now, o.Name);
     }
 
     private void OnDeleted(in ObjectDeleted e) => Forget(e.Guid);
@@ -652,16 +722,71 @@ public sealed class ThreatBoard
             return;
         }
 
-        for (var i = 0; i < _attackers.Count; i++)
+        if (_byGuid.Remove(guid, out var gone))
         {
-            if (_attackers[i].Guid == guid)
-            {
-                _attackers[i].Guid = 0;
-            }
+            _striking.Remove(gone);
         }
     }
 
-    private void NoteHit(string? by, uint damage, string how)
+    /// <summary>The creature a notice of <paramref name="name"/> names, by the one rule (<see cref="AttackerResolution"/>), is credited with an attack at <paramref name="now"/>; none is credited when the rule finds none (the roster of kinds has the notice all the same).</summary>
+    private void Credit(string name, bool blow, bool hit, string how, double now)
+    {
+        if (_session.State.Self.Position is not { } mage)
+        {
+            return; // no place for her: no creature can be named
+        }
+
+        var found = AttackerResolution.Resolve(_session, in mage, name, blow, new BoardSwings(_striking));
+        if (!found.Found)
+        {
+            return;
+        }
+
+        var creature = CreatureOf(found.Guid, name, now);
+        (creature.AttackAt, creature.LastHow) = (now, how);
+        if (hit)
+        {
+            creature.HitAt = now;
+        }
+    }
+
+    /// <summary>The record of creature <paramref name="guid"/>, made when it has none (the oldest is forgotten past <see cref="MaxCreatures"/>).</summary>
+    private ThreatCreature CreatureOf(uint guid, string name, double now)
+    {
+        if (_byGuid.TryGetValue(guid, out var held))
+        {
+            return held;
+        }
+
+        if (_striking.Count >= MaxCreatures)
+        {
+            var oldest = 0;
+            for (var i = 1; i < _striking.Count; i++)
+            {
+                if (_striking[i].AttackAt < _striking[oldest].AttackAt)
+                {
+                    oldest = i;
+                }
+            }
+
+            Forget(_striking[oldest].Guid);
+        }
+
+        var made = new ThreatCreature(guid, name, now);
+        _byGuid[guid] = made;
+        _striking.Add(made);
+        return made;
+    }
+
+    /// <summary>The board's own swing orders, read by <see cref="AttackerResolution.Resolve"/> without a copy.</summary>
+    private readonly struct BoardSwings(List<ThreatCreature> creatures) : ISwingSource
+    {
+        public int Count => creatures.Count;
+
+        public void Read(int index, out uint guid, out string name, out double at) => (guid, name, at) = (creatures[index].Guid, creatures[index].Name, creatures[index].SwingAt);
+    }
+
+    private void NoteHit(string? by, uint damage, string how, bool blow)
     {
         var now = _session.Clock.Now;
         var name = by ?? string.Empty;
@@ -677,13 +802,14 @@ public sealed class ThreatBoard
             who.Attacks++;
             who.Damage += damage;
             who.BiggestHit = Math.Max(who.BiggestHit, damage);
+            Credit(name, blow, hit: true, how, now);
         }
 
         (_hitAt[_hitNext], _hitBy[_hitNext], _hitDamage[_hitNext]) = (now, who, damage);
         _hitNext = (_hitNext + 1) % HitRing;
     }
 
-    private void NoteAttack(string? by, string how)
+    private void NoteAttack(string? by, string how, bool blow)
     {
         if (string.IsNullOrEmpty(by))
         {
@@ -696,6 +822,7 @@ public sealed class ThreatBoard
         var who = Entry(by, now);
         (who.LastAttackAt, who.LastHow) = (now, how);
         who.Attacks++;
+        Credit(by, blow, hit: false, how, now);
     }
 
     private ThreatAttacker Entry(string name, double now)
@@ -715,7 +842,7 @@ public sealed class ThreatBoard
             var oldest = 0;
             for (var i = 1; i < _attackers.Count; i++)
             {
-                if (Math.Max(_attackers[i].LastAttackAt, _attackers[i].GuidAt) < Math.Max(_attackers[oldest].LastAttackAt, _attackers[oldest].GuidAt))
+                if (_attackers[i].LastAttackAt < _attackers[oldest].LastAttackAt)
                 {
                     oldest = i;
                 }

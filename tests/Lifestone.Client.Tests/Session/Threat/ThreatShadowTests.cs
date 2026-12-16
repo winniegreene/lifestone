@@ -125,7 +125,7 @@ public sealed class ThreatShadowTests
     /// <summary>M6 16 Q2: what counts as an attack, the quiet's edge and the reach's edge are the watch's own.</summary>
     /// <summary>
     /// M6 16 Q2: the outer loop's readers of "was she attacked, when, by whom" (the keeper's rule and its fight-back's quiet, the retreat's attackers, the survival layer's attacked and its attackers' name, the task fight-back,
-    /// the audit) read <see cref="HostileWatch.LastHitAt"/> and <see cref="HostileWatch.LastHitBy"/>. On the remembered hit: before, each read the watch's own hearing and said not attacked while <see cref="HostileWatch.InReach"/>
+    /// the audit) read <see cref="HostileWatch.Lull"/> (its last hit, when and by whom) and <see cref="HostileWatch.LastHitBy"/>. On the remembered hit: before, each read the watch's own hearing and said not attacked while <see cref="HostileWatch.InReach"/>
     /// said attacked; after, each says attacked, by the name and at the time InReach's words give.
     /// </summary>
     [Fact]
@@ -142,13 +142,13 @@ public sealed class ThreatShadowTests
         Assert.False(t.Now - watch.LastAttackAt < quiet); // before: the readers' own clock said not attacked
         Assert.Equal(string.Empty, watch.LastAttacker);
         Assert.True(watch.InReach(t.Now, out var what));
-        Assert.True(t.Now - watch.LastHitAt < quiet); // after: attacked, as InReach
+        Assert.True(t.Now - watch.Lull(t.Now).LastAt < quiet); // after: attacked, as InReach
         Assert.Equal(Guard, watch.LastHitBy);
-        Assert.Equal(what, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{watch.LastHitBy} attacked {t.Now - watch.LastHitAt:0.#} s ago")); // the task fight-back's and the audit's words
-        Assert.Equal(4, t.Now - Math.Max(watch.LastHitAt, t.Now - 8), 6); // the keeper's and the task's quiet: from the later of the hit and their start
+        Assert.Equal(what, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{watch.LastHitBy} attacked {t.Now - watch.Lull(t.Now).LastAt:0.#} s ago")); // the task fight-back's and the audit's words
+        Assert.Equal(4, t.Now - Math.Max(watch.Lull(t.Now).LastAt, t.Now - 8), 6); // the keeper's and the task's quiet: from the later of the hit and their start
 
         t.Wait(6.1);
-        Assert.False(t.Now - watch.LastHitAt < quiet); // the quiet ends for every reader when InReach's does
+        Assert.False(t.Now - watch.Lull(t.Now).LastAt < quiet); // the quiet ends for every reader when InReach's does
         Assert.False(watch.InReach(t.Now, out _));
     }
 
@@ -159,8 +159,8 @@ public sealed class ThreatShadowTests
         var t = new ThreatRig();
         using var watch = t.OuterWatch();
         void Same(string state) => Assert.True(
-            watch.LastHitAt.Equals(watch.LastAttackAt) && watch.LastHitBy == watch.LastAttacker,
-            $"{state}: the board {watch.LastHitBy} at {watch.LastHitAt}, the watch {watch.LastAttacker} at {watch.LastAttackAt}");
+            watch.Lull(t.Now).LastAt.Equals(watch.LastAttackAt) && watch.LastHitBy == watch.LastAttacker,
+            $"{state}: the board {watch.LastHitBy} at {watch.Lull(t.Now).LastAt}, the watch {watch.LastAttacker} at {watch.LastAttackAt}");
 
         Same("nothing heard");
         t.Hit(Guard, 7);
@@ -276,7 +276,8 @@ public sealed class ThreatShadowTests
 
     /// <summary>
     /// M6 16 Q2 and Q2b: over a walk under attack the travel leg's three reads off the board are its old reads: the attackers present, the fight-back's pick (one creature set aside) and the lull test, through a tie of two at one
-    /// distance (the later in the table, as before), an evade, a resisted spell, the nearest gone and the window over.
+    /// distance (the later in the table, as before), an evade, a resisted spell, the nearest gone and the window over. Each Guard that attacks swings at her (the server's swing order names it), so the name the old read
+    /// hears and the creatures the board holds are the same set.
     /// </summary>
     [Fact]
     public void The_travel_legs_present_pick_and_lull_off_the_board_are_the_old_reads_over_a_walk_under_attack()
@@ -297,11 +298,16 @@ public sealed class ThreatShadowTests
         Frame("nobody");
         var near = t.Creature(Guard, t.Listed, 5);
         var twin = t.Creature(Guard, t.Listed, 5); // a tie: the later in the table is named, as the old read named it
-        t.Creature(Guard, t.Listed, 30);
-        t.Creature(Guard, t.Listed, (float)ThreatRig.LegReach + 1); // past the reach
+        var farGuard = t.Creature(Guard, t.Listed, 30);
+        var pastReach = t.Creature(Guard, t.Listed, (float)ThreatRig.LegReach + 1); // past the reach
         var stranger = t.Creature("Stranger", ThreatRig.Unlisted, 10);
         t.Wait(0.5);
         Frame("creatures, none heard");
+        foreach (var swinger in new[] { near, twin, farGuard, pastReach })
+        {
+            t.Swing(swinger);
+        }
+
         t.Evade(Guard); // an evade is an attack heard: it counts
         t.Wait(0.5);
         Frame("an evade");
@@ -354,6 +360,8 @@ public sealed class ThreatShadowTests
         var left = t.Creature(Guard, t.Listed, 4);
         var guard = t.Creature(Guard, t.Listed, 8);
         bool Skip(uint guid) => guid == left;
+        t.Swing(left);
+        t.Swing(guard); // both swing at her: the board holds the two creatures
         t.Hit(Guard, 6); // in the portal space, 4 s before the leg begins
         t.Wait(4);
         using var watch = t.LegWatch();
@@ -364,7 +372,8 @@ public sealed class ThreatShadowTests
 
         t.Wait(6.1); // 10.1 s after the hit: the window is over
         Assert.False(BoardNearest(t, Skip).Found);
-        t.Evade(Guard); // heard by both now
+        t.Swing(guard); // heard by both now: the swing names this Guard, and so does the notice after it
+        t.Evade(Guard);
         SameNearest(t, watch, Skip, "heard by both");
     }
 }

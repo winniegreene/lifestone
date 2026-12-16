@@ -143,7 +143,7 @@ public sealed class MeleeAttackTrackerTests
     [Fact]
     public void A_refusal_whose_01A7_is_not_a_change_still_settles_at_the_end_of_the_tick()
     {
-        // The sequence already ended 0x0036, so the refusal 0x01A7 {0x0036} changes nothing and publishes nothing (TODO(m4-attack-done-event)): the error settles it.
+        // The sequence already ended 0x0036, so the refusal 0x01A7 {0x0036} changes nothing and publishes nothing (m4-attack-done-event): the error settles it.
         var r = new AttackRig();
         r.Creature(AttackRig.Reedshark, "Adult Reedshark");
         r.Done(AttackRig.Over);
@@ -224,7 +224,7 @@ public sealed class MeleeAttackTrackerTests
 
         var attack = r.Api.Attack(AttackRig.Reedshark, AttackHeight.Medium, 0.5f, ActionSource.Automation);
         r.Tick();
-        r.Done(0x0036); // the refusal 01A7 is the same code in the same state: not a field change (TODO(m4-attack-done-event), closed)
+        r.Done(0x0036); // the refusal 01A7 is the same code in the same state: not a field change
         r.Tick();
 
         Assert.Equal(ActionOutcomeKind.ServerError, attack.Outcome!.Value.Kind);

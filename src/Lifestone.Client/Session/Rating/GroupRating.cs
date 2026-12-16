@@ -94,7 +94,7 @@ public readonly record struct GroupRating(
 
     public const string UnkillableReason = "lost: one of them she cannot kill (her bolts do nothing to it, or ACE lets nobody attack it)";
 
-    public const string ManaReason = "lost: the kills take more mana than she starts with, regenerates and presses from her stamina bar (her drinks are not counted)";
+    public const string ManaReason = "lost: the kills take more mana than she starts with, regenerates and presses from her stamina, Revitalize Self refilling it (her drinks are not counted: the simulator plays none)";
 
     public const string HealRateReason = "lost: a heal gives her less than the group takes in the seconds it costs";
 
@@ -203,7 +203,7 @@ public readonly record struct GroupRating(
 
         // ---- her side: the health above her retreat line with her own regeneration over the fight, and the mana the kills leave
         // her mana from the bar she starts with. What the kills take beyond it she presses for inside the fight (SessionStart.PressSeconds): seconds in which every one of them hits her and no kill comes
-        // nearer (the safe side: all of them alive). Her presses in a fight are the pool of her stamina bar (RestMana.PoolMana): a sheet with no press that nets, or a pool too small, does not pay them
+        // nearer (the safe side: all of them alive). Her presses are her stamina bar's pool, then the dance with Revitalize Self; a sheet with no press that nets, and no dance, does not pay them
         var manaLeft = start.Mana + (her.ManaNetRegen * elapsed) - manaKills; // her regeneration less her buffs' upkeep (HerSheet.UpkeepManaPerSecond)
         var pressed = SessionStart.PressSeconds(her, -manaLeft, 0, 0, 0, start.StaminaShare);
         var unpaid = double.IsPositiveInfinity(pressed);

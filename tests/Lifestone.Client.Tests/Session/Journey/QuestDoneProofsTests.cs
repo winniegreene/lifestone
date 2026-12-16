@@ -28,6 +28,7 @@ public sealed class QuestDoneProofsTests
     {
         var rig = new QuestRig();
         rig.R.H.State.Self.Name = "Qwinnie";
+        rig.R.H.State.Policy = Policies.ModelClimber();
         rig.Npc(Npc, NpcName, 5695, QuestRig.HomeCell, new Vector3(85, 8, 94));
         rig.PackItem(Token, 40913, "Aerfalle's Token");
         rig.OnGive[Npc] = item =>

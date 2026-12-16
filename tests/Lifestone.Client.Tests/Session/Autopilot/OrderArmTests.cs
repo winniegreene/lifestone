@@ -114,6 +114,47 @@ public sealed class OrderArmTests(ITestOutputHelper output)
         w.Run(autopilot, null, 4000);
     }
 
+    /// <summary>
+    /// A creature stands near her. An order that takes her off the ground leaves in a lull, as her own departures do (docs/autopilot-rules.md, "A lull means no hits"), and waits while it hits; one that acts where she stands
+    /// also waits for nothing in reach.
+    /// </summary>
+    [Theory]
+    [InlineData(ScenarioOrderKind.Trip, true)]
+    [InlineData(ScenarioOrderKind.Rebuff, false)]
+    public void With_a_creature_near_an_order_that_leaves_is_taken_in_the_lull_and_one_that_stays_waits_for_it_to_go(ScenarioOrderKind kind, bool leaves)
+    {
+        var (w, autopilot) = DenWorld();
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && w.Factory.Fights.Count > 0, 20000);
+        CreatureStands(w, w.Ground);
+        CreatureHits(w);
+        var order = new ScenarioOrder("x", kind);
+        Assert.Null(autopilot.AskOrder(order));
+        var (lastHit, until) = (w.Now, w.Now + 30);
+        w.Run(autopilot, _ => w.Now >= until, 2000, _ =>
+        {
+            if (w.Now >= lastHit + 3)
+            {
+                lastHit = w.Now;
+                CreatureHits(w);
+            }
+        });
+        Assert.Equal(ScenarioOrderState.Waiting, order.State); // its hits hold both
+
+        var quiet = lastHit + HostileWatch.AttackQuietSeconds + 5;
+        w.Run(autopilot, _ => order.TakenAt is not null || w.Now >= quiet, 2000);
+        Assert.Equal(leaves ? "lull" : null, order.TakenAt);
+
+        if (!leaves)
+        {
+            CreatureGone(w);
+            w.Run(autopilot, _ => order.TakenAt is not null, 2000);
+            Assert.Equal("lull", order.TakenAt);
+        }
+
+        autopilot.RequestStop("test");
+        w.Run(autopilot, null, 8000);
+    }
+
     // ------------------------------------------------------------------------------------------------ M7 slice S4: the runner's one retry after a cut
 
     [Fact]

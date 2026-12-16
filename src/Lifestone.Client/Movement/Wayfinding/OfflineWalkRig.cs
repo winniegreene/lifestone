@@ -72,6 +72,9 @@ public sealed record OfflineWalkRequest(string Name, CellFrame Start, NavGoal Go
 
     /// <summary>Called with the body's position after each frame of the walk (null: none): a caller that judges the path itself, such as the way-in proof's creature discs.</summary>
     public Action<CellFrame>? Moved { get; init; }
+
+    /// <summary>The walk's creature layer, given to the runner as a live walk's feed is (null: none): the way-in proof's closed discs as walls (<c>WayInWalls</c>).</summary>
+    public INavCreatureFeed? Creatures { get; init; }
 }
 
 /// <summary>
@@ -309,7 +312,7 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             planner.WorldRoutes = _routeSearch ??= new WorldRouteSearch(routes);
         }
 
-        using var runner = new NavRunner(session.Actions.Move, new ControllerNavBody(walker.Controller), source, request.NoRouteCheck ? null : confirmer, audit, new NavRunnerOptions { Name = request.Name, ScarClock = time }, log);
+        using var runner = new NavRunner(session.Actions.Move, new ControllerNavBody(walker.Controller), source, request.NoRouteCheck ? null : confirmer, audit, new NavRunnerOptions { Name = request.Name, ScarClock = time }, log, request.Creatures);
         if (request.JourneyKeepOff && Session.Scenarios.Journey.JourneyRunLeg.LegKeepOffOf(request.KeepOff, [], NavMap.FromCellFrame(request.Start).Global, request.Goal.Point.Global) is { } keep)
         {
             runner.KeepOff = keep.Near(NavMap.FromCellFrame(request.Start).Global, request.Goal.Point.Global, Session.Scenarios.Journey.JourneyRunLeg.KeepOffReachMetres); // as JourneyRunLeg sets it

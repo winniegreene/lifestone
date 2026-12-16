@@ -20,39 +20,8 @@ public enum VitalsMove : byte
     /// <summary>Drain Health Other at the creature in reach that holds the most health.</summary>
     DrainHealth,
 
-    /// <summary>M6 14 upkeep mana: a mana drink from the hotbar (the biggest held that fits whole, <see cref="ManaDrinks.Fitting"/>), toward the upkeep's target when no press fits.</summary>
-    DrinkMana,
-
     /// <summary>Revitalize Self at the level <see cref="VitalsChoice.Index"/> of <see cref="VitalsPolicyFacts.Revitalizes"/>: the stamina a press is cast from (<see cref="VitalsPolicy.RevitalizeChoice"/>).</summary>
     Revitalize,
-}
-
-/// <summary>
-/// M6 14 upkeep mana: one kept buff line as the policy reads it, every number the fight's own: when it falls due under fire, what its recast can cost and is expected to cost, and the health standing for it needs.
-/// </summary>
-/// <param name="Name">The line's name (the log's).</param>
-/// <param name="TimeToDue">The seconds until the line's time left falls under the time at which the fight recasts it with a hostile on her (the hard floor, the next kill's seconds and the recast's expected seconds: the between-kills
-/// horizon); 0 or less: due now.</param>
-/// <param name="Ceiling">The most its recast can cost: the number the way out's guard reads (ACE's base mana with the armour surcharge; Mana Conversion only lowers it).</param>
-/// <param name="Expected">The recast's expected cost after Mana Conversion (<see cref="ManaConversionModel.ExpectedCost"/> at the level the pass casts).</param>
-/// <param name="StandHealth">The health she needs to stand for the recast: the heal line and the damage she takes over its expected seconds (the between-kills safety, <c>FightScenario.KillGapPlan</c>).</param>
-public readonly record struct UpkeepLine(string Name, double TimeToDue, uint Ceiling, double Expected, double StandHealth);
-
-/// <summary>M6 14 upkeep mana: the upkeep the policy plans for (<see cref="VitalsPolicy.Upkeep"/>).</summary>
-/// <param name="Target">The mana it fills toward before the soonest line falls due (0: no line inside the window).</param>
-/// <param name="Wanted">The target before the cap at her maximum (over it, the guard cannot be met under fire: the line waits for a lull).</param>
-/// <param name="Lines">The lines inside the window.</param>
-/// <param name="First">The soonest line's name (the soonest outside the window when none is inside).</param>
-/// <param name="DueSeconds">The soonest line's seconds to its due.</param>
-/// <param name="LeadSeconds">The window: the seconds a kill and the fills' seconds to the target.</param>
-/// <param name="StandHealth">The most health a line that is due now needs to stand for its recast (0: none is due).</param>
-public readonly record struct VitalsUpkeep(uint Target, uint Wanted, int Lines, string First, double DueSeconds, double LeadSeconds, double StandHealth)
-{
-    /// <summary>No kept line.</summary>
-    public static VitalsUpkeep None => new(0, 0, 0, string.Empty, double.PositiveInfinity, 0, 0);
-
-    /// <summary>True when a line is inside the window: the target stands.</summary>
-    public bool Active => Lines > 0;
 }
 
 /// <summary>One level of a fill she may cast now (in her book, at the cast chance, paid for by the pack).</summary>
@@ -193,15 +162,6 @@ public readonly record struct VitalsPolicyFacts
     /// </summary>
     public double TryChance { get; init; }
 
-    /// <summary>M6 14 upkeep mana: the kept buff lines the fight recasts under fire (empty: none, or no way out armed: no guard to meet).</summary>
-    public ReadOnlyMemory<UpkeepLine> Upkeep { get; init; }
-
-    /// <summary>M6 14 upkeep mana: the mana the way out keeps after a recast (its line: the recall and a drain).</summary>
-    public uint UpkeepReserve { get; init; }
-
-    /// <summary>M6 14 upkeep mana: what the mana drink she would drink gives (the biggest held that fits whole in the missing mana; 0: none held, none fits, or the drinks are set aside).</summary>
-    public uint ManaDrinkGive { get; init; }
-
     /// <summary>
     /// M6 heal spend: the creatures attacking her now (the fight's attackers, heard swinging and alive; 0: not read). Over one, the next kill takes its share out of the incoming while another stays on her as a drain's source: a top-up
     /// stands under less incoming after it (<see cref="VitalsPolicy.HealthTopUpWaits"/>).
@@ -256,8 +216,7 @@ public readonly record struct VitalsPrices(double Damage, double Stamina, double
 /// <param name="Give">What it gives (mana, stamina or health).</param>
 /// <param name="Price">Its seconds a point given.</param>
 /// <param name="Why">A fixed reason (the log's key).</param>
-/// <param name="Upkeep">M6 14 upkeep mana: the move is one of the upkeep's fills (or its heal), toward a buff line's recast.</param>
-public readonly record struct VitalsChoice(VitalsMove Move, int Index, double Give, double Price, string Why, bool Upkeep = false);
+public readonly record struct VitalsChoice(VitalsMove Move, int Index, double Give, double Price, string Why);
 
 /// <summary>The plan: the choice and every number it read, for the log.</summary>
 /// <param name="Choice">The choice.</param>
@@ -265,30 +224,15 @@ public readonly record struct VitalsChoice(VitalsMove Move, int Index, double Gi
 /// <param name="Lines">The lines.</param>
 /// <param name="Prices">The prices.</param>
 /// <param name="NextBoltKills">The chance the next bolt kills the target (0: not read).</param>
-/// <param name="Upkeep">M6 14 upkeep mana: the upkeep it planned for.</param>
-public readonly record struct VitalsPlan(VitalsChoice Choice, VitalsBudget Budget, VitalsLines Lines, VitalsPrices Prices, double NextBoltKills, VitalsUpkeep Upkeep = default)
+public readonly record struct VitalsPlan(VitalsChoice Choice, VitalsBudget Budget, VitalsLines Lines, VitalsPrices Prices, double NextBoltKills)
 {
-    /// <summary>M6 14 upkeep mana: the upkeep's part of the log line (empty with no kept line).</summary>
-    public string UpkeepText()
-    {
-        var u = Upkeep;
-        if (string.IsNullOrEmpty(u.First))
-        {
-            return string.Empty;
-        }
-
-        return u.Active
-            ? string.Create(CultureInfo.InvariantCulture, $"; upkeep target {u.Target}{(u.Wanted > u.Target ? $" (wanted {u.Wanted}, over her maximum)" : string.Empty)}: {u.Lines} line(s) due within {u.LeadSeconds:0.#} s, {u.First} in {Math.Max(0, u.DueSeconds):0.#} s{(u.StandHealth > 0 ? $", standing for it needs health {u.StandHealth:0}" : string.Empty)}")
-            : string.Create(CultureInfo.InvariantCulture, $"; upkeep: none due (the soonest, {u.First}, in {u.DueSeconds:0} s, past the {u.LeadSeconds:0.#} s window)");
-    }
-
     /// <summary>The log line: the move and every input it read.</summary>
     /// <param name="f">The facts.</param>
     public string Describe(in VitalsPolicyFacts f)
     {
         var b = Budget;
         var l = Lines;
-        return string.Create(CultureInfo.InvariantCulture, $"vitals policy: {Choice.Move.ToString().ToLowerInvariant()}{(Choice.Index >= 0 ? $" level {Choice.Index}" : string.Empty)} ({Choice.Why}; gives {Choice.Give:0.#} at {Choice.Price:0.###} s a point): health {f.Health}/{f.HealthMax} stamina {f.Stamina}/{f.StaminaMax} mana {f.Mana}/{f.ManaMax}; a kill {b.SecondsAKill:0.#} s{(b.Measured ? string.Empty : " (seed)")} {b.BoltsAKill:0.##} bolts; mana {b.ManaAKill:0.#} regen {b.ManaRegenAKill:0.#} short {b.ManaShort:0.#}; stamina {b.StaminaAKill:0.#} regen {b.StaminaRegenAKill:0.#} short {b.StaminaShort:0.#}; health {b.HealthAKill:0.#} regen {b.HealthRegenAKill:0.#}; floors mana {l.ManaFloor} health {l.HealthFloor}; stamina ready {l.StaminaReady}; pull mana {l.PullMana} health {l.PullHealth}; prices damage {Prices.Damage:0.####} stamina {Prices.Stamina:0.####} mana {Prices.Mana:0.####} heal mana a point {Prices.HealMana:0.###}; attackers {(f.Attackers > 0 ? f.Attackers.ToString(CultureInfo.InvariantCulture) : "unread")}; target {(f.TargetHealth < 0 ? "unread" : f.TargetHealth.ToString("0", CultureInfo.InvariantCulture))} next bolt kills {NextBoltKills:P0}; fullest health {f.FullestHealth:0} stamina {f.FullestStamina}; incoming {f.DamagePerSecond:0.##}/s burst {f.BurstPerSecond:0.##}/s biggest {f.BiggestHit:0} attacks {f.AttacksPerSecond:0.##}/s; regen a second health {f.HealthRegen:0.###} stamina {f.StaminaRegen:0.###} mana {f.ManaRegen:0.###}; Mana Conversion {f.ManaConversion}; a bolt {f.BoltSeconds:0.##} s{UpkeepText()}");
+        return string.Create(CultureInfo.InvariantCulture, $"vitals policy: {Choice.Move.ToString().ToLowerInvariant()}{(Choice.Index >= 0 ? $" level {Choice.Index}" : string.Empty)} ({Choice.Why}; gives {Choice.Give:0.#} at {Choice.Price:0.###} s a point): health {f.Health}/{f.HealthMax} stamina {f.Stamina}/{f.StaminaMax} mana {f.Mana}/{f.ManaMax}; a kill {b.SecondsAKill:0.#} s{(b.Measured ? string.Empty : " (seed)")} {b.BoltsAKill:0.##} bolts; mana {b.ManaAKill:0.#} regen {b.ManaRegenAKill:0.#} short {b.ManaShort:0.#}; stamina {b.StaminaAKill:0.#} regen {b.StaminaRegenAKill:0.#} short {b.StaminaShort:0.#}; health {b.HealthAKill:0.#} regen {b.HealthRegenAKill:0.#}; floors mana {l.ManaFloor} health {l.HealthFloor}; stamina ready {l.StaminaReady}; pull mana {l.PullMana} health {l.PullHealth}; prices damage {Prices.Damage:0.####} stamina {Prices.Stamina:0.####} mana {Prices.Mana:0.####} heal mana a point {Prices.HealMana:0.###}; attackers {(f.Attackers > 0 ? f.Attackers.ToString(CultureInfo.InvariantCulture) : "unread")}; target {(f.TargetHealth < 0 ? "unread" : f.TargetHealth.ToString("0", CultureInfo.InvariantCulture))} next bolt kills {NextBoltKills:P0}; fullest health {f.FullestHealth:0} stamina {f.FullestStamina}; incoming {f.DamagePerSecond:0.##}/s burst {f.BurstPerSecond:0.##}/s biggest {f.BiggestHit:0} attacks {f.AttacksPerSecond:0.##}/s; regen a second health {f.HealthRegen:0.###} stamina {f.StaminaRegen:0.###} mana {f.ManaRegen:0.###}; Mana Conversion {f.ManaConversion}; a bolt {f.BoltSeconds:0.##} s");
     }
 }
 
@@ -303,19 +247,17 @@ public readonly record struct VitalsPlan(VitalsChoice Choice, VitalsBudget Budge
 /// mana takes no stance. So a mana point at rest costs 2.3 s and a stamina drain's point 0.05 s: she never rests for a vital a fill can give.</para>
 /// <para><b>Stamina</b> is spent only by the attacks thrown at her (a point each in a combat mode) and by presses; a tusker's attacks spend none of its own (ACE's monster attacks read no stamina), so a stamina drain is worth
 /// only the stamina it gives her.</para>
-/// <para><b>Upkeep</b> (M6 14 upkeep mana; live 2026-11-14 01:29 to 02:15 UTC, level 58 in the Tusker Quarters: a hostile always in reach, the mana at 150 to 200 of 377, and every recast of the armour lines refused by the way out's guard until they
-/// lapsed under fire). A buff line recast under fire must pass the way out's guard: its cost at the worst roll and the way out's line held (<see cref="ManaWayOut.Spend"/>). So the upkeep coming is a mana need of its own
-/// (<see cref="Upkeep"/>): when a kept line falls due within a kill and the fills' own seconds, its worst-case cost plus the way out's line is a target the policy fills toward before the line is due, by the cheapest fill it prices
-/// (the press from the stamina she holds when it reaches the target, else a stamina drain first, else the press toward it, else a mana drink that fits when no press does), and a line that is due waits for no heal it can be given
-/// (its standing health first). The worst case stays the guard's number (the target must pass it); the expected cost (Mana Conversion's mean) is what each line before the last of a batch takes, so one fill covers the batch.</para>
 /// </summary>
-public static class VitalsPolicy
+public static partial class VitalsPolicy
 {
     /// <summary>ACE's chance of a War Magic critical with no weapon rating (<c>WorldObject_Weapon.cs:324</c> <c>defaultMagicCritFrequency</c>).</summary>
     public const double CritChance = 0.05;
 
     /// <summary>The human weenie's regeneration rows a 5 s heartbeat (ACE's player weenie: HealthRate 0.3, StaminaRate 3, ManaRate 1; <c>Creature_Vitals.cs:102-150</c>), a second at the stance factor 1.</summary>
     public const double HealthAtOne = 0.06, StaminaAtOne = 0.6, ManaAtOne = 0.2;
+
+    /// <summary>The share of her maximum mana under which a walk stops for its mana (docs/autopilot-rules.md, "No top-off above 75%"); at or above it the walk goes on.</summary>
+    public const int WalkManaStopPercent = 75;
 
     /// <summary>The stance factor of health and stamina in a combat mode or running (<c>Creature_Vitals.cs:220-222</c>).</summary>
     public const double CombatStance = 0.5;
@@ -340,8 +282,8 @@ public static class VitalsPolicy
     private const uint MultiplicativeFlag = 0x8; // EnchantmentTypeFlags.Multiplicative
 
     /// <summary>
-    /// Her regeneration enchantments' multipliers for health, stamina and mana (ACE <c>EnchantmentManager.GetRegenerationMod</c>: the multiplicative enchantments on the vital's rate key). The highest of each key is taken: her own line and
-    /// the buff bot's share a spell category, whose top layer is the highest (a second category on one key is not modelled: <c>TODO(m6-regen-categories)</c>). M6 14 entry recharge: the fight's and the journey's recharge read it here.
+    /// Her regeneration enchantments' multipliers for health, stamina and mana (ACE <c>EnchantmentManager.GetRegenerationMod</c> over <c>GetEnchantmentsTopLayerByStatModType</c>, PropertiesEnchantmentRegistryExtensions.cs:197 @95ef426d):
+    /// the multiplicative enchantments on the vital's rate key, the highest power level of each spell category, multiplied across the categories.
     /// </summary>
     /// <param name="q">Her qualities.</param>
     public static (double Health, double Stamina, double Mana) RegenMultipliers(Contracts.PlayerQualities q)
@@ -354,29 +296,19 @@ public static class VitalsPolicy
     /// <param name="enchantments">The enchantments counted.</param>
     public static (double Health, double Stamina, double Mana) RegenMultipliersOver(System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> enchantments)
     {
-        double health = 1, stamina = 1, mana = 1;
-        foreach (var d in enchantments.IsDefault ? [] : enchantments)
-        {
-            if ((d.StatModType & MultiplicativeFlag) == 0 || d.StatModValue <= 1)
-            {
-                continue;
-            }
+        var all = enchantments.IsDefault ? [] : enchantments;
+        return (RateOf(all, RateKeyHealth), RateOf(all, RateKeyStamina), RateOf(all, RateKeyMana));
+    }
 
-            switch (d.StatModKey)
-            {
-                case RateKeyHealth:
-                    health = Math.Max(health, d.StatModValue);
-                    break;
-                case RateKeyStamina:
-                    stamina = Math.Max(stamina, d.StatModValue);
-                    break;
-                case RateKeyMana:
-                    mana = Math.Max(mana, d.StatModValue);
-                    break;
-            }
+    private static double RateOf(System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> all, uint key)
+    {
+        var product = 1.0;
+        foreach (var category in all.Where(d => (d.StatModType & MultiplicativeFlag) != 0 && d.StatModKey == key && d.StatModValue > 1).GroupBy(d => d.SpellCategory))
+        {
+            product *= category.OrderByDescending(d => d.PowerLevel).ThenByDescending(d => d.StatModValue).First().StatModValue;
         }
 
-        return (health, stamina, mana);
+        return product;
     }
 
     /// <summary>The bolts a kill of <paramref name="health"/> (renewal: health over the mean landed damage a cast, plus the mean overshoot E[X²] / 2E[X]², at least 1). The roll is ACE's uniform (<c>SpellProjectile.cs:537</c>).</summary>
@@ -480,7 +412,7 @@ public static class VitalsPolicy
     /// M6 stamina dance (<c>docs/session.md</c> section 121; run 9, <c>cache/m6/sprint/run9/step3-levelup.log</c>: the policy priced stamina at 0 with no stamina drain's source in reach and picked Stamina to Mana III to V from a full bar, 1.1 to
     /// 1.35 mana a stamina point against VI's 1.5): the seconds a point of stamina costs her to put back by the refill's Revitalize Self, at the best level: its cast seconds and its mana at the mana's price over its expected restore.
     /// The restore is the boost row's mean (ACE's uniform roll, <c>HandleCastSpell_Boost</c>, <c>WorldObject_Magic.cs</c> 474 @95ef426d) at the cast chance; the mana its expected cost after Mana Conversion, a fizzle's 5 counted
-    /// (<c>Player_Magic.cs</c> 566-572). Only a level whose top roll fits her bar is priced (the refill casts a level only when its whole roll fits, <see cref="ManaOrder.RevitalizeLevelOf(ReadOnlySpan{RevitalizeLevel}, uint, uint, uint, uint, uint, out RefillFit)"/>),
+    /// (<c>Player_Magic.cs</c> 566-572). Only a level whose top roll fits her bar is priced (the refill casts a level only when its whole roll fits, <see cref="DanceRevitalize"/>),
     /// unless none does. The mana's price is the press's (<see cref="Prices"/>), which carries the stamina's: the two are solved together (<see cref="RefillPriceRounds"/> rounds); while the mana does not run short over a kill its price
     /// is 0, as in <see cref="Prices"/>. 0: no level offered. Allocation-free.
     /// </summary>
@@ -672,145 +604,8 @@ public static class VitalsPolicy
         var prices = Prices(in f, in budget);
         var lines = Lines(in f, in budget, rules);
         var nextKills = NextBoltKills(in f, f.TargetHealth);
-        var upkeep = Upkeep(in f, in budget, in prices);
-        var choice = Choose(in f, in budget, in prices, in lines, rules, nextKills, in upkeep);
-        return new VitalsPlan(choice, budget, lines, prices, nextKills, upkeep);
-    }
-
-    /// <summary>
-    /// M6 14 upkeep mana: the target the coming upkeep sets. The kept lines are read soonest due first; a line is inside the window when it falls due within the lead, the seconds a kill (the fight recasts at a moment between kills, and
-    /// the fills go between the bolts of the kill before it) and the seconds the fills to the target take at the fill's own pace (the best press from a full bar, its stamina at the stamina's price; with no press, a drink's give a
-    /// decision of a bolt's seconds). The target is the way out's line, the expected costs of the lines inside, and the most any one of them can cost over its expected cost (the guard checks each recast at its worst roll, the
-    /// lines before it having taken about their expected costs, in whatever order the fight reaches them), capped at her maximum. A line due now also names the health standing for it needs. Allocation-free up to 64 lines.
-    /// </summary>
-    /// <param name="f">The facts.</param>
-    /// <param name="budget">The budget.</param>
-    /// <param name="prices">The prices.</param>
-    public static VitalsUpkeep Upkeep(in VitalsPolicyFacts f, in VitalsBudget budget, in VitalsPrices prices)
-    {
-        var lines = f.Upkeep.Span;
-        if (lines.IsEmpty)
-        {
-            return VitalsUpkeep.None;
-        }
-
-        var press = BestTransfer(f.Presses.Span, f.StaminaMax, uint.MaxValue, 0, prices.Stamina, f.ManaConversion, health: false, mana: true);
-        var secondsAPoint = press.Index >= 0 && !double.IsInfinity(press.Price) ? press.Price : f.ManaDrinkGive > 0 ? f.BoltSeconds / f.ManaDrinkGive : 0;
-        var kill = Math.Max(0, budget.SecondsAKill);
-        Span<int> order = lines.Length <= 64 ? stackalloc int[lines.Length] : new int[lines.Length];
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var at = i;
-            while (at > 0 && lines[order[at - 1]].TimeToDue > lines[i].TimeToDue)
-            {
-                order[at] = order[at - 1];
-                at--;
-            }
-
-            order[at] = i;
-        }
-
-        double expected = 0, margin = 0, wanted = 0, lead = kill, stand = 0;
-        var taken = 0;
-        for (var k = 0; k < order.Length; k++)
-        {
-            var line = lines[order[k]];
-            var sum = expected + Math.Max(0, line.Expected);
-            var over = Math.Max(margin, line.Ceiling - Math.Max(0, line.Expected));
-            var want = f.UpkeepReserve + sum + over;
-            var gap = Math.Max(0, Math.Min(want, f.ManaMax) - f.Mana);
-            var leadNow = kill + (gap * secondsAPoint);
-            if (line.TimeToDue > leadNow)
-            {
-                if (taken == 0)
-                {
-                    return new VitalsUpkeep(0, 0, 0, line.Name, line.TimeToDue, leadNow, 0);
-                }
-
-                break;
-            }
-
-            (expected, margin, wanted, lead, taken) = (sum, over, want, leadNow, taken + 1);
-            if (line.TimeToDue <= 0)
-            {
-                stand = Math.Max(stand, line.StandHealth);
-            }
-        }
-
-        var first = lines[order[0]];
-        var wantedMana = (uint)Math.Ceiling(wanted);
-        return new VitalsUpkeep(Math.Min(wantedMana, f.ManaMax), wantedMana, taken, first.Name, first.TimeToDue, lead, stand);
-    }
-
-    /// <summary>The reason the upkeep's press toward its target waits (<see cref="UpkeepChoice"/>), the log's key.</summary>
-    public const string UpkeepPressWaitsWhy = "upkeep: the press toward the target waits: the best-priced level's whole give does not fit the missing mana";
-
-    /// <summary>The reason of the upkeep's press toward its target, the log's key.</summary>
-    public const string UpkeepPressTowardWhy = "upkeep: the press toward the target: its whole give fits";
-
-    /// <summary>
-    /// M6 14 upkeep mana: the move toward a line's recast, or null when none is due or none can be made (the rules after it decide). The heal first, when a line is due now and standing for it would leave her under the heal line; then, under the
-    /// target, the cheapest fill: the press from the stamina she holds when it reaches the target, else a stamina drain whose whole give fits (the press after it gives more), else the press toward it while it gives at least what a
-    /// drink would, else a mana drink that fits whole (the potions' own rule: <see cref="ManaDrinks.Fitting"/>, never while they are set aside).
-    /// <para>M6 stamina dance (<c>docs/session.md</c> section 121; run 9, <c>cache/m6/sprint/run9/step3-levelup.log</c> 01:37:31 to 01:38:01 UTC: Stamina to Mana Self II pressed at 340, 363, 369 and 372 of 375 mana for 35, 12, 6 and 3,
-    /// toward a target of 375 whose wanted 379 was over her maximum): the press toward the target waits as the policy's own press does (<see cref="LadderVitalsPolicy.PressWaitsForBest"/>): only the best-priced level at its whole give, and
-    /// only when that give fits the missing mana, so a small gap is not topped up a cast at a time (ACE cuts the give to the missing mana and charges the whole cost, <c>WorldObject_Magic.cs:737-746</c>). While it waits
-    /// (<paramref name="waited"/>) no drink stands in for it: a drink goes only when no press is offered or the press that fits gives less.</para>
-    /// </summary>
-    private static VitalsChoice? UpkeepChoice(in VitalsPolicyFacts f, in VitalsPrices prices, in VitalsUpkeep upkeep, uint healthMissing, uint manaMissing, uint staminaMissing, uint healthSource, uint staminaSource, out bool waited)
-    {
-        waited = false;
-        if (upkeep.StandHealth > f.Health && healthSource > 0)
-        {
-            var heal = BestTransfer(f.HealthDrains.Span, healthSource, healthMissing, prices.Damage, 0, f.ManaConversion, health: true, fitsOnly: true, manaPrice: prices.Mana);
-            if (heal.Index < 0)
-            {
-                heal = BestTransfer(f.HealthDrains.Span, healthSource, healthMissing, prices.Damage, 0, f.ManaConversion, health: true, manaPrice: prices.Mana); // none fits whole: the heal comes anyway (the recast waits on it)
-            }
-
-            if (heal.Index >= 0)
-            {
-                return new VitalsChoice(VitalsMove.DrainHealth, heal.Index, heal.Give, heal.Price, "upkeep: the heal first: standing for the recast needs the health", Upkeep: true);
-            }
-        }
-
-        if (f.Mana >= upkeep.Target)
-        {
-            return null;
-        }
-
-        var gap = upkeep.Target - f.Mana;
-        var reach = BestTransfer(f.Presses.Span, f.Stamina, manaMissing, 0, prices.Stamina, f.ManaConversion, health: false, mana: true, minGive: gap); // the best-priced level that reaches it (a give cut at the top costs its price)
-        if (reach.Index >= 0)
-        {
-            return new VitalsChoice(VitalsMove.Press, reach.Index, reach.Give, reach.Price, "upkeep: the press reaches the target", Upkeep: true);
-        }
-
-        if (staminaSource > 0)
-        {
-            var drain = BestTransfer(f.StaminaDrains.Span, staminaSource, uint.MaxValue, 0, 0, f.ManaConversion, health: false, manaPrice: prices.Mana);
-            if (drain.Index >= 0 && drain.Give <= staminaMissing && StaminaDrainNets(in f, drain.ExpectedGive, drain.Cost))
-            {
-                return new VitalsChoice(VitalsMove.DrainStamina, drain.Index, drain.Give, drain.Price, "upkeep: the stamina first, the press after it", Upkeep: true);
-            }
-        }
-
-        var press = BestTransfer(f.Presses.Span, f.Stamina, uint.MaxValue, 0, prices.Stamina, f.ManaConversion, health: false, mana: true); // the best-priced level at its whole give (the policy's own press, PressWaitsForBest)
-        var presses = press.Index >= 0;
-        var fits = presses && PressFits(in press, manaMissing); // M6 sprint (m6-press-reach-top): the room after the cost
-        var drink = f.ManaDrinkGive > 0 && f.ManaDrinkGive <= manaMissing ? f.ManaDrinkGive : 0u;
-        if (fits && press.Give >= drink)
-        {
-            return new VitalsChoice(VitalsMove.Press, press.Index, press.Give, press.Price, UpkeepPressTowardWhy, Upkeep: true);
-        }
-
-        if (drink > 0 && (!presses || fits))
-        {
-            return new VitalsChoice(VitalsMove.DrinkMana, -1, drink, 0, presses ? "upkeep: the press from her stamina gives less than a drink: a drink toward the target" : "upkeep: no press fits: a drink toward the target", Upkeep: true);
-        }
-
-        waited = presses && !fits;
-        return null;
+        var choice = Choose(in f, in budget, in prices, in lines, rules, nextKills);
+        return new VitalsPlan(choice, budget, lines, prices, nextKills);
     }
 
     /// <summary>The reason a health top-up waits (<see cref="HealthTopUpWaits"/>), the log's key.</summary>
@@ -834,8 +629,11 @@ public static class VitalsPolicy
     /// <summary>The most Revitalize Self levels <see cref="RevitalizeChoice"/> reads (the spell has eight).</summary>
     public const int MaxRevitalizeLevels = 8;
 
+    /// <summary>The most Revitalize Self casts one refill of the stamina makes with no bolt between (Lifestone's own bound): past it the casts are not raising the stamina, a lost vital update say, and more would only drain the mana. The fight's refill sets itself aside at it, and a buff pass's refill after its first dance ends at it.</summary>
+    public const int MaxRevitalizeCasts = 6;
+
     /// <summary>
-    /// The policy's Revitalize Self, or null: the level <see cref="ManaOrder.RevitalizeLevelOf(ReadOnlySpan{RevitalizeLevel}, uint, uint, uint, uint, uint, out RefillFit)"/> picks from the levels offered. That is the highest level
+    /// The policy's Revitalize Self, or null: the level <see cref="DanceRevitalize"/> picks from the levels offered. That is the highest level
     /// the mana pays at its base mana with <paramref name="reserve"/> still in hand whose top roll fits her bar, and it is cast only when that top roll fits the stamina she is missing. ACE cuts a boost at the vital's maximum and
     /// charges the whole cost (<c>HandleCastSpell_Boost</c>, <c>WorldObject_Magic.cs</c> 474 @95ef426d), so a roll that does not fit wastes the rest. The base mana is what pays it: the refill's cast sends no Mana Conversion
     /// tries, and a refused cast sets the refill aside (<c>FightRefill.Ended</c>). With <paramref name="feeds"/>, the press from the stamina after it, at its expected restore, must pay (<see cref="PressPays"/>). Allocation-free.
@@ -865,7 +663,7 @@ public static class VitalsPolicy
             }
         }
 
-        var at = ManaOrder.RevitalizeLevelOf(levels[..count], f.Mana, reserve, f.Stamina, f.StaminaMax, 0, out var fit);
+        var at = DanceRevitalize(levels[..count], new RevitalizeAsk(f.Mana, reserve, f.Stamina, f.StaminaMax), out var fit);
         if (at < 0 || fit != RefillFit.WholeRoll)
         {
             return null;
@@ -928,7 +726,7 @@ public static class VitalsPolicy
     /// <param name="f">The facts.</param>
     public static bool HealthTopUpWaits(in VitalsPolicyFacts f) => f.Attackers > 1;
 
-    private static VitalsChoice Choose(in VitalsPolicyFacts f, in VitalsBudget budget, in VitalsPrices prices, in VitalsLines lines, LadderVitalsPolicy rules, double nextKills, in VitalsUpkeep upkeep)
+    private static VitalsChoice Choose(in VitalsPolicyFacts f, in VitalsBudget budget, in VitalsPrices prices, in VitalsLines lines, LadderVitalsPolicy rules, double nextKills)
     {
         var healthMissing = f.HealthMax > f.Health ? f.HealthMax - f.Health : 0;
         var manaMissing = f.ManaMax > f.Mana ? f.ManaMax - f.Mana : 0;
@@ -972,12 +770,6 @@ public static class VitalsPolicy
             return new VitalsChoice(VitalsMove.Bolt, -1, 0, 0, "the next bolt likely kills");
         }
 
-        var upkeepWaited = false;
-        if (upkeep.Active && UpkeepChoice(in f, in prices, in upkeep, healthMissing, manaMissing, staminaMissing, healthSource, staminaSource, out upkeepWaited) is { } fill)
-        {
-            return fill; // M6 14 upkeep mana: a line due within the window: its fill before the optional fills and the bolt (the current kill's finishing bolt went above)
-        }
-
         var healthWaited = false;
         if (budget.HealthShort > 0 && healthSource > 0)
         {
@@ -1012,7 +804,7 @@ public static class VitalsPolicy
             }
         }
 
-        var boltReserve = f.UpkeepReserve + f.BoltBaseMana; // the fight's refill hook's: the way out's line and the bolt in hand
+        var boltReserve = f.BoltBaseMana; // the fight's refill hook's: the bolt in hand
         if (budget.ManaShort > 0 && f.Stamina < lines.StaminaReady && RevitalizeChoice(in f, in prices, boltReserve, feeds: true, RevitalizeFeedsWhy) is { } feed)
         {
             return feed;
@@ -1023,7 +815,7 @@ public static class VitalsPolicy
             return keep;
         }
 
-        return new VitalsChoice(VitalsMove.Bolt, -1, 0, 0, healthWaited ? HealthTopUpWaitsWhy : upkeepWaited ? UpkeepPressWaitsWhy : budget.ManaShort > 0 && f.Stamina < lines.StaminaReady ? "no fill is due: the stamina is not ready for a press" : "no fill is due");
+        return new VitalsChoice(VitalsMove.Bolt, -1, 0, 0, healthWaited ? HealthTopUpWaitsWhy : budget.ManaShort > 0 && f.Stamina < lines.StaminaReady ? "no fill is due: the stamina is not ready for a press" : "no fill is due");
     }
 
     /// <summary>

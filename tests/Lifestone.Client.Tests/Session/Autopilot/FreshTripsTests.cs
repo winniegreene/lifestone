@@ -119,6 +119,26 @@ public sealed class FreshTripsTests
         Assert.False(RungGateRule.LapseOnly(gate, open)); // nothing unmet: no lapse
     }
 
+    /// <summary>
+    /// The town visit that buys and reads a gate's scrolls opens it (docs/autopilot-rules.md, "One visit, planned for where she goes"): a line of the gate unlearned, or learned and down, is the visit's; anything else (a skill, a
+    /// line the gate does not name) is not, and nothing unmet is no visit's either.
+    /// </summary>
+    [Fact]
+    public void A_gate_held_only_by_its_lines_scrolls_and_casts_is_opened_by_the_visit_that_buys_them()
+    {
+        var gate = L.GateOf("cave")!;
+        var q = Climber(24);
+        var unlearned = RungGateRule.Check(gate, q, (line, level) => !Own.Contains(line) && level <= 6, ArmourLapsed.Active, ArmourLapsed.Reach);
+        var lapsed = RungGateRule.Check(gate, q, static (_, level) => level <= 6, ArmourLapsed.Active, ArmourLapsed.Reach);
+        var open = RungGateRule.Check(gate, q, static (_, level) => level <= 6, static _ => 7, static _ => 7);
+        var other = (IReadOnlyList<GateCondition>)[.. open, new GateCondition("Creature Enchantment trained", false, "untrained")];
+
+        Assert.Equal(
+            (true, true, false, false),
+            (RungGateRule.VisitOpens(gate, unlearned), RungGateRule.VisitOpens(gate, lapsed), RungGateRule.VisitOpens(gate, open), RungGateRule.VisitOpens(gate, other)));
+        Assert.Contains(unlearned, c => !c.Met && c.Name.EndsWith(" learned", StringComparison.Ordinal)); // the visit's scrolls are what holds the first
+    }
+
     [Fact]
     public void The_recast_rule_names_the_rule_that_failed()
     {

@@ -322,7 +322,7 @@ public sealed class ReducerEnchantmentTests
         Send(h, AceM3Writers.MagicPurgeBadEnchantments);
 
         Assert.Equal(138, h.State.Self.Qualities.Enchantments.Length);
-        // TODO(m3-purge-empty) closed: ACE sends 0x02C6 at every death, so an unbuffed player's purge is an event with no spells; the bad-only purge is not.
+        // m3-purge-empty closed: ACE sends 0x02C6 at every death, so an unbuffed player's purge is an event with no spells; the bad-only purge is not.
         var purged = Assert.Single(h.Of<EnchantmentChanged>());
         Assert.Equal((EnchantmentChange.Purged, 0, 138), (purged.Change, purged.Spells.Length, purged.Count));
         Assert.Equal(version, h.State.Version);
@@ -400,7 +400,7 @@ public sealed class ReducerEnchantmentTests
     [Fact]
     public void A_replay_holds_its_composed_expiry_line_until_the_next_frame_and_adds_it_when_the_recording_carries_none()
     {
-        // M4 P5b F4, TODO(m4-replay-vitae-digest): a recording made before F4 has no ExpiryLine notice, so the replay adds the line it composed itself.
+        // M4 P5b F4, m4-replay-vitae-digest: a recording made before F4 has no ExpiryLine notice, so the replay adds the line it composed itself.
         var h = WithNames();
         h.Reducer.ReplaysRecording = true;
         Send(h, (p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, Ench(666, 1, 0, 1, VitaeType, 0, 0.95f)));
@@ -465,7 +465,7 @@ public sealed class ReducerEnchantmentTests
         Assert.True(h.Of<EnchantmentChanged>()[^1].VitaeChanged);
     }
 
-    // ------------------------------------------------------------------ the bucket rule (TODO(m3-enchant-bucket))
+    // ------------------------------------------------------------------ the bucket rule (m3-enchant-bucket)
 
     [Theory]
     [InlineData(VitaeType, (ushort)5, EnchantmentBucket.Vitae)]

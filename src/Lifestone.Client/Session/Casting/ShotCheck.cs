@@ -73,7 +73,7 @@ public readonly record struct BoltBody(PhysSphere Sphere, float Height);
 
 /// <summary>
 /// M6 8 L: where ACE starts a straight bolt and where its launch test must reach, as pure sums. <c>CalculateProjectileOrigins</c> and <c>CalculatePreOffset</c> (@95ef426d WorldObjects/WorldObject_Magic.cs:1569, 1528) and <c>IsProjectileVisible</c> (WorldObject.cs:402).
-/// A bolt spell's create offset is zero (SELECT create_Offset_Origin_X, _Y, _Z FROM spell in the pinned world: Flame, Frost, Acid, Lightning and Blade). An arc spell starts at the full height, not at 2/3 (<c>TODO(m6-shot-arc-start)</c>): the ladder's bolts are straight.
+/// A bolt spell's create offset is zero (SELECT create_Offset_Origin_X, _Y, _Z FROM spell in the pinned world: Flame, Frost, Acid, Lightning and Blade). An arc spell (<c>GetProjectileSpellType</c>: one projectile and <c>non_Tracking</c>) starts at the full height, not at 2/3, and none of the 56 war bolt line spells is one (SELECT count(*), sum(non_Tracking=1) FROM spell over <c>WarSpellData.BoltLineIds</c>: 56 and 0), so this start is exact for every shot the check is asked.
 /// </summary>
 public static class BoltLaunch
 {
@@ -443,6 +443,7 @@ public sealed class ShotLedger(Action<string> log)
     public const double CloseMetres = 3.0;
 
     private readonly Dictionary<uint, int> _wasted = [];
+    private readonly HashSet<uint> _boltsGivenUp = [];
     private readonly Dictionary<uint, DropRecord> _dropped = [];
     private uint _calledClear;
     private bool _noCheckLogged;
@@ -600,6 +601,17 @@ public sealed class ShotLedger(Action<string> log)
         _wasted.Remove(target);
         return true;
     }
+
+    /// <summary>The one memory of the takeover: Life Magic takes <paramref name="target"/> from the bolts once its wasted count reached <see cref="WastedBeforeDrop"/>. True when it was not given up before.</summary>
+    /// <param name="target">The target's guid.</param>
+    public bool GiveUpBolts(uint target) => _boltsGivenUp.Add(target);
+
+    /// <summary>True when the bolts at <paramref name="target"/> are given up (<see cref="GiveUpBolts"/>) and Life Magic takes it.</summary>
+    /// <param name="target">The target's guid.</param>
+    public bool BoltsGivenUp(uint target) => _boltsGivenUp.Contains(target);
+
+    /// <summary>The targets whose bolts are given up (the tests read it).</summary>
+    public IReadOnlyCollection<uint> GivenUpBolts => _boltsGivenUp;
 
     /// <summary>A bolt landed on <paramref name="target"/>: it is kept, and its count starts again.</summary>
     /// <param name="target">The target's guid.</param>

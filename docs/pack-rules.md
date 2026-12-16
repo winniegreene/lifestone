@@ -28,7 +28,7 @@ These were the trip's own filters before the table was asked. A caster asks `gea
 | Class | Rule | Does | Buyer or place | Reason |
 |---|---|---|---|---|
 | Containers | `side-pack-held` | keep | | Inside a side pack and not a component, a healing kit or an essence. The sale reads the main pack and, in the side packs, those three kinds alone, so the kit pack's and the review pack's pieces stay where the layout put them. |
-| Quest | `order-protected` | keep | | A weenie a standing keep protects: an order fetched or bought it, or the owner keeps it (`docs/instructions.md` section 4, "Pins and keeps"). Every stack is kept while the keep stands. A pinned piece she does not wear is kept too, by its guid, while the pin stands. So is a weenie an errand order names (its wear, give or use item, a ware it buys) from when the run accepts the order until it is taken (`OrderSaleHolds`), so no sale or drop before its safe point takes what it will use. |
+| Quest | `order-protected` | keep | | A rare find (`docs/autopilot-rules.md`, "Rare finds"), or a weenie a standing keep protects: an order fetched or bought it, or the owner keeps it (`docs/instructions.md` section 4, "Pins and keeps"). Every stack is kept while the keep stands. A pinned piece she does not wear is kept too, by its guid, while the pin stands. So is a weenie an errand order names (its wear, give or use item, a ware it buys) from when the run accepts the order until it is taken (`OrderSaleHolds`), so no sale or drop before its safe point takes what it will use. |
 | Gear | `gear-caster-kept` | keep | | A caster her gear rules need (`CasterKeep`: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one). Any other caster goes on as loot. A caster asks none of the next five rows. |
 | Kept aside | `kept-aside-match` | keep | | The keep-aside rule matches its appraisal (`KeepAsideRule`: a useful great cantrip, or the bonus the rule names). Worth a look; never offered. |
 | Quest | `quest-item` | keep | | An item a quest file names: a hunt-until, expected or done item, kept whether quests are on or off, so a quest that comes due finds it. Or a quest material (`QuestUseHolds`): an item a step of a quest she may still run picks up, gives, wears or makes, such as an errand's Cove Apple Baking Pan. The autopilot publishes those quests at each run's start (every quest file not done for good on her); before it does, every quest file's materials are kept. |
@@ -46,7 +46,7 @@ These were the trip's own filters before the table was asked. A caster asks `gea
 | Components | `components-book-unread` | keep all | | Her spellbook is not read yet. Nothing is sold on a guess. |
 | Components | `components-burned` | keep | | With every focus held, the foci formula of a spell in her book burns it: the scarab of each level in her book, and the Prismatic Taper. |
 | Components | `components-stocked` | keep | | A scarab or taper the ground's stock or town stock buys. Selling it would loop with the buy. |
-| Components | `components-unknown` | keep, named | | A component outside the component map that is not a pea. `TODO(m6-pack-rule-unknown)`. |
+| Components | `components-unknown` | keep, named | | A component outside the component map that is not a pea. Every component weenie of the world database is mapped (the 6 void-school ones too) or a pea, so this is a weenie the database does not hold. |
 | Unknown | `dropped-before` | keep | | Dropped before, or its drop was tried, or two trips' vendors refused it (`SaleMemory.Dropped`). Never offered again this session. |
 | Supplies | `supplies-stock` | keep | | A stock line or a town stock line of the ground. The trip buys it, so selling it would loop with the buy. |
 | Supplies | `supplies-kit` | keep | | A kit line of the ground: her kit, never loot. |
@@ -57,7 +57,9 @@ An item that is no component and is a note of the ground's purse, a focus, money
 `money-notes`, `foci-held`, `money-coin` or `containers-in-use`, before the rows below it. Four rows of part 1 stand
 again at their own places in this order: `quest-item` after `gear-worn` (a caster that is a quest file's item is kept
 there), `drinks-in-use` after `travel-gem`, `mana-stones` after `essences`, and `gear-review` before `gear-loot`. A
-component's row stands after `drinks-in-use`.
+component's row stands after `drinks-in-use`. The three `salvage-` rows stand only with `salvage = on` in her settings
+file: `salvage-ust` and `salvage-bag` are asked before this table, and `salvage-held` takes the place of a row that
+would sell the item (docs/session.md, "Salvage").
 
 | Class | Rule | Does | Buyer or place | Reason |
 |---|---|---|---|---|
@@ -79,12 +81,15 @@ component's row stands after `drinks-in-use`.
 | Healing kits | `healing-kits` | sell | Shopkeeper Renald the Elder (Misc 0x80) | No autopilot rule uses a kit. Her Healing is untrained; she heals by spell and drink. A kit that a ground's kit or stock lists is kept by that line. |
 | Essences | `essences` | sell | Shopkeeper Renald the Elder (Misc 0x80) | A summoning essence, and she has no Summoning. |
 | Mana stones | `mana-stones-shed` | sell | Archmage Cindrue (ManaStone 0x80000) | An empty stone beyond the keep. |
-| Tinkering | `tinkering-tool` | drop at the home | the ground | Ust (TinkeringTool 0x20000000). She does not salvage, and no Holtburg vendor's mask takes the type (SELECT 1 below). |
-| Tinkering | `tinkering-salvage` | sell | Shopkeeper Renald the Elder (TinkeringMaterial 0x40000000) | She does not tinker. |
+| Tinkering | `salvage-ust` | keep | | Her Ust (weenie 20646), the tool a salvage needs. A town visit buys one from Shopkeeper Renald the Elder when she has none. |
+| Tinkering | `salvage-bag` | keep | | A bag of a material `[Salvage]` names. A full one is banked with the buff bot or stored in the villa; a part bag stays with her to be filled. |
+| Tinkering | `salvage-held` | keep | | With the Ust held: an item of a material she is short of bags of, at or over its workmanship, that another row would sell. It is salvaged instead. |
+| Tinkering | `tinkering-tool` | drop at the home | the ground | Ust (TinkeringTool 0x20000000) with salvage off or on report. No Holtburg vendor's mask takes the type (SELECT 1 below). |
+| Tinkering | `tinkering-salvage` | sell | Shopkeeper Renald the Elder (TinkeringMaterial 0x40000000) | A bag no salvage line names: she does not tinker. |
 | Scrolls | `scrolls` | sell | the Grocer or Archmage Cindrue (Writable 0x2000) | `ScrollKeepRule` first keeps any scroll her book can use at her rung. |
 | Gear | `gear-loot` | sell | Renald (armour, clothing, weapons, drinking vessels), Monyra the Jeweler (jewellery), Cindrue (casters) | First kept, each named by its own line: the floor's two casters (the gear score's best), the worn set, an attuned piece (kept to return to its NPC), a kept-aside find, and the rotation. |
 | Trade goods | `trade-goods` | sell | Monyra the Jeweler (Gem 0x800), the Grocer (Food, CraftCookingBase), Renald (the rest of his mask) | A good a home buyer's mask takes. |
-| Unknown | `unknown` | keep, named once | | No rule names it, and no home buyer's mask takes its type. `TODO(m6-pack-rule-unknown)`: never dropped on a guess. |
+| Unknown | `unknown` | keep, named once | | No rule names it, and no home buyer's mask takes its type. Never dropped on a guess. |
 
 ### 3. The guards on a row that would sell
 
@@ -402,7 +407,6 @@ rules above.
 
 ## Open
 
-- `TODO(m6-pack-rule-unknown)`: an item no rule names stays in the pack, named. The live pack has none.
 - A dropped item is not watched after it leaves the pack. ACE's rot timer is the record.
 - The junk is dropped after the sale (`junk_dropped=` in the trip's verdict line). A pack that is full when the trip
   starts still opens its first slot with the sale's own rule: the cheapest item offered is dropped. A trip that walks

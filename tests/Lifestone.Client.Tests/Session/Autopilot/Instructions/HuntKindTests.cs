@@ -7,7 +7,7 @@ using Kinds = Lifestone.Client.Session.Autopilot.Instructions.Kinds;
 namespace Lifestone.Client.Tests.Session.Autopilot.Instructions;
 
 /// <summary>
-/// The hunt row's catalog half (docs/instructions.md section 3, the hunt row): the binder writes the chat line <c>hunt &lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid]</c>, and the line's check answers <c>until-required</c>, <c>bad-args</c>,
+/// The hunt row's catalog half (docs/instructions.md section 3, the hunt row): the binder writes the chat line <c>hunt &lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid] [tries &lt;n&gt;]</c>, and the line's check answers <c>until-required</c>, <c>bad-args</c>,
 /// <c>unknown</c> and <c>unfightable</c> by name, in that order. Every ground is read from the profile catalog; the counts and the weenie are placeholders.
 /// </summary>
 public sealed class HuntKindTests
@@ -26,6 +26,10 @@ public sealed class HuntKindTests
             ($$"""{"do":"hunt","ground":"{{g}}","until":"level","n":30}""", $"hunt {g} level 30"),
             ($$"""{"do":"hunt","ground":"{{g}}","until":"item","n":1,"wcid":1234}""", $"hunt {g} item 1 1234"),
             ($$"""{"do":"hunt","ground":"{{g}}","until":"tapers"}""", $"hunt {g} tapers"),
+            ($$"""{"do":"hunt","ground":"{{g}}","until":"kills","n":200,"tries":3}""", $"hunt {g} kills 200 tries 3"),
+            ($$"""{"do":"hunt","ground":"{{g}}","until":"item","n":1,"wcid":1234,"tries":10}""", $"hunt {g} item 1 1234 tries 10"),
+            ($$"""{"do":"hunt","ground":"{{g}}","until":"tapers","tries":2}""", $"hunt {g} tapers tries 2"),
+            ($$"""{"do":"hunt","ground":"{{g}}","until":"kills","n":200,"tries":1}""", $"hunt {g} kills 200 tries 1"), // one is the default, and still a value the check reads
         })
         {
             var bound = Kinds.Hunt.Bind(Json(item));
@@ -43,6 +47,12 @@ public sealed class HuntKindTests
     [InlineData("""{"do":"hunt","ground":"G","until":"kills"}""", "bad-args")] // every end but tapers needs n
     [InlineData("""{"do":"hunt","ground":"G","until":"tapers","n":5}""", "bad-args")] // tapers takes none
     [InlineData("""{"do":"hunt","ground":"G","until":"tapers","wcid":1234}""", "bad-args")]
+    [InlineData("""{"do":"hunt","ground":"G","until":"kills","n":5,"tries":0}""", "bad-args")] // tries from 1 to 10
+    [InlineData("""{"do":"hunt","ground":"G","until":"kills","n":5,"tries":11}""", "bad-args")]
+    [InlineData("""{"do":"hunt","ground":"G","until":"kills","n":5,"tries":-1}""", "bad-args")]
+    [InlineData("""{"do":"hunt","ground":"G","until":"kills","n":5,"tries":"three"}""", "bad-args")] // not a number
+    [InlineData("""{"do":"hunt","ground":"G","until":"kills","n":5,"tries":2.5}""", "bad-args")] // not a whole number
+    [InlineData("""{"do":"hunt","ground":"G","until":"tapers","tries":0}""", "bad-args")]
     public void The_binder_refuses_by_name(string item, string refusal)
     {
         var bound = Kinds.Hunt.Bind(Json(item.Replace("\"G\"", "\"" + Fightable + "\"", StringComparison.Ordinal)));
@@ -66,6 +76,14 @@ public sealed class HuntKindTests
         Assert.Null(Kinds.Hunt.LineRefusal([g, "item", "1", "1234"]));
         Assert.Null(Kinds.Hunt.LineRefusal([g, "tapers"]));
         Assert.Equal("bad-args", Kinds.Hunt.LineRefusal([g, "tapers", "5"])!.Refusal);
+        Assert.Null(Kinds.Hunt.LineRefusal([g, "kills", "5", "tries", "3"]));
+        Assert.Null(Kinds.Hunt.LineRefusal([g, "tapers", "tries", "10"]));
+        Assert.Equal("bad-args", Kinds.Hunt.LineRefusal([g, "kills", "5", "tries", "0"])!.Refusal); // the same rule as the end's: by name
+        Assert.Equal("bad-args", Kinds.Hunt.LineRefusal([g, "kills", "5", "tries", "11"])!.Refusal);
+        Assert.Equal("bad-args", Kinds.Hunt.LineRefusal([g, "kills", "5", "tries", "x"])!.Refusal);
+        Assert.Equal("bad-args", Kinds.Hunt.LineRefusal([g, "kills", "5", "tries"])!.Refusal);
+        Assert.Equal("bad-args", Kinds.Hunt.LineRefusal([g, "kills", "tries", "3", "5"])!.Refusal); // tries goes last
+        Assert.Equal("until-required", Kinds.Hunt.LineRefusal([g, "tries", "3"])!.Refusal); // tries is no end
     }
 
     [Fact]

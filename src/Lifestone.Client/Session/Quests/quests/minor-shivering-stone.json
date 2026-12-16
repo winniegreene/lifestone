@@ -16,7 +16,7 @@
       "kind": "go",
       "what": "to the Minor Shivering Stone",
       "place": {
-        "cell": "0xBDB40102",
+        "cell": "0xBDB4002F",
         "point": [
           128.824,
           164.167,
@@ -34,8 +34,8 @@
         "stamp": null,
         "item": null
       },
-      "source": "the pinned world SQL v0.9.296 (cache/m6/4/world.sqlite, read offline; cache/m6/villa/writ-caves.md): SELECT obj_Cell_Id, origin_X, origin_Y, origin_Z FROM landblock_instance WHERE guid = 0x7BDB4001: weenie 6321, cell 0xBDB40102; by the Holtburg Wilderness Settlement Portal 12503, which stands in Holtburg's place at 0xABB10000 beside the New Colier Portal (travel-routes.json holtburg-to-wilderness; no level gate); the run from the drop 0xBAB2001B climbs 224 m to the igloo, TownNetworkWalkDatTests.The_run_from_the_drop_reaches_the_minor_stone(minor-shivering-stone); no door in the landblock; the guards: eight Glacial Golems (14521, level 50, Health 165, awareness 13 m) ring the igloo outdoors (0xBDB40000, 9 to 14 m from the stone), one generator 0x7BDB400B (wcid 7932, 240 s); fire resist 1.80: a fire mage hurts them most",
-      "todo": "TODO(villa-shivering-igloo-walk): the climb from the Holtburg Wilderness Settlement drop reaches 24 m south of the igloo (TownNetworkWalkDatTests.The_run_from_the_drop_reaches_the_minor_stone), but no doorway lane leads into the igloo's room 0xBDB40102: the run stops at the walk until the planner finds the igloo's door"
+      "source": "the pinned world SQL v0.9.296 (cache/m6/4/world.sqlite, read offline; cache/m6/villa/writ-caves.md): SELECT obj_Cell_Id, origin_X, origin_Y, origin_Z FROM landblock_instance WHERE guid = 0x7BDB4001: weenie 6321, cell 0xBDB40102, the igloo's room (SeenOutside), but the point lies 2.7 m past that room's floor polygon on the land behind its inner wall: the go walks to it outdoors, land cell 0xBDB4002F, and ACE shows a SeenOutside cell's objects to an outdoor player (ObjectMaint.GetVisibleObjects, Physics/Common/ObjectMaint.cs:350-354 @95ef426d); by the Holtburg Wilderness Settlement Portal 12503, which stands in Holtburg's place at 0xABB10000 beside the New Colier Portal (travel-routes.json holtburg-to-wilderness; no level gate); the run from the drop 0xBAB2001B climbs 224 m to the igloo, TownNetworkWalkDatTests.The_run_from_the_drop_reaches_the_minor_stone(minor-shivering-stone); no door in the landblock; the guards: eight Glacial Golems (14521, level 50, Health 165, awareness 13 m) ring the igloo outdoors (0xBDB40000, 9 to 14 m from the stone), one generator 0x7BDB400B (wcid 7932, 240 s); fire resist 1.80: a fire mage hurts them most",
+      "todo": null
     },
     {
       "kind": "pick-up",

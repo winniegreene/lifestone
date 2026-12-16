@@ -3,7 +3,7 @@ using Lifestone.Client.Session.Contracts;
 namespace Lifestone.Client.RetailUi.Panels;
 
 /// <summary>
-/// The paperdoll's part selection lighting (retail-gap slice S16, closes <c>TODO(m3-paperdoll-part-lighting)</c>; docs/retail-ui.md section 23.5): when an object becomes the selected one, the body parts of the figure it covers
+/// The paperdoll's part selection lighting (retail-gap slice S16; docs/retail-ui.md section 23.5): when an object becomes the selected one, the body parts of the figure it covers
 /// flash bright, then dark, then return to their own light. Engine-agnostic: the rules and the flash's state; <see cref="GamePaperDoll"/> runs it and <see cref="PaperDollFigure"/> carries the result to the drawing.
 /// </summary>
 /// <remarks>

@@ -8,14 +8,13 @@ using Lifestone.Client.Session.Vitals;
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// M6 14 fire dance (<see cref="FireDance"/>; the owner, 2026-11-15: dancing under fire is ordinary retail play; live ladder23 02:51:52 UTC: the Reedshark Ravagers gave her no lull and she recalled on the mana line at 151 of
-/// 394): the fight-back dances under fire (M6 16 Q7: moved from the travel leg with the fight-back into the skirmish, unchanged). Check, act, check for each cast:
+/// M6 14 fire dance (<see cref="FireDance"/>; the owner, 2026-11-15: dancing under fire is ordinary retail play; live ladder23 02:51:52 UTC: the Reedshark Ravagers gave her no lull): the fight-back dances under fire (M6 16 Q7: moved from the travel leg with the fight-back into the skirmish, unchanged). Check, act, check for each cast:
 /// <list type="bullet">
-/// <item><b>Check before</b>: her mana is under the bolt's, and the dance's answer on her live state (<see cref="FireDance.Decide"/>: it covers her, she is not losing, it still pays, the cast keeps the recall paid). A leaving answer
+/// <item><b>Check before</b>: her mana is under the bolt's, and the dance's answer on her live state (<see cref="FireDance.Decide"/>: it covers her, she is not losing, it still pays, the mana pays the cast). A leaving answer
 /// sends the fight-back on to a spare drink, then to the no-mana branch (<see cref="Run"/>), its token and numbers named.</item>
 /// <item><b>Act</b>: one cast, Revitalize Self or the press, through the cast policy as automation, in the magic mode.</item>
 /// <item><b>Check after</b>: a Revitalize raised her stamina, a press her mana; a round (from its first cast to its press, or to a Revitalize that lands nothing) that netted no mana counts toward <see cref="FireDance.BarrenRounds"/>; the mana
-/// it moved is counted for the crossing (<see cref="ISkirmishHost.Counted"/>). Then the fight-back's loop reads the attacker, the lines and the bolt again: she bolts on when the bolt clears the line.</item>
+/// it moved is counted for the crossing (<see cref="ISkirmishHost.Counted"/>). Then the fight-back's loop reads the attacker, the lines and the bolt again: she bolts on when the mana pays the bolt.</item>
 /// </list>
 /// The dance's seconds do not count against the fight-back's bound (<see cref="FightBackSeconds"/>).
 /// </summary>
@@ -41,8 +40,8 @@ internal sealed partial class Skirmish
         _fireSeconds = 0;
     }
 
-    /// <summary>The dance's answer under fire now (pure, <see cref="FireDance.Decide"/>), on her live state, the way out's <paramref name="line"/> and the bolt's <paramref name="boltCost"/>.</summary>
-    private FireDanceStep FireDanceNow(in WayOutLine line, uint boltCost, out DanceLevel[] presses)
+    /// <summary>The dance's answer under fire now (pure, <see cref="FireDance.Decide"/>), on her live state and the bolt's <paramref name="boltCost"/>.</summary>
+    private FireDanceStep FireDanceNow(uint boltCost, out DanceLevel[] presses)
     {
         var round = StaminaDance.Round(S.State, Context.Spells, out var coverWhy);
         presses = StaminaPress.Levels(S.State, Context.Spells);
@@ -51,7 +50,7 @@ internal sealed partial class Skirmish
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
         var incoming = host.Watch?.Incoming(S.Clock.Now).PerSecond ?? 0;
-        var input = new FireDanceInput(line, boltCost, mana, manaMax, stamina, staminaMax, health, incoming, _fireAfterRevitalize, _fireBarren);
+        var input = new FireDanceInput(boltCost, mana, manaMax, stamina, staminaMax, health, incoming, _fireAfterRevitalize, _fireBarren);
         return FireDance.Decide(in input, round, coverWhy, presses);
     }
 

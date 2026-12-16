@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -49,6 +50,12 @@ public static partial class CorpseCoinRule
 
         return list.Holds(cell) && (ground.Hunt is null || (!ground.Hunt.KeepOut.Contains(cell) && !ground.Hunt.DropBack.Contains(cell)));
     }
+
+    /// <summary>True when the ground has no <c>corpse_fetch</c> section and the cell is one she hunts: in the ground's landblocks, outside its keep-out and drop-back cells. The answer for a ground that does not say.</summary>
+    /// <param name="ground">The ground that holds the corpse, or null.</param>
+    /// <param name="cell">The corpse's cell.</param>
+    public static bool SafeOnHuntCell(HuntingGround? ground, uint cell)
+        => ground is { CorpseFetch: null } && ground.InLandblocks(cell) && (ground.Hunt is null || (!ground.Hunt.KeepOut.Contains(cell) && !ground.Hunt.DropBack.Contains(cell)));
 
     /// <summary>The answer (see the class).</summary>
     /// <param name="ask">What is known.</param>
@@ -108,7 +115,7 @@ public static partial class CorpseCoinRule
             return new(false, ask.Gate.Reason); // a shut gate speaks first (AY: a shut gate means no fetch, whatever the cell)
         }
 
-        return Safe(ask.Ground, ask.Cell) ? new(true, need) : new(false, "cell-unsafe");
+        return Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? new(true, need) : new(false, "cell-unsafe");
     }
 
     /// <summary>The trip decision on one log line, with every input.</summary>
@@ -117,7 +124,35 @@ public static partial class CorpseCoinRule
     public static string TripLine(in CorpseTripAsk ask, CorpseCoinAnswer answer)
     {
         var c = CultureInfo.InvariantCulture;
-        return string.Create(c, $"corpse trip: worn_missing={ask.WornMissing} caster_kept={(ask.CasterKept ? "yes" : "no")} kit_lost={(ask.KitLost ? "yes" : "no")} quest_item_lost={(ask.QuestItemLost ? "yes" : "no")} item_value={ask.ItemValue?.ToString(c) ?? "unread"} min_value={ask.Rule.MinItemValue} coin={ask.Coin?.ToString(c) ?? "unread"} min_coin={ask.Rule.MinCoin} on_corpse={(ask.Rule.OnCorpse ? "yes" : "no")} diff_unread={(ask.Unread ? "yes" : "no")} cell=0x{ask.Cell:X8} ground={ask.Ground?.Key ?? "none"} safe={(Safe(ask.Ground, ask.Cell) ? "yes" : "no")} gate={(ask.Gate.Open ? "open" : "shut")} ({ask.Gate.Reason}) -> {(answer.Fetch ? "walk" : "leave-corpse")}:{answer.Reason}");
+        return string.Create(c, $"corpse trip: worn_missing={ask.WornMissing} caster_kept={(ask.CasterKept ? "yes" : "no")} kit_lost={(ask.KitLost ? "yes" : "no")} quest_item_lost={(ask.QuestItemLost ? "yes" : "no")} item_value={ask.ItemValue?.ToString(c) ?? "unread"} min_value={ask.Rule.MinItemValue} coin={ask.Coin?.ToString(c) ?? "unread"} min_coin={ask.Rule.MinCoin} on_corpse={(ask.Rule.OnCorpse ? "yes" : "no")} diff_unread={(ask.Unread ? "yes" : "no")} cell=0x{ask.Cell:X8} ground={ask.Ground?.Key ?? "none"} safe={(Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? "yes" : "no")} gate={(ask.Gate.Open ? "open" : "shut")} ({ask.Gate.Reason}) -> {(answer.Fetch ? "walk" : "leave-corpse")}:{answer.Reason}");
+    }
+
+    /// <summary>
+    /// True when ACE's drop line (<c>CalculateDeathItems</c>, Player_Death.cs) names an item a quest of the catalog hands over or fetches: its done item, or the item of a give, pick-up, combine, apply or hunt-until step.
+    /// The line names items by name only, so the catalog's item names are the one quest-item list there is.
+    /// </summary>
+    /// <param name="lostLine">The drop line's text, or null.</param>
+    /// <param name="quests">The quests whose items count.</param>
+    public static bool QuestItemNamed(string? lostLine, IEnumerable<Quest> quests)
+    {
+        if (string.IsNullOrEmpty(lostLine))
+        {
+            return false;
+        }
+
+        foreach (var quest in quests)
+        {
+            var names = quest.Steps
+                .Where(st => st.Kind is QuestStepKind.Give or QuestStepKind.PickUp or QuestStepKind.Combine or QuestStepKind.Apply or QuestStepKind.HuntUntil)
+                .Select(st => st.Item?.Name)
+                .Append(quest.Done.Item?.Name);
+            if (names.Any(n => !string.IsNullOrEmpty(n) && lostLine.Contains(n, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     [GeneratedRegex(@"\b(\d[\d,]*) Pyreals?\b")]
@@ -129,7 +164,7 @@ public static partial class CorpseCoinRule
 /// <param name="WornMissing">Pieces worn before the death that she does not hold now.</param>
 /// <param name="CasterKept">False when the wielded caster left her hands.</param>
 /// <param name="KitLost">True when ACE's drop line names a healing kit.</param>
-/// <param name="QuestItemLost">True when ACE's drop line names a quest item (none is known yet: TODO(corpse-quest-item)).</param>
+/// <param name="QuestItemLost">True when ACE's drop line names a quest item (<see cref="CorpseCoinRule.QuestItemNamed"/>).</param>
 /// <param name="ItemValue">The Value of the dearest item the line names, or null: the corpse is unopened and the line carries no Value (TODO(corpse-item-value)).</param>
 /// <param name="Unread">True when ACE's drop lines could not be tied to the death, so the diff is unread and the corpse might hold anything.</param>
 /// <param name="Cell">The corpse's cell.</param>

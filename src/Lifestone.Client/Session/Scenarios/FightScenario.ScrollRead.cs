@@ -23,6 +23,7 @@ public sealed partial class FightScenario
 
     private readonly List<uint> _readScratch = [];
     private readonly HashSet<uint> _readRefused = [];
+    private readonly HashSet<(uint Guid, string Why)> _readUnreadable = [];
     private ActionHandle? _readUse;
     private uint _readScroll;
     private uint _readSpell;
@@ -77,7 +78,12 @@ public sealed partial class FightScenario
 
             if (ResupplyRun.CanRead(state.Self.Qualities, info.School, info.Power, out var why) != LearnReason.None)
             {
-                continue; // ACE would refuse it now: the trip reads it once she can, or the loot rules sell it
+                if (_readUnreadable.Add((guid, why)))
+                {
+                    _log.Info(LogCategory, $"read: the scroll 0x{guid:X8} of {info.Name} ({id}) is carried unread: {why}; read once a raise reaches the threshold (the owner, 2026-12-11)"); // the why names the skill, so a raise logs it again
+                }
+
+                continue; // ACE would refuse it now: carried, never sold (CarriedScrolls)
             }
 
             (_readScroll, _readSpell, _readName, _readBusyResends) = (guid, id, info.Name, 0);

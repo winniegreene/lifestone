@@ -203,7 +203,7 @@ public sealed class GameConfigTabTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Equal((0.45f, 40f, 0.55f, false), (rig.Prefs.GetFloat("Camera.Stiffness"), rig.Prefs.GetFloat("Camera.AdjustmentSpeed"), rig.Prefs.GetFloat("Input.MouseLookSensitivity"), rig.Prefs.GetBool("Render.AutomaticDegrades")));
         Assert.Equal(0x03200258u, rig.Prefs.GetChoice("Display.Resolution"));
         Assert.Equal(0, rig.Page.MenuOf("Display.Resolution")!.Confirmations); // Defaults never asks
-        Assert.DoesNotContain(rig.Login.Log.Lines, static l => l.Contains("TODO(config-defaults", StringComparison.Ordinal) || l.Contains("TODO(config-display-modes)", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Login.Log.Lines, static l => l.Contains("TODO(config-defaults", StringComparison.Ordinal));
         Assert.True(rig.Login.Click(rig.Page.ResetButton!));
         Assert.Equal(0.35f, rig.Prefs.GetFloat("Camera.Stiffness"));
     }

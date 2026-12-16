@@ -1,3 +1,4 @@
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 
@@ -12,14 +13,28 @@ public sealed class AutopilotSettingsEditTests
     private const string Text =
         "; her file\n" +
         "[Settings]\n" +
+        "plays_as = other\n" +
+        "cheat_free = on\n" +
+        "banks_with_buff_bot = on\n" +
+        "endurance_for_coordination = off\n" +
+        "look = none\n" +
         "gates = check   ; kept\n" +
         "restock = trip\n" +
-        "leave_after_retreats = 0\n" +
         "stop_at_level = none\n" +
         "stop_after_minutes = none\n" +
         "loot = off\n" +
         "buff_bot = on\n" +
         "pick = file\n" +
+        "potions_max_level = 14\n" +
+        "potions_to_carry = 20\n" +
+        "recall_dance = report\n" +
+        "press_waits_for_best = on\n" +
+        "start_only_lines = none\n" +
+        "taper_keep_with_bot = 750\n" +
+        "taper_keep_self_buffed = 1500\n" +
+        "taper_trip_under = 25\n" +
+        "leave_without_mana = off\nshared_fight_answers = off\npack_slots_kept_free = 3\nsurvival_hold_seconds = 6\nsurvival_aside_seconds = 30\nindoor_target_band = off\nplan_cast_chance = 95\nwall_hits = 3\nfinish = none\nfight_back_cap = none\ntimer_to_level = none\nkoji_portals = off\n" +
+        "walk_group = off\ndaily_quests = off\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\ntrip_wait_seconds = none\nsalvage = off\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n" +
         "\n" +
         "[Grounds]\n" +
         "tusker-armory = 50-80   ; her ground\n" +
@@ -27,6 +42,10 @@ public sealed class AutopilotSettingsEditTests
         "\n" +
         "[Items]\n" +
         "Pink Taper = DROP\n" +
+        "\n" +
+        "[Salvage]\n" +
+        "peridot = 8, 5\n" +
+        "steel = 8, 10\n" +
         "\n" +
         "[Display]\n" +
         "pc_window = 1920x1080\n" +
@@ -41,7 +60,7 @@ public sealed class AutopilotSettingsEditTests
     [Theory]
     [InlineData("Settings", "restock", "stop", "restock = stop\n", "restock = trip\n")]
     [InlineData("settings", "GATES", "Ignore", "gates = ignore   ; kept\n", "gates = check   ; kept\n")]
-    [InlineData("Settings", "leave_after_retreats", "3", "leave_after_retreats = 3\n", "leave_after_retreats = 0\n")]
+    [InlineData("Settings", "potions_to_carry", "30", "potions_to_carry = 30\n", "potions_to_carry = 20\n")]
     [InlineData("Grounds", "tusker-holding", "never", "tusker-holding = never\n", "tusker-holding = command\n")]
     [InlineData("Grounds", "tusker-quarters", "81-126", "tusker-holding = command\ntusker-quarters = 81-126\n", null)]
     [InlineData("Grounds", "tusker-holding", "", null, "tusker-holding = command\n")]
@@ -84,7 +103,7 @@ public sealed class AutopilotSettingsEditTests
     [InlineData("Settings", "speed", "fast", "settings:unknown-setting")]
     [InlineData("Settings", "gates", "maybe", "settings:not-a-word")]
     [InlineData("Settings", "gates", "", "settings:not-a-word")]
-    [InlineData("Settings", "leave_after_retreats", "-1", "settings:not-a-count")]
+    [InlineData("Settings", "potions_to_carry", "-1", "settings:not-a-count")]
     [InlineData("Grounds", "Tusker Armory", "auto", "settings:bad-ground-name")]
     [InlineData("Grounds", "no-such-ground", "auto", "settings:unknown-ground")]
     [InlineData("Grounds", "tusker-armory", "80-50", "settings:bad-band")]
@@ -155,6 +174,51 @@ public sealed class AutopilotSettingsEditTests
         Assert.Equal(1L, live.ReadRevision);
         Assert.Null(live.TakeChange(log, "autopilot")); // read once
         Assert.Contains(log.Entries, e => e.Message.Contains("read again at her safe point, revision 1", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A file written before <c>leave_after_retreats</c> was retired still holds it: the one line is named once as retired and left as written, nothing else is kept out, the rest of the file is in force,
+    /// and the holder logs that one note when the file is read again, with no failed run.
+    /// </summary>
+    [Fact]
+    public void A_file_that_still_names_the_retired_leave_after_retreats_loads_with_that_one_note() => RetiredLineLoadsWithOneNote("leave_after_retreats", "leave_after_retreats = 0", "set aside");
+
+    /// <summary>The same for <c>opener_tries</c>, which <c>tries_before_moving_on</c> took in: the file's own figure for the opener's casts is no longer read, and the note says where the count lives now.</summary>
+    [Fact]
+    public void A_file_that_still_names_the_retired_opener_tries_loads_with_that_one_note() => RetiredLineLoadsWithOneNote("opener_tries", "opener_tries = 5", "tries_before_moving_on");
+
+    private static void RetiredLineLoadsWithOneNote(string key, string retired, string says)
+    {
+        var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        var sprint = AutopilotSettingsFile.SprintText();
+        var after = sprint.IndexOf('\n', sprint.IndexOf("restock = trip", StringComparison.Ordinal)) + 1;
+        var text = sprint.Insert(after, retired + "\n"); // a file from before the key was retired still has the line
+        var line = text[..after].Count(c => c == '\n') + 1;
+        var read = AutopilotSettingsFile.Parse(text, catalog);
+
+        var problem = Assert.Single(read.Problems);
+        Assert.Equal((AutopilotSettingsProblemKind.UnknownSetting, line), (problem.Kind, problem.Line));
+        Assert.Contains($"'{key}' is retired", problem.Text, StringComparison.Ordinal);
+        Assert.Contains(says, problem.Text, StringComparison.Ordinal);
+        Assert.Equal(AutopilotSettings.DefaultTriesBeforeMovingOn, read.Settings.TriesBeforeMovingOn); // the retired line moves no figure
+        Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip, 20), (read.Settings.Gates, read.Settings.Restock, read.Settings.PotionsToCarry)); // the lines around it stand
+        Assert.DoesNotContain(key, AutopilotSettingsFile.SettingKeys); // the key is gone from the table
+        Assert.Contains(retired + "\n", AutopilotSettingsFile.Write(text, read.Settings), StringComparison.Ordinal); // her line is left as she wrote it
+
+        var store = new MemoryFile(text);
+        const string file = "Autopilot-Test.ini";
+        AutopilotGroundRules Build(AutopilotSettings s) => AutopilotGroundRules.Of(file, s);
+        var live = new AutopilotSettingsLive(file, () => store.Text, t => store.Text = t, catalog, Build, Build(read.Settings));
+        Assert.True(live.Set("Settings", "stop_at_level", "30", dryRun: false).Written);
+        var log = new RecordingLogSink();
+
+        Assert.NotNull(live.TakeChange(log, "autopilot"));
+
+        var warnings = log.Entries.Where(e => e.Severity == LogSeverity.Warning).ToList();
+        Assert.True(warnings.Count == 1, string.Join(" | ", warnings.Select(w => w.Message)));
+        Assert.Contains("a line kept out: ", warnings[0].Message, StringComparison.Ordinal);
+        Assert.Contains($"'{key}' is retired", warnings[0].Message, StringComparison.Ordinal);
+        Assert.Contains("1 line(s) kept out", log.Entries.Last().Message, StringComparison.Ordinal);
     }
 
     private sealed class MemoryFile(string text)

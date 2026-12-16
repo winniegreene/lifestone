@@ -32,7 +32,7 @@ internal sealed record StandInVendorItem(uint Wcid, string Name, uint ItemType, 
     internal const uint PromissoryNote = 0x40000;
 }
 
-// M4 3.2 s3: the two Holtburg vendors the stand-in answers for (TODO(m4-standin-vendor), closed): Thelnoth Cort the Healer and Shopkeeper Renald the Elder at their real cells and positions, the 0062 with their rates, their mask and a stock
+// M4 3.2 s3: the two Holtburg vendors the stand-in answers for: Thelnoth Cort the Healer and Shopkeeper Renald the Elder at their real cells and positions, the 0062 with their rates, their mask and a stock
 // from the world database, a buy and a sell with the price rules and the coins, in the order of the live capture. They are the only NPCs the stand-in adds (D23); their look is a placeholder.
 internal sealed partial class StandInWorld
 {
@@ -63,7 +63,7 @@ internal sealed partial class StandInWorld
     internal const uint VendorFlag = 0x200;
 
     /// <summary>The weenie class id of the pyreal coin stack, its stack limit and the guid of the stack the player is announced with.</summary>
-    internal const uint PyrealWcid = 273, PyrealMaxStack = 25000, PyrealGuid = 0x80080000;
+    internal const uint PyrealWcid = WeenieIds.Pyreal, PyrealMaxStack = 25000, PyrealGuid = 0x80080000;
 
     /// <summary>The pyreals the player is announced with: <c>TODO(m4-standin-pyreals)</c>, a placeholder (the Holtburg Hunter holds the same 10,000).</summary>
     internal const int PlaceholderPyreals = 10_000;

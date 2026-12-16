@@ -138,6 +138,24 @@ public sealed partial class GearPageTests : IDisposable
     }
 
     [Fact]
+    public void The_tailnet_name_is_accepted_with_the_port_the_settings_name_and_with_443_only_otherwise()
+    {
+        var served = new PageGuard(8787, new GearPageConfig("box.tail1.ts.net", "owner@example.org", 8787), Token);
+        var plain = new PageGuard(8787, new GearPageConfig("box.tail1.ts.net", "owner@example.org"), Token);
+        string? Ask(PageGuard guard, string host)
+        {
+            var headers = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase) { ["Host"] = [host], [PageGuard.LoginHeader] = ["owner@example.org"] };
+            return guard.Refuse(new PageRequest("GET", "/", new Dictionary<string, string>(), headers, []));
+        }
+
+        Assert.Null(Ask(served, "box.tail1.ts.net:8787"));
+        Assert.Null(Ask(served, "box.tail1.ts.net:443"));
+        Assert.Null(Ask(served, "box.tail1.ts.net"));
+        Assert.StartsWith("host:", Ask(served, "box.tail1.ts.net:9999"), StringComparison.Ordinal);
+        Assert.StartsWith("host:", Ask(plain, "box.tail1.ts.net:8787"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Two_host_headers_or_two_logins_are_refused()
     {
         var guard = new PageGuard(8787, new GearPageConfig("box.tail1.ts.net", "owner@example.org"), Token);
@@ -182,6 +200,11 @@ public sealed partial class GearPageTests : IDisposable
     [InlineData("""{"tailnet_host":"box.tail1.ts.net"}""", "bad-gear-config", null)]
     [InlineData("""{"tailnet_host":"https://box","allowed_login":"a"}""", "bad-gear-config", null)]
     [InlineData("""{"tailnet_host":"box","allowed_login":"a","extra":1}""", "bad-gear-config", null)]
+    [InlineData("""{"tailnet_host":"box.tail1.ts.net","allowed_login":"owner@example.org","tailnet_port":8787}""", null, "box.tail1.ts.net")]
+    [InlineData("""{"tailnet_host":"box","allowed_login":"a","tailnet_port":"8787"}""", "bad-gear-config", null)]
+    [InlineData("""{"tailnet_host":"box","allowed_login":"a","tailnet_port":0}""", "bad-gear-config", null)]
+    [InlineData("""{"tailnet_host":"box","allowed_login":"a","tailnet_port":70000}""", "bad-gear-config", null)]
+    [InlineData("""{"tailnet_port":8787}""", "bad-gear-config", null)]
     [InlineData("""[1]""", "bad-gear-config", null)]
     [InlineData("""not json""", "bad-gear-config", null)]
     public void The_settings_file_is_read_strictly_and_its_absence_is_local_only(string? text, string? refusal, string? host)

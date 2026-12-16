@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Numerics;
 using System.Text.Json.Nodes;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Options;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Tests.Movement.Wayfinding;
@@ -115,7 +116,7 @@ public sealed class PlateCrossingTests
         Assert.Equal(walled.Waypoints, priced.Waypoints);
     }
 
-    /// <summary>A proof that crossed a plate names it, and a run without <c>--plate-crossing=priced</c> refuses the ground by name; the option is read from the command line's last word on it.</summary>
+    /// <summary>A proof that crossed a plate names it, the ground is taken with the plates named, and a run without <c>--plate-crossing=priced</c> is refused it by name; the option is read from the arguments' last word on it.</summary>
     [Fact]
     public void A_proof_that_crossed_a_plate_needs_the_option()
     {
@@ -127,16 +128,19 @@ public sealed class PlateCrossingTests
         const string key = "auto-test-5457";
         var profile = GroundCatalog.ResourceText("tusker-armory.json")!.Replace("\"key\": \"tusker-armory\"", $"\"key\": \"{key}\"", StringComparison.Ordinal);
         var crossed = GeneratedGrounds.ProofJson(key, profile, [], true, true, new Dictionary<string, string>(), [], null, [PlateName]);
+        Assert.Null(GeneratedGrounds.Check(key, profile, crossed, null, out var ground));
+        Assert.Equal(key, ground!.Key);
+        Assert.Equal([PlateName], ground.ProofPlateCrossings);
+        Assert.Empty(ground.ProofRecallPlates);
+
         Assert.Equal(
             $"TODO(auto-ground-plate-crossing): its walk proof crosses the priced plate(s) {PlateName} under --plate-crossing=priced, which this run does not have",
-            GeneratedGrounds.Check(key, profile, crossed, null, plateCrossing: false, out var none));
-        Assert.Null(none);
-        Assert.Null(GeneratedGrounds.Check(key, profile, crossed, null, plateCrossing: true, out var ground));
-        Assert.Equal(key, ground!.Key);
+            GroundSwitches.Defaults.Refusal(ground));
+        Assert.Null((GroundSwitches.Defaults with { Plates = PlateCrossingMode.Priced }).Refusal(ground));
 
-        Assert.True(PlateCrossingPrice.On(["--plate-crossing=priced"]));
-        Assert.False(PlateCrossingPrice.On(["--plate-crossing=priced", "--plate-crossing=off"]));
-        Assert.False(PlateCrossingPrice.On(["--plate-crossings=priced"]));
-        Assert.False(PlateCrossingPrice.On([]));
+        Assert.Equal(PlateCrossingMode.Priced, GroundSwitches.Of(CommandLineArgument.ParseAll(["--plate-crossing=priced"])).Plates);
+        Assert.Equal(PlateCrossingMode.Off, GroundSwitches.Of(CommandLineArgument.ParseAll(["--plate-crossing=priced", "--plate-crossing=off"])).Plates);
+        Assert.Equal(PlateCrossingMode.Off, GroundSwitches.Of(CommandLineArgument.ParseAll(["--plate-crossings=priced"])).Plates);
+        Assert.Equal(PlateCrossingMode.Off, GroundSwitches.Of(CommandLineArgument.ParseAll([])).Plates);
     }
 }

@@ -104,6 +104,5 @@ public sealed class StandInOptionsTests
         Assert.False(keys.TryToggle(0x10000001)); // not an option toggle
         Assert.Equal(2, keys.Toggles);
         Assert.Single(rig.Log.Lines, static l => l.Contains("the cloak's toggle key (0x1000012F) does nothing, as in retail", StringComparison.Ordinal));
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(s23-cloak-toggle-action)", StringComparison.Ordinal));
     }
 }

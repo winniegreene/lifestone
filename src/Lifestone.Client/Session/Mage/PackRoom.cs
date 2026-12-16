@@ -153,7 +153,7 @@ public sealed class PackRoomMemory
                 case MageLootVerdict.Slots when item.GreatCantrip:
                     keepers++; // M6 14 keep every great cantrip (the owner, 2026-11-15): a great-cantrip piece no room could be made for, for want of a slot, calls the trip as one left over the line does
                     break;
-                case MageLootVerdict.Keep or MageLootVerdict.KeepAside or MageLootVerdict.KitStone:
+                case MageLootVerdict.Keep or MageLootVerdict.KeepAside or MageLootVerdict.KitStone or MageLootVerdict.Rare or MageLootVerdict.Salvage:
                     kept += item.Burden;
                     if (item.Wcid != 0 && PackBudgetRule.UnitBurdenOf(item.Wcid, null) is > 0 and var unit)
                     {
@@ -586,9 +586,9 @@ public static class PackBudgetRule
     /// <param name="lines">The wares weighed.</param>
     /// <param name="measure">What she used and the loot since the last visit, or null (unmeasured).</param>
     /// <param name="ditchDrinks">M6 14 (the owner, 2026-11-14): the stamina dance covers her mana: every drink's keep is 0 and those held are sold, measured or not.</param>
-    /// <param name="keptPotions">The Mana Potions the way out keeps for the recall (<see cref="Vitals.ManaWayOut.KeptManaPotions"/>): exempt from the ditch, their line keeps that many (the owner's ruling of 2026-11-24).</param>
+    /// <param name="potionsOut">The Mana Potion rule carries none now (<see cref="Vitals.ManaPotionRule.Carries(Contracts.GameState)"/> is false): its line is ditched, every one held sold.</param>
     /// <param name="errand">What the hunt of the errand that comes next burns of one ware, or null: its line is held at its floor plus that count, as far as the load line allows (<see cref="PackErrandHold"/>).</param>
-    public static PackBudget Plan(int capacity, int loadLinePercent, long burden, long saleBurden, IReadOnlyList<PackLine> lines, PackUseMeasure? measure, bool ditchDrinks = false, int keptPotions = 0, PackErrandNeed? errand = null)
+    public static PackBudget Plan(int capacity, int loadLinePercent, long burden, long saleBurden, IReadOnlyList<PackLine> lines, PackUseMeasure? measure, bool ditchDrinks = false, bool potionsOut = false, PackErrandNeed? errand = null)
     {
         PackErrandHold? hold = null;
         if (errand is not null)
@@ -596,7 +596,7 @@ public static class PackBudgetRule
             (lines, hold) = WithErrand(capacity, loadLinePercent, burden, saleBurden, lines, measure, errand);
         }
 
-        var budget = Ditched(ditchDrinks, keptPotions, PlanCuts(capacity, loadLinePercent, burden, saleBurden, lines, measure)) with { Errand = hold };
+        var budget = Ditched(ditchDrinks, potionsOut, PlanCuts(capacity, loadLinePercent, burden, saleBurden, lines, measure)) with { Errand = hold };
         if (!lines.Any(l => l.Least > 0))
         {
             return budget;
@@ -649,21 +649,18 @@ public static class PackBudgetRule
         return (held, new PackErrandHold(errand, l.Name, want, fits, least, cut.Target, loadLine));
     }
 
-    /// <summary>The budget with every drink ditched when <paramref name="ditch"/> (its target 0, every one held sold), the Mana Potion's line kept at <paramref name="keptPotions"/>; else as it is.</summary>
-    private static PackBudget Ditched(bool ditch, int keptPotions, PackBudget budget)
+    /// <summary>The budget with every drink but the Mana Potion ditched when <paramref name="ditch"/> (its target 0, every one held sold), and the Mana Potion's line ditched when <paramref name="potionsOut"/>; else as it is.</summary>
+    private static PackBudget Ditched(bool ditch, bool potionsOut, PackBudget budget)
     {
-        if (!ditch || !budget.Cuts.Any(x => x.Line.Drink))
+        bool Out(PackLine l) => l.Drink && (l.Wcid == Vitals.ManaPotionRule.Wcid ? potionsOut : ditch);
+        if (!budget.Cuts.Any(x => Out(x.Line)))
         {
             return budget;
         }
 
-        var was = budget.Cuts.Where(x => x.Line.Drink).Sum(x => (long)x.Target * x.Line.Unit);
-        PackCut Ditch(PackCut x) => !x.Line.Drink ? x
-            : x.Line.Wcid == Fighter.FighterKit.ManaPotionWcid && keptPotions > 0
-                ? x with { Need = Math.Max(0, keptPotions - x.Line.Held), Low = Math.Max(0, keptPotions - x.Line.Held), Target = keptPotions, Sell = Math.Max(0, x.Line.Held - keptPotions) }
-                : x with { Need = 0, Low = 0, Target = 0, Sell = x.Line.Held };
-        var cuts = budget.Cuts.Select(Ditch).ToList();
-        var kept = cuts.Where(x => x.Line.Drink).Sum(x => (long)x.Target * x.Line.Unit);
+        var was = budget.Cuts.Where(x => Out(x.Line)).Sum(x => (long)x.Target * x.Line.Unit);
+        var cuts = budget.Cuts.Select(x => !Out(x.Line) ? x : x with { Need = 0, Low = 0, Target = 0, Sell = x.Line.Held }).ToList();
+        var kept = cuts.Where(x => Out(x.Line)).Sum(x => (long)x.Target * x.Line.Unit);
         return budget with { Cuts = cuts, Planned = budget.Planned - was + kept, DrinksDitched = true };
     }
 

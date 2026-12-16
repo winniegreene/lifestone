@@ -21,9 +21,6 @@ public readonly record struct QuestTrapRead(uint Health, uint HealthMax, uint Ma
 /// </summary>
 public static class QuestTrapStops
 {
-    /// <summary>The share of her maximum mana under which a walk stops for its mana (docs/autopilot-rules.md, "No top-off above 75%").</summary>
-    public const int ManaLinePercent = 75;
-
     /// <summary>The stop due now, or null: the first named stop, in the order heal, mana, rebuff, that her read shows and that has not been taken as often as the step names it.</summary>
     /// <param name="traps">The step's plates.</param>
     /// <param name="taken">How often each stop has been taken on this step.</param>
@@ -47,7 +44,7 @@ public static class QuestTrapStops
             var shown = stop switch
             {
                 QuestTrapStop.Heal => now.Health < before.Health && now.Health < now.HealthMax,
-                QuestTrapStop.Mana => now.Mana < before.Mana && (ulong)now.Mana * 100 < (ulong)now.ManaMax * ManaLinePercent,
+                QuestTrapStop.Mana => now.Mana < before.Mana && (ulong)now.Mana * 100 < (ulong)now.ManaMax * Vitals.VitalsPolicy.WalkManaStopPercent,
                 _ => now.Buffs < before.Buffs,
             };
             if (shown)

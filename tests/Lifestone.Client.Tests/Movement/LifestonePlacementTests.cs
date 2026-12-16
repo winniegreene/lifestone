@@ -25,7 +25,7 @@ namespace Lifestone.Client.Tests.Movement;
 /// message to the client: live, the server's where-am-I said (81.33, 14.02) while the CreateObject said (81.33, 11.80).
 /// Retail's client runs the same placement on its own player (<c>CPhysicsObj::enter_world</c>, 11.6096 0x00516E10; a teleport arrival is a sliding <c>SetPositionSimple</c>, 0x00516DB0), so it
 /// would land where ACE did. These tests pin that Lifestone's placement does too, with the lifestone a physics object in the player's world made by the server-object physics host
-/// (M5 item 5 h1 and h2, <c>TODO(d25-server-object-host)</c> closed; docs/physics.md "Other objects"), and (slice l1) what happens when the lifestone's create arrives after the teleport:
+/// (M5 item 5 h1 and h2, <c>d25-server-object-host</c> closed; docs/physics.md "Other objects"), and (slice l1) what happens when the lifestone's create arrives after the teleport:
 /// the transition holds a body that is already inside an object, so the body is placed again by the same sliding placement (<c>TODO(m5-create-overlap)</c>).
 /// </summary>
 public sealed class LifestonePlacementTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>

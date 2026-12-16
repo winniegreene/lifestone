@@ -37,6 +37,13 @@ public static class CreaturePace
     /// <param name="runSkill">The Run skill.</param>
     public static double RunRate(int runSkill) => MovementSystem.GetRunRate(0f, Math.Max(0, runSkill), 1f);
 
+    /// <summary>
+    /// The metres a second of a Run skill's unburdened straight run: the run animation's 4 m/s (<c>MotionInterpreter.RunAnimSpeed</c>, ACE <c>MotionInterp.RunAnimSpeed</c>) times <see cref="RunRate"/>
+    /// (ACE <c>MovementSystem.GetRunRate</c>). The one place a run skill becomes a speed.
+    /// </summary>
+    /// <param name="runSkill">The Run skill.</param>
+    public static double RunSpeed(int runSkill) => Lifestone.Data.Motion.MotionInterpreter.RunAnimSpeed * RunRate(runSkill);
+
     /// <summary>A creature's speed: its motion's run speed (ACE's 2.5 when the table gives none) times its run rate times its scale.</summary>
     /// <param name="animMetresPerSecond">The motion table's run speed at rate 1 (0: none).</param>
     /// <param name="runRate">Its run rate.</param>

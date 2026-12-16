@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Tests.Session.Grounds;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
@@ -103,7 +104,7 @@ public sealed partial class LogisticsCountersTests
         public int Capacity => LootContext.Of(State).Capacity;
     }
 
-    private static HuntingGround Ground(string key) => GroundCatalog.Get(key);
+    private static HuntingGround Ground(string key) => TestManaPotion.With(GroundCatalog.Get(key)); // the Mana Potion line the later grounds no longer carry, added for the counters' mechanics
 
     /// <summary>
     /// <paramref name="key"/>'s ground with an account formula's line added back as it stood before M6 D148 (the owner, 2026-12-01, removed every such line from the profiles): the counters' own rule for one (suspended, never bought)

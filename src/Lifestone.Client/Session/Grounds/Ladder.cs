@@ -128,7 +128,7 @@ public sealed record LadderAlternate(string GroundKey, ushort? Landblock, bool P
 /// <param name="MoveOn">The move-on rule.</param>
 /// <param name="SpellLevel">The plan's war spell levels.</param>
 /// <param name="Element">The war element (a damage type: fire, cold, acid, electric, pierce, bludgeon, slash), or null on a quest rung.</param>
-/// <param name="TargetMargin">The levels above the character's own that the fight's pick still takes on this rung (a rung's fact, never a constant); null on a quest rung and on a pending ground rung (the profile carries it). A dungeon's pick is not banded by this margin: the fight's pick takes every target of a dungeon at any character level (the margin reaches only the outdoor band, FightScenario.Outdoor.cs; TODO(m6-dungeon-band)).</param>
+/// <param name="TargetMargin">The levels above the character's own that the fight's pick still takes on this rung (a rung's fact, never a constant); null on a quest rung and on a pending ground rung (the profile carries it). A dungeon's pick is banded by this margin only under the indoor_target_band setting, off by default (FightScenario.Outdoor.cs).</param>
 /// <param name="Route">How to get there: a route key (<see cref="Ladder.RouteKinds"/>).</param>
 /// <param name="Pending">True while the ground's profile is not written.</param>
 /// <param name="PendingReason">Which item owns the profile, or null when not pending.</param>
@@ -151,7 +151,14 @@ public sealed record LadderRung(
     bool Pending,
     string? PendingReason,
     IReadOnlyDictionary<string, string> Sources,
-    LadderHealth? Health = null);
+    LadderHealth? Health = null)
+{
+    /// <summary>
+    /// The least minutes she hunts the rung's own ground once on it before the ladder's own choice may take her off it (<c>min_minutes</c>, optional, absent on most rungs: null), its reason in <c>sources.band</c>
+    /// (<see cref="Autopilot.RungOwner"/>'s minimum stay).
+    /// </summary>
+    public int? MinMinutes { get; init; }
+}
 
 /// <summary>One scroll of <see cref="Ladder.FirstScrolls"/>: a line of the scrivener catalog and its level.</summary>
 /// <param name="Line">The catalog line's name.</param>
@@ -189,16 +196,10 @@ public sealed record GroundGate(IReadOnlyList<string> Grounds, IReadOnlyList<uin
 /// <param name="ManaLoopMaxAttackers"><c>mana_loop_max_attackers</c>: at more than this many hitting her the bolts come first.</param>
 /// <param name="ManaLoopBoltFirstHits"><c>mana_loop_bolt_first_hits</c>: a target within this many mean bolts of death takes the bolt first.</param>
 /// <param name="ManaLoopBoltsBetween"><c>mana_loop_bolts_between</c>: the bolts sent after a press before the next mana cast (when the bolt can be paid).</param>
-/// <param name="StartOnlyLines"><c>start_only_lines</c>: the lines cast only at a pass's start; every other line is kept up during a fight (default none: all lines kept up).</param>
 /// <param name="StaminaKeepPercent"><c>stamina_keep_percent</c>: under this stamina share the climber's loop drains the fullest target in reach, valued in stamina (the stamina line, <see cref="Vitals.ManaLoopRule.DecideBySum"/>).</param>
 /// <param name="StaminaDrainMaxAttackers"><c>stamina_drain_max_attackers</c>: at more than this many hitting her the stamina line does not drain.</param>
 /// <param name="ManaPressFillPercent"><c>mana_press_fill_percent</c>: a press is sent before a bolt she can pay only when the mana she is missing takes at least this share of its give (the press fills, it does not top up).</param>
-public sealed record LadderVitals(int DrainUnderPercent, int ManaLoopUnder, int ManaLoopStaminaPercent, int StaminaDrainMinGive, double BuffPassWaitSeconds = 900, IReadOnlyList<string>? StartOnlyLines = null, int PassHomeOverLines = 4, int RefreshManaReserve = 60, double ManaPressMinBolts = 0.5, double StaminaDrainMinBolts = 1.0, int ManaLoopMaxAttackers = 2, double ManaLoopBoltFirstHits = 1, int ManaLoopBoltsBetween = 2, int StaminaKeepPercent = 80, int StaminaDrainMaxAttackers = 4, int ManaPressFillPercent = 90)
-{
-    /// <summary>True when <paramref name="line"/> is cast only at a start, not kept up during a fight.</summary>
-    /// <param name="line">The line's name.</param>
-    public bool StartOnly(string line) => StartOnlyLines is { } lines && lines.Contains(line, StringComparer.Ordinal);
-}
+public sealed record LadderVitals(int DrainUnderPercent, int ManaLoopUnder, int ManaLoopStaminaPercent, int StaminaDrainMinGive, double BuffPassWaitSeconds = 900, int PassHomeOverLines = 4, int RefreshManaReserve = 60, double ManaPressMinBolts = 0.5, double StaminaDrainMinBolts = 1.0, int ManaLoopMaxAttackers = 2, double ManaLoopBoltFirstHits = 1, int ManaLoopBoltsBetween = 2, int StaminaKeepPercent = 80, int StaminaDrainMaxAttackers = 4, int ManaPressFillPercent = 90);
 
 /// <summary>The coin half of a corpse run (<see cref="Mage.CorpseCoinRule"/>): when a corpse is fetched for its coin alone.</summary>
 /// <param name="OnCorpse"><c>coin_on_corpse</c>: true when a dead player's coin lies on the corpse (retail's rule, which the server mod sets). The server's <c>corpse_destroy_pyreals</c> on means it is destroyed (ACE @95ef426d <c>WorldObjects/Player_Death.cs:569-578</c>), and there is nothing to fetch.</param>
@@ -224,6 +225,18 @@ public sealed record LadderSurvival(int WaitHealth, int BackHealth, int WaitMana
 {
     /// <summary>No lines: the layer waits for nothing and leaves for nothing (a ladder built without the section).</summary>
     public static LadderSurvival Off { get; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary>The health share a wait goes on to (the one read of <see cref="BackHealth"/> for the wait's own words).</summary>
+    public int HealOnTo => BackHealth;
+
+    /// <summary>The health line now: the back line while a wait is held, else the wait line.</summary>
+    public int HealthLine(bool held) => held ? BackHealth : WaitHealth;
+
+    /// <summary>The health, mana and stamina lines now: the back lines while a wait is held, else the wait lines.</summary>
+    public (int Health, int Mana, int Stamina) LinesFor(bool held) => held ? (BackHealth, BackMana, BackStamina) : (WaitHealth, WaitMana, WaitStamina);
+
+    /// <summary>What the keeper's pass fills to: the back lines.</summary>
+    public Vitals.VitalsNeeds BackNeeds => new(BackHealth, BackStamina, BackMana);
 }
 
 /// <summary>Big packs stay allowed; two deaths to one drop her back to the first slots until her mana grows (<see cref="Mage.BigPackRule"/>).</summary>
@@ -264,7 +277,7 @@ public sealed class Ladder
     }
 
     /// <summary>The route key's kinds (the text before the colon): <c>start:&lt;place&gt;</c> (where the character is created), <c>walk:&lt;town&gt;</c> (a walk from
-    /// the town), <c>town-network:&lt;town&gt;</c> (one Town Network hop, then a walk), <c>water-run:&lt;town&gt;</c> (a surface run with water from the town; every island run plans and arrives on the dats, TODO(m6-island-water-run) closed).</summary>
+    /// the town), <c>town-network:&lt;town&gt;</c> (one Town Network hop, then a walk), <c>water-run:&lt;town&gt;</c> (a surface run with water from the town; every island run plans and arrives on the dats).</summary>
     public static IReadOnlyList<string> RouteKinds { get; } = Array.AsReadOnly(new[] { "start", "walk", "town-network", "water-run" });
 
     /// <summary>The war elements a rung may name (the damage types of the war bolt lines, ladder note §7).</summary>
@@ -274,7 +287,7 @@ public sealed class Ladder
     public static IReadOnlyList<string> RungSourceNames { get; } = Array.AsReadOnly(new[] { "band", "ground", "alternates", "move_on", "spell_level", "element", "target_margin", "route", "health" });
 
     /// <summary>The fields the ladder names a source for (the keys of <see cref="Sources"/>).</summary>
-    public static IReadOnlyList<string> SourceNames { get; } = Array.AsReadOnly(new[] { "ladder", "top_level", "bands", "move_on_rule", "spell_level", "plan_cast_chance", "plan_buff_chance", "vitals", "first_scrolls", "rung_gate", "pending", "health_hits", "health_pay_percent", "stat_cap", "corpse_coin", "big_pack", "survival", "vitals_policy", "caster_score", "wear_score" });
+    public static IReadOnlyList<string> SourceNames { get; } = Array.AsReadOnly(new[] { "ladder", "top_level", "bands", "move_on_rule", "spell_level", "plan_buff_chance", "vitals", "first_scrolls", "rung_gate", "pending", "health_hits", "health_pay_percent", "stat_cap", "corpse_coin", "big_pack", "survival", "vitals_policy", "caster_score", "wear_score" });
 
     /// <summary>The ladder's key (its file name without <c>.json</c>).</summary>
     public string Key { get; }
@@ -304,6 +317,26 @@ public sealed class Ladder
     /// <summary>A copy with other rungs and every other value the same: a settings file's ground ranges laid over the rungs' grounds (<c>Autopilot.AutopilotGroundRules</c>). Each rung's gate is its new own ground's.</summary>
     /// <param name="rungs">The rungs, with the same keys and bands as <see cref="Rungs"/>.</param>
     internal Ladder WithRungs(IReadOnlyList<LadderRung> rungs) => new(Key, Name, TopLevel, PlanCastChance, rungs, Sources, HealthHits, HealthPayPercent, PlanBuffChance, FirstScrolls, GroundGates, Vitals, CorpseCoin, BigPack, StatCap, Survival) { VitalsPolicy = VitalsPolicy, CasterScore = CasterScore, WearScore = WearScore };
+
+    /// <summary>A copy with another <see cref="PlanCastChance"/> and every other value the same: her settings file's <c>plan_cast_chance</c>; this ladder itself when it is already that.</summary>
+    /// <param name="chance">The chance, in (0, 1].</param>
+    internal Ladder WithPlanCastChance(double chance)
+    {
+        if (chance == PlanCastChance)
+        {
+            return this;
+        }
+
+        var kept = _atChance;
+        if (kept is not null && kept.PlanCastChance == chance)
+        {
+            return kept; // read at every plan pick: one copy per chance
+        }
+
+        return _atChance = new(Key, Name, TopLevel, chance, Rungs, Sources, HealthHits, HealthPayPercent, PlanBuffChance, FirstScrolls, GroundGates, Vitals, CorpseCoin, BigPack, StatCap, Survival) { VitalsPolicy = VitalsPolicy, CasterScore = CasterScore, WearScore = WearScore };
+    }
+
+    private volatile Ladder? _atChance;
 
     /// <summary>The big pack rule (<see cref="LadderBigPack"/>).</summary>
     public LadderBigPack BigPack { get; }
@@ -344,8 +377,8 @@ public sealed class Ladder
     public int TopLevel { get; }
 
     /// <summary>
-    /// The plan's cast chance (D4, D41), in (0, 1]: a rung's <see cref="LadderRung.SpellLevel"/> is the highest level cast at this chance on the projected base War Magic, and the level up job caps its bolt and
-    /// casts at this chance on the current skill. A ladder source value (<c>plan_cast_chance</c>), never a constant in code.
+    /// The plan's cast chance, in (0, 1]: a rung's <see cref="LadderRung.SpellLevel"/> is the highest level cast at this chance on the projected base War Magic, and the level up job caps its bolt and
+    /// casts at this chance on the current skill. Her settings file's <c>plan_cast_chance</c> (<see cref="WithPlanCastChance"/>); a ladder loaded alone has the file's default.
     /// </summary>
     public double PlanCastChance { get; }
 

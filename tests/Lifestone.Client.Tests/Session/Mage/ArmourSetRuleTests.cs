@@ -461,7 +461,7 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
         var q = h.State.Self.Qualities;
         var skills = new QualitiesSkills(q);
         var judge = new SelfEquipJudge([], 0x10, id => Names.GetValueOrDefault(id), [0x4]).WithWear(Terms());
-        var facts = LoreSpend.Facts(q, _ => false, judge, () => judge, [], [], 9_000, "the test's rate", plan);
+        var facts = LoreSpend.Facts(q, [], judge, () => judge, [], [], 9_000, "the test's rate", plan);
         Assert.Contains(facts.Wants, w => w.Name.StartsWith("the armour set's Boots", StringComparison.Ordinal));
         var decision = LoreSpend.Decide(LoreSpendTests.Table, q, facts, 50_000_000, 0);
         output.WriteLine(decision.Line);

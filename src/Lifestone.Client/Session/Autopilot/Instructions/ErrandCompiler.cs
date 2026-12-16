@@ -168,6 +168,16 @@ public static class ErrandCompiler
                 w.WriteEndObject();
             }
 
+            if (quest.Supply is { } supply)
+            {
+                w.WriteStartObject("supply");
+                w.WriteNumber("wcid", supply.Wcid);
+                w.WriteString("name", supply.Name);
+                w.WriteNumber("under", supply.Under);
+                w.WriteString("source", supply.Source);
+                w.WriteEndObject();
+            }
+
             w.WriteEndObject();
         }
 
@@ -334,6 +344,11 @@ public static class ErrandCompiler
             w.WriteString("ground", ground);
         }
 
+        if (step.GroundFrom is { } from)
+        {
+            w.WriteString("ground_from", from);
+        }
+
         Optional(w, "spell", step.Spell);
         if (step.Answer is { } answer)
         {
@@ -359,6 +374,20 @@ public static class ErrandCompiler
                 w.WriteNumber("wcid", c.Wcid);
                 w.WriteNumber("shade", c.Shade);
                 w.WriteNumber("row", c.Row);
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        }
+
+        if (step.Counts.Count > 0)
+        {
+            w.WriteStartArray("counts");
+            foreach (var c in step.Counts)
+            {
+                w.WriteStartObject();
+                Number(w, "wcid", c.Wcid);
+                w.WriteString("name", c.Name);
                 w.WriteEndObject();
             }
 

@@ -572,11 +572,11 @@
     "the pinned world SQL v0.9.296 (cache/m6/4/world.sqlite, read offline; cache/m6/8/facts-fetch2.md section 7) (reserve A): Nen Ai 5197 gives and receives; the cider and the cheese carry their own pick-up quests (min_Delta 72000 s, max_Solves -1)",
     "timer_seconds 72000: the pick-up quests' gate; the hand-in has no timer (section 7); the ladder band runs it once (D118)",
     "level: min 1 and max 20 are the entry portal 4955's MinLevel and MaxLevel (weenie_properties_int types 86 and 87), enforced on this server",
-    "ladder: the band 8 to 14 is the owner's D118 (cache/m6/8/brief-b2a.md); the swap for the Mountain Sewer, whose gem room is behind a locked door (cache/m6/8/notes.md)",
+    "ladder: from level 5 (the owner, 2026-12-10: the second quest before level 10, with the heirlooms; its rewards are fixed, so it pays the same at 5 as at 11); the end 18 and once are the owner's D118 (cache/m6/8/brief-b2a.md); the swap for the Mountain Sewer, whose gem room is behind a locked door (cache/m6/8/notes.md)",
     "M6 8 B2c: the Cathedral portal's stair, the ramp room's pile and Nen Ai's tower are walked in the file's own named steps (the steps' sources; the dat tests walk every leg with a body or a confirmed plan); the way out is the Cathedral's Surface portal, then the travel file's way home"
   ],
   "ladder": {
-    "from_level": 11,
+    "from_level": 5,
     "before_level": 18,
     "once": true
   }

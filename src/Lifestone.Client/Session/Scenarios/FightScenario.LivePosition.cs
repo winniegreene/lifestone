@@ -1,13 +1,14 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M6 item 14 (<c>m6-live-position</c>, the fix behind <c>TODO(m6-sticky-position)</c>): where the fight takes a creature to stand. One rule, in one place (<see cref="StandsAt"/>): a creature stands where the session's
+/// M6 item 14 (<c>m6-live-position</c>, the fix behind <c>m6-sticky-position</c>): where the fight takes a creature to stand. One rule, in one place (<see cref="StandsAt"/>): a creature stands where the session's
 /// <see cref="IGameSessionView.Live"/> says, which is the body the screen draws when the session draws bodies and the body can be trusted, else the server's last report (<see cref="LivePositions"/> gives the rule and its
 /// fall backs). Every read of a creature's place in the fight goes through it: self-defence (the attackers, the struck proof, the walk toward one), the line test, the pick's distance and cell, the emergency and drain
 /// picks, the rings' and bolts' reach, the rest's and the loot cut's hostile checks. The table's creature queries the fight calls take the same answer (<see cref="WorldObjectTable.NearestCreature(IReadOnlyList{uint}, in CellFrame, float, Func{uint, bool}, IReadOnlyList{uint}, out uint, LivePositions)"/>,
@@ -19,7 +20,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// hours while it went on hitting her, 40 of them with the line blocked in her own cell. The body the screen draws is moved by retail's client physics in between (MoveTo, then the sticky follow for a second from each swing), so it is the better record of the two; where it is no better (the walk back when a stick ends) is said in <see cref="LivePositions"/>' remarks, and nothing here was seen live: the measure below is what the next run reports.</para>
 /// <para><b>Left on the server's report</b>, because they do not move or because the report is what is wanted: corpses (the loot's searches, walks and opens), a creature's position in its own CreateObject (the tour's
 /// slot learning in <c>OnCreated</c>), a projectile's launch position (<c>HitWaitFor</c>'s bolt), and the player's own position (<c>SelfState.Position</c>, the player body's). M6 14 caught on the run (closing
-/// <c>TODO(m6-live-position-reach)</c>): the shared hostile reads (<c>HostileReach</c>: the pack count, the hunt's, the journey legs', the heal stations' and the death tally's) take the same live answer.</para>
+/// <c>m6-live-position-reach</c>): the shared hostile reads (<c>HostileReach</c>: the pack count, the hunt's, the journey legs', the heal stations' and the death tally's) take the same live answer.</para>
 /// <para><b>The measure</b> (<see cref="LivePositionWatch"/>, report-only): while bodies are drawn, an attacker or the target whose body stands more than <see cref="LivePositionGapMetres"/> from the server's report is
 /// logged with both places, at most once per creature every <see cref="LivePositionLogSeconds"/>, and counted (<c>live_position_gaps=</c> on the verdict line when above zero). A second line
 /// (<see cref="LivePositionBlow"/>) marks a blow that came while the fight took its attacker to stand out of a melee blow's reach: the case where both records are wrong together.</para>
@@ -42,11 +43,8 @@ public sealed partial class FightScenario
     /// <summary>The widest gap the measure saw, in metres (0: none).</summary>
     public double LivePositionGapMaxMetres { get; private set; }
 
-    /// <summary>
-    /// A blow from an attacker the fight takes to stand farther than this from the mage, in metres, is logged (<see cref="LivePositionBlow"/>; Lifestone's own: a melee blow lands from the two bodies' radii plus ACE's
-    /// 0.75 m, <c>Monster_Navigation.cs:28</c>, which 4 m covers for a large creature).
-    /// </summary>
-    public const double LivePositionBlowMetres = 4;
+    /// <summary>A blow from an attacker the fight takes to stand farther than this from the mage, in metres, is logged (<see cref="LivePositionBlow"/>; <see cref="AttackerResolution.MeleeBlowMetres"/>, the reach the threat board shares).</summary>
+    public const double LivePositionBlowMetres = AttackerResolution.MeleeBlowMetres;
 
     /// <summary>The blows the measure logged as coming from farther than <see cref="LivePositionBlowMetres"/> by the fight's own answer (report-only, at the log's rate).</summary>
     public int LivePositionFarBlows { get; private set; }

@@ -17,10 +17,20 @@ public static class HerSheetJson
         TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { StoredOnly } },
     };
 
+    private static readonly JsonSerializerOptions KeyOptions = new(Options) { WriteIndented = false };
+
     public static string Write(HerSheet sheet)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         return JsonSerializer.Serialize(sheet, Options);
+    }
+
+    /// <summary>The sheet's numbers on one line: two sheets with the same key hold the same numbers, so a score of one is the other's (the outfit search's memo, <see cref="Quartermaster.OutfitFastMemo"/>).</summary>
+    /// <param name="sheet">The sheet.</param>
+    public static string Key(HerSheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        return JsonSerializer.Serialize(sheet, KeyOptions);
     }
 
     public static HerSheet Read(string json)

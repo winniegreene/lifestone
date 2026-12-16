@@ -58,19 +58,6 @@ public sealed class TuskFixTests
     }
 
     [Fact]
-    public void A_held_tusks_turn_in_fights_nothing_so_the_room_never_sends_it_after_the_sale()
-    {
-        // run 4 (cache/m6/sprint/run4/step3-levelup.log 04:25:50 UTC): the held Female Tusk's turn-in read as a fight, a low stock line sent the sale first, and the turn-in left the Burrow as a trip of its own one second after
-        // that sale trip walked her back (04:34:37 to 04:34:38). Held, its hunt is done at once: it gains nothing, so the room is not read and the turn-in rides the town run it was called on.
-        var female = QuestCatalog.Get("tusk-female");
-        var held = ErrandRoomRule.GainOf(female, null, w => w == 22423 ? 1 : 0, _ => null);
-        Assert.Equal((0, false, false), (held.Items, held.Fights, held.Gains));
-
-        var none = ErrandRoomRule.GainOf(female, null, _ => 0, _ => null); // not held: the hunt still fights (the start quest or a hunt errand)
-        Assert.Equal((1, true, true), (none.Items, none.Fights, none.Gains));
-    }
-
-    [Fact]
     public void The_Barracks_fight_names_the_Guard_Tusks_own_carrier()
     {
         var carrier = Assert.Single(AutopilotQuestRule.Carriers("tusker-barracks", QuestCatalog.All, [22425u]));

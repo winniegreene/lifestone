@@ -1,5 +1,6 @@
 using System.Globalization;
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Magic;
@@ -14,6 +15,9 @@ namespace Lifestone.Client.Session.Grounds;
 /// <param name="Source">Where the sheet came from.</param>
 public sealed record AutoKitHer(uint WarMagic, IReadOnlySet<uint> Book, IReadOnlyDictionary<uint, SpellInfo> Spells, Func<SpellInfo, double?> CastSeconds, string Source)
 {
+    /// <summary>The chance a level of a bolt line must be cast at for the kit to count it: her settings file's <c>plan_cast_chance</c> (<see cref="Autopilot.AutopilotSettings.DefaultPlanCastChance"/> when the caller gives none).</summary>
+    public double CastChance { get; init; } = Autopilot.AutopilotSettings.DefaultPlanCastChance;
+
     /// <summary>Her current skill of each magic school as saved (the same file), whatever buffs stood on her then; empty when not read.</summary>
     public IReadOnlyDictionary<MagicSchool, uint> Skills { get; init; } = new Dictionary<MagicSchool, uint>();
 
@@ -27,7 +31,7 @@ public sealed record AutoKitHer(uint WarMagic, IReadOnlySet<uint> Book, IReadOnl
 /// <param name="Wcid">The kind.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Slots">How many slots hold it.</param>
-/// <param name="Spell">The spell of her fastest kill (the run's <c>kills.json</c>).</param>
+/// <param name="Spell">The spell of her fastest kill (the offline generator's input: the run's <c>kills.json</c>, or the rating on her sheet with <c>-Rating</c>).</param>
 /// <param name="SecondsPerKill">Her mean seconds a kill with it, resisted and fizzled casts counted (the same file).</param>
 public sealed record AutoKitKind(uint Wcid, string Name, int Slots, string? Spell, double? SecondsPerKill);
 
@@ -74,15 +78,6 @@ public sealed record AutoKitBurn(double CastsPerHour, IReadOnlyDictionary<uint, 
 /// </summary>
 public static class AutoKit
 {
-    /// <summary>The Prismatic Tapers under which she goes to town for them, before and after the cut-over: the owner's ruling of 2026-11-27 (docs/autopilot-rules.md, "Tapers").</summary>
-    public const int TaperTripUnder = 25;
-
-    /// <summary>The Prismatic Tapers she keeps while she works with the buff bot (the same ruling). <c>TODO(taper-line-player-setting)</c>: the owner means the line to be a setting of the player's.</summary>
-    public const int TaperKeepWithBot = 750;
-
-    /// <summary>The Prismatic Tapers she keeps once she buffs herself, after the cut-over (the same ruling; <c>TODO(taper-line-player-setting)</c>). No generated ground carries it yet.</summary>
-    public const int TaperKeepSelfBuffed = 1500;
-
     /// <summary>The share of the bot's lines she must cast on herself at level VII for the cut-over (the same ruling).</summary>
     public const double CutOverShare = 0.75;
 
@@ -114,15 +109,7 @@ public static class AutoKit
     {
         ArgumentNullException.ThrowIfNull(her);
         var ids = WarSpellData.BoltLineIds[element];
-        for (var i = Math.Min(Math.Clamp(cap, 1, FightScenario.Levels), ids.Count) - 1; i >= 0; i--)
-        {
-            if (her.Book.Contains(ids[i]) && her.Spells.TryGetValue(ids[i], out var info) && GearCasts.Chance(her.WarMagic, info.Power) >= BuffOptions.DefaultCastChance)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return Scenarios.Journey.WarBoltPick.TopLevel(ids, Math.Clamp(cap, 1, FightScenario.Levels), id => her.Book.Contains(id) ? her.Spells.GetValueOrDefault(id) : null, her.WarMagic, her.CastChance) >= 0;
     }
 
     /// <summary>
@@ -153,8 +140,8 @@ public static class AutoKit
             total += kind.Slots * seconds;
 
             // What the fight itself picks for the kind with a plain caster in her hands: the run's spell counts her own caster, so the two may differ.
-            var own = BoltElement.Best(kind.Wcid, id => her.Spells.GetValueOrDefault(id), her.Book.Contains, her.WarMagic, BuffOptions.DefaultCastChance, cap, first) is { } pick && pick.Element != element
-                ? $"; with a plain caster the fight's own pick is {pick.SpellName}, {pick.Element} x{N(pick.Resist)} (BoltElement.Best)"
+            var own = CastElement.BestOn(kind.Wcid, id => her.Spells.GetValueOrDefault(id), her.Book.Contains, her.WarMagic, her.CastChance, cap, first) is { } pick && pick.Element != element
+                ? $"; with a plain caster the fight's own pick is {pick.SpellName}, {pick.Element} x{N(pick.Resist)} (CastElement.BestOn)"
                 : string.Empty;
             parts.Add($"{kind.Slots} {kind.Name}: {spell.Name}, {element}, {N(seconds)} s a kill{own}");
         }
@@ -170,11 +157,11 @@ public static class AutoKit
         var cannot = ranked.TakeWhile(s => !Castable(s.Key, her, cap)).Select(s => s.Key).ToArray();
         if (cannot.Length == ranked.Length)
         {
-            return new AutoKitElement(null, $"her book holds no bolt line of {string.Join(", ", cannot)} she casts at {N(BuffOptions.DefaultCastChance)} up to level {cap} on War Magic {her.WarMagic}{leftOut}");
+            return new AutoKitElement(null, $"her book holds no bolt line of {string.Join(", ", cannot)} she casts at {N(her.CastChance)} up to level {cap} on War Magic {her.WarMagic}{leftOut}");
         }
 
         var chosen = ranked[cannot.Length].Key;
-        var skipped = cannot.Length == 0 ? string.Empty : $"; {string.Join(", ", cannot)} passed over: her book holds no level of its bolt line she casts at {N(BuffOptions.DefaultCastChance)} up to level {cap}";
+        var skipped = cannot.Length == 0 ? string.Empty : $"; {string.Join(", ", cannot)} passed over: her book holds no level of its bolt line she casts at {N(her.CastChance)} up to level {cap}";
         return new AutoKitElement(chosen,
             $"{SpellPlan.BoltLineNames[chosen]} ({chosen}): the shares of her casting time, each kind's slots times her seconds a kill with its fastest spell: {shareText} ({string.Join("; ", parts)}; fight-sim kills, {her.Source}){skipped}{leftOut}; the run holds one spell a kind, so no kind's time with another element is known; the fight changes line target by target (FightScenario.ElementFor), and this family is the line it starts on");
     }
@@ -271,11 +258,12 @@ public static class AutoKit
     }
 
     /// <summary>
-    /// The Prismatic Taper's line, the owner's own (the ruling of 2026-11-27, docs/autopilot-rules.md, "Tapers"): the keep is <see cref="TaperKeepWithBot"/>, or <see cref="TaperKeepSelfBuffed"/> once she buffs
-    /// herself; the trip line is <see cref="TaperTripUnder"/>; the stop line one over the slots a cast needs.
+    /// The Prismatic Taper's line, the owner's own (the ruling of 2026-11-27, docs/autopilot-rules.md, "Tapers"): the keep is <see cref="TaperFigures.KeepWithBot"/>, or <see cref="TaperFigures.KeepSelfBuffed"/> once she buffs
+    /// herself; the trip line is <see cref="TaperFigures.TripUnder"/>; the stop line one over the slots a cast needs.
     /// </summary>
     /// <param name="slotsACast">The most Prismatic Tapers one cast's foci formula holds.</param>
+    /// <param name="figures">Her settings file's taper figures (<see cref="TaperFigures.Defaults"/> when none is read).</param>
     /// <param name="selfBuffed">True for the line after the cut-over.</param>
-    public static (int Keep, int TripUnder, int StopUnder) TaperLine(int slotsACast, bool selfBuffed = false) =>
-        (selfBuffed ? TaperKeepSelfBuffed : TaperKeepWithBot, TaperTripUnder, Math.Min(TaperTripUnder, slotsACast + 1));
+    public static (int Keep, int TripUnder, int StopUnder) TaperLine(int slotsACast, TaperFigures figures, bool selfBuffed = false) =>
+        (selfBuffed ? figures.KeepSelfBuffed : figures.KeepWithBot, figures.TripUnder, Math.Min(figures.TripUnder, slotsACast + 1));
 }

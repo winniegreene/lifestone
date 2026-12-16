@@ -47,7 +47,7 @@ public sealed partial class FightScenario
         if (!double.IsNaN(_airSince))
         {
             var attacker = AttackerNow(session, clock);
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"airborne: the jump's landing check has run, {clock - _airSince:0.0#} s after the take-off; the fight goes on{(attacker is null ? string.Empty : $": the attacker {attacker.Name} 0x{attacker.Guid:X8} (heard {clock - attacker.LastAt:0.0#} s ago) is self-defence's at once")}"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"airborne: the jump's landing check has run, {clock - _airSince:0.0#} s after the take-off; the fight goes on{(attacker is not { } heard ? string.Empty : $": the attacker {heard.Name} 0x{heard.Guid:X8} (heard {clock - heard.At:0.0#} s ago) is self-defence's at once")}"));
             _airSince = double.NaN;
         }
 

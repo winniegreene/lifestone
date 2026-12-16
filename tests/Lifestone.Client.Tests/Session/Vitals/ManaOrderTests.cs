@@ -128,11 +128,10 @@ public sealed class ManaOrderTests
     }
 
     [Fact]
-    public void Only_the_ladders_character_picks_by_the_sum()
+    public void Only_a_climber_picks_by_the_sum()
     {
-        Assert.True(CharacterPolicy.For(MageTemplate.ClimberName).ManaBySum);
-        Assert.False(CharacterPolicy.For(MageTemplate.CharacterName).ManaBySum);
-        Assert.False(CharacterPolicy.For(null).ManaBySum);
+        Assert.True(Policies.Climber().ManaBySum);
+        Assert.False(CharacterPolicy.Other.ManaBySum);
     }
 
     [Fact]
@@ -345,9 +344,10 @@ public sealed class ManaOrderTests
         var opt = ManaOrderOptions.Default;
         var empty = ManaOrder.Decide(Input(2, stamina: 275, fullPercent: 90), Book, opt, Revit);
         Assert.Equal(ManaStep.Dance, empty.Step); // the transfer first: the bolt cannot be paid
-        var after = ManaOrder.Decide(Input(250, stamina: 120, fullPercent: 90), Book, opt, Revit);
+        var after = ManaOrder.Decide(Input(250, stamina: 75, fullPercent: 90), Book, opt, Revit);
         Assert.Equal(ManaStep.Revitalize, after.Step); // the transfer landed: the stamina is refilled before the bolt
-        Assert.Equal(2, after.DanceIndex); // the highest level the mana pays (70) with the bolt's floor (5) in hand
+        Assert.Equal(2, after.DanceIndex); // the highest level the mana pays (70) with the bolt's floor (5) in hand, its roll of 100 to 200 whole in the 200 missing
+        Assert.Equal(ManaStep.Ready, ManaOrder.Decide(Input(250, stamina: 120, fullPercent: 90), Book, opt, Revit).Step); // 155 missing: VII's top roll of 200 does not fit, the bolt (VitalsPolicy.DanceRevitalize)
         Assert.Equal(ManaOrder.FullStamina(275, 90), after.StaminaTarget);
         var refilled = ManaOrder.Decide(Input(180, stamina: 255, fullPercent: 90), Book, opt, Revit);
         Assert.Equal(ManaStep.Ready, refilled.Step); // the stamina is back near full and the mana pays the bolt: the bolt
@@ -358,8 +358,8 @@ public sealed class ManaOrderTests
     public void Stamina_low_between_kills_with_enough_mana_revitalizes_first_and_with_too_little_mana_the_bolt_goes_first_M5_7_F5()
     {
         var opt = ManaOrderOptions.Default;
-        var rich = ManaOrder.Decide(Input(200, stamina: 100, fullPercent: 90), Book, opt, Revit);
-        Assert.Equal(ManaStep.Revitalize, rich.Step); // the mana covers the ceiling and a Revitalize besides
+        var rich = ManaOrder.Decide(Input(200, stamina: 70, fullPercent: 90), Book, opt, Revit);
+        Assert.Equal(ManaStep.Revitalize, rich.Step); // the mana covers the ceiling and a Revitalize besides, whose whole roll fits the 205 missing
         var level = ManaOrder.Decide(Input(60, stamina: 100, fullPercent: 90), Book, opt, Revit);
         Assert.Equal((ManaStep.Revitalize, 0), (level.Step, level.DanceIndex)); // 60 pays level V (50) with the floor (5) in hand, not VI (60)
         Assert.Equal(ManaStep.TryReal, ManaOrder.Decide(Input(52, stamina: 100, fullPercent: 90), Book, opt, Revit).Step); // 52 pays no level with the bolt's floor in hand: the bolt

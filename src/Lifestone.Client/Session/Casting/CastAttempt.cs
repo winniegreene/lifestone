@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Magic;
 
@@ -127,7 +128,7 @@ public sealed class CastAttempt
     public const uint ComponentsCode = 0x0400;
 
     /// <summary>ACE's <c>WeenieError.YoureTooBusy</c> (a UseDone code).</summary>
-    public const uint BusyCode = 0x001D;
+    public const uint BusyCode = WeenieErrorText.YoureTooBusy;
 
     /// <summary>ACE's <c>WeenieError.MissileOutOfRange</c> (<c>WeenieError.cs</c>:1135 @95ef426d).</summary>
     public const uint OutOfRangeCode = 0x0550;
@@ -151,7 +152,7 @@ public sealed class CastAttempt
     public const double MaxAirSeconds = 6.0;
 
     /// <summary>The player's Max Mana vital id (<c>PropertyAttribute2nd</c> 5).</summary>
-    private const uint MaxManaVital = 5;
+    private const uint MaxManaVital = MageTemplate.MaxMana;
 
     private readonly IActionApi _actions;
     private readonly GameState _state;

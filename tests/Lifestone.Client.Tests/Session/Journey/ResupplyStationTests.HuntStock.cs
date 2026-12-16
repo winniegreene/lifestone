@@ -111,7 +111,7 @@ public sealed partial class ResupplyStationTests
 
         var need = MoteNeed();
         var held = GearInventory.CountOf(state, [], GearKit.PrismaticTaperWcid);
-        Assert.Equal(781, held); // 9,000 pyreals pay 300 tapers at the profile's 30, of the 1,131 the list planned
+        Assert.Equal(781, held); // 9,000 pays 300 tapers at the profile's 30 (no Mana Potion is bought at level 60: over the potion rule's max level), 481 held + 300
         var line = Assert.Single(home.Lines, l => l.Contains("resupply: errand stock (m6-hunt-stock): check after: ", StringComparison.Ordinal));
         Assert.Contains(FormattableString.Invariant($"Prismatic Taper held 781 for the errand atlan-wand: {need.CorpsesWith(481)} corpses before its trip line 300, a chance of {need.ChanceWith(481):0.###} of the 16 missing in one hunt; 831 short of the target 1612: capped by money (the purse left, 0 pyreals, does not pay them at 30 each)"), line, StringComparison.Ordinal);
         Assert.True(need.ChanceWith(481) < 0.05);

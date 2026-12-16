@@ -62,7 +62,7 @@ public static class BuffBotFee
     public const string OwnBurnTodo = "TODO(m6-fee-own-burn)";
 
     /// <summary>The most stops at the bot an hour: one each time a line falls under <see cref="BuffBotRule.RenewUnderSeconds"/> of its hour.</summary>
-    public static int StopsPerHour { get; } = (int)Math.Ceiling(3600 / (3600 - BuffBotRule.RenewUnderSeconds));
+    public static int StopsPerHour { get; } = (int)Math.Ceiling(BuffBotRule.HourSeconds / (BuffBotRule.HourSeconds - BuffBotRule.RenewUnderSeconds));
 
     /// <summary>The line's trip line: an hour of stops.</summary>
     public static int TripUnder { get; } = StopsPerHour;
@@ -110,9 +110,9 @@ public static class BuffBotFee
         var price = ground.TownStock.FirstOrDefault(l => l.Wcid == BuffBotWire.FeeWcid)?.Price ?? ground.PriceOf(BuffBotWire.FeeWcid) ?? 0;
         var level = state.Self.Qualities.Level;
         var scratch = new List<uint>();
-        var floor = CoinFloat.Of(CoinFloat.Spend(ground, w => GearInventory.CountOf(state, scratch, w), FociComponents.AllFociHeld(w => Quartermaster.SaleContext.HoldsFocus(state, w)), out _, out _, level));
+        var floor = CoinFloat.Of(CoinFloat.Spend(ground, w => GearInventory.CountOf(state, scratch, w), FociComponents.AllFociHeld(w => Quartermaster.SaleContext.HoldsFocus(state, w)), out _, out _, level, state));
         var ditched = spells is not null && DrinkDitch.Now(state, spells, out _);
-        var reserve = EverySpellPlan.ReserveOf(ground, level, facts.BuffBotOn?.Invoke() ?? false, facts.EverySpellVilla, state.HouseStatus, 0, "none at the fee's keep", ditched);
+        var reserve = EverySpellPlan.ReserveOf(ground, level, facts.BuffBotOn?.Invoke() ?? false, facts.EverySpellVilla, state.HouseStatus, 0, "none at the fee's keep", ditched, potions: state.OwnerFigures.Potions);
         return KeepNow(price, Quartermaster.PurseView.EverythingHeldUnreadAsZero(state), floor, reserve.Total, reserve.Villa);
     }
 

@@ -223,7 +223,7 @@ public sealed class WorldObjectTable
     public const uint AttackableFlag = 0x10;
 
     /// <summary>The weenie description's ItemType bit for a creature (<c>ITEM_TYPE::TYPE_CREATURE</c>, 0x10), as <c>AvatarWire</c> reads it.</summary>
-    private const uint CreatureItemType = 0x10;
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     /// <summary>The low word of <c>MotionCommand.Dead</c> (0x40000011), as the wire carries it in <c>ServerMotionState.Forward</c>: ACE sends it a moment after the kill notice, and keeps the body for its death animation.</summary>
     public const ushort DeadMotionLowWord = 0x0011;

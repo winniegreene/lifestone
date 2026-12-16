@@ -116,6 +116,23 @@ public sealed class RunPastReader
         return true;
     }
 
+    /// <summary>The rule's verdict for one attacker (<see cref="RunPast.Judge"/>), logged through <paramref name="log"/> when it changed for the attacker (<see cref="Note"/>).</summary>
+    /// <param name="guid">The attacker.</param>
+    /// <param name="her">Her side.</param>
+    /// <param name="a">The attacker as read.</param>
+    /// <param name="log">The caller's log.</param>
+    public RunPastVerdict Judge(uint guid, in RunPastHer her, in RunPastAttacker a, Action<string> log)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        var v = RunPast.Judge(in her, in a);
+        if (Note(guid, in v) is { } line)
+        {
+            log(line);
+        }
+
+        return v;
+    }
+
     /// <summary>The verdict's line when it changed for the attacker (<c>run past: &lt;reason&gt;: &lt;why&gt;</c>), else null; counts the attackers left behind or passed.</summary>
     /// <param name="guid">The attacker.</param>
     /// <param name="v">Its verdict.</param>

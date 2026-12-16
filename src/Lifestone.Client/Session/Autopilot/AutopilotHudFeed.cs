@@ -13,6 +13,10 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
     /// <summary>The story lines read for a refresh; the window shows as many as fit.</summary>
     public const int StoryRead = 24;
 
+    private readonly List<string> _rares = [];
+    private IGameSessionView? _watched;
+    private IDisposable? _chat;
+
     /// <inheritdoc/>
     public AutopilotMode Mode => logic.Mode;
 
@@ -27,7 +31,34 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
     }
 
     /// <inheritdoc/>
-    public AutopilotHudInput Read() => Gather(logic, session());
+    public AutopilotHudInput Read()
+    {
+        var now = session();
+        Watch(now);
+        return Gather(logic, now) with { Rares = [.. _rares] };
+    }
+
+    /// <inheritdoc/>
+    public void DismissRares() => _rares.Clear();
+
+    /// <summary>Hears the chat of the session now: a rare find is kept until it is clicked away, read or not.</summary>
+    private void Watch(IGameSessionView? now)
+    {
+        if (ReferenceEquals(now, _watched))
+        {
+            return;
+        }
+
+        _chat?.Dispose();
+        _watched = now;
+        _chat = now?.Events.Subscribe<ChatReceived>((in ChatReceived e) =>
+        {
+            if (RareItems.Discovery(e.Line, now.State.Self.Name) is { } rare)
+            {
+                _rares.Add(rare);
+            }
+        });
+    }
 
     /// <summary>Reads the HUD's input from the dial and the session. Allocates: the HUD calls it at most once a second and on a change.</summary>
     /// <param name="logic">The dial.</param>

@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Autopilot.Commands;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -131,10 +132,10 @@ public sealed partial class SteerDeskTests
 
         private void Answer(uint guid)
         {
-            var r = Vendor.R;
+            var r = Vendor.R; // the seven protections are read at 1, as ACE sends them (an unread piece scores armour 0)
             r.H.R.Reducer.OnIdentifyResponse(r.H.R.Context, new GameEventHeader(VendorRig.Player, ++_seq, 0x00C9), new IdentifyResponseMsg(
-                guid, IdentifyResponseFlags.IntStatsTable, true, Ints.TryGetValue(guid, out var ints) ? ints.ToImmutableDictionary() : ImmutableDictionary<uint, int>.Empty, ImmutableDictionary<uint, long>.Empty,
-                ImmutableDictionary<uint, bool>.Empty, ImmutableDictionary<uint, double>.Empty, ImmutableDictionary<uint, string>.Empty, ImmutableDictionary<uint, uint>.Empty, [], null, null, null, null, null, null, null, null));
+                guid, IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.FloatStatsTable, true, Ints.TryGetValue(guid, out var ints) ? ints.ToImmutableDictionary() : ImmutableDictionary<uint, int>.Empty, ImmutableDictionary<uint, long>.Empty,
+                ImmutableDictionary<uint, bool>.Empty, new Dictionary<uint, double> { [13] = 1, [14] = 1, [15] = 1, [16] = 1, [17] = 1, [18] = 1, [19] = 1 }.ToImmutableDictionary(), ImmutableDictionary<uint, string>.Empty, ImmutableDictionary<uint, uint>.Empty, [], null, null, null, null, null, null, null, null));
         }
     }
 
@@ -167,7 +168,10 @@ public sealed partial class SteerDeskTests
     private (DeskRig Rig, PinAce Ace) PinRig(Func<StationSpec, AutopilotRig.ApWorld, Func<AutopilotScenario?>, IStationRun?>? errand = null, TownSaleMode? townSale = null)
     {
         DeskRig rig = null!;
-        rig = AsPlayer(new DeskRig(output, observeOnly: true, orders: true, book: new OrderBookBinding(new MemoryCheckpointStore(), ErrandCharacter, 1), townSale: townSale, setUp: w => w.Factory.Script = spec =>
+        rig = AsPlayer(new DeskRig(output, observeOnly: true, orders: true, book: new OrderBookBinding(new MemoryCheckpointStore(), ErrandCharacter, 1), townSale: townSale, setUp: w =>
+        {
+            w.Trip.Ground = w.Trip.Ground.WithBlows(); // the Den names no damage types, so the armour has none to weigh without this
+            w.Factory.Script = spec =>
         {
             if (spec.Kind == StationKinds.Logistics)
             {
@@ -187,6 +191,7 @@ public sealed partial class SteerDeskTests
             var context = w.Context();
             context.OrderQuests.Put(rig.Logic.Scenario!.QuestOf(key)!);
             return new QuestStation(key).Start(context);
+        };
         }));
         rig.World.Trip.Vendor.Tick();
         rig.Orders.Tick(); // her guid and name are read: the book binds

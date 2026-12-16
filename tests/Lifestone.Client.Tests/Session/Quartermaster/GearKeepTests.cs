@@ -4,6 +4,7 @@ using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
 using Lifestone.ServerTools;
 using Xunit;
@@ -57,11 +58,16 @@ public sealed class GearKeepTests(ITestOutputHelper output)
     private static int _number;
 
     /// <summary>A piece the bot holds, read by its book guid, as <see cref="ArmourStore.ViewAll(GameState, out int)"/> lists it.</summary>
-    private static (BankedPiece Book, OwnedArmour Owned) Banked(string name, uint itemType, uint slots, uint coverage, int armour, params uint[] spells)
+    private static (BankedPiece Book, OwnedArmour Owned) Banked(string name, uint itemType, uint slots, uint coverage, int armour, params uint[] spells) => Made(name, itemType, slots, coverage, armour, null, spells);
+
+    /// <summary><see cref="Banked"/> with a workmanship (PropertyInt 105 ItemWorkmanship).</summary>
+    private static (BankedPiece Book, OwnedArmour Owned) Made(string name, uint itemType, uint slots, uint coverage, int armour, int? workmanship, params uint[] spells)
     {
         var number = ++_number;
         var ints = ImmutableDictionary<uint, int>.Empty.Add(28, armour).Add(5, 40).Add(107, 1_000).Add(108, 1_000);
-        var book = new BankedPiece(number, name, 9200, BankedKind.Great, itemType, slots, coverage, 40, ints, ImmutableDictionary<uint, uint>.Empty, [.. spells]);
+        ints = workmanship is { } w ? ints.Add(105, w) : ints;
+        var whole = (uint)(IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.SpellBook); // a record of now: one of before the book kept the whole appraisal is made by hand where a test is about it
+        var book = new BankedPiece(number, name, 9200, BankedKind.Great, itemType, slots, coverage, 40, ints, ImmutableDictionary<uint, uint>.Empty, [.. spells]) { Flags = whole };
         return (book, new OwnedArmour(book.Candidate(), ArmourPlace.Koji, number));
     }
 
@@ -76,14 +82,14 @@ public sealed class GearKeepTests(ITestOutputHelper output)
         return new OwnedArmour(new GearCandidate(guid, name, S.JewelleryType, slots, 0, 10, a), ArmourPlace.Pack);
     }
 
-    private GearKeepPlan Keep(IReadOnlyList<OwnedArmour> owned, IReadOnlyList<OutfitProfile> profiles, Func<OwnedArmour, string?>? heldBack = null, IReadOnlyList<GearKeepJob>? jobs = null, bool report = false, Func<uint, bool>? pinned = null)
+    private GearKeepPlan Keep(IReadOnlyList<OwnedArmour> owned, IReadOnlyList<OutfitProfile> profiles, Func<OwnedArmour, string?>? heldBack = null, IReadOnlyList<GearKeepJob>? jobs = null, bool report = false, Func<uint, bool>? pinned = null, GearSpareTerms? spares = null)
     {
         var worn = owned.Where(p => p.Place == ArmourPlace.Worn).Select(p => S.AsWorn(p, p.Piece.ValidLocations)).ToList();
         var context = Context(pinned);
         var job = OutfitSearch.Prepare(owned, worn, context, S.Terms(), profiles, TimeProvider.System);
         job.RunExact();
         var search = job.Finish(report);
-        var keep = GearKeep.Build(search, owned, worn, context, heldBack ?? (_ => null), jobs, report)!;
+        var keep = GearKeep.Build(search, owned, worn, context, heldBack ?? (_ => null), jobs, report, spares)!;
         foreach (var line in search.Lines.Concat(keep.Lines))
         {
             output.WriteLine(line);
@@ -282,12 +288,19 @@ public sealed class GearKeepTests(ITestOutputHelper output)
         Assert.Empty(room.ToVilla);
 
         room = GearKeep.Room(plan, [book], deposits, free: 0, capacity: 1, vendorAfter: false, villaRoom: true);
-        Assert.Equal([coat.Guid], room.ToVilla); // the bank holds only a better piece
-        Assert.Equal([ring.Guid], room.ToSale); // the villa's book records no jewellery
-        Assert.Contains(room.Lines, l => l.Contains("TODO(gear-keep-villa-jewellery)", StringComparison.Ordinal));
+        Assert.Equal([coat.Guid, ring.Guid], room.ToVilla); // the bank holds only a better piece: the chests take both, jewellery too
+        Assert.Empty(room.ToSale);
 
         room = GearKeep.Room(plan, [book], deposits, free: 0, capacity: 1, vendorAfter: false, villaRoom: false);
         Assert.Equal([coat.Guid, ring.Guid], room.ToSale); // no storage trip with room: the sale takes both
+
+        // a full bag of salvage the bank has no room for goes to the chests, or waits with her: never the sale
+        BankDeposit bag = new(0x80000BA6, BankedKind.Salvage, "a full bag of salvage");
+        room = GearKeep.Room(plan, [book], [bag], free: 0, capacity: 1, vendorAfter: false, villaRoom: true);
+        Assert.Equal([bag.Guid], room.ToVilla);
+        room = GearKeep.Room(plan, [book], [bag], free: 0, capacity: 1, vendorAfter: false, villaRoom: false);
+        Assert.Empty(room.ToSale);
+        Assert.Empty(room.ToVilla);
     }
 
     [Fact]
@@ -393,7 +406,7 @@ public sealed class GearKeepTests(ITestOutputHelper output)
         Assert.Empty(room.AskBack);
         Assert.Empty(room.Trimmed);
         Assert.Contains(
-            "gear-keep: room: the fill target is not met: 100% (6 of 6) after this stop, over 66.7% (4 of 6); she leaves 4 piece(s) with the bot and deposits 0: 4 held for an outfit for now, next or reach, or a job, 0 pinned, kept by an order or a quest's, 0 not judged by this visit's keep, and the other 2 slot(s) not hers; a held piece is never let go for the target",
+            "gear-keep: room: the fill target is not met: 100% (6 of 6) after this stop, over 66.7% (4 of 6); she leaves 4 piece(s) with the bot and deposits 0: 4 held for an outfit for now, next or reach, or a job, 0 pinned, kept by an order or a quest's, 0 not judged by this visit's keep, and the other 2 slot(s) not hers; a held piece that is no spare is never let go for the target",
             room.Lines);
     }
 
@@ -492,5 +505,360 @@ public sealed class GearKeepTests(ITestOutputHelper output)
 
         Assert.Equal($"Kept 3 pieces for Crater Caves: left them with {BuffBotWire.Name} rather than carry them.", lines[0]);
         Assert.Equal($"{BuffBotWire.Name} holds only better pieces: put 1 piece in the villa's chests.", lines[3]);
+    }
+
+    private static readonly uint[] Majors = [S.MajorWar, S.MajorLife, S.MajorEndurance, S.MajorFocus, S.MajorStrength, S.MajorWillpower, S.MajorCoordination, S.MajorQuickness, S.MajorFrostWard];
+
+    /// <summary>The spare rule's terms over the stand-in sheet: a piece with a Major is one the store may take; the swap margin is the ladder's.</summary>
+    private static GearSpareTerms Spares(int? horizon, bool report = false) =>
+        new(horizon, horizon is { } h ? $"Arcane Lore {h} (a test's)" : "not read (a test's)", S.Terms().Weights.SwapMargin, p => p.Piece.Appraisal!.Spells.Any(Majors.Contains), report);
+
+    [Fact]
+    public void The_best_stand_in_of_a_planned_piece_is_a_spare_only_over_the_bar()
+    {
+        var first = S.Jewel("War Necklace", S.Neck, ArmourPlace.Pack, 0, S.MajorWar);
+        var twin = S.Jewel("War Necklace", S.Neck, ArmourPlace.Koji, 0, S.MajorWar);
+        var quick = S.Jewel("Quick Necklace", S.Neck, ArmourPlace.Pack, 0, S.MajorQuickness);
+        var minor = S.Jewel("Small War Necklace", S.Neck, ArmourPlace.Pack, 0, S.MinorWar);
+
+        // with no terms no stand-in is kept: the keep of before
+        var none = Keep([S.Robe(), first, twin, quick], [Now()]);
+        Assert.Equal(1, new[] { first, twin }.Count(p => none.Holds(p.Guid)));
+        Assert.DoesNotContain(none.Pieces, p => p.IsSpare);
+
+        // the twin of the necklace she wears recovers all of it: a spare, though the pool leaves it out as dominated
+        var keep = Keep([S.Robe(), first, twin, quick], [Now()], spares: Spares(horizon: 300));
+        var worn = new[] { first, twin }.Single(p => keep.Of(p.Guid)!.Reason == GearKeepReason.Worn);
+        var spare = keep.Of(new[] { first, twin }.Single(p => p.Guid != worn.Guid).Guid)!;
+        Assert.Equal((true, GearKeepReason.Spare, GearLetGo.Spare, 1.0), (spare.Held, spare.Reason, spare.Class, spare.Key));
+        Assert.Contains("it recovers 100% of what that piece gives, over the bar 50%", spare.Why, StringComparison.Ordinal);
+        Assert.Contains(keep.Lines, l => l.StartsWith("gear-keep: holds 'War Necklace'", StringComparison.Ordinal) && l.Contains(" as a spare: the stand-in for 'War Necklace' (now, the Melee Grounds)", StringComparison.Ordinal));
+        Assert.Contains(keep.Lines, l => l.StartsWith("gear-keep: stand-in for 'War Necklace'", StringComparison.Ordinal) && l.EndsWith("recovers 100% of it (the bar 50%): a spare", StringComparison.Ordinal));
+        Assert.Contains(keep.Lines, l => l.StartsWith("gear-keep: spares: ", StringComparison.Ordinal) && l.Contains("the horizon: Arcane Lore 300 (a test's)", StringComparison.Ordinal) && l.EndsWith(GearKeep.SpareBarTodo, StringComparison.Ordinal));
+
+        // one stand-in a planned piece: the necklace that adds nothing to this sheet is no one's stand-in, and the sale takes it
+        Assert.Equal((false, GearLetGo.WorthZero), (keep.Of(quick.Guid)!.Held, keep.Of(quick.Guid)!.Class));
+        Assert.True(keep.RankOf(spare.Guid) > keep.RankOf(worn.Guid)); // the spare is let go before the piece she wears
+
+        // alone behind the worn necklace, the best stand-in recovers nothing of it: under the bar, let go; in report it is held as the lowest spare and says so
+        var under = Keep([S.Robe(), first, quick], [Now()], spares: Spares(horizon: 300));
+        Assert.Equal((false, GearLetGo.WorthZero), (under.Of(quick.Guid)!.Held, under.Of(quick.Guid)!.Class));
+        Assert.Contains("it recovers 0% of what that piece gives, under the bar 50%", under.Of(quick.Guid)!.Why, StringComparison.Ordinal);
+        Assert.Equal("Sold the Quick Necklace: too weak to stand in for her War Necklace.", new GearKeepMemory { Plan = under }.SoldSentence(quick.Guid, "Quick Necklace"));
+        var would = Keep([S.Robe(), first, quick], [Now()], spares: Spares(horizon: 300, report: true)).Of(quick.Guid)!;
+        Assert.Equal((true, true, true), (would.Held, would.IsSpare, would.WouldLetGo));
+        Assert.Contains("(--gear-spares=report: it would be let go)", GearKeep.Line(would, false), StringComparison.Ordinal);
+
+        // a stand-in the store may not take (no Major or better) is no spare, in report too
+        var plain = Keep([S.Robe(), first, minor], [Now()], spares: Spares(horizon: 300, report: true));
+        Assert.False(plain.Of(minor.Guid)!.Held);
+    }
+
+    [Fact]
+    public void A_piece_past_the_horizon_is_let_go_unless_she_would_wear_it_at_its_lore()
+    {
+        var major = S.Jewel("War Necklace", S.Neck, ArmourPlace.Pack, 0, S.MajorWar);
+        var minor = S.Jewel("Small War Necklace", S.Neck, ArmourPlace.Pack, 0, S.MinorWar);
+        var far = S.Jewel("Far War Necklace", S.Neck, ArmourPlace.Koji, 400, S.MajorWar); // lights at Arcane Lore 400; hers is 209
+
+        // beside a Major she wears it adds nothing at its lore: too far off
+        var gone = Keep([S.Robe(), major, far], [Now()], spares: Spares(horizon: 300)).Of(far.Guid)!;
+        Assert.Equal((false, GearLetGo.TooFar), (gone.Held, gone.Class));
+        Assert.Contains("lights at Arcane Lore 400, past the 300 she reaches in 30 levels", gone.Why, StringComparison.Ordinal);
+        Assert.Equal("Sold the Far War Necklace: its magic would not work for her for 30 levels or more.", new GearKeepMemory { Plan = Keep([S.Robe(), major, far], [Now()], spares: Spares(horizon: 300)) }.SoldSentence(far.Guid, "Far War Necklace"));
+
+        // beside a Minor she would wear it at that lore: kept, above every stand-in
+        var kept = Keep([S.Robe(), minor, far], [Now()], spares: Spares(horizon: 300)).Of(far.Guid)!;
+        Assert.Equal((true, GearKeepReason.Spare), (kept.Held, kept.Reason));
+        Assert.True(kept.Key > 1);
+        Assert.Contains("at that lore she would wear it in place of 'Small War Necklace'", kept.Why, StringComparison.Ordinal);
+
+        // within the horizon it is weighed as a stand-in at the lore it needs: the twin of the Major recovers all of it
+        var near = Keep([S.Robe(), major, far], [Now()], spares: Spares(horizon: 450)).Of(far.Guid)!;
+        Assert.Equal((true, GearKeepReason.Spare, 1.0), (near.Held, near.Reason, near.Key));
+
+        // the horizon not read: no piece is too far off
+        Assert.True(Keep([S.Robe(), major, far], [Now()], spares: Spares(horizon: null)).Of(far.Guid)!.Held);
+    }
+
+    [Fact]
+    public void A_stand_ins_share_is_its_gain_over_the_empty_slot_against_the_worn_pieces()
+    {
+        static OutfitVerdict Rate(double xp, bool survives = true) => new(xp, survives, survives ? 0 : 0.5, "a test's");
+        Assert.Equal(0.5, GearKeep.Share(Rate(100), Rate(200), Rate(150), null), 6);
+        Assert.Equal(1, GearKeep.Share(Rate(100), Rate(200), Rate(200), null));
+        Assert.Equal(1, GearKeep.Share(Rate(100), Rate(200), Rate(250), null));
+        Assert.Equal(0, GearKeep.Share(Rate(100), Rate(200), Rate(90), null)); // worse than the slot empty
+        Assert.Equal(0, GearKeep.Share(Rate(100), Rate(100), Rate(90), null)); // the worn piece gains nothing: no spare for it
+        Assert.Equal(1, GearKeep.Share(Rate(0, survives: false), Rate(200), Rate(150), null)); // both make her survive where the empty slot does not: 100 over 100
+
+        // an armour piece costs the hour a little (its burden) and cuts the health lost by less than the health key's 5%: no gain in either unit, so the share is read on the health it saves a fight
+        static OutfitVerdict Lost(double health, double xp) => new(xp, true, 0, "a test's") { HealthLost = health };
+        var tie = new OutfitHealthTie(0.1);
+        Assert.Equal(0.95, GearKeep.Share(Lost(72, 100.2), Lost(70, 100), Lost(70.1, 99.9), tie), 6);
+        Assert.Equal(0.95, GearKeep.Share(Lost(72, 100.2), Lost(70, 100), Lost(70.1, 99.9), null), 6);
+        Assert.Equal(1, GearKeep.Share(Lost(72, 100.2), Lost(70, 100), Lost(70.1, 100), tie)); // as good by the score: the hour the same, the health within the key's 5%
+        Assert.Equal(0, GearKeep.Share(Lost(72, 100.2), Lost(70, 100), Lost(73, 99.9), tie)); // worse than the slot empty
+        Assert.Equal(0, GearKeep.Share(Lost(72, 100.2), Lost(72, 100), Lost(71, 99.9), tie)); // the worn piece saves none: no spare for it
+        Assert.Equal(0, GearKeep.Share(Rate(100.2), Rate(100), Rate(99.9), tie)); // the health not read: nothing to take the share on
+    }
+
+    [Fact]
+    public void The_full_record_lists_every_piece_with_all_the_server_said_the_keeps_answer_and_its_fight_score()
+    {
+        var coat = Made("Coat", S.ArmourType, S.Coat, S.Coat, 250, 4, S.MajorWar).Book with { Armor = new AppraisalArmorProfile(1.2f, 0.8f, 1f, 0.5f, 0.6f, 0.3f, 0f, 0.8f), Floats = ImmutableDictionary<uint, double>.Empty.Add(5, -0.05) };
+        var old = Banked("Old Coat", S.ArmourType, S.Coat, S.Coat, 200).Book with { Flags = null };
+        var plan = new GearKeepPlan(
+            [
+                Piece(coat, true, GearKeepReason.Spare, GearLetGo.Spare, 0.9) with { Showing = new FightShowing("Worn Coat", "the Melee Grounds", 0.9, 4.5, 12), StandsInFor = "Worn Coat" },
+                Piece(old, false, null, GearLetGo.WorthZero, 0),
+            ],
+            "the Melee Grounds", [], report: false);
+        var book = new[] { coat, old }.ToDictionary(b => b.Number);
+
+        using var doc = System.Text.Json.JsonDocument.Parse(GearLedger.Json(plan, id => id == S.MajorWar ? "Major War Magic Aptitude" : null, DateTimeOffset.UnixEpoch, n => book.GetValueOrDefault(n)));
+        var root = doc.RootElement;
+        Assert.Equal((2, "1970-01-01T00:00:00.000Z", "the Melee Grounds"), (root.GetProperty("count").GetInt32(), root.GetProperty("at_utc").GetString(), root.GetProperty("ground").GetString()));
+        var first = root.GetProperty("pieces")[0];
+        Assert.Equal(("Coat", "koji", coat.Number, true), (first.GetProperty("name").GetString(), first.GetProperty("place").GetString(), first.GetProperty("bank_number").GetInt32(), first.GetProperty("record_whole").GetBoolean()));
+        Assert.Equal((true, "Spare", "Worn Coat"), (first.GetProperty("keep").GetProperty("held").GetBoolean(), first.GetProperty("keep").GetProperty("reason").GetString(), first.GetProperty("keep").GetProperty("stands_in_for").GetString()));
+        Assert.Equal((0.9, 4.5, 12.0), (first.GetProperty("fight").GetProperty("share").GetDouble(), first.GetProperty("fight").GetProperty("gain_over_empty").GetDouble(), first.GetProperty("fight").GetProperty("health_saved_a_fight").GetDouble()));
+        var stats = first.GetProperty("stats");
+        Assert.Equal((250, 4), (stats.GetProperty("armor_level").GetInt32(), stats.GetProperty("workmanship").GetInt32()));
+        Assert.Equal(1.0, stats.GetProperty("protections").GetProperty("bludgeoning").GetDouble(), 4);
+        Assert.Contains("Major War Magic Aptitude", stats.GetProperty("spells").GetRawText(), StringComparison.Ordinal);
+
+        // a record of before says so, and has no protections to show
+        var second = root.GetProperty("pieces")[1];
+        Assert.False(second.GetProperty("record_whole").GetBoolean());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, second.GetProperty("fight").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, second.GetProperty("stats").GetProperty("protections").ValueKind);
+    }
+
+    [Fact]
+    public void She_keeps_two_spares_a_slot_four_for_rings_the_lower_workmanship_first()
+    {
+        // four necklaces, workmanship 8, 3, none, 5, shares 0.9, 0.6, 0.95, 0.7: she keeps the two of the lowest workmanship (3 and 5), not the two highest shares
+        int?[] made = [8, 3, null, 5];
+        double[] shares = [0.9, 0.6, 0.95, 0.7];
+        var necks = made.Select((w, i) => Made("Necklace " + i, S.JewelleryType, S.Neck, 0, 0, w, S.MajorWar).Book).ToList();
+        var rings = Enumerable.Range(0, 5).Select(i => Made("Ring " + i, S.JewelleryType, S.Fingers, 0, 0, 5, S.MajorWar).Book).ToList();
+        var worn = Banked("Worn Necklace", S.JewelleryType, S.Neck, 0, 0, S.MajorWar).Book;
+        List<GearKeepPiece> pieces =
+        [
+            .. necks.Select((b, i) => Piece(b, true, GearKeepReason.Spare, GearLetGo.Spare, shares[i]) with { StandsInFor = "Worn Necklace" }),
+            .. rings.Select((b, i) => Piece(b, true, GearKeepReason.Spare, GearLetGo.Spare, 0.9 - (i * 0.1)) with { StandsInFor = "Worn Ring" }),
+            Piece(worn, true, GearKeepReason.Worn, GearLetGo.Worth, 5, 5),
+        ];
+
+        // acting: necklaces 1 and 3 stay; four of the five rings stay (two fingers), the lowest share goes; the worn necklace is no spare
+        var acts = GearKeep.SlotSpares(pieces, Spares(horizon: 300));
+        Assert.Equal([false, true, false, true], acts.Take(4).Select(p => p.Held));
+        Assert.Equal([true, true, true, true, false], acts.Skip(4).Take(5).Select(p => p.Held));
+        Assert.True(acts[9].Held);
+        Assert.All(new[] { acts[0], acts[2] }, p => Assert.Equal((GearLetGo.WorthZero, "Necklace 3"), (p.Class, p.OutdoneBy)));
+        Assert.StartsWith("she keeps 2 spare(s) of this slot (", acts[0].Why, StringComparison.Ordinal);
+        Assert.StartsWith("she keeps 4 spare(s) of this slot (", acts[8].Why, StringComparison.Ordinal);
+        Assert.Contains("is the better one; a test's piece", acts[0].Why, StringComparison.Ordinal);
+        Assert.Equal("Sold the Necklace 0: she keeps only her best backups for each place she wears gear, and her Necklace 3 is better.", new GearKeepMemory { Plan = new GearKeepPlan(acts, "the Melee Grounds", [], report: false) }.SoldSentence(necks[0].Guid, "Necklace 0"));
+
+        // in report they stay held, marked, under every acting spare
+        var would = GearKeep.SlotSpares(pieces, Spares(horizon: 300, report: true));
+        Assert.All(would, p => Assert.True(p.Held));
+        Assert.Equal([true, false, true, false], would.Take(4).Select(p => p.WouldLetGo));
+        Assert.All(new[] { would[0], would[2] }, p => Assert.True(p.Key < 0));
+
+        // a spare held only for the report takes no place: the next by workmanship is kept
+        var marked = pieces.Select((p, i) => i == 1 ? p with { WouldLetGo = true, Key = -0.1 } : p).ToList();
+        Assert.Equal([true, false, false, true], GearKeep.SlotSpares(marked, Spares(horizon: 300)).Take(4).Select(p => p.Held && !p.WouldLetGo));
+    }
+
+    [Fact]
+    public void She_keeps_ten_fantastic_pieces_beside_her_spares_ranked_by_what_they_add_to_her_fight()
+    {
+        var books = Enumerable.Range(0, 15).Select(i => Made("Piece " + i, S.JewelleryType, S.Neck, 0, 0, i % 3, S.MajorWar).Book).ToList();
+        var pieces = books.Select(b => Piece(b, false, null, GearLetGo.WorthZero, 0)).ToList();
+        pieces[13] = pieces[13] with { NeverLights = true };
+        pieces[14] = Piece(books[14], true, GearKeepReason.Worn, GearLetGo.Worth, 5, 5);
+
+        // pieces 0 to 10: as good as the planned piece, their gain over the slot empty falling from 20 by 1; 11: 99% of it, a spare's matter; 12: not weighed; 13: can never light; 14: worn
+        FightShowing? Read(GearKeepPiece p)
+        {
+            var i = books.FindIndex(b => b.Guid == p.Guid);
+            return i switch { <= 10 => new("Worn Necklace", "the Melee Grounds", 1, 20 - i, 3), 11 => new("Worn Necklace", "the Melee Grounds", 0.99, 50, 9), 12 => null, _ => new("Worn Necklace", "the Melee Grounds", 1, 99, 9) };
+        }
+
+        // eleven qualify and ten are kept: the lowest gain (piece 10) is out
+        var kept = GearKeep.Fantastics(pieces, Read);
+        Assert.Equal(Enumerable.Range(0, 10), Enumerable.Range(0, 15).Where(i => kept[i].Fantastic));
+        Assert.All(kept.Take(10), p => Assert.Equal((true, GearKeepReason.Spare, GearLetGo.Spare, false, "Worn Necklace"), (p.Held, p.Reason, p.Class, p.WouldLetGo, p.StandsInFor)));
+        Assert.All(new[] { 10, 11, 12, 13 }, i => Assert.False(kept[i].Held));
+        Assert.Equal(GearKeepReason.Worn, kept[14].Reason);
+        Assert.StartsWith("a fantastic piece: in her fight it is as good as 'Worn Necklace' she plans to wear (the Melee Grounds): over the slot empty it gains 20 and saves 3 health a fight; ", kept[0].Why, StringComparison.Ordinal);
+        Assert.Contains(" as a fantastic piece: ", GearKeep.Line(kept[0], false), StringComparison.Ordinal);
+
+        // the same gain: the more health saved first, then the lower workmanship (pieces 0, 1 and 2 have workmanship 0, 1 and 2)
+        FightShowing? Even(GearKeepPiece p) => books.FindIndex(b => b.Guid == p.Guid) is var i && i <= 10 ? new("Worn Necklace", "the Melee Grounds", 1, 5, i == 10 ? 4 : 3) : null;
+        var even = GearKeep.Fantastics(pieces, Even);
+        Assert.True(even[10].Fantastic); // the most health saved
+        Assert.Equal([8], Enumerable.Range(0, 11).Where(i => !even[i].Fantastic)); // nine of the ten others: workmanship 0 (0, 3, 6, 9), 1 (1, 4, 7) and, of workmanship 2, the lower guids (2, 5)
+
+        // as good as a planned piece that adds nothing to her fight is not fantastic
+        Assert.DoesNotContain(GearKeep.Fantastics(pieces, _ => new("Worn Necklace", "the Melee Grounds", 1, 0, 0)), p => p.Fantastic);
+
+        // every fantastic piece is let go for room after every plain spare
+        var plain = Piece(books[11], true, GearKeepReason.Spare, GearLetGo.Spare, 1.0);
+        Assert.All(kept.Take(10), p => Assert.True(GearKeep.LetGoOrder(plain, p) < 0));
+    }
+
+    [Fact]
+    public void Over_the_ceiling_the_spares_go_the_lowest_share_first_and_no_other_held_piece()
+    {
+        var worn = Enumerable.Range(0, 6).Select(i => Banked("Worn " + i, S.ArmourType, S.Coat, S.Coat, 100).Book).ToList();
+        var spare = Enumerable.Range(0, 4).Select(i => Banked("Spare " + i, S.JewelleryType, S.Neck, 0, 0, S.MajorWar).Book).ToList();
+        double[] shares = [0.9, 0.6, 0.8, 0.7];
+        var plan = new GearKeepPlan(
+            [.. worn.Select((b, i) => Piece(b, true, GearKeepReason.Worn, GearLetGo.Worth, 10 + i, 10 + i)), .. spare.Select((b, i) => Piece(b, true, GearKeepReason.Spare, GearLetGo.Spare, shares[i]))],
+            "the Melee Grounds", [], report: false);
+
+        // 10 of 10 slots, the ceiling 8: two spares go, the shares 0.6 and 0.7
+        var room = GearKeep.Room(plan, [.. worn, .. spare], [], free: 0, capacity: 10, vendorAfter: true, villaRoom: false);
+        Assert.Equal([spare[1].Number, spare[3].Number], room.Trimmed.Select(b => b.Number));
+        Assert.Equal(2, room.AskBack.Count);
+        Assert.All(room.AskBack, a => Assert.StartsWith("a spare let go to keep the bot's bank at 80% of its slots or under", a.Why, StringComparison.Ordinal));
+
+        // with no spare left the ceiling takes nothing more: 6 held of 6 slots stay, and the stop says the target is not met
+        var held = GearKeep.Room(new GearKeepPlan([.. worn.Select((b, i) => Piece(b, true, GearKeepReason.Worn, GearLetGo.Worth, 10 + i, 10 + i))], "the Melee Grounds", [], report: false), worn, [], free: 0, capacity: 6, vendorAfter: true, villaRoom: false);
+        Assert.Empty(held.AskBack);
+        Assert.Contains(held.Lines, l => l.Contains("the fill target is not met", StringComparison.Ordinal) && l.EndsWith("a held piece that is no spare is never let go for the target", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_spare_offered_over_the_ceiling_is_not_banked_when_it_ranks_under_the_spares_he_holds()
+    {
+        var worn = Enumerable.Range(0, 6).Select(i => Banked("Worn " + i, S.ArmourType, S.Coat, S.Coat, 100).Book).ToList();
+        var spare = Enumerable.Range(0, 2).Select(i => Banked("Spare " + i, S.JewelleryType, S.Neck, 0, 0, S.MajorWar).Book).ToList();
+        var carried = Enumerable.Range(0, 2).Select(i => Banked("Carried " + i, S.JewelleryType, S.Neck, 0, 0, S.MajorWar).Book).ToList(); // in her packs: read by their own guids
+        double[] shares = [0.9, 0.6];
+        double[] carriedShares = [0.5, 0.8];
+        var plan = new GearKeepPlan(
+            [
+                .. worn.Select((b, i) => Piece(b, true, GearKeepReason.Worn, GearLetGo.Worth, 10 + i, 10 + i)),
+                .. spare.Select((b, i) => Piece(b, true, GearKeepReason.Spare, GearLetGo.Spare, shares[i])),
+                .. carried.Select((b, i) => Piece(b, true, GearKeepReason.Spare, GearLetGo.Spare, carriedShares[i])),
+            ],
+            "the Melee Grounds", [], report: false);
+        var deposits = carried.Select(b => new BankDeposit(b.Guid, BankedKind.Kept, "a spare")).ToList();
+
+        // 8 of 10 slots used, the ceiling 8: two offers would make 10. The two lowest of the four spares go: the offer at 0.5 is not banked, the banked one at 0.6 comes back
+        foreach (var villaRoom in new[] { false, true })
+        {
+            var room = GearKeep.Room(plan, [.. worn, .. spare], deposits, free: 2, capacity: 10, vendorAfter: false, villaRoom);
+            Assert.Equal([carried[1].Guid], room.Offer.Select(d => d.Guid));
+            Assert.Equal([spare[1].Number], room.Trimmed.Select(b => b.Number));
+            Assert.Equal(villaRoom ? [] : [carried[0].Guid], room.ToSale);
+            Assert.Equal(villaRoom ? [carried[0].Guid] : [], room.ToVilla); // the villa's own ceiling judges it there
+            Assert.Contains(room.Lines, l => l.StartsWith("gear-keep: room: the spare 'Carried 0'", StringComparison.Ordinal) && l.Contains("not go to the bot", StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData(29, 26560, 29850, 217, true, null)] // room and load to spare
+    [InlineData(6, 26560, 29850, 217, true, null)] // the last slot above the five she keeps
+    [InlineData(5, 26560, 29850, 217, false, "her packs have 5 free slot(s) and keep 5 free")]
+    [InlineData(29, 44558, 29850, 217, true, null)] // 44,775 is 150% of 29,850: the piece lands on the line
+    [InlineData(29, 44559, 29850, 217, false, "her burden 44559 and the piece's 217 pass 150% of her capacity 29850 (44775)")]
+    [InlineData(29, null, 29850, 217, true, null)] // her burden not read: the slots alone
+    [InlineData(29, 44559, 0, 217, true, null)] // her capacity not read: the slots alone
+    public void She_takes_back_a_piece_for_the_sale_only_with_five_slots_to_spare_and_at_150_percent_of_her_capacity_or_under(int freeSlots, int? burden, int capacity, int pieceBurden, bool takes, string? stop)
+    {
+        Assert.Equal(takes, GearKeep.TakesBack(freeSlots, burden, capacity, pieceBurden, out var why));
+        Assert.Equal(stop, why);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true, true)] // held, a Major, no bank on the way: stored
+    [InlineData(true, true, true, true, true)] // the room plan sent it
+    [InlineData(true, false, true, true, false)] // the bank is on the way and takes it
+    [InlineData(true, false, false, false, false)] // held with no Major or better of use: it rides with her, as at the bank
+    [InlineData(false, true, false, true, false)] // not held: the sale's
+    public void The_villa_takes_a_held_piece_only_with_a_Major_or_better_of_use_as_the_bank_does(bool held, bool sentByRoom, bool bankOnWay, bool great, bool takes) =>
+        Assert.Equal(takes, GearKeep.VillaTakes(held, sentByRoom, bankOnWay, great));
+
+    [Fact]
+    public void The_villas_chests_keep_the_same_ceiling_and_only_spares_pay_for_it()
+    {
+        var held = Enumerable.Range(0, 3).Select(i => Banked("Held " + i, S.ArmourType, S.Coat, S.Coat, 100).Book).ToList();
+        var spare = Enumerable.Range(0, 4).Select(i => Banked("Spare " + i, S.JewelleryType, S.Neck, 0, 0, S.MajorWar).Book).ToList();
+        var gone = Banked("Gone", S.JewelleryType, S.Neck, 0, 0).Book;
+        double[] shares = [0.9, 0.6, 0.8, 0.7];
+        var plan = new GearKeepPlan(
+            [
+                .. held.Select((b, i) => Piece(b, true, GearKeepReason.NextGround, GearLetGo.Worth, 10 + i, 10 + i)),
+                .. spare.Select((b, i) => Piece(b, true, GearKeepReason.Spare, GearLetGo.Spare, shares[i])),
+                Piece(gone, false, null, GearLetGo.WorthZero, 0),
+            ],
+            "the Melee Grounds", [], report: false);
+
+        // a piece not held comes out whatever the fill; nothing else at 3 of 10
+        var quiet = GearKeep.Villa(plan, [held[0].Guid, spare[0].Guid, gone.Guid], [], used: 3, capacity: 10);
+        Assert.Equal([gone.Guid], quiet.TakeOut);
+        Assert.Equal((0, 0), (quiet.Trimmed.Count, quiet.Lines.Count));
+
+        // storing at 6 of 10, the ceiling 8: the held piece always, then the spares the highest share first while the chests stay at 8 or under
+        var store = GearKeep.Villa(plan, [], [spare[1].Guid, held[1].Guid, spare[0].Guid, spare[2].Guid], used: 6, capacity: 10);
+        Assert.Equal([held[1].Guid, spare[0].Guid], store.Store);
+        Assert.Equal([spare[2].Guid, spare[1].Guid], store.Refused);
+        Assert.Equal(2, store.Lines.Count(l => l.StartsWith("gear-keep: villa: the spare 'Spare ", StringComparison.Ordinal) && l.EndsWith("the sale takes it", StringComparison.Ordinal)));
+
+        // over the ceiling the stored spares come out, the lowest share first, and no other held piece
+        var over = GearKeep.Villa(plan, [.. held.Select(b => b.Guid), .. spare.Select(b => b.Guid)], [], used: 10, capacity: 10);
+        Assert.Equal([spare[1].Guid, spare[3].Guid], over.Trimmed);
+        Assert.Equal(over.Trimmed, over.TakeOut);
+        var full = GearKeep.Villa(plan, [.. held.Select(b => b.Guid)], [held[0].Guid], used: 10, capacity: 10);
+        Assert.Empty(full.TakeOut);
+        Assert.Contains(full.Lines, l => l.StartsWith("gear-keep: villa: the ceiling is not met", StringComparison.Ordinal));
+
+        // a chest unread: the fill is not known, so nothing is refused or trimmed
+        var unread = GearKeep.Villa(plan, [spare[1].Guid], [spare[3].Guid], used: null, capacity: 10);
+        Assert.Equal([spare[3].Guid], unread.Store);
+        Assert.Equal((0, 0), (unread.Refused.Count, unread.TakeOut.Count));
+
+        // a spare the ceiling lets go is the sale's, with the villa's own sentence
+        var memory = new GearKeepMemory { Plan = plan };
+        memory.Released.UnionWith(over.Trimmed);
+        memory.VillaTrimmed.UnionWith(over.Trimmed);
+        Assert.Equal(new GearKeepAnswer(false, "the keep let it go to keep the villa's chests at 80% of their item slots or under"), memory.Answer(spare[1].Guid));
+        Assert.Equal("Sold the Spare: no outfit she plans wears it, and the villa's chests are kept 80% full or less.", memory.SoldSentence(spare[1].Guid, "Spare"));
+
+        // a piece let go since the plan is not held: it comes out, and is not stored
+        var released = GearKeep.Villa(plan, [spare[0].Guid], [spare[2].Guid], used: 1, capacity: 10, new HashSet<uint> { spare[0].Guid, spare[2].Guid });
+        Assert.Equal([spare[0].Guid], released.TakeOut);
+        Assert.Empty(released.Store);
+    }
+
+    [Fact]
+    public void The_bank_touch_counts_what_the_bot_holds_for_the_sale_and_for_the_outfit()
+    {
+        var wears = Banked("Worn Now", S.ArmourType, S.Coat, S.Coat, 100).Book;
+        var next = Banked("Next Ground", S.ArmourType, S.Legs, S.Legs, 100).Book;
+        var spare = Banked("Spare", S.JewelleryType, S.Neck, 0, 0, S.MajorWar).Book;
+        var gone = Banked("Gone", S.JewelleryType, S.Neck, 0, 0).Book;
+        var stranger = Banked("Not Judged", S.JewelleryType, S.Neck, 0, 0).Book;
+        var plan = new GearKeepPlan(
+            [
+                Piece(wears, true, GearKeepReason.Worn, GearLetGo.Worth, 3, 3),
+                Piece(next, true, GearKeepReason.NextGround, GearLetGo.Worth, 2, 2),
+                Piece(spare, true, GearKeepReason.Spare, GearLetGo.Spare, 0.9),
+                Piece(gone, false, null, GearLetGo.WorthZero, 0),
+            ],
+            "the Melee Grounds", [], report: false);
+
+        Assert.Equal((1, 1), ResupplyRun.BankTouchDue(plan, [wears, next, spare, gone, stranger], new HashSet<uint>()));
+        Assert.Equal((2, 1), ResupplyRun.BankTouchDue(plan, [wears, next, spare, gone, stranger], new HashSet<uint> { spare.Guid })); // a spare let go since the plan is the sale's
+        Assert.Equal((0, 0), ResupplyRun.BankTouchDue(plan, [next, spare, stranger], new HashSet<uint>())); // nothing to take back: no touch
+
+        // an armour piece her book holds no protections for comes back to be read again, held or not; jewellery has none to read
+        Assert.Equal((1, 0), ResupplyRun.BankTouchDue(plan, [next with { Flags = null }, spare with { Flags = null }, stranger], new HashSet<uint>()));
     }
 }

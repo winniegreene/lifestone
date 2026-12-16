@@ -130,7 +130,7 @@ public sealed class GameAttributesTabTests(DatSetFixture fixture) : IClassFixtur
     [RequiresLocalDatsFact]
     public void The_character_titles_tab_is_its_own_controller_and_logs_no_TODO()
     {
-        // Retail-gap S15: gmCharacterTitleUI is built (GameCharacterTitlesTab; its own tests are GameCharacterTitlesTabTests), so TODO(m3-character-titles) is closed.
+        // Retail-gap S15: gmCharacterTitleUI is built (GameCharacterTitlesTab; its own tests are GameCharacterTitlesTabTests), so
         var (rig, screen, tab, _) = Enter();
         using var _ = rig;
         OpenPage(rig, screen);
@@ -144,7 +144,6 @@ public sealed class GameAttributesTabTests(DatSetFixture fixture) : IClassFixtur
         Assert.True(panel.OpenTab(GameAttributesTab.TabId)); // back to the attributes
         rig.Frame();
         Assert.True(tab.IsTabShown);
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(m3-character-titles)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]

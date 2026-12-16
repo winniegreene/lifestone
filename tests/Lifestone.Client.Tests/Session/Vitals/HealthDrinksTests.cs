@@ -130,16 +130,12 @@ public sealed class HealthDrinksTests
     [InlineData("tusker-lodge")]
     [InlineData("tusker-cave")]
     [InlineData("tusker-temple-20-40")]
-    public void The_tusker_grounds_from_level_16_carry_Potions_of_Healing_bought_at_Thelnoth_before_the_Mana_Potions(string key)
+    public void The_tusker_grounds_buy_no_Potion_of_Healing_and_carry_no_line_or_ware_for_it(string key)
     {
         var ground = GroundCatalog.Get(key);
-        var line = ground.Supplies.StockOf(Potion)!;
-        Assert.Equal((30, 6, 0), (line.Keep, line.TripUnder, line.StopUnder)); // two to three stands of 8 to 12 drinks; a trip under half a stand; never a stop
-        Assert.Equal((715u, 230), (ground.VendorSelling(Potion)!.Wcid, ground.PriceOf(Potion)!.Value)); // Thelnoth Cort the Healer: max(1, ceil(1.35 x 170 - 0.1))
-        Assert.False(ground.IsCarried(Potion));
-        var stock = ground.Supplies.Stock.Select(l => l.Wcid).ToList();
-        Assert.True(stock.IndexOf(Potion) < stock.IndexOf(FighterKit.ManaPotionWcid), "the health drinks are filled before the Mana Potions when the trip budget is short");
-        Assert.Null(ground.Supplies.StockOf(Tincture)); // no vendor of Holtburg sells it: TODO(m6-health-tincture-trip)
-        Assert.NotNull(HealthDrinks.All.Cast<HealthDrink?>().FirstOrDefault(d => d!.Value.Wcid == line.Wcid)); // the fight and the keeper drink what the line stocks
+        Assert.Null(ground.Supplies.StockOf(Potion)); // the owner, 2026-12-11: she buys no Potion of Healing
+        Assert.Null(ground.VendorSelling(Potion));
+        Assert.Null(ground.PriceOf(Potion));
+        Assert.Equal(key == "tusker-burrow", ground.Supplies.Stock.Any(l => l.Wcid == FighterKit.ManaPotionWcid)); // the owner, 2026-12-14: the Mana Potion line stays on the grounds of levels 1 to 14 only
     }
 }

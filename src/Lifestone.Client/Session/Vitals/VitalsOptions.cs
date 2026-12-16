@@ -4,21 +4,18 @@ using Lifestone.Client.Session.Fighter;
 
 namespace Lifestone.Client.Session.Vitals;
 
-/// <summary>The posture the keeper rests in (<c>--vitals-rest-posture</c>).</summary>
+/// <summary>The posture of a rest, chosen by <see cref="RestPolicy.PostureOf"/>.</summary>
 public enum RestPosture
 {
-    /// <summary>Standing in peace (the default): ACE's stance factor 1.0.</summary>
+    /// <summary>Standing in peace: ACE's stance factor 1.0 (<c>Creature_Vitals.cs</c> 210-236 at ACE 95ef426d).</summary>
     Stand,
-
-    /// <summary>Sitting (MotionCommand Sitting 0x41000013): ACE multiplies health and stamina regeneration by 2.5 (<c>Creature_Vitals.cs</c> 210-236 at ACE 95ef426d).</summary>
-    Sit,
 
     /// <summary>Lying down (MotionCommand Sleeping 0x41000014): ACE multiplies health and stamina regeneration by 3.0 (the same lines).</summary>
     Lie,
 }
 
 /// <summary>
-/// The vitals keeper's options (M4 P5a lane C2; <see cref="VitalsKeeper"/>): the stamina and mana rules, the rest caps, the rest posture, the in-fight potion and the cast chance, parsed from the command line as
+/// The vitals keeper's options (M4 P5a lane C2; <see cref="VitalsKeeper"/>): the stamina and mana rules, the rest caps, the in-fight potion and the cast chance, parsed from the command line as
 /// <see cref="RecoveryOptions"/> is. The health thresholds are the recovery rule's own (<c>--heal-below</c>, <c>--heal-until</c>, <c>--heal-chance</c>, <c>--heal-floor-chance</c>), read by
 /// <see cref="RecoveryOptions.Apply"/> into <see cref="Recovery"/>, so the hunt and the keeper never disagree. A value that does not parse is reported in <see cref="Errors"/> and the option keeps its default.
 /// </summary>
@@ -63,11 +60,11 @@ public sealed record VitalsOptions
     /// <summary>The longest one rest lasts, in seconds (<c>--vitals-rest-cap-s</c>, above 0); over it the keeper ends <c>Blocked why=rest-cap:&lt;vital&gt;</c>.</summary>
     public double RestCapSeconds { get; init; } = DefaultRestCapSeconds;
 
-    /// <summary>The posture of a rest (<c>--vitals-rest-posture stand|sit|lie</c>, default stand); sit and lie only in peace.</summary>
-    public RestPosture Posture { get; init; } = RestPosture.Stand;
+    /// <summary>True when <see cref="VitalsKeeper.TryInFightPotion"/> may drink (<c>--vitals-infight-potion on|off</c>, default on).</summary>
+    public bool InFightPotion { get; init; } = true;
 
-    /// <summary>True when <see cref="VitalsKeeper.TryInFightPotion"/> may drink (<c>--vitals-infight-potion on|off</c>, default off until P5b wires it; closes <c>m4-hunt-infight-heal</c> as the owner's call).</summary>
-    public bool InFightPotion { get; init; }
+    /// <summary>The option that names <see cref="InFightPotion"/>.</summary>
+    public const string InFightPotionOption = "--vitals-infight-potion";
 
     /// <summary>The health share, in percent, under which the in-fight potion is drunk (<c>--vitals-infight-potion-below</c>, 1 to 100).</summary>
     public int InFightPotionBelowPercent { get; init; } = DefaultInFightPotionBelowPercent;
@@ -158,10 +155,7 @@ public sealed record VitalsOptions
                 }
 
                 return true;
-            case "--vitals-rest-posture":
-                options = options with { Posture = OptionValues.Choice(argument, errors, options.Posture, ("stand", RestPosture.Stand), ("sit", RestPosture.Sit), ("lie", RestPosture.Lie)) };
-                return true;
-            case "--vitals-infight-potion":
+            case InFightPotionOption:
                 options = options with { InFightPotion = OptionValues.Switch(argument, errors, options.InFightPotion) };
                 return true;
             default:

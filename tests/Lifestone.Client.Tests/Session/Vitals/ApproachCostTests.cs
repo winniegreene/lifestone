@@ -41,7 +41,7 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
         var armory = ladder.Rungs.Single(r => r.Key == "armory");
         var previous = ApproachCost.RungRate(barracks, Barracks, out var previousWhy);
         var rung = ApproachCost.RungRate(armory, Holding, out var rungWhy);
-        return new CrossingInput(war, 254, 387, 0.6, 120, 6.25, new CrossingBolt("Flame Bolt VI", "fire", row, 250, 30, ladder.VitalsPolicy.BoltSeconds(6)), BuffOptions.OneBuffCycleSeconds, previous, rung, previousWhy + "; " + rungWhy)
+        return new CrossingInput(war, 254, 387, 0.6, 6.25, new CrossingBolt("Flame Bolt VI", "fire", row, 250, 30, ladder.VitalsPolicy.BoltSeconds(6)), BuffOptions.OneBuffCycleSeconds, previous, rung, previousWhy + "; " + rungWhy)
         {
             DamageRating = GearScore.MasteryBonus, // a caster she has mastered in her hands, as on the live leg
         };
@@ -78,7 +78,7 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
         Assert.InRange(kinds[10810].Casts, 3, 4.5); // the Rampager: live 3 each
         Assert.True(cost.Costly);
         Assert.Equal("mana", cost.Reason);
-        Assert.True(cost.AtPortal < 120, cost.Why);
+        Assert.True(cost.AtPortal < 0, cost.Why);
         Assert.StartsWith("the crossing would force a recall before the portal: 1507 m of tusker-holding's approach (98 generators over 11 landblocks)", cost.Why, StringComparison.Ordinal);
 
         var change = ApproachCost.WhatChanges(Holding.Key, approach, HoldingRun, Her());
@@ -192,8 +192,8 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
     {
         var holds = new ApproachHolds();
         Assert.Null(holds.AbandonedOf("tusker-armory"));
-        holds.NoteAbandoned("tusker-armory", "she will not reach the portal above the reserve: 3 kills");
-        holds.NoteAbandoned("tusker-armory", "a later measure");
+        holds.GiveUp("tusker-armory", "she will not reach the portal above the reserve: 3 kills");
+        holds.GiveUp("tusker-armory", "a later measure");
         Assert.Equal("she will not reach the portal above the reserve: 3 kills", holds.AbandonedOf("tusker-armory"));
         Assert.False(holds.Release("tusker-armory")); // the price's release is for priced holds; the measured crossing is kept apart
         Assert.NotNull(holds.AbandonedOf("tusker-armory"));
@@ -233,12 +233,12 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
         Assert.StartsWith("the crossing pays so far", holding.Why, StringComparison.Ordinal);
 
         // given up for one buff cycle: the way out's verdict holds by name, one rung down; the corpse trip reads the same
-        var facts = new JourneyFacts();
-        facts.AbandonApproach(Holding.Key, measured.Why);
-        facts.AbandonApproach(Holding.Key, "a later reason"); // the first stands
-        Assert.Equal(measured.Why, facts.ApproachAbandonedOf(Holding.Key));
-        Assert.Null(facts.ApproachAbandonedOf(Barracks.Key));
-        var verdict = Survivable(Holding) with { Abandoned = facts.ApproachAbandonedOf(Holding.Key) };
+        var holds = new ApproachHolds();
+        holds.GiveUp(Holding.Key, measured.Why);
+        holds.GiveUp(Holding.Key, "a later reason"); // the first stands
+        Assert.Equal(measured.Why, holds.AbandonedOf(Holding.Key));
+        Assert.Null(holds.AbandonedOf(Barracks.Key));
+        var verdict = Survivable(Holding) with { Abandoned = holds.AbandonedOf(Holding.Key) };
         var own = RungOwner.Decide(LadderLoader.WarMage, Ask(65, "tusker-barracks") with { Approach = key => key == Holding.Key ? verdict : key == "tusker-armory" ? ArmoryHeld : null }); // M6 barracks and armory: the Holding is the Armory's alternate
         Assert.Equal(("approach-held:armory", "barracks"), (own.Reason, own.Decision.Rung?.Key));
         Assert.Contains((Holding.Key, ApproachCost.AbandonedPrefix), own.HeldAlternates);
@@ -264,7 +264,7 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
         Assert.True(ApproachCost.Judge(Holding.Key, approach, HoldingRun, input with { CasterDamage = caster - 0.05 })!.Costly);
         var metres = Number(change, "another route a run of ", " m or less");
         Assert.InRange(metres, BarracksRun, HoldingRun);
-        Assert.False(ApproachCost.Judge(Holding.Key, approach, metres, input)!.Costly);
+        Assert.False(ApproachCost.Judge(Holding.Key, approach, metres - 1, input)!.Costly); // the named run is rounded to a metre: one metre under it is inside
         Assert.True(ApproachCost.Judge(Holding.Key, approach, metres + 10, input)!.Costly);
 
         var slow = ApproachCost.Judge(Holding.Key, approach, HoldingRun, input with { ManaRegen = 50, RunMetresPerSecond = 2, CycleSeconds = 600 })!;
@@ -294,7 +294,7 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
             RunMetresPerSecond = 7.7,
             CasterDamage = 1.08,
             PaceOf = h => CreaturePace.Of(h, anim),
-            DamageFactor = _ => 0.015,
+            DamageFactor = (_, _) => 0.015,
             SpellFactor = _ => 0.35,
             HealthMax = 199,
             HealthRegen = VitalsPolicy.Regen(VitalsPolicy.HealthAtOne, VitalsPolicy.CombatStance, 1),
@@ -473,12 +473,12 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
 
         var paid = ApproachCost.Judge(Holding.Key, Holding.Approach!, HoldingRun, danced)!;
         output.WriteLine("WITH THE DANCE: " + paid.Why);
-        var rounds = (int)Math.Ceiling((input.Reserve - before.AtPortal) / danced.DanceNet);
+        var rounds = (int)Math.Ceiling(-before.AtPortal / danced.DanceNet);
         Assert.Equal(rounds, paid.DanceRounds);
         Assert.Equal(rounds * danced.DanceSeconds, paid.DanceSeconds, 6);
         Assert.Equal(before.Seconds + paid.DanceSeconds, paid.Seconds, 6);
         Assert.Equal((false, string.Empty), (paid.Costly, paid.Reason));
-        Assert.True(paid.AtPortal >= input.Reserve, paid.Why);
+        Assert.True(paid.AtPortal >= 0, paid.Why);
         Assert.True(paid.Seconds < paid.AllowedSeconds, paid.Why); // paid in time too: the dance's seconds are inside what the rung's rate allows
         Assert.StartsWith("the crossing is paid: 1507 m of tusker-holding's approach", paid.Why, StringComparison.Ordinal);
         Assert.Contains(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"; with {rounds} rounds of the stamina dance ({paid.DanceSeconds:0} s): "), paid.Why, StringComparison.Ordinal);

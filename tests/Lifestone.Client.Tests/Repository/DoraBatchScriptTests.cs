@@ -53,7 +53,7 @@ public sealed class DoraBatchScriptTests : IDisposable
         Template();
         var list = Write("batch.txt", """
             # a comment
-            t89 | crater-caves | 20 | gates=ignore restock=grant leave_after_retreats=3 loot=on pick=file
+            t89 | crater-caves | 20 | gates=ignore restock=grant loot=on pick=file
             t89.json | tusker-holding | 15
             t89 | tusker-armory | 0 |
             t89 | tusker-armory | 10 | colour=blue
@@ -67,7 +67,7 @@ public sealed class DoraBatchScriptTests : IDisposable
             "$r.Tests | ForEach-Object { 'TEST ' + $_.Id + ' ' + $_.Ground + ' ' + $_.Minutes + ' ' + (($_.Overrides.Settings.GetEnumerator() | ForEach-Object { $_.Key + '=' + $_.Value }) -join ',') }; $r.Problems | ForEach-Object { 'PROBLEM ' + $_ }");
 
         Assert.Equal(0, run.ExitCode);
-        Assert.Contains("TEST 01-crater-caves crater-caves 20 gates=ignore,restock=grant,leave_after_retreats=3,loot=on,pick=file", run.Output, StringComparison.Ordinal);
+        Assert.Contains("TEST 01-crater-caves crater-caves 20 gates=ignore,restock=grant,loot=on,pick=file", run.Output, StringComparison.Ordinal);
         Assert.Contains("TEST 02-tusker-holding tusker-holding 15 ", run.Output, StringComparison.Ordinal);
         Assert.Contains("PROBLEM line 4: minutes '0' is not a whole number 1 to 1440", run.Output, StringComparison.Ordinal);
         Assert.Contains("PROBLEM line 5: override 'colour' is no [Settings] or [Display] key of the settings file", run.Output, StringComparison.Ordinal);
@@ -326,7 +326,7 @@ public sealed class DoraBatchScriptTests : IDisposable
             2026-12-01T18:37:01.000Z INFO  [fight] one target: keep 'Stone Golem' 0x80000012 (90%)
             2026-12-01T18:37:02.000Z INFO  [fight] one target: keep 'Stone Golem' 0x80000013 (90%)
             2026-12-01T18:37:05.000Z INFO  [fight] kill 6: casts=4 (Electricity tears Stone Golem apart!)
-            2026-12-01T18:37:06.000Z WARN  [autopilot] retreat: taken from crater-caves in the fight state, cycle 1 (retreat 1 of 2 this cycle on this ground; losing-race: lost: her health 180 falls 1.4/s; the heal she can sustain, 5.3/s, is under the incoming 17.8/s; 2 attacker(s) with 300 health left): the way home
+            2026-12-01T18:37:06.000Z WARN  [autopilot] retreat: taken from crater-caves in the fight state, cycle 1 (the retreat from this ground; losing-race: lost: her health 180 falls 1.4/s; the heal she can sustain, 5.3/s, is under the incoming 17.8/s; 2 attacker(s) with 300 health left): the way home
             2026-12-01T18:37:07.000Z INFO  [autopilot] autopilot fight: station den-fight ended done ok=yes: kills=5 xp_gained=150000 damage_taken=90
             2026-12-01T18:40:00.000Z INFO  [autopilot] autopilot trip: station buy starts
             2026-12-01T18:42:00.000Z INFO  [autopilot] autopilot fight: station den-fight starts

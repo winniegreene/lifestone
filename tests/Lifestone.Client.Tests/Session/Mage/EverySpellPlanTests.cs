@@ -101,6 +101,39 @@ public sealed class EverySpellPlanTests
         Assert.Contains("Lightning Vulnerability Other", EverySpellPlan.CastDebuffLines);
     }
 
+    /// <summary>
+    /// Primary Portal Tie 47 (power 150) and Primary Portal Recall 48 (power 100), Item Enchantment (scriveners.json), have no beneficial level and were filed as "it only weakens". A travel line is judged as a travel spell: the
+    /// ones her travel rule casts (<see cref="ScrivenerLearnPlan.TravelLines"/>) are bought at the buff bar when her skill casts them, in their own tier after her buffs; Secondary Portal Tie and Portal Recall, which no rule of hers
+    /// casts, are not, by that reason. Proved through two callers: the whole plan (<see cref="EverySpellPlan.Plan"/>) and the sale's keep check (<see cref="EverySpellPlan.Judge"/>).
+    /// </summary>
+    [Fact]
+    public void A_travel_line_her_travel_rule_casts_is_bought_at_the_buff_bar_and_one_it_does_not_is_named_as_such()
+    {
+        var powers = new Dictionary<string, uint>(StringComparer.Ordinal) { ["Primary Portal Tie"] = 150, ["Primary Portal Recall"] = 100, ["Secondary Portal Tie"] = 150, ["Portal Recall"] = 100 }; // scriveners.json
+        var catalog = ScrivenerCatalog.Default.WithStock(ScrivenerStock.Of(ScrivenerStock.Default.Spells.Where(s => powers.ContainsKey(s.Line))));
+        EverySpellInput TravelInput(uint skill) => Input(skill) with
+        {
+            Catalog = catalog,
+            Fact = id => catalog.Stock.Spell(id) is { } spell ? new EverySpellFact(spell.Name, MagicSchool.ItemEnchantment, powers[spell.Line], false) : null,
+            BootstrapLines = [],
+        };
+
+        var result = EverySpellPlan.Plan(TravelInput(250));
+        Assert.Equal(["Primary Portal Recall", "Primary Portal Tie"], result.Buys.Select(p => p.Spell!.Name)); // ScrivenerLearnPlan.TravelLines' order
+        Assert.All(result.Buys, p => Assert.Equal(EverySpellTier.Travel, p.Tier));
+        Assert.Contains("the buff bar 0.75", PickOf(result, "Primary Portal Tie").Why, StringComparison.Ordinal);
+        Assert.DoesNotContain("only weakens", PickOf(result, "Primary Portal Tie").Why, StringComparison.Ordinal);
+        Assert.Equal(EverySpellVerdict.NotCast, PickOf(result, "Secondary Portal Tie").Verdict);
+        Assert.Contains("a travel spell her travel rule does not cast", PickOf(result, "Secondary Portal Tie").Why, StringComparison.Ordinal);
+        Assert.Equal(EverySpellVerdict.NotCast, PickOf(result, "Portal Recall").Verdict);
+
+        var keep = EverySpellPlan.Judge(TravelInput(250), "Primary Portal Recall"); // the sale's keep check: a held scroll of it is hers to read
+        Assert.Equal((EverySpellVerdict.Buy, EverySpellTier.Travel), (keep.Verdict, keep.Tier));
+        Assert.Equal(EverySpellVerdict.NotCast, EverySpellPlan.Judge(TravelInput(250), "Secondary Portal Tie").Verdict);
+
+        Assert.Equal(EverySpellVerdict.NoLevel, PickOf(EverySpellPlan.Plan(TravelInput(60)), "Primary Portal Tie").Verdict); // her skill does not cast it: nothing bought
+    }
+
     [Fact]
     public void The_highest_level_at_the_bar_is_the_one_bought_and_no_lower_level_is_asked_first()
     {

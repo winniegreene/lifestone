@@ -367,7 +367,7 @@ public sealed partial class LadderErrandTests
         var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, _ => throw new InvalidOperationException("the wand waits for level 20"), new QuestTimers("Winnie"), options: options);
         autopilot.TrophyQuests = [wand];
 
-        w.Run(autopilot, a => a.Lines.Any(l => l.Contains("autopilot finish: start: ", StringComparison.Ordinal)), 4000);
+        w.Run(autopilot, _ => w.Lines.Any(l => l.Contains("autopilot finish: start: ", StringComparison.Ordinal)), 4000); // the start line is logged, never one of the autopilot's own cycle lines
 
         var start = Assert.Single(w.Lines, l => l.Contains("autopilot finish: start: ", StringComparison.Ordinal));
         Assert.EndsWith("autopilot finish: start: level 17, --autopilot-level=126, --autopilot-finish=wand: every asked goal is in reach of this run: wand=open villa=not-asked turn-ins=not-asked: wand: open (waits-for-level): the settings file runs atlan-wand from level 20 and she is level 17: it waits for that level", start, StringComparison.Ordinal);

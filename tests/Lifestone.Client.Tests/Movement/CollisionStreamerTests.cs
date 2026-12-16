@@ -228,6 +228,72 @@ public sealed class CollisionStreamerTests(DatSetFixture fixture, ITestOutputHel
         Assert.NotSame(hosts, world.GetLandblock(Centre));
     }
 
+    /// <summary>
+    /// <see cref="CollisionStreamer.PumpSynchronously"/> waits for builds still on the workers. When the pump starts, two builds are held inside the
+    /// build function at once and seven wait for a slot. They are released only once the pump is blocked on them, and every landblock is attached,
+    /// each built once, when it returns. Two builds inside the function at once is also why whatever a build function records must be thread-safe.
+    /// </summary>
+    [Fact]
+    public void PumpSynchronously_waits_for_builds_still_on_the_workers_and_attaches_every_landblock()
+    {
+        var bound = TimeSpan.FromSeconds(30);
+        var world = new PhysicsWorld();
+        using var workers = new WorkerPool(2);
+        using var release = new ManualResetEventSlim();
+        var builds = new ConcurrentBag<LandblockCoord>();
+        var inside = 0;
+        using var streamer = new CollisionStreamer(
+            world,
+            (c, _) =>
+            {
+                Interlocked.Increment(ref inside);
+                if (!release.Wait(bound))
+                {
+                    throw new TimeoutException("the test did not release the builds within 30 s");
+                }
+
+                builds.Add(c);
+                return Flat(c);
+            },
+            workers,
+            NullLogSink.Instance);
+        try
+        {
+            streamer.SetFocus(Cell(Centre, 0x01));
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref inside) == 2, bound), "the two workers were not both inside a build within 30 s");
+            Exception? pumpError = null;
+            var pump = new Thread(() =>
+            {
+                try
+                {
+                    streamer.PumpSynchronously();
+                }
+                catch (Exception e)
+                {
+                    pumpError = e;
+                }
+            })
+            { IsBackground = true, Name = "streamer pump" };
+            pump.Start();
+            Assert.True(SpinWait.SpinUntil(() => (pump.ThreadState & ThreadState.WaitSleepJoin) != 0, bound), "the pump did not block on a build within 30 s");
+            Assert.Equal(0, world.AttachedCount); // no build has finished
+            Assert.Equal(2, workers.Running);
+            Assert.Equal(7, workers.Waiting);
+
+            release.Set();
+            Assert.True(pump.Join(bound), "the pump did not return within 30 s of the release");
+            Assert.Null(pumpError);
+            Assert.Equal(0, streamer.FailureCount);
+            Assert.Equal(9, world.AttachedCount);
+            Assert.Equal(9, builds.Count);
+            Assert.Equal(9, builds.Distinct().Count());
+        }
+        finally
+        {
+            release.Set(); // a failed assert must not leave the workers waiting on a disposed event
+        }
+    }
+
     [Fact]
     public void A_focus_off_the_map_requests_only_what_is_on_it()
     {

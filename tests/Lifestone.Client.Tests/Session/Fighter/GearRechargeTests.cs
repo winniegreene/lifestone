@@ -13,7 +13,7 @@ using Lifestone.Tests.Shared.Net;
 namespace Lifestone.Client.Tests.Session.Fighter;
 
 /// <summary>
-/// The fighters' gear recharge (closes <c>TODO(m4-gear-mana)</c>; <see cref="GearRecharge"/>) on a scripted ACE: the set worn (the Archer's bow in the pack), every piece's ItemCurMana kept as ACE keeps it, burned by <see cref="RechargeRig.Burn"/> at the
+/// The fighters' gear recharge (<see cref="GearRecharge"/>) on a scripted ACE: the set worn (the Archer's bow in the pack), every piece's ItemCurMana kept as ACE keeps it, burned by <see cref="RechargeRig.Burn"/> at the
 /// piece's ManaRate (<c>Player_Tick.cs:623-659</c>) with its spells removed at 0 (<c>HandleManaDepleted</c>), an appraisal answered with ItemCurMana and ItemMaxMana, a charge used as <c>ManaStone.HandleActionUseOnTarget</c> does (the even ration over the equipped items
 /// below their maximum, or one item filled; consumed), and a wield casting the piece's spells only with mana (<c>Player_Inventory.cs:313-315</c>), an unwield removing them.
 /// </summary>

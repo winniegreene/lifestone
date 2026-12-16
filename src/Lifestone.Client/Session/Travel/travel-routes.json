@@ -5,7 +5,7 @@
     "world": "the pinned world SQL v0.9.296; each record names its table and row; MinLevel is PropertyInt key 86, MaxLevel 87, PortalBitmask 111 (ACE PropertyInt.cs @95ef426d); quest_restriction is PropertyString 37 QuestRestriction (ACE PropertyString.cs @95ef426d), present only on a portal that carries one",
     "decision": "M6 item 4 D50: a ground's travel is a tied tie record, else the first admitted route of this file, else the named stop TODO(m6-ground-route); no gate or distance lives in code (D26, D28)",
     "distances": "straight lines on global x/y in metres (landblock index * 192 + local); hints only: the runs are planned at run time",
-    "todo": "TODO(m6-ladder-routes) closed (M6 4 R1): war-mage.json labels the Temple 20-40 'walk:new-colier' and this file routes it by the New Colier Portal first, by Neydisa Castle second"
+    "todo": "m6-ladder-routes closed (M6 4 R1): war-mage.json labels the Temple 20-40 'walk:new-colier' and this file routes it by the New Colier Portal first, by Neydisa Castle second"
   },
   "start": {
     "place": "holtburg",
@@ -26,9 +26,10 @@
       "landblocks": [
         "0xA9B4",
         "0xABB1",
-        "0xAAB1"
+        "0xAAB1",
+        "0xA7B3"
       ],
-      "source": "0xA9B4: landblock_instance guid 0x7A9B4080 (weenie 43065, holtburg-to-network): cell; weenie_properties_position object_Id 42820 position_Type 2 (network-to-holtburg): destination (+1 more); 0xABB1: landblock_instance guid 0x7ABB1005 (weenie 12527, new-colier): cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+      "source": "0xA9B4: landblock_instance guid 0x7A9B4080 (weenie 43065, holtburg-to-network): cell; weenie_properties_position object_Id 42820 position_Type 2 (network-to-holtburg): destination (+1 more); 0xABB1: landblock_instance guid 0x7ABB1005 (weenie 12527, new-colier): cell; 0xA7B3: landblock_instance guid 0x7A7B3007 (weenie 4937, the Cave of Alabree's entry portal; its Surface exit 4938 drops at 0xA7B3001E): the entry run's cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     },
     {
       "key": "town-network",
@@ -56,9 +57,73 @@
         "0xF07F",
         "0xEA7B",
         "0xEF7F",
-        "0xF97E"
+        "0xF97E",
+        "0xF47C",
+        "0xF47D",
+        "0xF47E",
+        "0xF47F",
+        "0xF480",
+        "0xF481",
+        "0xF482",
+        "0xF483",
+        "0xF484",
+        "0xF485",
+        "0xF57C",
+        "0xF57D",
+        "0xF57E",
+        "0xF57F",
+        "0xF580",
+        "0xF581",
+        "0xF582",
+        "0xF584",
+        "0xF585",
+        "0xF586",
+        "0xF67D",
+        "0xF67E",
+        "0xF67F",
+        "0xF686",
+        "0xF687",
+        "0xF77C",
+        "0xF77D",
+        "0xF77F",
+        "0xF780",
+        "0xF781",
+        "0xF786",
+        "0xF787",
+        "0xF87C",
+        "0xF87D",
+        "0xF87E",
+        "0xF87F",
+        "0xF881",
+        "0xF882",
+        "0xF885",
+        "0xF886",
+        "0xF887",
+        "0xF97C",
+        "0xF97D",
+        "0xF980",
+        "0xF983",
+        "0xF984",
+        "0xF985",
+        "0xF986",
+        "0xF987",
+        "0xFA7C",
+        "0xFA7D",
+        "0xFA7E",
+        "0xFA80",
+        "0xFA81",
+        "0xFA82",
+        "0xFA83",
+        "0xFA84",
+        "0xFA85",
+        "0xFA86",
+        "0xFB7C",
+        "0xFB7D",
+        "0xFB7E",
+        "0xFB7F",
+        "0xFB80"
       ],
-      "source": "0xF682: weenie_properties_position object_Id 43002 position_Type 2 (network-to-refuge): destination; landblock_instance guid 0x7F682018 (weenie 42852, refuge-to-network): cell (+1 more); 0xF681: landblock_instance guid 0x7F681000 (weenie 22725, the Refuge's Healer): cell 0xF6810000; 0xF981: weenie_properties_position object_Id 42177 position_Type 2 (hub-burrow): destination; 0xF97F: weenie_properties_position object_Id 42181 position_Type 2 (hub-lodge): destination; weenie_properties_position object_Id 42178 position_Type 2 (hub-cave): destination; 0xF880: weenie_properties_position object_Id 42179 position_Type 2 (hub-cavern): destination; 0xF67B: weenie_properties_position object_Id 42175 position_Type 2 (hub-abode): destination; 0xF77E: weenie_properties_position object_Id 42180 position_Type 2 (hub-habitat): destination; 0xF67C: weenie_properties_position object_Id 42182 position_Type 2 (hub-quarters): destination; 0xF07E: weenie_properties_position object_Id 42176 position_Type 2 (hub-barracks): destination; 0xF982: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xFA7F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xF07F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xEA7B: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xEF7F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests; M6 14 armory: the Tusker Armory's Surface 22658 drops at 0xEF7F000B); 0xF97E: the Tusker Retreat's entry portal (landblock_instance guid 0x7F97E000, weenie 22694) and the destination of its Surface exit (weenie_properties_position object_Id 22695 position_Type 2: 0xF97E0035; M6 retreat); checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+      "source": "0xF682: weenie_properties_position object_Id 43002 position_Type 2 (network-to-refuge): destination; landblock_instance guid 0x7F682018 (weenie 42852, refuge-to-network): cell (+1 more); 0xF681: landblock_instance guid 0x7F681000 (weenie 22725, the Refuge's Healer): cell 0xF6810000; 0xF981: weenie_properties_position object_Id 42177 position_Type 2 (hub-burrow): destination; 0xF97F: weenie_properties_position object_Id 42181 position_Type 2 (hub-lodge): destination; weenie_properties_position object_Id 42178 position_Type 2 (hub-cave): destination; 0xF880: weenie_properties_position object_Id 42179 position_Type 2 (hub-cavern): destination; 0xF67B: weenie_properties_position object_Id 42175 position_Type 2 (hub-abode): destination; 0xF77E: weenie_properties_position object_Id 42180 position_Type 2 (hub-habitat): destination; 0xF67C: weenie_properties_position object_Id 42182 position_Type 2 (hub-quarters): destination; 0xF07E: weenie_properties_position object_Id 42176 position_Type 2 (hub-barracks): destination; 0xF982: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xFA7F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xF07F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xEA7B: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xEF7F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests; M6 14 armory: the Tusker Armory's Surface 22658 drops at 0xEF7F000B); 0xF97E: the Tusker Retreat's entry portal (landblock_instance guid 0x7F97E000, weenie 22694) and the destination of its Surface exit (weenie_properties_position object_Id 22695 position_Type 2: 0xF97E0035; M6 retreat); checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28); 64 landblocks more (the island's surface outside any portal's landblock): the encounter rows of the island's generators (the danger_cells tables, each cell an encounter row checked by TravelRoutesSqlTests Every_danger_table_is_what_the_pinned_world_SQL_holds), where she stands on the island with no Lifestone Recall (m6r7 one-window.log 2026-12-08T03:58:39Z: 0xF87F had no way home)"
     },
     {
       "key": "facility-hub",
@@ -111,6 +176,15 @@
         "0xDA75"
       ],
       "source": "0xDA75: weenie_properties_position object_Id 42813 position_Type 2 (network-to-dryreach): destination; landblock_instance guid 0x7DA75040 (weenie 43065, dryreach-to-network): cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+    },
+    {
+      "key": "kryst",
+      "name": "Kryst (the daily kill task's Corporal Massein: the arrival and the return portal in 0xE822, Massein in 0xE922)",
+      "landblocks": [
+        "0xE822",
+        "0xE922"
+      ],
+      "source": "0xE822: weenie_properties_position object_Id 42850 position_Type 2 (network-to-kryst): destination; landblock_instance guid 0x7E82200F (weenie 43067, kryst-to-network): cell; 0xE922: landblock_instance guid 0x7E922029 (weenie 35606, Corporal Massein): cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     },
     {
       "key": "eastham",
@@ -262,11 +336,12 @@
     },
     {
       "key": "black-hill",
-      "name": "the Black Hill portal's drop in the Direlands",
+      "name": "the Black Hill portal's drop in the Direlands, and the Black Hill Trophy Smith in 0x4031",
       "landblocks": [
-        "0x3E31"
+        "0x3E31",
+        "0x4031"
       ],
-      "source": "0x3E31: weenie_properties_position object_Id 2328 position_Type 2 (desert-march-to-black-hill): destination; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+      "source": "0x3E31: weenie_properties_position object_Id 2328 position_Type 2 (desert-march-to-black-hill): destination; 0x4031: landblock_instance guid 0x74031005 (weenie 24216, Black Hill Trophy Smith): cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     },
     {
       "key": "uziz",
@@ -602,6 +677,36 @@
       "source": "landblock_instance guid 0x7000707A (weenie_Class_Id 42813, Portal to Dryreach): cell and origin; weenie_properties_position object_Id 42813 position_Type 2: destination; weenie_properties_int object_Id 42813 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
     },
     {
+      "key": "network-to-kryst",
+      "name": "Town Network: Portal to Kryst",
+      "from": "town-network",
+      "to": "kryst",
+      "wcid": 42850,
+      "guid": "0x700070AE",
+      "cell": "0x00070185",
+      "origin": {
+        "x": 146.522,
+        "y": -59.965,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 0.707107,
+        "x": 0,
+        "y": 0,
+        "z": -0.707107
+      },
+      "dest_cell": "0xE822002A",
+      "dest_origin": {
+        "x": 132.7,
+        "y": 37.9,
+        "z": 20.1
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "landblock_instance guid 0x700070AE (weenie_Class_Id 42850, Portal to Kryst): cell and origin; weenie_properties_position object_Id 42850 position_Type 2: destination; weenie_properties_int object_Id 42850 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
+    },
+    {
       "key": "network-to-neydisa",
       "name": "Town Network: Neydisa Castle",
       "from": "town-network",
@@ -840,6 +945,36 @@
       "max_level": null,
       "bitmask": 129,
       "source": "landblock_instance guid 0x7DA75040 (weenie_Class_Id 43065, Portal to Town Network): cell and origin; weenie_properties_position object_Id 43065 position_Type 2: destination; weenie_properties_int object_Id 43065 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
+    },
+    {
+      "key": "kryst-to-network",
+      "name": "Kryst's Portal to Town Network",
+      "from": "kryst",
+      "to": "town-network",
+      "wcid": 43067,
+      "guid": "0x7E82200F",
+      "cell": "0xE822003D",
+      "origin": {
+        "x": 181.692,
+        "y": 104.404,
+        "z": 0.198001
+      },
+      "facing": {
+        "w": 0.164072,
+        "x": 0,
+        "y": 0,
+        "z": 0.986448
+      },
+      "dest_cell": "0x00070156",
+      "dest_origin": {
+        "x": 80,
+        "y": -70,
+        "z": 0.005
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 129,
+      "source": "landblock_instance guid 0x7E82200F (weenie_Class_Id 43067, Portal to Town Network): cell and origin; weenie_properties_position object_Id 43067 position_Type 2: destination; weenie_properties_int object_Id 43067 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
     },
     {
       "key": "neydisa-castle-to-network",
@@ -3440,7 +3575,7 @@
             "metres": 734.1,
             "source": "straight line on global x/y (landblock index * 192 + local) from the last drop 0xA6CB001F to the entry portal's landblock_instance row (guid 0x7A2CA000, weenie 22698); a hint: the run is planned at run time from the profile's entry front point; facing: the entry row's angles_W/X/Y/Z"
           },
-          "note": "M6 4 D50: Holtburg to the New Colier Portal on foot, then the run to the Temple; TODO(m6-ladder-routes): the ladder's label for this rung names Neydisa Castle, the data routes it by New Colier (the shorter way)"
+          "note": "M6 4 D50: Holtburg to the New Colier Portal on foot, then the run to the Temple; the data routes the Temple by New Colier, the shorter way (m6-ladder-routes, closed)"
         },
         {
           "key": "by-neydisa-castle",
@@ -3517,6 +3652,79 @@
             "source": "straight line on global x/y (landblock index * 192 + local) from the last drop 0x2681001D to the entry portal's landblock_instance row (guid 0x72A80000, weenie 22696); a hint: the run is planned at run time from the profile's entry front point; facing: the entry row's angles_W/X/Y/Z"
           },
           "note": "used when the profile's tie record is not tied (D50: a tied tie record recalls to the portal instead); the plateau drop is z 240, the portal z 70, a descent"
+        }
+      ]
+    },
+    "kryst-mosswart-holding": {
+      "routes": [
+        {
+          "key": "by-kryst",
+          "start": "holtburg",
+          "steps": [
+            {
+              "edge": "holtburg-to-network",
+              "walk_m": 80.0
+            },
+            {
+              "edge": "network-to-kryst",
+              "walk_m": 76.5
+            }
+          ],
+          "run": null,
+          "via": {
+            "below_level": 275,
+            "points": [
+              {
+                "cell": "0xE81E0033",
+                "origin": {
+                  "x": 156.0,
+                  "y": 60.0,
+                  "z": 0.0
+                },
+                "why": "south down Kryst's own column of landblocks, wading the shallows of 0xE81F (partly water), to dry land in 0xE81E (its cell 6,2): east of this column, 0xE91F and 0xE920 are entirely under water"
+              },
+              {
+                "cell": "0xEA1E0003",
+                "origin": {
+                  "x": 12.0,
+                  "y": 60.0,
+                  "z": 0.0
+                },
+                "why": "east along row 0x1E through 0xE91E's shore to the one dry cell of 0xEA1E (its cell 0,2): the sea north of it (0xEA1F, 0xEB1F, 0xEB20) is entirely under water, a wall"
+              },
+              {
+                "cell": "0xEB1E002B",
+                "origin": {
+                  "x": 132.0,
+                  "y": 60.0,
+                  "z": 0.0
+                },
+                "why": "across the shallows of 0xEA1E and 0xEB1E (partly water, which ACE lets a body wade: LandCell.find_collisions collides only in a landblock entirely under water) to the island's north shore"
+              }
+            ],
+            "source": "the retail dats (TownNetworkWalkDatTests.The_walk_to_the_Mosswart_holding_goes_round_the_sea_by_its_via_points): each leg walked on its own from a fresh map, 747.4 m, 240.0 m, 312.0 m and 72.0 m, none of their straight lines over a landblock entirely under water; the straight line from the drop crosses 0xEA1F, and the live walk of 2026-12-10 01:46 to 01:50 UTC stopped at 0xEA20's shore with no path in the window that follows it"
+          },
+          "note": "an outdoor ground away from home: the portals to Kryst, then on foot from the drop to the ground's arrival (the profile's outdoor.cells[0]); the second step's walk_m is the straight line from the Town Network's drop (0x00070143, 70, -60) to the portal's origin; reached only by a daily kill task under --daily-quests=on (docs/session.md section 115)"
+        }
+      ]
+    },
+    "dryreach-tumerok-siege": {
+      "routes": [
+        {
+          "key": "by-dryreach",
+          "start": "holtburg",
+          "steps": [
+            {
+              "edge": "holtburg-to-network",
+              "walk_m": 80.0
+            },
+            {
+              "edge": "network-to-dryreach",
+              "walk_m": 52.6
+            }
+          ],
+          "run": null,
+          "note": "an outdoor ground away from home: the portals to Dryreach, then on foot from the drop to the ground's arrival (the profile's outdoor.cells[0]); the second step's walk_m is the straight line from the Town Network's drop (0x00070143, 70, -60) to the portal's origin; reached only by a daily kill task under --daily-quests=on (docs/session.md section 115)"
         }
       ]
     },
@@ -3639,7 +3847,7 @@
             "metres": 354.5,
             "source": "straight line on global x/y (landblock index * 192 + local) from Holtburg's lifestone (guid 0x7A9B404F) to the entry portal's landblock_instance row (guid 0x7A7B3007, weenie 4937, landblock 0xA7B3, two landblocks west and one south of Holtburg 0xA9B4); a hint: the run is planned at run time from the profile's entry front point; facing: the entry row's angles_W/X/Y/Z"
           },
-          "note": "M6 5 q6b (D55): no portal step; the run from Holtburg to the entry portal's front point and the entry's Use (MinLevel 1, MaxLevel 20, PortalBitmask 1: tieable); the cave's own exit 4938 'Surface' leads back to 0xA7B3001E, 379 m from Holtburg's lifestone (TODO(m6-alabree-way-home): the walk home from 0xA7B3 is not in the file)"
+          "note": "M6 5 q6b (D55): no portal step; the run from Holtburg to the entry portal's front point and the entry's Use (MinLevel 1, MaxLevel 20, PortalBitmask 1: tieable); the cave's own exit 4938 'Surface' leads back to 0xA7B3001E, 379 m from Holtburg's lifestone (the way home from 0xA7B3 is the walk to Holtburg's lifestone, 0xA7B3 being a landblock of the place holtburg: RungRoute's exit-walk-home)"
         }
       ]
     },
@@ -3670,7 +3878,7 @@
             "metres": 458.3,
             "source": "straight line on global x/y (landblock index * 192 + local) from Holtburg's lifestone (guid 0x7A9B404F, (81.3304, 11.7974) in 0xA9B4) to the entry portal's landblock_instance row (guid 0x7AAB1000, weenie 4935, (99.7059, 180.63) in 0xAAB1, one landblock east and three south of Holtburg 0xA9B4): 210.4 m east and 407.2 m south; a hint: the run is planned at run time from the profile's entry front point; facing: the entry row's angles_W/X/Y/Z (the edge holtburg-to-redoubt is the same row)"
           },
-          "note": "M6 redoubt (the owner's decision of 2026-11-18: the rung outskirts hunts the Redoubt, ladder/war-mage.json): no portal step; the run from Holtburg to the entry portal's front point and the entry's Use (MinLevel 1, MaxLevel 20, PortalBitmask 1: tieable), the Cave of Alabree's shape; the walk is planned on the dats (HoltburgRedoubtDatTests; the fetch quest worcer-heirlooms walks the same ground, TownNetworkWalkDatTests). The way home is Lifestone Recall when the book holds it. Without it the Redoubt's exit 4936 'Surface' (the edge redoubt-to-holtburg) drops at 0xAAB10020, a landblock of the place holtburg 458 m from the lifestone, and the file holds no way home from that place itself: TODO(m6-redoubt-way-home): the rung change stops TODO(m6-way-home) there (the quest's own steps walk it; the rung change's rule is not changed in this slice)"
+          "note": "M6 redoubt (the owner's decision of 2026-11-18: the rung outskirts hunts the Redoubt, ladder/war-mage.json): no portal step; the run from Holtburg to the entry portal's front point and the entry's Use (MinLevel 1, MaxLevel 20, PortalBitmask 1: tieable), the Cave of Alabree's shape; the walk is planned on the dats (HoltburgRedoubtDatTests; the fetch quest worcer-heirlooms walks the same ground, TownNetworkWalkDatTests). The way home is Lifestone Recall when the book holds it. Without it the Redoubt's exit 4936 'Surface' (the edge redoubt-to-holtburg) drops at 0xAAB10020, a landblock of the place holtburg 458 m from the lifestone, and the file holds no way home from that place itself: m6-redoubt-way-home: the rung change stops TODO(m6-way-home) there (the quest's own steps walk it; the rung change's rule is not changed in this slice)"
         }
       ]
     },
@@ -3812,6 +4020,10 @@
           "walk_m": 39.8
         },
         {
+          "arrived_by": "kryst-to-network",
+          "walk_m": 39.8
+        },
+        {
           "arrived_by": "lin-to-network",
           "walk_m": 39.8
         },
@@ -3893,7 +4105,7 @@
           "walk_m": 1328.0
         }
       ],
-      "note": "the hub's drops have no portal home: the climber walks to the Refuge's Portal to Town Network; the long runs (the Barracks drop is over 1 km) are planned at run time on the dats (TODO(m6-island-water-run) closed, M6 4 W3 and W5); Lifestone Recall to Holtburg (the profile's exit) is the other way and is not data of this file"
+      "note": "the hub's drops have no portal home: the climber walks to the Refuge's Portal to Town Network; the long runs (the Barracks drop is over 1 km) are planned at run time on the dats (M6 4 W3 and W5); Lifestone Recall to Holtburg (the profile's exit) is the other way and is not data of this file"
     },
     {
       "key": "facility-hub",
@@ -4037,6 +4249,26 @@
         {
           "arrived_by": "network-to-dryreach",
           "walk_m": 48.7
+        }
+      ]
+    },
+    {
+      "key": "kryst",
+      "from": "kryst",
+      "steps": [
+        {
+          "edge": "kryst-to-network",
+          "walk_m": null
+        },
+        {
+          "edge": "network-to-holtburg",
+          "walk_m": 39.8
+        }
+      ],
+      "first_walk_hints": [
+        {
+          "arrived_by": "network-to-kryst",
+          "walk_m": 82.6
         }
       ]
     },
@@ -4234,6 +4466,20 @@
         }
       ],
       "note": "M6 item 14 (m6-goldscarab): Uziz's way home (a hop of the stop that fails after the arrival leaves her here)"
+    }
+  ],
+  "shortcut_gems": [
+    {
+      "key": "facility-hub",
+      "name": "Facility Hub Portal Gem",
+      "wcid": 49563,
+      "spell": 5175,
+      "spell_name": "Facility Hub Recall",
+      "dest_cell": "0x8A020212",
+      "dest_origin": { "x": 58.6391, "y": -89.9231, "z": 6.005 },
+      "replaces_hops_into": "facility-hub",
+      "cooldown_s": 30,
+      "source": "weenie_properties_string object_Id 49563 type 1; weenie_properties_d_i_d object_Id 49563 type 28 (Spell) = 5175; weenie_properties_bool type 63 UnlimitedUse = 1 (ACE Gem.cs UseGem consumes a gem only without it); weenie_properties_float type 167 CooldownDuration = 30; spell id 5175 'Facility Hub Recall': position_Obj_Cell_ID 0x8A020212, origin 58.6391/-89.9231/6.005, the destination of network-to-facility-hub (weenie 42851); a position spell ACE sends at once (WorldObject_Magic.cs HandleCastSpell_PortalSending: refused only while the PK timer runs; Gem.ActOnUse: not while busy, teleporting or in the air); nothing in ACE refuses it by place"
     }
   ],
   "gems": [

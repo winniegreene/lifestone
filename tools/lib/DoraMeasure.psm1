@@ -127,7 +127,7 @@ function Get-DoraHuntLines($Run) { return @($Run.Game | Where-Object { $null -ne
 
 function Get-DoraNamesSeen($Run) {
     $names = @{}
-    foreach ($l in $Run.Game) { foreach ($m in [regex]::Matches($l.Text, "'([^']{2,60})' 0x[0-9A-Fa-f]{8}")) { $n = $m.Groups[1].Value; if ($n -notmatch '^Corpse of ') { $names[$n] = $true } } }
+    foreach ($l in $Run.Game) { foreach ($m in [regex]::Matches($l.Text, "'([^']{2,60})' 0x[0-9A-Fa-f]{8}")) { $n = $m.Groups[1].Value; if ($n -notmatch '^(Corpse|Treasure) of ') { $names[$n] = $true } } }
     return @($names.Keys)
 }
 
@@ -1067,7 +1067,7 @@ function Get-DoraRetreatRows {
             if ($b.Text -match '^loot:') { continue }
             foreach ($m in [regex]::Matches($b.Text, "'([^']{2,60})' 0x([0-9A-Fa-f]{8})")) {
                 $n = $m.Groups[1].Value
-                if ($n -match '^Corpse of ') { continue }
+                if ($n -match '^(Corpse|Treasure) of ') { continue }
                 if (-not $kinds.ContainsKey($n)) { $kinds[$n] = @{} }
                 $kinds[$n][$m.Groups[2].Value.ToUpperInvariant()] = $true
             }

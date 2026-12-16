@@ -4,8 +4,8 @@ using Lifestone.Client.Session.Grounds;
 namespace Lifestone.Client.Session.Autopilot.Instructions.Kinds;
 
 /// <summary>
-/// The hunt row's binder: <c>{"do":"hunt","ground":"&lt;key&gt;","until":"&lt;kind&gt;","n":&lt;n&gt;,"wcid":&lt;wcid&gt;}</c> to <c>hunt &lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid]</c> (<c>until:"tapers"</c>, which takes no n, to
-/// <c>hunt &lt;ground&gt; tapers</c>), and its catalog check over the chat line. The live
+/// The hunt row's binder: <c>{"do":"hunt","ground":"&lt;key&gt;","until":"&lt;kind&gt;","n":&lt;n&gt;,"wcid":&lt;wcid&gt;,"tries":&lt;n&gt;}</c> to <c>hunt &lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid] [tries &lt;n&gt;]</c> (<c>until:"tapers"</c>, which takes no n, to
+/// <c>hunt &lt;ground&gt; tapers [tries &lt;n&gt;]</c>), and its catalog check over the chat line, which reads the tries as it reads the end (<see cref="HuntLine.Parse"/>). The live
 /// half is the scenario's take (<see cref="AutopilotScenario.HuntTake"/>); a hunt is no errand, so it never fuses (docs/instructions.md section 3, the hunt row).
 /// </summary>
 internal static class Hunt
@@ -39,20 +39,26 @@ internal static class Hunt
             args.Add(wcid.GetRawText()); // the line's check refuses a wcid with any end but item
         }
 
+        if (item.TryGetProperty("tries", out var tries) && tries.ValueKind != JsonValueKind.Null)
+        {
+            args.Add(HuntLine.TriesWord);
+            args.Add(tries.GetRawText()); // the line's check refuses a count outside 1 to HuntLine.MaxTries
+        }
+
         return LineRefusal(args) ?? InstructionKinds.Line("hunt " + string.Join(' ', args));
     }
 
-    /// <summary>The catalog check over a chat line's arguments (<c>&lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid]</c>, or <c>&lt;ground&gt; tapers</c>), in order: <c>until-required</c>, <c>bad-args</c>, <c>unknown</c>, <c>unfightable</c>; or null.</summary>
+    /// <summary>The catalog check over a chat line's arguments (<c>&lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid] [tries &lt;n&gt;]</c>, or <c>&lt;ground&gt; tapers [tries &lt;n&gt;]</c>), in order: <c>until-required</c>, <c>bad-args</c>, <c>unknown</c>, <c>unfightable</c>; or null.</summary>
     /// <param name="args">The words after the command.</param>
     public static InstructionBind? LineRefusal(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
         if (args.Count == 0)
         {
-            return InstructionKinds.Bad("hunt takes <ground> <minutes|kills|level|item> <n> [wcid], or <ground> tapers");
+            return InstructionKinds.Bad("hunt takes <ground> <minutes|kills|level|item> <n> [wcid] [tries <n>], or <ground> tapers [tries <n>]");
         }
 
-        if (HuntUntil.Parse([.. args.Skip(1)], out var refusal) is null)
+        if (HuntLine.Parse([.. args.Skip(1)], out var refusal) is null)
         {
             var at = refusal!.IndexOf(": ", StringComparison.Ordinal);
             return new InstructionBind(null, refusal[..at], refusal[(at + 2)..]);

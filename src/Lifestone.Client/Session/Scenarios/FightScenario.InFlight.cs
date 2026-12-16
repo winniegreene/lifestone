@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Client.World;
 
 namespace Lifestone.Client.Session.Scenarios;
@@ -15,7 +16,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// at its distance times the mean hit) reaches its remaining health in the live model (F20: the share times the ground profile's maximum) is doomed: the pick leaves it out (logged once and counted, <c>doomed_skips</c>), and with no
 /// other target in reach the fight holds until the projectiles settle instead of walking. A creature with no maximum health in the profile (the avoided Virindi) cannot be predicted and is never left out.</para>
 /// </summary>
-public sealed partial class FightScenario
+public sealed partial class FightScenario : IDealtLines
 {
     /// <summary>The seconds a projectile is still counted in flight after its modelled arrival (<see cref="ProjectilesInFlight.MarginSeconds"/>).</summary>
     public const double InFlightMarginSeconds = ProjectilesInFlight.MarginSeconds;
@@ -72,7 +73,39 @@ public sealed partial class FightScenario
     /// <param name="session">The session.</param>
     /// <param name="victim">The name the line gives.</param>
     /// <param name="text">The line.</param>
-    internal uint DealtGuid(IGameSessionView session, string victim, string text)
+    internal uint DealtGuid(IGameSessionView session, string victim, string text) =>
+        CastDealtGuid(session, victim, text, picture: false) is var cast and not 0 ? cast
+        : session.State.Self.Position is { } at && session.State.Objects.NearestLivingCreatureNamed(victim, at, session.State.Self.Guid, out var guid, session.Live) ? guid : 0;
+
+    /// <summary>
+    /// The session's health picture asks whose line it is: the same answer the fight's own model takes (<see cref="CastDealtGuid"/>), whichever of the two hears the line first. A fight ended, or not stepped for
+    /// <see cref="HealthPicture.AimHoldSeconds"/> (the picture's bound for a caster that stopped), answers nothing.
+    /// </summary>
+    uint IDealtLines.DealtGuid(string victim, string text) =>
+        !_disposed && _view is { } session && session.Clock.Now - _lastClock <= HealthPicture.AimHoldSeconds ? CastDealtGuid(session, victim, text, picture: true) : 0;
+
+    /// <summary>
+    /// The creature of <paramref name="text"/> by her casts alone (the ledger's oldest cast, else her target), or 0. The fight's model and the health picture each hear the line once, in either order, and the fight's model
+    /// takes a hit off the ledger as it hears it, so the first to ask works it out and the other takes that answer (<c>_dealtMemo</c>).
+    /// </summary>
+    private uint CastDealtGuid(IGameSessionView session, string victim, string text, bool picture)
+    {
+        var now = session.Clock.Now;
+        var memo = _dealtMemo;
+        if (ReferenceEquals(memo.Text, text) && memo.At == now && (picture ? !memo.Picture : !memo.Fight))
+        {
+            _dealtMemo = memo with { Fight = memo.Fight || !picture, Picture = memo.Picture || picture };
+            return memo.Guid;
+        }
+
+        var guid = LedgerDealtGuid(session, victim, text);
+        _dealtMemo = (text, now, guid, !picture, picture);
+        return guid;
+    }
+
+    private (string? Text, double At, uint Guid, bool Fight, bool Picture) _dealtMemo;
+
+    private uint LedgerDealtGuid(IGameSessionView session, string victim, string text)
     {
         var objects = session.State.Objects;
         ProjectilesInFlight.Cast? oldest = null;
@@ -96,12 +129,7 @@ public sealed partial class FightScenario
             return oldest.Target;
         }
 
-        if (!ringInFlight && _target != 0 && !_killed.Contains(_target) && objects.TryGet(_target, out var target) && string.Equals(target.Name, victim, StringComparison.Ordinal))
-        {
-            return _target;
-        }
-
-        return session.State.Self.Position is { } at && objects.NearestLivingCreatureNamed(victim, at, session.State.Self.Guid, out var guid, session.Live) ? guid : 0;
+        return !ringInFlight && _target != 0 && !_killed.Contains(_target) && objects.TryGet(_target, out var target) && string.Equals(target.Name, victim, StringComparison.Ordinal) ? _target : 0;
     }
 
     /// <summary>

@@ -12,9 +12,6 @@ public static class SalvageRules
     /// <summary>The ItemType bit of a salvage bag (ACE <c>ItemType.TinkeringMaterial</c>).</summary>
     public const uint TinkeringMaterialType = 0x40000000;
 
-    /// <summary>The description bit an item that may not be salvaged carries (ACE <c>ObjectDescriptionFlag.Retained</c>; <c>gmSalvageUI::IsItemSuitable</c> 0x004CBC30 tests it).</summary>
-    public const uint RetainedFlag = 0x01000000;
-
     /// <summary>The description bit of an item a use wields (ACE <c>ObjectDescriptionFlag.WieldOnUse</c>; read by <c>DetermineUseResult</c>).</summary>
     public const uint WieldOnUseFlag = 0x20000000;
 
@@ -76,7 +73,7 @@ public static class SalvageRules
         return IsValidMaterialType(material)
             && (item.Weenie.Structure ?? 0) < StructureLimit
             && (salvageMultiple || windowMaterial == 0 || material == windowMaterial)
-            && (item.DescriptionFlags & RetainedFlag) == 0;
+            && !VendorStock.Retained(item, null);
     }
 
     /// <summary>

@@ -96,25 +96,129 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// The outfit search for <paramref name="ground"/> (docs/rating.md, "The outfit search"): the profiles' terms, the game-thread part, then the exact scores as one job on the thinking thread, waited for up to
-    /// <see cref="OutfitSearch.WaitSeconds"/>. Past the wait she keeps what she wears (<see cref="OutfitSearch.LateTodo"/>); a job that throws is named and does the same. No retry. Sets <see cref="_outfit"/>.
+    /// The outfit search for <paramref name="ground"/> (docs/rating.md, "The outfit search"): begun (<see cref="OutfitBegin"/>), then waited for at once (<see cref="OutfitAwait"/>) at <paramref name="where"/>. Sets
+    /// <see cref="_outfit"/>.
     /// </summary>
-    private IEnumerable<ActionHandle?> OutfitPlanPass(HuntingGround ground, SelfEquipJudge judge, bool report)
+    private IEnumerable<ActionHandle?> OutfitPlanPass(HuntingGround ground, SelfEquipJudge judge, bool report, string where)
     {
+        foreach (var h in LinesUpForOutfit(where)) { yield return h; }
+
+        if (OutfitBegin(ground, judge, report) is not { } started)
+        {
+            yield break;
+        }
+
+        foreach (var h in OutfitAwait(started, where)) { yield return h; }
+    }
+
+    /// <summary>True once this run has made her own pass for the outfit's sheet: the one recovery of lines found down (<see cref="LinesUpForOutfit"/>).</summary>
+    private bool _outfitPassTried;
+
+    /// <summary>The pieces the last outfit search of this run had: its answer stands until she owns a piece it did not have (<see cref="OutfitStands"/>).</summary>
+    private HashSet<uint>? _outfitPool;
+
+    /// <summary>
+    /// Why her outfit cannot be judged on the sheet she hunts with now: the lines of her own pass that are down, by name, or that they cannot be read (no pass of this session has read them yet, as after a login). Null when
+    /// every line is up, or the run has no owner of her pass.
+    /// </summary>
+    private string? OutfitLinesDown() => Context.Facts.BotStopOwner?.ReadOwnLines(S) switch
+    {
+        { Unread: true } => "her lines cannot be read",
+        { Down.Count: > 0 } read => "down: " + string.Join(", ", read.Down),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Her buffs up before her outfit is judged (docs/rating.md, "The outfit search", "Her buffs up"): the search reads her sheet as it stands, so with a line of her own pass down it would pick, and the keep would sell, for a
+    /// sheet she does not hunt with. Check before: her lines read. With one down, or the lines not readable yet, her whole pass here, once a run. Check after: the lines read again; one still down or unread, and
+    /// <see cref="OutfitBegin"/> judges nothing.
+    /// </summary>
+    private IEnumerable<ActionHandle?> LinesUpForOutfit(string where)
+    {
+        if (_outfitPassTried || Context.Facts.BotStopOwner is not { } owner)
+        {
+            yield break;
+        }
+
+        var read = owner.ReadOwnLines(S);
+        if (!read.Unread && read.Down.Count == 0)
+        {
+            yield break;
+        }
+
+        _outfitPassTried = true;
+        Log(Text($"outfit: her buffs before the outfit is judged ({where}): check before: {(read.Unread ? "her lines cannot be read yet (no pass of this session has read them)" : Text($"{read.Up.Count} of her {read.Hers} line(s) are up; down: {string.Join(", ", read.Down)}"))}: her own pass first, so the outfit is judged on the sheet she hunts with"));
+        ArmourSetMemory.For(S.State).Say(AutopilotPlain.BuffsBeforeOutfit(read.Unread ? null : read.Down.Count));
+        if (owner.OwnPassBeforeOutfit(S) is { } run)
+        {
+            var started = S.Clock.Now;
+            var status = run.Step(S, S.Clock.Now);
+            while (status == ScenarioStatus.Running && S.Clock.Now - started < owner.LimitSeconds)
+            {
+                yield return null;
+                status = run.Step(S, S.Clock.Now);
+            }
+
+            var fields = run.VerdictFields();
+            (run as IDisposable)?.Dispose();
+            Log(status == ScenarioStatus.Running
+                ? Text($"WARNING: outfit: her own pass before the outfit is judged did not end within {owner.LimitSeconds:0} s ({fields}): it is cut here")
+                : Text($"outfit: her own pass before the outfit is judged ended {status} ok={(run.Ok ? "yes" : "no")}: {fields}"));
+        }
+
+        var after = owner.ReadOwnLines(S);
+        Log(Text($"outfit: her buffs before the outfit is judged: check after: {(after.Unread ? "her lines could not be read" : Text($"{after.Up.Count} of her {after.Hers} line(s) are up; down: {(after.Down.Count == 0 ? "none" : string.Join(", ", after.Down))}"))}"));
+    }
+
+    /// <summary>
+    /// True while this run's outfit answer stands: one was made and she owns no piece its search did not have. A visit's armour math is run once; a piece gained since (a floor buy, a piece back from the bot under its own id) is
+    /// named, and the math runs again for it.
+    /// </summary>
+    private bool OutfitStands(out string why)
+    {
+        if (_outfit is null || _outfitPool is not { } pool)
+        {
+            why = "no outfit has been planned on this run";
+            return false;
+        }
+
+        var gained = ArmourStore.ViewAll(S.State, out _).Where(p => p.Place != ArmourPlace.Koji && !pool.Contains(p.Guid)).ToList(); // a piece she left with the bot is listed under his number, and is no gain
+        why = gained.Count == 0
+            ? "she owns no piece the visit's outfit search did not have"
+            : Text($"{gained.Count} piece(s) gained since the visit's outfit search ({string.Join(", ", gained.Take(6).Select(p => $"'{p.Piece.Name}' 0x{p.Guid:X8}"))}{(gained.Count > 6 ? ", ..." : string.Empty)})");
+        return gained.Count == 0;
+    }
+
+    /// <summary>An outfit search begun and not yet waited for: what <see cref="OutfitAwait"/> reads, and when it began on the visit's clock (seconds).</summary>
+    private sealed record OutfitStarted(HuntingGround Ground, OutfitSearchStart Search, Task? Task, IReadOnlyList<OwnedArmour> Owned, IReadOnlyList<WornPiece> Worn, GearContext Context, bool AllAround, bool Report, double At);
+
+    /// <summary>
+    /// The outfit search's first half, on the game thread: the profiles' terms and her state frozen, then the search and its exact scores handed to the thinking thread as one job (run here when there is no thinking thread). Null,
+    /// logged, when the terms are not at hand. <see cref="_outfit"/> is cleared: the visit has no plan until <see cref="OutfitAwait"/>.
+    /// </summary>
+    private OutfitStarted? OutfitBegin(HuntingGround ground, SelfEquipJudge judge, bool report)
+    {
+        if (OutfitLinesDown() is { } down)
+        {
+            Log(Text($"outfit: not judged now: her own buffs are not all up ({down}){(_outfitPassTried ? " after her pass" : string.Empty)}: the outfit and the gear keep are judged only on the sheet she hunts with; {(_outfit is null ? "this visit has no answer, so the last keep stands and the sale holds what no search has weighed" : "this visit's earlier answer stands")}"));
+            return null;
+        }
+
         _outfit = null;
+        _outfitPool = [.. ArmourStore.ViewAll(S.State, out _).Select(p => p.Guid)];
         GearKeepMemory.For(S.State).Weighed.UnionWith(ArmourStore.ViewAll(S.State, out _).Select(p => p.Guid)); // this visit's search has its turn at them, finished or not: the sale holds an unweighed piece for one search at most (GearKeepMemory.Unweighed)
         var desk = OutfitScoreDesk.For(S.State);
         if (desk.SearchTerms(ground) is not { } nowTerms)
         {
             Log(Text($"outfit: the outfit score's terms for {ground.Key} are not at hand yet (the rating's tables, or the ground's reference pack, are being made): the set rule plans this visit"));
-            yield break;
+            return null;
         }
 
         var q = S.State.Self.Qualities;
         var skills = new QualitiesSkills(q);
         var worn = SelfEquipJudge.Worn(S.State);
         _wornAtOutfit = [.. worn.Select(w => w.Guid)];
-        var standing = StandingLore.OwnOf(q, S.State.Self.Spellbook.Knows, out _);
+        var standing = StandingLore.OwnOf(q, S.State.Self.Spellbook.Spells.Keys, out _);
         var ceiling = ArmourSetRule.LoreCeiling(q, S.XpTable, standing, out _);
         var reach = OutfitSearch.ReachLore(q, S.XpTable, standing, ceiling, out var reachWhy);
         var allAround = desk.AllAroundFor(ground);
@@ -140,37 +244,77 @@ public sealed partial class ResupplyRun
         }
 
         var owned = ArmourStore.ViewAll(S.State, out var unread);
-        var job = OutfitSearch.Prepare(owned, worn, judge.Context(skills, worn), judge.Wear ?? WearTerms.Default, profiles, S.Clock.Time, desk.ArmourMode);
-        Log(Text($"outfit: {profiles.Count} profile(s) ({string.Join(", ", profiles.Select(p => p.Name + " " + p.Ground))}){(notReady.Count == 0 ? string.Empty : $"; next ground(s) {string.Join(", ", notReady)} not ready (their reference pack is being made)")}; {owned.Count} piece(s) owned{(unread == 0 ? string.Empty : $", {unread} unread in her packs not counted")}; reach lore: {reachWhy}{(allAround ? $"; {ground.Key} has no map, so now is the all-around outfit: {nowTerms.Ground}, survival on each and the geometric mean of the rates (--outfit-outdoor={desk.OutdoorMode.ToString().ToLowerInvariant()})" : string.Empty)}; the exact scores go to the thinking thread"));
-        var task = desk.Think(job);
+        var context = judge.Context(skills, worn);
+        var search = OutfitSearch.Begin(owned, worn, context, judge.Wear ?? WearTerms.Default, profiles, desk.Freeze(owned.Select(p => p.Guid)), S.Clock.Time, desk.ArmourMode, OutfitWeighing.For(S.State));
+        Log(Text($"outfit: {profiles.Count} profile(s) ({string.Join(", ", profiles.Select(p => p.Name + " " + p.Ground))}){(notReady.Count == 0 ? string.Empty : $"; next ground(s) {string.Join(", ", notReady)} not ready (their reference pack is being made)")}; {owned.Count} piece(s) owned{(unread == 0 ? string.Empty : $", {unread} unread in her packs not counted")}; reach lore: {reachWhy}{(allAround ? $"; {ground.Key} has no map, so now is the all-around outfit: {nowTerms.Ground}, survival on each and the geometric mean of the rates (--outfit-outdoor={desk.OutdoorMode.ToString().ToLowerInvariant()})" : string.Empty)}; the search goes to the thinking thread ({search.BeginMilliseconds:0.#} ms here to freeze her state)"));
+        var task = desk.Think(search);
         if (task is null)
         {
-            job.RunExact();
+            search.Run(OutfitSearch.Cores);
         }
-        else
+
+        return new OutfitStarted(ground, search, task, owned, worn, context, allAround, report, S.Clock.Now);
+    }
+
+    /// <summary>
+    /// The outfit search's second half, at the step that needs its answer (<paramref name="where"/>): the job waited for up to <see cref="OutfitSearch.WaitSeconds"/>, counted from this wait. Past the wait she keeps what she wears
+    /// (<see cref="OutfitSearch.LateTodo"/>); a job that throws is named and does the same. No retry. The overlap is logged: how long the visit went on after the job began, whether the job was done by then, its own time on the
+    /// thinking thread and the wait here, in ms. A piece she came to own, or no longer owns, after the snapshot is named: the plan stands as made, with no rerun. Sets <see cref="_outfit"/>.
+    /// </summary>
+    private IEnumerable<ActionHandle?> OutfitAwait(OutfitStarted started, string where)
+    {
+        var task = started.Task;
+        var from = S.Clock.Now;
+        var doneOnArrival = task is null || task.IsCompleted;
+        if (!doneOnArrival)
         {
             OutfitThinking = true;
-            foreach (var h in Until(() => task.IsCompleted, OutfitSearch.WaitSeconds)) { yield return h; }
+            foreach (var h in Until(() => task!.IsCompleted, OutfitSearch.WaitSeconds)) { yield return h; }
 
             OutfitThinking = false;
         }
 
+        var job = started.Search.Job;
+        var ran = job is null ? "not finished" : Text($"{job.PrepareMilliseconds + job.ExactMilliseconds:0} ms");
+        OutfitWaitMilliseconds = (S.Clock.Now - from) * 1000;
+        Log(Text($"outfit: overlap at {where}: the job began {(from - started.At) * 1000:0} ms before this step and {(doneOnArrival ? "was done when she reached it" : "was still on the thinking thread")}; its run on the thinking thread {ran}; the wait here {OutfitWaitMilliseconds:0} ms (bound {OutfitSearch.WaitSeconds:0} s from this wait)"));
         if (task is { IsCompleted: false } || task is { IsFaulted: true })
         {
-            var why = task.IsFaulted ? Text($"TODO(outfit-search-failed): the exact scores' job threw {task.Exception?.GetBaseException().GetType().Name}: {task.Exception?.GetBaseException().Message}; she keeps what she wears this visit (no retry)") : OutfitSearch.LateTodo;
+            var why = task.IsFaulted ? Text($"TODO(outfit-search-failed): the search's job threw {task.Exception?.GetBaseException().GetType().Name}: {task.Exception?.GetBaseException().Message}; she keeps what she wears this visit (no retry)") : OutfitSearch.LateTodo;
             Log("WARNING: outfit: " + why);
-            _outfit = new OutfitSearchResult(new ArmourSetPlan(ArmourSetKind.Keep, [], [], 0, why) { Ground = ground.Name }, job.Runs, [why]) { Made = false };
+            _outfit = new OutfitSearchResult(new ArmourSetPlan(ArmourSetKind.Keep, [], [], 0, why) { Ground = started.Ground.Name }, [], [why]) { Made = false };
             yield break;
         }
 
-        _outfit = job.Finish(report);
+        _outfit = job!.Finish(started.Report);
         OutfitField.For(S.State).Clear(); // a plan over everything she owns: a looted piece's field re-check is spent (docs/session.md section 65, "The re-check in the field")
         foreach (var line in _outfit.Lines)
         {
             Log(line);
         }
 
-        KeepPass(_outfit, owned, worn, judge.Context(skills, worn), allAround ? desk.OutdoorMode : GearJudgeMode.On);
+        OutfitPiecesSince(started);
+        KeepPass(_outfit, started.Owned, started.Worn, started.Context, started.AllAround ? OutfitScoreDesk.For(S.State).OutdoorMode : GearJudgeMode.On);
+    }
+
+    /// <summary>The wait of the last <see cref="OutfitAwait"/> for the job, in ms (0 when the job was done before it).</summary>
+    public double OutfitWaitMilliseconds { get; private set; }
+
+    /// <summary>Check after the wait: each piece she owns now that the snapshot did not hold, and each it held that she no longer owns, named; the plan stands as made over the snapshot (no rerun).</summary>
+    private void OutfitPiecesSince(OutfitStarted started)
+    {
+        var then = started.Owned.Select(p => p.Guid).ToHashSet();
+        var now = ArmourStore.ViewAll(S.State, out _);
+        var nowGuids = now.Select(p => p.Guid).ToHashSet();
+        var came = now.Where(p => !then.Contains(p.Guid)).ToList();
+        var gone = started.Owned.Where(p => !nowGuids.Contains(p.Guid)).ToList();
+        if (came.Count == 0 && gone.Count == 0)
+        {
+            return;
+        }
+
+        Log(Text($"WARNING: outfit: the pieces she owns changed after the search's snapshot{(came.Count == 0 ? string.Empty : "; new: " + Named(came))}{(gone.Count == 0 ? string.Empty : "; gone: " + Named(gone))}: the plan stands as made over the snapshot, with no rerun; the next visit weighs them"));
+        static string Named(IEnumerable<OwnedArmour> pieces) => string.Join(", ", pieces.Select(p => Text($"'{p.Piece.Name}' 0x{p.Guid:X8}")));
     }
 
     /// <summary>
@@ -198,7 +342,7 @@ public sealed partial class ResupplyRun
                 : null;
         }
 
-        var plan = GearKeep.Build(outfit, owned, worn, context, HeldBack, memory.Jobs?.Invoke(), mode == GearJudgeMode.Report);
+        var plan = GearKeep.Build(outfit, owned, worn, context, HeldBack, memory.Jobs?.Invoke(), mode == GearJudgeMode.Report, SpareTerms(context));
         if (plan is null)
         {
             Log(memory.Plan is null
@@ -208,10 +352,40 @@ public sealed partial class ResupplyRun
         }
 
         memory.Plan = plan;
+        var ledger = GearDiscardStore.WriteLedger(GearLedger.Json(plan, context.SpellName, S.Clock.Time.GetUtcNow(), BankBook.Shared.Find));
+        Log(ledger is null
+            ? "gear-keep: the full record of her pieces is not written: this host keeps no log folder"
+            : Text($"gear-keep: the full record of the {plan.Pieces.Count} pieces she owns (everything the server said of each, the keep's answer and its fight score) is in {ledger}"));
+        var partial = BankBook.Shared.Pieces.Count(b => b.ReadAgain);
+        if (partial > 0)
+        {
+            Log(Text($"gear-keep: {partial} armour piece(s) with the bot were weighed with no protections (her record of them was made before the book kept the whole appraisal): they come back to be read again"));
+        }
+
         foreach (var line in plan.Lines)
         {
             Log(line);
         }
+    }
+
+    /// <summary>What the keep's spare rule reads of her now (<c>--gear-spares</c>): the lore she reaches within the horizon, the swap margin and which pieces the store may take. Null with the rule off.</summary>
+    private GearSpareTerms? SpareTerms(GearContext context)
+    {
+        var mode = OutfitScoreDesk.For(S.State).SparesMode;
+        if (mode == GearJudgeMode.Off)
+        {
+            return null;
+        }
+
+        var q = S.State.Self.Qualities;
+        var standing = StandingLore.OwnOf(q, S.State.Self.Spellbook.Spells.Keys, out _);
+        var horizon = GearKeep.HorizonLore(q, S.XpTable, standing, ArmourSetRule.LoreCeiling(q, S.XpTable, standing, out _), out var why);
+        return new GearSpareTerms(
+            horizon,
+            why,
+            (context.Wear ?? WearTerms.Default).Weights.SwapMargin,
+            p => p.Piece.Appraisal is { } a && CantripRoom.IsUsefulGreatPiece(S.State, p.Guid, a, context.SpellName),
+            mode == GearJudgeMode.Report);
     }
 
     private IEnumerable<ActionHandle?> ArmourSetPass(HuntingGround ground, SelfEquipJudge judge)
@@ -234,14 +408,14 @@ public sealed partial class ResupplyRun
         var context = judge.Context(skills, worn);
         var view = ArmourStore.View(S.State, context.SpellName, out var unread, fillers: true);
         var q = S.State.Self.Qualities;
-        var ceiling = ArmourSetRule.LoreCeiling(q, S.XpTable, StandingLore.OwnOf(q, S.State.Self.Spellbook.Knows, out _), out var ceilingWhy);
+        var ceiling = ArmourSetRule.LoreCeiling(q, S.XpTable, StandingLore.OwnOf(q, S.State.Self.Spellbook.Spells.Keys, out _), out var ceilingWhy);
         var plan = ArmourSetRule.Plan(view, worn, context, judge.Wear ?? WearTerms.Default, ceiling);
         memory.Plan = plan;
         ArmourSet = plan.Token;
         Log(Text($"{plan}{(unread == 0 ? string.Empty : $"; {unread} unworn armour piece(s) in her packs not appraised yet, not counted")}; the most Arcane Lore she can reach: {(ceiling is null ? "TODO(m6-armour-lore-ceiling): not read: " : string.Empty)}{ceilingWhy}{VillaUnread()}"));
         if (OutfitSearchModeOn(ground) == GearJudgeMode.Report)
         {
-            foreach (var h in OutfitPlanPass(ground, judge, report: true)) { yield return h; }
+            foreach (var h in OutfitPlanPass(ground, judge, report: true, "the set rule's report")) { yield return h; }
 
             if (_outfit is { } would)
             {

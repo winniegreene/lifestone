@@ -8,7 +8,7 @@ using Lifestone.Data.Magic;
 namespace Lifestone.Client.Session.Fighter;
 
 /// <summary>
-/// The fighters' gear recharge (closes <c>TODO(m4-gear-mana)</c>): the magic gear's own mana burns while its spells are active (ACE 95ef426d <c>Player_Tick.cs:623-659</c> <c>ManaConsumersTick</c>, every ~5 s at the item's ManaRate) and at 0 the spells are
+/// The fighters' gear recharge: the magic gear's own mana burns while its spells are active (ACE 95ef426d <c>Player_Tick.cs:623-659</c> <c>ManaConsumersTick</c>, every ~5 s at the item's ManaRate) and at 0 the spells are
 /// removed (<c>HandleManaDepleted</c>, :680-699), so over repeated gates the fighters' <c>spells_active=</c> would fall. Retail's remedy is a charged mana stone, and this step uses one, through the Action API, when the gear runs low.
 /// </summary>
 /// <remarks>
@@ -26,8 +26,8 @@ namespace Lifestone.Client.Session.Fighter;
 /// </remarks>
 public sealed class GearRecharge
 {
-    /// <summary>The trigger: a piece below half its maximum (the lowest piece is about three hours from empty: <see cref="FighterKit.ManaChargeWcid"/>). Not retail: Lifestone's own.</summary>
-    public const double RechargeBelow = 0.5;
+    /// <summary>The trigger: a piece below the share of its maximum the mage's keeper refills at, <see cref="ItemManaKeeper.RefillBelow"/> (the lowest piece is about three hours from empty: <see cref="FighterKit.ManaChargeWcid"/>). Not retail: Lifestone's own.</summary>
+    public const double RechargeBelow = ItemManaKeeper.RefillBelow;
 
     /// <summary>How long a precondition (the inventory settling, a re-worn piece's spells) is waited for, on the session clock.</summary>
     public const double SettleSeconds = 10;
@@ -331,7 +331,7 @@ public sealed class GearRecharge
             _label = string.Create(CultureInfo.InvariantCulture, $"take off the {piece.Name} (object 0x{read.Guid:X8}, {read.Mana}/{read.MaxMana} mana, none of its wearer spells active) to wear it again: ACE casts an item's spells only when it is wielded (TODO(m4-gear-mana-reactivate))");
             _log.Info(_category, _label);
             _onSent?.Invoke(_label);
-            _pending = session.Actions.Unwield(read.Guid, ActionSource.Automation);
+            _pending = Quartermaster.Wardrobe.SendTakeOff(session, new Quartermaster.WieldBlocker(read.Guid, piece.Name));
             _phase = Phase.TakingOff;
             return ScenarioStatus.Running;
         }
@@ -364,7 +364,15 @@ public sealed class GearRecharge
         _label = string.Create(CultureInfo.InvariantCulture, $"wear the {_swap.Piece.Name} again at 0x{_swap.Location:X}");
         _log.Info(_category, _label);
         _onSent?.Invoke(_label);
-        _pending = session.Actions.Wield(_swap.Guid, (EquipMask)_swap.Location, ActionSource.Automation);
+        var wield = new Quartermaster.WieldResult();
+        _pending = Quartermaster.Wardrobe.Send(session, new Quartermaster.WieldRequest(_swap.Guid) { Name = _swap.Piece.Name, Location = _swap.Location }, wield);
+        if (_pending is null)
+        {
+            _log.Warn(_category, $"gear mana: wearing the {_swap.Piece.Name} again: {wield.Why}; the build's wield step wears it");
+            _problem ??= "refused";
+            return End();
+        }
+
         _phase = Phase.PuttingOn;
         return ScenarioStatus.Running;
     }

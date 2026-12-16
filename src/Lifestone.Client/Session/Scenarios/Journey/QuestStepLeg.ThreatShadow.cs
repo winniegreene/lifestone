@@ -7,7 +7,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// M6 16 E2b (docs/automation-engine.md E2 and section 3, "shadow first"; m6-plan.md D139): the quest steps' part of the threat board's shadow. Report-only: the steps' own list of attackers (the names a defence notice or
 /// a hostile spell line gave since the leg began watching, each forgotten after <see cref="ForgetSeconds"/>; a bite's kept to <see cref="CastRange"/>, a spell line's to <see cref="HostileReach.DefaultMetres"/>; the
 /// creatures the shot rule dropped and the ones she runs past set aside) decides exactly as before (<see cref="LiveAttackerOwn"/>). The session's <see cref="ThreatBoard"/> is asked beside it for the living creatures
-/// of a name heard attacking within <see cref="ForgetSeconds"/> that stand within <see cref="HostileReach.DefaultMetres"/>, the ones she runs past set aside, and a difference is one line when it appears, changes or
+/// heard attacking within <see cref="ForgetSeconds"/> (each creature itself, not its name) that stand within <see cref="HostileReach.DefaultMetres"/>, the ones she runs past set aside, and a difference is one line when it appears, changes or
 /// ends (<c>threat-shadow: quest-steps: ...</c>). The list's two reaches and the shot rule's drops are no parameters of a board query: a bite's attacker between the two reaches, or a dropped one, is a difference, and
 /// is named as one. At the leg's end, when it asked at all, one line with its counts (<c>threat-shadow: quest-leg: its asks: threat_shadow_agree=&lt;n&gt; threat_shadow_differ=&lt;n&gt; (...)</c>).
 /// </summary>

@@ -9,7 +9,7 @@ namespace Lifestone.Client.Tests.Session;
 
 /// <summary>
 /// M3 1.2 s2: the stand-in's pack wire. An <c>item</c> the stand-in grants arrives as ACE puts it on the wire (GameEvent 0x0022 into the main pack, the burden update, the reply line, and then the item's CreateObject), so the
-/// client's <see cref="PlayerInventory"/> holds it, with its world object carrying the name, class and stack (closes <c>TODO(m3-standin-pack-wire)</c>).
+/// client's <see cref="PlayerInventory"/> holds it, with its world object carrying the name, class and stack.
 /// </summary>
 public sealed class StandInInventoryTests
 {

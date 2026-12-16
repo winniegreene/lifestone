@@ -75,6 +75,37 @@ public static class StationPreconditions
         return null;
     }
 
+    /// <summary>The name of the home buff station (<c>AutopilotScenario.BuffSpec</c>), the one station whose mana miss is not a stop.</summary>
+    public const string BuffStationName = "buff";
+
+    /// <summary>
+    /// The owner's rule (docs/autopilot-rules.md, "Her rest to recharge"), one decision for both of the buff station's checks: a mana-only miss at the buff station is a warning, not a stop, when the vitals policy is hers
+    /// and she may not lie down (level 36 or more, or Mana Conversion trained); the keeper has already done what her own means can.
+    /// </summary>
+    /// <param name="station">The station's name.</param>
+    /// <param name="miss">The need missed (<see cref="Miss"/>).</param>
+    /// <param name="state">The session's state.</param>
+    public static bool ManaMissGoesOn(string station, string? miss, GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return miss == "mana" && station == BuffStationName && RestPolicy.Applies(state) && !RestPolicy.MayLieDown(state);
+    }
+
+    /// <summary>
+    /// The owner's rule of <see cref="ManaMissGoesOn"/>, for the rung change's way out: its flat mana need is a floor, and what the route casts (its recalls and tie, priced from the spell table) is the real one. A mana-only miss
+    /// goes on, warned, when she holds at least <paramref name="routeCost"/> and may not lie down; a miss under it stays a stop.
+    /// </summary>
+    /// <param name="station">The station's name.</param>
+    /// <param name="miss">The need missed (<see cref="Miss"/>).</param>
+    /// <param name="state">The session's state.</param>
+    /// <param name="routeCost">The mana the route's casts cost, or null when the route is not known.</param>
+    public static bool RouteManaMissGoesOn(string station, string? miss, GameState state, uint? routeCost)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return miss == "mana" && station == RungChangeStation.StationName && routeCost is { } cost && RestPolicy.Applies(state) && !RestPolicy.MayLieDown(state)
+            && state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var held, out _) && held >= cost;
+    }
+
     /// <summary>M6 14 precond: true for a need she can restore herself (<c>health</c>, <c>stamina</c>, <c>mana</c>); the others (where, peace, kits, potions, buffed) are not the keeper's.</summary>
     /// <param name="miss">The need missed (<see cref="Miss"/>).</param>
     public static bool IsVital(string miss) => miss is "health" or "stamina" or "mana";
@@ -204,7 +235,15 @@ public sealed class ScenarioStation(string name, StationNeeds needs, Func<Journe
 
             if (!_checked)
             {
-                if (StationPreconditions.Miss(_guardStart ? station.Needs with { MinHealthPercent = 0 } : station.Needs, session.State, context.Log, context.Dungeon) is { } miss)
+                var needs = _guardStart ? station.Needs with { MinHealthPercent = 0 } : station.Needs;
+                var miss = StationPreconditions.Miss(needs, session.State, context.Log, context.Dungeon);
+                if (StationPreconditions.ManaMissGoesOn(station.Name, miss, session.State) && StationPreconditions.Miss(needs with { MinManaPercent = 0 }, session.State, context.Log, context.Dungeon) is null)
+                {
+                    context.Log.Warn(JourneyVerdict.LogCategory, $"station {station.Name}: precondition mana: the need ({needs.MinManaPercent:0}%) is not met ({StationPreconditions.Shares(session.State)}): she never rests to recharge; she goes on");
+                    miss = null;
+                }
+
+                if (miss is not null)
                 {
                     if (!_restoreTried && StationPreconditions.IsVital(miss) && BeginRestore(session, now, miss))
                     {

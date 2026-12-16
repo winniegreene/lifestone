@@ -220,6 +220,15 @@ public sealed class VendorStock
     /// <summary>ACE's <c>ObjectDescriptionFlag.Retained</c> (0x01000000; ACE.Entity/Enum/ObjectDescriptionFlag.cs:32 @95ef426d): the weenie description bit for a retained item.</summary>
     public const uint RetainedFlag = 0x01000000;
 
+    /// <summary>ACE's PropertyBool Retained (91): ACE refuses the sale of a retained item (Player_Commerce.cs 268-273 @95ef426d) and a stone's drain of it (ManaStone.cs:91-92).</summary>
+    public const uint RetainedBool = 91;
+
+    /// <summary>
+    /// The one reading of "retained". The sale, the resupply's sale and the drain candidates pass the item's appraisal and read the bool or the description bit; the vendor clause and salvage pass none and read the bit alone,
+    /// the only part the CreateObject carries.
+    /// </summary>
+    public static bool Retained(WorldObject item, Appraisal? appraised) => appraised?.Bool(RetainedBool) == true || (item.DescriptionFlags & RetainedFlag) != 0;
+
     /// <summary>The Bread weenie class (wcid 259), refused live by Renald the Elder: "The Bread is unsellable." (M4 P5b journey 3h, a Bread of type 0x20 inside his mask 0x480467A7).</summary>
     public const uint BreadWcid = 259;
 
@@ -241,7 +250,7 @@ public sealed class VendorStock
     public static SaleRefusal UnsellableClause(WorldObject item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        if ((item.DescriptionFlags & RetainedFlag) != 0)
+        if (Retained(item, null))
         {
             return SaleRefusal.Retained;
         }

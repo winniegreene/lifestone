@@ -4,12 +4,13 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M6 14 the element line (the owner, 2026-11-16: the Atlan wand's chain; closes <c>TODO(m6-fight-element-line)</c>): the fight casts, at each target, the bolt line of her book that hits that creature hardest (<see cref="BoltElement.Best"/>: the
+/// M6 14 the element line (the owner, 2026-11-16: the Atlan wand's chain; closes <c>TODO(m6-fight-element-line)</c>): the fight casts, at each target, the bolt line of her book that hits that creature hardest (<c>CastElement.BestOn</c>: the
 /// highest level of each element's line she can cast at the fight's chance under its cap, times the creature's resistance to the element, <see cref="CreatureResists"/>), not the Flame Bolt alone. The line is read when a target is begun
 /// (<see cref="ElementFor"/>), never per frame; a change takes the new line's level as the bolt in hand (range and mana read again, the war options built again) and is one line in the log. The fight starts on the ground's planned line
 /// (its <c>spell_plan</c> family) when the book holds a castable level of it, else on the Flame Bolt (<see cref="StartElement"/>).
@@ -70,14 +71,11 @@ public sealed partial class FightScenario
         var book = state.Self.Spellbook;
         var ids = WarSpellData.BoltLineIds[element];
         var cap = Math.Min(LevelCapFor(state.Self.Qualities), Levels);
-        for (var i = cap - 1; i >= 0; i--)
+        if (WarBoltPick.TopLevel(ids, cap, id => BoltUsable(book, id) ? SpellOrNull(id) : null, skill, _buffOptions.CastChance) >= 0)
         {
-            if (SpellOrNull(ids[i]) is { } info && BoltUsable(book, ids[i]) && GearCasts.Chance(skill, info.Power) >= _buffOptions.CastChance)
-            {
-                LoadLine(element);
-                _log.Info(LogCategory, $"element: the fight starts on {_boltLineName}, the ground's plan for level {state.Self.Qualities.Level} ({row.Family} {Numerals[Math.Clamp(row.SpellLevel, 1, Levels) - 1]}); each target then takes the line that hits it hardest");
-                return;
-            }
+            LoadLine(element);
+            _log.Info(LogCategory, $"element: the fight starts on {_boltLineName}, the ground's plan for level {state.Self.Qualities.Level} ({row.Family} {Numerals[Math.Clamp(row.SpellLevel, 1, Levels) - 1]}); each target then takes the line that hits it hardest");
+            return;
         }
 
         _log.Warn(LogCategory, $"element: the ground's plan names {row.Family} for level {state.Self.Qualities.Level} and the book holds no level of it castable at chance {_buffOptions.CastChance}: the fight starts on {_boltLineName}; each target then takes the line that hits it hardest (the learn plan buys the planned line)");
@@ -158,13 +156,11 @@ public sealed partial class FightScenario
             return -1;
         }
 
-        for (var i = Math.Clamp(maxLevel, 1, Levels) - 1; i >= 0; i--)
+        var top = WarBoltPick.TopLevel(_levelIds, Math.Clamp(maxLevel, 1, Levels), id => book.Knows(id) && !_shortStockSpells.Contains(id) ? SpellOrNull(id) : null, skill, _buffOptions.CastChance); // a level that burns a short carried line is left out
+        if (top >= 0)
         {
-            if (book.Knows(_levelIds[i]) && !_shortStockSpells.Contains(_levelIds[i]) && SpellOrNull(_levelIds[i]) is { } info && GearCasts.Chance(skill, info.Power) >= _buffOptions.CastChance) // M6 14 cap: a level that burns a short carried line is left out
-            {
-                why = string.Empty;
-                return i;
-            }
+            why = string.Empty;
+            return top;
         }
 
         why = string.Create(CultureInfo.InvariantCulture, $"no known {_boltLineName} level{(maxLevel < Levels ? $" up to {Numerals[Math.Clamp(maxLevel, 1, Levels) - 1]}" : string.Empty)} reaches a chance of {_buffOptions.CastChance} at War Magic skill {skill}");

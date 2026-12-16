@@ -23,7 +23,7 @@ namespace Lifestone.Game.Sessions;
 /// The Godot host's runner for a journey (M4 P5b J5, J5b; docs/session.md section 40): the player's own body is the walker. A leg is the shared
 /// <see cref="JourneyRunLeg"/> with the shared <see cref="JourneyLegPlanner"/> (the headless host's goal, path source and exit route, confirm to an object's range and
 /// named failures), over a <see cref="NavRunner"/> of <see cref="ControllerNavBody"/> of the play's <c>PlayerMovementController</c>, pressing keys through the session's
-/// <c>IActionApi.Move</c>, confirming its routes on the play's own collision world with the <see cref="RouteConfirmer"/> sliced to <see cref="ConfirmBudgetMilliseconds"/> a frame.
+/// <c>IActionApi.Move</c>, confirming its routes on the play's own collision world with the <see cref="RouteConfirmer"/> sliced to <see cref="WalkRunnerOptions.ConfirmBudgetMilliseconds"/> a frame.
 /// The nav tiles are built on the game's workers as the player's own <see cref="CollisionStreamer"/> attaches landblocks (a <see cref="HeadlessStreamer"/> in its external-collision
 /// form, made at the first leg), and the runner's route feeds that streamer's corridor. Every leg waits before it plans until the player is present, its body placed where the server
 /// has it and the focus round it settled (<see cref="HeadlessStreamer.IsFocusSettled"/>, the headless body's rule, J5b), bounded by <see cref="SettleSeconds"/>: the failure is
@@ -33,9 +33,6 @@ namespace Lifestone.Game.Sessions;
 /// </summary>
 public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, IJourneyServerSounds, IDisposable
 {
-    /// <summary>The milliseconds a frame may spend confirming a route (RouteConfirmer's sliced confirm, the Godot figure of P5a S5).</summary>
-    public const double ConfirmBudgetMilliseconds = 2.0;
-
     /// <summary>The seconds between the runner's route being fed to the collision streamer's corridor.</summary>
     public const double CorridorSeconds = 0.5;
 
@@ -76,9 +73,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
 
         return _pilot;
     }
-    private NavMap? _map;
-    private HeadlessStreamer? _streamer;
-    private RouteConfirmer? _confirmer;
+    private readonly PlayerBodyFeeds _feeds;
     private IDisposable? _moves;
     private int _teleports;
     private int _legs;
@@ -103,8 +98,9 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
         ArgumentNullException.ThrowIfNull(log);
         (_mode, _workers, _den, _ground, _log, _thinking) = (mode, services.Workers, den, ground, log, thinking);
         _setupRadius = HostileCreatureFeed.SetupRadii(dats); // each creature's own radius for the runner's creature layer (nav-creature-radius-host)
-        _setupExtent = DoorCrossings.SetupExtents(dats); // M5 5 d2 (closes TODO(door-extent-host)): built once per host, every leg's door feed and the fight walk read the doors' own sizes
+        _setupExtent = DoorCrossings.SetupExtents(dats); // M5 5 d2: built once per host, every leg's door feed and the fight walk read the doors' own sizes
         _planner = new JourneyLegPlanner(dats, services.CellStructures, g => g.Key == _ground.Key && _den is { } built ? built.Result : null, ground: _ground); // M5 3 p1: the journey's own ground (2-R12); M6 14 body: any other ground's graph (or the journey ground's with no den station) is built from the dats at its first use
+        _feeds = new PlayerBodyFeeds(services.Workers, log);
         _body = new LegBody(this);
         _tours = new JourneyGroundTours(log, LogCategory);
         if (thinking is not null)
@@ -150,7 +146,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
     }
 
     /// <summary>The nav tile feeder's figures for the journey's end line, or empty before the first leg.</summary>
-    public string StreamerStats => _streamer?.StatsLine() ?? string.Empty;
+    public string StreamerStats => _feeds.Streamer?.StatsLine() ?? string.Empty;
 
     /// <summary>The last runner made for a leg (null before the first): the run clip's watch reads it (<see cref="ShowpieceEvents.Run"/>).</summary>
     public NavRunner? CurrentRunner { get; private set; }
@@ -250,20 +246,10 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
     {
         _moves?.Dispose();
         _moves = null;
-        _streamer?.Dispose();
-        _streamer = null;
+        _feeds.Dispose();
     }
 
-    private HeadlessStreamer EnsureStreamer(PlayerRig rig)
-    {
-        if (_streamer is null)
-        {
-            _map = new NavMap();
-            _streamer = new HeadlessStreamer(rig.Physics, rig.Controller.Streamer, _workers, _map, _log);
-        }
-
-        return _streamer;
-    }
+    private HeadlessStreamer EnsureStreamer(PlayerRig rig) => _feeds.StreamerFor(rig.Physics, rig.Controller.Streamer);
 
     /// <summary>The player as the shared leg's body: present, placed where the server has it and the focus round it settled before a leg plans.</summary>
     private sealed class LegBody(GodotJourneyRunnerHost host) : IJourneyLegBody
@@ -284,7 +270,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
                 return true;
             }); // M6 14 hub plan: a leg's rooms are worked out on the game's workers, not in a frame
 
-        public NavMap? Map => host._map;
+        public NavMap? Map => host._feeds.Map;
 
         public ThinkingThread? Thinking => host._thinking; // the raised start's check plan on the thinking thread too (docs/thinking-thread.md section 3)
 
@@ -298,7 +284,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
 
         private OfflineWalker? Walker => host._mode.Rig?.Controller.Walker;
 
-        public void Frame(IGameSessionView session, double now) => host._streamer?.PumpTiles();
+        public void Frame(IGameSessionView session, double now) => host._feeds.Streamer?.PumpTiles();
 
         public string? WaitReason(IGameSessionView session)
         {
@@ -322,14 +308,14 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
         public NavRunner NewRunner(IGameSessionView session, INavPathSource source, string name)
         {
             var rig = host._mode.Rig ?? throw new InvalidOperationException("play mode has no player");
-            host._confirmer ??= new RouteConfirmer(rig.Physics, rig.Controller.Walker.Physics.Setup!, host._log);
+            var confirmer = host._feeds.ConfirmerFor(rig.Physics, rig.Controller.Walker.Physics.Setup!);
             return host.CurrentRunner = new NavRunner(
                 session.Actions.Move,
                 new ControllerNavBody(rig.Controller.Controller),
                 source,
-                host._confirmer,
+                confirmer,
                 null,
-                host.PilotOptions(session, rig.Controller.Controller, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true }),
+                host.PilotOptions(session, rig.Controller.Controller, WalkRunnerOptions.Live(name, WalkRunnerOptions.ConfirmBudgetMilliseconds)),
                 host._log,
                 new HostileCreatureFeed(session.State.Objects, session.State.Self.Guid, host._log, host._setupRadius)) // the run's creature layer (nav-creature-avoid), each creature's own radius
             {
@@ -339,9 +325,9 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
 
         public void FollowRoute(NavRunner runner)
         {
-            if (host._streamer is { } streamer && Walker is { } w)
+            if (host._mode.Rig is { } rig && Walker is { } w)
             {
-                streamer.FollowRoute(runner, w.Position);
+                host.EnsureStreamer(rig).FollowRoute(runner, w.Position);
             }
         }
     }

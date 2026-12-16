@@ -1003,7 +1003,7 @@ public sealed class GroundWalk : IFightWalk
             new RoomPathSource(_planner),
             _confirmer,
             null,
-            new NavRunnerOptions { Name = "ground-walk", PredictiveSteering = true, PredictiveOutdoors = true }, // TODO(pilot-fight-walks): no ghost pilot here yet (docs/wayfinding.md, "The ghost pilot")
+            WalkRunnerOptions.Live("ground-walk"), // TODO(pilot-fight-walks): no ghost pilot here yet (docs/wayfinding.md, "The ghost pilot")
             _log,
             new HostileCreatureFeed(session.State.Objects, self.Guid, _log, HostileCreatureFeed.SetupRadii(_dats))) // the creature layer, with each creature's own radius
         {

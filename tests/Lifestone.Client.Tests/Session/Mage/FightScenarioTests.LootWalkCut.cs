@@ -37,7 +37,7 @@ public sealed partial class FightScenarioTests
         ToTheWalk(r, scenario);
         Assert.Empty(keys.Commands);
 
-        r.Add(SlaveB, TuskerSlave, Den, 22); // a tusker comes up to her, 2 m off
+        r.Add(SlaveB, TuskerSlave, Den, 22, flags: Attackable); // a tusker comes up to her, 2 m off
         MeleeHit(r, "Tusker Slave");
         var attackAt = r.Now;
         var casts = r.CastTargets.Count;
@@ -88,7 +88,7 @@ public sealed partial class FightScenarioTests
         var scenario = r.Scenario(new FakeWalk());
         ToTheWalk(r, scenario);
 
-        r.Add(SlaveB, TuskerSlave, Den, 22);
+        r.Add(SlaveB, TuskerSlave, Den, 22, flags: Attackable);
         MeleeHit(r, "Tusker Slave");
         var attackAt = r.Now;
         var landed = LinesWith(r, "fight bolt: landed");

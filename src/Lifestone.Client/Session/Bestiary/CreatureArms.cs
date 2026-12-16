@@ -137,8 +137,25 @@ public readonly record struct SpellFact(uint StatModType, uint StatModKey, doubl
     /// <summary>True for an enchantment that multiplies float <paramref name="key"/> by <see cref="StatModValue"/>.</summary>
     public bool Multiplies(uint key) => (StatModType & (Float | Multiplicative)) == (Float | Multiplicative) && StatModKey == key;
 
-    /// <summary>The first and last of ACE's PropertyFloat resistances a vulnerability multiplies: ResistSlash 64 to ResistElectric 70, in the order of the DamageType bits.</summary>
+    /// <summary>The first and last of ACE's PropertyFloat resistances a vulnerability multiplies: ResistSlash 64 to ResistElectric 70 (<see cref="DamageBitOf"/>).</summary>
     public const uint ResistSlash = 64, ResistElectric = 70;
+
+    /// <summary>The DamageType bit of one of ACE's seven resistances, PropertyFloat ResistSlash 64 to ResistElectric 70 (ACE.Entity/Enum/Properties/PropertyFloat.cs: slash, pierce, bludgeon, fire, cold, acid, electric); 0 for any other key.</summary>
+    /// <param name="resist">The PropertyFloat key.</param>
+    public static uint DamageBitOf(uint resist) => resist switch
+    {
+        64 => 0x1,
+        65 => 0x2,
+        66 => 0x4,
+        67 => 0x10,
+        68 => 0x8,
+        69 => 0x20,
+        70 => 0x40,
+        _ => 0,
+    };
+
+    /// <summary>The DamageType bit a vulnerability opens her to, 0 for a spell that is none.</summary>
+    public uint VulnerableBit => IsVulnerability ? DamageBitOf(StatModKey) : 0;
 
     /// <summary>A vulnerability: it multiplies her resistance to one of the seven damage types by more than 1 (<c>EnchantmentManager.GetVulnerabilityResistanceMod</c>).</summary>
     public bool IsVulnerability => (StatModType & (Float | Multiplicative)) == (Float | Multiplicative) && StatModKey is >= ResistSlash and <= ResistElectric && StatModValue > 1;

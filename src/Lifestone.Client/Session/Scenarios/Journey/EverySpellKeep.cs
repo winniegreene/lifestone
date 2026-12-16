@@ -31,7 +31,7 @@ internal static class EverySpellKeep
     {
         var q = state.Self.Qualities;
         var book = state.Self.Spellbook;
-        var ladder = LadderLoader.WarMage;
+        var ladder = LadderLoader.For(state);
         var catalog = ScrivenerCatalog.Default;
         var cover = BuffBotCover.For(state).Covering;
         var standing = ScrivenerLearnPlan.Standing(q, book, catalog, ladder, cover is not null);
@@ -126,7 +126,7 @@ internal static class EverySpellKeep
     public static IReadOnlyList<LearnNeed> PlanNeeds(GameState state, HuntingGround ground, LadderRung rung, IReadOnlyList<string> travelLines)
     {
         var casters = CasterGain.Of(state, rung.Element is { } rungElement && SelfEquipJudge.ElementBits.TryGetValue(rungElement, out var bits) ? bits : 0);
-        return ScrivenerLearnPlan.Needs(ground, rung, LadderLoader.WarMage.PlanCastChance, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, LadderLoader.WarMage, BuffBotCover.For(state).Covering, travelLines, casters);
+        return LadderLoader.WarMage.LearnNeeds(ground, rung, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, BuffBotCover.For(state).Covering, travelLines, casters);
     }
 
     /// <summary>

@@ -42,7 +42,7 @@ public sealed partial class LogisticsCountersTests
             Assert.Equal(counters.HeldBackCoin(i), outlook.CoinWanted);
             Assert.Equal(counters.AtFloor(i), outlook.Call == StockCall.AtFloor);
             Assert.Equal((counters.SkipShortMask & (1UL << i)) != 0, outlook.Call == StockCall.WaitsForTrip);
-            if (outlook.Rule is StockRule.Normal or StockRule.Fills or StockRule.KeptForRecall)
+            if (outlook.Rule is StockRule.Normal or StockRule.Fills)
             {
                 Assert.Equal(Math.Max(counters.TripUnderOf(i), counters.StopUnderOf(i)), outlook.Under);
                 Assert.Equal(outlook.Held < outlook.Under, outlook.Call is StockCall.Due or StockCall.HeldBack);
@@ -73,30 +73,13 @@ public sealed partial class LogisticsCountersTests
     }
 
     [Fact]
-    public void The_kept_potions_outlook_is_kept_for_recall_and_judged_against_the_one_kept()
+    public void The_mana_potions_outlook_agrees_with_the_trigger_at_every_side_of_the_level()
     {
-        foreach (var (name, pack) in new[] { ("none held", KeptPotionPack(level: 25)), ("one held", KeptPotionPack(level: 25, manaPotions: 1)), ("the pound rule", KeptPotionPack(level: 32)) })
+        foreach (var (name, pack) in new[] { ("none held", PotionPack(level: 10)), ("one held", PotionPack(level: 10, manaPotions: 1)), ("over the level", PotionPack(level: 32)) })
         {
             var counters = new LogisticsCounters(Ground(Quarters), learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
             OutlookAgrees(name, counters, counters.Check(pack.State));
         }
-    }
-
-    [Fact]
-    public void The_reading_twin_judges_the_kept_potion_as_the_deciding_set_once_it_is_set_aside()
-    {
-        var ground = Ground(Quarters);
-        var state = KeptPotionPack(level: 25).State;
-        var desk = TripDesk.For(state);
-        var deciding = desk.On(ground);
-        deciding.KeptPotionAside = true; // the autopilot's check after a trip that did not bring it (AutopilotScenario.CountersVerdict)
-        var verdict = deciding.Check(state);
-        Assert.NotEqual(ManaPotion, verdict.Line?.Wcid ?? 0);
-        var twin = desk.Reading(ground);
-        twin.Check(state);
-
-        SameOutlook("the kept potion set aside", deciding, twin);
-        Assert.Equal(StockRule.DrinksCovered, twin.OutlookOf(IndexOf(twin, ManaPotion)).Rule);
     }
 
     [Fact]

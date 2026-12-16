@@ -20,7 +20,7 @@ public enum HuntUntilKind
     /// <summary>A held count of one weenie.</summary>
     Item,
 
-    /// <summary>Her Prismatic Tapers run low: she sets off with the full keep and the hunt ends once she holds under <see cref="TaperRuling.TripUnder"/> on its ground.</summary>
+    /// <summary>Her Prismatic Tapers run low: she sets off with the full keep and the hunt ends once she holds under her settings file's <c>taper_trip_under</c> on its ground.</summary>
     Tapers,
 
     /// <summary>Her own switch by the rating (<see cref="Rating.RatedSwitch"/>): no count ends it; the rating's next weighing does, or the ground failing her. No chat word asks it.</summary>
@@ -122,7 +122,9 @@ public enum LeasePhase
 /// <param name="FirstKillUtc">The first kill there, or null.</param>
 /// <param name="ArmedUtc">When it was first armed, or null.</param>
 /// <param name="EndAsked">The end asked and not yet made (<c>cancelled:at-lull</c>, <c>expired</c>), or null.</param>
-public sealed record LeaseProgress(int Kills, long FightSeconds, DateTimeOffset? FirstKillUtc, DateTimeOffset? ArmedUtc, string? EndAsked);
+/// <param name="TapersLow">A tapers hunt's Prismatic Tapers read under its end on its ground, or null: a restart after a refill keeps the end met.</param>
+/// <param name="TriesFailed">The failures of its ground counted so far (<see cref="HuntLease.TryFailed"/>), or null for none: a restart keeps the count.</param>
+public sealed record LeaseProgress(int Kills, long FightSeconds, DateTimeOffset? FirstKillUtc, DateTimeOffset? ArmedUtc, string? EndAsked, int? TapersLow = null, int? TriesFailed = null);
 
 /// <summary>
 /// One ordered hunt: the ground it steers her to, its end, and what it has counted there. The scenario moves it (on, kills, fight time, the end) and the runner reports it; every move raises <see cref="Revision"/>, by which the runner
@@ -131,8 +133,7 @@ public sealed record LeaseProgress(int Kills, long FightSeconds, DateTimeOffset?
 public sealed class HuntLease
 {
     private readonly List<string> _warnings = [];
-    // The count read under the taper end on its ground: once read, the end stays met, so a trip home that refills her before the end is made cannot undo it. TODO(m6-hunt-tapers-restart): it is not saved in LeaseProgress, so a
-    // restart after that refill and before the end reads her pack again and the hunt goes on.
+    // The count read under the taper end on its ground: once read, the end stays met, so a trip home that refills her before the end is made cannot undo it. Saved in LeaseProgress, so a restart keeps it too.
     private int? _tapersLow;
 
     /// <summary>A lease armed at <paramref name="armedUtc"/>, or carried on from <paramref name="saved"/> after a restart.</summary>
@@ -141,12 +142,14 @@ public sealed class HuntLease
     /// <param name="until">What ends it.</param>
     /// <param name="armedUtc">The session's UTC now.</param>
     /// <param name="saved">The progress the order book saved, or null.</param>
-    public HuntLease(string id, string ground, HuntUntil until, DateTimeOffset armedUtc, LeaseProgress? saved = null)
+    /// <param name="tries">How many failures of its ground end it (<see cref="HuntLine.Tries"/>), from 1.</param>
+    public HuntLease(string id, string ground, HuntUntil until, DateTimeOffset armedUtc, LeaseProgress? saved = null, int tries = DefaultTries)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(ground);
         ArgumentNullException.ThrowIfNull(until);
-        (Id, Ground, Until) = (id, ground, until);
+        ArgumentOutOfRangeException.ThrowIfLessThan(tries, 1);
+        (Id, Ground, Until, Tries) = (id, ground, until, tries);
         ArmedUtc = saved?.ArmedUtc ?? armedUtc;
         if (saved is not null)
         {
@@ -154,6 +157,8 @@ public sealed class HuntLease
             FightSeconds = Math.Max(0, saved.FightSeconds);
             FirstKillUtc = saved.FirstKillUtc;
             EndAsked = saved.EndAsked;
+            _tapersLow = saved.TapersLow;
+            FailedTries = Math.Max(0, saved.TriesFailed ?? 0);
         }
     }
 
@@ -165,6 +170,27 @@ public sealed class HuntLease
 
     /// <summary>What ends it.</summary>
     public HuntUntil Until { get; }
+
+    /// <summary>The tries an order has when it names none: one failure of its ground ends it.</summary>
+    public const int DefaultTries = 1;
+
+    /// <summary>How many failures of its ground end it: the order's <c>tries</c>, 1 when it names none. The count is the lease's own, so it is no session-wide store.</summary>
+    public int Tries { get; }
+
+    /// <summary>The failures of its ground counted so far (<see cref="TryFailed"/>), never over <see cref="Tries"/>.</summary>
+    public int FailedTries { get; private set; }
+
+    /// <summary>The order's words after its ground, as its line says them: <c>kills 200</c>, <c>kills 200 tries 3</c>.</summary>
+    public string Words => new HuntLine(Until, Tries).Words;
+
+    /// <summary>The tries in a report's words once an order asked for more than one: <c> (try 3 of 3)</c>; empty for the one try every order has.</summary>
+    public string TriesNote => Tries > 1 ? string.Create(CultureInfo.InvariantCulture, $" (try {FailedTries} of {Tries})") : string.Empty;
+
+    /// <summary>The failures of its ground it may still take before it ends failed.</summary>
+    public int TriesLeft => Math.Max(0, Tries - FailedTries);
+
+    /// <summary>True after a failed try with tries left: it steers, no end is asked and she goes back to its ground.</summary>
+    public bool Retrying => Steers && EndAsked is null && FailedTries > 0 && TriesLeft > 0;
 
     /// <summary>When it was first armed (a restart keeps the first).</summary>
     public DateTimeOffset ArmedUtc { get; }
@@ -224,7 +250,7 @@ public sealed class HuntLease
     public void TookInPlace() => TakenInPlace = true;
 
     /// <summary>What the order book saves.</summary>
-    public LeaseProgress Progress => new(Kills, (long)Math.Floor(FightSeconds), FirstKillUtc, ArmedUtc, EndAsked);
+    public LeaseProgress Progress => new(Kills, (long)Math.Floor(FightSeconds), FirstKillUtc, ArmedUtc, EndAsked, _tapersLow, FailedTries > 0 ? FailedTries : null);
 
     private string Prefix => $"autopilot order: {Id} hunt {Ground}: ";
 
@@ -239,7 +265,7 @@ public sealed class HuntLease
 
         Phase = LeasePhase.On;
         Revision++;
-        log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"{Prefix}lease on: she fights on its ground until {Until.Words} (kills={Kills}, fight_s={FightSeconds:0})"));
+        log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"{Prefix}lease on: she fights on its ground until {Words} (kills={Kills}, fight_s={FightSeconds:0})"));
     }
 
     /// <summary>The fight on its ground made <paramref name="kills"/> kills since it was last read; the first stamps <see cref="FirstKillUtc"/> (logged once). Counted only while on.</summary>
@@ -284,10 +310,12 @@ public sealed class HuntLease
     /// <param name="level">Her level (PropertyInt 25).</param>
     /// <param name="held">How many of a weenie she holds.</param>
     /// <param name="evidence">The read, in words.</param>
-    public bool Met(int level, Func<uint, int> held, out string evidence)
+    /// <param name="tapersUnder">Her settings file's <c>taper_trip_under</c> (<see cref="Contracts.TaperFigures.TripUnder"/>); the file's default when null.</param>
+    public bool Met(int level, Func<uint, int> held, out string evidence, int? tapersUnder = null)
     {
         ArgumentNullException.ThrowIfNull(held);
         var c = CultureInfo.InvariantCulture;
+        var tripUnder = tapersUnder ?? AutopilotSettings.DefaultTaperTripUnder;
         switch (Until.Kind)
         {
             case HuntUntilKind.Kills:
@@ -306,16 +334,17 @@ public sealed class HuntLease
                 return count >= Until.N;
             case HuntUntilKind.Tapers:
                 var tapers = held(FociComponents.PrismaticTaperWcid);
-                if (_tapersLow is null && FoughtThere && tapers < TaperRuling.TripUnder)
+                if (_tapersLow is null && FoughtThere && tapers < tripUnder)
                 {
                     _tapersLow = tapers;
+                    Revision++;
                 }
 
                 evidence = _tapersLow is not { } low
-                    ? string.Create(c, $"held {tapers} Prismatic Tapers (the end: under {TaperRuling.TripUnder} once she has fought there)")
+                    ? string.Create(c, $"held {tapers} Prismatic Tapers (the end: under {tripUnder} once she has fought there)")
                     : low == tapers
-                        ? string.Create(c, $"held {tapers} Prismatic Tapers, under {TaperRuling.TripUnder}")
-                        : string.Create(c, $"held {low} Prismatic Tapers on its ground, under {TaperRuling.TripUnder} (now {tapers})");
+                        ? string.Create(c, $"held {tapers} Prismatic Tapers, under {tripUnder}")
+                        : string.Create(c, $"held {low} Prismatic Tapers on its ground, under {tripUnder} (now {tapers})");
                 return _tapersLow is not null;
             case HuntUntilKind.Rating:
                 evidence = "her own switch: it lasts while the rating picks this ground by its margin, weighed again at each buff cycle";
@@ -324,6 +353,27 @@ public sealed class HuntLease
                 evidence = $"TODO(m7-s6-hunt-until): the end {Until.Kind} has no read";
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Its ground failed her by <paramref name="kind"/> (<see cref="GroundFailure"/>), or she died: counts one try, logged once. True when no try is left (the failure was the <see cref="Tries"/>th, or an end is asked already), so the caller
+    /// asks its end by name; false when tries remain, and the lease goes on: she goes home alive and back to its ground. A failure after the last try, or once it ended, is not counted.
+    /// </summary>
+    /// <param name="kind">The failure's token (<see cref="GroundFailures.Token"/>).</param>
+    /// <param name="log">The log.</param>
+    public bool TryFailed(string kind, ILogSink log)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
+        ArgumentNullException.ThrowIfNull(log);
+        if (Phase == LeasePhase.Ended || EndAsked is not null || TriesLeft == 0)
+        {
+            return true;
+        }
+
+        FailedTries++;
+        Revision++;
+        log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"{Prefix}try {FailedTries} of {Tries} failed ({kind})"));
+        return TriesLeft == 0;
     }
 
     /// <summary>Notes a risk it runs past (<c>&lt;token&gt;: &lt;detail&gt;</c>); true when the token is new or its detail changed, so the caller logs it. Ignored once it ended.</summary>

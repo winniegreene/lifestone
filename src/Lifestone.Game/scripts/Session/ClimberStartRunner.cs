@@ -79,6 +79,7 @@ public sealed partial class ClimberStartRunner : Node
     private string? _waitFile;
     private string? _optionError;
     private bool _buffBot;
+    private CharacterPolicy _policy = CharacterPolicy.Other;
     private Task<(IReadOnlyList<uint> Classes, MageTemplate.ClimberCreationPlan Plan)>? _creationLoad;
     private Task<IReadOnlyDictionary<uint, SpellInfo>>? _spells;
     private Task<RoomGraph>? _den;
@@ -141,8 +142,14 @@ public sealed partial class ClimberStartRunner : Node
             Log.Error(LogCategory, LinePrefix + error);
         }
 
+        // The creation's attributes and look are her settings file's (endurance_for_coordination, look): read here, from the store the level up job reads afterwards. A file not there yet is written as the first file, which creates her as the traditional mage.
+        var layouts = ui.Manager?.Services.ScreenLayouts;
+        var policy = layouts is not null && plan is not null
+            ? CharacterPolicy.Of(Lifestone.Game.Preferences.AutopilotSettingsHost.Load(layouts, AutopilotSettingsFile.NameFor(plan.Character, parsed)).Settings)
+            : CharacterPolicy.Other;
         var runner = new ClimberStartRunner
         {
+            _policy = policy,
             Name = "ClimberStartRunner",
             ProcessPriority = 100, // after the session host (-900), play mode (-800) and the retail UI: it looks at what they did this frame
             _main = main,
@@ -261,7 +268,7 @@ public sealed partial class ClimberStartRunner : Node
         }
 
         var (classes, plan) = load.Result;
-        _creation = new ClimberCreateScenario(classes, plan, GodotLogSink.Instance, climber: _plan.Character, orderLine: MageTemplate.ClimberOrderLine(_buffBot), screens: new ClimberScreens(_ui, session));
+        _creation = new ClimberCreateScenario(classes, plan, GodotLogSink.Instance, climber: _plan.Character, policy: _policy, orderLine: MageTemplate.ClimberOrderLine(_buffBot), screens: new ClimberScreens(_ui, session));
         Go(Phase.List, "list");
     }
 

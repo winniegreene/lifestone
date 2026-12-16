@@ -124,7 +124,69 @@ public sealed class ItemManaTests
         Assert.Contains("kit_stones=2 stones_past_keep=1", plan.Summary(), StringComparison.Ordinal);
         Assert.Contains(plan.DecisionLines(), l => l.Contains("Lesser Mana Stone", StringComparison.Ordinal) && l.Contains("past the kit's keep of 4: no more are picked up", StringComparison.Ordinal));
         Assert.Contains(plan.DecisionLines(), l => l.StartsWith("loot: kept Moderate Mana Stone", StringComparison.Ordinal) && l.EndsWith(", for the kit's mana stones)", StringComparison.Ordinal));
-        Assert.Equal(PackJob.Kit, new PackRules(null).JobOf(new PackItem(1, "Moderate Mana Stone", 27330, PackRules.ManaStoneType, 0), false, false));
+        Assert.Equal(PackJob.Kit, new PackRules(null, new PackMemory()).JobOf(new PackItem(1, "Moderate Mana Stone", 27330, PackRules.ManaStoneType, 0), false, false));
+    }
+
+    private const uint Major = 27328, Greater = 2436, Moderate = 27330, ManaStone = 2435, Lesser = 2434; // the stones' weenies (the pinned world SQL, ItemManaKeeper.EfficiencyByWcid)
+
+    private static MageLootPlan PlanStones(int wanted, IReadOnlyList<double> bar, params uint[] corpse) =>
+        new MageLootRules(new MageLootThresholds { MinValuePerBurden = 1 }).Plan("Corpse of Armored Tusker", "Qwinnie", [.. corpse.Select((w, i) => new MageLootItem((uint)(i + 1), "Stone " + w, PackRules.ManaStoneType, 5000, 50, Wcid: w))], burden: 0, capacity: 20_000, freeSlots: 20, stonesWanted: wanted, stoneBar: bar);
+
+    [Fact]
+    public void At_the_cap_a_better_stone_replaces_the_worst_held_and_a_tie_or_a_worse_stone_is_left()
+    {
+        // she holds 1 Mana Stone (0.6) and 3 Lesser (0.25): the bar the keep gives (the owner, 2026-12-09: the four best)
+        var bar = ItemManaKeeper.StoneBar([new HeldStone(1, "Mana Stone", null, 0.6), new HeldStone(2, "Lesser", null, 0.25), new HeldStone(3, "Lesser", null, 0.25), new HeldStone(4, "Lesser", null, 0.25)]);
+        Assert.Equal([0.25, 0.25, 0.25, 0.6], bar);
+
+        var major = PlanStones(0, bar, Lesser, Major); // a Major replaces a Lesser; the Lesser is no better than the ones held
+        Assert.Equal(MageLootVerdict.KitStone, major.VerdictOf(2));
+        Assert.Equal(MageLootVerdict.StoneKeepFull, major.VerdictOf(1));
+
+        var many = PlanStones(0, bar, Moderate, Greater, Major, Lesser, Lesser); // the four best of five better than the held: Major, Greater, Moderate beat three Lesser; the Lessers tie the held
+        Assert.Equal([MageLootVerdict.KitStone, MageLootVerdict.KitStone, MageLootVerdict.KitStone, MageLootVerdict.StoneKeepFull, MageLootVerdict.StoneKeepFull], [.. Enumerable.Range(1, 5).Select(i => many.VerdictOf((uint)i))]);
+
+        Assert.Equal(2, PlanStones(0, bar, Lesser, Lesser).Count(MageLootVerdict.StoneKeepFull)); // a tie keeps the held one: both Lesser are left
+
+        var best = PlanStones(0, [3.0, 3.0, 3.0, 3.0], Major, Greater); // all four held are better or equal: left, the tie too
+        Assert.Equal(2, best.Count(MageLootVerdict.StoneKeepFull));
+    }
+
+    [Fact]
+    public void A_free_place_takes_the_best_stone_of_the_corpse_not_the_first_and_a_charged_stone_is_never_the_bar()
+    {
+        var plan = PlanStones(1, [], Lesser, Major, ManaStone); // one free place: the Major, not the Lesser found first
+        Assert.Equal(MageLootVerdict.KitStone, plan.VerdictOf(2));
+        Assert.Equal(MageLootVerdict.StoneKeepFull, plan.VerdictOf(1));
+
+        // two charged stones and two empty ones held: only the empty ones are on the bar, so a charged stone is never given up for a better empty one
+        var bar = ItemManaKeeper.StoneBar([new HeldStone(1, "Lesser", 150, 0.25), new HeldStone(2, "Lesser", 90, 0.25), new HeldStone(3, "Mana Stone", null, 0.6), new HeldStone(4, "Moderate", null, 1.2)]);
+        Assert.Equal([0.6, 1.2], bar);
+        var charged = PlanStones(0, bar, Major, Greater, Lesser);
+        Assert.Equal(2, charged.Count(MageLootVerdict.KitStone)); // the Major takes the Mana Stone's place, the Greater the Moderate's
+        Assert.Equal(MageLootVerdict.StoneKeepFull, charged.VerdictOf(3));
+    }
+
+    [Fact]
+    public void A_stone_taken_in_the_field_raises_the_bar_before_any_appraisal_reads_it()
+    {
+        // The keep holds a Moderate; a Greater taken from a corpse has no appraisal until the next town visit.
+        HeldStone[] read = [new(1, "Major", 21003, 3.0), new(2, "Major", null, 3.0), new(3, "Major", null, 3.0), new(4, "Moderate", null, 1.2)];
+        PackItem[] held =
+        [
+            new(1, "Major Mana Stone", Major, PackRules.ManaStoneType, 0), new(2, "Major Mana Stone", Major, PackRules.ManaStoneType, 0), new(3, "Major Mana Stone", Major, PackRules.ManaStoneType, 0),
+            new(4, "Moderate Mana Stone", Moderate, PackRules.ManaStoneType, 0), new(5, "Greater Mana Stone", Greater, PackRules.ManaStoneType, 0), new(6, "Cap", 100, 0x2, 0),
+        ];
+
+        Assert.Equal([1.2, 3.0, 3.0], ItemManaKeeper.StoneBar(read)); // the appraised stones alone: the Greater she just took is not on it, so the next Greater beats the Moderate again
+        var bar = ItemManaKeeper.StoneBar(ItemManaKeeper.BarStones(read, held));
+        Assert.Equal([2.0, 3.0, 3.0], bar); // the unread Greater stands in the keep; the Moderate is the one shed
+
+        Assert.Equal(MageLootVerdict.StoneKeepFull, PlanStones(0, bar, Greater).VerdictOf(1)); // a tie keeps the held one
+        Assert.Equal(MageLootVerdict.KitStone, PlanStones(0, bar, Major).VerdictOf(1));
+        var next = ItemManaKeeper.StoneBar(ItemManaKeeper.BarStones(read, [.. held, new PackItem(7, "Major Mana Stone", Major, PackRules.ManaStoneType, 0)]));
+        Assert.Equal([3.0, 3.0, 3.0], next);
+        Assert.Equal(MageLootVerdict.StoneKeepFull, PlanStones(0, next, Major).VerdictOf(1)); // the keep is its four best: nothing more is taken
     }
 
     [Theory]

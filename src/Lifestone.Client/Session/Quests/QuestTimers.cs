@@ -160,6 +160,28 @@ public sealed class QuestTimers
     }
 
     /// <summary>
+    /// Records the giver's own time left (<see cref="Autopilot.DailyQuests.TimeLeft"/>): the next due time is <paramref name="seenAt"/> plus <paramref name="left"/> and one second, since ACE's line drops the fraction; the completion is
+    /// put the quest's timer before it (<see cref="HowServerStamp"/>). A server-stamp completion recorded within the last minute, or one due within a minute of the same time, is the same round's and is replaced, not
+    /// counted again.
+    /// </summary>
+    /// <param name="quest">The quest.</param>
+    /// <param name="seenAt">When the line came (UTC).</param>
+    /// <param name="left">The time left the line gives.</param>
+    /// <returns>The new entry.</returns>
+    public QuestTimerEntry DueIn(Quest quest, DateTimeOffset seenAt, TimeSpan left)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        var utc = seenAt.ToUniversalTime();
+        var due = utc + left + TimeSpan.FromSeconds(1);
+        var previous = Get(quest.Key);
+        var sameTalk = previous is { How: HowServerStamp } p && (p.LastCompleted >= utc.AddMinutes(-1) || (p.NextDue is { } n && Math.Abs((n - due).TotalSeconds) <= 60));
+        var entry = new QuestTimerEntry(quest.Key, quest.TimerSeconds is { } t ? due.AddSeconds(-t) : utc, due, sameTalk ? previous!.Completions : (previous?.Completions ?? 0) + 1, HowServerStamp);
+        _entries[quest.Key] = entry;
+        Version++;
+        return entry;
+    }
+
+    /// <summary>
     /// Takes the tools' <c>quest has</c> answer for the quest's done stamp (<see cref="PlayerTools.HasQuest"/>): a held stamp the timers
     /// lack is recorded as a completion at <paramref name="seenAt"/> (<see cref="HowServerStamp"/>); anything else changes nothing.
     /// </summary>

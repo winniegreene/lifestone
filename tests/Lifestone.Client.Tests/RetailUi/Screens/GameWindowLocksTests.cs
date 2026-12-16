@@ -205,7 +205,6 @@ public sealed class GameWindowLocksTests(DatSetFixture fixture) : IClassFixture<
         Describe(rig, handler, PlayerOptionTable.DefaultWord2);
         Assert.True(locks.Applied);
         AssertLook(screen, locked: false);
-        Assert.DoesNotContain(rig.Log.Entries, e => e.Message.Contains("TODO(s18-lockui-single-option)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]
@@ -256,7 +255,6 @@ public sealed class GameWindowLocksTests(DatSetFixture fixture) : IClassFixture<
         Assert.Empty(chat.Commands.Run("@lockui").Lines);
         AssertLook(screen, locked: false);
         Assert.Equal(2, locks.Toggles);
-        Assert.DoesNotContain(rig.Log.Entries, e => e.Message.Contains("TODO(s05-lockui-s18)", StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------ the lock button
@@ -293,7 +291,6 @@ public sealed class GameWindowLocksTests(DatSetFixture fixture) : IClassFixture<
         rig.Run(0.5);
         Assert.True(server.StoredOptions is { } cleared && (cleared.Two & WindowLockRules.LockUiMask) == 0);
         Assert.Equal(2, locks.Toggles);
-        Assert.DoesNotContain(rig.Log.Entries, e => e.Message.Contains("TODO(s18-lockui-single-option)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]

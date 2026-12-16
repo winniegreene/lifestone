@@ -42,7 +42,7 @@ internal sealed partial class GameStateReducer
     internal Func<uint, Lifestone.Data.Magic.SpellInfo?>? SpellLookup { get; set; }
 
     /// <summary>Retail's chat type for the expiry line: <c>AddTextToScroll(..., 7)</c> in <c>NotifyOfEnchantmentRemoval</c> (Magic).</summary>
-    internal const uint ExpiryChatType = 7;
+    internal const uint ExpiryChatType = ChatTypeIds.Magic;
 
     /// <summary>The spell id of the vitae (retail's <c>NotifyOfEnchantmentRemoval</c> adds " penalty" to its name).</summary>
     internal const ushort VitaeSpellId = 666;
@@ -51,7 +51,7 @@ internal sealed partial class GameStateReducer
     /// True when this reducer replays a recording (<see cref="SessionReplayer"/>): an expiry line is not added as it is composed but held until the
     /// next frame, which either is the recording's own <see cref="SessionNotices.ExpiryLine"/> (recordings from M4 P5b F4 on; the held line is dropped and the
     /// recorded one added) or not (an older recording; the held line is added then, <see cref="FlushExpiryLines"/>). Without a SpellTable a replay composes
-    /// nothing and logs nothing: the recorded line is the replay's only source (TODO(m4-replay-vitae-digest), closed).
+    /// nothing and logs nothing: the recorded line is the replay's only source.
     /// </summary>
     internal bool ReplaysRecording { get; set; }
 
@@ -83,7 +83,7 @@ internal sealed partial class GameStateReducer
     /// <summary>
     /// <c>NotifyOfEnchantmentRemoval</c> (11.6096 0x00569460): "&lt;spell&gt; has expired." for a spell id below 0x8000 that the SpellTable knows. Live, the
     /// line goes through <see cref="ApplyLocal"/> as a <see cref="SessionNotices.ExpiryLine"/>, so the recording holds it.
-    /// <c>TODO(m4-replay-vitae-digest)</c> closed (M4 P5b F4): the vitae recordings (P5a round 4's, P5b's mage journey of 2026-10-24) replayed off their
+    /// <c>m4-replay-vitae-digest</c> closed (M4 P5b F4): the vitae recordings (P5a round 4's, P5b's mage journey of 2026-10-24) replayed off their
     /// digest in the chat alone: the live client added "Vitae penalty has expired." from the SpellTable, which a recording does not hold, and the replay had
     /// no table. The line is recorded now; a recording made before it replays with the table (<see cref="SessionReplayer"/>'s <c>spells</c>).
     /// </summary>
@@ -303,7 +303,7 @@ internal sealed partial class GameStateReducer
         NoteOverdueEnchantments(_clock.Now);
     }
 
-    /// <summary><c>CEnchantmentRegistry::PurgeEnchantments</c> or <c>PurgeBadEnchantments</c>, then the event (<c>TODO(m3-purge-empty)</c> closed: a 0x02C6 that removes nothing still publishes an empty <see cref="EnchantmentChange.Purged"/>; the bad-only purge does not, as ACE never sends it).</summary>
+    /// <summary><c>CEnchantmentRegistry::PurgeEnchantments</c> or <c>PurgeBadEnchantments</c>, then the event (<c>m3-purge-empty</c> closed: a 0x02C6 that removes nothing still publishes an empty <see cref="EnchantmentChange.Purged"/>; the bad-only purge does not, as ACE never sends it).</summary>
     private void PurgeEnchantments(bool badOnly)
     {
         var q = _state.Self.Qualities;

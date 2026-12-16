@@ -237,6 +237,25 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Single(said, l => l.StartsWith("rating-pick: first-departure: waits:", StringComparison.Ordinal));
     }
 
+    /// <summary>The home stop's tries are her settings file's <c>tries_before_moving_on</c>, read from the state at each failed stop: 2 asks twice and 5 five times before her own pass runs.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void A_stop_that_fails_is_asked_again_as_many_times_as_her_settings_files_tries_before_moving_on(int tries)
+    {
+        var w = AtHome(output);
+        w.Trip.Vendor.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse($"[Settings]\ntries_before_moving_on = {tries}\n").Settings);
+        var home = new Home(w, botFailure: MissingTwo);
+        var run = w.Autopilot(LevelUp);
+
+        Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
+
+        Assert.Equal([.. Enumerable.Repeat("buff-bot", tries), "buff"], home.Order);
+        Assert.Equal((0, tries), (run.BuffBotStops, run.BuffBotFailures));
+        Assert.Equal(tries - 1, w.Trip.Vendor.H.Log.Entries.Count(e => e.Severity == LogSeverity.Warning && e.Message.Contains("m6-audit-bot-retry", StringComparison.Ordinal)));
+        Assert.Contains(w.Trip.Vendor.H.Log.Entries, e => e.Message.Contains($"try {tries} of {tries} now (m6-audit-bot-retry)", StringComparison.Ordinal)); // the last asked try names the figure
+    }
+
     [Fact]
     public void A_stop_that_fails_never_stops_the_run_her_own_pass_runs_and_the_failure_is_counted_and_named()
     {
@@ -247,8 +266,8 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run)); // the run goes on: her pass, the way out, the fight
 
         Assert.Equal(["buff-bot", "buff-bot", "buff-bot", "buff"], home.Order); // M6 audit (fix 1, the owner's decision of 2026-11-19): the stop is asked again, three tries, before her own pass
-        Assert.Equal((0, BuffBotRule.StopTries), (run.BuffBotStops, run.BuffBotFailures));
-        Assert.Equal(BuffBotRule.StopTries - 1, w.Trip.Vendor.H.Log.Entries.Count(e => e.Severity == LogSeverity.Warning && e.Message.Contains("m6-audit-bot-retry", StringComparison.Ordinal)));
+        Assert.Equal((0, AutopilotSettings.DefaultTriesBeforeMovingOn), (run.BuffBotStops, run.BuffBotFailures));
+        Assert.Equal(AutopilotSettings.DefaultTriesBeforeMovingOn - 1, w.Trip.Vendor.H.Log.Entries.Count(e => e.Severity == LogSeverity.Warning && e.Message.Contains("m6-audit-bot-retry", StringComparison.Ordinal)));
         Assert.Null(run.StopName);
         Assert.Equal(AutopilotState.Fight, run.State);
         var warn = Assert.Single(w.Trip.Vendor.H.Log.Entries, e => e.Message.Contains("m6-buffbot-fallback", StringComparison.Ordinal));
@@ -322,6 +341,28 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Contains("Focus Self", said, StringComparison.Ordinal);
         Assert.Null(AutopilotPlain.Jargon(said));
         Assert.Contains(w.Factory.Made, m => m.Kind == StationKinds.DenFight); // she goes on to her ground without them
+    }
+
+    [Theory]
+    [InlineData(1, "home: the buff bot's stop failed: her own pass")]
+    [InlineData(2, "home: recovery=pass-again: a line of the bot's she knows is still down after her own pass")]
+    public void The_fallback_pass_is_one_start(int pass, string reason)
+    {
+        // Pass 1 follows a failed stop, pass 2 is its one recovery with a line still down. Each begins the buff run once, under its reason, and the check after follows it (D15: neither asks RunPassStands).
+        var w = AtHome(output);
+        Schools(w);
+        var home = new Home(w, botFailure: MissingTwo);
+        var run = w.Autopilot(LevelUp);
+
+        w.Run(run, a => a.StopName is not null || w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ =>
+        {
+            ArmourBuffLedger.For(w.Trip.Vendor.State).MarkSeeded();
+            AnswerWieldsAndModes(w);
+        });
+
+        Assert.Single(w.Lines, l => l.Contains("-> buff (cycle ", StringComparison.Ordinal) && l.Contains("): " + reason, StringComparison.Ordinal));
+        Assert.Equal(["buff-bot", "buff-bot", "buff-bot", "buff", "buff"], home.Order.Take(5));
+        Assert.True(w.Lines.Count(l => l.StartsWith("buff bot: her own pass after the failed stop: check after: ", StringComparison.Ordinal)) >= pass);
     }
 
     [Fact]
@@ -402,7 +443,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Equal(2, lines.Length);
         Assert.Contains("bot cover: on: ", lines[0], StringComparison.Ordinal);
         Assert.Contains("bot cover: off: the bot has not answered this run (1 stop(s) failed, none landed): her own scrolls are bought and her own whole pass is planned", lines[1], StringComparison.Ordinal);
-        Assert.Equal((0, BuffBotRule.StopTries), (run.BuffBotStops, run.BuffBotFailures)); // M6 audit (fix 1): three tries before her own pass
+        Assert.Equal((0, AutopilotSettings.DefaultTriesBeforeMovingOn), (run.BuffBotStops, run.BuffBotFailures)); // M6 audit (fix 1): three tries before her own pass
 
         var off = AtHome(output);
         _ = new Home(off);

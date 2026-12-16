@@ -300,6 +300,21 @@ public sealed partial class AutopilotScenario
         Notice($"Autopilot: the last death did not send her to the {_ground.Home.Town} lifestone, so its bind is not proven any more: it binds again when it is next home.");
     }
 
+    /// <summary>Step 1 of the town visit (<see cref="VisitPreface"/>): the visit's own bind station ended; its proof is kept as the run's bind station keeps it.</summary>
+    private void ReboundInVisit(string fields)
+    {
+        _boundOnce = true;
+        NoteBindStation(fields);
+    }
+
+    /// <summary>Step 2 of the town visit: the kill tasks finished and not yet handed in, by key, or null when none wait.</summary>
+    private string? TurnInsWaiting(IGameSessionView session)
+    {
+        var now = session.Clock.Time.GetUtcNow();
+        var done = _options.KillTasks.Where(t => t.ErrandSteps(_context.QuestTimersInUse, now) is not null).Select(t => t.Key).ToList(); // a finished task is the one with its turn-in steps
+        return done.Count == 0 ? null : string.Join(", ", done);
+    }
+
     /// <summary>At home with a bind a respawn proved wrong: the bind station, once (its proof replaces the dropped one); null otherwise.</summary>
     private ScenarioStatus? RebindOwed()
     {
@@ -584,7 +599,7 @@ public sealed partial class AutopilotScenario
         var what = QuestOf(key)?.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.HuntUntil && s.Item is not null)?.Item!.Name ?? key;
         _log.Info(LogCategory, $"autopilot stop: the hunt of {what} is cut between kills: {HuntHeldWords(key)}, kept (fail={fail}; {asked}): nothing is set aside, the next call goes on from what she holds; the way home and the stop");
         OrderQuestEnded(key, done: false, "cut");
-        ErrandRoomOutlived(key);
+        ErrandPendingOutlived(key);
         _villaFetchKey = null;
         _finishWorkHeld.Add(key); // a cut sets nothing aside, as QuestCut
         if (errand)

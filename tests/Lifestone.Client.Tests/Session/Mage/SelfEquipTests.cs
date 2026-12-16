@@ -42,6 +42,18 @@ public sealed class SelfEquipTests
         public int? Base(uint skill) => Current(skill) - 20;
     }
 
+    /// <summary>The seven ArmorModVs floats (ids 13-19, 165 nether) at 1.0 under any the test gives: a piece whose protections were read, as ACE sends them.</summary>
+    private static System.Collections.Immutable.ImmutableDictionary<uint, double> ReadProtections(Dictionary<uint, double>? floats)
+    {
+        var all = new Dictionary<uint, double> { [13] = 1, [14] = 1, [15] = 1, [16] = 1, [17] = 1, [18] = 1, [19] = 1, [165] = 1 };
+        foreach (var (id, value) in floats ?? [])
+        {
+            all[id] = value;
+        }
+
+        return all.ToImmutableDictionary();
+    }
+
     internal static Appraisal Appraised(uint guid, Dictionary<uint, int>? ints = null, Dictionary<uint, double>? floats = null, params uint[] spells) => new(
         new IdentifyResponseMsg(
             guid,
@@ -50,7 +62,7 @@ public sealed class SelfEquipTests
             (ints ?? []).ToImmutableDictionary(),
             ImmutableDictionary<uint, long>.Empty,
             ImmutableDictionary<uint, bool>.Empty,
-            (floats ?? []).ToImmutableDictionary(),
+            ReadProtections(floats),
             ImmutableDictionary<uint, string>.Empty,
             ImmutableDictionary<uint, uint>.Empty,
             [.. spells],

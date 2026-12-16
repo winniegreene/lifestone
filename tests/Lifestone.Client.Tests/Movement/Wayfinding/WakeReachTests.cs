@@ -47,6 +47,39 @@ public sealed class WakeReachTests
         Assert.Equal(SpotFacts.AlertBlockingTolerance, WakeReach.AlertBlockingTolerance);
     }
 
+    /// <summary>
+    /// A leg that starts inside a disc (live: run-fresh-m6r7p step3-levelup.log 05:10:46.985, the villa hop from Sawato 0.1 m inside a Mosswart Cynic's 25.3 m disc: "the route enters its disc of 25.3 m 0.0 m ahead", and the hop
+    /// failed at its start). A route that leaves with no step nearer the creature is on its way out, not a meeting; a step nearer while inside is met where it begins; a route that leaves and comes back is met where it comes back in.
+    /// Fails before: every route starting inside the disc was met at 0.0 m.
+    /// </summary>
+    [Theory]
+    [InlineData("away", -1f, null)]
+    [InlineData("along its edge", 0f, null)]
+    [InlineData("towards it", 1f, 0f)]
+    [InlineData("out and back", -2f, 19.9f)]
+    public void A_route_that_starts_inside_a_disc_and_leaves_it_is_not_a_meeting(string how, float side, float? metAt)
+    {
+        var disc = ArmoredTusker(1, 0, 0).Disc(Her);
+        var inside = disc - 0.1f;
+        var (creature, route) = side switch
+        {
+            0f => (ArmoredTusker(1, 0, inside), Road()),
+            -2f => (ArmoredTusker(1, -inside, 0), new List<WakePoint> { new(Vector2.Zero), new(new Vector2(10f, 0f)), new(new Vector2(-60f, 0f)) }),
+            _ => (ArmoredTusker(1, side * inside, 0), Road()),
+        };
+
+        var plan = WakeReach.Plan(route, [creature]);
+
+        if (metAt is not { } arc)
+        {
+            Assert.True(plan.Groups.Count == 0, how);
+            Assert.True(Assert.Single(plan.Bypassed).ClearanceMetres < 0f, how); // she stands inside it as she leaves
+            return;
+        }
+
+        Assert.Equal(arc, Assert.Single(plan.Groups).EntryArcMetres, 3);
+    }
+
     [Fact]
     public void A_creature_the_road_passes_outside_its_disc_is_bypassed_with_its_clearance()
     {
@@ -244,6 +277,22 @@ public sealed class WakeReachTests
         var near = Assert.Single(shortReach.Groups).Spot!.Value;
         Assert.False(near.InReach);
         Assert.Contains("beyond her reach 20.0 m from every clear point", near.Why, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Her stand keeps the walls' margin off every disc still asleep (<see cref="WalkAwareness.WallMarginMetres"/>): the walk to the spot and the walk on from it run up to <see cref="NavRunner.CrossTrackMetres"/> off the route. A Kilif
+    /// Zefir 28.2 m off the road at x = 33 (its disc 27.5 m) sleeps as she passes; the farthest point in reach before the tusker's disc, 32.5 m along, stands 0.7 m outside its disc. On master that is the spot.
+    /// </summary>
+    [Fact]
+    public void The_spot_keeps_the_walls_margin_off_a_disc_still_asleep()
+    {
+        var zefir = KilifZefir(2, 33, -(27.5f + 0.7f));
+        var plan = WakeReach.Plan(Road(), [ArmoredTusker(1, 100, 10), zefir], new WakeReachOptions { ReachMetres = LiveReach });
+
+        var spot = Assert.Single(plan.Groups).Spot!.Value;
+        Assert.True(spot.Clear);
+        Assert.True(Vector2.Distance(spot.At, zefir.Centre) > zefir.Disc(Her) + NavCreatures.SampleMetres + NavRunner.CrossTrackMetres, $"the spot stands {Vector2.Distance(spot.At, zefir.Centre) - zefir.Disc(Her):F2} m outside the Zefir's disc");
+        Assert.True(spot.WakerMetres <= LiveReach);
     }
 
     [Fact]

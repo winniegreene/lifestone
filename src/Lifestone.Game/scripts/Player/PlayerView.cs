@@ -36,7 +36,7 @@ namespace Lifestone.Game.Player;
 /// not hidden, not the first-person body), and in a cell only while the interiors show that cell this frame, as retail draws an
 /// object of an EnvCell only with the cell. The batches are on the interiors' cells layer in a cell, so a camera that has hidden the
 /// landscape still sees the character; outdoors they are on the default layer.</para>
-/// <para><b>Translucency (D45, D63; closes <c>TODO(g5-translucency)</c> for the materialise fade).</b> <c>INSTANCE_CUSTOM.w</c> scales the alpha of blended parts. An opaque part
+/// <para><b>Translucency (D45, D63 for the materialise fade).</b> <c>INSTANCE_CUSTOM.w</c> scales the alpha of blended parts. An opaque part
 /// has no blend to scale, so each part has a second batch (<c>PartFadeNN</c>) holding the blended twin of its mesh (<see cref="ActorMeshLibrary.FadeOf"/>: surfaces drawn
 /// SRCALPHA/INVSRCALPHA, no alpha test, no depth write, as retail draws a part with a translucency material); the part is an instance of that batch while its translucency is
 /// strictly between 0 and 1 and of the opaque one otherwise, in exactly one of the two in every frame. The camera's first-person fade comes in the same way: the avatar set floors every part's translucency with the camera's (<c>FirstPersonFade</c>), so this path draws it unchanged (<see cref="AppliedTranslucency"/> reads it back).</para>

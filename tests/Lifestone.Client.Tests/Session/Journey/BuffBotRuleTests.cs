@@ -41,9 +41,9 @@ public sealed class BuffBotRuleTests
     {
         Assert.NotEmpty(Tusker.Lines); // the list itself, by spell and name, is pinned in the mod's BuffBotRulesTests
         Assert.Equal(Tusker.Lines.Count, Tusker.Lines.Select(l => l.SpellId).Distinct().Count());
-        Assert.Equal(3300, BuffBotRule.FreshSeconds);
+        Assert.Equal(3300, BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds));
         Assert.Equal(2700, BuffBotRule.RenewUnderSeconds); // 45 minutes of the spell's hour
-        Assert.True(BuffBotRule.RenewUnderSeconds < BuffBotRule.FreshSeconds); // a stop that just ended is never due again at once
+        Assert.True(BuffBotRule.RenewUnderSeconds < BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds)); // a stop that just ended is never due again at once
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class BuffBotRuleTests
         Assert.Equal(4, BuffBotRule.CountWith(reads, 1));
         Assert.Equal(3, BuffBotRule.CountWith(reads, 2700)); // the edge counts
         Assert.Equal(2, BuffBotRule.CountWith(reads, 2700.5));
-        Assert.Equal(2, BuffBotRule.CountWith(reads, BuffBotRule.FreshSeconds));
+        Assert.Equal(2, BuffBotRule.CountWith(reads, BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds)));
         Assert.Equal(1, BuffBotRule.CountWith(reads, 3600));
         Assert.Equal(0, BuffBotRule.CountWith(reads, 3601));
         Assert.Equal(4, BuffBotRule.CountWith(reads, 0)); // a line that is not up is never counted, even at 0 seconds
@@ -167,7 +167,7 @@ public sealed class BuffBotRuleTests
         var all = Read(q, 0, BuffBotWire.All);
         Assert.Equal((19, 28), (tusker.Count, all.Count));
         Assert.Equal(BuffBotWire.All.Lines, all.Select(r => r.Line));
-        Assert.Equal((19, 19), (BuffBotRule.CountWith(tusker, BuffBotRule.FreshSeconds), BuffBotRule.CountWith(all, BuffBotRule.FreshSeconds)));
+        Assert.Equal((19, 19), (BuffBotRule.CountWith(tusker, BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds)), BuffBotRule.CountWith(all, BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds))));
         Assert.Equal((3600.0, 0.0), (BuffBotRule.MinRemaining(tusker), BuffBotRule.MinRemaining(all)));
         Assert.False(BuffBotRule.Due(tusker));
         Assert.True(BuffBotRule.Due(all)); // the stop is due until every line of the chosen profile is up
@@ -191,8 +191,8 @@ public sealed class BuffBotRuleTests
         Assert.Equal(30, BuffBotRule.AnswerSeconds(null!));
 
         // One answer's time is well inside what is left of the hour when the last line is read: a line cast first is still fresh (FreshSeconds) when the last one lands. It holds for every profile: the 28 lines of 'all' too.
-        Assert.True(3600 - BuffBotRule.AnswerSeconds(Tusker) >= BuffBotRule.FreshSeconds);
+        Assert.True(3600 - BuffBotRule.AnswerSeconds(Tusker) >= BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds));
         Assert.Equal((28 * 8) + 30, BuffBotRule.AnswerSeconds(BuffBotWire.All));
-        Assert.All(BuffBotWire.Profiles, p => Assert.True(3600 - BuffBotRule.AnswerSeconds(p) >= BuffBotRule.FreshSeconds, p.Key));
+        Assert.All(BuffBotWire.Profiles, p => Assert.True(3600 - BuffBotRule.AnswerSeconds(p) >= BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds), p.Key));
     }
 }

@@ -327,7 +327,7 @@ public interface ICastProof
 public sealed class CastChatProof : ICastProof
 {
     /// <summary>ACE's <c>ChatMessageType.Magic</c> (ACE.Entity <c>ChatMessageType.cs</c> line 98).</summary>
-    public const uint MagicChatType = 0x07;
+    public const uint MagicChatType = ChatTypeIds.Magic;
 
     private readonly GameState _state;
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;

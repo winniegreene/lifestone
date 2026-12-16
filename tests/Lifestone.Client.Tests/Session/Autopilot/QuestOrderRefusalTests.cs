@@ -173,18 +173,6 @@ public sealed class QuestOrderRefusalTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_quest_held_for_the_cycle_holds_her_own_call_and_never_refuses_an_order()
-    {
-        var quest = Test(ground: "crater-caves");
-        var (w, autopilot, _) = Climber(quest);
-        autopilot.QuestHeldForTest(Key, "retreat:held:the hunt gained at its fight's bound"); // the rig's own words for the hold
-
-        Assert.StartsWith(AutopilotQuestRule.HeldThisCycle + ": ", autopilot.StartQuestRefusal(Key, 17, Now(w)), StringComparison.Ordinal);
-        Assert.Null(autopilot.StartQuestRefusal(Key, 17, Now(w), order: true)); // the cycle paces her own calls; an order overrides it, as it does the selection
-        Assert.Null(autopilot.QuestOrderRefusal(Key));
-    }
-
-    [Fact]
     public void A_quest_orders_step_ground_with_no_ground_profile_is_refused_no_profile_a_fact_the_retry_reads_too()
     {
         const string ground = "no-such-ground"; // the test's own key: the quest loader refuses it in a file, so only a quest built in memory names it

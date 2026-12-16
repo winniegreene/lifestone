@@ -23,10 +23,10 @@ public readonly record struct QuestRunningNow(string Key, int? Step);
 /// <item><b>Check before</b>, at the home known state (<see cref="OrderErrandAtHome"/>): each item's <c>Already</c> (an item the world already shows done leaves the plan, and so does a go whose act is already true; all of them:
 /// the order ends <c>done:already</c>), then each remaining item's <c>Before</c> (the first refusal ends the order <c>refused:&lt;token&gt;</c>, naming the item; the <c>not-held</c> of an equip by weenie, a give or a use is left to
 /// its step when an earlier buy or get of the errand brings the weenie, <see cref="ErrandKinds.Buy.BroughtBy"/>) and the risks it runs past (owner ruling 5: <see cref="ErrandKinds.IErrandWarnings"/>, a Warn line each at the take
-/// and a warning on the item's result), then the pack (over the load line or short of slots: a trip first, the order waits for it, and the take after it reads every item again).</item>
+/// and a warning on the item's result).</item>
 /// <item><b>Act</b>: each item's <c>Plan</c>, a buy less what an earlier item of the errand buys of the same weenie first, one compiled quest (<see cref="ErrandCompiler.Compile"/>), the book, the take, and the errand from home
 /// (<see cref="StartErrand"/>, <see cref="QuestThen.Home"/>): no known state between the fused steps, and the group ends at home. A key the book lacks never starts (<c>failed:errand:&lt;key&gt;:not-in-book</c>): a miss at the quest
-/// station's start would fault the host. A sale before the errand (the pack's trip, or the errand room's) never offers an item the order names (<see cref="OrderSaleHolds"/>), so the take's reads stand across it.</item>
+/// station's start would fault the host. At home before the stay's town stop has run the errand's call waits for the stop (<see cref="ErrandHomeFirst"/>), and no sale before it offers an item the order names (<see cref="OrderSaleHolds"/>), so the take's reads stand across it.</item>
 /// <item><b>Check after</b>, in the frame the quest station ended (<see cref="QuestEnded"/>): each item's result from the station's <c>steps=</c>, <c>fail=</c> and <c>warnings=</c> and each item's live <c>Proof</c> (<see cref="ErrandResults"/>),
 /// logged by id and handed to the order (<see cref="OnErrandResults"/>). A compiled success counts no turn-in and a failure sets nothing aside (decision E14).</item>
 /// </list>
@@ -90,14 +90,14 @@ public sealed partial class AutopilotScenario
     partial void OnErrandResults(ScenarioOrder order, IReadOnlyList<ErrandItemResult> results);
 
     /// <summary>
-    /// An errand order at the home known state, in order: the read view (<see cref="TurnOf"/>); each item's already (all true: <c>done:already</c>); each remaining item's before (the first refusal: <c>refused:&lt;token&gt;</c>); the pack
-    /// (over the load line or short of slots: a trip first, the order waits); each item's plan; the compile (<c>failed:errand:&lt;key&gt;:compile:&lt;json path&gt;</c>); the book (<c>failed:errand:&lt;key&gt;:not-in-book</c>); the take;
-    /// the errand from home (held by its own check: <c>failed:held</c>). Never a throw: every way out is named.
+    /// An errand order at the home known state, in order: the read view (<see cref="TurnOf"/>); each item's already (all true: <c>done:already</c>); each remaining item's before (the first refusal: <c>refused:&lt;token&gt;</c>);
+    /// each item's plan; the compile (<c>failed:errand:&lt;key&gt;:compile:&lt;json path&gt;</c>); the book (<c>failed:errand:&lt;key&gt;:not-in-book</c>); the take; the errand from home (held by its own check: <c>failed:held</c>;
+    /// kept for the town stop: the order's detail says so). Never a throw: every way out is named.
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="order">The order.</param>
     /// <param name="ask">The order's items.</param>
-    /// <returns>The errand's or the trip's start, or null when the order ended here (the known state decides as if no order were asked).</returns>
+    /// <returns>The errand's start, or null when the order ended here (the known state decides as if no order were asked).</returns>
     internal ScenarioStatus? OrderErrandAtHome(IGameSessionView session, ScenarioOrder order, ErrandAsk ask)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -207,17 +207,6 @@ public sealed partial class AutopilotScenario
             return ErrandEnds(order, key, ok: false, "refused:not-built", "check before at home: " + e.Message, null); // a row's loud stub
         }
 
-        // check before: the pack (the quest order's own line, OrderQuestAtHome's)
-        if (!here && !order.TripFirst && TryLoadShares(out var free, out var burden) && (burden > _counters.BurdenTripPercent || free < _counters.MinFreeSlots))
-        {
-            // TODO(m6-cmd-quest-sellfirst): the sell-first rule of m6/14-sellfirst is not merged; until it is, the order's own check runs the trip before the errand
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{at}: check before: burden {burden:0}% (trip line {_counters.BurdenTripPercent}%), {free} free slots (floor {_counters.MinFreeSlots}): a trip first, then the errand (TODO(m6-cmd-quest-sellfirst): the order's own check stands in for the sell-first rule)"));
-            order.TripFirst = true;
-            order.Detail = "a trip first: the pack is at the load line or short of slots; the items the order names are held out of its sale";
-            HoldForSale(key, ask, session.State, () => order is { State: ScenarioOrderState.Waiting, TripFirst: true, Ended: false }); // the take after the trip reads every item again
-            return BeginRun(AutopilotState.Trip, TripSpec(forced: true), $"order {order.Id}: the sale before the errand {key}");
-        }
-
         // act: the plans and the compile
         CompiledErrand compiled;
         try
@@ -248,7 +237,7 @@ public sealed partial class AutopilotScenario
             return ErrandEnds(order, key, ok: false, Failed(key, "not-built"), "check before at home: " + e.Message, null); // a loud stub on the plan's or the compiler's road
         }
 
-        // act: the book (G1: the key must be found there when the quest station starts, and again after a sale first)
+        // act: the book (G1: the key must be found there when the quest station starts)
         try
         {
             _context.OrderQuests.Put(compiled.Quest);
@@ -285,15 +274,20 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        order.Detail = _errandRoomPending?.Key == key
-            ? $"a sale trip first (trigger={ErrandRoomRule.Trigger}: the errand room's check before), then the errand {key}; the items the order names are held out of the sale"
-            : ErrandRunsDetail(key, booked, null);
+        if (OrderWaitsForStop(order, key))
+        {
+            HoldForSale(key, ask, session.State, () => _errandPending is { } waiting && string.Equals(waiting.Key, key, StringComparison.Ordinal)); // the stop's sale never takes what the order names while its call waits
+            order.Detail = TownStopWaitDetail;
+            return started;
+        }
+
+        order.Detail = ErrandRunsDetail(key, booked);
         return started;
     }
 
     /// <summary>The order's detail while its compiled quest runs.</summary>
-    private static string ErrandRunsDetail(string key, Quest booked, string? after) =>
-        string.Create(CultureInfo.InvariantCulture, $"the errand {key}'s compiled quest runs ({booked.Steps.Count} step(s)){(after is null ? string.Empty : ", " + after)}");
+    private static string ErrandRunsDetail(string key, Quest booked) =>
+        string.Create(CultureInfo.InvariantCulture, $"the errand {key}'s compiled quest runs ({booked.Steps.Count} step(s))");
 
     /// <summary>
     /// A buy or a get's planned steps less what the earlier buys and gets of the errand already plan to buy of the same weenie: <c>have</c> is absolute and each row counts from the take's holding
@@ -341,8 +335,8 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// Holds the items the order names out of every sale and drop through the verdict while <paramref name="live"/> is true (<see cref="OrderSaleHolds"/>, read by <see cref="Quartermaster.SaleContext.OrderKept"/>): a buy's or a
-    /// get's ware, a give's or a use's item, an equip's weenie (an equip by guid: its weenie, read from the object table). Set when the run accepts the order (<see cref="AskOrder"/>), and again for a trip first or the errand room's
-    /// sale. The hold is logged with what it holds.
+    /// get's ware, a give's or a use's item, an equip's weenie (an equip by guid: its weenie, read from the object table). Set when the run accepts the order (<see cref="AskOrder"/>), and again while its call waits for the town stop.
+    /// The hold is logged with what it holds.
     /// </summary>
     private void HoldForSale(string key, ErrandAsk ask, GameState state, Func<bool> live)
     {
@@ -375,7 +369,7 @@ public sealed partial class AutopilotScenario
         _log.Info(LogCategory, $"autopilot order: errand {key}: every sale before the errand holds the items the order names out of it: weenie(s) {string.Join(", ", held.Order().Select(w => w.ToString(CultureInfo.InvariantCulture)))}");
     }
 
-    /// <summary>The hold of the errand <paramref name="key"/> is released (its sale is made, dropped, or its take reads every item again).</summary>
+    /// <summary>The hold of the errand <paramref name="key"/> is released (its take reads every item again).</summary>
     private void ReleaseSaleHold(string key, GameState? state = null)
     {
         if ((state ?? _session?.State) is { } read && OrderSaleHolds.For(read).Release(key))
@@ -531,7 +525,7 @@ public sealed partial class AutopilotScenario
         ArgumentNullException.ThrowIfNull(session);
         var state = session.State;
         var level = state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var read) ? read : 0;
-        reserve = EverySpellPlan.ReserveOf(_ground, level, _context.Facts.BuffBotOn?.Invoke() ?? false, _context.Facts.EverySpellVilla, state.HouseStatus, 0, OrderBuyPlanned, DrinkDitch.Now(state, _context.Spells, out _), BuffBotFee.LotOf(BuffBotFee.KeepFor(_ground, state, _context.Facts, _context.Spells).Keep, GearInventory.CountOf(state, [], Lifestone.ServerTools.BuffBotWire.FeeWcid))); // decision E9: the trip's own rule, read live as the resupply's is (ResupplyStation.EverySpell.cs)
+        reserve = EverySpellPlan.ReserveOf(_ground, level, _context.Facts.BuffBotOn?.Invoke() ?? false, _context.Facts.EverySpellVilla, state.HouseStatus, 0, OrderBuyPlanned, DrinkDitch.Now(state, _context.Spells, out _), BuffBotFee.LotOf(BuffBotFee.KeepFor(_ground, state, _context.Facts, _context.Spells).Keep, GearInventory.CountOf(state, [], Lifestone.ServerTools.BuffBotWire.FeeWcid)), potions: state.OwnerFigures.Potions); // decision E9: the trip's own rule, read live as the resupply's is (ResupplyStation.EverySpell.cs)
         return new OrderTurn
         {
             State = state,

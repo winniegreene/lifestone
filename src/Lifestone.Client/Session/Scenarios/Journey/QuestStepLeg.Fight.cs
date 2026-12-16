@@ -17,9 +17,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>The element</b>: the bolt is chosen again for each target (<see cref="WarBoltPick.ChooseCastableFor"/>, the line that hits its weenie hardest, the travel fight-back's pick).</item>
 /// <item><b>The mana dance</b> (M5 D88, the owner's dance): a bolt she cannot pay is paid by the stamina dance first (<see cref="StaminaDance.Next"/>: Revitalize Self, then Stamina to Mana Self, the round as her live state reads it, cast
 /// through <see cref="CastAttempt"/> as the fire dance casts it); the wait for the mana stands only when the dance cannot run, by name.</item>
-/// <item><b>Life Magic when the bolts do not hurt</b>: <see cref="ShotLedger.WastedBeforeDrop"/> bolts in a row at one target that come to nothing (no line, or a damage line of 0 points), counted on the leg's shot ledger, give its
-/// bolts up, and Harm Other takes it (<see cref="LifeStrike.Choose"/>, no projectile, the creature's own Magic Defense and drain resistance). A drop of the target starts its count again.</item>
-/// <item><b>The run past</b> (D137): a target neither her bolts nor a Harm Other hurts (<see cref="FightScenario.LifeThroughMissesBeforeAside"/> life casts that come to nothing, or none to cast) is passed: no longer an attacker
+/// <item><b>Life Magic when the bolts do not hurt</b>: the skirmish's (<see cref="Skirmish"/>), counted on the leg's shot ledger.</item>
+/// <item><b>The run past</b> (D137): a target neither her bolts nor a Harm Other hurts (her settings file's tries before she moves on (<see cref="Contracts.OwnerFigures.TriesBeforeMovingOn"/>) life casts that come to nothing, or none to cast) is passed: no longer an attacker
 /// to stop for, a target, or a walk's reason to stop; one line names it.</item>
 /// <item><b>The known health</b>: a target's health is its maximum from the creature facts (<see cref="CreatureFacts.MaxHealthOf"/>) times the share the server reported, full while none came.</item>
 /// </list>
@@ -29,8 +28,6 @@ public abstract partial class QuestStepLeg
     /// <summary>The dance's casts toward one bolt at most (Lifestone's own bound: three rounds of a Revitalize and a press); past it the wait for the mana stands.</summary>
     public const int DanceCastsPerBolt = 6;
 
-    private readonly Dictionary<uint, int> _lifeMisses = [];
-    private readonly HashSet<uint> _lifeOnly = [];
     private readonly HashSet<uint> _passed = [];
     private CastAttempt? _danceCast;
     private CastChatProof? _danceProof;
@@ -63,10 +60,6 @@ public abstract partial class QuestStepLeg
         return string.Create(CultureInfo.InvariantCulture, $"{points}/{max}{(share is null ? " (no report yet: full)" : string.Empty)}");
     }
 
-    /// <summary>Its health in points for a pick (<see cref="KnownHealthOf"/>'s number), or null when its maximum is not known.</summary>
-    private uint? HealthPoints(uint guid) =>
-        S.State.Objects.TryGet(guid, out var o) && CreatureFacts.All.MaxHealthOf(o.Weenie.WeenieClassId, out _) is { } max ? (uint)Math.Max(1, Math.Ceiling((o.Health ?? 1f) * max)) : null;
-
     /// <summary>True for a creature this leg ran past, or (M6 16 Q8) one its skirmish left and has not taken back.</summary>
     private bool PassedBy(uint guid) => _passed.Contains(guid) || _left.ContainsKey(guid);
 
@@ -79,83 +72,6 @@ public abstract partial class QuestStepLeg
         }
 
         ForgetAttacker(name);
-    }
-
-    /// <summary>The Harm Other to cast at <paramref name="guid"/>, or null with <paramref name="why"/> (<see cref="LifeStrike.Choose"/> on her live Life Magic).</summary>
-    private SpellInfo? LifeFor(uint guid, out string why)
-    {
-        var q = S.State.Self.Qualities;
-        if (!GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out why))
-        {
-            return null;
-        }
-
-        var initPlusRanks = q.TryGetSkill(MageTemplate.LifeMagic, out var skill) ? skill.Init + skill.Ranks : 0u;
-        var kind = Kinds.Of(WcidOf(guid), NameOf(guid)); // M6 16 E1e: what the bestiary does not hold of the kind is named once a kind a leg
-        var health = HealthPoints(guid) ?? (uint)FightScenario.LifeThroughUnknownHealth; // the old fallback for a maximum not known (the kind's read above names it)
-        return LifeStrike.Choose(Context.Spells, S.State.Self.Spellbook.Knows, _boltsRefused, life, initPlusRanks, WarBoltPick.FightChance(S.State), in kind, Distance(guid), health, out why)?.Spell;
-    }
-
-    /// <summary>
-    /// What the cast at <paramref name="guid"/> did (see the class): a damage or drain line of more than 0 points hurt it (the counts start again); a 0-point line or none after a confirmed cast came to nothing; a resist says nothing of it.
-    /// A bolt that came to nothing is counted on the shot ledger (<see cref="ShotLedger.CountWasted(uint, string, string, bool)"/>), and at its count Life Magic takes it; at <see cref="FightScenario.LifeThroughMissesBeforeAside"/> life casts
-    /// that came to nothing she runs past it.
-    /// </summary>
-    private void NoteHurt(uint guid, string name, long mark, bool life, bool confirmed)
-    {
-        var (kind, amount) = HurtLineSince(mark, name);
-        if (kind is MagicLineKind.DamageDealt or MagicLineKind.DrainDealt && amount > 0)
-        {
-            _shots.NoteDamage(guid);
-            _lifeMisses.Remove(guid);
-            return;
-        }
-
-        if (kind == MagicLineKind.Resist || (kind == MagicLineKind.Unparsed && !confirmed))
-        {
-            return;
-        }
-
-        var words = kind == MagicLineKind.Unparsed ? "no line" : "0 points";
-        if (life)
-        {
-            var misses = _lifeMisses[guid] = _lifeMisses.GetValueOrDefault(guid) + 1;
-            Log(string.Create(CultureInfo.InvariantCulture, $"kill: the life cast at {name} (0x{guid:X8}) came to nothing ({words}; {misses} in a row, {FightScenario.LifeThroughMissesBeforeAside} pass it)"));
-            if (misses >= FightScenario.LifeThroughMissesBeforeAside)
-            {
-                RunPast(guid, name, string.Create(CultureInfo.InvariantCulture, $"its bolts and {misses} life casts in a row came to nothing"));
-            }
-
-            return;
-        }
-
-        // a 0-point line shows the bolt reached it: the check's clear was right, so no disagreement is counted
-        if (_shots.CountWasted(guid, name, "the bolt came to nothing (" + words + ")", reached: kind != MagicLineKind.Unparsed) && _lifeOnly.Add(guid))
-        {
-            Log(string.Create(CultureInfo.InvariantCulture, $"kill: {ShotLedger.WastedBeforeDrop} bolts in a row at {name} (0x{guid:X8}) came to nothing ({words}): its bolts are given up and Life Magic takes it (Harm Other, no projectile; M6 14 the quest kill)"));
-        }
-    }
-
-    /// <summary>The first magic line since <paramref name="mark"/> naming <paramref name="name"/> that is her damage, a drain or a resist, with its points; <see cref="MagicLineKind.Unparsed"/> when none came.</summary>
-    private (MagicLineKind Kind, long Amount) HurtLineSince(long mark, string name)
-    {
-        var chat = S.State.Chat;
-        var fresh = (int)Math.Min(chat.Count, chat.Total - mark);
-        for (var i = chat.Count - fresh; i < chat.Count; i++)
-        {
-            if (chat[i].ChatType != FightTally.MagicChatType || chat[i].Kind != ChatKind.System || !chat[i].Text.Contains(name, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var kind = FightTally.Classify(chat[i].Text, out var amount, out _);
-            if (kind is MagicLineKind.DamageDealt or MagicLineKind.DrainDealt or MagicLineKind.Resist)
-            {
-                return (kind, amount);
-            }
-        }
-
-        return (MagicLineKind.Unparsed, 0);
     }
 
     /// <summary>
@@ -227,7 +143,7 @@ public abstract partial class QuestStepLeg
     }
 
     /// <summary>
-    /// M6 14 the quest kill: a walk's fight-back whose kill fails is a failed walk (<c>go:walk-fight:...</c>, the errand's walk rule, <see cref="Autopilot.AutopilotScenario.LadderErrandWalkTries"/>), not the errand's end for the run.
+    /// M6 14 the quest kill: a walk's fight-back whose kill fails is a failed walk (<c>go:walk-fight:...</c>, the errand's walk rule: her settings file's tries before she moves on), not the errand's end for the run.
     /// </summary>
     private static IEnumerable<ActionHandle?> AsWalkFailure(IEnumerable<ActionHandle?> inner)
     {

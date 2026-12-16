@@ -70,63 +70,64 @@ public sealed class StationSetAsideTests
     }
 
     [Fact]
-    public void A_crossing_a_run_leg_gave_up_is_weighed_again_after_one_buff_cycle_with_its_lost_routes()
+    public void A_ground_given_up_is_weighed_again_after_one_buff_cycle()
     {
+        const string held = "held for the session by --autopilot-hold-grounds (named at launch)";
         var now = 50.0;
         var facts = new JourneyFacts { Clock = () => now };
-        facts.RouteRaceLost(Holding, "by-refuge", "the race was lost");
-        facts.RouteFailed(Holding, "by-a-closed-portal");
-        facts.AbandonApproachOverReport(Holding, "every route lost");
-        facts.AbandonApproach(Holding, "a later reason"); // the first stands
-        Assert.Equal("every route lost", facts.ApproachAbandonedOf(Holding));
-        Assert.Equal("every route lost", facts.AbandonedOverReportOf(Holding));
-        Assert.Equal(50 + SetAsides.CycleSeconds, facts.ApproachAbandonedUntil(Holding));
-
-        var holds = new ApproachHolds { Clock = () => now };
-        Assert.True(holds.NoteAbandoned(Holding, "every route lost", facts.ApproachAbandonedUntil(Holding)));
-        Assert.False(holds.NoteAbandoned(Holding, "noted again", facts.ApproachAbandonedUntil(Holding)));
-        holds.NoteOverReport(Holding, "every route lost");
-        holds.NoteAbandoned("tusker-armory", "held for the session by --autopilot-hold-grounds (named at launch)");
+        var holds = facts.Holds; // a journey's own, on its clock
+        holds.GiveUp(Holding, "the race was lost on the trip out", overReport: true, kind: GroundFailure.LostRace);
+        holds.GiveUp(Holding, "a later reason", kind: GroundFailure.Death); // the first reason and the first kind stand
+        Assert.Equal("the race was lost on the trip out", holds.GivenUpOf(Holding));
+        Assert.Equal(GroundFailure.LostRace, holds.KindOf(Holding));
+        Assert.Equal("the race was lost on the trip out", holds.OverReportOf(Holding));
+        holds.NoteLaunch("tusker-armory", held);
+        holds.GiveUp("tusker-armory", "retreated from a ground held at launch");
         Assert.Equal(45, holds.MinutesLeft(Holding));
-        Assert.Null(holds.MinutesLeft("tusker-armory")); // no end
+        Assert.Equal((Holding, "the race was lost on the trip out", 45, GroundFailure.LostRace), Assert.Single(holds.SetAsideNews())); // a ground held at launch has none
+        Assert.Empty(holds.SetAsideNews()); // told once
         Assert.Empty(holds.TakeBack());
 
         now += SetAsides.CycleSeconds - 0.5;
         Assert.True(holds.IsHeld(Holding));
         Assert.NotNull(holds.OverReportOf(Holding));
-        Assert.NotNull(facts.ApproachAbandonedOf(Holding));
 
         now += 0.5;
-        Assert.Null(facts.ApproachAbandonedOf(Holding));
-        Assert.Null(facts.AbandonedOverReportOf(Holding));
         Assert.False(holds.IsHeld(Holding));
         Assert.Null(holds.AbandonedOf(Holding));
         Assert.Null(holds.OverReportOf(Holding));
-        Assert.Equal((Holding, "every route lost"), Assert.Single(holds.TakeBack()));
+        Assert.Equal((Holding, "the race was lost on the trip out", GroundFailure.LostRace), Assert.Single(holds.TakeBack()));
         Assert.Empty(holds.TakeBack()); // handed back once
         Assert.True(holds.IsHeld("tusker-armory")); // a ground held at launch stands for the process
-        Assert.NotNull(holds.AbandonedOf("tusker-armory"));
+        Assert.Equal(held, holds.AbandonedOf("tusker-armory"));
 
-        facts.ApproachWeighedAgain(Holding);
-        Assert.Empty(facts.RaceLostOf(Holding));
-        Assert.Equal(["by-a-closed-portal"], facts.FailedRoutesOf(Holding)); // a route that failed for another reason is not this rule's
-
-        facts.AbandonApproach(Holding, "given up again");
-        Assert.Equal("given up again", facts.ApproachAbandonedOf(Holding));
-        Assert.Null(facts.AbandonedOverReportOf(Holding)); // the old exception does not ride on the new give-up
-        Assert.True(holds.NoteAbandoned(Holding, "given up again", facts.ApproachAbandonedUntil(Holding)));
+        holds.GiveUp(Holding, "given up again");
+        Assert.Equal("given up again", holds.GivenUpOf(Holding));
+        Assert.Null(holds.OverReportOf(Holding)); // the old exception does not ride on the new give-up
     }
 
     [Fact]
     public void With_no_clock_a_give_up_stands()
     {
-        var facts = new JourneyFacts();
-        facts.AbandonApproach(Holding, "measured");
-        Assert.Equal("measured", facts.ApproachAbandonedOf(Holding));
-        var holds = new ApproachHolds();
-        holds.NoteAbandoned(Holding, "measured", facts.ApproachAbandonedUntil(Holding));
+        var holds = new JourneyFacts().Holds;
+        holds.GiveUp(Holding, "measured");
         Assert.True(holds.IsHeld(Holding));
         Assert.Empty(holds.TakeBack());
+    }
+
+    /// <summary>
+    /// The roll's Mastery Self rows (<c>RollMastery</c>, read by the SELECT in its summary on ace_world.spell) stand for every skill a catalog recipe rolls on, so the station's
+    /// <c>TODO(m6-roll-mastery-rows)</c> warning is reachable by no quest she can be sent on: a recipe that rolls on a new skill fails here by name until its rows are read.
+    /// </summary>
+    [Fact]
+    public void Every_skill_a_catalog_recipe_rolls_on_has_its_mastery_rows()
+    {
+        var rolled = Lifestone.Client.Session.Quests.QuestCatalog.All
+            .SelectMany(q => q.Steps.Where(st => st.RecipeSkill is not null).Select(st => (q.Key, Skill: st.RecipeSkill!.Value)))
+            .ToList();
+
+        Assert.NotEmpty(rolled);
+        Assert.All(rolled, r => Assert.True(RollMastery.Covers(r.Skill), $"quest {r.Key} rolls on skill {r.Skill}, which has no Mastery Self rows in RollMastery (TODO(m6-roll-mastery-rows))"));
     }
 
     [Fact]
@@ -159,6 +160,7 @@ public sealed class StationSetAsideTests
 
     [Theory]
     [InlineData("the way to the Tusker Holding")]
+    [InlineData("the hunt at the Tusker Holding")]
     [InlineData("the stop to buy Platinum Scarab")]
     [InlineData("a supply stop")]
     public void The_sentences_for_a_station_give_up_hold_no_jargon(string what)

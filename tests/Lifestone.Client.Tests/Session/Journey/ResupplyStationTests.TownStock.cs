@@ -1,23 +1,26 @@
 using System.Numerics;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Grounds;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
 /// M6 14 T (the owner, 2026-11-11: carry health tinctures, and Mana Tinctures too): the shop step of a stop in another town (<see cref="ResupplyOptions.TownShop"/>) on the resupply's own rig: the player at the Town Network's drop in
-/// Dryreach, Ludora the Healer at her profile place with the two tinctures on her list. Both lines are bought by the home walk's own steps and each count is checked after; a vendor who is not there fails the step by name.
+/// Dryreach, Ludora the Healer at her profile place with the Mana Tincture on her list. The line is bought by the home walk's own steps and its count is checked after; a vendor who is not there fails the step by name.
 /// </summary>
 public sealed partial class ResupplyStationTests
 {
     private const string Cave = "tusker-cave";
 
-    /// <summary>The Cave's home rig moved to Dryreach: the player at the drop of network-to-dryreach, Ludora placed (or not) with her two tinctures at the profile's price.</summary>
+    /// <summary>The Cave's home rig moved to Dryreach: the player at the drop of network-to-dryreach, Ludora placed (or not) with the test-made Mana Tincture line (TestTownStock) first on the town stock.</summary>
     private static Home InDryreach(int coins, bool ludora = true)
     {
-        var home = new Home(Cave, coins);
+        var home = new Home(Cave, coins, ground: TestTownStock.WithTincture(GroundCatalog.Get(Cave))); // a test-made line: no ground buys a tincture now
         var seller = home.Ground.TownStock[0].Vendor;
         home.Vendor.StandAt(0xDA75002B, new Vector3(132f, 60f, 18f));
         if (ludora)
@@ -36,19 +39,20 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void The_stop_in_Dryreach_buys_the_Health_and_the_Mana_Tinctures_at_Ludora_and_checks_each_count_after()
+    public void The_stop_in_Dryreach_buys_the_Mana_Tincture_at_Ludora_and_checks_the_count_after()
     {
         var home = InDryreach(coins: 50_000);
         var lines = home.Ground.TownStock;
-        var run = home.Start(new ResupplyOptions(TownShop: [new TownStockOrder(lines[0], 12), new TownStockOrder(lines[1], 30)]));
+        var run = home.Start(new ResupplyOptions(TownShop: [new TownStockOrder(lines[0], 30)]));
 
         var status = home.Run(run);
 
         Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields() + " | " + string.Join(" | ", home.Lines.TakeLast(12)));
-        Assert.Equal((42, 42L, 32_550L, 1), (run.TownBought, run.Bought, run.Spent, run.Vendors));
-        Assert.True(home.Logged("walking: purpose=vendor:Ludora the Healer (the stop in Dryreach: 12 x Health Tincture, 30 x Mana Tincture; the coin 50000)"));
-        Assert.True(home.Logged("town stock: check after: Health Tincture 0 -> 12 held at Ludora the Healer in Dryreach (12 asked, 9300 pyreals paid, the coin 40700)"));
-        Assert.True(home.Logged("town stock: check after: Mana Tincture 0 -> 30 held at Ludora the Healer in Dryreach (30 asked, 23250 pyreals paid, the coin 17450)"));
+        Assert.Equal((30, 30L, 23_250L, 1), (run.TownBought, run.Bought, run.Spent, run.Vendors));
+        Assert.True(home.Logged("walking: purpose=vendor:Ludora the Healer (the stop in Dryreach: 30 x Mana Tincture; the coin 50000)"));
+        Assert.Equal(27_319u, HealthDrinks.TinctureWcid);
+        Assert.DoesNotContain(home.Ground.TownStock, l => l.Wcid == HealthDrinks.TinctureWcid); // the owner, 2026-12-11: she buys no Health Tincture
+        Assert.True(home.Logged("town stock: check after: Mana Tincture 0 -> 30 held at Ludora the Healer in Dryreach (30 asked, 23250 pyreals paid, the coin 26750)"));
     }
 
     /// <summary>M6 item 14 (m6-goldscarab): the Cave's home rig moved to Uziz: the player at the drop of network-to-uziz, Archmage Sammam al-Ashiz in his room with the Gold and the Pyreal Scarab at the profile's prices.</summary>
@@ -103,7 +107,7 @@ public sealed partial class ResupplyStationTests
     [Fact]
     public void A_town_stop_asked_for_away_from_the_vendors_town_fails_by_name_before_any_walk()
     {
-        var home = new Home(Cave, 50_000); // at Holtburg's lifestone
+        var home = new Home(Cave, 50_000, ground: TestTownStock.WithTincture(GroundCatalog.Get(Cave))); // at Holtburg's lifestone
         var run = home.Start(new ResupplyOptions(TownShop: [new TownStockOrder(home.Ground.TownStock[0], 12)]));
 
         Assert.NotEqual(ScenarioStatus.Succeeded, home.Run(run));

@@ -71,7 +71,7 @@ public sealed class FighterTemplate
     public const uint Strength = 1, Endurance = 2, Quickness = 3, Coordination = 4, Focus = 5, Self = 6;
 
     /// <summary>Vital ids (by the maximum's id).</summary>
-    public const uint MaxHealth = 1, MaxStamina = 3, MaxMana = 5;
+    public const uint MaxHealth = MageTemplate.MaxHealth, MaxStamina = MageTemplate.MaxStamina, MaxMana = MageTemplate.MaxMana;
 
     /// <summary>
     /// Skill ids (ACE Skill enum; the 11.6096 SkillTable). Creature Enchantment and Life Magic are the two schools the

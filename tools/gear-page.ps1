@@ -19,6 +19,13 @@
 .PARAMETER BotDir
     The buff bot's desk folder (server\runtime\buffbot\desk), so the page lists what Koji holds for her and can ask him to drop it.
 
+.PARAMETER LiveMatch
+    The text her game's command line holds, which names the window the live view captures (default account=qwinnie). The live view
+    runs tools\live-view.ps1 while someone has the Stats tab open (docs/gear-page.md, "The live view").
+
+.PARAMETER NoLive
+    Starts the page without the live view.
+
 .PARAMETER NoPublish
     Starts the build cache\mcp\current.txt names, with no new publish.
 
@@ -30,6 +37,8 @@ param(
     [ValidateRange(1, 65535)] [int] $Port = 8787,
     [string] $RunDir,
     [string] $BotDir,
+    [string] $LiveMatch = 'account=qwinnie',
+    [switch] $NoLive,
     [switch] $NoPublish
 )
 
@@ -72,6 +81,11 @@ if ($RunDir) {
 
 if ($BotDir) {
     $arguments += "--mcp-bot-dir=$BotDir"
+}
+
+if (-not $NoLive) {
+    $arguments += "--mcp-live-script=$(Join-Path $PSScriptRoot 'live-view.ps1')"
+    $arguments += "--mcp-live-match=$LiveMatch"
 }
 
 Write-Host "gear-page: open http://127.0.0.1:$Port/ on this machine"

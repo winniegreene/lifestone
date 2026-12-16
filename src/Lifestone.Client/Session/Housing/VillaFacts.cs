@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Session.Contracts;
 
 namespace Lifestone.Client.Session.Housing;
 
@@ -59,7 +60,7 @@ public sealed record VillaBlock(string Key, uint GuardianWcid, Lifestone.Net.Mes
 public static class VillaFacts
 {
     /// <summary>Pyreal (the money line of a price; ACE's <c>HousePayment</c> takes trade notes for it too).</summary>
-    public const uint PyrealWcid = 273;
+    public const uint PyrealWcid = WeenieIds.Pyreal;
 
     /// <summary>Writ of Refuge (stack 100, bonded).</summary>
     public const uint WritWcid = 11710;
@@ -201,7 +202,8 @@ public static class LockpickFacts
 /// <param name="StonePoint">The stone's point.</param>
 /// <param name="DropEdge">The travel edge (travel-routes.json) whose destination the run to the stone starts from.</param>
 /// <param name="RouteTodo">The named TODO of a route no walk establishes yet (<c>TownNetworkWalkDatTests</c>: the hop or the run into the cave), or null when every walk of it is planned and confirmed on the dats.</param>
-public sealed record StoneCave(string QuestKey, uint StoneWcid, string StoneName, string QuestRow, uint StoneGuid, uint StoneCell, Vector3 StonePoint, string DropEdge, string? RouteTodo = null);
+/// <param name="StandCell">The cell a body stands in at the stone's point when that is not <paramref name="StoneCell"/> (a point past its room's walls), or null.</param>
+public sealed record StoneCave(string QuestKey, uint StoneWcid, string StoneName, string QuestRow, uint StoneGuid, uint StoneCell, Vector3 StonePoint, string DropEdge, string? RouteTodo = null, uint? StandCell = null);
 
 /// <summary>The writ run's facts (M6 villa; writ-caves.md): the four minor stones, the Agent of the Arcanum's give flow and Holtburg's Agent.</summary>
 public static class WritFacts
@@ -236,7 +238,9 @@ public static class WritFacts
     /// </summary>
     public static IReadOnlyList<StoneCave> Caves { get; } =
     [
-        new("minor-shivering-stone", 6321, "Minor Shivering Stone", "shiveringstoneminor", 0x7BDB4001, 0xBDB40102, new Vector3(128.824f, 164.167f, 310.017f), "holtburg-to-wilderness", "TODO(villa-shivering-igloo-walk): the climb from the drop reaches 24 m south of the igloo, but no doorway lane leads into its room 0xBDB40102"),
+        // The world row files the Shivering Stone in the igloo's room 0xBDB40102 (SeenOutside), but its point lies 2.7 m past the room's floor polygon, on the land behind the igloo's inner wall: a body walks to it outdoors (land cell 0xBDB4002F), and ACE shows a
+        // SeenOutside cell's objects to an outdoor player (ObjectMaint.GetVisibleObjects, Physics/Common/ObjectMaint.cs:350-354 @95ef426d).
+        new("minor-shivering-stone", 6321, "Minor Shivering Stone", "shiveringstoneminor", 0x7BDB4001, 0xBDB40102, new Vector3(128.824f, 164.167f, 310.017f), "holtburg-to-wilderness", StandCell: 0xBDB4002F),
         new("minor-stinging-stone", 6319, "Minor Stinging Stone", "stingingstoneminor", 0x7BA60011, 0xBA600100, new Vector3(132.208f, 176.637f, -0.328499f), "facility-hub-to-blackmire"),
         new("minor-smoldering-stone", 6320, "Minor Smoldering Stone", "smolderingstoneminor", 0x7A66C000, 0xA66C0100, new Vector3(83.5479f, 141.65f, 16.8029f), "samsur-to-yinar"),
         new("minor-sparking-stone", 6318, "Minor Sparking Stone", "sparkingstoneminor", 0x7DD34002, 0xDD340100, new Vector3(156.236f, 102.922f, 134.816f), "mayoi-to-west-villas"),

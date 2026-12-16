@@ -2,7 +2,10 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Net.Messages;
+using Lifestone.Data.Magic;
+using Lifestone.Data.Tests;
 using Lifestone.Net.Types;
+using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
@@ -12,7 +15,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// or of another element's line, a Writable with no spell id and an item that is no scroll are not kept; an unread book keeps nothing; a VII debuff of the plan's lines (Imperil Other VII) is kept, and the hook is the delegate the
 /// loot thresholds take (a reason for a kept scroll, null for the rest, the book and skills read at each call).
 /// </summary>
-public sealed class ScrollKeepRuleTests
+public sealed class ScrollKeepRuleTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
     private const uint FlameBoltI = 27;
     private const uint FlameBoltII = 81;
@@ -87,7 +90,7 @@ public sealed class ScrollKeepRuleTests
         Assert.Contains("level 6 of the plan's Flame Bolt line", next.Reason, StringComparison.Ordinal);
         Assert.Contains("the plan's next level on WarMagic skill", next.Reason, StringComparison.Ordinal);
 
-        Assert.Equal(ScrollKeepKind.NotNext, Check(item, book, new PlayerQualities { IsKnown = true }).Kind); // no War Magic at all: the plan has no next level
+        Assert.Equal(ScrollKeepKind.Untrained, Check(item, book, new PlayerQualities { IsKnown = true }).Kind); // no War Magic at all: the school is not trained (the owner, 2026-12-12)
     }
 
     [Fact]
@@ -164,7 +167,15 @@ public sealed class ScrollKeepRuleTests
     [Fact]
     public void A_VII_debuff_of_the_plans_lines_is_kept_like_the_bolt_line()
     {
-        var verdict = Check(Scroll(12, "Scroll of Gossamer Flesh", ImperilOtherVII), Book(true, FlameBoltI), Mage(0));
+        var scroll = Scroll(12, "Scroll of Gossamer Flesh", ImperilOtherVII);
+        Assert.Equal(ScrollKeepKind.Untrained, Check(scroll, Book(true, FlameBoltI), Mage(0)).Kind); // Imperil's school is not one Mage trains (the owner, 2026-12-12)
+        var trained = Mage(0);
+        foreach (var skill in new[] { MageTemplate.ItemEnchantment, MageTemplate.CreatureEnchantment, MageTemplate.LifeMagic })
+        {
+            trained.Skills[skill] = new SkillDesc(skill, 0, 1, 2u, 0, 0u, 0, 0);
+        }
+
+        var verdict = Check(scroll, Book(true, FlameBoltI), trained);
 
         Assert.Equal(ScrollKeepKind.Keep, verdict.Kind);
         Assert.Contains("level 7 of the plan's Imperil Other line, a VII", verdict.Reason, StringComparison.Ordinal);
@@ -175,7 +186,7 @@ public sealed class ScrollKeepRuleTests
     {
         var book = Book(true, FlameBoltI);
         var q = Mage(0);
-        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, Outskirts, null, () => book, () => q, () => true);
+        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, Outskirts, null, () => book, () => q, () => true, () => LadderLoader.WarMage.PlanCastChance);
         var vii = Scroll(13, "Scroll of Ilservian's Flame", FlameBoltVII);
 
         Assert.Contains("kept to be read", hook(vii), StringComparison.Ordinal);
@@ -187,7 +198,31 @@ public sealed class ScrollKeepRuleTests
         book = Book(true, FlameBoltI, FlameBoltVII);
         Assert.Null(hook(vii)); // the book of the time
 
-        Assert.Null(ScrollKeepRule.Hook(LadderLoader.WarMage, "no-such-ground", null, () => book, () => q, () => false)(Scroll(17, "Scroll of Ilservian's Flame", FlameBoltVII))); // no rung plays it, and the ladder does not build this character
-        Assert.NotNull(ScrollKeepRule.Hook(LadderLoader.WarMage, "no-such-ground", null, () => Book(true, FlameBoltI), () => q, () => true)(Scroll(17, "Scroll of Ilservian's Flame", FlameBoltVII))); // the climber's: the rung of her level
+        Assert.Null(ScrollKeepRule.Hook(LadderLoader.WarMage, "no-such-ground", null, () => book, () => q, () => false, () => LadderLoader.WarMage.PlanCastChance)(Scroll(17, "Scroll of Ilservian's Flame", FlameBoltVII))); // no rung plays it, and the ladder does not build this character
+        Assert.NotNull(ScrollKeepRule.Hook(LadderLoader.WarMage, "no-such-ground", null, () => Book(true, FlameBoltI), () => q, () => true, () => LadderLoader.WarMage.PlanCastChance)(Scroll(17, "Scroll of Ilservian's Flame", FlameBoltVII))); // the climber's: the rung of her level
+    }
+
+    [RequiresDatsFact]
+    public void Every_elements_plan_holds_its_bolt_VII_and_vulnerability_VII_read_from_the_SpellTable()
+    {
+        var spells = SpellTableData.Load(fixture.Dats).Spells;
+        foreach (var element in Ladder.Elements)
+        {
+            var rung = Rung with { Element = element }; // the ladder is fire only: the same rung on each element
+            var lines = ScrollKeepRule.PlanLines(rung, spells, ScrivenerCatalog.Default);
+            var bolt = lines[0];
+            var boltVii = bolt.Levels.Single(l => l.Level == 7);
+            Assert.Equal(300u, boltVii.Power);
+            Assert.Equal(spells[bolt.Levels.Single(l => l.Level == 6).SpellId].Category, spells[boltVii.SpellId].Category);
+            output.WriteLine($"{element}: {bolt.Name} VII = {boltVii.SpellId} {boltVii.Name}");
+
+            var vulnerability = lines.Single(l => l.Name.EndsWith("Vulnerability Other", StringComparison.Ordinal) && ScrivenerCatalog.Default.Line(l.Name)!.Element == element);
+            var vi = vulnerability.Levels.Single(l => l.Level == 6);
+            var vii = vulnerability.Levels.Single(l => l.Level == 7);
+            Assert.Equal(325u, spells[vii.SpellId].Power);
+            Assert.Equal(spells[vi.SpellId].Category, spells[vii.SpellId].Category);
+            Assert.Equal(vii.Name, spells[vii.SpellId].Name);
+            output.WriteLine($"{element}: {vulnerability.Name} VII = {vii.SpellId} {vii.Name}");
+        }
     }
 }

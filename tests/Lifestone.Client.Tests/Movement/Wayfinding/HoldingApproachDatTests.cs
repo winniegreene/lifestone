@@ -44,8 +44,8 @@ public sealed class HoldingApproachDatTests(DatSetFixture fixture, ITestOutputHe
     /// <summary><c>GodotJourneyRunnerHost.CorridorSeconds</c>: how often the live leg feeds the streamer its corridor.</summary>
     private const double CorridorSeconds = 0.5;
 
-    /// <summary><c>GodotJourneyRunnerHost.ConfirmBudgetMilliseconds</c>.</summary>
-    private const double ConfirmBudgetMilliseconds = 2.0;
+    /// <summary><c>WalkRunnerOptions.ConfirmBudgetMilliseconds</c>, the live hosts' figure.</summary>
+    private const double ConfirmBudgetMilliseconds = WalkRunnerOptions.ConfirmBudgetMilliseconds;
 
     private const uint GoalBlock = 0xEA7B0000;
 

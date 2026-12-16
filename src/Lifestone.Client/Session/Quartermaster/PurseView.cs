@@ -31,7 +31,7 @@ public readonly record struct PurseStack(uint Guid, PurseNote Note, int Stack, P
 /// The purse as read once (<see cref="PurseView.Read"/>): the coin, every trade note stack with its place, and the totals by name. An unread coin stays unread here: <see cref="Coin"/> is -1 and the two totals that hold the
 /// coin are null. A caller that budgets with an unread coin counted as nothing says so through <see cref="CoinUnreadAsZero"/> or <see cref="EverythingHeldUnreadAsZero"/>.
 /// </summary>
-/// <param name="Coin">The coin held, or -1 unread (<see cref="StationItems.CoinsOf"/>).</param>
+/// <param name="Coin">The coin held, or -1 unread (<see cref="Coin"/>).</param>
 /// <param name="Notes">The note stacks: the main pack's first, in the order of the counter's read (<see cref="PurseNotes.Read"/>), then the side packs' in their slot order.</param>
 public sealed record PurseReading(long Coin, IReadOnlyList<PurseStack> Notes)
 {
@@ -100,12 +100,12 @@ public sealed record PurseReading(long Coin, IReadOnlyList<PurseStack> Notes)
 /// </summary>
 public static class PurseView
 {
-    /// <summary>The coin held, or -1 unread: the one coin read (<see cref="StationItems.CoinsOf"/>).</summary>
+    /// <summary>The coin held (PropertyInt 20, ACE's <c>CoinValue</c>), or -1 unread: the one coin read.</summary>
     /// <param name="state">The session's read model.</param>
     public static long Coin(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return StationItems.CoinsOf(state);
+        return state.Self.Qualities.TryGetInt(PlayerQualities.CoinValueProperty, out var value) ? value : -1;
     }
 
     /// <summary>The coin held with an unread coin counted as 0, by name: a caller that compares the coin with a price before the coin is read gets "nothing held", as it did. Allocation-free.</summary>
@@ -113,7 +113,7 @@ public static class PurseView
     public static int CoinUnreadAsZero(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return (int)Math.Max(0, StationItems.CoinsOf(state));
+        return (int)Math.Max(0, Coin(state));
     }
 
     /// <summary>The faces of the trade notes a buy at a counter can change now: every note held (M6 16 E5a2: <see cref="NotesHeld"/>, the same notes <see cref="PurseNotes.Read"/> lists). Allocation-free.</summary>

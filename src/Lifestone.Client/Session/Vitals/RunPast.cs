@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Vitals;
 
@@ -37,7 +39,25 @@ public readonly record struct RunPastAttacker(uint Guid, string Name, double Met
 /// M6 14 caught on the run (the owner's ruling, 2026-11-15: she must not keep heading back on the run while she is being attacked): true while she stands to fight (a fight-back judging again when the set it was stopped for is spent): a melee attacker on her
 /// then is fought before she runs on, whatever its pace (<c>on-her</c>).
 /// </param>
-public readonly record struct RunPastHer(double Speed, string SpeedWhy, bool Blocked, bool AtGoal, double HealthAboveLine, string LineWhy, bool Standing = false);
+public readonly record struct RunPastHer(double Speed, string SpeedWhy, bool Blocked, bool AtGoal, double HealthAboveLine, string LineWhy, bool Standing = false)
+{
+    /// <summary>
+    /// Her side as every walk builds it: her run speed (0 when her Run skill is not read, and then every creature keeps pace), and her health over the retreat line, which is <paramref name="linePercent"/> of her maximum health
+    /// (0 when her health is not read).
+    /// </summary>
+    /// <param name="q">Her qualities.</param>
+    /// <param name="linePercent">The retreat line, percent of maximum health.</param>
+    /// <param name="lineWhy">The line in words.</param>
+    /// <param name="blocked">True when she is blocked on the walk.</param>
+    /// <param name="atGoal">True at the leg's goal.</param>
+    public static RunPastHer Of(PlayerQualities q, double linePercent, string lineWhy, bool blocked, bool atGoal)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        var speed = CreaturePace.Her(q, out var speedWhy);
+        var above = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) ? health - (linePercent / 100.0 * max) : 0;
+        return new RunPastHer(speed ?? 0, speed is null ? speedWhy + ": every creature keeps pace" : speedWhy, blocked, atGoal, above, lineWhy);
+    }
+}
 
 /// <summary>The rule's answer for one attacker: the call, its reason token and the line in words.</summary>
 /// <param name="Call">Run on or fight.</param>

@@ -247,6 +247,7 @@ public sealed class AutopilotAuditActsTests(ITestOutputHelper output)
         var w = new ApWorld(Outskirts, output, atHome: false) { Prime = c => Proven(c, Outskirts) };
         Assert.Empty(w.Ground.Supplies.Kit); // the climber's ground: no worn kit, so the starter foci are audited
         w.Trip.Vendor.State.Self.Name = MageTemplate.ClimberName;
+        w.Trip.Vendor.State.Policy = Policies.Climber();
         if (strife)
         {
             w.Trip.Own("Foci of Strife", 15271, 0x80, 500);
@@ -328,6 +329,7 @@ public sealed class AutopilotAuditActsTests(ITestOutputHelper output)
         const string Outskirts = "holtburg-outskirts";
         var w = new ApWorld(Outskirts, output, atHome: false) { Prime = c => Proven(c, Outskirts) };
         w.Trip.Vendor.State.Self.Name = MageTemplate.ClimberName;
+        w.Trip.Vendor.State.Policy = Policies.Climber();
         var strife = w.Trip.Own("Foci of Strife", 15271, 0x80, 500);
         w.Trip.Own("Foci of Verdancy", 15270, 0x80, 500);
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? new ScriptedRun(spec.Name, step => step >= 4 ? ScenarioStatus.Succeeded : null, () => "sold=0 bought=0") : null;

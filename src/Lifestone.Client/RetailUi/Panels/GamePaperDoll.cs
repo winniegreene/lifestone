@@ -151,7 +151,7 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
             lists[i].ItemExamined += OnSlotExamined; // M4 3.2 s4c: a right click on a worn item examines it
             lists[i].ItemSelected += OnSlotSelected; // S16: a click on a worn item selects it (SetSelectedObject)
 
-            // M4 2.2 s3 (D4, closes TODO(m3-paperdoll-clickmap) for the slots): a worn item is a drag source (to a pack, a side pack, another slot or the world view) and each slot takes a dropped item it can hold (ClickMap).
+            // M4 2.2 s3 (D4 for the slots): a worn item is a drag source (to a pack, a side pack, another slot or the world view) and each slot takes a dropped item it can hold (ClickMap).
             lists[i].DragSource = true;
             _drops[i] = new GamePaperDollDrop(context, SlotTable[i]);
             drag.RegisterTarget(lists[i], _drops[i]);

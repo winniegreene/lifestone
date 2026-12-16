@@ -280,7 +280,7 @@ public sealed record ReplayResult(
     public IReadOnlyList<DigestPart> ReplayedParts { get; init; } = [];
 
     /// <summary>
-    /// What a failed digest check says (M4 P5b F4, TODO(m4-replay-vitae-digest)): the parts that differ, named with both hashes and their counts; or, for a
+    /// What a failed digest check says (M4 P5b F4, m4-replay-vitae-digest): the parts that differ, named with both hashes and their counts; or, for a
     /// recording that holds no parts, that fact and every replayed part, so the reader can compare it with the live run's log.
     /// </summary>
     public string DigestDiagnosis()

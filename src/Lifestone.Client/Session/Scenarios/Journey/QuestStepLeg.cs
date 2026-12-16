@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Client.World;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
@@ -51,12 +52,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <summary>The seconds after which an attacker that has not attacked again is forgotten (Lifestone's own, the fight's default).</summary>
     public const double ForgetSeconds = 30;
 
-    /// <summary>
-    /// The fight-backs one walk makes at most before it ends by name, when her distance to the walk's goal is not read, and the hostiles in the lane one walk fights at most. With the distance read, a walk's stops are judged by
-    /// progress and by the fight (<see cref="Vitals.WalkStops"/>), as a travel leg's are.
-    /// </summary>
-    public const int MaxWalkFightBacks = 8;
-
     /// <summary>The most kills for one looted item: the kill and one named recovery (<c>recovery=kill-another</c>) when the corpse does not hold it.</summary>
     public const int MaxKillsForItem = 2;
 
@@ -78,7 +73,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <summary>The nearest a point probed walkable may be for the step-away recovery to walk to it, in metres (Lifestone's own: nearer than this the player stands on it).</summary>
     public const double StepAwayMinMetres = 1.0;
 
-    private const uint CreatureItemType = 0x10;
+    private const uint CreatureItemType = ItemTypeIds.Creature;
 
     private static readonly HashSet<uint> NoPieces = [];
     private readonly Dictionary<string, (double When, double Reach)> _attackers = new(StringComparer.Ordinal);
@@ -334,6 +329,32 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <param name="wcid">The item's weenie class.</param>
     protected virtual bool HeldEnough(uint wcid) => InPack(wcid).Count > 0 || WornWcid(wcid);
 
+    /// <summary>WeenieError 0x36 ActionCancelled (ACE <c>WeenieError.cs</c>): the answer to a PickUp whose server walk was ended before it arrived.</summary>
+    private const uint CancelledCode = 0x36;
+
+    /// <summary>How near the object her own walk brings her after a cancelled pick-up walk, in metres: ACE's default use radius of an item (<c>Player_Move.cs</c> <c>CreateMoveToChain</c>: <c>target.UseRadius ?? 0.6f</c>).</summary>
+    public const double PickUpCloseMetres = 0.6;
+
+    /// <summary>
+    /// The recovery of a pick-up whose walk was cancelled short (live 2026-12-10 19:06:18 UTC: the Perfect Cove Apple, 0.83 m off with 0.60 m wanted, the body held by the environment, the controller's no-progress rule ended the server's move-to): her
+    /// own walker goes to within <see cref="PickUpCloseMetres"/> of the object, not the use reach's shortcut. A refused walk is said, and the PickUp that follows is the check.
+    /// </summary>
+    private IEnumerable<ActionHandle?> WalkUpClose(uint guid, string what)
+    {
+        if (!S.State.Objects.TryGet(guid, out var o) || S.Live.PlaceOf(o) is not { } p)
+        {
+            yield break;
+        }
+
+        Log(string.Create(CultureInfo.InvariantCulture, $"reach=walk: {what} (0x{guid:X8}) is {Distance(guid):0.0} m away after the cancelled walk: her own walk to within {PickUpCloseMetres:0.0} m"));
+        foreach (var h in TravelFightingBack(new TravelRequest(Destination(what, p.CellId, p.Origin), TravelPurpose.Cell, guid, PickUpCloseMetres), what, optional: true)) { yield return h; }
+
+        if (LastTravelFailure is { } refused)
+        {
+            Log($"pick-up: the walk up to {what} was refused ({refused}); the PickUp is sent from where she stands");
+        }
+    }
+
     protected IEnumerable<ActionHandle?> PickUpFloor(QuestStep step)
     {
         var item = step.Item!.Wcid!.Value;
@@ -350,17 +371,25 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 Log(string.Create(CultureInfo.InvariantCulture, $"pick-up: check before: {before} {step.Item.Name} ({item}) held; the step picks up one more (m6-villa-held-stone)"));
             }
 
+            var cancelled = false;
             for (var attempt = 0; attempt < 2 && !Arrived(); attempt++)
             {
                 if (attempt == 1)
                 {
                     Recoveries++;
-                    Log($"recovery=pick-up-again: {step.Item.Name} is not in the pack {AfterSeconds:0} s after the PickUp; walking up again and picking it up once more");
+                    Log($"recovery=pick-up-again: {step.Item.Name} is not in the pack {AfterSeconds:0} s after the PickUp{(cancelled ? $" (its walk was cancelled, 0x{CancelledCode:X2}: the server's move-to stopped short of the use radius)" : string.Empty)}; walking up again and picking it up once more");
                 }
 
                 var floor = NearestFloor(item);
                 Require(Verify(floor != 0, $"pick-up: no {step.Item.Name} ({item}) lies in view (the go step's room {LastPlace})"), "pick-up: not in view");
-                foreach (var h in WalkTo(floor, step.Item.Name, UseRange)) { yield return h; }
+                if (attempt == 1 && cancelled)
+                {
+                    foreach (var h in WalkUpClose(floor, step.Item.Name)) { yield return h; }
+                }
+                else
+                {
+                    foreach (var h in WalkTo(floor, step.Item.Name, UseRange)) { yield return h; }
+                }
 
                 var mark = S.State.Chat.Total;
                 var take = S.Actions.PickUp(floor, 0, 0, ActionSource.Host);
@@ -370,8 +399,10 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
                 if (!Arrived())
                 {
+                    cancelled = take.Outcome is { Kind: ActionOutcomeKind.ServerError, Code: CancelledCode };
                     PickUpRefusedCheck(step, mark);
                     Warn(Stage, $"pick-up: {step.Item.Name} is not in the pack after the PickUp ({Describe(take)})", floor, mark);
+                    foreach (var h in FreeRoomForPickUp(step.Item.Name, floor, mark, take)) { yield return h; }
                 }
             }
 
@@ -407,7 +438,10 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             var victim = new Victim();
             foreach (var h in KillOne(creature, step.Target.Name, near.Item1, near.Item2, victim)) { yield return h; }
 
-            foreach (var h in Loot(victim, step.Item)) { yield return h; }
+            if (InPack(item).Count == 0) // the rule's take of the corpse (KillOne) may have taken the wanted item already
+            {
+                foreach (var h in Loot(victim, step.Item)) { yield return h; }
+            }
         }
 
         Verify(InPack(item).Count > 0, $"kill: {step.Item.Name} ({item}) is not in the pack after {MaxKillsForItem} kill(s) of {step.Target.Name}");
@@ -452,226 +486,30 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         _killing++;
         try
         {
-            // M6 16 Q8: the casting and the staying alive are the skirmish's (QuestStepLeg.Skirmish.cs); the old loop is the fallback for the skirmish's first live gate (--autopilot-quest-own-kill-loop on; TODO(engine-quest-old-loop): it goes after that gate)
-            foreach (var h in Context.Facts.QuestOwnKillLoop ? KillLoop(wcid, name, cell, near, victim) : KillBySkirmish(wcid, name, cell, near, victim)) { yield return h; }
+            // M6 16 Q8: the casting and the staying alive are the skirmish's (QuestStepLeg.Skirmish.cs)
+            foreach (var h in KillBySkirmish(wcid, name, cell, near, victim)) { yield return h; }
         }
         finally
         {
             _killing--;
         }
-    }
 
-    private IEnumerable<ActionHandle?> KillLoop(uint wcid, string name, uint cell, Vector3 near, Victim victim)
-    {
-        foreach (var h in ReadyMagic()) { yield return h; }
-
-        var spell = WarSpell(out var bolt, out var lack, wcid);
-        Require(Verify(lack != BoltLack.NoComponents, $"kill: no-components: {bolt}"), "kill: no components");
-        Require(Verify(spell is not null, "kill: the spellbook holds no War Magic projectile (TODO(m6-academy-war-spell))"), "kill: no war spell");
-        Log($"kill: the war spell is {spell!.Name} ({spell.Id}): {bolt}");
-        var deadline = S.Clock.Now + KillSeconds;
-        var heldAtStart = HeldSeconds; // M6 8 (m6-survival-kill-clock): a hold by the survival layer does not count against the kill's bound
-        uint target = 0;
-        var defending = false;
-        var turned = false;
-        while (S.Clock.Now - (HeldSeconds - heldAtStart) < deadline)
-        {
-            if (turned)
-            {
-                yield return null; // M6 8 L: every turn of this loop gives the frame back: a turn that changes nothing must not spin inside one frame (live 20:20 UTC: no mana and an attacker in range hung the client)
-            }
-
-            turned = true;
-            var attacker = LiveAttacker();
-            var current = attacker != 0 ? attacker : wcid == 0 ? 0 : Alive(target) && !defending && !_shots.IsDropped(target, S.Clock.Now) && !PassedBy(target) ? target : NearestLiving(wcid, cell, near);
-            if (current == 0)
-            {
-                if (wcid == 0)
-                {
-                    Log("defend: no living attacker left");
-                    yield break;
-                }
-
-                Log($"kill: no living {name} ({wcid}) within {SearchMetres:0} m of the point; waiting up to {RespawnSeconds:0} s for one");
-                foreach (var h in Until(() => NearestLiving(wcid, cell, near) != 0 || LiveAttacker() != 0, RespawnSeconds)) { yield return h; }
-
-                if (NearestLiving(wcid, cell, near) == 0 && LiveAttacker() == 0)
-                {
-                    Require(Verify(false, $"kill: no living {name} ({wcid}) near the point within {RespawnSeconds:0} s"), "kill: nothing to kill");
-                }
-
-                continue;
-            }
-
-            if (current != target)
-            {
-                target = current;
-                defending = current == attacker && attacker != 0 && WcidOf(attacker) != wcid; // an attacker of the step's own kind is the step's creature, not a defence
-                Log($"kill: target {NameOf(target)} (0x{target:X8}, wcid {WcidOf(target)}) at {Distance(target):0.0} m, health {KnownHealthOf(target)}{(defending ? " (an attacker: M5 D88)" : string.Empty)}");
-                if (WarSpell(out var forWhy, out _, WcidOf(target)) is { } forIt && forIt.Id != spell!.Id)
-                {
-                    spell = forIt; // M6 14 the quest kill: the line that hits this creature hardest, as the travel fight-back's
-                    Log($"kill: the war spell for {NameOf(target)} is {spell.Name} ({spell.Id}): {forWhy}");
-                }
-            }
-
-            // M6 14 the quest kill: its bolts came to nothing: Harm Other (no projectile), or she runs past it
-            SpellInfo? life = null;
-            if (_lifeOnly.Contains(target))
-            {
-                life = LifeFor(target, out var lifeWhy);
-                if (life is null)
-                {
-                    RunPast(target, NameOf(target), "its bolts came to nothing and no life spell answers it (" + lifeWhy + ")");
-                    (target, defending) = (0, false);
-                    continue;
-                }
-            }
-
-            var cost = life ?? spell!;
-
-            if (S.State.Objects.TryGet(target, out var seen) && seen.Position is { } pos)
-            {
-                if (!defending)
-                {
-                    victim.Guid = target;
-                    victim.Name = seen.Name ?? name;
-                    victim.LastSeen = pos;
-                }
-            }
-
-            // M6 8 L: the mana comes before the walk: with nothing to throw she walks after nobody (live: a 233 m chase at mana 0). An attacker does not end this wait, for she has nothing to answer it with; whether she may stand here is the survival layer's to say, above this loop.
-            if (!ManaFor(cost))
-            {
-                // M6 14 the quest kill (M5 D88, the owner's dance): the stamina pays the mana first; the wait stands only when the dance cannot run
-                Log($"kill: mana {Mana()} is below {cost.Name}'s {cost.BaseMana}: the stamina dance first (target 0x{target:X8}, {Distance(target):0.0} m)");
-                foreach (var h in DanceFor(cost)) { yield return h; }
-
-                if (!ManaFor(cost))
-                {
-                    Log($"kill: mana {Mana()} is still below {cost.Name}'s {cost.BaseMana}: no cast and no walk; waiting up to {RestSeconds:0} s for it");
-                    foreach (var h in Until(() => ManaFor(cost), RestSeconds)) { yield return h; }
-
-                    Require(Verify(ManaFor(cost), $"kill: the mana did not come back for {cost.Name} within {RestSeconds:0} s"), "kill: no mana");
-                }
-
-                continue;
-            }
-
-            if (Distance(target) > CastRange)
-            {
-                foreach (var h in WalkTo(target, NameOf(target), CastRange - 3)) { yield return h; }
-
-                continue;
-            }
-
-            // M6 8 L: the shot is checked before it is paid for (the server's own launch test, ShotCheck.cs): a blocked shot is not cast
-            var aimName = NameOf(target);
-            var shot = life is not null ? default : _shots.Before(S.Actions.Shots, S, spell!.Id, target, aimName); // a life spell has no projectile: no shot to check
-            if (life is null && shot.Answer == ShotAnswer.Blocked)
-            {
-                if (!defending && wcid != 0 && _shotWalked.Add(target))
-                {
-                    var closer = Math.Max(Distance(target) / 2, UseRange);
-                    Log(string.Create(CultureInfo.InvariantCulture, $"kill: no shot at {aimName} (0x{target:X8}) from here: one walk to within {closer:0.0} m for a clear line"));
-                    foreach (var h in WalkTo(target, aimName, closer)) { yield return h; }
-
-                    continue;
-                }
-
-                _shots.Drop(target, aimName, S.Clock.Now, "the shot is blocked: " + shot.Why);
-                (target, defending) = (0, false);
-                continue;
-            }
-
-            // M6 6 R1G: the check before each cast: the magic mode (check, act, check; the shared step), not reached is the named stop
-            foreach (var h in WarBoltPick.MagicBeforeCast(S, 5, Log)) { yield return h; }
-
-            Require(Verify(S.State.Self.Qualities.CombatMode == CombatModes.Magic, $"kill: no-magic-mode: the magic mode was not reached within 5 s before a bolt (the mode is {S.State.Self.Qualities.CombatMode})"), "kill: no magic mode");
-            var mark = S.State.Chat.Total;
-            var cast = S.Actions.Cast(cost.Id, target, ActionSource.Automation); // M6 15: the kill's bolt is the automation's cast, so the player's rule holds for it (the spell is on a spell bar), as for the fight-back's
-            yield return cast;
-            Casts++;
-            Log(string.Create(CultureInfo.InvariantCulture, $"cast {cost.Name} at 0x{target:X8} ({Distance(target):0.0} m, health {KnownHealthOf(target)}): {Describe(cast)}; mana {Mana()}"));
-            if (WarBoltPick.IsComponentRefusal(cast, ChatRefusalSince(mark)))
-            {
-                // M6 6 R1G: a bolt refused for a missing component (0x0400) is dropped for this leg and the next is picked at once; none left is the named stop
-                _boltsRefused.Add(cost.Id);
-                Log($"kill: {cost.Name} was refused for a missing component (0x0400): dropped for this leg; the next {(life is null ? "bolt" : "spell")} is picked");
-                if (life is not null)
-                {
-                    continue; // LifeStrike leaves the refused level out at the next pick
-                }
-
-                spell = WarSpell(out bolt, out lack, WcidOf(target));
-                Require(Verify(spell is not null, $"kill: no-components: {spell?.Name ?? bolt} (0x0400 on {Casts} cast(s))", 0, mark), "kill: no components");
-                Log($"kill: the war spell is now {spell!.Name} ({spell.Id}): {bolt}");
-                continue;
-            }
-
-            if (cast.Outcome is { Code: CastAttempt.BusyCode })
-            {
-                foreach (var h in Pause(1)) { yield return h; }
-            }
-
-            // the server made no bolt it let fly (the launch test failed, the mana was already spent): nothing to wait for; booked once, and at the ledger's count dropped
-            if (ShotLedger.EndedWithNoBolt(cast.Outcome) && Alive(target) && BoltLineSince(mark, aimName) == MagicLineKind.Unparsed)
-            {
-                if (_shots.NoteNoBolt(target, aimName, Describe(cast)) is { CountReached: true } booked)
-                {
-                    _shots.DropWasted(target, aimName, S.Clock.Now, booked.Why, null);
-                    (target, defending) = (0, false);
-                }
-
-                continue;
-            }
-
-            var dying = target;
-            var dyingName = aimName; // M6 8 L: read while it lives: a deleted object's name is "?", which left the name on the attacker list for any creature of that name at any distance (the "attacker" 42 m away)
-            foreach (var h in Until(() => !Alive(dying) || BoltLineSince(mark, dyingName) != MagicLineKind.Unparsed, 2.0)) { yield return h; }
-
-            if (Alive(dying))
-            {
-                NoteHurt(dying, dyingName, mark, life is not null, cast.Outcome is { Kind: ActionOutcomeKind.Confirmed }); // bolts that do not hurt it switch to Life Magic at the ledger's count; life casts that do not hurt it pass it
-                if (PassedBy(dying))
-                {
-                    (target, defending) = (0, false);
-                    continue;
-                }
-            }
-
-            if (!Alive(dying))
-            {
-                Kills++;
-                _shots.NoteDamage(dying);
-                Log($"kill: {dyingName} (0x{dying:X8}) is dead after {Casts} cast(s) in all{(defending ? " (an attacker)" : string.Empty)}");
-                ForgetAttacker(dyingName);
-                if (!defending && wcid != 0)
-                {
-                    yield break;
-                }
-
-                target = 0;
-                defending = false;
-            }
-        }
-
-        Require(Verify(false, $"kill: {name} not killed within {KillSeconds:0} s"), "kill: timeout");
+        foreach (var h in LootSlain()) { yield return h; }
     }
 
     /// <summary>The corpse of <paramref name="victim"/>: check (it shows near where the creature died), act (walk up, open it, pick the item up), check (the item is in the pack), with one recovery (another PickUp).</summary>
     protected IEnumerable<ActionHandle?> Loot(Victim victim, QuestThing item)
     {
         var wcid = item.Wcid!.Value;
-        var corpseName = MageLootRules.CorpseNameOf(victim.Name);
-        foreach (var h in Until(() => CorpseNear(corpseName, victim.LastSeen) != 0, CorpseSeconds)) { yield return h; }
+        foreach (var h in Until(() => CorpseNear(victim.Name, victim.LastSeen) != 0, CorpseSeconds)) { yield return h; }
 
-        var corpse = CorpseNear(corpseName, victim.LastSeen);
-        if (!Verify(corpse != 0, $"loot: no '{corpseName}' within 10 m of where 0x{victim.Guid:X8} died"))
+        var corpse = CorpseNear(victim.Name, victim.LastSeen);
+        if (!Verify(corpse != 0, $"loot: no '{MageLootRules.CorpseNameOf(victim.Name)}' within 10 m of where 0x{victim.Guid:X8} died"))
         {
             yield break;
         }
 
+        var corpseName = NameOf(corpse);
         foreach (var h in WalkTo(corpse, corpseName, UseRange)) { yield return h; }
 
         for (var attempt = 0; attempt < 2 && InContainer(wcid, corpse) == 0; attempt++)
@@ -708,6 +546,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 if (InPack(wcid).Count == 0)
                 {
                     Warn(Stage, $"loot: {item.Name} is not in the pack after the PickUp ({Describe(take)})", inside, mark);
+                    foreach (var h in FreeRoomForPickUp(item.Name, inside, mark, take)) { yield return h; }
                 }
             }
         }
@@ -720,7 +559,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
     }
 
-    /// <summary>Kills the living attackers (M5 D88) and, in the quest's hunt, the creatures she sees (QuestStepLeg.Hunt.cs), then goes back to peace; nothing when there are none.</summary>
+    /// <summary>Kills the living attackers (M5 D88) and, in the quest's hunt, the creatures in reach (QuestStepLeg.Hunt.cs), then goes back to peace; nothing when there are none.</summary>
     protected IEnumerable<ActionHandle?> DefendIfAttacked()
     {
         if (LiveAttacker() != 0)
@@ -730,7 +569,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
         else if (SeenTarget() is var seen and not 0)
         {
-            Log($"defend: {NameOf(seen)} (0x{seen:X8}) is in sight with a clear line: she hunts what she sees in this dungeon (the quest's hunt)");
+            Log($"defend: {NameOf(seen)} (0x{seen:X8}) is in reach {SeenLine()}: she hunts what she passes in this dungeon (the quest's hunt)");
         }
         else
         {
@@ -861,52 +700,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         return null;
     }
 
-    /// <summary>
-    /// The war spell (M6 6 E, <c>m6-fight-back-war-spell</c>): <see cref="WarBoltPick.Choose"/> over the book at the fight's chance (<see cref="WarBoltPick.FightChance"/>), every fight's rule: the highest power whose chance on the
-    /// current War Magic skill reaches it, else the lowest; <paramref name="why"/> says which.
-    /// </summary>
-    protected SpellInfo? WarSpell(out string why) => WarSpell(out why, out _);
-
-    /// <summary>
-    /// M6 6 R1G (live round 1: the run leg's fight-back cast a bolt into 0x0400 four times; this station had the same blind pick): <see cref="WarBoltPick.ChooseCastable"/> over the book, the pack's components (<see cref="LevelFloor.HeldForAccount"/>, the foci formula)
-    /// and the bolts ACE refused for a component on this leg left out; <paramref name="lack"/> says why a null pick is null.
-    /// </summary>
-    protected SpellInfo? WarSpell(out string why, out BoltLack lack) => WarSpell(out why, out lack, 0);
-
-    /// <summary>M6 14 the quest kill: as <see cref="WarSpell(out string, out BoltLack)"/>, the line that hits <paramref name="wcid"/> hardest (<see cref="WarBoltPick.ChooseCastableFor"/>, the travel fight-back's pick; 0: no target).</summary>
-    protected SpellInfo? WarSpell(out string why, out BoltLack lack, uint wcid)
-    {
-        var skill = GearCasts.TryCurrentSkill(S.State.Self.Qualities, MageTemplate.WarMagic, out var current, out var skillWhy) ? current : (uint?)null;
-        var held = LevelFloor.HeldForAccount(S.State, MagicSchool.WarMagic, null);
-        var spell = WarBoltPick.ChooseCastableFor(Context.Spells, S.State.Self.Spellbook.Spells.Keys, skill, WarBoltPick.FightChance(S.State), held, null, _boltsRefused, wcid, out why, out lack);
-        if (skill is null && spell is not null)
-        {
-            why += " (" + skillWhy + ")";
-        }
-
-        return spell;
-    }
-
-    /// <summary>M6 6 R1G: the bolts ACE refused for a missing component on this leg (never cast again on it).</summary>
-    private readonly HashSet<uint> _boltsRefused = [];
-
-    /// <summary>M6 8 L: what the magic chat since <paramref name="mark"/> says of a bolt at <paramref name="name"/>: damage, a drain, a resist, or <see cref="MagicLineKind.Unparsed"/> for nothing yet.</summary>
-    private MagicLineKind BoltLineSince(long mark, string name)
-    {
-        var chat = S.State.Chat;
-        var fresh = (int)Math.Min(chat.Count, chat.Total - mark);
-        for (var i = chat.Count - fresh; i < chat.Count; i++)
-        {
-            if (chat[i].ChatType == FightTally.MagicChatType && chat[i].Kind == ChatKind.System && chat[i].Text.Contains(name, StringComparison.Ordinal)
-                && FightTally.Classify(chat[i].Text, out _, out _) is MagicLineKind.DamageDealt or MagicLineKind.DrainDealt or MagicLineKind.Resist)
-            {
-                return FightTally.Classify(chat[i].Text, out _, out _);
-            }
-        }
-
-        return MagicLineKind.Unparsed;
-    }
-
     /// <summary>M6 8 L: the casts this leg wasted and the shots it held back, the fields a round reads.</summary>
     protected string ShotFields => _shots.Fields;
 
@@ -939,9 +732,13 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
     }
 
+    /// <summary>
+    /// The attacker the steps fight now, or 0: the nearest living creature of a name heard attacking her within <see cref="ForgetSeconds"/> (<see cref="NearestAttacker"/>), else any living hostile in melee reach of her,
+    /// whatever its name and whether or not it was heard (<see cref="InMeleeReach"/>). The notices name no guid, so a kill forgets its name, and the bodies at her carry the rest of a pack of one name.
+    /// </summary>
     private uint LiveAttackerOwn()
     {
-        if (_attackers.Count == 0 || S.State.Self.Position is not { } here)
+        if (S.State.Self.Position is not { } here)
         {
             return 0;
         }
@@ -960,8 +757,25 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             }
         }
 
-        return 0;
+        return InMeleeReach();
     }
+
+    private Func<uint, bool>? _setAside;
+
+    /// <summary>
+    /// The nearest living hostile within <see cref="Vitals.RunPast.MeleeReachMetres"/> of her, or 0: the threat board's "any creature that may be attacked" (<see cref="ThreatQuery.AwakeNear"/>), the ones she runs past, the skirmish
+    /// left and the shot rule dropped set aside (<see cref="SetAside"/>: a drop stands here, so a blocked creature at her is not taken again and again). The reach is the client's own melee reach; ACE's own melee range is 0.75 m between the two bodies' edges (<c>Monster_Navigation.cs:28</c>, <c>MaxMeleeRange</c>).
+    /// Live 2026-12-09 15:42:58-15:44:05 UTC: in a room of Sewer Rats each fight-back ended after one kill while the rest bit on.
+    /// </summary>
+    private uint InMeleeReach()
+    {
+        var query = ThreatQuery.AwakeNear(Vitals.RunPast.MeleeReachMetres) with { Skip = _setAside ??= SetAside };
+        var answer = ThreatBoard.For(S).Ask(S, in query, S.Clock.Now);
+        return answer.Kind == ThreatAnswerKind.Standing ? answer.Guid : 0;
+    }
+
+    /// <summary>True for a creature the shot rule dropped (its drop still standing, wherever it stands) or that she ran past or the skirmish left.</summary>
+    private bool SetAside(uint guid) => _shots.IsDropped(guid, S.Clock.Now) || PassedBy(guid);
 
     /// <summary>
     /// M6 8 L: the living creature called <paramref name="name"/> nearest the player within <paramref name="reach"/> metres and not dropped by the shot rule, or 0. The list holds names and the notices name no guid, so the reach keeps a fought attacker to what could have attacked: <see cref="CastRange"/> for a
@@ -1075,7 +889,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     protected IEnumerable<ActionHandle?> WalkTo(uint guid, string what, double range)
     {
         var d = Distance(guid);
-        if (ReachOf(d, range) == AcademyReach.InRange || !S.State.Objects.TryGet(guid, out var o) || o.Position is not { } p)
+        if (ReachOf(d, range) == AcademyReach.InRange || !S.State.Objects.TryGet(guid, out var o) || S.Live.PlaceOf(o) is not { } p)
         {
             yield break;
         }
@@ -1091,7 +905,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         Log(string.Create(CultureInfo.InvariantCulture, $"reach=walk: {what} (0x{guid:X8}) is {d:0.0} m away, beyond the use reach {UseReachMetres:0.0} m: walking to within {range:0.0} m"));
         foreach (var h in WalkWithRecovery(new TravelRequest(Destination(what, p.CellId, p.Origin), TravelPurpose.Cell, guid, range, UseReach: range <= UseRange ? UseReachMetres : 0), what)) { yield return h; }
 
-        if (S.State.Objects.TryGet(guid, out var after) && Distance(guid) <= UseReachMetres && after.Position is not null)
+        if (S.State.Objects.TryGet(guid, out var after) && Distance(guid) <= UseReachMetres && S.Live.PlaceOf(after) is not null)
         {
             Log(string.Create(CultureInfo.InvariantCulture, $"reach=use: {what} is {Distance(guid):0.0} m away after the walk, within the use reach: the act that follows lets the server's move-to walk the rest"));
         }
@@ -1146,12 +960,15 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         RememberWalkable();
     }
 
+    /// <summary>A go step's words as the walk's name: the travel lines say "to" themselves, so a step written "to the Minor Sparking Stone" is not logged "travel to to the ...".</summary>
+    internal static string WalkName(string what) => what.StartsWith("to ", StringComparison.Ordinal) ? what[3..] : what;
+
     /// <summary>
     /// M6 8 G (<c>m6-quest-go-fight-back</c>; M5 D88: she always fights back an attacker): the walk of <see cref="StationLeg.TravelTo"/>, stopped when she is attacked (<see cref="AttackerStopsWalk"/>), the attackers fought (<see cref="DefendIfAttacked"/>, the station's one fight-back), then the same walk to the same
     /// place walked again, one line at each side and the check after. A walk cut this way is not a failed walk. A walk the walker refuses after the fight falls to the caller's recovery (<see cref="WalkWithRecovery"/>'s step-away, then its plan again, which fails by name).
     /// <para>
     /// The fight's own answer stands. <b>An attacker the bolts cannot hurt</b> (a fire-immune creature, a mage with only a fire bolt): <see cref="KillOne"/> casts at it to <see cref="KillSeconds"/> and ends the step by name (<c>kill: timeout</c>); she does not run past it. A step cannot rest forever: no mana is
-    /// <c>kill: no mana</c>, no bolt <c>kill: no war spell</c>. A walk that stops gaining on its goal, or whose fight-backs kill nothing, ends by name (<see cref="Vitals.WalkStops"/>; <see cref="MaxWalkFightBacks"/> when the distance is not read).
+    /// <c>kill: no mana</c>, no bolt <c>kill: no war spell</c>. A walk that stops gaining on its goal, or whose fight-backs kill nothing, ends by name (<see cref="Vitals.WalkStops"/>; <see cref="Skirmish.MaxWalkFightBacks"/> when the distance is not read).
     /// </para>
     /// <para>
     /// <b>Where it stands down</b>, by design: a kill (<c>_killing</c>: the kill's own order fights attackers first); a body not present or at health 0 (<see cref="AttackerStopsWalk"/>: a portal hop in flight, a teleport under way, a death not yet handled); a fight during which the server moved the body (a death's respawn,
@@ -1181,15 +998,22 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             _laneFought.Clear();
             while (true)
             {
-                foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+                var blocker = 0u;
+                foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
 
-                if (TravelInterrupted is null && HostileInLane(LastTravelFailure) is var blocker and not 0 && lane < MaxWalkFightBacks)
+                if (TravelInterrupted is null && blocker != 0)
                 {
                     foreach (var h in FightInLane(blocker, what, fights)) { yield return h; }
 
                     fights++;
                     lane++;
                     continue;
+                }
+
+                if (TravelInterrupted is null && LastTravelFailure is { } walledIn && Wake.DeadlyNoWay(walledIn, $"the quest walk to {what}") is { } walled)
+                {
+                    // no plan keeps out of the walls of the creatures she cannot beat: the walk ends by name, never walks in
+                    Require(Verify(false, $"walk: {WakeReachWalk.DeadlyOnRoute}: {walled}"), "walk: " + WakeReachWalk.DeadlyOnRoute);
                 }
 
                 if (TravelInterrupted is null && LastTravelFailure is { } noPlan && Wake.NoWayRound(noPlan, $"the quest walk to {what}") is { } noWay)
@@ -1236,19 +1060,25 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     Require(Verify(false, $"walk: no-way-round: {stopped}"), "walk: no way round");
                 }
 
+                if (Wake.TakeDeadly(stopped))
+                {
+                    // a creature she cannot beat whose disc the route still enters: the walk ends by name before the disc, no fight (docs/session.md section 200.6)
+                    Require(Verify(false, $"walk: {WakeReachWalk.DeadlyOnRoute}: {stopped}"), "walk: " + WakeReachWalk.DeadlyOnRoute);
+                }
+
                 // a walk's stops by attackers and pulls are judged by progress and by the fight, not by their count (live 2026-11-30 00:13:23-00:16:25 UTC: the walk to the Minor Smoldering Stone ended at its 9th stop,
                 // 7 of them her own pulls, every one ended in kills, her health never under 246 of 263, the walk four landblocks on)
                 var metres = S.State.Self.Position is { } stopAt ? Planar(stopAt.ToGlobal(), goal) : (double?)null;
                 var routeLeft = S.State.Self.Position is { } herAt && metres is not null ? RouteLeft(herAt, request.Destination.Location) : null;
                 if (metres is { } m)
                 {
-                    var verdict = Vitals.WalkStops.Judge(stops, m, routeLeft);
+                    var verdict = Vitals.WalkStops.Judge(stops, m, S.State.OwnerFigures.TriesBeforeMovingOn, routeLeft);
                     Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
                     Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
                 }
                 else
                 {
-                    Require(Verify(fights < MaxWalkFightBacks, $"walk: fight-back-cap: the walk to {what} was stopped by attackers {fights + 1} times (at most {MaxWalkFightBacks}; her distance to the goal is not read, so the count stands): {stopped}"), "walk: fight-back cap");
+                    Require(Verify(fights < Skirmish.FightBackCap(S.State.OwnerFigures, station: false), $"walk: fight-back-cap: the walk to {what} was stopped by attackers {fights + 1} times (at most {Skirmish.FightBackCap(S.State.OwnerFigures, station: false)}; her distance to the goal is not read, so the count stands): {stopped}"), "walk: fight-back cap");
                 }
 
                 var (castsBefore, killsBefore) = (Casts, Kills);
@@ -1295,7 +1125,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
 
         // with no attacker to stop for, a creature she sees in the quest's hunt (QuestStepLeg.Hunt.cs); else a group the route cannot keep out of is pulled on purpose at its spot, or walked round (QuestStepLeg.WakeReach.cs)
-        return AttackerStopsUnlessPortal() ?? SeenStopsWalk() ?? WakeStops() ?? OwnStopNow();
+        // the attacker rule yields to the walk's portal when it ends the chase (RunsIntoPortal)
+        return AttackerOnTheWalk(out var guid) is { } stop && !RunsIntoPortal("attack", stop, guid) ? stop : SeenStopsWalk() ?? WakeStops() ?? OwnStopNow();
     }
 
     private bool _ownStopped;
@@ -1317,9 +1148,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     {
         yield break;
     }
-
-    /// <summary>The walk's own attacker rule, unless the walk's portal ends the chase (<see cref="RunsIntoPortal"/>).</summary>
-    private string? AttackerStopsUnlessPortal() => AttackerOnTheWalk(out var guid) is { } stop && !RunsIntoPortal("attack", stop, guid) ? stop : null;
 
     /// <summary>The walk's own attacker rule (see <see cref="AttackerStopsWalk"/>): the stop's words for an attacker the fight-back would take (the nearest in <paramref name="guid"/>), or null.</summary>
     private string? AttackerOnTheWalk(out uint guid)
@@ -1556,7 +1384,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// object that is no creature (a corpse, a door, an item on the floor) stands where the server put it, and a session that draws no bodies answers from the report, as before.
     /// </summary>
     protected double Distance(uint guid) =>
-        S.State.Self.Position is { } here && S.State.Objects.TryGet(guid, out var o) && ((o.ItemType & CreatureItemType) != 0 ? S.Live.At(o) : o.Position) is { } p && p.CellId >> 16 == here.CellId >> 16 ? Vector3.Distance(p.Origin, here.Origin) : double.MaxValue;
+        S.State.Self.Position is { } here && S.State.Objects.TryGet(guid, out var o) && S.Live.PlaceOf(o) is { } p && p.CellId >> 16 == here.CellId >> 16 ? Vector3.Distance(p.Origin, here.Origin) : double.MaxValue;
 
     /// <summary>The world object (not in a container) of <paramref name="wcid"/> nearest <paramref name="at"/> in <paramref name="cell"/>'s landblock within <paramref name="metres"/>, or 0 (the stations' one lookup, <see cref="StationItems.WorldObjectNear"/>).</summary>
     protected uint WorldObjectNear(uint wcid, uint cell, Vector3 at, double metres) => StationItems.WorldObjectNear(S.State, wcid, cell, at, metres);
@@ -1568,11 +1396,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
     protected uint NearestLiving(uint wcid, uint cell, Vector3 near)
     {
+        var live = S.Live;
         uint best = 0;
         var bestDistance = double.MaxValue;
         foreach (var o in S.State.Objects.All)
         {
-            if (o.Weenie.WeenieClassId != wcid || o.Position is not { } p || p.CellId >> 16 != cell >> 16 || !Alive(o.Guid) || _shots.IsDropped(o.Guid, S.Clock.Now) || PassedBy(o.Guid))
+            if (o.Weenie.WeenieClassId != wcid || live.PlaceOf(o) is not { } p || p.CellId >> 16 != cell >> 16 || !Alive(o.Guid) || SetAside(o.Guid))
             {
                 continue;
             }
@@ -1587,7 +1416,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         return best;
     }
 
-    protected uint CorpseNear(string corpseName, CellFrame? at)
+    protected uint CorpseNear(string creatureName, CellFrame? at, double withinMetres = 10)
     {
         if (at is not { } where)
         {
@@ -1595,10 +1424,10 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
 
         uint best = 0;
-        var bestDistance = 10.0;
+        var bestDistance = withinMetres;
         foreach (var o in S.State.Objects.All)
         {
-            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || !string.Equals(o.Name, corpseName, StringComparison.Ordinal) || o.Position is not { } p || p.CellId >> 16 != where.CellId >> 16)
+            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || !MageLootRules.IsCorpseOf(o.Name, creatureName) || o.Position is not { } p || p.CellId >> 16 != where.CellId >> 16)
             {
                 continue;
             }
@@ -1647,6 +1476,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
         return Check(ok, what);
     }
+
+    /// <inheritdoc />
+    protected override void RoomRecovery() => Recoveries++;
+
+    /// <inheritdoc />
+    protected override void RoomProblem(string what, uint guid, long mark) => Warn(Stage, what, guid, mark);
 
     protected void Warn(string step, string what, uint guid = 0, long mark = -1) =>
         Context.Log.Warn("station", $"[live {Name} t={S.Clock.Now:0.0}] PROBLEM step={step}: {what}; {ItemState(guid)}; cell 0x{S.State.Self.Position?.CellId ?? 0:X8}{(mark < 0 ? string.Empty : Said(mark))}");

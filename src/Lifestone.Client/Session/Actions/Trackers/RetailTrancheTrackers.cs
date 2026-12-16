@@ -202,7 +202,7 @@ internal sealed class RecallTracker(ActionHandle handle, bool marketplace)
     /// <summary>The ACE name of a WeenieError that refuses this recall, or null.</summary>
     internal static string? RefusalName(uint code, bool marketplace) => code switch
     {
-        0x001D => "YoureTooBusy",
+        WeenieErrorText.YoureTooBusy => "YoureTooBusy",
         0x0498 => "YouHaveMovedTooFar",
         0x04CC => "YouHaveBeenInPKBattleTooRecently",
         0x055D => "ExitTrainingAcademyToUseCommand",
@@ -303,5 +303,22 @@ internal sealed class SetAfkTracker(ActionHandle handle, bool afk, string? messa
         {
             Resolve(new ActionOutcome(ActionOutcomeKind.Confirmed, 0, afk ? "away from the keyboard" : "back at the keyboard"));
         }
+    }
+}
+
+/// <summary><see cref="IActionApi.SetAfkMessage"/>: GameAction 0x0010 alone. ACE answers nothing, so the outcome is <see cref="ActionOutcomeKind.Sent"/> at the send.</summary>
+internal sealed class SetAfkMessageTracker(ActionHandle handle, string message) : ActionTracker(handle, ActionLane.Chat, ActionPolicy.TalkSeconds)
+{
+    /// <inheritdoc/>
+    internal override string WouldSend => "GameAction 0x0010 SetAfkMessage (" + ActionText.Count(message.Length) + " characters)";
+
+    /// <inheritdoc/>
+    internal override string? Refusal(ActionApi api) => WorldTrackers.NotInWorld(api);
+
+    /// <inheritdoc/>
+    internal override ActionOutcome? Send(IAcSession? session, ActionApi api)
+    {
+        session!.SendSetAfkMessage(message);
+        return new ActionOutcome(ActionOutcomeKind.Sent, 0, "the away message was sent");
     }
 }

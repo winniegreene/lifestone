@@ -112,10 +112,12 @@ public static class SessionStart
     }
 
     /// <summary>
-    /// The seconds of presses a fight takes to get <paramref name="shortMana"/> more mana with <paramref name="perSecond"/> health a second on her, or infinity when her presses do not give it. Her
-    /// presses in a fight are the pool of her stamina bar (<see cref="RestMana.PoolMana"/> over <see cref="RestMana.PoolSeconds"/>, at her own cast chances and Mana Conversion), less the
-    /// <paramref name="alreadyPressed"/> seconds of it this fight has used, at the share <paramref name="staminaShare"/> of the bar she starts with. No kill comes nearer while she presses, so what the
-    /// group takes in those seconds is health her heals must give back, at <paramref name="healManaPerHealth"/> mana a point net of what they take while she heals.
+    /// The seconds of presses a fight takes to get <paramref name="shortMana"/> more mana with <paramref name="perSecond"/> health a second on her, or infinity when her presses do not give it
+    /// (docs/rating.md, "Her mana in a fight"). First the stamina bar she holds: the pool of one bar (<see cref="RestMana.PoolMana"/> over <see cref="RestMana.PoolSeconds"/>, at her own cast chances
+    /// and Mana Conversion), less the <paramref name="alreadyPressed"/> seconds of it this fight has used, at the share <paramref name="staminaShare"/> of the bar she starts with. Past the bar, the dance
+    /// at its rate (<see cref="RestMana.PressesPerSecond"/>) when it casts Revitalize Self: the fight's vitals policy casts it for the press after it (<see cref="VitalsPolicy.RevitalizeFeedsWhy"/>), as
+    /// the simulator's fight plays it. No kill comes nearer while she presses, so what the group takes in those seconds is health her heals must give back, at <paramref name="healManaPerHealth"/> mana a
+    /// point net of what they take while she heals.
     /// </summary>
     public static double PressSeconds(HerSheet her, double shortMana, double perSecond, double healManaPerHealth, double alreadyPressed = 0, double staminaShare = 1)
     {
@@ -126,15 +128,22 @@ public static class SessionStart
         }
 
         var pool = her.Rest;
-        var share = Math.Clamp(staminaShare, 0, 1);
-        if (!(pool.PoolMana > 0) || !(pool.PoolSeconds > 0) || !(share > 0))
+        var healing = Math.Max(0, perSecond) * Math.Max(0, healManaPerHealth);
+        var (seconds, left) = (0.0, shortMana);
+        var bar = pool.PoolMana > 0 && pool.PoolSeconds > 0 ? Math.Max(0, (pool.PoolSeconds * Math.Clamp(staminaShare, 0, 1)) - Math.Max(0, alreadyPressed)) : 0;
+        var barNet = bar > 0 ? (pool.PoolMana / pool.PoolSeconds) - healing : 0;
+        if (barNet > 0)
         {
-            return double.PositiveInfinity;
+            if (left / barNet <= bar)
+            {
+                return left / barNet;
+            }
+
+            (seconds, left) = (bar, left - (bar * barNet));
         }
 
-        var net = (pool.PoolMana / pool.PoolSeconds) - (Math.Max(0, perSecond) * Math.Max(0, healManaPerHealth));
-        var seconds = net > 0 ? shortMana / net : double.PositiveInfinity;
-        return seconds + Math.Max(0, alreadyPressed) <= pool.PoolSeconds * share ? seconds : double.PositiveInfinity;
+        var danceNet = pool.Revitalizes > 0 ? pool.PressesPerSecond - healing : 0;
+        return danceNet > 0 ? seconds + (left / danceNet) : double.PositiveInfinity;
     }
 
     /// <summary>One press's seconds: the longest cast of the levels her rest presses, her client's loop in; 0 when she holds none.</summary>

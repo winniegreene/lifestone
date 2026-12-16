@@ -33,7 +33,7 @@ namespace Lifestone.Game.World.ServerObjects;
 /// per-node instance uniforms would each take a block of the shared shader-uniform buffer (<c>SurfaceLightingCode</c> remarks). The Academy's counts alone (a few dozen
 /// objects of up to 17 parts) would do per node, but the shaders and the batch are the real ones, and Holtburg's crowd, with the same dress on many bodies, shares
 /// batches. A batch is uploaded only on a frame in which one of its instances changed (a hash of its instances is compared), so idle people cost no upload.</para>
-/// <para><b>The materialise fade (D45, D63; closes <c>TODO(g5-translucency)</c> for the fade).</b> A part whose translucency is strictly between 0 and 1 is an instance of its mesh's
+/// <para><b>The materialise fade (D45, D63 for the fade).</b> A part whose translucency is strictly between 0 and 1 is an instance of its mesh's
 /// blended twin (<see cref="ServerObjectMeshes.FadeOf"/>: every opaque or alpha-tested surface blended without a depth write, <c>PartTranslucencyRules.WithPartMaterial</c>), which
 /// honours the per-instance alpha; at 0 it goes back to the opaque mesh's batch. The twin is built with the mesh and its pipelines are warmed at start-up
 /// (<see cref="ServerObjectsWarmUp"/>), so a fade compiles nothing. A fading instance changes every frame, so its batch uploads every frame of the 0.75 s.</para>
@@ -113,7 +113,7 @@ public sealed partial class ServerObjectsLayer : Node3D
     private AvatarSet? _avatars;
 
     /// <summary>
-    /// The player's controller, whose interpolated draw frame the player's held items follow (M3 4.1 fix A, R6; closes TODO(g5-held-item-interpolation)). The player is drawn by <c>PlayerView</c> at the
+    /// The player's controller, whose interpolated draw frame the player's held items follow (M3 4.1 fix A, R6). The player is drawn by <c>PlayerView</c> at the
     /// interpolated frame (D26), the other objects at the avatar set's; a wand in the hand uses the set's frame for the parent's parts, so without this it lags the body by up to a physics step.
     /// </summary>
     public PlayerController? PlayerSource { get; set; }

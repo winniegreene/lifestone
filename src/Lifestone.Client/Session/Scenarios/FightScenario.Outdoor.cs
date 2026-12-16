@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <summary>
 /// M6 item 0 a5 (D33, the mage's outdoor fight): on an outdoor ground the pick's targets are the profile's <c>outdoor.creatures</c> within its <c>level_band</c> (<see cref="FightTargets.Of"/>), and the band follows the character:
 /// a creature above the character's level + the rung's margin (<see cref="FightOptions.TargetMargin"/>, review 0-R5) is skipped by the pick, logged with its reason (the band once per level, each skipped creature in range once). An attacker is always fought back,
-/// whatever its level (M5 D88: the self-defence names its attacker from the notices, not from the band). A dungeon's pick is today's (<see cref="_targetWcids"/>). Also the casts a kill on the kill line and the verdict's
+/// whatever its level (M5 D88: the self-defence names its attacker from the notices, not from the band). A dungeon's pick is today's (<see cref="_targetWcids"/>) unless the <c>indoor_target_band</c> setting bands it by the rung's margin the same way (report: one line per level names what it would skip). Also the casts a kill on the kill line and the verdict's
 /// <c>casts= walk_s=</c> (the <c>[ladder]</c> line's casts a kill, a4's field).
 /// </summary>
 public sealed partial class FightScenario
@@ -27,10 +27,12 @@ public sealed partial class FightScenario
     /// <summary>The creatures the pick skips now (above the character's band), empty on a dungeon or before the first pick.</summary>
     public IReadOnlyList<GroundTarget> BandSkipped => _bandSkipped;
 
-    /// <summary>The weenie class ids the pick takes from <paramref name="here"/>: a dungeon's targets as today; an outdoor ground's within the character's band.</summary>
+    /// <summary>The weenie class ids the pick takes from <paramref name="here"/>: a dungeon's targets as today unless <c>indoor_target_band</c> bands them; an outdoor ground's within the character's band.</summary>
     private IReadOnlyList<uint> PickWcids(IGameSessionView session, in CellFrame here)
     {
-        if (!_ground.IsOutdoorFight())
+        var outdoor = _ground.IsOutdoorFight();
+        var mode = outdoor ? Autopilot.IndoorTargetBandMode.On : IndoorTargetBand?.Invoke() ?? Autopilot.IndoorTargetBandMode.Off;
+        if (mode == Autopilot.IndoorTargetBandMode.Off || (!outdoor && _options.TargetMargin is null))
         {
             return _targetWcids;
         }
@@ -40,7 +42,7 @@ public sealed partial class FightScenario
             if (!_bandLevelUnknownNoted)
             {
                 _bandLevelUnknownNoted = true;
-                _log.Warn(LogCategory, $"targets: the character's level is not known, so the band cannot follow it (TODO(m6-outdoor-band-level)); the pick takes the ground's band {_ground.LevelBand.Min}-{_ground.LevelBand.Max}");
+                _log.Warn(LogCategory, $"targets: the character's level is not known, so the band cannot follow it; the pick takes the ground's band {_ground.LevelBand.Min}-{_ground.LevelBand.Max}");
             }
 
             return _targetWcids;
@@ -51,7 +53,7 @@ public sealed partial class FightScenario
             if (!_bandMarginUnknownNoted)
             {
                 _bandMarginUnknownNoted = true;
-                _log.Warn(LogCategory, $"targets: the fight was given no target margin (TODO(m6-fight-no-target-margin): only the level up job passes its rung's); the pick is not banded by the character's level and takes the ground's band {_ground.LevelBand.Min}-{_ground.LevelBand.Max}");
+                _log.Info(LogCategory, $"targets: the fight has no rung, so no target margin: the pick is not banded by the character's level and takes the ground's band {_ground.LevelBand.Min}-{_ground.LevelBand.Max}");
             }
 
             return _targetWcids;
@@ -60,12 +62,28 @@ public sealed partial class FightScenario
         if (level != _bandLevel)
         {
             _bandLevel = level;
-            (_bandWcids, _bandSkipped) = FightTargets.Band(_targets, level, margin);
+            var banded = FightTargets.Band(_targets, level, margin);
             _bandNoted.Clear();
+            if (mode == Autopilot.IndoorTargetBandMode.Report)
+            {
+                if (banded.Skipped.Count > 0)
+                {
+                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"targets: indoor band (report): at level {level} + {margin} the pick would skip {string.Join(", ", banded.Skipped.Select(t => t.Name + " (" + t.Level.ToString(CultureInfo.InvariantCulture) + ")"))}; it takes every target of the ground as today"));
+                }
+
+                return _targetWcids;
+            }
+
+            (_bandWcids, _bandSkipped) = banded;
             var top = Math.Min(_ground.LevelBand.Max, level + margin);
             _log.Info(LogCategory, string.Create(
                 CultureInfo.InvariantCulture,
                 $"targets: the band follows the character: levels {_ground.LevelBand.Min}-{top} of the ground's {_ground.LevelBand.Min}-{_ground.LevelBand.Max} (level {level} + {margin}); {_bandWcids.Count} of {_targets.Count} creatures kept{(_bandSkipped.Count == 0 ? string.Empty : "; skipped above the band: " + string.Join(", ", _bandSkipped.Select(t => t.Name + " (" + t.Level.ToString(CultureInfo.InvariantCulture) + ")")) + "; an attacker of theirs is still fought back (D88)")}"));
+        }
+
+        if (mode == Autopilot.IndoorTargetBandMode.Report)
+        {
+            return _targetWcids;
         }
 
         if (_bandSkipped.Count > 0)

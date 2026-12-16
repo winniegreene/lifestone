@@ -66,4 +66,36 @@ public sealed partial class FightScenarioTests
         Assert.Equal(0, LinesWith(r, "the combines are set aside"));
         Assert.Equal(1, HeldOf(r, SliverWcid));
     }
+
+    [Fact]
+    public void A_combine_whose_result_reaches_the_client_300_ms_after_the_use_ended_is_made()
+    {
+        // Live 2026-12-13 15:36:25: the pack was read 16 ms after the success line, before the create arrived; the result is waited for up to CombineAnswerSeconds.
+        var r = CombineRig(motesHeld: 2);
+        r.RecipeResultDelaySeconds = 0.3;
+        var scenario = r.Scenario(new FakeWalk());
+        for (var i = 0; i < 400 && scenario.Combines < 1; i++)
+        {
+            r.Frame(scenario);
+        }
+
+        Assert.Equal(1, scenario.Combines);
+        Assert.Equal(0, LinesWith(r, "the combines are set aside"));
+        Assert.Equal(1, HeldOf(r, SliverWcid));
+    }
+
+    [Fact]
+    public void A_combine_whose_result_never_arrives_is_set_aside_by_name_after_the_bound()
+    {
+        var r = CombineRig(motesHeld: 2);
+        r.RecipeResultDelaySeconds = FightScenario.CombineAnswerSeconds * 4;
+        var scenario = r.Scenario(new FakeWalk());
+        for (var i = 0; i < 400 && LinesWith(r, "the combines are set aside") == 0; i++)
+        {
+            r.Frame(scenario);
+        }
+
+        Assert.Equal(0, scenario.Combines);
+        Assert.Equal(1, LinesWith(r, "TODO(m6-combine-unanswered)"));
+    }
 }

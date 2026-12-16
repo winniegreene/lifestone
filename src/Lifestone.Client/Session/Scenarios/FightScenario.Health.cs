@@ -99,13 +99,13 @@ public sealed partial class FightScenario
     private bool _assumeNoted;
 
     /// <summary>
-    /// The owner's rule of 2026-11-11 for the ladder's character (bound by name, as <see cref="CharacterPolicy.ManaBySum"/>): a creature is taken as full until she is told otherwise, her own damage is counted off it, and what
+    /// The owner's rule of 2026-11-11 for the ladder's character (<see cref="CharacterPolicy.ManaBySum"/>): a creature is taken as full until she is told otherwise, her own damage is counted off it, and what
     /// the server sends corrects the count: a blow's push for the selected target, and a drain that returns less than the count expected (<see cref="NoteYield"/>). Its health is never asked of the server before a heal or a
     /// drain, and no choice waits for an answer. The den's mage keeps M5's D92 (asked first, an unknown never taken as full) until its own tests are revisited: <c>TODO(m6-assume-health-den)</c>.
     /// </summary>
     private bool AssumesHealth(IGameSessionView session)
     {
-        if (!CharacterPolicy.For(session.State.Self.Name).ManaBySum)
+        if (!session.State.Policy.ManaBySum)
         {
             return false;
         }

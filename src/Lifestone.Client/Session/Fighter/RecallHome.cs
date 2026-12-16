@@ -89,9 +89,6 @@ public sealed class RecallHome : IDisposable
     /// </summary>
     public const int BusyRetries = 1;
 
-    /// <summary>The cast's retry rules (M5 item 1 lane K4, D13): <see cref="CastRules.Travel(int)"/> of <see cref="MaxFizzles"/> same-level retries, sent at once with no mana check between them, as the recall always did. A busy refusal ends the attempt: the recall itself retries it (<see cref="BusyRetries"/>).</summary>
-    private static readonly CastRules FizzleRules = CastRules.Travel(MaxFizzles) with { MaxBusy = 0 };
-
     private readonly IGameSessionView _session;
     private readonly IActionApi _actions;
     private readonly CastAttempt _attempt;
@@ -181,7 +178,7 @@ public sealed class RecallHome : IDisposable
         }
 
         var name = characterName?.Trim();
-        return string.Equals(name, MageTemplate.CharacterName, StringComparison.OrdinalIgnoreCase) || CharacterPolicy.For(name).ScenarioMage ? new RecallHome(session, null, log, homeLandblock, spellId) : null;
+        return string.Equals(name, MageTemplate.CharacterName, StringComparison.OrdinalIgnoreCase) || session.State.Policy.ScenarioMage ? new RecallHome(session, null, log, homeLandblock, spellId) : null;
     }
 
     /// <summary>Where the recall is.</summary>
@@ -199,11 +196,8 @@ public sealed class RecallHome : IDisposable
     /// <summary>The recall refusal ACE sent during the last recall (0x049E, 0x049F, 0x04A3, 0x04AD or 0x04CC), or 0: the journey reads the ties from it (M4 P5b contract 4).</summary>
     public uint Refusal => _refusal;
 
-    /// <summary>
-    /// True when the last recall failed because ACE refused the cast for a missing spell component (WeenieError 0x0400, YouDontHaveAllTheComponents): the Action API's outcome names it in <see cref="Detail"/> (live 2026-11-18 20:29:54 UTC:
-    /// <c>ServerError (code 0x400) YouDontHaveAllTheComponents 0x0400</c>). It is no recall refusal of <see cref="Refusal"/>'s list, so the journey reads it here and sets <c>JourneyFacts.LifestoneRecallUnavailable</c> (M6 7 AV).
-    /// </summary>
-    public bool RefusedForComponents => Detail is { } detail && (detail.Contains("0x0400", StringComparison.Ordinal) || detail.Contains("0x400)", StringComparison.Ordinal));
+    /// <summary>True when the last recall saw a teleport begin after its cast started (the answer <c>JourneyFacts.NoteRecallRefused</c> asks of a refusal).</summary>
+    public bool TeleportSeen => _teleportSeen;
 
     /// <summary>The name of a recall spell for the log: Lifestone Recall, Primary Portal Recall, or "spell N".</summary>
     /// <param name="spellId">The spell id.</param>
@@ -232,21 +226,6 @@ public sealed class RecallHome : IDisposable
     /// <summary>The verdict fields: <c>recalls=&lt;n&gt; recall_s=&lt;seconds&gt; recall_fizzles=&lt;n&gt;</c>, and <c>recall_why=recall:&lt;step&gt;</c> after a failure.</summary>
     public string Fields =>
         string.Create(CultureInfo.InvariantCulture, $"recalls={_recalls} recall_s={_seconds:0.0} recall_fizzles={_fizzles}{(Failure is null ? string.Empty : " recall_why=" + Failure)}");
-
-    /// <summary>The name of an ACE WeenieError a recall can meet, with where ACE sends it, or null for a code that is not a recall's.</summary>
-    /// <param name="code">The WeenieError code.</param>
-    public static string? NameOfRefusal(uint code) => code switch
-    {
-        0x049E => "YouMustLinkToLifestoneToRecall 0x049E (the character is bound to no lifestone; ACE @95ef426d WorldObject_Magic.cs:1087-1093, WeenieError.cs:658)",
-        0x049F => "YouFailToRecallToLifestone 0x049F (WeenieError.cs:663)",
-        0x04A3 => "YouMustLinkToPortalToRecall 0x04A3 (the character is tied to no portal; WorldObject_Magic.cs:1107-1111, WeenieError.cs:683)",
-        0x04AD => "YouCannotRecallPortal 0x04AD (the tied portal's destination forbids recall; WeenieError.cs:730)",
-        0x04CC => "YouHaveBeenInPKBattleTooRecently 0x04CC (the PK timer is active; WorldObject_Magic.cs:1054-1058, WeenieError.cs:834)",
-        0x0400 => "YouDontHaveAllTheComponents 0x0400",
-        0x0401 => "YouDontHaveEnoughManaToCast 0x0401",
-        0x0402 => "YourSpellFizzled 0x0402",
-        _ => null,
-    };
 
     /// <summary>Begins a recall. Returns false when one is already running. A character that is not present ends it at once as <c>recall:present</c> (the call returns true and the status is <see cref="RecallStatus.Failed"/>).</summary>
     /// <param name="now">The session clock's time.</param>
@@ -419,7 +398,7 @@ public sealed class RecallHome : IDisposable
 
     private ActionHandle? _rearm;
     private bool _rearmed;
-    private CastRules _rules = FizzleRules;
+    private CastRules _rules = CastRules.Once; // set when the cast begins (StepCast), before any read
 
     private RecallStatus StepCast(double now)
     {
@@ -461,20 +440,18 @@ public sealed class RecallHome : IDisposable
 
             _casting = true;
             _fizzlesSeen = 0;
-            _rules = FizzleRules;
             var manaAt = _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var manaHeld, out _) ? manaHeld : 0u;
-            if (_spell == LifestoneRecallSpell && Vitals.ManaWayOut.RuleOf(_state) == Vitals.RecallRule.Pound)
-            {
-                // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out"): at the pound level with Mana Conversion trained the recall is recast on a fizzle or a refusal for mana, bounded by the fizzles her mana pays.
-                _rules = Vitals.ManaWayOut.RecallCastRules(Vitals.RecallRule.Pound, manaAt);
-            }
+
+            // docs/autopilot-rules.md, "The way out has no mana reserve": with no Mana Potion to drink (none carried over potions_max_level, or none held) Lifestone Recall is recast on a fizzle or a refusal for mana, bounded by the
+            // fizzles her mana pays. The pound is Lifestone Recall's; any other recall spell is cast under the potion rule's cap.
+            _rules = Vitals.ManaWayOut.RecallCastRules(_spell == LifestoneRecallSpell ? Vitals.ManaWayOut.RuleOf(_state) : Vitals.RecallRule.Potion, manaAt);
 
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"recall: casting {_spellName} ({_spell}) at mana {manaAt}; {_rules.Name}: {_rules.MaxFizzles} fizzle(s) and {_rules.MaxManaTries} refusal(s) for mana recast"));
             _attempt.Start(new CastRequest { Levels = _castIds, Rules = _rules, Purpose = "recall " + _spellName }, now);
             return Status;
         }
 
-        if (_refusal != 0 && NameOfRefusal(_refusal) is { } named)
+        if (_refusal != 0 && RecallRefusal.Name(_refusal) is { } named)
         {
             // ACE told the refusal as a WeenieError chat line; the cast's own outcome follows (UseDone).
             _casting = false;
@@ -515,7 +492,7 @@ public sealed class RecallHome : IDisposable
 
         if (_refusal != 0)
         {
-            return Fail("cast", "ACE refused: " + (NameOfRefusal(_refusal) ?? "WeenieError 0x" + _refusal.ToString("X4", CultureInfo.InvariantCulture)), now);
+            return Fail("cast", "ACE refused: " + RecallRefusal.Named(_refusal), now);
         }
 
         if (report.End == CastEnd.Cancelled && _actions.KillSwitch)
@@ -550,7 +527,7 @@ public sealed class RecallHome : IDisposable
 
     private RecallStatus StepTeleport(double now)
     {
-        if (_refusal != 0 && NameOfRefusal(_refusal) is { } named)
+        if (_refusal != 0 && RecallRefusal.Name(_refusal) is { } named)
         {
             return Fail("cast", "ACE refused: " + named, now);
         }
@@ -667,7 +644,7 @@ public sealed class RecallHome : IDisposable
 
     private void OnChat(in ChatReceived e)
     {
-        if (Status == RecallStatus.Running && e.Line.Kind == ChatKind.WeenieError && e.Line.ChatType is 0x049E or 0x049F or 0x04A3 or 0x04AD or 0x04CC)
+        if (Status == RecallStatus.Running && e.Line.Kind == ChatKind.WeenieError && RecallRefusal.IsRecallChat(e.Line.ChatType))
         {
             _refusal = e.Line.ChatType;
         }
@@ -675,7 +652,7 @@ public sealed class RecallHome : IDisposable
 
     private static string Describe(ActionOutcome outcome)
     {
-        var named = outcome.Code != 0 ? NameOfRefusal(outcome.Code) : null;
+        var named = outcome.Code != 0 ? RecallRefusal.Name(outcome.Code) : null;
         return outcome.Kind + (outcome.Code == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" (code 0x{outcome.Code:X})")) + (named is null ? string.Empty : " " + named) + (outcome.Detail is null ? string.Empty : ": " + outcome.Detail);
     }
 }

@@ -3,6 +3,7 @@ using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.World;
@@ -44,9 +45,9 @@ public sealed class VillaProofScenario : IScenario
     public const uint ApartmentLandblock = 0x7200;
 
     private const string LogCategory = "villa";
-    private const uint PyrealWcid = 273;
+    private const uint PyrealWcid = WeenieIds.Pyreal;
     private const uint WritWcid = 11710;
-    private const uint KitWcid = 628;
+    private const uint KitWcid = FighterKit.HealingKitWcid;
     private const int TargetLevel = 20;
     private const int PyrealsWanted = 115_000;
     private const int PyrealStack = 25_000;

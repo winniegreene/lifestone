@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Autopilot.Steer;
 
@@ -19,9 +20,9 @@ public sealed class SteerHistory
     /// <summary>The fewest seconds a rate is worked out over; less than this and it is null.</summary>
     public const double MinRateSeconds = 60;
 
-    private const uint HealthMax = 1;
-    private const uint StaminaMax = 3;
-    private const uint ManaMax = 5;
+    private const uint HealthMax = MageTemplate.MaxHealth;
+    private const uint StaminaMax = MageTemplate.MaxStamina;
+    private const uint ManaMax = MageTemplate.MaxMana;
 
     private readonly Queue<Sample> _samples = new();
     private double _last = double.NegativeInfinity;
@@ -46,8 +47,8 @@ public sealed class SteerHistory
         var kills = logic.RunTally?.Kills ?? 0; // the server's kill notices, exact at once: the scenario's tallies get a fight's kills only when the fight ends
         var (deaths, retreats, trips, fizzles, spent) = scenario is null
             ? (0, 0, 0, 0, 0L)
-            : (scenario.Totals.Deaths + scenario.CycleTally.Deaths, scenario.Totals.Retreats + scenario.CycleTally.Retreats, scenario.Totals.Trips + scenario.CycleTally.Trips, scenario.Totals.Fizzles + scenario.CycleTally.Fizzles, scenario.Totals.SpentXp + scenario.CycleTally.SpentXp);
-        _samples.Enqueue(new Sample(now, utc, AutopilotHostLogic.LevelOf(session), q.TotalExperience, q.AvailableExperience, Vital(q, HealthMax), Vital(q, StaminaMax), Vital(q, ManaMax), q.CoinValue, kills, deaths, retreats, trips, fizzles, spent, scenario?.Cycle ?? 0, logic.Mode.ToString().ToLowerInvariant(), scenario?.Stage ?? string.Empty, scenario?.Ground.Key));
+            : (scenario.DeathsNow, scenario.Totals.Retreats + scenario.CycleTally.Retreats, scenario.Totals.Trips + scenario.CycleTally.Trips, scenario.Totals.Fizzles + scenario.CycleTally.Fizzles, scenario.Totals.SpentXp + scenario.CycleTally.SpentXp);
+        _samples.Enqueue(new Sample(now, utc, AutopilotHostLogic.LevelOf(session), q.TotalExperience, q.AvailableExperience, Vital(q, HealthMax), Vital(q, StaminaMax), Vital(q, ManaMax), Quartermaster.PurseView.CoinUnreadAsZero(session.State), kills, deaths, retreats, trips, fizzles, spent, scenario?.Cycle ?? 0, logic.Mode.ToString().ToLowerInvariant(), scenario?.Stage ?? string.Empty, scenario?.Ground.Key));
         while (_samples.Count > 0 && now - _samples.Peek().Now > WindowSeconds)
         {
             _samples.Dequeue();

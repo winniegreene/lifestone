@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -12,16 +13,13 @@ namespace Lifestone.Client.Session.Mage;
 public sealed record WornEntry(uint Guid, uint Location);
 
 /// <summary>
-/// M5 7 S2d: the worn set the mage had while alive (closes <c>TODO(m5-self-equip-death-rewear)</c>): every worn piece that is no caster (the caster is the pick's, <see cref="SelfEquipJudge.BestCaster"/>), by object id and location. The autopilot takes a
+/// M5 7 S2d: the worn set the mage had while alive: every worn piece that is no caster (the caster is the pick's, <see cref="SelfEquipJudge.BestCaster"/>), by object id and location. The autopilot takes a
 /// snapshot every few seconds while the mage lives and writes it into its checkpoint; the death's take-back and the start-up audit wear it again. A death empties the equipped list (ACE moves what it drops to the corpse), so a snapshot is never taken
 /// at 0 health or after the death is seen.
 /// </summary>
 public sealed class WornMemory
 {
     private readonly Dictionary<uint, uint> _set = [];
-
-    /// <summary>The memory of the process.</summary>
-    public static WornMemory Shared { get; } = new();
 
     /// <summary>The set, by guid.</summary>
     public IReadOnlyDictionary<uint, uint> Set => _set;
@@ -74,7 +72,7 @@ public sealed class WornRestorer
     private readonly string _category;
     private readonly string _why;
     private SelfEquipJudge? _judge;
-    private readonly PackRules _rules;
+    private PackRules? _rules;
     private readonly HashSet<uint> _tried = [];
     private readonly Queue<(uint Guid, uint Container, uint Location, string Line)> _queue = new();
     private ActionHandle? _pending;
@@ -96,18 +94,17 @@ public sealed class WornRestorer
     /// <param name="log">Where the lines go.</param>
     /// <param name="category">The log category.</param>
     /// <param name="why">What began it (<c>the death's take-back</c>, <c>the start-up audit</c>).</param>
-    /// <param name="memory">The worn set's memory (<see cref="WornMemory.Shared"/> by default).</param>
+    /// <param name="memory">The worn set's memory, the caller's own (the autopilot's run, the death handler's).</param>
     /// <param name="memoryOnly">M6 7 AE: only phase (1), the remembered set held and not worn; no appraisal, no clothing or caster pick, and the memory is not snapshotted at the end (the death handler's wear after the respawn: a piece on the corpse is still wanted by the take-back).</param>
-    public WornRestorer(HuntingGround ground, int level, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, string category, string why, WornMemory? memory = null, bool memoryOnly = false)
+    public WornRestorer(HuntingGround ground, int level, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, string category, string why, WornMemory memory, bool memoryOnly = false)
     {
         _memoryOnly = memoryOnly;
-        _memory = memory ?? WornMemory.Shared;
+        _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(spells);
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _category = category;
         _why = why;
-        _rules = new PackRules(ground);
         _ground = ground;
         _spells = spells;
     }
@@ -420,14 +417,16 @@ public sealed class WornRestorer
         if (pick.Replaces != 0)
         {
             // M5 7 D139 (k): only to a pack with a free slot (a wielded caster moved to a full pack ends unwielded in the main pack, the hands empty: HeldCaster's remarks); none, no swap.
-            var into = HeldCaster.SwapPack(PackLayout.Of(state, _rules, _ => false, PackMemory.Shared.Rotation.Contains), out var where);
+            var packs = SaleDesk.For(state).Packs;
+            _rules ??= new PackRules(_ground, packs);
+            var into = HeldCaster.SwapPack(PackLayout.Of(state, _rules, _ => false, packs.Rotation.Contains), out var where);
             if (into == 0)
             {
                 _log.Info(_category, string.Create(CultureInfo.InvariantCulture, $"gear: restore: no swap: the held caster 0x{pick.Replaces:X8} has no pack to go to: {where}"));
                 return;
             }
 
-            PackMemory.Shared.Rotation.Add(pick.Replaces);
+            packs.Rotation.Add(pick.Replaces);
             _queue.Enqueue((pick.Replaces, into, 0, string.Create(CultureInfo.InvariantCulture, $"the held caster 0x{pick.Replaces:X8} to {where}")));
         }
 

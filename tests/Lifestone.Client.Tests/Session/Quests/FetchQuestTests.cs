@@ -89,7 +89,7 @@ public sealed class FetchQuestTests
 
     /// <summary>M6 8 B2c: Nen Ai's and the Stolen Goods' bands, no open todo, and a way out of each dungeon for a level with no Lifestone Recall.</summary>
     [Theory]
-    [InlineData("nen-ai-pet-drudge", 11, 18, "0x0154")]
+    [InlineData("nen-ai-pet-drudge", 5, 18, "0x0154")]
     [InlineData("lubziklan-stolen-goods", 12, 18, "0x0156")]
     public void The_two_b2c_fetches_are_on_the_ladder_with_no_open_todo_and_a_way_out_of_their_dungeon(string key, int from, int before, string landblock)
     {
@@ -145,10 +145,9 @@ public sealed class FetchQuestTests
         Assert.Equal(q.Steps[0].Place, QuestCatalog.Get("atlan-wand").Steps.Single(s => s.Kind == QuestStepKind.Go && s.Target?.Wcid == 6320).Place); // one place, in the chain too
     }
 
-    /// <summary>M6 villa (writ-caves.md): the three other minor stones are two-step errands like the Smoldering one: nobody starts them, the hour's pick-up timer, off the ladder; the run no walk establishes (the Shivering igloo) names its TODO on the go.</summary>
+    /// <summary>M6 villa (writ-caves.md): the three other minor stones are two-step errands like the Smoldering one: nobody starts them, the hour's pick-up timer, off the ladder; a go with no walk established would name its TODO.</summary>
     [Theory]
-    [InlineData("minor-shivering-stone", 6321u, 0xBDB40102u, "TODO(villa-shivering-igloo-walk)")]
-    [InlineData("minor-stinging-stone", 6319u, 0xBA600100u, null)]
+    [InlineData("minor-shivering-stone", 6321u, 0xBDB4002Fu, null)]
     [InlineData("minor-sparking-stone", 6318u, 0xDD340100u, null)]
     public void The_minor_stones_for_the_writs_are_two_step_errands_with_their_hour(string key, uint stone, uint cell, string? todo)
     {
@@ -169,6 +168,26 @@ public sealed class FetchQuestTests
         {
             Assert.StartsWith(todo, q.Steps[0].Todo, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// The Minor Stinging Stone's way passes the Blackmire Temple portal, which asks <c>fachubblackmireportal_flag</c>: the fetch walks to the Warden beside it and uses him first (he sets the flag for a level 45 or more), then the stone's
+    /// go and pick-up as the other stones'.
+    /// </summary>
+    [Fact]
+    public void The_minor_stinging_stone_asks_the_warden_for_the_portals_flag_first()
+    {
+        var q = QuestCatalog.Get("minor-stinging-stone");
+        Assert.Null(q.Ladder);
+        Assert.Null(q.Giver);
+        Assert.Null(q.Level);
+        Assert.Equal(3600, q.TimerSeconds);
+        Assert.Equal(6319u, q.Done.Item!.Wcid);
+        Assert.Equal(["go", "talk", "go", "pick-up"], q.Steps.Select(s => QuestStepKinds.Word(s.Kind)));
+        Assert.Equal((0x8A020187u, 42126u, 42126u), (q.Steps[0].Place!.Cell, q.Steps[0].Target!.Wcid!.Value, q.Steps[1].Target!.Wcid!.Value));
+        Assert.Equal(Lifestone.Client.Session.Travel.TravelRoutes.Default.Edge("facility-hub-to-blackmire").QuestRestriction, q.Steps[1].Expect.Stamp);
+        Assert.Equal((0xBA600100u, 6319u, 6319u), (q.Steps[2].Place!.Cell, q.Steps[2].Target!.Wcid!.Value, q.Steps[3].Item!.Wcid!.Value));
+        Assert.All(q.Steps, s => Assert.Null(s.Todo));
     }
 
     /// <summary>M6 8 B2b (facts-fetch2.md section 5): Burun History is three reports only, the two dungeons before the Tunnels; each given to Ydnew for its gift; home by the recall, then the road to Yanshi carries its name.</summary>

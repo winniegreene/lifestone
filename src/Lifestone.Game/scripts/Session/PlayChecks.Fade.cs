@@ -43,7 +43,7 @@ public sealed partial class PlayChecks
         await WaitFor(() => wand != 0 && session.State.Objects.Contains(wand), 10.0);
         session.Actions.Wield(wand, GearKit.Wand.ValidLocations, ActionSource.Host);
         var wielded = await WaitFor(() => wand != 0 && inventory.TryGetEquipped(wand, out _), 20.0);
-        // The stand-in sends the parent event on a wield, as ACE does (M3 4.1 fix A, R6; closes TODO(m3-standin-wield-parent)): the avatar set holds the real wand as the player's child.
+        // The stand-in sends the parent event on a wield, as ACE does (M3 4.1 fix A, R6): the avatar set holds the real wand as the player's child.
         var haveChild = await WaitFor(() => player.Body.Children.Count > 0, 3.0);
         var childIsWand = false;
         var childGuids = string.Empty;

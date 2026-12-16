@@ -55,7 +55,7 @@ public sealed record TrophyQuestCall(Quest Quest, uint Item, int Count, bool Due
 /// <param name="From"><see cref="JourneyPlans.FromHome"/> when the station runs, else null.</param>
 /// <param name="Refusal">The refusal's name when it does not run (<c>level-out-of-band</c>, <c>done-once</c>, <c>not-due</c>, <c>set-aside</c>, <c>no-route</c>), else null.</param>
 /// <param name="Why">The decision in one clause, with its inputs.</param>
-/// <param name="Missed">True when the level has passed the band and the quest was never recorded done (<c>TODO(m6-ladder-errand-missed)</c>): it is not run, a late attempt would walk into a refused portal.</param>
+/// <param name="Missed">True when the level has passed the band and the quest was never recorded done and the quest's own level range no longer admits her: it is skipped by name (a late attempt would walk into a refused portal). While the range admits her it is called late.</param>
 /// <param name="Early">True when it runs one level under its band, before she walks out from home, because the quest's own level range already admits her (<see cref="AutopilotQuestRule.EarlyTag"/>).</param>
 public sealed record LadderErrandCall(Quest Quest, bool Due, string? From, string? Refusal, string Why, bool Missed = false, bool Early = false)
 {
@@ -68,29 +68,22 @@ public sealed record LadderErrandCall(Quest Quest, bool Due, string? From, strin
 
 /// <summary>
 /// When each ladder errand may be called again (docs/session.md section 195.1): one state an errand, which every pick of a ladder errand reads and every line that promises a call again quotes. An errand started, or ended
-/// undone and still callable, waits for the next end of a logistics trip or a death, which is also what frees the way's one errand; a hunt held at its fight's bound is held for the rest of its cycle as well. A
-/// set-aside's take-back forgets it, and a new run starts with none.
+/// undone and still callable, waits for the next end of a logistics trip or a death, which is also what frees the way's one errand. A set-aside's take-back
+/// forgets it, and a new run starts with none.
 /// </summary>
 public sealed class ErrandAgain
 {
     /// <summary>The promise of an errand that waits for the next way's end, in a line's words.</summary>
     public const string AfterWayEndText = "callable again once a logistics trip or a death has ended";
 
-    /// <summary>The promise of an errand held only for the rest of its cycle.</summary>
-    public const string AfterCycleText = "callable again at the next cycle";
-
     private readonly Dictionary<string, Wait> _waits = new(StringComparer.Ordinal);
 
     /// <param name="WayEnds">The ways ended when it started or ended undone: callable again once more have ended.</param>
-    /// <param name="HeldCycle">The cycle it is held for the rest of, or -1.</param>
     /// <param name="Why">What it waits after, for the line.</param>
-    private readonly record struct Wait(int WayEnds, int HeldCycle, string Why);
+    private readonly record struct Wait(int WayEnds, string Why);
 
     /// <summary>The errand <paramref name="key"/> started, or ended undone (<paramref name="why"/>) with <paramref name="wayEnds"/> ways ended so far: it waits for the next.</summary>
-    public void AfterWayEnd(string key, int wayEnds, string why) => _waits[key] = new(wayEnds, -1, why);
-
-    /// <summary>The errand <paramref name="key"/> is held for the rest of <paramref name="cycle"/> (<paramref name="why"/>), beside the way's end it already waits for.</summary>
-    public void HoldForCycle(string key, int cycle, string why) => _waits[key] = new(_waits.TryGetValue(key, out var w) ? w.WayEnds : -1, cycle, why);
+    public void AfterWayEnd(string key, int wayEnds, string why) => _waits[key] = new(wayEnds, why);
 
     /// <summary>The errand <paramref name="key"/> is callable at once again: done, or its set-aside handed back.</summary>
     public void Forget(string key) => _waits.Remove(key);
@@ -98,43 +91,16 @@ public sealed class ErrandAgain
     /// <summary>Why <paramref name="key"/> is not callable now, with its promise, or null when it is.</summary>
     /// <param name="key">The quest's key.</param>
     /// <param name="wayEnds">The ways ended now (a probe at a trip's end at home counts that end).</param>
-    /// <param name="cycle">The cycle now.</param>
-    public string? Waits(string key, int wayEnds, int cycle) =>
-        _waits.TryGetValue(key, out var w) && (wayEnds <= w.WayEnds || cycle <= w.HeldCycle) ? $"{w.Why}: {Text(key, wayEnds, cycle)}" : null;
+    public string? Waits(string key, int wayEnds) =>
+        _waits.TryGetValue(key, out var w) && wayEnds <= w.WayEnds ? $"{w.Why}: {Text(key, wayEnds)}" : null;
 
     /// <summary>The promise for <paramref name="key"/> now, in a line's words.</summary>
     /// <param name="key">The quest's key.</param>
     /// <param name="wayEnds">The ways ended now.</param>
-    /// <param name="cycle">The cycle now.</param>
-    public string Text(string key, int wayEnds, int cycle)
-    {
-        if (!_waits.TryGetValue(key, out var w))
-        {
-            return "callable now";
-        }
-
-        var way = wayEnds <= w.WayEnds;
-        var held = cycle <= w.HeldCycle;
-        return way && held ? "held for the rest of this cycle, and " + AfterWayEndText : way ? AfterWayEndText : held ? AfterCycleText : "callable now";
-    }
-
-    /// <summary>The errands held for the rest of <paramref name="cycle"/>, key to why: what <see cref="AutopilotQuestRule.LadderCalls"/> refuses as <see cref="AutopilotQuestRule.HeldThisCycle"/>.</summary>
-    public IReadOnlyDictionary<string, string> HeldIn(int cycle)
-    {
-        var held = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (key, w) in _waits)
-        {
-            if (w.HeldCycle == cycle)
-            {
-                held[key] = w.Why;
-            }
-        }
-
-        return held;
-    }
+    public string Text(string key, int wayEnds) => _waits.TryGetValue(key, out var w) && wayEnds <= w.WayEnds ? AfterWayEndText : "callable now";
 }
 
-/// <summary>What is known of the ladder errands across the runs of one session: which missed bands have been named, so <c>TODO(m6-ladder-errand-missed)</c> is one line and not one a run.</summary>
+/// <summary>What is known of the ladder errands across the runs of one session: which skipped bands have been named, so the skip is one line and not one a run.</summary>
 public sealed class LadderErrandMemory
 {
     private static readonly ConditionalWeakTable<GameState, LadderErrandMemory> PerSession = new();
@@ -198,7 +164,7 @@ public static class AutopilotQuestRule
         foreach (var (quest, hunt) in Trophies(input.GroundKey, input.Quests))
         {
             var item = hunt.Item!.Wcid!.Value;
-            if ((quest.Level?.Fits(input.Level) ?? true) && input.Timers.IsDue(quest, input.Now) && input.Held(item) < (hunt.Count ?? 1) && !want.Contains(item))
+            if ((quest.Level?.Fits(input.Level) ?? true) && input.Timers.IsDue(quest, input.Now) && input.Held(item) < (hunt.Count ?? 1) && (quest.Supply?.Short(input.Held) ?? true) && !want.Contains(item))
             {
                 want.Add(item);
             }
@@ -275,13 +241,12 @@ public static class AutopilotQuestRule
     /// </summary>
     /// <param name="input">The inputs (<see cref="TrophyQuestInput.GroundKey"/> is not read).</param>
     /// <param name="aside">The quests set aside now after a failure: key to the set-aside in words (<see cref="SetAside.Text"/>).</param>
-    /// <param name="held">The quests held for the rest of this cycle (a hunt that gained when its fight's bound was reached, <c>AutopilotScenario.SubFightWatch.cs</c>): key to why; null for none.</param>
     /// <param name="beforeOut">True when she stands at home before walking out: a band that opens at her next level runs now when the quest's own level range admits her (<see cref="EarlyTag"/>).</param>
-    public static IReadOnlyList<LadderErrandCall> LadderCalls(TrophyQuestInput input, IReadOnlyDictionary<string, string> aside, IReadOnlyDictionary<string, string>? held = null, bool beforeOut = false)
+    public static IReadOnlyList<LadderErrandCall> LadderCalls(TrophyQuestInput input, IReadOnlyDictionary<string, string> aside, bool beforeOut = false)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(aside);
-        return [.. input.Quests.Where(q => q.Ladder is not null).OrderBy(q => q.Ladder!.BeforeLevel).Select(q => DecideLadder(input, q, aside, held, beforeOut))];
+        return [.. input.Quests.Where(q => q.Ladder is not null).OrderBy(q => q.Ladder!.BeforeLevel).Select(q => DecideLadder(input, q, aside, beforeOut))];
     }
 
     /// <summary>
@@ -370,16 +335,69 @@ public static class AutopilotQuestRule
             : new(quest, item, count, due, held, JourneyPlans.FromHome, null, string.Create(c, $"the way home from {hunt.Ground} (route {plan}) does not start with an exit into {goalPlace}: a trip of its own to {place.Name}"));
     }
 
-    /// <summary>
-    /// The refusal of a ladder errand held for the rest of the cycle: at its fight's bound (the second leave on the fight line in one cycle) its hunt had gained in that call, so it is no failure (live, sprint 15,
-    /// 2026-11-22 08:59:25: the Atlan wand's hunt at 15 of 16 Pyreal Motes was given up for the whole run).
-    /// </summary>
-    public const string HeldThisCycle = "held-this-cycle";
-
     /// <summary>The refusal of a quest set aside after a failure: not called until its buff cycle has passed (docs/session.md section 213).</summary>
     public const string SetAsideRefusal = "set-aside";
 
-    private static LadderErrandCall DecideLadder(TrophyQuestInput input, Quest quest, IReadOnlyDictionary<string, string> aside, IReadOnlyDictionary<string, string>? held, bool beforeOut)
+    /// <summary>The refusal of an errand whose open hunt names a ground this run may not hunt (a generated ground not supplied or refused, <see cref="GeneratedGrounds"/>, or one that needs a switch the run lacks, <see cref="GroundSwitches"/>).</summary>
+    public const string NoGroundRefusal = "no-ground";
+
+    /// <summary>
+    /// Why <paramref name="quest"/>'s open hunt cannot run: the first hunt-until or kill step whose ground the run may not hunt (<see cref="RungOwner.UnusableGround"/>), its item not held to its count; null when every such ground is known. The station's step
+    /// would stop on it by name (<c>hunt-until:ground-unknown</c>, <c>kill:ground-unknown</c>), so the errand is not called.
+    /// </summary>
+    /// <param name="quest">The quest.</param>
+    /// <param name="held">The count of a weenie class in the pack.</param>
+    public static string? HuntGroundMissing(Quest quest, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        ArgumentNullException.ThrowIfNull(held);
+        foreach (var step in quest.Steps)
+        {
+            if (step.Kind is not (QuestStepKind.HuntUntil or QuestStepKind.Kill) || step.Ground is not { } key || RungOwner.UnusableGround(key) is not { } unusable)
+            {
+                continue;
+            }
+
+            if (step.Kind == QuestStepKind.HuntUntil && step.Item?.Wcid is { } item && held(item) >= (step.Count ?? 1))
+            {
+                continue;
+            }
+
+            return $"its hunt's ground {key} may not be hunted by this run: {unusable}";
+        }
+
+        return null;
+    }
+
+    /// <summary>The refusal of a quest whose supply line is met with nothing to turn in (<see cref="QuestSupply"/>; docs/session.md section 222).</summary>
+    public const string SupplyHeldRefusal = "supply-held";
+
+    /// <summary>
+    /// Why <paramref name="quest"/>'s hunt is not wanted: its <see cref="Quest.Supply"/> line is met and no hunt-until item is held to its count, or null when it is called (no line, the ware short, or an item to turn in).
+    /// </summary>
+    /// <param name="quest">The quest.</param>
+    /// <param name="held">The count of a weenie class in the pack.</param>
+    public static string? SupplyHeld(Quest quest, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        ArgumentNullException.ThrowIfNull(held);
+        if (quest.Supply is not { } supply || supply.Short(held))
+        {
+            return null;
+        }
+
+        var hunts = quest.Steps.Where(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid is not null).ToList();
+        if (hunts.Exists(s => held(s.Item!.Wcid!.Value) >= (s.Count ?? 1)))
+        {
+            return null;
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        var items = string.Join(", ", hunts.Select(s => string.Create(c, $"{held(s.Item!.Wcid!.Value)} of {s.Count ?? 1} {s.Item!.Name}")));
+        return string.Create(c, $"{held(supply.Wcid)} {supply.Name} ({supply.Wcid}) in the pack, at or over the line {supply.Under}, and nothing to turn in ({items})");
+    }
+
+    private static LadderErrandCall DecideLadder(TrophyQuestInput input, Quest quest, IReadOnlyDictionary<string, string> aside, bool beforeOut)
     {
         var c = CultureInfo.InvariantCulture;
         var band = quest.Ladder!;
@@ -388,11 +406,14 @@ public static class AutopilotQuestRule
         LadderErrandCall Refuse(string name, string why, bool missed = false) => new(quest, due, null, name, why, missed);
 
         var early = false;
+        var late = false;
         if (!band.Fits(input.Level))
         {
             var nextOpens = beforeOut && input.Level + 1 == band.FromLevel;
-            early = nextOpens && quest.Level is { } range && range.Fits(input.Level);
-            if (!early)
+            var admitted = quest.Level is { } range && range.Fits(input.Level);
+            early = nextOpens && admitted;
+            late = band.Passed(input.Level) && record is null && admitted; // the band's own rule (the quest's level range) still admits her: a late call, not a missed band
+            if (!early && !late)
             {
                 var missed = band.Passed(input.Level) && record is null;
                 var waits = nextOpens ? string.Create(c, $"; it opens at her next level, and {(quest.Level is { } r ? $"the quest's own range {r} does not admit level {input.Level}" : "the quest names no level range of its own")}, so it is not taken before the walk out ({EarlyTag})") : string.Empty;
@@ -416,9 +437,14 @@ public static class AutopilotQuestRule
             return Refuse(SetAsideRefusal, $"it failed ({stop})");
         }
 
-        if (held is not null && held.TryGetValue(quest.Key, out var why))
+        if (SupplyHeld(quest, input.Held) is { } stocked)
         {
-            return Refuse(HeldThisCycle, $"{why}: called again in the next cycle");
+            return Refuse(SupplyHeldRefusal, stocked);
+        }
+
+        if (HuntGroundMissing(quest, input.Held) is { } missing)
+        {
+            return Refuse(NoGroundRefusal, missing);
         }
 
         var place = FirstPlace(quest);
@@ -440,7 +466,9 @@ public static class AutopilotQuestRule
             return Refuse("no-route", string.Create(c, $"the body stands in cell 0x{at:X8}, on no ground and in no travel place: the station has no way from there"));
         }
 
-        var inBand = early
+        var inBand = late
+            ? string.Create(c, $"level {input.Level} is past the ladder band {band} with the quest undone, and the quest's own range {quest.Level} still admits her: called late")
+            : early
             ? string.Create(c, $"level {input.Level} is one under the ladder band {band}, and the quest's own range {quest.Level} admits her: taken now, before she walks out from home ({EarlyTag})")
             : string.Create(c, $"level {input.Level} is in the ladder band {band}");
         return new(quest, due, JourneyPlans.FromHome, null, string.Create(c, $"{inBand}; the body stands {(bodyPlace is null ? "on " + ground!.Key : "in " + bodyPlace)}: a trip of its own from home to {place.Name} in {goalPlace} (D118)"), Early: early);

@@ -153,7 +153,7 @@ public sealed class EnchantmentRulesTests
         Assert.Equal(55u, EnchantmentRules.EnchantAttribute([], 2, 55));
     }
 
-    // ------------------------------------------------------------------ the quality filter (M3 2.2 a1, TODO(g4-quality-filter))
+    // ------------------------------------------------------------------ the quality filter (M3 2.2 a1, g4-quality-filter)
 
     // A quality filter file as QualityFilter::UnPack reads it: the file id, the eight base counts (all zero), the three attribute counts, then the id lists.
     private static Lifestone.Data.Dat.QualityFilterData Filter(uint[] attribute2nds)

@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -14,13 +15,31 @@ public sealed partial class ClimberIdentityTests
     private static AutopilotOptions Parse(params string[] args) => AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(args));
 
     [Theory]
-    [InlineData("Winnie", true)]
-    [InlineData("Qwinnie", true)]
-    [InlineData("qwinnie", true)]
-    [InlineData("BSD Mage", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void The_predicate_names_the_climbers(string? name, bool expected) => Assert.Equal(expected, MageTemplate.IsClimber(name));
+    [InlineData("Winnie")]
+    [InlineData("Qwinnie")]
+    [InlineData("qwinnie")]
+    [InlineData("dora")]
+    [InlineData("BSD Mage")]
+    [InlineData("Winnie2")]
+    [InlineData("Anyone At All")]
+    public void The_option_names_any_character_and_its_file_says_whether_she_plays_the_ladder(string name)
+    {
+        var options = Parse("--autopilot-job=level-up", "--autopilot-climber=" + name);
+        Assert.Empty(options.Errors);
+        Assert.Equal(name, options.Climber); // as typed: the character in the world is that name, the settings file is Autopilot-<name>.ini
+        Assert.Equal(name, AutopilotHostLogic.RequiredCharacter(options));
+        Assert.NotNull(AutopilotHostLogic.PolicyRefusal(options)); // no file was read: the level up job does not start on a guessed policy
+        Assert.Null(AutopilotHostLogic.PolicyRefusal(options with { CharacterPolicy = Policies.Climber() })); // the same name with a file that says plays_as = climber starts
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void The_option_refuses_an_empty_name(string name)
+    {
+        var error = Assert.Single(Parse("--autopilot-job=level-up", "--autopilot-climber=" + name).Errors);
+        Assert.StartsWith("--autopilot-climber:", error, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void Her_journey_is_her_own_and_cheat_free_and_winnies_is_unchanged()
@@ -36,11 +55,52 @@ public sealed partial class ClimberIdentityTests
     }
 
     [Fact]
+    public void Every_climber_plan_is_its_own_character_on_its_own_account_and_any_other_name_gets_the_ladders()
+    {
+        foreach (var name in new[] { MageTemplate.ClimberName, MageTemplate.ModelClimberName, TestAccounts.DoraCharacter })
+        {
+            var plan = JourneyPlans.ClimberFor(name.ToUpperInvariant());
+            Assert.Equal(name, plan.Character);
+            Assert.Equal(TestAccounts.AccountOf(name), plan.Account);
+        }
+
+        Assert.Same(JourneyPlans.TestClimber, JourneyPlans.ClimberFor("dora"));
+        Assert.Same(JourneyPlans.Climber, JourneyPlans.ClimberFor(""));
+
+        // Any other name is a climber if its file says so: the ladder's plan, made for that character (its checkpoint, quest timers and order book are named for it, never Winnie's).
+        var mary = JourneyPlans.ClimberFor(" Mary Jane ");
+        Assert.Equal(("climber", "Mary Jane", "test"), (mary.Name, mary.Character, mary.Account));
+        Assert.Equal(JourneyPlans.Climber.Stations, mary.Stations);
+        Assert.True(mary.CheatFree);
+    }
+
+    [Theory]
+    [InlineData(TestAccounts.Test, "Winnie")]
+    [InlineData(TestAccounts.Qwinnie, "Qwinnie")]
+    [InlineData(TestAccounts.BuffBot, "Winnie")] // no climber's journey is on the account: the ladder's, as before
+    [InlineData(null, "Winnie")]
+    public void The_climber_a_creation_run_makes_is_the_one_whose_journey_is_on_its_account(string? account, string expected)
+    {
+        var climber = JourneyPlans.ClimberOn(account).Character;
+        Assert.Equal(expected, climber);
+        Assert.Equal(expected, new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), CreationPlan, new RecordingLogSink(), climber, Policies.Climber()).Climber);
+    }
+
+    [Fact]
+    public void A_creation_run_is_told_which_climber_it_makes()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), CreationPlan, new RecordingLogSink(), null!, Policies.Climber()));
+        Assert.Throws<ArgumentNullException>(() => new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), CreationPlan, new RecordingLogSink(), "Winnie", null!));
+    }
+
+    private static MageTemplate.ClimberCreationPlan CreationPlan => MageTemplate.PlanClimberCreation(52, _ => 8, id => id == MageTemplate.WarMagic ? 28 : 20);
+
+    [Fact]
     public void The_level_up_job_plays_the_climber_named_and_refuses_any_other()
     {
         Assert.Equal("Winnie", Parse("--autopilot-job=level-up").Climber);
 
-        var options = Parse("--autopilot-job=level-up", "--autopilot-climber=qwinnie");
+        var options = Parse("--autopilot-job=level-up", "--autopilot-climber=Qwinnie");
         Assert.Empty(options.Errors);
         Assert.Equal("Qwinnie", AutopilotHostLogic.RequiredCharacter(options));
         Assert.Null(AutopilotHostLogic.StartRefusal(options, "Qwinnie"));
@@ -51,7 +111,7 @@ public sealed partial class ClimberIdentityTests
         var dungeon = AutopilotHostLogic.PlanFor(options, GroundCatalog.TryGet("tusker-cave"));
         Assert.Equal(("Qwinnie", StationWhere.Den), (dungeon.Character, dungeon.Ground));
 
-        Assert.StartsWith("--autopilot-climber:", Assert.Single(Parse("--autopilot-climber=BSD Mage").Errors), StringComparison.Ordinal);
+        Assert.Empty(Parse("--autopilot-climber=BSD Mage").Errors); // any name: the file she plays by says whether she plays the ladder (PolicyRefusal)
     }
 
     [Fact]
@@ -77,7 +137,7 @@ public sealed partial class ClimberIdentityTests
             .Where(x => NameComparison().IsMatch(x.l) && !x.l.TrimStart().StartsWith("///", StringComparison.Ordinal))
             .Select(x => $"{Path.GetFileName(x.p)}: {x.l.Trim()}")
             .ToList();
-        Assert.True(found.Count == 0, "use MageTemplate.IsClimber:\n" + string.Join("\n", found));
+        Assert.True(found.Count == 0, "read the character's policy (GameState.Policy), never its name:\n" + string.Join("\n", found));
     }
 
     [Fact]
@@ -92,13 +152,14 @@ public sealed partial class ClimberIdentityTests
         Assert.True(found.Count == 0, "a comparison with this literal would silently skip the other climber: " + string.Join(", ", found));
     }
 
-    [Theory]
-    [InlineData("Winnie")]
-    [InlineData("Qwinnie")]
-    public void The_rules_read_by_name_treat_both_climbers_alike(string name)
+    [Fact]
+    public void The_rules_read_by_policy_treat_every_climber_alike()
     {
-        Assert.True(Lifestone.Client.Session.Mage.CharacterPolicy.For(name).ManaBySum); // M6 16 Q9: ManaOrder.PicksByNet became the policy's ManaBySum
-        Assert.Same(BuffProfiles.Climber, BuffProfiles.For(name));
-        Assert.All(BuffProfiles.For(name)!.Lines, l => Assert.True(l.ByPlay));
+        foreach (var policy in new[] { Policies.Climber(), Policies.ModelClimber(), Policies.TestClimber() })
+        {
+            Assert.True(policy.ManaBySum); // M6 16 Q9: ManaOrder.PicksByNet became the policy's ManaBySum
+            Assert.Same(BuffProfiles.Climber, BuffProfiles.For("any name", policy));
+            Assert.All(BuffProfiles.For("any name", policy)!.Lines, l => Assert.True(l.ByPlay));
+        }
     }
 }

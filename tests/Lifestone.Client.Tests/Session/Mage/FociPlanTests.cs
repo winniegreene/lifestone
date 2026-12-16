@@ -8,7 +8,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
 /// M6 7 AU (the owner: acquire the foci of the other schools; the account-formula case was missed because a starter focus exists only for the schools trained at creation): the plan buys the Foci of Enchantment, then of Artifice, once the
-/// Burrow gate's conditions are met, each school trained and the focus not held, at the price the real rule gives (SellPrice 50 x Value 500 = 25,000, Vendor.cs 577-585 @95ef426d); the cashing of a note and the keep of an unsellable potion are proved at the station.
+/// gate's scrolls and any component, each school trained and the focus not held, at the price the real rule gives (SellPrice 50 x Value 500 = 25,000, Vendor.cs 577-585 @95ef426d); the cashing of a note and the keep of an unsellable potion are proved at the station.
 /// </summary>
 public sealed class FociPlanTests
 {
@@ -25,8 +25,8 @@ public sealed class FociPlanTests
         return q;
     }
 
-    private static FocusNeed? Next(PlayerQualities q, bool gateMet = true, HashSet<uint>? held = null, HashSet<uint>? refused = null) =>
-        FociPlan.Next(Ground, LadderLoader.WarMage, ScrivenerCatalog.Default, q, (_, _) => gateMet, w => (held ?? []).Contains(w) ? 1 : 0, refused ?? [], out _);
+    private static FocusNeed? Next(PlayerQualities q, HashSet<uint>? held = null, HashSet<uint>? refused = null) =>
+        FociPlan.Next(Ground, ScrivenerCatalog.Default, q, w => (held ?? []).Contains(w) ? 1 : 0, refused ?? [], out _);
 
     [Fact]
     public void The_real_price_is_twenty_five_thousand_each_at_the_two_home_scriveners()
@@ -47,16 +47,15 @@ public sealed class FociPlanTests
     }
 
     [Fact]
-    public void The_foci_wait_for_what_the_Burrow_gate_names_a_school_that_is_not_trained_and_a_refused_focus()
+    public void A_focus_is_bought_whatever_the_gate_holds_and_an_untrained_school_or_a_refused_focus_is_not()
     {
-        Assert.Null(Next(Winnie(), gateMet: false)); // the gate's scrolls and skills come first
         Assert.Equal(Artifice, Next(Winnie(creature: false))!.Focus.Wcid); // no Creature Enchantment: the Enchantment focus is no use
         Assert.Null(Next(Winnie(creature: false, item: false)));
         Assert.Equal(Artifice, Next(Winnie(), refused: [Enchantment])!.Focus.Wcid); // refused once: not tried again
     }
 
     [Fact]
-    public void A_lost_starter_focus_is_bought_back_before_the_gate_and_before_the_other_schools()
+    public void A_lost_starter_focus_is_bought_back_before_the_other_schools()
     {
         const uint Strife = 15271;
         const uint Verdancy = 15270;
@@ -64,14 +63,14 @@ public sealed class FociPlanTests
         q.Skills[MageTemplate.WarMagic] = new SkillDesc(MageTemplate.WarMagic, 21, 1, 2u, 0, 0u, 0, 0);
         q.Skills[MageTemplate.LifeMagic] = new SkillDesc(MageTemplate.LifeMagic, 21, 1, 2u, 0, 0u, 0, 0);
 
-        var back = Next(q, gateMet: false, held: [Verdancy])!; // the gate's scrolls wait; a lost starter focus does not
+        var back = Next(q, held: [Verdancy])!;
         Assert.Equal(Strife, back.Focus.Wcid);
         Assert.Equal(25_000, back.Price); // Value 500 x SellPrice 50 (Vendor.GetSellCost, Vendor.cs 577-585 @95ef426d)
         Assert.Equal(20215u, back.Vendor.Wcid); // the Apprentice Scrivener of Item and War Magic, Holtburg
         Assert.Contains("a starter focus, not held", back.Why, StringComparison.Ordinal);
-        Assert.Equal(Verdancy, Next(q, gateMet: false, held: [Strife])!.Focus.Wcid);
-        Assert.Null(Next(q, gateMet: false, held: [Strife, Verdancy])); // both held: the gate stands for the others
-        Assert.Equal(Strife, Next(q, held: [Verdancy])!.Focus.Wcid); // before Enchantment, which the open gate would buy next
+        Assert.Equal(Verdancy, Next(q, held: [Strife])!.Focus.Wcid);
+        Assert.Equal(Enchantment, Next(q, held: [Strife, Verdancy])!.Focus.Wcid); // both held: the other schools, with no gate to wait for
+        Assert.Equal(Strife, Next(q, held: [Verdancy])!.Focus.Wcid); // before Enchantment
         Assert.Equal(Enchantment, Next(q, held: [Verdancy], refused: [Strife])!.Focus.Wcid); // refused once: not tried again this session
     }
 

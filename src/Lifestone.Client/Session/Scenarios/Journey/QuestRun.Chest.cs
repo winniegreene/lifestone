@@ -38,6 +38,9 @@ public sealed partial class QuestRun
         Say(AutopilotPlain.ChestTakes(use.Target.Name, [.. _chestTakes.Where(t => t.Take).Select(t => t.Step.Item!.Name)], (int)_chest.ResetSeconds));
     }
 
+    /// <summary>The chest run's pieces already in her pack: never dropped to make room for the next.</summary>
+    private HashSet<uint> KeptAside() => [.. _chestTakes!.Where(t => t.Take).Select(t => t.Step.Item!.Wcid!.Value).SelectMany(InPack)];
+
     /// <summary>True when <paramref name="step"/> is a pick-up of the planned chest run (<see cref="PlanChest"/>).</summary>
     private bool InChestRun(QuestStep step) => _chestTakes?.Any(t => t.Step.Index == step.Index) == true;
 
@@ -127,6 +130,21 @@ public sealed partial class QuestRun
             var sent = S.Actions.PickUp(piece, 0, 0, ActionSource.Host);
             yield return sent;
             foreach (var h in Until(() => CountHeld(wcid) > heldBefore || S.State.Containers.ViewedGuid != chest, Math.Min(AfterSeconds, Math.Max(0, deadline - S.Clock.Now)))) { yield return h; }
+
+            if (CountHeld(wcid) <= heldBefore && S.State.Containers.ViewedGuid == chest && S.Clock.Now < deadline)
+            {
+                var again = false;
+                foreach (var h in FreeRoomForPickUp(step.Item.Name, piece, stepMark, sent, d => again = d, KeptAside())) { yield return h; }
+
+                if (again && S.State.Containers.ViewedGuid == chest && S.Clock.Now < deadline)
+                {
+                    Recoveries++;
+                    Log($"recovery=pick-up-again: {step.Item.Name} is refused for room; room is made, one more PickUp from {name} (it shuts by t={deadline:0.0})");
+                    sent = S.Actions.PickUp(piece, 0, 0, ActionSource.Host);
+                    yield return sent;
+                    foreach (var h in Until(() => CountHeld(wcid) > heldBefore || S.State.Containers.ViewedGuid != chest, Math.Min(AfterSeconds, Math.Max(0, deadline - S.Clock.Now)))) { yield return h; }
+                }
+            }
 
             var arrived = CountHeld(wcid) > heldBefore;
             _chestDone[step.Index] = string.Create(c, $"{(arrived ? "arrived" : "not taken")}: held {heldBefore} -> {CountHeld(wcid)} at t={S.Clock.Now:0.0} ({Describe(sent)})");

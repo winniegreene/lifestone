@@ -64,7 +64,7 @@ public sealed record PlateCrossingVerdict(string Plate, bool Crosses, double? Wo
 public static class PlateCrossingPrice
 {
     /// <summary>The option.</summary>
-    public const string Option = "--plate-crossing";
+    public const string Option = SessionOptions.PlateCrossingOption;
 
     /// <summary>The value that turns the priced crossing on.</summary>
     public const string Priced = "priced";
@@ -73,23 +73,6 @@ public static class PlateCrossingPrice
     public const string ProofField = "plate_crossing";
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-
-    /// <summary>True when <paramref name="commandLine"/> turns the priced crossing on (<c>--plate-crossing=priced</c>).</summary>
-    /// <param name="commandLine">A process's command line.</param>
-    public static bool On(IEnumerable<string> commandLine)
-    {
-        ArgumentNullException.ThrowIfNull(commandLine);
-        var on = false;
-        foreach (var a in commandLine)
-        {
-            if (a.StartsWith(Option + "=", StringComparison.Ordinal))
-            {
-                on = string.Equals(a[(Option.Length + 1)..], Priced, StringComparison.Ordinal);
-            }
-        }
-
-        return on;
-    }
 
     /// <summary>
     /// The price of walking over <paramref name="plate"/> on her. Every spell a touch casts (<see cref="GroundPlates.Spells"/>) is read from the server's spell table (<see cref="WarProjectileRows"/>: ACE's MinDamage and

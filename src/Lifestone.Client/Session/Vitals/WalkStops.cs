@@ -22,24 +22,22 @@ public readonly record struct WalkStopVerdict(bool Retreat, string Why);
 /// at, 24 casts for 24 kills; she stood 457, 285, 268, 266, 255, 182, 165 and 95 m from the front at the stops, gaining each time; the fixed cap of 8 stops recalled her 95 m short of the portal while the guard read her race winning, then holding):
 /// a walk's stops by attackers are judged by progress and by the fight, not by their count. Pure. The safety lines (her health under the derived retreat line, her mana at the way out's reserve) stand as before and are read elsewhere.
 /// <list type="bullet">
-/// <item><b>Stalled</b>: over the last <see cref="StallStops"/> stops she gained under <see cref="RunPast.BlockedGainMetres"/> on the goal (the walk is not getting through): retreat, unless the fight-backs of those stops killed and she
-/// gained over the last <see cref="LongStallStops"/> stops (fewer than that: she fights on). A crowded approach pulls her back while she wins: sprint 18's walk to the Tusker Armory's front stood 228, 174, 135, 98, 106 and 108 m from it
+/// <item><b>Stalled</b>: over the last window of stops she gained under <see cref="RunPast.BlockedGainMetres"/> on the goal (the walk is not getting through): retreat, unless the fight-backs of those stops killed and she
+/// gained over the long window, twice that (fewer stops than that: she fights on). A crowded approach pulls her back while she wins: sprint 18's walk to the Tusker Armory's front stood 228, 174, 135, 98, 106 and 108 m from it
 /// with kills at every window, and the short window recalled her at 111 m (lifestone.log 2026-11-24 02:51:59 UTC).</item>
-/// <item><b>Not winning</b>: the last <see cref="StallStops"/> fight-backs cast and killed nothing (attackers her casts do not kill): retreat.</item>
+/// <item><b>Not winning</b>: the last window's fight-backs cast and killed nothing (attackers her casts do not kill): retreat.</item>
 /// <item>Else she fights on: the walk is gaining ground and the fight-backs kill.</item>
 /// </list>
 /// The gain is read in route metres left when every stop it compares knows them, else in the straight line, and the verdict names which. A route that first bends away from the goal reads as lost ground in the straight line:
 /// the walk to Tusker Lacuna's entry, a 4,623.9 m route by the ground's walk proof, read -151.8 m in the straight line over six stops (2,020 m then, 2,172 m now) and retreated (lifestone.log 2026-12-03 23:16:05 UTC).
-/// The window is <see cref="StallStops"/> stops (Lifestone's own, as the fight's misses before it walks, <c>FightScenario.MissesBeforeWalking</c>); with fewer stops she fights on. A distance not read (no goal, no position) falls back to the count
+/// The window is her settings file's tries before she moves on (<c>OwnerFigures.TriesBeforeMovingOn</c>), which the caller passes; with fewer stops she fights on. A distance not read (no goal, no position) falls back to the count
 /// cap the caller names.
 /// </summary>
 public static class WalkStops
 {
-    /// <summary>The stops the rule reads back over.</summary>
-    public const int StallStops = 3;
-
-    /// <summary>The longer window a stall is read over while the fight-backs kill.</summary>
-    public const int LongStallStops = 2 * StallStops;
+    /// <summary>The longer window a stall is read over while the fight-backs kill: twice <paramref name="window"/>.</summary>
+    /// <param name="window">The stops the rule reads back over.</param>
+    public static int LongWindow(int window) => 2 * window;
 
     /// <summary>The verdict's words for a gain read in route metres left.</summary>
     public const string ByRoute = "by route metres left";
@@ -74,53 +72,56 @@ public static class WalkStops
     /// <summary>The verdict at a new stop, <paramref name="metresNow"/> from the goal, after <paramref name="stops"/> (the earlier stops, first first).</summary>
     /// <param name="stops">The walk's earlier stops.</param>
     /// <param name="metresNow">Her straight-line distance to the goal now.</param>
+    /// <param name="window">The stops the rule reads back over: her settings file's tries before she moves on.</param>
     /// <param name="routeNow">The route metres left now; null when no route is known.</param>
-    public static WalkStopVerdict Judge(IReadOnlyList<WalkStop> stops, double metresNow, double? routeNow = null)
+    public static WalkStopVerdict Judge(IReadOnlyList<WalkStop> stops, double metresNow, int window, double? routeNow = null)
     {
         ArgumentNullException.ThrowIfNull(stops);
+        ArgumentOutOfRangeException.ThrowIfLessThan(window, 1);
         var c = CultureInfo.InvariantCulture;
-        if (stops.Count < StallStops)
+        var longWindow = LongWindow(window);
+        if (stops.Count < window)
         {
-            return new(false, string.Create(c, $"stop {stops.Count + 1}, {routeNow ?? metresNow:0} m from the goal {(routeNow is null ? ByStraightLine : ByRoute)}: fewer than {StallStops} stops to judge"));
+            return new(false, string.Create(c, $"stop {stops.Count + 1}, {routeNow ?? metresNow:0} m from the goal {(routeNow is null ? ByStraightLine : ByRoute)}: fewer than {window} stops to judge"));
         }
 
         // one measure for the whole verdict: the route only when now and every stop it compares against know it
-        var byRoute = routeNow is not null && stops[^StallStops].RouteMetres is not null && (stops.Count < LongStallStops || stops[^LongStallStops].RouteMetres is not null);
+        var byRoute = routeNow is not null && stops[^window].RouteMetres is not null && (stops.Count < longWindow || stops[^longWindow].RouteMetres is not null);
         var by = byRoute ? ByRoute : ByStraightLine;
         double Left(WalkStop s) => byRoute ? s.RouteMetres!.Value : s.Metres;
         var now = byRoute ? routeNow!.Value : metresNow;
 
-        var back = stops[^StallStops];
+        var back = stops[^window];
         var gained = Left(back) - now;
-        var recent = stops.Skip(stops.Count - StallStops).ToList();
+        var recent = stops.Skip(stops.Count - window).ToList();
         var (casts, kills) = (recent.Sum(s => s.Casts), recent.Sum(s => s.Kills));
         if (gained < RunPast.BlockedGainMetres && kills > 0)
         {
-            if (stops.Count < LongStallStops)
+            if (stops.Count < longWindow)
             {
-                return new(false, string.Create(c, $"held but winning: {gained:0.#} m gained over the last {StallStops} stops {by} ({Left(back):0} m then, {now:0} m now), their fight-backs {kills} kill(s) in {casts} cast(s); fewer than {LongStallStops} stops to judge the stall: she fights on"));
+                return new(false, string.Create(c, $"held but winning: {gained:0.#} m gained over the last {window} stops {by} ({Left(back):0} m then, {now:0} m now), their fight-backs {kills} kill(s) in {casts} cast(s); fewer than {longWindow} stops to judge the stall: she fights on"));
             }
 
-            var longBack = stops[^LongStallStops];
+            var longBack = stops[^longWindow];
             var longGained = Left(longBack) - now;
             if (longGained >= RunPast.BlockedGainMetres)
             {
-                return new(false, string.Create(c, $"held but winning: {gained:0.#} m gained over the last {StallStops} stops, {longGained:0} m over the last {LongStallStops} {by} ({Left(longBack):0} m then, {now:0} m now), their fight-backs {kills} kill(s) in {casts} cast(s): she fights on"));
+                return new(false, string.Create(c, $"held but winning: {gained:0.#} m gained over the last {window} stops, {longGained:0} m over the last {longWindow} {by} ({Left(longBack):0} m then, {now:0} m now), their fight-backs {kills} kill(s) in {casts} cast(s): she fights on"));
             }
 
-            return new(true, string.Create(c, $"stalled: {longGained:0.#} m gained on the goal over the last {LongStallStops} stops {by} ({Left(longBack):0} m then, {now:0} m now; under {RunPast.BlockedGainMetres:0} m), though the fight-backs kill"));
+            return new(true, string.Create(c, $"stalled: {longGained:0.#} m gained on the goal over the last {longWindow} stops {by} ({Left(longBack):0} m then, {now:0} m now; under {RunPast.BlockedGainMetres:0} m), though the fight-backs kill"));
         }
 
         if (gained < RunPast.BlockedGainMetres)
         {
-            return new(true, string.Create(c, $"stalled: {gained:0.#} m gained on the goal over the last {StallStops} stops {by} ({Left(back):0} m then, {now:0} m now; under {RunPast.BlockedGainMetres:0} m)"));
+            return new(true, string.Create(c, $"stalled: {gained:0.#} m gained on the goal over the last {window} stops {by} ({Left(back):0} m then, {now:0} m now; under {RunPast.BlockedGainMetres:0} m)"));
         }
 
         if (kills == 0)
         {
-            return new(true, string.Create(c, $"not winning: the last {StallStops} fight-backs made {casts} cast(s) and no kill"));
+            return new(true, string.Create(c, $"not winning: the last {window} fight-backs made {casts} cast(s) and no kill"));
         }
 
-        return new(false, string.Create(c, $"gaining: {gained:0} m on the goal over the last {StallStops} stops {by} ({Left(back):0} m then, {now:0} m now), their fight-backs {kills} kill(s) in {casts} cast(s): she fights on"));
+        return new(false, string.Create(c, $"gaining: {gained:0} m on the goal over the last {window} stops {by} ({Left(back):0} m then, {now:0} m now), their fight-backs {kills} kill(s) in {casts} cast(s): she fights on"));
     }
 }

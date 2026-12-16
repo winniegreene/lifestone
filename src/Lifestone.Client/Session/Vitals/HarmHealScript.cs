@@ -742,7 +742,7 @@ public sealed class HarmHealScript
         var book = _session.State.Self.Spellbook;
         var ids = VitalsMeans.StaminaToManaSelf;
         var held = LevelFloor.HeldForAccount(_session.State, DatReaderWriter.Enums.MagicSchool.LifeMagic, Account);
-        var byNet = CharacterPolicy.For(_session.State.Self.Name).ManaBySum;
+        var byNet = _session.State.Policy.ManaBySum;
         var conversion = 0u;
         if (byNet)
         {

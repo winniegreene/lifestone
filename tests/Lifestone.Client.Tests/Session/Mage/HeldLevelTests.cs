@@ -80,9 +80,9 @@ public sealed class HeldLevelTests
     /// each under a level she held and cast at the bar, while the gate read the same lines "learned". Each row: the line, the level bought, the plan's target, and the held level that serves it.
     /// </summary>
     [Theory]
-    [InlineData("Focus Self", 2, 4, 4)] // a first scroll; the gate: "Focus Self II learned: met (in the book)"
-    [InlineData("Willpower Self", 2, 4, 4)]
-    [InlineData("Life Magic Mastery Self", 3, 4, 4)]
+    [InlineData("Focus Self", 2, 6, 6)] // a first scroll; the gate: "Focus Self II learned: met (in the book)"; the catalog sells it to VI
+    [InlineData("Willpower Self", 2, 6, 6)]
+    [InlineData("Life Magic Mastery Self", 3, 6, 6)]
     [InlineData("Armor Self", 4, 6, 6)]
     [InlineData("Bludgeoning Protection Self", 4, 6, 6)]
     [InlineData("Regeneration Self", 4, 4, 6)] // saved for the first scrolls, then the second trip's call: "learn Regeneration Self IV"
@@ -97,7 +97,16 @@ public sealed class HeldLevelTests
         var book = R5Book();
         var needs = PlanAtCutOver(book);
 
-        var need = Assert.Single(needs, n => n.Line.Name == line); // no first scroll of the line stands beside the plan's own need
+        var mine = needs.Where(n => n.Line.Name == line).ToList();
+        if (mine.Count == 0)
+        {
+            Assert.Contains(line, BuffReach.Bootstrap); // a bootstrap line climbs by its steps, and a step the book holds asks nothing
+            Assert.Equal(target, ScrivenerLearnPlan.Standing(Qwinnie(), book, C, L)!.LevelOf(line));
+            Assert.True(RungGateRule.BookKnows(BuffProfiles.Climber, book.Knows)(line, bought));
+            return;
+        }
+
+        var need = Assert.Single(mine); // no first scroll of the line stands beside the plan's own need
         Assert.Equal((LearnNeedKind.Known, target), (need.Kind, need.Target));
         Assert.EndsWith(held == target ? ": the book holds it" : $": the book holds level {ScrivenerLearnPlan.Numeral(held)}, over it and at the plan's chance: no lower level is bought", need.Why, StringComparison.Ordinal);
         Assert.DoesNotContain(needs, n => n.Kind == LearnNeedKind.Saving);
@@ -106,12 +115,11 @@ public sealed class HeldLevelTests
 
     /// <summary>
     /// The top a held level may stand at (M6 1 fix 1-R3). Over the shop's levels a held V or VI of a line the catalog lists to IV is read; one she does not cast at the bar never stands in. For the bootstrap the top is the level her own
-    /// pass climbs to over her book: a Focus Self VI she casts only once Willpower and the mastery have lifted her skill serves, while a lone Focus Self VI her pass never reaches does not.
+    /// pass climbs to over her book: a lone Focus Self VI her pass never reaches does not serve.
     /// </summary>
     [Theory]
     [InlineData("Endurance Self", 5, LearnNeedKind.Known)] // V over the target IV, at the bar on 294
     [InlineData("Regeneration Self", 5, LearnNeedKind.Known)]
-    [InlineData("Focus Self", 6, LearnNeedKind.Known)] // on her raw skill VI is under the bar; her pass casts it in a later sweep, once Willpower and the mastery have lifted the skill
     public void A_held_level_over_the_catalogs_IV_that_she_casts_at_the_bar_serves_the_line(string line, int level, LearnNeedKind kind)
     {
         var book = new Spellbook { IsKnown = true };
@@ -131,13 +139,13 @@ public sealed class HeldLevelTests
     [Fact]
     public void A_held_level_her_pass_does_not_reach_or_cast_at_the_bar_never_hides_the_plans_own_level()
     {
-        // A lone Focus Self VI: on her raw Creature Enchantment 252 it is under the bar 0.75 and nothing lifts the skill, so the pass never casts it; the plan's skill 289, with the levels it would buy, casts it, so the bootstrap's top
+        // A lone Focus Self VI: on her raw Creature Enchantment 252 it is under the bar 0.75 and nothing lifts the skill, so the pass never casts it; the plan's skill (304 with the catalog's V and VI it would buy) casts it, so the bootstrap's top
         // is the pass's own: the first scroll Focus Self II is still due
         var lone = new Spellbook { IsKnown = true };
         lone.Learn(Id("Focus Self", 6));
         var plan = PlanAtCutOver(lone);
         Assert.Contains(plan, n => n is { Kind: LearnNeedKind.Due, Spell.Name: "Focus Self II" });
-        Assert.Contains("CreatureEnchantment skill 289 (standing)", plan.Single(n => n.Spell?.Name == "Focus Self IV").Why, StringComparison.Ordinal);
+        Assert.Contains("CreatureEnchantment skill 304 (standing)", plan.Where(n => n.Line.Name == "Focus Self" && n.Spell is not null).MaxBy(n => n.Spell!.Level)!.Why, StringComparison.Ordinal); // the plan's walk over the catalog, now to VI
 
         // A Strength Self VI at a Creature Enchantment that casts only IV at the bar: IV is bought
         var q = Qwinnie();

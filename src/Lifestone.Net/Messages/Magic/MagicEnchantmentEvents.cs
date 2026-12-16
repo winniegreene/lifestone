@@ -8,8 +8,8 @@ namespace Lifestone.Net.Messages;
 /// <param name="Enchantment">
 /// The enchantment as ACE's <c>Enchantment</c> writes it (<see cref="EnchantmentDesc"/>: 60 bytes, 64 with the spell set id).
 /// Its <see cref="EnchantmentDesc.Bucket"/> is not on the wire: <see cref="MagicCodecs"/> derives it (the cooldown category,
-/// the multiplicative stat mod bit, the vitae spell, else additive), and lane s1 confirms the rule against retail's registry
-/// (TODO(m3-enchant-bucket)).
+/// the multiplicative stat mod bit, the vitae spell, else additive), and the reducer applies retail's registry rule
+/// (<c>EnchantmentRules.TryClassify</c>).
 /// </param>
 public readonly record struct MagicUpdateEnchantmentEvent(EnchantmentDesc Enchantment);
 

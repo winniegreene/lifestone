@@ -25,7 +25,7 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// <para>
 /// <b>Lifestone.</b> The figure is rebuilt by <see cref="Update"/>, which the page calls when it is shown and something marked it stale (the player's ObjDescEvent, an item worn or taken off, a PlayerDescription): never per frame, and
 /// never while the page is hidden. A new Setup or heritage makes a new <see cref="CreaturePreview"/>; any other change re-applies the appearance to the one there is. The figure holds its pose (frame 1 of the
-/// rest animation at 0 fps), so nothing steps it. The player's ObjScale is copied when a preview is made (closes <c>TODO(m3-paperdoll-scale)</c>): as in retail, a later scale change is not followed until the figure is
+/// rest animation at 0 fps), so nothing steps it. The player's ObjScale is copied when a preview is made: as in retail, a later scale change is not followed until the figure is
 /// made again. So is its translucency (<see cref="Translucency"/>).
 /// </para>
 /// <para>

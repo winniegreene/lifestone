@@ -518,6 +518,18 @@ public sealed partial class NavRunner : IDisposable
     /// <summary>Without progress for this long whatever the keys is a rung too (a body that turns and turns). Not retail: Lifestone's own.</summary>
     public const double NoProgressSeconds = 6.0;
 
+    /// <summary>
+    /// The least the body must close on its goal, straight line, past its nearest so far for a gain, in metres (<see cref="NoGainSeconds"/>). Not retail: Lifestone's own.
+    /// </summary>
+    public const float GainMetres = 2f;
+
+    /// <summary>
+    /// Running seconds without a gain of <see cref="GainMetres"/> on the run's nearest approach to its goal before the run ends Blocked, named <c>no-gain</c>; a pause and the server's MoveTo do not count. Unlike the stuck clock, no
+    /// replan and no wait for a plan restarts it: journey-bind-101 (step3-levelup.log 05:46 to 06:20 UTC) replanned 143 times at Kryst's shore, cell 0xE5240008, and never came nearer its goal, 29.7 km away. Not retail: Lifestone's own,
+    /// long enough for a detour round a lake or a winding dungeon walk.
+    /// </summary>
+    public const double NoGainSeconds = 180.0;
+
     /// <summary>Rung 1's back-off, in metres. Not retail: Lifestone's own.</summary>
     public const float BackOffMetres = 1f;
 
@@ -600,6 +612,9 @@ public sealed partial class NavRunner : IDisposable
 
     private float _bestProgress;
     private double _lastProgressTime;
+    private float _gainNearest;
+    private Vector2 _gainGoal;
+    private double _gainSeconds;
     private double _yieldSince;
     private bool _ladderActive;
     private int _ladderLevel;
@@ -1026,6 +1041,8 @@ public sealed partial class NavRunner : IDisposable
         _goal = goal;
         _path = null;
         _route = null;
+        _gainNearest = float.NaN;
+        _gainSeconds = 0;
         HandedToUse = false;
         HandOverRefusal = null;
         _handOverCheckedAt = new Vector2(float.NaN, float.NaN);
@@ -1399,8 +1416,40 @@ public sealed partial class NavRunner : IDisposable
                 new LogField("yielded_s", (now - _yieldSince).ToString("F1", CultureInfo.InvariantCulture)));
         }
 
+        if (NoGain(dt, global) is { } noGain)
+        {
+            return End(NavRunState.Blocked, noGain, now);
+        }
+
         RunStep(now, position, here);
         return CheckIntents(now) ?? State;
+    }
+
+    /// <summary>
+    /// The bound on a run that never comes nearer its goal (<see cref="NoGainSeconds"/>): the nearest straight-line approach to the goal so far, and the running seconds since it last closed by <see cref="GainMetres"/>. A new goal (a lever
+    /// trip, a goal moved to an open spot) starts it again. Returns the failure's words when the bound is reached, else null.
+    /// </summary>
+    private string? NoGain(double dt, Vector2 global)
+    {
+        if (_goal is not { } goal)
+        {
+            return null;
+        }
+
+        var target = goal.Point.Global;
+        var distance = Vector2.Distance(global, target);
+        if (float.IsNaN(_gainNearest) || Vector2.Distance(target, _gainGoal) > GainMetres || distance < _gainNearest - GainMetres)
+        {
+            _gainNearest = distance;
+            _gainGoal = target;
+            _gainSeconds = 0;
+            return null;
+        }
+
+        _gainSeconds += Math.Max(0, dt);
+        return _gainSeconds < NoGainSeconds
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"no-gain: {_gainSeconds:F0} s running without coming {GainMetres:F0} m nearer the goal than {_gainNearest:F1} m (now {distance:F1} m; {Replans} replans, {Rungs} rungs)");
     }
 
     /// <summary>
@@ -2642,6 +2691,13 @@ public sealed partial class NavRunner : IDisposable
 
         _audit?.RecordPlan(replan);
         _mapVersion = work.MapVersion;
+        if (path.MovedGoal is { } moved && _goal is { OpenWithin: > 0f } place)
+        {
+            // a place whose point a static covers: the walk goes to the nearest open spot the plan found, and arrives there (NavGoal.OpenWithin)
+            _log.Info(LogCategory, "the goal's spot is under a static: it moves to the nearest open spot", new LogField("name", Options.Name), new LogField("from", place.Point.ToString()), new LogField("to", moved.ToString()), new LogField("metres", place.Point.HorizontalDistance(moved)));
+            _goal = place with { Point = moved, OpenWithin = 0f };
+        }
+
         if (work.KeepOffFailure is { } kept)
         {
             End(NavRunState.Blocked, "no path: " + kept, now);
@@ -2673,7 +2729,7 @@ public sealed partial class NavRunner : IDisposable
             }
 
             // An empty path is a named failure, never an exception (m5-nav-one-waypoint: the sibling edge of the one-waypoint route).
-            End(NavRunState.Blocked, "no path: " + (path.Reason ?? "empty-path (the path source returned no waypoints)") + (path.WorldRouteNote is { } note ? " (world route: " + note + ")" : string.Empty) + gaveUp, now);
+            End(NavRunState.Blocked, "no path: " + (path.Reason ?? "empty-path (the path source returned no waypoints)") + (path.WorldRouteNote is { } note ? " (world route: " + note + ")" : string.Empty) + CreatureWallsNote() + gaveUp, now);
             return false;
         }
 

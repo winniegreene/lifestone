@@ -237,7 +237,6 @@ public sealed class AutoTargetTriggersTests
         r.A.Mode(mode);
         Assert.Equal(kept ? guid : 0u, r.Selection.Selected);
         Assert.Equal(0, r.Triggers.Selections);
-        Assert.DoesNotContain(r.A.W.H.Log.Lines, static l => l.Contains("TODO(m3-combat-mode-selection)", StringComparison.Ordinal));
     }
 
     [Fact]

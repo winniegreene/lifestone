@@ -208,6 +208,28 @@ public sealed class OrderLeasesTests
     }
 
     [Fact]
+    public void A_tapers_end_read_on_its_ground_is_saved_so_a_restart_after_a_refill_still_ends_the_hunt()
+    {
+        var log = new MemoryLog();
+        var held = 24;
+        int Tapers(uint wcid) => wcid == FociComponents.PrismaticTaperWcid ? held : 0;
+        var lease = Lease(new HuntUntil(HuntUntilKind.Tapers, 0));
+        lease.Reached(log);
+        lease.Kill(1, T0, log);
+        var r = lease.Revision;
+
+        Assert.True(lease.Met(1, Tapers, out _));
+        Assert.Equal(r + 1, lease.Revision); // the low read is progress: the book saves it
+        Assert.Equal(24, lease.Progress.TapersLow);
+
+        held = 1500; // a trip home refilled her, then the client restarted before the end was made
+        var restored = Lease(new HuntUntil(HuntUntilKind.Tapers, 0), lease.Progress);
+        Assert.True(restored.Met(1, Tapers, out var said));
+        Assert.Equal("held 24 Prismatic Tapers on its ground, under 25 (now 1500)", said);
+        Assert.Null(Lease(new HuntUntil(HuntUntilKind.Tapers, 0)).Progress.TapersLow);
+    }
+
+    [Fact]
     public void A_saved_progress_carries_into_the_lease_and_is_written_back_in_whole_seconds()
     {
         var log = new MemoryLog();

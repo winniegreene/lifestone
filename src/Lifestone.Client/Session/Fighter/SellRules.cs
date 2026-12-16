@@ -48,7 +48,7 @@ public enum SellDecision
 /// </remarks>
 public sealed class SellRules
 {
-    /// <summary>The weenie class ids the sale never sells: the healing kits (Handy 628, Adept 629), the restoratives (Potion of Healing 377, Stamina Potion 378, Mana Potion 379, Health Draught 2457, Mana Draught 2460, Stamina Tincture 27326; M6 14 T: the Health Tincture 27319, the Mana Tincture 27322 and the bigger health drinks 2458, 27320 and 27318, bought in another town to be drunk), the templates' Mace 331, Shortbow 307, Longbow 31092, Arrow 300 and Greater Frost Arrow 5307, the caster 8552, the gear's Titan Mana Charge 9060 (closes TODO(m4-gear-mana)) and the pyreal 273. Any spell component (ItemType 0x1000) is kept too, by type.</summary>
+    /// <summary>The weenie class ids the sale never sells: the healing kits (Handy 628, Adept 629), the restoratives (Potion of Healing 377, Stamina Potion 378, Mana Potion 379, Health Draught 2457, Mana Draught 2460, Stamina Tincture 27326; M6 14 T: the Health Tincture 27319, the Mana Tincture 27322 and the bigger health drinks 2458, 27320 and 27318, bought in another town to be drunk), the templates' Mace 331, Shortbow 307, Longbow 31092, Arrow 300 and Greater Frost Arrow 5307, the caster 8552, the gear's Titan Mana Charge 9060 and the pyreal 273. Any spell component (ItemType 0x1000) is kept too, by type.</summary>
     public static IReadOnlyList<uint> KeptWeenies { get; } =
     [
         FighterKit.HealingKitWcid, 629, FighterKit.PotionWcid, FighterKit.StaminaPotionWcid, FighterKit.ManaPotionWcid, 2457, 2460, 27326, 27319, 27322, 2458, 27320, 27318, FighterKit.MaceWcid, FighterKit.ShortbowWcid, FighterKit.ArrowWcid, FighterKit.LongbowWcid, FighterKit.GreaterFrostArrowWcid, PyrealWcid,
@@ -58,7 +58,7 @@ public sealed class SellRules
     ];
 
     /// <summary>The weenie class id of the pyreal coin stack.</summary>
-    public const uint PyrealWcid = 273;
+    public const uint PyrealWcid = WeenieIds.Pyreal;
 
     /// <summary>ACE's <c>ItemType.Money</c> (0x40).</summary>
     public const uint ItemTypeMoney = 0x40;

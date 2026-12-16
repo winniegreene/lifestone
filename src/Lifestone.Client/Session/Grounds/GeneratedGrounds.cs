@@ -24,8 +24,18 @@ public sealed record GeneratedGroundFiles(string Key, string? Profile, string? P
 /// This library reads no file. A host reads the folder of <c>--autopilot-grounds-dir</c> (one folder a ground: <c>&lt;key&gt;/&lt;key&gt;.json</c>, <c>.travel.json</c>, <c>.proof.json</c>) and hands the texts to
 /// <see cref="Supply"/> once, before the grounds or the travel routes are first read; with nothing supplied, only the embedded profiles exist.
 /// </remarks>
-public static class GeneratedGrounds
+public static partial class GeneratedGrounds
 {
+    /// <summary>A quest step's <c>ground_from</c> for a ground this folder supplies (<see cref="Quests.QuestStep.GroundFrom"/>).</summary>
+    public const string AutoGroundFrom = "auto-ground";
+
+    /// <summary>True when <paramref name="key"/> has the shape of a dungeon map's key, as <c>tools/auto-ground.ps1</c> names the ground it makes: lower-case words joined by hyphens, then the landblock in four hex digits.</summary>
+    /// <param name="key">The key.</param>
+    public static bool IsDungeonKey(string key) => DungeonKeyShape().IsMatch(key);
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{4}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex DungeonKeyShape();
+
     /// <summary>The option that names the folder (<c>--autopilot-grounds-dir</c>).</summary>
     public const string Option = "--autopilot-grounds-dir";
 
@@ -318,32 +328,17 @@ public static class GeneratedGrounds
     /// <summary><see cref="Check(string, string, string?, int?, out HuntingGround?)"/> against the host's land graph.</summary>
     internal static string? Check(string key, string profileJson, string? proofJson, out HuntingGround? ground) => Check(key, profileJson, proofJson, LandGraph.Routes?.TileVersion, out ground);
 
-    /// <summary>Why a ground's files may not be used, or null: the proof is missing, is for another text, names a refusal, was made by other walk code, its walks went by a land graph the run does not have, or the profile does not load.</summary>
+    /// <summary>
+    /// Why a ground's files may not be used, or null: the proof is missing, is for another text, names a refusal, was made by other walk code, its walks went by a land graph the run does not have, or the profile does not load.
+    /// A proof that crossed priced plates or that needs a recall to leave does not refuse the ground: the ground carries what the proof names (<see cref="HuntingGround.ProofPlateCrossings"/>,
+    /// <see cref="HuntingGround.ProofRecallPlates"/>), and a run without the switch is refused it at use (<see cref="GroundSwitches.Refusal"/>).
+    /// </summary>
     /// <param name="key">The ground's key.</param>
     /// <param name="profileJson">The profile's text.</param>
     /// <param name="proofJson">The proof's text.</param>
     /// <param name="landTileVersion">The tile version of the run's land graph; null: none.</param>
     /// <param name="ground">The ground, when it may be used.</param>
     internal static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, out HuntingGround? ground) => Check(key, profileJson, proofJson, landTileVersion, walked: true, out ground);
-
-    /// <summary><see cref="Check(string, string, string?, int?, out HuntingGround?)"/> with the run's plate crossing given rather than read from the process's command line.</summary>
-    /// <param name="key">The ground's key.</param>
-    /// <param name="profileJson">The profile's text.</param>
-    /// <param name="proofJson">The proof's text.</param>
-    /// <param name="landTileVersion">The tile version of the run's land graph; null: none.</param>
-    /// <param name="plateCrossing">True when the run has <c>--plate-crossing=priced</c>.</param>
-    /// <param name="ground">The ground, when it may be used.</param>
-    internal static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool plateCrossing, out HuntingGround? ground) => Check(key, profileJson, proofJson, landTileVersion, walked: true, out ground, plateCrossing);
-
-    /// <summary><see cref="Check(string, string, string?, int?, out HuntingGround?)"/> with the run's plate crossing and leaving by recall given rather than read from the process's command line.</summary>
-    /// <param name="key">The ground's key.</param>
-    /// <param name="profileJson">The profile's text.</param>
-    /// <param name="proofJson">The proof's text.</param>
-    /// <param name="landTileVersion">The tile version of the run's land graph; null: none.</param>
-    /// <param name="plateCrossing">True when the run has <c>--plate-crossing=priced</c>.</param>
-    /// <param name="leaveByRecall">True when the run has <c>--leave-by-recall=on</c>.</param>
-    /// <param name="ground">The ground, when it may be used.</param>
-    internal static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool plateCrossing, bool leaveByRecall, out HuntingGround? ground) => Check(key, profileJson, proofJson, landTileVersion, walked: true, out ground, plateCrossing, leaveByRecall);
 
     /// <summary>
     /// Why a ground's files may not be used to place a character at its arrival, or null: <see cref="Check(string, string, string?, int?, out HuntingGround?)"/> without the land graph's version, which only
@@ -355,7 +350,7 @@ public static class GeneratedGrounds
     /// <param name="ground">The ground, when it may be used.</param>
     public static string? CheckPlaced(string key, string profileJson, string? proofJson, out HuntingGround? ground) => Check(key, profileJson, proofJson, null, walked: false, out ground);
 
-    private static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool walked, out HuntingGround? ground, bool? plateCrossing = null, bool? leaveByRecall = null)
+    private static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool walked, out HuntingGround? ground)
     {
         ground = null;
         if (proofJson is null)
@@ -394,19 +389,9 @@ public static class GeneratedGrounds
             return land;
         }
 
-        if (walked && proof[PlateCrossingPrice.ProofField] is JsonObject crossing && !(plateCrossing ?? PlateCrossingPrice.On(Environment.GetCommandLineArgs())))
-        {
-            return $"TODO(auto-ground-plate-crossing): its walk proof crosses the priced plate(s) {string.Join(", ", (crossing["plates"] as JsonArray ?? []).Select(p => p!.GetValue<string>()))} under {PlateCrossingPrice.Option}={PlateCrossingPrice.Priced}, which this run does not have";
-        }
-
-        if (walked && proof[LeaveByRecall.ProofField] is JsonObject recall && !(leaveByRecall ?? LeaveByRecall.On(Environment.GetCommandLineArgs())))
-        {
-            return $"{LeaveByRecall.Refusal}: a pressure plate's wall alone ({string.Join(", ", (recall["plates"] as JsonArray ?? []).Select(p => p!.GetValue<string>()))}) stops its walk back from the hold spot to the arrival, so she leaves it only by Lifestone Recall, under {LeaveByRecall.Option}={LeaveByRecall.OnValue}, which this run does not have";
-        }
-
         try
         {
-            ground = GroundCatalog.Parse(key + ".json", profileJson);
+            ground = GroundCatalog.Parse(key + ".json", profileJson) with { ProofPlateCrossings = ProofPlates(proof, PlateCrossingPrice.ProofField), ProofRecallPlates = ProofPlates(proof, LeaveByRecall.ProofField) };
             return null;
         }
         catch (GroundProfileException e)
@@ -414,6 +399,10 @@ public static class GeneratedGrounds
             return $"the catalog refuses the profile: {e.Message}";
         }
     }
+
+    // The plates a proof's field names; a field that names none still counts as one need, so a hand-edited proof asks what it asked.
+    private static IReadOnlyList<string> ProofPlates(JsonNode proof, string field) =>
+        proof[field] is JsonObject asked ? (asked["plates"] as JsonArray is { Count: > 0 } plates ? [.. plates.Select(p => p!.GetValue<string>())] : ["(no plate named)"]) : [];
 
     /// <summary>Judges the supplied grounds against the embedded keys and the embedded travel file, in key order.</summary>
     internal static Read ReadFiles(IEnumerable<GeneratedGroundFiles> files, IReadOnlySet<string> embeddedKeys, string? travelJson)

@@ -37,7 +37,7 @@ public sealed class PanelLayoutDumpTests(DatSetFixture fixture) : IClassFixture<
     private static string CacheFolder()
     {
         var root = CheckoutLocator.EnclosingCheckouts(AppContext.BaseDirectory).FirstOrDefault()
-            ?? throw new InvalidOperationException("TODO(panel-layout-dump): the test is not running inside a checkout");
+            ?? throw new InvalidOperationException("the test is not running inside a checkout");
         return Path.Combine(root, "cache", "m3", "2-2");
     }
 
@@ -128,7 +128,7 @@ public sealed class PanelLayoutDumpTests(DatSetFixture fixture) : IClassFixture<
     private static string CombatCacheFolder()
     {
         var root = CheckoutLocator.EnclosingCheckouts(AppContext.BaseDirectory).FirstOrDefault()
-            ?? throw new InvalidOperationException("TODO(panel-layout-dump): the test is not running inside a checkout");
+            ?? throw new InvalidOperationException("the test is not running inside a checkout");
         return Path.Combine(root, "cache", "m3", "3-2");
     }
 
@@ -192,7 +192,7 @@ public sealed class PanelLayoutDumpTests(DatSetFixture fixture) : IClassFixture<
     {
         var layouts = new UiLayouts(fixture.Dats);
         var root = CheckoutLocator.EnclosingCheckouts(AppContext.BaseDirectory).FirstOrDefault()
-            ?? throw new InvalidOperationException("TODO(panel-layout-dump): the test is not running inside a checkout");
+            ?? throw new InvalidOperationException("the test is not running inside a checkout");
         var folder = Path.Combine(root, "cache", "m4", "2-2");
         Directory.CreateDirectory(folder);
         var gameplay = layouts.GetRootDesc(UiLayoutEnums.GameplayRoot);
@@ -237,7 +237,7 @@ public sealed class PanelLayoutDumpTests(DatSetFixture fixture) : IClassFixture<
     {
         var layouts = new UiLayouts(fixture.Dats);
         var root = CheckoutLocator.EnclosingCheckouts(AppContext.BaseDirectory).FirstOrDefault()
-            ?? throw new InvalidOperationException("TODO(panel-layout-dump): the test is not running inside a checkout");
+            ?? throw new InvalidOperationException("the test is not running inside a checkout");
         var folder = Path.Combine(root, "cache", "m4", "3-2");
         Directory.CreateDirectory(folder);
         var path = new List<UiElementDesc>();

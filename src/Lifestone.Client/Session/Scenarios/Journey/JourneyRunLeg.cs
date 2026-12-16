@@ -63,7 +63,7 @@ public interface IJourneyLegBody
 
     /// <summary>
     /// A door Setup's extent by its id (<see cref="DoorCrossings.SetupExtents"/> over the host's dats), the size of a door the leg's runner maps to its doorway; null for a host that gives none
-    /// (every door then assumes <see cref="DoorCrossings.UnknownRadiusMetres"/>, logged once). The two hosts return <c>DoorCrossings.SetupExtents(dats)</c> here (<c>TODO(door-extent-host)</c> is closed).
+    /// (every door then assumes <see cref="DoorCrossings.UnknownRadiusMetres"/>, logged once). The two hosts return <c>DoorCrossings.SetupExtents(dats)</c> here.
     /// </summary>
     Func<uint, float?>? SetupExtent => null;
 
@@ -115,7 +115,7 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
     /// it took the body on touch and the stop, the rung change and the run ended): the portals a walk to a shopkeeper keeps clear of when its request names none: every portal object the client holds a place for
     /// (<see cref="WorldContentCensus.Classify"/>: the Portal bit of the object's description, what the client draws), read when the leg plans. A portal within the clearance of the walk's own end is left out, so an end beside a
     /// portal is never refused (as <c>RungPortal.KeepOffTheOthers</c> leaves the walk's own portal out). Null when no such portal is held. The rule itself is <see cref="PortalKeepOff"/>'s: a plan that cannot keep clear fails by name.
-    /// Every walk now keeps these too (<see cref="LegKeepOff"/>, M6 14 m6-14-plaza: closes <c>TODO(m6-live-portal-keep-off-all)</c>).
+    /// Every walk now keeps these too (<see cref="LegKeepOff"/>, M6 14 m6-14-plaza).
     /// </summary>
     /// <param name="session">The session (its objects).</param>
     /// <param name="goal">The walk's end, global metres.</param>

@@ -298,7 +298,7 @@ public sealed class PathwardenRun : StationLeg
                 int? own = S.State.Objects.TryGet(inChest, out var chestPiece) && chestPiece.Weenie.Burden is { } pieceBurden ? pieceBurden : null;
                 if (own is null)
                 {
-                    // M6 2 d (m6-pathwarden-piece-burden, closed): the object model carries no burden for a piece the chest lists, so the piece is appraised and its Burden (assessment property 5, the appraisal's) is read: check (no burden held),
+                    // The object model carries no burden for a piece the chest lists, so the piece is appraised and its Burden (assessment property 5, the appraisal's) is read: check (no burden held),
                     // act (Identify), check (the appraisal carries a Burden). A piece whose appraisal does not arrive is still left by name, the gate does not guess.
                     var ask = S.Actions.Identify(inChest, ActionSource.Host);
                     yield return ask;
@@ -341,6 +341,21 @@ public sealed class PathwardenRun : StationLeg
             yield return take;
             Log($"PickUp {piece.Name} (0x{inChest:X8}, container before 0x{ContainerOf(inChest):X8}): {Describe(take)}");
             foreach (var h in Until(() => InPack(piece.Wcid.Value).Count > 0, AfterSeconds)) { yield return h; }
+
+            if (InPack(piece.Wcid.Value).Count == 0)
+            {
+                var wcid1 = piece.Wcid.Value;
+                var again = false;
+                foreach (var h in FreeRoomForPickUp(piece.Name, inChest, mark, take, d => again = d, QuestPiecesHeld())) { yield return h; }
+
+                if (again)
+                {
+                    Log($"recovery=pick-up-again: {piece.Name} is refused for room; room is made, one more PickUp");
+                    take = S.Actions.PickUp(inChest, 0, 0, ActionSource.Host);
+                    yield return take;
+                    foreach (var h in Until(() => InPack(wcid1).Count > 0, AfterSeconds)) { yield return h; }
+                }
+            }
 
             if (Verify(InPack(piece.Wcid.Value).Count > 0, $"pick-up: {piece.Name} ({piece.Wcid}) is not in the pack after the PickUp ({Describe(take)})", inChest, mark) && pieceCoverage != 0)
             {
@@ -651,7 +666,7 @@ public sealed class PathwardenRun : StationLeg
         if (ArmourForm.BotStrengthUp(rawAfter, after))
         {
             BotFirstField = "ok";
-            Log($"bot first: check after: Strength {now} -> {after} (raw {rawAfter}, the bot's line +{StandingStrength.BotPoints}): the capacity {EncumbranceSystem.EncumbranceCapacity(now, 0)} -> {EncumbranceSystem.EncumbranceCapacity(after, 0)}; the stop ended {status}: {stop.VerdictFields()}; the chest follows");
+            Log($"bot first: check after: Strength {now} -> {after} (raw {rawAfter}, the bot's line +{StandingStrength.BotPoints}): the capacity {Quartermaster.PackView.Capacity(now)} -> {Quartermaster.PackView.Capacity(after)}; the stop ended {status}: {stop.VerdictFields()}; the chest follows");
         }
         else
         {
@@ -827,6 +842,20 @@ public sealed class PathwardenRun : StationLeg
                 Log($"PickUp {piece.Name} (0x{inChest:X8}, container before 0x{ContainerOf(inChest):X8}): {Describe(take)}");
                 foreach (var h in Until(() => InPack(wcid).Count > 0, AfterSeconds)) { yield return h; }
 
+                if (InPack(wcid).Count == 0)
+                {
+                    var again = false;
+                    foreach (var h in FreeRoomForPickUp(piece.Name, inChest, mark, take, d => again = d, QuestPiecesHeld())) { yield return h; }
+
+                    if (again)
+                    {
+                        Log($"recovery=pick-up-again: {piece.Name} is refused for room; room is made, one more PickUp");
+                        take = S.Actions.PickUp(inChest, 0, 0, ActionSource.Host);
+                        yield return take;
+                        foreach (var h in Until(() => InPack(wcid).Count > 0, AfterSeconds)) { yield return h; }
+                    }
+                }
+
                 if (!Verify(InPack(wcid).Count > 0, $"pick-up: {piece.Name} ({wcid}) is not in the pack after the PickUp ({Describe(take)})", inChest, mark))
                 {
                     continue;
@@ -847,6 +876,9 @@ public sealed class PathwardenRun : StationLeg
         }
     }
 
+    /// <summary>The pieces of the set already in her pack: never dropped to make room for the next.</summary>
+    private HashSet<uint> QuestPiecesHeld() => [.. _questWcids.SelectMany(InPack)];
+
     // ---------------------------------------------------------------------------------------------- the checks and the acts
 
     /// <summary>A check (<see cref="ScriptLeg.Check"/>) that also writes the failure at WARN, with the step and the state read: the item's guid and weenie class, its container, its wield location and coverage, and what the server said since <paramref name="mark"/> (live round 2: only WARN lines reached the log).</summary>
@@ -861,6 +893,9 @@ public sealed class PathwardenRun : StationLeg
     }
 
     /// <summary>Writes a WARN line (never silent) with the step, the text, the item's state and the server's replies since <paramref name="mark"/>.</summary>
+    /// <inheritdoc />
+    protected override void RoomProblem(string what, uint guid, long mark) => Warn(Stage, what, guid, mark);
+
     private void Warn(string step, string what, uint guid = 0, long mark = -1) =>
         Context.Log.Warn("station", $"[live {Name} t={S.Clock.Now:0.0}] PROBLEM step={step}: {what}; {ItemState(guid)}{ServerText(mark)}");
 

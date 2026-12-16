@@ -296,10 +296,10 @@ public static class FightDebuffs
     public const double LightWeaponsDivisor = 3, MagicDefenseDivisor = 7;
 
     /// <summary>
-    /// Health a point of Endurance gives (ACE: Endurance / 2 rounded half up, AttributeFormula.cs:55-71 @95ef426d). M6 3 a2: the target's maximum health is the ground profile's (<c>max_health</c>, ACE's current value, CreatureVital.cs:104-131),
-    /// which the picker reads; this slope is only what Frailty's Endurance drop takes off it. TODO(f11-maxhealth-formula) is narrowed to the slope: the dat's SecondaryAttributeTable is still not read for it.
+    /// Health a point of Endurance gives: the slope of the dats' health formula (<see cref="Grounds.GroundDraft.MaxHealthFormula"/>, Endurance / 2, which <c>CreatureBehaviourTests</c> pins to the VitalTable 0x0E000003 that ACE reads
+    /// as its SecondaryAttributeTable). The target's maximum health is the ground profile's (<c>max_health</c>, ACE's current value, CreatureVital.cs:104-131 @95ef426d); this slope is only what Frailty's Endurance drop takes off it.
     /// </summary>
-    public const double HealthPerEndurance = 0.5;
+    public static readonly double HealthPerEndurance = (double)Grounds.GroundDraft.MaxHealthFormula.Attribute1Multiplier / Grounds.GroundDraft.MaxHealthFormula.Divisor;
 
     private const string NoBaseline = "TODO(f11-baseline): the war attack has no mean damage, cast seconds or health to value against";
 
@@ -677,8 +677,8 @@ public static class FightDebuffs
             new(2176, "Enervation", DebuffKind.Exhaustion, 7, life, 70, 325, 240, 0.4),
             new(1176, "Harm Other VI", DebuffKind.HarmOther, 6, life, 60, 275, 0, 0, Boost: -33, BoostVariance: -30),
             new(2070, "Heart Rend", DebuffKind.HarmOther, 7, life, 70, 325, 0, 0, Boost: -42, BoostVariance: -37),
-            new(1242, "Drain Health Other VI", DebuffKind.DrainHealthOther, 6, life, 60, 288, 0, 0, Proportion: 0.4, LossPercent: 0.25, TransferCap: 150),
-            new(2328, "Vitality Siphon", DebuffKind.DrainHealthOther, 7, life, 60, 325, 0, 0, Proportion: 0.5, LossPercent: 0.5, TransferCap: 180),
+            new(Vitals.DrainPicker.LevelVI, "Drain Health Other VI", DebuffKind.DrainHealthOther, 6, life, 60, 288, 0, 0, Proportion: 0.4, LossPercent: 0.25, TransferCap: 150),
+            new(Vitals.DrainPicker.LevelVII, "Vitality Siphon", DebuffKind.DrainHealthOther, 7, life, 60, 325, 0, 0, Proportion: 0.5, LossPercent: 0.5, TransferCap: 180),
             new(1254, "Drain Stamina Other VI", DebuffKind.DrainStaminaOther, 6, life, 60, 288, 0, 0, Proportion: 0.4, LossPercent: 0.25, TransferCap: 150),
             new(2330, "Vigor Siphon", DebuffKind.DrainStaminaOther, 7, life, 60, 325, 0, 0, Proportion: 0.5, LossPercent: 0.5, TransferCap: 180),
         ];

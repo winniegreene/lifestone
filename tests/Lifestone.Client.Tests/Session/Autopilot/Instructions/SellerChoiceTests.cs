@@ -219,7 +219,11 @@ public sealed class SellerChoiceTests(ITestOutputHelper output)
         private const int Level = 30;
         private readonly VendorRig _vendor = new(100_000, new PlayerDescriptionMsg { IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, Level) });
 
-        public Rig() => _vendor.State.Self.Name = MageTemplate.ClimberName;
+        public Rig()
+        {
+            _vendor.State.Self.Name = MageTemplate.ClimberName;
+            _vendor.State.Policy = Policies.Climber();
+        }
 
         public void At(uint cell) => _vendor.StandAt(cell, new Vector3(100f, 100f, 0f));
 

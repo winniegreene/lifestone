@@ -60,11 +60,62 @@ public sealed partial class AutopilotScenario
     /// <param name="key">The objective's key.</param>
     /// <param name="stop">The failure's stop name.</param>
     /// <param name="plain">The story's sentence from the objective's words and the minutes left, when the failure has its own why; null: <see cref="AutopilotPlain.SetAsideFor"/>.</param>
-    private SetAside SetAsideNow(string key, string stop, Func<string, int, string>? plain = null)
+    /// <param name="gated">True when a portal on its way asks a quest she does not hold: it stands until the quest is seen held (<see cref="GateWatch"/>), not for a buff cycle.</param>
+    private SetAside SetAsideNow(string key, string stop, Func<string, int, string>? plain = null, bool gated = false)
     {
-        var aside = _aside.Fail(key, stop, _clock);
-        _story.Add(_clock, (plain ?? AutopilotPlain.SetAsideFor)(AsidePlain(key), aside.MinutesLeft(_clock)));
+        var aside = gated ? _aside.FailGated(key, stop, _clock) : _aside.Fail(key, stop, _clock);
+        _story.Add(_clock, (plain ?? (gated ? (what, _) => AutopilotPlain.PortalNeedsQuestUnnamed(what) : AutopilotPlain.SetAsideFor))(AsidePlain(key), aside.MinutesLeft(_clock)));
         return aside;
+    }
+
+    private readonly Dictionary<string, string> _gateFlags = new(StringComparer.Ordinal); // gated key -> the quest its portal asks
+    private readonly Dictionary<string, int> _gateAskedAt = new(StringComparer.Ordinal); // gated key -> TripsMade when its quest was last asked
+    private ToolHandle<QuestResult>? _gateAsk;
+    private string? _gateAskKey;
+
+    /// <summary>
+    /// A gated set-aside stands until its quest is seen held: once a trip, in a town trip's boundary, the server's <c>quest has</c> (a read) is asked for it, and one answer of held hands it back in one line.
+    /// A re-seat carries a gated key for one buff cycle only (<see cref="SetAsides.Carry"/>), and the next failure sets it aside again.
+    /// </summary>
+    private void GateWatch(bool ask)
+    {
+        if (_gateAsk is { } pending)
+        {
+            if (pending.Outcome is not { } outcome)
+            {
+                return; // the tool's own limit (ActionPolicy.ToolSeconds) ends the wait
+            }
+
+            var key = _gateAskKey!;
+            _gateAsk = null;
+            if (outcome.Kind == ActionOutcomeKind.Confirmed && pending.Result is { Held: true } held)
+            {
+                if (_aside.Release(key))
+                {
+                    _log.Info(LogCategory, $"autopilot set-aside: key={key}: the quest {held.Name} its portal asks is held (`quest has`)");
+                }
+            }
+            else
+            {
+                _log.Info(LogCategory, $"autopilot set-aside: key={key}: the quest its portal asks is not held ({(outcome.Kind == ActionOutcomeKind.Confirmed ? "`quest has` says no" : "`quest has` was not confirmed: " + outcome.Kind)}): it stays set aside");
+            }
+        }
+
+        if (!ask || _gateAsk is not null || _session is not { } session)
+        {
+            return;
+        }
+
+        foreach (var gated in _aside.GatedNow)
+        {
+            if (_gateFlags.TryGetValue(gated.Key, out var flag) && _gateAskedAt.GetValueOrDefault(gated.Key, -1) != TripsMade)
+            {
+                _gateAskedAt[gated.Key] = TripsMade;
+                _gateAskKey = gated.Key;
+                _gateAsk = session.Tools.HasQuest(flag, ActionSource.Automation);
+                return;
+            }
+        }
     }
 
     /// <summary>The villa step <paramref name="step"/> failed by <paramref name="stop"/>: set aside as a quest is.</summary>
@@ -76,13 +127,21 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private void AsideWatch()
     {
+        GateWatch(ask: false);
         foreach (var back in _aside.TakeBack(_clock))
         {
             _again.Forget(back.Key);
             _errandWalkFails.Remove(back.Key);
             _killTaskTries.Remove(back.Key);
             _finishWorkHeld.Clear();
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot set-aside: key={back.Key}: one buff cycle ({SetAsides.CycleSeconds:0} s, BuffOptions.OneBuffCycleSeconds) has passed since {back.Stop} (failure {back.Failures} of this run): it is weighed again by its own rules"));
+            if (QuestGated(back.Stop))
+            {
+                _log.Info(LogCategory, $"autopilot set-aside: key={back.Key}: the quest its portal asks is held since {back.Stop} (failure {back.Failures} of this run): it is weighed again by its own rules");
+            }
+            else
+            {
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot set-aside: key={back.Key}: one buff cycle ({SetAsides.CycleSeconds:0} s, BuffOptions.OneBuffCycleSeconds) has passed since {back.Stop} (failure {back.Failures} of this run): it is weighed again by its own rules"));
+            }
             if (!WaitsForVitae(back.Key))
             {
                 _story.Add(_clock, AutopilotPlain.TryingAgain(AsidePlain(back.Key)));
@@ -91,14 +150,13 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// Each tick, beside <see cref="AsideWatch"/>: the give-ups the stations keep run on the same rule. A crossing given up by a run leg, and a town stock ware (the buff bot's fee among them) whose stops failed, are
+    /// Each tick, beside <see cref="AsideWatch"/>: the give-ups the stations keep run on the same rule. A ground given up (<see cref="ApproachHolds.GiveUp"/>), and a town stock ware (the buff bot's fee among them) whose stops failed, are
     /// handed back after one buff cycle, in one line each, and tried again as if fresh; a ware newly set aside gets its sentence.
     /// </summary>
     private void StationAsideWatch()
     {
-        foreach (var (ground, why) in _options.ApproachHolds.TakeBack())
+        foreach (var (ground, why, kind) in _options.ApproachHolds.TakeBack())
         {
-            _context.Facts.ApproachWeighedAgain(ground);
             _approachLogged.Remove(ground);
             _approachReported.Remove(ground + "|over-report");
             var released = new List<string>();
@@ -111,8 +169,19 @@ public sealed partial class AutopilotScenario
             }
 
             _options.ApproachHolds.Release(ground);
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot set-aside: crossing={ground}: one buff cycle ({SetAsides.CycleSeconds:0} s, BuffOptions.OneBuffCycleSeconds) has passed since the crossing was given up ({why}): the next way out weighs it again, its lost routes among them{(released.Count == 0 ? string.Empty : "; the hold of " + string.Join(", ", released) + " is released")}"));
-            _story.Add(_clock, AutopilotPlain.TryingAgain(CrossingPlain(ground)));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot set-aside: crossing={ground}: one buff cycle ({SetAsides.CycleSeconds:0} s, BuffOptions.OneBuffCycleSeconds) has passed since the crossing was given up ({why}): the next way out weighs it again{(released.Count == 0 ? string.Empty : "; the hold of " + string.Join(", ", released) + " is released")}"));
+            _story.Add(_clock, AutopilotPlain.TryingAgain(GroundPlain(ground, kind)));
+        }
+
+        foreach (var (ground, why, minutes, kind) in _options.ApproachHolds.SetAsideNews())
+        {
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot set-aside: crossing={ground}: the crossing is given up for one buff cycle ({SetAsides.CycleSeconds:0} s, BuffOptions.OneBuffCycleSeconds) and weighed again in {minutes} min: {why}"));
+            if (!OrderRetries(ground))
+            {
+                _story.Add(_clock, AutopilotPlain.SetAsideFor(GroundPlain(ground, kind), minutes)); // an order that tries again says so in its own sentence (LeaseGoesOn): "trying again in 45 minutes" is not true of it
+            }
+
+            CalibrationMiss(ground); // a give-up that no failure path of the scenario has noted yet (a walk's, a lost race's): the miss is logged once, whoever comes first
         }
 
         if (_session is { } session)
@@ -133,6 +202,10 @@ public sealed partial class AutopilotScenario
     }
 
     private static string CrossingPlain(string ground) => "the way to " + (GroundCatalog.TryGet(ground)?.Name ?? "her next hunting ground");
+
+    /// <summary>A ground that failed her in a player's words: the hunt there when she failed on it, else the way to it.</summary>
+    private static string GroundPlain(string ground, GroundFailure kind) =>
+        kind.OnTheGround() ? "the hunt at " + (GroundCatalog.TryGet(ground)?.Name ?? "her hunting ground") : CrossingPlain(ground);
 
     private static string WarePlain(TownStockAside ware) => ware.Name is null ? "a supply stop" : "the stop to buy " + ware.Name;
 

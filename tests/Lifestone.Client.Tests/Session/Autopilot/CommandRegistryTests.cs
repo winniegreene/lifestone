@@ -37,14 +37,6 @@ public sealed class CommandRegistryTests
         Assert.Equal("too-long", tooLong);
     }
 
-    /// <summary>
-    /// The stubs whose work is an instruction kind's carry that kind's TODO, so the chat and an <c>instruct</c> item are refused by one name. Every other stub keeps its M6 name. The town errands (buy, go, get, equip with its alias
-    /// wear, use, give), hunt and villa are built, so none stays here.
-    /// </summary>
-    private static readonly Dictionary<string, string> KindTodos = new(StringComparer.Ordinal)
-    {
-    };
-
     /// <summary>The pins' and keeps' chat lines: built, each acting <see cref="CommandAction.Policy"/> (answered at once, never queued), with its group and argument counts.</summary>
     private static readonly Dictionary<string, (string Group, int Min, int Max)> PolicyLines = new(StringComparer.Ordinal)
     {
@@ -58,7 +50,7 @@ public sealed class CommandRegistryTests
     };
 
     [Fact]
-    public void Every_command_declares_its_usage_help_preconditions_and_report_and_every_stub_names_its_todo()
+    public void Every_command_declares_its_usage_help_preconditions_and_report()
     {
         var all = CommandRegistry.Default.All;
         Assert.Equal(all.Count, all.Select(s => s.Name).Distinct(StringComparer.Ordinal).Count());
@@ -69,13 +61,7 @@ public sealed class CommandRegistryTests
             Assert.False(string.IsNullOrWhiteSpace(spec.After), spec.Name);
             Assert.StartsWith("/" + spec.Name, spec.Usage, StringComparison.Ordinal);
             Assert.True(spec.MinArgs <= spec.MaxArgs, spec.Name);
-            Assert.Equal(spec.Built, spec.Action != CommandAction.Stub);
-            if (!spec.Built)
-            {
-                var todo = KindTodos.GetValueOrDefault(spec.Name) ?? "m6-cmd-" + spec.Name;
-                Assert.Equal(todo, spec.Todo);
-                Assert.Equal($"not-built: TODO({todo})", spec.StubRefusal);
-            }
+            Assert.True(spec.Built, spec.Name);
 
             Assert.Same(spec, CommandRegistry.Default.Find(spec.Name.ToUpperInvariant()));
         }
@@ -84,11 +70,6 @@ public sealed class CommandRegistryTests
         foreach (var name in new[] { "trip", "rebuff", "quest", "ladder", "sell", "restock", "learn", "home", "den", "quest-step", "stop", "pause", "resume", "help", "status", "queue", "cancel", "clear" })
         {
             Assert.True(CommandRegistry.Default.Find(name)!.Built, name);
-        }
-
-        foreach (var name in KindTodos.Keys)
-        {
-            Assert.False(CommandRegistry.Default.Find(name)!.Built, name); // the table above names stubs only, so it cannot go stale silently
         }
 
         Assert.Equal(Errands.Keys.Order(StringComparer.Ordinal), all.Where(s => s.Action == CommandAction.Errand).Select(s => s.Name).Order(StringComparer.Ordinal));
@@ -110,17 +91,17 @@ public sealed class CommandRegistryTests
         Assert.Equal("/equip <guid|wcid> [pin [until level N | for N h]]", CommandRegistry.Default.Find("equip")!.Usage);
 
         var hunt = CommandRegistry.Default.Find("hunt")!;
-        Assert.Equal((true, CommandAction.Hunt, "hunting", 1, 4), (hunt.Built, hunt.Action, hunt.Group, hunt.MinArgs, hunt.MaxArgs)); // a ground alone reaches the row's line check, which answers until-required
-        Assert.Equal("/hunt <ground> <minutes|kills|level|item> <n> [wcid] | <ground> tapers", hunt.Usage);
+        Assert.Equal((true, CommandAction.Hunt, "hunting", 1, 6), (hunt.Built, hunt.Action, hunt.Group, hunt.MinArgs, hunt.MaxArgs)); // a ground alone reaches the row's line check, which answers until-required; six words with a wcid and tries
+        Assert.Equal("/hunt <ground> <minutes|kills|level|item> <n> [wcid] [tries <n>] | <ground> tapers [tries <n>]", hunt.Usage);
         Assert.Equal([hunt], all.Where(s => s.Action == CommandAction.Hunt));
         var villa = CommandRegistry.Default.Find("villa")!;
-        Assert.Equal((true, CommandAction.Villa, "villa", 0, 1, "/villa [step|owned]"), (villa.Built, villa.Action, villa.Group, villa.MinArgs, villa.MaxArgs, villa.Usage)); // alone it means step
+        Assert.Equal((true, CommandAction.Villa, "villa", 0, 1, "/villa [step|owned|walk]"), (villa.Built, villa.Action, villa.Group, villa.MinArgs, villa.MaxArgs, villa.Usage)); // alone it means step
         Assert.Equal([villa], all.Where(s => s.Action == CommandAction.Villa));
         Assert.Contains("a model's order never buys it", villa.Help, StringComparison.Ordinal);
         Assert.Same(CommandRegistry.Default.Find("equip"), CommandRegistry.Default.Find("wear")); // one spec: wear is equip's alias
         Assert.Equal("items", CommandRegistry.Default.Find("get")!.Group);
 
-        Assert.Equal(["logistics", "buffs", "vitals", "travel", "hunting", "quests", "gear", "items", "villa", "control", "desk"], all.Select(s => s.Group).Distinct());
+        Assert.Equal(["logistics", "buffs", "travel", "hunting", "quests", "gear", "items", "villa", "control", "desk"], all.Select(s => s.Group).Distinct());
         Assert.Same(CommandRegistry.Default.Find("home"), CommandRegistry.Default.Find("recall"));
         Assert.Null(CommandRegistry.Default.Find("tell"));
     }

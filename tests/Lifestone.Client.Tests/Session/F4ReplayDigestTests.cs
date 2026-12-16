@@ -7,7 +7,7 @@ using Lifestone.Tests.Shared.Net;
 namespace Lifestone.Client.Tests.Session;
 
 /// <summary>
-/// M4 P5b F4 (TODO(m4-replay-vitae-digest)): the mage journey of 2026-10-24 replayed off its digest because the live client composed "Vitae penalty has
+/// M4 P5b F4 (m4-replay-vitae-digest): the mage journey of 2026-10-24 replayed off its digest because the live client composed "Vitae penalty has
 /// expired." from the SpellTable, which the recording does not hold, and the replay had none. A live session over the scripted server now records the line
 /// (SessionNotices.ExpiryLine) and the final digest's parts (SessionNotices.DigestParts), so a replay with no table matches, and a replay that does not names
 /// the part that differs.

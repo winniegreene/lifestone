@@ -1,5 +1,7 @@
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Grounds;
+using static Lifestone.Client.Tests.Movement.Wayfinding.S2TileKit;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
 
@@ -158,5 +160,44 @@ public sealed class WayInCreaturesTests
         Assert.Equal(49, pass!.Value.Metres, 3); // within the camp's disc first, outside the Wolves' one
         Assert.StartsWith("1 x ? (wcid 9000003) and 1 x ? (wcid 9000004)", pass.Value.Disc.Line, StringComparison.Ordinal);
         Assert.Throws<System.Text.Json.JsonException>(() => WayInCreatures.ReadClosed("{}"));
+    }
+
+    /// <summary>
+    /// The disc the generator accepts a walk past is the one the walk proof checks the body's path against, and both plan round it by one wall (<see cref="WayInCreatures.Wall"/>). On a flat tile a box from the
+    /// south edge to y 110 stands between her start and the portal, and a closed disc of 32 m stands at (91, 140). The straight line, which the generator judges, passes it 44 m off; a body that plans with no wall
+    /// goes over the box's top and into the disc, as the brood hive's walk came 57.4 m from the golems' 57.48 m disc. With the wall, the generator's search and the body's own plan both go round outside it.
+    /// </summary>
+    [Fact]
+    public void The_generator_s_search_and_the_body_plan_round_one_wall_and_the_body_keeps_out_of_the_disc_the_line_was_judged_by()
+    {
+        var map = Map(Flat().Box(90, 0, 92, 110));
+        var (from, to, centre) = (P(20, 96), P(170, 96), P(91, 140).Global);
+        const double radius = 32;
+        var disc = new WayInDisc(new WayInSpot("a made-up spot", (ushort)(Lb >> 16), centre, []), new WayInGroup([new WayInKind(Wolf, 2)], 1, 0, "made up"), new WayInRating(false, 1, 20, "lost"), 1, radius, true);
+        var closed = WayInCreatures.ReadClosed(WayInCreatures.ClosedJson([disc], 0.01));
+        var goal = NavGoal.ToPoint(to);
+        static Vector2[] Line(NavRoute route) => [.. route.Vertices.Select(v => v.Global)];
+
+        // The straight line is clear, so the generator does not search; a body with no wall walks into the disc.
+        Assert.Null(WayInCreatures.JudgeWalk("the walk", [from.Global, to.Global], "the straight line", [disc]).Refusal);
+        var bare = new PathPlanner(map).Plan(from, goal);
+        Assert.Equal(NavStatus.Found, bare.Status);
+        Assert.True(WayInCreatures.Distance(centre, Line(bare.Route!)) < radius, "the plan with no wall enters the disc");
+
+        // The generator's search: round the wall.
+        var searched = WayInCreatures.Search(map, from, goal, [disc], out var why);
+        Assert.NotNull(searched);
+        Assert.True(WayInCreatures.Distance(centre, searched) >= radius, why);
+
+        // The body: the walk proof's feed of the same discs, laid on the planner as the runner lays its creature layer. The same wall, and the same keeping out.
+        var layer = new NavCreatures();
+        layer.Refresh(new WayInWalls(closed), from.Global, NavRunner.CreatureLookMetres, 0);
+        var wall = Assert.Single(layer.All);
+        Assert.Equal(WayInCreatures.Wall(1, closed[0].Centre, closed[0].RadiusMetres), wall);
+        Assert.Equal((float)radius + WalkAwareness.WallMarginMetres, wall.Wall, 3);
+        var walled = new PathPlanner(map) { Creatures = layer }.Plan(from, goal);
+        Assert.Equal(NavStatus.Found, walled.Status);
+        Assert.True(WayInCreatures.Distance(centre, Line(walled.Route!)) >= radius, "the body's plan keeps out of the disc");
+        Assert.Null(WayInCreatures.FirstEntered(Samples(walled.Route!).Select(p => p.Global), closed));
     }
 }

@@ -239,8 +239,26 @@ public sealed record QuestStep
     /// <summary>Item 5: how many (a kill's creatures, a hunt-until's items, a buy's items; item 8: a combine's or an apply's repeats; above 0), or null on the other kinds.</summary>
     public int? Count { get; init; }
 
-    /// <summary>Item 5: the ground profile a kill or hunt-until hunts (a key <see cref="Grounds.GroundCatalog"/> knows), or null on the other kinds.</summary>
+    /// <summary>
+    /// Item 5: the ground profile a kill or hunt-until hunts (a key <see cref="Grounds.GroundCatalog"/> knows), or null on the other kinds. A kill step may have none only when its <see cref="Todo"/> names why: its
+    /// hunt is refused by that name.
+    /// </summary>
     public string? Ground { get; init; }
+
+    /// <summary>
+    /// <c>auto-ground</c> when <see cref="Ground"/> names a ground <c>tools/auto-ground.ps1</c> makes (<see cref="Grounds.GeneratedGrounds"/>), which the catalog holds only when a run reads it with <c>--autopilot-grounds-dir</c>;
+    /// a run without it refuses the hunt by the catalog's name for it (<see cref="Autopilot.RungOwner.NoProfileRefusal"/>). Null for a ground the embedded catalog holds.
+    /// </summary>
+    public string? GroundFrom { get; init; }
+
+    /// <summary>
+    /// A kill step's other counted kinds (the file's <c>counts</c>): creatures that carry the task's KillQuest string beside <see cref="Target"/>, so the server's counter line after a kill of one names its plural.
+    /// Empty on the other kinds and on a kill step whose counter names its target alone.
+    /// </summary>
+    public IReadOnlyList<QuestThing> Counts { get; init; } = [];
+
+    /// <summary>The names a kill step's counter lines begin with: the target's and each of <see cref="Counts"/>'.</summary>
+    public IEnumerable<string> CountedNames => (Target is { } t ? [t.Name] : Array.Empty<string>()).Concat(Counts.Select(c => c.Name)).Distinct(StringComparer.Ordinal);
 
     /// <summary>Item 5: a recall's spell id (above 0), or null on the other kinds.</summary>
     public uint? Spell { get; init; }
@@ -264,7 +282,7 @@ public sealed record QuestStep
     public string? FailReply { get; init; }
 
     /// <summary>
-    /// M6 14 the Atlan wand (D136, <c>TODO(m6-credit-need)</c> closed): a recipe step's skill (the recipe row's <c>skill</c>, ACE's <c>Skill</c> id), present only with <see cref="RecipeDifficulty"/> on a recipe with a roll
+    /// M6 14 the Atlan wand (D136, <c>m6-credit-need</c> closed): a recipe step's skill (the recipe row's <c>skill</c>, ACE's <c>Skill</c> id), present only with <see cref="RecipeDifficulty"/> on a recipe with a roll
     /// (<c>RecipeManager.HasDifficulty</c>: skill and difficulty both above 0); null otherwise. The job needs the skill trained (the credit order's need) and the station raises it before the roll (<see cref="RecipeChance"/>).
     /// </summary>
     public uint? RecipeSkill { get; init; }
@@ -400,6 +418,9 @@ public sealed record Quest
     /// </summary>
     public QuestTimerFrom TimerFrom { get; init; } = QuestTimerFrom.TurnIn;
 
+    /// <summary>True (the file's optional <c>needs_exit</c>) when the way out of the dungeon must be its own exit portal, so <c>--quest-exit-recall</c> never replaces it with a recall.</summary>
+    public bool NeedsExit { get; init; }
+
     /// <summary>Where the values come from;the facts not established are named <c>TODO(name): ...</c> entries (<see cref="Todos"/>).</summary>
     public required IReadOnlyList<string> Sources { get; init; }
 
@@ -426,6 +447,9 @@ public sealed record Quest
 
     /// <summary>The file's optional <c>hunt</c>: the dungeon where she shoots every creature she sees, and the hold before its exit step (<see cref="QuestHunt"/>), or null.</summary>
     public QuestHunt? Hunt { get; init; }
+
+    /// <summary>The file's optional <c>supply</c>: the ware the quest earns, and the line under which its hunt is wanted (<see cref="QuestSupply"/>), or null for a quest called whatever she holds.</summary>
+    public QuestSupply? Supply { get; init; }
 
     /// <summary>
     /// M7 S5 (docs/instructions.md section 3, "Compiled"): true for an order's compiled errand, a quest built in memory from an instruction's items (one per fused group segment) and kept in the journey's
@@ -497,6 +521,21 @@ public sealed record QuestLadder(int FromLevel, int BeforeLevel, bool Once)
 
     /// <summary>The band as the logs print it: <c>from 1 before 21 once</c>.</summary>
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"from {FromLevel} before {BeforeLevel}{(Once ? " once" : string.Empty)}");
+}
+
+/// <summary>
+/// A quest that earns a ware no shop sells (the file's <c>supply</c>; docs/session.md section 222): its hunt is wanted only while the pack holds fewer than <paramref name="Under"/> of <paramref name="Wcid"/>. A hunt-until item
+/// already held to its count is turned in whatever the line, since the hunt is then skipped (<see cref="Short"/>).
+/// </summary>
+/// <param name="Wcid">The ware's weenie class id.</param>
+/// <param name="Name">The ware's name, for the lines.</param>
+/// <param name="Under">The line: the hunt is wanted while fewer are held.</param>
+/// <param name="Source">Where the ware and the line come from.</param>
+public sealed record QuestSupply(uint Wcid, string Name, int Under, string Source)
+{
+    /// <summary>True when the pack holds fewer than the line.</summary>
+    /// <param name="held">The count of a weenie class in the pack.</param>
+    public bool Short(Func<uint, int> held) => (held ?? throw new ArgumentNullException(nameof(held)))(Wcid) < Under;
 }
 
 /// <summary>An errand's wield rule (<see cref="QuestLadder.Wield"/>): the made item's base skill to wield it.</summary>

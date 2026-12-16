@@ -18,11 +18,11 @@ public sealed record GroundCast(string? Element, double Share, string Source);
 /// M6 16 E5e3 (docs/automation-engine.md section 2.5; a live defect of 2026-11-18: she cast the fire line at Tusker Slaves holding a piercing sceptre, a fire wand in her pack): the one answer to "what element does she cast
 /// here", one a session. Two deciders did not talk: the fight chose each target's line from the creature's resistances and her book (<see cref="BoltElement"/>), and the wear judge was told the element by a ladder rung's label
 /// or a ground's plan row, which are both empty past a ground's own rows (level 82 on the Tusker Quarters, an alternate of the Holding's rung whose plan ends at 74): the pick then counted no caster's bonus on her bolts.
-/// <para><b>One function a creature</b> (<see cref="BestOn"/>): the line that hits a creature hardest from her book, at a cast chance and under a cap. The fight asks it when a target is begun; the ground's answer asks it of
+/// <para><b>One function a creature</b> (<c>BestOn</c>): the line that hits a creature hardest from her book, at a cast chance and under a cap. The fight asks it when a target is begun; the ground's answer asks it of
 /// every creature of the ground.</para>
 /// <para><b>The ground's answer</b> (<see cref="OnGround"/>): the element that deals most of her damage there. Her damage on a kind is what its kills take: its maximum health (the bestiary's; the profile's where the
 /// bestiary holds none) times how many of the kind there are for one of the others (an outdoor ground's spawn mass; an indoor profile holds no count by kind, so each target kind counts once, named when the kinds disagree:
-/// <c>TODO(m6-ground-kind-counts)</c>). Each kind's damage goes to the element <see cref="BestOn"/> gives for it; a kind every line does nothing to is left out. The largest share wins; equal shares go to the fight's first
+/// <c>TODO(m6-ground-kind-counts)</c>). Each kind's damage goes to the element <c>BestOn</c> gives for it; a kind every line does nothing to is left out. The largest share wins; equal shares go to the fight's first
 /// line (the ground's planned line, else fire: <c>FightScenario.StartElement</c>).</para>
 /// <para><b>The terms</b> are the fight's: the chance and the cap it stated at its start on that ground this session (<see cref="StateFight"/>); before a fight has stated them, the chance the job's fight casts at (the
 /// caller's: <c>Wardrobe.KeepCastChance</c>) and no cap (every level the chance allows, as the ladder's live cap).</para>
@@ -65,7 +65,7 @@ public sealed class CastElement
         _fights.TryGetValue(groundKey, out var fight) ? (fight.Chance, fight.Cap, true) : (jobChance, FightScenario.Levels, false);
 
     /// <summary>
-    /// The line that hits the creature of weenie class <paramref name="wcid"/> hardest from her book now (<see cref="BoltElement.Best"/> on her current War Magic), or null: no War Magic read, or no castable level of any line.
+    /// The line that hits the creature of weenie class <paramref name="wcid"/> hardest from her book now (<see cref="BoltElement.Lines"/> on her current War Magic), or null: no War Magic read, or no castable level of any line.
     /// A level is castable when her book holds it (a session with no book read holds every one: the arena's run) and <paramref name="dropped"/> does not name it. Each line's hit counts the caster in her hands
     /// (<see cref="CasterWar.Held"/>, M6 16 Q4): a plain caster, or none, is x1 on every line.
     /// </summary>
@@ -80,7 +80,31 @@ public sealed class CastElement
     public static BoltPick? BestOn(GameState state, uint wcid, Func<uint, SpellInfo?> spell, double chance, int cap, Func<uint, bool>? dropped = null, string? current = null, CasterWar? caster = null) =>
         LinesOn(state, wcid, spell, chance, cap, dropped, current, caster) is { Count: > 0 } lines ? lines[0] : null;
 
-    /// <summary>Every line on <paramref name="wcid"/>, the hardest first (<see cref="BestOn"/>'s first), or empty: no War Magic read, or no castable level of any line.</summary>
+    /// <summary>The line that hits <paramref name="wcid"/> hardest on the given War Magic (<see cref="LinesOn(uint, Func{uint, SpellInfo?}, Func{uint, bool}, uint, double, int, string?, CasterWar?)"/>'s first), or null.</summary>
+    /// <param name="wcid">The creature's weenie class.</param>
+    /// <param name="spell">The SpellTable's spell of an id, or null.</param>
+    /// <param name="usable">True when the fight may cast the spell.</param>
+    /// <param name="skill">Her current War Magic.</param>
+    /// <param name="chance">The cast chance.</param>
+    /// <param name="cap">The highest level cast, 1 to 7.</param>
+    /// <param name="current">The element in hand, which wins a tie, or null.</param>
+    /// <param name="caster">The caster in her hands, or null for a plain caster: x1 on every line.</param>
+    public static BoltPick? BestOn(uint wcid, Func<uint, SpellInfo?> spell, Func<uint, bool> usable, uint skill, double chance, int cap, string? current = null, CasterWar? caster = null) =>
+        LinesOn(wcid, spell, usable, skill, chance, cap, current, caster) is { Count: > 0 } lines ? lines[0] : null;
+
+    /// <summary>Every line on <paramref name="wcid"/> on the given War Magic, the hardest first: the one place the element line is built (<see cref="BoltElement.Lines"/>).</summary>
+    /// <param name="wcid">The creature's weenie class.</param>
+    /// <param name="spell">The SpellTable's spell of an id, or null.</param>
+    /// <param name="usable">True when the fight may cast the spell.</param>
+    /// <param name="skill">Her current War Magic.</param>
+    /// <param name="chance">The cast chance.</param>
+    /// <param name="cap">The highest level cast, 1 to 7.</param>
+    /// <param name="current">The element in hand, which wins a tie, or null.</param>
+    /// <param name="caster">The caster in her hands, or null for a plain caster: x1 on every line.</param>
+    public static IReadOnlyList<BoltPick> LinesOn(uint wcid, Func<uint, SpellInfo?> spell, Func<uint, bool> usable, uint skill, double chance, int cap, string? current = null, CasterWar? caster = null) =>
+        BoltElement.Lines(wcid, spell, usable, skill, chance, cap, current, caster);
+
+    /// <summary>Every line on <paramref name="wcid"/>, the hardest first (<see cref="BestOn(GameState, uint, Func{uint, SpellInfo?}, double, int, Func{uint, bool}?, string?, CasterWar?)"/>'s first), or empty: no War Magic read, or no castable level of any line.</summary>
     /// <param name="state">The read model.</param>
     /// <param name="wcid">The creature's weenie class.</param>
     /// <param name="spell">The SpellTable's spell of an id, or null.</param>
@@ -99,7 +123,7 @@ public sealed class CastElement
         }
 
         var book = state.Self.Spellbook;
-        return BoltElement.Lines(wcid, spell, id => (book is not { IsKnown: true } || book.Knows(id)) && !(dropped?.Invoke(id) ?? false), skill, chance, cap, current, caster ?? CasterWar.Held(state));
+        return LinesOn(wcid, spell, id => (book is not { IsKnown: true } || book.Knows(id)) && !(dropped?.Invoke(id) ?? false), skill, chance, cap, current, caster ?? CasterWar.Held(state));
     }
 
     /// <summary>The element that deals most of her damage on <paramref name="ground"/> (see the class), with how it was read.</summary>

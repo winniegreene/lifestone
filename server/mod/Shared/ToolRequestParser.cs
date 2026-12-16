@@ -161,6 +161,11 @@ public static class ToolRequestParser
             return ParseCorpses(words, id);
         }
 
+        if (Is(verb, ToolVerbs.Portal))
+        {
+            return ParsePortal(words, id);
+        }
+
         if (Is(verb, ToolVerbs.Vitals))
         {
             return words.Count == 1
@@ -279,8 +284,32 @@ public static class ToolRequestParser
 
                 text.Append(ToolVerbs.Char).Append(' ').Append(ToolVerbs.CharPurge).Append(" \"").Append(purge.Name).Append('"');
                 break;
+            case ItemCloneRequest clone:
+                if (!IsValidCharacterName(clone.Source))
+                {
+                    throw new ArgumentException(ItemCloneRule, nameof(request));
+                }
+
+                text.Append(ToolVerbs.Item).Append(' ').Append(ToolVerbs.ItemClone).Append(" \"").Append(clone.Source).Append("\" ").Append(ToolsWire.FormatCell(clone.Item));
+                break;
             case CorpsesRotRequest:
                 text.Append(ToolVerbs.Corpses).Append(' ').Append(ToolVerbs.CorpsesRot);
+                break;
+            case PortalRequest portal:
+                switch (portal.Action)
+                {
+                    case PortalAction.TiePrimary or PortalAction.TieSecondary:
+                        text.Append(ToolVerbs.Portal).Append(' ').Append(ToolVerbs.PortalTie).Append(' ')
+                            .Append(portal.Action == PortalAction.TiePrimary ? ToolVerbs.PortalPrimary : ToolVerbs.PortalSecondary).Append(' ')
+                            .Append(portal.Wcid.ToString(CultureInfo.InvariantCulture));
+                        break;
+                    case PortalAction.Ties when portal.Wcid == 0:
+                        text.Append(ToolVerbs.Portal).Append(' ').Append(ToolVerbs.PortalTies);
+                        break;
+                    default:
+                        throw new ArgumentException(PortalUsage, nameof(request));
+                }
+
                 break;
             default:
                 throw new ArgumentException("unknown request type " + request.GetType().Name, nameof(request));
@@ -403,6 +432,8 @@ public static class ToolRequestParser
 
     private const string ItemRule = "item takes a weenie class id (a whole number), optionally a stack size from 1 to 65,535, a palette=<1 to 93> (ACE's PaletteTemplate) and a shade=<0 to 1>: item <wcid> [<stack>] [palette=<n>] [shade=<f>]";
 
+    private const string ItemCloneRule = "item clone takes one character name in double quotes and one item guid (0x and 8 hexadecimal digits): item clone \"<character>\" <guid>";
+
     private const string CharUsage = "char takes purge and one character name in double quotes: char purge \"<name>\"";
 
     private const string CorpsesUsage = "corpses takes rot and nothing else: corpses rot";
@@ -468,6 +499,14 @@ public static class ToolRequestParser
 
     private static ToolRequestParse ParseItem(List<(string Text, bool Quoted)> words, string? id)
     {
+        if (words.Count >= 2 && !words[1].Quoted && Is(words[1].Text, ToolVerbs.ItemClone))
+        {
+            // A guid is written as a cell id is: 0x and 8 hexadecimal digits.
+            return words.Count == 4 && words[2].Quoted && IsValidCharacterName(words[2].Text) && !words[3].Quoted && ToolsWire.TryParseCell(words[3].Text, out var guid)
+                ? new ToolRequestParse(new ItemCloneRequest(words[2].Text, guid, id), null, ToolVerbs.Item, id)
+                : Fail(ToolErrors.BadArgs, ItemCloneRule, ToolVerbs.Item, id);
+        }
+
         if (words.Count < 2 || words.Skip(1).Any(w => w.Quoted) || !TryParseWhole(words[1].Text, out var wcid))
         {
             return Fail(ToolErrors.BadArgs, ItemRule, ToolVerbs.Item, id);
@@ -568,6 +607,36 @@ public static class ToolRequestParser
         return words.Count == 2
             ? new ToolRequestParse(new CorpsesRotRequest(id), null, ToolVerbs.Corpses, id)
             : Fail(ToolErrors.BadArgs, "corpses rot takes no arguments", ToolVerbs.Corpses, id);
+    }
+
+    private const string PortalUsage = "portal takes tie primary|secondary <wcid> or ties";
+
+    private static ToolRequestParse ParsePortal(List<(string Text, bool Quoted)> words, string? id)
+    {
+        if (words.Count < 2 || words.Skip(1).Any(w => w.Quoted))
+        {
+            return Fail(ToolErrors.BadArgs, PortalUsage, ToolVerbs.Portal, id);
+        }
+
+        if (Is(words[1].Text, ToolVerbs.PortalTies))
+        {
+            return words.Count == 2
+                ? new ToolRequestParse(new PortalRequest(PortalAction.Ties, 0, id), null, ToolVerbs.Portal, id)
+                : Fail(ToolErrors.BadArgs, "portal ties takes no arguments", ToolVerbs.Portal, id);
+        }
+
+        if (Is(words[1].Text, ToolVerbs.PortalTie) && words.Count == 4 && TryParseWhole(words[3].Text, out var wcid))
+        {
+            var action = Is(words[2].Text, ToolVerbs.PortalPrimary) ? PortalAction.TiePrimary
+                : Is(words[2].Text, ToolVerbs.PortalSecondary) ? PortalAction.TieSecondary
+                : (PortalAction?)null;
+            if (action is { } side)
+            {
+                return new ToolRequestParse(new PortalRequest(side, wcid, id), null, ToolVerbs.Portal, id);
+            }
+        }
+
+        return Fail(ToolErrors.BadArgs, PortalUsage, ToolVerbs.Portal, id);
     }
 
     private static ToolRequestParse ParseQuest(List<(string Text, bool Quoted)> words, string? id)

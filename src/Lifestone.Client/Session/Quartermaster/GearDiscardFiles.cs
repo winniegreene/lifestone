@@ -7,6 +7,10 @@ public interface IGearDiscardFiles
     /// <param name="text">The list (<see cref="GearKeep.DiscardList"/>).</param>
     /// <returns>The file's full path.</returns>
     string Append(string text);
+
+    /// <summary>Writes the full record of her pieces (<see cref="GearLedger.Json"/>) over the last one and says where it is; null for a host that keeps none.</summary>
+    /// <param name="json">The record.</param>
+    string? WriteLedger(string json) => null;
 }
 
 /// <summary>The host's discard-list file, set once at start as <see cref="Mage.LootTableStore"/> is. A host that sets none writes no list, and the stop's log line says so.</summary>
@@ -21,4 +25,8 @@ public static class GearDiscardStore
     /// <summary>Adds <paramref name="text"/> to the host's file; null when the host keeps none.</summary>
     /// <param name="text">The list.</param>
     public static string? Append(string text) => _files?.Append(text);
+
+    /// <summary>Writes the full record of her pieces, or returns null when the host keeps no files.</summary>
+    /// <param name="json">The record (<see cref="GearLedger.Json"/>).</param>
+    public static string? WriteLedger(string json) => _files?.WriteLedger(json);
 }

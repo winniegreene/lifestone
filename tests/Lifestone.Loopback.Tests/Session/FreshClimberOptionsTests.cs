@@ -20,7 +20,7 @@ public sealed class FreshClimberOptionsTests
     {
         var scenario = Assert.Single(OptionCatalog.Headless().Options, o => o.Name == "--scenario");
         Assert.Contains("climber-create", scenario.Value!, StringComparison.Ordinal);
-        Assert.Contains("TODO(m6-climber-creation-credits)", scenario.Help, StringComparison.Ordinal);
+        Assert.Contains("is named in a loud line", scenario.Help, StringComparison.Ordinal);
         Assert.Contains("--journey=climber", scenario.Help, StringComparison.Ordinal);
         var journey = Assert.Single(OptionCatalog.Headless().Options, o => o.Name == "--journey");
         Assert.Contains("climber", journey.Value!.Split('|'));
@@ -87,7 +87,7 @@ public sealed class FreshClimberOptionsTests
     public void The_verdict_has_the_fields_and_granted_comes_from_the_tally()
     {
         var plan = MageTemplate.PlanClimberCreation(52, id => id == MageTemplate.WarMagic ? 14 : 6, id => 28);
-        var scenario = new ClimberCreateScenario(new uint[CharacterCreateIntentSkills], plan, new RecordingLogSink());
+        var scenario = new ClimberCreateScenario(new uint[CharacterCreateIntentSkills], plan, new RecordingLogSink(), MageTemplate.ClimberName, Policies.Climber());
         Assert.Matches(new Regex(@"^fresh=none purged=0 granted=0 template=short template_short=not_entered level=-1$"), scenario.VerdictFields());
         Assert.Equal(0, scenario.Granted); // the tally of an unstarted run: no verb was sent
         Assert.Equal("climber-create", scenario.Name);

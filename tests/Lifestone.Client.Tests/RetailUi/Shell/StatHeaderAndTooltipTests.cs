@@ -117,7 +117,6 @@ public sealed class StatHeaderAndTooltipTests(DatSetFixture fixture) : IClassFix
 
         File.WriteAllLines(Path.Combine(CacheDir(), "skill-tooltips.txt"), [$"skills: {dump.Count} (SkillTable 0x0E000004)", $"formulas with an additive part: {additive.Count}", .. additive, .. dump]);
         Assert.Equal(Skills.Skills.Count, dump.Count);
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(m3-skill-tooltips)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsTheory]
@@ -150,7 +149,6 @@ public sealed class StatHeaderAndTooltipTests(DatSetFixture fixture) : IClassFix
         Assert.Equal(name, skills.NameText);
         Assert.Equal(heritage, skills.HeritageText);
         Assert.Equal(Rendered(rig, token), skills.PkStatusText);
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(m3-attribute-heritage)", StringComparison.Ordinal) || l.Contains("TODO(m3-pk-status)", StringComparison.Ordinal));
     }
 
     private static string CacheDir()

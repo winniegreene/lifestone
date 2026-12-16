@@ -56,7 +56,7 @@ public sealed partial class AutopilotScenario
     private int BesideCasts(IGameSessionView session, BuffBotProfile profile)
     {
         _buffOptions ??= _options.Buff ?? new BuffOptions();
-        var margin = _buffOptions.StartMarginSeconds ?? BuffOptions.OneBuffCycleSeconds; // the home station's start pass margin, as JourneyStations sets it for StartPassArgument
+        var margin = _buffOptions.StartPassMarginSeconds; // the home station's start pass margin, as JourneyStations sets it for StartPassArgument
         if (BuffReads(session).PassCastsNow(_clock, _besideCasts, margin) < 0)
         {
             return -1;

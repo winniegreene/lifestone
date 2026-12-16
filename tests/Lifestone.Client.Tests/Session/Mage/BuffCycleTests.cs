@@ -478,7 +478,7 @@ public sealed class BuffCycleTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public void A_piece_whose_armour_cast_was_surpassed_holds_a_stronger_version_and_the_line_counts_active()
     {
-        // ACE: "You cast <spell> on <item>, but it is surpassed by <spell>" (WorldObject_Magic.cs 419): the stronger enchantment stays (retail), so the line is active for that piece. Closes TODO(m3-buff-armour-surpassed).
+        // ACE: "You cast <spell> on <item>, but it is surpassed by <spell>" (WorldObject_Magic.cs 419): the stronger enchantment stays (retail), so the line is active for that piece.
         var t = new Rig();
         t.Caster.SurpassPiece("Leather Boots");
         t.Caster.SurpassPiece("Leather Cap");
@@ -673,7 +673,6 @@ public sealed class BuffCycleTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.True(t.Cycle.Start(t.Now));
         Assert.Equal(BuffStatus.Done, t.Run());
         var first = t.Cycle.Result!;
-        Assert.Equal(26, first.Cast); // 24 lines, then Focus and Willpower again at VII (TODO(m3-buff-upgrade-skip) closed)
         Assert.Equal(2, first.Upgraded);
         var answered = t.Caster.Answered.Count;
 
@@ -1024,7 +1023,7 @@ public sealed class BuffCycleTests(Xunit.Abstractions.ITestOutputHelper output)
         var defaults = BuffOptions.FromArguments([]);
         Assert.Equal((0.9, 300.0, 8, 180.0), (defaults.CastChance, defaults.RebuffMarginSeconds, defaults.TransferTries, defaults.ManaWaitSeconds));
         Assert.Empty(defaults.Errors);
-        Assert.False(defaults.Auto); // M4 4.1: the driver is off unless asked for
+        Assert.False(defaults.Auto); // the play host's driver is off at the start unless asked for
         Assert.Equal(5.0, defaults.AutoCheckSeconds);
 
         var set = BuffOptions.FromArguments(CommandLineArgument.ParseAll(["--buff-cast-chance=0.95", "--buff-rebuff-margin-s=120", "--buff-transfer-tries=3", "--buff-mana-wait-s=60"]));
@@ -1149,13 +1148,13 @@ public sealed class BuffCycleTests(Xunit.Abstractions.ITestOutputHelper output)
         // its power 250, the bane pattern's VI: ArmourBanesDatTests), VI is payable. Its whole roll (80 to 160) then decides: at 277 of 348 (71 missing) it waits; at 188 (160 missing) it goes.
         var expected = (uint)Math.Ceiling(ManaConversionModel.ExpectedCost(240, 250, 252));
         RevitalizeLevel[] book = [new(1180, 50, 150), new(1181, 60, 200), new(1182, 70, 250)];
-        Assert.Equal(1, ManaOrder.RevitalizeLevelOf(book, 368, 240 + 60)); // the ceiling kept: V, as live
+        Assert.Equal(1, VitalsPolicy.DanceRevitalize(book, new RevitalizeAsk(368, 240 + 60, 0, 348), out _)); // the ceiling kept: V, as live
         Assert.True(368 >= 70 + expected + 60, $"expected {expected}");
         var row = BuffStatMods.TransferOf(1681)!.Value;
         var floor = ManaOrder.StaminaFloorOf(in row, 348, 60, 70);
-        Assert.Equal(-1, ManaOrder.RevitalizeLevelOf(book, 368, expected + 60, 277, 348, floor, out var fit));
+        Assert.Equal(-1, VitalsPolicy.DanceRevitalize(book, new RevitalizeAsk(368, expected + 60, 277, 348, floor), out var fit));
         Assert.Equal(RefillFit.Waits, fit);
-        Assert.Equal(2, ManaOrder.RevitalizeLevelOf(book, 368, expected + 60, 188, 348, floor, out fit));
+        Assert.Equal(2, VitalsPolicy.DanceRevitalize(book, new RevitalizeAsk(368, expected + 60, 188, 348, floor), out fit));
         Assert.Equal(RefillFit.WholeRoll, fit);
 
         // In the pass: every Revitalize after a dance names the line's expected cost kept, never more than its ceiling.

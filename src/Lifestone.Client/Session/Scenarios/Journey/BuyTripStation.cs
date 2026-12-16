@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -97,7 +98,7 @@ public static class BuyTripRule
             return null;
         }
 
-        var level = SpellPlan.LevelAt(skill, ladder.PlanCastChance);
+        var level = ladder.WarLevelAt(skill);
         why = string.Create(CultureInfo.InvariantCulture, $"War Magic {skill} casts level {Numeral(level)} at the ladder's chance {ladder.PlanCastChance:0.00}");
         return level;
     }
@@ -317,7 +318,7 @@ public sealed class BuyTripMemory
 /// The buy-trip station (M6 item 1 d, D12, D40): a journey to the archmage who sells a carried-only scarab. It reads the counters over the journey's ground (<see cref="LogisticsCounters"/>, the floor-only lines as the logistics station reads
 /// them), decides by <see cref="BuyTripRule.Decide"/> and, when the trip is due, makes it with check, act, check (M5 D141):
 /// <list type="number">
-/// <item><b>The way there.</b> A character with no teleport budget (the climber, D40) away from the town goes by the Town Network (M6 4 t4a, closes <c>TODO(m6-buy-trip-town-network)</c>, <c>travel=town-network</c>): the seller is chosen
+/// <item><b>The way there.</b> A character with no teleport budget (the climber, D40) away from the town goes by the Town Network (M6 4 t4a, <c>travel=town-network</c>): the seller is chosen
 /// among the catalog's sellers of the scarab by <see cref="TownNetworkTrip.Choose"/> (on the travel file, no walk past a lever-only door, the nearest to his town's drop: Zisaha of Fort Tethana, whose walk from the drop stays clear of the
 /// fort's lever gate, TownNetworkTripDatTests), then the hops (<see cref="PortalHopLeg"/>, each its own line) and the walk from the drop to him; no seller admitted is the stop <c>buy-trip:town-network</c> naming
 /// <c>TODO(door-lever)</c> or the refusals, logged once a session. A built character (D10) reaches the town by the journey's one budgeted teleport (<see cref="TravelPurpose.Ground"/> to the seller's place,
@@ -360,7 +361,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
 
     /// <inheritdoc />
     /// <remarks>In peace (a shop needs it), with the mana for the recall back.</remarks>
-    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: 20);
+    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: ManaWayOut.MinManaPercent);
 
     /// <inheritdoc />
     public IStationRun Start(JourneyContext context)
@@ -469,7 +470,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                         yield break;
                     }
 
-                    var plan = BuyTripRule.PlanLevel(S.State.Self.Qualities, LadderLoader.WarMage, out var planWhy);
+                    var plan = BuyTripRule.PlanLevel(S.State.Self.Qualities, LadderLoader.For(S.State), out var planWhy);
                     d = BuyTripRule.Decide(ground, counters, plan, planWhy, ScrivenerCatalog.Default, GroundCatalog.All);
                 }
 
@@ -498,12 +499,12 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                 TownTripPlan? hop = null;
                 if (!inTown && NoTeleportBudget(Context.Facts))
                 {
-                    // M6 4 t4a (closes TODO(m6-buy-trip-town-network), D40): the climber goes by the Town Network hop to a catalog seller the rule admits.
+                    // M6 4 t4a, D40): the climber goes by the Town Network hop to a catalog seller the rule admits.
                     _travel = TownNetworkTrip.TravelWord;
                     List<TownTripCandidate> candidates = fee
                         ? [new TownTripCandidate(place.Town, seller.Name, seller.Wcid, place)] // the fee line's own archmage, at its price
                         : [.. ScrivenerCatalog.Default.ScarabSellersOf(line.Wcid).SelectMany(s => s.Places.Select(p => new TownTripCandidate(p.Town, s.Name, s.Wcid, p)))];
-                    var choice = TownNetworkTrip.Choose(candidates, TownInput(ground), Context.Routes, LeverDoors.Default);
+                    var choice = TownNetworkTrip.Choose(candidates, TownNetworkTrip.InputOf(S.State, Context.Routes, ground.Home.LifestoneCell, RecallRead().Castable), Context.Routes, LeverDoors.Default);
                     Log($"buy-trip: by the Town Network (no teleport budget, D40): {choice.Why}");
                     if (choice.Chosen is not { } chosen)
                     {
@@ -568,7 +569,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                 {
                     // Check before leaving: the first chunk must fit her packs (BuyChunks: a note's payout comes in coin stacks of 25,000, and ACE refuses a sale whose stacks do not fit, Player_Commerce.cs 176-191 @95ef426d)
                     var masked = NoteMaskOf(seller.Wcid) is { } m && (m & VendorStock.PromissoryNoteType) == 0;
-                    var free = PackView.AllPacksLessFociFree(S.State) ?? PackView.MainPackFree(S.State);
+                    var free = PackView.ReceiveRoom(S.State);
                     List<long> faces = masked ? [] : [.. PurseNotes.Read(S.State).Notes.Select(n => (long)n.Note.Value)];
                     var first = BuyChunks.Next(1, _ => d.CatalogPrice, _purseBefore, faces, free, 1);
                     if (first.Count == 0)
@@ -629,11 +630,12 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                     yield break;
                 }
 
-                var open = S.Actions.OpenVendor(guid, ActionSource.Automation);
-                yield return open;
-                if (open.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || S.State.Vendor is not { } opened || opened.Vendor != guid)
+                var open = new VendorOpenResult();
+                foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
+
+                if (!open.Opened)
                 {
-                    Fail("buy-trip:vendor-closed", $"{seller.Name}'s shop did not open: {Describe(open)}");
+                    Fail("buy-trip:vendor-closed", $"{seller.Name}'s shop did not open: {open.Answer}");
                     yield break;
                 }
 
@@ -671,7 +673,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                         Fail("buy-trip:purse-short", string.Create(CultureInfo.InvariantCulture, $"the coin {counter.CoinBefore} does not cover {d.Want} {line.Name} at {seller.Name}'s wire price ({counter.Cost}); nothing is bought, never retried") + (PurseNotes.Read(S.State).Notes.Count > 0 ? " (the trade notes: " + counter.Why + ")" : string.Empty));
                         yield break;
                     case "pack-full":
-                        Fail("buy-trip:pack-full", "the main pack has no free slot for the bought stack");
+                        Fail("buy-trip:pack-full", "no pack has a free slot for the bought stack");
                         yield break;
                     case VendorCounter.Refused:
                         Fail("buy-trip:refused", $"{seller.Name} refused {d.Want} {line.Name}: {counter.Outcome}; never retried");
@@ -728,13 +730,6 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                 Emit();
             }
         }
-
-        /// <summary>The trip rule's input: the body's travel place (else the home lifestone's), the level, Lifestone Recall in the book, and whether the ground's home is the travel file's start.</summary>
-        private TownTripInput TownInput(HuntingGround ground) => new(
-            (S.State.Self.Position is { } at ? TownNetworkTrip.PlaceKeyOf(at.CellId >> 16, Context.Routes) : null) ?? TownNetworkTrip.PlaceKeyOf(ground.Home.LifestoneCell >> 16, Context.Routes),
-            S.State.Self.Qualities.Level,
-            RecallRead().Castable,
-            Context.Routes.StartLifestone.Cell >> 16 == ground.Home.LifestoneCell >> 16);
 
         /// <summary>
         /// M6, the recall's components: whether Lifestone Recall can be the way back now (<see cref="RecallReadiness"/>). A journey whose facts hold no formula account (no autopilot set it) takes this station's (the same login name), so the

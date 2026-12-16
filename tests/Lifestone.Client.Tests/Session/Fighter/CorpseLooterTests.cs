@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared;
@@ -423,6 +424,30 @@ public sealed class CorpseLooterTests
     {
         var sent = Assert.Single(r.R.H.Net.Of(FakeSendKind.StackableMerge));
         return (sent.Guid, sent.Index, sent.Target);
+    }
+
+    [Fact]
+    public void Two_held_part_stacks_of_one_item_are_merged_before_the_corpse_is_looted()
+    {
+        // run-fresh-m6r16 2026-12-13 13:50:51Z: a coin pickup that settled after its loop was abandoned was never merged, so a stack of 41 sat in a slot beside one of 11,735
+        var r = new Rig();
+        r.R.Describe([new ContentDesc(HeldCoins, 0), new ContentDesc(HeldCoins + 1, 0)], []);
+        HeldStack(r, HeldCoins, Pyreal, 11735, 25000, describe: false);
+        HeldStack(r, HeldCoins + 1, Pyreal, 41, 25000, describe: false);
+        r.Open([Rig.Thing(B)]);
+        var looter = r.Looter();
+
+        Assert.Equal(LootStatus.Running, r.Drive(looter, 0.3));
+        Assert.Equal((HeldCoins + 1, 41, HeldCoins.ToString("X8")), OnlyMerge(r));
+
+        r.R.Raw(AceM3Writers.InventoryRemoveObject(HeldCoins + 1));
+        r.R.Raw(AceM3Writers.SetStackSize(++_seq, HeldCoins, 11776, 0));
+        r.Drive(looter, Hold);
+        r.Put(B);
+        Assert.Equal(LootStatus.Done, r.Drive(looter, Hold));
+        Assert.Single(r.R.H.Net.Of(FakeSendKind.StackableMerge)); // one part stack left: nothing more to merge
+        Assert.Equal(1, looter.StackMerges);
+        Assert.Equal(1, looter.Looted);
     }
 
     [Fact]
@@ -894,5 +919,62 @@ public sealed class CorpseLooterTests
 
         Assert.Single(r.R.H.Net.Of(FakeSendKind.NoLongerViewingContents));
         Assert.InRange(r.Now - start, ActionPolicy.PickUpSeconds, CorpseLooter.DrainSeconds + 0.5); // the pick-up's own timeout ends it first, or the bound
+    }
+
+    private static MageLootItem[] CoinsAndMote(Rig r, params uint[] coins)
+    {
+        var items = new List<MageLootItem>();
+        foreach (var guid in coins)
+        {
+            Assert.True(r.R.H.State.Objects.TryGet(guid, out var o));
+            items.Add(MageLootRules.ItemOf(o!, null, held: false) with { ItemType = 0x40 }); // money
+        }
+
+        items.Add(new MageLootItem(0x80002941, "Pyreal Mote", 0x80, 10, 1, KeepAside: MageLootRules.QuestWantPrefix + "6353", Wcid: 6353)); // a wanted quest item: it may use the slots kept free
+        return [.. MageLootRules.WithMergeRoom(items, r.R.H.State)];
+    }
+
+    /// <summary>
+    /// Live 2026-12-13T15:32:34Z (corpse 0x80003174, the Atlan wand's hunt): 2 free slots, 3 kept free, a wanted mote and two pyreal pick-ups that merged into the held coin (x13923, room 11077); the plan counted a slot for each coin and
+    /// withdrew the mote ("no free slot when read again (2 free, 3 kept free)"). A pick-up that merges takes no slot; room shared by pick-ups is used up in order; coin with no held stack of room still takes one. Both callers of the rule
+    /// (the fight's corpse plan, which the check after refits, and the errand hunt's plan) read the held stacks through the one <see cref="MageLootRules.WithMergeRoom"/>.
+    /// </summary>
+    [Fact]
+    public void A_pyreal_pick_up_that_merges_into_the_held_coin_takes_no_slot_so_a_wanted_mote_is_kept()
+    {
+        var thresholds = new MageLootThresholds { SlotsKeptFree = 3 };
+        var fight = new MageLootRules(thresholds, new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+        var errand = new MageLootRules(thresholds, new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+
+        var r = new Rig();
+        HeldStack(r, HeldCoins, Pyreal, 13923, 25000);
+        r.Open([CorpseStack(A, Pyreal, 357), CorpseStack(B, Pyreal, 200)]);
+        var items = CoinsAndMote(r, A, B);
+        foreach (var rules in new[] { fight, errand })
+        {
+            var plan = rules.Plan("Corpse of Tusker", "Qwinnie", items, burden: 1000, capacity: 20000, freeSlots: 2);
+            Assert.Equal(MageLootVerdict.KeepAside, plan.VerdictOf(0x80002941));
+            Assert.Equal(MageLootVerdict.Pyreals, plan.VerdictOf(A));
+        }
+
+        var kept = fight.Plan("Corpse of Tusker", "Qwinnie", items, burden: 1000, capacity: 20000, freeSlots: 2);
+        Assert.Empty(kept.Refit(1000, 20000, 2)); // the check after: the mote is not withdrawn
+        Assert.Contains(0x80002941u, kept.Kept);
+
+        // the coin that finds no held stack with room for it takes its slot, and the mote is left
+        var full = new Rig();
+        HeldStack(full, HeldCoins, Pyreal, 24900, 25000); // room 100
+        full.Open([CorpseStack(A, Pyreal, 357), CorpseStack(B, Pyreal, 200)]);
+        var bare = CoinsAndMote(full, A, B);
+        Assert.Equal(MageLootVerdict.Slots, fight.Plan("Corpse of Tusker", "Qwinnie", bare, burden: 1000, capacity: 20000, freeSlots: 2).VerdictOf(0x80002941));
+        Assert.Equal(MageLootVerdict.Slots, errand.Plan("Corpse of Tusker", "Qwinnie", bare, burden: 1000, capacity: 20000, freeSlots: 2).VerdictOf(0x80002941));
+
+        // the room is used up in the plan's order: room 450 takes the 357, the 200 after it takes a slot (1 free slot: none left for the mote)
+        var shared = new Rig();
+        HeldStack(shared, HeldCoins, Pyreal, 24550, 25000);
+        shared.Open([CorpseStack(A, Pyreal, 357), CorpseStack(B, Pyreal, 200)]);
+        var two = CoinsAndMote(shared, A, B);
+        Assert.Equal(MageLootVerdict.Slots, fight.Plan("Corpse of Tusker", "Qwinnie", two, burden: 1000, capacity: 20000, freeSlots: 1).VerdictOf(0x80002941));
+        Assert.Equal(MageLootVerdict.KeepAside, fight.Plan("Corpse of Tusker", "Qwinnie", two, burden: 1000, capacity: 20000, freeSlots: 2).VerdictOf(0x80002941));
     }
 }

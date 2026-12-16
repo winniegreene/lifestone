@@ -15,10 +15,10 @@ namespace Lifestone.Client.Session.Contracts;
 /// the strongest stays (higher power level; at equal power the one that started later; the first of the list on a tie of both), so the layers of one spell do not stack and two spells of one
 /// category do not either. Then the survivors apply in order: an additive one (0x8000) adds its value, a multiplicative one (0x4000) multiplies by it. The result is kept at 1 (base below the
 /// floor) or at the floor (attribute 10, secondary attribute 5), then rounded half up.</para>
-/// <para>The quality filter (M3 2.2 a1; <c>TODO(g4-quality-filter)</c> is closed). <c>EnchantAttribute2nd</c> first asks the portal's quality filter (<c>DBObj::GetByEnum</c> of the enum 0x10000002 in enum group 3 for the
+/// <para>The quality filter (M3 2.2 a1). <c>EnchantAttribute2nd</c> first asks the portal's quality filter (<c>DBObj::GetByEnum</c> of the enum 0x10000002 in enum group 3 for the
 /// object type 0x1000000C, a portal file 0x0E01xxxx; <c>ACQualityFilter::QueryAttribute2nd</c>, 11.6096 0x005CCBC0) whether the secondary attribute may be enchanted: when it may not, the value is left as it is.
 /// <see cref="EnchantableFilter"/> holds the table read from the dat (<c>QualityFilterData.LoadEnchantable</c>; the file keeps the secondary attributes 1, 3 and 5, the three maximums); until a session that
-/// has the dats loads it (<c>GameSession.UseStatTablesFrom</c>, M3 2.2 a3: <c>TODO(g4-quality-filter-install)</c> is closed), every secondary attribute is taken as enchantable, which gives the same answers for the maximums.
+/// has the dats loads it (<c>GameSession.UseStatTablesFrom</c>, M3 2.2 a3: <c>g4-quality-filter-install</c> is closed), every secondary attribute is taken as enchantable, which gives the same answers for the maximums.
 /// The cull's two extra clauses (attack and defence skill groups, <c>Enchantment::AffectsAttackSkills</c> and <c>AffectsDefenseSkills</c>; M3 2.2 a2, <see cref="AffectsKey"/>) name skill keys
 /// only, so they never hold for an attribute's or a vital's key.</para>
 /// </remarks>
@@ -189,7 +189,7 @@ public static class EnchantmentRules
     /// <summary>
     /// The key match of <c>CEnchantmentRegistry::CullEnchantmentsFromList</c> (11.4186 0x00594470, 11.6096 0x005952E0), after the kind bit: the enchantment names several stats (0x2000), or its key is
     /// <paramref name="key"/>, or <c>Enchantment::AffectsAttackSkills</c> (11.6096 0x005CBD10: the attack group bit and <paramref name="key"/> one of the skills 0x21, 0x22, 0x29, 0x2B to 0x2F, 0x31) or
-    /// <c>Enchantment::AffectsDefenseSkills</c> (0x005CBD60: the defence group bit and <paramref name="key"/> one of the skills 6, 7, 0xF, 0x30) holds. Closes <c>TODO(g4-enchantment-affects-skills)</c>:
+    /// <c>Enchantment::AffectsDefenseSkills</c> (0x005CBD60: the defence group bit and <paramref name="key"/> one of the skills 6, 7, 0xF, 0x30) holds. 
     /// a skill enchantment aimed at a group lifts every skill in it. (The numbers are the end-of-retail client's own skill ids.)
     /// </summary>
     /// <param name="enchantment">The enchantment.</param>
@@ -250,7 +250,7 @@ public static class EnchantmentRules
     /// The list of the registry an enchantment belongs to, by retail's rule (<c>CEnchantmentRegistry::UpdateEnchantment</c>, 11.4186 0x00593E70, 11.6096 0x00594CE0): the vitae bit (or the vitae's spell,
     /// 666) is the single vitae, the cooldown bit the cooldown list, the multiplicative bit the multiplicative list, else the additive one. Retail first drops an enchantment whose multiplicative,
     /// additive and cooldown bits do not xor to one (none of them, or two): then <c>false</c> (<c>TODO(m3-enchant-type-parity)</c>: the test is read from the decompile; no real ACE enchantment fails it).
-    /// Closes <c>TODO(m3-enchant-bucket)</c>: net's codec derives the bucket from the spell id 0x029A and the category 0x8000, which agrees with these bits for every enchantment ACE sends (the vitae spell's
+    /// net's codec derives the bucket from the spell id 0x029A and the category 0x8000, which agrees with these bits for every enchantment ACE sends (the vitae spell's
     /// type has the vitae bit, a cooldown's type is the cooldown bit alone) but is not retail's mechanism; the reducer applies this rule and keeps the result in <see cref="EnchantmentDesc.Bucket"/>.
     /// </summary>
     public static bool TryClassify(in EnchantmentDesc enchantment, out EnchantmentBucket bucket)

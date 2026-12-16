@@ -9,7 +9,7 @@ using static Lifestone.Client.Tests.Session.Quartermaster.QuartersState;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// M6 item 16, slice Q4 (closes <c>TODO(m6-bolt-element-caster-mod)</c>): the fight's line for a target counts the caster in her hands (<see cref="CasterWar"/>, <see cref="WarFactor"/>), the one factor the caster score's war term
+/// M6 item 16, slice Q4: the fight's line for a target counts the caster in her hands (<see cref="CasterWar"/>, <see cref="WarFactor"/>), the one factor the caster score's war term
 /// reads too. The numbers are the simulator's: <c>tools/fight-sim.ps1 matchup</c> on Qwinnie, level 82, War Magic 394, 2026-11-18, with the Minor Smoldering Atlan Wand in her hands and <c>--wield</c> her plain Orb
 /// (no element, masterable), mean plain hits:
 /// <list type="bullet">

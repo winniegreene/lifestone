@@ -243,8 +243,9 @@ public readonly record struct KeepItem(uint Guid, string Name, bool IsPack, bool
 /// <param name="Wcid">Its weenie class.</param>
 /// <param name="Burden">The burden of the whole stack (its description's).</param>
 /// <param name="QuestKey">The quest that uses it; empty for an order's piece.</param>
-/// <param name="Ordered">True when an order names it (<see cref="StorageOrderRule"/>).</param>
-public readonly record struct ChestItem(uint Guid, string Name, uint Wcid, int Burden, string QuestKey, bool Ordered = false);
+/// <param name="Ordered">True when the trip's take list names it (an order, <see cref="StorageOrderRule"/>; a piece the gear keep lets go) or the chests never keep its kind: one that does not fit stays in the chest and the trip goes on.</param>
+/// <param name="NeverKept">True when it comes out because the chests never keep its kind (<see cref="VillaSchedule.ComesBack"/>).</param>
+public readonly record struct ChestItem(uint Guid, string Name, uint Wcid, int Burden, string QuestKey, bool Ordered = false, bool NeverKept = false);
 
 /// <summary>
 /// The storage trip's rule, pure (M6 villa): which of the caller's items go into a chest that already holds some. ACE refuses an attuned item into a container the player does not own (<c>Player_Inventory.cs:2326</c>), a

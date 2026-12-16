@@ -1,6 +1,8 @@
 using System.Globalization;
 using Godot;
 using Lifestone.Client.Options;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.RetailUi.LifestonePanels;
 using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Game.Core;
@@ -10,10 +12,9 @@ using Lifestone.Game.Sessions;
 namespace Lifestone.Game.Diagnostics;
 
 /// <summary>
-/// <c>--video-timer[=LEVEL]</c> (M6's hero video, off by default): a clock under the indicators window at the top left, plain text with a thin outline (no box, no background): "Time to Lvl 80: " and H:MM:SS since the character was
-/// created (her <c>CreationTimestamp</c>, PropertyInt 0x62, as the character information page reads it), so a restart of the game keeps counting. It stops, and logs the moment once, when her level reaches
-/// LEVEL (default <see cref="DefaultLevel"/>). Hidden until the game screen and her creation time are known; a character description without a creation time is a loud TODO and no clock. Lifestone's own
-/// text for videos, not a retail element.
+/// The clock from her creation to a level (docs/hero-video.md section 10), drawn under the indicators window at the top left, plain text with a thin outline (no box, no background). <c>--video-timer[=LEVEL]</c> or
+/// her settings file's <c>timer_to_level</c> asks for it; off by default. <see cref="LevelClock"/> decides what it reads, from the live state and the level message; this node draws it and logs each first. Hidden until
+/// the game screen and her creation time are known. Lifestone's own text, not a retail element.
 /// <para>M6 onscreen start (<c>--login-check=climber-start</c>, the run that creates her in the window): before her creation time is known the clock reads 0:00:00, at the top left of the character screen and character creation
 /// (and under the indicators until the description arrives), so the take shows the clock from its first screens; once she is in the world it counts from her creation, as it always does.</para>
 /// </summary>
@@ -35,10 +36,10 @@ public sealed partial class VideoTimer : CanvasLayer
     public const uint CreationTimestampProperty = 0x62;
 
     private readonly int _level;
+    private LevelClock? _clock;
     private Label _label = null!;
-    private long? _stoppedSeconds;
-    private bool _missingLogged;
-    private bool _startLogged;
+    private Lifestone.Client.Session.GameSession? _watched;
+    private IDisposable? _levelMessages;
 
     private VideoTimer(int level, bool beforeBirth)
     {
@@ -84,14 +85,24 @@ public sealed partial class VideoTimer : CanvasLayer
         Log.Info("video", "--video-timer: a clock since the character's creation under the indicators, stopping at the level", ("level", level), ("before_birth", beforeBirth ? "0:00:00 on the screens until her creation time is known" : "hidden until the game screen"));
     }
 
-    /// <summary>The caption before the time (the owner's ruling of 2026-11-18: the clock names its target level): <see cref="Caption"/> of 80 reads Time to Lvl 80 and a colon, the level the run's.</summary>
-    public static string Caption(int level) => string.Create(CultureInfo.InvariantCulture, $"Time to Lvl {level}: ");
-
-    /// <summary>The clock's text for <paramref name="seconds"/>: H:MM:SS, the hours unbounded.</summary>
-    public static string Format(long seconds)
+    /// <summary>
+    /// The clock her settings file's <c>timer_to_level</c> asks for, added to <paramref name="main"/> unless <c>--video-timer</c> added one already (the option wins for the run, and a line says so).
+    /// </summary>
+    public static void AttachFromSettings(Node main, int level, string file)
     {
-        seconds = Math.Max(0, seconds);
-        return string.Create(CultureInfo.InvariantCulture, $"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}");
+        ArgumentNullException.ThrowIfNull(main);
+        if (main.GetNodeOrNull<VideoTimer>("VideoTimer") is { } given)
+        {
+            if (given._level != level)
+            {
+                Log.Warn("video", "autopilot settings: --video-timer overrides the settings file's timer_to_level for this run", ("file", file), ("timer_to_level", level), ("video_timer", given._level));
+            }
+
+            return;
+        }
+
+        main.AddChild(new VideoTimer(level, false) { Name = "VideoTimer", Layer = LayerSlot });
+        Log.Info("video", "autopilot settings: timer_to_level: a clock since the character's creation under the indicators, stopping at the level", ("file", file), ("level", level));
     }
 
     public override void _Ready()
@@ -111,6 +122,8 @@ public sealed partial class VideoTimer : CanvasLayer
 
     public override void _ExitTree()
     {
+        _levelMessages?.Dispose();
+        _levelMessages = null;
         AutopilotHudPlace.TimerBottom = null;
         AutopilotHudPlace.TimerWidth = 0;
     }
@@ -146,40 +159,26 @@ public sealed partial class VideoTimer : CanvasLayer
             return;
         }
 
+        var clock = _clock ??= new LevelClock(_level, ui.Manager?.Services.ScreenLayouts, Lifestone.Client.Session.Autopilot.AutopilotPlain.Clock); // the store beside her settings file keeps the time to the level for a reload
+        Watch(session, clock);
         var qualities = session.State.Self.Qualities;
-        if (!qualities.TryGetInt(CreationTimestampProperty, out var born) || born <= 0)
+        long? born = qualities.TryGetInt(CreationTimestampProperty, out var created) && created > 0 ? created : null;
+        if (born is null && _beforeBirth && !_bornKnown)
         {
-            if (_beforeBirth && !_bornKnown)
-            {
-                var under = new Vector2((indicators.Box.X0 * ui.Scale) + 6, ((indicators.Box.Y0 + indicators.Box.Height) * ui.Scale) + 4);
-                ShowZero(ui, under, indicators.Visible); // in the world before her description: still 0:00:00, where the clock will count
-                return;
-            }
+            var under = new Vector2((indicators.Box.X0 * ui.Scale) + 6, ((indicators.Box.Y0 + indicators.Box.Height) * ui.Scale) + 4);
+            ShowZero(ui, under, indicators.Visible); // in the world before her description: still 0:00:00, where the clock will count
+            return;
+        }
 
+        var reading = clock.Read(session.State.Self.Name, born, qualities.Level, (long)Time.GetUnixTimeFromSystem());
+        LogNote(reading, born, qualities.Level);
+        if (!reading.Shown)
+        {
             _label.Visible = false;
-            if (!_missingLogged && qualities.Level > 0)
-            {
-                _missingLogged = true;
-                Log.Error("video", "TODO(m6-video-timer-birth): the character's description has no CreationTimestamp, so --video-timer shows no clock");
-            }
-
             return;
         }
 
         _bornKnown = true;
-        var now = (long)Time.GetUnixTimeFromSystem();
-        var seconds = _stoppedSeconds ?? now - born;
-        if (!_startLogged)
-        {
-            _startLogged = true;
-            Log.Info("video", "video timer: shown", ("created_unix", born), ("since", Format(seconds)), ("level", qualities.Level), ("stops_at", _level));
-        }
-
-        if (_stoppedSeconds is null && qualities.Level >= _level)
-        {
-            _stoppedSeconds = seconds;
-            Log.Info("video", "video timer: stopped at the level", ("level", qualities.Level), ("time", Format(seconds)), ("seconds", seconds));
-        }
 
         // Under the indicators window, at its left edge, in window pixels (the UI's pixels times its whole-number scale); the text grows with the window's height, 22 px at 1080.
         var scale = ui.Scale;
@@ -188,8 +187,50 @@ public sealed partial class VideoTimer : CanvasLayer
         var size = Math.Max(14, (int)Math.Round(height / 49.0));
         _label.AddThemeFontSizeOverride("font_size", size);
         _label.Position = new Vector2((box.X0 * scale) + 6, ((box.Y0 + box.Height) * scale) + 4);
-        _label.Text = Caption(_level) + Format(seconds);
+        _label.Text = reading.Text;
         _label.Visible = indicators.Visible;
+    }
+
+    // The level message (PrivateUpdatePropertyInt of PropertyInt 25) is the moment she reaches the level; the subscription follows the session.
+    private void Watch(Lifestone.Client.Session.GameSession session, LevelClock clock)
+    {
+        if (ReferenceEquals(_watched, session))
+        {
+            return;
+        }
+
+        _levelMessages?.Dispose();
+        _watched = session;
+        clock.Saw(session.State.Self.Qualities.Level);
+        _levelMessages = session.Events.Subscribe<QualitiesChanged>((in QualitiesChanged e) =>
+        {
+            if (e.Change == QualityChange.Int && e.Key == PlayerQualities.LevelProperty)
+            {
+                clock.LevelMessage(session.State.Self.Qualities.Level, (long)Time.GetUnixTimeFromSystem());
+            }
+        });
+    }
+
+    private void LogNote(in LevelClockReading reading, long? born, int level)
+    {
+        switch (reading.Note)
+        {
+            case LevelClockNote.Counting:
+                Log.Info("video", "video timer: shown", ("created_unix", born), ("since", AutopilotPlain.ClockTime(reading.Seconds ?? 0)), ("level", level), ("stops_at", _level));
+                break;
+            case LevelClockNote.Stopped:
+                Log.Info("video", "video timer: stopped at the level by the level message, the time kept for a reload", ("level", level), ("time", AutopilotPlain.ClockTime(reading.Seconds ?? 0)), ("seconds", reading.Seconds), ("created_unix", born));
+                break;
+            case LevelClockNote.Recalled:
+                Log.Info("video", "video timer: at the level or past it on arrival: the kept time to the level", ("level", level), ("stops_at", _level), ("time", AutopilotPlain.ClockTime(reading.Seconds ?? 0)), ("seconds", reading.Seconds), ("created_unix", born));
+                break;
+            case LevelClockNote.NoCreationTime:
+                Log.Error("video", "TODO(m6-video-timer-birth): the character's description has no CreationTimestamp, so the clock is not shown", ("level", level));
+                break;
+            case LevelClockNote.StopTimeNotKnown:
+                Log.Error("video", "TODO(m6-video-timer-stop-unknown): she is at the clock's level or past it, no level message took her there this session and no time to it is kept, so the clock says the time is not known", ("level", level), ("stops_at", _level), ("created_unix", born));
+                break;
+        }
     }
 
     /// <summary>The clock at 0:00:00 (the climber start, before her creation time is known), at <paramref name="position"/> in window pixels, in the size the counting clock uses.</summary>
@@ -204,7 +245,7 @@ public sealed partial class VideoTimer : CanvasLayer
         var size = Math.Max(14, (int)Math.Round(ui.WindowSize.Y / 49.0));
         _label.AddThemeFontSizeOverride("font_size", size);
         _label.Position = position;
-        _label.Text = Caption(_level) + Format(0);
+        _label.Text = AutopilotPlain.ClockCaption(_level) + AutopilotPlain.ClockTime(0);
         _label.Visible = visible;
     }
 }

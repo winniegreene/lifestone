@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Threat;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -13,7 +14,8 @@ public sealed partial class FightScenarioTests
     /// <summary>
     /// Dora at level 55 in the Tusker Barracks: a guard beside her target took the target's damage lines in the live model, so at its own first decision it read hurt and the vulnerability lost to the bolt or a streak (22 of 107
     /// first decisions within 5 m read 1 % to 69 % on a guard she had never cast at; after her first cast at it the server pushed 38 % to 100 %). Here the second guard stands 12 m from her behind a wall while she kills the
-    /// first 28 m off; then the wall is passed and it is her next target. Before: the first's five damage lines went on the second, the nearer of the name (200 of its 400), it read half its health and got no vulnerability.
+    /// first 28 m off; then the wall is passed and it is her next target. Before: the first's five damage lines went on the second, the nearer of the name (200 of its 400), it read half its health and got no vulnerability. The session's health picture took
+    /// them by the nearest rule too until the fight's ledger named them for it (<c>IDealtLines</c>).
     /// </summary>
     [Theory]
     [InlineData(0.0)] // each line comes with the bolt's projectile, before the fight confirms the cast (a bolt at point-blank)
@@ -34,6 +36,11 @@ public sealed partial class FightScenarioTests
         Assert.True(first.Dead);
         Assert.Equal(0, scenario.LiveHealth.DealtSince(SecondTuskerGuid)); // none of the first's lines went on it
         Assert.False(scenario.LiveHealth.TryGet(SecondTuskerGuid, 400, out _, out _)); // never told, never hit: unknown, which the picker reads as full
+        var picture = ThreatBoard.For(r.View).Health; // the session's one picture, which the guard and the travel legs read, names the lines by the fight's casts too
+        var second = picture.Read(SecondTuskerGuid, r.View.Clock.Now);
+        Assert.Equal(0.0, second.Dealt); // before: the nearest rule put the first's lines on it
+        Assert.NotEqual(HealthBasis.Counted, second.Basis);
+        Assert.True(picture.LedgerLines >= 5, $"the fight's ledger named {picture.LedgerLines} line(s)");
 
         walk.BlockedCell = 0;
         Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));

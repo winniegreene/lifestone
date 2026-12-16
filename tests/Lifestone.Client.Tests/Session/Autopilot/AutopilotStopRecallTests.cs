@@ -211,19 +211,8 @@ public sealed class AutopilotStopRecallTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_failure_that_leaves_the_session_usable_recalls_home_before_it_stops_and_a_dropped_session_does_not()
+    public void A_dropped_session_stops_without_a_recall_home()
     {
-        // a failure on the ground (the third death in a trip): the stop is the failure's, the recall comes first
-        var w = new ApWorld(Den, output, atHome: false);
-        w.Factory.FailWith = spec => spec.Kind == StationKinds.Logistics ? DeathHandler.ThirdDeathStop + ": scripted" : null;
-        var autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 1 });
-        Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot));
-        Assert.StartsWith("failed:trip:" + DeathHandler.ThirdDeathStop, autopilot.StopName, StringComparison.Ordinal);
-        Assert.False(autopilot.Ok);
-        Assert.Equal("recall-home", Kinds(w)[^1]);
-        Assert.True(Home(w));
-        Assert.StartsWith("autopilot done ok=no ", autopilot.Lines[^1], StringComparison.Ordinal);
-
         // a session that is gone: nothing to cast with
         var d = new ApWorld(Den, output, atHome: false);
         var dropped = d.Autopilot(new AutopilotOptions());

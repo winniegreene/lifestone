@@ -330,7 +330,10 @@ public static class WakeReach
     /// <summary>True when a creature at <paramref name="creatureZ"/> counts for the walk at <paramref name="z"/>: outdoors (NaN) always, indoors within the storey band.</summary>
     private static bool Counts(float creatureZ, float z) => float.IsNaN(z) || NavCreatures.SameStorey(creatureZ, z);
 
-    /// <summary>The first point of the route within <paramref name="disc"/> of <paramref name="c"/>, exactly per segment (ACE wakes at <c>&lt;=</c>), or null.</summary>
+    /// <summary>
+    /// The first point of the route within <paramref name="disc"/> of <paramref name="c"/>, exactly per segment (ACE wakes at <c>&lt;=</c>), or null. A route that starts inside the disc and leaves it with no step nearer the creature
+    /// (the planner's way out of a wall it stands in, <c>PathPlanner.ScarBlocks</c>) is leaving, not entering: its entry is the first step nearer the creature while inside, or the first coming back in after it left.
+    /// </summary>
     private static (float Arc, Vector2 At)? Entry(IReadOnlyList<WakePoint> route, float[] arcs, in WakeCreature c, float disc)
     {
         if (route.Count == 1)
@@ -339,6 +342,7 @@ public static class WakeReach
         }
 
         var r2 = disc * disc;
+        var leaving = Vector2.DistanceSquared(route[0].At, c.Centre) <= r2;
         for (var i = 0; i + 1 < route.Count; i++)
         {
             var a = route[i].At;
@@ -348,6 +352,12 @@ public static class WakeReach
             var fd = Vector2.Dot(f, d);
             var ff = Vector2.Dot(f, f);
             float t;
+            if (leaving && ff <= r2 && fd >= 0f)
+            {
+                continue; // inside from the start and no nearer along this step: on the way out
+            }
+
+            leaving &= ff <= r2;
             if (ff <= r2)
             {
                 t = 0f;
@@ -545,7 +555,7 @@ public static class WakeReach
                 continue;
             }
 
-            if (Vector2.Distance(p.At, c.Centre) <= c.Disc(her))
+            if (Vector2.Distance(p.At, c.Centre) <= c.Disc(her) + WalkAwareness.WallMarginMetres) // her stand keeps the walls' margin: the walk to it, and the walk on from it, may run that far off the route
             {
                 return false;
             }

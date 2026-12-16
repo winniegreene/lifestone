@@ -74,7 +74,7 @@ public sealed partial class ResupplyRun
         }
 
         long planned = 0;
-        foreach (var buy in _buyList)
+        foreach (var buy in _buyList.Where(b => !b.Rest)) // a rest buy is counted as the waiting scroll's coin
         {
             planned += ((long)buy.Count * (buy.Vendor.Sells.FirstOrDefault(w => w.Wcid == buy.Line.Wcid)?.Price ?? 0)) + buy.ComponentCoin;
         }
@@ -283,7 +283,7 @@ public sealed partial class ResupplyRun
     private string? _leatherUnreached;
 
     /// <summary>
-    /// True when a visit that could not reach its vendor is walked once more on this trip: the visit holds a buy of the leather set and the walk's failure names <c>npc-in-lane</c>. Every other vendor, and every other
+    /// True when a visit that could not reach its vendor is walked once more on this trip: the visit holds a buy of the leather set and the walk's failure names a body in the lane (<c>npc-in-lane</c> with its guid, read by <c>QuestStepLeg.LaneBlockerIn</c>). Every other vendor, and every other
     /// failure, keeps the trip's rule as it was: the stop is skipped for this trip and planned again on the next (the generic vendor code remembers no failure across trips).
     /// </summary>
     internal bool LeatherWalkAgain(ResupplyVisit visit, string unreachable)
@@ -296,7 +296,7 @@ public sealed partial class ResupplyRun
         }
 
         _leatherUnreached = unreachable;
-        return unreachable.Contains("npc-in-lane", StringComparison.Ordinal);
+        return QuestStepLeg.LaneBlockerIn(unreachable) != 0;
     }
 
     private bool IsWorn(uint guid) => S.State.Self.Inventory.Contains(guid) && S.State.Self.Inventory.Find(guid).Kind == InventoryPlaceKind.Equipped;

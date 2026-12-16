@@ -90,7 +90,7 @@ public readonly record struct ItemManaStep(ItemManaAct Act, uint Stone, uint Tar
 /// </remarks>
 public static class ItemManaKeeper
 {
-    /// <summary>A worn piece under this share of its maximum is refilled (Lifestone's own; the fighters' <c>GearRecharge.RechargeBelow</c>).</summary>
+    /// <summary>A worn piece under this share of its maximum is refilled (Lifestone's own; the fighters' <see cref="Fighter.GearRecharge.RechargeBelow"/> reads it).</summary>
     public const double RefillBelow = 0.5;
 
     /// <summary>A worn piece with fewer seconds left at its rate is refilled: two hours, two sell trips at the den's pace (a trip every two buff cycles of at most 30 minutes). Lifestone's own.</summary>
@@ -113,6 +113,71 @@ public static class ItemManaKeeper
         }
 
         return Math.Max(0, StoneTarget - held);
+    }
+
+    /// <summary>
+    /// The efficiencies of the empty stones in the kit's keep now (<see cref="Kept"/>), the lowest first: the bar a corpse's stone must beat once the keep is full (<see cref="Takes"/>). A charged stone is not in it: it is never
+    /// given up for an empty one (the keep puts the charged first, <see cref="Kept"/>). Every stone she holds is read (<see cref="BarStones"/>).
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    public static List<double> StoneBar(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return StoneBar(BarStones(WornManaRefill.StonesOf(state), PackLayout.Items(state)));
+    }
+
+    /// <summary>
+    /// The stones the bar reads: the appraised ones (<paramref name="read"/>), and each other mana stone of <paramref name="held"/> as an empty stone of its weenie's efficiency (<see cref="EfficiencyByWcid"/>). A stone picked up
+    /// in the field has no appraisal until a town visit reads it. Left out, a better stone just taken never raised the bar, and every later stone above the old bar was taken too.
+    /// </summary>
+    /// <param name="read">The appraised stones held (<see cref="WornManaRefill.StonesOf"/>).</param>
+    /// <param name="held">Everything she holds (<see cref="PackLayout.Items"/>).</param>
+    public static List<HeldStone> BarStones(IReadOnlyList<HeldStone> read, IEnumerable<PackItem> held)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(held);
+        var known = read.Select(s => s.Guid).ToHashSet();
+        return [.. read, .. held.Where(i => (i.ItemType & PackRules.ManaStoneType) != 0 && !known.Contains(i.Guid)).Select(i => new HeldStone(i.Guid, i.Name, null, EfficiencyByWcid.GetValueOrDefault(i.Wcid)))];
+    }
+
+    /// <summary>The same for the appraised stones <paramref name="held"/>.</summary>
+    /// <param name="held">The appraised stones held.</param>
+    public static List<double> StoneBar(IReadOnlyList<HeldStone> held)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        var kept = Kept(held, static _ => false);
+        return [.. held.Where(s => !s.Charged && kept.Contains(s.Guid)).Select(s => s.Efficiency).Order()];
+    }
+
+    /// <summary>
+    /// The corpse's stones she takes (the owner, 2026-12-09: the four best stones, not the first four found): the best of them fill the <paramref name="wanted"/> free places of the keep; each further one is taken when it beats the
+    /// lowest efficiency still on the <paramref name="bar"/> (the empty stones the keep holds, <see cref="StoneBar(GameState)"/>), pair by pair, best against lowest, and the first that does not beat it ends the taking, so a tie keeps the held one and she
+    /// never trades down. The stone she gives up is the one the keep's own order sheds (<see cref="Shed"/>, <see cref="Kept"/>): the sale takes it.
+    /// </summary>
+    /// <param name="efficiencies">The efficiency of each of the corpse's stones, in the corpse's order.</param>
+    /// <param name="wanted">The free places of the keep (<see cref="StonesWanted"/>).</param>
+    /// <param name="bar">The lowest-first efficiencies of the empty stones the keep holds.</param>
+    /// <returns>The positions in <paramref name="efficiencies"/> that are taken.</returns>
+    public static HashSet<int> Takes(IReadOnlyList<double> efficiencies, int wanted, IReadOnlyList<double> bar)
+    {
+        ArgumentNullException.ThrowIfNull(efficiencies);
+        ArgumentNullException.ThrowIfNull(bar);
+        var best = Enumerable.Range(0, efficiencies.Count).OrderByDescending(i => efficiencies[i]).ThenBy(i => i).ToList();
+        var taken = new HashSet<int>(best.Take(Math.Max(0, wanted)));
+        var held = bar.Order().ToList();
+        var next = 0;
+        foreach (var i in best.Skip(taken.Count))
+        {
+            if (next >= held.Count || efficiencies[i] <= held[next])
+            {
+                break;
+            }
+
+            taken.Add(i);
+            next++;
+        }
+
+        return taken;
     }
 
     /// <summary>

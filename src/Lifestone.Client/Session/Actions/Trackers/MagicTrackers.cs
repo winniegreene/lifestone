@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.World;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
@@ -69,7 +70,7 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
     private bool _targetSeen;
 
     /// <summary>The vital id of the mana maximum (ACE <c>PropertyAttribute2nd.MaxMana</c>).</summary>
-    internal const uint MaxManaVital = 5;
+    internal const uint MaxManaVital = MageTemplate.MaxMana;
 
     /// <summary>ACE's Mana Conversion skill id.</summary>
     internal const uint ManaConversionSkill = 16;

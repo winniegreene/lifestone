@@ -10,8 +10,7 @@ using Lifestone.Data.Ui;
 namespace Lifestone.Client.RetailUi.Options;
 
 /// <summary>
-/// The options page's Gameplay tab buttons slice S03 owns (<c>gmGameplayOptionsUI::ListenToElementMessage</c>, 11.6096 0x0049E390; docs/retail-ui.md section 21.8.2; closes
-/// <c>TODO(g6-options-buttons)</c>):
+/// The options page's Gameplay tab buttons slice S03 owns (<c>gmGameplayOptionsUI::ListenToElementMessage</c>, 11.6096 0x0049E390; docs/retail-ui.md section 21.8.2):
 /// <list type="bullet">
 /// <item><b>Configure Keyboard</b> (0x10000204) fires its click action 0x1000001F, which toggles the keyboard window 0x100004A8 (<c>UIElementManager::DoVisibilityToggleAction</c>); nothing here.</item>
 /// <item><b>Use Mouse Turning Settings</b> (0x100005CC) broadcasts global message 0xC; the zoom rows' half (<c>UIOption_ActionKeyMap::SetMouseTurningDefaults</c> 0x00488A20: Zoom Camera In and

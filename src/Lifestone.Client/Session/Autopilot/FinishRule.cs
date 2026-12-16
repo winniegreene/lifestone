@@ -315,7 +315,6 @@ public static class FinishRule
         return call.Refusal switch
         {
             AutopilotQuestRule.SetAsideRefusal => End(FinishEnd.Open, call.Refusal, call.Why),
-            AutopilotQuestRule.HeldThisCycle => End(FinishEnd.Open, call.Refusal, call.Why),
             "level-out-of-band" => End(FinishEnd.Open, "below-band-yet", call.Why + ": she has not reached the errand's first level yet"),
             "no-route" when wand.FirstPlaceKnown => End(FinishEnd.Open, "no-route-here", call.Why + ": read again as she moves"),
             _ => End(FinishEnd.Open, call.Refusal ?? "refused", call.Why + ": read again at each way home"),

@@ -17,6 +17,10 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="why">What began the sort, for the lines.</param>
 public sealed class PackSorter(PackRules rules, Func<uint, bool> keptAside, Func<uint, bool> rotation, ILogSink log, string category, string why)
 {
+    private readonly HashSet<uint> _mergeSkip = [];
+    private PackMerge _merge;
+    private ActionHandle? _pendingMerge;
+    private bool _merged;
     private List<PackMove>? _moves;
     private int _next;
     private PackMove _current;
@@ -36,6 +40,12 @@ public sealed class PackSorter(PackRules rules, Func<uint, bool> keptAside, Func
     /// <summary>The items that belong elsewhere but found their pack full.</summary>
     public int Stayed { get; private set; }
 
+    /// <summary>The portal gem merges the server confirmed.</summary>
+    public int Merged { get; private set; }
+
+    /// <summary>The portal gem merges refused or not seen to land.</summary>
+    public int MergeRefused { get; private set; }
+
     /// <summary>The moves planned.</summary>
     public int Planned => _moves?.Count ?? 0;
 
@@ -50,6 +60,11 @@ public sealed class PackSorter(PackRules rules, Func<uint, bool> keptAside, Func
     public bool Step(IGameSessionView session)
     {
         ArgumentNullException.ThrowIfNull(session);
+        if (!_merged && StepMerge(session))
+        {
+            return true;
+        }
+
         if (_moves is null)
         {
             var layout = PackLayout.Of(session.State, rules, keptAside, rotation);
@@ -61,6 +76,11 @@ public sealed class PackSorter(PackRules rules, Func<uint, bool> keptAside, Func
             foreach (var line in stays)
             {
                 log.Info(category, line);
+            }
+
+            if (layout.Unjudged > 0)
+            {
+                log.Info(category, string.Create(CultureInfo.InvariantCulture, $"packs: {layout.Unjudged} caster(s) and wearable(s) not appraised yet stay in their packs ({why}): the sort that follows their appraisal judges them"));
             }
 
             log.Info(category, string.Create(CultureInfo.InvariantCulture, $"packs: {_moves.Count} item(s) to move ({why}), {Stayed} left for a full pack"));
@@ -100,6 +120,42 @@ public sealed class PackSorter(PackRules rules, Func<uint, bool> keptAside, Func
         }
 
         return StepColumn(session);
+    }
+
+    /// <summary>The portal gems' part stacks merge before the moves (<see cref="PackLayout.NextMerge"/>), each one sent, then read back: the target grew by the amount. True while one is in flight or due.</summary>
+    private bool StepMerge(IGameSessionView session)
+    {
+        if (_pendingMerge is { Outcome: null })
+        {
+            return true;
+        }
+
+        if (_pendingMerge is { Outcome: { } outcome })
+        {
+            if (outcome.Kind == ActionOutcomeKind.Confirmed && _merge.Landed(session.State))
+            {
+                Merged++;
+                log.Info(category, _merge + ": done");
+            }
+            else
+            {
+                MergeRefused++;
+                _mergeSkip.Add(_merge.From);
+                log.Warn(category, _merge + ": " + outcome.Kind + (outcome.Detail is null ? string.Empty : " " + outcome.Detail) + " (counted; the stacks stay as they are)");
+            }
+
+            _pendingMerge = null;
+        }
+
+        if (PackLayout.NextMerge(session.State, _mergeSkip, out _merge))
+        {
+            log.Info(category, _merge + $" ({why})");
+            _pendingMerge = session.Actions.MergeStack(_merge.From, _merge.To, _merge.Amount, ActionSource.Automation);
+            return true;
+        }
+
+        _merged = true;
+        return false;
     }
 
     /// <summary>The side column's order after the item moves: planned once, each move sent and checked (the entry is at its place in the column), a refusal counted and the next one sent.</summary>

@@ -28,6 +28,7 @@ public sealed partial class ResupplyStationTests
     {
         var home = new Home(Den, coins, held: held, notes: notes, description: LearnMage(itemRanks: 200));
         home.Vendor.H.State.Self.Name = MageTemplate.ClimberName;
+        home.Vendor.H.State.Policy = Policies.Climber();
         if (focus)
         {
             home.Own("Foci of Artifice", ItemFocus, MiscType, 1);
@@ -39,29 +40,30 @@ public sealed partial class ResupplyStationTests
     private static Dictionary<uint, SpellInfo> Table(SpellInfo spell) => new() { [spell.Id] = spell };
 
     [Fact]
-    public void The_foci_formula_is_read_with_the_focus_the_full_formula_without_it_and_each_for_two_passes()
+    public void The_foci_formula_is_read_with_the_focus_and_nothing_is_bought_without_it()
     {
         var ground = GroundCatalog.Get(Den);
         var spell = ScrollSpell(ComponentOf(SilverScarab), 63, HawthornComponent, 63, 34, 46, 63, 55);
 
-        var foci = ScrollSupply.Plan(spell, new Dictionary<uint, int>(), holdsFocus: true, "test", ground);
-        var full = ScrollSupply.Plan(spell, new Dictionary<uint, int>(), holdsFocus: false, "test", ground);
+        var foci = ScrollSupply.Plan(spell, new Dictionary<uint, int>(), holdsFocus: true, "test", ground, BuffOptions.DefaultRebuffMarginSeconds);
+        var full = ScrollSupply.Plan(spell, new Dictionary<uint, int>(), holdsFocus: false, "test", ground, BuffOptions.DefaultRebuffMarginSeconds);
 
         Assert.Equal("foci", foci.Formula);
         Assert.Equal(GearKit.FociFormulaCounts(spell.Formula).Select(kv => (Wcid(kv.Key), 2 * kv.Value)).OrderBy(x => x), foci.Components.Select(c => (c.Wcid, c.Want)).OrderBy(x => x));
-        Assert.Equal("full", full.Formula);
-        Assert.Equal(AccountFormula.Counts(spell, false, "test").Select(kv => (Wcid(kv.Key), 2 * kv.Value)).OrderBy(x => x), full.Components.Select(c => (c.Wcid, c.Want)).OrderBy(x => x));
-        Assert.NotEqual(foci.Components.Select(c => c.Wcid).OrderBy(w => w), full.Components.Select(c => c.Wcid).OrderBy(w => w));
+        Assert.StartsWith("none", full.Formula, StringComparison.Ordinal); // the owner's ruling (2026-12-10): no full-formula component is bought
+        Assert.Empty(full.Components);
+        Assert.Null(full.Unknown);
 
         static uint Wcid(uint component) => ComponentWeenies.TryGetByComponent(component, out var w) ? w.Wcid : throw new InvalidOperationException("component " + component);
     }
 
     [Fact]
-    public void With_no_focus_and_no_account_name_the_components_are_a_named_unknown_not_a_guess()
+    public void With_no_focus_the_plan_buys_no_component_whatever_the_account_name()
     {
-        var plan = ScrollSupply.Plan(ScrollSpell(ComponentOf(SilverScarab)), new Dictionary<uint, int>(), holdsFocus: false, null, GroundCatalog.Get(Den));
+        var plan = ScrollSupply.Plan(ScrollSpell(ComponentOf(SilverScarab)), new Dictionary<uint, int>(), holdsFocus: false, null, GroundCatalog.Get(Den), BuffOptions.DefaultRebuffMarginSeconds);
 
-        Assert.StartsWith("TODO(m6-scroll-components-account)", plan.Unknown, StringComparison.Ordinal);
+        Assert.Empty(plan.Components);
+        Assert.Null(plan.Unknown);
     }
 
     [Fact]
@@ -83,17 +85,13 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void A_scroll_whose_component_no_vendor_of_the_trip_sells_is_bought_and_read_and_leaves_a_shopping_line()
+    public void A_scroll_of_a_school_without_its_focus_is_bought_and_read_and_no_component_is_bought_or_listed()
     {
         var home = Climber(2_000_000, focus: false);
         var uses = new List<uint>();
-        var ground = home.Ground;
         var spell = ScrollSpell(ComponentOf(SilverScarab), 63, HawthornComponent, 63, 34, 46, 63, 55);
-        var unsold = ScrollSupply.Plan(spell, new Dictionary<uint, int>(), holdsFocus: false, "test", ground).Unsold;
-        Assert.NotEmpty(unsold);
-
         var memory = new SaleMemory();
-        memory.FociRefused.Add(ItemFocus); // no focus on this trip either: the full formula stands
+        memory.FociRefused.Add(ItemFocus); // no focus on this trip either: the school's spells wait
 
         var run = home.Start(new ResupplyOptions(Memory: memory, AccountName: "test"), Table(spell));
         var status = home.Stations.Run(run, 600, pump: ScrollServer(home, teach: true, uses));
@@ -102,11 +100,9 @@ public sealed partial class ResupplyStationTests
         Assert.Contains(run.BuyList, b => b.Line.Wcid == SpiritDrinkerScroll);
         Assert.Single(uses);
         Assert.Equal(1, run.Learned);
-        Assert.DoesNotContain(run.LearnRefusals, r => r.Contains("no-components", StringComparison.Ordinal));
-        Assert.True(memory.ComponentShopping.ContainsKey(unsold[0].Wcid));
-        Assert.Equal(unsold[0].Want, memory.ComponentShopping[unsold[0].Wcid].Want);
-        Assert.True(home.Logged($"learn: components: Aura of Spirit Drinker Self IV (3256): check before: no vendor of {ground.Home.Town} sells {unsold[0].Name} {unsold[0].Wcid}"));
-        Assert.True(home.Logged($"learn: components: check after: TODO(m6-scroll-components-short): {unsold[0].Name} {unsold[0].Wcid} short {unsold[0].Want}"));
+        Assert.Empty(memory.ComponentShopping);
+        Assert.DoesNotContain(run.BuyList, b => ComponentWeenies.TryGetByWcid(b.Line.Wcid, out _) && b.Line.Wcid != CopperScarab && b.Line.Wcid != SilverScarab && !FociComponents.IsFociSlot(b.Line.Wcid));
+        Assert.DoesNotContain(run.BuyList, b => FociComponents.IsAccountOnly(b.Line.Wcid));
     }
 
     /// <summary>
@@ -123,6 +119,7 @@ public sealed partial class ResupplyStationTests
         var ground = den with { Supplies = den.Supplies with { Stock = [.. den.Supplies.Stock.Where(l => l.Wcid != gold)] }, TownStock = [line] };
         var home = new Home(Den, 2_000_000, description: LearnMage(itemRanks: 200), ground: ground);
         home.Vendor.H.State.Self.Name = MageTemplate.ClimberName;
+        home.Vendor.H.State.Policy = Policies.Climber();
         home.Own("Foci of Artifice", ItemFocus, MiscType, 1);
         var uses = new List<uint>();
         var memory = new SaleMemory();
@@ -150,29 +147,12 @@ public sealed partial class ResupplyStationTests
         Assert.DoesNotContain(again.BuyList, b => b.Line.Wcid == gold);
     }
 
-    [Fact]
-    public void A_named_unknown_stays_loud_and_does_not_stop_the_buy()
-    {
-        var home = Climber(2_000_000, focus: false);
-        var uses = new List<uint>();
-        var memory = new SaleMemory();
-        memory.FociRefused.Add(ItemFocus); // no focus: the full formula, and no account name to read it by
-
-        var run = home.Start(new ResupplyOptions(Memory: memory), Table(ScrollSpell(ComponentOf(SilverScarab))));
-        var status = home.Stations.Run(run, 600, pump: ScrollServer(home, teach: true, uses));
-
-        Assert.Equal(ScenarioStatus.Succeeded, status);
-        Assert.Single(uses);
-        Assert.Equal(1, run.Learned);
-        Assert.True(home.Logged("learn: components: Aura of Spirit Drinker Self IV (3256): check before: TODO(m6-scroll-components-account)"));
-    }
-
     /// <summary>
-    /// D123 (the owner: sell first, then buy). Long4's trip 3: the plan on a 729-coin purse put the scrolls off, the sale brought in 20,646, and a second trip 14 s later bought them for 6,528. Now the sale comes first and the
-    /// stock is planned from the purse after it: the scroll the thin purse would have held is bought, and read, on the same trip.
+    /// The town visit's order (docs/autopilot-rules.md): the buys are planned once, before the gear sale, from the purse as it stands. Long4's trip 3 (a 729-coin purse, a 20,646 sale) therefore puts the scroll off and sells; the
+    /// scroll the purse could not pay is a rest buy (<c>TODO(town-visit-rest-buys)</c>): bought at its vendor's stop of the same walk, once the sale's coin pays it, with no second walk.
     /// </summary>
     [Fact]
-    public void A_thin_purse_sells_first_and_buys_the_scroll_it_would_have_put_off_on_the_same_trip()
+    public void A_thin_purse_plans_the_buys_before_the_sale_and_the_scroll_it_cannot_pay_is_bought_at_its_stop_after_the_sale()
     {
         var home = Climber(729, focus: true);
         var loot = home.Own("Shirt", 130, ClothingType, 22_940); // floor(0.9 x 22,940 + 0.1) = 20,646, trip 3's sales
@@ -183,13 +163,14 @@ public sealed partial class ResupplyStationTests
 
         Assert.Equal(ScenarioStatus.Succeeded, status);
         Assert.Equal(20_646, run.Earned);
-        Assert.Single(uses); // the scroll bought and read on this trip
+        Assert.True(home.Logged("waits: its scroll costs")); // planned on 729 before the sale: the budget cannot pay it
+        Assert.True(home.Logged("TODO(town-visit-rest-buys)"));
+        Assert.True(home.Logged("is bought at")); // the sale's coin pays it at its vendor's stop
+        Assert.Single(uses);
         Assert.Equal(1, run.Learned);
-        Assert.True(run.Visits[0].Sell, "the sale stop comes first");
-        Assert.Empty(run.Visits[0].Buys);
-        Assert.True(home.Logged("resupply: sell first (D123): the stock is planned after the sale, from the purse it leaves (now 729)"));
-        Assert.True(home.Logged("resupply: sold first (D123): sold 1 item(s) for 20646; the purse now 21375"));
-        Assert.False(home.Logged("waits: its scroll costs"));
+        Assert.Empty(TownVisitRoute.WalkedTwice(run.WalkedTo)); // one stop each: no second walk
+        Assert.False(home.Logged("sell first (D123)"));
+        Assert.False(home.Logged("WARNING: resupply: the stock is planned once a visit")); // planned once: the guard never fires
     }
 
     [Fact]
@@ -275,23 +256,6 @@ public sealed partial class ResupplyStationTests
         Assert.True(home.Logged($"learn: components: shopping list: Hawthorn {herb}: off the list"));
 
         static uint Wcid(uint component) => ComponentWeenies.TryGetByComponent(component, out var w) ? w.Wcid : throw new InvalidOperationException("component " + component);
-    }
-
-    [Fact]
-    public void A_shopping_line_a_spell_still_burns_stays_on_the_list()
-    {
-        var home = Climber(2_000_000, focus: false);
-        var spell = ScrollSpell(ComponentOf(SilverScarab), 63, HawthornComponent, 63, 34, 46, 63, 55);
-        var memory = new SaleMemory();
-        memory.FociRefused.Add(ItemFocus); // no focus: the full formula still burns what no vendor sells
-        var unsold = ScrollSupply.Plan(spell, new Dictionary<uint, int>(), holdsFocus: false, "test", home.Ground).Unsold[0];
-        memory.ComponentShopping[unsold.Wcid] = new ComponentShoppingLine(unsold.Name, unsold.Want, "no vendor", [spell.Id]);
-
-        var run = home.Start(new ResupplyOptions(Memory: memory, AccountName: "test"), Table(spell));
-        Assert.Equal(ScenarioStatus.Succeeded, home.Stations.Run(run, 600, pump: ScrollServer(home, teach: true, [])));
-
-        Assert.True(memory.ComponentShopping.ContainsKey(unsold.Wcid));
-        Assert.Contains(spell.Id, memory.ComponentShopping[unsold.Wcid].Spells!);
     }
 
     [Fact]

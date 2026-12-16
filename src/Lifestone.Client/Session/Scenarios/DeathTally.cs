@@ -32,7 +32,7 @@ public sealed class DeathTally : IDisposable
     public const uint VitaeSpell = EnchantmentRules.VitaeSpellId;
 
     /// <summary>ACE's <c>ChatMessageType.Magic</c> (0x07, <c>ChatMessageType.cs</c> line 98): the type of the two lifestone-protection lines.</summary>
-    public const uint MagicChatType = 7;
+    public const uint MagicChatType = ChatTypeIds.Magic;
 
     /// <summary>ACE's line when the protection is dispelled by an action (<c>Player_Death.cs</c> 942, <c>LifestoneProtectionDispel</c>; every teleport does it, <c>Player_Location.cs</c> 702-703).</summary>
     public const string ProtectionDispelledLine = "Your actions have dispelled the Lifestone's magic!";
@@ -59,6 +59,16 @@ public sealed class DeathTally : IDisposable
     public DeathTally()
     {
         Reset();
+    }
+
+    /// <summary>A tally that remembers one body and listens to nothing: the owed older body of a recovery whose newer death took over the run's own tally.</summary>
+    /// <param name="guid">The corpse's guid.</param>
+    /// <param name="position">The corpse's cell and position.</param>
+    /// <param name="at">The session clock of the corpse's F745.</param>
+    public static DeathTally ForBody(uint guid, CellFrame? position, double at)
+    {
+        var tally = new DeathTally { VictimNotices = 1, Deaths = 1, CorpsesSeen = 1, LastCorpseGuid = guid, LastCorpsePosition = position, LastCorpseAt = at };
+        return tally;
     }
 
     /// <summary>M6 7 AY: the living creatures within <paramref name="metres"/> of her at the last death by a monster (a suicide counts none): within a creature's awareness range, which is the read of awake (<see cref="Mage.BigPackRule"/>).</summary>

@@ -119,7 +119,7 @@ public sealed class ArmoryKitTests(ITestOutputHelper output)
     public void At_her_level_62_state_the_crossing_is_survivable_and_paid_where_the_Holdings_is_not()
     {
         var approach = Armory.Approach!;
-        var survivable = ApproachCheck.Judge(Armory.Key, approach, 197, recallReady: true, Her);
+        var survivable = ApproachCheck.Judge(Armory.Key, approach, 197, recallReady: true, (_, t) => Her(t));
         output.WriteLine(survivable.Why);
         Assert.True(survivable.Survivable, survivable.Why);
 
@@ -159,6 +159,6 @@ public sealed class ArmoryKitTests(ITestOutputHelper output)
         Assert.True(WarSpellData.TryGet(85, out var row)); // Flame Bolt VI
         var previous = ApproachCost.RungRate(ladder.Rungs.Single(r => r.Key == "barracks"), GroundCatalog.Get("tusker-barracks"), out var previousWhy);
         var rung = ApproachCost.RungRate(ladder.Rungs.Single(r => r.Key == "armory"), ground, out var rungWhy);
-        return new CrossingInput(352, 254, 387, 0.6, 120, 6.25, new CrossingBolt("Flame Bolt VI", "fire", row, 250, 30, ladder.VitalsPolicy.BoltSeconds(6)), BuffOptions.OneBuffCycleSeconds, previous, rung, previousWhy + "; " + rungWhy);
+        return new CrossingInput(352, 254, 387, 0.6, 6.25, new CrossingBolt("Flame Bolt VI", "fire", row, 250, 30, ladder.VitalsPolicy.BoltSeconds(6)), BuffOptions.OneBuffCycleSeconds, previous, rung, previousWhy + "; " + rungWhy);
     }
 }

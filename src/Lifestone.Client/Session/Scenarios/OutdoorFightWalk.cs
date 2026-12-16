@@ -28,7 +28,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <para>M6 6 B1 (the fight's walk seam): <see cref="BeginLegTo"/> is a point goal through the same travel seam (a failed spot leg ends Arrived, logged, and the tour is not told); <see cref="CellsOnLine"/> is the arithmetic of the
 /// outdoor 8 x 8 cell grid along the line (no physics: there is no wall outdoors for it to meet, so a line is Traced inside one landblock and Stopped when it leaves it or an end is indoors); <see cref="FloorSpots"/> are the
 /// profile's own encounter cells at their spots (the places the walk already goes to, with a terrain height), the smallest honest candidates for a short step: the open ground round the centre has no room graph to choose from
-/// (<c>TODO(m6-outdoor-floor-spots)</c> if a step wants spots between the profile's cells).</para>
+/// (a step wanting spots between the profile's cells has none: a cell with no terrain height has no spot, and <see cref="FloorSpots"/> lists only the cells with one).</para>
 /// </remarks>
 public sealed class OutdoorFightWalk : IFightWalk
 {
@@ -41,6 +41,11 @@ public sealed class OutdoorFightWalk : IFightWalk
     private readonly IJourneyTravel _travel;
     private readonly Func<uint, float, float, float?> _height;
     private readonly ILogSink _log;
+    /// <summary>
+    /// How far from a cell's spot the walk may stand when a static covers the spot: half an outdoor cell (<c>TerrainConstants.CellSize</c>, 24 m), so the open spot is in the cell she visits to look for targets.
+    /// </summary>
+    public const double CellOpenWithinMetres = Lifestone.Data.Terrain.TerrainConstants.CellSize / 2;
+
     private readonly OutdoorTour _tour;
     private readonly LegRecovery _recovery;
     private readonly LegPacing _pacing = new();
@@ -214,13 +219,13 @@ public sealed class OutdoorFightWalk : IFightWalk
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"outdoor walk: check before leg {Legs}: the player in 0x{from:X8}, travel {session.State.Self.Travel}; the goal 0x{cell:X8} at ({point.X:0.#}, {point.Y:0.#}, {point.Z:0.#}) ({_tour.PurposeNote})"));
             (_goal, _legStart, _placeConfirmed) = (cell, now, false);
             _pacing.BeginWalk(now);
-            _leg = _travel.GoTo(session, new TravelRequest(destination, TravelPurpose.Cell), now);
+            _leg = _travel.GoTo(session, new TravelRequest(destination, TravelPurpose.Cell) { OpenWithin = CellOpenWithinMetres }, now);
             description = string.Create(CultureInfo.InvariantCulture, $"outdoor cell 0x{cell:X8} by {_leg.Means.ToString().ToLowerInvariant()} ({_tour.PurposeNote})");
             return true;
         }
 
         Failure = skipped > 0
-            ? $"no outdoor cell of '{_ground.Key}' has a terrain height at its spot ({skipped} skipped; TODO(m6-outdoor-height))"
+            ? $"no outdoor cell of '{_ground.Key}' has a terrain height at its spot ({skipped} skipped)"
             : $"the outdoor cells of '{_ground.Key}' offer no waypoint besides the player's own cell 0x{from:X8}";
         description = Failure;
         return false;

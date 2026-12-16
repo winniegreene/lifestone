@@ -1,10 +1,12 @@
 using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Grounds;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Journey;
@@ -27,8 +29,7 @@ public sealed partial class ResupplyStationTests
             IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 66),
             Attributes = [new AttributeDesc(1, 0, 119, 0)], // Strength 79 and the bot's 40: 17,850
         };
-        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description);
-        home.Own("Potion of Healing", FighterKit.PotionWcid, MiscType, 33 * 170, stack: 33, maxStack: 100); // the weenie's Value 170 a potion (GearKit.SupplyWeenies)
+        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description, ground: TestTownStock.WithTincture(GroundCatalog.Get(Barracks))); // the test-made Mana Tincture line: no ground buys one now
         home.Own("Mana Potion", FighterKit.ManaPotionWcid, MiscType, 100 * 170, stack: 100, maxStack: 100);
         var oneTincture = home.Own("Health Tincture", HealthDrinks.TinctureWcid, MiscType, 500, stack: 1, maxStack: 100);
         var tinctures = home.Own("Health Tincture", HealthDrinks.TinctureWcid, MiscType, 20 * 500, stack: 20, maxStack: 100);
@@ -42,9 +43,7 @@ public sealed partial class ResupplyStationTests
         var room = PackRoomMemory.For(state);
         var departed = home.Ground.Supplies.Stock.ToDictionary(l => l.Wcid, l => l.Keep);
         departed[GearKit.PrismaticTaperWcid] = 850;
-        departed[FighterKit.PotionWcid] = 33;
-        departed[HealthDrinks.TinctureWcid] = 21;
-        departed[ManaDrinks.TinctureWcid] = 29;
+        departed[ManaDrinks.TinctureWcid] = 29; // no Health Tincture in the memory: she buys none (the owner, 2026-12-11); the 21 in the pack are left from before
         departed[687] = 100;
         departed[690] = 95;
         room.Visited(-57 * 60, departed, new Dictionary<uint, int>()); // the 21:28 visit
@@ -67,23 +66,23 @@ public sealed partial class ResupplyStationTests
         int Held(uint wcid) => GearInventory.CountOf(state, [], wcid);
         Assert.False(state.Self.Inventory.Contains(loot)); // the loot sold, as before
         Assert.False(state.Self.Inventory.Contains(elixirs)); // no line names it and she drank none: the whole stack sold
-        Assert.False(state.Self.Inventory.Contains(oneTincture));
-        Assert.True(state.Self.Inventory.Contains(tinctures));
-        Assert.Equal((11, 7, 7, 11), (Held(FighterKit.ManaPotionWcid), Held(FighterKit.PotionWcid), Held(HealthDrinks.TinctureWcid), Held(ManaDrinks.TinctureWcid))); // each drink one over its trip line
+        Assert.False(state.Self.Inventory.Contains(oneTincture)); // no line names the Health Tincture now and she drank none: both stacks sold whole, as the elixirs
+        Assert.False(state.Self.Inventory.Contains(tinctures));
+        Assert.Equal((0, 0, 0, 11), (Held(FighterKit.ManaPotionWcid), Held(FighterKit.PotionWcid), Held(HealthDrinks.TinctureWcid), Held(ManaDrinks.TinctureWcid))); // each drink she buys one over its trip line
         Assert.Equal((100, 95), (Held(687), Held(690))); // a scarab is never sold
-        Assert.True(home.Shops.Splits >= 4, $"{home.Shops.Splits} splits");
-        Assert.Equal(89 + 26 + 14 + 18 + 9, run.DrinksOverBudget);
-        Assert.True(home.Logged("pack budget: Health Tincture: 21 held, the cut keep 7: offered for sale"));
+        Assert.True(home.Shops.Splits >= 1, $"{home.Shops.Splits} splits");
+        Assert.Equal(100 + 21 + 18 + 9, run.DrinksOverBudget); // the 100 Mana Potions too: level 66 carries none
+        Assert.True(home.Logged("pack budget: Health Tincture: 21 held, the cut keep 0: offered for sale"));
 
         Assert.Equal((2, 0), (room.Visits, room.LoadLeftItems)); // the visit ended: the measure starts again, the full-pack line waits for the next item the loot leaves
-        Assert.Equal(7, room.KeepOf(HealthDrinks.TinctureWcid)); // the town stock's stop on the way out buys to it
+        Assert.Null(room.KeepOf(HealthDrinks.TinctureWcid)); // no line, so the town stock's stop on the way out buys none
         Assert.Equal(95, room.KeepOf(690));
         Assert.Null(run.Failure);
     }
 
     /// <summary>
-    /// M6 sprint (the owner, 2026-11-20: drop anything unsellable once it has no value; run 6, 2026-11-20 03:37 UTC: "Potion of Healing is marked unsellable on the wire", the surplus left in the pack): the Potions of Healing over
-    /// the cut keep go on the sale, ACE marks the class unsellable (IsSellable 0, weenie 377, world weenie_properties_bool type 69), so the surplus is dropped at the home on this trip; the seven of the cut keep stay.
+    /// M6 sprint (the owner, 2026-11-20: drop anything unsellable once it has no value; run 6, 2026-11-20 03:37 UTC: "Potion of Healing is marked unsellable on the wire", the surplus left in the pack): the potions over
+    /// the cut keep go on the sale, ACE marks the class unsellable (IsSellable 0, weenie 377, world weenie_properties_bool type 69), so the surplus is dropped at the home on this trip; the cut keep stays. She buys no Potion of Healing now (the owner, 2026-12-11), so the fixture's unsellable class is the Mana Potion.
     /// </summary>
     [Fact]
     public void M6_sprint_the_drinks_over_the_cut_that_ace_will_not_buy_are_dropped_and_the_cut_keep_stays()
@@ -93,19 +92,18 @@ public sealed partial class ResupplyStationTests
             IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 66),
             Attributes = [new AttributeDesc(1, 0, 119, 0)],
         };
-        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description);
-        var potions = home.Own("Potion of Healing", FighterKit.PotionWcid, MiscType, 33 * 170, stack: 33, maxStack: 100);
-        home.Own("Mana Potion", FighterKit.ManaPotionWcid, MiscType, 100 * 170, stack: 100, maxStack: 100);
+        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description, ground: TestTownStock.WithTincture(GroundCatalog.Get(Barracks))); // the test-made Mana Tincture line: no ground buys one now
+        var potions = home.Own("Mana Potion", FighterKit.ManaPotionWcid, MiscType, 100 * 170, stack: 100, maxStack: 100);
         home.Own("Health Tincture", HealthDrinks.TinctureWcid, MiscType, 21 * 500, stack: 21, maxStack: 100);
         home.Own("Mana Tincture", ManaDrinks.TinctureWcid, MiscType, 29 * 500, stack: 29, maxStack: 100);
         home.Vendor.R.PrivateInt(PlayerInventory.EncumbranceProperty, 17_776);
         home.Shops.AnswersIdentify = true;
-        home.Shops.NotSellable.Add(FighterKit.PotionWcid);
+        home.Shops.NotSellable.Add(FighterKit.ManaPotionWcid);
         var state = home.Vendor.State;
         var room = PackRoomMemory.For(state);
         var departed = home.Ground.Supplies.Stock.ToDictionary(l => l.Wcid, l => l.Keep);
         departed[GearKit.PrismaticTaperWcid] = 850;
-        departed[FighterKit.PotionWcid] = 33;
+        departed[FighterKit.ManaPotionWcid] = 100;
         departed[HealthDrinks.TinctureWcid] = 21;
         departed[ManaDrinks.TinctureWcid] = 29;
         room.Visited(-57 * 60, departed, new Dictionary<uint, int>());
@@ -115,11 +113,11 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(ScenarioStatus.Succeeded, home.Run(run, 1_200));
 
         int Held(uint wcid) => GearInventory.CountOf(state, [], wcid);
-        Assert.Equal(7, Held(FighterKit.PotionWcid)); // the cut keep stays
-        Assert.True(state.Self.Inventory.Contains(potions));
+        Assert.Equal(0, Held(FighterKit.ManaPotionWcid)); // level 66 is over the potion rule's max level: none is kept, every one held is sold
+        Assert.False(state.Self.Inventory.Contains(potions)); // over the max level: sold
         Assert.True(run.DroppedItems >= 1, $"dropped {run.DroppedItems}");
         Assert.NotEmpty(home.Vendor.H.Net.Of(FakeSendKind.DropItem));
-        Assert.True(home.Logged("Potion of Healing is marked unsellable on the wire"));
+        Assert.True(home.Logged("Mana Potion is marked unsellable on the wire"));
         Assert.True(home.Logged("is marked unsellable (IsSellable=0) and no rule keeps it, so it has no value to her: dropped at the home"));
         Assert.False(home.Logged("is a potion she drinks (the emergency rule or the mana rule): kept, never dropped"));
         Assert.Null(run.Failure);
@@ -137,7 +135,7 @@ public sealed partial class ResupplyStationTests
             IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 66),
             Attributes = [new AttributeDesc(1, 0, 119, 0)],
         };
-        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description);
+        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description, ground: TestTownStock.WithTincture(GroundCatalog.Get(Barracks))); // the test-made Mana Tincture line: no ground buys one now
         home.Own("Health Tincture", HealthDrinks.TinctureWcid, MiscType, 6 * 500, stack: 6, maxStack: 100); // run 11's 15:37:04 visit: 6 held
         home.Own("Mana Tincture", ManaDrinks.TinctureWcid, MiscType, 3 * 500, stack: 3, maxStack: 100); // and 3
         var table = DrinksDitchedShape.Table();

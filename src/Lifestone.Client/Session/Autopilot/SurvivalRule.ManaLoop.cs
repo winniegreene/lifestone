@@ -169,7 +169,7 @@ public static partial class SurvivalRule
                     var c = plan.Choice;
                     var decision = c.Move switch
                     {
-                        VitalsMove.Press or VitalsMove.DrinkMana or VitalsMove.Revitalize => new SurvivalDecision(SurvivalVerdict.TakeMana, SurvivalReason.Mana, c.Why), // a Revitalize Self is the stamina of the press after it
+                        VitalsMove.Press or VitalsMove.Revitalize => new SurvivalDecision(SurvivalVerdict.TakeMana, SurvivalReason.Mana, c.Why), // a Revitalize Self is the stamina of the press after it
                         VitalsMove.DrainStamina => new SurvivalDecision(SurvivalVerdict.TakeMana, SurvivalReason.Mana, c.Why, loop.PolicyStaminaSource),
                         VitalsMove.DrainHealth => new SurvivalDecision(SurvivalVerdict.Heal, SurvivalReason.Heal, c.Why, loop.PolicyHealthSource),
                         _ => new SurvivalDecision(SurvivalVerdict.Go, SurvivalReason.None, c.Why),

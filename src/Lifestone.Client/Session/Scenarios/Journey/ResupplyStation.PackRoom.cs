@@ -21,7 +21,6 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// </summary>
 public sealed partial class ResupplyRun
 {
-    private static readonly HashSet<uint> NoCasters = [];
     private readonly HashSet<uint> _drinkSales = [];
     private readonly List<uint> _packScratch = [];
     private PackUseMeasure? _packMeasure;
@@ -61,7 +60,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private void SizeBurns(LogisticsCounters counters)
     {
-        var plan = BurnPlan.Of(S.State, Context.Spells, _options.AccountName ?? Context.Facts.FormulaAccount);
+        var plan = BurnPlan.Of(S.State, Context.Spells, _options.AccountName ?? Context.Facts.FormulaAccount, Context.Facts.Buff.RebuffMarginSeconds);
         counters.Needs.StatePlan(plan);
         if (plan.Unknown is { } unknown)
         {
@@ -99,8 +98,7 @@ public sealed partial class ResupplyRun
             return;
         }
 
-        var kept = Vitals.ManaWayOut.KeptManaPotions(S.State); // the way out's Mana Potion is exempt from the ditch up to its count (the owner's ruling of 2026-11-24)
-        var drinks = _buyList.Where(b => DrinkDitch.IsDrink(b.Line.Wcid) && !(b.Line.Wcid == FighterKit.ManaPotionWcid && b.Count <= kept)).ToList();
+        var drinks = _buyList.Where(b => DrinkDitch.IsDrink(b.Line.Wcid) && b.Line.Wcid != ManaPotionRule.Wcid).ToList(); // the Mana Potion follows its own rule, not the dance's
         if (Check(drinks.Count == 0, Text($"potions: check after: the buy list holds {string.Join(", ", drinks.Select(b => Text($"{b.Count} {b.Line.Name}")))} while the stamina dance covers her mana: the rule was not honoured ({DrinkDitch.Tag})")))
         {
             Log("potions: check after: the buy list holds no drink: the stamina dance covers her mana (" + DrinkDitch.Tag + ")");
@@ -153,11 +151,17 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
+    /// The verdict's context for the guards on a drink stack (<see cref="Quartermaster.SaleVerdict.Unsellable"/>): the trip's read-only context, asked as the trip's sale asks it (a Bread or an Arrow is not refused by class, as
+    /// <see cref="SaleBook"/> has it) and with no caster kept: a drink is no caster.
+    /// </summary>
+    internal Quartermaster.SaleContext DrinkBook(HuntingGround ground) => ReadBook(ground) with { OffersRefusedClasses = true, FloorCaster = static _ => false };
+
+    /// <summary>
     /// Act (3): the drinks over the budget's cut keeps join the sale (<paramref name="kept"/>): of each drink, the whole stacks that fit in its surplus, smallest first, then the rest split off the next stack into the main pack. Check
     /// before each split: the stack is held with more than the piece, and the main pack has a free slot; check after: a new stack of the drink shows in the main pack. A split that does not show is named, and the stack is kept whole for the
     /// next visit (no retry here). Looting off, there is no sale walk: the surplus is named and kept.
     /// </summary>
-    private IEnumerable<ActionHandle?> SurplusDrinks(List<(uint Guid, WorldObject Object)> kept)
+    private IEnumerable<ActionHandle?> SurplusDrinks(HuntingGround ground, List<(uint Guid, WorldObject Object)> kept)
     {
         if (PackBudget is not { } budget || !budget.Cuts.Any(c => c.Sell > 0))
         {
@@ -170,6 +174,7 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
+        var book = DrinkBook(ground);
         foreach (var cut in budget.Cuts.Where(c => c.Sell > 0))
         {
             var wcid = cut.Line.Wcid;
@@ -188,7 +193,7 @@ public sealed partial class ResupplyRun
             }
 
             var pins = Quartermaster.Wardrobe.For(S.State);
-            var stacks = PackBudgetRead.Stacks(S.State, wcid, (g, o) => !_memory.KeptAside.Contains(g) && !pins.IsPinned(g) && NotSellable(g, o, NoCasters) is null); // the sale would refuse a worn, valueless, attuned or retained stack; a pinned one is the owner's
+            var stacks = PackBudgetRead.Stacks(S.State, wcid, (g, o) => !Memory.KeptAside.Contains(g) && !pins.IsPinned(g) && Quartermaster.SaleVerdict.Unsellable(g, o, book) is null); // the sale would refuse a worn, valueless, attuned or retained stack; a pinned one is the owner's
             var offered = new List<string>();
             foreach (var (guid, size, whole) in PackBudgetRead.Whole(stacks, left))
             {

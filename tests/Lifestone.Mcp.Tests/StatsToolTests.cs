@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Mcp.Run;
 using Lifestone.Mcp.Stats;
@@ -207,6 +208,113 @@ public sealed class StatsToolTests : IDisposable
         Assert.Equal((true, null, null), (ring["examined"]!.GetValue<bool>(), ring["al"], ring["protections"])); // no armour level: no protections either
         var unread = McpTools.WithBotStats(JsonNode.Parse("""{"appraised":false}""")!.AsObject(), []);
         Assert.Equal((false, null, null), (unread["examined"]!.GetValue<bool>(), unread["al"], unread["spells"]));
+
+        Assert.Equal((null, null), (row["lore_needed"], unread["lore_needed"]));
+        var lore = McpTools.WithBotStats(JsonNode.Parse("""{"appraised":true,"stats":{"arcane_lore":269,"spells":[]}}""")!.AsObject(), []);
+        Assert.Equal(269, lore["lore_needed"]!.GetValue<double>());
+
+        // His record of the object itself places the piece and gives its icon, appraised or not.
+        var placed = McpTools.WithBotStats(JsonNode.Parse("""{"valid_locations":1,"priority":16384,"icon":{"id":100663297},"appraised":true,"stats":{"spells":[{"id":1311,"name":"Armor Self V"}]}}""")!.AsObject(), []);
+        Assert.Equal(("HeadWear", """{"id":100663297}""", "[1311]"), (placed["slot"]!.GetValue<string>(), placed["icon"]!.ToJsonString(), placed["spell_ids"]!.ToJsonString()));
+        Assert.Equal(["head"], placed["coverage"]!.AsArray().Select(c => c!.GetValue<string>()));
+        var ringUnread = McpTools.WithBotStats(JsonNode.Parse("""{"valid_locations":786432,"priority":0,"appraised":false}""")!.AsObject(), []);
+        Assert.Equal(("FingerWearLeft|FingerWearRight", "[]"), (ringUnread["slot"]!.GetValue<string>(), ringUnread["coverage"]!.ToJsonString()));
+        Assert.Equal((false, false), (unread.ContainsKey("slot"), unread.ContainsKey("coverage"))); // an older picture of his names no slot: none is claimed
+    }
+
+    [Fact]
+    public async Task The_away_sheet_sends_her_game_kojis_record_of_each_piece_held_for_her_and_answers_what_it_judged()
+    {
+        WriteRun(Status(79, 1, 80));
+        var bot = Path.Combine(_dir, "bot");
+        Directory.CreateDirectory(bot);
+        var inventory = Path.Combine(bot, "inventory.json");
+        var clock = new TestClock(BootAt.AddHours(2));
+        var run = new RunFolder(RunDir); // the real clock: the probe waits for the test's answer
+        var folder = new BotFolder(bot, clock);
+        _owned.Add(run);
+        _owned.Add(folder);
+        var sheet = new McpTools(run, null, new Redactor(), McpRole.Observer, clock, folder).All.Single(t => t.Name == "sheet");
+        var away = new JsonObject { ["section"] = "away" };
+
+        // Nothing held for her: an empty sheet, and her game is not asked.
+        File.WriteAllText(inventory, """{"v":1,"items":[{"guid":"0x80000011","name":"Ring","kind":"banked","banked":{"number":3,"giver_guid":"0x50000B00"}}]}""");
+        var none = await sheet.Run(away.DeepClone().AsObject(), CancellationToken.None);
+        Assert.Equal((null, "[]"), (none.Refusal, none.Body!["pieces"]!.ToJsonString()));
+        Assert.False(Directory.Exists(Path.Combine(RunDir, "inbox")));
+
+        File.WriteAllText(inventory, """
+            {"v":1,"items":[
+              {"guid":"0x80004B92","name":"Beret","kind":"banked","item_type":2,"valid_locations":1,"priority":16384,"banked":{"number":22,"giver_guid":"0x50000A12"},"appraised":true,
+               "stats":{"success":true,"appraisal_seq":3,"armor_level":220,"spells":[{"id":1311,"name":"Armor Self V"}],
+                 "protections":{"slashing":1.2,"piercing":0.8,"bludgeoning":1,"cold":0.5,"fire":0.5,"acid":0.3,"nether":1,"lightning":0.8},
+                 "raw":{"ints":{"28":220,"109":269},"int64s":{},"bools":{},"floats":{},"strings":{"16":"Beret of Armor"},"data_ids":{},"spell_book":[1311]}}},
+              {"guid":"0x80000011","name":"Ring","kind":"banked","banked":{"number":3,"giver_guid":"0x50000B00"}}]}
+            """);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var call = sheet.Run(away.DeepClone().AsObject(), cancel.Token);
+        var sent = await AnswerOneSheet("away", """{"v":1,"section":"away","pieces":[{"guid":"0x80004B92","examined":true,"slot":"HeadWear","wearable":{"ok":true}}]}""", cancel.Token);
+        var answer = await call;
+
+        Assert.Null(answer.Refusal);
+        Assert.True(answer.Body!["pieces"]![0]!["wearable"]!["ok"]!.GetValue<bool>());
+
+        var piece = Assert.Single(sent["pieces"]!.AsArray())!.AsObject(); // hers alone
+        Assert.Equal(("0x80004B92", "Beret", 2, 1, 16384), (piece["guid"]!.GetValue<string>(), piece["name"]!.GetValue<string>(), piece["item_type"]!.GetValue<int>(), piece["valid_locations"]!.GetValue<int>(), piece["priority"]!.GetValue<int>()));
+        Assert.Equal(["ints", "bools", "floats", "spell_book"], piece["stats"]!["raw"]!.AsObject().Select(t => t.Key)); // the texts stay behind
+        var read = BotItemStats.Read(piece["stats"]!.AsObject(), 0x80004B92)!;
+        Assert.Equal((220, 269, 1311u), (read.ArmorLevel, read.Ints[109], Assert.Single(read.SpellBook)));
+
+        // Her game not running: refused by name before any order.
+        var later = new McpTools(run, null, new Redactor(), McpRole.Observer, new TestClock(BootAt.AddHours(5)), folder).All.Single(t => t.Name == "sheet");
+        Assert.StartsWith("offline:", (await later.Run(away.DeepClone().AsObject(), CancellationToken.None)).Refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Many_pieces_go_to_her_game_in_orders_each_under_the_size_her_desk_takes()
+    {
+        var spells = new JsonArray([.. Enumerable.Range(1000, 400).Select(i => (JsonNode?)JsonValue.Create(i))]);
+        var items = Enumerable.Range(0, 60).Select(i => new JsonObject
+        {
+            ["guid"] = $"0x8000{i:X4}",
+            ["appraised"] = true,
+            ["stats"] = new JsonObject { ["success"] = true, ["raw"] = new JsonObject { ["ints"] = new JsonObject(), ["spell_book"] = spells.DeepClone() } },
+        }).ToList();
+
+        var batches = McpTools.AwayBatches(items);
+
+        Assert.True(batches.Count > 1);
+        Assert.All(batches, b => Assert.InRange(b.ToJsonString().Length, 1, McpTools.AwayOrderChars + 1));
+        Assert.Equal(items.Select(i => i["guid"]!.GetValue<string>()), batches.SelectMany(b => b).Select(p => p!["guid"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task The_examine_sheet_of_a_piece_koji_holds_for_her_is_the_item_windows_lines_from_his_appraisal_and_sends_no_probe()
+    {
+        var (tools, bot) = OwnerWithKoji();
+        File.WriteAllText(Path.Combine(bot, "inventory.json"), """
+            {"v":1,"version":1,"items":[
+              {"guid":"0x80004B92","name":"Beret","wcid":28605,"stack":1,"kind":"banked","banked":{"number":22,"giver_guid":"0x50000A12","given_utc":"2026-12-08T06:00:00Z"},"appraised":true,
+               "stats":{"success":true,"appraisal_seq":3,"armor_level":220,"arcane_lore":269,"spells":[{"id":1311,"name":"Armor Self V"}],
+                 "protections":{"slashing":1.2,"piercing":0.8,"bludgeoning":1,"cold":0.5,"fire":0.5,"acid":0.3,"nether":1,"lightning":0.8},
+                 "raw":{"ints":{"5":23,"19":6918,"28":220,"105":5,"106":256,"107":694,"108":694,"109":269},"int64s":{},"bools":{},"floats":{},"strings":{"16":"Beret of Armor"},"data_ids":{},"spell_book":[1311]}}},
+              {"guid":"0x80004B93","name":"Ring","wcid":624,"stack":1,"kind":"banked","banked":{"number":25,"giver_guid":"0x50000A12","given_utc":"2026-12-08T06:00:00Z"},"appraised":false}]}
+            """);
+        var examine = tools.All.Single(t => t.Name == "sheet");
+
+        var worn = await examine.Run(new JsonObject { ["section"] = "examine", ["guid"] = "0x80004B92" }, CancellationToken.None);
+        Assert.Null(worn.Refusal);
+        var sheet = worn.Body!.AsObject();
+        Assert.Equal(("koji", "Beret", true, "Koji's bank #22"), (sheet["held_by"]!.GetValue<string>(), sheet["name"]!.GetValue<string>(), sheet["appraised"]!.GetValue<bool>(), sheet["place"]!.GetValue<string>()));
+        var lines = sheet["lines"]!.AsArray().Select(l => l!["text"]!.GetValue<string>()).ToList();
+        Assert.Equal(["Value: 6,918", "Burden: 23"], lines.Take(2));
+        Assert.Contains(lines, l => l.Contains("220", StringComparison.Ordinal)); // the armour level
+        Assert.Contains(lines, l => l.Contains("269", StringComparison.Ordinal)); // the Arcane Lore the spells need
+        Assert.False(Directory.Exists(Path.Combine(RunDir, "inbox"))); // her game was not asked
+
+        var unread = await examine.Run(new JsonObject { ["section"] = "examine", ["guid"] = "0x80004B93" }, CancellationToken.None);
+        Assert.StartsWith("not-appraised:", unread.Refusal, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(RunDir, "inbox")));
     }
 
     [Fact]
@@ -445,8 +553,8 @@ public sealed class StatsToolTests : IDisposable
         return new McpTools(run, null, new Redactor(), McpRole.Observer, clock);
     }
 
-    // Plays the desk for one sheet order: waits for it, writes the sheet, then the final report.
-    private async Task AnswerOneSheet(string section, string sheet, CancellationToken cancel)
+    // Plays the desk for one sheet order: waits for it, writes the sheet, then the final report. Answers the order's arguments.
+    private async Task<JsonObject> AnswerOneSheet(string section, string sheet, CancellationToken cancel)
     {
         var inbox = Path.Combine(RunDir, "inbox");
         while (!(Directory.Exists(inbox) && Directory.GetFiles(inbox, "*.json").Length == 1))
@@ -454,12 +562,14 @@ public sealed class StatsToolTests : IDisposable
             await Task.Delay(20, cancel);
         }
 
-        var parsed = SteerOrder.Parse(await DeskFiles.ReadAsync(Directory.GetFiles(inbox, "*.json")[0], cancel));
+        var bytes = await DeskFiles.ReadAsync(Directory.GetFiles(inbox, "*.json")[0], cancel);
+        var parsed = SteerOrder.Parse(bytes);
         Assert.Null(parsed.Refusal);
         var id = parsed.Order!.Id;
         Directory.CreateDirectory(Path.Combine(RunDir, "sheets"));
         await File.WriteAllTextAsync(Path.Combine(RunDir, "sheets", section + ".json"), sheet, new UTF8Encoding(false), cancel);
         Directory.CreateDirectory(Path.Combine(RunDir, "outbox"));
         await File.WriteAllTextAsync(Path.Combine(RunDir, "outbox", id + ".json"), $$"""{"v":1,"id":"{{id}}","kind":"sheet","state":"done","name":"sheet:{{section}}","detail":"sheets/{{section}}.json"}""", new UTF8Encoding(false), cancel);
+        return JsonNode.Parse(bytes)!["args"]!.AsObject();
     }
 }

@@ -264,7 +264,6 @@ public sealed class AcademyExitScenarioTests(DatSetFixture fixture, ITestOutputH
         Assert.Contains($"ACE refused the portal for its quest although the character held {Sentry}", result.Failure, StringComparison.Ordinal);
         Assert.Contains("WeenieError 0x0474", result.Failure, StringComparison.Ordinal);
         Assert.Contains("m from the walker at the portal", result.Failure, StringComparison.Ordinal); // and the server agreed where the MoveTo left the player
-        Assert.DoesNotContain("TODO(st16-exit-quest)", result.Failure, StringComparison.Ordinal);
         Assert.InRange(play.Audit!.WhereMaxMetres!.Value, 0.0, 0.5);
         Assert.Equal(1, server.PortalUses);
         Assert.Equal(1, server.PortalRefusals);

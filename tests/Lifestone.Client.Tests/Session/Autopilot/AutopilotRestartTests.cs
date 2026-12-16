@@ -276,8 +276,12 @@ public sealed class AutopilotRestartTests(ITestOutputHelper output)
 
         Assert.StartsWith("the ended run handed over no whole pass", HandOverPassRule.Decide(null, 1000, 97, false, up, [], 300).Why, StringComparison.Ordinal);
         Assert.StartsWith("the ended run handed over no whole pass", HandOverPassRule.Decide(handOver with { PassBook = null }, 1000, 97, false, up, [], 300).Why, StringComparison.Ordinal);
-        var old = HandOverPassRule.Decide(handOver, 996 + HandOverPassRule.FreshSeconds + 1, 97, false, up, [], 300);
-        Assert.Equal((false, true), (old.Stands, old.Why.StartsWith("stale: the pass ended 301 s ago", StringComparison.Ordinal)));
+        var old = HandOverPassRule.Decide(handOver, 996 + 300 + 1, 97, false, up, [], 300);
+        Assert.Equal((false, true), (old.Stands, old.Why.StartsWith("stale: the pass ended 301 s ago, over the 300 s a handed-over pass is trusted", StringComparison.Ordinal)));
+        Assert.True(HandOverPassRule.Decide(handOver, 996 + 300, 97, false, up, [], 300).Stands); // at the margin it still stands
+        var narrow = HandOverPassRule.Decide(handOver, 996 + 121, 97, false, up, [], 120); // the run's own margin of 120 s: the same age is stale
+        Assert.Equal((false, true), (narrow.Stands, narrow.Why.StartsWith("stale: the pass ended 121 s ago, over the 120 s a handed-over pass is trusted", StringComparison.Ordinal)));
+        Assert.True(HandOverPassRule.Decide(handOver, 996 + 121, 97, false, up, [], 600).Stands); // and under a margin of 600 s it stands
         Assert.False(HandOverPassRule.Decide(handOver, 990, 97, false, up, [], 300).Stands); // a clock behind the pass: another session
         Assert.StartsWith("stale: the spellbook changed since the pass (97 spells then, 98 now)", HandOverPassRule.Decide(handOver, 1000, 98, false, up, [], 300).Why, StringComparison.Ordinal);
         Assert.StartsWith("in doubt: the armour memory is not seeded", HandOverPassRule.Decide(handOver, 1000, 97, true, [], [], 300).Why, StringComparison.Ordinal);
@@ -338,6 +342,28 @@ public sealed class AutopilotRestartTests(ITestOutputHelper output)
         {
             Assert.Contains(w.Lines, l => l.StartsWith("autopilot hand-over: buffs: check before: stale: a line has lapsed: ", StringComparison.Ordinal) && l.EndsWith(": her own pass runs", StringComparison.Ordinal));
         }
+    }
+
+    /// <summary>
+    /// The age a handed-over pass is trusted to is the run's own re-buff margin (<c>--buff-rebuff-margin-s</c>), through the autopilot's own ask: the run before it ended its pass many seconds earlier, which stands under the default
+    /// margin (the test above) and is stale under a margin of one second. The context's facts carry the same options to the journey's stations.
+    /// </summary>
+    [Fact]
+    public void A_handed_over_pass_is_trusted_for_the_runs_own_margin()
+    {
+        var w = new ApWorld(Den, output);
+        var first = w.Autopilot(new AutopilotOptions());
+        Assert.Equal(ScenarioStatus.Succeeded, RunToAFightAndStop(w, first));
+        var handOver = first.HandOver;
+        EveryLineUp(w);
+
+        var context = w.Context();
+        var options = new AutopilotOptions { Buff = new BuffOptions { RebuffMarginSeconds = 1 } };
+        var second = new AutopilotScenario(options, w.Factory, context, handOver: handOver);
+        Assert.Equal(1, context.Facts.Buff.RebuffMarginSeconds);
+        Assert.Equal(ScenarioStatus.Succeeded, RunToAFightAndStop(w, second));
+
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot hand-over: buffs: check before: stale: the pass ended ", StringComparison.Ordinal) && l.Contains(" s ago, over the 1 s a handed-over pass is trusted: her own pass runs", StringComparison.Ordinal));
     }
 
     [Fact]

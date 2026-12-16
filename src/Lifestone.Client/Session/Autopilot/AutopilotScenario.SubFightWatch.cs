@@ -17,14 +17,13 @@ namespace Lifestone.Client.Session.Autopilot;
 /// the fight under the layer: it makes the sub-fight and the ground fight ONE case (the fight's own deciders, watched from outside for the leaves), so each later stage flips one decider once, for both
 /// (<c>TODO(engine-survival-flip)</c>).</para>
 /// <list type="bullet">
-/// <item><b>The stand-down.</b> While the Trip state's station steps a <see cref="FightScenario"/> (<see cref="IStationSubFight"/>, the interface the errand lapse gave the station) whose emergency is on
-/// (<see cref="FightScenario.EmergencyOn"/>) and whose stop has not been asked, the survival layer's frame is not run: no heal pick of the guard, no wait of the layer, as in the Fight state
-/// (<see cref="SurvivalRule.KeepsItsOwnBars"/>). The station's walks, talks and waits are under the layer as before, and so is a fight that is not the mage's, has its emergency off, or is stopping.</item>
+/// <item><b>The stand-down.</b> While the Trip state's station steps a <see cref="FightScenario"/> (<see cref="IStationSubFight"/>, the interface the errand lapse gave the station) that heals her by its own
+/// emergency or drain rule (<see cref="FightScenario.KeepsHerBars"/>) and whose stop has not been asked, the survival layer's frame is not run: no heal pick of the guard, no wait of the layer, as in the Fight state
+/// (<see cref="SurvivalRule.KeepsItsOwnBars"/>). The station's walks, talks and waits are under the layer as before, and so is a fight that is not the mage's, heals her by neither, or is stopping.</item>
 /// <item><b>The watch.</b> The stop reasons of a ground fight that are about her staying alive are asked each frame, in the ground fight's order: the retreat on the fight line with the lost race in it
 /// (<see cref="RetreatDue"/>, the line read on the sub-fight's own ground); the fight's way out is armed as a ground fight's (<see cref="ArmFightWayOut"/>), and no leave is for mana. A yes is a leave, carried
 /// out as the layer's leave (<see cref="LeaveByName"/>): the quest station ends by the name <c>failed:quest:&lt;key&gt;:retreat:&lt;token&gt;</c> and she goes home (Lifestone Recall at once for a lost race, else
-/// the retreat's way home). The quest stays callable and is called again from home, within the ground fight's own bound kept for the quest (<see cref="SubFightLeave"/>). It never counts toward the
-/// rung's <c>retreat:again</c>: she was not on the rung's ground.</item>
+/// the retreat's way home). The quest fails at the first leave and is set aside for one buff cycle (<see cref="SubFightLeave"/>). It sets no ground aside: she was not on the rung's ground.</item>
 /// <item><b>The supplies.</b> The counters' supply reasons are asked on the ground fight's cadence: a trip they call leaves the fight by name, uncounted, and the trip runs from home before the quest is called again
 /// (<see cref="SubFightTripDue"/>). The ground's other reasons (the stop rules, the sale's schedule, the hour, the move-on, the trial, the kill task) are not asked.</item>
 /// <item><b>The health floor</b> is asked on the ground fight's cadence and condition. A ground fight ends for the keeper's heal in place and begins again; a sub-fight cannot end without failing its step, so with no
@@ -41,8 +40,8 @@ public sealed partial class AutopilotScenario
     /// <summary>The token of a station fight left because the counters call a trip: <c>failed:quest:&lt;key&gt;:retreat:supplies</c>.</summary>
     public const string SuppliesLeave = "supplies";
 
-    /// <summary>How long the health floor's hold over a station's fight waits for the action lanes to free before it is given up, in seconds (Lifestone's own: an action in flight ends with its answer or its own time-out of 5 s, and a frozen fight is the worse harm).</summary>
-    public const double SubFloorLaneSeconds = 6;
+    /// <summary>How long the health floor's hold over a station's fight waits for the action lanes to free before it is given up, in seconds: the settings file's <c>survival_hold_seconds</c>.</summary>
+    internal double SubFloorLaneSeconds => _options.GroundRules?.Settings.SurvivalHoldSeconds ?? AutopilotSettings.DefaultSurvivalHoldSeconds;
 
     private FightScenario? _subFightWatched; // the station's fight the layer last stood down over (a new one is said once)
     private double _subFloorAt = double.NegativeInfinity;
@@ -50,9 +49,6 @@ public sealed partial class AutopilotScenario
     private bool _suppliesLeave; // the retreat's way home is a station fight's leave for its trip (the HUD says the trip's reason); cleared with _retreating
     private bool _subFloorWaits; // the floor's hold stands and waits for the lanes before the keeper's pass
     private bool _subFloorSaid; // why the floor took no hold was said for this episode
-    private int _subLeaveCycle; // the ground fight's count (TakeRetreat's), kept for a quest: the cycle, the quest and its leaves on the fight line in it
-    private string? _subLeaveKey;
-    private int _subLeavesHere;
     private string? _subQuestOwed; // the quest a leave kept callable, to be called again before she next leaves home
     private bool _subQuestOwedLadder;
 
@@ -66,12 +62,12 @@ public sealed partial class AutopilotScenario
     public int SubFightFloorHolds { get; private set; }
 
     /// <summary>
-    /// The station's fight that keeps her bars this frame, or null: the Trip state's station steps a <see cref="FightScenario"/> with its emergency on and no stop asked, and no hold of the layer's stands over it (a
+    /// The station's fight that keeps her bars this frame, or null: the Trip state's station steps a <see cref="FightScenario"/> that heals her by its own and no stop asked, and no hold of the layer's stands over it (a
     /// keeper's pass or a mode step under way runs to its end first, by the layer's own frame). Allocation-free; a line when a watch ends.
     /// </summary>
     private FightScenario? SubFightKeepingHerBars()
     {
-        if (_state != AutopilotState.Trip || _run is not IStationSubFight { SubFight: FightScenario { EmergencyOn: true, StopReason: null } fight })
+        if (_state != AutopilotState.Trip || _run is not IStationSubFight { SubFight: FightScenario { KeepsHerBars: true, StopReason: null } fight })
         {
             if (_subFightWatched is not null)
             {
@@ -96,6 +92,7 @@ public sealed partial class AutopilotScenario
             (_subFloorAt, _subFloorWaits, _subFloorSaid, _subCountersAt) = (_clock, false, false, double.NegativeInfinity);
             _retreat.Reset(); // a new fight: another fight's hold is not this one's
             _retreatUnder = false;
+            _subLeaveReportNoted = false;
             _log.Info(LogCategory, $"survival: {StateName(_state)}: stand-down: the {_spec?.Name ?? "?"} station steps a fight on {fight.Ground.Key} that keeps her bars ({fight.HealDecidersWords()}): the vitals guard and the layer's wait stand down over it as over a ground fight; it is watched for the retreat on the fight line, the lost race, the way out and the health floor, and a leave ends the station by name (M6 16 E3.1: one case with the ground fight, a stage toward the fight under the layer)");
         }
 
@@ -114,10 +111,44 @@ public sealed partial class AutopilotScenario
                 return null; // M6 8 (the sixth death), as the ground fight: the retreat waits while the fight drinks for the recall
             }
 
+            if (!SubFightLeavesNow(session, fight))
+            {
+                return null; // the ground fight's rule: the recall is not paid, nothing pays it and the press is not asked (recall_dance report or off): she fights on
+            }
+
             return SubFightLeave(session, _retreatToken);
         }
 
         return SubFightTripDue(session) ?? SubFightFloor(session, fight);
+    }
+
+    private bool _subLeaveReportNoted;
+
+    /// <summary>
+    /// The sub-fight's retreat asks the ground fight's question (<see cref="RetreatLeavesNow"/>) under the same <c>recall_dance</c> mode: off asks nothing and leaves as before; report asks, logs once what the ground fight would do
+    /// when it would stay, and leaves as before; on obeys the answer.
+    /// </summary>
+    internal bool SubFightLeavesNow(IGameSessionView session, FightScenario fight)
+    {
+        var mode = _options.GroundRules?.Settings.RecallDance ?? RecallDanceMode.On;
+        if (mode == RecallDanceMode.Off)
+        {
+            return true;
+        }
+
+        var leaves = RetreatLeavesNow(session, fight);
+        if (leaves || mode == RecallDanceMode.On)
+        {
+            return leaves;
+        }
+
+        if (!_subLeaveReportNoted)
+        {
+            _subLeaveReportNoted = true;
+            _log.Info(LogCategory, "survival: sub-fight leave: the recall is not paid for and nothing pays it: the ground fight would press Lifestone Recall again; recall_dance is report, so she leaves as before");
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -155,12 +186,10 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// A leave of the station's fight, by the ground fight's rule (the lead's review of E3.1): it ends the step and takes her home, and the quest stays callable this run, as a retreat from a ground fight goes home and back
-    /// out. The bound is the ground fight's own (<see cref="TakeRetreat"/>): the leaves on the fight line (the lost race among them) are counted
-    /// for the quest in the cycle, and the <see cref="RetreatsPerGroundCycle"/>th fails the quest by the name <c>failed:quest:&lt;key&gt;:retreat:again:&lt;token&gt;</c> and sets it aside for one buff cycle (a ground is set
-    /// aside at the same bound, <see cref="RetreatAgainSetsGroundAside"/>), unless its hunt gained in that call: then it is held for the rest of the cycle (<c>retreat:held:&lt;token&gt;</c>, <see cref="AutopilotQuestRule.HeldThisCycle"/>) and the next cycle calls it
-    /// again from what she holds. A quest kept callable is called again from home before she next leaves it (<see cref="SubFightQuestAgain"/>), after the retreat's keeper's pass and the known state's buff pass; a quest
-    /// task is begun again by its own arrow, and the villa's fetch by the villa's schedule.
+    /// A leave of the station's fight, by the ground fight's rule (the lead's review of E3.1): it ends the step and takes her home. A leave about her staying alive fails the quest at the first, by the name
+    /// <c>failed:quest:&lt;key&gt;:retreat:&lt;token&gt;</c>, and sets it aside for one buff cycle, as a ground that fails her is (<see cref="GroundFailed"/>); what its hunt gathered stays in her packs and the call after the
+    /// set-aside goes on from what she holds. A leave for a trip fails nothing: the quest is called again from home before she next leaves it (<see cref="SubFightQuestAgain"/>), after the retreat's keeper's pass and the known
+    /// state's buff pass; a quest task is begun again by its own arrow, and the villa's fetch by the villa's schedule.
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="word">The leave's token.</param>
@@ -169,27 +198,10 @@ public sealed partial class AutopilotScenario
     {
         SubFightLeaves++;
         _subFightWatched = null;
-        var token = word;
-        var callable = true;
-        var heldForCycle = false;
+        var callable = supplies is not null;
         if (_questTripActive)
         {
             var key = _questKey;
-            var heldNow = 0;
-            if (supplies is null)
-            {
-                if (_subLeaveCycle != _cycle || !string.Equals(_subLeaveKey, key, StringComparison.Ordinal))
-                {
-                    (_subLeaveCycle, _subLeaveKey, _subLeavesHere) = (_cycle, key, 0);
-                }
-
-                callable = ++_subLeavesHere < RetreatsPerGroundCycle;
-
-                // At the bound, a hunt that gained in this call is held for the rest of the cycle, not set aside, as a cut errand whose hunt gained stays callable (QuestEnded). Live, sprint 15 (2026-11-22 08:59:25): the
-                // Atlan wand's second leave came at 15 of 16 Pyreal Motes, gained from 5 in that call, and the quest was dropped for the whole run. A call that gains nothing at the bound still fails it, and the failure sets it aside for one buff cycle.
-                heldForCycle = !callable && (heldNow = HuntHeld(key)) > _errandHuntHeld;
-            }
-
             if (callable)
             {
                 var own = _questThen == QuestThen.Task ? "the quest task's own arrow begins it again" : _villaFetchKey == key ? "the villa's schedule asks it again" : null;
@@ -198,29 +210,17 @@ public sealed partial class AutopilotScenario
                     (_subQuestOwed, _subQuestOwedLadder) = (key, _questLadderErrand);
                 }
 
-                var counted = supplies is not null
-                    ? "a leave for a trip is not counted, as a ground fight's trip is no retreat"
-                    : string.Create(CultureInfo.InvariantCulture, $"leave {_subLeavesHere} of {RetreatsPerGroundCycle - 1} on the fight line for this quest in cycle {_cycle}");
-                _log.Info(LogCategory, $"autopilot quest: key={key}: the leave of its fight ({word}) does not fail it, as a retreat from a ground fight goes home and back out: {own ?? "it is called again before she next leaves home, after the keeper's pass and her buffs"}; {counted} (M6 16 E3.1)");
-            }
-            else if (heldForCycle)
-            {
-                token = "held:" + word;
-                _subQuestOwed = string.Equals(_subQuestOwed, key, StringComparison.Ordinal) ? null : _subQuestOwed;
-                var why = string.Create(CultureInfo.InvariantCulture, $"the leave {_subLeavesHere} of its fight on the fight line in cycle {_cycle} ({word}) reached the ground fight's bound with its hunt gained in this call ({_errandHuntHeld} -> {heldNow} of its hunted items held)");
-                _again.HoldForCycle(key, _cycle, why);
-                _log.Warn(LogCategory, $"autopilot quest: key={key}: {why}: it is not set aside: {_again.Text(key, _wayEnds, _cycle)}, from what she holds (a call that gains nothing at the bound sets it aside for one buff cycle)");
+                _log.Info(LogCategory, $"autopilot quest: key={key}: the leave of its fight ({word}) does not fail it, as a retreat from a ground fight goes home and back out: {own ?? "it is called again before she next leaves home, after the keeper's pass and her buffs"}; a leave for a trip fails nothing, as a ground fight's trip is no retreat (M6 16 E3.1)");
             }
             else
             {
-                token = "again:" + word;
                 _subQuestOwed = string.Equals(_subQuestOwed, key, StringComparison.Ordinal) ? null : _subQuestOwed;
-                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: the leave {_subLeavesHere} of its fight on the fight line in cycle {_cycle} ({word}): the quest fails by name and is set aside for one buff cycle, the ground fight's bound ({RetreatAgainPrefix}<ground> at the retreat {RetreatsPerGroundCycle} from one ground in one cycle) (M6 16 E3.1)"));
+                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: the leave of its fight on the fight line in cycle {_cycle} ({word}): the quest fails by name and is set aside for one buff cycle, as a ground that fails her is; what its hunt gathered ({HuntHeld(key)} of its hunted items held) stays in her packs (M6 16 E3.1)"));
             }
         }
 
-        _suppliesLeave = supplies is not null;
-        return LeaveByName(session, token, word, (supplies ?? _retreatWhy) + ": the station's fight is left as a ground fight is (M6 16 E3.1)", race: string.Equals(word, RaceToken, StringComparison.Ordinal), callable: callable || heldForCycle);
+        _suppliesLeave = callable;
+        return LeaveByName(session, word, word, (supplies ?? _retreatWhy) + ": the station's fight is left as a ground fight is (M6 16 E3.1)", race: string.Equals(word, RaceToken, StringComparison.Ordinal), callable: callable);
     }
 
     /// <summary>

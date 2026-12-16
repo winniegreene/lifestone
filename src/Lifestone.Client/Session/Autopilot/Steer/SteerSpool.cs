@@ -46,13 +46,22 @@ public interface ISteerDisk
     /// <param name="path">The relative path.</param>
     void SetAside(string path);
 
-    /// <summary>The ids of the reports in <c>outbox\</c>.</summary>
-    IReadOnlyList<string> ReportIds();
+    /// <summary>The reports in <c>outbox\</c>, each with when it was last written (from the directory listing, no file is opened).</summary>
+    IReadOnlyList<SteerReportStamp> ReportStamps();
+
+    /// <summary>Deletes <c>outbox\&lt;id&gt;.json</c>; nothing happens when it is absent.</summary>
+    /// <param name="id">The order's id.</param>
+    void DeleteReport(string id);
 
     /// <summary>A report's text.</summary>
     /// <param name="id">The order's id.</param>
     string ReadReport(string id);
 }
+
+/// <summary>One report in <c>outbox\</c> as the directory lists it.</summary>
+/// <param name="Id">The order's id (the file's name without <c>.json</c>).</param>
+/// <param name="Written">When the file was last written.</param>
+public readonly record struct SteerReportStamp(string Id, DateTimeOffset Written);
 
 /// <summary>One inbox file as the spool read it, handed to the game thread.</summary>
 /// <param name="FileName">The inbox file's name.</param>
@@ -123,6 +132,36 @@ public readonly record struct SteerWrite(SteerWriteKind Kind, string Target, str
 /// <param name="carry">M7 slice S4 (the review): a closed spool's <see cref="Unwritten"/>, for a reopen's spool: its writes go first, and its sweep runs if the closed spool never made it; null: nothing carried.</param>
 public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted, IReadOnlySet<string>? keep = null, IReadOnlySet<string>? seen = null, bool recover = true, SteerSpoolCarry? carry = null)
 {
+    /// <summary>
+    /// How far back before the client's start the start sweep looks for an unfinished report: the longest take-by of an order is 86,400 s (the steer contract, section 4), so an order the previous client left running was
+    /// written inside it. An older report is the tidy pass's, which reads it after the first picture is out.
+    /// </summary>
+    public static readonly TimeSpan SweepLookback = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// How long an ended report stays: the MCP server and the gear page read a report within minutes of its order (a doll render's, which finishes after its call answered, is the slowest), and every order is a fresh unique id,
+    /// so an hour is far past any reader. The page's reads (a sheet a panel) make one report each, about 3,000 an hour, and without this they only piled up.
+    /// </summary>
+    public static readonly TimeSpan EndedRetention = TimeSpan.FromHours(1);
+
+    /// <summary>The newest reports the tidy pass never deletes, whatever their age: the gear page reads her last drawn picture from the outbox's newest 50 (<c>GearApi.OutboxReportsRead</c>).</summary>
+    public const int NewestReportsKept = 100;
+
+    /// <summary>The most report files one turn of the start sweep opens, so the pump stays responsive and a test counts reads, not seconds.</summary>
+    public const int SweepReadsPerStep = 1000;
+
+    /// <summary>The most report files one turn of the tidy pass opens.</summary>
+    public const int TidyReadsPerStep = 500;
+
+    /// <summary>Seconds between two tidy passes.</summary>
+    public const double TidySeconds = 600;
+
+    private double? _firstStep;
+    private Queue<SteerReportStamp>? _sweep;
+    private HashSet<string>? _sweepStanding;
+    private Queue<SteerReportStamp>? _tidy;
+    private double _nextTidy = double.NegativeInfinity;
+
     /// <summary>The largest order read, in bytes; a bigger file is refused unread.</summary>
     public const long MaxOrderBytes = 64 * 1024;
 
@@ -248,7 +287,9 @@ public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted, IR
             return;
         }
 
-        var healthy = _recovered || (_recovered = RecoverUnfinished());
+        _firstStep ??= now;
+
+        var healthy = _recovered || RecoverUnfinished();
         var picture = Interlocked.Exchange(ref _status, null); // taken before the writes: the game thread posts a frame's events before its picture, so every event this picture counts is drained first
         var inWorld = Interlocked.Exchange(ref _inWorldStatus, null);
 
@@ -262,6 +303,7 @@ public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted, IR
         {
             _nextPoll = now + PollSeconds;
             healthy &= Poll();
+            Tidy(now);
         }
 
         if (healthy)
@@ -286,34 +328,123 @@ public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted, IR
     {
         try
         {
-            var standing = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var id in _disk.ReportIds())
+            if (_sweep is null)
             {
+                var from = clientStarted - SweepLookback;
+                _sweepStanding = new HashSet<string>(StringComparer.Ordinal);
+                _sweep = new Queue<SteerReportStamp>(_disk.ReportStamps().Where(s => s.Written >= from).OrderByDescending(s => s.Written));
+            }
+
+            for (var reads = 0; _sweep.Count > 0 && reads < SweepReadsPerStep; reads++)
+            {
+                var id = _sweep.Peek().Id; // dequeued only once handled, so a failed file is tried again
                 if (KeepIds.Contains(id))
                 {
                     if (EndedReport(id))
                     {
-                        standing.Add(id); // M7 slice S4 (the review): its end is already on the disk, with its own detail and evidence
+                        _sweepStanding!.Add(id); // M7 slice S4 (the review): its end is already on the disk, with its own detail and evidence
                     }
-
-                    continue;
                 }
-
-                if (!UnfinishedKind(_disk.ReadReport(id), out var kind))
+                else if (ReadOrGone(id) is { } text && UnfinishedKind(text, out var kind))
                 {
-                    continue;
+                    _disk.Replace($"outbox/{id}.json", Restarted(id, kind));
                 }
 
-                _disk.Replace($"outbox/{id}.json", new SteerReport(id, kind, SteerState.Refused, "restarted", "the client restarted before this order ended: decide again from fresh status", clientStarted, 0, null, 0).ToJson());
+                _sweep.Dequeue();
             }
 
-            _standing = standing;
+            if (_sweep.Count > 0)
+            {
+                return true; // more next turn; the picture and the writes wait for the sweep (see Step)
+            }
+
+            _standing = _sweepStanding;
+            _sweep = null;
+            _recovered = true;
+            _nextTidy = double.NegativeInfinity;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _lastError = "recovering the unfinished orders: " + e.GetType().Name;
             return false;
+        }
+    }
+
+    private string Restarted(string id, string kind) => new SteerReport(id, kind, SteerState.Refused, "restarted", "the client restarted before this order ended: decide again from fresh status", clientStarted, 0, null, 0).ToJson();
+
+    private string? ReadOrGone(string id)
+    {
+        try
+        {
+            return _disk.ReadReport(id);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null; // the file went between the listing and the read
+        }
+    }
+
+    /// <summary>
+    /// The tidy pass, best effort and off the start's way: every <see cref="TidySeconds"/> it looks at the reports older than <see cref="EndedRetention"/> (never the newest <see cref="NewestReportsKept"/>, never a kept id),
+    /// <see cref="TidyReadsPerStep"/> files a turn. An ended one is deleted. One still running that was written before this client started is the start sweep's kind, past its lookback: it answers <c>restarted</c> as the
+    /// sweep would have. A failed file is skipped and met again on the next pass.
+    /// </summary>
+    private void Tidy(double now)
+    {
+        try
+        {
+            if (_tidy is null)
+            {
+                if (now < _nextTidy)
+                {
+                    return;
+                }
+
+                var stamps = _disk.ReportStamps();
+                var newest = new HashSet<string>(stamps.OrderByDescending(s => s.Written).Take(NewestReportsKept).Select(s => s.Id), StringComparer.Ordinal);
+                var before = clientStarted + TimeSpan.FromSeconds(now - _firstStep!.Value) - EndedRetention; // the wall time read from the client start and the steady clock; a reopened spool reads it early, so it prunes less, never more
+                _tidy = new Queue<SteerReportStamp>(stamps.Where(s => s.Written < before && !newest.Contains(s.Id) && !KeepIds.Contains(s.Id)).OrderBy(s => s.Written));
+            }
+
+            for (var reads = 0; _tidy.Count > 0 && reads < TidyReadsPerStep; reads++)
+            {
+                var stamp = _tidy.Dequeue();
+                try
+                {
+                    if (ReadOrGone(stamp.Id) is not { } text)
+                    {
+                        continue;
+                    }
+
+                    if (UnfinishedKind(text, out var kind))
+                    {
+                        if (stamp.Written < clientStarted)
+                        {
+                            _disk.Replace($"outbox/{stamp.Id}.json", Restarted(stamp.Id, kind));
+                        }
+                    }
+                    else
+                    {
+                        _disk.DeleteReport(stamp.Id);
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    _lastError = "tidying the outbox: " + e.GetType().Name;
+                }
+            }
+
+            if (_tidy.Count == 0)
+            {
+                _tidy = null;
+                _nextTidy = now + TidySeconds;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _lastError = "listing the outbox: " + e.GetType().Name;
+            _nextTidy = now + TidySeconds;
         }
     }
 

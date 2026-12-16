@@ -97,6 +97,29 @@ public sealed class PitHoldTests(ITestOutputHelper output)
         Assert.Equal(line, new FightOptions { GroundForTest = ground }.EffectiveLootThresholds.LoadLinePercent);
     }
 
+    [Theory]
+    [InlineData(85, 90, true, 85, 85)] // the loot's own line, under the jump line: both answers
+    [InlineData(110, 90, true, 100, 110)] // over 100 on a ground with jumps: the loot line is held, the buy's is not
+    [InlineData(125, 150, false, 125, 125)]
+    [InlineData(0, 90, true, 100, 90)] // no loot line: the default 100, and the burden line for the buy
+    [InlineData(0, 150, true, 100, 150)] // the buy's line passes the jump line
+    [InlineData(0, 150, false, 100, 150)]
+    public void The_loot_line_and_the_trip_line(int loot, int burden, bool jumps, int lootLine, int tripLine)
+    {
+        var abode = GroundCatalog.Get("tusker-abode");
+        var ground = abode with
+        {
+            Loot = loot > 0 ? new GroundLoot(1.0) { LoadLinePercent = loot } : null,
+            Supplies = abode.Supplies with { BurdenTripPercent = burden },
+            Jumps = jumps ? abode.Jumps : [],
+        };
+        Assert.True(!jumps || ground.Jumps.Count > 0);
+        Assert.Equal(lootLine, MageLootThresholds.LoadLineOf(ground));
+        Assert.Equal(tripLine, MageLootThresholds.LoadLineOf(ground, trip: true));
+        var counters = new LogisticsCounters(ground, []);
+        Assert.Equal(tripLine, counters.BurdenTripPercent);
+    }
+
     [Fact]
     public void A_run_that_asks_for_a_higher_loot_line_is_still_held_to_the_jump_line_on_the_abode()
     {

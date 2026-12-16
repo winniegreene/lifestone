@@ -4,12 +4,9 @@ namespace Lifestone.Client.Session.Rating;
 
 /// <summary>The rating's command-line options (<see cref="OptionCatalog.Rating"/>).</summary>
 /// <param name="TrivialShare">The cutoff for <see cref="Trivial"/> as a share of her maximum health.</param>
-/// <param name="Calibrate">What the calibration in play does (<see cref="Calibration"/>).</param>
-public sealed record RatingOptions(double TrivialShare, CalibrationMode Calibrate)
+public sealed record RatingOptions(double TrivialShare)
 {
     public const string TrivialShareName = "--rating-trivial-share";
-
-    public const string CalibrateName = "--rating-calibrate";
 
     public const string ErrorPrefix = "bad rating option: ";
 
@@ -18,7 +15,7 @@ public sealed record RatingOptions(double TrivialShare, CalibrationMode Calibrat
     public static RatingOptions FromArguments(IEnumerable<CommandLineArgument> args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var (share, calibrate) = (Trivial.DefaultShare, CalibrationMode.Off);
+        var share = Trivial.DefaultShare;
         var errors = new List<string>();
         foreach (var argument in args)
         {
@@ -37,13 +34,9 @@ public sealed record RatingOptions(double TrivialShare, CalibrationMode Calibrat
                     }
 
                     break;
-                case CalibrateName:
-                    calibrate = OptionValues.Choice(argument, scratch, calibrate, (string.Empty, CalibrationMode.Report), ("report", CalibrationMode.Report), ("apply", CalibrationMode.Apply), ("off", CalibrationMode.Off));
-                    errors.AddRange(scratch.Select(e => ErrorPrefix + e));
-                    break;
             }
         }
 
-        return new RatingOptions(share, calibrate) { Errors = errors };
+        return new RatingOptions(share) { Errors = errors };
     }
 }

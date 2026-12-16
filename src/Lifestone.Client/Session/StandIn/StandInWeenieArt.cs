@@ -63,6 +63,12 @@ internal static class StandInWeenieArt
         new(43173, 0x02000151, 0x06001F64, 0, 0x06006E7A, 0), // packvoidessence
         new(20631, 0x020003F5, 0x0600262A, 0, 0, 0), // taperprismatic
         new(37155, 0x0200030B, 0x060067A5, 0, 0, 0), // scarabmana
+        new(37117, 0x0200030B, 0x060067A3, 0, 0, 0), // scarabdark (pinned world SELECT, 2026-12-09)
+        new(43347, 0x02000181, 0x06006E30, 0, 0, 0), // nightshade
+        new(43348, 0x02000181, 0x06006E31, 0, 0, 0), // shadowroot
+        new(43349, 0x02000181, 0x06006E32, 0, 0, 0), // soulweed
+        new(43350, 0x02000309, 0x06006E33, 0, 0, 0), // alchemkemeroi
+        new(43351, 0x02000309, 0x06006E34, 0, 0, 0), // alchembottledrage
         new(8897, 0x0200030B, 0x06001F61, 0, 0, 0), // scarabplatinum
         // the fighter kit and the vendors' catalogue
         new(331, 0x0200013A, 0x0600161B, 0, 0, 0), // mace

@@ -401,6 +401,7 @@ internal static class Program
             AceCommit = aceCommit,
         };
         IScenario scenario = new LoginScenario(options.Session.Character);
+        Lifestone.Client.Session.Mage.CharacterPolicy? filePolicy = null; // the character's own settings file's policy (--settings-file), or null: no file named
         var context = new GameThreadSynchronizationContext();
         HeadlessRunResult result;
         using (context.Install())
@@ -409,6 +410,11 @@ internal static class Program
             var secrets = Array.Empty<byte>();
             try
             {
+                if (options.SettingsFile is { } settingsFile)
+                {
+                    filePolicy = SettingsFilePolicy(settingsFile, root, log);
+                }
+
                 if (options.Scenario == HeadlessScenario.HoltburgLaps)
                 {
                     // Builds the Holtburg collision and the ring before the session exists (a few seconds).
@@ -443,15 +449,24 @@ internal static class Program
                 }
                 else if (options.Scenario == HeadlessScenario.ClimberCreate)
                 {
-                    // M6 D7: the climber's creation; the character is always Winnie (the options refuse --character and --create-character), and the credits are read from the dats.
+                    // M6 D7: the climber's creation; the character is the account's climber (JourneyPlans.ClimberOn; the options refuse --character and --create-character), and the credits are read from the dats.
                     // M6 item 14 S3: the credits are planned in the order of the buff bot's option (--autopilot-buff-bot, on by default), the order the level up job then trains by.
-                    scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanFromDats(dats, options.Autopilot.BuffBot), log, climber: string.Equals(options.Session.Account, TestAccounts.Qwinnie, StringComparison.Ordinal) ? Lifestone.Client.Session.Mage.MageTemplate.ModelClimberName : null, orderLine: Lifestone.Client.Session.Mage.MageTemplate.ClimberOrderLine(options.Autopilot.BuffBot));
+                    // Her attributes and look are her settings file's (endurance_for_coordination, look): the file is named by --settings-file, and a creation with none is refused (nothing is created from a guessed policy).
+                    var creationPolicy = filePolicy ?? throw new ArgumentException("--scenario=climber-create reads her creation (endurance_for_coordination, look) from her settings file: give --settings-file");
+                    scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanFromDats(dats, options.Autopilot.BuffBot), log, climber: JourneyPlans.ClimberOn(options.Session.Account).Character, policy: creationPolicy, orderLine: Lifestone.Client.Session.Mage.MageTemplate.ClimberOrderLine(options.Autopilot.BuffBot));
                 }
                 else if (options.Scenario == HeadlessScenario.BotCreate)
                 {
                     // M6 item 17 R2 (D142, D143): the real buff bot, found or created as the Sho of BotKit's intent, then its kit; every number from the dats.
                     var xp = XpTableData.Load(dats);
                     var kit = Lifestone.Client.Session.BuffBot.BotKit.Plan(CharGenData.Load(dats), SkillTableData.Load(dats), HeadlessCharacter.RetailSkillClasses(dats, Lifestone.Client.Session.BuffBot.BotKit.ShoHeritage), xp, SpellTableData.Load(dats).Spells);
+                    var settings = Lifestone.Client.Session.BuffBot.KojiSettings.Parse(new BotFiles(Path.Combine(runtime.Folder, BotFiles.FolderName), log).LoadSettings());
+                    foreach (var problem in settings.Problems)
+                    {
+                        log.Warn(Lifestone.Client.Session.BuffBot.BotKitScenario.LogCategory, $"{Lifestone.Client.Session.BuffBot.KojiSettings.FileName}: {problem}");
+                    }
+
+                    kit = kit with { Ties = [.. settings.Set] };
                     scenario = new LoginScenario(character: TestAccounts.BuffBotCharacter, createCharacter: TestAccounts.BuffBotCharacter, skillClasses: kit.Intent.SkillAdvancementClasses, play: new Lifestone.Client.Session.BuffBot.BotKitScenario(kit, xp, log, BankedItems(runtime, log)))
                     {
                         CreateIntent = kit.Intent,
@@ -459,7 +474,9 @@ internal static class Program
                 }
                 else if (options.Scenario == HeadlessScenario.DoraBuild)
                 {
-                    scenario = DoraBuildOf(options, root, runtime, dats, log);
+                    // With no --settings-file she is built as her first file has her (AutopilotSettingsFile.FirstTestClimber): the policy her build, her grants and her raises read from the state.
+                    filePolicy ??= Lifestone.Client.Session.Mage.CharacterPolicy.Of(Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.FirstTestClimber());
+                    scenario = DoraBuildOf(options, root, runtime, dats, log, filePolicy);
                 }
                 else if (options.Scenario == HeadlessScenario.BotRun)
                 {
@@ -498,10 +515,15 @@ internal static class Program
                         log.Warn("headless", "--character and --create-character are ignored by --scenario=buff (the character is the account's template: " + (options.Fighter?.Name ?? Lifestone.Client.Session.Mage.MageTemplate.CharacterName) + ")");
                     }
 
-                    // M4 P5a C4: a fighter account (test-melee, test-archer) buffs through the caster swap with no gear step; the default account is the mage's scenario, unchanged.
+                    if (options.Buff.Auto)
+                    {
+                        log.Warn("headless", "--buff-auto is the play host's driver switch and is ignored by --scenario=buff, which runs the forced re-buff pass");
+                    }
+
+                    // M4 P5a C4: a fighter account (test-melee, test-archer) buffs through the caster swap with no gear step; the default account is the mage's scenario, unchanged. The leg's pass is the forced one.
                     scenario = options.Fighter is { } buffFighter
-                        ? new BuffScenario(buffFighter, SpellTableData.Load(dats).Spells, options.Buff, log)
-                        : new BuffScenario(SpellTableData.Load(dats).Spells, LoginName(runtime, runOptions.Session.Account), options.Buff, log, bars: new MageSpellBars(log));
+                        ? new BuffScenario(buffFighter, SpellTableData.Load(dats).Spells, options.Buff, log) { EndPass = BuffEndPass.Forced }
+                        : new BuffScenario(SpellTableData.Load(dats).Spells, LoginName(runtime, runOptions.Session.Account), options.Buff, log, bars: new MageSpellBars(log)) { EndPass = BuffEndPass.Forced };
                 }
                 else if (options.Scenario == HeadlessScenario.Fight)
                 {
@@ -598,7 +620,7 @@ internal static class Program
                     log.Info("headless", "autopilot checkpoint: " + (Path.IsPathRooted(checkpointRelative) || checkpointRelative.StartsWith("..", StringComparison.Ordinal) ? checkpoint.Describe : checkpointRelative.Replace('\\', '/')));
                     // M6 5 Q2: the quest timers' file is quests/<file> beside the checkpoint folder (the folder's parent), one file a character.
                     var questStore = new AutopilotFileCheckpointStore(Path.Combine(Path.GetDirectoryName(checkpointFolder) ?? root, Lifestone.Client.Session.Quests.QuestTimers.FileName(autopilotPlan.Character)));
-                    scenario = new HeadlessAutopilotScenario(autopilotPlan, options.Autopilot, options.Arguments, dats, SpellTableData.Load(dats).Spells, log, LoginName(runtime, runOptions.Session.Account), new HeadlessJourneyRunnerHost(dats, log), checkpoint, questStore);
+                    scenario = new HeadlessAutopilotScenario(autopilotPlan, options.Autopilot with { CharacterPolicy = filePolicy }, options.Arguments, dats, SpellTableData.Load(dats).Spells, log, LoginName(runtime, runOptions.Session.Account), new HeadlessJourneyRunnerHost(dats, log), checkpoint, questStore);
                 }
                 else if (options.Scenario == HeadlessScenario.VillaProof)
                 {
@@ -616,6 +638,10 @@ internal static class Program
 
                 secrets = File.ReadAllBytes(runtime.SecretsFile);
                 runner = HeadlessRunner.Start(runOptions, scenario, secrets, pids, dats, environment.Time, log, recording);
+                if (filePolicy is not null)
+                {
+                    runner.Session.State.Policy = filePolicy; // before the first step: every site reads the character's policy from the state
+                }
             }
             catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
             {
@@ -739,11 +765,34 @@ internal static class Program
         return result.ExitCode;
     }
 
+    /// <summary>
+    /// The policy of the character's settings file (<c>--settings-file</c>, relative to the repository root or absolute): <see cref="Lifestone.Client.Session.Mage.CharacterPolicy.Of"/> over what the file says. A file that is not there, or a line of it kept out, is
+    /// named and the run does not start on settings it did not read.
+    /// </summary>
+    private static Lifestone.Client.Session.Mage.CharacterPolicy SettingsFilePolicy(string file, string root, ILogSink log)
+    {
+        var path = Path.IsPathRooted(file) ? file : Path.Combine(root, file);
+        if (!File.Exists(path))
+        {
+            throw new ArgumentException("--settings-file: no such file (" + Path.GetFileName(path) + ")");
+        }
+
+        var read = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Parse(File.ReadAllText(path), Lifestone.Client.Session.Grounds.GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal), Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.QuestKeys());
+        foreach (var problem in read.Problems)
+        {
+            log.Warn("headless", $"settings file {Path.GetFileName(path)}: a line kept out: {problem}");
+        }
+
+        var policy = Lifestone.Client.Session.Mage.CharacterPolicy.Of(read.Settings);
+        log.Info("headless", $"settings file {Path.GetFileName(path)}: plays_as={Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Word(read.Settings.PlaysAs)} cheat_free={policy.CheatFree} banks_with_buff_bot={policy.BanksWithBuffBot} endurance_for_coordination={policy.EnduranceForCoordination} look={Lifestone.Client.Session.Scenarios.ClimberLooks.WordOf(policy.Look)}");
+        return policy;
+    }
+
     /// <summary>M6 item 17 (closes TODO(m6-bank-kit-file)): the items the real bot's bank holds, from its notebook in the runtime folder (none when there is no notebook yet), so its kit leaves them in its main pack.</summary>
     /// <summary>Dora's build scenario from the options: the build file (or the default), grown to the level from the dats, her sheets written under the checked sheet folder.</summary>
-    private static IScenario DoraBuildOf(HeadlessOptions options, string root, ServerRuntimePaths runtime, DatSet dats, ILogSink log)
+    private static IScenario DoraBuildOf(HeadlessOptions options, string root, ServerRuntimePaths runtime, DatSet dats, ILogSink log, Lifestone.Client.Session.Mage.CharacterPolicy policy)
     {
-        var build = Lifestone.Client.Session.Scenarios.DoraBuild.Default;
+        var build = Lifestone.Client.Session.Scenarios.DoraBuild.DefaultFor(policy);
         if (options.DoraBuildFile is { } file)
         {
             var path = Path.IsPathRooted(file) ? file : Path.Combine(root, file);
@@ -770,9 +819,26 @@ internal static class Program
             log.Info(Lifestone.Client.Session.Scenarios.DoraBuild.LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"hop: the ground '{key}'{(options.DoraGroundsDir is { } dir ? $" (grounds folder '{dir}')" : string.Empty)}, arrival cell 0x{hop.Arrival.Cell:X8}"));
         }
 
+        Lifestone.Client.Session.Scenarios.DoraCopySheet? copy = null;
+        if (options.DoraCopyFile is { } copyFile)
+        {
+            copy = Lifestone.Client.Session.Scenarios.DoraCopySheet.Parse(File.ReadAllText(Path.IsPathRooted(copyFile) ? copyFile : Path.Combine(root, copyFile)));
+            if (copy.Level != options.DoraLevel)
+            {
+                throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--dora-copy: {copy.Name}'s sheet is level {copy.Level}, and --dora-level is {options.DoraLevel}"));
+            }
+
+            build = Lifestone.Client.Session.Scenarios.DoraCopy.BuildOf(copy);
+            // The source's creation order: a climber is created in the buff bot's order unless her settings file has it off (Get-ClimbCommands, tools/lib/Climb.psm1).
+            creation = ClimberCreateScenario.PlanFromDats(dats, buffBot: copy.CreatedWithBuffBot);
+        }
+
         // A hop starts her on its ground with no town on the way, so her supplies are that ground's lines: another ground's lines leave one of its own under its trip line, and the top-up sends her to town at once.
         var ground = hop ?? Lifestone.Client.Session.Scenarios.DoraBuild.GroundFor(xp, ladder, build, options.DoraLevel, creation);
-        var plan = Lifestone.Client.Session.Scenarios.DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, CharGenData.Load(dats).GetHeritage(HeadlessCharacter.Heritage).AttributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
+        var attributeCredits = CharGenData.Load(dats).GetHeritage(HeadlessCharacter.Heritage).AttributeCredits;
+        var plan = copy is not null
+            ? Lifestone.Client.Session.Scenarios.DoraCopy.Plan(copy, creation, attributeCredits, ground.Key)
+            : Lifestone.Client.Session.Scenarios.DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, attributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
         var intent = Lifestone.Client.Session.Scenarios.DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build);
 
         Directory.CreateDirectory(sheets);

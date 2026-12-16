@@ -22,19 +22,15 @@ namespace Lifestone.Client.Tests.Session.Journey;
 public sealed partial class TownNetworkWalkDatTests
 {
     /// <summary>
-    /// The villa walks no plan reaches on this base, each with its TODO (the cause is in the test's output). <c>minor-shivering-stone</c>: the climb from the Holtburg Wilderness Settlement drop reaches the igloo's
-    /// outside (<see cref="Approach"/>), but no doorway lane leads into the igloo's room 0xBDB40102. The Stinging cave's rooms (the stone's room 0xBA600100 lies 6 m under the mouth's 0xBA600103) are reached since the stair search's ground
-    /// probe tries again from other heights (docs/wayfinding.md, "The other entrance caves"), and its hop from the Facility Hub walks (<see cref="Known"/> lost its row), so the Stinging cave carries no pin. A house's walk to its portal is pinned in its own facts (<see cref="VillaHouse.PortalWalkTodo"/>).
+    /// The villa walks no plan reaches on this base, each with its TODO (the cause is in the test's output); none now. The Stinging cave's rooms (the stone's room 0xBA600100 lies 6 m under the mouth's 0xBA600103) are reached since the stair
+    /// search's ground probe tries again from other heights (docs/wayfinding.md, "The other entrance caves"). The Shivering Stone's point lies on the land behind the igloo's inner wall, not in the room its world row names
+    /// (<see cref="WritFacts.Caves"/>), so its run is outdoors. A house's walk to its portal is pinned in its own facts (<see cref="VillaHouse.PortalWalkTodo"/>).
     /// </summary>
-    private static readonly Dictionary<string, string> VillaKnown = new(StringComparer.Ordinal)
-    {
-        ["minor-shivering-stone"] = "TODO(villa-shivering-igloo-walk)",
-    };
+    private static readonly Dictionary<string, string> VillaKnown = new(StringComparer.Ordinal);
 
     /// <summary>The outdoor approach of a cave whose last steps no plan reaches: a point outside its mouth (the guards' outdoor spots, writ-caves.md), which the run must reach, so the pin names only the way in.</summary>
     private static readonly Dictionary<string, (uint Cell, Vector3 At)> Approach = new(StringComparer.Ordinal)
     {
-        ["minor-shivering-stone"] = (0xBDB40000, new Vector3(128.8f, 140.0f, 310.0f)), // 24 m south of the stone, outside the golems' ring
         ["minor-stinging-stone"] = (0xBA600000, new Vector3(131.7f, 149.0f, 6.0f)), // 2.4 m south of a Mosswart Soul Trapper's spot (guid 0x7BA60021)
     };
 
@@ -53,7 +49,7 @@ public sealed partial class TownNetworkWalkDatTests
             Assert.Equal((cave.QuestKey, pin), (cave.QuestKey, go?.Split(':')[0]));
         }
 
-        Assert.Equal(["minor-stinging-stone", "minor-smoldering-stone", "minor-sparking-stone"], WritFacts.Caves.Where(c => c.RouteTodo is null).Select(c => c.QuestKey));
+        Assert.Equal(["minor-shivering-stone", "minor-stinging-stone", "minor-smoldering-stone", "minor-sparking-stone"], WritFacts.Caves.Where(c => c.RouteTodo is null).Select(c => c.QuestKey));
     }
 
     /// <summary>The run from each stone's drop (its travel edge's destination) to the stone (<see cref="WritFacts.Caves"/>), planned and confirmed outdoors and into the cave's room.</summary>
@@ -68,11 +64,12 @@ public sealed partial class TownNetworkWalkDatTests
         var drop = Routes.Edge(cave.DropEdge);
         var from = new CellFrame(drop.DestCell, new AcFrame(drop.DestOrigin, Quaternion.Identity));
         using var rig = Rig(from);
-        var walk = Walk(rig, from, rig.PointGoal(cave.StoneCell, cave.StonePoint));
+        var walk = Walk(rig, from, rig.PointGoal(cave.StandCell ?? cave.StoneCell, cave.StonePoint));
         Pinned(key, string.Create(CultureInfo.InvariantCulture, $"quest-walk name={key} from=0x{drop.DestCell:X8} to=0x{cave.StoneCell:X8} metres={walk.Metres:0.0} pass={(walk.Ok ? "yes" : "no")}"), walk);
         if (walk.Ok)
         {
-            Assert.Equal(cave.StoneCell, walk.End.CellId);
+            Assert.Equal(cave.StandCell ?? cave.StoneCell, walk.End.CellId);
+            Assert.True(Vector2.Distance(new Vector2(walk.End.Origin.X, walk.End.Origin.Y), new Vector2(cave.StonePoint.X, cave.StonePoint.Y)) <= PathwardenRun.UseRange + 0.5 && MathF.Abs(walk.End.Origin.Z - cave.StonePoint.Z) <= 1f, $"the walk ended at {walk.End}, not at the stone {cave.StonePoint}");
             return;
         }
 
@@ -206,6 +203,36 @@ public sealed partial class TownNetworkWalkDatTests
         Assert.True(walk.Ok, walk.Why);
         Assert.Equal(cell >> 16, walk.End.CellId >> 16);
         Assert.True(Vector3.Distance(walk.End.Origin, tawa.Point) <= ShopLeg.UnseenVendorReachMetres + 0.5, $"the walk ended at {walk.End}");
+    }
+
+    /// <summary>
+    /// The Minor Stinging Stone's flag: from the Facility Hub's drop to the Warden within the use reach (the quest file's first go step, its place and its NPC), then from where that walk ends to the Blackmire Temple portal
+    /// within the portal's reach. The Warden stands 6.4 m from the portal, within <c>PortalHopLeg.HopNearMetres</c>, so the hop after the talk is the seek alone. His landblock guid is 0x78A020DD (landblock_instance, a
+    /// generator's child: the server sends him with a dynamic guid, and the talk finds him by his class).
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_facility_hubs_drop_reaches_the_warden_and_his_stand_the_blackmire_temple_portal()
+    {
+        var go = QuestCatalog.Get("minor-stinging-stone").Steps[0];
+        Assert.Equal((QuestStepKind.Go, 42126u), (go.Kind, go.Target!.Wcid!.Value));
+        var into = Routes.Edge("network-to-facility-hub");
+        var drop = new CellFrame(into.DestCell, new AcFrame(into.DestOrigin, Quaternion.Identity));
+        using var rig = Rig(drop);
+        drop = rig.RealRoom(drop);
+        var at = go.Place!.Point!.Value;
+        var cell = PortalCell(go.Place.Cell, at);
+        var toWarden = Walk(rig, drop, rig.ObjectGoal(0x78A020DD, cell, at, PathwardenRun.UseRange));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"villa-walk name=hub-drop-to-warden from=0x{drop.CellId:X8} to=0x{cell:X8} metres={toWarden.Metres:0.0} pass={(toWarden.Ok ? "yes" : "no")} {toWarden.Why}"));
+        Assert.True(toWarden.Ok, toWarden.Why);
+        Assert.True(Vector2.Distance(new Vector2(toWarden.End.Origin.X, toWarden.End.Origin.Y), new Vector2(at.X, at.Y)) <= PathwardenRun.UseRange + 0.5, $"the walk ended at {toWarden.End}");
+
+        var portal = RungPortal.Of(Routes.Edge("facility-hub-to-blackmire"), Routes);
+        var portalCell = PortalCell(portal.Cell, portal.Origin);
+        Assert.True(Vector2.Distance(new Vector2(toWarden.End.Origin.X, toWarden.End.Origin.Y), new Vector2(portal.Origin.X, portal.Origin.Y)) <= PortalHopLeg.HopNearMetres, "the talk's end is within the hop's near reach");
+        var seek = Walk(rig, toWarden.End, rig.ObjectGoal(portal.Guid, portalCell, portal.Origin, DenTravelStation.PortalRangeMetres));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"villa-walk name=warden-to-blackmire-portal from=0x{toWarden.End.CellId:X8} to=0x{portalCell:X8} metres={seek.Metres:0.0} pass={(seek.Ok ? "yes" : "no")} {seek.Why}"));
+        Assert.True(seek.Ok, seek.Why);
+        Assert.True(Vector2.Distance(new Vector2(seek.End.Origin.X, seek.End.Origin.Y), new Vector2(portal.Origin.X, portal.Origin.Y)) <= DenTravelStation.PortalRangeMetres + 0.5, $"the seek ended at {seek.End}");
     }
 
     /// <summary>One line a walk; a failed walk passes only while <see cref="VillaKnown"/> pins it, and a pin fails once the walk reaches.</summary>

@@ -1,5 +1,8 @@
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Tests.Session.Grounds;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Audit;
@@ -124,35 +127,59 @@ public sealed class LevelingAuditTests
     /// <summary>
     /// Finding "the every-spell reserve holds coin for wares she will not buy": EverySpellPlan.ReserveOf adds every stock and town stock
     /// line at its keep times its price, the scarabs no spell in her book burns (TownStock holds them back) and the drinks the stamina loop
-    /// replaces (LogisticsCounters: no drink line buys once DrinksDitched) included. On the Cave and the Abode the town stock alone is 265,050
-    /// (Gold Scarab 100 x 775, Pyreal Scarab 100 x 1,550, the tinctures 32,550), so the rule buys no spell until the purse passes it. Live on the
+    /// replaces (LogisticsCounters: no drink line buys once DrinksDitched) included. On the Cave and the Abode the town stock alone is 232,500
+    /// (Gold Scarab 100 x 775, Pyreal Scarab 100 x 1,550; no tincture since the owner's ruling of 2026-12-11), so the rule buys no spell until the purse passes it. Live on the
     /// Burrow (run 4, 03:37:23 UTC): "every_spell: reserve 96757: supplies 71757 (48 home stock line(s) 39207, 2 town stock line(s) 32550...)".
     /// </summary>
     [Fact]
-    public void Audit_on_the_Cave_the_every_spell_reserve_counts_scarabs_and_tinctures_she_does_not_buy()
+    public void Audit_on_the_Cave_the_every_spell_reserve_counts_the_scarabs_she_does_not_buy()
     {
         var cave = GroundCatalog.Get("tusker-cave");
         var reserve = Lifestone.Client.Session.Mage.EverySpellPlan.ReserveOf(cave, 22, botOn: true, villaOn: false, Lifestone.Client.Session.Contracts.HouseOwnership.None, 0, "none");
         var scarabs = cave.TownStock.Where(l => l.Name is "Gold Scarab" or "Pyreal Scarab").Sum(l => (long)l.Price * l.Keep);
 
         Assert.Equal(232_500, scarabs);
-        Assert.True(reserve.Supplies >= 265_050); // the town stock's 265,050 is in it whole: a fix leaves out the held-back lines
-        Assert.Contains("town stock line(s) 265050", reserve.Why, StringComparison.Ordinal);
+        Assert.True(reserve.Supplies >= 232_500); // the town stock's 232,500 is in it whole: a fix leaves out the held-back lines
+        Assert.Contains("town stock line(s) 232500", reserve.Why, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Fix 6 (the owner's decision of 2026-11-19: potions are supplies until they are not the efficient choice): once the stamina dance replaces the drinks (PackRoomMemory.DrinksDitched) the every-spell
-    /// reserve holds no coin back for them: on the Cave, 30 Potions of Healing and 100 Mana Potions at 230 (29,900) and the 12 + 30 tinctures at 775 (32,550).
+    /// The every-spell reserve leaves out the drinks the stamina dance replaced (any drink but the Mana Potion: <see cref="LogisticsCounters.IsDitchedDrink"/>): a Potion of Healing line at its keep and price on the Cave (Thelnoth's ware,
+    /// 100 pyreals, a test price) is held back until the dance covers her.
     /// </summary>
     [Fact]
-    public void Fix_6_once_the_drinks_are_ditched_the_every_spell_reserve_leaves_them_out()
+    public void Once_the_drinks_are_ditched_the_every_spell_reserve_leaves_them_out()
     {
+        const uint potionOfHealing = 377;
         var cave = GroundCatalog.Get("tusker-cave");
+        var vendors = cave.Vendors.Select((v, i) => i == 0 ? v with { Sells = [.. v.Sells, new VendorWare(potionOfHealing, "Potion of Healing", 100)] } : v).ToList();
+        cave = cave with { Vendors = vendors, Supplies = cave.Supplies with { Stock = [.. cave.Supplies.Stock, new StockLine(potionOfHealing, "Potion of Healing", 30, 0, 0)] } };
         var kept = Lifestone.Client.Session.Mage.EverySpellPlan.ReserveOf(cave, 22, botOn: true, villaOn: false, Lifestone.Client.Session.Contracts.HouseOwnership.None, 0, "none");
         var ditched = Lifestone.Client.Session.Mage.EverySpellPlan.ReserveOf(cave, 22, botOn: true, villaOn: false, Lifestone.Client.Session.Contracts.HouseOwnership.None, 0, "none", drinksDitched: true);
 
-        Assert.Equal(29_900 + 32_550, kept.Supplies - ditched.Supplies);
-        Assert.Contains("4 drink line(s) left out", ditched.Why, StringComparison.Ordinal);
+        Assert.Equal(30 * 100, kept.Supplies - ditched.Supplies);
+        Assert.Contains("1 drink line(s) left out", ditched.Why, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The Mana Potion line is no dance's drink: the reserve holds its coin (the count to carry at Thelnoth's price) at or under <c>potions_max_level</c>, and none over it, for the defaults and for a file's own figures.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 20, 14, 20, true)]
+    [InlineData(14, 20, 14, 20, true)]
+    [InlineData(15, 20, 14, 20, false)]
+    [InlineData(80, 20, 14, 20, false)]
+    [InlineData(20, 5, 25, 5, true)]
+    [InlineData(26, 5, 25, 5, false)]
+    public void The_every_spell_reserve_holds_the_mana_potions_coin_only_at_or_under_the_max_level(int level, int toCarry, int maxLevel, int carried, bool held)
+    {
+        var cave = TestManaPotion.With(GroundCatalog.Get("tusker-cave")); // the rule's line, added by the test
+        var price = cave.PriceOf(FighterKit.ManaPotionWcid)!.Value;
+        var figures = new PotionFigures(maxLevel, toCarry);
+        var with = Lifestone.Client.Session.Mage.EverySpellPlan.ReserveOf(cave, level, botOn: true, villaOn: false, Lifestone.Client.Session.Contracts.HouseOwnership.None, 0, "none", potions: figures);
+        var without = Lifestone.Client.Session.Mage.EverySpellPlan.ReserveOf(cave with { Supplies = cave.Supplies with { Stock = [.. cave.Supplies.Stock.Where(l => l.Wcid != FighterKit.ManaPotionWcid)] } }, level, botOn: true, villaOn: false, Lifestone.Client.Session.Contracts.HouseOwnership.None, 0, "none", potions: figures);
+
+        Assert.Equal(held ? (long)carried * price : 0, with.Supplies - without.Supplies);
     }
 
     /// <summary>

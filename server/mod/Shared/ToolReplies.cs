@@ -43,7 +43,7 @@ public static class ToolErrors
     /// <summary><c>char purge</c>: the name is the character the caller is playing.</summary>
     public const string OwnCharacter = "own-character";
 
-    /// <summary><c>char purge</c>: no character of that name is on the caller's account (another account's are never revealed).</summary>
+    /// <summary><c>char purge</c>: no character of that name is on the caller's account (another account's are never revealed). <c>item clone</c>: no character of that name is known to the server.</summary>
     public const string UnknownCharacter = "unknown-character";
 
     /// <summary><c>char purge</c>: the character is online.</summary>
@@ -61,9 +61,18 @@ public static class ToolErrors
     /// <summary><c>item</c>: the pack has no room for it (burden, or no free slot in the main pack and the side packs); nothing was created.</summary>
     public const string NoRoom = "no-room";
 
+    /// <summary><c>portal tie</c>: the caller is not Koji the Enchanter, the one character a tie may be given to.</summary>
+    public const string NotTieTarget = "not-tie-target";
+
+    /// <summary><c>item clone</c>: the caller is not Dora, the one character a clone may be given to, or the source named is the caller.</summary>
+    public const string NotCloneTarget = "not-clone-target";
+
+    /// <summary><c>item clone</c>: the item is not one the named character holds or wears, as last saved.</summary>
+    public const string NotTheirs = "not-theirs";
+
     /// <summary>Every code above.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [BadArgs, UnknownVerb, NotFound, InvalidCell, Busy, NotInWorld, NotLoopback, NeedsPlayer, Failed, Graduated, OwnCharacter, UnknownCharacter, CharacterOnline, NotPendingDeletion, UnknownWcid, NotCreatable, NoRoom];
+        [BadArgs, UnknownVerb, NotFound, InvalidCell, Busy, NotInWorld, NotLoopback, NeedsPlayer, Failed, Graduated, OwnCharacter, UnknownCharacter, CharacterOnline, NotPendingDeletion, UnknownWcid, NotCreatable, NoRoom, NotCloneTarget, NotTheirs, NotTieTarget];
 }
 
 /// <summary>Why a request failed: a code from <see cref="ToolErrors"/> and one human sentence.</summary>
@@ -88,7 +97,7 @@ public sealed record ToolReply(int V, string? Id, string Verb, bool Ok, string? 
     /// <summary>
     /// The data as <typeparamref name="T"/> (one of <see cref="StatusData"/>, <see cref="WhereData"/>,
     /// <see cref="PlaceData"/>, <see cref="XpData"/>, <see cref="QuestData"/>, <see cref="CharPurgeData"/>, <see cref="SpellLearnData"/>,
-    /// <see cref="ItemData"/>, <see cref="CorpsesData"/>, <see cref="VitalsData"/>, <see cref="NetData"/>, <see cref="PlacesData"/>), or null when the
+    /// <see cref="ItemData"/>, <see cref="ItemCloneData"/>, <see cref="CorpsesData"/>, <see cref="VitalsData"/>, <see cref="NetData"/>, <see cref="PlacesData"/>, <see cref="PortalData"/>), or null when the
     /// reply has none. Throws <see cref="JsonException"/> when the data does not have that shape.
     /// </summary>
     public T? DataAs<T>()
@@ -238,6 +247,18 @@ public sealed record PlaceData(string Kind, string? Name, string Cell, float X, 
         $"teleporting to {(Name is null ? string.Empty : Name + ", ")}cell {Cell} at ({X:0.00}, {Y:0.00}, {Z:0.00})");
 }
 
+/// <summary>
+/// The data of a <c>portal</c> reply, for a <c>tie</c> after the tie is set and for a <c>ties</c>: the ties as ACE holds them now, PropertyDataId LinkedPortalOne and LinkedPortalTwo, the portal weenies, 0 for none.
+/// </summary>
+/// <param name="Kind"><c>tie</c> or <c>ties</c>.</param>
+/// <param name="TieOne">LinkedPortalOneDID (Primary Portal Tie), 0 for none.</param>
+/// <param name="TieTwo">LinkedPortalTwoDID (Secondary Portal Tie), 0 for none.</param>
+public sealed record PortalData(string Kind, uint TieOne, uint TieTwo)
+{
+    /// <summary>The reply's human sentence.</summary>
+    public string Describe() => string.Create(CultureInfo.InvariantCulture, $"portal {(Kind == ToolVerbs.PortalTie ? "tie set" : "ties")}: primary {TieOne}, secondary {TieTwo}");
+}
+
 /// <summary>The data of an <c>xp</c> reply.</summary>
 /// <param name="Requested">The amount asked for.</param>
 /// <param name="Added">What ACE actually added for this request alone, even with other experience queued around it in the
@@ -383,6 +404,42 @@ public sealed record ItemData(uint Guid, uint Wcid, string Name, int Stack, int?
     public string Describe() => string.Create(
         CultureInfo.InvariantCulture,
         $"created {(Stack > 1 ? Stack.ToString("N0", CultureInfo.InvariantCulture) + " x " : string.Empty)}{Name} (wcid {Wcid}, 0x{Guid:X8}) in your pack{(Clamped ? MaxStack is { } max ? $"; the stack was clamped to {max:N0}" : "; it does not stack, so one was created" : string.Empty)}");
+}
+
+/// <summary>
+/// The data of an <c>item clone</c> reply: the new item, the item it was cloned from, and how many rows of each of the source's property tables the clone carries. A row left out or re-pointed is named in
+/// <see cref="Dropped"/> and <see cref="Remapped"/>.
+/// </summary>
+/// <param name="Guid">The clone's id.</param>
+/// <param name="SourceGuid">The item cloned.</param>
+/// <param name="Source">The character whose item it is.</param>
+/// <param name="Wcid">The weenie class id, the source's.</param>
+/// <param name="Name">The item's name.</param>
+/// <param name="Stack">The clone's stack size (1 for an item that does not stack).</param>
+/// <param name="Ints">The int properties copied.</param>
+/// <param name="Int64s">The int64 properties copied.</param>
+/// <param name="Floats">The float properties copied.</param>
+/// <param name="Bools">The bool properties copied.</param>
+/// <param name="Strings">The string properties copied.</param>
+/// <param name="Dids">The data id properties copied.</param>
+/// <param name="Iids">The instance id properties copied, re-pointed ones included.</param>
+/// <param name="Spells">The item's spells copied.</param>
+/// <param name="Dropped">Each row the clone leaves out, with why: <c>iid 3 Wielder</c>, <c>position 1</c>, <c>enchantments 2</c>.</param>
+/// <param name="Remapped">Each instance id that named the source character and names the caller on the clone.</param>
+public sealed record ItemCloneData(uint Guid, uint SourceGuid, string Source, uint Wcid, string Name, int Stack, int Ints, int Int64s, int Floats, int Bools, int Strings, int Dids, int Iids, int Spells, IReadOnlyList<string> Dropped, IReadOnlyList<string> Remapped)
+{
+    /// <summary>The reply's human sentence.</summary>
+    public string Describe() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"cloned {Source}'s {Name} (wcid {Wcid}, 0x{SourceGuid:X8}) into your pack as 0x{Guid:X8}: {Ints} int, {Int64s} int64, {Floats} float, {Bools} bool, {Strings} string, {Dids} did, {Iids} iid, {Spells} spell; left out {(Dropped.Count == 0 ? "nothing" : string.Join(", ", Dropped))}{(Remapped.Count == 0 ? string.Empty : "; re-pointed to you " + string.Join(", ", Remapped))}");
+
+    /// <summary>Equal when every count and both lists are equal in order (a record's default would compare the lists by reference).</summary>
+    public bool Equals(ItemCloneData? other) => other is not null && Guid == other.Guid && SourceGuid == other.SourceGuid && Source == other.Source && Wcid == other.Wcid && Name == other.Name && Stack == other.Stack
+        && Ints == other.Ints && Int64s == other.Int64s && Floats == other.Floats && Bools == other.Bools && Strings == other.Strings && Dids == other.Dids && Iids == other.Iids && Spells == other.Spells
+        && Dropped.SequenceEqual(other.Dropped) && Remapped.SequenceEqual(other.Remapped);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(Guid, SourceGuid, Wcid, Dropped.Count, Remapped.Count);
 }
 
 /// <summary>

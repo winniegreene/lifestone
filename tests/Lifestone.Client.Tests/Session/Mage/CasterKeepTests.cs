@@ -1,6 +1,10 @@
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.Magic;
+using DatReaderWriter.Enums;
+using Lifestone.Tests.Shared.Net;
 using Lifestone.Client.Tests.Session.Fighter;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
@@ -198,5 +202,24 @@ public sealed class CasterKeepTests
         var sessions = CantripRoom.SellLoot(state, CantripRoomTests.Book(state, ground, null, noSpells));
         Assert.Equal(new[] { Needed, Spare }.Where(g => keeps.Casters(g) is null), sessions.Where(l => l.Guid is Needed or Spare).Select(l => l.Guid));
         Assert.DoesNotContain(sessions, l => l.Guid is KitStone or Extra);
+    }
+
+    /// <summary>
+    /// The keep counts an element as cast at any of its 8 levels with no cap (<see cref="CasterKeep.Decide"/>), where the fight that uses it casts at most level 7: a book holding Frost Bolt VIII alone keeps the frost caster,
+    /// while the element line on the same book has no castable level under a cap of 7. Pinned as it is, not ruled on.
+    /// </summary>
+    [Fact]
+    public void A_book_holding_level_VIII_only_counts_the_element_for_the_keep_though_the_fight_casts_no_level_over_VII()
+    {
+        var frostViii = WarSpellData.BoltLineIds["cold"][7];
+        var rig = new VendorRig(1000, Quartermaster.WardrobeTests.Climber(35, book: [frostViii]));
+        var spells = new Dictionary<uint, SpellInfo> { [frostViii] = WorldActionRig.Spell(frostViii, SpellType.Projectile) with { Name = "Frost Bolt VIII", Power = 1 } };
+        Quartermaster.WardrobeTests.Caster(rig, "Wand", 0, 1.0, wielded: true);
+        var cold = Quartermaster.WardrobeTests.Caster(rig, "Frost Sceptre", Cold, 1.1);
+        ElementsUsed.For(rig.State).Note("cold");
+
+        var keeps = CantripRoom.GearKeeps(rig.State, GroundCatalog.Get("holtburg-outskirts"), spells, BuffOptions.DefaultCastChance);
+        Assert.StartsWith("the best caster for the cold line the fight uses", keeps.Casters(cold), StringComparison.Ordinal);
+        Assert.Empty(CastElement.LinesOn(0, id => spells.GetValueOrDefault(id), rig.State.Self.Spellbook.Knows, 85, BuffOptions.DefaultCastChance, FightScenario.Levels));
     }
 }

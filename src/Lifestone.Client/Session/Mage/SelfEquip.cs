@@ -190,7 +190,7 @@ public sealed record SelfEquipChoice(SelfEquipKind Kind, uint Guid, string Name,
 /// Conversion Prowess, Arcane Prowess, the defences and the other aptitudes) that no worn piece casts already is worn when a slot is free: for clothing and armour no worn piece's ClothingPriority overlaps its own (ACE's
 /// <c>WieldedLocationIsAvailable</c> through <c>GetEquippedClothingArmor</c>, Creature_Equipment.cs:50-58, 93-101, refused with "You must remove your X to wield Y", Player_Inventory.cs:1801-1809); for jewellery and trinkets no worn piece holds
 /// the location (a ring or a bracelet takes the free side, <see cref="WieldSlotChoice"/>). Nothing is taken off for a cantrip.</para>
-/// <para><b>Requirements</b> (each named in the why): the wield requirements (PropertyInt 158-160, 270-272: Skill against the current skill, RawSkill against the base, Level, Training; <c>CheckWieldRequirement</c>, Player_Inventory.cs:2126-2229)
+/// <para><b>Requirements</b> (each named in the why): the wield requirements (PropertyInt 158-160, 270-272, 273-275, 276-278: Skill against the current skill, RawSkill against the base, Level, Training; <c>CheckWieldRequirement</c>, Player_Inventory.cs:2126-2229)
 /// refuse the wield; the activation requirements (ItemDifficulty 109 against the current Arcane Lore, UseRequiresLevel 369, ItemSkillLevelLimit 115; <c>CheckUseRequirements</c>, WorldObject_Use.cs:191-295) leave the spells off
 /// (<c>TryActivateSpells</c>, Player_Inventory.cs:313-335), so either makes the item a review find. A requirement this code cannot read is unmet, named.</para>
 /// </remarks>
@@ -260,7 +260,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>
     /// M6 2 a: an armour piece replaces the worn one in its coverage only when its <see cref="GearScore"/> is above the worn one's times this: a replacement is two server actions with the parts bare between them, and the score rests
-    /// on averaged protections while the ground's damage types are a TODO (<c>m6-ground-damage-types</c>), so a gain under a tenth is not taken. A worn piece scored 0 (the Faran Robe with Hood, AL 0) is beaten by any armour.
+    /// on protections averaged over the ground's damage types, so a gain under a tenth is not taken. A worn piece scored 0 (the Faran Robe with Hood, AL 0) is beaten by any armour.
     /// </summary>
     public const double ReplaceMargin = 1.10;
 
@@ -273,7 +273,7 @@ public sealed class SelfEquipJudge
     /// <param name="useful">The useful cantrip names (tier and family: "Major Focus"), the ground's keep-aside block's.</param>
     /// <param name="element">The rung's war element (ACE DamageType bits, <see cref="ElementOf(string?, string?, out string)"/>), 0 when not known.</param>
     /// <param name="spellName">The name of a spell id (the SpellTable's), or null.</param>
-    /// <param name="damageTypes">M6 2 a: the ground's creatures' damage types (DamageType bits) for the armour score: <see cref="DamageTypesOf"/> of the ground (M6 3 a2), or null for a ground none of whose targets gives them (the profile's <c>damage_types</c>); <c>TODO(m6-ground-damage-types)</c> now means only that case (and a judge built with no ground at all), logged once a run.</param>
+    /// <param name="damageTypes">M6 2 a: the ground's creatures' damage types (DamageType bits) for the armour score: <see cref="DamageTypesOf"/> of the ground (M6 3 a2), or null for a ground none of whose targets gives them (the profile's <c>damage_types</c>); null scores armour 0, named, once a run.</param>
     /// <param name="notes">M6 2 a: the run's TODO latch for the scores, or null for one of the judge's own.</param>
     /// <param name="caster">M6 14 (<c>m6-caster</c>): the caster score's weights, bolt and auras (<see cref="CasterTerms.Read"/>), or null for <see cref="CasterTerms.Default"/>.</param>
     public SelfEquipJudge(IEnumerable<string> useful, uint element, Func<uint, string?> spellName, IReadOnlyList<uint>? damageTypes = null, GearScoreNotes? notes = null, CasterTerms? caster = null)
@@ -330,8 +330,8 @@ public sealed class SelfEquipJudge
     public SelfEquipJudge WithWear(WearTerms wear, Quartermaster.OutfitTerms? outfit = null, string? outfitAbsent = null) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = outfit ?? Outfit, OutfitAbsent = outfit is null ? outfitAbsent ?? OutfitAbsent : null, OutfitNamed = OutfitNamed }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
 
     /// <summary>
-    /// M6 3 a2 (narrows <c>TODO(m6-ground-damage-types)</c>): the damage types the armour score is read against for <paramref name="ground"/>: the single DamageType bits (slash 0x1 to lightning 0x40, the seven protections) of the union of
-    /// its targets' <see cref="GroundTarget.DamageTypes"/> (a creature's body-part attacks, Monster_Melee.cs:590-615 @95ef426d); null when no target gives any, which keeps the loud TODO and the seven-protection mean.
+    /// M6 3 a2 : the damage types the armour score is read against for <paramref name="ground"/>: the single DamageType bits (slash 0x1 to lightning 0x40, the seven protections) of the union of
+    /// its targets' <see cref="GroundTarget.DamageTypes"/> (a creature's body-part attacks, Monster_Melee.cs:590-615 @95ef426d); null when no target gives any, which scores armour 0, named.
     /// </summary>
     /// <param name="ground">The ground.</param>
     public static IReadOnlyList<uint>? DamageTypesOf(HuntingGround ground)
@@ -601,6 +601,20 @@ public sealed class SelfEquipJudge
     /// <param name="lore">Her current Arcane Lore.</param>
     /// <param name="difficulty">The lore to read.</param>
     public static IGearSkills WithLore(IGearSkills skills, int lore, int difficulty) => new RaisedSkills(skills, [new CasterSkillShort(MageTemplate.ArcaneLore, lore, difficulty)]);
+
+    /// <summary>The check-after line of a re-wield: the spells come back with the mana only when ACE's activation passes (TryActivateSpells, Player_Inventory.cs:313-334); an unread appraisal says so and promises nothing.</summary>
+    public static string RewieldSpellsLine(Appraisal? appraisal, IGearSkills skills)
+    {
+        ArgumentNullException.ThrowIfNull(skills);
+        if (appraisal is null)
+        {
+            return "held; its appraisal is not read, so whether its spells came back is not known";
+        }
+
+        return ActivationUnmet(appraisal, skills) is { } unmet
+            ? $"held, but ACE's activation refuses its spells ({unmet}): they stay off (named: spells-stay-off)"
+            : "held, its spells back with its mana";
+    }
 
     /// <summary>
     /// M6 14 (<c>m6-caster</c>): the first activation requirement the character does not meet (<c>CheckUseRequirements</c>, WorldObject_Use.cs:191-324 @95ef426d): the item goes on, its spells stay off

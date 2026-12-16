@@ -87,12 +87,12 @@ public sealed partial class LogisticsCountersTests
     public void The_scarab_top_up_comes_after_the_lines_before_it_in_the_trips_order()
     {
         var ground = AbodeAtShare(60);
-        var (counters, _) = AbodeCounters(ground, (SilverScarab, 20), (ManaPotion, 50));
-        var potions = 50L * ground.PriceOf(ManaPotion)!.Value; // the Mana Potion to its keep 100 (Thelnoth Cort, 230 each)
+        var (counters, _) = AbodeCounters(ground, (SilverScarab, 20), (ManaPotion, 5));
+        var potions = 15L * ground.PriceOf(ManaPotion)!.Value; // the Mana Potion to its keep 20 (Thelnoth Cort, 230 each)
 
         var list = ResupplyPlanner.BuyList(ground, counters, PurseFor(potions + (3L * 338), 60), called: null, scarabs: BookOfFourAndFive());
 
-        Assert.Equal(50, list.Single(b => b.Line.Wcid == ManaPotion).Count); // the drinks to their keep first
+        Assert.Equal(15, list.Single(b => b.Line.Wcid == ManaPotion).Count); // the drinks to their keep first
         Assert.Equal(3, list.Single(b => b.Line.Wcid == SilverScarab).Count); // then what is left goes to the scarabs
     }
 

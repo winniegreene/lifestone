@@ -440,7 +440,7 @@ public sealed partial class WearWhatWorksTests
         var judge = Wardrobe.For(rig.State).JudgeOn(ground, spells);
         var worn = SelfEquipJudge.Worn(rig.State);
         Assert.Equal(["Major Focus"], judge.UsefulCantrips(worn.Single(w => w.Guid == dead).Appraisal));
-        var namesAlone = new SelfEquipJudge(KeepAsideRule.SettingFor(ground, MageTemplate.ClimberName)!.SpellNames(), 0, id => spells.TryGetValue(id, out var s) ? s.Name : null);
+        var namesAlone = new SelfEquipJudge(KeepAsideRule.SettingFor(ground, Policies.Climber())!.SpellNames(), 0, id => spells.TryGetValue(id, out var s) ? s.Name : null, [0x4]);
         Assert.Contains("casts Major Focus: kept", namesAlone.Judge(Held(rig, better), worn, skills).Why, StringComparison.Ordinal);
 
         // Now: twice the armour replaces it, and the line says why the keeper held no slot
@@ -458,7 +458,7 @@ public sealed partial class WearWhatWorksTests
     [Fact]
     public void A_worn_piece_whose_spells_cannot_light_is_scored_on_its_armour_and_never_as_nothing()
     {
-        // The state of the live defect this closes (TODO(engine-armour-rule-unmet-zero)): the Tenassa Breastplate of the log worn, armour 400, casting a Minor Focus (no keeper) behind a Missile Defense limit of 220
+        // The state of the live defect this closes (engine-armour-rule-unmet-zero): the Tenassa Breastplate of the log worn, armour 400, casting a Minor Focus (no keeper) behind a Missile Defense limit of 220
         // (hers 90). Under the rule of before the pick (the loot step's until a trip has published its pick) it scored 0 for its unmet limit, and a breastplate of a quarter its armour replaced it.
         var rig = Session();
         var (ground, spells) = (GroundCatalog.Get("tusker-abode"), Spells());
@@ -572,6 +572,7 @@ public sealed partial class WearWhatWorksTests
             ],
         });
         rig.State.Self.Name = MageTemplate.ClimberName;
+        rig.State.Policy = Policies.Climber();
         return rig;
     }
 
@@ -633,12 +634,12 @@ public sealed partial class WearWhatWorksTests
         rig.Tick();
         rig.R.H.R.Reducer.OnIdentifyResponse(rig.R.H.R.Context, new GameEventHeader(VendorRig.Player, ++_event, 0x00C9), new IdentifyResponseMsg(
             guid,
-            IdentifyResponseFlags.IntStatsTable | (spells is null ? 0 : IdentifyResponseFlags.SpellBook),
+            IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.FloatStatsTable | (spells is null ? 0 : IdentifyResponseFlags.SpellBook),
             true,
             ints.ToImmutableDictionary(),
             ImmutableDictionary<uint, long>.Empty,
             ImmutableDictionary<uint, bool>.Empty,
-            ImmutableDictionary<uint, double>.Empty,
+            new Dictionary<uint, double> { [13] = 1, [14] = 1, [15] = 1, [16] = 1, [17] = 1, [18] = 1, [19] = 1 }.ToImmutableDictionary(), // the protections read at 1,
             ImmutableDictionary<uint, string>.Empty,
             ImmutableDictionary<uint, uint>.Empty,
             [.. spells ?? []],

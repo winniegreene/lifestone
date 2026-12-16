@@ -42,9 +42,9 @@ public sealed partial class AutopilotScenario
     private HomeJob? HomeJobAtTripEnd(IGameSessionView session)
     {
         var c = CultureInfo.InvariantCulture;
-        if (_errandRoomPending is { } room && string.Equals(room.From, JourneyPlans.FromHome, StringComparison.Ordinal))
+        if (_errandPending is { } pending && string.Equals(pending.From, JourneyPlans.FromHome, StringComparison.Ordinal))
         {
-            return new($"the quest errand {room.Key} that waited for the sale starts from home", QuestPlain(room.Key)); // ErrandAfterRoom
+            return new($"the quest errand {pending.Key} that waited for {(pending.Wait == ErrandWait.Stock ? "its stock trip" : "her way home")} starts from home", QuestPlain(pending.Key)); // ErrandPendingStarts
         }
 
         if (StopDue() is not null)
@@ -52,9 +52,9 @@ public sealed partial class AutopilotScenario
             return null; // a stop takes its own way home
         }
 
-        if (_errandAfterTrip && LadderInput() is { } input && LadderErrandCalled(input, "the check after the trip", log: false, atTripEnd: true) is { } waited && string.Equals(waited.From, JourneyPlans.FromHome, StringComparison.Ordinal))
+        if (_errandAfterTrip && LadderErrandNow(ErrandAsker.AfterTrip, log: false).Call is { } waited && string.Equals(waited.From, JourneyPlans.FromHome, StringComparison.Ordinal))
         {
-            return new($"the ladder errand {waited.Quest.Key} that waited for the sale starts from home", QuestPlain(waited.Quest.Key)); // ErrandAfterTrip
+            return new($"the ladder errand {waited.Quest.Key} that waited for its trip starts from home", QuestPlain(waited.Quest.Key)); // ErrandAfterTrip
         }
 
         if (VillaOn && !_villaActive && !_questTripActive && VillaSchedule.Decide(VillaRead(session, newBoundary: true)) is { Runs: true } call && call.Token != "status-unread")

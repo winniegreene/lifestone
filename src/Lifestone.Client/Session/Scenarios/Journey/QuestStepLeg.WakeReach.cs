@@ -6,7 +6,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <summary>
 /// The quest steps' walk (<see cref="TravelFightingBack"/>) as a host of the wake rule (<see cref="WakeReachWalk"/>). <see cref="AttackerStopsWalk"/> reads it
 /// after the walk's own attacker rule. A pull is its own fight (<see cref="PullFight"/>); a reroute walks the same walk again, not counted toward
-/// <see cref="MaxWalkFightBacks"/>. A quest task runs in the trip state, so the rule reads the guard's race through <see cref="JourneyFacts.WakeRace"/>.
+/// <see cref="Skirmish.FightBackCap"/>. A quest task runs in the trip state, so the rule reads the guard's race through <see cref="JourneyFacts.WakeRace"/>.
 /// docs/session.md section 200.6.
 /// </summary>
 public abstract partial class QuestStepLeg : IWakeReachHost
@@ -36,9 +36,9 @@ public abstract partial class QuestStepLeg : IWakeReachHost
 
     void IWakeReachHost.Say(string sentence) => Say(sentence);
 
-    /// <summary>True when a creature of <paramref name="guid"/>'s name is heard attacking her within <see cref="HuntScenario.DefendHeardSeconds"/> (the steps' attack list is by name, as the server's notices name an attacker).</summary>
+    /// <summary>True when a creature of <paramref name="guid"/>'s name is heard attacking her within <see cref="HostileReach.HeardSeconds"/> (the steps' attack list is by name, as the server's notices name an attacker).</summary>
     private bool HeardAttacking(uint guid) =>
-        S.State.Objects.TryGet(guid, out var o) && o.Name is { } name && _attackers.TryGetValue(name, out var heard) && S.Clock.Now - heard.When <= HuntScenario.DefendHeardSeconds;
+        S.State.Objects.TryGet(guid, out var o) && o.Name is { } name && _attackers.TryGetValue(name, out var heard) && S.Clock.Now - heard.When <= HostileReach.HeardSeconds;
 
     /// <summary>The rule's frame for the walk (after the walk's own attacker rule): its stop's words, or null.</summary>
     private string? WakeStops() => Wake.Stops(retreating: false);
@@ -78,6 +78,8 @@ public abstract partial class QuestStepLeg : IWakeReachHost
             _killing--;
             _wake?.EndPull();
         }
+
+        foreach (var h in LootSlain()) { yield return h; }
 
         foreach (var h in PeaceMode()) { yield return h; }
     }

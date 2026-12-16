@@ -61,7 +61,7 @@ public static class QuestCombineChain
     }
 
     /// <summary>
-    /// M6 14 combine3: the one count of a hunt-until wherever the autopilot reads it (the errand's "a hunt that gained", the sell-first room): the step's item and everything its quest's no-roll chain makes of it, in the item's equivalents
+    /// M6 14 combine3: the one count of a hunt-until wherever the autopilot reads it (the errand's "a hunt that gained", the errand's gain): the step's item and everything its quest's no-roll chain makes of it, in the item's equivalents
     /// (<see cref="Units"/> over <see cref="Of"/>), as the fight's until and the quest station count it. A step with no item counts 0; one with no chain counts the item itself.
     /// </summary>
     /// <param name="quest">The quest file.</param>

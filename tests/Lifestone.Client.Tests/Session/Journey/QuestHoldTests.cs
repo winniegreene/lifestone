@@ -94,4 +94,25 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
         Assert.Equal(3, rig.Travel.Requests.Count); // the three go steps' own walks, no more
         Assert.Null(((IStationSays)run).Said);
     }
+    /// <summary>
+    /// The hold's read, made as she walks the quest's steps (<c>QuestRun.EnoughNow</c>): while the hand-in falls short of its level she stops for what she passes; once it reaches it she hunts nothing she passes and leaves the
+    /// corpses (docs/autopilot-rules.md, "A quest's dungeon is hunted"). Sprint m6r12 (2026-12-11 UTC): 36 kills and 133 s of walks for a line in the Redoubt, with the hold already met at its read before the way out.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(5_000L, true)]
+    [InlineData(0L, false)]
+    public void On_the_quests_walk_she_hunts_what_she_passes_only_while_the_hand_in_falls_short(long shortOf, bool hunted)
+    {
+        const uint Passed = 0x80006871;
+        var (rig, _, status, _) = Run(shortOf, (r, _) =>
+        {
+            r.Armed([.. Lifestone.Client.Session.Mage.ArenaProfile.LineNamed(Lifestone.Client.Session.Mage.ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+            r.CastAt = (_, target) => r.Kill(target);
+            r.Creature(Passed, "Drudge Skulker", 10f);
+        });
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.Equal(hunted, rig.Events.Exists(e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith($"@{Passed:X8}", StringComparison.Ordinal)));
+        Assert.Equal(!hunted, rig.Lines("hunt: she has enough: the hand-in reaches its level").Count == 1);
+    }
 }

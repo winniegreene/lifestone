@@ -148,7 +148,10 @@ public abstract class HouseLeg : StationLeg
     /// <c>hop:&lt;name&gt;</c> or <c>trip-off-place</c>.
     /// </summary>
     /// <param name="thing">The placed thing the next walk goes to.</param>
-    protected IEnumerable<ActionHandle?> TripToPlaceOf(PlacedThing thing)
+    /// <param name="deadly">
+    /// The caller's other way, or null: a hop whose walk stopped before a creature she cannot beat (<see cref="WakeReachWalk.DeadlyOnRoute"/>) is handed to it in words and the trip ends without failing the step.
+    /// </param>
+    protected IEnumerable<ActionHandle?> TripToPlaceOf(PlacedThing thing, Action<string>? deadly = null)
     {
         var routes = Context.Routes;
         var home = Context.Dungeon.Home;
@@ -175,7 +178,7 @@ public abstract class HouseLeg : StationLeg
             yield break;
         }
 
-        var input = new TownTripInput(herePlace ?? homePlace, S.State.Self.Qualities.Level, RecallReadiness.Of(S.State, Context.Facts, Context.Spells).Castable, routes.StartLifestone.Cell >> 16 == home.LifestoneCell >> 16);
+        var input = TownNetworkTrip.InputOf(S.State, routes, home.LifestoneCell, RecallReadiness.Of(S.State, Context.Facts, Context.Spells).Castable);
         var candidate = new TownTripCandidate(place.Name, thing.Name, thing.Wcid, new ScrivenerPlace(place.Name, thing.Guid, thing.Cell, thing.Cell, thing.Point));
         var choice = TownNetworkTrip.Choose([candidate], input, routes, LeverDoors.Default);
         Log($"{Prefix}: the way to {thing.Name} 0x{thing.Guid:X8} in {place.Key}: {choice.Why}");
@@ -211,6 +214,13 @@ public abstract class HouseLeg : StationLeg
             Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}_hop: n={n + 1} edge={portal.Key} to={RungRoute.Hex(S.State.Self.Position?.CellId >> 16 ?? 0)} walk_m={seen.WalkMetres:0} taken={Yes(seen.Taken)} recoveries={seen.Recoveries} ok={Yes(leg.Failure is null)}"));
             if (leg.Failure is not null)
             {
+                if (deadly is not null && leg.FailureName?.EndsWith(WakeReachWalk.DeadlyOnRoute, StringComparison.Ordinal) == true)
+                {
+                    // the walk stopped before a creature she cannot beat (docs/session.md section 200.6): the caller has another way to try, so the step does not fail here
+                    deadly(string.Create(CultureInfo.InvariantCulture, $"the hop {portal.Key} to {place.Key}: {leg.Failure}"));
+                    yield break;
+                }
+
                 Fail("hop:" + (leg.FailureName ?? portal.Key), $"the hop {portal.Key} to {place.Key} failed: {leg.Failure}");
                 yield break;
             }

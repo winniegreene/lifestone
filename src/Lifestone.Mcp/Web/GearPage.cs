@@ -21,13 +21,15 @@ public sealed class GearPage : IAsyncDisposable
 
     private readonly GearWeb _web;
     private readonly GearIcons _icons;
+    private readonly GearLive? _live;
     private readonly CancellationTokenSource _looking = new();
     private readonly Task _looks;
 
-    private GearPage(GearWeb web, GearIcons icons, GearApi api)
+    private GearPage(GearWeb web, GearIcons icons, GearApi api, GearLive? live)
     {
         _web = web;
         _icons = icons;
+        _live = live;
         _looks = LookAsync(api, _looking.Token);
     }
 
@@ -42,7 +44,8 @@ public sealed class GearPage : IAsyncDisposable
     /// <param name="checkout">The checkout whose settings and cache the page uses; null: the one this process runs in.</param>
     /// <param name="datDirectory">The dats' folder, or null for the default one.</param>
     /// <param name="runDirectory">The run folder the tools read now, where the picture of her is; null: the page shows none.</param>
-    public static GearPage? Start(int port, IReadOnlyList<ToolSpec> tools, CallLog? calls, TextWriter note, string? checkout = null, string? datDirectory = null, Func<string?>? runDirectory = null)
+    /// <param name="live">The live view's capture, or null: the page has none.</param>
+    public static GearPage? Start(int port, IReadOnlyList<ToolSpec> tools, CallLog? calls, TextWriter note, string? checkout = null, string? datDirectory = null, Func<string?>? runDirectory = null, ILiveSource? live = null)
     {
         ArgumentNullException.ThrowIfNull(tools);
         ArgumentNullException.ThrowIfNull(note);
@@ -57,13 +60,14 @@ public sealed class GearPage : IAsyncDisposable
         var icons = new GearIcons(checkout is null ? null : Path.Combine(checkout, IconCacheRelativePath), note, datDirectory, checkout is null ? null : Path.Combine(checkout, UiCacheRelativePath));
         var token = GearSite.NewToken();
         var api = new GearApi(tools, calls, null, runDirectory);
+        var hub = live is null ? null : new GearLive(live);
         GearWeb web;
         try
         {
             // The guard needs the port before the listener exists, so a port of 0 is resolved by a site made once the listener has one.
             GearSite? site = null;
             web = GearWeb.Start(port, (request, cancel) => site is { } ready ? ready.AnswerAsync(request, cancel) : Task.FromResult(PageResponse.Text(503, "starting")), note);
-            site = new GearSite(new PageGuard(web.Endpoint.Port, config, token), api, icons, token, runDirectory);
+            site = new GearSite(new PageGuard(web.Endpoint.Port, config, token), api, icons, token, runDirectory, hub);
         }
         catch (System.Net.Sockets.SocketException e)
         {
@@ -76,7 +80,7 @@ public sealed class GearPage : IAsyncDisposable
             ? "local only: no " + GearPageConfig.FileName + ", so a request through the tailnet is refused"
             : "and through tailscale serve for the one login " + GearPageConfig.FileName + " allows";
         note.WriteLine(string.Create(CultureInfo.InvariantCulture, $"lifestone-mcp: the gear page is on http://127.0.0.1:{web.Endpoint.Port}/ ({reach})"));
-        return new GearPage(web, icons, api);
+        return new GearPage(web, icons, api, hub);
     }
 
     /// <inheritdoc/>
@@ -86,6 +90,11 @@ public sealed class GearPage : IAsyncDisposable
         await _looks.ConfigureAwait(false);
         _looking.Dispose();
         await _web.DisposeAsync().ConfigureAwait(false);
+        if (_live is not null)
+        {
+            await _live.DisposeAsync().ConfigureAwait(false);
+        }
+
         _icons.Dispose();
     }
 

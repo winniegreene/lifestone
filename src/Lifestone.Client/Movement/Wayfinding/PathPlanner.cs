@@ -235,6 +235,7 @@ public sealed class PathPlanner
         _startPoint = startG;
         var goalG = goal.Point.Global;
         bool horizon = false;
+        NavPoint? moved = null;
         _objectGoal = false;
         _exactGoal = false;
         IReadOnlyList<uint> ahead = [];
@@ -257,6 +258,35 @@ public sealed class PathPlanner
             }
 
             _objectGoal = true;
+        }
+        else if (!_map.Walkable(_goalNode) && goal.StopTolerance > NavGoal.DefaultStopTolerance)
+        {
+            // A point goal that stands for a thing not yet in view (its placed spot and a use range as its stop) on a blocked node: reached at the nearest open node within its stop, as an object goal is. Live (F-1172):
+            // the villa guardian 0x79DAF03A's spot (0x9DAF, 138.04 24.54, landblock_instance) lies on the villa's building stamp, an open node 1 m off; the walk failed goal-blocked two landblocks short.
+            _target = goalG;
+            _range = goal.StopTolerance;
+            if (!TryObjectGoal(out _goalNode))
+            {
+                return Fail(NavStatus.GoalBlocked, "goal-blocked", goal, t0);
+            }
+
+            _objectGoal = true;
+        }
+        else if (!_map.Walkable(_goalNode) && goal.OpenWithin > 0f)
+        {
+            // A place to be, not an exact spot (NavGoal.OpenWithin): a static covers its point, so the goal is the nearest open node within its reach, walked to exactly (MovedGoal). Live: Dora's hunt at
+            // Kryst (massein-walk-r3, 2026-12-10 03:35:43 UTC): the outdoor cells 0xEB1D0038 and 0xEB1D0037 have their spots on buildings, and three legs failed goal-blocked with no creature on the map.
+            _target = goalG;
+            _range = goal.OpenWithin;
+            if (!TryObjectGoal(out _goalNode))
+            {
+                return Fail(NavStatus.GoalBlocked, "goal-blocked", goal, t0);
+            }
+
+            goalG = _map.NodeCentre(_goalNode);
+            moved = NavPoint.FromGlobal(goalG, goal.Point.Local.Z);
+            _exactGoal = true;
+            _goalPoint = goalG;
         }
         else
         {
@@ -371,6 +401,7 @@ public sealed class PathPlanner
             CorridorRegions = corridor,
             Widened = widening,
             Cost = cost,
+            MovedGoal = moved,
             Milliseconds = Stopwatch.GetElapsedTime(t0).TotalMilliseconds,
         };
     }

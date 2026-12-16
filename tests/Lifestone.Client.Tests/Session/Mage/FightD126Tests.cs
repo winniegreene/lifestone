@@ -60,7 +60,7 @@ public sealed class FightD126Tests(ITestOutputHelper output)
     {
         // The horizon is 60 s (M6 7 AZ: the margin alone): Quickness (40 s) is inside it; Strength (90 s), Endurance (140 s) and Coordination (190 s) follow it 50 s apart, the same batch; Willpower (400 s) is 210 s past the batch.
         var left = new Dictionary<string, double>(StringComparer.Ordinal) { ["Quickness Self"] = 40, ["Strength Self"] = 90, ["Endurance Self"] = 140, ["Coordination Self"] = 190, ["Willpower Self"] = 400 };
-        var r = Rig(l => left.GetValueOrDefault(l.Name, 1500), new BuffOptions { FightSeedSeconds = 120 }, 60);
+        var r = Rig(l => left.GetValueOrDefault(l.Name, 1500), new BuffOptions(), 60);
         var scenario = Armed(r); // no hit: the lull is now
         r.Run(scenario, 60, 0.1, () => left.Keys.Take(4).All(BuffCasts(r).Contains));
         r.Run(scenario, 10, 0.1);
@@ -75,7 +75,7 @@ public sealed class FightD126Tests(ITestOutputHelper output)
     {
         // Ten lines with 31 to 40 s left, a tusker in reach and hitting: one at a time at the 30 s floor, the last would be reached after it ran out; as a batch the k-th line is due under 30 + 2.0 k s, so the batch starts at once.
         string[] batch = ["Strength Self", "Endurance Self", "Coordination Self", "Quickness Self", "Focus Self", "Willpower Self", "Creature Enchantment Mastery Self", "War Magic Mastery Self", "Item Enchantment Mastery Self", "Life Magic Mastery Self"];
-        var r = Rig(l => Array.IndexOf(batch, l.Name) is var i and >= 0 ? 31 + i : 1500, new BuffOptions { FightSeedSeconds = 120 }, 12);
+        var r = Rig(l => Array.IndexOf(batch, l.Name) is var i and >= 0 ? 31 + i : 1500, new BuffOptions(), 12);
         var scenario = Armed(r);
         Hit(r);
         r.Run(scenario, 1, 0.1);
@@ -95,9 +95,9 @@ public sealed class FightD126Tests(ITestOutputHelper output)
     [Fact]
     public void A_walk_is_dropped_for_a_line_that_falls_under_the_hard_floor_and_the_line_is_recast()
     {
-        // The tusker is 60 m away (out of the bolt's 30 m): the fight walks, and the walk never arrives (round 12's 491 m replan). Quickness has 45 s left: outside the lull's 1 s horizon, so it falls under the 30 s floor mid-walk.
+        // The tusker is 60 m away (out of the bolt's 30 m): the fight walks, and the walk never arrives (round 12's 491 m replan). Quickness has 45 s left: outside the lull's horizon (the margin, 0 s), so it falls under the 30 s floor mid-walk.
         var walk = new FightManaTests.Walk { TicksPerLeg = 1_000_000 };
-        var r = Rig(l => l.Name == "Quickness Self" ? 45 : 1500, new BuffOptions { FightSeedSeconds = 1, LookaheadMarginSeconds = 0 }, 60);
+        var r = Rig(l => l.Name == "Quickness Self" ? 45 : 1500, new BuffOptions { LookaheadMarginSeconds = 0 }, 60);
         var scenario = Armed(r, walk);
         r.Run(scenario, 10, 0.1);
         Assert.True(walk.Legs >= 1, "the fight walks toward the tusker");
@@ -115,7 +115,7 @@ public sealed class FightD126Tests(ITestOutputHelper output)
     {
         // Round 12's 10:27 trip: lines with 23 to 48 s left when the fight stopped for it, gone 2 minutes later. Here Quickness has 60 s, Strength 100 s, Endurance 150 s (the same batch), the rest 1,500 s; the trip takes 180 s.
         var left = new Dictionary<string, double>(StringComparer.Ordinal) { ["Quickness Self"] = 60, ["Strength Self"] = 100, ["Endurance Self"] = 150 };
-        var r = Rig(l => left.GetValueOrDefault(l.Name, 1500), new BuffOptions { FightSeedSeconds = 120 }, 12, new FightOptions { Kills = FightOptions.UnlimitedKills, Seconds = 3600 });
+        var r = Rig(l => left.GetValueOrDefault(l.Name, 1500), new BuffOptions(), 12, new FightOptions { Kills = FightOptions.UnlimitedKills, Seconds = 3600 });
         var scenario = r.Scenario(); // not armed: the trip's ask arms it
         r.Run(scenario, 30, 0.1, () => scenario.Stage == "fight"); // a stop before the first pick ends the fight at once (F30): the trip comes in the fight
         Assert.Equal(["Endurance Self", "Quickness Self", "Strength Self"], LapsedWithin(r, 180).Order(StringComparer.Ordinal).ToList()); // without the refresh they run out in the trip
@@ -161,7 +161,7 @@ public sealed class FightD126Tests(ITestOutputHelper output)
     public void A_stop_for_a_trip_with_a_full_same_age_batch_is_not_cut_at_45_seconds_M6_1_fix_1_R6()
     {
         var count = Math.Min(25, ArenaProfile.Lines.Count(l => l.IsBuff));
-        var r = Rig(_ => 100, new BuffOptions { FightSeedSeconds = 120 }, 12, new FightOptions { Kills = FightOptions.UnlimitedKills, Seconds = 3600 });
+        var r = Rig(_ => 100, new BuffOptions(), 12, new FightOptions { Kills = FightOptions.UnlimitedKills, Seconds = 3600 });
         r.Caster.CastSeconds = 2.0; // the long run's median pass is 1.94 s a line: 25 lines take more than 45 s
         var scenario = r.Scenario();
         r.Run(scenario, 30, 0.1, () => scenario.Stage == "fight");

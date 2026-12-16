@@ -80,6 +80,12 @@ internal sealed class QuestRig
     /// <summary>M6 8 B2a: the items whose pick-up the server refuses on the item's quest timer (ACE's line, no item moved).</summary>
     public HashSet<uint> RefusedPickUps { get; } = [];
 
+    /// <summary>True: the server refuses each pick-up for room (ACE's "Unable to put ... into container", Player_Inventory.cs:1322) until she has dropped something.</summary>
+    public bool PackFull { get; set; }
+
+    /// <summary>How many of the next PickUps the server answers with WeenieError 0x36 ActionCancelled, as it did when the walk to the item was ended short (live 2026-12-10 19:06:18 UTC).</summary>
+    public int CancelPickUps { get; set; }
+
     /// <summary>M6 8 A: true: the rig does not answer a combat-mode change (the server leaves the mode as it is).</summary>
     public bool ModeIgnored { get; set; }
 
@@ -102,14 +108,10 @@ internal sealed class QuestRig
 
     public List<string> Lines(string needle) => [.. R.H.Log.Lines.Where(l => l.Contains(needle, StringComparison.Ordinal))];
 
-    /// <summary>M6 16 Q8: the quest steps' kill runs its own old loop (<see cref="JourneyFacts.QuestOwnKillLoop"/>, the skirmish's fallback) in the contexts this rig makes.</summary>
-    public bool OwnKillLoop { get; set; }
-
     /// <summary>A context over the rig: no grounds hold Holtburg, the store in memory.</summary>
     public JourneyContext Context(MemoryCheckpointStore? store = null, IReadOnlyList<HuntingGround>? grounds = null, Lifestone.Client.Session.Travel.TravelRoutes? routes = null)
     {
         var context = new JourneyContext { Character = "Winnie", Account = "test-tools", Log = R.H.Log, Travel = Travel, Spells = Caster.Table, Grounds = grounds ?? [], QuestStore = store, Routes = routes ?? Lifestone.Client.Session.Travel.TravelRoutes.Default };
-        context.Facts.QuestOwnKillLoop = OwnKillLoop;
         return context;
     }
 
@@ -154,6 +156,14 @@ internal sealed class QuestRig
     {
         var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name);
         R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = name, Header = WeenieHeaderFlags.Container, ContainerId = WorldActionRig.Player, WeenieClassId = wcid } }, isUpdate: false);
+        R.Server((p, seq) => AceM3Writers.PutObjInContainer(p, seq, guid, WorldActionRig.Player, 0, 0));
+    }
+
+    /// <summary>A valued item in the main pack: the CreateObject carries its item type, Value and Burden as ACE writes them.</summary>
+    public void ValuedItem(uint guid, uint wcid, string name, uint itemType, uint value, uint burden)
+    {
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name);
+        R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden, ContainerId = WorldActionRig.Player, WeenieClassId = wcid, ItemType = itemType, Value = value, Burden = (ushort)burden } }, isUpdate: false);
         R.Server((p, seq) => AceM3Writers.PutObjInContainer(p, seq, guid, WorldActionRig.Player, 0, 0));
     }
 
@@ -266,6 +276,17 @@ internal sealed class QuestRig
         After(1.0, () => R.H.Unhide(++_stateStamp));
     }
 
+    /// <summary>Where a /lifestone sends her (after 2 s), or null: the send goes unanswered.</summary>
+    public (uint Cell, Vector3 At)? RecallTo { get; set; }
+
+    /// <summary>The WeenieError a /lifestone is refused with, or null.</summary>
+    public uint? RecallRefusedWith { get; set; }
+
+    /// <summary>How many /lifestone sends <see cref="RecallRefusedWith"/> refuses before the next is taken; null refuses every one.</summary>
+    public int? RecallRefusedTimes { get; set; }
+
+    private int _recallsRefused;
+
     /// <summary>Runs <paramref name="what"/> <paramref name="seconds"/> from now.</summary>
     public void After(double seconds, Action what) => _later.Add((Now + seconds, what));
 
@@ -326,6 +347,18 @@ internal sealed class QuestRig
                     }
 
                     break;
+                case FakeSendKind.TeleToLifestone:
+                    Acts.Add("recall");
+                    if (RecallRefusedWith is { } refusal && (RecallRefusedTimes is not { } times || _recallsRefused++ < times))
+                    {
+                        R.Raw(AceWireWriters.WeenieError(WorldActionRig.Player, ++_event, refusal));
+                    }
+                    else if (RecallTo is { } landing)
+                    {
+                        After(2.0, () => Teleport(landing.Cell, landing.At));
+                    }
+
+                    break;
                 case FakeSendKind.CastTargetedSpell:
                     Events.Add($"cast:{(uint)send.Index}@{send.Guid:X8}");
                     CastAt?.Invoke((uint)send.Index, send.Guid);
@@ -345,6 +378,19 @@ internal sealed class QuestRig
                 case FakeSendKind.PutItemInContainer:
                     var taken = send.Guid;
                     Events.Add($"pick-up:{taken:X8}");
+                    if (PackFull)
+                    {
+                        After(0.25, () => System("Unable to put a prize into container"));
+                        break;
+                    }
+
+                    if (CancelPickUps > 0)
+                    {
+                        CancelPickUps--;
+                        After(0.25, () => R.Server((p, s) => AceM3Writers.InventoryServerSaysFailed(p, s, taken, 0x36))); // ACE: GameEventInventoryServerSaveFailed(item, ActionCancelled), Player_Inventory.cs 1011-1048
+                        break;
+                    }
+
                     if (RefusedPickUps.Contains(taken))
                     {
                         After(0.25, () => System("You have solved this quest too recently!"));
@@ -354,6 +400,15 @@ internal sealed class QuestRig
                     After(0.25, () =>
                     {
                         R.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, taken, WorldActionRig.Player, 0, 0));
+                    });
+                    break;
+                case FakeSendKind.DropItem:
+                    var dropped = send.Guid;
+                    Events.Add($"drop:{dropped:X8}");
+                    After(0.25, () =>
+                    {
+                        PackFull = false;
+                        Removed(dropped);
                     });
                     break;
                 case FakeSendKind.NoLongerViewingContents:

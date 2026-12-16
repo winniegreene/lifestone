@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Housing;
 
@@ -29,7 +30,7 @@ public sealed class LockpickBuyStation(bool back = true) : IStation
 
     /// <inheritdoc />
     /// <remarks>In peace (a shop needs it), with the mana for the recall home.</remarks>
-    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: 20);
+    public StationNeeds Needs { get; } = new(Peace: true, MinManaPercent: ManaWayOut.MinManaPercent);
 
     /// <inheritdoc />
     public IStationRun Start(JourneyContext context)
@@ -79,7 +80,7 @@ public sealed class LockpickBuyStation(bool back = true) : IStation
                         yield break;
                     }
 
-                    Log(string.Create(CultureInfo.InvariantCulture, $"lockpick: the coin {_purseBefore} is short of {LockpickFacts.CatalogPrice}; the trade notes held ({notes}) cover the rest: a note is changed at the Merchant's counter before the buy (TODO(m6-lockpick-note-mask): his mask is not in the notes of the corpus, so whether his counter takes a note is read from the wire there; a mask that takes none is the stop purse-short at the counter)"));
+                    Log(string.Create(CultureInfo.InvariantCulture, $"lockpick: the coin {_purseBefore} is short of {LockpickFacts.CatalogPrice}; the trade notes held ({notes}) cover the rest: a note is changed at the Merchant's counter before the buy (his MerchandiseItemTypes, weenie 1387, has the PromissoryNote bit: read-only SELECT of weenie_properties_int type 74; a counter that refuses the note is the stop purse-short there)"));
                 }
 
                 Stage = "travel";
@@ -105,8 +106,9 @@ public sealed class LockpickBuyStation(bool back = true) : IStation
                 }
 
                 Stage = "shop";
-                var open = S.Actions.OpenVendor(merchant.Guid, ActionSource.Automation);
-                yield return open;
+                var open = new VendorOpenResult();
+                foreach (var h in VendorCounter.Open(S, merchant.Guid, open)) { yield return h; }
+
                 // M6 16 E5b: the buy is the vendor counter's (the checks before, a trade note changed when the coin is short, the send, the wait, the check after); the step keeps its stops' names and its lines.
                 var before = Held(VillaFacts.LockpickWcid);
                 var counter = new VendorBuyResult();
@@ -137,7 +139,7 @@ public sealed class LockpickBuyStation(bool back = true) : IStation
 
                 if (counter.Refusal is { } refused && refused != VendorCounter.AfterCheck)
                 {
-                    Fail(refused, counter.Why + (open.Outcome is { Kind: ActionOutcomeKind.Confirmed } ? string.Empty : "; the shop: " + Describe(open)));
+                    Fail(refused, counter.Why + (open.Handle?.Outcome is { Kind: ActionOutcomeKind.Confirmed } ? string.Empty : "; the shop: " + open.Answer));
                     yield break;
                 }
 

@@ -32,7 +32,7 @@ namespace Lifestone.Client.Session.StandIn;
 /// stack between the world and the pack (3048-3053), which the stand-in does not have.</item>
 /// </list>
 /// Placeholders, each named and logged where it is used: the spell's stat modifier (ACE's world database, not the dat: <c>TODO(m3-standin-spell-statmods)</c>), the magic skill the fizzle rule reads
-/// (<c>TODO(m3-standin-magic-skill)</c>) and the missing component rule (<c>TODO(m3-standin-cast-components)</c>; the mana rule is real since M5 1 K2: <c>TODO(m3-standin-cast-mana)</c> is closed); the words, the gestures, the effect scripts and the vital spells are <c>StandInWorld.Cast.cs</c> (M3 2.1 s2a). A war spell whose projectile the host knows flies and hits as ACE's does (<c>StandInWorld.Combat.cs</c>, M3 3.1 fb); any other is <c>TODO(m3-standin-projectile-model)</c>: a placeholder object named as such, at the player, deleted a moment later.
+/// (<c>TODO(m3-standin-magic-skill)</c>) and the missing component rule (<c>TODO(m3-standin-cast-components)</c>; the mana rule is real since M5 1 K2: <c>m3-standin-cast-mana</c> is closed); the words, the gestures, the effect scripts and the vital spells are <c>StandInWorld.Cast.cs</c> (M3 2.1 s2a). A war spell whose projectile the host knows flies and hits as ACE's does (<c>StandInWorld.Combat.cs</c>, M3 3.1 fb); any other is <c>TODO(m3-standin-projectile-model)</c>: a placeholder object named as such, at the player, deleted a moment later.
 /// </summary>
 internal sealed partial class StandInWorld
 {

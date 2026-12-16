@@ -108,7 +108,7 @@ public sealed class SaleAsksOutfitTests(ITestOutputHelper output)
     public void A_piece_no_keep_has_weighed_is_kept_for_the_search_and_sold_once_a_keep_lets_it_go()
     {
         // Dora's run (cache/dora/armour-r2, 2026-12-08 01:31:37 UTC): the town visit's sale sold her Studded Leather Cuirass, Kote, Hood, rings and bracelet by the rules of before at t=26.0, and the outfit search ran at t=80.3
-        // over the 8 pieces left. A piece no keep of this session judged is kept for this visit's search; the next visit's sale asks that keep
+        // over the 8 pieces left. The search now runs before every sale; a piece it did not have is kept for the next search before a sale
         var necklace = S.Jewel("Necklace", S.Neck, spells: S.MinorWar);
         var fresh = SaleVerdictTests.Item(0x8000F002, 9304, "Fresh Ring", Jewelry, 2_500);
         var trip = new SaleVerdictTests.Trip();
@@ -117,11 +117,11 @@ public sealed class SaleAsksOutfitTests(ITestOutputHelper output)
         var none = new GearKeepMemory();
         var first = trip.Book with { OutfitHolds = none.OutfitHold, OutfitUnweighed = none.Unweighed };
         Assert.Equal((SaleVerdict.OutfitHeldRule, PackAction.Keep), Answer(fresh, first));
-        Assert.StartsWith("kept: the outfit search has not weighed it yet this session", SaleVerdict.Of(fresh.Guid, fresh, false, first).Detail, StringComparison.Ordinal);
+        Assert.StartsWith("kept: no outfit search has weighed it yet this session", SaleVerdict.Of(fresh.Guid, fresh, false, first).Detail, StringComparison.Ordinal);
 
         var memory = new GearKeepMemory { Plan = ReportKeep([S.Robe(), necklace]) };
         var later = trip.Book with { OutfitHolds = memory.OutfitHold, OutfitUnweighed = memory.Unweighed };
-        Assert.StartsWith("kept: looted since the last visit's outfit search", SaleVerdict.Of(fresh.Guid, fresh, false, later).Detail, StringComparison.Ordinal);
+        Assert.StartsWith("kept: the outfit search before this sale did not have it", SaleVerdict.Of(fresh.Guid, fresh, false, later).Detail, StringComparison.Ordinal);
 
         // a piece the keep judged and does not hold goes on to the rows of before, as does one it let go
         var judged = ReportKeep([S.Robe(), necklace, S.Jewel("Plain Ring", S.Fingers)]);
@@ -139,7 +139,7 @@ public sealed class SaleAsksOutfitTests(ITestOutputHelper output)
         var weighed = trip.Book with { OutfitHolds = searched.OutfitHold, OutfitUnweighed = searched.Unweighed };
         Assert.Equal(("gear-loot", PackAction.Sell), Answer(fresh, weighed));
         var newer = SaleVerdictTests.Item(0x8000F003, 9304, "Newer Ring", Jewelry, 2_500);
-        Assert.StartsWith("kept: looted since the last visit's outfit search", SaleVerdict.Of(newer.Guid, newer, false, weighed).Detail, StringComparison.Ordinal);
+        Assert.StartsWith("kept: the outfit search before this sale did not have it", SaleVerdict.Of(newer.Guid, newer, false, weighed).Detail, StringComparison.Ordinal);
     }
 
     /// <summary>One piece the wear pick keeps for review, as the trip stands: whether the keep acts, and how the piece stands with it.</summary>
@@ -233,6 +233,41 @@ public sealed class SaleAsksOutfitTests(ITestOutputHelper output)
                 Assert.True(p.Held ? answer == ("armour-set-saved", PackAction.Keep) : answer == ("gear-loot", PackAction.Sell), $"{p.Piece.Piece.Name} held={p.Held} old keepers={old}: {answer}");
             }
         }
+    }
+
+    /// <summary>
+    /// A side pack shields no gear the keep let go: 'Yoroi Leggings' 0x80008F8D lay in the review pack and was told "the sale takes it" at three visits of the reload m6r16g (14:15, 14:16 and 15:55 UTC) and never sold.
+    /// The same answer through the sale's verdict and through the question the trip's estimate and the town stop's sale list ask (<see cref="SaleVerdict.WillSell"/>).
+    /// </summary>
+    [Theory]
+    [InlineData(true, "held", "side-pack-held", PackAction.Keep)]
+    [InlineData(true, "not held", "gear-loot", PackAction.Sell)]
+    [InlineData(true, "released", "gear-loot", PackAction.Sell)]
+    [InlineData(true, "unjudged", "side-pack-held", PackAction.Keep)] // no keep judged it: held for the next search
+    [InlineData(false, "not held", "side-pack-held", PackAction.Keep)] // in report the keep decides nothing
+    public void A_piece_the_keep_lets_go_is_sold_from_a_side_pack_too(bool acting, string piece, string rule, PackAction action)
+    {
+        var necklace = S.Jewel("Necklace", S.Neck, spells: S.MinorWar);
+        var plainRing = S.Jewel("Plain Ring", S.Fingers);
+        var state = new GameState();
+        OutfitScoreDesk.For(state).Arm(GearJudgeMode.On, NullLogSink.Instance, () => 0, search: GearJudgeMode.On, keep: acting ? GearJudgeMode.On : GearJudgeMode.Report);
+        var memory = GearKeepMemory.For(state);
+        memory.Plan = KeepOf([S.Robe(), necklace, plainRing], report: !acting);
+        var released = SaleVerdictTests.Item(0x8000F010, 9306, "Old Ring", Jewelry, 2_500);
+        memory.Released.Add(released.Guid);
+        var item = piece switch
+        {
+            "held" => SaleVerdictTests.Item(necklace.Guid, 9301, "Necklace", Jewelry, 2_500),
+            "not held" => SaleVerdictTests.Item(plainRing.Guid, 9305, "Plain Ring", Jewelry, 2_500),
+            "released" => released,
+            _ => SaleVerdictTests.Item(0x8000F011, 9307, "Fresh Ring", Jewelry, 2_500),
+        };
+        var book = new SaleVerdictTests.Trip().Book with { GearKeep = GearKeepMemory.Deciding(state), OutfitHolds = memory.OutfitHold };
+
+        var answer = SaleVerdict.Of(item.Guid, item, inSidePack: true, book);
+        Assert.Equal((rule, action), (answer.Rule, answer.Action));
+        Assert.Equal(action == PackAction.Sell && (item.ItemType & book.Ground.SellableItemTypes) != 0, SaleVerdict.WillSell(item.Guid, item, inSidePack: true, book));
+        Assert.True((item.ItemType & book.Ground.SellableItemTypes) != 0, "the test's ground has a buyer of jewellery, so the second caller is asked for real");
     }
 
     private static (string Rule, PackAction Action) Answer(WorldObject item, SaleContext book)

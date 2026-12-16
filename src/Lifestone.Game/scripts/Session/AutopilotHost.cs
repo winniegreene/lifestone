@@ -139,7 +139,17 @@ public sealed partial class AutopilotHost : Node
             }
 
             Log.Info(LogCategory, "autopilot settings: the run's switches", ("file", file), ("added", string.Join(" ", withFile.Skip(arguments.Length))));
+            if (settingsRead.Settings.TimerToLevel is { } timerLevel)
+            {
+                Lifestone.Game.Diagnostics.VideoTimer.AttachFromSettings(main, timerLevel, file);
+            }
+
             arguments = withFile;
+            if (host.Session is { } live)
+            {
+                AutopilotDisplay.ApplyToSession(arguments, live, GodotLogSink.Instance); // the switches the session reads: it was made before the file was read
+            }
+
             parsed = CommandLineArgument.ParseAll(arguments);
             options = AutopilotOptions.FromArguments(parsed) with { Buff = BuffOptions.FromArguments(parsed) };
         }
@@ -155,6 +165,10 @@ public sealed partial class AutopilotHost : Node
 
         // The character's settings file (docs/session.md section 220), read here and again at her safe point after the steer desk changes it. Its store is the one that holds UserPreferences.ini; with no retail UI there is none.
         options = options.WithSettings(Lifestone.Game.Preferences.AutopilotSettingsHost.Rules(layouts, AutopilotHostLogic.RequiredCharacter(options), options, settingsName, settingsRead));
+        if (options.CharacterPolicy is { } policy && host.Session is { } laid)
+        {
+            laid.State.Policy = policy; // before anything acts: the one send path's refusal of a counted verb for a cheat-free character reads it
+        }
         var store = new UserDataCheckpointStore(ProjectSettings.GlobalizePath("user://autopilot/" + AutopilotHostOptions.CheckpointFileName(plan.Character)));
         Lifestone.Client.Session.Quartermaster.GearDiscardStore.Use(new GearDiscardFolder(ProjectSettings.GlobalizePath("user://logs"))); // the gear keep's discard lists beside lifestone.log
         Lifestone.Client.Session.Mage.LootTableStore.Use(new LootTableFolder(System.IO.Path.Combine(Lifestone.Game.Diagnostics.ScreenshotWriter.RepositoryRoot, Lifestone.Client.Session.Mage.LootTableStore.Directory))); // the fight's loot rule reads the ground tables (docs/loot-table.md)
@@ -450,6 +464,14 @@ public sealed partial class AutopilotHost : Node
             _look = CantripLookRequested is { } held ? new CantripLook(new PlayLookSurface(host), (line, warn) => { if (warn) { Log.Warn(LogCategory, line); } else { Log.Info(LogCategory, line); } }, includeHeld: held, appraise: guid => _host.Session?.Actions.Identify(guid, ActionSource.Automation)) : null;
         }
 
+        if (!ReferenceEquals(host, _salvageWired))
+        {
+            _salvageWired = host;
+            _salvageWindow = (_ui.Screens.Flow.CurrentScreen as GamePlayScreen)?.Root?.GetChildRecursive(GameSalvagePanel.WindowId) is GameSalvagePanel panel ? new PlaySalvageWindow(panel, session) : null;
+        }
+
+        Lifestone.Client.Session.Quartermaster.SalvageGoals.For(session.State).Window = _salvageWindow;
+
         var running = _logic.Mode is AutopilotMode.Running or AutopilotMode.Stopping;
         _look?.Tick(running, session.State, id => session.Spell(id)?.Name, now); // --video-cantrip-look (videos only): a look holds the panels while it runs
         if (_look is { Busy: true })
@@ -484,6 +506,29 @@ public sealed partial class AutopilotHost : Node
         public bool ExamineShows(uint guid) => host.Examine is { IsOpen: true, Pending: false } examine && examine.ShownGuid == guid && examine.ShownSuccess == true;
 
         public void CloseExamine() => host.Examine?.Close();
+    }
+
+    private GamePanelHost? _salvageWired;
+    private PlaySalvageWindow? _salvageWindow;
+
+    /// <summary>The retail salvage window as the salvage step's surface: the open is a use of the Ust, then a drag and the Salvage button (<c>GameSalvagePanel</c>).</summary>
+    private sealed class PlaySalvageWindow(GameSalvagePanel panel, Lifestone.Client.Session.GameSession session) : Lifestone.Client.Session.Quartermaster.ISalvageWindow
+    {
+        public bool Open(uint tool) => session.Actions.OpenSalvagePanel(tool, ActionSource.Automation) is not { Outcome: { Succeeded: false } };
+
+        public bool IsOpen(uint tool) => panel.ShownTool == tool;
+
+        public void Add(uint item) => panel.TryAdd(item);
+
+        public ActionHandle? Press() => panel.PressSalvage();
+
+        public void Close()
+        {
+            if (panel.ShownTool != 0)
+            {
+                panel.Close();
+            }
+        }
     }
 
     /// <summary>The retail UI's panel host as the director's surface: open is the toolbar button's own toggle, close hides the page.</summary>
@@ -617,7 +662,7 @@ public sealed partial class AutopilotHost : Node
     }
 
     /// <summary>
-    /// M6 6 MD2: the character's quest timers for the menu: the live run's (the last scenario's context, <see cref="JourneyContext.QuestTimersInUse"/>), else a read-only load of the character's file (once; never written here). A file that
+    /// M6 6 MD2: the character's quest timers for the menu: the live run's (the last scenario's context, <see cref="JourneyContext.QuestTimersInUse"/>), else a read-only load of the character's file (once; never written here), bound to the character in the world as soon as her guid is known. A file that
     /// cannot be read is logged by name and the menu reads empty timers (every quest due), so it never hides the fault.
     /// </summary>
     private QuestTimers TimersNow(string character, string path)
@@ -632,13 +677,18 @@ public sealed partial class AutopilotHost : Node
             try
             {
                 _fileTimers = QuestTimers.Load(new UserDataCheckpointStore(path), character);
-                Log.Info(LogCategory, $"autopilot menu: the quest timers of {character} read from {System.IO.Path.GetFileName(path)} (read-only; {_fileTimers.Entries.Count} entr(ies) under guid 0x{_fileTimers.CharacterGuid:X8}; TODO(m6-menu-timers-guid): the menu does not check the guid, a run binds them)");
+                Log.Info(LogCategory, $"autopilot menu: the quest timers of {character} read from {System.IO.Path.GetFileName(path)} (read-only; {_fileTimers.Entries.Count} entr(ies) under guid 0x{_fileTimers.CharacterGuid:X8})");
             }
             catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException)
             {
                 _fileTimers = new QuestTimers(character);
                 Log.Error(LogCategory, $"autopilot menu: the quest timers file {System.IO.Path.GetFileName(path)} could not be read ({e.Message}); the menu reads every quest as due until a run loads them (TODO(m6-menu-timers-file))");
             }
+        }
+
+        if (AutopilotHostLogic.BindMenuTimers(_fileTimers, _host?.Session) is { Dropped: true } bind)
+        {
+            Log.Warn(LogCategory, $"autopilot menu: the quest timers file's records are another character's (guid 0x{bind.FileGuid:X8} in the file, {character} re-created under the same name); {bind.Entries.Count} record(s) left out of the menu, so each quest reads as due");
         }
 
         return _fileTimers;
@@ -683,12 +733,32 @@ public sealed partial class AutopilotHost : Node
 
         var name = session.State.Self.Name;
         var refusal = _jobOptions is { } job
-            ? AutopilotHostLogic.StartRefusal(job, name) // M6 0 a6 (D7, D25): the level up job plays Winnie only, the den job BSD Mage only
+            ? AutopilotHostLogic.StartRefusal(job, name) // M6 0 a6 (D7, D25): the level up job plays the one character it names, the den job BSD Mage only
             : _requiredCharacter is { } required && name is { Length: > 0 } && !string.Equals(name, required, StringComparison.Ordinal) ? $"it plays {required} only; this character is {name}" : null;
+        var policyRefused = false;
+        if (refusal is null && _jobOptions is { } own)
+        {
+            if (own.CharacterPolicy is { } policy)
+            {
+                session.State.Policy = policy; // the character is the file's: its policy is laid before anything is decided
+            }
+
+            refusal = AutopilotHostLogic.PolicyRefusal(own); // the level up job plays only a file that says plays_as = climber, and stops by name when it does not
+            policyRefused = refusal is not null;
+        }
+
         if (refusal is not null)
         {
             _pressRefusal = refusal;
-            Log.Warn(LogCategory, "autopilot: " + refusal);
+            if (policyRefused)
+            {
+                Log.Error(LogCategory, "autopilot: " + refusal);
+            }
+            else
+            {
+                Log.Warn(LogCategory, "autopilot: " + refusal);
+            }
+
             if (_jobOptions?.Job == AutopilotJob.LevelUp && startedBy is not (null or OrderDesk.StartedBy))
             {
                 BeginFaultEnd(refusal); // an unattended level up run that cannot start ends (exit code 1) rather than idling; an order that cannot start is answered, and the game stays

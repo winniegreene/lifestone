@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lifestone.Client.Session.Autopilot.Steer;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Mcp.Run;
 using Lifestone.Mcp.Stats;
 
@@ -238,9 +239,7 @@ public sealed partial class McpTools
             }
             else
             {
-                var mine = (inventory["items"] as JsonArray ?? []).OfType<JsonObject>()
-                    .Where(i => Str(i["kind"]) == "banked" && string.Equals(Str(F(i, "banked", "giver_guid")), her, StringComparison.OrdinalIgnoreCase))
-                    .ToList();
+                var mine = BankedFor(inventory, her);
                 foreach (var item in mine)
                 {
                     rows.Add(WithBotStats(item, new JsonObject
@@ -278,14 +277,22 @@ public sealed partial class McpTools
     }
 
     /// <summary>
-    /// The same facts for a piece Koji holds, from his inventory's <c>stats</c> (his own appraisal): the armour level as the base (no spell of hers is on it), the
-    /// protections under the armour sheet's names, and the spells by name. Nether is left out, as the armour sheet leaves it out.
+    /// The same facts for a piece Koji holds, from his inventory: its icon, slot and coverage from what the server described it with, and from his <c>stats</c>
+    /// (his own appraisal) the armour level as the base (no spell of hers is on it), the protections under the armour sheet's names, the spells by name and id,
+    /// and <c>lore_needed</c>, the Arcane Lore the spells need (PropertyInt 109, ItemDifficulty). Nether is left out, as the armour sheet leaves it out.
     /// </summary>
     internal static JsonObject WithBotStats(JsonObject item, JsonObject row)
     {
         var stats = item["stats"] as JsonObject;
         var examined = item["appraised"] is JsonValue ap && ap.TryGetValue<bool>(out var seen) && seen && stats is not null;
         row["examined"] = examined;
+        row["icon"] = item["icon"]?.DeepClone();
+        if (Whole(item, "valid_locations") is { } valid && valid != 0)
+        {
+            row["slot"] = string.Join('|', SteerPicture.SlotsOf(valid));
+            row["coverage"] = new JsonArray([.. ArmourSheet.PartsOf(GearCoverage.OfWorn(Whole(item, "priority") ?? 0, valid) & GearCoverage.Body).Select(p => (JsonNode?)JsonValue.Create(p))]);
+        }
+
         row["al"] = examined && stats!["armor_level"] is JsonValue al && al.TryGetValue<double>(out var level) ? new JsonObject { ["base"] = level } : null;
         JsonObject? protections = null;
         if (row["al"] is not null && stats!["protections"] is JsonObject from)
@@ -301,13 +308,24 @@ public sealed partial class McpTools
         }
 
         row["protections"] = protections;
+        row["lore_needed"] = examined && stats!["arcane_lore"] is JsonValue lore && lore.TryGetValue<double>(out var needed) ? needed : null;
         row["spells"] = examined && stats!["spells"] is JsonArray spells
             ? new JsonArray([.. spells.OfType<JsonObject>().Select(sp => (JsonNode?)JsonValue.Create(Str(sp["name"]) ?? "Spell " + S(sp["id"])))])
+            : null;
+        row["spell_ids"] = examined && stats!["spells"] is JsonArray known
+            ? new JsonArray([.. known.OfType<JsonObject>().Select(sp => sp["id"]?.DeepClone())])
             : null;
         return row;
     }
 
-    private static readonly string[] PieceFacts = ["coverage", "icon", "al", "protections", "spells"];
+    // A whole number from 0 an inventory row holds, or null.
+    private static uint? Whole(JsonObject item, string key) => item[key] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && uint.TryParse(v.ToJsonString(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    private static readonly string[] PieceFacts = ["coverage", "slot", "icon", "al", "protections", "spells", "spell_ids"];
+
+    // His items banked for her: the ones his bank holds under her guid.
+    private static List<JsonObject> BankedFor(JsonObject inventory, string her) =>
+        [.. (inventory["items"] as JsonArray ?? []).OfType<JsonObject>().Where(i => Str(i["kind"]) == "banked" && string.Equals(Str(F(i, "banked", "giver_guid")), her, StringComparison.OrdinalIgnoreCase))];
 
     // His names (the bot's appraisal) to the armour sheet's (ArmourSheet.DamageTypes).
     private static readonly (string Bot, string Sheet)[] BotProtectionNames =

@@ -1,6 +1,8 @@
-using System.Globalization;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Options;
 using Lifestone.Client.Preferences;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -38,9 +40,9 @@ public static class AutopilotDisplay
     ];
 
     /// <summary>
-    /// The run's arguments with the file's switches: each of <see cref="LevelOption"/>, <see cref="MinutesOption"/>, <see cref="LootOption"/>, <see cref="BuffBotOption"/> and <see cref="PickOption"/> that was not given is
-    /// added with the file's value (<c>none</c> is 0; <c>pick</c>'s file, report and rating are off, report and on), and the first quest the file says <c>now</c> is added as
-    /// <see cref="AutopilotOptions.StartQuestOption"/>. An option that was given wins for the run and a note says it overrides the file. The notes are for the log at WARN.
+    /// The run's arguments with the file's switches, the rows of the settings table that name an option: each such option that was not given is added with the file's value (<c>none</c> is 0; <c>pick</c>'s file,
+    /// report and rating are off, report and on), and the first quest the file says <c>now</c> is added as <see cref="AutopilotOptions.StartQuestOption"/>. An option that was given wins for the run and a note says it
+    /// overrides the file. The notes are for the log at WARN. A switch the session reads is also laid on the session (<see cref="ApplyToSession"/>).
     /// </summary>
     /// <param name="arguments">The run's user arguments.</param>
     /// <param name="settings">The file's values.</param>
@@ -53,22 +55,18 @@ public static class AutopilotDisplay
         var given = CommandLineArgument.ParseAll(arguments);
         var output = new List<string>(arguments);
         var notes = new List<string>();
-        void One(string option, string key, string value)
+        foreach (var row in AutopilotSettingsFile.SettingRows.Where(r => r.Run is not null).OrderBy(r => r.Run!.Place))
         {
-            if (given.LastOrDefault(a => a.Name == option) is { Raw.Length: > 0 } a)
+            var run = row.Run!;
+            if (given.LastOrDefault(a => a.Name == run.Option) is { Raw.Length: > 0 } a)
             {
-                notes.Add($"{a.Raw} overrides the settings file: {file} says {key} = {AutopilotSettingsFile.SettingText(settings, key)}, and the option is kept one release as an override");
-                return;
+                notes.Add($"{a.Raw} overrides the settings file: {file} says {row.Key} = {row.Value.Text(settings)}, and the option is kept one release as an override");
+                continue;
             }
 
-            output.Add($"{option}={value}");
+            output.Add($"{run.Option}={(run.OptionText ?? row.Value.Text)(settings)}");
         }
 
-        One(LevelOption, AutopilotSettingsFile.StopAtLevelKey, (settings.StopAtLevel ?? 0).ToString(CultureInfo.InvariantCulture));
-        One(MinutesOption, AutopilotSettingsFile.StopAfterMinutesKey, (settings.StopAfterMinutes ?? 0).ToString(CultureInfo.InvariantCulture));
-        One(LootOption, AutopilotSettingsFile.LootKey, settings.Loot ? "on" : "off");
-        One(BuffBotOption, AutopilotSettingsFile.BuffBotKey, settings.BuffBot ? "on" : "off");
-        One(PickOption, AutopilotSettingsFile.PickKey, settings.Pick switch { AutopilotPick.Report => "report", AutopilotPick.Rating => "on", _ => "off" });
         var now = settings.Quests.Keys.Where(settings.QuestsNow.Contains).ToList();
         if (now.Count > 0)
         {
@@ -91,6 +89,63 @@ public static class AutopilotDisplay
         }
 
         return ([.. output], notes);
+    }
+
+    /// <summary>
+    /// Lays on the live session the switches that the session reads and not the autopilot's options: <c>--walk-group</c>, <c>--travel-aggro</c>, <c>--walk-portal-run</c>, <c>--walk-losing-group</c>,
+    /// <c>--walk-awareness</c>, <c>--hop-use-reach</c>, <c>--lever-doors</c>, <c>--building-legs</c>, <c>--plate-crossing</c> and <c>--autopilot-player-rules</c>, and the run's ground switches
+    /// (<see cref="GroundSwitches"/>: <c>--leave-by-recall</c>, <c>--exit-portal-cells</c> and <c>--plate-crossing</c>). The session is made before the settings file is read, so
+    /// <paramref name="arguments"/>, the run's with the file's switches (<see cref="Switches"/>), are read again here. Every reader of these switches reads them off the live session where it needs them
+    /// (the walks' <see cref="Movement.Wayfinding.WalkAwareness"/> on the object table, the action API's player rules, the ground checks' <see cref="GroundSwitches.Laid"/>), so a value laid here reaches the walk or the cast that comes next.
+    /// </summary>
+    /// <param name="arguments">The run's arguments with the file's switches.</param>
+    /// <param name="session">The live session, which a reconnect keeps.</param>
+    /// <param name="log">Where a changed value is said.</param>
+    public static void ApplyToSession(IReadOnlyList<string> arguments, GameSession session, ILogSink log)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(log);
+        var options = SessionOptions.FromArguments(CommandLineArgument.ParseAll(arguments));
+        var walks = session.State.Objects.WalkAwareness;
+        Lay(walks.WalkGroup, options.WalkGroup, v => walks.WalkGroup = v, SessionBootstrap.WalkGroupLine, log);
+        Lay(walks.TravelAggro, options.TravelAggro, v => walks.TravelAggro = v, SessionBootstrap.TravelAggroLine, log);
+        Lay(walks.WalkPortalRun, options.WalkPortalRun, v => walks.WalkPortalRun = v, SessionBootstrap.WalkPortalRunLine, log);
+        Lay(walks.LosingGroup, options.LosingGroup, v => walks.LosingGroup = v, SessionBootstrap.WalkLosingGroupLine, log);
+        Lay(walks.Mode, options.WalkAwareness, v => walks.Mode = v, SessionBootstrap.WalkAwarenessLine, log);
+        Lay(walks.HopUseReach, options.HopUseReach, v => walks.HopUseReach = v, SessionBootstrap.HopUseReachLine, log);
+        Lay(walks.LeverDoors, options.LeverDoors, v => walks.LeverDoors = v, SessionBootstrap.LeverDoorsLine, log);
+        Lay(walks.BuildingLegs, options.BuildingLegs, v => walks.BuildingLegs = v, SessionBootstrap.BuildingLegsLine, log);
+        Lay(session.PlayerRules, options.PlayerRules, v => session.PlayerRules = v, SessionBootstrap.PlayerRulesLine, log);
+        Lay(walks.PlateCrossing, options.PlateCrossing, v => walks.PlateCrossing = v, SessionBootstrap.PlateCrossingLine, log);
+        LayGrounds(GroundSwitches.Of(options), log);
+    }
+
+    // The ground checks' switches: a change is said by the option it came from; plate crossing is the walks' too and said with them.
+    private static void LayGrounds(GroundSwitches wanted, ILogSink log)
+    {
+        var held = GroundSwitches.Laid;
+        if (held.LeaveByRecallOn != wanted.LeaveByRecallOn)
+        {
+            log.Info(SessionLog.Category, SessionBootstrap.LeaveByRecallLine(wanted.LeaveByRecallOn));
+        }
+
+        if (held.ExitCells != wanted.ExitCells)
+        {
+            log.Info(SessionLog.Category, SessionBootstrap.ExitPortalCellsLine(wanted.ExitCells));
+        }
+
+        GroundSwitches.Lay(wanted);
+    }
+
+    private static void Lay<T>(T held, T wanted, Action<T> set, Func<T, string> line, ILogSink log)
+        where T : struct
+    {
+        if (!EqualityComparer<T>.Default.Equals(held, wanted))
+        {
+            set(wanted);
+            log.Info(SessionLog.Category, line(wanted));
+        }
     }
 
     /// <summary>

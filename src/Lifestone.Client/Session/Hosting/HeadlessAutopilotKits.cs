@@ -191,6 +191,11 @@ public sealed class HeadlessClimbScenario : IScenario, IDisposable
         if (!_pressed)
         {
             _pressed = true;
+            if (AutopilotHostLogic.PolicyRefusal(_options) is { } unplayable)
+            {
+                return Fail(unplayable); // the level up job plays only a character whose file says plays_as = climber: no policy is guessed for one
+            }
+
             if (Rungs.PrepareRung(session) is { } refusal)
             {
                 return Fail(refusal);

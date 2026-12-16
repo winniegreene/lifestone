@@ -67,9 +67,13 @@ public sealed class WalkDrainTests
             var pick = FirstPick(rig, guard);
 
             // The drain is offered on the walk's fight-back target (its health the world database's 375). M6 14 tactics: the pick is by the health a landed cast gives her a second (HealPick.ChooseNow), no longer charging Heal
-            // Self VI its 70 mana's ceiling at 0.09 s a point: here Heal Self VI's 26.6 a second beats the best drain's 18.1, where the old score had the drain over it.
-            Assert.Contains("best drain Drain Health Other II on 0x80006001 h/s=18.", pick, StringComparison.Ordinal);
-            Assert.Contains("heal pick: Heal Self VI h/s=26.", pick, StringComparison.Ordinal);
+            // Self VI its 70 mana's ceiling at 0.09 s a point: the faster of the two is the pick. Which drain level is best is the cast-second seeds' (MeasuredHeals.DrainSecondsSeed), not this rule's: with ACE's own seeds
+            // Drain Health Other I gives 14.6 a second against Heal Self VI's 26.6.
+            var drain = System.Text.RegularExpressions.Regex.Match(pick, @"best drain (Drain Health Other [IV]+) on 0x80006001 h/s=([0-9.]+)\)");
+            var heal = System.Text.RegularExpressions.Regex.Match(pick, @"heal pick: (Heal Self [IV]+) h/s=([0-9.]+) ");
+            Assert.True(drain.Success && heal.Success, pick);
+            Assert.Equal("Heal Self VI", heal.Groups[1].Value);
+            Assert.True(double.Parse(heal.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) > double.Parse(drain.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), pick);
         }
     }
 
@@ -104,7 +108,7 @@ public sealed class WalkDrainTests
             var read = Lifestone.Client.Session.Threat.ThreatBoard.For(rig.View).Health.Read(Guid, rig.Now);
             Assert.Equal(370.0, read.Dealt); // the picture holds the earlier 370
             Assert.Contains(" on 0x80006001 h/s=0.", pick, StringComparison.Ordinal); // now: the 5 left (plus what it mended) give her under 1 a second (Drain Health Other I at 0.45 when written)
-            Assert.DoesNotContain("best drain Drain Health Other II on 0x80006001 h/s=18.", pick, StringComparison.Ordinal); // before: the facts' 375, Drain Health Other II at 18.1 a second
+            Assert.DoesNotContain("best drain Drain Health Other I on 0x80006001 h/s=14.", pick, StringComparison.Ordinal); // before: the facts' 375, Drain Health Other I at 14.6 a second
             Assert.Contains("heal pick: Heal Self VI h/s=26.", pick, StringComparison.Ordinal);
             Assert.DoesNotContain(rig.Log.Lines, l => l.Contains("health-shadow: ", StringComparison.Ordinal)); // the guard's lanes are gone
         }

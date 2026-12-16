@@ -47,7 +47,7 @@ public sealed partial class ResupplyRun
     /// <summary>True on a trip the every-spell rule runs on: the run's switch, a supply trip (not a kit, replace or town-shop trip).</summary>
     private bool EverySpellOn => Context.Facts.EverySpell && _options.Kit is null && !_options.Replace && _options.TownShop is null;
 
-    private EverySpellMemory EverySpellMemo => EverySpellMemory.For(_memory);
+    private EverySpellMemory EverySpellMemo => EverySpellMemory.For(Memory);
 
     /// <summary>The every-spell step (see the class). Allocates: once a trip.</summary>
     private void PlanEverySpell(HuntingGround ground, List<ResupplyBuy> buys)
@@ -127,10 +127,10 @@ public sealed partial class ResupplyRun
             .SelectMany(s => s.Places.Select(p => new TownTripCandidate(p.Town, s.Name, s.Wcid, p)))
             .OrderBy(k => k.Town, StringComparer.Ordinal)
             .ToList();
-        var choice = TownNetworkTrip.Choose(candidates, TownInput(ground), Context.Routes, LeverDoors.Default);
+        var choice = TownNetworkTrip.Choose(candidates, TownNetworkTrip.InputOf(S.State, Context.Routes, ground.Home.LifestoneCell, RecallRead().Castable, fromBody: false), Context.Routes, LeverDoors.Default);
         if (choice.Chosen is not { } plan)
         {
-            if (OffHomeLogged.GetOrCreateValue(_memory).Add(spell.SpellId))
+            if (OffHomeLogged.GetOrCreateValue(Memory).Add(spell.SpellId))
             {
                 Log(Text($"every_spell: {choice.Stop}: {spell.Name} ({spell.SpellId}) is sold only off home and no trip by the Town Network is admitted: {choice.Why}; it waits (logged once a session)"));
             }
@@ -154,7 +154,7 @@ public sealed partial class ResupplyRun
     private EverySpellInput EverySpellInputFor(HuntingGround ground, IReadOnlyList<ResupplyBuy> buys, bool withPurse)
     {
         // M6 16 E5c2: the inputs no purse or room decides are read in one place (EverySpellKeep.InputOf), which the session's sale context asks too; the trip's own parts are the plan's needs it read and the scrolls it reads already
-        var input = EverySpellKeep.InputOf(S.State, ground, Context.Spells, _memory, _planNeeds, _toRead.Select(l => l.SpellId).Where(id => !_everySpellIds.Contains(id)).ToHashSet(), GearNeedsLore(S.State.Self.Qualities));
+        var input = EverySpellKeep.InputOf(S.State, ground, Context.Spells, Memory, _planNeeds, _toRead.Select(l => l.SpellId).Where(id => !_everySpellIds.Contains(id)).ToHashSet(), GearNeedsLore(S.State.Self.Qualities));
 
         if (!withPurse)
         {
@@ -164,7 +164,7 @@ public sealed partial class ResupplyRun
         var free = Quartermaster.PackView.MainPackFree(S.State);
         var room = Math.Max(0, free - (ground.Loot?.MinFreeSlots ?? 0) - 1 - buys.Count); // a note split takes a slot (TownTripPurse); each line already on the list may take one
         var load = Fighter.LootContext.Of(S.State);
-        var burdenLine = ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent;
+        var burdenLine = MageLootThresholds.LoadLineOf(ground, trip: true);
         var burdenRoom = load.Capacity > 0 ? Math.Max(0, ((long)load.Capacity * burdenLine / 100) - load.Burden) : long.MaxValue;
         return input with { Purse = FloorPurse(), Reserve = EverySpellReserveFor(ground, buys), Room = room, BurdenRoom = burdenRoom };
     }
@@ -201,7 +201,7 @@ public sealed partial class ResupplyRun
 
         var planned = listed + town + saving + leather;
         var why = string.Create(c, $"this trip's list {listed} ({buys.Count} line(s): the spell plan's scrolls and the focus), the plan's town learns {town}, the scrolls it saves for {saving}, the leather set's missing pieces {leather}");
-        return EverySpellPlan.ReserveOf(ground, S.State.Self.Qualities.Level, Context.Facts.BuffBotOn?.Invoke() ?? false, Context.Facts.EverySpellVilla, S.State.HouseStatus, planned, why, DrinkDitch.Now(S.State, Context.Spells, out _), BuffBotFee.LotOf(BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells).Keep, GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.FeeWcid))); // M6 audit (fix 6); M6 sprint (m6-drinks-ditched): the rule read live, not the resupply's memory; the fee's term is what the next lot costs (BuffBotFee.LotOf)
+        return EverySpellPlan.ReserveOf(ground, S.State.Self.Qualities.Level, Context.Facts.BuffBotOn?.Invoke() ?? false, Context.Facts.EverySpellVilla, S.State.HouseStatus, planned, why, DrinkDitch.Now(S.State, Context.Spells, out _), BuffBotFee.LotOf(BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells).Keep, GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.FeeWcid)), potions: S.State.OwnerFigures.Potions); // M6 audit (fix 6); M6 sprint (m6-drinks-ditched): the rule read live, not the resupply's memory; the fee's term is what the next lot costs (BuffBotFee.LotOf)
     }
 
     /// <summary>
@@ -210,7 +210,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     /// <param name="item">The pack item.</param>
     internal string? EverySpellKeepReason(WorldObject item) =>
-        !EverySpellOn ? null : EverySpellKeep.Reason(S.State, _memory, item, () =>
+        !EverySpellOn ? null : EverySpellKeep.Reason(S.State, Memory, item, () =>
         {
             if (_planNeeds.Count == 0 && ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, Context.Dungeon.Key, S.State) is { } rung)
             {
@@ -266,6 +266,7 @@ public sealed partial class ResupplyRun
         EverySpellTier.Bootstrap => "bootstrap",
         EverySpellTier.Damage => "damage",
         EverySpellTier.Buff => "buff",
+        EverySpellTier.Travel => "travel",
         _ => "rest",
     };
 }

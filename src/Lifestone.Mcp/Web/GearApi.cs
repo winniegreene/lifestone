@@ -40,6 +40,9 @@ public sealed partial class GearApi
     /// <summary>The longest a read of her skills is used again: they say only how she holds the skill a cantrip raises.</summary>
     public static readonly TimeSpan SkillsKept = TimeSpan.FromMinutes(1);
 
+    /// <summary>The longest her game's judgement of Koji's pieces is used again while he holds the same ones and she wears the same; also the shortest time between two asks that fail.</summary>
+    public static readonly TimeSpan AwayKept = TimeSpan.FromMinutes(1);
+
     /// <summary>
     /// How often the page looks at her armour with nobody asking, so a piece is seen while her game still knows it. m6r7 sent 332 appraisals in the
     /// 39 minutes from 15:05 UTC 2026-12-08 (its log), against the 256 the game keeps: a piece lasts many looks.
@@ -49,10 +52,13 @@ public sealed partial class GearApi
     private readonly GearSeen _seen = new();
     private readonly Func<string?> _runDirectory;
     private (DateTimeOffset At, JsonObject Sheet)? _skills;
+    private (DateTimeOffset At, string Held, string Worn, Dictionary<string, JsonObject> Rows)? _away;
     private DateTimeOffset? _renderAsked;
     private JsonObject? _picture;
     private string? _pendingRender; // a doll_render not final when its call answered: its report is read from the outbox later
     private string? _scannedRun;    // the run whose outbox was read for its last picture
+    private JsonObject? _window;    // the inspection window's layout as her game last gave it
+    private string? _wornGuid;      // a piece she wears, to ask her game for that layout
 
     /// <summary>Creates the endpoints.</summary>
     /// <param name="tools">The server's tools.</param>
@@ -76,7 +82,19 @@ public sealed partial class GearApi
     public async Task LookAsync(CancellationToken cancel)
     {
         var armour = Sheet(await CallAsync("sheet", new JsonObject { ["section"] = "armour" }, cancel).ConfigureAwait(false));
+        NoteWorn(armour as JsonObject);
         _seen.Apply(armour as JsonObject, null, null, _clock.GetUtcNow());
+    }
+
+    private void NoteWorn(JsonObject? armour)
+    {
+        if ((armour?["worn"] as JsonArray ?? []).OfType<JsonObject>().Select(p => Text(p["guid"])).FirstOrDefault(g => g is not null && GuidPattern().IsMatch(g)) is { } guid)
+        {
+            lock (_pictureGate)
+            {
+                _wornGuid = guid;
+            }
+        }
     }
 
     /// <summary>
@@ -94,11 +112,14 @@ public sealed partial class GearApi
         await Task.WhenAll(armour, equipped, status, storage).ConfigureAwait(false);
 
         var armourSheet = Sheet(await armour.ConfigureAwait(false));
+        NoteWorn(armourSheet as JsonObject);
         var storageList = await storage.ConfigureAwait(false);
         var buffs = armourSheet is JsonObject read && read["missing"] is null && read["cantrips_in_effect"] is null
             ? Sheet(await CallAsync("sheet", new JsonObject { ["section"] = "buffs" }, cancel).ConfigureAwait(false)) as JsonObject
             : null;
         var skills = await SkillsAsync(cancel).ConfigureAwait(false);
+        GearKoji.Judge(storageList["items"] as JsonArray, skills);
+        await JudgeAwayAsync(armourSheet as JsonObject, storageList["items"] as JsonArray, cancel).ConfigureAwait(false);
         _seen.Apply(armourSheet as JsonObject, storageList["items"] as JsonArray, skills, _clock.GetUtcNow());
         var cantrips = GearCantrips.Of(armourSheet as JsonObject, storageList["items"] as JsonArray, buffs, skills);
 
@@ -125,6 +146,55 @@ public sealed partial class GearApi
 
         return state;
     }
+
+    // Koji's pieces as her game judges them (the away sheet), written over the facts of his own record: a banked piece then says all a carried one does. While her
+    // game cannot judge (not running, or a build with no such section), the last judgement made against what she wears now stands, else his record alone.
+    private async Task JudgeAwayAsync(JsonObject? armour, JsonArray? stored, CancellationToken cancel)
+    {
+        var banked = (stored ?? []).OfType<JsonObject>().Where(r => Text(r["where"]) == "koji" && Text(r["guid"]) is not null).ToList();
+        if (banked.Count == 0)
+        {
+            return;
+        }
+
+        var held = Key(banked);
+        var worn = Key((armour?["worn"] as JsonArray ?? []).OfType<JsonObject>());
+        var now = _clock.GetUtcNow();
+        (DateTimeOffset At, string Held, string Worn, Dictionary<string, JsonObject> Rows)? kept;
+        lock (_pictureGate)
+        {
+            kept = _away;
+        }
+
+        if (kept is not { } last || now - last.At >= AwayKept || last.Held != held || last.Worn != worn)
+        {
+            var answer = await CallAsync("sheet", new JsonObject { ["section"] = "away" }, cancel).ConfigureAwait(false);
+            var rows = (answer.Body as JsonObject)?["pieces"] is JsonArray pieces
+                ? pieces.OfType<JsonObject>().Where(p => Text(p["guid"]) is not null).ToDictionary(p => Text(p["guid"])!, p => (JsonObject)p.DeepClone(), StringComparer.OrdinalIgnoreCase)
+                : kept is { } before && before.Worn == worn ? before.Rows : [];
+            kept = (now, held, worn, rows);
+            lock (_pictureGate)
+            {
+                _away = kept;
+            }
+        }
+
+        foreach (var row in banked)
+        {
+            if (kept.Value.Rows.TryGetValue(Text(row["guid"])!, out var judged) && judged["examined"] is JsonValue seen && seen.TryGetValue<bool>(out var examined) && examined)
+            {
+                foreach (var key in Judged)
+                {
+                    row[key] = judged[key]?.DeepClone();
+                }
+            }
+        }
+
+        static string Key(IEnumerable<JsonObject> pieces) => string.Join(',', pieces.Select(p => Text(p["guid"])).OfType<string>().Order(StringComparer.OrdinalIgnoreCase));
+    }
+
+    // What an away row says that a banked piece's row takes from it; its icon, place and name stay Koji's.
+    private static readonly string[] Judged = ["coverage", "slot", "al", "protections", "protections_base", "spells", "spell_ids", "cantrips", "wearable", "activates", "if_worn"];
 
     // Her skills sheet, read at most once in SkillsKept; null while it cannot be read.
     private async Task<JsonObject?> SkillsAsync(CancellationToken cancel)
@@ -193,9 +263,61 @@ public sealed partial class GearApi
         }
 
         var answer = await CallAsync("sheet", args, cancel).ConfigureAwait(false);
-        return answer.Body is JsonObject body && body["pages"] is null
-            ? (200, new JsonObject { ["ok"] = true, ["answer"] = body.DeepClone() })
-            : (200, new JsonObject { ["ok"] = false, ["refused"] = answer.Refusal ?? Text((answer.Body as JsonObject)?["stale"]) ?? "the examination on file could not be read" });
+        if (answer.Body is not JsonObject body || body["pages"] is not null)
+        {
+            return (200, new JsonObject { ["ok"] = false, ["refused"] = answer.Refusal ?? Text((answer.Body as JsonObject)?["stale"]) ?? "the examination on file could not be read" });
+        }
+
+        var sheet = (JsonObject)body.DeepClone();
+        await FrameAsync(sheet, cancel).ConfigureAwait(false);
+        return (200, new JsonObject { ["ok"] = true, ["answer"] = sheet });
+    }
+
+    // The game's sheet of a piece carries the inspection window's layout. A piece her game does not hold (one in Koji's bank) has none, so it is given the
+    // layout the game gave for a piece of hers, asked for once, under its own title.
+    private async Task FrameAsync(JsonObject sheet, CancellationToken cancel)
+    {
+        if (sheet["window"] is JsonObject own)
+        {
+            lock (_pictureGate)
+            {
+                _window = (JsonObject)own.DeepClone();
+            }
+
+            return;
+        }
+
+        if (sheet["held_by"] is null)
+        {
+            return;
+        }
+
+        JsonObject? layout;
+        string? worn;
+        lock (_pictureGate)
+        {
+            (layout, worn) = (_window, _wornGuid);
+        }
+
+        if (layout is null && worn is not null)
+        {
+            var asked = await CallAsync("sheet", new JsonObject { ["section"] = "examine", ["guid"] = worn }, cancel).ConfigureAwait(false);
+            if (asked.Body is JsonObject given && given["window"] is JsonObject window)
+            {
+                layout = (JsonObject)window.DeepClone();
+                lock (_pictureGate)
+                {
+                    _window = layout;
+                }
+            }
+        }
+
+        if (layout is not null)
+        {
+            var frame = (JsonObject)layout.DeepClone();
+            frame["title"] = sheet["name"]?.DeepClone();
+            sheet["window"] = frame;
+        }
     }
 
     /// <summary>An examine order from the page: <c>{guid, appraise:true}</c>.</summary>

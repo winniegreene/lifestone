@@ -17,6 +17,7 @@ public sealed class FightVitalsPolicyTests
     {
         var r = new FightManaTests.Rig(mana: mana, stamina: stamina, knowsStaminaDrain: true) { Fight = new FightOptions { Kills = 1, MaxLevel = 1, StaminaFullPercent = 0, Seconds = 3600 }, HitsToKill = 6 };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         r.R.Tick();
         return r;
     }
@@ -67,6 +68,7 @@ public sealed class FightVitalsPolicyTests
             Assert.True(stamina + top <= staminaMax && ManaOrder.StaminaUnder(stamina, staminaMax, FightOptions.DefaultStaminaFullPercent)); // the row's case: under the share, the whole roll fits
             var r = new FightManaTests.Rig(mana: 400, stamina: stamina) { Fight = new FightOptions { Kills = 1, MaxLevel = 1, Seconds = 3600, ManaPolicy = policy }, HitsToKill = 6 };
             r.R.H.State.Self.Name = MageTemplate.ClimberName;
+            r.R.H.State.Policy = Policies.Climber();
             r.R.Tick();
             r.Caster.ManaRegenPerSecond = 0;
             r.Caster.StaminaRegenPerSecond = 0;
@@ -103,6 +105,7 @@ public sealed class FightVitalsPolicyTests
     {
         var r = new FightManaTests.Rig(mana: 25, stamina: 2, knowsDrain: true) { Fight = new FightOptions { Kills = 1, MaxLevel = 1, Seconds = 3600 }, HitsToKill = 6 };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         r.R.Tick();
         r.Caster.ManaRegenPerSecond = 0;
         r.Caster.StaminaRegenPerSecond = 0;
@@ -126,6 +129,7 @@ public sealed class FightVitalsPolicyTests
         const int kills = 8;
         var r = new FightManaTests.Rig(mana: 200, stamina: 30) { Fight = new FightOptions { Kills = kills, Seconds = 3600 }, HitsToKill = 6, Respawn = true };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
+        r.R.H.State.Policy = Policies.Climber();
         r.R.Tick();
         r.Caster.ManaRegenPerSecond = 0;
         r.Caster.StaminaRegenPerSecond = 0;
@@ -152,6 +156,7 @@ public sealed class FightVitalsPolicyTests
     {
         var r = Climber(mana: 300, stamina: 200);
         r.R.H.State.Self.Name = "BSD Mage";
+        r.R.H.State.Policy = CharacterPolicy.Other;
         r.AddTusker(y: 28);
         var scenario = r.Scenario();
         r.Run(scenario, 40, 0.25);

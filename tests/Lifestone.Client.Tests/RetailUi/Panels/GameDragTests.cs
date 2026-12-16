@@ -710,7 +710,7 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
     [RequiresLocalDatsFact]
     public void Retail_gap_S10_a_drop_on_a_side_pack_names_no_guess_and_a_corpse_item_on_a_paperdoll_slot_is_wielded_straight_from_there()
     {
-        // Closes TODO(m4-drag-placement) and TODO(m4-drag-wield-from-container) (the M4 2.2 fix R7 test named them): AcceptDragObject (11.6096 0x004E4EE0) puts an item dropped on a pack cell into that pack at 0, and
+        // The fix R7 test: AcceptDragObject (11.6096 0x004E4EE0) puts an item dropped on a pack cell into that pack at 0, and
         // gmPaperDollUI::AcceptDragObject (0x004A3E80) wields an item that is not held (ACE walks to it and picks it up first).
         using var g = Enter();
         var before = g.Rig.Log.Entries.Count;
@@ -727,7 +727,6 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
         Assert.Equal((ActionKind.Wield, ActionSource.Ui), (wield.Kind, wield.Source));
         Assert.Contains($"item=0x{Smock:X8}", wield.Summary, StringComparison.OrdinalIgnoreCase);
         var lines = g.Rig.Log.Entries.Skip(before).Select(static e => e.Message).ToList();
-        Assert.DoesNotContain(lines, static l => l.Contains("TODO(m4-drag-wield-from-container)", StringComparison.Ordinal) || l.Contains("TODO(m4-drag-placement)", StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------ #221

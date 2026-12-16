@@ -33,17 +33,17 @@ public sealed class GearReturnTests
         public int? VitalMax(uint vital) => null;
     }
 
-    private static GearContext Context() => GearContext.For(new Climber(), 0x10, null, [], _ => null) with { Notes = new GearScoreNotes() };
+    private static GearContext Context() => GearContext.For(new Climber(), 0x10, [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40], [], _ => null) with { Notes = new GearScoreNotes() };
 
     private static Appraisal Appraised(uint guid, int armourLevel, bool attuned, int burden = 100, params (uint Id, int Value)[] more) => new(
         new IdentifyResponseMsg(
             guid,
-            IdentifyResponseFlags.IntStatsTable,
+            IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.FloatStatsTable,
             true,
             new Dictionary<uint, int>([.. new Dictionary<uint, int> { [5] = burden, [19] = 0, [28] = armourLevel, [114] = attuned ? 1 : 0 }, .. more.Select(m => KeyValuePair.Create(m.Id, m.Value))]).ToImmutableDictionary(),
             ImmutableDictionary<uint, long>.Empty,
             ImmutableDictionary<uint, bool>.Empty,
-            ImmutableDictionary<uint, double>.Empty,
+            new Dictionary<uint, double> { [13] = 1, [14] = 1, [15] = 1, [16] = 1, [17] = 1, [18] = 1, [19] = 1, [165] = 1 }.ToImmutableDictionary(),
             ImmutableDictionary<uint, string>.Empty,
             ImmutableDictionary<uint, uint>.Empty,
             [],

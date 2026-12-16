@@ -1,7 +1,15 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Movement.Wayfinding;
+
+/// <summary>The walk's read of one creature for its plan (<see cref="WalkAwareness.Reader"/>).</summary>
+/// <param name="Unbeatable">True when she cannot beat it alone and a passing player wakes it: its wake disc is a wall.</param>
+/// <param name="RunMetresPerSecond">Its run speed in metres a second, or null when not read.</param>
+public readonly record struct CreatureRead(bool Unbeatable, float? RunMetresPerSecond);
 
 /// <summary>What a travel leg does with each creature's wake disc on its route (<c>--travel-aggro</c>, <see cref="WalkAwareness.TravelAggro"/>; docs/session.md section 200).</summary>
 public enum TravelAggroMode
@@ -92,8 +100,8 @@ public enum WalkAwarenessMode
 /// </remarks>
 public sealed class WalkAwareness
 {
-    /// <summary>The option's name.</summary>
-    public const string OptionName = "--walk-awareness";
+    /// <summary>The option's name, which <see cref="SessionOptions"/> parses.</summary>
+    public const string OptionName = SessionOptions.WalkAwarenessOption;
 
     /// <summary>The token every line of the shadow starts with.</summary>
     public const string Token = "awareness-shadow: ";
@@ -124,27 +132,27 @@ public sealed class WalkAwareness
     public bool GhostPilotDoors { get; set; } = true;
 
     /// <summary>
-    /// Whether a walk works the lever of a shut door the player cannot Use (<c>--lever-doors</c>; the session's bootstrap sets it; docs/wayfinding.md, "Lever doors"). Off by default: such a door
-    /// stops the walk by name.
+    /// Whether a walk works the lever of a shut door the player cannot Use (<c>--lever-doors</c>; the session's bootstrap sets it, and the settings file's <c>lever_doors</c> is laid on it at the start;
+    /// docs/wayfinding.md, "Lever doors"). On by default; off: such a door stops the walk by name.
     /// </summary>
     public bool LeverDoors { get; set; } = true;
 
     /// <summary>
-    /// Whether a walk to a building's room that no walk reaches is given the jumps and drops her body makes into and through that building (<c>--building-legs</c>; the session's bootstrap sets it;
-    /// docs/wayfinding.md, "Jump and drop legs"). Off by default: such a walk takes none.
+    /// Whether a walk to a building's room that no walk reaches is given the jumps and drops her body makes into and through that building (<c>--building-legs</c>; the session's bootstrap sets it, and the settings
+    /// file's <c>building_legs</c> is laid on it at the start; docs/wayfinding.md, "Jump and drop legs"). Off by default: such a walk takes none.
     /// </summary>
     public bool BuildingLegs { get; set; }
 
     /// <summary>
-    /// What a hop does with a portal that stands off her level after its seek (<c>--hop-use-reach</c>; the session's bootstrap sets it; docs/wayfinding.md, "A portal off her level"). Off by default:
-    /// the Use is sent whatever the height.
+    /// What a hop does with a portal that stands off her level after its seek (<c>--hop-use-reach</c>; the session's bootstrap sets it, and the settings file's <c>hop_use_reach</c> is laid on it at the start;
+    /// docs/wayfinding.md, "A portal off her level"). On by default: the hop ends by name before the Use; off sends the Use whatever the height.
     /// </summary>
     public HopUseReachMode HopUseReach { get; set; } = HopUseReachMode.On;
 
     /// <summary>The travel legs' use of the wake discs (<c>--travel-aggro</c>; the session's bootstrap sets it). <see cref="TravelAggroMode.Pull"/> by default.</summary>
     public TravelAggroMode TravelAggro { get; set; } = TravelAggroMode.Pull;
 
-    /// <summary>The walks' plate crossings (<c>--plate-crossing</c>; the session's bootstrap sets it). <see cref="PlateCrossingMode.Off"/> by default: every plate is a wall.</summary>
+    /// <summary>The walks' plate crossings (<c>--plate-crossing</c>; the session's bootstrap sets it, and the settings file's <c>plate_crossing</c> is laid on it at the start). <see cref="PlateCrossingMode.Off"/> by default: every plate is a wall.</summary>
     public PlateCrossingMode PlateCrossing { get; set; } = PlateCrossingMode.Off;
 
     /// <summary>
@@ -155,13 +163,57 @@ public sealed class WalkAwareness
     public const float AvoidWeight = 10f;
 
     /// <summary>
-    /// How far beyond a wake disc its wall stands, in metres (<see cref="Wall"/>): the planner keeps a line out of the wall's exact edge, and the wake rule reads the route by samples of
-    /// <see cref="NavCreatures.SampleMetres"/>, so a route round the wall is never read as meeting the disc by rounding. Not retail: Lifestone's own.
+    /// How far beyond a wake disc its wall stands, in metres (<see cref="Wall"/>), and how far a pull's spot keeps off every disc still asleep (<see cref="WakeReach"/>): the wake rule's samples of
+    /// <see cref="NavCreatures.SampleMetres"/>, so a route round the wall is never read as meeting the disc by rounding, and the runner's <see cref="NavRunner.CrossTrackMetres"/>, the most the body runs off its route before it
+    /// tracks back, so a body on a route that hugs the wall stays out of the disc. Live 2026-12-10 08:38:27 to 08:38:30 UTC (Dora, Olthoi Brood Hive 0x584B): the walk planned after a fight-back kept the
+    /// Augmented Olthoi's wall of 26.0 m (its disc 25.5 m and 0.5 m) and her body came to 25.5 m from it (<c>creature_min_m=25.5</c>); it woke and killed her. Not retail: Lifestone's own.
     /// </summary>
-    public const float WallMarginMetres = NavCreatures.SampleMetres;
+    public const float WallMarginMetres = NavCreatures.SampleMetres + NavRunner.CrossTrackMetres;
+
+    /// <summary>
+    /// How long a moving creature's wall is grown for, in seconds (<see cref="WallFor"/>): its speed over the most time a plan stands before the runner may plan again for a creature that moved (<see cref="NavRunner.CreatureReplanSeconds"/>;
+    /// the runner reads the creatures every <see cref="NavRunner.CreatureRefreshSeconds"/> and plans again when one stands on the route ahead where the plan did not know it). Not retail: Lifestone's own.
+    /// </summary>
+    public const float MoverHorizonSeconds = (float)NavRunner.CreatureReplanSeconds;
 
     /// <summary>The walks' answer to a group she does not take at once (<c>--walk-losing-group</c>; the session's bootstrap sets it). <see cref="LosingGroupMode.Cost"/> by default.</summary>
     public LosingGroupMode LosingGroup { get; set; } = LosingGroupMode.Cost;
+
+    /// <summary>
+    /// The walk's read of a creature for its plan (the wake rule's, set at a leg's start and cleared at its end; null: no creature is a wall by it): whether she cannot beat it alone and its run speed. Every creature the feed
+    /// reads goes through it, so each plan, the first and every replan, keeps out of every such creature the server has sent (<see cref="WallFor"/>). docs/session.md section 200.6.
+    /// </summary>
+    public Func<WorldObject, CreatureRead>? Reader { get; set; }
+
+    /// <summary>
+    /// The wall round <paramref name="o"/> in metres, 0 for none: the explicit wall (<see cref="WallOf"/>), and for a creature she cannot beat by <see cref="Reader"/> its wake disc <paramref name="discMetres"/> plus
+    /// <see cref="WallMarginMetres"/>, grown by its run speed over <see cref="MoverHorizonSeconds"/> when it moves (<see cref="Moving"/>). A creature she beats is never a wall by this: its disc stays a cost.
+    /// </summary>
+    /// <param name="o">The creature.</param>
+    /// <param name="discMetres">Its wake disc's radius (<see cref="NavCreatures.AggroRadius"/>).</param>
+    public float WallFor(WorldObject o, float discMetres)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        var wall = WallOf(o.Guid);
+        if (Reader is not { } reader || reader(o) is not { Unbeatable: true } read)
+        {
+            return wall;
+        }
+
+        var grown = Moving(o) && read.RunMetresPerSecond is { } speed ? speed * MoverHorizonSeconds : 0f;
+        return MathF.Max(wall, discMetres + WallMarginMetres + grown);
+    }
+
+    /// <summary>
+    /// True when the server has <paramref name="o"/> moving: a MoveTo order (ACE's <c>Monster_Navigation</c> sends one to chase or to go home) or a velocity (a VectorUpdate's, or the CreateObject's). An idle creature never moves
+    /// (ACE's <c>Monster_Tick</c>).
+    /// </summary>
+    /// <param name="o">The creature.</param>
+    public static bool Moving(WorldObject o)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        return o.Motion is { MovementType: MovementType.MoveToObject or MovementType.MoveToPosition } || o.Velocity.LengthSquared() > 0f;
+    }
 
     /// <summary>The travel legs' group verdict for a creature chasing her (<c>--walk-group</c>; the session's bootstrap sets it). <see cref="WalkGroupMode.Off"/> by default.</summary>
     public WalkGroupMode WalkGroup { get; set; } = WalkGroupMode.Off;

@@ -390,11 +390,11 @@ public sealed class OutfitSearchTests(ITestOutputHelper output)
         Assert.Single(plan.At(ArmourPlace.Koji));
         Assert.Equal("A full set of cantrip armour beats her robe: took back 1 piece of it from " + ServerTools.BuffBotWire.Name + ".", AutopilotPlain.ArmourStory(new ArmourStoreEvent(ArmourStoreEventKind.FetchedFromBot, 1)));
 
-        // the score and the search read on by default and the keep report (Dora's proof flipped them), and the search's start line says what it does
+        // the score, the search and the keep read on by default, and the search's start line says what it does
         static AutopilotOptions Read(params string[] args) => AutopilotOptions.FromArguments(Lifestone.Client.Options.CommandLineArgument.ParseAll(args));
         Assert.Equal(GearJudgeMode.On, Read().OutfitSearch);
         Assert.Equal(GearJudgeMode.On, Read().OutfitScore);
-        Assert.Equal(GearJudgeMode.Report, Read().GearKeep);
+        Assert.Equal(GearJudgeMode.On, Read().GearKeep);
         Assert.Contains(Read("--outfit-score=on", "--outfit-search=report").GearJudgeLines(), l => l.Contains("the outfit search is report", StringComparison.Ordinal));
         Assert.Contains(Read("--outfit-score=off", "--outfit-search=on").GearJudgeLines(), l => l.Contains("TODO(outfit-search-needs-score)", StringComparison.Ordinal));
     }
@@ -423,6 +423,14 @@ public sealed class OutfitSearchTests(ITestOutputHelper output)
         Assert.Equal(100 + 2, OutfitSearch.ReachLore(2, 0, 0, 100, 500, levels[..7], list, out _)); // a table that ends at level 6: 400 experience from level 2 buys two ranks (250)
         Assert.Equal(103, OutfitSearch.ReachLore(2, 0, 0, 100, 103, levels, list, out _)); // never over the ceiling
         Assert.Null(OutfitSearch.ReachLore(new PlayerQualities(), null, 100, 500, out _));
+
+        // further ahead and at a share of the experience (the gear keep's horizon): the same lists, read by their own figures
+        var ahead = OutfitSearch.ReachLore(2, 0, 0, 100, 500, levels, list, out _, ahead: 30);
+        var shared = OutfitSearch.ReachLore(2, 0, 0, 100, 500, levels, list, out var sharedWhy, ahead: 30, share: 0.1);
+        Assert.True(ahead >= 100 + 5 && shared < ahead && shared >= 100, $"{ahead} at all of it, {shared} at a tenth");
+        Assert.Contains("that 10% of the", sharedWhy, StringComparison.Ordinal);
+        Assert.DoesNotContain(OutfitSearch.ReachShareTodo, sharedWhy, StringComparison.Ordinal);
+        Assert.Equal(100, OutfitSearch.ReachLore(2, 0, 0, 100, 500, levels, list, out _, ahead: 30, share: 0));
     }
 
     private sealed class ListLog : ILogSink

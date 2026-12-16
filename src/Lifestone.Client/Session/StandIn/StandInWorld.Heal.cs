@@ -4,6 +4,7 @@
 // Healing is a placeholder, and there is no heal rating, no critical-heal enchantment and no second player].
 using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Data.Animation;
 using Lifestone.Net.Dispatch;
 using Lifestone.Net.Messages;
@@ -22,16 +23,16 @@ internal readonly record struct HealItemBurst(ImmutableArray<ContentDesc> Listed
 internal sealed partial class StandInWorld
 {
     /// <summary>The weenie class id of the Handy Healing Kit (Healer, ItemType 0x80, 20 uses, BoostValue 50; the world database).</summary>
-    internal const uint HandyKitWcid = 628;
+    internal const uint HandyKitWcid = FighterKit.HealingKitWcid;
 
     /// <summary>ACE world weenie 628's ItemUseable, 0x220008 (SourceContainedTargetRemoteOrSelf; weenie_properties_int type 16, read-only SELECT 2026-11-22).</summary>
     internal const uint HandyKitUsable = 0x220008;
 
     /// <summary>ACE world weenie 628's TargetType, 0x10 (Creature; weenie_properties_int type 94, read-only SELECT 2026-11-22).</summary>
-    internal const uint HandyKitTargetType = 0x10;
+    internal const uint HandyKitTargetType = ItemTypeIds.Creature;
 
     /// <summary>The weenie class id of the Potion of Healing (Food, ItemType 0x80, stack limit 100, BoostValue 25).</summary>
-    internal const uint HealingPotionWcid = 377;
+    internal const uint HealingPotionWcid = FighterKit.PotionWcid;
 
     /// <summary>The name of the Handy Healing Kit and of the Potion of Healing (the announced items; a held item of the same class id keeps the name it came with).</summary>
     internal const string HandyKitName = "Handy Healing Kit", HealingPotionName = "Potion of Healing";
@@ -183,7 +184,7 @@ internal sealed partial class StandInWorld
     // --- the rules ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>ACE's <c>SkillCheck.GetSkillChance</c> for the heal: <c>1 / (1 + e^(-0.03 (effective - difficulty)))</c>.</summary>
-    internal static double HealChance(int effective, int difficulty) => 1.0 / (1.0 + Math.Exp(-0.03 * (effective - difficulty)));
+    internal static double HealChance(int effective, int difficulty) => Casting.ManaConversionModel.SkillChance(effective, difficulty);
 
     /// <summary>ACE's effective skill (<c>Healer.DoSkillCheck</c> 250): the player's Healing plus the kit's BoostValue, times 1.5 for a specialised skill and 1.1 otherwise.</summary>
     internal static int HealEffective(int healing, int boost, bool specialized) => (int)Math.Round((healing + boost) * (specialized ? 1.5f : 1.1f));

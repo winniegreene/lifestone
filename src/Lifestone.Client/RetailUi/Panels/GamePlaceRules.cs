@@ -84,7 +84,7 @@ public static class GamePlaceRules
     public const uint ContainerType = 0x200;
 
     /// <summary>ItemType Creature (0x10) exactly: a creature or a character.</summary>
-    public const uint CreatureType = 0x10;
+    public const uint CreatureType = ItemTypeIds.Creature;
 
     /// <summary>ObjectDescriptionFlag Openable (0x1).</summary>
     public const uint OpenableFlag = 0x1;

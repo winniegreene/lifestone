@@ -29,6 +29,7 @@ public readonly record struct StoryEntry(double At, string Text);
 /// <param name="Progress">How the run is going, or null when not read.</param>
 /// <param name="SpellName">The spell the fight is casting at its target, or null.</param>
 /// <param name="Attackers">The creatures attacking her now.</param>
+/// <param name="Rares">The rare finds not yet clicked away, oldest first; null or empty when there are none.</param>
 public sealed record AutopilotHudInput(
     AutopilotMode Mode,
     PlainNow Plain,
@@ -44,7 +45,8 @@ public sealed record AutopilotHudInput(
     IReadOnlyList<string>? Supplies = null,
     HudProgress? Progress = null,
     string? SpellName = null,
-    int Attackers = 0);
+    int Attackers = 0,
+    IReadOnlyList<string>? Rares = null);
 
 /// <summary>How the run is going, as the HUD's progress section reads it.</summary>
 /// <param name="LevelShare">The share of the current level's experience earned, 0-1, or null when not known.</param>
@@ -71,6 +73,9 @@ public interface IAutopilotHudFeed
 
     /// <summary>The input of one refresh. Allocates: the HUD calls it at most once a second and on a change.</summary>
     AutopilotHudInput Read();
+
+    /// <summary>The player clicked the rare notice away.</summary>
+    void DismissRares();
 }
 
 /// <summary>Counts and spans as the HUD prints them.</summary>

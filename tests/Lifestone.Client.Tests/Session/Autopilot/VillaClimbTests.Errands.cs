@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.ServerTools;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -182,14 +183,14 @@ public sealed partial class VillaClimbTests
                 () => $"key={Key} from=home steps=2/2 done=yes xp=+79007 reward_line=0 timer=saved ok=yes fail=none") { VerdictFails = true } // run 8 18:47:03: the station's line, its verdict false (the peace check)
             : inner?.Invoke(spec);
 
-        w.Run(autopilot, a => a.VillaFetches >= 3 && a.State == AutopilotState.KnownState, 20000);
+        w.Run(autopilot, a => a.VillaFetches >= 4 && a.State == AutopilotState.KnownState, 20000);
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 20000);
 
-        Assert.Equal(["fetch:" + Key, "fetch:minor-smoldering-stone"], steps.Where(s => s.StartsWith("fetch:", StringComparison.Ordinal)).Take(2));
+        Assert.Equal(["fetch:minor-shivering-stone", "fetch:" + Key, "fetch:minor-smoldering-stone"], steps.Where(s => s.StartsWith("fetch:", StringComparison.Ordinal)).Take(3));
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: check after: the station's own done check held (done=yes timer=saved) and only a check inside a step failed (why=verdict;", StringComparison.Ordinal) && l.EndsWith("(m6-villa-real-failures)", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot quest: ladder errand failed: key=" + Key, StringComparison.Ordinal));
-        Assert.Equal(3, autopilot.VillaFetches);
+        Assert.Equal(4, autopilot.VillaFetches);
         Assert.Null(autopilot.HandOver.SetAside); // the cave is not set aside
     }
 
@@ -222,7 +223,7 @@ public sealed partial class VillaClimbTests
         var (w, run, _) = Climber(houseKnown: true);
         var at = new List<double>();
         StingingFails(w, Walk, at);
-        for (var n = 1; n <= AutopilotScenario.LadderErrandWalkTries + 1; n++)
+        for (var n = 1; n <= AutopilotSettings.DefaultTriesBeforeMovingOn + 1; n++)
         {
             w.Run(run, a => at.Count >= n && a.State == AutopilotState.Fight, 20000);
             run.RequestStop("test");
@@ -232,9 +233,9 @@ public sealed partial class VillaClimbTests
             var walks = Assert.Single(handOver.ErrandWalks!);
             Assert.Equal((Stinging, n, $"failed:quest:{Stinging}:{Walk}"), (walks.Key, walks.Fails, walks.Stop));
             Assert.Contains($"errand_walks={Stinging}({n})", handOver.Line(0), StringComparison.Ordinal);
-            if (n <= AutopilotScenario.LadderErrandWalkTries)
+            if (n <= AutopilotSettings.DefaultTriesBeforeMovingOn)
             {
-                Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: failed:quest:{Stinging}:{Walk}: a walk step failed ({n} of {AutopilotScenario.LadderErrandWalkTries} this run)", StringComparison.Ordinal)); // before: "1 of 3" in every run
+                Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: failed:quest:{Stinging}:{Walk}: a walk step failed ({n} of {AutopilotSettings.DefaultTriesBeforeMovingOn} this run)", StringComparison.Ordinal)); // before: "1 of 3" in every run
                 Assert.True(handOver.SetAside?.Any(a => a.Key == Stinging) != true, $"set aside within its tries at run {n}");
             }
             else
@@ -256,7 +257,7 @@ public sealed partial class VillaClimbTests
             };
         }
 
-        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: {AutopilotScenario.LadderErrandWalkTries} of {AutopilotScenario.LadderErrandWalkTries} walk tries failed earlier in this process run, handed over, the last by failed:quest:{Stinging}:{Walk}: the count goes on", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: {AutopilotSettings.DefaultTriesBeforeMovingOn} of {AutopilotSettings.DefaultTriesBeforeMovingOn} walk tries failed earlier in this process run, handed over, the last by failed:quest:{Stinging}:{Walk}: the count goes on", StringComparison.Ordinal));
     }
 
     /// <summary>A re-seat carries the walk count as the hand-over does, taken at the seated run's first tick.</summary>
@@ -280,8 +281,8 @@ public sealed partial class VillaClimbTests
         second.RequestStop("test");
         w.Run(second, null, 20000);
 
-        Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: 1 of {AutopilotScenario.LadderErrandWalkTries} walk tries failed earlier in this process run, carried by the re-seat", StringComparison.Ordinal));
-        Assert.Single(w.Lines, l => l.Contains($"a walk step failed (2 of {AutopilotScenario.LadderErrandWalkTries} this run)", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: 1 of {AutopilotSettings.DefaultTriesBeforeMovingOn} walk tries failed earlier in this process run, carried by the re-seat", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.Contains($"a walk step failed (2 of {AutopilotSettings.DefaultTriesBeforeMovingOn} this run)", StringComparison.Ordinal));
         Assert.Equal(2, Assert.Single(second.HandOver.ErrandWalks!).Fails);
     }
 
@@ -305,7 +306,108 @@ public sealed partial class VillaClimbTests
         Assert.Null(autopilot.HandOver.ErrandWalks); // no walk was counted
         Assert.DoesNotContain(w.Lines, l => l.Contains("a walk step failed (", StringComparison.Ordinal));
         Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Stinging}: failed:quest:{Stinging}:{Gate}: the portal Facility Hub: Blackmire Temple asks the quest fachubblackmireportal_flag, which she does not hold", StringComparison.Ordinal));
-        Assert.Contains("Skipped a stone for the villa's writs: the Blackmire Temple portal in the Facility Hub needs a quest she has not done. Trying again in 45 minutes.", Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text));
+        Assert.Contains("Skipped a stone for the villa's writs: the Blackmire Temple portal in the Facility Hub needs a quest she has not done. Trying again once she has done it.", Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text));
         Assert.DoesNotContain(Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text), s => s.StartsWith("Could not finish a stone", StringComparison.Ordinal)); // the portal's sentence, not the plain set-aside's
+    }
+
+    private const string GateFlag = "fachubblackmireportal_flag";
+    private const string Gate = "go:quest-gate:facility-hub-to-blackmire";
+
+    /// <summary>Answers each <c>@lifestone quest has</c> the autopilot sent: the gate's flag held when <paramref name="held"/> says so; returns how many were asked.</summary>
+    private sealed class QuestAnswers(ApWorld w, Func<bool> held)
+    {
+        private int _answered;
+
+        public int Asked { get; private set; }
+
+        public void Pump()
+        {
+            var h = w.Trip.Vendor.H;
+            var sent = h.Net.ToolRequests();
+            for (; _answered < sent.Count; _answered++)
+            {
+                var text = sent[_answered]!;
+                const string Prefix = "@lifestone quest has " + GateFlag + " #";
+                if (!text.StartsWith(Prefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                Asked++;
+                var yes = held();
+                var data = new QuestData("has", GateFlag, yes, yes ? 1 : 0, yes, yes ? 1 : 0);
+                h.ServerMessage(ToolsWire.Reply(ToolReply.Success(text[Prefix.Length..], ToolVerbs.Quest, data), data.Describe()));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Live m6r7b (2026-12-08 18:53 to 2026-12-09 UTC): every town trip picked the Stinging fetch first, the Blackmire Temple portal asked a quest she lacks (ACE Portal.CheckUseRequirements, Portal.cs:246-257), the cave was set aside
+    /// for one buff cycle and the next trip an hour later asked it again, so Smoldering and Sparking were never tried and no writ was held after nine cycles. Now a gated cave stands until its quest is seen held, and the same
+    /// trip goes on to the next cave. Fails on the old code: the cave is called again after the buff cycle, and the trip ends in the failure's recovery with the other caves unfetched.
+    /// </summary>
+    [Fact]
+    public void A_cave_whose_portal_asks_a_quest_is_passed_by_across_buff_cycles_and_the_same_trip_fetches_the_next_cave()
+    {
+        var (w, autopilot, steps) = Climber(houseKnown: true);
+        var at = new List<double>();
+        StingingFails(w, Gate, at);
+        var answers = new QuestAnswers(w, () => false);
+        w.Run(autopilot, a => { answers.Pump(); return (at.Count >= 1 && steps.Contains("fetch:minor-sparking-stone")) || a.StopName is not null; }, 40000);
+        Assert.Null(autopilot.StopName);
+        Assert.Contains("Skipped a stone for the villa's writs: the Blackmire Temple portal in the Facility Hub needs a quest she has not done. Trying again once she has done it.", Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text));
+        Assert.Equal([LockpickBuyStation.StationName, "fetch:minor-shivering-stone", "fetch:minor-smoldering-stone", "fetch:minor-sparking-stone"], steps.Take(4)); // around the gated Stinging, the other caves of the same trip
+        Assert.DoesNotContain(w.Lines, l => l.Contains("recovery after the ladder errand " + Stinging, StringComparison.Ordinal));
+        var first = at[0];
+        w.Run(autopilot, a => { answers.Pump(); return w.Now - first > (2 * SetAsides.CycleSeconds) || at.Count >= 2 || a.StopName is not null; }, 200000);
+        Assert.Null(autopilot.StopName);
+        Assert.Single(at); // two buff cycles on, the gated cave was never called again
+        Assert.Contains(w.Lines, l => l.StartsWith("villa: ", StringComparison.Ordinal) && l.Contains($"{Stinging} stays passed by this trip", StringComparison.Ordinal));
+    }
+
+    /// <summary>The gated cave's quest, once seen held (the server's own <c>quest has</c> at a town trip's boundary), hands the cave back and the next trip fetches it again.</summary>
+    [Fact]
+    public void A_gated_cave_is_tried_again_once_its_quest_is_seen_held()
+    {
+        var (w, autopilot, _) = Climber(houseKnown: true);
+        var at = new List<double>();
+        StingingFails(w, Gate, at);
+        var held = false;
+        var answers = new QuestAnswers(w, () => held);
+        w.Run(autopilot, a => { answers.Pump(); return w.Lines.Any(l => l.Contains($"key={Stinging}: the quest its portal asks is not held", StringComparison.Ordinal)) || a.StopName is not null; }, 120000);
+        Assert.Single(at); // still gated: the quest was asked and not held
+        Assert.Contains(w.Lines, l => l.Contains($"key={Stinging}: the quest its portal asks is not held", StringComparison.Ordinal));
+        held = true;
+        w.Run(autopilot, a => { answers.Pump(); return at.Count >= 2 || a.StopName is not null; }, 200000);
+        Assert.Null(autopilot.StopName);
+        Assert.Equal(2, at.Count);
+        Assert.Contains(w.Lines, l => l.Contains($"key={Stinging}: the quest {GateFlag} its portal asks is held (`quest has`)", StringComparison.Ordinal));
+    }
+
+    /// <summary>Every walkable cave gated: each is called once, then the run goes on with no villa fetch and no loop.</summary>
+    [Fact]
+    public void With_every_cave_gated_the_villa_fetches_stop_by_name_and_the_climb_goes_on()
+    {
+        var (w, autopilot, steps) = Climber(houseKnown: true);
+        var calls = new Dictionary<string, int>();
+        var inner = w.Factory.Script;
+        w.Factory.Script = spec =>
+        {
+            if (spec.Kind != StationKinds.Quest || !spec.Arguments[JourneyPlans.QuestArgument].StartsWith("minor-", StringComparison.Ordinal))
+            {
+                return inner?.Invoke(spec);
+            }
+
+            var key = spec.Arguments[JourneyPlans.QuestArgument];
+            calls[key] = calls.GetValueOrDefault(key) + 1;
+            return new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => $"key={key} from=home steps=0/2 done=no xp=+0 reward_line=0 timer=none ok=no fail={Gate}") { Failure = Gate + ": the portal asks a quest" };
+        };
+        var answers = new QuestAnswers(w, () => false);
+        w.Run(autopilot, a => { answers.Pump(); return calls.Count >= 4 && w.Now > 3 * SetAsides.CycleSeconds || a.StopName is not null; }, 300000);
+        Assert.Null(autopilot.StopName);
+        Assert.Equal(4, calls.Count);
+        Assert.All(calls.Values, n => Assert.Equal(1, n));
+        Assert.DoesNotContain("fetch:", string.Join(',', steps));
+        Assert.True(w.Lines.Any(l => l.StartsWith("villa: weigh writ-fetch: no-cave:", StringComparison.Ordinal) && l.Contains("every walkable writ cave is set aside", StringComparison.Ordinal)), "no named stop line");
     }
 }
