@@ -90,6 +90,48 @@ public sealed class QuestSeenHandOverTests
         Assert.True(rig.Lines("hunt: 0x80010D53 is no longer held as the walk's stop read it: she moved 0.0 m and it moved 3.0 m").Count == (held ? 0 : 1), what + ": " + trace);
     }
 
+    /// <summary>
+    /// A creature a level over or under her is not in reach, whatever the straight line: the Holtburg Redoubt's levels are 6 m apart, and a Drudge Slinker 13.9 m off on the level below took her walk down to it for 13.6 s (sprint m6r17,
+    /// 2026-12-16T12:53:11 UTC). One on her own level, farther off, still stops the walk and is the only one cast at.
+    /// </summary>
+    [Theory]
+    [InlineData(-6f, false, 0)]
+    [InlineData(6f, false, 0)]
+    [InlineData(-6f, true, 1)]
+    [InlineData(-1.5f, false, 1)] // a step or a ramp under her: her own level
+    public void A_creature_on_another_level_is_not_hunted(float up, bool anotherOnHerLevel, int casts)
+    {
+        var rig = new QuestRig();
+        rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        rig.R.Api.UseShots(new Shots(_ => ShotAnswer.Clear));
+        rig.CastAt = (_, target) => rig.Kill(target);
+        rig.Travel.RunningSteps = r =>
+        {
+            if (rig.Travel.Requests.Count > 1)
+            {
+                return 0;
+            }
+
+            rig.Creature(Seen, "Drudge Slinker", 8f, up: up);
+            if (anotherOnHerLevel)
+            {
+                rig.Creature(Nearer, "Drudge Skulker", 12f);
+            }
+
+            return 40;
+        };
+        var quest = QuestRig.Quest("test-hunt", new QuestDone(null, "never said", null), null, QuestRig.Step(0, QuestStepKind.Go, "to the bowl", place: Bowl), QuestRig.Step(1, QuestStepKind.Talk, "never reached", target: new QuestThing(1, "nobody"))) with
+        {
+            Hunt = new QuestHunt(QuestRig.HomeCell >> 16, null, null, "test"),
+        };
+
+        rig.Run(new QuestRun(rig.Context(), quest, JourneyPlans.FromHome, null, "0-0"), maxSeconds: 60);
+
+        var at = rig.Events.FindAll(e => e.StartsWith("cast:", StringComparison.Ordinal));
+        Assert.True(at.Count == casts, string.Join(" | ", at.Concat(rig.Lines("hunt")).Take(20)));
+        Assert.All(at, e => Assert.EndsWith($"@{(anotherOnHerLevel ? Nearer : Seen):X8}", e, StringComparison.Ordinal));
+    }
+
     /// <summary>The check's answer by target; no spot search is offered.</summary>
     private sealed class Shots(Func<uint, ShotAnswer> answer) : IShotCheck
     {

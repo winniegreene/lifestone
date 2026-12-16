@@ -191,24 +191,7 @@ internal static class StaminaDance
         }
 
         var missing = manaMax > mana ? manaMax - mana : 0u;
-        var (index, capped, lands) = (-1, 0.0, false);
-        for (var i = 0; i < presses.Length; i++)
-        {
-            if (ManaConversionModel.LandingChance(presses[i].BaseMana, presses[i].Power, round.Conversion, mana) < ManaOrderOptions.DefaultTryChance)
-            {
-                continue;
-            }
-
-            lands = true;
-            var row = presses[i].Row;
-            BuffStatMods.Transfer(in row, stamina, missing, out _, out var give);
-            var net = give - ManaConversionModel.ExpectedCost(presses[i].BaseMana, presses[i].Power, round.Conversion);
-            if (give > 0 && net > capped)
-            {
-                (index, capped) = (i, net);
-            }
-        }
-
+        var (index, capped, lands) = BestPress(presses, mana, missing, stamina, round.Conversion);
         var press = index >= 0;
         var fits = staminaMax >= stamina && staminaMax - stamina >= round.Restored;
         if (press && (afterRevitalize || !fits))
@@ -232,6 +215,69 @@ internal static class StaminaDance
         return lands
             ? new WalkDanceStep(WalkDanceMove.Done, -1, 0, string.Create(c, $"at her maximum: {missing} mana missing, no press nets in it from stamina {stamina} of {staminaMax}"))
             : new WalkDanceStep(WalkDanceMove.Stop, -1, 0, string.Create(c, $"no press lands at the try chance {ManaOrderOptions.DefaultTryChance:0.##} on mana {mana} of {manaMax} (stamina {stamina} of {staminaMax}): the dance cannot run"));
+    }
+
+    /// <summary>
+    /// The press from the stamina held when no round covers her (<see cref="Round"/> is null: no Mana Conversion, or no Revitalize Self that pays): a press pays by itself while the stamina lasts. At Mana Conversion 0 and 150 stamina
+    /// Stamina to Mana Self II takes 75 and costs 20, 55 net. It ends at the line, or when no press nets. It never covers her mana: the potions stay (<see cref="Covers"/>).
+    /// </summary>
+    /// <param name="presses">The press levels (<see cref="StaminaPress.Levels"/>), lowest first.</param>
+    /// <param name="conversion">Her Mana Conversion (0: untrained).</param>
+    /// <param name="mana">Her mana.</param>
+    /// <param name="manaMax">Her maximum mana.</param>
+    /// <param name="stamina">Her stamina.</param>
+    /// <param name="line">The mana to reach.</param>
+    public static WalkDanceStep PressHeld(ReadOnlySpan<DanceLevel> presses, uint conversion, uint mana, uint manaMax, uint stamina, uint line)
+    {
+        var c = CultureInfo.InvariantCulture;
+        if (mana >= line)
+        {
+            return new WalkDanceStep(WalkDanceMove.Done, -1, 0, string.Create(c, $"at the line: mana {mana} of {manaMax}, the line {line}"));
+        }
+
+        var (index, net, _) = BestPress(presses, mana, manaMax > mana ? manaMax - mana : 0u, stamina, conversion);
+        return index >= 0
+            ? new WalkDanceStep(WalkDanceMove.Press, index, net, string.Create(c, $"the press from the stamina held ({stamina}), with no Revitalize round: {net:0.#} net on Mana Conversion {conversion}"))
+            : new WalkDanceStep(WalkDanceMove.Stop, -1, 0, string.Create(c, $"no press nets from stamina {stamina} at a level the {mana} mana held pays"));
+    }
+
+    /// <summary>
+    /// The mana under which she presses before the next cast: the cast's own <paramref name="cost"/>, and the cost of the press that nets the most from her stamina, so the cast never leaves her with less than the press costs (14 mana held
+    /// is under a Flame Bolt III's 15 and under Stamina to Mana Self II's 20: neither can be cast). Only the cast's cost when the best press nets less than the cast.
+    /// </summary>
+    /// <param name="cost">The next cast's mana.</param>
+    /// <param name="presses">The press levels (<see cref="StaminaPress.Levels"/>), lowest first.</param>
+    /// <param name="conversion">Her Mana Conversion (0: untrained).</param>
+    /// <param name="stamina">Her stamina.</param>
+    /// <param name="manaMax">Her maximum mana.</param>
+    public static uint PressLine(uint cost, ReadOnlySpan<DanceLevel> presses, uint conversion, uint stamina, uint manaMax)
+    {
+        var (index, net, _) = BestPress(presses, manaMax, manaMax, stamina, conversion);
+        return index >= 0 && net >= cost ? Math.Max(cost, Math.Min(manaMax, cost + presses[index].BaseMana)) : cost;
+    }
+
+    /// <summary>The press that nets the most now, its give cut to the <paramref name="missing"/> mana as ACE cuts it, of the levels that land at the try chance on <paramref name="mana"/>; the index is -1 when none nets.</summary>
+    private static (int Index, double Net, bool Lands) BestPress(ReadOnlySpan<DanceLevel> presses, uint mana, uint missing, uint stamina, uint conversion)
+    {
+        var (index, best, lands) = (-1, 0.0, false);
+        for (var i = 0; i < presses.Length; i++)
+        {
+            if (ManaConversionModel.LandingChance(presses[i].BaseMana, presses[i].Power, conversion, mana) < ManaOrderOptions.DefaultTryChance)
+            {
+                continue;
+            }
+
+            lands = true;
+            var row = presses[i].Row;
+            BuffStatMods.Transfer(in row, stamina, missing, out _, out var give);
+            var net = give - ManaConversionModel.ExpectedCost(presses[i].BaseMana, presses[i].Power, conversion);
+            if (give > 0 && net > best)
+            {
+                (index, best) = (i, net);
+            }
+        }
+
+        return (index, best, lands);
     }
 
     /// <summary>The level (1 is I) of <paramref name="id"/> in <paramref name="ids"/>, or 1 when it is not there.</summary>

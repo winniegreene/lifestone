@@ -27,7 +27,7 @@ public sealed class QuestKillLootTests
 
     private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
 
-    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ")
+    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ", float corpseUp = 0)
     {
         var rig = new QuestRig();
         rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
@@ -38,7 +38,7 @@ public sealed class QuestKillLootTests
             rig.Kill(target);
             if (at is { } where)
             {
-                var basis = ReducerHarness.Create(Corpse, ReducerHarness.Stamps(), new AcPosition(where.CellId, where.Origin, Quaternion.Identity), name: prefix + ReaverName);
+                var basis = ReducerHarness.Create(Corpse, ReducerHarness.Stamps(), new AcPosition(where.CellId, where.Origin + new Vector3(0, 0, corpseUp), Quaternion.Identity), name: prefix + ReaverName);
                 rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = prefix + ReaverName, ObjectDescriptionFlags = WorldObjectTable.CorpseFlag, ItemType = 0x800000 } }, isUpdate: false);
                 rig.OnOpen[Corpse] = () =>
                 {
@@ -110,6 +110,20 @@ public sealed class QuestKillLootTests
         Assert.True(status == ScenarioStatus.Succeeded, run.Failure + " | " + Trace(rig));
         Assert.True(rig.Events.Contains($"pick-up:{Drop:X8}"), Trace(rig) + " || " + string.Join(",", rig.Events));
         Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("loot: taking 'a drop'", StringComparison.Ordinal));
+    }
+
+    /// <summary>A corpse a level under her is left, not walked to by the stairs (sprint m6r17, 2026-12-16T12:53:26 UTC: an 87 m walk to one).</summary>
+    [Fact]
+    public void A_corpse_on_another_level_is_left()
+    {
+        var rig = Rig(corpseUp: -6f);
+        rig.Creature(Reaver, ReaverName, 4f);
+
+        var (_, status) = rig.Run(new Probe(Context(rig, true)), maxSeconds: 600);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Single(rig.Lines("lies on another level"));
+        Assert.DoesNotContain($"pick-up:{Drop:X8}", rig.Events);
     }
 
     /// <summary>The hunt's value-against-burden rule (<see cref="MageLootRules"/>) on a quest's corpse; live 20:29 to 20:44 UTC a Large Round Shield (burden 1380) and a Leather Vest (411) were taken and the pack filled.</summary>

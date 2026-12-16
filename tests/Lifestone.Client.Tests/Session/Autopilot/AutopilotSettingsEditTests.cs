@@ -34,7 +34,7 @@ public sealed class AutopilotSettingsEditTests
         "taper_keep_self_buffed = 1500\n" +
         "taper_trip_under = 25\n" +
         "leave_without_mana = off\nshared_fight_answers = off\npack_slots_kept_free = 3\nsurvival_hold_seconds = 6\nsurvival_aside_seconds = 30\nindoor_target_band = off\nplan_cast_chance = 95\nwall_hits = 3\nfinish = none\nfight_back_cap = none\ntimer_to_level = none\nkoji_portals = off\n" +
-        "walk_group = off\ndaily_quests = off\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\ntrip_wait_seconds = none\nsalvage = off\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n" +
+        "walk_group = off\ndaily_quests = off\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\ntrip_wait_seconds = none\nsalvage = off\nsalvage_from_level = 1\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n" +
         "\n" +
         "[Grounds]\n" +
         "tusker-armory = 50-80   ; her ground\n" +
@@ -44,7 +44,7 @@ public sealed class AutopilotSettingsEditTests
         "Pink Taper = DROP\n" +
         "\n" +
         "[Salvage]\n" +
-        "peridot = 8, 5\n" +
+        "peridot = 1, 5\n" +
         "steel = 8, 10\n" +
         "\n" +
         "[Display]\n" +

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.World;
@@ -8,7 +9,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
 /// The quest's hunt (<see cref="QuestHunt"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): while she stands in the hunt's dungeon, a creature in reach is fought as an attacker is. "In reach": a living creature
-/// that may be attacked (<see cref="HostileReach.LivingCreature"/>), in the dungeon, within <see cref="QuestStepLeg.CastRange"/> of her where the session draws it, not run past or left, and not dropped by the shot ledger. A wall
+/// that may be attacked (<see cref="HostileReach.LivingCreature"/>), in the dungeon, within <see cref="QuestStepLeg.CastRange"/> of her where the session draws it and on her level (<see cref="OffHerLevel"/>), not run past or left, and not dropped by the shot ledger. A wall
 /// does not hide it: its shot is read, and a blocked one gets the walk fight-back's answer to a blocked line (<see cref="Skirmish.AnswerShot"/>: the bounded step for a line, then Life Magic, then the run past), as on the
 /// ladder's hunt, whose tour walks toward a creature it has no line to. Nothing beyond the reach is walked toward. The creature a walk stops for is the fight-back's on that read (<see cref="HeldForFight"/>).
 /// </summary>
@@ -92,7 +93,7 @@ public abstract partial class QuestStepLeg
             }
 
             var d = at.ToGlobal().DistanceTo(origin);
-            if (d <= CastRange && d < bestMetres && !PassedBy(o.Guid) && !_shots.IsDropped(o.Guid, now, in here, in at, FightScenario.ShotDropMovedMetres))
+            if (d <= CastRange && d < bestMetres && !OffHerLevel(in here, in at) && !PassedBy(o.Guid) && !_shots.IsDropped(o.Guid, now, in here, in at, FightScenario.ShotDropMovedMetres))
             {
                 (best, bestMetres) = (o.Guid, d);
             }
@@ -122,6 +123,12 @@ public abstract partial class QuestStepLeg
         LastSightAt = now;
         return best;
     }
+
+    /// <summary>
+    /// True when <paramref name="at"/> is more than a storey over or under <paramref name="here"/> (the portals' own test, <see cref="PortalUseReach.OffHerLevel"/>): what stands there is not passed but walked to by the stairs. In the
+    /// Holtburg Redoubt, whose levels are 6 m apart, a drudge 14 m off in a straight line took a walk down a level, and its corpse was an 87 m walk.
+    /// </summary>
+    private static bool OffHerLevel(in CellFrame here, in CellFrame at) => PortalUseReach.OffHerLevel(here.Frame.Origin.Z, at.Frame.Origin.Z);
 
     /// <summary>The line to the creature in reach in words: clear, or blocked and what the fight-back does about it.</summary>
     private string SeenLine() => _seenBlocked is { } why ? $"with no line from here ({why}): the fight-back answers the blocked line" : "with a clear line";

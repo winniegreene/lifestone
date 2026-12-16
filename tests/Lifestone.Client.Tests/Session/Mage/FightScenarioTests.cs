@@ -702,6 +702,9 @@ public sealed partial class FightScenarioTests
         /// <summary>M6 14 combine: the recipe uses sent (source, target), in order.</summary>
         public List<(uint Source, uint Target)> Combined { get; } = [];
 
+        /// <summary>The items of each salvage press the scripted ACE was sent (GameAction 0x027D); it answers none.</summary>
+        public List<IReadOnlyList<uint>> Salvaged { get; } = [];
+
         /// <summary>M6 14 combine2: the next this-many recipe uses are answered "You're too busy!" (UseDone 0x001D, nothing used), as ACE answers one while a pick-up's return animation runs.</summary>
         public int BusyRecipes { get; set; }
 
@@ -949,6 +952,9 @@ public sealed partial class FightScenarioTests
                             R.UseDone();
                         }
 
+                        break;
+                    case FakeSendKind.CreateTinkeringTool:
+                        Salvaged.Add([.. send.Items!.Select(i => i.item)]);
                         break;
                     case FakeSendKind.QueryHealth:
                         HealthQueries.Add(send.Guid);

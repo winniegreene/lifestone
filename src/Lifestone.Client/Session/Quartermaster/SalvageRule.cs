@@ -60,6 +60,12 @@ public sealed class SalvageGoals
     /// <summary>The materials of <c>[Salvage]</c> by ACE's material id.</summary>
     public IReadOnlyDictionary<uint, SalvageWant> Wants { get; private set; } = Nothing;
 
+    /// <summary>The word in force at her level: <see cref="SalvageMode.Off"/> under <paramref name="fromLevel"/>, a level not yet read (0) included.</summary>
+    /// <param name="mode">The settings file's word.</param>
+    /// <param name="fromLevel">The settings file's <c>salvage_from_level</c>.</param>
+    /// <param name="level">Her level.</param>
+    public static SalvageMode ModeAt(SalvageMode mode, int fromLevel, int level) => level >= fromLevel || fromLevel <= 1 ? mode : SalvageMode.Off;
+
     /// <summary>States the word and the materials in force.</summary>
     /// <param name="mode">The word.</param>
     /// <param name="wants">The materials.</param>
@@ -123,7 +129,7 @@ public sealed class SalvageGoals
     public const string HeldRow = "salvage-held";
 
     /// <summary>
-    /// The rule book's row that keeps an item for her salvage (docs/pack-rules.md, "The table"), with why, or null. Only while salvage acts: her Ust and the bags of the listed materials, and, with the Ust held, an item to salvage.
+    /// The rule book's row that keeps an item for her salvage (docs/pack-rules.md, "The table"), with why, or null. Her Ust always; only while salvage acts: the bags of the listed materials, and, with the Ust held, an item to salvage.
     /// The last row stands only on an item the sale would sell (<see cref="SaleVerdict.Of"/>).
     /// </summary>
     /// <param name="state">The read model.</param>
@@ -131,15 +137,15 @@ public sealed class SalvageGoals
     public (string Rule, string Why)? Keeps(GameState state, WorldObject o)
     {
         ArgumentNullException.ThrowIfNull(o);
-        if (!Acting)
-        {
-            return null;
-        }
-
         var wcid = o.Weenie.WeenieClassId;
         if (wcid == SalvageMaterials.UstWcid)
         {
-            return ("salvage-ust", "salvage is on");
+            return ("salvage-ust", "her salvage tool"); // whatever the word and the level: she never sells or drops it (the owner, 2026-12-16)
+        }
+
+        if (!Acting)
+        {
+            return null;
         }
 
         if (SalvageMaterials.All.FirstOrDefault(m => m.BagWcid == wcid) is { } bag && Wants.ContainsKey(bag.Id))

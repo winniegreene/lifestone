@@ -200,6 +200,33 @@ public sealed class QuestSkirmishTests
         Assert.Contains(rig.Lines("quest: key=test-go"), l => l.Contains(" fail=go:walk-fight:kill:timeout", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Mana Conversion untrained and drinks in the pack: at mana 90, over the bolt's 70 and under the bolt and the next press together, she presses Stamina to Mana Self from the stamina she holds, then bolts; no drink is spent (sprint m6r17,
+    /// 2026-12-16T12:54:11 UTC: at 14 mana neither the bolt nor the press could be cast, and a Mana Potion paid).
+    /// </summary>
+    [Fact]
+    public void With_Mana_Conversion_untrained_she_presses_before_the_mana_is_gone_and_drinks_nothing()
+    {
+        var rig = new QuestRig(manaTinctures: 1) { CasterVitals = true };
+        rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
+        rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        rig.CastAt = (_, target) => rig.Kill(target);
+        var skills = rig.R.H.State.Self.Qualities.Skills;
+        skills.Remove(MageTemplate.ManaConversion);
+        rig.Caster.ManaRegenPerSecond = 0;
+        rig.Caster.SetVitals(90, 275);
+        FirstWalkAttacked(rig, () => rig.Attacker(Reaver, ReaverName, 3f));
+
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        var press = rig.Events.FindIndex(e => e.StartsWith("self:", StringComparison.Ordinal));
+        var bolt = rig.Events.FindIndex(e => e.EndsWith($"@{Reaver:X8}", StringComparison.Ordinal));
+        Assert.True(press >= 0 && bolt > press, string.Join(" ", rig.Events) + " | " + string.Join(" | ", rig.Lines("fire dance")));
+        Assert.NotEmpty(rig.Lines("fire dance: mana 90 is under "));
+        Assert.Empty(rig.Caster.ManaTincturesDrunk);
+    }
+
     private const uint Prowler = 0x800040E4;
     private const uint ProwlerWcid = 192; // Drudge Prowler (try 5, 2026-11-25 22:00:43.246 UTC: "weenie 192")
 

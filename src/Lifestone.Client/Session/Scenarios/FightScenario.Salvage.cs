@@ -5,8 +5,9 @@ using Lifestone.Client.Session.Quartermaster;
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// Salvage in the field (docs/autopilot-rules.md, "Gear and supplies"): at the choice, between kills, by the same quiet moment as the combines (<see cref="CombineUnsafe"/>), the items the sale would sell and her settings want
-/// salvaged go into the salvage window (<see cref="SalvageRun"/>). ACE salvages in any combat mode (Player_Crafting.HandleSalvaging asks none), so her stance is left as it is. A hostile that comes ends the run.
+/// Salvage in the field (docs/autopilot-rules.md, "Gear and supplies"): at the choice, in a fight or between kills, the items the sale would sell and her settings want salvaged go into the salvage window
+/// (<see cref="SalvageRun"/>), as long as her health is over the heal line: a heal comes first (the owner, 2026-12-15: she salvages in combat). ACE's HandleSalvaging asks for no combat mode and no idle state
+/// (Player_Crafting.cs, @95ef426d), and the press is answered at once, so her stance is left as it is.
 /// </summary>
 public sealed partial class FightScenario
 {
@@ -15,7 +16,7 @@ public sealed partial class FightScenario
     /// <summary>At the choice: begins a press when one is due and the moment is safe. Null when none begins (the choice goes on).</summary>
     private ScenarioStatus? BeginSalvage(IGameSessionView session, double clock)
     {
-        if (!SalvageGoals.For(session.State).Due(clock) || LootBusy || SplashPending || _killPendingAt >= 0 || _stopRequest is not null || clock - _lootStepAt < CombineSettleSeconds || CombineUnsafe(session, clock) is not null)
+        if (!SalvageGoals.For(session.State).Due(clock) || LootBusy || SplashPending || _killPendingAt >= 0 || _stopRequest is not null || clock - _lootStepAt < CombineSettleSeconds || HealthUnderFloor(session, clock))
         {
             return null;
         }
@@ -33,9 +34,9 @@ public sealed partial class FightScenario
     /// <summary>The salvage phase, one step a frame.</summary>
     private ScenarioStatus SalvagePhase(IGameSessionView session, double clock)
     {
-        if (CombineUnsafe(session, clock) is { } why)
+        if (HealthUnderFloor(session, clock))
         {
-            _log.Info(LogCategory, $"salvage: {why}: left for a quieter moment, back to the fight");
+            _log.Info(LogCategory, "salvage: her health is under the heal line: left for the heal, back to the fight");
             _salvage!.Abort();
         }
         else if (_salvage!.Step(session, clock) == SalvageRunState.Running)

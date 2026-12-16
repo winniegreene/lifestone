@@ -165,7 +165,7 @@ public sealed class AutopilotSettingsQuestsTests
         }
     }
 
-    /// <summary>Qwinnie's file holds the owner's two lines (2026-12-02), and every other quest at today's word.</summary>
+    /// <summary>Qwinnie's file holds the owner's two lines (2026-12-02) and the two quests off, and every other quest at today's word.</summary>
     [Fact]
     public void Qwinnies_file_runs_the_guard_kill_task_by_herself_and_the_wand_from_65()
     {
@@ -177,7 +177,8 @@ public sealed class AutopilotSettingsQuestsTests
         Assert.Contains("\r\ntusker-guard-kill-task = auto\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.Contains("\r\natlan-wand = 65\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         var first = AutopilotSettingsFile.First();
-        Assert.All(first.Quests.Where(q => q.Key is not (KillTask or Wand)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
+        Assert.All(first.Quests.Where(q => q.Key is not (KillTask or Wand) && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
+        Assert.All(AutopilotSettingsFile.SprintQuestsOff, q => Assert.Equal(AutopilotQuestUse.Off, s.Quests[q]));
 
         var rules = AutopilotGroundRules.Of("Autopilot-Qwinnie.ini", s);
         Assert.StartsWith("settings:command: atlan-wand is 65 in Autopilot-Qwinnie.ini, so at level 64 it is command", rules.QuestRefusal(Wand, QuestTaker.Self, 64), StringComparison.Ordinal);

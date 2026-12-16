@@ -81,7 +81,7 @@ would sell the item (docs/session.md, "Salvage").
 | Healing kits | `healing-kits` | sell | Shopkeeper Renald the Elder (Misc 0x80) | No autopilot rule uses a kit. Her Healing is untrained; she heals by spell and drink. A kit that a ground's kit or stock lists is kept by that line. |
 | Essences | `essences` | sell | Shopkeeper Renald the Elder (Misc 0x80) | A summoning essence, and she has no Summoning. |
 | Mana stones | `mana-stones-shed` | sell | Archmage Cindrue (ManaStone 0x80000) | An empty stone beyond the keep. |
-| Tinkering | `salvage-ust` | keep | | Her Ust (weenie 20646), the tool a salvage needs. A town visit buys one from Shopkeeper Renald the Elder when she has none. |
+| Tinkering | `salvage-ust` | keep | | Her Ust (weenie 20646), the tool a salvage needs: kept whether salvage is on or off and at any level, so it is never sold or dropped. A town visit buys one from Shopkeeper Renald the Elder when salvage is on and she has none. |
 | Tinkering | `salvage-bag` | keep | | A bag of a material `[Salvage]` names. A full one is banked with the buff bot or stored in the villa; a part bag stays with her to be filled. |
 | Tinkering | `salvage-held` | keep | | With the Ust held: an item of a material she is short of bags of, at or over its workmanship, that another row would sell. It is salvaged instead. |
 | Tinkering | `tinkering-tool` | drop at the home | the ground | Ust (TinkeringTool 0x20000000) with salvage off or on report. No Holtburg vendor's mask takes the type (SELECT 1 below). |

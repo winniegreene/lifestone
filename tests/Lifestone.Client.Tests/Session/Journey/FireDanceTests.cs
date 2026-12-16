@@ -10,7 +10,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
 /// The fire dance (the owner, 2026-11-15: at her level the stamina dance replaces the potions, and dancing under fire is ordinary retail play), at her level-68 shape (<see cref="StaminaDanceTests.Her"/>): with the mana under the
-/// bolt's (Ilservian's Flame, 35) she dances under fire (Revitalize Self VI first, then the press) instead of leaving; losing, she leaves; with no Revitalize Self the dance does not cover her and she leaves as before; two barren
+/// bolt's (Ilservian's Flame, 35) she dances under fire (Revitalize Self VI first, then the press) instead of leaving; losing, she leaves; with no round that covers her she presses from the stamina held, and leaves when no press nets; two barren
 /// rounds, or the stamina and the mana both spent, she leaves, each by name. No mana reserve: the target is the bolt's cost.
 /// </summary>
 public sealed class FireDanceTests(ITestOutputHelper output)
@@ -32,8 +32,10 @@ public sealed class FireDanceTests(ITestOutputHelper output)
         var q = state.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
-        var input = new FireDanceInput(bolt, mana, manaMax, stamina, staminaMax, health, incoming, afterRevitalize, barren);
-        return FireDance.Decide(in input, round, why, StaminaPress.Levels(state, table));
+        ManaOrder.TryManaConversion(q, out var conversion);
+        var presses = StaminaPress.Levels(state, table);
+        var input = new FireDanceInput(bolt, mana, manaMax, stamina, staminaMax, health, incoming, afterRevitalize, barren) { Line = StaminaDance.PressLine(bolt, presses, conversion, stamina, manaMax), Conversion = conversion };
+        return FireDance.Decide(in input, round, why, presses);
     }
 
     /// <summary>Mana 20 under the bolt's 35, stamina 29, health 185, the Ravagers' 6.9 a second measured: Revitalize Self VI's most 70 is not paid by the 20 held, so the press from the stamina held goes toward the bolt's cost.</summary>
@@ -77,14 +79,38 @@ public sealed class FireDanceTests(ITestOutputHelper output)
         Assert.Contains("the hits win: 7 a second over 5 s is 35 against her health 30", losing.Why, StringComparison.Ordinal);
     }
 
-    /// <summary>No Revitalize Self in the book: the dance does not cover her, and she leaves as before, the dance's why named.</summary>
+    /// <summary>No Revitalize Self in the book and no stamina to press from: the dance does not cover her, and she leaves, the dance's why named.</summary>
     [Fact]
-    public void A_dance_that_does_not_cover_her_leaves_as_before()
+    public void With_no_round_and_no_stamina_she_leaves_by_name()
     {
         var table = StaminaDanceTests.Table();
-        var none = Decide(At(table, 20, 29, revitalize: []), table, 185, 6.9);
+        var none = Decide(At(table, 20, 0, revitalize: []), table, 185, 6.9);
         Assert.Equal((FireDanceMove.Leave, FireDance.Uncovered), (none.Move, none.Token));
-        Assert.Equal("the stamina dance does not cover her: no Revitalize Self level the book holds and the pack pays: the potions stay", none.Why);
+        Assert.StartsWith("the stamina dance does not cover her: no Revitalize Self level the book holds and the pack pays: the potions stay; no press nets from stamina 0", none.Why, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The level 8 climber of sprint m6r17 (2026-12-16T12:54:11 UTC): Mana Conversion untrained, Stamina to Mana Self II (20 mana) alone in her book, 155 mana and 150 stamina at most, Flame Bolt III (15). The press nets 75 - 20 = 55. It is
+    /// asked for under 35, while the mana still pays it; at 14 it pays neither the bolt nor the press, and with her stamina spent the bolt's own cost is the line.
+    /// </summary>
+    [Theory]
+    [InlineData(34u, 150u, 35u, true)]
+    [InlineData(20u, 150u, 35u, true)]
+    [InlineData(14u, 150u, 35u, false)]
+    [InlineData(35u, 150u, 35u, false)]
+    [InlineData(20u, 40u, 15u, false)]
+    public void With_Mana_Conversion_untrained_she_presses_from_the_stamina_held_while_the_mana_pays_it(uint mana, uint stamina, uint line, bool presses)
+    {
+        var level = new DanceLevel(VitalsMeans.StaminaToManaSelf[1], BuffStatMods.StaminaToManaBaseMana[1], 50, BuffStatMods.TransferOf(VitalsMeans.StaminaToManaSelf[1])!.Value);
+        Assert.Equal(line, StaminaDance.PressLine(15, [level], 0, stamina, 155));
+        var input = new FireDanceInput(15, mana, 155, stamina, 150, 79, 0, false, 0) { Line = line };
+        var step = FireDance.Decide(in input, null, "Mana Conversion is not trained", [level]);
+        output.WriteLine(step.Why);
+        Assert.Equal(presses ? FireDanceMove.Press : FireDanceMove.Leave, step.Move);
+        if (presses)
+        {
+            Assert.Equal(55, step.Gives, 3);
+        }
     }
 
     /// <summary>Two barren rounds in a row, or the stamina and the mana both run out (no stamina to press, and the mana held under the Revitalize's expected cost), she leaves, each by name.</summary>

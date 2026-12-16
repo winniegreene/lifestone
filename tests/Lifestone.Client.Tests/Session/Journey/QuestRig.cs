@@ -251,11 +251,11 @@ internal sealed class QuestRig
         R.Server((p, seq) => AceM3Writers.DefenderNotification(p, seq, name, 4, 0.1, 3, 4, false, 0));
     }
 
-    /// <summary>M6 8 G: an attackable creature that has not attacked.</summary>
-    public void Creature(uint guid, string name, float metres, uint wcid = 236)
+    /// <summary>An attackable creature that has not attacked, <paramref name="metres"/> east of the player and <paramref name="up"/> metres over her feet.</summary>
+    public void Creature(uint guid, string name, float metres, uint wcid = 236, float up = 0)
     {
         var here = R.H.State.Self.Position!.Value;
-        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), new AcPosition(here.CellId, here.Origin + new Vector3(metres, 0, 0), Quaternion.Identity), name: name);
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), new AcPosition(here.CellId, here.Origin + new Vector3(metres, 0, up), Quaternion.Identity), name: name);
         R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = name, WeenieClassId = wcid, ItemType = HostileReach.CreatureItemType, ObjectDescriptionFlags = HostileReach.AttackableFlag } }, isUpdate: false);
     }
 

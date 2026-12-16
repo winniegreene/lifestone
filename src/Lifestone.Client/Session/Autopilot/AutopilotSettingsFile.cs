@@ -582,10 +582,13 @@ public sealed class AutopilotSettings
     /// <summary>The <c>salvage</c> setting: whether she salvages the materials of <see cref="SalvageWants"/> (<see cref="SalvageGoals"/>); off until a run proves it.</summary>
     public SalvageMode Salvage { get; set; } = SalvageMode.Off;
 
+    /// <summary>The <c>salvage_from_level</c> setting: the level from which <see cref="Salvage"/> applies (<see cref="SalvageGoals.ModeAt"/>). 1 = from the start.</summary>
+    public int SalvageFromLevel { get; set; } = 1;
+
     /// <summary>
-    /// The <c>[Salvage]</c> lines by ACE's material id, in file order: a null want is <c>off</c>. A file without the section has the owner's first two materials, peridot (34) and steel (64) at workmanship 8, five and ten bags.
+    /// The <c>[Salvage]</c> lines by ACE's material id, in file order: a null want is <c>off</c>. A file without the section has the owner's first two materials: peridot (34) at any workmanship, five bags, and steel (64) at workmanship 8, ten bags.
     /// </summary>
-    public OrderedDictionary<uint, SalvageWant?> SalvageWants { get; } = new() { [34] = new SalvageWant(8, 5), [64] = new SalvageWant(8, 10) };
+    public OrderedDictionary<uint, SalvageWant?> SalvageWants { get; } = new() { [34] = new SalvageWant(1, 5), [64] = new SalvageWant(8, 10) };
 
     /// <summary>The ground's word; <see cref="AutopilotGroundUse.Command"/> for a ground not in the file. A ground given a range is <see cref="AutopilotGroundUse.Auto"/>; <see cref="GroundUseAt"/> reads its range.</summary>
     public AutopilotGroundUse GroundUse(string key) => Grounds.TryGetValue(key, out var use) ? use : AutopilotGroundUse.Command;
@@ -930,12 +933,15 @@ public static partial class AutopilotSettingsFile
     /// </summary>
     public const int SprintTopLevel = 126;
 
+    /// <summary>The sprint's <c>salvage_from_level</c> (the owner, 2026-12-16).</summary>
+    public const int SprintSalvageFromLevel = 40;
+
     /// <summary>The file a fresh climber's launcher writes (<c>tools/templates/Autopilot-Qwinnie.ini</c>): <see cref="Sprint"/> over <see cref="Template"/>.</summary>
     public static string SprintText() => Write(null, Sprint());
 
     /// <summary>
-    /// Qwinnie's sprint file: <see cref="FirstTo"/> at <see cref="SprintTopLevel"/> with no level stop (M6 D149), looting on, and the owner's two quest lines: the Tusker Guard kill task <c>auto</c>, and the Atlan wand from <see cref="SprintWandLevel"/>; the on-screen clock to <see cref="SprintTimerLevel"/>. Every other
-    /// quest keeps today's word. The rules of play the sprint turns on are on, and <see cref="SprintHeldGround"/> is <c>command</c>.
+    /// Qwinnie's sprint file: <see cref="FirstTo"/> at <see cref="SprintTopLevel"/> with no level stop (M6 D149), looting on, and the owner's two quest lines: the Tusker Guard kill task <c>auto</c>, and the Atlan wand from <see cref="SprintWandLevel"/>; the on-screen clock to <see cref="SprintTimerLevel"/>; <see cref="SprintQuestsOff"/> off.
+    /// Every other quest keeps today's word. The rules of play the sprint turns on are on, and <see cref="SprintHeldGround"/> is <c>command</c>.
     /// </summary>
     public static AutopilotSettings Sprint()
     {
@@ -945,6 +951,11 @@ public static partial class AutopilotSettingsFile
         settings.Look = Scenarios.ClimberLooks.AuburnPigtails; // the owner's choice of 2026-11-28
         settings.Loot = true;
         settings.SetQuestWord(SprintKillTask, AutopilotQuestUse.Auto);
+        foreach (var quest in SprintQuestsOff)
+        {
+            settings.SetQuestWord(quest, AutopilotQuestUse.Off);
+        }
+
         settings.SetQuestLevels(SprintWand, new AutopilotQuestLevels(SprintWandLevel, null));
         settings.Finish = FinishGoals.Wand | FinishGoals.Villa; // the sprint's end goals (M6 D151): the Atlan wand and the villa
         settings.TimerToLevel = SprintTimerLevel;
@@ -957,6 +968,8 @@ public static partial class AutopilotSettingsFile
         settings.GateFirst = true;
         settings.QuestExitRecall = true;
         settings.ManaChargesAtOnce = true;
+        settings.Salvage = SalvageMode.On; // the owner, 2026-12-16
+        settings.SalvageFromLevel = SprintSalvageFromLevel;
         settings.TripWaitSeconds = (int)AutopilotScenario.KeeperTripLullSeconds; // the fight-back's own wait, so one figure serves the hunt's owed trip too
         settings.SetWord(SprintHeldGround, AutopilotGroundUse.Command);
         return settings;
@@ -1003,6 +1016,9 @@ public static partial class AutopilotSettingsFile
 
     /// <summary>The kill task the owner set <c>auto</c> in Qwinnie's file.</summary>
     public const string SprintKillTask = "tusker-guard-kill-task";
+
+    /// <summary>The quests a sprint never runs: they pay less experience a minute than the hunt does at their levels (docs/autopilot-rules.md).</summary>
+    public static readonly IReadOnlyList<string> SprintQuestsOff = ["lubziklan-stolen-goods", "nen-ai-pet-drudge"];
 
     /// <summary>The Atlan wand's key (<see cref="FinishRule.WandKey"/>), from <see cref="SprintWandLevel"/> in Qwinnie's file.</summary>
     public const string SprintWand = FinishRule.WandKey;

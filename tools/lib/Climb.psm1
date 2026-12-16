@@ -351,29 +351,50 @@ function Get-ClimbUserDataFolder {
     return [IO.Path]::Combine($base, 'app_userdata', 'Lifestone')
 }
 
+function Read-ClimbFileValues {
+    <#
+      Every line of every section of a settings file, keyed "[section] key" (a [Settings] key bare), lower-cased, a comment cut. [Settings] keeps a key's first line, as the game does; the lines of one key in a
+      list section are joined. A line with no "=" is its own key. Read-AutopilotSettingsFile reads only [Settings] and [Display], so it cannot say that a quest or a ground differs.
+    #>
+    param([string] $Path)
+    $values = [ordered]@{}
+    $section = ''
+    foreach ($raw in (Get-Content -LiteralPath $Path)) {
+        $line = ($raw -split '[;#]')[0].Trim().ToLowerInvariant()
+        if (-not $line) { continue }
+        if ($line.StartsWith('[')) { $section = $line.Trim('[', ']', ' '); continue }
+        $eq = $line.IndexOf('=')
+        $key = if ($eq -ge 1) { $line.Substring(0, $eq).Trim() } else { $line }
+        $value = if ($eq -ge 1) { $line.Substring($eq + 1).Trim() } else { '' }
+        $name = if ($section -eq 'settings') { $key } else { "[$section] $key" }
+        if (-not $values.Contains($name)) { $values[$name] = $value }
+        elseif ($section -ne 'settings') { $values[$name] = "$($values[$name]), $value" }
+    }
+    return $values
+}
+
 function Get-ClimbFileDifferences {
     <#
-      How a climber's kept settings file differs from her template in [Settings], as one clause for the climb's log: each key whose value is not the template's (hers, then the template's), each template key her file
-      lacks and each key of hers the template does not have, the last two capped at 12 names. Reads both files and changes neither. An empty string when the two agree.
+      How a climber's kept settings file differs from her template, every section of it, as one clause for the climb's log: each key whose value is not the template's (hers, then the template's), each template key
+      her file lacks and each key of hers the template does not have, the last two capped at 12 names. Reads both files and changes neither. An empty string when the two agree.
     #>
     param([string] $File, [string] $Template)
-    $hers = (Read-AutopilotSettingsFile -Path $File).Settings
-    $base = (Read-AutopilotSettingsFile -Path $Template).Settings
+    $hers = Read-ClimbFileValues -Path $File
+    $base = Read-ClimbFileValues -Path $Template
     $names = { param($keys) $sorted = @($keys | Sort-Object); $shown = ($sorted | Select-Object -First 12) -join ', '; if ($sorted.Count -gt 12) { "$shown and $($sorted.Count - 12) more" } else { $shown } }
-    $changed = @($base.Keys | Where-Object { $hers.ContainsKey($_) -and $hers[$_] -ne $base[$_] } | Sort-Object | ForEach-Object { "$_ = $($hers[$_]) (template: $($base[$_]))" })
-    $lacks = @($base.Keys | Where-Object { -not $hers.ContainsKey($_) })
-    $extra = @($hers.Keys | Where-Object { -not $base.ContainsKey($_) })
+    $changed = @($base.Keys | Where-Object { $hers.Contains($_) -and $hers[$_] -ne $base[$_] } | Sort-Object | ForEach-Object { "$_ = $($hers[$_]) (template: $($base[$_]))" })
+    $lacks = @($base.Keys | Where-Object { -not $hers.Contains($_) })
+    $extra = @($hers.Keys | Where-Object { -not $base.Contains($_) })
     $parts = @()
     if ($changed.Count) { $parts += "$($changed.Count) value(s) differ: " + ($changed -join '; ') }
     if ($lacks.Count) { $parts += "$($lacks.Count) template key(s) missing: " + (& $names $lacks) }
     if ($extra.Count) { $parts += "$($extra.Count) key(s) the template does not have: " + (& $names $extra) }
     return ($parts -join '; ')
 }
-
 function Set-ClimbSettingsFile {
     <#
       The climber's settings file (docs/session.md section 220, "A fresh climber's file"): when her user data holds no Autopilot-<climber>.ini, the template named after her (tools\templates\Autopilot-<climber>.ini: Qwinnie's is the sprint's
-      ladder to 126, Winnie's the first file of a climber) is copied there; a file she has is kept as it is, and the line says how its [Settings] differ from the template, since a re-created climber plays by the kept file. A climber with
+      ladder to 126, Winnie's the first file of a climber) is copied there; a file she has is kept as it is, and the line says how it differs from the template, since a re-created climber plays by the kept file. A climber with
       no template of her own is left to the game, which writes a first file that does not say plays_as = climber, so the level up job stops by name until the file does. Returns one line for the climb's log: written, kept or not-hers.
     #>
     param([string] $UserData, [string] $Climber, [string] $Template, [switch] $PlanOnly)
@@ -381,7 +402,7 @@ function Set-ClimbSettingsFile {
     $file = Join-Path $UserData "Autopilot-$Climber.ini"
     if (Test-Path -LiteralPath $file) {
         $differs = Get-ClimbFileDifferences -File $file -Template $Template
-        $note = if ($differs) { "; her [Settings] are not the template's, and she plays by her file: $differs" } else { "; her [Settings] are the template's" }
+        $note = if ($differs) { "; it is not the template's, and she plays by her file: $differs" } else { "; it says what the template says" }
         return "settings file: kept: $file is hers already$note"
     }
     if ($PlanOnly) { return "settings file: would write $file from $Template" }

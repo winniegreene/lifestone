@@ -143,6 +143,28 @@ public sealed class SalvageRuleTests
     }
 
     [Fact]
+    public void Her_Ust_is_never_sold_whatever_the_word_in_force()
+    {
+        using var rig = new CastRig(Visit());
+        var ust = Spawn(rig, StandInWorld.UstWcid);
+        var state = rig.Session.State;
+        Assert.True(state.Objects.TryGet(ust, out var o));
+        foreach (var mode in new[] { SalvageMode.Off, SalvageMode.Report, SalvageMode.On })
+        {
+            _ = Goals(rig, mode);
+            var answer = SaleVerdict.Of(ust, o!, false, SaleDesk.For(state).BookOn(Ground));
+            Assert.Equal(("salvage-ust", PackAction.Keep), (answer.Rule, answer.Action));
+        }
+    }
+
+    [Theory]
+    [InlineData(SalvageMode.On, 40, 39, SalvageMode.Off)]
+    [InlineData(SalvageMode.On, 40, 40, SalvageMode.On)]
+    [InlineData(SalvageMode.Report, 40, 0, SalvageMode.Off)] // a level not yet read
+    [InlineData(SalvageMode.On, 1, 0, SalvageMode.On)]
+    public void Salvage_is_in_force_from_her_level(SalvageMode word, int from, int level, SalvageMode inForce) => Assert.Equal(inForce, SalvageGoals.ModeAt(word, from, level));
+
+    [Fact]
     public void In_report_mode_she_says_what_she_would_salvage_once_and_salvages_nothing()
     {
         using var rig = new CastRig(Visit());

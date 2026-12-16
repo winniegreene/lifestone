@@ -127,6 +127,12 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
+        if (S.State.Self.Position is { } here && S.State.Objects.TryGet(corpse, out var lying) && lying.Position is { } lies && OffHerLevel(in here, in lies))
+        {
+            Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} lies on another level (z {lies.Frame.Origin.Z:0.0}, she stands at z {here.Frame.Origin.Z:0.0}): left, the quest runs for speed"));
+            yield break;
+        }
+
         Say(AutopilotPlain.LootsTheKill(kill.Name));
         Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} is {Distance(corpse):0.0} m away; taking from it by the rule: {rules.Describe()}"));
         if (Distance(corpse) > UseRange && S.State.Objects.TryGet(corpse, out var o) && S.Live.PlaceOf(o) is { } p)

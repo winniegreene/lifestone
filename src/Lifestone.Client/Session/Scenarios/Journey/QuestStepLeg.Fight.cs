@@ -75,7 +75,7 @@ public abstract partial class QuestStepLeg
     }
 
     /// <summary>
-    /// The stamina dance toward <paramref name="spell"/>'s mana (see the class): each cast check (<see cref="StaminaDance.Round"/> covers her; <see cref="StaminaDance.Next"/> on her live vitals toward the bolt's mana ceiling), act (the
+    /// The stamina dance toward <paramref name="spell"/>'s mana (see the class): each cast check (<see cref="StaminaDance.Round"/> covers her, else <see cref="StaminaDance.PressHeld"/>; <see cref="StaminaDance.Next"/> on her live vitals toward the bolt's mana ceiling), act (the
     /// cast through <see cref="CastAttempt"/>), check (her vitals after), one line each; it ends at the line, when no cast nets, or at <see cref="DanceCastsPerBolt"/>.
     /// </summary>
     private IEnumerable<ActionHandle?> DanceFor(SpellInfo spell)
@@ -92,16 +92,19 @@ public abstract partial class QuestStepLeg
                 yield break;
             }
 
-            if (StaminaDance.Round(S.State, Context.Spells, out var coverWhy) is not { } round)
-            {
-                Log($"kill: the dance does not cover her mana: {coverWhy}");
-                yield break;
-            }
-
             var presses = StaminaPress.Levels(S.State, Context.Spells);
-            var step = StaminaDance.Next(in round, presses, mana, manaMax, stamina, staminaMax, Math.Min(line, manaMax), afterRevitalize);
+            ManaOrder.TryManaConversion(q, out var conversion);
+            var covered = StaminaDance.Round(S.State, Context.Spells, out var coverWhy);
+            var step = covered is { } round
+                ? StaminaDance.Next(in round, presses, mana, manaMax, stamina, staminaMax, Math.Min(line, manaMax), afterRevitalize)
+                : StaminaDance.PressHeld(presses, conversion, mana, manaMax, stamina, Math.Min(line, manaMax));
             if (step.Move is WalkDanceMove.Done or WalkDanceMove.Stop)
             {
+                if (covered is null && step.Move == WalkDanceMove.Stop)
+                {
+                    Log($"kill: the dance does not cover her mana: {coverWhy}");
+                }
+
                 Log(string.Create(c, $"kill: the dance ends ({step.Move}): {step.Why}"));
                 yield break;
             }

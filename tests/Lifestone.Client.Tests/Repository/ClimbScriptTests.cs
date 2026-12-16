@@ -372,11 +372,13 @@ public sealed class ClimbScriptTests
             var same = Pwsh("-Command", call);
             Assert.Equal(0, same.ExitCode);
             Assert.Contains("settings file: kept:", same.Output, StringComparison.Ordinal);
-            Assert.Contains("her [Settings] are the template's", same.Output, StringComparison.Ordinal);
+            Assert.Contains("it says what the template says", same.Output, StringComparison.Ordinal);
 
             var edited = System.Text.RegularExpressions.Regex.Replace(text, @"^daily_quests = on\r?\n", "", System.Text.RegularExpressions.RegexOptions.Multiline)
                 .Replace("walk_group = report", "walk_group = off", StringComparison.Ordinal)
-                .Replace("[Settings]", "[Settings]\nretired_key = on", StringComparison.Ordinal);
+                .Replace("[Settings]", "[Settings]\nretired_key = on", StringComparison.Ordinal)
+                .Replace("tusker-holding = command", "tusker-holding = 50-126", StringComparison.Ordinal)
+                .Replace("nen-ai-pet-drudge = off", "nen-ai-pet-drudge = auto", StringComparison.Ordinal);
             Assert.NotEqual(text, edited);
             File.WriteAllText(file, edited);
             var differs = Pwsh("-Command", call);
@@ -384,6 +386,8 @@ public sealed class ClimbScriptTests
             Assert.Contains("walk_group = off (template: report)", differs.Output, StringComparison.Ordinal);
             Assert.Contains("1 template key(s) missing: daily_quests", differs.Output, StringComparison.Ordinal);
             Assert.Contains("1 key(s) the template does not have: retired_key", differs.Output, StringComparison.Ordinal);
+            Assert.Contains("[grounds] tusker-holding = 50-126 (template: command)", differs.Output, StringComparison.Ordinal); // a ground and a quest differ outside [Settings]
+            Assert.Contains("[quests] nen-ai-pet-drudge = auto (template: off)", differs.Output, StringComparison.Ordinal);
             Assert.Equal(edited, File.ReadAllText(file)); // read only: the file is as she left it
         }
         finally

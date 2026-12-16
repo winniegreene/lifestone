@@ -153,6 +153,9 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>salvage</c> key: <c>off</c>, <c>report</c> or <c>on</c>.</summary>
     public const string SalvageKey = "salvage";
 
+    /// <summary>The <c>salvage_from_level</c> key.</summary>
+    public const string SalvageFromLevelKey = "salvage_from_level";
+
     /// <summary>The <c>every_spell</c> key: <c>on</c> or <c>off</c>; <c>--autopilot-every-spell</c> overrides it for one run.</summary>
     public const string EverySpellKey = "every_spell";
 
@@ -358,7 +361,7 @@ public static partial class AutopilotSettingsFile
     private const string GateFirstHelp = "; gate_first: on | off. on = at home she first buys the scrolls that let her into the next hunting ground, when her coin pays for them, and runs a quest errand only while she cannot enter that ground yet.\r\n";
     private const string QuestExitRecallHelp = "; quest_exit_recall: on | off. on = with a quest's items all collected in a dungeon, she goes to her lifestone with /lifestone instead of walking out, when that is faster (it halves her mana).\r\n";
     private const string ManaChargesAtOnceHelp = "; mana_charges_at_once: on | off. on = she uses a held Mana Charge as soon as her worn items can take all of it, so none rides in her pack, and buys the fewest charges that cover the need; off = a held charge waits for an item that is due, and she buys the cheapest a point.\r\n";
-    private const string SalvageHelp = "; salvage: off | report | on. Whether she salvages the materials of [Salvage] below; report = what she would salvage is only logged.\r\n";
+    private const string SalvageHelp = "; salvage: off | report | on. Whether she salvages the materials of [Salvage] below; report = what she would salvage is only logged. salvage_from_level: the level from which she salvages (1 to 275); under it she picks nothing up for salvage and salvages nothing. Her Ust is never sold or dropped.\r\n";
     private const string EverySpellHelp = "; every_spell: on | off. on = while she levels up, on the town trips she already makes she buys and reads every spell a scrivener sells that she can cast, the damage spells first, with the coin above a reserve for her supplies, the buff bot's fee and the villa; off = only the spells her plan needs.\r\n";
     private const string GateScrollsFirstHelp = "; gate_scrolls_first: on | off. on = a scroll that the next hunting ground's gate wants, when her coin pays for it, sends her to town at once, and the way out from home buys it before she leaves; off = such a trip waits as any scroll does.\r\n";
     private const string HourLoadHelp = "; hour_load: on | off. on = on a comfortable ground the load her pack may reach rises from her burden at the cycle's start to a top line over the hour, and the trip home comes when the pack is full at that top; off = the load line stays the ground's.\r\n";
@@ -511,7 +514,7 @@ public static partial class AutopilotSettingsFile
         "\r\n" +
         "[Salvage]\r\n" +
         SalvageComment + "\r\n" +
-        "peridot = 8, 5\r\n" +
+        "peridot = 1, 5\r\n" +
         "steel = 8, 10\r\n" +
         "\r\n" +
         "[Quests]\r\n" +
@@ -585,6 +588,7 @@ public static partial class AutopilotSettingsFile
         new(QuestExitRecallKey, OnOff(s => s.QuestExitRecall, (s, v) => s.QuestExitRecall = v), QuestExitRecallHelp) { AtStart = true, Run = new(13, Scenarios.Journey.QuestExitRecallRule.Option) },
         new(ManaChargesAtOnceKey, OnOff(s => s.ManaChargesAtOnce, (s, v) => s.ManaChargesAtOnce = v), ManaChargesAtOnceHelp) { AtStart = true, Run = new(14, AutopilotOptions.ManaChargesAtOnceOption) },
         new(SalvageKey, OneOf(s => s.Salvage, (s, v) => s.Salvage = v), SalvageHelp),
+        new(SalvageFromLevelKey, Count(1, MaxStopLevel, "a level", s => s.SalvageFromLevel, (s, v) => s.SalvageFromLevel = v), SalvageHelp),
         new(EverySpellKey, OnOff(s => s.EverySpell, (s, v) => s.EverySpell = v), EverySpellHelp) { AtStart = true, Run = new(15, AutopilotOptions.EverySpellOption) },
         new(GateScrollsFirstKey, OnOff(s => s.GateScrollsFirst, (s, v) => s.GateScrollsFirst = v), GateScrollsFirstHelp) { AtStart = true, Run = new(16, GateScrollRule.Option) },
         new(HourLoadKey, OnOff(s => s.HourLoad, (s, v) => s.HourLoad = v), HourLoadHelp) { AtStart = true, Run = new(17, AutopilotOptions.HourLoadOption) },

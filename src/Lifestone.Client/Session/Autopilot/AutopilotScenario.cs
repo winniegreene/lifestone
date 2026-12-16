@@ -826,7 +826,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (_options.GroundRules is { } rules)
         {
             session.State.OwnerFigures = OwnerFigures.Of(rules.Settings); // her press rule, start-only lines and taper line (GameState.OwnerFigures)
-            Quartermaster.SalvageGoals.For(session.State).State(rules.Settings.Salvage, rules.SalvageWants);
+            var salvageLevel = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var at) ? at : 0;
+            Quartermaster.SalvageGoals.For(session.State).State(Quartermaster.SalvageGoals.ModeAt(rules.Settings.Salvage, rules.Settings.SalvageFromLevel, salvageLevel), rules.SalvageWants);
         }
 
         RestockGrantFrame(session); // restock = grant in her settings file: a top-up in place runs whatever the state (AutopilotScenario.Settings.cs)

@@ -291,24 +291,25 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 continue; // check, act, check: the attacker, the lines and the bolt are read again (Skirmish.Line.cs)
             }
 
-            if (S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) && mana < spell!.BaseMana)
+            var manaRead = S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
+            var pressLine = spell!.BaseMana;
+            var noMana = retreating || !manaRead ? default : FireDanceNow(spell.BaseMana, out _noManaPresses, out pressLine);
+            // No mana reserve: short of the bolt she first makes mana as the fight does, the dance under fire (Revitalize Self, the press), asked for while the mana still pays the press; then, under the bolt's own cost, a mana drink
+            // that is not the recall's kept potion (ManaDrinks.Find keeps it back). Only when neither pays is the creature left, or taken back by its host to wait for the mana by the host's own rule.
+            if (mana < pressLine && noMana.Move != FireDanceMove.Leave)
             {
-                var lacking = string.Create(CultureInfo.InvariantCulture, $"mana {mana} is under {spell.Name}'s {spell.BaseMana} with '{name}' 0x{guid:X8} attacking");
-
-                // The owner's ruling of 2026-11-24 (no mana reserve): short of the bolt she first makes mana as the fight does, the dance under fire (Revitalize Self, the press) and then a mana drink that is not the
-                // recall's kept potion (ManaDrinks.Find keeps it back); only when neither pays is the creature left, or taken back by its host to wait for the mana by the host's own rule.
-                var noMana = retreating ? default : FireDanceNow(spell.BaseMana, out _noManaPresses);
-                if (!retreating && noMana.Move != FireDanceMove.Leave)
+                Log(string.Create(CultureInfo.InvariantCulture, $"fire dance: mana {mana} is under {pressLine} before {spell.Name} ({spell.BaseMana}) at '{name}' 0x{guid:X8}: she makes mana first: {noMana.Token}: {noMana.Why}"));
+                foreach (var h in FireDanceCast(noMana, _noManaPresses, name, guid))
                 {
-                    Log(string.Create(CultureInfo.InvariantCulture, $"fire dance: {lacking}: she makes mana before any way out: {noMana.Token}: {noMana.Why}"));
-                    foreach (var h in FireDanceCast(noMana, _noManaPresses, name, guid))
-                    {
-                        yield return h;
-                    }
-
-                    continue;
+                    yield return h;
                 }
 
+                continue;
+            }
+
+            if (manaRead && mana < spell.BaseMana)
+            {
+                var lacking = string.Create(CultureInfo.InvariantCulture, $"mana {mana} is under {spell.Name}'s {spell.BaseMana} with '{name}' 0x{guid:X8} attacking");
                 if (!retreating)
                 {
                     Log(string.Create(CultureInfo.InvariantCulture, $"fire dance: {lacking}: no dance pays: {noMana.Token}: {noMana.Why}"));

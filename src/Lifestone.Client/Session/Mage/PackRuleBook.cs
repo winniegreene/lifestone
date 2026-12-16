@@ -144,7 +144,7 @@ public static class PackRuleBook
         new("essences", PackClass.Essences, PackAction.Sell, "a summoning essence: she has no Summoning: sold to Shopkeeper Renald the Elder (Misc 0x80)"),
         new("mana-stones", PackClass.ManaStones, PackAction.Keep, "the mana stones' keep (ItemManaKeeper): charged stones refill her items, and the keep's empty ones capture mana from junk"),
         new("mana-stones-shed", PackClass.ManaStones, PackAction.Sell, "an empty mana stone beyond the keep (ItemManaKeeper.Shed): sold to Archmage Cindrue (ManaStone 0x80000)"),
-        new("salvage-ust", PackClass.Tinkering, PackAction.Keep, "with salvage = on, her Ust (weenie 20646): the tool a salvage needs"),
+        new("salvage-ust", PackClass.Tinkering, PackAction.Keep, "her Ust (weenie 20646), the tool a salvage needs: never sold or dropped, whether salvage is on or off"),
         new("salvage-bag", PackClass.Tinkering, PackAction.Keep, "with salvage = on, a bag of a material [Salvage] names: never sold; a full one goes to the bank or the villa"),
         new("salvage-held", PackClass.Tinkering, PackAction.Keep, "with salvage = on and her Ust held, an item of a material she is short of, at or over its workmanship, on a row that would sell it: salvaged instead"),
         new("tinkering-tool", PackClass.Tinkering, PackAction.Drop, "a tinkering tool (Ust, TinkeringTool 0x20000000): she does not salvage and no Holtburg vendor's mask takes the type (a read-only SELECT of the world copy finds none in Holtburg's landblocks): dropped at the home"),

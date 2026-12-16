@@ -139,18 +139,18 @@ public sealed partial class ResupplyStationTests
         // and the list is the one the table's rows give, by name
         var g = verdict.Pack.Guid;
         string[] sold = ["side kit", "side essence", "kit", "essence", "salvage", "scroll", "shirt", "khanjar", "garnet"];
-        string[] dropped = ["oil", "ust"];
+        string[] dropped = ["oil"]; // the Ust is held: she never drops it
         Assert.Equal(sold.Select(n => g[n]).Order(), verdict.Offered.Order());
         Assert.Equal(g.Where(p => !sold.Contains(p.Key) && !dropped.Contains(p.Key)).Select(p => p.Value).Order(), verdict.Held);
         Assert.Equal(sold.Length, verdict.Run.Sold);
-        Assert.Equal(2, verdict.Run.JunkDropped);
+        Assert.Equal(1, verdict.Run.JunkDropped);
         Assert.Contains(verdict.Lines, l => l.Contains("sale: kept 6 (1 attuned, 1 retained, 4 value 0)", StringComparison.Ordinal));
         Assert.Contains(verdict.Lines, l => l.Contains("sale: 'Ring of Focus'", StringComparison.Ordinal) && l.Contains("is kept aside (", StringComparison.Ordinal));
         Assert.Contains(verdict.Lines, l => l.Contains("pack rule unknown (Unknown): keep 'Strange Thing'", StringComparison.Ordinal));
         Assert.Contains(g["spare wand"], verdict.KeptAside);
         Assert.Contains(g["focus ring"], verdict.KeptAside);
 
-        // M6 16 E5c2: the junk drop asks the verdict too (both trips': it is no part of the sale list), and on this pack it drops the two items the table alone dropped; its shadow went with its own rule
+        // M6 16 E5c2: the junk drop asks the verdict too (both trips': it is no part of the sale list), and on this pack it drops the item the table alone dropped, the Ust staying hers; its shadow went with its own rule
         Assert.DoesNotContain("sale_shadow", verdict.Fields, StringComparison.Ordinal);
         Assert.DoesNotContain(verdict.Lines, l => l.Contains("sale-shadow:", StringComparison.Ordinal));
     }

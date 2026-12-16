@@ -128,7 +128,7 @@ public sealed partial class RungChangeTests
         t.RunStation(new RungChangeStation(), context, maxSeconds: 1200);
         var lines = t.R.H.Log.Lines.ToList();
         var trace = string.Join(" || ", lines.Where(l => l.Contains("fire dance", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal)).Take(12));
-        var dance = lines.FindIndex(l => l.Contains("fire dance: mana 65 is under ", StringComparison.Ordinal) && l.Contains("she makes mana before any way out", StringComparison.Ordinal));
+        var dance = lines.FindIndex(l => l.Contains("fire dance: mana 65 is under ", StringComparison.Ordinal) && l.Contains("she makes mana first", StringComparison.Ordinal));
         var dead = lines.FindIndex(l => l.Contains("fight-back: 'Tusker Slave' 0x80001944 is dead", StringComparison.Ordinal));
         Assert.True(dance >= 0 && dead > dance, trace);
         Assert.Empty(t.Lines("why=no-mana"));

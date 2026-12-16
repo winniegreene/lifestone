@@ -98,6 +98,9 @@ section of [session.md](session.md).
   She keeps her stamina up with Revitalize Self so her mana never runs dry: when her mana runs short and her stamina is
   too low for a press, she casts Revitalize Self, and the press follows. Under the vitals policy the policy casts the
   Revitalize itself, only when its whole roll fits the stamina she is missing (session.md section 119).
+  With Mana Conversion untrained the dance as a whole does not pay, but a press from the stamina she holds does: on a
+  quest or a journey she presses it before a mana drink, and while her mana still pays for the press (session.md
+  section 80, "No mana in a quest's fight").
 - **Choices are made at cast time** from her live skills and vitals (which drain level, a bolt or a vulnerability
   first), never fixed when the character is built.
 - **The vulnerability matches the bolt** (2026-11-26; session.md section 56, "The opener"). Each element has its own
@@ -123,7 +126,8 @@ section of [session.md](session.md).
   ones that attack her: a creature in the dungeon, within her cast range. A wall does not hide it (the owner,
   2026-12-11: on a quest's walk through a hunted dungeon she kills the hostiles she passes in reach): her walk stops
   and its fight-back answers the blocked line as it answers an attacker's, as the ladder's hunt walks toward a
-  creature it has no line to. She walks toward nothing beyond her cast range.
+  creature it has no line to. She walks toward nothing beyond her cast range. In reach means on her own level of the
+  dungeon: a creature or a corpse more than 3 m over or under her is left, however near in a straight line.
   She does not take the way out until handing the quest in would bring her to the level its ladder band ends at
   (10): she hunts the Redoubt first, touring the quest's own places, then walks out and hands it in. Already there,
   she leaves at once. A stretch with nothing in sight and no experience gained, as long as the file's bound, ends the
@@ -393,15 +397,17 @@ held in the first slots of her last side pack, and anything else moved into that
 autopilot window names a new find at the right of its title line until it is clicked. A rare that is gear may still be
 put on by her gear picks. Rares are never removed, so they fill that pack's 24 slots over time.
 
-**Salvage** (2026-12-14; `salvage = on` in her settings file; [session.md](session.md) section 223). Her `[Salvage]`
+**Salvage** (2026-12-14; `salvage = on` in her settings file; [session.md](session.md) section 223). She salvages from the level `salvage_from_level` names; under it nothing is picked up for salvage and nothing is salvaged. The sprint's file has `salvage = on` from level 40 (the owner, 2026-12-16). Her Ust is never sold or dropped, whether salvage is on or off. Her `[Salvage]`
 section names each material, the lowest workmanship worth salvaging and the full bags to gather; the first two are
-peridot at 8 with 5 bags and steel at 8 with 10. A material is open while her full bags, in her packs, the buff bot's
+peridot at any workmanship with 5 bags and steel at 8 with 10. A material is open while her full bags, in her packs, the buff bot's
 bank and the villa together, are fewer than its number; at the number she stops. With an Ust in her pack she picks up
 an open material's item at or over its line, whatever the value floors say. She salvages only what the sale would sell:
 a pinned piece, an order's keep, a rare, a quest item and gear the keep or an outfit holds are never salvaged. A full
 bag goes to the buff bot's bank, or into the villa when the bot is off her way or has no room, and is never sold. A
-part bag stays with her to be filled. She buys an Ust in town when she has none. `salvage = off` is the default until
-Dora's run proves it, and `report` only logs what she would salvage.
+part bag stays with her to be filled. She buys an Ust in town when she has none. In the field she salvages in a fight as
+well as between kills, so long as her health is over her heal line: a press is one window open, one press and one check
+(1.08 s in Dora's log of 2026-12-15 at 15:24:55 UTC) and ACE asks for no quiet (the owner, 2026-12-15). `salvage = off` is the code's default, and `report` only logs what she
+would salvage.
 
 The first five rules are the gear redesign of 2026-12-06. Each is behind its own option, off by default, and applies
 with that option on until Dora's proof flips the default. Each option needs the one before it. A rule marked "with
@@ -929,6 +935,9 @@ carries, and its quests' words decide which quests she runs by herself or by an 
   has a key is at its option's own default in a file that lacks the key, so such a file plays as before. So are
   `every_spell`, `gate_scrolls_first`, `hour_load`, `light_town_stock`, `self_buff_cutover`, `town_sale` and `villa`
   (on by default) and `hour_trip` (off).
+- **Two early quests are off in the sprint's file** (the owner, 2026-12-16): `lubziklan-stolen-goods` and
+  `nen-ai-pet-drudge`. In run m6r17 they took 23 minutes at level 10 for 107,354 experience; Tusker Retreat paid run m6r16
+  274,152 in 19 minutes (the two runs' `one-window.log`).
 - **The figures of her play are keys too, at their options' own values** (M6 D151 R7). The buff timing
   (`rebuff_margin_seconds`, `buff_hard_margin_seconds`, `buff_lookahead_margin_seconds`, `buff_mana_wait_seconds`,
   `buff_transfer_tries`), the fight's self-defence, openers and looting (`defend_forget_seconds`,
