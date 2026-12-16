@@ -40,7 +40,7 @@ still say "Not in Lifestone".
 
 ## What you need
 
-- A Windows PC.
+- A Windows PC. A Mac has [support in the scripts](docs/macos.md) that has not been tried on one end to end.
 - Your own copy of Asheron's Call, from the end of its run. Lifestone doesn't include any of the game's files. It
   reads yours and never changes them.
 - A little patience. There's no installer yet, so setting up means a few free tools and a handful of commands. The

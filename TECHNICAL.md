@@ -229,7 +229,8 @@ engine, retail visuals without retail's glitches, a client you can read and chan
 **Why Godot?** It's open source, runs C# well and is small to ship. Everything but the presentation lives in plain
 .NET libraries, so the engine could be swapped.
 
-**Linux or macOS?** Not yet: it's built and tested on Windows only.
+**Linux or macOS?** The scripts, the server setup and the game have macOS support, but Lifestone is built and tested
+on Windows and has not been run on a Mac end to end. See [docs/macos.md](docs/macos.md). Linux is untried.
 
 ## License
 

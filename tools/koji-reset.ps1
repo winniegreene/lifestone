@@ -46,16 +46,9 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $desk = Join-Path $repoRoot 'server\runtime\buffbot\desk'
 
 function Stop-Reset([string] $why) { Write-Host "[koji-reset] REFUSED: $why"; exit 1 }
-function Read-DeskJson([string] $name) { Get-Content -LiteralPath (Join-Path $desk $name) -Raw | ConvertFrom-Json }
-
-function Test-DeskOnline {
-    if (-not (Test-Path -LiteralPath (Join-Path $desk 'status.json'))) { return $false }
-    $status = Read-DeskJson 'status.json'
-    # ConvertFrom-Json already reads an ISO time with its Z as a UTC DateTime; parsing its local string again would shift it by the zone
-    $at = if ($status.at_utc -is [DateTime]) { $status.at_utc } else { [DateTime]::Parse([string]$status.at_utc, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) }
-    $age = ([DateTime]::UtcNow - $at.ToUniversalTime()).TotalSeconds
-    return ($status.desk.open -and $age -lt 20) # 20 s: the MCP's stale line for his picture (docs/bot-orders.md section 4)
-}
+Import-Module (Join-Path $PSScriptRoot 'lib/KojiDesk.psm1') -Force -DisableNameChecking
+function Read-DeskJson([string] $name) { Read-KojiDeskJson -Desk $desk -Name $name }
+function Test-DeskOnline { Test-KojiDeskOnline -Desk $desk }
 
 if ($Kit) {
     $command = 'dotnet run --disable-build-servers --no-build --project src/Lifestone.Headless -- --scenario=bot-create --account=buffbot'
