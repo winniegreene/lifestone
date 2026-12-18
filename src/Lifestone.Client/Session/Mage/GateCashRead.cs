@@ -22,7 +22,10 @@ public readonly record struct GateCashRead(string Rung, string RungName, string?
     public long? Pyreals { get; init; }
 
     /// <summary>The coin the way in asks: the focus and the scrolls.</summary>
-    public long Wanted => Pyreals ?? FocusPrice + Scrolls;
+    public long Wanted => Pyreals ?? FocusPrice + Scrolls + Supplies;
+
+    /// <summary>Coin for the destination's stock deficits after counting the pack.</summary>
+    public long Supplies { get; init; }
 
     /// <summary>The coin still to earn after the purse and the payout; 0 when they pay it.</summary>
     public long Short => Math.Max(0, Wanted - Purse - Payout);
@@ -44,7 +47,7 @@ public readonly record struct GateCashRead(string Rung, string RungName, string?
         ? string.Create(CultureInfo.InvariantCulture, $"the settings file's {saved:N0} pyreals; purse {Purse:N0} + the loot's payout {Payout:N0}; short {Short:N0}")
         : string.Create(
         CultureInfo.InvariantCulture,
-        $"the {RungName} way in wants {Wanted:N0} pyreals ({(Focus is null ? "no focus" : $"{Focus} {FocusPrice:N0}")}; {(Lines.Count == 0 ? "no scroll" : string.Join(", ", Lines))}); purse {Purse:N0} + the loot's payout {Payout:N0}; short {Short:N0}");
+        $"the {RungName} way in wants {Wanted:N0} pyreals ({(Focus is null ? "no focus" : $"{Focus} {FocusPrice:N0}")}; {(Lines.Count == 0 ? "no scroll" : string.Join(", ", Lines))}{(Supplies > 0 ? $"; supplies {Supplies:N0}" : string.Empty)}); purse {Purse:N0} + the loot's payout {Payout:N0}; short {Short:N0}");
 
     /// <summary>The read for a sum of pyreals the settings file names: her coin and the loot's payout against it.</summary>
     /// <param name="pyreals">The sum.</param>
@@ -66,7 +69,8 @@ public readonly record struct GateCashRead(string Rung, string RungName, string?
     /// <param name="purse">Her coin and note faces.</param>
     /// <param name="payout">The expected sale payout of the loot she carries.</param>
     /// <param name="why">Why there is no read, or empty.</param>
-    public static GateCashRead? Of(Ladder ladder, int beforeLevel, ScrivenerCatalog catalog, Func<uint, bool> knows, BuffBotProfile? botCovers, Func<uint, int?> priceOf, (string Name, long Price)? focus, long purse, long payout, out string why)
+    /// <param name="planned">Other scrolls on the destination shopping list.</param>
+    public static GateCashRead? Of(Ladder ladder, int beforeLevel, ScrivenerCatalog catalog, Func<uint, bool> knows, BuffBotProfile? botCovers, Func<uint, int?> priceOf, (string Name, long Price)? focus, long purse, long payout, out string why, IEnumerable<ScrivenerSpell>? planned = null)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -80,6 +84,7 @@ public readonly record struct GateCashRead(string Rung, string RungName, string?
 
         var lines = new List<string>();
         long scrolls = 0;
+        var priced = new HashSet<uint>();
         if (ladder.GateOf(rung.Key) is { } gate)
         {
             var book = RungGateRule.BookKnows(BuffProfiles.Climber, knows);
@@ -107,6 +112,16 @@ public readonly record struct GateCashRead(string Rung, string RungName, string?
                     return null;
                 }
 
+                priced.Add(spell.ScrollWcid);
+                scrolls += price;
+                lines.Add(string.Create(CultureInfo.InvariantCulture, $"{spell.Name} {price:N0}"));
+            }
+        }
+
+        foreach (var spell in planned ?? [])
+        {
+            if (!knows(spell.SpellId) && priced.Add(spell.ScrollWcid) && priceOf(spell.ScrollWcid) is { } price)
+            {
                 scrolls += price;
                 lines.Add(string.Create(CultureInfo.InvariantCulture, $"{spell.Name} {price:N0}"));
             }

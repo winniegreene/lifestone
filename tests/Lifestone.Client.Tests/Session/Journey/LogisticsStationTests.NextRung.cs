@@ -44,6 +44,32 @@ public sealed partial class LogisticsStationTests
     }
 
     [Fact]
+    public void The_Redoubt_quote_uses_the_next_grounds_actual_material_deficit_and_travel_spells()
+    {
+        var trip = Make(Redoubt);
+        var state = trip.Vendor.State;
+        state.Self.Spellbook.IsKnown = true;
+        var home = TripDesk.For(state).Reading(trip.Ground);
+        var gate = new Lifestone.Client.Session.Autopilot.QuestCashWant(null);
+        var before = home.NextGateCash(state, 10, gate, out var why);
+        Assert.True(before.HasValue, why);
+        Assert.Contains(before.Value.Lines, s => s.StartsWith("Lifestone Tie ", StringComparison.Ordinal));
+        var next = GroundCatalog.Get(Retreat);
+        var counters = TripDesk.For(state).Reading(next);
+        var list = ResupplyPlanner.BuyList(next, counters, -1, null, ScarabStock.Of(state, null));
+        Assert.Equal(ResupplyPlanner.Price(list), before.Value.Supplies);
+        Assert.True(before.Value.Supplies > 0);
+        var lodge = GroundCatalog.Get("tusker-lodge");
+        var early = home.NextGateCash(state, 10, gate, out _, early: lodge);
+        var moreTapers = lodge.Supplies.StockOf(GearKit.PrismaticTaperWcid)!.Keep - next.Supplies.StockOf(GearKit.PrismaticTaperWcid)!.Keep;
+        Assert.Equal(before.Value.Supplies + moreTapers * next.PriceOf(GearKit.PrismaticTaperWcid)!.Value, early!.Value.Supplies);
+
+        state.Self.Spellbook.Learn(BindStation.LifestoneTieSpell);
+        var after = home.NextGateCash(state, 10, gate, out _);
+        Assert.Equal(before.Value.Scrolls - 1000, after!.Value.Scrolls);
+    }
+
+    [Fact]
     public void A_move_read_before_the_buys_makes_the_trips_one_visit_the_next_grounds_with_its_lines_its_plan_and_its_sale()
     {
         // m6-trip-one-ground: Qwinnie's trip of 2026-12-07 11:51:43 UTC read the move from the Lodge to the Burrow before the buys; the Lodge's visit sold 68 items to Renald, and the Burrow's visit walked 124.7 m back to him to sell
@@ -136,7 +162,7 @@ public sealed partial class LogisticsStationTests
     }
 
     [Fact]
-    public void A_move_found_after_the_buys_whose_ground_the_union_did_not_cover_is_named_and_waits_for_the_next_visit()
+    public void A_move_found_after_the_buys_recovers_the_missing_stock_before_departure()
     {
         var next = GroundCatalog.Get(Burrow);
         var trip = Make(Redoubt);
@@ -148,9 +174,11 @@ public sealed partial class LogisticsStationTests
 
         Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
 
-        Assert.Single(trip.Lines, l => l.Contains("] resupply: done: ", StringComparison.Ordinal)); // never a second walk to a vendor
-        Assert.True(trip.Logged("WARNING: logistics: the next rung's ground is tusker-burrow: check:"));
-        Assert.True(trip.Logged("no second walk is made, they wait for the next visit (TODO(next-rung-owed))"));
+        Assert.Equal(2, trip.Lines.Count(l => l.Contains("] resupply: done: ", StringComparison.Ordinal)));
+        Assert.True(trip.Logged("the destination changed to tusker-burrow"));
+        var counters = TripDesk.For(trip.Vendor.State).On(next);
+        Assert.False(counters.Check(trip.Vendor.State).IsStockDue);
+        Assert.Empty(ResupplyPlanner.BuyList(next, counters));
     }
 
     [Fact]

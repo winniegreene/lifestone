@@ -175,6 +175,34 @@ public sealed partial class LadderErrandTests
     }
 
     /// <summary>The owner, 2026-12-17: with too few Prismatic Tapers to cast Lifestone Recall she leaves by <c>/lifestone</c>, which needs no components.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void A_level_stop_with_no_spell_link_uses_the_sanctuary_and_checks_arrival(bool bound, bool lands)
+    {
+        var w = new ApWorld(Den, output, atHome: false) { Prime = c => c.Facts.Bound = bound };
+        var book = w.Trip.Vendor.State.Self.Spellbook;
+        book.IsKnown = true;
+        book.Learn(RecallHome.LifestoneRecallSpell);
+        if (!bound)
+        {
+            w.Factory.FailWith = spec => spec.Name == RecallHomeKind ? "recall-home: YouMustLinkToLifestoneToRecall 0x049E" : null;
+        }
+
+        var autopilot = w.Autopilot(new AutopilotOptions { Level = 10 });
+        var server = new RecallServer(w, lands ? Teleported : world => world.Trip.Vendor.H.ServerMessage(RecallTracker.NoSanctuaryLine, 1), frames: 4);
+        w.Run(autopilot, a => a.State == AutopilotState.Fight);
+        w.Level(10);
+        var status = w.Run(autopilot, null, 2000, a => { AnswerWieldsAndModes(w); server.Frame(a); });
+
+        Assert.Equal(1, server.Sends);
+        Assert.Equal(!bound, w.Factory.Made.Any(s => s.Name == RecallHomeKind));
+        Assert.Equal(lands, AutopilotScenario.Classify(w.Trip.Vendor.H.State, w.Ground) == AutopilotPlace.Home);
+        Assert.Equal(lands ? ScenarioStatus.Succeeded : ScenarioStatus.Failed, status);
+        Assert.Equal(lands ? "level" : "failed:leave:lifestone-recall:no-sanctuary", autopilot.StopName);
+    }
+
     [Fact]
     public void With_no_tapers_to_cast_the_recall_she_leaves_by_the_lifestone_command()
     {

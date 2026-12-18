@@ -169,11 +169,7 @@ public sealed partial class ResupplyRun
     private EverySpellReserve EverySpellReserveFor(HuntingGround ground, IReadOnlyList<ResupplyBuy> buys)
     {
         var c = CultureInfo.InvariantCulture;
-        long listed = 0;
-        foreach (var buy in buys)
-        {
-            listed += (long)buy.Count * (buy.Vendor.Sells.FirstOrDefault(w => w.Wcid == buy.Line.Wcid)?.Price ?? 0);
-        }
+        var listed = ResupplyPlanner.Price(buys);
 
         var town = _townLearns.Where(t => !_everySpellIds.Contains(t.Learn.SpellId)).Sum(t => (long)t.Price);
         long saving = 0;

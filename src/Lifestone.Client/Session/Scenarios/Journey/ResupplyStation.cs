@@ -207,6 +207,29 @@ public sealed record ResupplyVisit(GroundVendor Vendor, IReadOnlyList<ResupplyBu
 /// </summary>
 public static class ResupplyPlanner
 {
+    // Quote and checkout share a single pack. Both grounds can use the
+    // same stack, so keep the larger deficit and retain the visit's vendor.
+    internal static ResupplyBuy? Include(List<ResupplyBuy> union, ResupplyBuy buy)
+    {
+        var at = union.FindIndex(u => u.Line.Wcid == buy.Line.Wcid);
+        if (at < 0)
+        {
+            union.Add(buy);
+            return null;
+        }
+
+        var previous = union[at];
+        if (buy.Count > previous.Count)
+        {
+            union[at] = buy with { Vendor = previous.Vendor };
+        }
+
+        return previous;
+    }
+
+    internal static long Price(IReadOnlyList<ResupplyBuy> buys) =>
+        buys.Sum(buy => (long)buy.Count * (buy.Vendor.Sells.FirstOrDefault(w => w.Wcid == buy.Line.Wcid)?.Price ?? 0));
+
     /// <summary>
     /// The buy list: every stock line under its keep that a home vendor sells, the count to buy <c>keep - held</c>, in the profile's order. A carried line (no home vendor sells it, D8) is never on it: its stop is the counters'.
     /// </summary>

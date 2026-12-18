@@ -136,9 +136,26 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>A way home that would cast a recall she has not the components for is <c>/lifestone</c> instead; null: not this case. A refused command is sent again, as often as a recall is recast on a fizzle.</summary>
-    private ScenarioStatus? LifestoneForTapers(string walk)
+    private ScenarioStatus? LifestoneForMissingRecall(string walk)
     {
-        if (_session is not { } session || !RecallShortOfTapers(session, out var why) || LifestoneHome(session, walk, why) is not { } begun) // whatever the job: she is never left without a way out
+        if (_session is not { } session)
+        {
+            return null;
+        }
+
+        // The command goes to the sanctuary set by Use. A spell link is
+        // separate and cannot be assumed after buying Recall without Tie.
+        var facts = _context.Facts;
+        var book = session.State.Self.Spellbook;
+        if (facts.Bound && facts.LifestoneTied != true && book.IsKnown
+            && book.Knows(Fighter.RecallHome.LifestoneRecallSpell)
+            && (facts.LifestoneTied == false || !book.Knows(BindStation.LifestoneTieSpell))
+            && Classify(session.State, _ground) != AutopilotPlace.Home)
+        {
+            return LifestoneHome(session, walk, "the sanctuary is bound and the spell link is unconfirmed");
+        }
+
+        if (!RecallShortOfTapers(session, out var why) || LifestoneHome(session, walk, why) is not { } begun)
         {
             return null;
         }
@@ -170,7 +187,7 @@ public sealed partial class AutopilotScenario
 
     private ScenarioStatus BeginLastResort(IGameSessionView session)
     {
-        FoldInFlight();
+        FoldInFlight(clearFinal: false);
         DisposeRun();
         _fix = null;
         _retry = null;
@@ -235,6 +252,13 @@ public sealed partial class AutopilotScenario
                 _lastResortLanded = now.CellId >> 16;
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"survival: {StateName(_state)}: leave: lifestone-recall: check after: arrived ({Cell(session)}), {metres:0} m from where the walk {_lastResortWalk} failed, after {_lastResortFor}; lifestone_recalls={_lifestoneRecallsRun}; the known state decides next"));
                 _lastResortHandle = null;
+                if (_finalStop is not null)
+                {
+                    return Classify(session.State, _ground) == AutopilotPlace.Home
+                        ? FinishFinal(arrived: true, "home")
+                        : LastResortStop("wrong-home", "the sanctuary is outside the intended home");
+                }
+
                 return EnterKnown($"recalled to the lifestone by the last resort after the failed walk {_lastResortWalk} ({_lastResortFor})");
             }
         }
@@ -314,6 +338,12 @@ public sealed partial class AutopilotScenario
         _lastResortHandle = null;
         var stop = LastResortRule.Stop(reason);
         _log.Error(LogCategory, $"survival: {StateName(_state)}: leave: lifestone-recall: check failed: {why}: the run stops by name {stop} (no further try; walk failed: {_lastResortWalk}, after {_lastResortFor})");
+        if (_finalStop is not null)
+        {
+            _finalStop = null;
+            _finalDone = true;
+        }
+
         return Stop(stop, ok: false, $"the last resort /lifestone after the failed walk {_lastResortWalk} ({_lastResortFor}): {why}");
     }
 }

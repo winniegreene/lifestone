@@ -531,6 +531,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.PassAtHomeDue = options.Job == AutopilotJob.LevelUp ? PassAtHomeDue : null; // M6 audit (finding 9): a trip that leaves a big pass due casts it at home, never in the ground
         _context.Facts.PassBesideBot = options.Job == AutopilotJob.LevelUp ? new BesideBot(this) : null; // the owner, 2026-11-22: she casts her own pass while the bot casts
         _context.Facts.BotStopOwner = options.Job == AutopilotJob.LevelUp ? new BotStop(this) : null; // her own pass after a failed stop, and the stop for the fee's scarabs
+        _context.Facts.EarlySupplyGround = options.Job == AutopilotJob.LevelUp ? EarlySupplyGround : null;
         _context.Facts.NextRungGround = options.Job == AutopilotJob.LevelUp ? NextRungGroundAtTripEnd : null; // M6 sprint (m6-trip-next-rung): a trip that ends in a move-on buys the next rung's lines too
         _context.Facts.NextRungGroundAfterPass = options.Job == AutopilotJob.LevelUp ? NextRungGroundAfterPass : null; // a gate the visit's pass opened moves her from town (m6-gate-scrolls-first)
         _context.Facts.ReachGrounds = options.Job == AutopilotJob.LevelUp ? () => _nextRungReach : null; // the errand and gate grounds of the last read, in the visit's union
@@ -1348,9 +1349,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return instead; // M6 8: no way home works before the walk begins: the last resort, not the walk
         }
 
-        if ((ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && LifestoneForTapers(spec.Name) is { } lifestone)
+        if ((ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && LifestoneForMissingRecall(spec.Name) is { } lifestone)
         {
-            return lifestone; // too few tapers to cast the way home: /lifestone (the owner, 2026-12-17)
+            return lifestone; // use the sanctuary when the spell link or components are missing
         }
 
         _firstPickLeaving = null; // a run that begins is no longer the departure that waited
@@ -1807,9 +1808,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     if (!ok && RecallRefusal.InText(why, RecallRefusalKind.NoLifestoneTie))
                     {
                         // M5 7 F30 (soak round 6: a mage re-created and never bound logged off in the den after two refused recalls): a second try cannot succeed and the stop does not walk out to bind; the mage build binds after a re-create.
-                        DisposeRun();
-                        _log.Error(LogCategory, $"autopilot: not bound: the build binds after a re-create (the recall home before the stop was refused with {NoLifestoneRefusal}; no walk out to bind): {why}");
-                        return FinishFinal(arrived: false, "not bound: the build binds after a re-create");
+                        // A refused link says nothing about her sanctuary. The
+                        // native command can still bring her home after a restart.
+                        return _session is { } here && LifestoneHome(here, RecallHomeSpec.Name, $"spell link refused ({NoLifestoneRefusal})") is { } command
+                            ? command
+                            : LastResortStop("no-link", "the spell link was refused and the sanctuary command cannot start");
                     }
 
                     return ok ? BeginFinalSettle() : FinalAttemptFailed($"the recall home station failed: {why ?? "failed"}");
@@ -1817,6 +1820,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
                 if (!ok && ReferenceEquals(_spec, RecallHomeSpec) && RecallRefusal.InText(why, RecallRefusalKind.NoLifestoneTie))
                 {
+                    if (_context.Facts.Bound && _session is { } bound && LifestoneHome(bound, RecallHomeSpec.Name, $"spell link refused ({NoLifestoneRefusal})") is { } command)
+                    {
+                        return command;
+                    }
+
                     return NoBind(why);
                 }
 

@@ -75,6 +75,24 @@ public sealed class J3bStationTests(DatSetFixture fixture) : IClassFixture<DatSe
         }
     }
 
+    [Fact]
+    public void A_book_with_recall_but_no_tie_binds_the_sanctuary_without_casting_an_unknown_spell()
+    {
+        var t = new J3bRig();
+        var book = t.R.H.State.Self.Spellbook;
+        book.Clear();
+        book.Learn(RecallHome.LifestoneRecallSpell);
+        book.IsKnown = true;
+        var ctx = t.Context();
+        var (run, status) = t.RunStation(new BindStation(), ctx);
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.True(ctx.Facts.Bound);
+        Assert.Null(ctx.Facts.LifestoneTied);
+        Assert.StartsWith("bound=yes tied=skipped ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal));
+    }
+
     /// <summary>M6 6 R1F: with Lifestone Recall in the book the tie is cast as before, and a tie that is cast and does not link stays the named failure (<c>tied=no</c>, never <c>skipped</c>).</summary>
     [Fact]
     public void A_book_with_lifestone_recall_still_ties_and_a_failed_tie_stays_named_R1F()

@@ -1195,6 +1195,14 @@ public static class RungOwner
             : null;
     }
 
+    // The supply forecast can include the same early ground that a pass
+    // could open. Deciding to travel still requires the live gate read.
+    internal static LadderRung? AvailableAhead(Ladder ladder, RungAsk ask)
+    {
+        var ahead = Ahead(ladder, ask.Level, ask.Qualities, ask.PlanWar, out _, ask.Solo ? null : ask.Now);
+        return ahead?.GroundKey is { } key && !Held(ask, ahead) && OptionalGround(ask, key) ? ahead : null;
+    }
+
     /// <summary>The ladder's own choice: the band, the gates, the quest rungs, the trophy jobs and the rung ahead of the band (everything but a trial).</summary>
     private static RungChoice DecideOwn(Ladder ladder, RungAsk ask)
     {
@@ -1202,12 +1210,7 @@ public static class RungOwner
         string? standing = null;
 
         // M6 14 (D135): the rung after the band's that the move-on may take before its band, by the facts and her strength (its gate is read below)
-        var ahead = Ahead(ladder, ask.Level, ask.Qualities, ask.PlanWar, out _, ask.Solo ? null : ask.Now);
-        if (ahead is not null && (Held(ask, ahead) || ahead.GroundKey is { } candidate
-            && !OptionalGround(ask, candidate)))
-        {
-            ahead = null; // M6 14: its approach held it at a way out this session (approach-held, approach-costly or approach-abandoned): not taken ahead of its band
-        }
+        var ahead = AvailableAhead(ladder, ask);
 
         // A rung above her level is no rung she can be sent to, whoever named it, but the rung ahead of her band
         var named = ask.NamedRung is { } key && ladder.Rungs.FirstOrDefault(r => r.Key == key) is { } rung && (rung.Band.From <= ask.Level || rung.Key == ahead?.Key) ? rung : null;

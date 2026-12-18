@@ -1430,6 +1430,16 @@ public sealed partial class AutopilotScenario
     [System.Text.RegularExpressions.GeneratedRegex(@"\d+ s left", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex SecondsLeft();
 
+    private HuntingGround? EarlySupplyGround(IGameSessionView session, int level)
+    {
+        var ladder = _ladder ??= LadderLoader.WarMage;
+        var ask = RungInputs(session, level, null, leaving: false, probe: true);
+        return RungOwner.AvailableAhead(ask.Grounds?.Over(ladder) ?? ladder, ask)?.GroundKey is { } key ? GroundCatalog.TryGet(key) : null;
+    }
+
+    private RungAsk RungInputs(IGameSessionView session, int level, RungBuffRead? buffs, bool leaving, bool probe) =>
+        new RungAsk(level, session.State.Self.Position?.CellId, session.State.Self.Qualities, GateKnows(session), buffs) { RunGround = _ground.Key, MinutesOnGround = (session.Clock.Now - _staySince) / 60.0, Leaving = leaving, MidRun = _ladderMidRun, QuestDone = LadderQuestDone, TrophyDue = key => TrophyJobDue(session, key), StandsByAnother = GateStandsNow(), Trial = _options.Trial, Now = session.Clock.Now, Solo = !_options.BuffBot || _botFailedThisVisit || _botStationKnown == false, PlanWar = PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable), KillTask = SteeringKillTask(), Approach = leaving ? ground => ApproachForRung(session, ground, probe) : null, AheadHeld = _options.ApproachHolds.IsHeld, SetAsideOf = _options.ApproachHolds.GivenUpOf, VitaeHeld = _options.RungHoldsReportOnly ? null : _options.ApproachHolds.Vitae.HeldWhy, HoldsReportOnly = _options.RungHoldsReportOnly, GateFirst = _options.GateFirst, Ordered = _options.Leases.Steering, Grounds = _options.GroundRules }; // M6 sprint: the vitae burn's hold; M6 holding at 60: gates = ignore reads and reports, never holds
+
     /// <summary>
     /// M6 7 AW: every rung read of a run asks <see cref="RungOwner"/> here, with its live buffs (M6 7 AK: each gate's conditions are logged by name, met or not, once and at every change).
     /// </summary>
@@ -1449,7 +1459,7 @@ public sealed partial class AutopilotScenario
             (_stayGround, _staySince) = (_ground.Key, session.Clock.Now); // a rung's minimum stay counts from this scenario's first rung read on the ground (seconds of the session clock)
         }
 
-        var ask = new RungAsk(level, session.State.Self.Position?.CellId, session.State.Self.Qualities, GateKnows(session), buffs) { RunGround = _ground.Key, MinutesOnGround = (session.Clock.Now - _staySince) / 60.0, Leaving = leaving, MidRun = _ladderMidRun, QuestDone = LadderQuestDone, TrophyDue = key => TrophyJobDue(session, key), StandsByAnother = GateStandsNow(), Trial = _options.Trial, Now = session.Clock.Now, Solo = !_options.BuffBot || _botFailedThisVisit || _botStationKnown == false, PlanWar = PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable), KillTask = SteeringKillTask(), Approach = leaving ? ground => ApproachForRung(session, ground, probe) : null, AheadHeld = _options.ApproachHolds.IsHeld, SetAsideOf = _options.ApproachHolds.GivenUpOf, VitaeHeld = _options.RungHoldsReportOnly ? null : _options.ApproachHolds.Vitae.HeldWhy, HoldsReportOnly = _options.RungHoldsReportOnly, GateFirst = _options.GateFirst, Ordered = _options.Leases.Steering, Grounds = _options.GroundRules }; // M6 sprint: the vitae burn's hold; M6 holding at 60: gates = ignore reads and reports, never holds
+        var ask = RungInputs(session, level, buffs, leaving, probe);
         if (noJob)
         {
             ask = ask with { TrophyDue = null }; // the rung her own choice gives with no ladder errand due (RungOwner.Decide reads a due trophy as a job)
@@ -2090,6 +2100,11 @@ public sealed partial class AutopilotScenario
             if (VisitOpensGate(session, ladder, choice, out var why) is { } opened)
             {
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: next rung: at {asked}: level {level}: {why}: the trip plans its one visit for {opened.Key}, where she goes after it, and makes no way back to {_ground.Key}; the next cycle's check makes the move (m6-trip-destination)"));
+                if (EarlySupplyGround(session, level) is { } early && early.Key != opened.Key)
+                {
+                    _nextRungReach = [new ReachGround(early, "the next ground her active spells can open after shopping")];
+                }
+
                 return opened;
             }
 

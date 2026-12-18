@@ -219,7 +219,7 @@ public sealed partial class QuestRun : IStationSays
         {
             (_cashAt, _quotedPack) = (S.Clock.Now, pack);
             var counters = TripDesk.For(S.State).Reading(HuntGround ?? Context.Dungeon);
-            if (counters.NextGateCash(S.State, read.Level, want, out var reason) is { } quote)
+            if (counters.NextGateCash(S.State, read.Level, want, out var reason, Context.Spells, want.Pyreals is null ? Context.Facts.EarlySupplyGround?.Invoke(S, read.Level) : null) is { } quote)
             {
                 _cash = quote;
             }
