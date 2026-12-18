@@ -219,6 +219,9 @@ public sealed class GhostPilot
     private int _ticks;
     private int _shortStops;
     private bool _walking;
+    private Vector3? _walkCorner;
+    private float _walkArc;
+    private float _brakeAt;
     private int _pass;
     private float _stallArc;
 
@@ -283,6 +286,8 @@ public sealed class GhostPilot
         _givenUp = false;
         _origin.CopyFrom(Trunk);
         _strict = request.Strict;
+        _walkCorner = null;
+        _brakeAt = 0f;
         Loose = false;
         GhostSteps = 0;
         Start(request);
@@ -309,6 +314,84 @@ public sealed class GhostPilot
 
     /// <summary>The plan is the second one, made by the plainer rules after the strict plan did not end clean (<see cref="BeginAgainLoose"/>).</summary>
     public bool Loose { get; private set; }
+
+    // After a failed run try following the bend more closely at full speed.
+    // Only if that also fails, try braking for that same bend.
+    internal bool RetryConfinedTurn()
+    {
+        if (_request is not { } request || _brakeAt > 0 || _givenUp || WalkedClean
+            || (Deadline != 0 && Stopwatch.GetTimestamp() >= Deadline))
+        {
+            return false;
+        }
+
+        if (!_walkCorner.HasValue)
+        {
+            if (End != PilotEnd.Declined || LandDefs.IsOutdoorCell(Trunk.Position.CellId))
+            {
+                return false;
+            }
+
+            var at = new Vector3(GlobalOf(Trunk.Position), Trunk.Position.Origin.Z);
+            _walkCorner = ConfinedTurn(request.Line, at);
+            if (!_walkCorner.HasValue)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            _brakeAt = CornerBrakeDistance(_topSpeed, _update);
+        }
+
+        Trunk.CopyFrom(_origin);
+        _strict = true;
+        Loose = false;
+        Start(request);
+        return true;
+    }
+
+    internal static Vector3? ConfinedTurn(IReadOnlyList<Vector3> line, Vector3 at)
+    {
+        var closest = NavRunner.LeadMinMetres * NavRunner.LeadMinMetres;
+        Vector3? result = null;
+        for (var i = 1; i + 1 < line.Count; i++)
+        {
+            var distance = Vector3.DistanceSquared(line[i], at);
+            if (!(distance <= closest))
+            {
+                continue;
+            }
+
+            var a = line[i] - line[i - 1];
+            var b = line[i + 1] - line[i];
+            var incoming = new Vector2(a.X, a.Y);
+            var outgoing = new Vector2(b.X, b.Y);
+            var first = incoming.Length();
+            var second = outgoing.Length();
+            // Ignore duplicate points, open bends and long approaches on both sides.
+            if (MathF.Min(first, second) is < 0.05f or > NavRunner.LeadMinMetres
+                || Vector2.Dot(incoming, outgoing) > MathF.Cos(MathF.PI / 4) * first * second)
+            {
+                continue;
+            }
+
+            closest = distance;
+            result = line[i];
+        }
+
+        return result;
+    }
+
+    // Leave one physics update for the key change and one coast for deceleration.
+    internal static float CornerBrakeDistance(float speed, double update) =>
+        Math.Clamp(speed * (NavRunner.CornerBrakeSeconds + (float)update), NavRunner.DoorwayPassMetres, NavRunner.LeadMinMetres);
+
+    internal static bool WalkAtCorner(Vector3 turn, Vector3 at, float brakeAt, bool walking)
+    {
+        var reach = walking ? brakeAt + NavRunner.DoorwayPassMetres : brakeAt;
+        return Vector3.DistanceSquared(turn, at) <= reach * reach;
+    }
 
     private void Start(PilotRequest request)
     {
@@ -1677,7 +1760,10 @@ public sealed class GhostPilot
     /// </summary>
     private bool AdvanceUpdate(GhostBody ghost, ref bool forward, ref int turn, bool wantForward, int wantTurn, List<PilotFrame>? frames, bool allowContact = false)
     {
-        var runKey = _request!.RunKeyToRun != _walking;
+        var runKeyToRun = _request!.RunKeyToRun;
+        var walk = _walking || (_brakeAt > 0 && _walkCorner is { } turnAt && WalkAtCorner(turnAt,
+            new Vector3(GlobalOf(ghost.Position), ghost.Position.Origin.Z), _brakeAt, forward && ghost.Controller.HoldRun != runKeyToRun));
+        var runKey = runKeyToRun != walk;
         if ((wantForward || wantTurn != 0) && ghost.Controller.HoldRun != runKey)
         {
             ghost.SetHoldRun(runKey); // the run key goes with the first key pressed (a turn in place is faster with it; the runner's order: the run key, forward, the turn keys); a walk in holds it the other way
@@ -1907,6 +1993,13 @@ public sealed class GhostPilot
     /// </summary>
     private float Allowed(float arc)
     {
+        // On a tight retry stay close to the planned
+        // line through the bend instead of cutting it at running clearance.
+        if (_walkCorner.HasValue && MathF.Abs(arc - _walkArc) <= NavRunner.WalkNearDoorwayMetres)
+        {
+            return NavRunner.DoorwayPassMetres;
+        }
+
         if (arc <= _startZone)
         {
             return OffLineMetres;
@@ -1939,6 +2032,7 @@ public sealed class GhostPilot
         }
 
         _segments = 0;
+        _walkArc = float.NaN;
         var from = body;
         var fromZ = bodyZ;
         var arc = 0f;
@@ -1960,6 +2054,11 @@ public sealed class GhostPilot
             _z0[_segments] = fromZ;
             _z1[_segments] = line[i].Z;
             arc += length;
+            if (_walkCorner == line[i])
+            {
+                _walkArc = arc;
+            }
+
             from = to;
             fromZ = line[i].Z;
             _segments++;

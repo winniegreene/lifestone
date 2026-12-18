@@ -571,6 +571,20 @@ to the server's last echo scales her steps down, so a ghost that is not leashed 
 With a thinking thread (`NavRunnerOptions.Thinking`, docs/thinking-thread.md) the route's whole plan is then a holding job there. Without
 one the plan is made in the runner's step (the rigs, the headless host).
 
+**Live movement.** Game and headless journeys, wayfinding and combat create their runner through
+`WalkRunnerOptions.Create`. It binds the current character's keys, movement controller, collision checks,
+hostile creatures, NPC bodies and doors. Hosts provide the world, timing, audit and planning services.
+The simulator reads the current run rate on each plan. Predictive steering discards its measured top speed
+when the character's run rate changes, including after buffs, skill changes and encumbrance changes.
+
+**Confined turns.** Keep a clean running plan. If both normal running simulations fail at an indoor bend
+of at least 45 degrees with a short approach or exit, try running closer to the line. Only if that also
+fails, try walking through that bend. Brake one physics update plus the coast before the turn, bounded
+between half a metre and two metres. Run again half a metre beyond that radius to avoid toggling the key.
+All attempts share one deadline and step budget. The same physics and collision checks apply. If the trial
+fails, use the usual fallback. An indoor heading that meets a wall head-on can no longer qualify as passing
+a doorway merely because its straight projection comes within half a metre.
+
 **The lead.** A plan made on the thinking thread takes physics steps to make, and she is not frozen meanwhile. So such a plan begins with
 a lead (`PilotRequest.LeadSteps`, `GhostPilot.LeadFrames`): the keys she holds at the snapshot, held for that many steps, which the ghost
 runs first, in the runner's step. Her keys are not touched while the plan is made. When it is back the runner joins it at the step she
@@ -578,7 +592,10 @@ has reached (`Live.PhysicsSteps` since the snapshot), after checking that her bo
 
 - **Standing** (no forward key; a turn in place lets its turn key go first): the lead is 4 steps, 0.14 s (`PilotStandLeadSteps`). A plan
   back after its lead is made again with a longer one, doubling to 96 (`PilotLeadMost`), and the runner keeps the longer lead for the rest
-  of its run. In the fresh character's run of 2026-11-24 a plan took 36 ms at the median, 77 ms at the third quartile and 220 ms at the
+  of its run. A delay beyond 96 steps sends the route to the existing fallback steering immediately. A standing
+  plan also has a wall-clock deadline of 96 physics steps in the game. The wait with keys up does not count
+  towards the stuck timer. Otherwise planning alone could cause a backstep, sidestep or jump.
+  In the fresh character's run of 2026-11-24 a plan took 36 ms at the median, 77 ms at the third quartile and 220 ms at the
   95th percentile (pilot_ms over pilot_plans of its 378 piloted `run ended` lines), so four steps cover three plans in four. The lead was
   12 steps before: 0.27 s more standing at each plan's start.
 - **On the run** (a route first met with forward held, or a plan made again in mid-run), in a dungeon's rooms: the lead is

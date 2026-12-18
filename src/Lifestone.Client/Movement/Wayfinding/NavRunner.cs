@@ -178,7 +178,7 @@ public sealed record NavRunnerOptions
     public bool PilotDoors { get; init; }
 
     /// <summary>
-    /// Whether a plan made while she runs is given up when its lead is nearly spent by the wall clock (true: the game). A rig whose clock is not the wall's leaves
+    /// Whether planning uses a wall-clock deadline (the running lead or the longest standing lead). A rig whose clock is not the wall's leaves
     /// it off and takes the plan when its own frames say so.
     /// </summary>
     public bool PilotLeadDeadline { get; init; } = true;
@@ -1645,6 +1645,13 @@ public sealed partial class NavRunner : IDisposable
         if (IsDone)
         {
             return;
+        }
+
+        // A holding job can suspend the whole decision loop. On the first frame back,
+        // consume its result before judging a stationary walker as stuck.
+        if (_pilotJob is not null && ReferenceEquals(route, _pilotRoute) && !_pilotOnTheRun && !_forward)
+        {
+            _lastProgressTime = now;
         }
 
         var progress = remaining > WalkNearStopMetres ? s : route.ArcLength - here.HorizontalDistance(route.End);
@@ -3482,7 +3489,8 @@ public sealed partial class NavRunner : IDisposable
         // centimetres off are many degrees, and the body passes the doorway (or stops at the goal) without the key.
         // D134: in the last CornerApproachMetres to a corner no new press (the turn in place sets the heading; a tap there is reversed by it).
         var holding = corner == 1 && _forward && Vector2.Dot(_cornerPoint - here.Global, _cornerIn) <= CornerApproachMetres;
-        var passing = holding || (indoorStraight && !_tracking && corner == 0 && Passes(here, position, route.Vertices[_aimVertex], _aimVertex == waypoints.Count - 1 ? 0.5f * DoorwayPassMetres : DoorwayPassMetres));
+        var passing = holding || (indoorStraight && !_tracking && corner == 0 && Passes(here, position, route.Vertices[_aimVertex],
+            _aimVertex == waypoints.Count - 1 ? 0.5f * DoorwayPassMetres : DoorwayPassMetres, _body.Contact == NavBodyContact.Wall ? _body.ContactNormal : default));
         var turn = _turn != 0
             ? (side == _turn && magnitude > release ? _turn : 0)
             : (magnitude > deadBand && !passing ? side : 0);
@@ -3490,6 +3498,12 @@ public sealed partial class NavRunner : IDisposable
         // Session 128 (turning on the run): a running body past that limit keeps forward held where the arc of the turn is clear (ArcTurnHolds: the body's run radius, swept against the route's
         // cells, the statics and the physics); only a blocked arc lets forward go for the turn in place. An arc corner (state 3) holds forward through its turn.
         var standLimit = turnsAtDoorway ? TurnInPlaceNearDoorwayDegrees : TurnInPlaceDegrees;
+        if (nearStop && !_forward && ReferenceEquals(route, _pGaveUpOn))
+        {
+            // Face the spot before stepping away from a short stop by a wall.
+            standLimit = Math.Max(deadBand, GhostPilot.WalkInAimDegrees);
+        }
+
         var forward = corner == 3 || (corner != 2 && magnitude <= standLimit);
         var arcTurn = false;
         if (!forward && corner == 0 && _forward && !turnsAtDoorway && !nearStop && ArcTurnHolds(route, position, next, aim, error)) // section 193: not in the stop's walk zone (walked, she turns at the walk's rate, two thirds of the run's, and the arc circles the goal)
@@ -3956,10 +3970,18 @@ public sealed partial class NavRunner : IDisposable
     }
 
     /// <summary>Whether the line ahead of the body along its heading passes within <paramref name="tolerance"/> of <paramref name="vertex"/> (ahead of it).</summary>
-    private static bool Passes(NavPoint here, in CellFrame position, NavPoint vertex, float tolerance)
+    internal static bool Passes(NavPoint here, in CellFrame position, NavPoint vertex, float tolerance, Vector3 wallNormal = default)
     {
         var radians = RetailFrames.GetHeading(position.Frame) * (Math.PI / 180.0);
         var ahead = new Vector2((float)Math.Sin(radians), (float)Math.Cos(radians));
+        // At a narrow doorway the centre can pass within tolerance while the body
+        // is pinned against the jamb. A head-on collision invalidates the straight
+        // projection. Keep the normal dead band and turn towards the planned point.
+        if (Vector2.Dot(ahead, new Vector2(wallNormal.X, wallNormal.Y)) < -0.5f)
+        {
+            return false;
+        }
+
         var offset = vertex.Global - here.Global;
         var along = Vector2.Dot(offset, ahead);
         return along > 0f && MathF.Abs((ahead.X * offset.Y) - (ahead.Y * offset.X)) <= tolerance;
@@ -4795,7 +4817,7 @@ public sealed partial class NavRunner : IDisposable
         {
             _log.Info(
                 LogCategory,
-                contact == NavBodyContact.Wall ? "the body touched a wall (report-only)" : "the body touched an object (report-only)",
+                contact == NavBodyContact.Wall ? "the body touched a wall" : "the body touched an object (report-only)",
                 new LogField("name", Options.Name),
                 new LogField("at", position.ToString()),
                 new LogField("heading", heading.ToString("F0", CultureInfo.InvariantCulture)),

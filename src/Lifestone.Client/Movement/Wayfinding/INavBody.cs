@@ -75,7 +75,7 @@ public interface INavBody
 
     /// <summary>
     /// What stopped the body's last physics step (<c>PhysicsObj.LastTransitionObstacle</c>): a wall (a cell's walls, a building, a static), another object (a door, a body), a refused
-    /// step, or nothing; <see cref="NavBodyContact.None"/> for a body that does not say. The runner counts and logs the touches (<c>NavRunner.WallTouches</c>), report-only.
+    /// step, or nothing; <see cref="NavBodyContact.None"/> for a body that does not say. A wall facing the body invalidates the indoor steering shortcut. The touch counters remain diagnostic.
     /// </summary>
     NavBodyContact Contact => NavBodyContact.None;
 

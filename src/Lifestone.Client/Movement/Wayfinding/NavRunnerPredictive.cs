@@ -170,6 +170,7 @@ public sealed partial class NavRunner
     private double _pRunRate = PredictTurnDegreesPerSecond;
     private double _pStandRate = PredictTurnDegreesPerSecond;
     private float _pTop = float.NaN;
+    private float _measuredAtRunSpeed = float.NaN;
     private float _pSpeed;
     private double _pDelay;
     private double _pVModel;
@@ -256,9 +257,14 @@ public sealed partial class NavRunner
         var dt = now - _pmTime;
         var moved = Vector2.Distance(global, _pmGlobal);
         var outdoorsNow = LandDefs.IsOutdoorCell(_body.Position.CellId);
-        if (_pTopOutdoors is { } was && was != outdoorsNow)
+        // A skill increase, buff expiry or new load can change the running speed
+        // without a doorway transition. Discard the old straight-line estimate
+        // now, even on a leg too short for another steady sample.
+        var runSpeed = _body.RunSpeed;
+        if ((_pTopOutdoors is { } was && was != outdoorsNow)
+            || (!float.IsNaN(_pTop) && runSpeed > 0f && runSpeed != _measuredAtRunSpeed))
         {
-            _pTop = float.NaN; // through a doorway: the top speed measured indoors is not the land's (a hall's doorway walk): it starts again from the body's run speed
+            _pTop = float.NaN;
             _pTopFromRun = true;
         }
 
@@ -307,9 +313,10 @@ public sealed partial class NavRunner
                 }
             }
 
-            if (steady && _forward && _turn == 0 && now - _forwardSince > 0.6 && _body.RunSpeed is var run && run > 0f && _pSpeed > 0.5f * run && _pSpeed < 1.5f * run)
+            if (steady && _forward && _turn == 0 && now - _forwardSince > 0.6 && runSpeed > 0f && _pSpeed > 0.5f * runSpeed && _pSpeed < 1.5f * runSpeed)
             {
-                _pTop = float.IsNaN(_pTop) ? (_pTopFromRun ? run : _pSpeed) : _pTop + (0.05f * (_pSpeed - _pTop));
+                _measuredAtRunSpeed = runSpeed;
+                _pTop = float.IsNaN(_pTop) ? (_pTopFromRun ? runSpeed : _pSpeed) : _pTop + (0.05f * (_pSpeed - _pTop));
             }
         }
 
@@ -333,7 +340,7 @@ public sealed partial class NavRunner
     /// <summary>The body's speed now: the ramp's own (from the forward key's times and the run speed), unless the body has moved much slower than it for two updates (a wall, a stair).</summary>
     private float PredictSpeed() => (float)_pVModel;
 
-    private float PredictTop() => !float.IsNaN(_pTop) ? _pTop : _body.RunSpeed is var r && !float.IsNaN(r) && r > 0f ? r : MathF.Max(_speed, 1f);
+    internal float PredictTop() => !float.IsNaN(_pTop) ? _pTop : _body.RunSpeed is var r && !float.IsNaN(r) && r > 0f ? r : MathF.Max(_speed, 1f);
 
     /// <summary>
     /// The predictive steering's keys for this step: turn and forward from the cheapest predicted plan that keeps to the route's cells and clear of its statics; false to leave the

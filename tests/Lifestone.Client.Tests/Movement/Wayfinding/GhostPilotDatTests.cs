@@ -5,7 +5,9 @@ using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Animation;
+using Lifestone.Data.Physics;
 using Lifestone.Data.Physics.Geometry;
 using Lifestone.Data.Physics.World;
 using Lifestone.Data.Terrain;
@@ -27,6 +29,66 @@ public sealed class GhostPilotDatTests(DatSetFixture fixture, ITestOutputHelper 
 
     private const uint Arrival = 0x00070143;
     private const uint Room = 0x00070124;
+
+    [RequiresDatsTheory]
+    [InlineData(false, 100, -1)]
+    [InlineData(true, 100, -1)]
+    [InlineData(false, 50, 1)]
+    [InlineData(true, 50, 1)]
+    [InlineData(false, 200, 20)]
+    [InlineData(true, 200, 20)]
+    [InlineData(false, 500, 16)]
+    [InlineData(true, 500, 16)]
+    public void Holtburg_shop_stairs_from_the_recorded_start_reach_the_lower_floor(bool runByDefault, int skill, int direction)
+    {
+        var coord = new LandblockCoord(0xA9, 0xB3);
+        var geometry = new PhysicsGeometryLibrary(fixture.Dats);
+        var structures = new CellStructureLibrary(fixture.Dats);
+        var world = new PhysicsWorld(PhysicsCompat.Ace);
+        world.Attach(new LandblockCollisionBuilder(fixture.Dats, geometry, structures).Build(coord));
+        var graph = new RoomGraph(LandblockCellSet.Load(structures, coord), RoomGraph.BuildingDoorwayLean);
+        var time = new SimulatedTime();
+        using var session = GameSession.Offline(_ => { }, time, NullLogSink.Instance);
+        var now = 0.0;
+        using var audit = new MovementAudit(new NullMovementSink(), session.Events, () => now, "shop-stairs");
+        var options = new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep, RunByDefault = runByDefault };
+        var walker = OfflineWalker.Create(fixture.Dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(skill), geometry,
+            new DatAnimationSource(fixture.Dats), sink: audit, options: options);
+        session.Actions.Move.Bind(walker.Controller, runByDefault);
+        world.UseTime(0.0);
+        var facing = direction < 0 ? Quaternion.Normalize(new Quaternion(0f, 0f, -0.7602f, -0.6496f))
+            : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, direction * MathF.PI / 12f);
+        Assert.True(walker.Place(new CellFrame(0xA9B30107, new AcFrame(new Vector3(179.721f, 82.656f, 119.005f), facing))));
+        using var check = new RouteConfirmer(world, walker.Physics.Setup!);
+        var nav = WalkRunnerOptions.Live("shop-stairs") with { ScarClock = time, Pilot = new GhostPilotHost(walker.Controller), PilotDoors = true, FrameSeconds = 1.0 / 60.0 };
+        using var runner = WalkRunnerOptions.Create(session, walker.Controller, new RoomPathSource(graph), check,
+            nav, NullLogSink.Instance, null, null, audit);
+        Assert.IsType<SessionDoorFeed>(runner.Doors);
+        Assert.IsType<NpcBodyFeed>(runner.BodyFeed);
+        runner.Start(NavGoal.ToPoint(new NavPoint(0xA9B30000, new Vector3(177.4f, 82.9f, 116.01f)), 0xA9B30100), now);
+        while (!runner.IsDone && now < 30)
+        {
+            now += 1.0 / 60;
+            time.Advance(1.0 / 60);
+            walker.Controller.Tick(now);
+            runner.Step(now);
+            session.Tick(now);
+        }
+
+        output.WriteLine($"{runner.State} {now:F2}s {runner.VerdictFields()} {runner.FailureReason}");
+        Assert.Equal(NavRunState.Arrived, runner.State);
+        Assert.Equal(0, runner.Rungs);
+        Assert.Equal(0, runner.Replans);
+        if (skill is 50 or 200)
+        {
+            // At 50 the fast approaches meet the stair wall. At 200 the tighter
+            // line can be run without slowing at all.
+            Assert.Equal(1, runner.PilotConfirmed);
+            Assert.Equal(0, runner.PilotHandOvers);
+            Assert.True(now < 7);
+            Assert.Equal(skill == 50, nav.Pilot.Pilot.Frames.Any(f => f.Forward && f.RunKey == runByDefault));
+        }
+    }
 
     [RequiresDatsFact]
     public void A_leg_the_ghost_walked_is_played_back_with_the_body_on_the_plan_at_every_step()
