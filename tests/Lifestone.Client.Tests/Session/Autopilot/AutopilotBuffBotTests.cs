@@ -257,6 +257,17 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_confirmed_absence_skips_repeat_visits_and_runs_her_own_pass()
+    {
+        var w = AtHome(output);
+        var home = new Home(w, botFailure: "find: buff-bot: absent: no bot in view");
+        var run = w.Autopilot(LevelUp);
+        Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
+        Assert.Equal(["buff-bot", "buff"], home.Order);
+        Assert.Equal((0, 1), (run.BuffBotStops, run.BuffBotFailures));
+    }
+
+    [Fact]
     public void A_stop_that_fails_never_stops_the_run_her_own_pass_runs_and_the_failure_is_counted_and_named()
     {
         var w = AtHome(output);

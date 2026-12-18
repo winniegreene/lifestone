@@ -34,6 +34,8 @@ public abstract partial class QuestStepLeg
     // No hold configured or no reliable read: the quest's normal hunt and loot rules apply.
     private protected virtual QuestHoldCashRule.Status? HuntNeed => null;
 
+    private protected virtual bool Collecting => false;
+
     private protected bool HuntComplete => HuntNeed is { Enough: true };
 
     private int LootLoadPercent => HuntNeed?.LootLoadPercent ?? 100;
@@ -52,9 +54,9 @@ public abstract partial class QuestStepLeg
     /// </summary>
     private uint SeenTarget()
     {
-        if (_looting)
+        if (_looting || Collecting)
         {
-            return 0; // finish the current corpse before choosing another optional target
+            return 0; // only attackers interrupt pickups and looting
         }
 
         var now = S.Clock.Now;

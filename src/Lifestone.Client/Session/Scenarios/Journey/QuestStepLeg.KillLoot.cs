@@ -70,9 +70,9 @@ public abstract partial class QuestStepLeg
         {
             while (_slain.TryPeek(out var kill))
             {
-                if (HuntComplete)
+                if (HuntComplete || HuntNeed is { Cash: not null, NeedsCash: false })
                 {
-                    Log($"loot: {_slain.Count} corpse(s) left: the quest's hunt is complete");
+                    Log($"loot: {_slain.Count} corpse(s) left: the quest needs no more loot");
                     _slain.Clear();
                     yield break;
                 }
@@ -135,6 +135,12 @@ public abstract partial class QuestStepLeg
                 Log($"loot: no walk to any corpse in this step: {full}");
             }
 
+            yield break;
+        }
+
+        if (Collecting && Distance(corpse) > UseRange)
+        {
+            Log($"loot: leaving '{corpseName}' outside use range while collecting quest items");
             yield break;
         }
 

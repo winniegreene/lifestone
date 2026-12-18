@@ -584,7 +584,8 @@ public readonly record struct QuestHoldRead(long Experience, long HandIn, int Le
     /// <param name="experience">Her total experience.</param>
     /// <param name="level">Her level.</param>
     /// <param name="why">Why there is no read, or empty.</param>
-    public static QuestHoldRead? Of(Quest quest, IReadOnlyList<ulong>? levelXp, long experience, int level, out string why)
+    /// <param name="questModifier">The quest XP multiplier from equipped enchantments.</param>
+    public static QuestHoldRead? Of(Quest quest, IReadOnlyList<ulong>? levelXp, long experience, int level, out string why, double questModifier = 1)
     {
         ArgumentNullException.ThrowIfNull(quest);
         if (quest.Hunt?.HoldBeforeStep is null || quest.Ladder is not { } ladder || quest.Experience is not { } award)
@@ -601,7 +602,7 @@ public readonly record struct QuestHoldRead(long Experience, long HandIn, int Le
 
         why = string.Empty;
         var next = (long)(levelXp[level + 1] - levelXp[level]);
-        return new QuestHoldRead(experience, award.At(next), ladder.BeforeLevel, (long)levelXp[ladder.BeforeLevel]);
+        return new QuestHoldRead(experience, (long)Math.Round(award.At(next) * questModifier), ladder.BeforeLevel, (long)levelXp[ladder.BeforeLevel]);
     }
 
     /// <summary>The read as one log fragment.</summary>

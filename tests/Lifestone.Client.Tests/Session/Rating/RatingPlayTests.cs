@@ -133,6 +133,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Contains(HerSheetLive.ServerXpTodo, live.Todos);
         q.Ints[234] = 2; // PropertyInt.AugmentationBonusXp: 0.05 each (Player.GetXPAndLuminanceModifier)
         Assert.Equal(1.0f + trinket + 0.1f, HerSheetLive.XpModifier(q));
+        Assert.Equal(1.0f + trinket, HerSheetLive.QuestXpModifier(q));
         q.Ints.Remove(234);
 
         var skills = new QualitiesSkills(q);

@@ -413,7 +413,14 @@ public sealed class AutopilotGroundRulesTests
         Assert.Equal(AutopilotComponentDrops.Names.Order(StringComparer.Ordinal), s.Items.Where(i => i.Value == AutopilotItemKeep.Drop).Select(i => i.Key).Order(StringComparer.Ordinal));
         Assert.Equal(s.Items.Count, AutopilotComponentDrops.Names.Count);
         var first = AutopilotSettingsFile.First();
-        Assert.Equal(first.Ladder.Take(first.Ladder.Count - 1).Select(b => (b.From, b.To, string.Join(",", b.Grounds))), s.Ladder.Take(s.Ladder.Count - 1).Select(b => (b.From, b.To, string.Join(",", b.Grounds))));
+        var windows = first.Ladder.Take(first.Ladder.Count - 1).Select(b => (b.From, b.To, string.Join(",", b.Grounds) + (b.From switch
+        {
+            10 => ",tusker-lodge",
+            15 => ",tusker-cave",
+            20 => ",tusker-abode",
+            _ => string.Empty,
+        })));
+        Assert.Equal(windows, s.Ladder.Take(s.Ladder.Count - 1).Select(b => (b.From, b.To, string.Join(",", b.Grounds))));
         Assert.Equal((50, AutopilotSettingsFile.SprintTopLevel, string.Join(",", first.Ladder[^1].Grounds.Where(g => g != Holding))), (s.Ladder[^1].From, s.Ladder[^1].To, string.Join(",", s.Ladder[^1].Grounds)));
         var ladderGrounds = s.Ladder.SelectMany(b => b.Grounds).ToHashSet(StringComparer.Ordinal);
         Assert.All(s.Grounds, g => Assert.Equal(ladderGrounds.Contains(g.Key) ? AutopilotGroundUse.Auto : AutopilotGroundUse.Command, g.Value));

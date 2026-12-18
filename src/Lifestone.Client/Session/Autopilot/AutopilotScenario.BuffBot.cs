@@ -444,7 +444,8 @@ public sealed partial class AutopilotScenario
         }
 
         BuffBotFailures++;
-        if (++_botStopTry < TriesBeforeMovingOn && !BuffBotRule.NoScarab(why))
+        var absent = BuffBotRule.FailureToken(why) == "absent";
+        if (++_botStopTry < TriesBeforeMovingOn && !absent && !BuffBotRule.NoScarab(why))
         {
             // M6 audit (fix 1, the owner's decision of 2026-11-19): a stop that failed is asked again at once, up to her settings file's tries before she moves on, before her own pass takes its place
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}): try {_botStopTry + 1} of {TriesBeforeMovingOn} now (m6-audit-bot-retry)"));
@@ -453,6 +454,10 @@ public sealed partial class AutopilotScenario
 
         _botStopTry = 0;
         _botFailedThisVisit = true;
+        if (absent)
+        {
+            _log.Info(LogCategory, "buff bot: absent after the station search. Using her own spells and checking reachable grounds now.");
+        }
         _botTripArmed = false; // no trip home for a bot that did not answer at home
         _log.Warn(LogCategory, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}){(BuffBotRule.NoScarab(why) ? " with no scarab after the stop for them: no try again now, it cannot change the pack;" : ":")} the run goes on, her own whole pass runs now and its end reads the bot's lines she knows, and the stop is tried again at her next time home (m6-buffbot-fallback, m6-bot-fail-own-pass)");
         if (_session is { } session)

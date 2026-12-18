@@ -127,18 +127,12 @@ section of [session.md](session.md).
   a living hostile creature stands where her walk cannot go round, indoors or out, she fights it even if it has not
   attacked her, then walks the same way again. Each creature is fought once a walk. A peaceful NPC in the way is never
   fought: she waits for it or steps aside.
-- **A quest's dungeon is hunted when its file says so** (2026-11-24; session.md section 80, "A hunt in the quest's
-  dungeon"). On Worcer's Missing Heirlooms, in the Holtburg Redoubt, she shoots every drudge in reach, not only the
-  ones that attack her: a creature in the dungeon, within her cast range. A wall does not hide it (the owner,
-  2026-12-11: on a quest's walk through a hunted dungeon she kills the hostiles she passes in reach): her walk stops
-  and its fight-back answers the blocked line as it answers an attacker's, as the ladder's hunt walks toward a
-  creature it has no line to. She walks toward nothing beyond her cast range. In reach means on her own level of the
-  dungeon: a creature or a corpse more than 3 m over or under her is left, however near in a straight line.
-  She does not take the way out until handing the quest in would bring her to the level its ladder band ends at
-  (10): she hunts the Redoubt first, touring the quest's own places, then walks out and hands it in. Already there,
-  she leaves at once. A stretch with nothing in sight and no experience gained, as long as the file's bound, ends the
-  hunt, and she hands in anyway. Her vitals and retreat rules are unchanged. The rule is the quest file's `hunt`, so
-  another quest takes it by its own file.
+- **A quest's dungeon is hunted when its file says so.** For a quest with a hold before the exit,
+  finish the collection steps first. Defend against attackers and clear a blocked path. Leave distant
+  corpses alone during collection and stop looting once the money for supplies is covered.
+  At Worcer's last pickup, count all eight rewards with her active XP enchantment. The trinket raises
+  the base 36,000 to 37,440. Level 10 opens the Town Network route to the island. If she is short,
+  hunt along the quest route until she has enough or the configured idle limit expires.
   **She hunts only while she lacks what the quest is for** (the owner, 2026-12-11). The quest checks her current XP
   before choosing another target, continuing a hunting tour or taking loot. When the hand-in reaches its level and
   her coin with the loot's payout pays the next rung's way in (`[QuestCash]`), she ends these detours, even halfway

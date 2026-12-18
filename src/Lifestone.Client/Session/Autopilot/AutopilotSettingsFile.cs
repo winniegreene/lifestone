@@ -1069,6 +1069,17 @@ public static partial class AutopilotSettingsFile
         settings.Salvage = SalvageMode.On; // the owner, 2026-12-16
         settings.SalvageFromLevel = SprintSalvageFromLevel;
         settings.TripWaitSeconds = (int)AutopilotScenario.KeeperTripLullSeconds; // the fight-back's own wait, so one figure serves the hunt's owed trip too
+        // Open each destination one band early for the same readiness check
+        // that controls the normal handoff. Keep the easier ground first.
+        var rungs = LadderLoader.WarMage.Rungs;
+        for (var i = 1; i < rungs.Count; i++)
+        {
+            if (rungs[i].Key is "lodge" or "cave" or "abode")
+            {
+                settings.SetRange(rungs[i].GroundKey!, rungs[i - 1].Band.From, rungs[i].Band.To);
+            }
+        }
+
         settings.SetWord(SprintHeldGround, AutopilotGroundUse.Command);
         settings.SmallestCoinPile = SprintSmallestCoinPile;
         return settings;

@@ -253,13 +253,18 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
     [RequiresDatsTheory]
     [InlineData(5_000L, true)]
     [InlineData(0L, false)]
-    public void On_the_quests_walk_she_hunts_what_she_passes_only_while_the_hand_in_falls_short(long shortOf, bool hunted)
+    public void Optional_hunts_wait_until_the_collection_walks_are_done_and_only_run_if_short(long shortOf, bool hunted)
     {
         const uint Passed = 0x80006871;
         var (rig, _, status, _) = Run(shortOf, (r, _) =>
         {
             r.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
-            r.CastAt = (_, target) => r.Kill(target);
+            r.CastAt = (_, target) =>
+            {
+                Assert.True(r.Travel.Requests.Count >= 2);
+                Assert.Equal(new[] { Far.Name, Near.Name }, r.Travel.Requests.Take(2).Select(x => x.Destination.Name));
+                r.Kill(target);
+            };
             r.Creature(Passed, "Drudge Skulker", 10f);
         });
 

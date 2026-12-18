@@ -299,7 +299,14 @@ public sealed class AutopilotGroundRules
                 continue;
             }
 
-            good.Add(band);
+            // An early window for the next primary is evaluated by Ahead,
+            // with its own gate and target margin. Treating it as an ordinary
+            // alternate here would also give it the easier ground's gate.
+            var next = committed.Rungs.FirstOrDefault(r => r.Band.From == band.To + 1)?.GroundKey;
+            good.Add(next is not null && band.Grounds.Skip(1).Contains(next, StringComparer.Ordinal)
+                && settings.Ladder.Any(b => b.From == band.To + 1 && b.Grounds[0] == next)
+                ? band with { Grounds = [.. band.Grounds.Where(g => g != next)] }
+                : band);
         }
 
         var changed = false;

@@ -67,17 +67,23 @@ public static class BuffBotRule
         reads.Clear();
         foreach (var line in profile.Lines)
         {
-            var left = -1.0;
-            foreach (var entry in qualities.ActiveEnchantments)
-            {
-                if (entry.SpellId == line.SpellId)
-                {
-                    left = Math.Max(left, entry.RemainingSeconds(now));
-                }
-            }
-
+            var left = Remaining(line, qualities, now);
             reads.Add(new BuffBotLineRead(line, left >= 0, Math.Max(0, left)));
         }
+    }
+
+    internal static double Remaining(BuffBotLine line, PlayerQualities qualities, double now)
+    {
+        var left = -1.0;
+        foreach (var entry in qualities.ActiveEnchantments)
+        {
+            if (entry.SpellId == line.SpellId)
+            {
+                left = Math.Max(left, entry.RemainingSeconds(now));
+            }
+        }
+
+        return left;
     }
 
     /// <summary>The lines of <paramref name="reads"/> with at least <paramref name="seconds"/> left.</summary>

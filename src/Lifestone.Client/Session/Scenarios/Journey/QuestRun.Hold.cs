@@ -189,6 +189,8 @@ public sealed partial class QuestRun : IStationSays
     private (int Items, int Burden, int Coins) _quotedPack;
     private HuntingGround? HuntGround => Context.Grounds.FirstOrDefault(g => g.InLandblocks(_quest.Hunt!.Landblock << 16));
 
+    private protected override bool Collecting => Hunting && CurrentStep < _quest.Hunt?.HoldBeforeStep;
+
     private protected override QuestHoldCashRule.Status? HuntNeed => Hunting ? ReadNeed(out _) : null;
 
     // XP can arrive between a walk stop and its cast. Only the expensive sale quote is
@@ -196,7 +198,7 @@ public sealed partial class QuestRun : IStationSays
     private QuestHoldCashRule.Status? ReadNeed(out string why)
     {
         var q = S.State.Self.Qualities;
-        if (QuestHoldRead.Of(_quest, S.XpTable?.CharacterLevelXpList, q.TotalExperience, q.Level, out why) is not { } read)
+        if (QuestHoldRead.Of(_quest, S.XpTable?.CharacterLevelXpList, q.TotalExperience, q.Level, out why, Rating.HerSheetLive.QuestXpModifier(q)) is not { } read)
         {
             return null;
         }
