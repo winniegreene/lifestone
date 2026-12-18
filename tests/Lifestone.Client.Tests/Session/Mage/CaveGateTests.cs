@@ -9,7 +9,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
 /// M6 7 AX: the Cave has a gate and fight data. A Crimsonback hits 1.833 times a Male Tusker (mean unarmoured 65, largest 104, critical 208), so the kit that makes it bearable is Armor Self V and Bludgeoning Protection V with the Lodge's lines (the numbers:
-/// war-mage.json sources rung_gate, cache/m6/7/ax/out.txt). Proved: the gate's numbers, that a shut gate holds her on the Lodge past 20 (M6 14, D135: the Cave's band is 21-24), that the gate can open (the plan names both V scrolls on the rung that holds her, a gate that never opens would end the climb), and the fight data on both rungs.
+/// war-mage.json sources rung_gate, cache/m6/7/ax/out.txt). Proved: the gate's numbers, that a shut gate holds her on the Lodge past 19 (M6 14, D135: the Cave's band is 20-24), that the gate can open (the plan names both V scrolls on the rung that holds her, a gate that never opens would end the climb), and the fight data on both rungs.
 /// </summary>
 public sealed class CaveGateTests
 {
@@ -39,11 +39,11 @@ public sealed class CaveGateTests
     }
 
     [Theory]
-    [InlineData(20, 20)]
-    [InlineData(21, 20)] // shut: the Lodge, past its band
-    [InlineData(23, 20)]
-    [InlineData(24, 20)] // M6 14 (D135): the Cave's band runs to 24, so its gate holds her to there; past it the Abode's gate holds her in the Cave (AbodeGateTests)
-    public void A_shut_Cave_gate_holds_her_on_the_Lodge_past_20(int level, int held)
+    [InlineData(20, 19)]
+    [InlineData(21, 19)] // shut: the Lodge, past its band
+    [InlineData(23, 19)]
+    [InlineData(24, 19)] // M6 14 (D135): the Cave's band runs to 24, so its gate holds her to there; past it the Abode's gate holds her in the Cave (AbodeGateTests)
+    public void A_shut_Cave_gate_holds_her_on_the_Lodge_past_19(int level, int held)
     {
         var read = RungGateRule.Walk(L, level, gate => gate.Rung == "cave" ? [new GateCondition("Armor Self V up", false, "level 4 of 5")] : []);
 
@@ -54,8 +54,8 @@ public sealed class CaveGateTests
     [Fact]
     public void An_open_Cave_gate_lets_her_on()
     {
-        Assert.Equal(21, RungGateRule.Walk(L, 21, _ => []));
-        Assert.Equal("cave", L.RungFor(21).Key);
+        Assert.Equal(20, RungGateRule.Walk(L, 20, _ => []));
+        Assert.Equal("cave", L.RungFor(20).Key);
     }
 
     [Fact]

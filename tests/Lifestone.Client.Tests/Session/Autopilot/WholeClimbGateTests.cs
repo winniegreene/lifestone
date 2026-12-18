@@ -12,7 +12,7 @@ using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
-/// M6 7 AW: the whole climb through the gates, at each band edge from the outskirts' last level to the Cave's first (M6 14, D135: 9, 10, 14, 15, 17, 20, 21, 22), on the production calls: the host's start and move-on, a run's check, its fight read and its way out. Every path that sends her somewhere is walked for every gate state and every state of
+/// M6 7 AW: the whole climb through the gates, at each band edge from the outskirts' last level to the Cave's first (M6 14, D135: 9, 10, 14, 15, 17, 19, 20, 21, 22), on the production calls: the host's start and move-on, a run's check, its fight read and its way out. Every path that sends her somewhere is walked for every gate state and every state of
 /// the buffs. Proved: she never arrives on a rung whose gate is shut, she is never left without a run, and she ends on the highest rung the true state allows. A path that read the level band alone would land her past a shut gate and fail here.
 /// </summary>
 public sealed class WholeClimbGateTests(ITestOutputHelper output)
@@ -49,7 +49,7 @@ public sealed class WholeClimbGateTests(ITestOutputHelper output)
     public static TheoryData<int, Gates, Buffs> Climb()
     {
         var data = new TheoryData<int, Gates, Buffs>();
-        foreach (var level in new[] { 9, 10, 14, 15, 17, 20, 21, 22 })
+        foreach (var level in new[] { 9, 10, 14, 15, 17, 19, 20, 21, 22 })
         {
             foreach (var gates in Enum.GetValues<Gates>())
             {
@@ -134,9 +134,9 @@ public sealed class WholeClimbGateTests(ITestOutputHelper output)
         /// <summary>The rung she ends on, worked out here without the code under test: from the level's band down, a gate she stands on or that is open stops the walk.</summary>
         public string Expected(string? standsOn)
         {
-            if (Level >= 21 && (standsOn == Cave || Open("cave")))
+            if (Level >= 20 && (standsOn == Cave || Open("cave")))
             {
-                return Cave; // M6 7 AX: the Cave has its gate: shut, she stays on the Lodge past 20 (M6 14, D135: the Cave from 21)
+                return Cave; // M6 7 AX: the Cave has its gate: shut, she stays on the Lodge past 19
             }
 
             if (Level >= 15 && (standsOn == Lodge || Open("lodge")))

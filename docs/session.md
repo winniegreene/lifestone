@@ -3579,7 +3579,7 @@ The fight's toolbox also runs the outdoor fight (section 62). A death on an outd
 
 **The move-on rule's values** are plan data owned by the leveling optimizer seat (m6-plan.md section 2.1, `TODO(m6-ladder-move-on)`). Today's floor is half the strategy's modelled kills an hour, rounded down; the ceiling is twice the modelled casts a kill (the band's seconds a kill times 3.4/19.6, M5's measured den kill), rounded to 0.1. What the `level up` job does when a rung falls under the floor or over the ceiling is section 61's.
 
-**The war mage's rungs** are the data file's, `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json`: the Academy and the Pathwarden chest 1-4 (quest), the Redoubt 5-9, the Retreat 10-14, the Lodge 15-20, the Cave 21-24, the Abode 25-39, the Barracks 40-49 and the Armory 50-126.
+**The war mage's rungs** are the data file's, `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json`: the Academy and the Pathwarden chest 1-4 (quest), the Redoubt 5-9, the Retreat 10-14, the Lodge 15-19, the Cave 20-24, the Abode 25-39, the Barracks 40-49 and the Armory 50-126.
 
 ## 58. The quest loader (QuestCatalog, QuestReads, QuestConfirmRule, QuestTimers)
 
@@ -3834,7 +3834,7 @@ The vendors: every starter focus is sold in Holtburg at 25,000 (Value 500 x Sell
 
 **The rungs' levels are computed.** Each rung's `spell_level` is `SpellPlan.PlanFor`: min is the level at the plan's chance on the projection at the band's first level, max at its last (the top rung at 126). Each rung's `sources.spell_level` names both projected skills. `SpellPlanTests` pins every rung against the computation and its source text.
 
-Each rung's computed levels and its two projected skills are in `ladder/war-mage.json` (`spell_level`, `sources.spell_level`): 1-4 I, 5-9 I-II, 10-14 II, 15-20 II-III, 21-24 III, 25-39 III-IV, 40-49 IV-V, 50-126 V-VII.
+Each rung's computed levels and its two projected skills are in `ladder/war-mage.json` (`spell_level`, `sources.spell_level`): 1-4 I, 5-9 I-II, 10-14 II, 15-19 II-III, 20-24 III, 25-39 III-IV, 40-49 IV-V, 50-126 V-VII.
 
 **At run time (D41).** In the level up job (`Autopilot/AutopilotScenario.Ladder.cs`, `LadderNotes`), the rung's element names its bolt line. The job reads the current War Magic through `GearCasts.TryCurrentSkill`, the same read the fight's `ChooseLevel` makes. `BoltLevel` takes `live`, the highest level of the line at the plan chance on that skill. The cap is `live`, never under the rung's plan min, and the result is the highest level the spellbook holds at or under the cap. With no skill read, the cap is the rung's plan max and the line says why. The report-only line (D27) reads `ladder: bolt: <element> <line> plan=<min>-<max> live=<level> skill=<current> chance=<the cap level's chance on the current skill> plan_chance=0.95 cap=<level>: <why>`.
 
@@ -4562,7 +4562,7 @@ Sections 108, 119, 121 and 123 hold the later rules of the rest, the fills and t
 
 ## 100. The ladder as measured (`ladder/war-mage.json`)
 
-The ladder's bands, move-on levels, floors and ceilings are the data file `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json`, with each number's origin in its `sources`: academy 1-4, Redoubt 5-9, Retreat 10-14, Lodge 15-20, Cave 21-24, Abode 25-39, Barracks 40-49, Armory 50-126. The bands this section first measured (outskirts to 14, the Lodge at 15, no Burrow rung) are replaced by that file.
+The ladder's bands, move-on levels, floors and ceilings are the data file `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json`, with each number's origin in its `sources`: academy 1-4, Redoubt 5-9, Retreat 10-14, Lodge 15-19, Cave 20-24, Abode 25-39, Barracks 40-49, Armory 50-126. The bands this section first measured (outskirts to 14, the Lodge at 15, no Burrow rung) are replaced by that file.
 
 **The verdict.** `[climb] verdict` carries `rung_changes=`, counted from the level-up log's arrivals after a rung change (out, a corpse trip's, the move-on's).
 

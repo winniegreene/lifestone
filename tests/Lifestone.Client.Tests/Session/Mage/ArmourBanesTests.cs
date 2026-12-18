@@ -365,7 +365,7 @@ public sealed class ArmourBanesTests(ITestOutputHelper output)
         Assert.All(Six, n => Assert.Equal(32, C.Line(n)!.FromLevel));
         Assert.All(C.Lines.Where(l => !Six.Contains(l.Name)), l => Assert.Null(l.FromLevel));
         Assert.Equal(("abode", 25, 39), (L.RungFor(32).Key, L.RungFor(32).Band.From, L.RungFor(32).Band.To)); // M6 barracks and armory: the Abode to 39
-        Assert.Equal(("cave", 21), (L.RungFor(24).Key, L.RungFor(24).Band.From));
+        Assert.Equal(("cave", 20), (L.RungFor(24).Key, L.RungFor(24).Band.From));
 
         var early = Needs(Winnie(itemRanks: 120, level: 31));
         foreach (var name in Six)
