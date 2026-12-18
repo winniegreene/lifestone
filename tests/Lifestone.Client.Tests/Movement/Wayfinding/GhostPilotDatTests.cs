@@ -42,30 +42,63 @@ public sealed class GhostPilotDatTests(DatSetFixture fixture, ITestOutputHelper 
     public void Holtburg_shop_stairs_from_the_recorded_start_reach_the_lower_floor(bool runByDefault, int skill, int direction)
     {
         var coord = new LandblockCoord(0xA9, 0xB3);
+        var facing = direction < 0 ? Quaternion.Normalize(new Quaternion(0f, 0f, -0.7602f, -0.6496f))
+            : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, direction * MathF.PI / 12f);
+        var start = new CellFrame(0xA9B30107, new AcFrame(new Vector3(179.721f, 82.656f, 119.005f), facing));
+        var goal = NavGoal.ToPoint(new NavPoint(0xA9B30000, new Vector3(177.4f, 82.9f, 116.01f)), 0xA9B30100);
+        var walk = IndoorLeg(coord, PhysicsCompat.Ace, start, goal, runByDefault, skill);
+        if (skill is 50 or 200)
+        {
+            // At 50 the fast approaches meet the stair wall. At 200 the tighter
+            // line can be run without slowing at all.
+            Assert.Equal(1, walk.Confirmed);
+            Assert.Equal(0, walk.HandOvers);
+            Assert.True(walk.Seconds < 7);
+            Assert.Equal(skill == 50, walk.Walked);
+        }
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(12.96f, -83.69f, -1f, 0f)]
+    [InlineData(12.96f, -83.63f, -1f, 0f)]
+    [InlineData(12.96f, -83.57f, -1f, 0f)]
+    [InlineData(11.945f, -84.354f, -0.8655f, -0.501f)] // the handoff after a 600 ms stall at frame 340
+    public void A_final_step_to_the_Town_Network_wall_keeps_the_closest_clear_rest(float x, float y, float zRotation, float wRotation)
+    {
+        var start = new CellFrame(0x00070110, new AcFrame(new Vector3(x, y, 0.005f), Quaternion.Normalize(new Quaternion(0, 0, zRotation, wRotation))));
+        var goal = NavGoal.ToPoint(new NavPoint(0x00070000, new Vector3(12.96f, -84.97f, -0.06f)), 0x00070110);
+        var walk = IndoorLeg(TownNetwork, null, start, goal, false, 60);
+        Assert.Equal(1, walk.Confirmed);
+        Assert.Equal(0, walk.HandOvers);
+        Assert.Equal(0, walk.WallTouches);
+        Assert.True(walk.RestDistance <= goal.StopTolerance + NavRunner.PilotShortArriveMetres);
+    }
+
+    private (int Confirmed, int HandOvers, double Seconds, bool Walked, int WallTouches, float RestDistance) IndoorLeg(
+        LandblockCoord coord, PhysicsCompat? compat, CellFrame start, NavGoal goal, bool runByDefault, int skill)
+    {
         var geometry = new PhysicsGeometryLibrary(fixture.Dats);
         var structures = new CellStructureLibrary(fixture.Dats);
-        var world = new PhysicsWorld(PhysicsCompat.Ace);
+        var world = new PhysicsWorld(compat);
         world.Attach(new LandblockCollisionBuilder(fixture.Dats, geometry, structures).Build(coord));
         var graph = new RoomGraph(LandblockCellSet.Load(structures, coord), RoomGraph.BuildingDoorwayLean);
         var time = new SimulatedTime();
         using var session = GameSession.Offline(_ => { }, time, NullLogSink.Instance);
         var now = 0.0;
-        using var audit = new MovementAudit(new NullMovementSink(), session.Events, () => now, "shop-stairs");
+        using var audit = new MovementAudit(new NullMovementSink(), session.Events, () => now, "indoor-leg");
         var options = new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep, RunByDefault = runByDefault };
         var walker = OfflineWalker.Create(fixture.Dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(skill), geometry,
             new DatAnimationSource(fixture.Dats), sink: audit, options: options);
         session.Actions.Move.Bind(walker.Controller, runByDefault);
         world.UseTime(0.0);
-        var facing = direction < 0 ? Quaternion.Normalize(new Quaternion(0f, 0f, -0.7602f, -0.6496f))
-            : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, direction * MathF.PI / 12f);
-        Assert.True(walker.Place(new CellFrame(0xA9B30107, new AcFrame(new Vector3(179.721f, 82.656f, 119.005f), facing))));
+        Assert.True(walker.Place(start));
         using var check = new RouteConfirmer(world, walker.Physics.Setup!);
-        var nav = WalkRunnerOptions.Live("shop-stairs") with { ScarClock = time, Pilot = new GhostPilotHost(walker.Controller), PilotDoors = true, FrameSeconds = 1.0 / 60.0 };
+        var nav = WalkRunnerOptions.Live("indoor-leg") with { ScarClock = time, Pilot = new GhostPilotHost(walker.Controller), PilotDoors = true, FrameSeconds = 1.0 / 60.0 };
         using var runner = WalkRunnerOptions.Create(session, walker.Controller, new RoomPathSource(graph), check,
             nav, NullLogSink.Instance, null, null, audit);
         Assert.IsType<SessionDoorFeed>(runner.Doors);
         Assert.IsType<NpcBodyFeed>(runner.BodyFeed);
-        runner.Start(NavGoal.ToPoint(new NavPoint(0xA9B30000, new Vector3(177.4f, 82.9f, 116.01f)), 0xA9B30100), now);
+        runner.Start(goal, now);
         while (!runner.IsDone && now < 30)
         {
             now += 1.0 / 60;
@@ -79,15 +112,9 @@ public sealed class GhostPilotDatTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.Equal(NavRunState.Arrived, runner.State);
         Assert.Equal(0, runner.Rungs);
         Assert.Equal(0, runner.Replans);
-        if (skill is 50 or 200)
-        {
-            // At 50 the fast approaches meet the stair wall. At 200 the tighter
-            // line can be run without slowing at all.
-            Assert.Equal(1, runner.PilotConfirmed);
-            Assert.Equal(0, runner.PilotHandOvers);
-            Assert.True(now < 7);
-            Assert.Equal(skill == 50, nav.Pilot.Pilot.Frames.Any(f => f.Forward && f.RunKey == runByDefault));
-        }
+        return (runner.PilotConfirmed, runner.PilotHandOvers, now,
+            nav.Pilot.Pilot.Frames.Any(f => f.Forward && f.RunKey == runByDefault),
+            runner.WallTouches, NavMap.FromCellFrame(walker.Position).HorizontalDistance(goal.Point));
     }
 
     [RequiresDatsFact]

@@ -292,7 +292,13 @@ public sealed class GhostPilotLiveDatTests(DatSetFixture fixture, ITestOutputHel
             walker.Controller.Tick(now);
             if (thread is null || !thread.Computing)
             {
+                var contacts = runner.WallTouches;
+                var handovers = runner.PilotHandOvers;
                 runner.Step(now);
+                if (contacts != runner.WallTouches || handovers != runner.PilotHandOvers)
+                {
+                    output.WriteLine($"frame {frame} at {walker.Position} ghost {host.Pilot.Trunk.Position} collisions={runner.WallTouches} handovers={runner.PilotHandOvers}");
+                }
             }
 
             session.Tick(now);

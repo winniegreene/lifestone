@@ -337,7 +337,16 @@ public sealed class GroundRulesTests(DatSetFixture fixture, ITestOutputHelper ou
             status = walk.Tick(rig.View, now);
             if (gate is not null && thread.Oldest is { IsHanded: false, HoldsDecisions: false })
             {
-                _ = thread.Run("gate", gate.Wait); // ahead of the pilot's plan, which Start hands over next
+                // Start the blocker before handing over the plan. A queued
+                // background job can be overtaken by a waiting walk.
+                var held = gate;
+                var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _ = thread.Run("gate", () =>
+                {
+                    started.SetResult();
+                    held.Wait();
+                });
+                Wait(() => started.Task.IsCompleted, "the blocker started before the walk");
             }
 
             thread.Start(waitMilliseconds: 8);

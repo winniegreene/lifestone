@@ -65,6 +65,9 @@ public sealed record PilotRequest
     /// <summary>The run stops at its goal: the plan ends with the body at rest inside the arrival radius, as near <see cref="Rest"/> as a coast brings it, and the runner ends the run after the plan's last step. False runs into the arrival radius and ends there.</summary>
     public required bool Stops { get; init; }
 
+    /// <summary>Only a complete point goal can use the runner's short stop. Door and object approaches must reach their own radius.</summary>
+    public bool AllowShortStop { get; init; }
+
     /// <summary>
     /// How many physics steps the plan begins with that only hold the keys she holds (<see cref="Forward"/>, <see cref="Turn"/>, <see cref="RunKey"/>): the steps
     /// she takes while the plan is made on another thread. The runner joins the plan at the step she has reached when it comes back.
@@ -1245,7 +1248,7 @@ public sealed class GhostPilot
     /// brings her to rest nearest <see cref="PilotRequest.Rest"/>, inside the arrival radius, having met nothing. The frames (the walk, then the coast) go to
     /// <paramref name="frames"/> and <see cref="_walker"/> is left at rest. False when no such walk is found.
     /// </summary>
-    private bool WalkIn(GhostBody from, bool forward, int turn, List<PilotFrame> frames, out float miss)
+    private bool WalkIn(GhostBody from, bool forward, int turn, List<PilotFrame> frames, out float miss, bool keepShort = false)
     {
         var request = _request!;
         miss = float.MaxValue;
@@ -1256,6 +1259,8 @@ public sealed class GhostPilot
             _walker.CopyFrom(from);
             var (f, t) = (forward, turn);
             var was = Vector2.Distance(GlobalOf(_walker.Position), request.Rest);
+            var shortAt = -1;
+            var shortMiss = was;
             for (var m = 1; m <= WalkInUpdates; m++)
             {
                 if (!AdvanceUpdate(_walker, ref f, ref t, true, 0, null) || !_walker.Controller.OnGround)
@@ -1268,6 +1273,12 @@ public sealed class GhostPilot
                 if (distance <= request.ArriveRadius + 1f)
                 {
                     var rest = RestMiss(_walker, out var inside);
+                    if (keepShort && rest < shortMiss && Arrived(_spare, NavRunner.PilotShortArriveMetres))
+                    {
+                        shortMiss = rest;
+                        shortAt = m;
+                    }
+
                     if (inside && rest < miss)
                     {
                         miss = rest;
@@ -1285,6 +1296,12 @@ public sealed class GhostPilot
                 }
 
                 was = distance;
+            }
+
+            if (best < 0 && shortAt >= 0)
+            {
+                best = shortAt;
+                miss = shortMiss;
             }
 
             if (best < 0)
@@ -1513,6 +1530,8 @@ public sealed class GhostPilot
         var standFrames = _scratchFrames.Count;
         var (sf, st) = (f, t);
         var searched = side;
+        var shortMark = -1;
+        var walkLimit = WalkInAimDegrees;
 
         // One sweep of the turn key to a side from where she stands: false when the plan ended in it (a walk in).
         bool Sweep(int to, double limit, bool wide)
@@ -1523,11 +1542,16 @@ public sealed class GhostPilot
             searched = to;
             for (var u = 0; u < 200; u++)
             {
-                if (!wide && walkIn && Math.Abs(Normalize(restBearing - HeadingOf(_work))) <= WalkInAimDegrees)
+                if (!wide && walkIn && Math.Abs(Normalize(restBearing - HeadingOf(_work))) <= walkLimit)
                 {
                     // Standing this near the spot and facing it: the last metres at a walk, to rest on it.
                     _walkFrames.Clear();
-                    if (WalkIn(_work, f, t, _walkFrames, out var walked))
+                    // When a point lies against a wall, retain the nearest clean rest
+                    // under the runner's existing short-stop rule. Finish the sweep
+                    // first so any clean run into the normal radius still wins.
+                    var keepShort = _request.AllowShortStop && toRest.Length() <= ShortOfSpotMetres
+                        && !Arrived(_work, NavRunner.PilotShortArriveMetres);
+                    if (WalkIn(_work, f, t, _walkFrames, out var walked, keepShort) && (!keepShort || Arrived(_walker)))
                     {
                         Commit(_work, _scratchFrames, 0, _scratchFrames.Count);
                         Commit(_walker, _walkFrames, 0, _walkFrames.Count);
@@ -1537,7 +1561,15 @@ public sealed class GhostPilot
                         return false;
                     }
 
-                    walkIn = false;
+                    if (keepShort && _walkFrames.Count > 0 && Arrived(_walker, NavRunner.PilotShortArriveMetres))
+                    {
+                        shortMark = _scratchFrames.Count;
+                    }
+
+                    // If the direct line hits the wall, use the rest of this
+                    // turn to probe an oblique approach along it.
+                    walkIn = keepShort && shortMark < 0;
+                    walkLimit = TurnSearchDegrees;
                 }
 
                 error = Normalize(bearing - HeadingOf(_work));
@@ -1600,6 +1632,17 @@ public sealed class GhostPilot
 
         if (bestMark < 0 || float.IsNegativeInfinity(bestReach) || bestReach - arc < 0.05f)
         {
+            if (shortMark >= 0)
+            {
+                _scratchFrames.RemoveRange(shortMark, _scratchFrames.Count - shortMark);
+                _scratchFrames.AddRange(_walkFrames);
+                Commit(_walker, _scratchFrames, 0, _scratchFrames.Count);
+                (_forward, _turn) = (false, 0);
+                WalkIns++;
+                Decline("walked to the closest clear stop by the wall");
+                return;
+            }
+
             Decline("no heading within reach of a turn in place has a clean run: " + SweepWhy()); // a run that gains nothing is no run
             return;
         }
@@ -1921,10 +1964,10 @@ public sealed class GhostPilot
     }
 
     /// <summary>Whether a ghost stands where the runner ends the run: within the arrival radius, and for an indoor goal on its floor.</summary>
-    private bool Arrived(GhostBody ghost)
+    private bool Arrived(GhostBody ghost, float extra = 0f)
     {
         var request = _request!;
-        return Vector2.Distance(GlobalOf(ghost.Position), request.Arrive) <= request.ArriveRadius
+        return Vector2.Distance(GlobalOf(ghost.Position), request.Arrive) <= request.ArriveRadius + extra
             && (float.IsNaN(request.ArriveHeight) || MathF.Abs(HeightOf(ghost) - request.ArriveHeight) <= NavRunner.ArrivalHeightMetres);
     }
 

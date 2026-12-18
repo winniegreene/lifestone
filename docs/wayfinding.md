@@ -650,6 +650,12 @@ at doors (that rig's doors open 0.6 s after a Use, and its plans are made in the
 **A spot against a wall** (`PilotShortArriveMetres`, 0.35 m; `PilotShortArrivals`). A plan ends `StoppedShort` when she rests near the
 spot and no clean step from there reaches it: the spot stands nearer a wall than her body is wide (the Town Network's portal fronts,
 0.45 m from their walls). The run then ends where the plan rests, when that is within the goal's stop tolerance and 0.35 m of the spot.
+For a full point goal, when the direct walk from rest would hit a wall, the simulator also probes angled steps
+during the same turn. A step inside the ordinary arrival radius wins. If no heading can reach it cleanly, the
+runner may use a simulated clear stop within the existing 0.35 m allowance on that floor. Door and object
+approaches keep their own required distance. The Town Network tests include a diagonal approach reproduced
+from the position and facing after a 600 ms frame stall.
+
 Before, the other steerings took the last decimetres and pressed her into the wall. On the walk bench (2026-11-25, against master
 370f8b1b): hops 266.0 to 264.9 s, stops 14 to 9; hops with the seek 296.0 to 289.8 s, wall touches 9 to 4; hops that end by a use
 269.9 to 266.9 s, wall touches 6 to 2; 14 legs changed and none is worse; the hubs and the dungeon tours are the same leg for leg.

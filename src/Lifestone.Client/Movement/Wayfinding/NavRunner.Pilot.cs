@@ -675,6 +675,7 @@ public sealed partial class NavRunner
             ArriveHeight = whole ? (goal.CellId is { } indoor && !LandDefs.IsOutdoorCell(indoor) ? goal.Point.Z : float.NaN) : _pilotLine[^1].Z,
             Rest = whole ? goal.Point.Global : end,
             Stops = (whole && Options.Stop) || doorStep >= 0 || (objectStop && Options.Stop),
+            AllowShortStop = whole && Options.Stop,
             FrameSeconds = host.FrameSeconds(Options.FrameSeconds),
             SteadyStep = host.Live.Options.SteadyStepSeconds > 0.0,
             Band = _pOutdoors ? CrossTrackMetres : PredictBandMetres,
