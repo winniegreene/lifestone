@@ -886,7 +886,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         BindWatch(); // M6 item 14: a respawn is judged against the proven lifestone; the tie follows what the server said
-        _manaWatch.Step(session, _clock); // M5 7 S2b: each worn item's mana re-read every few minutes (ACE pushes none as it burns)
+        _manaWatch.Step(session, _clock, _state == AutopilotState.Fight ? LootFight() : null); // M5 7 S2b: each worn item's mana re-read every few minutes (ACE pushes none as it burns)
         AnswerUnasked(session); // M6 5 Q5: the server's unasked Yes/No (m5-6-headless-confirm-reply)
         LadderSpendTick(session); // M6 7 R: a mid-run spend's raises, in any state
         KillTaskWatch(session); // M6 14 guard task: the server's lines of the kill tasks (the counter, the giver's talk), in any state

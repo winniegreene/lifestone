@@ -977,4 +977,111 @@ public sealed class CorpseLooterTests
         Assert.Equal(MageLootVerdict.Slots, fight.Plan("Corpse of Tusker", "Qwinnie", two, burden: 1000, capacity: 20000, freeSlots: 1).VerdictOf(0x80002941));
         Assert.Equal(MageLootVerdict.KeepAside, fight.Plan("Corpse of Tusker", "Qwinnie", two, burden: 1000, capacity: 20000, freeSlots: 2).VerdictOf(0x80002941));
     }
+
+    [Theory]
+    [InlineData("empty", false, true, true)]
+    [InlineData("survives", true, true, true)]
+    [InlineData("consumed", true, false, true)]
+    [InlineData("refused", true, false, false)]
+    [InlineData("pinned", false, false, false)]
+    [InlineData("unread", false, false, false)]
+    [InlineData("still charged", true, false, false)]
+    [InlineData("drop refused", false, true, false)]
+    public void Upgrading_a_full_kit_spends_before_dropping_and_waits_for_room(string result, bool spend, bool drop, bool take)
+    {
+        var r = new Rig();
+        const uint old = 0x80000602;
+        uint[] held = [old, old + 1, old + 2, old + 3];
+        r.R.Describe([.. held.Select(g => new ContentDesc(g, 0))], []);
+        foreach (var guid in held)
+        {
+            var msg = Rig.Thing(guid, PackRules.ManaStoneType, name: "Mana Stone", wcid: guid == old ? 2435u : 2436u).Created;
+            r.R.H.R.Reducer.OnCreateObject(r.R.H.R.Context, msg with { Weenie = msg.Weenie with { Header = msg.Weenie.Header | WeenieHeaderFlags.Container, ContainerId = Player } }, isUpdate: false);
+        }
+
+        r.Open([Rig.Thing(A, PackRules.ManaStoneType, name: "Major Mana Stone", wcid: 27328)]);
+        var state = r.R.H.State;
+        Assert.Equal(0, ItemManaKeeper.StonesWanted(state));
+        var plan = new MageLootRules().Plan("Corpse of Tusker", "Mage",
+            [new MageLootItem(A, "Major Mana Stone", PackRules.ManaStoneType, 900, 50, Wcid: 27328)],
+            0, 5000, 8, stonesWanted: 0, stoneBar: ItemManaKeeper.StoneBar(state));
+        var looter = new CorpseLooter(r.Log, "loot", Corpse, plan);
+        var sent = r.R.H.Net.Sends.Count;
+        var spent = false;
+        for (var frame = 0; frame < 100; frame++)
+        {
+            var status = r.Step(looter);
+            r.R.Tick(0.25);
+            for (; sent < r.R.H.Net.Sends.Count; sent++)
+            {
+                var action = r.R.H.Net.Sends[sent];
+                switch (action.Kind)
+                {
+                    case FakeSendKind.Identify when action.Guid == A:
+                        Assert.True(state.Self.Inventory.Contains(A));
+                        break;
+                    case FakeSendKind.Identify:
+                        Assert.Equal(old, action.Guid);
+                        if (result == "pinned")
+                        {
+                            Lifestone.Client.Session.Quartermaster.Wardrobe.For(state).StatePins(held.ToHashSet(), 1);
+                        }
+
+                        var mana = spend && (!spent || result == "still charged") ? 500 : 0;
+                        r.R.Server((p, seq) => AceVendorWriters.IdentifyResponse(p, seq, old, new AceAppraisal
+                        {
+                            Success = result != "unread",
+                            Ints = new Dictionary<uint, int> { [AppraisalIds.ManaCurrent] = mana },
+                        }));
+                        break;
+                    case FakeSendKind.UseWithTarget:
+                        Assert.False(spent);
+                        Assert.Equal(old, action.Guid);
+                        Assert.Equal(Player.ToString("X8", System.Globalization.CultureInfo.InvariantCulture), action.Target);
+                        spent = true;
+                        if (result != "refused")
+                        {
+                            r.R.H.ServerMessage("The Mana Stone gives 500 points of mana to the following items: Ring.\nYour items are fully charged.", 0);
+                        }
+
+                        if (result == "consumed")
+                        {
+                            r.R.Raw(AceM3Writers.InventoryRemoveObject(old));
+                            r.R.H.ServerMessage("The Mana Stone is destroyed.", 0);
+                        }
+
+                        r.R.UseDone();
+                        break;
+                    case FakeSendKind.DropItem:
+                        Assert.Equal(spend, spent);
+                        Assert.Equal(old, action.Guid);
+                        if (result == "drop refused")
+                        {
+                            r.Refuse(old, 0x36);
+                        }
+                        else
+                        {
+                            r.R.Server((p, seq) => AceM3Writers.PutObjectIn3D(p, seq, old));
+                        }
+
+                        break;
+                    case FakeSendKind.PutItemInContainer:
+                        Assert.False(state.Self.Inventory.Contains(old));
+                        r.Put(action.Guid);
+                        break;
+                }
+            }
+
+            if (status == LootStatus.Done)
+            {
+                break;
+            }
+        }
+
+        Assert.True(looter.IsDone, string.Join(" | ", r.Log.Lines.TakeLast(8)));
+        Assert.Equal(spend, spent);
+        Assert.Equal(drop ? 1 : 0, r.R.H.Net.Of(FakeSendKind.DropItem).Count);
+        Assert.Equal(take ? 1 : 0, r.Sent);
+        Assert.Equal(4, state.Self.Inventory.Count);
+    }
 }

@@ -366,6 +366,16 @@ public sealed class PathwardenRun : StationLeg
             }
         }
 
+        // The optional one-use charge comes after all equipment in either outfit.
+        // It is neither a wearable nor a condition for completing Pathwarden.
+        const uint greatManaStone = 4616;
+        if (ChestOpen && InChest(greatManaStone) is var charge and not 0 && ItemManaKeeper.StonesWanted(S.State) > 0 && Quartermaster.PackView.MainPackFree(S.State) > 0)
+        {
+            var take = S.Actions.PickUp(charge, 0, 0, ActionSource.Host);
+            yield return take;
+            Log($"pick-up: Great Mana Stone ({greatManaStone}): {Describe(take)}");
+        }
+
         foreach (var h in CloseChest()) { yield return h; }
 
         // M6 7 AF: the check after, by state: with the quest's pieces taken, a bare part of the body is named (the floor's gauntlets buy the hands later).

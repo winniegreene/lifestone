@@ -1,5 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -97,9 +99,9 @@ public static class ItemManaKeeper
     public const double RefillHorizonSeconds = 7200;
 
     /// <summary>The charged stones the kit keeps: captures run while fewer are held and an empty stone is (Lifestone's own).</summary>
-    public const int ChargedWanted = 2;
+    public const int ChargedWanted = StoneTarget;
 
-    /// <summary>M5 7 S2b: the mana stones, empty or charged, the kit keeps: the <see cref="ChargedWanted"/> charged ones and as many empty ones to capture with. Lifestone's own.</summary>
+    /// <summary>M5 7 S2b: the mana stones, empty or charged, the kit keeps, including one-use charges. Lifestone's own.</summary>
     public const int StoneTarget = 4;
 
     /// <summary>M5 7 S2b: the stones the kit still wants: <see cref="StoneTarget"/> less the mana stones held (anywhere: the packs and the side packs).</summary>
@@ -116,14 +118,36 @@ public static class ItemManaKeeper
     }
 
     /// <summary>
-    /// The efficiencies of the empty stones in the kit's keep now (<see cref="Kept"/>), the lowest first: the bar a corpse's stone must beat once the keep is full (<see cref="Takes"/>). A charged stone is not in it: it is never
-    /// given up for an empty one (the keep puts the charged first, <see cref="Kept"/>). Every stone she holds is read (<see cref="BarStones"/>).
+    /// The efficiencies a find must beat when the kit is full. A charge is spent on the player before its stone can be exchanged.
     /// </summary>
     /// <param name="state">The read model.</param>
     public static List<double> StoneBar(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return StoneBar(BarStones(WornManaRefill.StonesOf(state), PackLayout.Items(state)));
+        return [.. Exchangeable(state).Select(Rank)];
+    }
+
+    // A disposable charge has no capture efficiency once used. Keep it until
+    // we have actually spent it. Never offer a protected stone as swap space.
+    internal static double Rank(HeldStone stone) => stone.DestroyChance >= 1 ? 0 : stone.Efficiency;
+
+    internal static List<HeldStone> Exchangeable(GameState state)
+    {
+        var held = BarStones(WornManaRefill.StonesOf(state), PackLayout.Items(state));
+        if (held.Count is 0 or > StoneTarget)
+        {
+            return [];
+        }
+
+        var pins = Wardrobe.For(state);
+        var orders = OrderKeeps.For(state);
+        var quests = QuestUseHolds.For(state).Over(ResupplyRun.QuestItemWcids);
+        return [.. held.Where(s => !pins.IsPinned(s.Guid) && !SaleDesk.For(state).Memory.KeptAside.Contains(s.Guid)
+            && state.Objects.TryGet(s.Guid, out var o) && orders.ReasonOf(o.Weenie.WeenieClassId) is null
+            && !quests.Contains(o.Weenie.WeenieClassId) && EfficiencyOrCharge(o.Weenie.WeenieClassId))
+            .OrderBy(Rank).ThenBy(s => s.Mana ?? 0).ThenBy(s => s.Guid)];
+
+        static bool EfficiencyOrCharge(uint wcid) => EfficiencyByWcid.ContainsKey(wcid) || CasterManaRule.ChargeMana.ContainsKey(wcid);
     }
 
     /// <summary>
@@ -146,17 +170,17 @@ public static class ItemManaKeeper
     {
         ArgumentNullException.ThrowIfNull(held);
         var kept = Kept(held, static _ => false);
-        return [.. held.Where(s => !s.Charged && kept.Contains(s.Guid)).Select(s => s.Efficiency).Order()];
+        return [.. held.Where(s => kept.Contains(s.Guid)).Select(Rank).Order()];
     }
 
     /// <summary>
     /// The corpse's stones she takes (the owner, 2026-12-09: the four best stones, not the first four found): the best of them fill the <paramref name="wanted"/> free places of the keep; each further one is taken when it beats the
-    /// lowest efficiency still on the <paramref name="bar"/> (the empty stones the keep holds, <see cref="StoneBar(GameState)"/>), pair by pair, best against lowest, and the first that does not beat it ends the taking, so a tie keeps the held one and she
+    /// lowest efficiency still on the <paramref name="bar"/> (the stones eligible for exchange, <see cref="StoneBar(GameState)"/>), pair by pair, best against lowest, and the first that does not beat it ends the taking, so a tie keeps the held one and she
     /// never trades down. The stone she gives up is the one the keep's own order sheds (<see cref="Shed"/>, <see cref="Kept"/>): the sale takes it.
     /// </summary>
     /// <param name="efficiencies">The efficiency of each of the corpse's stones, in the corpse's order.</param>
     /// <param name="wanted">The free places of the keep (<see cref="StonesWanted"/>).</param>
-    /// <param name="bar">The lowest-first efficiencies of the empty stones the keep holds.</param>
+    /// <param name="bar">The lowest-first efficiencies of the stones eligible for exchange.</param>
     /// <returns>The positions in <paramref name="efficiencies"/> that are taken.</returns>
     public static HashSet<int> Takes(IReadOnlyList<double> efficiencies, int wanted, IReadOnlyList<double> bar)
     {
@@ -181,8 +205,7 @@ public static class ItemManaKeeper
     }
 
     /// <summary>
-    /// M5 7 D139 (d): the empty stones beyond the keep, to sell (or drop): of <see cref="StoneTarget"/> stones the charged ones count first (none of them is ever shed), and the rest of the keep is the empty ones with the highest
-    /// efficiency, then the ones already in the kit pack (<paramref name="inKit"/>: no move), then the lowest guid. <paramref name="why"/> gives the counts. Lifestone's own rule over ACE's stones (round 13: 23 empty against the keep of 4).
+    /// Only empty stones outside the four best are eligible for sale. An existing surplus with a charge waits until its mana is spent.
     /// </summary>
     /// <param name="stones">The appraised stones held (an unappraised stone is not passed: it is kept until read).</param>
     /// <param name="inKit">True for a stone in the kit pack.</param>
@@ -192,18 +215,17 @@ public static class ItemManaKeeper
         ArgumentNullException.ThrowIfNull(stones);
         ArgumentNullException.ThrowIfNull(inKit);
         var charged = stones.Count(s => s.Charged);
-        var empty = stones.Where(s => !s.Charged).OrderByDescending(s => s.Efficiency).ThenByDescending(s => inKit(s.Guid)).ThenBy(s => s.Guid).ToList();
-        var keepEmpty = Math.Max(0, StoneTarget - charged);
-        var shed = empty.Skip(keepEmpty).ToList();
+        var kept = Kept(stones, inKit);
+        var shed = stones.Where(s => !s.Charged && !kept.Contains(s.Guid)).ToList();
+        var empty = stones.Count - charged;
         why = string.Create(
             CultureInfo.InvariantCulture,
-            $"keep {charged} charged and {Math.Min(keepEmpty, empty.Count)} empty of {empty.Count} (the keep is {StoneTarget} stones, the charged first); {(shed.Count == 0 ? "none to sell" : $"{shed.Count} empty to sell")}");
+            $"keep {charged} charged and {empty - shed.Count} empty of {empty} (the keep is {StoneTarget} stones, by efficiency); {(shed.Count == 0 ? "none to sell" : $"{shed.Count} empty to sell")}");
         return shed;
     }
 
     /// <summary>
-    /// M6 14 (the lead, 2026-11-16: the stones the kit keeps stay kept; the ones beyond its target are sell loot): the <see cref="StoneTarget"/> stones the kit keeps, the charged ones first (the most mana first), then the empty ones by
-    /// <see cref="Shed"/>'s order (the highest efficiency, the kit pack's, the lowest guid). Every other appraised stone is beyond the target.
+    /// The four best capture efficiencies. For equal efficiency keep the fullest, then prefer the kit pack and a stable guid order.
     /// </summary>
     /// <param name="stones">The appraised stones held.</param>
     /// <param name="inKit">True for a stone in the kit pack.</param>
@@ -211,9 +233,8 @@ public static class ItemManaKeeper
     {
         ArgumentNullException.ThrowIfNull(stones);
         ArgumentNullException.ThrowIfNull(inKit);
-        var charged = stones.Where(s => s.Charged).OrderByDescending(s => s.Mana).ThenBy(s => s.Guid);
-        var empty = stones.Where(s => !s.Charged).OrderByDescending(s => s.Efficiency).ThenByDescending(s => inKit(s.Guid)).ThenBy(s => s.Guid);
-        return [.. charged.Concat(empty).Take(StoneTarget).Select(s => s.Guid)];
+        return [.. stones.OrderByDescending(Rank).ThenByDescending(s => s.Mana ?? 0)
+            .ThenByDescending(s => inKit(s.Guid)).ThenBy(s => s.Guid).Take(StoneTarget).Select(s => s.Guid)];
     }
 
     /// <summary>The next step.</summary>

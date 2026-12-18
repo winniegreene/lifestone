@@ -631,14 +631,14 @@ with that option on until Dora's proof flips the default. Each option needs the 
   all, and the largest pile of the run was 4,953, under the least payout of every item her floors take (the run's loot
   log). Coin was about 453,000 of the 18.8 M she earned by level 72, almost all of it at the Armory, where money no
   longer binds her.
-- **No more mana stones than the kit keeps** (2026-11-26; session.md section 56, "the kit's stones"). She picks up a
-  mana stone only while she holds fewer than the kit's 4. Past that a stone is left on the corpse whatever its value;
-  a quest's want is the one exception. **The four best, not the first four found** (2026-12-09): the stones she keeps
-  are the four best, charged ones first and then the empty ones by their own efficiency (a Major 3, a Greater 2, a
-  Moderate 1.2, a Mana Stone 0.6, a Lesser 0.25, a Minor 0.1). With four held, a stone on a corpse of a higher
-  efficiency than the lowest empty one she keeps is taken, and the lower one goes to the sale as a stone past the
-  kit's target. A tie keeps the held stone, a lower stone is left, and a charged stone is never given up for an empty
-  one.
+- **Keep up to four mana stones** (2026-12-18, session.md section 56). Pathwarden's Great Mana Stone gives
+  1,000 mana once. Take it after equipment if a kit slot and a pack slot remain. Rank reusable stones by capture
+  efficiency, from Major (3) down to Minor (0.1). A tie keeps the held stone. Quest and ground loot use the same
+  limit. To make room for an upgrade, spend the weakest eligible stone on the player. If it survives, reappraise
+  it and drop it only when empty. Wait for the slot to open before taking the upgrade. A refused action ends the
+  exchange. Never sacrifice a protected item. A required quest item still follows the quest's own rule.
+  Fill the reserve with the largest economical charge available from expendable magic loot. Use the ordinary
+  sale and gear protections in town and in the field.
 - **Mana Charges are not carried** (2026-12-14; `--mana-charges-at-once`, off until a run proves it). A charge she
   holds, bought or looted, is used as soon as her worn items can take all of its mana, at home and in the field. When
   she buys charges she takes the fewest that cover the need, not the cheapest a point.

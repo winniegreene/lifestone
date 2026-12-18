@@ -521,13 +521,13 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
-            if (!S.TryGetAppraisal(item.Guid, out var a))
+            if (WornManaRefill.ReadStone(S.State, item) is not { } stone)
             {
                 unread++;
                 continue;
             }
 
-            stones.Add(new HeldStone(item.Guid, item.Name, a.ItemMana, a.Float(ItemEfficiencyFloat) ?? ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(item.Wcid)));
+            stones.Add(stone);
             where[item.Guid] = item.Container;
         }
 
@@ -597,9 +597,6 @@ public sealed partial class ResupplyRun
             Log(Text($"gear stones: '{stone.Name}' 0x{stone.Guid:X8} empty beyond the keep: from 0x{from:X8} to the main pack, for {buyer.Name}: {Describe(move)}"));
         }
     }
-
-    /// <summary>ACE's PropertyFloat ItemEfficiency (87), an assessment property (PropertyFloat.cs:102-103).</summary>
-    private const uint ItemEfficiencyFloat = AppraisalIds.ItemEfficiency;
 
     /// <summary>D96's payout at the ground's best buyer of the type (<see cref="MageLootThresholds.PayoutOf"/>).</summary>
     private static long Payout(HuntingGround ground, uint itemType, long value) => new MageLootThresholds { Buyers = ground.LootBuyers }.PayoutOf(itemType, value);

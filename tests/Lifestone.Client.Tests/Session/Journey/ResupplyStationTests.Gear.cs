@@ -205,7 +205,7 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(g.Kit, g.Inventory.Find(g.Wand).Container); // (k): the kit pack had room once the stones left
         Assert.Equal(0, g.Refusals);
         Assert.Equal(4, g.Stones.Count(s => g.Inventory.Contains(s))); // (d): the keep of 4 kept, 20 sold at Archmage Cindrue
-        Assert.True(g.Home.Logged("gear stones (the visit's start): keep 0 charged and 4 empty of 24 (the keep is 4 stones, the charged first); 20 empty to sell"));
+        Assert.True(g.Home.Logged("gear stones (the visit's start): keep 0 charged and 4 empty of 24 (the keep is 4 stones, by efficiency); 20 empty to sell"));
         Assert.True(g.Home.Logged("stones_kept=4 stones_shed=20 stones_sold=20"));
         Assert.True(g.Home.Logged("gear: the held caster 0x" + g.Wand.ToString("X8", CultureInfo.InvariantCulture) + " to the kit pack 0x" + g.Kit.ToString("X8", CultureInfo.InvariantCulture)));
         Assert.True(g.Home.Logged("packs free: main="));

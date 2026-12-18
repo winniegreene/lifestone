@@ -247,18 +247,35 @@ public sealed class WornManaRefillTests
     }
 
     [Fact]
-    public void With_nothing_due_one_cheap_capture_keeps_a_charged_stone_for_the_field_and_no_loot_is_burned_beyond_it()
+    public void With_nothing_due_the_reserve_fills_all_four_kept_stones_from_economical_loot_only()
     {
         var reserve = WornManaRefill.Next(new ManaRefillInput(Worn(robe: 900), [ManaStone(0x12)], [Ring], Cindrue, 50_000, HalfHour, HalfHour));
         Assert.Equal(ManaRefillAct.Capture, reserve.Act);
-        Assert.StartsWith("the field's reserve (0 charged of 1): ", reserve.Why, StringComparison.Ordinal);
+        Assert.StartsWith("the field's reserve (0 charged of 4): ", reserve.Why, StringComparison.Ordinal);
 
         var held = WornManaRefill.Next(new ManaRefillInput(Worn(robe: 900), [ManaStone(0x12), ManaStone(0x13, 650)], [Ring], Cindrue, 50_000, HalfHour, HalfHour));
-        Assert.Equal(ManaRefillAct.None, held.Act);
-        Assert.Equal("gear mana: refill: nothing more: every worn item lasts past the next visit in 30 min plus 30 min; 1 charged stone(s) held", held.ToString());
+        Assert.Equal(ManaRefillAct.Capture, held.Act);
+        Assert.Equal(0x12u, held.Drain!.Value.Stone.Guid);
+
+        var full = WornManaRefill.Next(new ManaRefillInput(Worn(robe: 900),
+            [ManaStone(1, 500), ManaStone(2, 600), ManaStone(3, 700), ManaStone(4, 800), ManaStone(5)],
+            [Ring], Cindrue, 50_000, HalfHour, HalfHour));
+        Assert.Equal(ManaRefillAct.None, full.Act);
 
         // A capture dearer than a bought point is no reserve: the Lesser stone's 7.87 against 4.73.
         Assert.Equal(ManaRefillAct.None, WornManaRefill.Next(new ManaRefillInput(Worn(robe: 900), [Lesser(0x10)], [Ring], Cindrue, 50_000, HalfHour, HalfHour)).Act);
+    }
+
+    [Fact]
+    public void Reserve_maximizes_charge_per_slot_but_refuses_protected_and_overpriced_items()
+    {
+        var stone = ManaStone(1);
+        DrainFacts[] loot = [Loot(2, "cheap", 500, 1), Loot(3, "large", 2000, 900),
+            Loot(4, "expensive", 3000, 9000), Loot(5, "kept", 4000, 2) with { Kept = "quest" }];
+        var full = WornManaRefill.Next(new ManaRefillInput(Worn(robe: 900), [stone], loot, Cindrue, 50_000, HalfHour, HalfHour));
+        Assert.Equal(3u, full.Drain!.Value.Item.Guid);
+        Assert.Equal(1200, full.Drain.Value.Captured);
+        Assert.Equal(2u, WornManaRefill.PickDrain(loot, [stone])!.Value.Item.Guid);
     }
 
     [Fact]

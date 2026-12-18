@@ -71,6 +71,10 @@ public sealed class CorpseLooter
     private readonly int[] _skipped = new int[ReasonSlots];
     private ActionHandle? _pending;
     private uint _pendingItem;
+    private ActionHandle? _exchange;
+    private uint _outgoing;
+    private uint _upgrade;
+    private bool _spent;
     private bool _pendingByMerge;
     private int _packFullRun;
     private int _takenBurden;
@@ -189,6 +193,11 @@ public sealed class CorpseLooter
             return LootStatus.Done;
         }
 
+        if (_exchange is { Outcome: null })
+        {
+            return LootStatus.Running;
+        }
+
         if (double.IsNaN(_startedAt))
         {
             _startedAt = now;
@@ -209,6 +218,12 @@ public sealed class CorpseLooter
             if (_pending.Outcome is not { } outcome)
             {
                 return LootStatus.Running;
+            }
+
+            if (outcome.Kind == ActionOutcomeKind.Confirmed && _rules is MageLootPlan plan
+                && plan.VerdictOf(_pendingItem) == MageLootVerdict.KitStone)
+            {
+                actions.Identify(_pendingItem, ActionSource.Automation);
             }
 
             Settle(state, outcome);
@@ -268,6 +283,22 @@ public sealed class CorpseLooter
             {
                 Skip(entry.Guid, item, decision);
                 continue;
+            }
+
+            if (_rules is MageLootPlan plan && plan.VerdictOf(entry.Guid) == MageLootVerdict.KitStone)
+            {
+                if (ItemManaKeeper.StonesWanted(state) == 0)
+                {
+                    if (ExchangeStone(state, actions, item))
+                    {
+                        return LootStatus.Running;
+                    }
+
+                    Skip(entry.Guid, item, LootDecision.Type);
+                    continue;
+                }
+
+                _exchange = null;
             }
 
             _pendingItem = entry.Guid;
@@ -362,6 +393,61 @@ public sealed class CorpseLooter
         _log.Info(_category, string.Create(CultureInfo.InvariantCulture, $"loot: the pick-up of 0x{_pendingItem:X8} was still waiting its turn in the Inventory lane at the abandon: withdrawn, nothing was sent ({why}; m6-loot-close-after-pickup)"));
         _pending = null;
         _pendingItem = 0;
+        return true;
+    }
+
+    // The current loot entry stays pending throughout. Each turn rechecks the
+    // open corpse, the kit count, the upgrade and the old stone's protections.
+    // Refusal leaves the upgrade behind. Never drop a second stone for one find.
+    private bool ExchangeStone(GameState state, IActionApi actions, WorldObject upgrade)
+    {
+        var rank = ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(upgrade.Weenie.WeenieClassId);
+        var old = ItemManaKeeper.Exchangeable(state).FirstOrDefault();
+        if (old.Guid == 0 || ItemManaKeeper.Rank(old) >= rank)
+        {
+            return false;
+        }
+
+        if (_exchange is null || _upgrade != upgrade.Guid)
+        {
+            (_upgrade, _outgoing, _spent) = (upgrade.Guid, old.Guid, false);
+            _exchange = actions.Identify(old.Guid, ActionSource.Automation);
+            return true;
+        }
+
+        if (_outgoing != old.Guid || _exchange.Outcome?.Kind != ActionOutcomeKind.Confirmed)
+        {
+            return false;
+        }
+
+        if (_exchange.Kind == ActionKind.UseManaStone)
+        {
+            _exchange = actions.Identify(old.Guid, ActionSource.Automation);
+            return true;
+        }
+
+        if (_exchange is not IdentifyHandle { Result: { Kind: IdentifyResultKind.Appraised, Cooldown: false } read })
+        {
+            return false;
+        }
+
+        if (read.Appraisal.ItemMana is > 0 || old.DestroyChance >= 1)
+        {
+            if (_spent || state.Self.Guid == 0)
+            {
+                return false;
+            }
+
+            _spent = true;
+            _log.Info(_category, $"loot: spending '{old.Name}' on worn gear before taking '{upgrade.Name}'");
+            _exchange = actions.UseManaStone(old.Guid, state.Self.Guid, ActionSource.Automation);
+        }
+        else
+        {
+            _log.Info(_category, $"loot: replacing empty '{old.Name}' 0x{old.Guid:X8} with '{upgrade.Name}'");
+            _exchange = actions.Drop(old.Guid, ActionSource.Automation);
+        }
+
         return true;
     }
 

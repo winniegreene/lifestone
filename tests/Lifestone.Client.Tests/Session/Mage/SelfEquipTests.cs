@@ -225,7 +225,7 @@ public sealed class SelfEquipTests
         Assert.Equal(ItemManaAct.Capture, step.Act);
         Assert.Equal(10u, step.Stone);
         Assert.Equal(22u, step.Target); // the Gem's 2,400 captured points are worth 4,320 against its 300: the best margin (S2b)
-        Assert.Contains("0 charged of 2 wanted", step.Why, StringComparison.Ordinal);
+        Assert.Contains("0 charged of 4 wanted", step.Why, StringComparison.Ordinal);
         Assert.Equal(ItemManaAct.None, ItemManaKeeper.Next([], stones, junk, Me).Act); // nothing worn needs mana: no loot is destroyed
 
         var none = ItemManaKeeper.Next([new WornMana(1, "Compass", 100, 1000, -0.01)], [new HeldStone(10, "Greater Mana Stone", null)], [], Me);
