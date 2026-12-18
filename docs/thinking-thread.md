@@ -7,8 +7,10 @@ commit messages of `m6/thinking-thread` (sprint 15's long frames, the plans' tim
 ## 1. The thread
 
 `Lifestone.Client.Scheduling.ThinkingThread`: one dedicated background thread, `lifestone-thinking`, at
-`ThreadPriority.BelowNormal`, with a 16 MiB stack (as the world walk's planner threads). It runs one job at a time, in
-the order given. So the thinking never takes more than one processor, and it runs under the game's own main and render
+`ThreadPriority.BelowNormal`, with a 16 MiB stack (as the world walk's planner threads). It runs one job at a time.
+A queued walk or pilot plan gets priority over waiting background work such as outfit reference maps.
+The running job finishes first. Both queues preserve submission order, and after eight foreground jobs
+a waiting background job gets a turn. So the thinking never takes more than one processor, and it runs under the game's own main and render
 threads, the local server and every other program at normal priority. The thread starts with the first job. One
 exception: the outfit search scores on up to four cores at below-normal priority (the owner, 2026-12-11). Its job
 shares its loops with three helper threads of its own at `ThreadPriority.BelowNormal` (`BelowNormalGang`,

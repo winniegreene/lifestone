@@ -4,7 +4,7 @@ namespace Lifestone.Client.Tests;
 
 /// <summary>
 /// The thinking thread (docs/thinking-thread.md, the owner 2026-11-22): a holding job runs on its one thread below normal priority, keeps the host's decisions waiting from its queueing until its game-thread part ran,
-/// jobs run one at a time in the order given, a job not back within the frame's budget runs its slow part, a failure is the job's and never the thread's, and a job that does not hold keeps nothing waiting.
+/// jobs run one at a time in order within each queue, a job not back within the frame's budget runs its slow part, a failure is the job's and never the thread's, and a job that does not hold keeps nothing waiting.
 /// </summary>
 public sealed class ThinkingThreadTests
 {
@@ -108,6 +108,39 @@ public sealed class ThinkingThreadTests
         Assert.Equal([0, 1, 2, 3, 4, 5], order);
         Assert.Equal(1, most);
         Assert.Equal([0, 1, 2, 3, 4, 5], jobs.Select(j => j.Result));
+    }
+
+    [Fact]
+    public async Task Route_plans_pass_pending_map_builds_without_starving_them_or_interrupting_the_active_build()
+    {
+        using var thinking = new ThinkingThread(new RecordingLogSink());
+        using var started = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        var order = new List<int>();
+        var first = thinking.Run("current map", () =>
+        {
+            started.Set();
+            if (!resume.Wait(TimeSpan.FromSeconds(10)))
+            {
+                throw new TimeoutException();
+            }
+
+            order.Add(-1);
+        });
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        var next = thinking.Run("future map", () => order.Add(-2));
+        const int limit = ThinkingThread.MaxForegroundBurst;
+        var plans = Enumerable.Range(0, limit + 1).Select(i => thinking.Queue("walk", () =>
+        {
+            order.Add(i);
+            return i;
+        })).ToList();
+        thinking.Start(0);
+        resume.Set();
+        await Task.WhenAll(first, next, plans[^1].Task).WaitAsync(TimeSpan.FromSeconds(10));
+        thinking.Pump();
+        Assert.Equal(new[] { -1 }.Concat(Enumerable.Range(0, limit)).Concat([-2, limit]), order);
+        Assert.All(plans, plan => Assert.True(plan.IsSettled));
     }
 
     [Fact]
