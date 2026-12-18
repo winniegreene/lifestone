@@ -71,7 +71,20 @@ public sealed class FightBackBoundRepositoryTests
         Assert.Equal(3, Skirmish.MaxStationFightBacks);
 
         var code = CheckoutFiles.ReadCSharpCode(journey + file);
-        Assert.Matches(@"\bSkirmish\.FightBackCap\(S\.State\.OwnerFigures, station: " + station + @"\)", code);
+        if (station == "false")
+        {
+            Assert.Contains("Skirmish.OnWalk(S.State.OwnerFigures,", code, StringComparison.Ordinal);
+            // A quest can also meet a hostile in the lane before a walk starts.
+            var lane = "lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false)";
+            Assert.Equal(file == "QuestStepLeg.cs", code.Contains(lane, StringComparison.Ordinal));
+            Assert.DoesNotContain("Skirmish.FightBackCap(", code.Replace(lane, "", StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.Contains("FightBackCap(figures, station: false)", CheckoutFiles.ReadCSharpCode(Owner), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains("Skirmish.FightBackCap(S.State.OwnerFigures, station: true)", code, StringComparison.Ordinal);
+        }
+
         Assert.DoesNotMatch(@"\bSkirmish\.Max\w*FightBacks\b", code); // the place's own cap is the reader's fallback, read nowhere else
 
         var implementers = CheckoutFiles.CSharpUnder("src/")
