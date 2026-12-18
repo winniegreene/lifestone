@@ -5097,7 +5097,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _tally = new AutopilotTally();
         _cyclePriorSeconds = 0;
         var seconds = double.IsNaN(_startClock) ? 0 : _clock - _startClock;
-        Emit(string.Create(CultureInfo.InvariantCulture, $"autopilot done ok={(ok ? "yes" : "no")} cycles={_cycles} stop={stop} {_total.Fields()} s={seconds:0} {_vitae.Fields}"));
+        Emit(string.Create(CultureInfo.InvariantCulture, $"autopilot done ok={(ok ? "yes" : "no")} cycles={_cycles} stop={stop} {_total.Fields()} s={seconds:0} {_vitae.Fields}{FinishEvidence()}"));
         EmitLadder("done", _total);
         SetState(AutopilotState.Stopped, stop);
         Dispose();

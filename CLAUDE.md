@@ -11,11 +11,10 @@ varied grounds, cheat-free, and gets the Atlan wand and the villa (M6 D151). M1 
 ## What to read
 
 1. This file. Every standing rule is here or in a file it names; none is defined only in a finished milestone's plan.
-2. [docs/milestones/m6-finalization.md](docs/milestones/m6-finalization.md), the M6 finalization effort (M6 D150):
-   the one list of everything open in M6 and of what was left for later. It overrules every earlier M6 decision and
-   open item; the owner rules on each row, and no row is worked before that. Read its sections 1 and 3, then the rows
-   your work names. [docs/milestones/m6-plan.md](docs/milestones/m6-plan.md) is the record behind it; read its
-   sections only where a row cites them.
+2. [Current M6 acceptance criteria](docs/milestones/m6-finalization.md#current-acceptance-criteria).
+   For the authorized consolidation and sprint, prioritize the shared decisions and live blockers. The older
+   checklist provides background for individual issues. Its historical approval and batch quotas are superseded
+   for these phases. [The M6 plan](docs/milestones/m6-plan.md) records earlier decisions.
 3. For work on the automation, [docs/autopilot-rules.md](docs/autopilot-rules.md): the owner's standing rules for how
    a character plays.
 4. `cache/m6/now.md`, when it exists (untracked, this machine only): what is running now and the unmerged branches.

@@ -21,16 +21,17 @@ function Get-SprintClimbArguments {
       recording is Windows Graphics Capture. -NoDisplayHold off Windows: climb's display hold is a Windows call, and
       the launcher holds the Mac awake with caffeinate instead.
     #>
-    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 126, [Parameter(Mandatory)] [string] $OutDir)
+    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 80, [Parameter(Mandatory)] [string] $OutDir)
     $arguments = @('-NoProfile', '-File', 'tools/climb.ps1', '-Climber', $script:Climber, '-OneWindow', '-NoBuild',
         '-TargetLevel', "$TargetLevel", '-Finish', 'wand,villa', '-SteerRun', 'fresh', '-OutDir', $OutDir)
+    if ($TargetLevel -ge 80) { $arguments += @('-NoOrders', '-RequireM6') }
     if ($Platform -ne 'windows') { $arguments += '-NoDisplayHold' }
     return , $arguments
 }
 
 function Get-SprintPlan {
     <# The steps in order: Name, Why (a sentence for a player), Commands (what runs, as it would be typed). #>
-    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 126, [Parameter(Mandatory)] [string] $OutDir)
+    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 80, [Parameter(Mandatory)] [string] $OutDir)
     $headless = 'dotnet run --disable-build-servers --no-build --project src/Lifestone.Headless -- --scenario={0} --account=buffbot'
     $climb = 'pwsh ' + ((Get-SprintClimbArguments -Platform $Platform -TargetLevel $TargetLevel -OutDir $OutDir) -join ' ')
     if ($Platform -eq 'macos') { $climb = "caffeinate -dimsu $climb" }

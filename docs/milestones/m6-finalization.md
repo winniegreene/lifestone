@@ -1,5 +1,25 @@
 # The M6 finalization effort
 
+## Current acceptance criteria
+
+The owner authorized consolidation first, then one unattended sprint. For these two phases the following
+criteria supersede the historical per-row approval process, batch quotas and level 126 target below.
+The numbered rows remain an evidence and backlog index. Keep their IDs and prior rulings intact.
+
+1. **Consolidation.** Combat and survival, navigation, equipment and quest scheduling each need a shared
+   decision path. Cover conflicts with regression tests. Remove superseded decisions once parity is demonstrated.
+   See [the engine](../automation-engine.md) for current owners.
+2. **Acceptance.** Use a dedicated local world and run `pwsh -File tools/sprint.ps1 -Go`. This recreates Qwinnie.
+   Start at level 1, complete the journey and reach at least **80** in the same window with the Atlan wand in
+   inventory or equipped and an owned villa. Koji may buff her. Require player rules, no grants, placements,
+   manual takeovers or accepted orders, and a successful level stop. A missing verdict leaves M6 unverified.
+3. **Evidence.** Record the commit, the run's `climb/m6-verdict.json` and the relevant log lines. If the run
+   fails, reproduce the first blocking behavior in a test, fix its owner and repeat from a fresh start. Keep
+   unrelated findings in the backlog. Do not upload raw logs or local runtime files.
+
+Additional quests and an explicit `-TargetLevel 126` run are optional. A shorter diagnostic climb cannot close M6.
+The sections below preserve the earlier plan and history.
+
 Gathered 2026-12-08 on master 7c02b3973, with the lead's unmerged batch named where it bears on a row. This file is
 the one list of everything open in M6, and of everything known that was left for later (M7, M8, LAN later). Its
 decision is D150 (`m6-plan.md` section 7).

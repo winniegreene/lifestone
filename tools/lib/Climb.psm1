@@ -172,6 +172,40 @@ function Get-ClimbLevelUpVerdict {
     }
 }
 
+function Get-ClimbM6Verdict {
+    <# One fresh window. Check every rung, including a run with a clean final rung after a dirty one. #>
+    param([string] $Text, [int] $ExitCode, [ValidateRange(80, 275)] [int] $TargetLevel = 80)
+    $why = @()
+    $create = Get-ClimbCreateVerdict -Text $Text -ExitCode $ExitCode -OneWindow
+    $journey = Get-ClimbJourneyVerdict -Text $Text -ExitCode $ExitCode -OneWindow
+    $gate = Test-ClimbMayLevelUp -Create $create -Journey $journey
+    $end = Get-ClimbLevelUpVerdict -Text $Text -ExitCode $ExitCode
+    if (-not $create.Ok -or $create.Level -ne 1 -or $create.Line -notmatch '\bfresh=(created|recreated)\b') { $why += "expected a fresh level 1 character $($create.Why)" }
+    if (-not $journey.Ok) { $why += $journey.Why }
+    if (-not $gate.Allowed) { $why += $gate.Why }
+    if ((Get-ClimbGameGate $Text).Word -ne 'allowed' -or [regex]::Matches($Text, 'climber start: gate level_up=').Count -ne 1) { $why += 'expected one allowed start' }
+    if (-not $end.Ok) { $why += $end.Why }
+    if ($end.Stop -ne 'level' -or $end.Level -lt $TargetLevel -or $end.Line -notmatch 'at=done\b') { $why += "expected level stop at $TargetLevel or higher" }
+    if ($Text -match 'autopilot abandoned|autopilot order: [^\r\n]*: taken at the ') { $why += 'abandonment or player order' }
+
+    $runs = [regex]::Matches($Text, 'autopilot done ok=[^\r\n]*')
+    if ($runs.Count -eq 0 -or $runs.Count -ne [regex]::Matches($Text, 'autopilot start: ').Count) { $why += 'unmatched autopilot starts and stops' }
+    $last = @{}
+    $expected = @{ ok = 'yes'; proof_character = 'Qwinnie'; granted = '0'; places = '0'; interrupted = '0'; cheat_free = 'yes'; player_rules = 'yes' }
+    for ($i = 0; $i -lt $runs.Count; $i++) {
+        $last = ConvertFrom-ClimbFields $runs[$i].Value
+        foreach ($key in $expected.Keys) {
+            if ($last[$key] -ne $expected[$key]) { $why += "run $($i+1) expected $key=$($expected[$key])" }
+        }
+        if ($i -lt $runs.Count - 1 -and $last['stop'] -notlike 'rung-moved:*') { $why += "unexpected stop in run $($i+1)" }
+    }
+    $level = Get-ClimbCount $last 'proof_level'
+    if ($null -eq $level -or $level -ne $end.Level) { $why += 'final level missing or inconsistent' }
+    if ($last['wand'] -ne 'yes') { $why += 'Atlan wand unconfirmed' }
+    if ($last['villa'] -ne 'yes') { $why += 'owned villa unconfirmed' }
+    return [ordered]@{ Ok = ($why.Count -eq 0); Target = $TargetLevel; Level = $level; Wand = $last['wand']; Villa = $last['villa']; Runs = $runs.Count; Stop = $end.Stop; Why = ($why -join '; ') }
+}
+
 function Get-ClimbHealthByLevel {
     <#
       M6 7 R (report-only, D27): the maximum health at each level the level-up log reached, 'level:health' joined by commas ('6:17,7:24'); '' when the log gives none. The reads are the [ladder] lines' health= and the level-up spend's own line
@@ -419,4 +453,4 @@ function Set-ClimbSettingsFile {
 
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
 
-Export-ModuleMember -Function Get-ClimbUserDataFolder, Set-ClimbSettingsFile, Get-ClimbLine, ConvertFrom-ClimbFields, Get-ClimbCount, Get-ClimbCreateVerdict, Get-ClimbJourneyVerdict, Test-ClimbMayLevelUp, Get-ClimbGameGate, ConvertTo-ClimbOneWindowCommand, Get-ClimbLevelUpVerdict, Format-ClimbVerdict, Get-ClimbCommands, Add-ClimbTrial, Add-ClimbHoldGrounds, Add-ClimbStartQuest
+Export-ModuleMember -Function Get-ClimbUserDataFolder, Set-ClimbSettingsFile, Get-ClimbLine, ConvertFrom-ClimbFields, Get-ClimbCount, Get-ClimbCreateVerdict, Get-ClimbJourneyVerdict, Test-ClimbMayLevelUp, Get-ClimbGameGate, ConvertTo-ClimbOneWindowCommand, Get-ClimbLevelUpVerdict, Get-ClimbM6Verdict, Format-ClimbVerdict, Get-ClimbCommands, Add-ClimbTrial, Add-ClimbHoldGrounds, Add-ClimbStartQuest

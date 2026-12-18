@@ -122,6 +122,8 @@
     The den run's rehearsal (M6 item 14, off by default): passes --autopilot-den-run-rehearse to the level up job: the den run's order with its road cut short: the hops to Danby's Outpost, a run-only run toward the
     Desert March Portal that ends 25 m short of it, Lifestone Recall home, and the stop den-run:rehearsed (exit code 1: no tie was meant) with each leg's metres, seconds, attackers and drinks in the log.
 
+.PARAMETER RequireM6
+    Require an unattended one-window Qwinnie run with the Atlan wand and an owned villa at level 80 or above.
 .PARAMETER NoOrders
     With -SteerRun (2026-11-17): the run takes no command orders. By default a watched run passes --autopilot-steer-orders, so tools\order.ps1 -Run <run> <line> (trip, rebuff, quest <key>, ladder, home, pause,
     resume, status, help; docs\commands.md) reaches her by the same runner as the chat's /trip, /rebuff, /quest and /ladder. The desk's controls (start, stop_here, ...) stay refused (observe-only) either way.
@@ -208,6 +210,7 @@ param(
     [string] $Climber = 'Winnie',
     [string] $SteerRun = '',
     [switch] $NoOrders,
+    [switch] $RequireM6,
     [switch] $OneWindow,
     [ValidateRange(0.0, 10.0)]
     [double] $CreationPace = 1.8,
@@ -231,6 +234,9 @@ $pwshExe = (Get-Process -Id $PID).Path
 Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNameChecking
+if ($RequireM6 -and (-not $OneWindow -or -not $NoOrders -or $Climber -ne 'Qwinnie' -or $TargetLevel -lt 80 -or $Finish -ne 'wand,villa')) {
+    throw 'M6 requires -OneWindow -NoOrders -Climber Qwinnie -TargetLevel 80 (or higher) -Finish wand,villa'
+}
 $timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
 $playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
 $minutesText = if ($Minutes -gt 0) { "$Minutes" } else { 'none' }
@@ -535,7 +541,11 @@ function Read-ClimbLog {
         $logs = Get-ClimbIsolatedLogsFolder
         if (Test-Path -LiteralPath $logs) {
             $files = @(Get-ChildItem -LiteralPath $logs -File -Filter 'lifestone*.log' | Where-Object { $_.LastWriteTime -ge $Since.AddSeconds(-5) } | Sort-Object LastWriteTime)
-            if ($files.Count -gt 0) { $text += "`n" + ((Select-String -LiteralPath $files.FullName -Pattern $Patterns | ForEach-Object { $_.Line }) -join "`n") }
+            if ($files.Count -gt 0) {
+                # Never mix a partial console transcript with a second copy of the same sprint.
+                if ($RequireM6) { $text = '' }
+                $text += "`n" + ((Select-String -LiteralPath $files.FullName -Pattern $Patterns | ForEach-Object { $_.Line }) -join "`n")
+            }
         }
     }
     return $text
@@ -582,7 +592,7 @@ try {
         $stepStart = Get-Date
         $oneLog = Join-Path $OutDir 'one-window.log'
         $r = Invoke-ClimbProcess $pwshExe $commands.OneWindow $oneLog ($oneWindowTimeout + 120) -Record:$Record -GoFile $goFile
-        $text = Read-ClimbLog -LogFile $oneLog -Since $stepStart -Needed @('climber start: gate level_up=', 'autopilot done ok=') -Patterns '\[climber\] verdict|climber start: |journey done ok=|journey climber cheat_free=|\[ladder\] at=|autopilot done ok=|autopilot cycle n='
+        $text = Read-ClimbLog -LogFile $oneLog -Since $stepStart -Needed @('climber start: gate level_up=', 'autopilot done ok=', '[ladder] at=done', 'autopilot start: ') -Patterns '\[climber\] verdict|climber start: |journey done ok=|journey climber cheat_free=|\[ladder\] at=|autopilot done ok=|autopilot cycle n=|autopilot start: |autopilot abandoned|autopilot order: '
         $create = Get-ClimbCreateVerdict -Text $text -ExitCode $r.ExitCode -OneWindow
         Write-Climb "[climb] step 1 (in the window) ok=$($create.Ok) $($create.Line)$(if ($create.Why) { ' WHY: ' + $create.Why })"
         $journey = Get-ClimbJourneyVerdict -Text $text -ExitCode $r.ExitCode -OneWindow
@@ -602,6 +612,12 @@ try {
         else {
             $failed = $true
             Write-Climb "[climb] REFUSED step 3: the game's gate did not allow the level up job ($(if ($gameGate.Line) { $gameGate.Line } else { 'no gate line: the run ended before it; exit code ' + $r.ExitCode }))"
+        }
+        if ($RequireM6) {
+            $proof = Get-ClimbM6Verdict -Text $text -ExitCode $r.ExitCode -TargetLevel $TargetLevel
+            $proof | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutDir 'm6-verdict.json') -Encoding utf8
+            Write-Climb "[climb] M6 ok=$($proof.Ok) level=$($proof.Level) wand=$($proof.Wand) villa=$($proof.Villa) $($proof.Why)"
+            if (-not $proof.Ok) { $failed = $true }
         }
     }
     elseif ($SkipCreate) {

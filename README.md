@@ -31,11 +31,12 @@ spell bar and drinking from her hotbar.
   inventory, spellbook, map, fellowship and house tabs, and vendors. Fight with magic, a sword or a bow, and loot what
   you kill.
 - **Watch.** Start a brand-new mage and let her set off from level 1 by herself. The goal of the current milestone is
-  level 80 with the Atlan wand and a villa of her own, reached with no help; the run goes on to level 126. If you want
-  a say, type her an order in the chat.
+  level 80 with the Atlan wand and a villa of her own, in one unattended run.
+  [The sprint](docs/milestones/m6-finalization.md#current-acceptance-criteria) stops at 80 by default.
+  Level 126 is optional. In ordinary play you can give her an order in chat.
 
-It's still early days. Most quests and NPC conversations aren't in yet, and neither is crafting. Her villa purchase is built but not yet
-seen live, and the rest of fellowships and housing is not in. A few windows
+It's still early days. Most quests and NPC conversations aren't in yet, and neither is crafting. Villa purchase has been observed live.
+Work on fellowships and housing continues. A few windows
 still say "Not in Lifestone".
 
 ## What you need

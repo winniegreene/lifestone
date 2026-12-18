@@ -1034,7 +1034,7 @@ public static partial class AutopilotSettingsFile
 
     /// <summary>
     /// Qwinnie's sprint file: <see cref="FirstTo"/> at <see cref="SprintTopLevel"/> with no level stop (M6 D149), looting on, and the owner's quest lines: the Atlan wand from <see cref="SprintWandLevel"/>, each repeatable quest at the levels <see cref="SprintWindows"/>;
-    /// the on-screen clock to <see cref="SprintTopLevel"/>; <see cref="SprintQuestsOff"/> off. Every other quest keeps today's word. The rules of play the sprint turns on are on, and <see cref="SprintHeldGround"/> is <c>command</c>.
+    /// the on-screen clock to the M6 target of 80; <see cref="SprintQuestsOff"/> off. Every other quest keeps today's word. The rules of play the sprint turns on are on, and <see cref="SprintHeldGround"/> is <c>command</c>.
     /// </summary>
     public static AutopilotSettings Sprint()
     {
@@ -1055,7 +1055,7 @@ public static partial class AutopilotSettingsFile
 
         settings.SetQuestLevels(SprintWand, new AutopilotQuestLevels(SprintWandLevel, null));
         settings.Finish = FinishGoals.Wand | FinishGoals.Villa; // the sprint's end goals (M6 D151): the Atlan wand and the villa
-        settings.TimerToLevel = SprintTopLevel;
+        settings.TimerToLevel = 80;
         settings.QuestCash[SprintCashQuest] = new QuestCashWant(null); // the first dungeon pays for the next gate
         settings.SharedFightAnswers = SharedFightAnswersMode.On;
         settings.WalkGroup = Movement.Wayfinding.WalkGroupMode.Report;

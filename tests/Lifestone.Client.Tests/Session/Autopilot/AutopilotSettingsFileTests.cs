@@ -633,8 +633,8 @@ public sealed class AutopilotSettingsFileTests
         Assert.Empty(again.Problems);
         Assert.Equal(level, again.Settings.TimerToLevel);
         Assert.Null(AutopilotSettingsFile.First().TimerToLevel);
-        Assert.Equal(AutopilotSettingsFile.SprintTopLevel, AutopilotSettingsFile.Sprint().TimerToLevel);
-        Assert.Contains("\r\ntimer_to_level = 126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Equal(80, AutopilotSettingsFile.Sprint().TimerToLevel);
+        Assert.Contains("\r\ntimer_to_level = 80\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
     }
 
     /// <summary>The <c>[QuestCash]</c> section: a quest's key (the whole catalog, the first levels' quests too) with <c>gate</c> or a whole number of pyreals, read, written back and handed to the run; no line, no cash hold; the fresh climber's file has Worcer's.</summary>

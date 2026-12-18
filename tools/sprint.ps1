@@ -28,7 +28,7 @@
     Print the plan and exit 0. No checks, no files, no processes.
 
 .PARAMETER TargetLevel
-    The level the run stops at (default 126, the sprint's).
+    The level the run stops at (default 80 for M6, optionally 126).
 
 .PARAMETER OutDir
     Where Koji's log and pid and the climb's logs go. Default cache/sprint/<UTC time>. It must not exist yet.
@@ -46,7 +46,7 @@ param(
     [switch] $Go,
     [switch] $PlanOnly,
     [ValidateRange(2, 275)]
-    [int] $TargetLevel = 126,
+    [int] $TargetLevel = 80,
     [string] $OutDir = '',
     [ValidateSet('', 'windows', 'macos', 'linux')]
     [string] $Platform = ''
