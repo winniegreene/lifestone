@@ -59,22 +59,53 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
     }
 
     [RequiresDatsFact]
-    public void Short_of_the_level_with_nothing_in_sight_she_tours_the_quests_places_until_the_bound_then_goes_on_by_name()
+    public void With_no_living_targets_she_does_not_revisit_completed_steps_and_the_idle_bound_still_applies()
     {
         var (rig, run, status, _) = Run(shortOf: 5_000);
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
         Assert.Single(rig.Lines("hold: check before: level 9; experience "));
         Assert.Single(rig.Lines("short 5,000 (test; the hand-in: test); she hunts the dungeon before the way out until the hand-in reaches level 10"));
-        Assert.Single(rig.Lines("hold: the tour is the quest's own 3 place(s) in the dungeon; the bound: 20 s with no creature in sight and no experience gained"));
+        Assert.Single(rig.Lines("hold: seeking living targets in the dungeon; the bound: 20 s with no creature in sight and no experience gained"));
         var warn = Assert.Single(rig.Lines("(hold:idle); the quest goes on"));
         Assert.Contains("with 5,000 experience short", warn, StringComparison.Ordinal);
         Assert.Single(rig.Lines("hold: check after: idle: "));
-        Assert.Contains(rig.Travel.Requests, r => r.Destination.Name == Far.Name); // the tour walks the quest's own places
-        Assert.Contains(rig.Travel.Requests, r => r.Destination.Name == Near.Name);
+        Assert.Equal(new[] { Far.Name, Near.Name, Out.Name }, rig.Travel.Requests.Select(r => r.Destination.Name));
         Assert.Single(rig.Lines("quest_step: n=2 kind=go what=to_the_way_out ok=yes")); // the way out runs after the hold
         Assert.Null(run.HoldNow);
         Assert.Equal("Left the dungeon to hand in test-hold: nothing more to hunt there, 5,000 experience short of level 10.", ((IStationSays)run).Said!.Value.Text);
+    }
+
+    [RequiresDatsFact]
+    public void The_hunt_changes_course_when_the_nearest_living_target_disappears()
+    {
+        var (rig, _, status, _) = Run(5000, (r, total) =>
+        {
+            r.Creature(0x80006877, "Drudge Sneaker", 40f);
+            r.Creature(0x80006878, "Drudge Slinker", 26f);
+            r.Creature(0x80006879, "Drudge Skulker", 8f, up: -12f);
+            r.Travel.RunningSteps = request =>
+            {
+                if (request.Destination.Name == "Drudge Slinker")
+                {
+                    r.After(0.5, () => r.Kill(0x80006878));
+                    return int.MaxValue;
+                }
+
+                if (request.Destination.Name == "Drudge Sneaker")
+                {
+                    r.After(0.5, () => r.SetExperience(total - HandIn));
+                    return int.MaxValue;
+                }
+
+                return 0;
+            };
+        });
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Equal(0x80006878u, rig.Travel.Requests[2].ObjectGuid);
+        Assert.Equal(0x80006877u, rig.Travel.Requests[3].ObjectGuid);
+        Assert.Equal(new[] { Far.Name, Near.Name, "Drudge Slinker", "Drudge Sneaker", Out.Name }, rig.Travel.Requests.Select(r => r.Destination.Name));
     }
 
     [RequiresDatsFact]
@@ -93,10 +124,11 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
     [RequiresDatsTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public void A_long_tour_leg_ends_at_the_goal_or_idle_bound_and_the_actual_exit_still_runs(bool gain)
+    public void A_long_pursuit_ends_at_the_goal_or_idle_bound_and_the_actual_exit_still_runs(bool gain)
     {
         var (rig, _, status, _) = Run(5_000, (r, total) =>
         {
+            r.Creature(0x80006877, "Drudge Sneaker", 45f);
             r.Travel.RunningSteps = _ =>
             {
                 if (r.Travel.Requests.Count != 3)
@@ -117,12 +149,13 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
         Assert.Single(rig.Lines("detour ended en route"));
         Assert.Single(rig.Lines(gain ? "hold: check after: reached:" : "hold: check after: idle:"));
         Assert.Equal(4, rig.Travel.Requests.Count);
+        Assert.Equal("Drudge Sneaker", rig.Travel.Requests[2].Destination.Name);
         Assert.Equal(Out.Name, rig.Travel.Requests[^1].Destination.Name);
         Assert.True(rig.Now < (gain ? Idle : Idle + 10));
     }
 
     [RequiresDatsFact]
-    public void The_last_kill_ends_the_tour_without_restarting_it_or_skipping_the_required_walk()
+    public void The_last_kill_ends_the_pursuit_without_restarting_it_or_skipping_the_required_walk()
     {
         var (rig, _, status, _) = Run(5_000, (r, total) =>
         {
@@ -132,6 +165,7 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
                 r.Kill(target);
                 r.SetExperience(total - HandIn);
             };
+            r.Creature(0x80006877, "Drudge Sneaker", 45f);
             r.Travel.RunningSteps = _ =>
             {
                 if (r.Travel.Requests.Count != 3)
@@ -148,6 +182,7 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
         Assert.Single(rig.Lines("hold: check after: reached:"));
         Assert.Single(rig.Lines("detour ended before departure"));
         Assert.Equal(4, rig.Travel.Requests.Count);
+        Assert.Equal("Drudge Sneaker", rig.Travel.Requests[2].Destination.Name);
         Assert.Equal(Out.Name, rig.Travel.Requests[^1].Destination.Name);
     }
 
@@ -178,12 +213,13 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
     }
 
     [RequiresDatsFact]
-    public void When_xp_is_enough_a_cash_shortfall_keeps_the_tour_until_the_purse_pays()
+    public void When_xp_is_enough_a_cash_shortfall_keeps_the_hunt_until_the_purse_pays()
     {
         var (rig, _, status, _) = Run(0, (r, _) =>
         {
             r.R.H.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[QuestCash]\ntest-hold = 5000").Settings);
             var vendor = new VendorRig(r.R, 0);
+            r.Creature(0x80006877, "Drudge Sneaker", 45f);
             r.Travel.RunningSteps = _ =>
             {
                 if (r.Travel.Requests.Count != 3)
@@ -241,7 +277,7 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
         Assert.Single(rig.Lines("short 0 (test; the hand-in: test); no hold: handing in reaches level 10"));
-        Assert.Empty(rig.Lines("hold: the tour"));
+        Assert.Empty(rig.Lines("hold: seeking living targets"));
         Assert.Empty(rig.Lines("hold: check after"));
         Assert.Equal(3, rig.Travel.Requests.Count); // the three go steps' own walks, no more
         Assert.Null(((IStationSays)run).Said);

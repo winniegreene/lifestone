@@ -11,7 +11,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// The quest's hunt (<see cref="QuestHunt"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): while she stands in the hunt's dungeon, a creature in reach is fought as an attacker is. "In reach": a living creature
 /// that may be attacked (<see cref="HostileReach.LivingCreature"/>), in the dungeon, within <see cref="QuestStepLeg.CastRange"/> of her where the session draws it and on her level (<see cref="OffHerLevel"/>), not run past or left, and not dropped by the shot ledger. A wall
 /// does not hide it: its shot is read, and a blocked one gets the walk fight-back's answer to a blocked line (<see cref="Skirmish.AnswerShot"/>: the bounded step for a line, then Life Magic, then the run past), as on the
-/// ladder's hunt, whose tour walks toward a creature it has no line to. Nothing beyond the reach is walked toward. The creature a walk stops for is the fight-back's on that read (<see cref="HeldForFight"/>).
+/// ladder's hunt, whose tour walks toward a creature it has no line to. Only the pre-exit hunt may approach a more distant creature. The creature a walk stops for is the fight-back's on that read (<see cref="HeldForFight"/>).
 /// </summary>
 public abstract partial class QuestStepLeg
 {
@@ -90,24 +90,7 @@ public abstract partial class QuestStepLeg
             return held;
         }
 
-        var hunt = HuntIn!;
-        var origin = here.ToGlobal();
-        var live = S.Live;
-        uint best = 0;
-        var bestMetres = double.MaxValue;
-        foreach (var o in S.State.Objects.All)
-        {
-            if (!HostileReach.LivingCreature(S.State, o) || live.At(o) is not { } at || !hunt.In(at.CellId))
-            {
-                continue;
-            }
-
-            var d = at.ToGlobal().DistanceTo(origin);
-            if (d <= CastRange && d < bestMetres && !OffHerLevel(in here, in at) && !PassedBy(o.Guid) && !_shots.IsDropped(o.Guid, now, in here, in at, FightScenario.ShotDropMovedMetres))
-            {
-                (best, bestMetres) = (o.Guid, d);
-            }
-        }
+        var (best, _, bestMetres) = HuntTarget(in here, now);
 
         if (best == 0)
         {
@@ -131,6 +114,42 @@ public abstract partial class QuestStepLeg
         _seenBlocked = Skirmish.AnswerShot(shot, Skirmish.ShotFight.FightBack, Context.Facts.SharedFightAnswers) == Skirmish.ShotMove.Cast ? null : shot.Why;
         _seen = best;
         LastSightAt = now;
+        return best;
+    }
+
+    // The walk and its stop use the same live targets. Only the hold may seek
+    // beyond casting range, preferring the current floor to another stair trip.
+    private protected (uint Guid, CellFrame Place, double Metres) HuntTarget(in CellFrame here, double now, HashSet<uint>? refusedTargets = null)
+    {
+        var origin = here.ToGlobal();
+        var live = S.Live;
+        (uint Guid, CellFrame Place, double Metres) best = (0, default, double.MaxValue);
+        var bestOtherFloor = true;
+        foreach (var o in S.State.Objects.All)
+        {
+            if (!HostileReach.LivingCreature(S.State, o) || live.At(o) is not { } at || !HuntIn!.In(at.CellId))
+            {
+                continue;
+            }
+
+            var metres = at.ToGlobal().DistanceTo(origin);
+            var otherFloor = OffHerLevel(in here, in at);
+            var inReach = metres <= CastRange && !otherFloor;
+            if (refusedTargets is null ? !inReach : inReach || refusedTargets.Contains(o.Guid))
+            {
+                continue;
+            }
+
+            if ((otherFloor && !bestOtherFloor) || (otherFloor == bestOtherFloor && metres >= best.Metres) ||
+                PassedBy(o.Guid) || _shots.IsDropped(o.Guid, now, in here, in at, FightScenario.ShotDropMovedMetres))
+            {
+                continue;
+            }
+
+            best = (o.Guid, at, metres);
+            bestOtherFloor = otherFloor;
+        }
+
         return best;
     }
 

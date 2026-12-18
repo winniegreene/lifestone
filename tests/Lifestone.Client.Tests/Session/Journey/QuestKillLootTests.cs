@@ -66,13 +66,54 @@ public sealed class QuestKillLootTests
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.R.H.Log.Lines.Where(l => l.Contains("loot", StringComparison.Ordinal) || l.Contains("kill", StringComparison.Ordinal)).Take(40));
 
-    private sealed class Probe(JourneyContext context) : QuestStepLeg("kill-loot-probe", context)
+    private sealed class Probe(JourneyContext context, bool collecting = false) : QuestStepLeg("kill-loot-probe", context)
     {
+        private protected override bool Collecting => collecting;
+
         protected override IEnumerable<ActionHandle?> Script()
         {
             var here = S.State.Self.Position!.Value;
             foreach (var h in KillOne(236, ReaverName, here.CellId, here.Origin, new Victim())) { yield return h; }
         }
+    }
+
+    [Theory]
+    [InlineData(1.6f, true)]
+    [InlineData(2.0f, true)]
+    [InlineData(2.5f, false)]
+    public void While_collecting_items_only_corpses_in_hunting_reach_are_opened(float distance, bool take)
+    {
+        var rig = Rig();
+        rig.Creature(Reaver, ReaverName, distance);
+        var run = new Probe(Context(rig, true), collecting: true);
+
+        var (_, status) = rig.Run(run, maxSeconds: 600);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
+        Assert.DoesNotContain(rig.R.H.Log.Lines, line => line.Contains("travel to Corpse of", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_previous_kill_with_the_same_name_does_not_take_the_new_corpses_place()
+    {
+        const uint old = 0x80001966;
+        var rig = Rig();
+        rig.Corpse(old, ReaverName, 4f);
+        rig.R.Tick(QuestStepLeg.CorpseSeconds + 5);
+        rig.Creature(Reaver, ReaverName, 4f);
+        rig.CastAt = (_, target) =>
+        {
+            rig.Kill(target);
+            rig.After(1, () => rig.Corpse(Corpse, ReaverName, 4f));
+            rig.OnOpen[Corpse] = () => rig.ChestOpens(Corpse);
+        };
+
+        var (_, status) = rig.Run(new Probe(Context(rig, true)));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Contains($"use:{Corpse:X8}", rig.Events);
+        Assert.DoesNotContain($"use:{old:X8}", rig.Events);
     }
 
     [Fact]

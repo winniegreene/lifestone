@@ -111,14 +111,17 @@ public abstract partial class QuestStepLeg
         var started = S.Clock.Now;
         bool StopLoot() => LiveAttacker() != 0 || HuntComplete || S.Clock.Now - started > KillLootSeconds;
 
-        foreach (var h in Until(() => StopLoot() || CorpseNear(kill.Name, kill.At, KillLootSearchMetres) != 0, CorpseSeconds)) { yield return h; }
+        // A previous kill with the same name can still be visible while the server
+        // is creating this corpse. Allow for the kill report arriving second.
+        uint FindCorpse() => CorpseNear(kill.Name, kill.At, KillLootSearchMetres, kill.Time - CorpseSeconds);
+        foreach (var h in Until(() => StopLoot() || FindCorpse() != 0, CorpseSeconds)) { yield return h; }
         if (StopLoot())
         {
             yield break;
         }
 
 
-        var corpse = CorpseNear(kill.Name, kill.At, KillLootSearchMetres);
+        var corpse = FindCorpse();
         if (corpse == 0)
         {
             Log(string.Create(c, $"loot: no '{MageLootRules.CorpseNameOf(kill.Name)}' within {KillLootSearchMetres:0} m of where '{kill.Name}' 0x{kill.Guid:X8} died appeared within {CorpseSeconds:0} s: left"));
@@ -138,13 +141,15 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
-        if (Collecting && Distance(corpse) > UseRange)
+        // A corpse in the hunt's opening range needs no detour from the quest.
+        var away = Distance(corpse);
+        if (Collecting && away > HuntScenario.CorpseReachMetres)
         {
-            Log($"loot: leaving '{corpseName}' outside use range while collecting quest items");
+            Log($"loot: leaving '{corpseName}' at {away:0.0} m outside corpse reach while collecting quest items");
             yield break;
         }
 
-        if (Distance(corpse) > KillLootWalkMetres)
+        if (away > KillLootWalkMetres)
         {
             Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} is {Distance(corpse):0.0} m away, past the hunt's loot radius of {KillLootWalkMetres:0} m (FightOptions.DefaultLootRadiusMetres): left, the quest runs for speed"));
             yield break;
@@ -158,9 +163,9 @@ public abstract partial class QuestStepLeg
 
         Say(AutopilotPlain.LootsTheKill(kill.Name));
         Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} is {Distance(corpse):0.0} m away; taking from it by the rule: {rules.Describe()}"));
-        if (Distance(corpse) > UseRange && S.State.Objects.TryGet(corpse, out var o) && S.Live.PlaceOf(o) is { } p)
+        if (away > HuntScenario.CorpseReachMetres && S.State.Objects.TryGet(corpse, out var o) && S.Live.PlaceOf(o) is { } p)
         {
-            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, UseRange, UseReach: UseReachMetres), corpseName, optional: true, finished: StopLoot)) { yield return h; }
+            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, HuntScenario.CorpseReachMetres, UseReach: UseReachMetres), corpseName, optional: true, finished: StopLoot)) { yield return h; }
 
             if (LastTravelFailure is { } refused)
             {

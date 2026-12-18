@@ -297,6 +297,8 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 host.Fail($"fight-back:{leg}:no-war-spell", "the spellbook holds no War Magic projectile to fight back with: the leg stops by name (the rule: no bolt, no fight-back, no walk on under attack)");
             }
 
+            var checkedFrom = S.State.Self.Position;
+            var checkedAt = S.Clock.Now;
             if (!lifeStrike && LineBlocked(guid, name, spell!))
             {
                 foreach (var h in AnswerNoLine(guid, name, wcid, spell!, retreating))
@@ -373,6 +375,36 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             if (S.State.Self.Qualities.CombatMode != CombatModes.Magic)
             {
                 host.Fail($"fight-back:{leg}:no-magic-mode", string.Create(CultureInfo.InvariantCulture, $"the magic mode was not reached within {TravelLeg.ModeSeconds:0} s before a bolt at '{name}' 0x{guid:X8} (the mode is {S.State.Self.Qualities.CombatMode})"));
+            }
+
+            // The walk can release Run while the body is still coasting. Never spend
+            // the first ranged bolt on the line from before the stop.
+            if (!lifeStrike && tally.Casts == 0 && planar > Vitals.RunPast.MeleeReachMetres && checkedFrom is { } from)
+            {
+                var sample = from;
+                while (S.Clock.Now - checkedAt < 0.35)
+                {
+                    yield return null;
+                    if (S.State.Self.Position is not { } current ||
+                        (S.Actions.Move.IsStandingStill && current.ToGlobal().DistanceTo(sample.ToGlobal()) < 0.01))
+                    {
+                        break;
+                    }
+
+                    sample = current;
+                }
+
+                if (!Alive(guid))
+                {
+                    continue;
+                }
+
+                if (S.State.Self.Position is { } stopped && stopped.ToGlobal().DistanceTo(from.ToGlobal()) > 0.01 &&
+                    LineBlocked(guid, name, spell!))
+                {
+                    foreach (var h in AnswerNoLine(guid, name, wcid, spell!, retreating)) { yield return h; }
+                    continue;
+                }
             }
 
             var cast = new TravelLeg.CastResult();

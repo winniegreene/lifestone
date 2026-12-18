@@ -1428,7 +1428,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         return best;
     }
 
-    protected uint CorpseNear(string creatureName, CellFrame? at, double withinMetres = 10)
+    protected uint CorpseNear(string creatureName, CellFrame? at, double withinMetres = 10, double createdSince = double.NegativeInfinity)
     {
         if (at is not { } where)
         {
@@ -1439,7 +1439,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         var bestDistance = withinMetres;
         foreach (var o in S.State.Objects.All)
         {
-            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || !MageLootRules.IsCorpseOf(o.Name, creatureName) || o.Position is not { } p || p.CellId >> 16 != where.CellId >> 16)
+            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || o.CreatedAt < createdSince || !MageLootRules.IsCorpseOf(o.Name, creatureName) || o.Position is not { } p || p.CellId >> 16 != where.CellId >> 16)
             {
                 continue;
             }

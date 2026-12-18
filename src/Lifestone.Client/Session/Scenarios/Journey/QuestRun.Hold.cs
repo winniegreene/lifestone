@@ -1,12 +1,13 @@
 using System.Globalization;
-using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.World;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -22,8 +23,8 @@ public sealed record QuestHoldNow(string Place, string Quest, int Level, long Sh
 /// <summary>
 /// The quest's hold (<see cref="QuestHunt.HoldBeforeStep"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): before the way out, she hunts the dungeon until handing the quest in would bring her to its ladder's
 /// <c>before_level</c> (<see cref="QuestHoldRead"/>). Check, act, check: the read before (her experience, the hand-in's, the level's total from the xp table, what is short); each turn she fights what attacks her or what she sees
-/// (<see cref="QuestStepLeg.DefendIfAttacked"/>), else walks to the next of the quest's own places in the dungeon with the walk's fight-back; each gain of experience is one line; the read after. It ends by name: <c>reached</c>,
-/// <c>pack-full</c> (the cash part only: her load reached <see cref="QuestHoldCashRule.CashLoadPercent"/> of her capacity), <c>idle</c> (a WARN: <see cref="QuestHunt.IdleSeconds"/> with no creature in sight and no experience gained), <c>left-dungeon</c> or <c>walk-refused</c> (WARNs); the quest goes on to its way out in every case. Her vitals and
+/// (<see cref="QuestStepLeg.DefendIfAttacked"/>), else approaches a living target with the walk's fight-back; each gain of experience is one line; the read after. It ends by name: <c>reached</c>,
+/// <c>pack-full</c> (the cash part only: her load reached <see cref="QuestHoldCashRule.CashLoadPercent"/> of her capacity), <c>idle</c> (a WARN: <see cref="QuestHunt.IdleSeconds"/> with no creature in sight and no experience gained), or <c>left-dungeon</c> (WARN); the quest goes on to its way out in every case. Her vitals and
 /// retreat rules are the walk's and the fight's, unchanged. With a <c>[QuestCash]</c> line for the quest in her settings file the hold also lasts while her coin and the loot's payout fall short of the next rung's way in (<see cref="QuestHoldCashRule"/>,
 /// <see cref="GateCashRead"/>), read again each second and told in a <c>hold: cash</c> line at each change.
 /// </summary>
@@ -73,13 +74,12 @@ public sealed partial class QuestRun : IStationSays
             yield break;
         }
 
-        var tour = TourOf(hunt);
+        var refusedTargets = new HashSet<uint>();
         var idle = hunt.IdleSeconds!.Value;
         var clock = new QuestHoldClock(S.Clock.Now, q.TotalExperience);
         var (started, killsBefore, xpBefore) = (S.Clock.Now, Kills, q.TotalExperience);
-        var next = NearestOf(tour);
 
-        // Read on the tour as well as between legs. A partial award resets the same idle clock.
+        // Read during pursuit as well as between legs. A partial award resets the same idle clock.
         string? EndReason()
         {
             var now = S.Clock.Now;
@@ -110,7 +110,7 @@ public sealed partial class QuestRun : IStationSays
 
         HoldNow = HoldStateOf(place, questName, need);
         _said = (S.Clock.Now, AutopilotPlain.QuestHoldStory(HoldNow));
-        Log(string.Create(c, $"hold: the tour is the quest's own {tour.Count} place(s) in {place}; the bound: {idle:0} s with no creature in sight and no experience gained"));
+        Log(string.Create(c, $"hold: seeking living targets in {place}; the bound: {idle:0} s with no creature in sight and no experience gained"));
         string end;
         try
         {
@@ -130,22 +130,37 @@ public sealed partial class QuestRun : IStationSays
                     continue;
                 }
 
-                if (tour.Count == 0)
+                if (S.State.Self.Position is not { } here)
                 {
-                    foreach (var h in Pause(1)) { yield return h; }
+                    continue;
+                }
+
+                var (guid, target, _) = HuntTarget(in here, S.Clock.Now, refusedTargets);
+                if (guid == 0)
+                {
+                    foreach (var h in Pause(0.5)) { yield return h; }
 
                     continue;
                 }
 
-                var (cell, at, name) = tour[next];
-                next = (next + 1) % tour.Count;
-                foreach (var h in TravelFightingBack(new TravelRequest(Destination(name, cell, at), TravelPurpose.Cell), "the hold's walk to " + name, optional: true, finished: () => EndReason() is not null)) { yield return h; }
+                var name = NameOf(guid);
+                var kills = Kills;
+                bool Reconsider() => EndReason() is not null || Kills != kills ||
+                    !S.State.Objects.TryGet(guid, out var creature) || !HostileReach.LivingCreature(S.State, creature) ||
+                    S.Live.At(creature) is not { } at || !hunt.In(at.CellId) ||
+                    at.ToGlobal().DistanceTo(target.ToGlobal()) > CastRange / 2;
+
+                var goal = Destination(name, target.CellId, target.Frame.Origin);
+                // Keep the creature as the navigation goal so its own collision
+                // cylinder cannot make the endpoint unreachable. The existing
+                // fight-back interrupts the walk as soon as casting is possible.
+                var approach = new TravelRequest(goal, TravelPurpose.Cell, guid, PortalKeepOff.StoreyMetres);
+                foreach (var h in TravelFightingBack(approach, $"the hunt for {name} 0x{guid:X8}", optional: true, finished: Reconsider)) { yield return h; }
 
                 if (LastTravelFailure is { } refused)
                 {
-                    end = "walk-refused";
-                    HoldWarn($"hold: the walk to {name} was refused ({refused}): the hold ends with {read.Short:N0} experience short (hold:walk-refused); the quest goes on");
-                    break;
+                    refusedTargets.Add(guid);
+                    HoldWarn($"hold: cannot reach {name} 0x{guid:X8} ({refused}), looking for another target");
                 }
             }
         }
@@ -235,41 +250,4 @@ public sealed partial class QuestRun : IStationSays
     }
 
     private void HoldWarn(string text) => Context.Log.Warn("station", string.Create(CultureInfo.InvariantCulture, $"[live {Name} t={S.Clock.Now:0.0}] {text}"));
-
-    /// <summary>The quest's own places in the dungeon (its steps' places with a point, in file order, each once): the hold's tour, walked by the quest's steps already.</summary>
-    private List<(uint Cell, Vector3 At, string Name)> TourOf(QuestHunt hunt)
-    {
-        var tour = new List<(uint, Vector3, string)>();
-        foreach (var step in _quest.Steps)
-        {
-            if (step.Place is { Point: { } point } place && hunt.In(place.Cell) && !tour.Exists(t => t.Item1 == Cell(place.Cell) && t.Item2 == point))
-            {
-                tour.Add((Cell(place.Cell), point, place.Name));
-            }
-        }
-
-        return tour;
-    }
-
-    /// <summary>The index of the tour's place nearest her (0 for an empty tour or no position); the places and she are in one landblock, so its local points are compared.</summary>
-    private int NearestOf(List<(uint Cell, Vector3 At, string Name)> tour)
-    {
-        if (S.State.Self.Position is not { } here)
-        {
-            return 0;
-        }
-
-        var best = 0;
-        var bestMetres = float.MaxValue;
-        for (var i = 0; i < tour.Count; i++)
-        {
-            var d = Vector3.Distance(tour[i].At, here.Origin);
-            if (d < bestMetres)
-            {
-                (best, bestMetres) = (i, d);
-            }
-        }
-
-        return best;
-    }
 }
