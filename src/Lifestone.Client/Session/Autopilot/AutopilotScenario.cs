@@ -1611,7 +1611,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus RunStep(IGameSessionView session, double now)
     {
         var run = _run!;
-        if (_deathSeen && _state != AutopilotState.Death)
+        var nested = _state == AutopilotState.Trip && run is IStationSubFight { SubFight: FightScenario { KeepsHerBars: true, StopReason: null } fight } ? fight : null;
+        var activity = ActivityDirector.Select(_state, _deathSeen, nested is not null,
+            _survivalKeeper || _survivalModeBack || (_survivalHeld && !_subFloorWaits));
+        if (activity == StationActivity.Death)
         {
             return DenRunDied() ?? UnscriptedDeath(); // a death in any state: the station in progress is ended here (the real fight ends itself on it too); M6 item 14: a death on the den run ends the run, with no death station
         }
@@ -1630,25 +1633,37 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             }
         }
 
-        if (_state == AutopilotState.Fight)
+        if (nested is null && _subFightWatched is not null)
         {
-            WatchFight(session);
-            LadderMidRunSpend(session); // M6 7 R: the spend soon after a level-up, the fight running
+            _subFightWatched = null;
+            _subFloorWaits = false;
+            _log.Info(LogCategory, $"survival: {StateName(_state)}: back: the station's fight ended or is stopping: the layer and the vitals guard decide again (M6 16 E3.1)");
         }
-        else if (SubFightKeepingHerBars() is { } kept)
+
+        // Only the selected owner can hold or end the station. A null verdict yields to its
+        // existing executor below. Never tick a second owner when the first yields.
+        switch (activity)
         {
-            if (SubFightWatch(session, kept) is { } left)
-            {
-                return left; // M6 16 E3.1: a quest's sub-fight keeps her bars as a ground fight does (no heal pick of the guard, no wait of the layer); what the outer loop asks of it instead is AutopilotScenario.SubFightWatch.cs's
-            }
-        }
-        else if (SurvivalFrame(session, now) is { } survival)
-        {
-            return survival; // M6 8 K: the survival layer: a wait: the station is not stepped this frame and resumes where it stopped; a leave: it has ended by name and she goes home
-        }
-        else if (StationWaitStands(session) is { } stands)
-        {
-            return stands; // M6 7 BD: the one rule, in a station's wait: it ends, she fights back, it runs again
+            case StationActivity.GroundCombat:
+                WatchFight(session);
+                LadderMidRunSpend(session);
+                break;
+            case StationActivity.QuestCombat:
+                if (SubFightWatch(session, nested!) is { } left)
+                {
+                    return left;
+                }
+
+                break;
+            case StationActivity.GuardedStation:
+                if ((SurvivalFrame(session, now) ?? StationWaitStands(session)) is { } held)
+                {
+                    return held;
+                }
+
+                break;
+            default:
+                throw new InvalidOperationException($"Unhandled station activity {activity}");
         }
 
         if ((_state == AutopilotState.Travel && IsRung(_spec)) || _state == AutopilotState.Trip || _state == AutopilotState.Death)
@@ -2761,11 +2776,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _forcedTripDone = true;
             reason = FightStopReason.ForcedTrip;
         }
-        else if (RetreatDue(session, "fight"))
+        else if (FightRetreat(session, fight) is var retreat && retreat != RetreatAction.Continue)
         {
-            // M6 6 F2: under the ground's line and losing (the incoming beats the payable heal, nothing payable, or the emergency set aside), held RetreatHoldSeconds.
-            // M6 8 (the sixth death): a retreat whose recall is not paid for waits while the fight drinks for it (FightScenario.DrinkForRecall); the way home's need would fail and she would stand.
-            if (!(WayOutOn() && fight is FightScenario drinks && drinks.DrinkForRecall(session)) && RetreatLeavesNow(session, fight))
+            if (retreat == RetreatAction.Leave)
             {
                 reason = RetreatRule.StopReason;
             }

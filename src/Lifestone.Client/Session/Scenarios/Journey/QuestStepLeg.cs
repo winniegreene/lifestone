@@ -1047,20 +1047,21 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     continue;
                 }
 
-                if (Wake.TakeReroute(stopped))
+                var interruption = Wake.TakeStop(stopped);
+                if (interruption == WakeStop.Reroute)
                 {
                     // another way round a group she does not take at once: the same walk again, no fight, not counted toward the cap
                     Log(string.Create(CultureInfo.InvariantCulture, $"aggro: reroute: the walk to {what} is walked again from cell 0x{S.State.Self.Position?.CellId ?? 0:X8} with the group's discs avoided harder (M6 aggro reach)"));
                     continue;
                 }
 
-                if (Wake.TakeLeave(stopped))
+                if (interruption == WakeStop.Leave)
                 {
                     // --walk-losing-group=wall: the route still meets a group she does not take at once and no way goes round it: the walk ends by name, never runs past it
                     Require(Verify(false, $"walk: no-way-round: {stopped}"), "walk: no way round");
                 }
 
-                if (Wake.TakeDeadly(stopped))
+                if (interruption == WakeStop.Deadly)
                 {
                     // a creature she cannot beat whose disc the route still enters: the walk ends by name before the disc, no fight (docs/session.md section 200.6)
                     Require(Verify(false, $"walk: {WakeReachWalk.DeadlyOnRoute}: {stopped}"), "walk: " + WakeReachWalk.DeadlyOnRoute);
@@ -1070,16 +1071,9 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 // 7 of them her own pulls, every one ended in kills, her health never under 246 of 263, the walk four landblocks on)
                 var metres = S.State.Self.Position is { } stopAt ? Planar(stopAt.ToGlobal(), goal) : (double?)null;
                 var routeLeft = S.State.Self.Position is { } herAt && metres is not null ? RouteLeft(herAt, request.Destination.Location) : null;
-                if (metres is { } m)
-                {
-                    var verdict = Vitals.WalkStops.Judge(stops, m, S.State.OwnerFigures.TriesBeforeMovingOn, routeLeft);
-                    Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
-                    Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
-                }
-                else
-                {
-                    Require(Verify(fights < Skirmish.FightBackCap(S.State.OwnerFigures, station: false), $"walk: fight-back-cap: the walk to {what} was stopped by attackers {fights + 1} times (at most {Skirmish.FightBackCap(S.State.OwnerFigures, station: false)}; her distance to the goal is not read, so the count stands): {stopped}"), "walk: fight-back cap");
-                }
+                var verdict = Skirmish.OnWalk(S.State.OwnerFigures, stops, metres, routeLeft, fights);
+                Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
+                Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
 
                 var (castsBefore, killsBefore) = (Casts, Kills);
                 WalkFightBacks++;

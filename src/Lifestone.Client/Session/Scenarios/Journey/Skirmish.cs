@@ -54,6 +54,22 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     /// <param name="station">True for a station's cap, false for a walk's.</param>
     internal static int FightBackCap(OwnerFigures figures, bool station) => figures.FightBackCap ?? (station ? MaxStationFightBacks : MaxWalkFightBacks);
 
+    // A walk may be interrupted many times while still making progress. Count fights
+    // only when the route host cannot report a distance. Both hosts ask before engaging.
+    internal static Vitals.WalkStopVerdict OnWalk(OwnerFigures figures, IReadOnlyList<Vitals.WalkStop> stops,
+        double? metres, double? routeLeft, int fights)
+    {
+        if (metres is { } distance)
+        {
+            return Vitals.WalkStops.Judge(stops, distance, figures.TriesBeforeMovingOn, routeLeft);
+        }
+
+        var cap = FightBackCap(figures, station: false);
+        return new(fights >= cap, string.Create(CultureInfo.InvariantCulture,
+            $"stopped by attackers {fights + 1} times (at most {cap}; her distance to the goal is not read, so the count stands)"));
+    }
+
+
     /// <summary>The bound of the wait after a bolt for its kill when no line says it resolved (a wall hit, a projectile lost), counted from the bolt's arrival (<see cref="BoltWaitFor"/>): Lifestone's own.</summary>
     private const double BoltWaitSeconds = 2.0;
 

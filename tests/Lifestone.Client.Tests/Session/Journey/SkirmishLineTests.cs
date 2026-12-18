@@ -19,6 +19,15 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// </summary>
 public sealed class SkirmishLineTests
 {
+    [Fact]
+    public void Both_walk_hosts_use_the_cap_only_while_distance_is_unknown()
+    {
+        var figures = OwnerFigures.Defaults with { FightBackCap = 2 };
+        Assert.False(Skirmish.OnWalk(figures, [], null, null, 1).Retreat);
+        Assert.True(Skirmish.OnWalk(figures, [], null, null, 2).Retreat);
+        Assert.False(Skirmish.OnWalk(figures, [], 100, null, 2).Retreat);
+    }
+
     private const uint Npc = 0x7F68200D;
     private const uint Reaver = 0x80001950;
     private const string ReaverName = "Jungle Reaver";

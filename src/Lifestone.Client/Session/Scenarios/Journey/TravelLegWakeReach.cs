@@ -60,15 +60,6 @@ internal abstract partial class TravelLeg : IWakeReachHost
         return stop;
     }
 
-    /// <summary>True when <paramref name="stopped"/> is the rule's reroute: the guarded walk plans the walk again with no fight.</summary>
-    private bool TakeWakeReroute(string stopped) => _wake?.TakeReroute(stopped) == true;
-
-    /// <summary>True when <paramref name="stopped"/> is the rule's leave (<c>--walk-losing-group=wall</c>): the guarded walk leaves by its retreat.</summary>
-    private bool TakeWakeLeave(string stopped) => _wake?.TakeLeave(stopped) == true;
-
-    /// <summary>True when <paramref name="stopped"/> is the rule's stop before a creature she cannot beat: the guarded walk fails by <see cref="WakeReachWalk.DeadlyOnRoute"/>.</summary>
-    private bool TakeWakeDeadly(string stopped) => _wake?.TakeDeadly(stopped) == true;
-
     /// <summary>The rule's words when the walk's <paramref name="failure"/> is a plan round a wall that found no way (<see cref="WakeReachWalk.NoWayRound"/>), else null.</summary>
     private string? WakeNoWayRound(string failure, string walk) => _wake?.NoWayRound(failure, walk);
 

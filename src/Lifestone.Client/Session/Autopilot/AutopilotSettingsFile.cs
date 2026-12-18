@@ -1057,6 +1057,7 @@ public static partial class AutopilotSettingsFile
         settings.Finish = FinishGoals.Wand | FinishGoals.Villa; // the sprint's end goals (M6 D151): the Atlan wand and the villa
         settings.TimerToLevel = SprintTopLevel;
         settings.QuestCash[SprintCashQuest] = new QuestCashWant(null); // the first dungeon pays for the next gate
+        settings.SharedFightAnswers = SharedFightAnswersMode.On;
         settings.WalkGroup = Movement.Wayfinding.WalkGroupMode.Report;
         settings.DailyQuests = DailyQuestMode.On;
         settings.GearKeep = Quartermaster.GearJudgeMode.On;

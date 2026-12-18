@@ -196,7 +196,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     {
         ArgumentNullException.ThrowIfNull(view);
         var read = options is { BuffBot: true, Job: AutopilotJob.LevelUp } && RungGateRule.Due(LadderLoader.WarMage, LevelOf(view)) ? StartRead(view, log, options.BuffBotProfile) : null; // a level with no gate in its band asks none: nothing to read
-        return Asked(view, null, "start", out why, log, start: read, trial: options is { Job: AutopilotJob.LevelUp } ? options.Trial : null, killTask: options is { Job: AutopilotJob.LevelUp } ? options.KillTasks.FirstOrDefault(t => t.Steers) : null, holds: options?.ApproachHolds, ordered: options is { Job: AutopilotJob.LevelUp } ? options.Leases.Steering : null, holdsReportOnly: options?.RungHoldsReportOnly ?? false, grounds: options?.GroundRules); // M6 item 14: a trial's rules are read at the start, its gate at the run's way out; M6 14 guard task: an armed kill task likewise
+        return Asked(view, null, "start", out why, log, start: read, trial: options is { Job: AutopilotJob.LevelUp } ? options.Trial : null, killTask: options is { Job: AutopilotJob.LevelUp } ? ActivityDirector.Steering(options.KillTasks) : null, holds: options?.ApproachHolds, ordered: options is { Job: AutopilotJob.LevelUp } ? options.Leases.Steering : null, holdsReportOnly: options?.RungHoldsReportOnly ?? false, grounds: options?.GroundRules); // M6 item 14: a trial's rules are read at the start, its gate at the run's way out; M6 14 guard task: an armed kill task likewise
     }
 
     /// <summary>
@@ -310,7 +310,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         }
 
         var ladder = grounds?.Ladder ?? LadderLoader.WarMage;
-        return Asked(view, RungOwner.NamedRung(ladder, stop), "move-on", out why, log, stands, trial: trial, killTask: killTasks?.FirstOrDefault(t => t.Steers), holds: holds, namedGround: RungOwner.NamedGround(ladder, stop), ordered: leases?.Steering, holdsReportOnly: holdsReportOnly, grounds: grounds);
+        return Asked(view, RungOwner.NamedRung(ladder, stop), "move-on", out why, log, stands, trial: trial, killTask: ActivityDirector.Steering(killTasks), holds: holds, namedGround: RungOwner.NamedGround(ladder, stop), ordered: leases?.Steering, holdsReportOnly: holdsReportOnly, grounds: grounds);
     }
 
     /// <summary>Lifestone's own: the seconds a hand-over's read of the named rung's gate is used by the move-on (it is taken in the frame of the stop; a read older than this is no read of now).</summary>

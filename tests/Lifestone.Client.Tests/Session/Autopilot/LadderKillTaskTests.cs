@@ -17,6 +17,25 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// </summary>
 public sealed class LadderKillTaskTests
 {
+    [Fact]
+    public void An_open_round_keeps_the_next_daily_from_arming_until_the_reward()
+    {
+        var log = new RecordingLogSink(LogSeverity.Info);
+        var guard = new LadderKillTask(Guard);
+        var daily = new LadderKillTask(QuestCatalog.Get("rothe-tumerok-kill-task"));
+        LadderKillTask[] tasks = [daily, guard];
+        Assert.True(ActivityDirector.CanSchedule(daily, ActivityDirector.HasRound(tasks)));
+        Assert.True(guard.Read(Line(Start, ChatKind.Tell), log));
+        Assert.Same(guard, ActivityDirector.Steering(tasks));
+        Assert.False(ActivityDirector.CanSchedule(daily, ActivityDirector.HasRound(tasks)));
+        Assert.True(guard.Read(Counter(500), log));
+        Assert.Null(ActivityDirector.Steering(tasks));
+        Assert.False(ActivityDirector.CanSchedule(daily, ActivityDirector.HasRound(tasks)));
+        Assert.True(ActivityDirector.CanSchedule(guard, ActivityDirector.HasRound(tasks)));
+        Assert.True(guard.Read(Line("Excellent, now go contemplate what you have learned from fighting the Tusker Guards. You may be able to apply these pratices in various different types of combat with a great variety of creatures.", ChatKind.Tell), log));
+        Assert.True(ActivityDirector.CanSchedule(daily, ActivityDirector.HasRound(tasks)));
+    }
+
     private const string Barracks = "tusker-barracks";
     private const string Abode = "tusker-abode";
 

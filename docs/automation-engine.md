@@ -9,6 +9,17 @@ stations as they stand) and [milestones/m6-derived-rules.md](milestones/m6-deriv
 `S/` is `src/Lifestone.Client/Session/`. All of this is engine-agnostic client logic; nothing new goes in the Godot
 project.
 
+## M6 decision ownership
+
+For a running station, `ActivityDirector.Select` gives death first priority, then ground combat or a nested
+quest fight. A pending guard action finishes before the quest fight takes over. Both combat paths ask
+`FightRetreat` when to leave. Travel and quest legs use `Skirmish.OnWalk` and consume one stop reason
+through `WakeReachWalk.TakeStop`. A cancelled portal approach releases its reservation.
+
+The director reads `LadderKillTask` for steering and round state. A pending turn-in keeps the round
+occupied across a ladder restart. Inventory decisions use the completed outfit search snapshot.
+A cancelled search cannot clear the protection on a new find.
+
 ## 1. What was found (m6/15 at 93d25f9e, 2026-11-17)
 
 | Decision | Copies |
@@ -544,7 +555,7 @@ yet. Each fold is its own item, with a Dora run as its proof.
 | ErrandSlot | whether the errand slot was tried is set in several places | 3 in 1 / 1 in 1 | `ErrandSlotTake` and `ErrandSlotFree` (AutopilotScenario.ErrandSlot.cs) | A |
 | ErrandCalledAgain | whether an errand is callable again, and from when, is kept in one state | 1 in 1 / 13 in 4 | `ErrandAgain` (AutopilotQuestRule.cs) | A |
 | ErrandDone | whether a quest errand is done is read beside QuestEnded | 3 in 2 / 2 in 2 | the station's done verdict, read once by QuestEnded | A |
-| KillTaskTurnIn | when a kill task is turned in is decided beside the errand | 2 in 2 (was 3 in 2) / 7 in 4 | the kill-task errand | A |
+| KillTaskTurnIn | when a kill task is turned in is decided beside the errand | 1 in 1 / 7 in 4 | `LadderKillTask.TurnInDue` | A |
 | QuestDoneOnce | whether a quest is done for now is read from its timer in several places | 7 in 4 | one quest-timer reading | A |
 | RetreatCounts | her retreats from a ground were counted twice (a fight retreat per cycle, a trip-out retreat per buff cycle) | removed (was 4 in 3): no count is kept; the first failure sets the ground aside once (`GroundFailed`, `AutopilotScenario.GroundFailure.cs`) | none: `GroundFailure`'s one rule | A |
 | GroundHoldStores | a ground held back after a retreat is stored in several ways | 1 in 1 (was 9 in 5): the autopilot's one take of the lapsed give-ups (`StationAsideWatch`) | `ApproachHolds`, the one store: every writer gives a ground up there (a kill task's failed way or hunt too) and every reader asks it | A |

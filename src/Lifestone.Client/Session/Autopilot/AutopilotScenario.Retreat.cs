@@ -188,11 +188,12 @@ public sealed partial class AutopilotScenario
     /// <param name="where">Where it is asked, for the line (<c>fight</c>, <c>upkeep heal</c>, <c>guard: &lt;state&gt;</c>).</param>
     /// <param name="nothingPaid">True when the guard has just found nothing payable under its line.</param>
     /// <param name="raceLost">M6 14 the losing race: true when the guard has just found the race lost and handed it to this rule (a state on the ground).</param>
+    /// <param name="combat">The active combat executor. A walk can also need a retreat without a fight executor.</param>
     /// <param name="sub">M6 16 E3.1: a quest's sub-fight, asked as the ground fight is (<paramref name="where"/> then names it): the line is read on its own ground, the lost race is read, and its finishing bolt holds the retreat. Null: as ever.</param>
     /// <param name="walk">A travel leg's walk, asked as a fight is, with the line the leg derives from the attackers present. Its way out has its own recall tries, so a recall short of mana alone does not take the race.</param>
-    private bool RetreatDue(IGameSessionView session, string where, bool nothingPaid = false, bool raceLost = false, FightScenario? sub = null, (int Percent, string Why)? walk = null)
+    private bool RetreatDue(IGameSessionView session, string where, bool nothingPaid = false, bool raceLost = false, FightScenario? sub = null, (int Percent, string Why)? walk = null, IStoppableFight? combat = null)
     {
-        var inFight = where == "fight" || sub is not null || walk is not null;
+        var inFight = combat is not null || walk is not null;
         if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0 || health == 0)
         {
             return false; // unread or dead: the death path, never a retreat
@@ -221,12 +222,12 @@ public sealed partial class AutopilotScenario
                 nothing |= !payable;
             }
 
-            aside = (inFight ? (IStoppableFight?)sub ?? StoppableFight() : null) is { } fight ? fight.EmergencyAside(_clock) : guard.EmergencyAside(_clock); // in a fight the drain's own set-aside, else the guard's
+            aside = combat is { } fight ? fight.EmergencyAside(_clock) : guard.EmergencyAside(_clock); // in a fight the drain's own set-aside, else the guard's
         }
 
         var read = _hostiles?.Read(_clock) ?? default; // M6 7 Y: the recent hits, the fight's emergency's number
         var loss = Math.Max(read.PerSecond, _guard?.MeasuredLoss(_clock) ?? 0); // the larger of the modelled and the measured, as the race reads it (LosingRace.Loss)
-        var input = new RetreatInput(share, loss, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = inFight && ((IStoppableFight?)sub ?? StoppableFight()) is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld };
+        var input = new RetreatInput(share, loss, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = combat is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld };
         var decided = _retreat.Decide(in input);
         if (_retreat.ChangedSince(in input, in decided))
         {
@@ -248,6 +249,32 @@ public sealed partial class AutopilotScenario
         }
 
         return decided.Retreat;
+    }
+
+    private enum RetreatAction { Continue, Wait, Leave }
+
+    // One decision for a hunt or a quest combat. Waiting on recall payment also prevents
+    // a lower-priority trip or turn-in from taking over the fight on this frame.
+    private RetreatAction FightRetreat(IGameSessionView session, IStoppableFight fight, FightScenario? sub = null)
+    {
+        var due = RetreatDue(session, sub is null ? "fight" : SubFightWhere, sub: sub, combat: fight);
+        if (sub is not null)
+        {
+            _hourRaceLost = false;
+        }
+
+        if (!due)
+        {
+            return RetreatAction.Continue;
+        }
+
+        if (WayOutOn() && fight is FightScenario drinks && drinks.DrinkForRecall(session))
+        {
+            return RetreatAction.Wait;
+        }
+
+        var leave = sub is null ? RetreatLeavesNow(session, fight) : SubFightLeavesNow(session, sub);
+        return leave ? RetreatAction.Leave : RetreatAction.Wait;
     }
 
     /// <summary>A travel leg's walk asks the hunt's rule (<see cref="JourneyFacts.WalkLeave"/>): the reason she leaves, or null.</summary>

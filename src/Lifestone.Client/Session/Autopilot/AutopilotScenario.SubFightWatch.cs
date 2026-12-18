@@ -61,27 +61,6 @@ public sealed partial class AutopilotScenario
     /// <summary>M6 16 E3.1: the holds for the health floor's heal in place over a station fight this run.</summary>
     public int SubFightFloorHolds { get; private set; }
 
-    /// <summary>
-    /// The station's fight that keeps her bars this frame, or null: the Trip state's station steps a <see cref="FightScenario"/> that heals her by its own and no stop asked, and no hold of the layer's stands over it (a
-    /// keeper's pass or a mode step under way runs to its end first, by the layer's own frame). Allocation-free; a line when a watch ends.
-    /// </summary>
-    private FightScenario? SubFightKeepingHerBars()
-    {
-        if (_state != AutopilotState.Trip || _run is not IStationSubFight { SubFight: FightScenario { KeepsHerBars: true, StopReason: null } fight })
-        {
-            if (_subFightWatched is not null)
-            {
-                _subFightWatched = null;
-                _subFloorWaits = false;
-                _log.Info(LogCategory, $"survival: {StateName(_state)}: back: the station's fight ended or is stopping: the layer and the vitals guard decide again (M6 16 E3.1)");
-            }
-
-            return null;
-        }
-
-        return _survivalKeeper || _survivalModeBack || (_survivalHeld && !_subFloorWaits) ? null : fight;
-    }
-
     /// <summary>One frame over the station's fight that keeps her bars: the leaves first, then the health floor. Null: the station is stepped. Running: held for the floor's heal. Any other status: the leave's.</summary>
     private ScenarioStatus? SubFightWatch(IGameSessionView session, FightScenario fight)
     {
@@ -102,24 +81,12 @@ public sealed partial class AutopilotScenario
         }
 
         ArmFightWayOut(session, fight);
-        var due = RetreatDue(session, SubFightWhere, sub: fight);
-        _hourRaceLost = false; // the hour's load is the rung's ground's: a race read in a quest's fight is not its cycle's
-        if (due)
+        return FightRetreat(session, fight, fight) switch
         {
-            if (WayOutOn() && fight.DrinkForRecall(session))
-            {
-                return null; // M6 8 (the sixth death), as the ground fight: the retreat waits while the fight drinks for the recall
-            }
-
-            if (!SubFightLeavesNow(session, fight))
-            {
-                return null; // the ground fight's rule: the recall is not paid, nothing pays it and the press is not asked (recall_dance report or off): she fights on
-            }
-
-            return SubFightLeave(session, _retreatToken);
-        }
-
-        return SubFightTripDue(session) ?? SubFightFloor(session, fight);
+            RetreatAction.Leave => SubFightLeave(session, _retreatToken),
+            RetreatAction.Wait => null,
+            _ => SubFightTripDue(session) ?? SubFightFloor(session, fight),
+        };
     }
 
     private bool _subLeaveReportNoted;

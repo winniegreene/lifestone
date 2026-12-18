@@ -205,8 +205,7 @@ public sealed partial class ResupplyRun
         }
 
         _outfit = null;
-        _outfitPool = [.. ArmourStore.ViewAll(S.State, out _).Select(p => p.Guid)];
-        GearKeepMemory.For(S.State).Weighed.UnionWith(ArmourStore.ViewAll(S.State, out _).Select(p => p.Guid)); // this visit's search has its turn at them, finished or not: the sale holds an unweighed piece for one search at most (GearKeepMemory.Unweighed)
+        _outfitPool = null;
         var desk = OutfitScoreDesk.For(S.State);
         if (desk.SearchTerms(ground) is not { } nowTerms)
         {
@@ -278,16 +277,17 @@ public sealed partial class ResupplyRun
         var ran = job is null ? "not finished" : Text($"{job.PrepareMilliseconds + job.ExactMilliseconds:0} ms");
         OutfitWaitMilliseconds = (S.Clock.Now - from) * 1000;
         Log(Text($"outfit: overlap at {where}: the job began {(from - started.At) * 1000:0} ms before this step and {(doneOnArrival ? "was done when she reached it" : "was still on the thinking thread")}; its run on the thinking thread {ran}; the wait here {OutfitWaitMilliseconds:0} ms (bound {OutfitSearch.WaitSeconds:0} s from this wait)"));
-        if (task is { IsCompleted: false } || task is { IsFaulted: true })
+        if (task is { IsCompletedSuccessfully: false } || job is null)
         {
-            var why = task.IsFaulted ? Text($"TODO(outfit-search-failed): the search's job threw {task.Exception?.GetBaseException().GetType().Name}: {task.Exception?.GetBaseException().Message}; she keeps what she wears this visit (no retry)") : OutfitSearch.LateTodo;
+            var why = task is { IsFaulted: true } ? Text($"TODO(outfit-search-failed): the search's job threw {task.Exception?.GetBaseException().GetType().Name}: {task.Exception?.GetBaseException().Message}; she keeps what she wears this visit (no retry)") : OutfitSearch.LateTodo;
             Log("WARNING: outfit: " + why);
             _outfit = new OutfitSearchResult(new ArmourSetPlan(ArmourSetKind.Keep, [], [], 0, why) { Ground = started.Ground.Name }, [], [why]) { Made = false };
             yield break;
         }
 
-        _outfit = job!.Finish(started.Report);
-        OutfitField.For(S.State).Clear(); // a plan over everything she owns: a looted piece's field re-check is spent (docs/session.md section 65, "The re-check in the field")
+        _outfit = job.Finish(started.Report);
+        _outfitPool = [.. started.Owned.Select(piece => piece.Guid)];
+        GearKeepMemory.For(S.State).RecordSearch(_outfit, _outfitPool, OutfitField.For(S.State));
         foreach (var line in _outfit.Lines)
         {
             Log(line);

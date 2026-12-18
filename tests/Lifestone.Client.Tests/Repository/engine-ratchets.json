@@ -553,8 +553,7 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1
   },
   "KillTaskTurnIn": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Finish.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KillTask.cs": 1
+    "src/Lifestone.Client/Session/Autopilot/LadderKillTask.cs": 1
   },
   "KillTaskTurnIn.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Finish.cs": 1,

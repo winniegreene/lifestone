@@ -254,7 +254,7 @@ public sealed partial class AutopilotScenario
 
             if (KillTasksOn)
             {
-                foreach (var task in _options.KillTasks.Where(t => t.Phase == KillTaskPhase.Complete))
+                foreach (var task in _options.KillTasks.Where(t => t.TurnInDue))
                 {
                     owed.Add(new(task.Key, true, _aside.Standing(task.Key, _clock)?.Text(_clock), KillTaskErrandRefusal(task, level) is { Token: "band" } refusal ? refusal.Why : null));
                 }

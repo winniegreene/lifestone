@@ -442,47 +442,52 @@ internal abstract partial class TravelLeg
             var at = S.State.Objects.TryGet(found, out var o) && o.Position is { } op ? (op.CellId, op.Origin) : (portalCell, portal.Origin);
             var seekFailure = (string?)null;
             BeginPortalRun(PortalGoalOf(portal, at.Item1, at.Item2)); // the last steps keep the route of the walk to the front until their own is planned (TravelLegPortalRun.cs)
-            for (var ended = false; !ended;)
+            try
             {
-                // M6 8 G: the last steps to the portal are a walk too: an attacker stops them, she fights back, and the seek runs again (bounded by the fight-backs' cap, which retreats).
-                string? stopped = null;
-                using (var seek = Context.Travel.GoTo(S, new TravelRequest(Destination(key, at.Item1, at.Item2), TravelPurpose.Seek, found, DenTravelStation.PortalRangeMetres, KeepOff: keepOff, Use: HandOverTarget(found, at.Item1, at.Item2)), S.Clock.Now))
+                for (var ended = false; !ended;)
                 {
-                    Log($"hop {key}: seek {portal.Name} 0x{found:X8} within {DenTravelStation.PortalRangeMetres:0.#} m");
-                    var status = TravelStatus.Running;
-                    while ((status = seek.Step(S, S.Clock.Now)) == TravelStatus.Running && !TeleportSince(touchMark) && (stopped = AttackerStops(atDoor: true)) is null) // M6 14 run past: the seek is the door
+                    // M6 8 G: the last steps to the portal are a walk too: an attacker stops them, she fights back, and the seek runs again (bounded by the fight-backs' cap, which retreats).
+                    string? stopped = null;
+                    using (var seek = Context.Travel.GoTo(S, new TravelRequest(Destination(key, at.Item1, at.Item2), TravelPurpose.Seek, found, DenTravelStation.PortalRangeMetres, KeepOff: keepOff, Use: HandOverTarget(found, at.Item1, at.Item2)), S.Clock.Now))
                     {
-                        yield return null;
+                        Log($"hop {key}: seek {portal.Name} 0x{found:X8} within {DenTravelStation.PortalRangeMetres:0.#} m");
+                        var status = TravelStatus.Running;
+                        while ((status = seek.Step(S, S.Clock.Now)) == TravelStatus.Running && !TeleportSince(touchMark) && (stopped = AttackerStops(atDoor: true)) is null) // M6 14 run past: the seek is the door
+                        {
+                            yield return null;
+                        }
+
+                        seekFailure = status == TravelStatus.Failed ? seek.Failure ?? "no reason given" : null;
                     }
 
-                    seekFailure = status == TravelStatus.Failed ? seek.Failure ?? "no reason given" : null;
-                }
+                    ended = stopped is null;
+                    if (stopped is null)
+                    {
+                        continue;
+                    }
 
-                ended = stopped is null;
-                if (stopped is null)
-                {
-                    continue;
-                }
-
-                Log($"hop {key}: the seek is stopped: {stopped}");
-                foreach (var h in FightBackOnWalk(HopLegKind, portal.Name, stopped, life, retreating: false, portal.DestLandblock))
-                {
-                    yield return h;
-                }
-
-                if (_retreatWhy is not null)
-                {
-                    foreach (var h in Retreat(HopLegKind, portal.Name, from))
+                    Log($"hop {key}: the seek is stopped: {stopped}");
+                    foreach (var h in FightBackOnWalk(HopLegKind, portal.Name, stopped, life, retreating: false, portal.DestLandblock))
                     {
                         yield return h;
                     }
+
+                    if (_retreatWhy is not null)
+                    {
+                        foreach (var h in Retreat(HopLegKind, portal.Name, from))
+                        {
+                            yield return h;
+                        }
+                    }
+
+                    ended = _walkEnded; // a portal took the body in the fight: the checks below read it
+                    Log($"hop {key}: fight-back {FoughtBack} at the portal ended; {(ended ? "the walk is over" : "the seek runs again")} from {CellWord(S.State.Self.Position)}");
                 }
-
-                ended = _walkEnded; // a portal took the body in the fight: the checks below read it
-                Log($"hop {key}: fight-back {FoughtBack} at the portal ended; {(ended ? "the walk is over" : "the seek runs again")} from {CellWord(S.State.Self.Position)}");
             }
-
-            EndPortalRun();
+            finally
+            {
+                EndPortalRun();
+            }
 
             foreach (var h in SettleAfterWalk(portal, touchMark, "the seek"))
             {
