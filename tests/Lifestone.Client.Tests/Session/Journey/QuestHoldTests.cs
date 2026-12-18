@@ -1,5 +1,7 @@
 using System.Numerics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -38,14 +40,20 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
             Hunt = new QuestHunt(QuestRig.HomeCell >> 16, 2, Idle, "test"),
         };
 
-    private (QuestRig Rig, QuestRun Run, ScenarioStatus Status, long Total) Run(long shortOf, Action<QuestRig, long>? during = null)
+    private (QuestRig Rig, QuestRun Run, ScenarioStatus Status, long Total) Run(long shortOf, Action<QuestRig, long>? during = null, bool loot = false)
     {
         var table = XpTableData.Load(fixture.Dats);
         var total = (long)table.CharacterLevelXpList[10];
         var rig = new QuestRig(level: 9) { XpTable = table };
         rig.SetExperience(total - HandIn - shortOf);
         during?.Invoke(rig, total);
-        var run = new QuestRun(rig.Context(), HoldQuest(), JourneyPlans.FromHome, null, "0-2");
+        var context = rig.Context();
+        if (loot)
+        {
+            context.Facts.KillLoot = Lifestone.Client.Session.Fighter.LootRules.Default;
+        }
+
+        var run = new QuestRun(context, HoldQuest(), JourneyPlans.FromHome, null, "0-2");
         var (_, status) = rig.Run(run);
         return (rig, run, status, total);
     }
@@ -82,6 +90,150 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
         Assert.Equal("Left the dungeon to hand in test-hold: it will bring her to level 10.", ((IStationSays)run).Said!.Value.Text);
     }
 
+    [RequiresDatsTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_long_tour_leg_ends_at_the_goal_or_idle_bound_and_the_actual_exit_still_runs(bool gain)
+    {
+        var (rig, _, status, _) = Run(5_000, (r, total) =>
+        {
+            r.Travel.RunningSteps = _ =>
+            {
+                if (r.Travel.Requests.Count != 3)
+                {
+                    return 0;
+                }
+
+                if (gain)
+                {
+                    r.After(1, () => r.SetExperience(total - HandIn));
+                }
+
+                return int.MaxValue;
+            };
+        });
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Single(rig.Lines("detour ended en route"));
+        Assert.Single(rig.Lines(gain ? "hold: check after: reached:" : "hold: check after: idle:"));
+        Assert.Equal(4, rig.Travel.Requests.Count);
+        Assert.Equal(Out.Name, rig.Travel.Requests[^1].Destination.Name);
+        Assert.True(rig.Now < (gain ? Idle : Idle + 10));
+    }
+
+    [RequiresDatsFact]
+    public void The_last_kill_ends_the_tour_without_restarting_it_or_skipping_the_required_walk()
+    {
+        var (rig, _, status, _) = Run(5_000, (r, total) =>
+        {
+            r.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+            r.CastAt = (_, target) =>
+            {
+                r.Kill(target);
+                r.SetExperience(total - HandIn);
+            };
+            r.Travel.RunningSteps = _ =>
+            {
+                if (r.Travel.Requests.Count != 3)
+                {
+                    return 0;
+                }
+
+                r.Attacker(0x80006871, "Drudge Skulker", 8f);
+                return int.MaxValue;
+            };
+        });
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.Single(rig.Lines("hold: check after: reached:"));
+        Assert.Single(rig.Lines("detour ended before departure"));
+        Assert.Equal(4, rig.Travel.Requests.Count);
+        Assert.Equal(Out.Name, rig.Travel.Requests[^1].Destination.Name);
+    }
+
+    [RequiresDatsFact]
+    public void At_the_goal_an_attacker_still_interrupts_a_required_walk_but_a_bystander_does_not()
+    {
+        var (rig, _, status, _) = Run(0, (r, _) =>
+        {
+            r.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+            r.CastAt = (_, target) => r.Kill(target);
+            r.Travel.RunningSteps = _ =>
+            {
+                if (r.Travel.Requests.Count != 1)
+                {
+                    return 0;
+                }
+
+                r.Creature(0x80006870, "Drudge Slinker", 13f); // outside melee reach even at Far
+                r.Attacker(0x80006871, "Drudge Skulker", 8f);
+                return int.MaxValue;
+            };
+        });
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        var cast = Assert.Single(rig.Events, e => e.StartsWith("cast:", StringComparison.Ordinal));
+        Assert.EndsWith("@80006871", cast, StringComparison.Ordinal);
+        Assert.Equal(Out.Name, rig.Travel.Requests[^1].Destination.Name);
+    }
+
+    [RequiresDatsFact]
+    public void When_xp_is_enough_a_cash_shortfall_keeps_the_tour_until_the_purse_pays()
+    {
+        var (rig, _, status, _) = Run(0, (r, _) =>
+        {
+            r.R.H.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[QuestCash]\ntest-hold = 5000").Settings);
+            var vendor = new VendorRig(r.R, 0);
+            r.Travel.RunningSteps = _ =>
+            {
+                if (r.Travel.Requests.Count != 3)
+                {
+                    return 0;
+                }
+
+                r.After(1, () => vendor.Coins(5000));
+                return int.MaxValue;
+            };
+        });
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.Single(rig.Lines("hold: cash before:"));
+        Assert.Single(rig.Lines("hold: check after: reached:"));
+        Assert.Single(rig.Lines("detour ended en route"));
+        Assert.Equal(Out.Name, rig.Travel.Requests[^1].Destination.Name);
+    }
+
+    [RequiresDatsFact]
+    public void Delayed_xp_ends_a_corpse_approach_but_preserves_all_required_steps()
+    {
+        const uint corpse = 0x80001960;
+        var (rig, _, status, _) = Run(5_000, (r, total) =>
+        {
+            r.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+            r.Creature(0x80006871, "Drudge Skulker", 10f);
+            r.CastAt = (_, target) =>
+            {
+                r.Kill(target);
+                r.Corpse(corpse, "Drudge Skulker", 10f);
+            };
+            r.Travel.RunningSteps = request =>
+            {
+                if (request.ObjectGuid != corpse)
+                {
+                    return 0;
+                }
+
+                r.After(0.25, () => r.SetExperience(total - HandIn));
+                return int.MaxValue;
+            };
+        }, loot: true);
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Single(rig.Lines("detour ended en route"));
+        Assert.DoesNotContain($"use:{corpse:X8}", rig.Events);
+        Assert.Equal(new[] { Far.Name, Near.Name, Out.Name }, rig.Travel.Requests.Where(r => r.ObjectGuid == 0).Select(r => r.Destination.Name));
+    }
+
     [RequiresDatsFact]
     public void At_the_total_already_there_is_no_hold_and_no_tour()
     {
@@ -95,7 +247,7 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
         Assert.Null(((IStationSays)run).Said);
     }
     /// <summary>
-    /// The hold's read, made as she walks the quest's steps (<c>QuestRun.EnoughNow</c>): while the hand-in falls short of its level she stops for what she passes; once it reaches it she hunts nothing she passes and leaves the
+    /// The hold's read, made as she walks the quest's steps (<c>QuestRun.ReadNeed</c>): while the hand-in falls short of its level she stops for what she passes; once it reaches it she hunts nothing she passes and leaves the
     /// corpses (docs/autopilot-rules.md, "A quest's dungeon is hunted"). Sprint m6r12 (2026-12-11 UTC): 36 kills and 133 s of walks for a line in the Redoubt, with the hold already met at its read before the way out.
     /// </summary>
     [RequiresDatsTheory]
@@ -106,7 +258,7 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
         const uint Passed = 0x80006871;
         var (rig, _, status, _) = Run(shortOf, (r, _) =>
         {
-            r.Armed([.. Lifestone.Client.Session.Mage.ArenaProfile.LineNamed(Lifestone.Client.Session.Mage.ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+            r.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
             r.CastAt = (_, target) => r.Kill(target);
             r.Creature(Passed, "Drudge Skulker", 10f);
         });

@@ -31,11 +31,12 @@ public abstract partial class QuestStepLeg
 
     private bool _enoughSaid;
 
-    /// <summary>True once she has what the quest's hunt is for (the quest run's hold read: the hand-in reaches its level and the coin pays the next rung's way in); the hunt then stands down and only an attacker is fought.</summary>
-    protected virtual bool HuntHasEnough => false;
+    // No hold configured or no reliable read: the quest's normal hunt and loot rules apply.
+    private protected virtual QuestHoldCashRule.Status? HuntNeed => null;
 
-    /// <summary>The share of her capacity the quest's loot may fill, in percent (over 100 while the quest run's cash still falls short).</summary>
-    protected virtual int LootLoadPercent => 100;
+    private protected bool HuntComplete => HuntNeed is { Enough: true };
+
+    private int LootLoadPercent => HuntNeed?.LootLoadPercent ?? 100;
 
     /// <summary>The quest's hunt, or null (the quest run sets it from its file).</summary>
     protected QuestHunt? HuntIn { get; init; }
@@ -49,9 +50,27 @@ public abstract partial class QuestStepLeg
     /// <summary>
     /// The creature in reach now (see the class), or 0. Read once a frame: the nearest candidate, its shot read for the fight-back's answer and the lines.
     /// </summary>
-    protected uint SeenTarget()
+    private uint SeenTarget()
     {
+        if (_looting)
+        {
+            return 0; // finish the current corpse before choosing another optional target
+        }
+
         var now = S.Clock.Now;
+        if (HuntComplete)
+        {
+            _walkSeen = null;
+            _seen = 0;
+            if (!_enoughSaid)
+            {
+                _enoughSaid = true;
+                Log("hunt: she has enough: the hand-in reaches its level and her coin with the loot pays the next rung's way in; she hunts nothing she passes now and fights only what attacks her (docs/autopilot-rules.md, \"A quest's dungeon is hunted\")");
+            }
+
+            return 0;
+        }
+
         if (_seenRead == now)
         {
             return _seen;
@@ -67,17 +86,6 @@ public abstract partial class QuestStepLeg
         {
             (_seen, LastSightAt) = (held, now);
             return held;
-        }
-
-        if (HuntHasEnough)
-        {
-            if (!_enoughSaid)
-            {
-                _enoughSaid = true;
-                Log("hunt: she has enough: the hand-in reaches its level and her coin with the loot pays the next rung's way in; she hunts nothing she passes now and fights only what attacks her (docs/autopilot-rules.md, \"A quest's dungeon is hunted\")");
-            }
-
-            return 0;
         }
 
         var hunt = HuntIn!;

@@ -559,21 +559,31 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
     }
 
-    /// <summary>Kills the living attackers (M5 D88) and, in the quest's hunt, the creatures in reach (QuestStepLeg.Hunt.cs), then goes back to peace; nothing when there are none.</summary>
+    // The hold, stance change and each new skirmish turn use the same priority.
+    // A named step supplies its own target if there is no attacker.
+    private protected (uint Target, bool InSight) DefenceTarget(bool allowHunt = true)
+    {
+        var attacker = LiveAttacker();
+        return attacker != 0 || !allowHunt ? (attacker, false) : (SeenTarget(), true);
+    }
+
+    /// <summary>Fights the current threat or hunt target, then returns to peace.</summary>
     protected IEnumerable<ActionHandle?> DefendIfAttacked()
     {
-        if (LiveAttacker() != 0)
+        var (target, inSight) = DefenceTarget();
+        if (target == 0)
         {
-            LastSightAt = S.Clock.Now;
-            Log($"defend: attacked by {string.Join(", ", _attackers.Keys)} (M5 D88: the character fights back)");
+            yield break;
         }
-        else if (SeenTarget() is var seen and not 0)
+
+        if (inSight)
         {
-            Log($"defend: {NameOf(seen)} (0x{seen:X8}) is in reach {SeenLine()}: she hunts what she passes in this dungeon (the quest's hunt)");
+            Log($"defend: {NameOf(target)} (0x{target:X8}) is in reach {SeenLine()}: she hunts what she passes in this dungeon (the quest's hunt)");
         }
         else
         {
-            yield break;
+            LastSightAt = S.Clock.Now;
+            Log($"defend: attacked by {string.Join(", ", _attackers.Keys)} (M5 D88: the character fights back)");
         }
 
         var nobody = new Victim();
@@ -978,15 +988,18 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <param name="request">The walk.</param>
     /// <param name="what">The walk in words (logged).</param>
     /// <param name="optional">As <see cref="StationLeg.TravelTo"/>.</param>
-    protected IEnumerable<ActionHandle?> TravelFightingBack(TravelRequest request, string what, bool optional = false)
+    /// <param name="finished">Only for detours. A live attacker still gets the walk's defence first.</param>
+    protected IEnumerable<ActionHandle?> TravelFightingBack(TravelRequest request, string what, bool optional = false, Func<bool>? finished = null)
     {
         if (!WalksFightBack)
         {
-            foreach (var h in TravelTo(request, what, optional)) { yield return h; }
+            foreach (var h in TravelTo(request, what, optional, finished: finished)) { yield return h; }
 
             yield break;
         }
 
+        var ended = false;
+        Func<bool>? done = finished is null ? null : () => ended = finished() && LiveAttacker() == 0;
         Wake.Begin($"the quest walk to {what}"); // the walk is one leg of the wake rule (QuestStepLeg.WakeReach.cs)
         BeginPortalRun(request); // a walk up to a use that moves her ends at a portal (QuestStepLeg.PortalRun.cs)
         try
@@ -999,7 +1012,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             while (true)
             {
                 var blocker = 0u;
-                foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+                foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+
+                if (ended)
+                {
+                    yield break;
+                }
 
                 if (TravelInterrupted is null && blocker != 0)
                 {
@@ -1088,7 +1106,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 }
 
                 Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight-back on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
-                Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: {(pulling ? "the pull is over" : "no attacker left")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+                Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: {(pulling ? "the pull is over" : "no attacker left")}; {(finished is null ? $"the same walk to {what} goes on" : $"rechecking the walk to {what}")} from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
                 fights++;
             }
         }

@@ -5811,15 +5811,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return false;
             }
 
-            var item = PickUpGate.From(session.Actions, session.State, _corpse);
-            if (looter is not { PickUpUnanswered: true } && item == 0)
+            if (!PickUpGate.HoldClose(session, _corpse, looter, putOff, out var item))
             {
                 return false;
-            }
-
-            if (putOff && looter is { PickUpUnanswered: true } && looter.WithdrawQueued(session.Actions, "the corpse is put off and closed") && PickUpGate.From(session.Actions, session.State, _corpse) == 0)
-            {
-                return false; // the pick-up never left the lane: nothing reached ACE, so the close goes now (run 12's #5358 went out after the close)
             }
 
             if (_drainHeld)

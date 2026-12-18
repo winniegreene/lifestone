@@ -166,9 +166,7 @@
   },
   "QuestWalkHold": {},
   "QuestWalkHold.asks": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestRun.Hold.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Hunt.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1
   },
   "WastedBoltCount": {},

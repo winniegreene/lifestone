@@ -265,6 +265,13 @@ internal sealed class QuestRig
     /// <summary>M6 8 G: the creature is gone (dead: the server deletes it from the client's view).</summary>
     public void Kill(uint guid) => R.H.R.Reducer.OnDeleteObject(R.H.R.Context, new DeleteObjectMsg(guid, 1));
 
+    public void Corpse(uint guid, string name, float metres)
+    {
+        var here = R.H.State.Self.Position!.Value;
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), new AcPosition(here.CellId, here.Origin + new Vector3(metres, 0, 0), Quaternion.Identity), name: "Corpse of " + name);
+        R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { ObjectDescriptionFlags = WorldObjectTable.CorpseFlag, ItemType = 0x800000 } }, isUpdate: false);
+    }
+
     /// <summary>M6 8 G: a Magic-typed line the server writes to the player (a creature's spell).</summary>
     public void MagicLine(string text) => R.Raw(AceWireWriters.ServerMessage(text, (int)FightTally.MagicChatType));
 

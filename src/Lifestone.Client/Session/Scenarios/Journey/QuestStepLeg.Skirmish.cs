@@ -220,7 +220,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     {
         ReleaseLeft();
         guid = LiveAttacker();
-        if (guid == 0 && _armed != 0 && Alive(_armed) && !PassedBy(_armed) && !_shots.IsDropped(_armed, S.Clock.Now))
+        if (guid == 0 && _armed != 0 && (!_armedSeen || !HuntComplete) && Alive(_armed) && !PassedBy(_armed) && !_shots.IsDropped(_armed, S.Clock.Now))
         {
             guid = _armed;
         }
@@ -306,23 +306,15 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                 }
 
                 turned = true;
-                var attacker = LiveAttacker();
-                var fight = attacker;
-                var inSight = false;
-                if (attacker == 0 && wcid == 0)
+                var (fight, inSight) = DefenceTarget(allowHunt: wcid == 0);
+                var seeking = fight == 0;
+                if (seeking)
                 {
-                    // the defence: in the quest's hunt, a creature she sees is fought too, each with its own bound (QuestStepLeg.Hunt.cs)
-                    fight = SeenTarget();
-                    if (fight == 0)
+                    if (wcid == 0)
                     {
                         Log(Hunting ? "defend: no living attacker left and none in reach" : "defend: no living attacker left");
                         yield break;
                     }
-
-                    inSight = true;
-                }
-                else if (attacker == 0)
-                {
 
                     var target = NearestLiving(wcid, cell, near);
                     if (target == 0)
@@ -378,7 +370,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                 {
                     ArmSeen(fight);
                 }
-                else if (attacker == 0)
+                else if (seeking)
                 {
                     // the step's own seek-and-walk: into the cast range, then its shot checked (one walk for a clear line), then it is handed over
                     if (Distance(fight) > CastRange)

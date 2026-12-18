@@ -316,15 +316,19 @@ public sealed class PathwardenRun : StationLeg
                     continue;
                 }
 
-                if (!carry.Fits(now, load.Capacity, own.Value) && carry.TakesAlways(piece.Wcid.Value))
+                if (carry.Fits(now, load.Capacity, own.Value))
+                {
+                    Log($"pick-up: {piece.Name} ({piece.Wcid}) fits: burden {now} + {own} + the restock reserve {carry.ReserveBurden} is within {carry.LinePercent}% of the capacity {load.Capacity}");
+                }
+                else if (carry.TakesAlways(piece.Wcid.Value))
                 {
                     Log($"pick-up: {piece.Name} ({piece.Wcid}) taken over the line: the quest's named reward (carry.always); burden {now} + {own} against {carry.LinePercent}% of the capacity {load.Capacity} (ACE slows the run above 100%, EncumbranceSystem.GetBurdenMod)");
                 }
-                else if (!carry.Fits(now, load.Capacity, own.Value) && CoverageClosed(inChest, piece, planned, now, own.Value, load.Capacity, out var closeWhy))
+                else if (CoverageClosed(inChest, piece, planned, now, own.Value, load.Capacity, out var closeWhy))
                 {
                     Log($"pick-up: {piece.Name} ({piece.Wcid}) taken over the line: the coverage rule (M6 7 AF): {closeWhy}");
                 }
-                else if (!carry.Fits(now, load.Capacity, own.Value))
+                else
                 {
                     Log($"pick-up: {piece.Name} ({piece.Wcid}) left in the chest: burden {now} + {own} + the restock reserve {carry.ReserveBurden} is over {carry.LinePercent}% of the capacity {load.Capacity} (150 x Strength; raise Strength and it is taken)");
                     _leftInChest.Add(piece.Wcid.Value);
@@ -332,7 +336,6 @@ public sealed class PathwardenRun : StationLeg
                 }
 
                 taken += own.Value;
-                Log($"pick-up: {piece.Name} ({piece.Wcid}) fits: burden {now} + {own} + the restock reserve {carry.ReserveBurden} is within {carry.LinePercent}% of the capacity {load.Capacity}");
             }
 
             var pieceCoverage = PathwardenWear.CoverageOf(S.State, inChest);

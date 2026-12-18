@@ -139,10 +139,11 @@ section of [session.md](session.md).
   she leaves at once. A stretch with nothing in sight and no experience gained, as long as the file's bound, ends the
   hunt, and she hands in anyway. Her vitals and retreat rules are unchanged. The rule is the quest file's `hunt`, so
   another quest takes it by its own file.
-  **She hunts only while she lacks what the quest is for** (the owner, 2026-12-11). The hold's read is made once a
-  second as she walks the quest's steps: once the hand-in reaches its level and her coin with the loot's payout pays
-  the next rung's way in (her settings file's `[QuestCash]`), she hunts nothing she passes, leaves the corpses, and
-  fights only what attacks her. She still picks up every item, then recalls with `/lifestone`. A recall the server
+  **She hunts only while she lacks what the quest is for** (the owner, 2026-12-11). The quest checks her current XP
+  before choosing another target, continuing a hunting tour or taking loot. When the hand-in reaches its level and
+  her coin with the loot's payout pays the next rung's way in (`[QuestCash]`), she ends these detours, even halfway
+  through a walk. Attackers still take priority. During a corpse approach she defers fresh optional targets until
+  she finishes looting. She still collects every required quest item, then recalls with `/lifestone`. A recall the server
   answers "too busy" (her last action still runs) is asked again once a second for 10 s before she walks out.
   While the coin still falls short she may carry loot past her burden, up to 150% of her capacity (ACE halves her
   speed there); the load calls no recall and no trip.
