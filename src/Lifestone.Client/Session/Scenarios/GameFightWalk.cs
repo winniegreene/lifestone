@@ -157,19 +157,8 @@ public sealed class GameFightWalk : IFightWalk
             _confirmer = new RouteConfirmer(walker.World, setup, _log);
             var options = WalkRunnerOptions.Live("ground-walk", WalkRunnerOptions.ConfirmBudgetMilliseconds);
             options = _runnerOptions?.Invoke(session, walker.Controller, options) ?? options; // TODO(pilot-fight-walks): a host that gives none (the fight and death leg runners outside the autopilot) keeps the steerings before the pilot
-            _runner = new NavRunner(
-                session.Actions.Move,
-                new ControllerNavBody(walker.Controller),
-                new RoomPathSource(_planner),
-                _confirmer,
-                null,
-                options,
-                _log,
-                new HostileCreatureFeed(session.State.Objects, session.State.Self.Guid, _log, _setupRadius))
-            {
-                Doors = new SessionDoorFeed(session, _log, _setupExtent), // M5 5 d2: a closed door on a leg is opened (purpose=door), not walked into
-                BodyFeed = new NpcBodyFeed(session.State.Objects, session.State.Self.Guid, _log, _setupRadius), // the NPCs' bodies on the plan (M6 4 W2; the fight walks since M6 4 w6a)
-            };
+            _runner = WalkRunnerOptions.Create(session, walker.Controller, new RoomPathSource(_planner),
+                _confirmer, options, _log, _setupRadius, _setupExtent);
             if (_ground.Plates is { } plates)
             {
                 _plateWitness = new PlateSpellWitness(session, plates, _log);

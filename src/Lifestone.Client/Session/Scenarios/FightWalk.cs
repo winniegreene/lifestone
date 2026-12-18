@@ -997,19 +997,8 @@ public sealed class GroundWalk : IFightWalk
         _targets = new SessionTargetWorld(session.State, _dats, _geometry, () => _world.CurrentTime, _walker.Physics);
         _walker.Physics.TargetWorld = _targets;
         _confirmer = new RouteConfirmer(_world, _walker.Physics.Setup ?? throw new InvalidOperationException("the ground walker has no Setup"), _log);
-        _runner = new NavRunner(
-            _move,
-            new ControllerNavBody(_walker.Controller),
-            new RoomPathSource(_planner),
-            _confirmer,
-            null,
-            WalkRunnerOptions.Live("ground-walk"), // TODO(pilot-fight-walks): no ghost pilot here yet (docs/wayfinding.md, "The ghost pilot")
-            _log,
-            new HostileCreatureFeed(session.State.Objects, self.Guid, _log, HostileCreatureFeed.SetupRadii(_dats))) // the creature layer, with each creature's own radius
-        {
-            Doors = new SessionDoorFeed(session, _log, _setupExtent), // M5 5 d2: a closed door on a leg is opened (purpose=door), not walked into
-            BodyFeed = new NpcBodyFeed(session.State.Objects, self.Guid, _log, HostileCreatureFeed.SetupRadii(_dats)), // the NPCs' bodies on the plan (M6 4 W2; the fight walks since M6 4 w6a)
-        };
+        _runner = WalkRunnerOptions.Create(session, _walker.Controller, new RoomPathSource(_planner),
+            _confirmer, WalkRunnerOptions.Live("ground-walk"), _log, HostileCreatureFeed.SetupRadii(_dats), _setupExtent);
         if (_ground.Plates is { } plates)
         {
             _plateWitness = new PlateSpellWitness(session, plates, _log);

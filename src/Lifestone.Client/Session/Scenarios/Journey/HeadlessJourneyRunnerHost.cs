@@ -81,7 +81,6 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
 
     private readonly DatSet _dats;
     private readonly Func<uint, float?> _setupExtent;
-    private Func<uint, float?>? _setupRadius; // the NPCs' Setup radii (HostileCreatureFeed.SetupRadii), made at the first runner
     private readonly ILogSink _log;
     private readonly HeadlessBody _body;
     private readonly JourneyLegPlanner _planner;
@@ -289,9 +288,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
 
         public NavRunner NewRunner(IGameSessionView session, INavPathSource source, string name)
         {
-            var runner = host._body.NewRunner(source, name, WalkRunnerOptions.ConfirmBudgetMilliseconds);
-            runner.BodyFeed = new NpcBodyFeed(session.State.Objects, session.State.Self.Guid, host._log, host._setupRadius ??= HostileCreatureFeed.SetupRadii(host._dats)); // the NPCs' bodies on the plan (M6 4 W2, m6-npc-in-door-lane)
-            return runner;
+            return host._body.NewRunner(source, name, WalkRunnerOptions.ConfirmBudgetMilliseconds, host._setupExtent);
         }
 
         public void FollowRoute(NavRunner runner) => host._body.FollowRoute(runner);
