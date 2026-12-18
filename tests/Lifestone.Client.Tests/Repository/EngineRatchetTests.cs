@@ -526,7 +526,7 @@ public sealed class EngineRatchetTests
             ["GroundHoldStores"] = 1, // 9 before the fold: ApproachHolds is the one store; its one hand-back, drained by the autopilot, is left
             ["StopLull"] = 0, // 3 before the fold: the stop's wait and the lease end's are one LullWait each (AutopilotScenario.LullHolds)
             ["OwedTripWait"] = 1, // 2 before the fold: the 45 s bound is LullWait's; the one method that asks for an owed trip is left
-            ["InReachByHand"] = 23, // when written: the safe points where she stays (the drops, the sort, the seat, the upkeep, the sub-fight's floor, the survival layer, the pending stop), the stop's, the lease end's and the in-place waits, and LullWait's two
+            ["InReachByHand"] = 20, // when written: the safe points where she stays (the drops, the sort, the seat, the upkeep, the sub-fight's floor, the survival layer, the pending stop), the stop's, the lease end's and the in-place waits, and LullWait's two
             ["ManaLeave"] = 1,
             ["WalkHealthLeave"] = 2,
             ["FighterRetreatShare"] = 3,

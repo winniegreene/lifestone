@@ -20,6 +20,12 @@ The director reads `LadderKillTask` for steering and round state. A pending turn
 occupied across a ladder restart. Inventory decisions use the completed outfit search snapshot.
 A cancelled search cannot clear the protection on a new find.
 
+Orders and task changes share the same checks for pending stops, trips, recovery and experience spending.
+An order that leaves the ground still needs the departure lull. A pending retreat keeps control until the
+fight can leave. A level change, a gear requirement or a finish goal starts one `ActiveSpend`. Its cause,
+the action and any Arcane Lore reading travel together until completion or cancellation. `AdvanceSpend`
+ticks the action and routes refusals to the original caller's policy.
+
 ## 1. What was found (m6/15 at 93d25f9e, 2026-11-17)
 
 | Decision | Copies |
@@ -560,7 +566,7 @@ yet. Each fold is its own item, with a Dora run as its proof.
 | RetreatCounts | her retreats from a ground were counted twice (a fight retreat per cycle, a trip-out retreat per buff cycle) | removed (was 4 in 3): no count is kept; the first failure sets the ground aside once (`GroundFailed`, `AutopilotScenario.GroundFailure.cs`) | none: `GroundFailure`'s one rule | A |
 | GroundHoldStores | a ground held back after a retreat is stored in several ways | 1 in 1 (was 9 in 5): the autopilot's one take of the lapsed give-ups (`StationAsideWatch`) | `ApproachHolds`, the one store: every writer gives a ground up there (a kill task's failed way or hunt too) and every reader asks it | A |
 | StopLull | a stop's wait for the lull is kept by hand beside the one wait | 0 (was 3 in 2) / 3 in 3 (was 7 in 4) | `LullWait` (`S/Autopilot/LullWait.cs`): every wait for the lull, its read and its bound | A |
-| InReachByHand | a read of "a hostile is in reach" by hand, or a wait built to read it: an end that takes her off the ground must not | 23 in 13 (when written: the safe points where she stays, the stop's, the lease end's and the one wait's own) | `LullWait`, its departure wait | A |
+| InReachByHand | a read of "a hostile is in reach" by hand, or a wait built to read it: an end that takes her off the ground must not | 20 in 11 (the safe points where she stays, the stop's, the lease end's and the one wait's own) | `LullWait`, its departure wait | A |
 | OwedTripWait | an owed trip's lull wait is asked through one method | 1 in 1 (was 2 in 1) / 6 in 4 | TripWaitsForLull, over `LullWait`; its limit is her file's `trip_wait_seconds` (`none` until proved), the same figure for the hunt's trip and the fight-back's | A |
 | ManaLeave | leaving for want of mana is decided in several places | 1 in 1 | SurvivalRule (no fight path leaves on a mana line) | A |
 | WalkHealthLeave | the walks leave on low health by their own test | 1 in 1 (`TravelLeg.LeavesOnHealth`; was 2 in 2) | the survival layer's health line | A |

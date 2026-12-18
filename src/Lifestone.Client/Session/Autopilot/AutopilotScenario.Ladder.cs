@@ -1003,7 +1003,16 @@ public sealed partial class AutopilotScenario
 
     // ------------------------------------------------------------------------------------------------ M6 item 1 b: train, then spend, at a level-up
 
-    private LevelUpSpend? _ladderSpend;
+    private enum SpendCause { Cycle, Finish, LevelInFight, Lore }
+
+    // The request and its observations live exactly as long as the action. After a cut,
+    // a new cycle cannot inherit a lore baseline or the previous request's failure policy.
+    private sealed record ActiveSpend(LevelUpSpend Action, SpendCause Cause, int? LoreBefore)
+    {
+        public bool DuringFight => Cause is SpendCause.LevelInFight or SpendCause.Lore;
+    }
+
+    private ActiveSpend? _ladderSpend;
     private int _ladderSpentLevel;
     private bool _ladderOrderRead;
     private IReadOnlyList<CreditLine>? _ladderCreditOrder;
@@ -1028,36 +1037,9 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private ScenarioStatus? LadderSpend(IGameSessionView session, int level)
     {
-        if (_ladderSpendMidRun)
+        if (_ladderSpend is { } active)
         {
-            return ScenarioStatus.Running; // the fight ended under a mid-run spend: Step ticks it (its own bounds end it); the cycle's check waits for the character it leaves
-        }
-
-        if (_ladderSpend is { } spend)
-        {
-            if (!spend.Tick())
-            {
-                return ScenarioStatus.Running;
-            }
-
-            var forHold = _ladderSpendForHold;
-            _ladderSpendForHold = false;
-            var failed = LadderSpendEnded(spend, level, "the cycle's start");
-            if (failed is { } why)
-            {
-                var stop = spend.FailedSkill is { } skill ? TrainStop(skill) : SpendStop;
-                if (forHold)
-                {
-                    FinishRollSpendRefused(stop, why); // the hold's own spend: a refusal is its failure, never the run's stop
-                }
-                else
-                {
-                    LevelUpSpendRefused(stop, why);
-                }
-            }
-
-            _ladderSpentLevel = level;
-            return null;
+            return active.DuringFight ? ScenarioStatus.Running : AdvanceSpend(session, active, level);
         }
 
         if (level <= 0 || (level <= _ladderSpentLevel && (!_ladderSpendOwed || (_ladderSpendOwedWhy is null && AsideNow(LevelUpSpendKey)))))
@@ -1068,15 +1050,15 @@ public sealed partial class AutopilotScenario
         var from = _ladderSpentLevel;
         var owed = _ladderSpendOwed && level <= _ladderSpentLevel;
         _ladderSpentLevel = level; // one spend a level, whatever its end (a refusal is set aside for one buff cycle and owed again)
-        _ladderSpendForHold = owed && _ladderSpendOwedWhy is not null;
+        var cause = owed && _ladderSpendOwedWhy is not null ? SpendCause.Finish : SpendCause.Cycle;
         var owedWhy = _ladderSpendOwedWhy ?? (_aside.Last(LevelUpSpendKey) is { } refused && !refused.Stands(_clock) ? $"owed again after {refused.Stop} was set aside" : "owed by the mid-run spend");
-        if (!BeginLadderSpend(session, level, owed ? owedWhy : from == 0 ? "the run's first check" : string.Create(CultureInfo.InvariantCulture, $"up from {from}")))
+        var why = owed ? owedWhy : from == 0 ? "the run's first check" : string.Create(CultureInfo.InvariantCulture, $"up from {from}");
+        if (!BeginLadderSpend(session, level, why, cause))
         {
-            _ladderSpendForHold = false;
             return null;
         }
 
-        return LadderSpend(session, level);
+        return AdvanceSpend(session, _ladderSpend!, level);
     }
 
     /// <summary>The set-aside key of a level-up spend the server refused (<see cref="LevelUpSpendRefused"/>).</summary>
@@ -1094,7 +1076,7 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>Starts a <see cref="LevelUpSpend"/> into <see cref="_ladderSpend"/>; false (logged by name) when no XpTable prices the experience.</summary>
-    private bool BeginLadderSpend(IGameSessionView session, int level, string why, bool loreAsk = false)
+    private bool BeginLadderSpend(IGameSessionView session, int level, string why, SpendCause cause, int? loreBefore = null)
     {
         if (XpSpendRule.TableOf(session, _context.Dats) is not { } table)
         {
@@ -1135,16 +1117,15 @@ public sealed partial class AutopilotScenario
             _ladderCreditOrder = order;
         }
 
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: level-up spend: level {level} ({why}): {(loreAsk ? "spend (Arcane Lore is trained: experience raises it), the credits training first as at a level-up" : "train, then spend")}, before the rung is decided; Strength floor line: the ground's burden_trip_percent {_ground.Supplies.BurdenTripPercent}"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: level-up spend: level {level} ({why}): {(cause == SpendCause.Lore ? "spend (Arcane Lore is trained: experience raises it), the credits training first as at a level-up" : "train, then spend")}, before the rung is decided; Strength floor line: the ground's burden_trip_percent {_ground.Supplies.BurdenTripPercent}"));
         var ground = _ground;
         var started = new LevelUpSpend(table, _ladderCreditOrder, _ground.Supplies.BurdenTripPercent, _log, BuffBotApplies, LadderCasterFacts, LadderLoreFacts, s => CantripRoom.SellLootBurden(s, ground, _context.Character, _context.Spells), LadderRecipeFacts, () => _rung, LadderRunFacts, () => LadderWieldFacts(table)); // M6 audit: the health floor reads the rung she hunts // M6 14 hour load: the Strength floor leaves out the sell loot she carries // M6 item 14: the Strength floor counts the worn armour's own line and the bot's (StandingStrength); M6 14 (m6-caster-spend): a held caster's points first; M6 14 (m6-lore-spend): her Arcane Lore toward a held piece's ItemDifficulty
         started.Begin(session);
-        _ladderSpend = started;
+        _ladderSpend = new(started, cause, loreBefore);
         return true;
     }
 
     private readonly Dictionary<string, double> _loreAsked = new(StringComparer.Ordinal); // M6 14 own lore: each piece's ask, once in LoreAskSeconds
-    private int? _loreBefore; // M6 14 own lore: her Arcane Lore when a lore-asked spend began (the check after reads it again)
 
     /// <summary>M6 14 own lore: the seconds before the same piece's wait on her Arcane Lore may start the spend again (Lifestone's own bound: a spend that bought nothing is not run each corpse).</summary>
     public const double LoreAskSeconds = 600;
@@ -1174,26 +1155,22 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        _loreBefore = now;
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: lore: {why}: the spend runs now for her Arcane Lore, the fight running; check before: Arcane Lore {now?.ToString(CultureInfo.InvariantCulture) ?? "unread"} now; {own}; {q.AvailableExperience:N0} unassigned"));
-        if (BeginLadderSpend(session, level, "a piece waits on her Arcane Lore: " + why, loreAsk: true))
-        {
-            _ladderSpendMidRun = true;
-        }
+        BeginLadderSpend(session, level, "a piece waits on her Arcane Lore: " + why, SpendCause.Lore, now);
     }
 
     /// <summary>Folds an ended spend into the cycle's tally and the trained lists and logs its fields; its failure's text, or null.</summary>
-    private string? LadderSpendEnded(LevelUpSpend spend, int level, string where)
+    private string? LadderSpendEnded(ActiveSpend active, int level)
     {
-        if (_loreBefore is { } loreBefore && _session is { } held)
+        var spend = active.Action;
+        var where = active.DuringFight ? "mid-run" : "the cycle's start";
+        if (active.LoreBefore is { } loreBefore && _session is { } held)
         {
-            _loreBefore = null;
             var after = new QualitiesSkills(held.State.Self.Qualities).Current(MageTemplate.ArcaneLore);
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: lore: check after the spend: Arcane Lore {loreBefore} -> {after?.ToString(CultureInfo.InvariantCulture) ?? "unread"} (the loot step re-wields a worn piece it now lights, and judges a held one again at the next corpse)"));
         }
 
         _ladderSpend = null;
-        _ladderSpendMidRun = false;
         _ladderSpendOwed = false;
         _ladderSpendOwedWhy = null;
         _tally.SpentXp += spend.SpentXp;
@@ -1296,10 +1273,8 @@ public sealed partial class AutopilotScenario
     private int _ladderMoveOnAsked; // the level the move-on was last asked at: one ask a level, never a loop
     private int _ladderMoveOnWait; // the level whose ask the lull is waiting for, logged once
 
-    private bool _ladderSpendMidRun; // _ladderSpend was started inside the fight: Step ticks it, whatever state the run is in by then
     private bool _ladderSpendOwed; // a spend failed or was cut: the next cycle's start spends again (after a refusal's set-aside)
     private string? _ladderSpendOwedWhy; // who else owed the spend (the level stop's hold, for the wand's roll); null: the mid-run spend
-    private bool _ladderSpendForHold; // the spend running at the cycle's start is the one the hold owed: its refusal is set aside, not a stop
     private double _ladderSpendSeen = double.NaN; // when the fight first saw a level above the last spent
     private int _ladderCapAsked; // the bolt cap a mid-run spend raised, waiting for a lull; 0: none
 
@@ -1331,44 +1306,67 @@ public sealed partial class AutopilotScenario
         var waited = _clock - _ladderSpendSeen;
         _ladderSpentLevel = level; // one spend a level, whatever its end
         _ladderSpendSeen = double.NaN;
-        if (BeginLadderSpend(session, level, string.Create(CultureInfo.InvariantCulture, $"up from {from}, mid-run after {waited:0.0} s")))
+        BeginLadderSpend(session, level, string.Create(CultureInfo.InvariantCulture, $"up from {from}, mid-run after {waited:0.0} s"), SpendCause.LevelInFight);
+    }
+
+    private void LadderSpendTick(IGameSessionView session)
+    {
+        if (_ladderSpend is { DuringFight: true } active)
         {
-            _ladderSpendMidRun = true;
+            var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var read) ? read : 0;
+            AdvanceSpend(session, active, level);
         }
     }
 
-    /// <summary>
-    /// Steps a mid-run spend each frame in the world, in any state (a fight that ended under it must not orphan a raise). A refusal here never stops the run (the rule of the slice: a transient refusal costs nothing but the wait): it is logged by name, the
-    /// fight goes on, and the spend is owed to the next level-up or the next cycle's start, where a refusal sets it aside for one buff cycle (<see cref="LevelUpSpendRefused"/>). Each spend is one try.
-    /// </summary>
-    private void LadderSpendTick(IGameSessionView session)
+    private ScenarioStatus? AdvanceSpend(IGameSessionView session, ActiveSpend active, int level)
     {
-        if (!_ladderSpendMidRun || _ladderSpend is not { } spend || !spend.Tick())
+        if (!active.Action.Tick())
         {
-            return;
+            return ScenarioStatus.Running;
         }
 
-        var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var read) ? read : 0;
-        if (LadderSpendEnded(spend, level, "mid-run") is { } why)
+        var failed = LadderSpendEnded(active, level);
+        if (active.DuringFight)
         {
-            _ladderSpendOwed = true;
-            _log.Warn(LogCategory, $"ladder: level-up spend: the mid-run spend failed and the run goes on: it is owed to the next level-up or the next cycle's start, where a refusal sets it aside for one buff cycle: {why}");
-            return;
+            if (failed is { } why)
+            {
+                _ladderSpendOwed = true;
+                _log.Warn(LogCategory, $"ladder: level-up spend: the mid-run spend failed and the run goes on: it is owed to the next level-up or the next cycle's start, where a refusal sets it aside for one buff cycle: {why}");
+            }
+            else
+            {
+                LadderCapAfterSpend(session);
+            }
+
+            return null;
         }
 
-        LadderCapAfterSpend(session);
+        if (failed is { } refusal)
+        {
+            var stop = active.Action.FailedSkill is { } skill ? TrainStop(skill) : SpendStop;
+            if (active.Cause == SpendCause.Finish)
+            {
+                FinishRollSpendRefused(stop, refusal);
+            }
+            else
+            {
+                LevelUpSpendRefused(stop, refusal);
+            }
+        }
+
+        _ladderSpentLevel = level;
+        return null;
     }
 
     /// <summary>A spend in flight is cut (a drop, a death, an abandon, a watchdog): its confirmed raises count, and the next cycle's start spends again.</summary>
     private void LadderSpendCut()
     {
-        if (_ladderSpend is not { } spend)
+        if (_ladderSpend is not { Action: var spend })
         {
             return;
         }
 
         _ladderSpend = null;
-        _ladderSpendMidRun = false;
         _ladderSpendOwed = true;
         _tally.SpentXp += spend.SpentXp;
         _log.Warn(LogCategory, $"ladder: level-up spend: cut: {spend.Fields}: the rest is owed to the next cycle's start");

@@ -58,6 +58,7 @@ public sealed class FoldedConstantOwnersTests
     [InlineData("Scenarios/FightScenario.Lineless.cs", "picks of a creature with no clear line")]
     [InlineData("Scenarios/FightScenario.LifeThrough.cs", "life casts that did not land")]
     [InlineData("Vitals/WalkStops.cs", "the stops a stalled walk looks back over: the caller passes it (the walks read the figure)")]
+    [InlineData("Scenarios/Journey/Skirmish.cs", "the shared window of walk stops")]
     [InlineData("Scenarios/Journey/TravelLegSafety.cs", "the walk's window of stops")]
     [InlineData("Scenarios/Journey/QuestStepLeg.cs", "the quest walk's window of stops")]
     [InlineData("Scenarios/FightScenario.Pull.cs", "the legs to the pull's stand")]
@@ -71,6 +72,13 @@ public sealed class FoldedConstantOwnersTests
     {
         var path = "src/Lifestone.Client/Session/" + file;
         var code = CheckoutFiles.ReadCSharpCode(path);
+        if (file is "Scenarios/Journey/TravelLegSafety.cs" or "Scenarios/Journey/QuestStepLeg.cs")
+        {
+            Assert.Contains("Skirmish.OnWalk(S.State.OwnerFigures,", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("WalkStops.Judge(", code, StringComparison.Ordinal);
+            return;
+        }
+
         if (file == "Vitals/WalkStops.cs")
         {
             Assert.Matches(@"\bint window\b", code); // a pure rule: the caller passes the window in

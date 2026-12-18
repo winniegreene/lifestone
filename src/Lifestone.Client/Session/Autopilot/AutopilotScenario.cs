@@ -2778,10 +2778,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
         else if (FightRetreat(session, fight) is var retreat && retreat != RetreatAction.Continue)
         {
-            if (retreat == RetreatAction.Leave)
+            if (retreat == RetreatAction.Wait)
             {
-                reason = RetreatRule.StopReason;
+                return; // Keep stepping combat, but never schedule upkeep, a trip or a handoff over a pending retreat.
             }
+
+            reason = RetreatRule.StopReason;
         }
         else if (TaskFightBackOver())
         {
