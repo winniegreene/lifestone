@@ -76,4 +76,14 @@ public sealed class SaleDesk
     /// <summary>The verdict's context over <paramref name="ground"/> as the session stands now (<see cref="SaleContext.For"/>): made afresh at each ask, so every part reads the pack of the ask.</summary>
     /// <param name="ground">The ground.</param>
     public SaleContext BookOn(HuntingGround ground) => SaleContext.For(_state, ground, Character ?? _state.Self.Name, Spells);
+
+    /// <summary>
+    /// The every-spell rule's inputs over <paramref name="ground"/> as the session stands now (<see cref="EverySpellKeep.InputOf"/> over this desk's own sale memory: the reads ACE refused, the scrolls the rule bought), for a place outside a
+    /// trip that asks the rule of her book: the school order's check before and its check after.
+    /// </summary>
+    /// <param name="ground">The ground.</param>
+    /// <param name="spells">The SpellTable's spells.</param>
+    /// <param name="planNeeds">The spell plan's needs on the ground and rung (<see cref="EverySpellKeep.PlanNeeds"/>), or none.</param>
+    public EverySpellInput EverySpellInputOn(HuntingGround ground, IReadOnlyDictionary<uint, SpellInfo> spells, IReadOnlyList<LearnNeed> planNeeds) =>
+        EverySpellKeep.InputOf(_state, ground, spells, Memory, planNeeds, new HashSet<uint>(), gearNeedsLore: false);
 }

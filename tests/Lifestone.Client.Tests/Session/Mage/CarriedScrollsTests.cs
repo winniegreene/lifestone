@@ -79,9 +79,9 @@ public sealed class CarriedScrollsTests(DatSetFixture fixture) : IClassFixture<D
         }
     }
 
-    /// <summary>A Creature Enchantment spell of power under 50, which ACE lets anyone read (so only the ruling of 2026-12-12 stops it), sold by a scrivener.</summary>
+    /// <summary>A Creature Enchantment spell of power under 50, which ACE lets anyone read (so only the ruling of 2026-12-12 stops it), sold by a scrivener, and one she casts (so the ruling of 2026-12-17 leaves it be).</summary>
     private static SpellInfo UntrainedScrollSpell(IReadOnlyDictionary<uint, SpellInfo> spells) =>
-        spells.Values.Where(s => s.School == DatReaderWriter.Enums.MagicSchool.CreatureEnchantment && s.Power < 50 && ScrivenerCatalog.Default.Stock.Spell(s.Id) is not null).OrderBy(s => s.Id).First();
+        spells.Values.Where(s => s.School == DatReaderWriter.Enums.MagicSchool.CreatureEnchantment && s.Power < 50 && ScrivenerCatalog.Default.Stock.Spell(s.Id) is not null && ScrollKeepRule.OutsideKit(s) is null).OrderBy(s => s.Id).First();
 
     [RequiresDatsFact]
     public void The_owners_ruling_of_2026_12_12_an_untrained_schools_scroll_is_left_on_the_corpse_and_sold_when_held_while_a_trained_schools_unreadable_scroll_is_still_carried()
@@ -118,6 +118,57 @@ public sealed class CarriedScrollsTests(DatSetFixture fixture) : IClassFixture<D
         // once the school is trained the same scroll is carried like any other
         q.Skills[MageTemplate.CreatureEnchantment] = new SkillDesc(MageTemplate.CreatureEnchantment, 1, 1, 2u, 0, 0u, 0, 0);
         Assert.NotNull(CarriedScrolls.KeepReason(untrained, book, q, spells));
+    }
+
+    [RequiresDatsFact]
+    public void The_owners_ruling_of_2026_12_17_a_scroll_of_a_spell_she_never_casts_is_not_kept_and_not_picked_up_below_level_VII_while_every_VII_and_her_own_kinds_are()
+    {
+        var spells = SpellTableData.Load(fixture.Dats).Spells;
+        SpellInfo Named(string name) => spells.Values.Where(s => s.Name == name).OrderBy(s => s.Id).First(); // the dat holds a few names twice: the lowest id, as the debuff rows pick
+        var q = Mage(0);
+        foreach (var skill in new[] { MageTemplate.CreatureEnchantment, MageTemplate.LifeMagic, MageTemplate.ItemEnchantment })
+        {
+            q.Skills[skill] = new SkillDesc(skill, 1, 1, 2u, 0, 0u, 0, 0); // the schools the cases below name are trained, so only the new ruling can leave a scroll
+        }
+
+        var book = Book();
+        ScrollKeepVerdict Evaluate(SpellInfo s) => ScrollKeepRule.Evaluate(ScrollKeepRuleTests.Scroll(1, "Scroll of " + s.Name, s.Id), [], book, q, 0.95, spells);
+
+        // below VII: a spell that only weakens and no debuff her fight scores, and a buff or heal aimed at another character, are outside her kit
+        foreach (var name in new[] { "Frost Lure I", "Leaden Weapon I", "Strength Other I", "Heal Other I" })
+        {
+            var spell = Named(name);
+            Assert.True(spell.Power < 300, name);
+            Assert.Equal(ScrollKeepKind.NotInKit, Evaluate(spell).Kind);
+            Assert.NotNull(ScrollKeepRule.OutsideKit(spell));
+        }
+
+        // her own kinds: a debuff her fight scores, an item buff the spell table also flags not self-targeted, her own buff, a war bolt
+        foreach (var name in new[] { "Fire Vulnerability Other I", "Flame Bane I", "Strength Self I", "Flame Bolt I" })
+        {
+            Assert.Equal(ScrollKeepKind.Keep, Evaluate(Named(name)).Kind);
+        }
+
+        // level VII is loot only (no vendor sells one): kept whatever it does
+        foreach (var name in new[] { "Olthoi Bait", "Might of the 5 Mules" })
+        {
+            var spell = Named(name);
+            Assert.True(spell.Power >= 300, name);
+            Assert.Null(ScrollKeepRule.OutsideKit(spell));
+            Assert.Equal(ScrollKeepKind.Keep, Evaluate(spell).Kind);
+        }
+
+        // the loot caller: a corpse with an outside scroll and an own one, both priced high, so only the rule tells them apart
+        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, Outskirts, spells, () => book, () => q, () => true, () => LadderLoader.WarMage.PlanCastChance);
+        var outside = ScrollKeepRuleTests.Scroll(2, "Scroll of Frost Lure I", Named("Frost Lure I").Id);
+        var own = ScrollKeepRuleTests.Scroll(3, "Scroll of Fire Vulnerability Other I", Named("Fire Vulnerability Other I").Id);
+        Assert.Null(hook(outside));
+        Assert.NotNull(hook(own));
+        var rules = new MageLootRules(new MageLootThresholds { LoadLinePercent = 100, KeepScroll = hook }, spells);
+        var items = new[] { rules.ItemFor(outside, null, false) with { Value = 9_000 }, rules.ItemFor(own, null, false) with { Value = 9_000 } };
+        var plan = rules.Plan("Corpse of Tusker Guard", "Qwinnie", items, burden: 100, 5_000, freeSlots: 50);
+        Assert.Equal(MageLootVerdict.KeepAside, plan.VerdictOf(own.Guid));
+        Assert.NotEqual(MageLootVerdict.KeepAside, plan.VerdictOf(outside.Guid)); // priced, it may be taken for its sale: never kept to be read
     }
 
     [Fact]

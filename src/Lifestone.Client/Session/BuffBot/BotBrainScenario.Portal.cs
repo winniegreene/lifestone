@@ -6,7 +6,6 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Motion;
 using Lifestone.Data.World;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.BuffBot;
 
@@ -126,7 +125,7 @@ public sealed partial class BotBrainScenario
             return;
         }
 
-        if (LifestoneHeading(state, _post) is not { } back)
+        if (LifestoneHeading(state, Post) is not { } back)
         {
             EndPortal(session, act.Player, BuffBotPortalWire.Failed(portal.Name, "I cannot see the lifestone to face"), now, $"no lifestone within {PlaceMetres:0} m of his post is in view");
             return;

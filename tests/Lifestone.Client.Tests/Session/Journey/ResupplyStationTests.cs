@@ -251,6 +251,14 @@ public sealed partial class ResupplyStationTests
 
     private static StockLine Line(HuntingGround ground, string name) => ground.Supplies.Stock.Single(s => s.Name == name);
 
+    /// <summary>What a visit by a climber who cannot cast with a Gold Scarab yet brings a stock line to from none: its keep, and a scarab only a fifth of her file's count.</summary>
+    private static int FromNone(StockLine line) =>
+        Lifestone.Client.Session.Mage.ScarabStock.IsScarab(line.Wcid) ? Math.Min(line.Keep, Lifestone.Client.Session.Contracts.ScarabFigures.Defaults.EarlyVisitCap(line.Wcid)) : line.Keep;
+
+    /// <summary>A climber who holds every stock line at her file's counts: a scarab at its count, any other ware at its keep.</summary>
+    private static int AtHerCounts(StockLine line) =>
+        Lifestone.Client.Session.Mage.ScarabStock.IsScarab(line.Wcid) ? Lifestone.Client.Session.Contracts.ScarabFigures.Defaults.KeepOf(line.Wcid) : line.Keep;
+
     [Theory]
     [InlineData(Den, "Thelnoth Cort the Healer", "Archmage Cindrue")] // the note seller is the route's last stop
     [InlineData(Temple, "Shopkeeper Yoshi Deshi", "Zisaha bint Jaidka the Mage")]
@@ -265,7 +273,7 @@ public sealed partial class ResupplyStationTests
         var g = home.Ground;
         var expected = g.Supplies.Stock.Where(l => !g.IsCarried(l.Wcid)).ToList();
         Assert.Equal(expected.Select(l => l.Wcid), run.BuyList.Select(b => b.Line.Wcid));
-        Assert.All(run.BuyList, b => Assert.Equal(b.Line.Keep - Math.Max(0, b.Line.TripUnder - 1), b.Count));
+        Assert.All(run.BuyList, b => Assert.Equal(Lifestone.Client.Session.Mage.ScarabStock.IsScarab(b.Line.Wcid) ? FromNone(b.Line) : b.Line.Keep - Math.Max(0, b.Line.TripUnder - 1), b.Count));
         Assert.All(run.BuyList, b => Assert.Same(g.VendorSelling(b.Line.Wcid), b.Vendor));
         Assert.Equal([first, second], run.Visits.Select(v => v.Vendor.Name));
         Assert.All(home.Travel.Requests, r => Assert.Equal(TravelPurpose.Vendor, r.Purpose));
@@ -285,6 +293,36 @@ public sealed partial class ResupplyStationTests
 
         Assert.Equal(key == Den ? 4 : 0, g.Supplies.Stock.Count(l => g.IsCarried(l.Wcid))); // M5 7 D148: Cindrue sells the Silver Scarab, so it left the carried lines; the den's Platinum and Pyreal Scarabs (D8), (M5 7 F10) the ring's Diamond Scarab and (M5 7 F25) the buff's Silver and Gold Scarabs; Fort Tethana's mage sells both
         Assert.StartsWith($"bought={run.Bought} spent={run.Spent} notes_sold=0 sold=0 earned=0 vendors=2 refused=0 refusals=none short=0 not_found=0 loot=off problems=0 granted=0", run.VerdictFields(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The shop closed by the model's range rule between two buys of one visit (the Stonehold Grand Master, 2026-12-18 17:06:15 UTC: the third of three scrolls refused as no longer open) is opened again once and every line is bought:
+    /// after each buy she stands 6 m on, beyond the use radius and the 1 m margin, so each next buy at the vendor's counter finds the shop closed.
+    /// </summary>
+    [Fact]
+    public void A_shop_the_range_rule_closes_between_two_buys_of_one_visit_is_opened_again_and_every_line_is_bought()
+    {
+        var home = new Home(Den, 2_000_000, held: l => l.TripUnder - 1);
+        var walkAway = false;
+        home.Shops.AfterBuy = _ => walkAway = true; // set before ACE's refreshed 0062 of the buy, which would open the shop again: she walks on after the pump has delivered it
+        var run = home.Start();
+
+        var status = home.Stations.Run(run, 600, pump: () =>
+        {
+            home.Shops.Pump();
+            if (walkAway && home.Vendor.State.Self.Position is { } at)
+            {
+                walkAway = false;
+                home.Vendor.StandAt(at.CellId, at.Origin + new System.Numerics.Vector3(6f, 0f, 0f));
+            }
+        });
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        var dump = string.Join(" | ", home.Lines.Where(l => l.Contains("closed in the model", StringComparison.Ordinal) || l.Contains("refused", StringComparison.Ordinal) || l.Contains("walking:", StringComparison.Ordinal) || l.Contains("bought", StringComparison.Ordinal)));
+        Assert.True(home.Lines.Any(l => l.Contains("shop had closed in the model since the last send", StringComparison.Ordinal) && l.Contains("opened again once: open", StringComparison.Ordinal)), dump);
+        Assert.DoesNotContain(home.Lines, l => l.Contains("stock is no longer open", StringComparison.Ordinal));
+        Assert.True(run.BuyList.Sum(b => (long)b.Count) == run.Bought, dump);
+        Assert.StartsWith($"bought={run.Bought} spent={run.Spent} notes_sold=0 sold=0 earned=0 vendors=2 refused=0 refusals=none", run.VerdictFields(), StringComparison.Ordinal);
     }
 
     /// <summary>M5 4 fix F2 (4-R3): the visit's vendor open, sale and buys are Automation sends, so the kill switch withdraws the one queued and refuses the rest, and nothing more goes to the vendor.</summary>

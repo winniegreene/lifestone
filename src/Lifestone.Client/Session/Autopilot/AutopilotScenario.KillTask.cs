@@ -99,7 +99,7 @@ public sealed partial class AutopilotScenario
                 if (task.Read(line, _log))
                 {
                     _killTaskTries.Remove(task.Key); // M6 audit (fix 3): the tries count errands started without a read; a read starts the count again, so a second round is not refused by the first's two
-                    task.NoteRound(before, session.Clock.Time.GetUtcNow(), session.State.Self.Qualities.Int64s.TryGetValue(PlayerQualities.TotalExperienceProperty, out var total) ? total : 0);
+                    task.NoteTurnIn(before, session.Clock.Time.GetUtcNow());
                     KillTaskMoved(session, task);
                     break;
                 }
@@ -287,17 +287,6 @@ public sealed partial class AutopilotScenario
                 if (_killTaskNoted.Add(task.Key + ":arm-waits:" + session.State.Self.Qualities.Level.ToString(CultureInfo.InvariantCulture)))
                 {
                     _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: the arm waits until she can enter {task.Ground} ({notYet})");
-                }
-
-                continue;
-            }
-
-            if (steps == task.ArmSteps && task.LastRoundXpPerHour is { } roundRate && RungXpPerHour() is { } rungRate && roundRate < rungRate)
-            {
-                // M6 audit (fix 3, the owner's decision of 2026-11-19): a later round goes while it remains a boost to her experience an hour: its last round, the reward in, against this run's rate on the rung's own ground
-                if (_killTaskNoted.Add(task.Key + ":slower:" + _context.QuestTimersInUse.NextDue(task.Quest)?.ToString("O", CultureInfo.InvariantCulture)))
-                {
-                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{LadderKillTask.LinePrefix}{task.State}: the next round is skipped: the last paid {roundRate:0} an hour over {task.LastRoundTime?.TotalHours:0.0} h (the reward in), under the {rungRate:0} an hour of this run on {_ground.Key} (m6-audit-kill-task-rate)"));
                 }
 
                 continue;

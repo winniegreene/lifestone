@@ -22,7 +22,6 @@ public sealed class FoldedConstantOwnersTests
         Assert.Equal(4.0f, RouteWalk.RunningMetresPerSecond); // was the frame check's own 4.0
         Assert.Equal(6, BuffReach.BookTop); // was EverySpellPlan's own top level
         Assert.Equal(3600, BuffBotRule.HourSeconds); // was the fee's typed hour
-        Assert.Equal(4, BuffBotFee.StopsPerHour);
         Assert.Equal(3300, BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds)); // was typed apart from the hour and the margin; now the hour less the run's re-buff margin (default 300 s)
         Assert.Equal(0.3f, HuntScenario.RetreatShareFor(HuntWeapon.Melee)); // was the hunt's own 0.3f
         Assert.Equal(0.5f, HuntScenario.RetreatShareFor(HuntWeapon.Missile)); // the missile hunt's own line, unchanged

@@ -339,6 +339,14 @@ public sealed class LadderLineTests(ITestOutputHelper output)
         }
     }
 
+
+    [Theory]
+    [InlineData(35, false, 35)]
+    [InlineData(35, true, null)]
+    [InlineData(null, false, null)]
+    [InlineData(null, true, null)]
+    public void The_fight_is_given_the_rungs_margin_but_a_kill_tasks_hunt_none(int? rungMargin, bool questHunt, int? expected) => Assert.Equal(expected, AutopilotScenario.FightMargin(rungMargin, questHunt));
+
     [Fact]
     public void The_target_band_follows_the_character_and_the_missing_buff_lines_are_named()
     {

@@ -1,12 +1,12 @@
 using System.Globalization;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
@@ -41,7 +41,7 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
     /// </remarks>
     internal sealed class Climb
     {
-        public Climb(ITestOutputHelper output, bool tripFirst, bool keepsTheGround = false, int level = 10, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? withOptions = null, IReadOnlyList<Lifestone.Client.Session.Quests.Quest>? trophyQuests = null, Action<ApWorld, int>? onKill = null)
+        public Climb(ITestOutputHelper output, bool tripFirst, bool keepsTheGround = false, int level = 10, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? withOptions = null, IReadOnlyList<Lifestone.Client.Session.Quests.Quest>? trophyQuests = null, Action<ApWorld, int>? onKill = null, Action<AutopilotScenario>? setUp = null)
         {
             Options = withOptions?.Invoke(Options) ?? Options; // M6 item 14: a test's own options (the trial switch's tests: LadderTrialTests)
             World = ClimberWorld(output, tripFirst, level, onKill); // a test's own hook at each scripted kill (a level-up there)
@@ -73,6 +73,7 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
                         TrophyQuests = trophyQuests ?? [], // no trophy errand: the scripted world makes no quest station (M6 14 guard task: a test may give its own)
                     };
                     carry.Apply(scenario);
+                    setUp?.Invoke(scenario);
                     return scenario;
                 },
                 World.Trip.Context().Log,
@@ -125,7 +126,7 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
             foreach (var line in BuffBotWire.Tusker.Lines)
             {
                 var category = (ushort)(1000 + BuffBotWire.Tusker.Lines.ToList().IndexOf(line));
-                world.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, 3600, BuffBotWire.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0))); // the bot's hour stands: no stop at the bot is due
+                world.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, 3600, BotTestId.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0))); // the bot's hour stands: no stop at the bot is due
             }
 
             world.Trip.Vendor.R.Tick();

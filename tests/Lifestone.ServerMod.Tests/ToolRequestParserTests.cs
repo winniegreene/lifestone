@@ -33,8 +33,11 @@ public sealed class ToolRequestParserTests
         new ItemRequest(107, null, null, null, 0.66),
         new ItemRequest(3715, 1, "e", ToolRequestParser.MinItemPalette, 0),
         new ItemRequest(3715, null, null, ToolRequestParser.MaxItemPalette, 1),
-        new ItemCloneRequest("Qwinnie", 0x8000B3EF),
-        new ItemCloneRequest("Lifestone Throwaway", 0, "c1"),
+        new ItemBuildRequest(46128, 0, 0, [new ItemRow(ItemRowKind.Int, 5, 150), new ItemRow(ItemRowKind.String, 1, Text: "Minor Smoldering Atlan Wand")]),
+        new ItemBuildRequest(20631, 0x80002000, 12, [new ItemRow(ItemRowKind.Int, 12, 1493), new ItemRow(ItemRowKind.Float, 13, Real: 1.5), new ItemRow(ItemRowKind.Bool, 23, 1), new ItemRow(ItemRowKind.Did, 8, 100_671_889), new ItemRow(ItemRowKind.Iid, 8, 0x5000018E), new ItemRow(ItemRowKind.Int64, 1, -5), new ItemRow(ItemRowKind.Spell, 658, Real: 2)], "b1"),
+        new ItemBuildRequest(4_294_967_295, 0, ToolRequestParser.MaxItemPosition, [new ItemRow(ItemRowKind.String, 16, Text: "a;b=c d\"e%\t\u00e9 \n")], "max"),
+        new ItemRemoveRequest(0x800005C0),
+        new ItemRemoveRequest(0xFFFFFFFF, "r1"),
         new PlacePoiRequest("Holtburg"),
         new PlacePoiRequest("Bandit Castle", "a2"),
         new PlacePoiRequest("Tou-Tou"),
@@ -105,7 +108,8 @@ public sealed class ToolRequestParserTests
     [InlineData("item", "@lifestone item 1628")]
     [InlineData("item-gold", "@lifestone item 57 palette=21 #g1")]
     [InlineData("item-shade", "@lifestone item 107 shade=0.66")]
-    [InlineData("item-clone", "@lifestone item clone \"Qwinnie\" 0x8000B3EF #c1")]
+    [InlineData("item-build", "@lifestone item build 46128 0x80002000 3 i5=150;f13=1.5;s1=Wand%20of%20Fire;p658=2 #c1")]
+    [InlineData("item-remove", "@lifestone item remove 0x800005C0 #r1")]
     public void Requests_have_one_canonical_text(string which, string expected)
     {
         ToolRequest request = which switch
@@ -127,7 +131,8 @@ public sealed class ToolRequestParserTests
             "item" => new ItemRequest(1628),
             "item-gold" => new ItemRequest(57, null, "g1", 21),
             "item-shade" => new ItemRequest(107, null, null, null, 0.66),
-            "item-clone" => new ItemCloneRequest("Qwinnie", 0x8000B3EF, "c1"),
+            "item-remove" => new ItemRemoveRequest(0x800005C0, "r1"),
+            "item-build" => new ItemBuildRequest(46128, 0x80002000, 3, [new ItemRow(ItemRowKind.Int, 5, 150), new ItemRow(ItemRowKind.Float, 13, Real: 1.5), new ItemRow(ItemRowKind.String, 1, Text: "Wand of Fire"), new ItemRow(ItemRowKind.Spell, 658, Real: 2)], "c1"),
             "loc" => new PlaceLocRequest(new ToolLocation(0xA9B40019, 84.5f, 7.1f, 94.005f)),
             _ => new PlaceLocRequest(new ToolLocation(0xA9B40019, 84.5f, 7.1f, 94.005f, 0.5f, 0.5f, 0.5f, 0.5f), "z"),
         };
@@ -399,14 +404,37 @@ public sealed class ToolRequestParserTests
     [InlineData("item 1628 65536", ToolErrors.BadArgs)]
     [InlineData("item 1628 1.5", ToolErrors.BadArgs)]
     [InlineData("item 1628 5 5", ToolErrors.BadArgs)]
-    // item clone: one quoted name, one guid of 0x and 8 hexadecimal digits.
-    [InlineData("item clone", ToolErrors.BadArgs)]
-    [InlineData("item clone Qwinnie 0x8000B3EF", ToolErrors.BadArgs)]
-    [InlineData("item clone \"Qwinnie\"", ToolErrors.BadArgs)]
-    [InlineData("item clone \"Qwinnie\" 8000B3EF0", ToolErrors.BadArgs)]
-    [InlineData("item clone \"Qwinnie\" \"0x8000B3EF\"", ToolErrors.BadArgs)]
-    [InlineData("item clone \"Qwin@nie\" 0x8000B3EF", ToolErrors.BadArgs)]
-    [InlineData("item clone \"Qwinnie\" 0x8000B3EF 1", ToolErrors.BadArgs)]
+    // item build: a weenie id, main or a guid of 0x and 8 hexadecimal digits, a position, and one rows word.
+    [InlineData("item build", ToolErrors.BadArgs)]
+    [InlineData("item build 46128", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 i5=150 extra", ToolErrors.BadArgs)]
+    [InlineData("item build -1 main 0 i5=150", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 pack 0 i5=150", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 8000B3EF0 0 i5=150", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main -1 i5=150", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 1001 i5=150", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 \"main\" 0 i5=150", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 \"i5=150\"", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 i5", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 x5=1", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 i5=1;i5=2", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 b5=2", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 f5=NaN", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 i5=1.5", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 i70000=1", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 s1=a%2", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 s1=a%ZZ", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 s1=a%C3", ToolErrors.BadArgs)]
+    [InlineData("item build 46128 main 0 s1=a,b", ToolErrors.BadArgs)]
+    // item remove: one guid of 0x and 8 hexadecimal digits, not 0.
+    [InlineData("item remove", ToolErrors.BadArgs)]
+    [InlineData("item remove 12", ToolErrors.BadArgs)]
+    [InlineData("item remove 0x00000000", ToolErrors.BadArgs)]
+    [InlineData("item remove 0x800005C00", ToolErrors.BadArgs)]
+    [InlineData("item remove 0x800005C", ToolErrors.BadArgs)]
+    [InlineData("item remove 0x800005C0 extra", ToolErrors.BadArgs)]
+    [InlineData("item remove \"0x800005C0\"", ToolErrors.BadArgs)]
     // item palette and shade (P7, D43): ACE's PaletteTemplate runs 1 to 93 (Undef is 0); a shade is 0 to 1; each is given once, after the stack.
     [InlineData("item 57 palette=0", ToolErrors.BadArgs)]
     [InlineData("item 57 palette=94", ToolErrors.BadArgs)]
@@ -522,7 +550,7 @@ public sealed class ToolRequestParserTests
             Assert.Contains(verb, ToolsWire.Usage, StringComparison.Ordinal);
         }
 
-        Assert.Equal(["status", "where", "net", "places", "xp", "place poi", "place loc", "quest stamp", "quest erase", "quest has", "char purge", "spell learn", "item", "item clone", "corpses rot", "vitals", "portal tie", "portal ties"], ToolsWire.Verbs);
+        Assert.Equal(["status", "where", "net", "places", "xp", "place poi", "place loc", "quest stamp", "quest erase", "quest has", "char purge", "spell learn", "item", "item build", "item remove", "corpses rot", "vitals", "portal tie", "portal ties"], ToolsWire.Verbs);
     }
 
     [Fact]

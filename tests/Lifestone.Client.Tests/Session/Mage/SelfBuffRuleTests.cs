@@ -1,7 +1,7 @@
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -143,7 +143,7 @@ public sealed class SelfBuffRuleTests
         var boon = BuffBotWire.All.Lines.Single(l => l.Line == mastery.Name);
         var mod = BuffStatMods.BySpell[mastery.Spells[6].Id];
         var category = (ushort)t.Table[boon.SpellId].Category;
-        t.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)boon.SpellId, 1, category, 0, 300, 0.0, 3600, BuffBotWire.Guid, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
+        t.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)boon.SpellId, 1, category, 0, 300, 0.0, 3600, BotTestId.Guid, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
         t.R.Tick();
         var q = t.State.Self.Qualities;
         Assert.Contains(q.Enchantments, e => e.SpellId == boon.SpellId);

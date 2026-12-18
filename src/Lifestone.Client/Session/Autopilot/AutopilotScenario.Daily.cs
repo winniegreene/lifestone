@@ -42,7 +42,6 @@ public sealed partial class AutopilotScenario
         var mode = _options.DailyQuests;
         var now = session.Clock.Time.GetUtcNow();
         var level = session.State.Self.Qualities.Level;
-        var ground = RungXpPerHour();
         foreach (var key in DailyQuests.Keys)
         {
             var task = _options.KillTasks.FirstOrDefault(t => t.Key == key);
@@ -53,7 +52,9 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
-            var read = DailyQuests.Judge(quest, level, _context.QuestTimersInUse, now, task?.LastRoundXpPerHour, ground);
+            var read = _options.QuestsByFile && Picks(level).Refusal(key) is { } word
+                ? new DailyRead(quest, DailyCall.Settings, word, null) // her file's word for the daily (off, command, or once and done) comes before the rule's own reads
+                : DailyQuests.Judge(quest, level, _context.QuestTimersInUse, now);
             _log.Info(LogCategory, $"{read.Line(mode, level)} ({why}; her ground {_ground.Key})");
             if (mode != DailyQuestMode.On)
             {
@@ -72,7 +73,7 @@ public sealed partial class AutopilotScenario
             if (!_dailyCalls.TryGetValue(quest.Key, out var last) || last != read.Call)
             {
                 _dailyCalls[quest.Key] = read.Call;
-                _story.Add(_clock, AutopilotPlain.Daily(read, level, now, ground));
+                _story.Add(_clock, AutopilotPlain.Daily(read, level, now));
             }
         }
     }

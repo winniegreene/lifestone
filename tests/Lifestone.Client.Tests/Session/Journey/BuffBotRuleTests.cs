@@ -1,7 +1,7 @@
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -17,7 +17,7 @@ public sealed class BuffBotRuleTests
 
     /// <summary>One entry of the registry: <paramref name="spell"/> with <paramref name="duration"/> seconds, arrived at <paramref name="received"/> on the session clock.</summary>
     private static ActiveEnchantment Entry(uint spell, double received, double duration, ushort layer = 1) =>
-        new(new EnchantmentDesc((ushort)spell, layer, 1, 0, 300, 0.0, duration, BuffBotWire.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0, EnchantmentBucket.Additive), received);
+        new(new EnchantmentDesc((ushort)spell, layer, 1, 0, 300, 0.0, duration, BotTestId.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0, EnchantmentBucket.Additive), received);
 
     private static PlayerQualities Qualities(params ActiveEnchantment[] entries)
     {
@@ -39,7 +39,7 @@ public sealed class BuffBotRuleTests
     [Fact]
     public void The_profile_and_the_rules_numbers_are_the_plans()
     {
-        Assert.NotEmpty(Tusker.Lines); // the list itself, by spell and name, is pinned in the mod's BuffBotRulesTests
+        Assert.NotEmpty(Tusker.Lines); // the list itself, by spell and name, is pinned in BuffBotWireTests
         Assert.Equal(Tusker.Lines.Count, Tusker.Lines.Select(l => l.SpellId).Distinct().Count());
         Assert.Equal(3300, BuffBotRule.FreshSecondsFor(Lifestone.Client.Session.Mage.BuffOptions.DefaultRebuffMarginSeconds));
         Assert.Equal(2700, BuffBotRule.RenewUnderSeconds); // 45 minutes of the spell's hour

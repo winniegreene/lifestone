@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Lifestone.Client.Session.BuffBot;
 
 namespace Lifestone.Client.Tests.Repository;
 
@@ -85,6 +86,8 @@ public sealed class EngineRatchetTests
         ["WastedBoltCount"] = new("src/Lifestone.Client/Session/", Rx(@"(>=|<)\s*(FightScenario\.)?WallHitsBeforeBlock\b|_noHurt\["), "D146", "ShotLedger's wasted-bolt count"),
         // The health the way out needs (the incoming over its seconds and one largest hit) was summed by hand in the race, the retreat lines and the approach check
         ["WayOutNeed"] = new("src/Lifestone.Client/Session/", Rx(@"\*\s*(LeaveSeconds|wayOut|WayOutSeconds)\)\s*\+"), "D146", "RecallWayOut.Need"),
+        // Whether one more cast still leaves her time to get out was tested twice with two margins (the death risk and the escape), which disagreed on live readings
+        ["LeaveLineTest"] = new("src/Lifestone.Client/Session/", Rx(@"RecallWayOut\.LeaveLine\(|\bleft\s*<\s*needed\b|\bEscapeDue\("), "D146", "RecallWayOut.LeaveLine"),
         // How long a given-up target stays out of the pick is typed where the wall block is
         ["GiveUpSeconds"] = new("src/Lifestone.Client/Session/", Rx(@"\bconst double WallBlockSeconds\s*=\s*\d"), "D146", "ShotLedger's give-up window"),
         // Whether a given-up target is still out of the pick is stored and read in several ways
@@ -248,6 +251,8 @@ public sealed class EngineRatchetTests
         ["ManaStoneRefillShareCopies"] = new(Session, Rx(@"const double (RefillBelow|RechargeBelow)\s*=\s*0\.5\b"), "A", "ItemManaKeeper.RefillBelow"),
         // The tries a place gives a thing before it goes on are one figure of her settings file (docs/automation-engine.md section 8); a constant named for a try count that is 3 or reads that default is a copy. The stone's field tries and the town stock's stops are other decisions, named there.
         ["TriesFigureCopies"] = new(Session, Rx(@"const int (?!FieldTriesAStone\b|TownStockTries\b)\w*(MissesBeforeWalking|BlockedBeforeWalking|RefusalRepeats|LinelessHoldsBeforeSetAside|LifeThroughMissesBeforeAside|StallStops|Tries)\w*\s*=\s*(3\b|(\w+\.)?DefaultTriesBeforeMovingOn\b)"), "A", "AutopilotSettings.DefaultTriesBeforeMovingOn, read as OwnerFigures.TriesBeforeMovingOn"),
+        // The least an item must fetch is her settings file's [Loot] line (docs/loot-table.md, "Her loot floors"; LootFloors.Apply is the one place a line becomes the loot rule's figures, and the loot step's PlanRules the one place a plan takes them). Counted: a floor beside it coming back, namely a ground profile's loot figure, a loot-table floor, a floors switch, or a loot plan on the bare rule.
+        ["LootFloors"] = new(Session, Rx(@"""min_value_per_burden""|""min_payout""|\bsetting\.Min(ValuePerBurden|Payout)\b|\.TableFloor\(|\.WithTableFloor\(|\bTableFloor is\b|\bMode:\s*LootFloorsMode\.(On|Report)\b|\brules\.Plan\("), "A", "LootFloors.Apply, her [Loot] line"),
     };
 
     /// <summary>
@@ -458,6 +463,7 @@ public sealed class EngineRatchetTests
             ["WastedBoltCount"] = 1,
             ["GiveUpSeconds"] = 0,
             ["WayOutNeed"] = 0, // 5 before the fold: the race's need (LosingRace.cs) and four retreat and approach losses (FightLines.cs), now RecallWayOut.Need
+            ["LeaveLineTest"] = 2, // the race's one test (LosingRace.cs) and the pull's question of one hit from a full bar (PullOnPurpose.cs)
             ["GiveUpReads"] = 10,
             ["BlockedShotAnswer"] = 5,
             ["NoBoltBooking"] = 1,
@@ -549,6 +555,7 @@ public sealed class EngineRatchetTests
             ["SidestepDirectionCopies"] = 1,
             ["ManaStoneRefillShareCopies"] = 1,
             ["TriesFigureCopies"] = 1, // 10 in 10 before the fold: the ten constants of "three tries, then on" (the owner's one figure)
+            ["LootFloors"] = 0, // 10 in 4 files before the fold: the ground profiles' two figures, the loot table's floor and the floors switch with its report mode all came out; her [Loot] line is the one floor
         };
 
         // The asks when each asked concern was written. A fold turns a deciding line into an ask of the owner, so the asks

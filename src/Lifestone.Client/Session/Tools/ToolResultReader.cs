@@ -75,11 +75,18 @@ internal static class ToolResultReader
         return new ItemResult(d.Guid, d.Wcid, d.Name ?? string.Empty, d.Stack, d.Requested, d.MaxStack, d.Clamped);
     }
 
-    /// <summary>An <c>item clone</c> reply's result.</summary>
-    internal static ItemCloneResult ItemClone(ToolReply reply)
+    /// <summary>An <c>item build</c> reply's result.</summary>
+    internal static ItemBuildResult ItemBuild(ToolReply reply)
     {
-        var d = Data<ItemCloneData>(reply);
-        return new ItemCloneResult(d.Guid, d.SourceGuid, d.Source ?? string.Empty, d.Wcid, d.Name ?? string.Empty, d.Stack, d.Ints, d.Floats, d.Bools, d.Strings, d.Dids, d.Iids, d.Spells, d.Dropped ?? [], d.Remapped ?? []);
+        var d = Data<ItemBuildData>(reply);
+        return new ItemBuildResult(d.Guid, d.Wcid, d.Name ?? string.Empty, d.Stack, d.Container, d.Position, d.Ints, d.Int64s, d.Floats, d.Bools, d.Strings, d.Dids, d.Iids, d.Spells);
+    }
+
+    /// <summary>An <c>item remove</c> reply's result.</summary>
+    internal static ItemRemoveResult ItemRemove(ToolReply reply)
+    {
+        var d = Data<ItemRemoveData>(reply);
+        return new ItemRemoveResult(d.Guid, d.Wcid, d.Name ?? string.Empty, d.Stack);
     }
 
     /// <summary>A <c>corpses rot</c> reply's result. A landblock that is not a cell id, or a count that is negative or above the other, is data of the wrong shape.</summary>

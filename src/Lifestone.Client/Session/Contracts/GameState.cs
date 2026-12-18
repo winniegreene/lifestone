@@ -86,6 +86,9 @@ public sealed class GameState
     /// <summary>The vendor the player has open (the last GameEvent 0x0062 ApproachVendor), or null (M4 3.2 s1). Closed by the rule in <see cref="VendorClosed"/>.</summary>
     public VendorStock? Vendor { get; internal set; }
 
+    /// <summary>The vendor the model closed last and why, or null; cleared when any vendor opens.</summary>
+    public VendorClose? LastVendorClose { get; internal set; }
+
     /// <summary>The house guardian the player has open (the last GameEvent 0x021D HouseProfile), or null (M6 villa). Closed by the vendor's rule (<see cref="GuardianClosed"/>).</summary>
     public HouseGuardian? Guardian { get; internal set; }
 

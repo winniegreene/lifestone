@@ -107,9 +107,9 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        if (!BuffBotRule.FindBot(S.State, out _, out var real) || !real)
+        if (!BuffBotRule.FindBot(S.State, out _))
         {
-            Log(Text($"town visit: no bank touch: {ServerTools.BuffBotWire.Name} is not in view from here ({back} piece(s) to take back for the sale, {worn} for the outfit, {give} to leave): they wait for the next stop at him"));
+            Log(Text($"town visit: no bank touch: {BuffBotWire.Name} is not in view from here ({back} piece(s) to take back for the sale, {worn} for the outfit, {give} to leave): they wait for the next stop at him"));
             yield break;
         }
 
@@ -119,7 +119,7 @@ public sealed partial class ResupplyRun
             ArmourSetMemory.For(S.State).Plan = outfit.Plan; // the bot gives back the pieces the set names: the visit's answer is the set from here on, as OutfitActs keeps it, so they come back and go on before the sale
         }
 
-        var stop = new BuffBotStation(buyBack: false, bankOnly: true, beforeSale: true).Start(Context);
+        var stop = new BuffBotStation(bankOnly: true, beforeSale: true).Start(Context);
         var status = stop.Step(S, S.Clock.Now);
         while (status == ScenarioStatus.Running)
         {

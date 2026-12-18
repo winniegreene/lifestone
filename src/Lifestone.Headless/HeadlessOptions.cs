@@ -164,8 +164,11 @@ internal sealed record HeadlessOptions
     /// <summary><c>--dora-build</c>: the build file; null: <c>DoraBuild.Default</c>.</summary>
     internal string? DoraBuildFile { get; init; }
 
-    /// <summary><c>--dora-copy</c>: the copy sheet of the climber she is built as a copy of (tools\lib\DoraCopy.psm1 writes it); null: her own build.</summary>
-    internal string? DoraCopyFile { get; init; }
+    /// <summary><c>--dora-file</c>: the character file she is loaded from (tools\lib\CharacterFile.psm1 writes it); null: her own build.</summary>
+    internal string? DoraFile { get; init; }
+
+    /// <summary><c>--dora-character</c>: the name of the character a file is loaded as; Dora when not given.</summary>
+    internal string DoraCharacter { get; init; } = Lifestone.Client.Session.Credentials.TestAccounts.DoraCharacter;
 
     /// <summary><c>--dora-hop</c>: the ground she is placed at before the log off; null: none.</summary>
     internal string? DoraHop { get; init; }
@@ -549,11 +552,12 @@ internal sealed record HeadlessOptions
         }
 
         var doraLevel = 0;
-        string? doraBuild = null, doraHop = null, doraGrounds = null, doraCopy = null;
+        string? doraBuild = null, doraHop = null, doraGrounds = null, doraFile = null;
+        var doraCharacter = Lifestone.Client.Session.Credentials.TestAccounts.DoraCharacter;
         var doraSheets = DefaultDoraSheetDir;
         foreach (var argument in arguments)
         {
-            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-copy" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir"))
+            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-file" or "--dora-character" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir"))
             {
                 continue;
             }
@@ -572,8 +576,19 @@ internal sealed record HeadlessOptions
                 case "--dora-build":
                     doraBuild = argument.Value;
                     break;
-                case "--dora-copy":
-                    doraCopy = string.IsNullOrWhiteSpace(argument.Value) ? null : argument.Value;
+                case "--dora-file":
+                    doraFile = string.IsNullOrWhiteSpace(argument.Value) ? null : argument.Value;
+                    break;
+                case "--dora-character":
+                    if (Lifestone.ServerTools.ToolRequestParser.IsValidCharacterName(argument.Value) && char.IsAsciiLetter(argument.Value![0]))
+                    {
+                        doraCharacter = argument.Value;
+                    }
+                    else
+                    {
+                        errors.Add("--dora-character: a name is 1 to 32 of letters, digits, space, apostrophe and hyphen, a letter first; the value is not shown");
+                    }
+
                     break;
                 case "--dora-hop":
                     doraHop = argument.Value;
@@ -594,9 +609,9 @@ internal sealed record HeadlessOptions
             doraHop = null;
         }
 
-        if (doraCopy is not null && doraBuild is not null)
+        if (doraFile is not null && doraBuild is not null)
         {
-            errors.Add("--dora-copy and --dora-build: a copy is created with its source's innate attributes; give one of them");
+            errors.Add("--dora-file and --dora-build: a loaded character is created with the file's innate attributes; give one of them");
         }
 
         if (doraGrounds is not null && doraHop is null)
@@ -606,15 +621,22 @@ internal sealed record HeadlessOptions
 
         if (o.Scenario == HeadlessScenario.DoraBuild)
         {
-            // Her build is granted, so it runs on her own account only, and her name is fixed.
-            if (!string.Equals(session.Account, Lifestone.Client.Session.Credentials.TestAccounts.Dora, StringComparison.Ordinal))
+            // Her build is granted, so it runs on her own account, and a load of a character file on the tools account too (the accounts whose characters the owner lets agents grant; the server mod's item build allows the same two).
+            var dora = string.Equals(session.Account, Lifestone.Client.Session.Credentials.TestAccounts.Dora, StringComparison.Ordinal);
+            var tools = string.Equals(session.Account, Lifestone.Client.Session.Credentials.TestAccounts.Tools, StringComparison.Ordinal);
+            if (!dora && !(tools && doraFile is not null))
             {
-                errors.Add("--account: --scenario=dora-build runs on the live test character's account '" + Lifestone.Client.Session.Credentials.TestAccounts.Dora + "' only; the value is not shown");
+                errors.Add("--account: --scenario=dora-build runs on the live test character's account '" + Lifestone.Client.Session.Credentials.TestAccounts.Dora + "' (and a --dora-file load on '" + Lifestone.Client.Session.Credentials.TestAccounts.Tools + "'); the value is not shown");
             }
 
             if (session.Character is not null || o.CreateCharacter is not null)
             {
-                errors.Add("--character and --create-character: --scenario=dora-build builds Dora only (the name is fixed); the option is refused");
+                errors.Add("--character and --create-character: --scenario=dora-build builds the one character --dora-character names (Dora by default); the option is refused");
+            }
+
+            if (!string.Equals(doraCharacter, Lifestone.Client.Session.Credentials.TestAccounts.DoraCharacter, StringComparison.Ordinal) && doraFile is null)
+            {
+                errors.Add("--dora-character: another name than Dora's is a character loaded from a file (--dora-file)");
             }
 
             var top = Lifestone.Client.Session.Grounds.LadderLoader.WarMage.TopLevel;
@@ -624,7 +646,7 @@ internal sealed record HeadlessOptions
             }
         }
 
-        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraCopyFile = doraCopy, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
+        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraFile = doraFile, DoraCharacter = doraCharacter, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
     }
 
     private static string? Required(CommandLineArgument argument, List<string> errors, string what)

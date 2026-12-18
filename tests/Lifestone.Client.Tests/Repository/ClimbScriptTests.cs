@@ -305,8 +305,8 @@ public sealed class ClimbScriptTests
     }
 
     /// <summary>
-    /// A climber's settings file: the template named after her (Qwinnie's the sprint's, Winnie's the first file of a climber) is copied into her user data when she has none, a file she has is kept, and a climber with no template
-    /// of her own is left to the game; -PlanOnly says what it would write and writes nothing. The user data is the climb's isolated folder on each system, as Dora's slot is read.
+    /// A climber's settings file: the template named after her (Qwinnie's the sprint's, Winnie's the first file of a climber) is copied into her user data when she has none, a file she has is kept on a resumed run, and a
+    /// climber with no template of her own is left to the game; -PlanOnly says what it would write and writes nothing. The user data is the climb's isolated folder on each system, as Dora's slot is read.
     /// </summary>
     [Fact]
     public void A_climbers_settings_file_is_written_from_the_template_named_after_her_only_when_she_has_none()
@@ -354,7 +354,56 @@ public sealed class ClimbScriptTests
     }
 
     /// <summary>
-    /// A kept settings file is not rewritten, but its line says how its [Settings] differ from the template: a changed value, a template key it lacks and a key the template does not have; a file equal to the
+    /// A fresh run re-creates her, so her file becomes the template's: a file that is not the template's is renamed aside (kept, never deleted) and the template copied in its place, and -PlanOnly names the rename and
+    /// touches nothing. A file that already says what the template says is left as it is, so a run after a run sets nothing aside.
+    /// </summary>
+    [Fact]
+    public void A_fresh_run_sets_her_old_settings_file_aside_and_copies_the_template()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lifestone-climb-fresh-" + Guid.NewGuid().ToString("N"));
+        var template = RepositoryFiles.PathOf("tools", "templates", "Autopilot-Qwinnie.ini");
+        var file = Path.Combine(dir, "Autopilot-Qwinnie.ini");
+        var call = $"Import-Module '{Module}' -Force; Write-Output (Set-ClimbSettingsFile -UserData '{dir}' -Climber Qwinnie -Template '{template}' -Fresh";
+        string[] Aside() => Directory.GetFiles(dir, "Autopilot-Qwinnie.ini.before-*Z");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var text = File.ReadAllText(template);
+            var old = text.Replace("walk_group = report", "walk_group = off", StringComparison.Ordinal);
+            Assert.NotEqual(text, old);
+            File.WriteAllText(file, old);
+
+            var plan = Pwsh("-Command", call + " -PlanOnly)");
+            Assert.Equal(0, plan.ExitCode);
+            Assert.Contains("settings file: would rename", plan.Output, StringComparison.Ordinal);
+            Assert.Contains("walk_group = off (template: report)", plan.Output, StringComparison.Ordinal);
+            Assert.Equal(old, File.ReadAllText(file));
+            Assert.Empty(Aside());
+
+            var fresh = Pwsh("-Command", call + ")");
+            Assert.Equal(0, fresh.ExitCode);
+            Assert.Contains("settings file: replaced:", fresh.Output, StringComparison.Ordinal);
+            Assert.Equal(text, File.ReadAllText(file));
+            var aside = Assert.Single(Aside());
+            Assert.Equal(old, File.ReadAllText(aside));
+            Assert.Contains(Path.GetFileName(aside), fresh.Output, StringComparison.Ordinal);
+
+            var again = Pwsh("-Command", call + ")");
+            Assert.Equal(0, again.ExitCode);
+            Assert.Contains("it says what the template says", again.Output, StringComparison.Ordinal);
+            Assert.Single(Aside());
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// On a resumed run a kept settings file is not rewritten, but its line says how its [Settings] differ from the template: a changed value, a template key it lacks and a key the template does not have; a file equal to the
     /// template says so.
     /// </summary>
     [Fact]

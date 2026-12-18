@@ -82,7 +82,7 @@ public sealed partial class ResupplyStationTests
     [Fact]
     public void The_note_seller_the_sale_leaves_with_nothing_to_do_is_skipped_by_name_and_not_walked_to()
     {
-        var home = new Home(Den, 1_000, held: l => l.Keep, description: ReadBook());
+        var home = new Home(Den, 1_000, held: AtHerCounts, description: ReadBook());
         var shirt = home.Own("Shirt", 130, ClothingType, 100); // a sale is expected, so the note seller is planned; 1,000 of coin is under the float and no note is due when she comes to him
         var run = home.Start(new ResupplyOptions(Loot: true, Kept: () => [shirt], Memory: home.Memory), MixedDenSpells);
 
@@ -99,7 +99,7 @@ public sealed partial class ResupplyStationTests
     public void The_note_seller_is_walked_to_once_for_the_notes_not_once_as_a_stop_with_nothing_to_do_and_again_for_the_notes()
     {
         // The coin is over the float, so a note is due; the stop at the seller has nothing to buy or sell, and the notes are bought after the wear (step 10): one walk to him, not two.
-        var home = new Home(Den, 2_000_000, held: l => l.Keep, description: ReadBook());
+        var home = new Home(Den, 2_000_000, held: AtHerCounts, description: ReadBook());
         var shirt = home.Own("Shirt", 130, ClothingType, 100);
         var run = home.Start(new ResupplyOptions(Loot: true, Kept: () => [shirt], Memory: home.Memory), MixedDenSpells);
 

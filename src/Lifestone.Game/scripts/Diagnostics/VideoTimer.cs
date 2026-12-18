@@ -26,8 +26,8 @@ public sealed partial class VideoTimer : CanvasLayer
     private readonly bool _beforeBirth;
     private bool _bornKnown;
     private bool _screensLogged;
-    /// <summary>The level the clock stops at without a value (M6 ends at 80).</summary>
-    public const int DefaultLevel = 80;
+    /// <summary>The level the clock stops at without a value: the sprint's top level.</summary>
+    public const int DefaultLevel = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.SprintTopLevel;
 
     /// <summary>Above the retail UI (10), below the sync marker (127).</summary>
     public const int LayerSlot = 11;

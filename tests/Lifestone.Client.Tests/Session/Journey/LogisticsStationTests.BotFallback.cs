@@ -1,10 +1,10 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 using Lifestone.Net.Types;
 
@@ -200,11 +200,11 @@ public sealed partial class LogisticsStationTests
     [Fact]
     public void A_stop_with_no_scarab_is_not_tried_again_at_once_and_her_own_pass_follows()
     {
-        // The stand-in bot at its post answers the credit word with 0; she holds no Platinum Scarab and the owner makes no fee stop: no-scarab, which a try again cannot change.
+        // The bot at his post answers the credit word with 0; she holds no Platinum Scarab and the owner makes no fee stop: no-scarab, which a try again cannot change.
         var trip = Make("holtburg-outskirts", inGround: false); // a trip begun at home: no way back to walk
         trip.Vendor.R.PrivateInt(PlayerQualities.LevelProperty, 74);
         var home = trip.Ground.Home;
-        trip.Vendor.PlaceAt(BuffBotWire.Guid, BuffBotWire.Name, home.LifestoneCell, new System.Numerics.Vector3(BuffBotWire.X, BuffBotWire.Y, home.LifestonePoint.Z));
+        trip.Vendor.PlaceAt(BotTestId.Guid, BuffBotWire.Name, home.LifestoneCell, new System.Numerics.Vector3(BuffBotWire.X, BuffBotWire.Y, home.LifestonePoint.Z), descriptionFlags: WorldObjectTable.PlayerFlag);
         var owner = new FallbackOwner(trip);
         var context = trip.Context();
         context.Facts.BuffBotOn = () => true;
@@ -222,7 +222,7 @@ public sealed partial class LogisticsStationTests
             trip.Xp.Pump();
             trip.Vendor.R.Tick();
             status = run.Step(trip.View, trip.Vendor.H.R.Clock.Now);
-            var talks = trip.Vendor.H.Net.Of(FakeSendKind.TalkDirect);
+            var talks = trip.Vendor.H.Net.Of(FakeSendKind.Tell);
             for (; heard < talks.Count; heard++)
             {
                 var text = talks[heard].Text!;
@@ -231,7 +231,7 @@ public sealed partial class LogisticsStationTests
                 {
                     credits++;
                     var r = trip.Vendor.H.R;
-                    r.Reducer.OnTell(r.Context, trip.Vendor.H.Header, new TellEvent(BuffBotWire.Credits(0), BuffBotWire.Name, BuffBotWire.Guid, VendorRig.Player, 3, 0));
+                    r.Reducer.OnTell(r.Context, trip.Vendor.H.Header, new TellEvent(BuffBotWire.Credits(0), BuffBotWire.Name, BotTestId.Guid, VendorRig.Player, 3, 0));
                 }
             }
         }

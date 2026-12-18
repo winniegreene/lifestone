@@ -1,9 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Options;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -280,7 +280,8 @@ public sealed record AutopilotOptions
 
     /// <summary>The one answer to "may she run this quest by herself at <paramref name="level"/>?": the settings file's, or the selection's when it overrides the file or no file is read.</summary>
     /// <param name="level">Her level.</param>
-    public AutopilotQuestPicks QuestPicks(int level) => QuestsByFile ? AutopilotQuestPicks.OfFile(GroundRules!, level) : AutopilotQuestPicks.OfSelection(Quests);
+    /// <param name="completions">How many times a quest was completed (her quest timers), for the file's <c>once</c>; null: none was.</param>
+    public AutopilotQuestPicks QuestPicks(int level, Func<string, int>? completions = null) => QuestsByFile ? AutopilotQuestPicks.OfFile(GroundRules!, level, completions) : AutopilotQuestPicks.OfSelection(Quests);
 
     /// <summary>
     /// These options with the settings file while she plays (<see cref="SettingsLive"/>). When the file decides her quest picks (<see cref="QuestsByFile"/>) and the run is the level up job's own loop, every kill task of the

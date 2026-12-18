@@ -88,8 +88,8 @@ public sealed class AutopilotSupplyUseTests(ITestOutputHelper output)
         var w = Run7Shape();
         w.OwnKit();
         var guid = w.Trip.Vendor.State.Self.Guid;
-        var light = new SupplyUse(Den, 53, 228.3, new Dictionary<uint, int> { [Taper] = 1500 }, 10); // a mean visit: 150 in 22.83 min; 200 + ceil(150 x 75 / 22.83) = 200 + 493 = 693, under the 700 held
-        Assert.Equal(693, PackBudgetRule.NeedOf(200, 1000, 150, 22.83));
+        var light = new SupplyUse(Den, 53, 228.3, new Dictionary<uint, int> { [Taper] = 1500 }, 10); // a mean visit: 150 in 22.83 min; 25 + ceil(150 x 75 / 22.83) = 25 + 493 = 518, under the 700 held
+        Assert.Equal(518, PackBudgetRule.NeedOf(25, 1000, 150, 22.83));
         var store = FileWith(guid, light);
         var autopilot = w.Autopilot(new AutopilotOptions(), store);
         RunToTheFightAndStop(w, autopilot);
@@ -103,13 +103,13 @@ public sealed class AutopilotSupplyUseTests(ITestOutputHelper output)
         var saved = Stored(store).SupplyUse!;
         Assert.Equal((Den, 228.3, 1500), (saved.Ground, saved.Minutes, saved.Use.Single(u => u.Wcid == Taper).Used));
 
-        // a heavier use measured on the same ground: 170 a mean visit, 200 + ceil(170 x 75 / 22.83) = 759, over the 700 held: the top-up trip
+        // a heavier use measured on the same ground: 220 a mean visit, 25 + ceil(220 x 75 / 22.83) = 748, over the 700 held: the top-up trip
         var heavy = Run7Shape();
         heavy.OwnKit();
-        var again = heavy.Autopilot(new AutopilotOptions(), FileWith(heavy.Trip.Vendor.State.Self.Guid, light with { Use = new Dictionary<uint, int> { [Taper] = 1700 } }));
+        var again = heavy.Autopilot(new AutopilotOptions(), FileWith(heavy.Trip.Vendor.State.Self.Guid, light with { Use = new Dictionary<uint, int> { [Taper] = 2200 } }));
         RunToTheFightAndStop(heavy, again);
         Assert.Equal(JourneyPlans.TripTopUp, heavy.Factory.Made[0].Arguments[JourneyPlans.TripArgument]);
-        Assert.Contains(heavy.Lines, l => l.StartsWith("autopilot audit supplies: short of the session's start target: Prismatic Taper 700<759", StringComparison.Ordinal));
+        Assert.Contains(heavy.Lines, l => l.StartsWith("autopilot audit supplies: short of the session's start target: Prismatic Taper 700<748", StringComparison.Ordinal));
     }
 
     [Fact]

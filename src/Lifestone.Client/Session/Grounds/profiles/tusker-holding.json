@@ -968,23 +968,15 @@
       {
         "wcid": 20631,
         "name": "Prismatic Taper",
-        "keep": 850,
-        "trip_under": 300,
-        "stop_under": 5
+        "keep": 850
       },
       {
         "wcid": 688,
-        "name": "Silver Scarab",
-        "keep": 20,
-        "trip_under": 5,
-        "stop_under": 2
+        "name": "Silver Scarab"
       },
       {
         "wcid": 686,
-        "name": "Copper Scarab",
-        "keep": 20,
-        "trip_under": 5,
-        "stop_under": 2
+        "name": "Copper Scarab"
       }
     ],
     "kit": [],
@@ -1006,8 +998,6 @@
     {
       "wcid": 687,
       "name": "Gold Scarab",
-      "keep": 100,
-      "trip_under": 40,
       "price": 775,
       "burden": 4,
       "town": "Uziz",
@@ -1027,8 +1017,6 @@
     {
       "wcid": 690,
       "name": "Pyreal Scarab",
-      "keep": 100,
-      "trip_under": 40,
       "price": 1550,
       "burden": 4,
       "town": "Uziz",
@@ -1048,8 +1036,6 @@
     {
       "wcid": 8897,
       "name": "Platinum Scarab",
-      "keep": 15,
-      "trip_under": 6,
       "price": 15500,
       "burden": 4,
       "town": "Uziz",
@@ -1075,8 +1061,6 @@
     "source": "M6 14 holding safety (the owner, 2026-11-13: no hand-sized fight block; the Barracks' shape, tusker-barracks.json fight): the den's block is gone, retreat_health_percent 0 (the fight never retreats, D91) and ring_min_targets 4 (M5 7 F22), both sized for BSD Mage at level 80. Only the owner's general rules, one each and the same on every ground (M6 7 AN, M6 8: the full bar 100, the health line 70, the rest until 100 standing (the owner, 2026-11-23: she never sits or lies down to recharge), a potion before a rest for mana, the mana line 75 and the stamina floor 15 while potions are in use; docs/milestones/m6-derived-rules.md lists them as one general constant each; for the climber under the vitals policy its live lines replace the numbers, FightScenario.PolicyPullRule), and one fact of the place: pull_aggro_metres 25, the VisualAwarenessRange (PropertyFloat 31) of the Rampagers 10810, 16916 and 22599 (weenie_properties_float rows 321188, 321310 and 322005 of the pinned world SQL v0.9.296, read offline 2026-11-14; the Tusker Guard 1629's row 321098 reads the Barracks' 25, the reader's check). No retreat_health_percent: the retreat line and the upkeep's health floor are derived on her live state from the Rampagers' attack facts (the targets' d_val and d_var, Vitals.LiveFightLine: her maximum health, her armour, her live bludgeon resistance, so a landed Tusker's Gift raises them while it lasts, and the fight's measured damage a second). No pull_mana_percent: the pull's mana is the vitals policy's live line on her pool. No ring_min_targets: the war picker's general floor (WarPickSettings.DefaultRingMinTargets, D89)"
   },
   "loot": {
-    "min_value_per_burden": 60,
-    "min_payout": 4000,
     "max_item_burden": 150,
     "trip_every_buff_cycles": 2,
     "min_free_slots": 5,
@@ -1103,7 +1087,7 @@
       ],
       "source": "M5 7 F30 (the owner): the level-80 mage keeps aside and never sells a caster with a War Magic damage bonus of at least +3 percent (ACE PropertyFloat ElementalDamageMod 152, 1.03 is +3 percent) and any wearable, jewellery or caster with a cantrip useful to it: the War, Life, Creature and Item Enchantment aptitudes, Focus, Willpower, Mana Conversion Prowess, Arcane Prowess and the three defences (ACE names the defence cantrips Magic Resistance for Magic Defense, Invulnerability for Melee Defense and Impregnability for Missile Defense); the spell is the tier and the family (Major Focus). Tier 4 drops Major at most, so Epic and Legendary are for a ground that drops them (cache/m5/7/loot-sim.md section 2.3: about 6 such wands and 8 cantrip pieces in 2,000 corpses)"
     },
-    "source": "M5 7 F28 (D95, the owner: loot only the most valuable stuff to sell): ACE\u0027s own loot generator run offline over 20,000 tusker corpses (cache/m5/7/loot-sim.md, DeathTreasureType 448, tier 4): a corpse averages 3.5 items and 17,800 Value; a floor of 10 Value per burden unit keeps armour, clothing, jewellery, essences, scrolls, wands, gems, concentrated components and mana stones and leaves weapons, shields and cloaks (median 6 to 8 a burden unit), about 13,800 pyreals a corpse against 16,600 at a floor of 1, with a sell trip every 30 corpses instead of every 13 (the trip is burden-bound) M5 7 F29 (D96, the owner: a sell trip about once every two buff cycles, never burdened, weight is bad): the keep rule is both a payout (the Value times the best buyer\u0027s buy_price, ACE\u0027s max(1, floor(rate x Value + 0.1))) of at least min_payout 4000 and a Value per burden unit of at least min_value_per_burden 60 (cache/loot-sim/tuskers-448-summary.md: about 47 slots and 2,982 burden an hour of corpses at 140 corpses an hour, about 380,000 pyreals an hour), and no single item over max_item_burden 150 (that leaves every tier-4 armour piece at about 760 and the heavy weapons, logged too heavy); the trip is due every trip_every_buff_cycles 2 buff cycles, early when the free slots fall under min_free_slots 5 or the burden passes load_line_percent 85 of the capacity (the load line is also the loot rule\u0027s bound; the supplies\u0027 burden_trip_percent 90 stays the kit\u0027s check); each vendor\u0027s buy_price is the world SQL\u0027s float property 37 (0.9 for all five) M5 7 D121 (the owner: packs, one job each): what the loot step keeps goes to the pack of its job (PackLayout): the coin, the notes and the loot to sell to the main pack, a spell component to the components pack, a mana stone, a stock potion or a kit spare to the kit pack, a find worth a look to the review pack; the three side packs (two Packs and a Sack, ItemsCapacity 24 each, ACE weenies 136 and 166) take those jobs by their contents, else by their slot order; min_free_slots reads the main pack alone, and the sale offers the main pack alone"
+    "source": "M5 7 F29 (D96, the owner: a sell trip about once every two buff cycles, never burdened, weight is bad): no single item over max_item_burden 150 is kept (that leaves every tier-4 armour piece at about 760 and the heavy weapons, logged too heavy); the trip is due every trip_every_buff_cycles 2 buff cycles, early when the free slots fall under min_free_slots 5 or the burden passes load_line_percent 85 of the capacity (the load line is also the loot rule\u0027s bound; the supplies\u0027 burden_trip_percent 90 stays the kit\u0027s check); each vendor\u0027s buy_price is the world SQL\u0027s float property 37 (0.9 for all five). The floors, a least payout and a least payout a burden unit, are her settings file\u0027s [Loot] line, not the profile\u0027s (docs/loot-table.md, Her loot floors) M5 7 D121 (the owner: packs, one job each): what the loot step keeps goes to the pack of its job (PackLayout): the coin, the notes and the loot to sell to the main pack, a spell component to the components pack, a mana stone, a stock potion or a kit spare to the kit pack, a find worth a look to the review pack; the three side packs (two Packs and a Sack, ItemsCapacity 24 each, ACE weenies 136 and 166) take those jobs by their contents, else by their slot order; min_free_slots reads the main pack alone, and the sale offers the main pack alone"
   },
   "plates": {
     "wcid": 22719,

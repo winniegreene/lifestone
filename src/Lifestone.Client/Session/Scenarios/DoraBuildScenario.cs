@@ -92,7 +92,7 @@ public sealed partial class DoraBuildScenario : IScenario
     private bool _passAgain; // the first pass noted a need: once its components are granted, the pass runs again
     private bool _tieDone;
     private readonly HashSet<uint> _outfitLeft = [];
-    private readonly Dictionary<uint, uint> _clones = []; // a copy's clones made this run: the source item's guid to the clone's
+    private readonly Dictionary<uint, uint> _built = []; // a load's items made this run: the file's guid of the item to the built one's
     private IEnumerator<ActionHandle?>? _wear;
     private ActionHandle? _wearHandle;
     private WieldResult? _wearResult;
@@ -158,11 +158,16 @@ public sealed partial class DoraBuildScenario : IScenario
         _hop = hop;
         _sheet = sheet;
         _arrivalSeconds = arrivalSeconds;
-        _purge = new FreshPurge(TestAccounts.DoraCharacter, log, DoraBuild.LogCategory);
+        _purge = new FreshPurge(_intent.Name, log, DoraBuild.LogCategory);
     }
 
     /// <inheritdoc/>
     public string Name => ScenarioName;
+
+    /// <summary>The character the build makes: Dora, or the name a load under another name was given (<see cref="CharacterCreateIntent.Name"/>).</summary>
+    private string Character => _intent.Name;
+
+    private bool IsDora => string.Equals(Character, TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase);
 
     /// <inheritdoc/>
     public string Stage { get; private set; } = "start";
@@ -345,9 +350,15 @@ public sealed partial class DoraBuildScenario : IScenario
         var characters = session.State.Characters;
         foreach (var c in characters.Entries)
         {
-            if (!string.Equals(c.Name, TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase) || c.PendingDeletion)
+            if (!string.Equals(c.Name, Character, StringComparison.OrdinalIgnoreCase) || c.PendingDeletion)
             {
                 continue;
+            }
+
+            if (!IsDora)
+            {
+                // A load under another name makes a new character and never enters or replaces one (the launcher chose a name no live character bears): one that is there is a finding.
+                return Fail($"choosing: the account already holds a character named {Character}; a load under another name than Dora's makes a new character and never builds on one that exists");
             }
 
             if (_delete)
@@ -419,17 +430,17 @@ public sealed partial class DoraBuildScenario : IScenario
 
             _log.Info(DoraBuild.LogCategory, _last!.Label + ": confirmed" + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")"));
             _wait.Reset();
-            if (_last.Kind == DoraStepKind.Clone)
+            if (_last.Kind == DoraStepKind.Build)
             {
-                // Check after: the mod's answer names the clone, and it is of the source item's weenie.
-                if (handle is not ToolHandle<ItemCloneResult> { Result: { } cloned } || cloned.Wcid != _last.Id || cloned.SourceGuid != _last.Item)
+                // Check after: the mod's answer names the built item, of the file item's weenie, in the pack asked.
+                if (handle is not ToolHandle<ItemBuildResult> { Result: { } made } || made.Wcid != _last.Id || made.Container != _buildExpect)
                 {
-                    return Fail(_last.Label + ": the mod's answer does not name a clone of that item");
+                    return Fail(_last.Label + ": the mod's answer does not name an item of that weenie in the pack asked");
                 }
 
-                _clones[cloned.SourceGuid] = cloned.Guid;
-                _cloneArriving = cloned.Guid;
-                _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clone: 0x{cloned.SourceGuid:X8} -> 0x{cloned.Guid:X8} {cloned.Name}: {cloned.Ints} int, {cloned.Floats} float, {cloned.Bools} bool, {cloned.Strings} string, {cloned.Dids} did, {cloned.Iids} iid, {cloned.Spells} spell; left out {(cloned.Dropped.Count == 0 ? "nothing" : string.Join(", ", cloned.Dropped))}{(cloned.Remapped.Count == 0 ? string.Empty : "; re-pointed to her " + string.Join(", ", cloned.Remapped))}"));
+                _built[_last.Item] = made.Guid;
+                _builtArriving = made.Guid;
+                _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"build: 0x{_last.Item:X8} -> 0x{made.Guid:X8} {made.Name} in 0x{made.Container:X8} at {made.Position}: {made.Ints} int, {made.Int64s} int64, {made.Floats} float, {made.Bools} bool, {made.Strings} string, {made.Dids} did, {made.Iids} iid, {made.Spells} spell"));
             }
         }
 
@@ -439,20 +450,20 @@ public sealed partial class DoraBuildScenario : IScenario
             return Waiting(session, "the player description, the inventory or the spell book has not arrived");
         }
 
-        if (!string.Equals(self.Name, TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(self.Name, Character, StringComparison.OrdinalIgnoreCase))
         {
-            return Fail("the entered character is not Dora: nothing is sent for it");
+            return Fail($"the entered character is not {Character}: nothing is sent for it");
         }
 
-        // The mod answers before ACE's CreateObject of the clone reaches her client: wait, bounded by the stage's wait, until it is in her pack.
-        if (_cloneArriving != 0)
+        // The mod answers before ACE's CreateObject of the built item reaches her client: wait, bounded by the stage's wait, until it is in her pack.
+        if (_builtArriving != 0)
         {
-            if (!self.Inventory.Contains(_cloneArriving) || !session.State.Objects.TryGet(_cloneArriving, out _))
+            if (!self.Inventory.Contains(_builtArriving) || !session.State.Objects.TryGet(_builtArriving, out _))
             {
-                return Waiting(session, string.Create(CultureInfo.InvariantCulture, $"the clone 0x{_cloneArriving:X8} has not arrived in her pack"));
+                return Waiting(session, string.Create(CultureInfo.InvariantCulture, $"the built item 0x{_builtArriving:X8} has not arrived in her pack"));
             }
 
-            _cloneArriving = 0;
+            _builtArriving = 0;
         }
 
         var next = DoraBuildSteps.Next(_plan, _xp, Read(session.State), _afterBuffs);
@@ -475,7 +486,7 @@ public sealed partial class DoraBuildScenario : IScenario
                         _log.Info(DoraBuild.LogCategory, "copy: not compared: " + allowed);
                     }
 
-                    var differences = DoraCopy.Compare(source, DoraCopy.SheetOf(session.State, source.Supplies));
+                    var differences = DoraCopy.Compare(source, DoraCopy.SheetOf(session.State, source.Items));
                     if (differences.Count > 0)
                     {
                         foreach (var d in differences)
@@ -486,7 +497,7 @@ public sealed partial class DoraBuildScenario : IScenario
                         return Fail(string.Create(CultureInfo.InvariantCulture, $"copy: Dora is not a copy of {source.Name}: {differences.Count} field(s) differ, first {differences[0].Text}"));
                     }
 
-                    _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"copy: her sheet is {source.Name}'s field by field: level {source.Level}, {source.Attributes.Count} attributes, {source.Vitals.Count} vitals, {source.Skills.Count} skills, {source.Spells.Count} spells, {source.Worn.Count} worn items, {source.Supplies.Count} supply lines"));
+                    _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"copy: her sheet is {source.Name}'s field by field: level {source.Level}, {source.Attributes.Count} attributes, {source.Vitals.Count} vitals, {source.Skills.Count} skills, {source.Spells.Count} spells, {source.Items.Count} items ({source.Worn.Count} worn, {source.Items.Count(i => i.IsPack)} side packs)"));
                 }
 
                 // Her buff pass burns components; the grant steps above have put every line back at its fit. The run's own start then reads her as the hand-off leaves her.
@@ -503,6 +514,13 @@ public sealed partial class DoraBuildScenario : IScenario
                 }
 
                 return Go(session, "vitals");
+            case DoraStepKind.Done when _plan.Copy is not null:
+                // A copy is the file as saved. Her own pass would burn components the file carries (a live load lost a Pyreal Scarab and 42 Prismatic Tapers to it) and her enchantments are not carried, so her
+                // buffs come from her play, as the source's do.
+                _log.Info(DoraBuild.LogCategory, next.Label);
+                _log.Info(DoraBuild.LogCategory, "buffs: no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play");
+                _afterBuffs = true;
+                return Go(session, "kit");
             case DoraStepKind.Done:
                 _log.Info(DoraBuild.LogCategory, next.Label);
                 return Go(session, "buffs");
@@ -536,7 +554,8 @@ public sealed partial class DoraBuildScenario : IScenario
                 _clear = null;
                 _trimLast = null;
                 _outfitLeft.Clear();
-                _clones.Clear();
+                _built.Clear();
+                _builtArriving = 0;
                 (_exitPlaced, _tokenAsked, _tokenGiven, _bindPlaced, _bound, _bindMark) = (false, false, false, false, false, -1);
                 (_academyLandblock, _xpAtGive, _bindTransit, _bindTransitSince, _bindAtStone) = (0, 0, false, null, false);
                 (_tie, _tieEnd, _tieMark, _tieFill, _tieFills, _tied, _tieLogged) = (null, null, -1, null, 0, "no", null);
@@ -548,6 +567,11 @@ public sealed partial class DoraBuildScenario : IScenario
         if (_last is { } before && string.Equals(before.Label, next.Label, StringComparison.Ordinal))
         {
             return Waiting(session, "the read model still asks: " + next.Label);
+        }
+
+        if (next.Kind == DoraStepKind.Build && _plan.Built.First(i => i.Guid == next.Item) is { Place: CharacterItemPlace.Pack } inPack && !_built.ContainsKey(inPack.Container))
+        {
+            return Fail(string.Create(CultureInfo.InvariantCulture, $"{next.Label}: the file puts it in the side pack 0x{inPack.Container:X8}, which no earlier item of the file builds"));
         }
 
         if (next.Kind == DoraStepKind.Spawn)
@@ -580,7 +604,7 @@ public sealed partial class DoraBuildScenario : IScenario
             },
             DoraStepKind.Learn => tools.LearnSpells(next.Spells!, ActionSource.Host),
             DoraStepKind.Spawn => tools.SpawnItem(next.Id, checked((int)Math.Min(next.Amount, int.MaxValue)), ActionSource.Host),
-            DoraStepKind.Clone => tools.CloneItem(_plan.Copy!.Name, next.Item, ActionSource.Host),
+            DoraStepKind.Build => BuildOf(session, next),
             DoraStepKind.Unwield => actions.MoveToPack(next.Item, 0, 0, ActionSource.Host),
             DoraStepKind.Wield => actions.Wield(next.Item, (EquipMask)next.Mask, ActionSource.Host),
             _ => throw new InvalidOperationException("TODO(dora-build-step): no action for " + next.Kind),
@@ -593,6 +617,24 @@ public sealed partial class DoraBuildScenario : IScenario
     }
 
     /// <summary>
+    /// The mod's <c>item build</c> for the file's item <paramref name="step"/> names: into the main pack, or into the side pack the file had it in (built earlier: the file lists a pack before its contents), at its order in
+    /// that container; a worn item goes last, and is then worn. The rows are the file's less the five the pack sets, an instance id that named the source character re-pointed to her (<see cref="CharacterItem.SentRows"/>).
+    /// </summary>
+    private ToolHandle<ItemBuildResult> BuildOf(IGameSessionView session, DoraStep step)
+    {
+        var piece = _plan.Built.First(i => i.Guid == step.Item);
+        var self = session.State.Self.Guid;
+        var container = piece.Place == CharacterItemPlace.Pack ? _built[piece.Container] : 0u; // the step's caller has checked that the side pack is built (Kit)
+
+        _buildExpect = container == 0 ? self : container;
+        // The place the file saved it at (PropertyInt 53, which the pack sets from the position and the build does not send): ACE numbers the items that take a pack slot (a side pack, a focus) apart from the others,
+        // so the index among the file's items of its kind (piece.Order) is the fallback only.
+        var saved = piece.Rows.Where(r => r.Kind == ItemRowKind.Int && r.Id == 53).Select(r => (int?)Math.Clamp(r.Whole, 0, ToolRequestParser.MaxItemPosition)).FirstOrDefault();
+        var position = piece.Place == CharacterItemPlace.Worn ? ToolRequestParser.MaxItemPosition : saved ?? piece.Order;
+        return session.Tools.BuildItem(piece.Wcid, container, position, piece.SentRows(_plan.Copy!.Guid, self), ActionSource.Host);
+    }
+
+    /// <summary>
     /// One outfit piece, check, act, check: the climber's wear rule says what is in its way (<see cref="PathwardenWear.Plan"/>: her creation clothes come off, a piece of the set itself in the way leaves this one in the pack,
     /// by name), then the one wear routine puts it on (<see cref="Wardrobe.PutOn"/>) and reads it worn.
     /// </summary>
@@ -600,11 +642,11 @@ public sealed partial class DoraBuildScenario : IScenario
     {
         var state = session.State;
         var worn = PathwardenWear.WornOf(state);
-        var set = DoraBuild.StaysOn(_plan.Outfit.Select(p => p.Wcid), worn, _clones.Values);
+        var set = DoraBuild.StaysOn(_plan.Outfit.Select(p => p.Wcid), worn, _built.Values);
         var plan = PathwardenWear.Plan(step.Item, worn, PathwardenWear.CoverageOf(state, step.Item), step.Mask, set, Wardrobe.For(state).IsPinned);
-        if (plan.Blocker is { } copyBlocker && _clones.ContainsValue(step.Item))
+        if (plan.Blocker is { } copyBlocker && _built.ContainsValue(step.Item))
         {
-            // The source wears every clone at once, so one clone in another's way is a finding, not a piece to leave.
+            // The source wears every built item at once, so one in another's way is a finding, not a piece to leave.
             return Fail(string.Create(CultureInfo.InvariantCulture, $"{step.Label}: {copyBlocker.Name} (0x{copyBlocker.Guid:X8}) covers its parts and does not come off"));
         }
 
@@ -1125,7 +1167,7 @@ public sealed partial class DoraBuildScenario : IScenario
 
             if (noted.Count > 0 && _plan.Copy is { } copied)
             {
-                // A copy holds the source's supply lines and no more: what her pass lacks, the source lacks too.
+                // A load holds the file's items and no more: what her pass lacks, the source lacks too.
                 _log.Warn(DoraBuild.LogCategory, "copy: her pass skipped a level for want of a component, and a copy is granted only " + copied.Name + "'s lines: " + DoraBuild.NeedsText(noted, w => GearInventory.CountOf(session.State, scratch, w)));
             }
             else if (noted.Count > 0)
@@ -1292,7 +1334,7 @@ public sealed partial class DoraBuildScenario : IScenario
 
         var mine = _plan.Spells.ToHashSet();
         var foreign = state.Self.Spellbook.Spells.Keys.Where(id => !mine.Contains(id)).ToArray();
-        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0, KitBlocked(state), _clear, _clones);
+        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0, KitBlocked(state), _clear, _built);
     }
 
     /// <summary>The ground's worn kit lines her outfit blocks as she stands (<see cref="DoraBuild.KitBlocked"/>).</summary>
@@ -1315,7 +1357,7 @@ public sealed partial class DoraBuildScenario : IScenario
     /// <summary>Her pack read by the pack rules (<see cref="DoraBuild.ClearOf"/>): the town trip's whole answer on each item (<see cref="SaleVerdict.Of"/> over <see cref="SaleContext.For"/>), her build's lines kept.</summary>
     private List<DoraClearLine> ClearLines(GameState state)
     {
-        var book = SaleContext.For(state, _ground, TestAccounts.DoraCharacter, _spells);
+        var book = SaleContext.For(state, _ground, Character, _spells);
         var pack = SaleVerdict.Read(state).Select(p => new DoraPackItem(
             p.Guid,
             p.Item.Weenie.WeenieClassId,
@@ -1323,8 +1365,24 @@ public sealed partial class DoraBuildScenario : IScenario
             p.Item.Weenie.StackSize is { } stack and > 0 ? stack : 1,
             (int)(p.Item.Weenie.Burden ?? 0),
             GearScore.Attuned(state.Appraisals.TryGet(p.Guid, out var appraisal) ? appraisal : null),
-            SaleVerdict.Of(p.Guid, p.Item, p.InSidePack, book)));
-        return DoraBuild.ClearOf(pack, DoraBuild.BuildLines(_plan, _ground), KitBlocked(state));
+            SaleVerdict.Of(p.Guid, p.Item, p.InSidePack, book))).ToList();
+        if (_plan.Copy is null)
+        {
+            return DoraBuild.ClearOf(pack, DoraBuild.BuildLines(_plan, _ground), KitBlocked(state));
+        }
+
+        // The sale's read leaves the side packs and the foci out; they take her seven pack slots, so a load reads them too (after the contents of the packs, which must go before their pack).
+        foreach (var side in state.Self.Inventory.SidePacks)
+        {
+            if (state.Objects.TryGet(side.Guid, out var held))
+            {
+                pack.Add(new DoraPackItem(
+                    side.Guid, held.Weenie.WeenieClassId, held.Name, 1, (int)(held.Weenie.Burden ?? 0),
+                    GearScore.Attuned(state.Appraisals.TryGet(side.Guid, out var sideAppraisal) ? sideAppraisal : null), default, InPackSlot: true));
+            }
+        }
+
+        return DoraBuild.PurgeOf(pack, _built.Values.ToHashSet());
     }
 
     /// <summary>
@@ -1438,7 +1496,16 @@ public sealed partial class DoraBuildScenario : IScenario
             }
 
             _clearing = line = again;
-            _clearPhase = "drop";
+            _clearPhase = line.Removes ? "remove" : "drop";
+        }
+
+        if (_clearPhase == "remove")
+        {
+            _clearDrops++;
+            _clearPhase = "removing";
+            _clearAt = now;
+            _pending = session.Tools.RemoveItem(item.Guid, ActionSource.Host);
+            return ScenarioStatus.Running;
         }
 
         if (_clearPhase == "drop")
@@ -1452,7 +1519,7 @@ public sealed partial class DoraBuildScenario : IScenario
 
         if (!state.Self.Inventory.Contains(item.Guid))
         {
-            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clear: dropped {line.Text} ({_clearOutcome}); check after: gone from her pack"));
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clear: {(line.Removes ? "removed" : "dropped")} {line.Text} ({_clearOutcome}); check after: gone from her pack"));
             return Cleared(session);
         }
 
@@ -1463,12 +1530,12 @@ public sealed partial class DoraBuildScenario : IScenario
 
         if (_clearDrops < 2)
         {
-            _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clear: recovery: {what} is still in her pack {ClearGoneSeconds:0} s after the drop ({_clearOutcome}): dropped once more"));
-            _clearPhase = "drop";
+            _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clear: recovery: {what} is still in her pack {ClearGoneSeconds:0} s after it was sent away ({_clearOutcome}): sent once more"));
+            _clearPhase = line.Removes ? "remove" : "drop";
             return ScenarioStatus.Running;
         }
 
-        return Fail(string.Create(CultureInfo.InvariantCulture, $"clear: {what} is still in her pack after the drop and its one recovery ({_clearOutcome}): {line.Rule} would not keep it"));
+        return Fail(string.Create(CultureInfo.InvariantCulture, $"clear: {what} is still in her pack after it was sent away and its one recovery ({_clearOutcome}): {line.Rule} would not keep it"));
     }
 
     /// <summary>One trim of a supply line she holds over her fit's target: the trim stage takes it (<see cref="Trimming"/>).</summary>
@@ -1587,7 +1654,8 @@ public sealed partial class DoraBuildScenario : IScenario
         return ScenarioStatus.Running;
     }
 
-    private uint _cloneArriving;
+    private uint _builtArriving;
+    private uint _buildExpect; // the pack the last build asked for: the character's own guid for the main pack
 
     private ScenarioStatus Waiting(IGameSessionView session, string reason) =>
         _wait.Expired(session.Clock.Now, reason)

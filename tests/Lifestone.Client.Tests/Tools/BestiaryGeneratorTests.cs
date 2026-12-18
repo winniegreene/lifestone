@@ -196,7 +196,7 @@ public sealed class BestiaryGeneratorTests
         world.SpellBooks[7] = [new(31, 85, 2.03f), new(30, 4312, 2.0004f)];
         world.SpellBooks[8] = [new(40, 85, 2.5f), new(41, 99999, 2f)];
         world.SpellBooks[9] = [new(50, 1, 2f)];
-        world.Spells[85] = new() { ["Name"] = "Flame\tBolt VI", ["EType"] = 16L, ["BaseIntensity"] = 84L, ["Variance"] = 84L, ["NumProjectiles"] = 1L };
+        world.Spells[85] = new() { ["Name"] = "Flame\tBolt VI", ["EType"] = 16L, ["BaseIntensity"] = 84L, ["Variance"] = 84L, ["NumProjectiles"] = 1L, ["SpreadAngle"] = 90L, ["DimsOriginY"] = 8L, ["DimsOriginZ"] = 2L, ["PaddingOriginX"] = 1L };
         world.Spells[4312] = new() { ["Name"] = "Drain", ["Boost"] = -4L, ["DamageType"] = 128L, ["Source"] = 2L, ["TransferCap"] = 60L };
         world.Spells[1] = new() { ["Name"] = "Nobody's" };
 
@@ -204,7 +204,7 @@ public sealed class BestiaryGeneratorTests
 
         // 99999 is in a book and not in the spell table: no row (the SELECT reads the spell table). By spell id; a NULL column is the column's default.
         var rows = new SpellRows(BestiaryTables.Spells).Rows(world).Select(r => BestiaryWriter.Text(Cell.List(r)));
-        Assert.Equal(["[85,\"Flame Bolt VI\",16,84,84,1,0,0,-1,-1,-1]", "[4312,\"Drain\",-1,-1,-1,-1,-4,0,128,2,60]"], rows);
+        Assert.Equal(["[85,\"Flame Bolt VI\",16,84,84,1,0,0,-1,-1,-1,90,8,2,1]", "[4312,\"Drain\",-1,-1,-1,-1,-4,0,128,2,60,0,1,1,0]"], rows);
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public sealed class BestiaryGeneratorTests
             "    weenie class 301: weapon_skill: generated 44, tracked 45",
         ], skills.Lines);
         var spells = BestiaryCheck.Compare(File("creatures.json"),
-            Encoding.UTF8.GetBytes("{\"sources\":{},\"spells\":[[85,\"Flame Bolt VI\",16,84,84,1,0,0,-1,-1,-1]]}"), Encoding.UTF8.GetBytes("{\"sources\":{},\"spells\":[[85,\"Flame Bolt 6\",16,84,84,1,0,0,-1,-1,-1]]}"));
+            Encoding.UTF8.GetBytes("{\"sources\":{},\"spells\":[[85,\"Flame Bolt VI\",16,84,84,1,0,0,-1,-1,-1,0,1,1,0]]}"), Encoding.UTF8.GetBytes("{\"sources\":{},\"spells\":[[85,\"Flame Bolt 6\",16,84,84,1,0,0,-1,-1,-1,0,1,1,0]]}"));
         Assert.Contains("    spell 85: name: generated \"Flame Bolt VI\", tracked \"Flame Bolt 6\"", spells.Lines);
     }
 
@@ -430,7 +430,7 @@ public sealed class BestiaryGeneratorTests
         Assert.Contains((Source.Int, AceIds.CombatUse), needs);
         Assert.DoesNotContain(needs, n => n.Source is Source.Key or Source.WeenieType or Source.BodyPart or Source.SpellTable or Source.Rule);
         Assert.Equal(
-            ["Name", "EType", "BaseIntensity", "Variance", "NumProjectiles", "Boost", "BoostVariance", "DamageType", "Source", "TransferCap", "StatModType", "StatModKey", "StatModVal", "Proportion", "SourceLoss", "Destination", "DrainPercentage", "DamageRatio", "TransferBitfield", "LossPercent"],
+            ["Name", "EType", "BaseIntensity", "Variance", "NumProjectiles", "Boost", "BoostVariance", "DamageType", "Source", "TransferCap", "SpreadAngle", "DimsOriginY", "DimsOriginZ", "PaddingOriginX", "StatModType", "StatModKey", "StatModVal", "Proportion", "SourceLoss", "Destination", "DrainPercentage", "DamageRatio", "TransferBitfield", "LossPercent"],
             Bestiary.SpellNeeds(BestiaryTables.Files));
     }
 

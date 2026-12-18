@@ -129,6 +129,15 @@ public sealed partial class AutopilotHostTests
         Assert.Equal((CommandEntryState.Refused, "not-built"), (spell.State, spell.Name));
         Assert.StartsWith("TODO(m6-cmd-learn-spell)", spell.Detail, StringComparison.Ordinal);
 
+        var school = runner.Submit("/learn school war", "chat", person: true); // built: a school order waits for the run as the trip does
+        Assert.Equal((CommandEntryState.Queued, "held:not-running"), (school.State, school.Name));
+        Assert.Equal("learn-school|war", school.Intent);
+        var voidSchool = runner.Submit("/learn school void", "chat", person: true); // a school she cannot train
+        Assert.Equal((CommandEntryState.Refused, "unknown-school"), (voidSchool.State, voidSchool.Name));
+        Assert.Contains("war, life, item, creature", runner.Submit("/learn school fire", "chat", person: true).Detail, StringComparison.Ordinal);
+        Assert.Equal("bad-args", runner.Submit("/learn school", "chat", person: true).Name); // the school is the order
+        Assert.Equal("bad-args", runner.Submit("/learn plan war", "chat", person: true).Name);
+
         Assert.Equal((CommandEntryState.Refused, "unknown-command"), (runner.Submit("/fly", "chat").State, runner.Submit("/fly", "chat").Name));
         Assert.Equal("bad-args", runner.Submit("/quest", "chat").Name);
         Assert.Equal("bad-args", runner.Submit("/rebuff everyone", "chat").Name);

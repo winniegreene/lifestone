@@ -3,7 +3,6 @@ using Lifestone.Client.Session.BuffBot;
 using Lifestone.Mcp.Rpc;
 using Lifestone.Mcp.Run;
 using Lifestone.Mcp.Tools;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Mcp.Tests;
 
@@ -82,7 +81,7 @@ public sealed class BotStdioTests : IDisposable
             new(0x80003003, 12748, "Training Wand", 1, BotCarriedWhere.Worn, 0, false, 50, 10),
         ];
         var snapshot = new BotSnapshot(
-            Koji, "Koji the Enchanter", 196, at, at.AddHours(-1), "round", "Busy", 41, 0xA9B40031, 0.4, false,
+            Koji, "Koji the Enchanter", 196, at, at.AddHours(-1), "round", "Busy", 41, 0xA9B40031, 0.4,
             new BotVital(400, 400), new BotVital(380, 400), new BotVital(612, 900),
             new BotRoundView("Qwinnie", "tusker", 6, 17), ledger, bank, 99, 102, items, 0, null,
             Packs: [new BotPackView(0, "main pack", 3, 102), new BotPackView(SidePack, "Pack", 2, 24)]);

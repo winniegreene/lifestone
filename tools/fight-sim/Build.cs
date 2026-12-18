@@ -33,7 +33,7 @@ internal static class Build
     /// <summary>The client's SpellTable from those dats, the table the client's own rules read (<c>SpellTableData</c>).</summary>
     internal static IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> ClientSpells => _spells ??= Lifestone.Data.Magic.SpellTableData.Load(Dats).Spells;
 
-    private static XpTableData Table => _table ??= XpTableData.Load(Dats);
+    internal static XpTableData Table => _table ??= XpTableData.Load(Dats);
 
     private static MageTemplate.ClimberCreationPlan Creation => _creation ??= ClimberCreateScenario.PlanFromDats(Dats, buffBot: false);
 

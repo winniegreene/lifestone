@@ -1,8 +1,8 @@
 using System.Text.RegularExpressions;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -64,7 +64,7 @@ public sealed partial class BuffBotStationTests
         var (givenAt, item) = Assert.Single(bot.Given);
         Assert.Equal(ScarabStack, item); // the scarab, by the player's give (GameAction 0x00CD), one of it
         var give = Assert.Single(bot.T.R.H.Net.Of(FakeSendKind.GiveObject));
-        Assert.Equal((BuffBotWire.Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture), 1u), (give.Target, give.Amount));
+        Assert.Equal((BotTestId.Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture), 1u), (give.Target, give.Amount));
         Assert.True(givenAt < bot.Heard.Single(h => h.Text == "tusker").At); // the give before the word
         Assert.Equal(0, bot.Credits); // given and spent
         Assert.Contains(bot.Log, l => l.Contains("check after: the give took one Platinum Scarab (1 -> 0 in the pack); the bot tells 1 credit(s)", StringComparison.Ordinal));
@@ -133,7 +133,7 @@ public sealed partial class BuffBotStationTests
     [Fact]
     public void Her_stop_ends_at_once_with_every_line_up_well_within_the_ten_seconds_the_bot_waits_after_its_done_line()
     {
-        // The owner, 2026-11-14: the bot's ten seconds after a round give the customer time to finish; she is done and on her way within them, so she never sees it leave.
+        // The bot's quiet after a round gives the customer time to finish; she is done and on her way within it, so she never sees it leave.
         var bot = new Bot { Credits = 1 };
         bot.Level(64);
         var (run, status, _) = bot.Run();
@@ -144,8 +144,8 @@ public sealed partial class BuffBotStationTests
         Assert.InRange(ended - lastLanded, 0, 0.5); // done the frame the last line lands
         Assert.NotNull(bot.DoneDue); // the bot's done line comes a second after its last cast
         Assert.True(ended <= bot.DoneDue!.Value, $"the stop ended at {ended:0.0} s, the done line is due at {bot.DoneDue:0.0} s");
-        Assert.True(ended - bot.DoneDue.Value < BuffBotRule.LeaveSeconds, "within the bot's ten seconds after its done line");
-        Assert.Equal(10.0, BuffBotRule.LeaveSeconds);
+        Assert.True(ended - bot.DoneDue.Value < BuffBotRule.LeaveSeconds, "within the bot's quiet after its done line");
+        Assert.Equal(35.0, BuffBotRule.LeaveSeconds);
         Assert.Equal(2, bot.Heard.Count); // the count and the word: nothing more is told after the round
     }
 
@@ -161,7 +161,7 @@ public sealed partial class BuffBotStationTests
         Assert.Equal(1, Int(f, "told")); // a second word would take a second credit
         Assert.Contains(bot.Log, l => l.Contains("no second tell on a paid round", StringComparison.Ordinal));
         Assert.NotNull(bot.DoneAt);
-        Assert.InRange(bot.Now - bot.DoneAt!.Value, 0, BuffBotRule.LeaveSeconds - 1); // the one more look is a cast's 8 s, within the bot's ten
+        Assert.InRange(bot.Now - bot.DoneAt!.Value, 0, BuffBotRule.LeaveSeconds - 1); // the one more look is a cast's 8 s, within the bot's quiet
     }
 
     [Fact]

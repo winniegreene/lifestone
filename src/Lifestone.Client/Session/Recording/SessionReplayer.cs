@@ -91,6 +91,7 @@ public sealed class SessionReplayer
 
         // M5 7 P7d: a recording made before the orphan rule (no clientRules in its header) replays under the rules its live client applied.
         _reducer.KeepsOrphans = reader.Header.ClientRules < RecordingHeader.ClientRulesDropOrphans;
+        _reducer.ReleasesObjectlessHeld = _reducer.QueuesDeletedContents = reader.Header.ClientRules >= RecordingHeader.ClientRulesQueuedContents;
         if (_reducer.KeepsOrphans)
         {
             Log.Info("replay", "the recording predates the orphan rule (M5 7 P7d): orphaned objects are kept as its live client kept them", new LogField("client_rules", reader.Header.ClientRules));

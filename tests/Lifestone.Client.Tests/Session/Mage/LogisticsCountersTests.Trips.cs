@@ -48,10 +48,10 @@ public sealed partial class LogisticsCountersTests
     {
         var ground = Ground(Outskirts);
         var line = ground.Supplies.Stock.Single(l => l.Wcid == SilverScarab);
-        Assert.Equal((3, 1, 0), (line.Keep, line.TripUnder, line.StopUnder));
+        Assert.Equal((20, 1, 1), (line.Keep, line.TripUnder, line.StopUnder));
         var price = ground.PriceOf(SilverScarab)!.Value;
         var percent = ground.Supplies.Purse.TripSpendPercent;
-        var cost = (long)price * LogisticsCounters.ClearOf(line); // none held: two scarabs
+        var cost = (long)price * LogisticsCounters.ClearOf(line); // none held: the scarabs up to the clear count
         var purse = (int)(((cost * 100) + percent - 1) / percent);
 
         LogisticsCounters Counters() => new(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
@@ -188,16 +188,16 @@ public sealed partial class LogisticsCountersTests
     [Fact]
     public void A_visit_lifts_every_line_clear_of_its_trip_line_the_cheapest_first_before_it_tops_any_up()
     {
-        // The sprint's third visit bought potions and no Silver Scarab: the potion is before the scarab in the profile and took the budget. With 3,000 to count (a share of 1,800) the scarab's one (338) comes first, then the
-        // potions toward their clear count of 11 (six fit the 1,462 left).
+        // The sprint's third visit bought potions and no Silver Scarab: the potion is before the scarab in the profile and took the budget. With 3,000 to count (a share of 1,800) the potions come first toward their clear count of 11
+        // (the cheaper lift: six at 230 are 1,380), the scarab takes the one the 420 left pays, and the scarab, a casting component with a stop line, goes on to its keep from the rest of the whole purse: three more (the owner, 2026-11-19).
         var (counters, ground) = AfterTheSecondVisit();
 
         var list = ResupplyPlanner.BuyList(ground, counters, 3_000);
 
-        Assert.Equal(1, list.Single(b => b.Line.Wcid == SilverScarab).Count);
+        Assert.Equal(4, list.Single(b => b.Line.Wcid == SilverScarab).Count);
         Assert.Equal(6, list.Single(b => b.Line.Wcid == ManaPotion).Count);
         Assert.Equal(2, list.Count);
-        Assert.True(list.Sum(b => (long)b.Count * ground.PriceOf(b.Line.Wcid)!.Value) <= 1_800);
+        Assert.True(list.Sum(b => (long)b.Count * ground.PriceOf(b.Line.Wcid)!.Value) <= 3_000);
     }
 
     [Theory]
@@ -230,7 +230,8 @@ public sealed partial class LogisticsCountersTests
             Assert.InRange(After(SilverScarab), LogisticsCounters.ClearOf(scarab), scarab.Keep); // the scarab off its trip line from the sprint's purse on; the rest tops up
         }
 
-        Assert.True(list.Sum(b => (long)b.Count * ground.PriceOf(b.Line.Wcid)!.Value) <= (long)purse * ground.Supplies.Purse.TripSpendPercent / 100);
+        Assert.True(list.Where(b => !ScarabStock.IsScarab(b.Line.Wcid)).Sum(b => (long)b.Count * ground.PriceOf(b.Line.Wcid)!.Value) <= (long)purse * ground.Supplies.Purse.TripSpendPercent / 100); // a casting component with a stop line (a scarab) goes on to its keep from the whole purse
+        Assert.True(list.Sum(b => (long)b.Count * ground.PriceOf(b.Line.Wcid)!.Value) <= purse);
     }
 
     [Fact]

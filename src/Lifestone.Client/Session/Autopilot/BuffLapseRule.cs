@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -9,7 +10,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <summary>
 /// M6 14 errand lapse (live ladder57, 2026-11-17 UTC: the buff bot cast the 28 lines of <c>all</c> at 09:40:39, each for an hour; the Atlan wand's hunt-until in the Crater Caves began at 09:52:39 and ran past the hour; nothing
 /// renewed the bot's lines, and from 10:40:43 every boon ran out: War Magic 378 to 326, the kills twice as long, the incoming about 2.45 times, the race lost at 10:42:05). The owner, 2026-11-17: she relies on her own buffs; she
-/// does not need the bot. Which of the bot's lines on her she covers with her own: a bot line covers one of her own profile's lines (<see cref="Lifestone.ServerTools.BuffBotLine.Line"/>, the same stat or skill family), and her
+/// does not need the bot. Which of the bot's lines on her she covers with her own: a bot line covers one of her own profile's lines (<see cref="BuffBotLine.Line"/>, the same stat or skill family), and her
 /// book's best castable level of that line covers it (<see cref="BookCasts"/>); the fight's refresh casts it under the bot's, and it takes over when the bot's ends. A line with no such level in her book has nothing to cover
 /// it: it is warned by name (<see cref="WarnToken"/>). Pure: the reads are the caller's (<see cref="BuffBotRule.Read"/>), the book's answer is a function.
 /// </summary>
@@ -88,7 +89,7 @@ public static class BuffLapseRule
     }
 
     /// <summary>
-    /// True when her book holds a castable level of the line named <paramref name="line"/> (the bot's <see cref="Lifestone.ServerTools.BuffBotLine.Line"/>, her own profile's name): the climber's profile has the line, the
+    /// True when her book holds a castable level of the line named <paramref name="line"/> (the bot's <see cref="BuffBotLine.Line"/>, her own profile's name): the climber's profile has the line, the
     /// spellbook is read and holds one of its levels, and the line's school is trained. A line her profile does not hold (Sprint, Jumping Mastery) has nothing of hers to cover it.
     /// </summary>
     /// <param name="self">Her state.</param>

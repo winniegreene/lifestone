@@ -364,30 +364,19 @@
       {
         "wcid": 20631,
         "name": "Prismatic Taper",
-        "keep": 1000,
-        "trip_under": 200,
-        "stop_under": 12
+        "keep": 1000
       },
       {
         "wcid": 690,
-        "name": "Pyreal Scarab",
-        "keep": 40,
-        "trip_under": 12,
-        "stop_under": 3
+        "name": "Pyreal Scarab"
       },
       {
         "wcid": 8897,
-        "name": "Platinum Scarab",
-        "keep": 40,
-        "trip_under": 12,
-        "stop_under": 3
+        "name": "Platinum Scarab"
       },
       {
         "wcid": 686,
-        "name": "Copper Scarab",
-        "keep": 20,
-        "trip_under": 5,
-        "stop_under": 2
+        "name": "Copper Scarab"
       }
     ],
     "kit": [

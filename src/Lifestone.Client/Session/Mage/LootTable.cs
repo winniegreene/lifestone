@@ -77,7 +77,7 @@ public sealed record LootTableRow(string Key, string Name, int Count, double Per
 /// <param name="PayoutPerCorpse">Their payout a corpse.</param>
 public sealed record LootTableStep(double MinPayoutPerBurden, double ItemsPerCorpse, double BurdenPerCorpse, double PayoutPerCorpse);
 
-/// <summary>The floor the table sets for the rest of a load cycle (<see cref="LootTable.FloorFor"/>): sell loot whose payout is under the price of its burden and its slot is left on the corpse.</summary>
+/// <summary>The floor the table sets for one load cycle (<see cref="LootTable.FloorFor"/>): sell loot whose payout is under the price of its burden and its slot is not worth its room.</summary>
 /// <param name="PerBurden">The price of a burden unit, in payout.</param>
 /// <param name="PerSlot">The price of a main-pack slot, in payout.</param>
 /// <param name="Why">The numbers it came from, for the log.</param>
@@ -89,7 +89,8 @@ public sealed record LootTableFloor(double PerBurden, double PerSlot, string Why
 
 /// <summary>
 /// A ground's loot table: ACE's own loot generator run over its creatures' corpses, offline (<c>tools\loot-table.ps1</c>;
-/// docs/loot-table.md), by the key a corpse shows. The fight's loot rule reads <see cref="FloorFor"/> from it.
+/// docs/loot-table.md), by the key a corpse shows. Only the tool reads it: its <c>floors</c> command works her <c>[Loot]</c> lines out of <see cref="Sold"/> (<see cref="LootFloorSearch"/>), and its reports price the
+/// reference cycle with <see cref="FloorFor"/>.
 /// </summary>
 public sealed record LootTable
 {
@@ -195,7 +196,7 @@ public sealed record LootTable
     public static double PayoutPerBurden(long payout, long burden) => payout <= 0 ? 0 : burden <= 0 ? double.PositiveInfinity : payout / (double)burden;
 
     /// <summary>
-    /// The floor for the rest of a load cycle (docs/loot-table.md, "The rule"). The room left is shared out over <paramref name="corpsesLeft"/> corpses as a burden and a slot budget a corpse, b and s. Each sold sample is scored by
+    /// The floor of a load cycle (docs/loot-table.md, "The reference cycle"). The room left is shared out over <paramref name="corpsesLeft"/> corpses as a burden and a slot budget a corpse, b and s. Each sold sample is scored by
     /// its payout over the share of the two budgets it uses, <c>payout / (burden / b + slot / s)</c>, and the samples are taken best first, as many as the budgets of the table's own corpses hold. The score of the first that does not
     /// fit is the line T: an item is worth its room when its payout reaches <c>T / b</c> a burden unit plus <c>T / s</c> a slot (<see cref="LootTableFloor"/>). Sell loot under that line would be dropped again before the trip for a
     /// better find of this ground. Null when every sample fits (no floor is needed) or no corpse is left.
@@ -263,71 +264,5 @@ public sealed record LootTable
     {
         var list = values.ToList();
         return list.Count < 2 ? 0 : Math.Sqrt(list.Sum(v => (v - mean) * (v - mean)) / (list.Count - 1));
-    }
-}
-
-/// <summary>Where the ground tables live: the host reads the text of a ground's table file (the client does no file I/O of its own: hosts supply bytes and streams).</summary>
-public interface ILootTableFiles
-{
-    /// <summary>The text of the ground's table, or null when there is none.</summary>
-    /// <param name="ground">The ground's key.</param>
-    string? ReadText(string ground);
-
-    /// <summary>Where the ground's table is read from, for the log.</summary>
-    /// <param name="ground">The ground's key.</param>
-    string Where(string ground);
-}
-
-/// <summary>
-/// The ground tables the tool wrote (<see cref="Directory"/> of the repository), read once a ground through the files the host supplies (<see cref="Use"/>). A ground with no file, or a session whose host supplied none, has no table,
-/// and the caller names <see cref="MissingTodo"/> once.
-/// </summary>
-public static class LootTableStore
-{
-    /// <summary>The name a ground with no table carries in the log.</summary>
-    public const string MissingTodo = "TODO(loot-table-missing)";
-
-    /// <summary>Where <c>tools\loot-table.ps1</c> writes the tables, under the repository.</summary>
-    public const string Directory = "cache/loot-table";
-
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (LootTable? Table, string Why)> Cache = new(StringComparer.Ordinal);
-    private static ILootTableFiles? _files;
-
-    /// <summary>The host's files (its start-up sets them once); every table read before is forgotten.</summary>
-    /// <param name="files">The files, or null for none.</param>
-    public static void Use(ILootTableFiles? files)
-    {
-        _files = files;
-        Cache.Clear();
-    }
-
-    /// <summary>The ground's table, or null with why not.</summary>
-    /// <param name="ground">The ground's key.</param>
-    /// <param name="why">Where the table was read, or why there is none.</param>
-    public static LootTable? For(string ground, out string why)
-    {
-        var files = _files;
-        if (files is null)
-        {
-            why = $"{MissingTodo}: the host supplied no loot table files";
-            return null;
-        }
-
-        var entry = Cache.GetOrAdd(ground, g =>
-        {
-            var where = files.Where(g);
-            try
-            {
-                return files.ReadText(g) is not { } text
-                    ? (null, $"{MissingTodo}: no {where}; run pwsh -File tools\\loot-table.ps1 ground {g}")
-                    : (LootTable.FromJson(text), $"read {where}");
-            }
-            catch (Exception e) when (e is JsonException or FormatException or IOException or UnauthorizedAccessException)
-            {
-                return (null, $"{MissingTodo}: {where} did not read: {e.Message}");
-            }
-        });
-        why = entry.Why;
-        return entry.Table;
     }
 }

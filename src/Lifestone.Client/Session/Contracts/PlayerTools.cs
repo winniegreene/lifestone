@@ -249,24 +249,47 @@ public sealed class PlayerTools
             "ToolItem wcid=" + ActionText.Count(wcid) + (stack is { } count ? " stack=" + ActionText.Count(count) : string.Empty) + (palette is { } pal ? " palette=" + ActionText.Count(pal) : string.Empty));
 
     /// <summary>
-    /// Clones one item another character holds or wears, as last saved in the shard, into this character's pack (<c>@lifestone item clone "&lt;character&gt;" &lt;guid&gt;</c>): the same weenie and every
-    /// rolled property, with this character as the new owner. The mod refuses any caller but Dora (<c>not-clone-target</c>), a name it does not know (<c>unknown-character</c>), an item that is not
-    /// the source's (<c>not-theirs</c>), a pack (<c>not-creatable</c>) and a pack with no room (<c>no-room</c>). Confirmed with what was copied and what was left out (<see cref="ItemCloneResult"/>).
+    /// Removes one item from this character's pack (<c>@lifestone item remove &lt;guid&gt;</c>), for what no player action removes: an attuned item, which ACE will not let a player drop. The mod refuses an account that is
+    /// not a live test account's (<c>not-build-target</c>), an item not held in the main pack or a side pack, a worn one included (<c>not-your-pack</c>), and an item that holds other items (<c>not-removable</c>).
+    /// Confirmed with the item that left (<see cref="ItemRemoveResult"/>). A guid of 0 is <see cref="ActionOutcomeKind.Refused"/> before anything is sent.
     /// </summary>
-    /// <param name="character">The character whose item it is.</param>
-    /// <param name="item">The item's guid.</param>
+    /// <param name="item">The guid of the item to remove.</param>
     /// <param name="source">Who asked.</param>
     /// <returns>The request's handle.</returns>
-    public ToolHandle<ItemCloneResult> CloneItem(string character, uint item, ActionSource source) =>
+    public ToolHandle<ItemRemoveResult> RemoveItem(uint item, ActionSource source) =>
         Request(
             ActionKind.ToolItem,
             source,
-            id => new ItemCloneRequest(character, item, id),
-            string.Create(CultureInfo.InvariantCulture, $"Lifestone: asking the server to clone {character}'s item 0x{item:X8}..."),
+            id => new ItemRemoveRequest(item, id),
+            string.Create(CultureInfo.InvariantCulture, $"Lifestone: asking the server to remove item 0x{item:X8} from the pack..."),
             silent: false,
-            ToolResultReader.ItemClone,
+            ToolResultReader.ItemRemove,
             observe: null,
-            "ToolItem clone=" + ActionText.Count(item));
+            "ToolItem remove=" + ActionText.Hex(item));
+
+    /// <summary>
+    /// Builds one item from property rows (<c>@lifestone item build &lt;wcid&gt; &lt;main|guid&gt; &lt;position&gt; &lt;rows&gt;</c>): the weenie <paramref name="wcid"/> with exactly the rows given, as a character file
+    /// saved them, in this character's main pack or one of its side packs at <paramref name="position"/>. The mod refuses an account that is not a live test account's (<c>not-build-target</c>), a weenie the world does not
+    /// have (<c>unknown-wcid</c>) or ACE never spawns (<c>not-creatable</c>), a row that names no ACE property (<c>unknown-property</c>) or that the pack sets itself (<c>row-refused</c>), a container that is not a
+    /// side pack of this character's (<c>not-your-pack</c>) and a pack with no room (<c>no-room</c>). Confirmed with the new item and what it carries (<see cref="ItemBuildResult"/>). Rows are checked as the wire takes them
+    /// before anything is sent: none, more than <see cref="ItemRowsWire.MaxRows"/>, a repeat, or a non-finite number is <see cref="ActionOutcomeKind.Refused"/>.
+    /// </summary>
+    /// <param name="wcid">The weenie the item is made from.</param>
+    /// <param name="container">0 for the main pack, else the guid of a side pack this character holds.</param>
+    /// <param name="position">Where the item goes among the container's items of its kind (0 first; past the end, last).</param>
+    /// <param name="rows">The item's property rows.</param>
+    /// <param name="source">Who asked.</param>
+    /// <returns>The request's handle.</returns>
+    public ToolHandle<ItemBuildResult> BuildItem(uint wcid, uint container, int position, IReadOnlyList<ItemRow> rows, ActionSource source) =>
+        Request(
+            ActionKind.ToolItem,
+            source,
+            id => new ItemBuildRequest(wcid, container, position, rows, id),
+            string.Create(CultureInfo.InvariantCulture, $"Lifestone: asking the server to build item {wcid} in {(container == 0 ? "the main pack" : $"pack 0x{container:X8}")} at {position}..."),
+            silent: false,
+            ToolResultReader.ItemBuild,
+            observe: null,
+            "ToolItem build=" + ActionText.Count(wcid) + " rows=" + ActionText.Count(rows?.Count ?? 0));
 
     /// <summary>
     /// Sets this character's own corpses in the landblock it is in to rot (<c>@lifestone corpses rot</c>), so ACE's own decay removes them: every player corpse there named

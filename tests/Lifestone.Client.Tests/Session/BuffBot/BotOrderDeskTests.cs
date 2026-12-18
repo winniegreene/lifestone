@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Lifestone.Client.Session.BuffBot;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.BuffBot;
 
@@ -186,7 +185,7 @@ public sealed class BotOrderDeskTests
         var bank = new BotBank();
         bank.Deposit(0x50000A12, "Qwinnie", 0x80002002, 1234, "Reed Shark Hide Shoes", new DateTime(2026, 11, 22, 6, 51, 0, DateTimeKind.Utc));
         IReadOnlyList<BotCarried> items = [new(0x80002002, 1234, "Reed Shark Hide Shoes", 1, BotCarriedWhere.Main, 0, false, 200, 5000)];
-        var snapshot = new BotSnapshot(Koji, "Koji the Enchanter", 196, Start, Start, "idle", "Idle", 3, 0xA9B40031, double.NaN, false, new BotVital(400, 400), null, new BotVital(10, 900), null, ledger, bank, 90, 102, items, 0, null);
+        var snapshot = new BotSnapshot(Koji, "Koji the Enchanter", 196, Start, Start, "idle", "Idle", 3, 0xA9B40031, double.NaN, new BotVital(400, 400), null, new BotVital(10, 900), null, ledger, bank, 90, 102, items, 0, null);
 
         desk.Picture(snapshot);
         desk.Picture(snapshot with { AtUtc = Start.AddSeconds(2), Stage = "round" });

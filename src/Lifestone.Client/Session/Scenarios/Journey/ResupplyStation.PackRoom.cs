@@ -34,7 +34,19 @@ public sealed partial class ResupplyRun
     private int HeldCount(uint wcid) => GearInventory.CountOf(S.State, _packScratch, wcid);
 
     /// <summary>The scarab stock over her book as it stands (<see cref="ScarabStock"/>): the pack budget holds it and the buy list tops it up.</summary>
-    private ScarabStock Scarabs => ScarabStock.Of(S.State.Self.Spellbook, Context.Spells);
+    private readonly Dictionary<uint, int> _scarabsAtStart = []; // what she held of each as this visit began: the early share is a visit's, not a buy list's
+
+    private ScarabStock Scarabs
+    {
+        get
+        {
+            var stock = ScarabStock.Of(S.State, Context.Spells, _scarabsAtStart);
+            return stock.Wcids.Count > 0 ? stock.WithSpare(SpareMoney()) : stock; // a scarab over the stock she needs is bought from spare money only
+        }
+    }
+
+    /// <summary>Her spare money: the purse less the coin floor and every reserve (<see cref="BuffBotFee.KeepFor"/>), the villa's among them.</summary>
+    private long SpareMoney() => Context.Dungeon is { } ground ? BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells).Spare : long.MaxValue;
 
     /// <summary>The wares the budget weighs and the measure counts: the stock and town stock lines, the drinks she uses and the foci (M6 16 E5c2: <see cref="PackBudgetRead.Wcids"/>).</summary>
     private static List<uint> PackWcids(HuntingGround ground) => PackBudgetRead.Wcids(ground);

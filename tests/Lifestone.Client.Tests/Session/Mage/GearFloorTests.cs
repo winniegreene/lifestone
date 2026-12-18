@@ -280,7 +280,7 @@ public sealed class GearFloorTests
         Assert.Equal(("Ecutha the Tailor", 719u, 0x7A9B4025u, 68), (ecutha.Name, ecutha.Wcid, ecutha.Guid, g.PriceOf(5851)!.Value));
         Assert.Equal(GroundCatalog.Get(Den).Vendors.Single(v => v.Wcid == 719) with { Sells = ecutha.Sells }, ecutha); // the den profile's row verbatim
         Assert.Equal([2625u], g.Supplies.Purse.Notes.Select(n => n.Wcid)); // M6 2 d: the purse names the one note the trips buy toward (min_note 10,000); the notes Cindrue lists are the trips' offers
-        Assert.Equal((10.0, 125, 60), (g.Loot!.MinValuePerBurden, g.Loot.LoadLinePercent, g.Loot.RadiusMetres)); // M6 7 AR: her rule, the audit's rows 15, 28, 32
+        Assert.Equal((125, 60), (g.Loot!.LoadLinePercent, g.Loot.RadiusMetres)); // M6 7 AR: her rule, the audit's rows 28, 32 (row 15's floor is her [Loot] line)
     }
 
     [Fact]

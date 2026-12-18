@@ -37,9 +37,9 @@ public sealed partial class FightScenarioTests
     private static uint FlameAt(int level) => ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(s => s.Id).ElementAt(level - 1);
 
     [Fact]
-    public void Two_Platinum_Scarabs_under_their_stop_line_of_three_leave_out_the_VII_line_and_the_mote_hunt_fights_at_VI_and_goes_on()
+    public void No_Platinum_Scarab_under_its_stop_line_of_one_leaves_out_the_VII_line_and_the_mote_hunt_fights_at_VI_and_goes_on()
     {
-        var (r, walk) = CapRig(platinum: 2);
+        var (r, walk) = CapRig(platinum: 0);
         var scenario = r.Scenario(walk);
         var status = ScenarioStatus.Running;
         for (var i = 0; i < 200 && status == ScenarioStatus.Running; i++)
@@ -51,7 +51,7 @@ public sealed partial class FightScenarioTests
         Assert.Equal("fight", scenario.Stage);
         Assert.Null(scenario.Failure);
         Assert.Equal(0, LinesWith(r, "m5-carried-stock"));
-        Assert.Equal(1, LinesWith(r, "stock: the VII line is short: Platinum Scarab 2 under 3 (carried, no home vendor sells it); the fight casts VI ("));
+        Assert.Equal(1, LinesWith(r, "stock: the VII line is short: Platinum Scarab 0 under 1 (carried, no home vendor sells it); the fight casts VI ("));
         Assert.Equal(1, LinesWith(r, "the fight begins: " + r.Table[FlameAt(6)].Name + " (" + FlameAt(6) + ")"));
         Assert.Contains(FlameAt(7), scenario.ShortStockSpells);
         Assert.DoesNotContain(FlameAt(6), scenario.ShortStockSpells);
@@ -61,7 +61,7 @@ public sealed partial class FightScenarioTests
     public void A_book_of_VI_and_VII_with_both_scarabs_under_their_stop_lines_pays_for_no_level_and_the_fight_ends_by_name()
     {
         var levels = new HashSet<uint> { FlameAt(6), FlameAt(7), WarSpellData.BoltLineIds["cold"][5], WarSpellData.BoltLineIds["cold"][6] };
-        var (r, walk) = CapRig(platinum: 2, pyreal: 2, known: k => k.Where(id => levels.Contains(id) || !FightScenarioTests.IsBoltLevel(id)));
+        var (r, walk) = CapRig(platinum: 0, pyreal: 0, known: k => k.Where(id => levels.Contains(id) || !FightScenarioTests.IsBoltLevel(id)));
         var scenario = r.Scenario(walk);
 
         for (var i = 0; i < 400 && scenario.Failure is null; i++)
@@ -70,8 +70,8 @@ public sealed partial class FightScenarioTests
         }
 
         Assert.NotNull(scenario.Failure); // the run then leaves the ground and ends Failed, as every failed fight does
-        Assert.StartsWith(FightScenario.NoCastableFailure + ": the VI line is short: Pyreal Scarab 2 under 3; the VII line is short: Platinum Scarab 2 under 3; no level of the ", scenario.Failure, StringComparison.Ordinal);
-        Assert.Equal(1, LinesWith(r, "fight end: failed: " + FightScenario.NoCastableFailure + ": the VI line is short: Pyreal Scarab 2 under 3"));
+        Assert.StartsWith(FightScenario.NoCastableFailure + ": the VI line is short: Pyreal Scarab 0 under 1; the VII line is short: Platinum Scarab 0 under 1; no level of the ", scenario.Failure, StringComparison.Ordinal);
+        Assert.Equal(1, LinesWith(r, "fight end: failed: " + FightScenario.NoCastableFailure + ": the VI line is short: Pyreal Scarab 0 under 1"));
         Assert.Equal(0, LinesWith(r, "m5-carried-stock"));
         Assert.Empty(r.Answered); // nothing was cast
     }

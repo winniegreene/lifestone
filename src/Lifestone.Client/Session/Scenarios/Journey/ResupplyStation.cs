@@ -259,19 +259,39 @@ public static class ResupplyPlanner
         var rows = RowsOf(ground, counters, scarabs);
         var budget = purse < 0 || ground.Supplies.Purse.TripSpendPercent >= 100 ? long.MaxValue : purse * ground.Supplies.Purse.TripSpendPercent / 100; // 100: no budget (BSD Mage, as before)
         var left = budget == long.MaxValue ? long.MaxValue : purse; // M6 sprint: the whole purse, for the casting components' last pass
+        long spent = 0; // everything this list has bought so far: the scarabs over the stock she needs may spend only the spare money that is left
+        var pool = long.MaxValue;
         var order = Enumerable.Range(0, rows.Count).OrderBy(r => counters.LineAt(rows[r].Index).StopUnder > 0 ? 0 : 1).ToList(); // stable: the profile's order within a class
         for (var pass = 0; pass < 5; pass++)
         {
+            if (pass == 3)
+            {
+                pool = scarabs.Spare == long.MaxValue ? long.MaxValue : Math.Max(0, scarabs.Spare - spent);
+            }
+
             foreach (var r in pass == 1 ? ClearOrder(ground, counters, rows, order, called) : order)
             {
                 var (index, vendor, bought) = rows[r];
                 var line = counters.LineAt(index);
                 var have = counters.HeldOf(index) + bought;
                 var target = pass switch { 0 => Math.Min(line.Keep, Math.Max(line.TripUnder, counters.BuyStopTargetOf(index))), 1 => ClearTarget(line), 2 => line.Keep, 3 => scarabs.KeepOf(line.Wcid, line.Keep), _ => CastingComponentKeep(line) }; // pass 3: the scarab stock, after every keep; M6 sprint: pass 4, from the whole purse
+                target = Math.Min(target, scarabs.VisitCeiling(line.Wcid, counters.HeldOf(index))); // early, a visit buys only a share of a scarab's count
                 var want = target - have;
                 if (want <= 0)
                 {
                     continue;
+                }
+
+                if (pass == 3 && pool != long.MaxValue && scarabs.Covers(line.Wcid) && ground.PriceOf(line.Wcid) is { } excessPrice && excessPrice > 0)
+                {
+                    var stockNeeded = Math.Clamp(line.Keep - have, 0, want); // the rest of the stock she needs comes from the purse, what is over it from spare money only
+                    var excess = (int)Math.Min(want - stockNeeded, pool / excessPrice);
+                    pool -= (long)excess * excessPrice;
+                    want = stockNeeded + excess;
+                    if (want <= 0)
+                    {
+                        continue;
+                    }
                 }
 
                 if (ground.PriceOf(line.Wcid) is { } price && price > 0 && budget != long.MaxValue)
@@ -279,6 +299,11 @@ public static class ResupplyPlanner
                     want = (int)Math.Min(want, (pass == 4 ? left : Math.Min(budget, left)) / price);
                     budget = Math.Max(0, budget - ((long)want * price));
                     left -= (long)want * price;
+                }
+
+                if (ground.PriceOf(line.Wcid) is { } paid && paid > 0)
+                {
+                    spent += (long)want * paid;
                 }
 
                 rows[r] = (index, vendor, bought + want);
@@ -364,16 +389,30 @@ public static class ResupplyPlanner
         var order = Enumerable.Range(0, rows.Count).OrderBy(r => counters.LineAt(rows[r].Index).StopUnder > 0 ? 0 : 1).ToList(); // stable: the profile's order within a class
         var extras = new List<ResupplyBuy>();
 
-        void Fill(Func<int, StockLine, int> targetOf, bool wholePurse, bool cheapestFirst = false)
+        void Fill(Func<int, StockLine, int> targetOf, bool wholePurse, bool cheapestFirst = false, bool spareOnly = false)
         {
+            var pool = spareOnly && scarabs.Spare != long.MaxValue ? Math.Max(0, scarabs.Spare - (purse - left)) : long.MaxValue; // the spare money that is left over this list's buys so far
             foreach (var r in cheapestFirst ? ClearOrder(ground, counters, rows, order, called) : order)
             {
                 var (index, vendor, bought) = rows[r];
                 var line = counters.LineAt(index);
-                var want = targetOf(index, line) - counters.HeldOf(index) - bought;
+                var have = counters.HeldOf(index) + bought;
+                var want = Math.Min(targetOf(index, line), scarabs.VisitCeiling(line.Wcid, counters.HeldOf(index))) - have; // early, a visit buys only a share of a scarab's count
                 if (want <= 0)
                 {
                     continue;
+                }
+
+                if (pool != long.MaxValue && scarabs.Covers(line.Wcid) && ground.PriceOf(line.Wcid) is { } excessPrice && excessPrice > 0)
+                {
+                    var stockNeeded = Math.Clamp(line.Keep - have, 0, want); // the rest of the stock she needs comes from the purse, what is over it from spare money only
+                    var excess = (int)Math.Min(want - stockNeeded, pool / excessPrice);
+                    pool -= (long)excess * excessPrice;
+                    want = stockNeeded + excess;
+                    if (want <= 0)
+                    {
+                        continue;
+                    }
                 }
 
                 if (ground.PriceOf(line.Wcid) is { } price && price > 0)
@@ -481,11 +520,11 @@ public static class ResupplyPlanner
             kept[i] = scroll with { ComponentCoin = coin, ComponentNote = string.Join(", ", note) };
         }
 
-        Fill((ignored, line) => line.StopUnder == 0 && ComponentWeenies.TryGetByWcid(line.Wcid, out _) ? Math.Min(1, line.Keep) : 0, wholePurse: true);
+        Fill((ignored, line) => (line.StopUnder == 0 || ScarabStock.IsScarab(line.Wcid)) && ComponentWeenies.TryGetByWcid(line.Wcid, out _) ? Math.Min(1, line.Keep) : 0, wholePurse: true); // a scarab is one a cast needs, whatever its stop line: the one of each comes before any top-up
         Fill((index, line) => Math.Min(line.Keep, Math.Max(line.TripUnder, counters.BuyStopTargetOf(index))), wholePurse: false);
         Fill((ignored, line) => ClearTarget(line), wholePurse: false, cheapestFirst: true); // M6 14 T: every line clear of its trip line, the cheapest lift first, before any is topped up to its keep
         Fill((ignored, line) => line.Keep, wholePurse: false);
-        Fill((ignored, line) => scarabs.KeepOf(line.Wcid, line.Keep), wholePurse: false); // the scarab stock, after every line's keep (ScarabStock)
+        Fill((ignored, line) => scarabs.KeepOf(line.Wcid, line.Keep), wholePurse: false, spareOnly: true); // the scarab stock, after every line's keep (ScarabStock): what is over the stock she needs from spare money
         Fill((ignored, line) => CastingComponentKeep(line), wholePurse: true); // M6 sprint: a casting component's line to its keep from the rest of the purse (CastingComponentKeep)
         return [.. ListOf(rows, counters, scarabs), .. extras, .. kept];
     }
@@ -1320,9 +1359,10 @@ public sealed partial class ResupplyRun : ShopLeg
                 continue;
             }
 
-            var want = keep - held;
+            var want = Math.Min(keep, scarabs.VisitCeiling(line.Wcid, held)) - held;
             var bought = list.Where(b => b.Line.Wcid == line.Wcid).Sum(b => b.Count);
-            Log(Text($"resupply: {line.Name} ({line.Wcid}) held {held}, the stock keep {keep} ({ScarabStock.Why(counters.ProfileLineAt(i).Keep)}): {(bought >= want ? $"buys the {want} to it" : $"buys {bought} of the {want}: a partial buy, all the trip's budget pays after the lines before it; the rest waits for the next shop and the run goes on")}"));
+            var spare = scarabs.Spare == long.MaxValue ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"; her spare money {scarabs.Spare}, which pays what is over the {counters.ProfileLineAt(i).Keep} she needs");
+            Log(Text($"resupply: {line.Name} ({line.Wcid}) held {held}, the stock keep {keep} ({scarabs.Why(line.Wcid, counters.ProfileLineAt(i).Keep)}{spare}): {(bought >= want ? $"buys the {want} to it" : $"buys {bought} of the {want}: a partial buy: what is over the stock she needs is bought only from spare money and what the trip's budget pays after the lines before it; the rest waits for the next shop and the run goes on")}"));
         }
     }
 
@@ -1427,7 +1467,7 @@ public sealed partial class ResupplyRun : ShopLeg
 
     /// <summary>
     /// The coin the learn trip to another town will still spend after the notes are bought: the scrolls' prices (the price table's, <c>_townLearns</c>) of the town the trip tries first. A portal hop costs nothing, so there is no travel
-    /// cost. It is kept as coin at the note seller's one stop, so the trip never needs a second walk to him (each store once, the owner, 2026-12-12). The buff bot's stop and its taper buy-back are inside the float (<see cref="CoinFloat"/>).
+    /// cost. It is kept as coin at the note seller's one stop, so the trip never needs a second walk to him (each store once, the owner, 2026-12-12). The buff bot's stop is inside the float (<see cref="CoinFloat"/>).
     /// </summary>
     private long LearnReserve() =>
         Context.Facts.CoinToNotes || _townLearns.Count == 0 ? 0 : _townLearns.Where(t => t.Plan.Candidate.Town == _townLearns[0].Plan.Candidate.Town).Sum(t => (long)t.Price);
@@ -1534,9 +1574,15 @@ public sealed partial class ResupplyRun : ShopLeg
         // M5 7 D136 follow-up: greedy over the live 0062, largest note first, each denomination bought as one row and merged into its own stack before the next, the coin re-read after each buy
         var floor = PurseFloor(ground);
         var scratch = new List<uint>();
+        var counterHost = new TownTripCounter(this, ground, vendor, null);
         foreach (var offer in NoteOffers(ground).OrderByDescending(o => o.Note.Value))
         {
             var note = offer.Note;
+            if (!VendorCounter.IsOpen(S, guid))
+            {
+                foreach (var h in VendorCounter.EnsureOpen(S, guid, vendor.Name, counterHost, new VendorOpenResult())) { yield return h; }
+            }
+
             if (S.State.Vendor is not { } live || live.Vendor != guid)
             {
                 Refuse("open", Text($"{vendor.Name}'s stock is no longer open for the notes"));

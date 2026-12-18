@@ -1713,6 +1713,45 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
+    /// A walk asks the leave rule the autopilot hands it, the hunt's own, under the line of the attackers present: health under the line alone sends her nowhere while the rule says stay, and the rule's reason sends her home by the
+    /// leg's retreat.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("next-hit-kills at health 10/200 under the 50% line (walk)")]
+    public void A_walk_leaves_only_when_the_leave_rule_says_so(string? answer)
+    {
+        var (t, ground) = RetreatRig(recall: true, line: 0);
+        FirstRunAttacked(t, () =>
+        {
+            t.Attacker(0x80001944, "Tusker Slave", 3f, wcid: 999_999);
+            t.Caster.SetHealth(10);
+        });
+        t.CastAt = (spell, target) => t.Kill(target);
+        var context = t.Context(ground);
+        var lines = new List<int>();
+        context.Facts.WalkLeave = (_, line, _) =>
+        {
+            lines.Add(line);
+            return answer;
+        };
+        var (run, status) = t.RunStation(new RungChangeStation(), context);
+
+        Assert.Contains(50, lines); // the line of the attacker present, not the destination's 0
+        if (answer is null)
+        {
+            Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
+            Assert.Empty(t.Lines("retreat due"));
+        }
+        else
+        {
+            Assert.Equal(ScenarioStatus.Failed, status);
+            Assert.Contains(" fail=retreat:run:recall ", run.VerdictFields(), StringComparison.Ordinal);
+            Assert.Contains(t.Lines("retreat due on the walk: why=health:"), l => l.Contains(answer, StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>
     /// M6 14 retreat attackers (rule 1): an attacker whose facts a profile records (the Rampager, weenie 10810, a target of the Holding) is read by them wherever it is met, never by the destination's: with no armour read and no protection
     /// on her its loss while she leaves is all her health, the line is the top, and the fight-back at 10 health retreats by recall; the line names it and where its facts are recorded.
     /// </summary>

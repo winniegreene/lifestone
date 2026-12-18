@@ -782,23 +782,15 @@
       {
         "wcid": 20631,
         "name": "Prismatic Taper",
-        "keep": 650,
-        "trip_under": 210,
-        "stop_under": 4
+        "keep": 650
       },
       {
         "wcid": 686,
-        "name": "Copper Scarab",
-        "keep": 20,
-        "trip_under": 5,
-        "stop_under": 2
+        "name": "Copper Scarab"
       },
       {
         "wcid": 688,
-        "name": "Silver Scarab",
-        "keep": 20,
-        "trip_under": 5,
-        "stop_under": 2
+        "name": "Silver Scarab"
       }
     ],
     "kit": [],
@@ -820,8 +812,6 @@
     {
       "wcid": 687,
       "name": "Gold Scarab",
-      "keep": 100,
-      "trip_under": 40,
       "price": 775,
       "burden": 4,
       "town": "Uziz",
@@ -841,8 +831,6 @@
     {
       "wcid": 690,
       "name": "Pyreal Scarab",
-      "keep": 100,
-      "trip_under": 40,
       "price": 1550,
       "burden": 4,
       "town": "Uziz",

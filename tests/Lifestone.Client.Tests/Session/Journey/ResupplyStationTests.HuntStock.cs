@@ -52,18 +52,18 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(ScenarioStatus.Succeeded, home.Run(run, 1_200));
 
         var hold = run.PackBudget!.Errand!;
-        Assert.Equal((1612, 1612), (hold.Want, hold.Least)); // its line 300 and the hunt's 1312
+        Assert.Equal((1337, 1337), (hold.Want, hold.Least)); // her line 25 and the hunt's 1312
         Assert.False(hold.LoadCapped);
         var tapers = Assert.Single(run.BuyList, b => b.Line.Wcid == GearKit.PrismaticTaperWcid);
-        Assert.Equal((1612, 1131), (tapers.Line.Keep, tapers.Count));
-        Assert.Equal(1612, GearInventory.CountOf(state, [], GearKit.PrismaticTaperWcid));
-        Assert.True(home.Logged("pack budget: errand stock (m6-hunt-stock): Prismatic Taper (20631) for the errand atlan-wand: its line 300 and the hunt's 1312 = 1612"), string.Join(" | ", home.Lines.Where(l => l.Contains("errand stock", StringComparison.Ordinal))));
-        Assert.True(home.Logged("pack budget: Prismatic Taper: this visit buys to 1612 for the errand atlan-wand's hunt, over the keep 850 (held 481; m6-hunt-stock)"));
+        Assert.Equal((1337, 856), (tapers.Line.Keep, tapers.Count));
+        Assert.Equal(1337, GearInventory.CountOf(state, [], GearKit.PrismaticTaperWcid));
+        Assert.True(home.Logged("pack budget: errand stock (m6-hunt-stock): Prismatic Taper (20631) for the errand atlan-wand: its line 25 and the hunt's 1312 = 1337"), string.Join(" | ", home.Lines.Where(l => l.Contains("errand stock", StringComparison.Ordinal))));
+        Assert.True(home.Logged("pack budget: Prismatic Taper: this visit buys to 1337 for the errand atlan-wand's hunt, over the keep 850 (held 481; m6-hunt-stock)"));
         var line = Assert.Single(home.Lines, l => l.Contains("resupply: errand stock (m6-hunt-stock): Prismatic Taper for the errand atlan-wand: ", StringComparison.Ordinal));
         Assert.Contains("663 corpses is the fewest with a chance of 0.99 or more of 16", line, StringComparison.Ordinal);
-        Assert.Contains("held 481, the list buys 1131 to 1612: 663 corpses before the trip line, a chance of 0.99 of the 16 missing in one hunt", line, StringComparison.Ordinal);
+        Assert.Contains("held 481, the list buys 856 to 1337: 663 corpses before the trip line, a chance of 0.99 of the 16 missing in one hunt", line, StringComparison.Ordinal);
         Assert.DoesNotContain("capped by", line, StringComparison.Ordinal);
-        Assert.True(home.Logged("resupply: errand stock (m6-hunt-stock): check after: Prismatic Taper held 1612 for the errand atlan-wand: 663 corpses before its trip line 300, a chance of 0.99 of the 16 missing in one hunt"));
+        Assert.True(home.Logged("resupply: errand stock (m6-hunt-stock): check after: Prismatic Taper held 1337 for the errand atlan-wand: 663 corpses before its trip line 25, a chance of 0.99 of the 16 missing in one hunt"));
 
         var counters = Lifestone.Client.Session.Quartermaster.TripDesk.For(state).On(home.Ground);
         var index = Enumerable.Range(0, counters.LineCount).First(i => counters.LineAt(i).Wcid == GearKit.PrismaticTaperWcid);
@@ -93,9 +93,9 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(2, lines.Count); // the plan and the check after
         foreach (var line in lines)
         {
-            Assert.Contains(FormattableString.Invariant($"a chance of {need.ChanceWith(held - 300):0.###} of the 16 missing in one hunt; capped by burden (the load line 17850 holds {hold.Fits} of the 1612 needed)"), line, StringComparison.Ordinal);
+            Assert.Contains(FormattableString.Invariant($"a chance of {need.ChanceWith(held - 25):0.###} of the 16 missing in one hunt; capped by burden (the load line 17850 holds {hold.Fits} of the 1337 needed)"), line, StringComparison.Ordinal);
         }
-        Assert.True(need.ChanceWith(held - 300) < 0.99);
+        Assert.True(need.ChanceWith(held - 25) < 0.99);
         Assert.Null(run.Failure);
     }
 
@@ -113,8 +113,8 @@ public sealed partial class ResupplyStationTests
         var held = GearInventory.CountOf(state, [], GearKit.PrismaticTaperWcid);
         Assert.Equal(781, held); // 9,000 pays 300 tapers at the profile's 30 (no Mana Potion is bought at level 60: over the potion rule's max level), 481 held + 300
         var line = Assert.Single(home.Lines, l => l.Contains("resupply: errand stock (m6-hunt-stock): check after: ", StringComparison.Ordinal));
-        Assert.Contains(FormattableString.Invariant($"Prismatic Taper held 781 for the errand atlan-wand: {need.CorpsesWith(481)} corpses before its trip line 300, a chance of {need.ChanceWith(481):0.###} of the 16 missing in one hunt; 831 short of the target 1612: capped by money (the purse left, 0 pyreals, does not pay them at 30 each)"), line, StringComparison.Ordinal);
-        Assert.True(need.ChanceWith(481) < 0.05);
+        Assert.Contains(FormattableString.Invariant($"Prismatic Taper held 781 for the errand atlan-wand: {need.CorpsesWith(756)} corpses before its trip line 25, a chance of {need.ChanceWith(756):0.###} of the 16 missing in one hunt; 556 short of the target 1337: capped by money (the purse left, 0 pyreals, does not pay them at 30 each)"), line, StringComparison.Ordinal);
+        Assert.True(need.ChanceWith(756) < 0.99);
         Assert.Null(run.Failure);
     }
 

@@ -99,12 +99,13 @@ public sealed class ReplayTests(ITestOutputHelper output, DatSetFixture fixture)
     }
 
     /// <summary>
-    /// M5 7 P7d (D139 row f): a corpse whose F747 takes its contents with it live replays to its digest under the recording's own client rules, and a
-    /// recording whose header predates the rule (no <c>clientRules</c>, read as <see cref="RecordingHeader.ClientRulesKeepOrphans"/>) replays with the
-    /// orphan kept, as its live client kept it (round 13's 20261029T011454Z recording: two orphans).
+    /// M5 7 P7d (D139 row f): a corpse whose F747 queues its contents live replays to its digest under the recording's own client rules; a recording
+    /// of the revision before the queue drops them with the corpse, and one that predates the orphan rule (no <c>clientRules</c>, read as
+    /// <see cref="RecordingHeader.ClientRulesKeepOrphans"/>) keeps the orphan, as its live client kept it (round 13's 20261029T011454Z recording: two orphans).
     /// </summary>
     [Theory]
     [InlineData(RecordingHeader.CurrentClientRules)]
+    [InlineData(RecordingHeader.ClientRulesDropOrphans)]
     [InlineData(RecordingHeader.ClientRulesKeepOrphans)]
     public void A_deleted_corpses_contents_replay_under_the_recordings_own_client_rules(int rules)
     {
@@ -128,7 +129,7 @@ public sealed class ReplayTests(ITestOutputHelper output, DatSetFixture fixture)
         h.Server.Inject(AceWireWriters.ObjectDelete(Corpse, 1));
         h.Run();
         Assert.False(h.State.Objects.Contains(Corpse));
-        Assert.False(h.State.Objects.Contains(Loot)); // the live client (this build) drops it whatever the header says
+        Assert.True(h.State.Objects.Contains(Loot)); // the live client (this build) queues it for 25 s whatever the header says
 
         h.Dispose();
         var log = new RecordingLogSink();
@@ -136,10 +137,15 @@ public sealed class ReplayTests(ITestOutputHelper output, DatSetFixture fixture)
         var result = replayer.Replay(new MemoryStream(h.RecordingBytes()));
         Assert.Equal(rules, result.Header.ClientRules);
         Assert.False(replayer.State.Objects.Contains(Corpse));
-        if (rules >= RecordingHeader.ClientRulesDropOrphans)
+        if (rules >= RecordingHeader.ClientRulesQueuedContents)
         {
             Assert.True(result.DigestMatches, "the replayed state differs from the live one");
-            Assert.False(replayer.State.Objects.Contains(Loot));
+            Assert.True(replayer.State.Objects.Contains(Loot)); // queued, as the live client queued it
+            Assert.DoesNotContain(log.Entries, e => e.Message.Contains("predates the orphan rule", StringComparison.Ordinal));
+        }
+        else if (rules >= RecordingHeader.ClientRulesDropOrphans)
+        {
+            Assert.False(replayer.State.Objects.Contains(Loot)); // as a client made before the queue dropped it with the corpse
             Assert.DoesNotContain(log.Entries, e => e.Message.Contains("predates the orphan rule", StringComparison.Ordinal));
         }
         else

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
@@ -9,7 +10,6 @@ using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
@@ -171,7 +171,7 @@ public sealed class ErrandLapseTests(ITestOutputHelper output)
                 {
                     foreach (var line in profile.Lines)
                     {
-                        Enchant(world!, line.SpellId, line.Line, 300, Hour, BuffBotWire.Guid, 1); // the bot's lines, an hour long, as the hunt begins
+                        Enchant(world!, line.SpellId, line.Line, 300, Hour, BotTestId.Guid, 1); // the bot's lines, an hour long, as the hunt begins
                     }
 
                     CastOwn(world!, Own, hunt.OwnEnds); // her own pass's line, cast at home

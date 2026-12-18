@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -558,9 +559,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.DeferCorpse = DeferCorpseRule; // her body first, the vitae burnt off after a failed try (AutopilotScenario.BodyAct.cs)
         _context.Facts.EverySpell = options.EverySpell && options.Job == AutopilotJob.LevelUp; // M6 14 (the owner, 2026-11-16): the climb's trips learn every spell she can cast
         _context.Facts.LightTownStock = options.LightTownStock;
+        _context.Facts.LearnSchool = null; // a school order belongs to the run that took it: the context a run is made over carries none of an earlier run's
         _context.Facts.EverySpellVilla = options.Villa && options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job; // VillaOn's rule: the reserve holds the villa's price while its track runs
         _context.Facts.ApproachReportOnly = options.RungHoldsReportOnly; // M6 holding at 60: the crossing's measure reports, never gives up
         _context.Facts.Race = GuardRace; // M6 the dance before running on (docs/session.md section 123): a travel leg's dance gate reads the vitals guard's own race
+        _context.Facts.WalkLeave = WalkLeaves; // one leave rule for a walk and a hunt (docs/autopilot-rules.md, "Staying alive")
         _context.Facts.ComingRead = GuardComing; // M6 fight as they come (docs/session.md section 196): a travel leg's walk prices a creature that will catch her with the guard's own numbers
         _context.Facts.WakeRace = GuardWakeRace; // the wake rule judges a group by the guard's own race, on the quest steps' walks too
         _context.Facts.WakeRead = GuardWakeComing;
@@ -1345,6 +1348,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return instead; // M6 8: no way home works before the walk begins: the last resort, not the walk
         }
 
+        if ((ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && LifestoneForTapers(spec.Name) is { } lifestone)
+        {
+            return lifestone; // too few tapers to cast the way home: /lifestone (the owner, 2026-12-17)
+        }
+
         _firstPickLeaving = null; // a run that begins is no longer the departure that waited
         TownSaleStay(state, spec); // whether the run ends the stay at home (AutopilotScenario.TownSale.cs)
         KeeperForget(); // M6 7 BD: a run that begins owes nothing to a fight-back before it
@@ -1358,7 +1366,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         PublishQuestKeeps();
-        CarryCorpseRates();
         if (state != AutopilotState.Buff)
         {
             _botFallbackPass = 0; // a run of another state began: the pass after a failed stop was cut or left, and its check after is owed to no later pass
@@ -2859,21 +2866,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             {
                 // restock = stop or grant in her settings file: no trip; a stop is asked by name and made at the next frame's stop rule, a grant runs in place
             }
-            else if ((verdict.IsStop || verdict.IsUnderStop) && _rung is not null && !verdict.Carried && _counters.FirstCarriedShort() < 0 && !_tripLoop.Holding(TripLoopKills(kills)))
-            {
-                // M6 7 lead (the rehearsal's stop at level 7, 2 Iron Scarabs): a line a home vendor sells under its stop line is what a trip restocks, as the station has read it since M5 7's audit; the run stops only when the trip cannot help.
-                _log.Info(LogCategory, $"autopilot fight: the counters say stop, and the line is sold at home: a trip restocks it: {verdict.Reason}");
-                if (TripUrgent(session, verdict.Reason))
-                {
-                    _tripCadence = false;
-                    reason = FightStopReason.LogisticsTrip;
-                    CallTrip(session, verdict); // M6 16 E5d: the verdict the trip carries
-                }
-                else
-                {
-                    (held, hold) = (verdict, TripHold.Lull); // an attacker in reach and the urgent recall not payable: the trip waits for the lull
-                }
-            }
             else if (verdict.IsTrip && FocusTripAside(verdict))
             {
                 (held, hold) = (verdict, TripHold.FocusAside);
@@ -3411,7 +3403,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (_tripUrgent && (reason == FightStopReason.LogisticsTrip || reason == FightStopReason.ForcedTrip))
         {
             (_botTrip, _hourTrip) = (false, false); // the urgent leaving is the urgent recall's: the trip it owes runs from home, forced, and a bot's stop there renews the hour
-            return BeginUrgentRecall(); // a stop line, a lost focus or a trip's wait that ran its limit, with a hostile on her: Lifestone Recall, by name, then the trip from home
+            return BeginUrgentRecall(); // out of a needed component, or a lost focus or a trip's wait that ran its limit with a hostile on her: Lifestone Recall, then the trip from home
         }
 
         if (reason == FightStopReason.ForcedTrip)
@@ -4641,7 +4633,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         ReadCheckpointBind(); // M6 item 14: and the lifestone bind's proof
         RecallSupplyUse(); // M6 sprint (m6-session-top-up, section 191): and her measured use
         RecallChests(); // and the villa chests' last views (section 117)
-        RecallCorpseRates(); // and each ground's corpse rate, for the loot table's floor
         var checkpoint = AutopilotCheckpoint.Load(_checkpoints, _context.Character, out var note, out var warn, _characterGuid, _options.RunTag);
         if (checkpoint is not null && _options.TestDeath)
         {
@@ -4793,7 +4784,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             Bind = CheckpointBind.From(_bindProof), // M6 item 14: the bind's proof, the character's (read back by the guid at each start)
             SupplyUse = CheckpointSupplyUse.From(SupplyUseNow()), // M6 sprint (m6-session-top-up): her measured use, the character's (read back by the guid at each start)
             Chests = ChestsForCheckpoint(), // the villa chests' last views, the character's (read back by the guid at each start)
-            CorpseRates = CheckpointCorpseRate.From(CorpseRatesNow()), // the corpse rate of each ground, the character's (read back by the guid at each start)
         };
         try
         {

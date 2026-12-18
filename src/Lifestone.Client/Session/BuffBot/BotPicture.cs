@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Mage;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.BuffBot;
 
@@ -75,7 +74,6 @@ public readonly record struct BotVital(uint Current, uint Max);
 /// <param name="Rounds">Rounds completed in this run.</param>
 /// <param name="Cell">The cell he stands in.</param>
 /// <param name="MetresOffPost">How far he stands from his post.</param>
-/// <param name="PostBeside">True while his post is beside the stand-in's (the stand-in is in view), false at its own.</param>
 /// <param name="Health">His health, or null when unread.</param>
 /// <param name="Stamina">His stamina, or null when unread.</param>
 /// <param name="Mana">His mana, or null when unread.</param>
@@ -102,7 +100,6 @@ public sealed record BotSnapshot(
     int Rounds,
     uint Cell,
     double MetresOffPost,
-    bool PostBeside,
     BotVital? Health,
     BotVital? Stamina,
     BotVital? Mana,
@@ -141,7 +138,7 @@ public static class BotPicture
         return item.Where == BotCarriedWhere.Worn ? "worn"
             : item.IsPack ? "pack"
             : bank.OfItem(item.Guid) is not null ? "banked"
-            : item.Wcid is BuffBotWire.TaperWcid or BuffBotWire.FeeWcid or BotKit.PyrealWcid ? "material"
+            : item.Wcid is BuffBotWire.TaperWcid or BuffBotWire.FeeWcid or BotKit.PyrealWcid or BotKit.NoteWcid ? "material"
             : "other";
     }
 
@@ -211,7 +208,6 @@ public static class BotPicture
             {
                 w.WriteNull("metres_off_post"); // no position read yet
             }
-            w.WriteString("post", s.PostBeside ? "beside-the-stand-in" : "own");
             w.WriteEndObject();
             w.WriteStartObject("vitals");
             Vital(w, "health", s.Health);
@@ -237,7 +233,7 @@ public static class BotPicture
             w.WriteNumber("scarabs", s.Ledger.Scarabs);
             w.WriteNumber("pyreals", s.Ledger.Pyreals);
 
-            // His kit's own lines (BuffBotWire): under RestockUnder tapers he asks his payers for more, up to RestockTo; ScarabKeep scarabs are his own keep; a round costs a credit from FeeLevel.
+            // His kit's own lines (BuffBotWire): under RestockUnder tapers he walks to the shop and buys up to RestockTo; ScarabKeep scarabs are his own keep; a round costs a credit from FeeLevel.
             w.WriteNumber("tapers_restock_under", BuffBotWire.RestockUnder);
             w.WriteNumber("tapers_restock_to", BuffBotWire.RestockTo);
             w.WriteBoolean("tapers_low", s.Ledger.Tapers < BuffBotWire.RestockUnder);

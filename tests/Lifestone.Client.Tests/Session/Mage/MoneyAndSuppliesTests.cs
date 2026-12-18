@@ -4,30 +4,35 @@ using Lifestone.Client.Session.Mage;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// M6 7 AR (the audit's rows 2, 3, 12, 15, 19, 28, 32): her money and supplies at level 16 are data: the loot rule keeps what pays by burden, and the breastplate she left now fits; the outskirts name every creature's health; the scarab lines of the III and IV buffs trip at none; one potion calls no trip; the jeweller buys what no shop would.
+/// M6 7 AR (the audit's rows 2, 3, 12, 15, 19, 28, 32): her money and supplies at level 16 are data: her [Loot] line keeps what pays by burden, and the breastplate she left now fits; the outskirts name every creature's health; the scarab lines of the III and IV buffs trip at none; one potion calls no trip; the jeweller buys what no shop would.
 /// </summary>
 public sealed class MoneyAndSuppliesTests
 {
     private static HuntingGround Outskirts => GroundCatalog.Get("holtburg-outskirts");
 
     [Theory]
-    [InlineData("holtburg-outskirts", 10.0, 125, 60)]
-    [InlineData("tusker-burrow", 10.0, 110, 25)]
-    [InlineData("tusker-lodge", 10.0, 110, 25)]
-    public void Her_grounds_carry_the_loot_rule_as_data(string key, double floor, int line, int radius)
+    [InlineData("holtburg-outskirts", 125, 60)]
+    [InlineData("tusker-burrow", 110, 25)]
+    [InlineData("tusker-lodge", 110, 25)]
+    public void Her_grounds_carry_the_loot_rule_as_data(string key, int line, int radius)
     {
         var loot = GroundCatalog.Get(key).Loot!;
 
-        Assert.Equal((floor, line, radius), (loot.MinValuePerBurden, loot.LoadLinePercent, loot.RadiusMetres));
+        Assert.Equal((line, radius), (loot.LoadLinePercent, loot.RadiusMetres));
     }
 
+    /// <summary>Her first file's outskirts line (0, 9: the old 10 Value a burden unit at the buyers' 0.9) keeps what pays 9 a burden unit at the outskirts' buyers, ACE's payout max(1, floor(0.9 x Value + 0.1)).</summary>
     [Theory]
-    [InlineData(7596, 663, true)] // the Studded Leather Breastplate she left: 11.46 a burden unit, 6,836 at Renald's
-    [InlineData(6843, 889, false)] // the Cuirass: 7.7: left
-    [InlineData(1253, 15, true)] // a ring
-    [InlineData(815, 416, false)] // a pike
-    public void The_floor_keeps_what_pays_by_burden(int value, int burden, bool kept) =>
-        Assert.Equal(kept, (double)value / burden >= Outskirts.Loot!.MinValuePerBurden);
+    [InlineData(0x2u, 7596, 663, true)] // the Studded Leather Breastplate she left: 6,836 at Renald's, 10.3 a burden unit
+    [InlineData(0x2u, 6843, 889, false)] // the Cuirass: 6,158, 6.9: left
+    [InlineData(0x8u, 1253, 15, true)] // a ring, at Monyra's
+    [InlineData(0x1u, 815, 416, false)] // a pike
+    public void The_floor_keeps_what_pays_by_burden(uint type, int value, int burden, bool kept)
+    {
+        var t = new Lifestone.Client.Session.Scenarios.FightOptions { Loot = true, Ground = Outskirts.Key, LootFloors = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.FirstClimber().LootFloorsOf() }.EffectiveLootThresholds;
+        Assert.Equal((0L, 9.0), (t.MinPayout, t.MinPayoutPerBurden));
+        Assert.Equal(kept, t.PayoutOf(type, value) >= t.MinPayoutPerBurden * burden);
+    }
 
     [Fact]
     public void At_94_percent_of_the_pack_the_breastplate_fits_under_the_load_line()

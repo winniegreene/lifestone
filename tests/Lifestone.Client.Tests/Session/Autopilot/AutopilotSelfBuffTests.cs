@@ -1,11 +1,11 @@
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 

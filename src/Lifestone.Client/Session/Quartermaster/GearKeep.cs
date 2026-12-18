@@ -1250,12 +1250,12 @@ public sealed class GearKeepMemory
 
         if (Trimmed.Contains(guid))
         {
-            return Autopilot.AutopilotPlain.GearTrimmed(name, ServerTools.BuffBotWire.Name, (int)Math.Round(GearKeep.BankFillTarget * 100));
+            return Autopilot.AutopilotPlain.GearTrimmed(name, BuffBotWire.Name, (int)Math.Round(GearKeep.BankFillTarget * 100));
         }
 
         if (Released.Contains(guid))
         {
-            return Autopilot.AutopilotPlain.GearLetGo(name, ServerTools.BuffBotWire.Name);
+            return Autopilot.AutopilotPlain.GearLetGo(name, BuffBotWire.Name);
         }
 
         return Plan?.Of(guid) switch

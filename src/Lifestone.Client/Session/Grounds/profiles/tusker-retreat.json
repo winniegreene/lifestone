@@ -831,37 +831,23 @@
       {
         "wcid": 20631,
         "name": "Prismatic Taper",
-        "keep": 200,
-        "trip_under": 60,
-        "stop_under": 4
+        "keep": 200
       },
       {
         "wcid": 689,
-        "name": "Iron Scarab",
-        "keep": 6,
-        "trip_under": 3,
-        "stop_under": 2
+        "name": "Iron Scarab"
       },
       {
         "wcid": 686,
-        "name": "Copper Scarab",
-        "keep": 5,
-        "trip_under": 1,
-        "stop_under": 1
+        "name": "Copper Scarab"
       },
       {
         "wcid": 691,
-        "name": "Lead Scarab",
-        "keep": 2,
-        "trip_under": 1,
-        "stop_under": 1
+        "name": "Lead Scarab"
       },
       {
         "wcid": 688,
-        "name": "Silver Scarab",
-        "keep": 3,
-        "trip_under": 1,
-        "stop_under": 0
+        "name": "Silver Scarab"
       }
     ],
     "kit": [],
@@ -1251,12 +1237,11 @@
     ]
   },
   "loot": {
-    "min_value_per_burden": 10,
     "min_free_slots": 3,
     "load_line_percent": 110,
     "radius_m": 25,
     "sale_trip_value": 100000,
-    "source": "the Burrow's and the Lodge's rule verbatim (tusker-burrow.json and tusker-lodge.json loot's source): min_free_slots 3, sale_trip_value 100,000, min_value_per_burden 10, radius_m 25, load_line_percent 110; the Retreat's DeathTreasureType rows are 457 (Male Tusker 11, the Lodge's), 459 (Female Tusker 236, the Burrow's) and 453 (both Tusker Kin): weenie_properties_d_i_d type 35, a read-only SELECT; not measured here"
+    "source": "the Burrow's and the Lodge's rule verbatim (tusker-burrow.json and tusker-lodge.json loot's source): min_free_slots 3, sale_trip_value 100,000, radius_m 25, load_line_percent 110; the Retreat's DeathTreasureType rows are 457 (Male Tusker 11, the Lodge's), 459 (Female Tusker 236, the Burrow's) and 453 (both Tusker Kin): weenie_properties_d_i_d type 35, a read-only SELECT; not measured here"
   },
   "fight": {
     "retreat_health_percent": 0,

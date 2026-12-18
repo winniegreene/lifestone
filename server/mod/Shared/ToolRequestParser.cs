@@ -284,13 +284,22 @@ public static class ToolRequestParser
 
                 text.Append(ToolVerbs.Char).Append(' ').Append(ToolVerbs.CharPurge).Append(" \"").Append(purge.Name).Append('"');
                 break;
-            case ItemCloneRequest clone:
-                if (!IsValidCharacterName(clone.Source))
+            case ItemBuildRequest build:
+                if (build.Position < 0 || build.Position > MaxItemPosition)
                 {
-                    throw new ArgumentException(ItemCloneRule, nameof(request));
+                    throw new ArgumentException(ItemBuildRule, nameof(request));
                 }
 
-                text.Append(ToolVerbs.Item).Append(' ').Append(ToolVerbs.ItemClone).Append(" \"").Append(clone.Source).Append("\" ").Append(ToolsWire.FormatCell(clone.Item));
+                text.Append(ToolVerbs.Item).Append(' ').Append(ToolVerbs.ItemBuild).Append(' ').Append(build.Wcid.ToString(CultureInfo.InvariantCulture)).Append(' ')
+                    .Append(build.Container == 0 ? ItemBuildMain : ToolsWire.FormatCell(build.Container)).Append(' ').Append(build.Position.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(ItemRowsWire.Format(build.Rows));
+                break;
+            case ItemRemoveRequest remove:
+                if (remove.Item == 0)
+                {
+                    throw new ArgumentException(ItemRemoveRule, nameof(request));
+                }
+
+                text.Append(ToolVerbs.Item).Append(' ').Append(ToolVerbs.ItemRemove).Append(' ').Append(ToolsWire.FormatCell(remove.Item));
                 break;
             case CorpsesRotRequest:
                 text.Append(ToolVerbs.Corpses).Append(' ').Append(ToolVerbs.CorpsesRot);
@@ -432,7 +441,15 @@ public static class ToolRequestParser
 
     private const string ItemRule = "item takes a weenie class id (a whole number), optionally a stack size from 1 to 65,535, a palette=<1 to 93> (ACE's PaletteTemplate) and a shade=<0 to 1>: item <wcid> [<stack>] [palette=<n>] [shade=<f>]";
 
-    private const string ItemCloneRule = "item clone takes one character name in double quotes and one item guid (0x and 8 hexadecimal digits): item clone \"<character>\" <guid>";
+    private const string ItemBuildRule = "item build takes a weenie class id, main or a side pack's guid (0x and 8 hexadecimal digits), a position from 0 to 1,000 and the item's rows as one word (kind letter, id, = and value, entries joined by ;): item build <wcid> <main|guid> <position> <rows>";
+
+    private const string ItemRemoveRule = "item remove takes the guid of an item in your pack (0x and 8 hexadecimal digits): item remove <guid>";
+
+    /// <summary>The container word for the caller's main pack.</summary>
+    public const string ItemBuildMain = "main";
+
+    /// <summary>The highest position an item build names: a pack holds 102 items at most, so a position past the end puts the item last.</summary>
+    public const int MaxItemPosition = 1000;
 
     private const string CharUsage = "char takes purge and one character name in double quotes: char purge \"<name>\"";
 
@@ -499,12 +516,38 @@ public static class ToolRequestParser
 
     private static ToolRequestParse ParseItem(List<(string Text, bool Quoted)> words, string? id)
     {
-        if (words.Count >= 2 && !words[1].Quoted && Is(words[1].Text, ToolVerbs.ItemClone))
+        if (words.Count >= 2 && !words[1].Quoted && Is(words[1].Text, ToolVerbs.ItemBuild))
         {
             // A guid is written as a cell id is: 0x and 8 hexadecimal digits.
-            return words.Count == 4 && words[2].Quoted && IsValidCharacterName(words[2].Text) && !words[3].Quoted && ToolsWire.TryParseCell(words[3].Text, out var guid)
-                ? new ToolRequestParse(new ItemCloneRequest(words[2].Text, guid, id), null, ToolVerbs.Item, id)
-                : Fail(ToolErrors.BadArgs, ItemCloneRule, ToolVerbs.Item, id);
+            if (words.Count != 6 || words.Skip(2).Any(w => w.Quoted) || !TryParseWhole(words[2].Text, out var buildWcid)
+                || !(Is(words[3].Text, ItemBuildMain) || ToolsWire.TryParseCell(words[3].Text, out _))
+                || !int.TryParse(words[4].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var position) || position > MaxItemPosition)
+            {
+                return Fail(ToolErrors.BadArgs, ItemBuildRule, ToolVerbs.Item, id);
+            }
+
+            if (!ItemRowsWire.TryParse(words[5].Text, out var rows, out var problem))
+            {
+                return Fail(ToolErrors.BadArgs, "item build rows: " + problem, ToolVerbs.Item, id);
+            }
+
+            var container = 0u;
+            if (!Is(words[3].Text, ItemBuildMain))
+            {
+                ToolsWire.TryParseCell(words[3].Text, out container);
+            }
+
+            return new ToolRequestParse(new ItemBuildRequest(buildWcid, container, position, rows, id), null, ToolVerbs.Item, id);
+        }
+
+        if (words.Count >= 2 && !words[1].Quoted && Is(words[1].Text, ToolVerbs.ItemRemove))
+        {
+            if (words.Count != 3 || words[2].Quoted || !ToolsWire.TryParseCell(words[2].Text, out var removed) || removed == 0)
+            {
+                return Fail(ToolErrors.BadArgs, ItemRemoveRule, ToolVerbs.Item, id);
+            }
+
+            return new ToolRequestParse(new ItemRemoveRequest(removed, id), null, ToolVerbs.Item, id);
         }
 
         if (words.Count < 2 || words.Skip(1).Any(w => w.Quoted) || !TryParseWhole(words[1].Text, out var wcid))

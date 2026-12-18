@@ -197,6 +197,14 @@ public class VendorCounterHost
     public virtual void ChunkPlanned(int n, int remaining, BuyChunk chunk) =>
         Log(Text($"{Prefix}: chunk {n}: {chunk.Token}: {chunk.Why}"));
 
+    /// <summary>The shop the buy is for had been closed by the model's range rule since the last send; it was opened again, once, before the check before was read again.</summary>
+    /// <param name="vendor">The vendor's name.</param>
+    /// <param name="why">The rule's reason, with its distance.</param>
+    /// <param name="opened">True when the shop shows open again.</param>
+    /// <param name="answer">The server's answer to the open in one phrase.</param>
+    public virtual void Reopened(string vendor, string why, bool opened, string answer) =>
+        Log(Text($"{Prefix}: {vendor}'s shop had closed in the model since the last send ({why}; ACE checks no range on a buy): opened again once: {(opened ? "open" : "not open")} ({answer})"));
+
     /// <summary>The wire price differs from the catalogue's: said once the row and the stock are judged, whatever the purse and the pack say, before <see cref="Judged"/>.</summary>
     /// <param name="wire">The wire price of one.</param>
     /// <param name="catalogue">The catalogue's.</param>
@@ -357,6 +365,15 @@ public static class VendorCounter
     public const int MergeRounds = 12;
 
     /// <summary>
+    /// How recent the model's close of a shop must be for a buy to open it again: a close this fresh is the range rule firing between two sends of one visit. An older one is the caller's own walk away, which a buy does not
+    /// undo. A named recovery window, not a game number.
+    /// </summary>
+    public const double ReopenWithinSeconds = 10;
+
+    /// <summary>How long a re-opened shop may take to show after the server's answer (0062 follows the UseDone by up to about a second, <c>GameStateReducer.Vendor.cs</c>).</summary>
+    public const double ReopenSeconds = 3;
+
+    /// <summary>
     /// Opens <paramref name="vendor"/>'s shop: the one open send, its answer, then the check that the read model holds this vendor's shop open, waited for up to <paramref name="seconds"/> through
     /// <paramref name="until"/> (none when 0). <paramref name="result"/> holds the handle and the check after.
     /// </summary>
@@ -378,6 +395,37 @@ public static class VendorCounter
         }
 
         result.Opened = handle.Outcome is { Kind: ActionOutcomeKind.Confirmed } && IsOpen(session, vendor);
+    }
+
+    /// <summary>
+    /// The one recovery for a shop the model closed between two sends of one visit: when <paramref name="vendor"/>'s shop is not open and the model's own range rule closed it within <see cref="ReopenWithinSeconds"/>
+    /// (<see cref="GameState.LastVendorClose"/>), the shop is opened again, once, and the host says so (<see cref="VendorCounterHost.Reopened"/>). An open shop is left alone; a shop never opened, or closed by anything
+    /// but the range rule, is not opened here. ACE checks no range on a buy or a sale (<c>Player_Commerce.HandleActionBuyItem</c> needs only the vendor in her landblock), so the close was the client's alone.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="vendor">The vendor's id.</param>
+    /// <param name="name">The vendor's name for the line, or null.</param>
+    /// <param name="host">The caller's waits and lines.</param>
+    /// <param name="result"><see cref="VendorOpenResult.Opened"/>: the shop shows open now.</param>
+    public static IEnumerable<ActionHandle?> EnsureOpen(IGameSessionView session, uint vendor, string? name, VendorCounterHost host, VendorOpenResult result)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(result);
+        if (IsOpen(session, vendor))
+        {
+            result.Opened = true;
+            yield break;
+        }
+
+        if (session.State.LastVendorClose is not { ByRange: true } closed || closed.Vendor != vendor || session.Clock.Now - closed.At > ReopenWithinSeconds)
+        {
+            yield break;
+        }
+
+        foreach (var h in Open(session, vendor, result, host.Until, ReopenSeconds)) { yield return h; }
+
+        host.Reopened(name ?? string.Create(CultureInfo.InvariantCulture, $"0x{vendor:X8}"), closed.Why, result.Opened, result.Answer);
     }
 
     /// <summary>True when the read model holds <paramref name="vendor"/>'s shop open.</summary>
@@ -527,9 +575,8 @@ public static class VendorCounter
         }
     }
 
-    private static IEnumerable<ActionHandle?> Run(IGameSessionView session, VendorBuyRequest request, VendorBuyResult result, VendorCounterHost host)
+    private static (PurseNotes.Purse Purse, CheckedBuy.Verdict Verdict) CheckBefore(IGameSessionView session, VendorBuyRequest request, VendorCounterHost host)
     {
-        // Check before: the one read of the purse, the pure judge.
         var purse = PurseNotes.Read(session.State, request.NotesFirst);
         var verdict = CheckedBuy.Judge(
             session.State.Vendor,
@@ -542,6 +589,24 @@ public static class VendorCounter
             request.PartialAllowed,
             request.ContainerSlot ? PackLayout.ContainerRoom(session.State) : null,
             request.KeepCoin);
+        return (purse, verdict);
+    }
+
+    private static IEnumerable<ActionHandle?> Run(IGameSessionView session, VendorBuyRequest request, VendorBuyResult result, VendorCounterHost host)
+    {
+        // Check before: the one read of the purse, the pure judge.
+        var (purse, verdict) = CheckBefore(session, request, host);
+        if (verdict.Refusal == "vendor-closed")
+        {
+            var again = new VendorOpenResult();
+            foreach (var h in EnsureOpen(session, request.Vendor, request.VendorName, host, again)) { yield return h; }
+
+            if (again.Opened)
+            {
+                (purse, verdict) = CheckBefore(session, request, host);
+            }
+        }
+
         result.Entry = verdict.Entry;
         result.Price = verdict.Price;
         result.Cost = verdict.Cost;

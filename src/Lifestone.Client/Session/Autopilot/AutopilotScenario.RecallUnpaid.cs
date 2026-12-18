@@ -43,7 +43,7 @@ public sealed partial class AutopilotScenario
     private bool RetreatLeavesNow(IGameSessionView session, IStoppableFight? fight)
     {
         var state = session.State;
-        if (!state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell) || !RecallNeeds(session, out var cost, out _) || !state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || mana >= cost)
+        if (!state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell) || !RecallNeeds(session, out var cost, out _) || RecallShortOfTapers(session, out _) || !state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || mana >= cost)
         {
             _retreatUnpaidNoted = null;
             _retreatPressNoted = false;

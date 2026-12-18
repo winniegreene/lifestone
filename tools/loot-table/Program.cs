@@ -28,6 +28,7 @@ internal static class Program
           rank     [--level L] [--dungeon-fit FILE] [--top N]
                                                     every ground of the ladder's rungs (with their alternates) whose band holds L (default: every rung),
                                                     and the --top N open dungeons of a dungeon-fit fit.tsv, priced at the band's first ground's vendors
+          floors   --inputs FILE [...]              the [Loot] lines of a settings file from the tables already written (no ACE; 'floors help')
 
           --corpses N         corpses sampled for each ground or creature (default 3000), split evenly over its creatures
           --seed N            the seed of ACE's rolls (default 0): one seed draws the same corpses in every run
@@ -47,6 +48,25 @@ internal static class Program
         {
             Console.WriteLine(Usage);
             return args.Length == 0 ? 2 : 0;
+        }
+
+        if (args[0] == "floors")
+        {
+            if (args.Length > 1 && args[1] is "-h" or "--help" or "help")
+            {
+                Console.WriteLine(Floors.Usage);
+                return 0;
+            }
+
+            try
+            {
+                return Floors.Run(args); // reads files only: ACE is not loaded
+            }
+            catch (Exception e) when (e is ArgumentException or FormatException or IOException)
+            {
+                Console.Error.WriteLine(e.Message);
+                return 2;
+            }
         }
 
         try
@@ -119,7 +139,7 @@ internal static class Program
     }
 }
 
-/// <summary>The reference load cycle the report's "worth taking" line is worked out for (docs/loot-table.md, "The reference cycle"); the live rule reads her own cycle instead.</summary>
+/// <summary>The reference load cycle the report's "worth taking" line is worked out for (docs/loot-table.md, "The reference cycle").</summary>
 /// <param name="Capacity">Her burden capacity.</param>
 /// <param name="StartBurden">Her burden at the cycle's start.</param>
 /// <param name="Slots">The main pack's free slots at the start.</param>

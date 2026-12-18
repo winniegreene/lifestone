@@ -340,6 +340,9 @@ internal static class AutopilotRig
         private static Station Relaxed(IStation real) => new(real.Name, StationNeeds.None, real.Start);
     }
 
+    /// <summary>The ground's Prismatic Taper line: the one line a trip is called for the moment she holds fewer than its trip line.</summary>
+    public static StockLine TaperLine(HuntingGround ground) => ground.Supplies.StockOf(Lifestone.Client.Session.Mage.GearKit.PrismaticTaperWcid)!;
+
     internal sealed class ApWorld
     {
         private byte _levelSequence = 150; // this world's own stamp: one shared by every world lets parallel tests push it half the byte range on, and the reducer drops the level as stale (ApWorldLevelTests)
@@ -494,6 +497,13 @@ internal static class AutopilotRig
         public void SetHeld(uint wcid, int count)
         {
             var state = Trip.Vendor.State;
+            if (!state.Self.Inventory.Pack.Any(e => state.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == wcid))
+            {
+                Trip.Own(Trip.Ground.Supplies.StockOf(wcid)?.Name ?? "Component", wcid, VendorRig.MiscType, 1, (ushort)count);
+                Trip.Vendor.R.Tick();
+                return;
+            }
+
             var entry = state.Self.Inventory.Pack.First(e => state.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == wcid);
             Trip.Vendor.Stack(entry.Guid, (uint)count, (uint)count);
         }

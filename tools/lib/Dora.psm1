@@ -99,27 +99,28 @@ function Get-DoraBindVerdict {
 
 function Get-DoraCommands {
     <#
-      The run's command lines as argument arrays: Build is dotnet's (the headless host's --scenario=dora-build, given -Copy as --dora-copy; with -Hop and -GroundsDir it is given the folder as --dora-grounds-dir), Game is pwsh's (tools\play.ps1), Order is the line tools\order.ps1 gives her desk.
+      The run's command lines as argument arrays: Build is dotnet's (the headless host's --scenario=dora-build, given -CharacterFile as --dora-file, and -Account as --account and -CharacterName as --dora-character when a load makes a character other than Dora on her account; with -Hop and -GroundsDir it is given the folder as --dora-grounds-dir), Game is pwsh's (tools\play.ps1), Order is the line tools\order.ps1 gives her desk.
       The game's window, view and HUD are Qwinnie's watched run's (tools\lib\Climb.psm1, Get-ClimbCommands with -SteerRun): 1920x1080, the level up job, the steer desk open for looking and for
-      command orders. Hers differ only in her own account, name, desk folder and user data, and no buff bot (with -Copy, the buff bot as her copied file has it).
+      command orders. Hers differ only in her own account, name, desk folder and user data, and no buff bot (with -CharacterFile and -KeepSourceBuffBot, the buff bot as her file's source has it).
       -LandGraph is passed to the game as --autopilot-land-graph: a generated ground whose walks were proved on the land graph is refused by a game without it (GeneratedGrounds.LandGraphRefusal).
       -File is her settings file as Read-AutopilotSettingsFile read it (tools\lib\AutopilotSettings.psm1), or $null: a [Settings] key it holds decides, so the option is not passed (pick), unless her launcher's
       switch was given (-Rating), which is passed and noted. Her window and UI scale are its [Display] values for -System, unless -FullScreen, -Resolution or -UiScale is given. Her loot stays on and the buff bot off
-      whatever the file says: she fights and loots as a player with no buff bot, her build's rule (CLAUDE.md, Accounts); with -Copy her copied file's buff_bot decides, as her source's does (the owner, 2026-12-10). Notes holds each override. -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild
+      whatever the file says: she fights and loots as a player with no buff bot, her build's rule (CLAUDE.md, Accounts); with -CharacterFile and -KeepSourceBuffBot her copied settings file's buff_bot decides, as her source's does (the owner, 2026-12-10). Notes holds each override. -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild
       (docs/development.md, "The build stamp"). -LeaveByRecall passes --leave-by-recall=on (docs/session.md section 217.4, "Leaving by recall"). -OutfitScore, -OutfitSearch and -GearKeep pass --outfit-score, --outfit-search and --gear-keep (report or on;
       not passed: the game's own default, on), each needing the one before (the gear's outfit work, docs/rating.md section 12). -GameOption entries are appended last, as given, each noted; Get-GameOptionRefusal (tools\lib\GameOption.psm1) checks
       them first. Own maps each option the launcher sets itself to the switch that sets it ('' for her build's rules).
     #>
     param(
-        [int] $Level, [string] $Build = '', [string] $Copy = '', [switch] $Fresh, [string] $Hunt = '', [string] $Walk = '', [string] $QuestWalk = '', [string] $Order = '', [switch] $Hop,
+        [int] $Level, [string] $Build = '', [string] $CharacterFile = '', [switch] $KeepSourceBuffBot, [string] $Account = 'dora', [string] $CharacterName = 'Dora', [switch] $Fresh, [string] $Hunt = '', [string] $Walk = '', [string] $QuestWalk = '', [string] $Order = '', [switch] $Hop,
         [int] $HuntMinutes = 30, [int] $TimeoutSeconds = 3600, [string] $SessionsDir = 'cache/dora/sessions',
         [string] $Rating = '', [string] $GroundsDir = '', [string] $LandGraph = '', [switch] $FullScreen, [string] $Resolution = '', [int] $UiScale = 0, $File = $null, [string] $System = 'pc', [string] $Settings = '', [string] $SettingsFile = '', [switch] $AllowStaleBuild, [switch] $LeaveByRecall,
         [string] $OutfitScore = '', [string] $OutfitSearch = '', [string] $GearKeep = '', [string[]] $GameOption = @())
     $ground = if ($Hunt) { $Hunt } else { $Walk }
-    $buildLine = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--', '--scenario=dora-build', '--account=dora', "--dora-level=$Level", "--record-session=$SessionsDir")
+    $buildLine = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--', '--scenario=dora-build', "--account=$Account", "--dora-level=$Level", "--record-session=$SessionsDir")
     if ($Build) { $buildLine += "--dora-build=$Build" }
-    # -Copy: the copy sheet tools\lib\DoraCopy.psm1 wrote, of the climber she is built as a copy of (docs/session.md section 219, "A copy of a climber").
-    if ($Copy) { $buildLine += "--dora-copy=$Copy" }
+    # -CharacterFile: the character file tools\lib\CharacterFile.psm1 wrote (docs/character-file.md), or the run's copy of it: the new character is built as the file says. Another name than Dora's is passed by name.
+    if ($CharacterFile) { $buildLine += "--dora-file=$CharacterFile" }
+    if ($CharacterName -cne 'Dora') { $buildLine += "--dora-character=$CharacterName" }
     if ($Fresh) { $buildLine += '--fresh-character' }
     if ($Hop -and $ground) {
         $buildLine += "--dora-hop=$ground"
@@ -141,9 +142,9 @@ function Get-DoraCommands {
     $gameArgs += ' --autopilot-steer-dir=cache/avatar/dora --autopilot-steer-observe --autopilot-stop-file=cache/avatar/dora/stop --autopilot-steer-orders'
     # No buff bot: her buffs are her own (docs/session.md section 219), her build's rule, so this stays whatever her file says; a copy asks the bot as its source does, so its copied file decides (the owner, 2026-12-10).
     # The ladder's quests and the villa are not hers either; a quest walk selects its one quest so the order is not refused by the run's selection. Her gates are her file's gates (check or ignore).
-    if (-not $Copy) { $gameArgs += ' --autopilot-buff-bot=off' }
+    if (-not ($CharacterFile -and $KeepSourceBuffBot)) { $gameArgs += ' --autopilot-buff-bot=off' }
     $gameArgs += ' --autopilot-villa=off'
-    if (-not $Copy -and (Test-AutopilotSettingDecides -File $File -Key 'buff_bot') -and $File.Settings['buff_bot'] -ne 'off') { $notes += "the buff bot: her build's rule (no buff bot) overrides $fileName's buff_bot = $($File.Settings['buff_bot']) (--autopilot-buff-bot=off is passed)" }
+    if (-not ($CharacterFile -and $KeepSourceBuffBot) -and (Test-AutopilotSettingDecides -File $File -Key 'buff_bot') -and $File.Settings['buff_bot'] -ne 'off') { $notes += "the buff bot: her build's rule (no buff bot) overrides $fileName's buff_bot = $($File.Settings['buff_bot']) (--autopilot-buff-bot=off is passed)" }
     $gameArgs += if ($QuestWalk) { " --autopilot-ladder-quests=$QuestWalk" } else { ' --autopilot-ladder-quests=off' }
     # The rating in play (docs/rating.md, "In play"): her file's pick, or -Rating over it. With on she switches ground by herself, onto a ground that is auto in her settings file. She may share Qwinnie's ground (the owner, 2026-12-02).
     if ($Rating) {
@@ -169,7 +170,7 @@ function Get-DoraCommands {
         $gameArgs += " $option"
         $notes += "-GameOption ${option}: passed to the game as given"
     }
-    $gameLine = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', 'dora', '-Character', 'Dora', '-Offscreen', '-OnScreen', '-IsolateUserData', '-UserDataSlot', 'dora', '-KeepServer', '-NoBuild') + @(if ($AllowStaleBuild) { '-AllowStaleBuild' }) + @('-TimeoutSeconds', "$TimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
+    $gameLine = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', $Account, '-Character', $CharacterName, '-Offscreen', '-OnScreen', '-IsolateUserData', '-UserDataSlot', 'dora', '-KeepServer', '-NoBuild') + @(if ($AllowStaleBuild) { '-AllowStaleBuild' }) + @('-TimeoutSeconds', "$TimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
 
     $line = ''
     if ($Hunt) { $line = "hunt $Hunt minutes $HuntMinutes" }

@@ -161,18 +161,20 @@ public sealed class AutopilotGroundRules
 
     /// <summary>
     /// Why <paramref name="taker"/> may not start <paramref name="quest"/> at <paramref name="level"/>, by name, or null when it may: <c>off</c> refuses both her own pick and an order (<c>settings:off: ...</c>); <c>command</c>,
-    /// and a level outside the quest's levels, refuses her own pick (<c>settings:command: ...</c>); <c>auto</c> refuses no one, and the quest's own rules (its band, its gate, its timer) still decide. A key the file does not
-    /// hold is not the file's to refuse.
+    /// and a level outside the quest's levels, refuses her own pick (<c>settings:command: ...</c>); <c>auto</c> refuses no one, and the quest's own rules (its band, its gate, its timer) still decide; <c>once</c> is <c>auto</c>
+    /// until the quest was completed and <c>command</c> after (<c>settings:once: ...</c>). A key the file does not hold is not the file's to refuse.
     /// </summary>
     /// <param name="quest">The quest's key.</param>
     /// <param name="taker">Who would start it.</param>
     /// <param name="level">Her level.</param>
-    public string? QuestRefusal(string quest, QuestTaker taker, int level)
+    /// <param name="completions">How many times the quest was completed: <c>once</c> refuses her own pick from the first on. 0 when unknown.</param>
+    public string? QuestRefusal(string quest, QuestTaker taker, int level, int completions = 0)
     {
         ArgumentNullException.ThrowIfNull(quest);
         return QuestUse(quest, level) switch
         {
             AutopilotQuestUse.Off => $"{QuestOffToken}: {quest} is off in {File}: nothing runs it, not even an order",
+            AutopilotQuestUse.Once when taker == QuestTaker.Self && completions > 0 => string.Create(CultureInfo.InvariantCulture, $"{QuestOnceToken}: {quest} is once in {File} and was completed {completions} time(s): only an order from the keyboard or the MCP runs it again"),
             AutopilotQuestUse.Command when taker == QuestTaker.Self => Settings.QuestLevelsOf(quest) is { } levels
                 ? string.Create(CultureInfo.InvariantCulture, $"{QuestCommandToken}: {quest} is {levels} in {File}, so at level {level} it is command: only an order from the keyboard or the MCP runs it")
                 : $"{QuestCommandToken}: {quest} is command in {File}: only an order from the keyboard or the MCP runs it",
@@ -185,6 +187,9 @@ public sealed class AutopilotGroundRules
 
     /// <summary>The token of a quest she may not pick by herself: <c>command</c>, or outside its levels.</summary>
     public const string QuestCommandToken = "settings:command";
+
+    /// <summary>The token of a quest the file says is <c>once</c> and which was completed: only an order runs it again.</summary>
+    public const string QuestOnceToken = "settings:once";
 
     /// <summary>The ground's word in the file (<see cref="AutopilotSettings.GroundUse"/>).</summary>
     /// <param name="ground">The ground's key.</param>

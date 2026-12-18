@@ -8,7 +8,7 @@ namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
 /// M6 sprint (the owner's rule of 2026-11-19: a scroll that drops is picked up and read when she does not know it): between fights (nobody in reach, no corpse waiting), a scroll in her packs whose spell the book lacks and ACE lets her
-/// read now (<c>ResupplyRun.CanRead</c>, ACE's <c>CanReadScroll</c>) is read on the spot, as a player reads a find, not carried to the next trip. The loot keeps
+/// read now (<c>ResupplyRun.CanRead</c>, ACE's <c>CanReadScroll</c>) is read on the spot, as a player reads a find, not carried to the next trip, unless its spell is outside her kit (<see cref="ScrollKeepRule.OutsideKit"/>: the owner's ruling of 2026-12-17). The loot keeps
 /// such a scroll (<see cref="ScrollKeepRule"/> with the SpellTable). Check before (unknown, readable, not refused in this fight), act (the Use), check after (the book holds the spell, and then the Use's own answer, ACE's end of the
 /// read's chain, before the fight goes on: <c>m6-walk-after-action</c>; else ACE's answer names the refusal, which is not tried again in this fight; "You're too busy!" is lag: re-sent after a short pause, as the trip's read does). The
 /// trip's own read stays the backstop (<c>ResupplyStation.PlanHeldScrolls</c>).
@@ -74,6 +74,16 @@ public sealed partial class FightScenario
             if (!state.Objects.TryGet(guid, out var item) || (item.ItemType & ResupplyRun.WritableType) == 0 || item.Weenie.SpellId is not { } id || _readRefused.Contains(id) || book.Knows(id) || !_spells.TryGetValue(id, out var info))
             {
                 continue;
+            }
+
+            if (ScrollKeepRule.OutsideKit(info) is { } outside)
+            {
+                if (_readUnreadable.Add((guid, outside)))
+                {
+                    _log.Info(LogCategory, $"read: the scroll 0x{guid:X8} of {info.Name} ({id}) {outside}: left in the pack for the sale, not read (the owner, 2026-12-17)");
+                }
+
+                continue; // the keep rule's own question (ScrollKeepRule.OutsideKit), so a scroll held for its price is sold, not read
             }
 
             if (ResupplyRun.CanRead(state.Self.Qualities, info.School, info.Power, out var why) != LearnReason.None)

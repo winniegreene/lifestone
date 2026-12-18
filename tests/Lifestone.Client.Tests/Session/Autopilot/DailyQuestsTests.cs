@@ -31,17 +31,17 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]
-    [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle)]
-    [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding)]
-    [InlineData(Rothe, 32650u, "Lieutenant Rothe", 25, 227u, "Tumerok Gladiator", "dryreach", null, Siege)]
-    public void Each_daily_file_loads_and_its_steps_resolve(string key, uint giver, string giverName, int count, uint target, string counted, string? place, long? fixedXp, string ground)
+    [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle, 77)]
+    [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding, 77)]
+    [InlineData(Rothe, 32650u, "Lieutenant Rothe", 25, 227u, "Tumerok Gladiator", "dryreach", null, Siege, 40)]
+    public void Each_daily_file_loads_and_its_steps_resolve(string key, uint giver, string giverName, int count, uint target, string counted, string? place, long? fixedXp, string ground, int floor)
     {
         var q = QuestCatalog.Get(key);
         Assert.True(DailyQuests.Is(key));
         Assert.Equal((giver, giverName), (q.Giver!.Wcid!.Value, q.Giver.Name));
         Assert.Equal([QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Kill, QuestStepKind.Go, QuestStepKind.Talk], q.Steps.Select(s => s.Kind));
         Assert.Equal(72000, q.TimerSeconds);
-        Assert.Equal(new QuestLevel(77, null), q.Level); // the simulator's sheet at level 77: no counted kind Deadly
+        Assert.Equal(new QuestLevel(floor, null), q.Level); // Zahir's and Massein's: the simulator's sheet at level 77, no counted kind Deadly; Rothe's: the owner's floor, over the 32 the matchup proved
         Assert.Equal(fixedXp, q.Experience!.Amount);
 
         var arm = q.Steps[1];
@@ -56,7 +56,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal(ground, kill.Ground);
         Assert.Null(kill.Todo);
         Assert.Equal(ground == Tabernacle ? GeneratedGrounds.AutoGroundFrom : null, kill.GroundFrom); // the Tabernacle is auto-ground's: a run reads it with --autopilot-grounds-dir
-        Assert.Contains(q.Todos, t => t.StartsWith("TODO(m6-daily-band-floor)", StringComparison.Ordinal));
+        Assert.Equal(floor == 77, q.Todos.Any(t => t.StartsWith("TODO(m6-daily-band-floor)", StringComparison.Ordinal))); // Rothe's floor is proved on lower sheets; the other two still ask for the matchup
         Assert.Equal(ground, new LadderKillTask(q).Ground);
 
         foreach (var go in new[] { q.Steps[0], q.Steps[3] })
@@ -92,20 +92,16 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         };
     }
 
-    public static TheoryData<string, int, double?, double?, bool, DailyCall> Calls => new()
+    public static TheoryData<string, int, bool, DailyCall> Calls => new()
     {
-        { "never done, unmeasured, ground unread", 80, null, null, false, DailyCall.Take },
-        { "unmeasured, ground read", 80, null, 2_000_000, false, DailyCall.Take },
-        { "faster than her ground", 80, 3_000_000, 2_000_000, false, DailyCall.Take },
-        { "measured, ground unread", 80, 1_000_000, null, false, DailyCall.Take },
-        { "slower than her ground", 80, 1_000_000, 2_000_000, false, DailyCall.Slower },
-        { "under the band", 60, null, null, false, DailyCall.OutOfBand },
-        { "on its timer", 80, 3_000_000, 2_000_000, true, DailyCall.NotDue },
+        { "never done, in its band", 80, false, DailyCall.Take },
+        { "under the band", 60, false, DailyCall.OutOfBand },
+        { "on its timer", 80, true, DailyCall.NotDue },
     };
 
     [Theory]
     [MemberData(nameof(Calls))]
-    public void The_rule_reads_the_timer_the_band_the_ground_then_the_rate(string why, int level, double? round, double? ground, bool done, DailyCall expected)
+    public void The_rule_reads_the_timer_the_band_then_the_ground(string why, int level, bool done, DailyCall expected)
     {
         var q = Built(min: 77);
         var timers = new QuestTimers("Test");
@@ -114,17 +110,13 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
             timers.Complete(q, Now.AddHours(-1), QuestTimers.HowReply);
         }
 
-        var read = DailyQuests.Judge(q, level, timers, Now, round, ground);
+        var read = DailyQuests.Judge(q, level, timers, Now);
         output.WriteLine($"{why}: {read.Line(DailyQuestMode.Report, level)}");
         Assert.Equal(expected, read.Call);
         Assert.Equal(expected == DailyCall.NotDue ? Now.AddHours(19) : null, read.DueAt);
         Assert.Contains($"call={read.Word} would={(read.Takes ? "arm" : "skip")}: ", read.Line(DailyQuestMode.Report, level), StringComparison.Ordinal);
-        if (round is null || ground is null)
-        {
-            Assert.True(expected != DailyCall.Take || read.Why.Contains("which measures it", StringComparison.Ordinal) || read.Why.Contains("taken at each home pass", StringComparison.Ordinal), read.Why); // a take with a rate unread says why
-        }
 
-        var plain = AutopilotPlain.Daily(read, level, Now, ground);
+        var plain = AutopilotPlain.Daily(read, level, Now);
         output.WriteLine(plain);
         Assert.Null(AutopilotPlain.Jargon(plain));
     }
@@ -135,7 +127,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         var timers = new QuestTimers("Test");
         foreach (var q in DailyQuests.All)
         {
-            var read = DailyQuests.Judge(q, 80, timers, Now, null, null);
+            var read = DailyQuests.Judge(q, 80, timers, Now);
             output.WriteLine($"{q.Key}: {read.Call}: {read.Why}");
             if (q.Key == Zahir)
             {
@@ -147,7 +139,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
                 Assert.Equal(DailyCall.Take, read.Call);
             }
 
-            var plain = AutopilotPlain.Daily(read, 80, Now, null);
+            var plain = AutopilotPlain.Daily(read, 80, Now);
             output.WriteLine(plain);
             Assert.Null(AutopilotPlain.Jargon(plain));
         }
@@ -252,7 +244,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_option_is_off_by_default_and_reads_report_and_on_and_the_settings_file_leaves_the_dailies_to_it()
+    public void The_option_is_off_by_default_and_reads_report_and_on_and_each_daily_has_its_own_line_in_the_settings_file()
     {
         static AutopilotOptions Parse(params string[] args) => AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(args));
         Assert.Equal(DailyQuestMode.Off, new AutopilotOptions().DailyQuests);
@@ -267,12 +259,14 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal(DailyQuests.Option, AutopilotOptions.DailyQuestsOption);
 
         Assert.All(DailyQuests.All, q => Assert.False(AutopilotSettingsFile.IsKillTask(q), q.Key));
-        Assert.DoesNotContain(AutopilotSettingsFile.QuestDefaults(), d => DailyQuests.Is(d.Key));
+        Assert.All(DailyQuests.Keys, k => Assert.Contains(AutopilotSettingsFile.QuestDefaults(), d => d.Key == k && d.Value == AutopilotQuestUse.Auto)); // the option stays the master switch; the line is the quest's own word
     }
+
+    private AutopilotGroundRules? _file; // a test's settings file: her quest picks then go by its [Quests] words
 
     private (AutopilotMoveOnLoopTests.Climb Climb, List<StationSpec> Talks) Climb(DailyQuestMode mode, LadderKillTask? task, params string[] giverLines)
     {
-        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: 55, withOptions: o => o with { DailyQuests = mode, KillTasks = task is null ? [] : [task] });
+        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: 55, withOptions: o => o with { DailyQuests = mode, KillTasks = task is null ? [] : [task], LadderQuests = o.LadderQuests || _file is not null, GroundRules = _file ?? o.GroundRules });
         c.World.Quests = new QuestTimers("Test");
         foreach (var key in new[] { Barracks, Armory })
         {
@@ -370,6 +364,40 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Contains(lines, l => l.Contains($"mode=on key={Rothe} level=55 call=take does=arm: ", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains($"mode=on key={Rothe} level=55 call=in-round: ", StringComparison.Ordinal)); // the next home pass leaves the armed round to the kill task's rule
         Assert.Empty(c.Stopped);
+    }
+
+    /// <summary>
+    /// Her settings file's levels for a daily, under <c>daily_quests = on</c>: a due daily is armed at a level its line holds (<c>auto</c>, or a range with the level in it) and left alone, as call <c>settings</c>, at a level it does not
+    /// (<c>command</c>, <c>off</c>, a range she is outside of). The home pass names the call and arms nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("auto", true)]
+    [InlineData("50-60", true)]
+    [InlineData("77-80", false)]
+    [InlineData("command", false)]
+    [InlineData("off", false)]
+    public void With_her_settings_file_the_dailys_levels_decide_whether_a_due_daily_is_armed(string word, bool arms)
+    {
+        _file = AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse($"[Quests]\n{Rothe} = {word}\n").Settings);
+        var task = new LadderKillTask(Built());
+        var (c, talks) = Climb(DailyQuestMode.On, task, RotheStart);
+        c.Press();
+        c.Run(x => arms ? x.FightsOn(Barracks) : DailyLines(x).Any(l => l.Contains($"key={Rothe} level=55 call=settings does=skip: ", StringComparison.Ordinal)), frames: 6000);
+        c.Print();
+
+        Assert.Empty(c.Stopped);
+        var lines = DailyLines(c);
+        if (arms)
+        {
+            Assert.Equal("0-1", Assert.Single(talks).Arguments[JourneyPlans.StepsArgument]);
+            Assert.Contains(lines, l => l.Contains($"key={Rothe} level=55 call=take does=arm: ", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.Empty(talks);
+            Assert.Equal(KillTaskPhase.Unread, task.Phase);
+            Assert.Contains(lines, l => l.Contains($"key={Rothe} level=55 call=settings does=skip: settings:", StringComparison.Ordinal));
+        }
     }
 
     [Theory]

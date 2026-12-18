@@ -11,8 +11,9 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed class CharacterPolicy
 {
-    private CharacterPolicy(bool climber, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot)
+    private CharacterPolicy(bool climber, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null)
     {
+        LootFloors = lootFloors;
         BanksWithBuffBot = climber && banksWithBuffBot;
         EnduranceForCoordination = enduranceForCoordination;
         Look = look;
@@ -35,7 +36,7 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs == AutopilotPlaysAs.Climber, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot);
+        return new CharacterPolicy(settings.PlaysAs == AutopilotPlaysAs.Climber, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf());
     }
 
     /// <summary>
@@ -43,6 +44,9 @@ public sealed class CharacterPolicy
     /// Endurance 100 and Coordination 10 (<see cref="MageTemplate.ClimberCreationValue"/>), when its file says <c>endurance_for_coordination = on</c>; every other mage keeps the template.
     /// </summary>
     public bool EnduranceForCoordination { get; }
+
+    /// <summary>Her file's <c>[Loot]</c> section (<see cref="Mage.LootFloors"/>): the owner's loot floors, laid on the journey's fights (<c>FightOptions.LootFloors</c>); null for a character with no file.</summary>
+    public LootFloors? LootFloors { get; }
 
     /// <summary>Her gender and face at creation (<see cref="ClimberLooks"/>), the file's <c>look</c>; null: the intent's gender and the face character creation rolls.</summary>
     public ClimberLooks.ClimberLook? Look { get; }

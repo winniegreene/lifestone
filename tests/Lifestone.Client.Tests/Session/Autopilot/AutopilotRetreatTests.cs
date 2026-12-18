@@ -103,6 +103,46 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_walk_is_answered_by_the_hunts_rule_under_the_walks_own_line()
+    {
+        JourneyContext? context = null;
+        var w = World(Temple, out var hurt);
+        w.Prime = c => context = c;
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var step = 0;
+        string? full = "unasked", low = "unasked", dying = null;
+        w.Run(
+            autopilot,
+            _ => step == 3,
+            perFrame: a =>
+            {
+                var rule = context!.Facts.WalkLeave!;
+                if (step == 0 && a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight { Kills: >= 1 })
+                {
+                    full = rule(w.Trip.View, 50, "the walk's line");
+                    hurt.Health(40);
+                    step = 1;
+                }
+                else if (step == 1)
+                {
+                    low = rule(w.Trip.View, 50, "the walk's line");
+                    hurt.Health(5);
+                    hurt.Hit(); // a hit of 6 against 5 health: the next one kills
+                    step = 2;
+                }
+                else if (step == 2)
+                {
+                    dying = rule(w.Trip.View, 50, "the walk's line");
+                    step = 3;
+                }
+            });
+
+        Assert.Null(full);
+        Assert.Null(low); // under the line with nothing landing on her: the line alone sends her nowhere
+        Assert.Contains("next-hit-kills at health 5/100 under the 50% line (walk)", dying, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_retreat_line_is_the_profiles_or_the_derived_one_and_a_zero_line_never_retreats()
     {
         Assert.Equal(0, AutopilotScenario.RetreatLineFor(GroundCatalog.Get(Den), out var den));

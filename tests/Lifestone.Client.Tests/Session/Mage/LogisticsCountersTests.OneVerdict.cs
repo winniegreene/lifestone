@@ -40,7 +40,7 @@ public sealed partial class LogisticsCountersTests
         }
 
         // mixed: every line low at once; every line low and the load over; a poor purse with a line low (a trip the purse cannot pay is no trip, D78); a poor purse and the load over
-        List<(uint Wcid, uint Count)> allLow = [.. stock.Select(l => (l.Wcid, (uint)Math.Max(l.StopUnder, l.TripUnder - 1)))];
+        List<(uint Wcid, uint Count)> allLow = [.. stock.Select(l => (l.Wcid, (uint)l.TripUnder - 1))];
         states.Add(new("every line one under its trip line", new Pack(allLow, burden: 100).State));
         states.Add(new("every line low and the burden over", new Pack(allLow, burden: over).State));
         foreach (var coin in new[] { 0, 14, 500, 5_000 })

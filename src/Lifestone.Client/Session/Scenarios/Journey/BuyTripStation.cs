@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -204,7 +205,7 @@ public static class BuyTripRule
 
     /// <summary>
     /// The stop for the buff bot's fee (<see cref="BuffBotFee"/>; docs/session.md section 69): the fee line of the ground's town stock, at the archmage the line names. Due from the fee's level
-    /// while she holds under the line's trip line; the want is one lot toward the keep a buy reads (<see cref="BuffBotFee.LotOf"/>), inside its budget (never into the villa's reserve). Not due with no such line (a home stock
+    /// while she holds under the line's trip line; the want is the stock she needs and, from spare money, up to the keep a buy reads, inside its budget (never into the villa's reserve). Not due with no such line (a home stock
     /// line carries the ware: a carried line's buy-trip), under the fee's level, or at the trip line; a stop by name when the catalog lists no such seller or the budget does not reach the trip line.
     /// </summary>
     /// <param name="line">The fee line of the ground's town stock, or null.</param>
@@ -212,7 +213,8 @@ public static class BuyTripRule
     /// <param name="keep">The keep a buy reads now (<see cref="BuffBotFee.KeepFor"/>).</param>
     /// <param name="level">Her level.</param>
     /// <param name="catalog">The catalog.</param>
-    public static BuyTripDecision FeeDecide(TownStockLine? line, int held, FeeKeep keep, int level, ScrivenerCatalog catalog)
+    /// <param name="dueUnder">The count under which the trip is made (<c>scarab_trip_under</c>); null: the line's own trip line.</param>
+    public static BuyTripDecision FeeDecide(TownStockLine? line, int held, FeeKeep keep, int level, ScrivenerCatalog catalog, int? dueUnder = null)
     {
         ArgumentNullException.ThrowIfNull(keep);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -222,14 +224,15 @@ public static class BuyTripRule
             return new BuyTripDecision(BuyTripKind.NotDue, "fee:no-line", "the ground's town stock holds no line of the buff bot's fee ware (a home stock line carries it: the buy-trip of a carried line)");
         }
 
+        var due = dueUnder ?? line.TripUnder; // what sends her; the line's own trip line is the stock she needs once there
         var stock = new StockLine(line.Wcid, line.Name, Math.Max(line.TripUnder, keep.Keep), line.TripUnder, 0);
-        var under = string.Create(c, $"{line.Name}: {held} held, the trip line {line.TripUnder}");
-        if (level < ServerTools.BuffBotWire.FeeLevel)
+        var under = string.Create(c, $"{line.Name}: {held} held, the trip line {due}");
+        if (level < BuffBotWire.FeeLevel)
         {
-            return new BuyTripDecision(BuyTripKind.NotDue, "fee:under-level", string.Create(c, $"{under}; level {level} is under the fee's level {ServerTools.BuffBotWire.FeeLevel}: a round is free"), stock, held);
+            return new BuyTripDecision(BuyTripKind.NotDue, "fee:under-level", string.Create(c, $"{under}; level {level} is under the fee's level {BuffBotWire.FeeLevel}: a round is free"), stock, held);
         }
 
-        if (held >= line.TripUnder)
+        if (held >= due)
         {
             return new BuyTripDecision(BuyTripKind.NotDue, "fee:holds", under + ": at or over it", stock, held);
         }
@@ -243,18 +246,20 @@ public static class BuyTripRule
 
         var price = seller.PriceOf(seller.SaleOf(line.Wcid)!.Value);
         var affordable = (int)Math.Min(int.MaxValue, keep.Budget / Math.Max(1, price));
-        var need = line.TripUnder - held;
-        if (affordable < need)
+        var need = Math.Max(0, line.TripUnder - held);
+        var least = due - held;
+        if (affordable < least)
         {
-            return new BuyTripDecision(BuyTripKind.Stop, "purse-short", string.Create(c, $"{under}; {keep.Why}: the budget {keep.Budget} pays {affordable} at {price}, fewer than the {need} to the trip line"), stock, held, Seller: seller, Place: place, CatalogPrice: price);
+            return new BuyTripDecision(BuyTripKind.Stop, "purse-short", string.Create(c, $"{under}; {keep.Why}: the budget {keep.Budget} pays {affordable} at {price}, fewer than the {least} to the trip line"), stock, held, Seller: seller, Place: place, CatalogPrice: price);
         }
 
-        var lot = BuffBotFee.LotOf(stock.Keep, held);
-        var want = Math.Min(lot, affordable);
+        // the stock she needs from the budget, what is over it only from spare money (the owner, 2026-12-17)
+        var extra = (int)Math.Min(Math.Max(0, stock.Keep - line.TripUnder), Math.Max(0, keep.Spare - ((long)need * price)) / Math.Max(1, price));
+        var want = Math.Min(stock.Keep - held, Math.Min(affordable, need + extra));
         return new BuyTripDecision(
             BuyTripKind.Due,
             "fee:due",
-            string.Create(c, $"{under}; {keep.Why}; buy one lot, {want} (at most {BuffBotFee.Lot} a visit), toward the keep {stock.Keep} at {seller.Name} ({seller.Wcid}) in {place.Town}, {price} pyreals each by the catalog"),
+            string.Create(c, $"{under}; {keep.Why}; buy {want} toward the keep {stock.Keep} at {seller.Name} ({seller.Wcid}) in {place.Town}, {price} pyreals each by the catalog"),
             stock,
             held,
             want,
@@ -455,8 +460,8 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                     // the fee line of the ground's town stock, its keep read now (BuffBotFee.KeepFor), never into the villa's reserve
                     foreach (var h in Until(() => S.State.Self.Inventory.IsKnown, NpcSeconds)) { yield return h; }
 
-                    var feeLine = ground.TownStock.FirstOrDefault(l => l.Wcid == ServerTools.BuffBotWire.FeeWcid);
-                    d = BuyTripRule.FeeDecide(feeLine, GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.FeeWcid), BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells), S.State.Self.Qualities.Level, ScrivenerCatalog.Default);
+                    var feeLine = ground.TownStock.FirstOrDefault(l => l.Wcid == BuffBotWire.FeeWcid);
+                    d = BuyTripRule.FeeDecide(feeLine is null ? null : feeLine with { TripUnder = S.State.OwnerFigures.Scarabs.TownStopUnder }, GearInventory.CountOf(S.State, [], BuffBotWire.FeeWcid), BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells), S.State.Self.Qualities.Level, ScrivenerCatalog.Default, S.State.OwnerFigures.Scarabs.TripUnder);
                 }
                 else
                 {

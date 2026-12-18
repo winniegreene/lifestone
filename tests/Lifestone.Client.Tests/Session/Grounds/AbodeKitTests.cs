@@ -48,7 +48,7 @@ public sealed class AbodeKitTests(DatSetFixture fixture, ITestOutputHelper outpu
         Assert.Null(ground.Supplies.StockOf(377)); // the owner, 2026-12-11: she buys no Potion of Healing
         Assert.Null(ground.PriceOf(377));
         Assert.Null(ground.Supplies.StockOf(379)); // the owner, 2026-12-14: no Mana Potion from level 15 on
-        Assert.Equal(new StockLine(688, "Silver Scarab", 20, 5, 2), ground.Supplies.StockOf(688));
+        Assert.Equal(new StockLine(688, "Silver Scarab", 20, 1, 1), ground.Supplies.StockOf(688));
         Assert.Equal(338, ground.PriceOf(688));
         Assert.Equal(66_000, ground.Supplies.Purse.Coin);
     }
@@ -65,7 +65,7 @@ public sealed class AbodeKitTests(DatSetFixture fixture, ITestOutputHelper outpu
             Assert.Null(Cave.TownStockOf(wcid));
         }
 
-        Assert.Equal((100, 40, 1550, "Uziz"), (ground.TownStockOf(690)!.Keep, ground.TownStockOf(690)!.TripUnder, ground.TownStockOf(690)!.Price, ground.TownStockOf(690)!.Town)); // the Pyreal Scarab: level VI's
+        Assert.Equal((50, 20, 1550, "Uziz"), (ground.TownStockOf(690)!.Keep, ground.TownStockOf(690)!.TripUnder, ground.TownStockOf(690)!.Price, ground.TownStockOf(690)!.Town)); // the Pyreal Scarab: level VI's
         Assert.Equal(Cave.TownStock.Select(t => t.Wcid).Order(), ground.TownStock.Select(t => t.Wcid).Order());
     }
 

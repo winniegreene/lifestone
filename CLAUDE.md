@@ -172,7 +172,7 @@ Every brief cites this section instead of restating it. All of these are in forc
     (the owner, 2026-12-10).
     - **Reset with Qwinnie** (the owner, 2026-12-07): when Qwinnie is re-created, Koji is reset before her new run
       starts. While he runs, `pwsh -File tools\koji-reset.ps1` drops every piece any Qwinnie banked with him. Then he
-      is stopped, `tools\koji-reset.ps1 -Kit` tops his tapers back to a full stack, and he is started again on the
+      is stopped, `tools\koji-reset.ps1 -Kit` tops his tapers back to a full stack and his trade notes back to 50, and he is started again on the
       build the sprint runs.
   - **The live test character:** `Dora` (on `dora`; the owner, 2026-11-30, M6 D146) is the agents' to control in full.
     Only she and her own tools run on that account, and she is in no gate's lane.
@@ -202,8 +202,10 @@ Every brief cites this section instead of restating it. All of these are in forc
 - **Checks:**
   - No silent retries. A judged verdict field reads what it names on screen or in the state. A new judge is
     report-only in its first gate.
-  - New behaviour or policy (a new rule of play, a new judge) lands with its option off by default. Her run with the
-    option on and report-only is its judge's first gate; then she runs it acting, and only her proof flips the default.
+  - New behaviour or policy (a new rule of play, a new judge) lands on by default, with an option, a key in her
+    settings file where the rule has figures or words, to turn it off or change it (the owner, 2026-12-17). One Dora
+    run afterwards confirms it. This replaces "lands with its option off by default": an option already left off keeps
+    its default until the owner rules on it (the finalization list's built-off rows).
   - A bug fix whose cause is proved (a log line, an ACE function, an offline walk or a test that fails before and passes
     after) lands on by default, and one Dora run afterwards confirms it (the owner, 2026-12-02).
   - No test depends on luck, and every wait is bounded and named.

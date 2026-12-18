@@ -70,14 +70,15 @@ public static class ManaScarabRestock
     /// <param name="book">Her spellbook.</param>
     /// <param name="spells">The spell table, or null.</param>
     /// <param name="held">The Mana Scarabs held.</param>
-    /// <param name="want">The shopping list's count for it (<see cref="ComponentNeeds.WantOf"/>). When the passes noted none, the list wants <see cref="ComponentNeeds.PassesKept"/> casts of the burner that holds the most slots. The list never wants fewer than the scarab stock's keep (<see cref="ScarabStock.Keep"/>).</param>
+    /// <param name="want">The shopping list's count for it (<see cref="ComponentNeeds.WantOf"/>). When the passes noted none, the list wants <see cref="ComponentNeeds.PassesKept"/> casts of the burner that holds the most slots. The list never wants fewer than the scarab stock's keep (her file's <c>scarab_keep</c>).</param>
     /// <param name="catalog">The scrivener catalog (its scarab sellers).</param>
     /// <param name="homeTown">Her ground's home town.</param>
     /// <param name="homeVendors">Her ground's home vendors.</param>
     /// <param name="trip">The Town Network rule's input.</param>
     /// <param name="routes">The travel file.</param>
     /// <param name="doors">The lever-only doors.</param>
-    public static ManaScarabPlan Plan(Spellbook book, IReadOnlyDictionary<uint, SpellInfo>? spells, int held, int want, ScrivenerCatalog catalog, string homeTown, IReadOnlyList<GroundVendor> homeVendors, TownTripInput trip, TravelRoutes routes, LeverDoors doors)
+    /// <param name="figures">Her settings file's scarab counts; the defaults when null.</param>
+    public static ManaScarabPlan Plan(Spellbook book, IReadOnlyDictionary<uint, SpellInfo>? spells, int held, int want, ScrivenerCatalog catalog, string homeTown, IReadOnlyList<GroundVendor> homeVendors, TownTripInput trip, TravelRoutes routes, LeverDoors doors, ScarabFigures? figures = null)
     {
         ArgumentNullException.ThrowIfNull(book);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -105,7 +106,7 @@ public static class ManaScarabRestock
 
         var named = string.Join(", ", burners.Take(3).Select(b => b.Spell.Name)) + (burners.Count > 3 ? string.Create(c, $" and {burners.Count - 3} more") : string.Empty);
         want = want > 0 ? want : ComponentNeeds.PassesKept * burners.Max(b => b.Slots);
-        want = ScarabStock.Of(book, spells).KeepOf(Component.Wcid, want); // the scarab stock: at least 50 of a scarab her book burns
+        want = ScarabStock.Of(FociComponents.BookBurns(book.Spells.Keys, spells, out _), figures).KeepOf(Component.Wcid, want); // the scarab stock: at least her file's count of a scarab her book burns
         var count = Math.Max(0, want - held);
         if (count == 0)
         {

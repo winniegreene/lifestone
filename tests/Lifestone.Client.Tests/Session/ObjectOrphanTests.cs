@@ -1,5 +1,6 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.State;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
@@ -39,6 +40,9 @@ public sealed class ObjectOrphanTests
         h.Reducer.CullObjects();
     }
 
+    private static int Releases(ReducerHarness h) =>
+        h.Log.Entries.Count(e => e.Message.StartsWith("TODO(m6-held-without-object)", StringComparison.Ordinal));
+
     private static void Spawn(ReducerHarness h, uint guid) =>
         h.Reducer.OnCreateObject(h.Context, Create(guid, Stamps(), Position(Home), name: "Corpse of Tusker"), isUpdate: false);
 
@@ -66,7 +70,7 @@ public sealed class ObjectOrphanTests
     }
 
     [Fact]
-    public void A_rotted_corpse_takes_its_five_items_with_it_in_one_logged_line()
+    public void A_rotted_corpses_five_items_wait_25_s_and_go_in_one_logged_line()
     {
         var h = World();
         Spawn(h, Corpse);
@@ -80,21 +84,57 @@ public sealed class ObjectOrphanTests
         var before = h.State.Objects.Count;
         h.ClearEvents();
 
-        // ACE's corpse decay: one F747 for the corpse, nothing for what was inside it.
+        // ACE's corpse decay: one F747 for the corpse, nothing for what was inside it. Retail queues the contents for destruction (a 0x0022 in flight can still save one).
         h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(Corpse, 1));
 
         Assert.False(h.State.Objects.Contains(Corpse));
         for (uint i = 0; i < 5; i++)
         {
-            Assert.False(h.State.Objects.Contains(0x80000500 + i));
+            Assert.True(h.State.Objects.Contains(0x80000500 + i));
+            Assert.True(h.Reducer.Cull.IsDoomed(0x80000500 + i));
         }
 
+        Assert.Single(h.Of<ObjectDeleted>());
+        Assert.Equal(Corpse, h.Of<ObjectDeleted>().First().Guid);
+        Assert.Equal(0, h.Reducer.Cull.OrphansDropped);
+        var line = Assert.Single(h.Log.Entries, e => e.Category == GameStateReducer.ObjectsLogCategory && e.Message.StartsWith("a deleted object's contents are queued", StringComparison.Ordinal));
+        Assert.Equal(LogSeverity.Info, line.Severity);
+
+        Tick(h, ObjectCull.CullSeconds - 1.0);
+        Assert.Equal(before - 1, h.State.Objects.Count);
+        Tick(h, 1.0);
         Assert.Equal(before - 6, h.State.Objects.Count);
         Assert.Equal(6, h.Of<ObjectDeleted>().Count()); // every consumer hears each one go, the holder first
-        Assert.Equal(Corpse, h.Of<ObjectDeleted>().First().Guid);
         Assert.Equal(5, h.Reducer.Cull.OrphansDropped);
-        var line = Assert.Single(h.Log.Entries, e => e.Category == GameStateReducer.ObjectsLogCategory && e.Message.Contains("contents left with it", StringComparison.Ordinal));
-        Assert.Equal(LogSeverity.Info, line.Severity);
+    }
+
+    [Fact]
+    public void A_corpse_deleted_before_its_loots_0022_keeps_the_loots_object_and_the_pick_up_lands_with_it()
+    {
+        // The order the live run saw: ACE's F747 for the corpse reaches the client while the pick-up is in flight, and its 0x0022 follows.
+        var h = Holding();
+        Spawn(h, Corpse);
+        Item(h, Looted, container: Corpse);
+
+        h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(Corpse, 1));
+        Assert.True(h.State.Objects.Contains(Looted));
+        PutIn(h, Looted, PlayerGuid);
+
+        Assert.True(h.State.Self.Inventory.Contains(Looted));
+        Assert.True(h.State.Objects.TryGet(Looted, out var kept));
+        Assert.Equal(PlayerGuid, kept.ContainerId);
+        Assert.False(h.Reducer.Cull.IsDoomed(Looted)); // taken off the queue, as retail's 0x0022
+        GearInventory.CountAll(h.State, out var unsettled);
+        Assert.Equal(0, unsettled);
+
+        for (var i = 0; i < 60; i++)
+        {
+            Tick(h, 1.0);
+        }
+
+        Assert.True(h.State.Objects.Contains(Looted));
+        Assert.True(h.State.Self.Inventory.Contains(Looted));
+        Assert.Equal(0, Releases(h));
     }
 
     [Fact]
@@ -106,7 +146,7 @@ public sealed class ObjectOrphanTests
         Spawn(h, Corpse);
 
         h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(Corpse, 1));
-        Assert.DoesNotContain(h.Log.Entries, e => e.Message.Contains("contents left with it", StringComparison.Ordinal));
+        Assert.DoesNotContain(h.Log.Entries, e => e.Message.StartsWith("a deleted object's contents", StringComparison.Ordinal));
 
         h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(Npc, 1));
         Assert.False(h.State.Objects.Contains(0x80000600));
@@ -133,6 +173,74 @@ public sealed class ObjectOrphanTests
         Assert.True(h.State.Self.Inventory.Contains(Looted));
         Assert.Equal(0, h.Reducer.Cull.OrphansDropped);
         Assert.Equal(0, h.Reducer.Cull.DoomPending);
+    }
+
+    [Fact]
+    public void A_held_entry_whose_create_never_comes_is_released_after_12_s_with_one_warning()
+    {
+        var h = Holding();
+        PutIn(h, Looted, PlayerGuid); // a 0x0022 for an item the client never hears of
+        Assert.True(h.State.Self.Inventory.Contains(Looted));
+        Assert.False(h.State.Objects.Contains(Looted));
+        GearInventory.CountAll(h.State, out var unsettled);
+        Assert.Equal(1, unsettled); // every reader of the pack sees one entry it cannot count
+
+        for (var i = 0; i < 11; i++)
+        {
+            Tick(h, 1.0);
+        }
+
+        Assert.True(h.State.Self.Inventory.Contains(Looted)); // lag is not mistaken for loss
+        h.ClearEvents();
+        Assert.Equal(0, Releases(h));
+        for (var i = 0; i < 3; i++)
+        {
+            Tick(h, 1.0);
+        }
+
+        Assert.False(h.State.Self.Inventory.Contains(Looted));
+        GearInventory.CountAll(h.State, out unsettled);
+        Assert.Equal(0, unsettled);
+        Assert.Single(h.Of<InventoryChanged>(), e => e.Kind == InventoryChangeKind.Removed && e.Guid == Looted);
+        var line = Assert.Single(h.Log.Entries, e => e.Message.StartsWith("TODO(m6-held-without-object)", StringComparison.Ordinal));
+        Assert.Equal(LogSeverity.Warning, line.Severity);
+        Assert.True(h.State.Objects.Contains(PackItem)); // the others are untouched
+        Assert.True(h.State.Self.Inventory.Contains(PackItem));
+
+        for (var i = 0; i < 20; i++)
+        {
+            Tick(h, 1.0);
+        }
+
+        Assert.Equal(1, Releases(h)); // once, not a loop
+    }
+
+    [Fact]
+    public void A_held_entry_whose_object_arrives_within_12_s_stays_and_the_sweep_is_off_for_a_recording_before_the_rule()
+    {
+        var h = Holding();
+        PutIn(h, Looted, PlayerGuid); // a 0x0022 for an item the client has no object for yet
+        Tick(h, 1.0);
+        Tick(h, 5.0);
+        Item(h, Looted, container: PlayerGuid); // its create comes late, but in time
+        for (var i = 0; i < 30; i++)
+        {
+            Tick(h, 1.0);
+        }
+
+        Assert.True(h.State.Self.Inventory.Contains(Looted));
+        Assert.True(h.State.Objects.Contains(Looted));
+        Assert.Equal(0, Releases(h));
+
+        var old = Holding();
+        old.Reducer.ReleasesObjectlessHeld = false; // the replayer's setting for a recording made before the rule
+        PutIn(old, Looted, PlayerGuid);
+        for (var i = 0; i < 30; i++)
+        {
+            Tick(old, 1.0);
+        }
+
+        Assert.True(old.State.Self.Inventory.Contains(Looted));
     }
 
     [Fact]

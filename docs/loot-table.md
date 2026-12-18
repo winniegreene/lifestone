@@ -1,10 +1,10 @@
 # The loot table
 
 `tools\loot-table.ps1` runs ACE's own loot generator offline over a creature's corpses and writes, for each ground,
-what every kind of item a corpse shows sells for. The fight's loot rule reads the table so that she leaves on the
-corpse the sell loot that better loot of the same ground would push out of her pack before the trip, instead of
-picking it up and dropping it again. It sits beside the fight simulator ([fight-sim.md](fight-sim.md)) and boots ACE
-the same way; the rule that sends agents to such tools is in `CLAUDE.md`, "Numbers come from the corpus".
+what every kind of item a corpse shows sells for. Only the tool reads the tables: its `floors` command works out the
+`[Loot]` lines of her settings file from them ("Her loot floors" below), and the fight's loot rule reads those lines,
+never a table. It sits beside the fight simulator ([fight-sim.md](fight-sim.md)) and boots ACE the same way; the rule
+that sends agents to such tools is in `CLAUDE.md`, "Numbers come from the corpus".
 
 ## What it is
 
@@ -38,7 +38,7 @@ need an appraisal, which the loot step makes only for casters and wearables.
 The table is keyed by `CorpseLootKey`: the weenie class id, the item type, and whether the UI effects are set. The
 loot factory sets `UiEffects.Magical` on every magic item (`LootGenerationFactory_Magic.cs` 18), so the flag tells a
 magic piece from a plain one before any appraisal. The name adds nothing the weenie class does not, and the Value and
-burden need no key: the corpse shows them exactly, so the live rule prices each item by its own.
+burden need no key: the corpse shows them exactly, so the loot rule prices each item by its own.
 
 ## How to run it
 
@@ -55,7 +55,7 @@ pwsh -File tools\loot-table.ps1 help
 - `--dungeon-fit` reads a `fit.tsv` of `tools\dungeon-fit.ps1` ([dungeon-fit.md](dungeon-fit.md)), takes its first
   `--top` open dungeons, finds each named creature's weenies by exact name (a name several weenies carry shares its
   count evenly) and prices them at the band's first ladder ground's vendors.
-- The outputs go to `cache\loot-table\` of the main checkout (gitignored): `<ground>.json` (the table the client
+- The outputs go to `cache\loot-table\` of the main checkout (gitignored): `<ground>.json` (the table `floors`
   reads), `<ground>.md` (the same for a reader) and, for `rank`, `summary.md`.
 
 ## The table
@@ -64,26 +64,14 @@ Per key: the samples a corpse, the Value's mean, spread and range, the mean burd
 payout per burden, its share of the corpse's payout, and the share of its samples a standing rule leaves on the corpse
 whatever the price (a piece that needs a defence skill; a potion). Below that, the steps: the items, burden and payout
 a corpse at or over each payout per burden of Lifestone's own grid. The JSON also keeps every sampled item she could
-sell, as `[payout, burden, slot]`, which the rule fills the room from.
+sell, as `[payout, burden, slot]`, which the floor search and the reference cycle fill the room from.
 
-## The rule
+## The floor of a cycle
 
-The fight's loot rule (`MageLootRules.Plan`) gets the table's floor for each corpse (`CycleLoad.TableFloor`,
-`LootTable.FloorFor`):
+The reports price a kind against the floor one load cycle sets (`LootTable.FloorFor`, for the reference cycle below):
 
-1. **The room.** The burden she may add before the load line at the cycle's ramp end (the top on a comfortable
-   ground, else the base line: `CycleLoad.LineAt`), and the main pack's free slots.
-2. **The corpses left.** The cycle's own corpse rate so far times the seconds to the ramp's end (the hour, or the buff
-   bot's trip when it comes first). It is read after 10 corpses and 300 s of the cycle, Lifestone's own bounds.
-   - **The opening.** Before that, the rate is the one her last cycle on this ground read; on a ground with none, the
-     lowest rate any ground's cycle read (`CycleLoad.CarriedRate`). The lowest is the choice that leaves the least. The
-     rates are kept between sessions in the autopilot's checkpoint (`AutopilotCheckpoint.CorpseRates`, read back by the
-     character's guid at each start, `autopilot loot: the corpse rates carried from ...`), so a session's first cycle
-     has them too. The table's line and the left items' lines name the carried rate and where it came from. Without
-     the carry, the opening took what passed the flat floor while her pack sat near its line, and the next better
-     finds' swaps dropped it within minutes.
-   - **No floor.** With no rate read in this session or carried from an earlier one, or with no hour load, there is
-     no floor and the log says why.
+1. **The room.** The burden she may add before the cycle's top line at its end, and the main pack's free slots.
+2. **The corpses left.** The cycle's corpses an hour times its minutes.
 3. **The fill.** The room is shared out as a burden budget b and a slot budget s a corpse. Every sold sample is scored
    by its payout over the share of the two budgets it uses, `payout / (burden / b + slot / s)`, and taken best first
    until the table's own corpses' budgets are spent. The score of the first that does not fit is the line T.
@@ -91,15 +79,54 @@ The fight's loot rule (`MageLootRules.Plan`) gets the table's floor for each cor
    Spell components and money take no main-pack slot (`LootTable.UsesSlot`: they go to the components pack or merge
    into a held stack).
 
-Plain sell loot whose shown payout is under the floor is left with the verdict `TableFloor` and the numbers in its
-decision line. The check sits after every standing rule of `docs/autopilot-rules.md`, "Gear and supplies", so none of
-them changes: money is always taken; a quest's want, a scroll she reads, a piece with a useful Major or better cantrip, a kit stone, a keep-aside
-find and a wear upgrade are kept whatever the floor; a potion, a ditched drink and a piece that needs a defence skill
-are left as before; an item with no Value shown is left as unknown.
+## Her loot floors
 
-The client does no file I/O: the host (the game's `AutopilotHost`, the headless host) hands `LootTableStore.Use` its
-`LootTableFolder` over the checkout's `cache/loot-table`, and the store parses each ground's text once. A ground with no
-table file, or a host that supplied none, runs without a floor and names `TODO(loot-table-missing)` once.
+The owner's ruling of 2026-12-17 ([autopilot-rules.md](autopilot-rules.md), "Her loot floors"): the loot floors are
+her own figures, one line a ground in her settings file's `[Loot]` section ([session.md](session.md) section 220),
+worked out here offline, so that a client without `cache\loot-table\` keeps the same floors.
+
+- **The line.** `ground-key = F, R`: the least payout an item must fetch at the ground's best buyer and the least
+  payout a burden unit (`MageLootThresholds.PayoutOf` over its burden). An optional `| F, R` is the pair once she buffs
+  herself and no longer visits the buff bot (`BuffBotCover.SelfBuffs`, the cut-over's own read, at each corpse).
+  `default = F, R` serves a ground with no line. With neither, and in a fight with no settings file, the loot rule's
+  own default floor stands (`MageLootThresholds.DefaultMinValuePerBurden`) with no least payout: a ground profile
+  holds no floor.
+- **In play** (`LootFloors.Apply`, the one place; `FightOptions.LootThresholdsFor` at the fight's start, and the loot
+  step's `PlanRules` at each corpse and at the cantrip fetch's check before, through `MageLootRules.WithFloors`). A
+  line always applies: its F is the payout floor, and its R is checked on the payout a burden unit in place of the value
+  per burden floor (which goes to 0). The payout is at the ground's buyers on every ground, with a `loot` section in
+  its profile or without one, as the search prices it. Every other loot figure stands. A coin pile under `smallest_coin_pile` is left
+  (`MageLootVerdict.SmallCoinPile`); `off` leaves every pile. An old file's `floors` line is retired: it is kept out
+  with one `a line kept out` warning, and the rest of the section stands.
+- **The figures** (`floors`, below). For each ground, over its measured corpses an hour times `--hours`:
+  - the sale slots are the main pack's free slots at the cycle's start, less the share of its 102 slots the fill
+    leaves empty (`--fill-percent`, rounded up), less the finds kept to look at a corpse times the corpses, less 2 for
+    new salvage bags (`LootFloorSearch.SaleSlots`);
+  - the pair is the F on a grid of 250 and the R of 0, 5, 10, 15, 20, 25, 30, 40 and 50 that keep the most table
+    payout whose items fit the sale slots and whose burden fits `--burden-room` (`LootFloorSearch.Best`). Only the
+    sold samples that take a main-pack slot count. For each R the lowest F that fits is taken; a tie in payout takes
+    the higher R.
+- **Her file's lines** (`AutopilotSettingsFile.FirstLootLines`, the same in every first file: Qwinnie's, Winnie's and
+  Dora's templates under `tools/templates/`): the 25,000-corpse tables (seed 0) and run m6r18's rates
+  (`cache\loot-floors\inputs-m6r18.tsv`), an hour at 80%, with the Cavern on the Cave's rates, the Habitat on the
+  Abode's, the Quarters and Temple Fort Tethana on the Barracks', and the Holding and the Black Spawn Den on the
+  Armory's; the three last grounds also carry their four-hour pair. Too few corpses were measured on the Redoubt, the
+  Outskirts, the Retreat, the Burrow and the Sho den, so their lines carry the floors their ground profiles held, as
+  payout; the section's last comment line gives the conversion. The Crater Caves have no line.
+
+To work the lines out again:
+
+```powershell
+pwsh -File tools\loot-table.ps1 floors --tables <tables> --inputs <inputs.tsv> --hours 1 `
+    --rates-of tusker-cavern=tusker-cave,tusker-holding=tusker-armory
+```
+
+The inputs are a TSV with the columns `ground`, `measured_on`, `kills_per_hour`, `kept_to_look_per_corpse` and
+`free_main_slots_at_start`; `--tables` defaults to `cache\loot-table`. Each line ends in a comment with its items,
+burden, payout, sale slots and the rates' source, and a ground whose sale slots nothing fits gets a comment instead.
+A command that takes `--out` runs the built dll directly (`dotnet cache\loot-table\bin\Lifestone.LootTable.dll`,
+after one run of the script has built it): PowerShell reads a `--out` or `-o` given to the script as its own common
+parameter (`-OutVariable`, `-OutBuffer`) and refuses it.
 
 ## The reference cycle
 
@@ -107,13 +134,11 @@ The reports' "take" and "leave" and the summary's floor are worked out for one r
 `--capacity`, `--start-burden`, `--slots`, `--top-percent`, `--minutes` and `--corpses-per-hour`. The defaults are
 Qwinnie's at the Crater Caves in sprint run 18b (`cache/m6/sprint/run18b/step3-levelup.log`): "burden 13420 of
 26850, 92 free slot(s)" at 20:29:38 UTC, and 206 corpses looted between 20:29:47 and 21:58:30 UTC (139 an hour); the
-top is the hour load's default 150% after 60 minutes (`CycleLoadSettings`). The live rule never reads them: it reads
-her own cycle.
+top is the hour load's default 150% after 60 minutes (`CycleLoadSettings`).
 
 ## Not settled
 
 - The fill is a greedy fill by one combined score, not the best packing; on a ground where the burden and the slots
   bind at once it can leave a little payout.
-- A trip that comes before the ramp's end (supplies, a death) makes the floor too high for that cycle.
 - A potion of a drink she uses is counted as left (true while the stamina dance covers her mana).
 - Kit stones and the cantrip pieces are counted in the fill like sell loot, though the rule keeps them aside.

@@ -397,7 +397,7 @@ public sealed partial class AutopilotHostTests
     public void A_resumed_trip_after_the_audits_own_trip_ends_done_already_and_without_one_runs_once()
     {
         var ground = GroundCatalog.Get(Den);
-        var short_ = new ApWorld(Den, output, held: l => ground.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1)); // supply lines under their trip line: the start audit makes a supply trip
+        var short_ = new ApWorld(Den, output, held: l => ground.IsCarried(l.Wcid) ? l.Keep : l.TripUnder - 1); // supply lines under their trip line: the start audit makes a supply trip
         var audited = short_.Autopilot(new AutopilotOptions());
         var runner = BookRunner(new ScenarioDial(short_) { Scenario = audited }, BookOf(0, Saved("t1", "trip", CommandEntryState.Waiting, "waiting")));
         var entry = runner.Queued[0];

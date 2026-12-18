@@ -397,7 +397,11 @@ public sealed class GearKit
         foreach (var line in supplies.Stock)
         {
             var w = SupplyWeenieOf(line.Wcid, home, "stock");
-            items.Add(new GearItem(w.Wcid, line.Name, GearKind.Component, w.WeenieType, w.ItemType, EquipMask.None, line.Keep, w.MaxStack, w.UnitBurden));
+            var count = Granted(line);
+            if (count > 0)
+            {
+                items.Add(new GearItem(w.Wcid, line.Name, GearKind.Component, w.WeenieType, w.ItemType, EquipMask.None, count, w.MaxStack, w.UnitBurden));
+            }
         }
 
         var components = burns.Select(b => b.ComponentId).ToList();
@@ -455,6 +459,10 @@ public sealed class GearKit
         }
     }
 
+    /// <summary>What a build grants of a stock line: a scarab at her settings file's count (a stocked climber's; none of the Diamond Scarab, which is earned), any other ware at its keep.</summary>
+    /// <param name="line">The stock line.</param>
+    internal static int Granted(StockLine line) => ScarabStock.IsScarab(line.Wcid) ? ScarabFigures.Defaults.KeepOf(line.Wcid) : line.Keep;
+
     /// <summary>
     /// The counts read at the fight's start: the stop, if any, before the first cast. A focus the mage does not hold is
     /// <c>m5-mage-foci</c> (its school would cast the full formula, which no stock line covers); every CARRIED stock
@@ -499,9 +507,9 @@ public sealed class GearKit
 
         foreach (var line in ground.Supplies.Stock)
         {
-            if (kit.ItemOf(line.Wcid) is null)
+            if (kit.ItemOf(line.Wcid) is null && Granted(line) > 0)
             {
-                continue;
+                continue; // another kit's line; a line the kit grants none of (the Diamond Scarab) is judged by what she holds
             }
 
             var count = held.GetValueOrDefault(line.Wcid);
@@ -552,7 +560,7 @@ public sealed class GearKit
         foreach (var line in ground.Supplies.Stock)
         {
             var count = held.GetValueOrDefault(line.Wcid);
-            if (kit.ItemOf(line.Wcid) is not null && ground.IsCarried(line.Wcid) && count < line.StopUnder && (floorOnly is null || !floorOnly.ContainsKey(line.Wcid)))
+            if ((kit.ItemOf(line.Wcid) is not null || Granted(line) == 0) && ground.IsCarried(line.Wcid) && count < line.StopUnder && (floorOnly is null || !floorOnly.ContainsKey(line.Wcid)))
             {
                 list.Add((line, count));
             }
@@ -700,9 +708,9 @@ public sealed class GearKit
 
                 var stock = ground.Supplies.StockOf(weenie.Wcid)
                     ?? throw new InvalidOperationException($"ground-plan-gap: {line} ({spell.Name}, spell {spell.Id}) burns {weenie.Name} (wcid {weenie.Wcid}) on {formulaName}, which is not a stock line of {ground.Name}; add the line to the profile's supplies");
-                if (stock.StopUnder < n)
+                if (stock.Keep < n)
                 {
-                    throw new InvalidOperationException($"ground-plan-gap: {spell.Name} (spell {spell.Id}) needs {n} {weenie.Name} a cast but the stock line of {ground.Name} stops under {stock.StopUnder}");
+                    throw new InvalidOperationException($"ground-plan-gap: {spell.Name} (spell {spell.Id}) needs {n} {weenie.Name} a cast but the stock line of {ground.Name} keeps {stock.Keep}");
                 }
 
                 burns.Add(new CastBurn(spell.Id, spell.Name, component, weenie.Wcid, weenie.Name, n));

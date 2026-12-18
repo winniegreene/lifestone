@@ -27,11 +27,12 @@ public sealed class AutopilotSettingsFileTests
         "recall_dance = report\n" +
         "press_waits_for_best = on\n" +
         "start_only_lines = none\n" +
-        "taper_keep_with_bot = 750\n" +
-        "taper_keep_self_buffed = 1500\n" +
+        "taper_keep_with_bot = 650\n" +
+        "taper_keep_self_buffed = 2000\n" +
         "taper_trip_under = 25\n" +
+        "scarab_keep = 50\nplatinum_scarab_keep = 100\nscarab_town_stop_under = 20\nscarab_trip_under = 1\nscarab_early_visit_percent = 20\ndiamond_scarab_keep = 0\n" +
         "leave_without_mana = off\nshared_fight_answers = off\npack_slots_kept_free = 3\nsurvival_hold_seconds = 6\nsurvival_aside_seconds = 30\nindoor_target_band = off\nplan_cast_chance = 95\nwall_hits = 3\nfinish = none\nfight_back_cap = none\ntrip_wait_seconds = none\nkoji_portals = off\ntimer_to_level = none\n" +
-        "walk_group = off\ndaily_quests = off\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\nsalvage = off\nsalvage_from_level = 1\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n" +
+        "walk_group = off\ndaily_quests = off\nvilla_from_level = 50\nvilla_stone_hours = 1\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\nsalvage = off\nsalvage_from_level = 1\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n" +
         "\n" +
         "[Grounds]                ; never | command | auto | from-to\n" +
         "tusker-armory = 50-80\n" +
@@ -55,7 +56,7 @@ public sealed class AutopilotSettingsFileTests
     /// <summary>The keys that say who the character is, first in a new file's <c>[Settings]</c> (<c>plays_as</c> to <c>look</c>), at their defaults.</summary>
     private const string Who = "plays_as = other\ncheat_free = on\nbanks_with_buff_bot = on\nendurance_for_coordination = off\nlook = none\n";
 
-    private const string Rest = "stop_at_level = none\nstop_after_minutes = none\nloot = off\nbuff_bot = on\npick = file\npotions_max_level = 14\npotions_to_carry = 20\nrecall_dance = on\npress_waits_for_best = on\nstart_only_lines = none\ntaper_keep_with_bot = 750\ntaper_keep_self_buffed = 1500\ntaper_trip_under = 25\nleave_without_mana = off\nshared_fight_answers = off\npack_slots_kept_free = 3\nsurvival_hold_seconds = 6\nsurvival_aside_seconds = 30\nindoor_target_band = off\nplan_cast_chance = 95\nwall_hits = 3\nfinish = none\nfight_back_cap = none\ntrip_wait_seconds = none\nkoji_portals = off\ntimer_to_level = none\nwalk_group = off\ndaily_quests = off\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\nsalvage = off\nsalvage_from_level = 1\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n";
+    private const string Rest = "stop_at_level = none\nstop_after_minutes = none\nloot = off\nbuff_bot = on\npick = file\npotions_max_level = 14\npotions_to_carry = 20\nrecall_dance = on\npress_waits_for_best = on\nstart_only_lines = none\ntaper_keep_with_bot = 650\ntaper_keep_self_buffed = 2000\ntaper_trip_under = 25\nscarab_keep = 50\nplatinum_scarab_keep = 100\nscarab_town_stop_under = 20\nscarab_trip_under = 1\nscarab_early_visit_percent = 20\ndiamond_scarab_keep = 0\nleave_without_mana = off\nshared_fight_answers = off\npack_slots_kept_free = 3\nsurvival_hold_seconds = 6\nsurvival_aside_seconds = 30\nindoor_target_band = off\nplan_cast_chance = 95\nwall_hits = 3\nfinish = none\nfight_back_cap = none\ntrip_wait_seconds = none\nkoji_portals = off\ntimer_to_level = none\nwalk_group = off\ndaily_quests = off\nvilla_from_level = 50\nvilla_stone_hours = 1\ngear_keep = on\noutfit_armour = off\noutfit_outdoor = off\ngate_first = off\nquest_exit_recall = off\nmana_charges_at_once = off\nsalvage = off\nsalvage_from_level = 1\nevery_spell = on\ngate_scrolls_first = on\nhour_load = on\nhour_trip = off\nlight_town_stock = on\nself_buff_cutover = on\ntown_sale = on\nvilla = on\nrebuff_margin_seconds = 300\nbuff_hard_margin_seconds = 30\nbuff_lookahead_margin_seconds = 60\nbuff_mana_wait_seconds = 180\nbuff_transfer_tries = 8\ndefend_forget_seconds = 20\ndefend_hold_seconds = 30\nloot_walk_seconds = 20\nloot_aggro_metres = 6\ndrain_until_percent = 75\nheal_below_percent = 75\nheal_until_percent = 90\nheal_kit_chance_percent = 70\nwatchdog_recoveries = 2\nfight_hold_spot = report\nfight_walk_worth = on\nfight_life_through = on\nfight_survival_mana = off\nfight_ignore_line = off\ndeath_rebuff = on\ndeath_recover_corpse = on\ngear_spares = report\noutfit_score = on\noutfit_search = on\noutfit_field = off\nhub_gem = on\ntravel_aggro = pull\nwalk_portal_run = on\nhop_use_reach = on\nwalk_losing_group = cost\nlever_doors = on\nbuilding_legs = off\nwalk_awareness = own\nplayer_rules = on\nleave_by_recall = off\nexit_portal_cells = closed\nplate_crossing = off\nvitals_infight_potion = on\ntries_before_moving_on = 3\n";
 
     /// <summary>The <c>[Salvage]</c> section at its defaults, as it is added to a file that lacks it.</summary>
     private const string SalvageRest = "\n[Salvage]\n; material = off | lowest workmanship, full bags to gather. A material not listed is off; any salvage material may be named.\nperidot = 1, 5\nsteel = 8, 10\n";
@@ -104,6 +105,68 @@ public sealed class AutopilotSettingsFileTests
         var written = AutopilotSettingsFile.Write("[Settings]\nsalvage = on\n[Salvage]\nsteel = 7, 3\n", read.Settings);
         var again = AutopilotSettingsFile.Parse(written, Known).Settings;
         Assert.Equal((SalvageMode.Report, new SalvageWant(7, 3)), (again.Salvage, again.SalvageWants[64]));
+    }
+
+    /// <summary>
+    /// The <c>[Loot]</c> section: every coin pile and no line until said; its lines read whatever their case and spacing, a ground's own and the default, each with an optional second pair; what it reads it writes back,
+    /// and a file without the section whose values are at their defaults is not given one. An old file's <c>floors</c> line is kept out with one note, and the rest of the section stands.
+    /// </summary>
+    [Fact]
+    public void The_loot_section_reads_writes_back_and_is_added_only_when_it_says_something()
+    {
+        var bare = AutopilotSettingsFile.Parse("[Settings]\ngates = check\n", Known).Settings;
+        Assert.True(bare.LootAtDefaults);
+        Assert.Equal((0L, 0, null), (bare.LootFloorsOf().SmallestCoinPile, bare.LootFloorsOf().Grounds.Count, bare.LootFloorsOf().Default));
+
+        var text = "[Loot]\nsmallest_coin_pile = 300 ; a comment\nTusker-Armory = 12500 ,10|21000, 20\ntusker-holding = 12750, 10\ndefault = 9000, 5\n";
+        var read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Empty(read.Problems);
+        var floors = read.Settings.LootFloorsOf();
+        Assert.Equal(300L, floors.SmallestCoinPile);
+        Assert.Equal("12500, 10 | 21000, 20", floors.Grounds["tusker-armory"].ToString());
+        Assert.Equal("12750, 10", floors.Grounds["tusker-holding"].ToString());
+        Assert.Equal(("default", "9000, 5"), (floors.LineFor("tusker-quarters")!.Value.Key, floors.LineFor("tusker-quarters")!.Value.Line.ToString()));
+
+        var written = AutopilotSettingsFile.Write(text, read.Settings);
+        Assert.StartsWith(text, written, StringComparison.Ordinal); // the same values: the owner's lines as she wrote them
+        read.Settings.LootLines["tusker-armory"] = Lifestone.Client.Session.Mage.LootFloorLine.Parse("12000, 15")!;
+        Assert.Contains("Tusker-Armory = 12000, 15\n", AutopilotSettingsFile.Write(text, read.Settings), StringComparison.Ordinal); // a changed value is written canonical, the owner's key kept
+        var again = AutopilotSettingsFile.Parse(written, Known);
+        Assert.Empty(again.Problems);
+        read = AutopilotSettingsFile.Parse(text, Known);
+        Assert.Equal(read.Settings.LootLines.Select(l => (l.Key, l.Value.ToString())), again.Settings.LootLines.Select(l => (l.Key, l.Value.ToString())));
+        Assert.Equal(written, AutopilotSettingsFile.Write(written, again.Settings));
+
+        Assert.DoesNotContain("[Loot]", AutopilotSettingsFile.Write("[Settings]\ngates = check\n", bare), StringComparison.Ordinal);
+        Assert.Contains("[Loot]\nsmallest_coin_pile = 0\n", AutopilotSettingsFile.Write("[Settings]\ngates = check\n[Loot]\n", bare), StringComparison.Ordinal); // a section the file has keeps its keys
+        Assert.Contains("[Loot]\r\n; smallest_coin_pile = off | pyreals", AutopilotSettingsFile.Write(null, bare), StringComparison.Ordinal); // a new file has the section and its notes
+
+        var old = AutopilotSettingsFile.Parse("[Loot]\nfloors = on\ntusker-armory = 12500, 10\n", Known); // a file from before the lines always applied
+        var retired = Assert.Single(old.Problems);
+        Assert.Equal((AutopilotSettingsProblemKind.UnknownSetting, 2), (retired.Kind, retired.Line));
+        Assert.Contains("'floors' is retired: a ground's line always applies", retired.Text, StringComparison.Ordinal);
+        Assert.Equal("12500, 10", old.Settings.LootFloorsOf().Grounds["tusker-armory"].ToString());
+        Assert.Contains("floors = on\n", AutopilotSettingsFile.Write("[Loot]\nfloors = on\ntusker-armory = 12500, 10\n", old.Settings), StringComparison.Ordinal); // her line is left as she wrote it
+
+        var off = AutopilotSettingsFile.Parse("[Loot]\nsmallest_coin_pile = Off\n", Known);
+        Assert.Empty(off.Problems);
+        Assert.Equal(Lifestone.Client.Session.Mage.MageLootThresholds.NoCoin, off.Settings.LootFloorsOf().SmallestCoinPile);
+        Assert.Contains("smallest_coin_pile = Off\n", AutopilotSettingsFile.Write("[Loot]\nsmallest_coin_pile = Off\n", off.Settings), StringComparison.Ordinal);
+        off.Settings.SmallestCoinPile = 0;
+        Assert.Contains("smallest_coin_pile = 0\n", AutopilotSettingsFile.Write("[Loot]\nsmallest_coin_pile = Off\n", off.Settings), StringComparison.Ordinal);
+        Assert.Equal(Lifestone.Client.Session.Mage.MageLootThresholds.NoCoin, AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write("[Loot]\nsmallest_coin_pile = 0\n", AutopilotSettingsFile.Parse("[Loot]\nsmallest_coin_pile = off\n", Known).Settings), Known).Settings.LootFloorsOf().SmallestCoinPile);
+
+        // An edit adds, changes and takes out a line; the two keys take a value.
+        var edited = AutopilotSettingsFile.Edit("[Settings]\ngates = check\n", "loot", "tusker-quarters", "10250, 10", Known);
+        Assert.Null(edited.Refusal);
+        Assert.Contains("[Loot]\n", edited.Text!, StringComparison.Ordinal);
+        Assert.Equal("10250, 10", AutopilotSettingsFile.Parse(edited.Text, Known).Settings.LootLines["tusker-quarters"].ToString());
+        var coin = AutopilotSettingsFile.Edit(edited.Text, "Loot", "smallest_coin_pile", "off", Known);
+        Assert.Equal(Lifestone.Client.Session.Mage.MageLootThresholds.NoCoin, AutopilotSettingsFile.Parse(coin.Text, Known).Settings.SmallestCoinPile);
+        Assert.Empty(AutopilotSettingsFile.Parse(AutopilotSettingsFile.Edit(coin.Text, "Loot", "tusker-quarters", null, Known).Text, Known).Settings.LootLines);
+        Assert.Equal(AutopilotSettingsProblemKind.NotAWord, AutopilotSettingsFile.Edit(coin.Text, "Loot", "smallest_coin_pile", null, Known).Refusal);
+        Assert.Equal(AutopilotSettingsProblemKind.UnknownSetting, AutopilotSettingsFile.Edit(coin.Text, "Loot", "floors", "on", Known).Refusal); // the retired word is not written
+        Assert.Equal(AutopilotSettingsProblemKind.UnknownGround, AutopilotSettingsFile.Edit(coin.Text, "Loot", "moon-base", "1, 1", Known).Refusal);
     }
 
     [Fact]
@@ -158,6 +221,18 @@ public sealed class AutopilotSettingsFileTests
     [InlineData("[Ladder]\n10-20 = tusker-armory\n10-20 = tusker-holding", 3, AutopilotSettingsProblemKind.OverlappingBands)]
     [InlineData("[Ladder]\n10-20 =", 2, AutopilotSettingsProblemKind.NoGround)]
     [InlineData("[Ladder]\n10-20 = tusker-armory,", 2, AutopilotSettingsProblemKind.NoGround)]
+    [InlineData("[Loot]\nfloors = maybe", 2, AutopilotSettingsProblemKind.UnknownSetting)] // retired: a ground's line always applies
+    [InlineData("[Loot]\nsmallest_coin_pile = -1", 2, AutopilotSettingsProblemKind.NotACount)]
+    [InlineData("[Loot]\nsmallest_coin_pile = lots", 2, AutopilotSettingsProblemKind.NotACount)]
+    [InlineData("[Loot]\nsmallest_coin_pile = 1000001", 2, AutopilotSettingsProblemKind.NotACount)]
+    [InlineData("[Loot]\ntusker_armory = 12500, 10", 2, AutopilotSettingsProblemKind.BadGroundName)]
+    [InlineData("[Loot]\nmoon-base = 12500, 10", 2, AutopilotSettingsProblemKind.UnknownGround)]
+    [InlineData("[Loot]\ntusker-armory = 12500", 2, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[Loot]\ntusker-armory = 12500, 10 | 21000", 2, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[Loot]\ntusker-armory = 1, 1 | 2, 2 | 3, 3", 2, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[Loot]\ndefault = 12500.5, 10", 2, AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("[Loot]\ntusker-armory = 1, 1\nTusker-Armory = 2, 2", 3, AutopilotSettingsProblemKind.Duplicate)]
+    [InlineData("[Loot]\nsmallest_coin_pile = 300\nSmallest_Coin_Pile = 0", 3, AutopilotSettingsProblemKind.Duplicate)]
     public void A_bad_line_is_kept_out_and_named_with_its_number(string text, int line, AutopilotSettingsProblemKind kind)
     {
         var read = AutopilotSettingsFile.Parse(text, Known);
@@ -219,15 +294,29 @@ public sealed class AutopilotSettingsFileTests
     [InlineData("start_only_lines", "Coordination Self,  Armor Self", "Coordination Self, Armor Self", false)]
     [InlineData("start_only_lines", "Armor Self,", "none", true)]
     [InlineData("start_only_lines", "Armor Self, Armor Self", "none", true)]
-    [InlineData("taper_keep_with_bot", "", "750", false)]
+    [InlineData("taper_keep_with_bot", "", "650", false)]
     [InlineData("taper_keep_with_bot", "900", "900", false)]
-    [InlineData("taper_keep_with_bot", "0", "750", true)]
-    [InlineData("taper_keep_self_buffed", "", "1500", false)]
+    [InlineData("taper_keep_with_bot", "0", "650", true)]
+    [InlineData("taper_keep_self_buffed", "", "2000", false)]
     [InlineData("taper_keep_self_buffed", "2000", "2000", false)]
-    [InlineData("taper_keep_self_buffed", "lots", "1500", true)]
+    [InlineData("taper_keep_self_buffed", "lots", "2000", true)]
     [InlineData("taper_trip_under", "", "25", false)]
     [InlineData("taper_trip_under", "40", "40", false)]
     [InlineData("taper_trip_under", "-3", "25", true)]
+    [InlineData("scarab_keep", "", "50", false)]
+    [InlineData("scarab_keep", "70", "70", false)]
+    [InlineData("scarab_keep", "0", "50", true)]
+    [InlineData("platinum_scarab_keep", "", "100", false)]
+    [InlineData("platinum_scarab_keep", "many", "100", true)]
+    [InlineData("scarab_town_stop_under", "", "20", false)]
+    [InlineData("scarab_trip_under", "", "1", false)]
+    [InlineData("scarab_trip_under", "3", "3", false)]
+    [InlineData("scarab_early_visit_percent", "", "20", false)]
+    [InlineData("scarab_early_visit_percent", "35", "35", false)]
+    [InlineData("scarab_early_visit_percent", "-1", "20", true)]
+    [InlineData("diamond_scarab_keep", "", "0", false)]
+    [InlineData("diamond_scarab_keep", "12", "12", false)]
+    [InlineData("diamond_scarab_keep", "-1", "0", true)]
     public void The_owner_s_moved_figures_default_to_today_s_are_read_and_a_bad_value_is_named(string key, string given, string expected, bool bad)
     {
         var read = AutopilotSettingsFile.Parse(given.Length == 0 ? string.Empty : $"[Settings]\n{key} = {given}", Known);
@@ -246,6 +335,12 @@ public sealed class AutopilotSettingsFileTests
             "start_only_lines" => figures.StartOnlyLines.Count == 0 ? "none" : string.Join(", ", figures.StartOnlyLines),
             "taper_keep_with_bot" => figures.Taper.KeepWithBot.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "taper_keep_self_buffed" => figures.Taper.KeepSelfBuffed.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "scarab_keep" => figures.Scarabs.Keep.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "platinum_scarab_keep" => figures.Scarabs.PlatinumKeep.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "scarab_town_stop_under" => figures.Scarabs.TownStopUnder.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "scarab_trip_under" => figures.Scarabs.TripUnder.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "scarab_early_visit_percent" => figures.Scarabs.EarlyVisitPercent.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "diamond_scarab_keep" => figures.Scarabs.DiamondKeep.ToString(System.Globalization.CultureInfo.InvariantCulture),
             _ => figures.Taper.TripUnder.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         Assert.Equal(expected, held);
@@ -519,7 +614,7 @@ public sealed class AutopilotSettingsFileTests
         Assert.Contains($"trip_wait_seconds: none | {AutopilotSettings.MinTripWaitSeconds} to {AutopilotSettings.MaxTripWaitSeconds}.", AutopilotSettingsFile.Template, StringComparison.Ordinal);
     }
 
-    /// <summary>The <c>timer_to_level</c> key: none by default and in the first file, a level 2 to 275 read and written back, and 80 in the sprint's file.</summary>
+    /// <summary>The <c>timer_to_level</c> key: none by default and in the first file, a level 2 to 275 read and written back, and the run's top level in the sprint's file.</summary>
     [Theory]
     [InlineData("", null, false)] // no line: no clock
     [InlineData("[Settings]\ntimer_to_level = none", null, false)]
@@ -538,8 +633,8 @@ public sealed class AutopilotSettingsFileTests
         Assert.Empty(again.Problems);
         Assert.Equal(level, again.Settings.TimerToLevel);
         Assert.Null(AutopilotSettingsFile.First().TimerToLevel);
-        Assert.Equal(AutopilotSettingsFile.SprintTimerLevel, AutopilotSettingsFile.Sprint().TimerToLevel);
-        Assert.Contains("\r\ntimer_to_level = 80\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Equal(AutopilotSettingsFile.SprintTopLevel, AutopilotSettingsFile.Sprint().TimerToLevel);
+        Assert.Contains("\r\ntimer_to_level = 126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
     }
 
     /// <summary>The <c>[QuestCash]</c> section: a quest's key (the whole catalog, the first levels' quests too) with <c>gate</c> or a whole number of pyreals, read, written back and handed to the run; no line, no cash hold; the fresh climber's file has Worcer's.</summary>
@@ -608,7 +703,7 @@ public sealed class AutopilotSettingsFileTests
     [InlineData(OwnerExample, true)]
     [InlineData(AutopilotSettingsFile.Template, false)]
     [InlineData("", false)]
-    [InlineData("[Display]\r\npc_window = 800x600\r\nmac_window = 2560x1440\r\npc_ui_scale = 3\r\nmac_ui_scale = 1\r\ngraphics = default\r\n[Settings]\r\nplays_as = other\r\ncheat_free = on\r\nbanks_with_buff_bot = on\r\nendurance_for_coordination = off\r\nlook = none\r\ngates = ignore\r\nrestock = stop\r\nstop_at_level = 80\r\nstop_after_minutes = 90\r\nloot = on\r\nbuff_bot = off\r\npick = rating\r\npotions_max_level = 14\r\npotions_to_carry = 20\r\nrecall_dance = report\r\npress_waits_for_best = on\r\nstart_only_lines = none\r\ntaper_keep_with_bot = 750\r\ntaper_keep_self_buffed = 1500\r\ntaper_trip_under = 25\r\nleave_without_mana = off\r\nshared_fight_answers = off\r\npack_slots_kept_free = 3\r\nsurvival_hold_seconds = 6\r\nsurvival_aside_seconds = 30\r\nindoor_target_band = off\r\nplan_cast_chance = 95\r\nwall_hits = 3\r\nfinish = none\r\nfight_back_cap = none\r\ntrip_wait_seconds = none\r\nkoji_portals = off\r\ntimer_to_level = none\r\nwalk_group = off\r\ndaily_quests = off\r\ngear_keep = on\r\noutfit_armour = off\r\noutfit_outdoor = off\r\ngate_first = off\r\nquest_exit_recall = off\r\nmana_charges_at_once = off\r\nsalvage = off\r\nsalvage_from_level = 1\r\nevery_spell = on\r\ngate_scrolls_first = on\r\nhour_load = on\r\nhour_trip = off\r\nlight_town_stock = on\r\nself_buff_cutover = on\r\ntown_sale = on\r\nvilla = on\r\nrebuff_margin_seconds = 300\r\nbuff_hard_margin_seconds = 30\r\nbuff_lookahead_margin_seconds = 60\r\nbuff_mana_wait_seconds = 180\r\nbuff_transfer_tries = 8\r\ndefend_forget_seconds = 20\r\ndefend_hold_seconds = 30\r\nloot_walk_seconds = 20\r\nloot_aggro_metres = 6\r\ndrain_until_percent = 75\r\nheal_below_percent = 75\r\nheal_until_percent = 90\r\nheal_kit_chance_percent = 70\r\nwatchdog_recoveries = 2\r\nfight_hold_spot = report\r\nfight_walk_worth = on\r\nfight_life_through = on\r\nfight_survival_mana = off\r\nfight_ignore_line = off\r\ndeath_rebuff = on\r\ndeath_recover_corpse = on\r\ngear_spares = report\r\noutfit_score = on\r\noutfit_search = on\r\noutfit_field = off\r\nhub_gem = on\r\ntravel_aggro = pull\r\nwalk_portal_run = on\r\nhop_use_reach = on\r\nwalk_losing_group = cost\r\nlever_doors = on\r\nbuilding_legs = off\r\nwalk_awareness = own\r\nplayer_rules = on\r\nleave_by_recall = off\r\nexit_portal_cells = closed\r\nplate_crossing = off\r\nvitals_infight_potion = on\r\ntries_before_moving_on = 3\r\n\r\n[Salvage]\r\nperidot = 1, 5\r\nsteel = 8, 10", true)] // no line ending at the end
+    [InlineData("[Display]\r\npc_window = 800x600\r\nmac_window = 2560x1440\r\npc_ui_scale = 3\r\nmac_ui_scale = 1\r\ngraphics = default\r\n[Settings]\r\nplays_as = other\r\ncheat_free = on\r\nbanks_with_buff_bot = on\r\nendurance_for_coordination = off\r\nlook = none\r\ngates = ignore\r\nrestock = stop\r\nstop_at_level = 80\r\nstop_after_minutes = 90\r\nloot = on\r\nbuff_bot = off\r\npick = rating\r\npotions_max_level = 14\r\npotions_to_carry = 20\r\nrecall_dance = report\r\npress_waits_for_best = on\r\nstart_only_lines = none\r\ntaper_keep_with_bot = 650\r\ntaper_keep_self_buffed = 2000\r\ntaper_trip_under = 25\r\nscarab_keep = 50\r\nplatinum_scarab_keep = 100\r\nscarab_town_stop_under = 20\r\nscarab_trip_under = 1\r\nscarab_early_visit_percent = 20\r\ndiamond_scarab_keep = 0\r\nleave_without_mana = off\r\nshared_fight_answers = off\r\npack_slots_kept_free = 3\r\nsurvival_hold_seconds = 6\r\nsurvival_aside_seconds = 30\r\nindoor_target_band = off\r\nplan_cast_chance = 95\r\nwall_hits = 3\r\nfinish = none\r\nfight_back_cap = none\r\ntrip_wait_seconds = none\r\nkoji_portals = off\r\ntimer_to_level = none\r\nwalk_group = off\r\ndaily_quests = off\r\nvilla_from_level = 50\r\nvilla_stone_hours = 1\r\ngear_keep = on\r\noutfit_armour = off\r\noutfit_outdoor = off\r\ngate_first = off\r\nquest_exit_recall = off\r\nmana_charges_at_once = off\r\nsalvage = off\r\nsalvage_from_level = 1\r\nevery_spell = on\r\ngate_scrolls_first = on\r\nhour_load = on\r\nhour_trip = off\r\nlight_town_stock = on\r\nself_buff_cutover = on\r\ntown_sale = on\r\nvilla = on\r\nrebuff_margin_seconds = 300\r\nbuff_hard_margin_seconds = 30\r\nbuff_lookahead_margin_seconds = 60\r\nbuff_mana_wait_seconds = 180\r\nbuff_transfer_tries = 8\r\ndefend_forget_seconds = 20\r\ndefend_hold_seconds = 30\r\nloot_walk_seconds = 20\r\nloot_aggro_metres = 6\r\ndrain_until_percent = 75\r\nheal_below_percent = 75\r\nheal_until_percent = 90\r\nheal_kit_chance_percent = 70\r\nwatchdog_recoveries = 2\r\nfight_hold_spot = report\r\nfight_walk_worth = on\r\nfight_life_through = on\r\nfight_survival_mana = off\r\nfight_ignore_line = off\r\ndeath_rebuff = on\r\ndeath_recover_corpse = on\r\ngear_spares = report\r\noutfit_score = on\r\noutfit_search = on\r\noutfit_field = off\r\nhub_gem = on\r\ntravel_aggro = pull\r\nwalk_portal_run = on\r\nhop_use_reach = on\r\nwalk_losing_group = cost\r\nlever_doors = on\r\nbuilding_legs = off\r\nwalk_awareness = own\r\nplayer_rules = on\r\nleave_by_recall = off\r\nexit_portal_cells = closed\r\nplate_crossing = off\r\nvitals_infight_potion = on\r\ntries_before_moving_on = 3\r\n\r\n[Salvage]\r\nperidot = 1, 5\r\nsteel = 8, 10", true)] // no line ending at the end
     [InlineData("; a file's notes\n[Settings]\n" + Who + "gates=check\nrestock = trip\n" + Rest + "[Spells]\nwhatever\n[Grounds]\ntusker-armory = maybe\n" + SalvageRest + DisplayRest, true)] // bad lines stay as written
     public void Writing_the_values_read_gives_back_the_text_but_for_missing_keys(string text, bool settingsComplete)
     {
@@ -673,7 +768,7 @@ public sealed class AutopilotSettingsFileTests
         settings.Grounds["tusker-armory"] = AutopilotGroundUse.Auto;
         var written = AutopilotSettingsFile.Write(null, settings);
         Assert.StartsWith("; Lifestone autopilot settings", written, StringComparison.Ordinal);
-        Assert.Contains("are read when the game starts.\r\nplays_as = other\r\ncheat_free = on\r\nbanks_with_buff_bot = on\r\nendurance_for_coordination = off\r\nlook = none\r\ngates = check\r\nrestock = trip\r\nstop_at_level = none\r\nstop_after_minutes = none\r\nloot = off\r\nbuff_bot = on\r\npick = file\r\npotions_max_level = 14\r\npotions_to_carry = 20\r\nrecall_dance = on\r\npress_waits_for_best = on\r\nstart_only_lines = none\r\ntaper_keep_with_bot = 750\r\ntaper_keep_self_buffed = 1500\r\ntaper_trip_under = 25\r\nleave_without_mana = off\r\nshared_fight_answers = off\r\npack_slots_kept_free = 3\r\nsurvival_hold_seconds = 6\r\nsurvival_aside_seconds = 30\r\nindoor_target_band = off\r\nplan_cast_chance = 95\r\nwall_hits = 3\r\nfinish = none\r\nfight_back_cap = none\r\ntrip_wait_seconds = none\r\nkoji_portals = off\r\ntimer_to_level = none\r\nwalk_group = off\r\ndaily_quests = off\r\ngear_keep = on\r\noutfit_armour = off\r\noutfit_outdoor = off\r\ngate_first = off\r\nquest_exit_recall = off\r\nmana_charges_at_once = off\r\nsalvage = off\r\nsalvage_from_level = 1\r\nevery_spell = on\r\ngate_scrolls_first = on\r\nhour_load = on\r\nhour_trip = off\r\nlight_town_stock = on\r\nself_buff_cutover = on\r\ntown_sale = on\r\nvilla = on\r\nrebuff_margin_seconds = 300\r\nbuff_hard_margin_seconds = 30\r\nbuff_lookahead_margin_seconds = 60\r\nbuff_mana_wait_seconds = 180\r\nbuff_transfer_tries = 8\r\ndefend_forget_seconds = 20\r\ndefend_hold_seconds = 30\r\nloot_walk_seconds = 20\r\nloot_aggro_metres = 6\r\ndrain_until_percent = 75\r\nheal_below_percent = 75\r\nheal_until_percent = 90\r\nheal_kit_chance_percent = 70\r\nwatchdog_recoveries = 2\r\nfight_hold_spot = report\r\nfight_walk_worth = on\r\nfight_life_through = on\r\nfight_survival_mana = off\r\nfight_ignore_line = off\r\ndeath_rebuff = on\r\ndeath_recover_corpse = on\r\ngear_spares = report\r\noutfit_score = on\r\noutfit_search = on\r\noutfit_field = off\r\nhub_gem = on\r\ntravel_aggro = pull\r\nwalk_portal_run = on\r\nhop_use_reach = on\r\nwalk_losing_group = cost\r\nlever_doors = on\r\nbuilding_legs = off\r\nwalk_awareness = own\r\nplayer_rules = on\r\nleave_by_recall = off\r\nexit_portal_cells = closed\r\nplate_crossing = off\r\nvitals_infight_potion = on\r\ntries_before_moving_on = 3\r\n\r\n[Grounds]", written, StringComparison.Ordinal);
+        Assert.Contains("are read when the game starts.\r\nplays_as = other\r\ncheat_free = on\r\nbanks_with_buff_bot = on\r\nendurance_for_coordination = off\r\nlook = none\r\ngates = check\r\nrestock = trip\r\nstop_at_level = none\r\nstop_after_minutes = none\r\nloot = off\r\nbuff_bot = on\r\npick = file\r\npotions_max_level = 14\r\npotions_to_carry = 20\r\nrecall_dance = on\r\npress_waits_for_best = on\r\nstart_only_lines = none\r\ntaper_keep_with_bot = 650\r\ntaper_keep_self_buffed = 2000\r\ntaper_trip_under = 25\r\nscarab_keep = 50\r\nplatinum_scarab_keep = 100\r\nscarab_town_stop_under = 20\r\nscarab_trip_under = 1\r\nscarab_early_visit_percent = 20\r\ndiamond_scarab_keep = 0\r\nleave_without_mana = off\r\nshared_fight_answers = off\r\npack_slots_kept_free = 3\r\nsurvival_hold_seconds = 6\r\nsurvival_aside_seconds = 30\r\nindoor_target_band = off\r\nplan_cast_chance = 95\r\nwall_hits = 3\r\nfinish = none\r\nfight_back_cap = none\r\ntrip_wait_seconds = none\r\nkoji_portals = off\r\ntimer_to_level = none\r\nwalk_group = off\r\ndaily_quests = off\r\nvilla_from_level = 50\r\nvilla_stone_hours = 1\r\ngear_keep = on\r\noutfit_armour = off\r\noutfit_outdoor = off\r\ngate_first = off\r\nquest_exit_recall = off\r\nmana_charges_at_once = off\r\nsalvage = off\r\nsalvage_from_level = 1\r\nevery_spell = on\r\ngate_scrolls_first = on\r\nhour_load = on\r\nhour_trip = off\r\nlight_town_stock = on\r\nself_buff_cutover = on\r\ntown_sale = on\r\nvilla = on\r\nrebuff_margin_seconds = 300\r\nbuff_hard_margin_seconds = 30\r\nbuff_lookahead_margin_seconds = 60\r\nbuff_mana_wait_seconds = 180\r\nbuff_transfer_tries = 8\r\ndefend_forget_seconds = 20\r\ndefend_hold_seconds = 30\r\nloot_walk_seconds = 20\r\nloot_aggro_metres = 6\r\ndrain_until_percent = 75\r\nheal_below_percent = 75\r\nheal_until_percent = 90\r\nheal_kit_chance_percent = 70\r\nwatchdog_recoveries = 2\r\nfight_hold_spot = report\r\nfight_walk_worth = on\r\nfight_life_through = on\r\nfight_survival_mana = off\r\nfight_ignore_line = off\r\ndeath_rebuff = on\r\ndeath_recover_corpse = on\r\ngear_spares = report\r\noutfit_score = on\r\noutfit_search = on\r\noutfit_field = off\r\nhub_gem = on\r\ntravel_aggro = pull\r\nwalk_portal_run = on\r\nhop_use_reach = on\r\nwalk_losing_group = cost\r\nlever_doors = on\r\nbuilding_legs = off\r\nwalk_awareness = own\r\nplayer_rules = on\r\nleave_by_recall = off\r\nexit_portal_cells = closed\r\nplate_crossing = off\r\nvitals_infight_potion = on\r\ntries_before_moving_on = 3\r\n\r\n[Grounds]", written, StringComparison.Ordinal);
         Assert.EndsWith("VeryHigh draw distance).\r\npc_window = 1920x1080\r\nmac_window = fullscreen\r\npc_ui_scale = 1\r\nmac_ui_scale = 2\r\ngraphics = high\r\n", written, StringComparison.Ordinal);
         Assert.Contains("written here at the next save.\r\ntusker-armory = auto\r\n\r\n[Items]", written, StringComparison.Ordinal);
         Assert.DoesNotContain("[Ladder]", written, StringComparison.Ordinal);

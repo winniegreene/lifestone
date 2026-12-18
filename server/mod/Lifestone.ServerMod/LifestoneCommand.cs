@@ -74,7 +74,9 @@ public static class LifestoneCommand
 
         public void Item(Player player, ItemRequest request) => ItemVerb.Run(call, player, request);
 
-        public void ItemClone(Player player, ItemCloneRequest request) => ItemCloneVerb.Run(call, player, request);
+        public void ItemBuild(Player player, ItemBuildRequest request) => ItemBuildVerb.Run(call, player, request);
+
+        public void ItemRemove(Player player, ItemRemoveRequest request) => ItemRemoveVerb.Run(call, player, request);
 
         public void CorpsesRot(Player player, CorpsesRotRequest request) => CorpsesVerb.Rot(call, player, request);
 

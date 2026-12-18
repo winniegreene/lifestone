@@ -30,17 +30,18 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal(2 * ComponentNeeds.PassesKept, needs.WantOf(SilverScarab)); // two lines a pass, two passes
 
         var quiet = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds()).Check(new Pack(With(ground, SilverScarab, 1), burden: 100).State);
-        Assert.Equal(LogisticsKind.None, quiet.Kind); // the profile's own line (trip under 1) calls none at one held, which a pass of the two lines cannot cast
+        Assert.Equal(LogisticsKind.None, quiet.Kind); // her file's line (trip under 1) calls none at one held, which a pass of the two lines cannot cast
 
+        // The owner, 2026-12-17: a scarab calls a trip only when she is out of it. A pass short of it raises no trip line, so one held is no trip and none is.
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: needs);
-        var due = counters.Check(new Pack(With(ground, SilverScarab, 1), burden: 100).State);
+        Assert.Equal(LogisticsKind.None, counters.Check(new Pack(With(ground, SilverScarab, 1), burden: 100).State).Kind);
+        var due = counters.Check(new Pack(With(ground, SilverScarab, 0), burden: 100).State);
 
         Assert.Equal((LogisticsKind.Trip, LogisticsCause.StockLow, "stock:Silver Scarab"), (due.Kind, due.Cause, due.Trigger));
-        Assert.Equal((6, 2), (counters.LineAt(IndexOf(counters, SilverScarab)).Keep, counters.LineAt(IndexOf(counters, SilverScarab)).TripUnder)); // M6 sprint: the trip line one pass (2), the keep two passes above it (2 + 4)
-        Assert.Contains("1 held, under its trip line 2", due.Reason, StringComparison.Ordinal);
+        Assert.Equal((20, 1), (counters.LineAt(IndexOf(counters, SilverScarab)).Keep, counters.LineAt(IndexOf(counters, SilverScarab)).TripUnder));
+        Assert.Contains("0 held, under its trip line 1", due.Reason, StringComparison.Ordinal);
 
-        Assert.Equal(LogisticsKind.None, counters.Check(new Pack(With(ground, SilverScarab, 6), burden: 100).State).Kind); // bought to the keep: once
-        Assert.Equal(LogisticsKind.None, counters.Check(new Pack(With(ground, SilverScarab, 2), burden: 100).State).Kind); // M6 sprint (run 6): two passes burned from the keep call no trip; one pass is still castable
+        Assert.Equal(LogisticsKind.None, counters.Check(new Pack(With(ground, SilverScarab, 20), burden: 100).State).Kind); // bought to the stock she needs: once
     }
 
     [Fact]
@@ -127,7 +128,7 @@ public sealed partial class LogisticsCountersTests
     public void Loot_alone_calls_no_sale_trip_when_nothing_is_wanted_and_the_stock_trip_outranks_it_when_the_coin_pays()
     {
         var ground = Ground(Outskirts);
-        var stacks = With(ground, SilverScarab, 1); // on the profile's trip line (under 1): nothing wanted without the needs
+        var stacks = With(ground, SilverScarab, 1); // on her file's trip line (under 1): nothing wanted
         stacks.Add((LootWcid, 1u));
         var values = new Dictionary<uint, uint> { [LootWcid] = 40_000 };
 
@@ -135,7 +136,9 @@ public sealed partial class LogisticsCountersTests
         nothingWanted.R.PrivateInt(Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty, 761);
         Assert.Equal(LogisticsKind.None, new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds()).Check(nothingWanted.State).Kind);
 
-        var rich = new Pack(stacks, burden: 100, values: values); // the rig's coin pays any trip
+        var outOfIt = With(ground, SilverScarab, 0); // out of the scarab: a stock line is wanted
+        outOfIt.Add((LootWcid, 1u));
+        var rich = new Pack(outOfIt, burden: 100, values: values); // the rig's coin pays any trip
         Assert.Equal(LogisticsCause.StockLow, new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfSilverScarab()).Check(rich.State).Cause);
     }
 

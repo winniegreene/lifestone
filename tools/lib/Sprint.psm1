@@ -17,7 +17,7 @@ function Get-SprintPlatform {
 function Get-SprintClimbArguments {
     <#
       climb.ps1's arguments for the sprint. No -GameOption and no -HoldGrounds: the climber's settings file decides how she
-      plays, and it is copied from tools/templates/Autopilot-Qwinnie.ini when her user data holds none. No -Record: the
+      plays, copied from tools/templates/Autopilot-Qwinnie.ini at her re-creation (an old file of hers is renamed aside). No -Record: the
       recording is Windows Graphics Capture. -NoDisplayHold off Windows: climb's display hold is a Windows call, and
       the launcher holds the Mac awake with caffeinate instead.
     #>

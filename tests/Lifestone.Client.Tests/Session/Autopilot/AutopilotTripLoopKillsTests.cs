@@ -28,14 +28,14 @@ public sealed class AutopilotTripLoopKillsTests(ITestOutputHelper output)
     private ApWorld World(string key, Func<int, bool> tripEnds)
     {
         var ground = GroundCatalog.Get(key);
-        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
+        var low = AutopilotRig.TaperLine(ground);
         var lowered = false;
         var w = new ApWorld(key, output, atHome: false, onKill: (world, _) =>
         {
             if (!lowered)
             {
                 lowered = true;
-                world.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1)); // under its trip line, over its stop line
+                world.SetHeld(low.Wcid, low.TripUnder - 1); // under its trip line, over its stop line
             }
         })
         { MinStintSeconds = StintSeconds, Prime = c => Proven(c, key) };
@@ -88,7 +88,7 @@ public sealed class AutopilotTripLoopKillsTests(ITestOutputHelper output)
 
         w.Run(autopilot, a => w.Lines.Any(l => l.StartsWith("autopilot trip: the trip is given up for this cycle", StringComparison.Ordinal)), 20000);
 
-        Assert.True(autopilot.Totals.Kills > 0 && autopilot.CycleTally.Kills > 0, $"kills in the cycle that ended and in the one given up: {autopilot.Totals.Kills} and {autopilot.CycleTally.Kills}");
+        Assert.True(autopilot.Totals.Kills > 0, $"kills in the cycle that ended: {autopilot.Totals.Kills} (the taper line calls the next trip at once, so the cycle given up has {autopilot.CycleTally.Kills})");
         Assert.Equal(TripLoopGuard.HoldKills, autopilot.TripLoopKillsLeft);
         Assert.Equal(RunKills(autopilot) + TripLoopGuard.HoldKills, autopilot.SeatCarry.TripLoop.HoldUntilKills);
         autopilot.RequestStop("test");

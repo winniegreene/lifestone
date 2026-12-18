@@ -104,10 +104,12 @@ public sealed class ReducerInventoryTests
         r.Describe([new ContentDesc(Sword, 0), new ContentDesc(Focus, 2)]);
         var focus = r.Item(Focus, "Foci of Enchantment", container: Player);
 
-        var sheet = DoraCopy.SheetOf(r.Harness.State, [new DoraCopySupply(focus.Weenie.WeenieClassId, "Foci of Enchantment", 1)]);
+        // What she carries is counted by weenie, the focus in her side pack's slot among it (an item whose weenie id the client lacks is known by its name in the file's items).
+        var sheet = DoraCopy.SheetOf(r.Harness.State, [new CharacterItem(0x80001000, 15268, 1, "Foci of Enchantment", CharacterItemPlace.Main, Player, 0, false, 0, [])]);
 
         Assert.Contains(new InventoryEntry(Focus, 2), r.Inventory.Carried);
-        Assert.Equal(1, Assert.Single(sheet.Supplies).Count);
+        var carried = Assert.Single(sheet.Carried!);
+        Assert.Equal((focus.Weenie.WeenieClassId, 1), (carried.Key, carried.Value));
     }
 
     [Fact]

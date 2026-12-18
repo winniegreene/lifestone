@@ -328,7 +328,7 @@ public sealed partial class AutopilotScenario
             VillaReads.Stones(state, _villaScratch),
             VillaMemory.For(state).HalfPending,
             _context.QuestTimersInUse,
-            [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey))],
+            [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey) && VillaFetchWordAllows(c.QuestKey))],
             VillaStoreList(state, act: false).Count,
             PackTally.FreeReview,
             StorageTripStation.WalkEstablished(owned is null ? null : VillaFacts.HouseAt(owned.Position.CellId >> 16)),
@@ -336,7 +336,8 @@ public sealed partial class AutopilotScenario
             newBoundary ? new HashSet<VillaStep>() : _villaBoundary,
             newBoundary ? 0 : _villaBoundaryFetches)
         {
-            FromLevel = VillaFromLevelForTest ?? VillaMinLevelForTest ?? VillaSchedule.FromLevel,
+            FromLevel = VillaFromLevelForTest ?? VillaMinLevelForTest ?? _options.GroundRules?.Settings.VillaFromLevel ?? VillaSchedule.FromLevel,
+            StoneHours = _options.GroundRules?.Settings.VillaStoneHours ?? VillaSchedule.StoneHours,
             // M6 16 E5a2: the lockpick step is judged on what the Merchant's counter can pay with: every note held, unless his mask is known to take none
             LockpickNotes = merchantTakes == false ? 0 : notes,
             LockpickNotesSay = PurseView.CounterSays(notes, "the Merchant", NoteMasks.Of(LockpickFacts.Merchant.Wcid)),

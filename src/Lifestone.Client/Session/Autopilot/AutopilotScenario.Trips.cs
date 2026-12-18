@@ -295,12 +295,14 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// What holds a trip the counters call on <paramref name="verdict"/>, in the trigger's order, or <see cref="TripHold.None"/>: the trip loop's hold, the minimum stint, the buff bot's hour, and in the fight the lull (a trip never
+    /// What holds a trip the counters call on <paramref name="verdict"/>, in the trigger's order, or <see cref="TripHold.None"/>: the trip loop's hold, the minimum stint (a line under its stop line is held by the loop's hold only), the buff bot's hour, and in the fight the lull (a trip never
     /// leaves a fight with attackers on her). Each names itself once, as before. The fight's trigger and the way out ask it, so the two never differ.
     /// </summary>
     /// <remarks>A gate's payable scroll (<see cref="GateScrollRule.Unholds"/>) is held by neither the minimum stint nor the bot's hour.</remarks>
     private TripHold TripHeldBy(IGameSessionView session, LogisticsVerdict verdict, int kills, bool inFight) =>
-        _tripLoop.Holding(TripLoopKills(kills)) ? TripHold.Loop
+        verdict.IsUnderStop ? (_tripLoop.Holding(TripLoopKills(kills)) && !RecallShortOfTapers(session, out _) ? TripHold.Loop // a trip given up or idle twice is not called again at once, unless she cannot cast her way home
+            : inFight && !LeavesOutOfSupply(session, verdict.Reason) ? TripHold.Lull : TripHold.None) // out of a needed component: nothing else holds her
+        : _tripLoop.Holding(TripLoopKills(kills)) ? TripHold.Loop
         : GateScrollGoes(session, verdict, inFight) ? (inFight && TripWaitsForLull(verdict.Reason) ? TripHold.Lull : TripHold.None)
         : StintHolds(verdict) ? TripHold.Stint
         : BotHourHolds(session, verdict) ? TripHold.BotHour

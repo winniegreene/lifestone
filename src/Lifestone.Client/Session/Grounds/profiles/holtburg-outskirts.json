@@ -574,38 +574,24 @@
     "stock": [
       {
         "wcid": 691,
-        "name": "Lead Scarab",
-        "keep": 10,
-        "trip_under": 4,
-        "stop_under": 2
+        "name": "Lead Scarab"
       },
       {
         "wcid": 689,
-        "name": "Iron Scarab",
-        "keep": 6,
-        "trip_under": 3,
-        "stop_under": 2
+        "name": "Iron Scarab"
       },
       {
         "wcid": 20631,
         "name": "Prismatic Taper",
-        "keep": 50,
-        "trip_under": 15,
-        "stop_under": 3
+        "keep": 50
       },
       {
         "wcid": 686,
-        "name": "Copper Scarab",
-        "keep": 3,
-        "trip_under": 1,
-        "stop_under": 1
+        "name": "Copper Scarab"
       },
       {
         "wcid": 688,
-        "name": "Silver Scarab",
-        "keep": 3,
-        "trip_under": 1,
-        "stop_under": 0
+        "name": "Silver Scarab"
       }
     ],
     "kit": [],
@@ -631,11 +617,10 @@
   },
   "tour": [],
   "loot": {
-    "min_value_per_burden": 10,
     "min_free_slots": 3,
     "load_line_percent": 125,
     "radius_m": 60,
-    "source": "M6 7 lead (2026-11-07, live: the tusk dropped and the pack had no slot; 160 refused pick-ups): min_free_slots 3: the pack keeps room for what a quest needs. M6 7 AR (the audit's rows 15, 28, 32; closes TODO(m6-outskirts-loot)): she earned about 2,000 pyreals an hour against about 25,000 of scrolls because only 12 of 457 corpses were opened in the four stretches of gate A (the radius was 15 m and she shoots from 60 m: 445 logged 'beyond the loot radius': 157 at 15 to 20 m, 60 at 20 to 40, 162 at 40 to 60, 66 past it, the live logs cache/m6/7/live/gateA-climb*). Those 12 corpses held 59,774 Value and the sales paid 39,924 pyreals at Holtburg's vendors (buy_price 0.9, ACE GetBuyCost max(1, floor(rate x Value + 0.1)), Vendor.cs:591-598 @95ef426d; one trip 29,587), and 11,837 of Value was left over the load line, the 7,596 breastplate among it (Renald pays 6,836: a level IV scroll and more). radius_m 60: the whole shot: an open costs about 8 s a corpse (30 m on average at 5.5 m/s, plus the open). min_value_per_burden 10: on the 12 corpses it keeps 40,188 of the 59,774 Value for 1,323 of about 4,500 burden: rings, cups, stoups, shoes, essences, the breastplate; it leaves the weapons and the 7.7 cuirass. load_line_percent 125: she stands at 94% of 4,800 with 391 tapers and no room for one armour piece; 125% gives 1,500 burden (ACE's burden mod 0.75 at the line, EncumbranceSystem.GetBurdenMod) and the trip is due there and sells every thing: about 110 burden a corpse under this floor, so about 14 corpses a trip. Expected coin: about 50 kills an hour x 83% in reach x 3,000 pyreals a corpse = about 120,000 an hour at the sample's mean; a 25-minute cycle with its trip, and the tail of the sample (one sale of 29,587) halves it: plan on about 60,000 an hour, 30 times today's. Unmeasured at this rule: read coin on the [ladder] line after the first hour"
+    "source": "M6 7 lead (2026-11-07, live: the tusk dropped and the pack had no slot; 160 refused pick-ups): min_free_slots 3: the pack keeps room for what a quest needs. M6 7 AR (the audit's rows 15, 28, 32; closes TODO(m6-outskirts-loot)): she earned about 2,000 pyreals an hour against about 25,000 of scrolls because only 12 of 457 corpses were opened in the four stretches of gate A (the radius was 15 m and she shoots from 60 m: 445 logged 'beyond the loot radius': 157 at 15 to 20 m, 60 at 20 to 40, 162 at 40 to 60, 66 past it, the live logs cache/m6/7/live/gateA-climb*). Those 12 corpses held 59,774 Value and the sales paid 39,924 pyreals at Holtburg's vendors (buy_price 0.9, ACE GetBuyCost max(1, floor(rate x Value + 0.1)), Vendor.cs:591-598 @95ef426d; one trip 29,587), and 11,837 of Value was left over the load line, the 7,596 breastplate among it (Renald pays 6,836: a level IV scroll and more). radius_m 60: the whole shot: an open costs about 8 s a corpse (30 m on average at 5.5 m/s, plus the open). A floor of 10 Value per burden unit (her settings file's [Loot] line now): on the 12 corpses it keeps 40,188 of the 59,774 Value for 1,323 of about 4,500 burden: rings, cups, stoups, shoes, essences, the breastplate; it leaves the weapons and the 7.7 cuirass. load_line_percent 125: she stands at 94% of 4,800 with 391 tapers and no room for one armour piece; 125% gives 1,500 burden (ACE's burden mod 0.75 at the line, EncumbranceSystem.GetBurdenMod) and the trip is due there and sells every thing: about 110 burden a corpse under this floor, so about 14 corpses a trip. Expected coin: about 50 kills an hour x 83% in reach x 3,000 pyreals a corpse = about 120,000 an hour at the sample's mean; a 25-minute cycle with its trip, and the tail of the sample (one sale of 29,587) halves it: plan on about 60,000 an hour, 30 times today's. Unmeasured at this rule: read coin on the [ladder] line after the first hour"
   },
   "corpse_fetch": {
     "anywhere": true,

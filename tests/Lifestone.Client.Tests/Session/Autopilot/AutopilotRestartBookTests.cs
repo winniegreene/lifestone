@@ -50,7 +50,7 @@ public sealed class AutopilotRestartBookTests(ITestOutputHelper output)
     private static Func<StockLine, int> ShortPack()
     {
         var ground = GroundCatalog.Get(Den);
-        return l => ground.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1);
+        return l => ground.IsCarried(l.Wcid) ? l.Keep : l.TripUnder - 1;
     }
 
     // ------------------------------------------------------------------------------------------------ 1. the full restart

@@ -58,7 +58,7 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
 
         var expected = ground.Supplies.Kit.Select(k => k.Wcid)
             .Concat(GearKit.MageFociWcids)
-            .Concat(ground.Supplies.Stock.Select(s => s.Wcid))
+            .Concat(ground.Supplies.Stock.Where(s => GearKit.Granted(s) > 0).Select(s => s.Wcid)) // the Diamond Scarab is none of the kit's: her file's count of it is 0
             .Order()
             .ToList();
         Assert.Equal(expected, kit.Items.Select(i => i.Wcid).Order().ToList());
@@ -69,7 +69,7 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
         Assert.Equal(ground.Supplies.Kit.Single(k => k.Slot == KitSlot.Wielded).Wcid, kit.WandItem.Wcid);
         Assert.Equal(GearKind.Wand, kit.Items[0].Kind);
         Assert.Equal(ground.Supplies.Kit.Where(k => k.Slot == KitSlot.Worn).Select(k => k.Wcid).Order(), kit.ArmourItems.Select(a => a.Wcid).Order()); // every worn line is an armour item (M5 7 F13: the den wears a hooded robe and gloves, two)
-        Assert.Equal(ground.Supplies.Stock.Select(s => s.Wcid).Order(), kit.Components.Select(c => c.Wcid).Order());
+        Assert.Equal(ground.Supplies.Stock.Where(s => GearKit.Granted(s) > 0).Select(s => s.Wcid).Order(), kit.Components.Select(c => c.Wcid).Order());
 
         // The old loot kit is gone: no Healer's Heart, no classic armour, no coloured taper, none of the 38 customised ids.
         Assert.Null(kit.ItemOf(GearKit.Wand.Wcid));
@@ -124,7 +124,7 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
         if (ground.Supplies.StockOf(7299) is not null)
         {
             // M5 7 F10 (the owner's components rule): the den carries the ring's Diamond Scarab now (keep 6), so its hero kit builds and the ring burns only stock lines.
-            Assert.NotNull(GearKit.Build(Spells, "kit-test-account", heroRing: true, ground: ground).ItemOf(7299));
+            Assert.Null(GearKit.Build(Spells, "kit-test-account", heroRing: true, ground: ground).ItemOf(7299)); // her settings file's count of Diamond Scarabs is 0: none is granted
             Assert.Contains(GearKit.CastBurns(ground, Spells, heroRing: true), b => b.Wcid == 7299 && b.PerCast == 2);
             return;
         }
@@ -138,7 +138,7 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
         var diamond = new StockLine(7299, "Diamond Scarab", 10, 2, 2);
         var carried = ground with { Supplies = ground.Supplies with { Stock = [.. ground.Supplies.Stock, diamond] } };
         var hero = GearKit.Build(Spells, "kit-test-account", heroRing: true, ground: carried);
-        Assert.NotNull(hero.ItemOf(7299));
+        Assert.Null(hero.ItemOf(7299)); // none is granted: the count is 0
         Assert.Contains(GearKit.CastBurns(carried, Spells, heroRing: true), b => b.Wcid == 7299 && b.PerCast == 2);
     }
 
@@ -154,7 +154,7 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
         Assert.Contains("Platinum Scarab", e.Message, StringComparison.Ordinal);
         Assert.Contains("not a stock line", e.Message, StringComparison.Ordinal);
 
-        var small = ground with { Supplies = ground.Supplies with { Stock = [.. ground.Supplies.Stock.Select(s => s.Wcid == GearKit.PrismaticTaperWcid ? s with { StopUnder = 1 } : s)] } };
+        var small = ground with { Supplies = ground.Supplies with { Stock = [.. ground.Supplies.Stock.Select(s => s.Wcid == GearKit.PrismaticTaperWcid ? s with { Keep = 1 } : s)] } };
         var tooSmall = Assert.Throws<InvalidOperationException>(() => GearKit.Build(Spells, "kit-test-account", ground: small));
         Assert.Contains("Prismatic Taper", tooSmall.Message, StringComparison.Ordinal);
 
@@ -173,11 +173,18 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
         var plan = GearKit.KitPlan.For(ground, Spells, "kit-test-account");
         output.WriteLine(key + ": " + plan.LoadLine + "; " + plan.Kit.Describe() + "; purse slots " + plan.PurseSlots);
 
-        // The stock lines are granted to their keep, one stack each.
+        // The stock lines are granted to their keep (a scarab to her settings file's count), one stack each.
         foreach (var line in ground.Supplies.Stock)
         {
+            var count = Lifestone.Client.Session.Mage.ScarabStock.IsScarab(line.Wcid) ? Lifestone.Client.Session.Contracts.ScarabFigures.Defaults.KeepOf(line.Wcid) : line.Keep;
+            if (count == 0)
+            {
+                Assert.Null(plan.Kit.ItemOf(line.Wcid)); // the Diamond Scarab: none is granted
+                continue;
+            }
+
             var item = plan.Kit.ItemOf(line.Wcid)!;
-            Assert.Equal(line.Keep, item.Stack);
+            Assert.Equal(count, item.Stack);
             Assert.All(GearKit.StackSizes(item.Stack, item.MaxStack), stack => Assert.True(item.MaxStack is null || stack <= item.MaxStack)); // M5 7 F3 (D87): a line past one stack is granted in several
         }
 
@@ -283,7 +290,7 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
         Assert.Null(GearKit.FightStartStop(ground, kit, none, notes.Add)); // with no floor-only lines read: named, no stop (the owner's ruling of 2026-11-24)
         Assert.Contains(notes, n => n.StartsWith("m5-carried-stock: the Diamond Scarab stack is 0", StringComparison.Ordinal));
         Assert.Null(GearKit.FightStartStop(ground, kit, none, notes.Add, floorOnly));
-        Assert.Contains(notes, n => n.StartsWith("stock: the Diamond Scarab stack is 0, under its stop line 2; Holtburg sells none: no stop, only ", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.StartsWith("stock: the Diamond Scarab stack is 0, under its stop line 1; Holtburg sells none: no stop, only ", StringComparison.Ordinal));
 
         // A carried line a core spell burns is named under its stop line with the floor-only lines read, and stops nothing.
         foreach (var line in ground.Supplies.Stock.Where(s => ground.IsCarried(s.Wcid) && !floorOnly.ContainsKey(s.Wcid)))

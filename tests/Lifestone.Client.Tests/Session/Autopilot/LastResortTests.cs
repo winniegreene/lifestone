@@ -1,3 +1,7 @@
+using DatReaderWriter.Enums;
+using Lifestone.Data.Magic;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using System.Numerics;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Actions.Trackers;
@@ -168,6 +172,41 @@ public sealed partial class LadderErrandTests
         Assert.Contains(w.Lines, l => l.Contains("lifestone-recall: check after: arrived", StringComparison.Ordinal) && l.Contains("lifestone_recalls=1", StringComparison.Ordinal));
         Assert.Null(autopilot.StopName);
         Assert.Contains(" lifestone_recalls=1", LastLadder(autopilot), StringComparison.Ordinal);
+    }
+
+    /// <summary>The owner, 2026-12-17: with too few Prismatic Tapers to cast Lifestone Recall she leaves by <c>/lifestone</c>, which needs no components.</summary>
+    [Fact]
+    public void With_no_tapers_to_cast_the_recall_she_leaves_by_the_lifestone_command()
+    {
+        var taper = GroundCatalog.Get(Den).Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
+        var out_ = false;
+        var w = new ApWorld(Den, output, atHome: false, onKill: (world, _) =>
+        {
+            if (!out_)
+            {
+                out_ = true;
+                world.SetHeld(taper.Wcid, 0);
+            }
+        })
+        {
+            Spells = new Dictionary<uint, SpellInfo>
+            {
+                // the foci formula of a level I scarab is the scarab and one Prismatic Taper
+                [RecallHome.LifestoneRecallSpell] = WorldActionRig.Spell(RecallHome.LifestoneRecallSpell, SpellType.Boost, SpellFlags.SelfTargeted) with { Name = "Lifestone Recall", School = MagicSchool.ItemEnchantment, Formula = [1u], BaseMana = 0 },
+            },
+        };
+        w.OwnKit(); // the Item Enchantment focus among them, so the recall is cast on the foci formula
+        var book = w.Trip.Vendor.State.Self.Spellbook;
+        book.IsKnown = true;
+        book.Learn(RecallHome.LifestoneRecallSpell);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var server = new RecallServer(w, Teleported);
+
+        w.Run(autopilot, _ => w.Lines.Any(l => l.Contains("lifestone-recall: check after: arrived", StringComparison.Ordinal)), 20000, a => { AnswerWieldsAndModes(w); server.Frame(a); });
+
+        Assert.Equal(1, server.Sends);
+        Assert.Contains(w.Lines, l => l.Contains("lifestone-recall: check before: the pack is short of a component of Lifestone Recall", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Factory.Made, spec => spec.Name == RecallHomeKind);
     }
 
     [Fact]

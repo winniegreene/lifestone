@@ -1,12 +1,12 @@
 using DatReaderWriter.Enums;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.ServerTools;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -22,16 +22,16 @@ public sealed class EverySpellPlanTests
     /// <summary>The levels' powers of a I to VI line (the SpellTable's pattern for these lines: 1, 50, 100, 150, 200, 250).</summary>
     private static readonly uint[] Powers = [1, 50, 100, 150, 200, 250];
 
-    private static readonly Dictionary<string, (MagicSchool School, bool Beneficial)> Lines = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, (MagicSchool School, bool Beneficial, bool SelfTargeted)> Lines = new(StringComparer.Ordinal)
     {
-        ["Frost Bolt"] = (MagicSchool.WarMagic, false),
-        ["Harm Other"] = (MagicSchool.LifeMagic, false),
-        ["Flame Streak"] = (MagicSchool.WarMagic, false),
-        ["Armor Self"] = (MagicSchool.LifeMagic, true),
-        ["Strength Other"] = (MagicSchool.CreatureEnchantment, true),
-        ["Bafflement Other"] = (MagicSchool.CreatureEnchantment, false),
-        ["Focus Self"] = (MagicSchool.CreatureEnchantment, true),
-        ["Blade Lure"] = (MagicSchool.ItemEnchantment, false), // the owner, 2026-11-20: a spell that only weakens and that no rule of hers casts is not bought
+        ["Frost Bolt"] = (MagicSchool.WarMagic, false, false),
+        ["Harm Other"] = (MagicSchool.LifeMagic, false, false),
+        ["Flame Streak"] = (MagicSchool.WarMagic, false, false),
+        ["Armor Self"] = (MagicSchool.LifeMagic, true, true),
+        ["Sprint Self"] = (MagicSchool.CreatureEnchantment, true, true), // a Rest-tier buff of her own kind: bought
+        ["Bafflement Other"] = (MagicSchool.CreatureEnchantment, false, false),
+        ["Focus Self"] = (MagicSchool.CreatureEnchantment, true, true),
+        ["Blade Lure"] = (MagicSchool.ItemEnchantment, false, false), // the owner, 2026-11-20: a spell that only weakens and that no rule of hers casts is not bought
     };
 
     /// <summary>The catalog with a shop of the test's lines only (real rows of the stock file).</summary>
@@ -43,10 +43,10 @@ public sealed class EverySpellPlanTests
     {
         if (Catalog.Stock.Spell(id) is not { } spell || !Lines.TryGetValue(spell.Line, out var line))
         {
-            return id == 1785 ? new EverySpellFact("Cassius' Ring of Fire", MagicSchool.WarMagic, 300, false) : null;
+            return id == 1785 ? new EverySpellFact("Cassius' Ring of Fire", MagicSchool.WarMagic, 300, false, false) : null;
         }
 
-        return new EverySpellFact(spell.Name, line.School, Powers[spell.Level - 1], line.Beneficial);
+        return new EverySpellFact(spell.Name, line.School, Powers[spell.Level - 1], line.Beneficial, line.SelfTargeted);
     }
 
     /// <summary>A climber of skill <paramref name="skill"/> in every school (IV at the combat bar from 193, IV at the buff bar from 166), the book empty, a purse of 1,000,000 and no reserve.</summary>
@@ -69,7 +69,7 @@ public sealed class EverySpellPlanTests
     {
         var result = EverySpellPlan.Plan(Input());
 
-        Assert.Equal(["Focus Self IV", "Frost Bolt IV", "Harm Other IV", "Flame Streak IV", "Armor Self IV", "Bafflement Other IV", "Strength Other IV"], result.Buys.Select(p => p.Spell!.Name));
+        Assert.Equal(["Focus Self IV", "Frost Bolt IV", "Harm Other IV", "Flame Streak IV", "Armor Self IV", "Bafflement Other IV", "Sprint Self IV"], result.Buys.Select(p => p.Spell!.Name));
         Assert.Equal([EverySpellTier.Bootstrap, EverySpellTier.Damage, EverySpellTier.Damage, EverySpellTier.Damage, EverySpellTier.Buff, EverySpellTier.Rest, EverySpellTier.Rest], result.Buys.Select(p => p.Tier));
         Assert.All(result.Buys, p => Assert.Equal(5_000, p.Price)); // Value 100 x SellPrice 50 (Vendor.GetSellCost)
         Assert.Contains("the combat bar 0.95", PickOf(result, "Frost Bolt").Why, StringComparison.Ordinal);
@@ -82,7 +82,7 @@ public sealed class EverySpellPlanTests
     /// <summary>
     /// The owner, 2026-11-20 (run 6 bought Blade Lure, Acid Lure, Arcane Benightedness Other and other lines that only weaken): buy every spell she might cast, not the ones that make a target or its armour weaker. A line with no
     /// beneficial level that is neither a damage line nor a debuff the fight's picker scores (<see cref="EverySpellPlan.CastDebuffLines"/>) is <see cref="EverySpellVerdict.NotCast"/>; Bafflement Other, which the picker scores, and
-    /// Harm Other, a damage line, are still bought; Strength Other, beneficial, is too.
+    /// Harm Other, a damage line, are still bought; Sprint Self, beneficial, is too.
     /// </summary>
     [Fact]
     public void A_line_that_only_weakens_and_that_no_rule_of_hers_casts_is_not_bought()
@@ -93,7 +93,7 @@ public sealed class EverySpellPlanTests
         Assert.Equal("not-cast", PickOf(result, "Blade Lure").Token);
         Assert.Equal(EverySpellVerdict.Buy, PickOf(result, "Bafflement Other").Verdict);
         Assert.Equal(EverySpellVerdict.Buy, PickOf(result, "Harm Other").Verdict);
-        Assert.Equal(EverySpellVerdict.Buy, PickOf(result, "Strength Other").Verdict);
+        Assert.Equal(EverySpellVerdict.Buy, PickOf(result, "Sprint Self").Verdict);
         Assert.Contains("Imperil Other", EverySpellPlan.CastDebuffLines);
         Assert.Contains("Fire Vulnerability Other", EverySpellPlan.CastDebuffLines);
         Assert.DoesNotContain("Blade Lure", EverySpellPlan.CastDebuffLines);
@@ -114,7 +114,7 @@ public sealed class EverySpellPlanTests
         EverySpellInput TravelInput(uint skill) => Input(skill) with
         {
             Catalog = catalog,
-            Fact = id => catalog.Stock.Spell(id) is { } spell ? new EverySpellFact(spell.Name, MagicSchool.ItemEnchantment, powers[spell.Line], false) : null,
+            Fact = id => catalog.Stock.Spell(id) is { } spell ? new EverySpellFact(spell.Name, MagicSchool.ItemEnchantment, powers[spell.Line], false, false) : null,
             BootstrapLines = [],
         };
 
@@ -132,6 +132,38 @@ public sealed class EverySpellPlanTests
         Assert.Equal(EverySpellVerdict.NotCast, EverySpellPlan.Judge(TravelInput(250), "Secondary Portal Tie").Verdict);
 
         Assert.Equal(EverySpellVerdict.NoLevel, PickOf(EverySpellPlan.Plan(TravelInput(60)), "Primary Portal Tie").Verdict); // her skill does not cast it: nothing bought
+    }
+
+    /// <summary>
+    /// The owner, 2026-12-18 (m6r18 bought 19 beneficial "Other" scrolls at level VI for 50,000 pyreals each and cast none): a buff or heal she can only cast on another character is <see cref="EverySpellVerdict.NotCast"/>, while the same
+    /// kind aimed at herself ("Sprint Self") and the school's item buffs are bought as before. Proved through two callers: the whole plan (<see cref="EverySpellPlan.Plan"/>) and the sale's keep check (<see cref="EverySpellPlan.Judge"/>).
+    /// </summary>
+    [Fact]
+    public void A_buff_or_heal_aimed_at_another_character_is_not_bought_and_her_own_kind_is()
+    {
+        var kinds = new Dictionary<string, (MagicSchool School, bool Beneficial, bool SelfTargeted)>(StringComparer.Ordinal)
+        {
+            ["Sprint Other"] = (MagicSchool.CreatureEnchantment, true, false),
+            ["Revitalize Other"] = (MagicSchool.LifeMagic, true, false),
+            ["Sprint Self"] = (MagicSchool.CreatureEnchantment, true, true),
+        };
+        var catalog = ScrivenerCatalog.Default.WithStock(ScrivenerStock.Of(ScrivenerStock.Default.Spells.Where(s => kinds.ContainsKey(s.Line))));
+        EverySpellInput OtherInput() => Input() with
+        {
+            Catalog = catalog,
+            Fact = id => catalog.Stock.Spell(id) is { } spell ? new EverySpellFact(spell.Name, kinds[spell.Line].School, Powers[spell.Level - 1], kinds[spell.Line].Beneficial, kinds[spell.Line].SelfTargeted) : null,
+            BootstrapLines = [],
+        };
+
+        var result = EverySpellPlan.Plan(OtherInput());
+        Assert.Equal(["Sprint Self IV"], result.Buys.Select(p => p.Spell!.Name));
+        Assert.All(["Sprint Other", "Revitalize Other"], line =>
+        {
+            Assert.Equal(EverySpellVerdict.NotCast, PickOf(result, line).Verdict);
+            Assert.Contains("aimed at another character", PickOf(result, line).Why, StringComparison.Ordinal);
+            Assert.Equal(EverySpellVerdict.NotCast, EverySpellPlan.Judge(OtherInput(), line).Verdict); // the sale's keep check: a held scroll of it is not kept
+        });
+        Assert.Equal(EverySpellVerdict.Buy, EverySpellPlan.Judge(OtherInput(), "Sprint Self").Verdict);
     }
 
     [Fact]
@@ -154,7 +186,7 @@ public sealed class EverySpellPlanTests
         var result = EverySpellPlan.Plan(input);
 
         Assert.Equal(12_000, result.Spendable);
-        Assert.Equal(["Focus Self I", "Frost Bolt IV", "Harm Other IV", "Bafflement Other I", "Strength Other I"], result.Buys.Select(p => p.Spell!.Name));
+        Assert.Equal(["Focus Self I", "Frost Bolt IV", "Harm Other IV", "Bafflement Other I", "Sprint Self I"], result.Buys.Select(p => p.Spell!.Name));
         Assert.Equal(10_150, result.Spent);
         Assert.Equal(EverySpellVerdict.Purse, PickOf(result, "Flame Streak").Verdict);
         Assert.Contains("waits: 5000 is over the 1950 the purse 112000 holds above the reserve 100000", PickOf(result, "Flame Streak").Why, StringComparison.Ordinal);
@@ -177,7 +209,7 @@ public sealed class EverySpellPlanTests
         var rich = EverySpellPlan.Plan(Input(purse: 2_150_000) with { Reserve = reserve }); // 50,000 above the reserve less the villa's part, none above the whole
 
         Assert.Equal(["Frost Bolt IV", "Harm Other IV", "Flame Streak IV", "Bafflement Other IV"], rich.Buys.Select(p => p.Spell!.Name));
-        Assert.All(["Focus Self", "Armor Self", "Strength Other"], line => Assert.Equal(EverySpellVerdict.Purse, PickOf(rich, line).Verdict));
+        Assert.All(["Focus Self", "Armor Self", "Sprint Self"], line => Assert.Equal(EverySpellVerdict.Purse, PickOf(rich, line).Verdict));
 
         var tight = EverySpellPlan.Plan(Input(purse: 112_000) with { Reserve = reserve }); // 12,000 above the supplies: two combat scrolls
         Assert.Equal(["Frost Bolt IV", "Harm Other IV"], tight.Buys.Select(p => p.Spell!.Name));
@@ -198,7 +230,7 @@ public sealed class EverySpellPlanTests
         }
 
         supplies += ground.TownStock.Where(l => l.Wcid != BuffBotWire.FeeWcid).Sum(l => (long)l.Price * l.Keep);
-        var fee = ground.TownStock.Concat([]).Where(l => l.Wcid == BuffBotWire.FeeWcid).Select(l => (long)l.Price * Math.Min(l.Keep, BuffBotFee.Lot)).DefaultIfEmpty((long)(ground.PriceOf(BuffBotWire.FeeWcid) ?? 0) * Math.Min(ground.Supplies.StockOf(BuffBotWire.FeeWcid)?.Keep ?? 0, BuffBotFee.Lot)).Max(); // the fee's term is what the next lot costs
+        var fee = ground.TownStock.Concat([]).Where(l => l.Wcid == BuffBotWire.FeeWcid).Select(l => (long)l.Price * Math.Min(l.Keep, Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabTownStopUnder)).DefaultIfEmpty((long)(ground.PriceOf(BuffBotWire.FeeWcid) ?? 0) * Math.Min(ground.Supplies.StockOf(BuffBotWire.FeeWcid)?.Keep ?? 0, Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabTownStopUnder)).Max(); // the fee's term is the stock of the ware she needs
         Assert.True(fee > 0, "D138: every ground carries the fee's line");
 
         var full = EverySpellPlan.ReserveOf(ground, 79, botOn: true, villaOn: true, HouseOwnership.None, 30_000, "two scrolls");
@@ -220,7 +252,7 @@ public sealed class EverySpellPlanTests
 
         Assert.Equal(["Frost Bolt IV", "Flame Streak IV"], batches["20226"].Picks.Select(p => p.Spell!.Name)); // the Scrivener of War Magic
         Assert.Equal(["Harm Other IV", "Armor Self IV"], batches["20222"].Picks.Select(p => p.Spell!.Name)); // the Scrivener of Life Magic
-        Assert.Equal(["Focus Self IV", "Bafflement Other IV", "Strength Other IV"], batches["20210"].Picks.Select(p => p.Spell!.Name)); // the Scrivener of Creature Magic: her buff (not the bot's here) before the rest
+        Assert.Equal(["Focus Self IV", "Bafflement Other IV", "Sprint Self IV"], batches["20210"].Picks.Select(p => p.Spell!.Name)); // the Scrivener of Creature Magic: her buff (not the bot's here) before the rest
         Assert.Equal(10_000, batches["20226"].Cost);
         Assert.All(home.Batches, b => Assert.True(b.Home));
 

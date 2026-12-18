@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 
 namespace Lifestone.Client.Session.Contracts;
 
@@ -21,6 +22,30 @@ public readonly record struct TaperFigures(int KeepWithBot, int KeepSelfBuffed, 
     public static TaperFigures Defaults { get; } = new(AutopilotSettings.DefaultTaperKeepWithBot, AutopilotSettings.DefaultTaperKeepSelfBuffed, AutopilotSettings.DefaultTaperTripUnder);
 }
 
+/// <summary>The scarab counts from her settings file (<c>scarab_keep</c>, <c>platinum_scarab_keep</c>, <c>scarab_town_stop_under</c>, <c>scarab_trip_under</c>, <c>scarab_early_visit_percent</c>, <c>diamond_scarab_keep</c>).</summary>
+/// <param name="Keep">What she tops a scarab up to.</param>
+/// <param name="PlatinumKeep">What she tops Platinum Scarabs up to.</param>
+/// <param name="TownStopUnder">The stock she needs: under it she stops in another town on her way out.</param>
+/// <param name="TripUnder">Under it she goes home from the field.</param>
+/// <param name="EarlyVisitPercent">The share of a count one visit buys until she casts with Gold or above.</param>
+/// <param name="DiamondKeep">How many Diamond Scarabs she aims to hold: no shop sells them, so it is no shopping count.</param>
+public readonly record struct ScarabFigures(int Keep, int PlatinumKeep, int TownStopUnder, int TripUnder, int EarlyVisitPercent, int DiamondKeep = AutopilotSettings.DefaultDiamondScarabKeep)
+{
+    /// <summary>The file's defaults, for a run with no settings file.</summary>
+    public static ScarabFigures Defaults { get; } = new(AutopilotSettings.DefaultScarabKeep, AutopilotSettings.DefaultPlatinumScarabKeep, AutopilotSettings.DefaultScarabTownStopUnder, AutopilotSettings.DefaultScarabTripUnder, AutopilotSettings.DefaultScarabEarlyVisitPercent, AutopilotSettings.DefaultDiamondScarabKeep);
+
+    /// <summary>What she holds or tops the scarab <paramref name="wcid"/> up to: the buff bot's fee ware is the Platinum Scarab, and the Diamond Scarab has its own count.</summary>
+    /// <param name="wcid">The scarab's weenie class id.</param>
+    public int KeepOf(uint wcid) => wcid == BuffBotWire.FeeWcid ? PlatinumKeep : wcid == DiamondWcid ? DiamondKeep : Keep;
+
+    /// <summary>The Diamond Scarab's weenie class id (the ring spells' component): no shop sells it, so it is earned and has its own count.</summary>
+    public const uint DiamondWcid = 7299;
+
+    /// <summary>The most of the scarab <paramref name="wcid"/> one visit buys before she casts with Gold or above, at least one.</summary>
+    /// <param name="wcid">The scarab's weenie class id.</param>
+    public int EarlyVisitCap(uint wcid) => (int)Math.Max(1, ((long)KeepOf(wcid) * EarlyVisitPercent + 99) / 100);
+}
+
 /// <summary>
 /// The owner's figures of her settings file that engine code far from the host reads from the state (docs/autopilot-rules.md, "The settings file"): the press rule of the vitals
 /// policy, the buff lines cast only at a pass's start, the taper line, the plan's cast chance, the wall hits on one target, the fight-back cap and the tries before she moves on.
@@ -38,6 +63,9 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
     /// <summary>The Mana Potion settings.</summary>
     public PotionFigures Potions { get; init; } = PotionFigures.Defaults;
 
+    /// <summary>The scarab counts.</summary>
+    public ScarabFigures Scarabs { get; init; } = ScarabFigures.Defaults;
+
     /// <summary>The file's defaults, for a run with no settings file.</summary>
     public static OwnerFigures Defaults { get; } = new(AutopilotSettings.DefaultPressWaitsForBest, [], TaperFigures.Defaults);
 
@@ -54,6 +82,9 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
     public static OwnerFigures Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new OwnerFigures(settings.PressWaitsForBest, [.. settings.StartOnlyLines], new TaperFigures(settings.TaperKeepWithBot, settings.TaperKeepSelfBuffed, settings.TaperTripUnder), settings.PlanCastChance, settings.WallHits, settings.FightBackCap, new Dictionary<string, QuestCashWant>(settings.QuestCash), settings.TriesBeforeMovingOn) { Potions = new PotionFigures(settings.PotionsMaxLevel, settings.PotionsToCarry) };
+        return new OwnerFigures(settings.PressWaitsForBest, [.. settings.StartOnlyLines], new TaperFigures(settings.TaperKeepWithBot, settings.TaperKeepSelfBuffed, settings.TaperTripUnder), settings.PlanCastChance, settings.WallHits, settings.FightBackCap, new Dictionary<string, QuestCashWant>(settings.QuestCash), settings.TriesBeforeMovingOn) {
+            Potions = new PotionFigures(settings.PotionsMaxLevel, settings.PotionsToCarry),
+            Scarabs = new ScarabFigures(settings.ScarabKeep, settings.PlatinumScarabKeep, settings.ScarabTownStopUnder, settings.ScarabTripUnder, settings.ScarabEarlyVisitPercent, settings.DiamondScarabKeep),
+        };
     }
 }

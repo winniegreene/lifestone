@@ -2,9 +2,9 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.World;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -107,14 +107,14 @@ public sealed partial class RungChangeStation
         /// <summary>One ask: the bot found, walked to, told; his answer read; his gateway found and used. Every way it ends short throws its <c>koji-portal:</c> name, which <see cref="KojiPortal"/> reads.</summary>
         private IEnumerable<ActionHandle?> KojiAsk(BuffBotPortalSide side, int ask, Action<string> named)
         {
-            foreach (var h in Until(() => BuffBotRule.FindBot(S.State, out _, out var real) && real, BuffBotStation.FindSeconds))
+            foreach (var h in Until(() => BuffBotRule.FindBot(S.State, out _), BuffBotStation.FindSeconds))
             {
                 yield return h;
             }
 
-            if (!BuffBotRule.FindBot(S.State, out var bot, out var isReal) || !isReal || !S.State.Objects.TryGet(bot, out var botObject) || botObject.Position is not { } botAt)
+            if (!BuffBotRule.FindBot(S.State, out var bot) || !S.State.Objects.TryGet(bot, out var botObject) || botObject.Position is not { } botAt)
             {
-                Miss("koji-portal:absent", $"{BuffBotWire.Name} (a player of that name on landblock 0x{BuffBotWire.Landblock:X4}) is not in view within {BuffBotStation.FindSeconds:0} s; the stand-in opens no portal");
+                Miss("koji-portal:absent", $"{BuffBotWire.Name} (a player of that name on landblock 0x{BuffBotWire.Landblock:X4}) is not in view within {BuffBotStation.FindSeconds:0} s");
                 yield break;
             }
 

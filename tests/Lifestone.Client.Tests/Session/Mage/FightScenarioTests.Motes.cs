@@ -89,7 +89,7 @@ public sealed partial class FightScenarioTests
         Assert.Equal("fight", scenario.Stage);
         Assert.Null(scenario.Failure);
         Assert.Equal(0, LinesWith(r, "m5-carried-stock"));
-        Assert.Equal(1, LinesWith(r, "stock: the Diamond Scarab stack is 0, under its stop line 2; Holtburg sells none: no stop, only Cassius' Ring of Fire burn it, so they are left out at its floor and the bolt fights on (D148); no trip buys it, only loot or a trade brings more (TODO(m6-floor-line-seller))"));
+        Assert.Equal(1, LinesWith(r, "stock: the Diamond Scarab stack is 0, under its stop line 1; Holtburg sells none: no stop, only Cassius' Ring of Fire burn it, so they are left out at its floor and the bolt fights on (D148); no trip buys it, only loot or a trade brings more (TODO(m6-floor-line-seller))"));
         Assert.Equal(1, LinesWith(r, "the fight begins: "));
         Assert.True(LinesWith(r, "walking: purpose=") > 0 || walk.Legs > 0, "with no creature in view the tour walks to the ground's slots, each leg with a named purpose");
         Assert.Equal(0, LinesWith(r, "fight end: "));
@@ -105,7 +105,7 @@ public sealed partial class FightScenarioTests
         r.Run(scenario, 120);
 
         Assert.Null(scenario.Failure);
-        Assert.Equal(1, LinesWith(r, "m5-carried-stock: the Platinum Scarab stack is 0, under its stop line 3"));
+        Assert.Equal(1, LinesWith(r, "m5-carried-stock: the Platinum Scarab stack is 0, under its stop line 1"));
         Assert.Equal(1, LinesWith(r, "the fight begins: "));
     }
 

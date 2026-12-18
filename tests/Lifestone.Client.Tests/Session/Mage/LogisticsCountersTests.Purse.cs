@@ -21,7 +21,8 @@ public sealed partial class LogisticsCountersTests
     private static HuntingGround PotionTripGround()
     {
         var ground = Ground(Burrow);
-        return ground with { Supplies = ground.Supplies with { Stock = [.. ground.Supplies.Stock.Select(l => l.Wcid == ManaPotion ? l with { TripUnder = 1 } : l)] } };
+        // the taper keep is small enough that lifting the tapers clear of her trip line costs less than lifting the potions
+        return ground with { Supplies = ground.Supplies with { Stock = [.. ground.Supplies.Stock.Select(l => l.Wcid == ManaPotion ? l with { TripUnder = 1 } : l.Wcid == PrismaticTaper ? l with { Keep = 150 } : l)] } };
     }
 
     /// <summary>The Burrow's pack at its keeps, the potion at <paramref name="potions"/>, the coin at <paramref name="coin"/>.</summary>
@@ -177,7 +178,7 @@ public sealed partial class LogisticsCountersTests
         // The Burrow's one such component she buys is the Silver Scarab (338: one fits the 424 left); the account-only lines beside it are never bought (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only").
         var ground = Ground(Burrow);
         var counters = new LogisticsCounters(ground);
-        var noStop = ground.Supplies.Stock.Where(l => l.StopUnder == 0 && l.Wcid != ManaPotion && l.Wcid != Lifestone.Client.Session.Fighter.FighterKit.PotionWcid).ToList(); // M6 7 AR: the stock is the Lodge's list
+        var noStop = ground.Supplies.Stock.Where(l => ScarabStock.IsScarab(l.Wcid) && l.Wcid != ManaPotion && l.Wcid != Lifestone.Client.Session.Fighter.FighterKit.PotionWcid).ToList(); // M6 7 AR: the stock is the Lodge's list
         var components = noStop.Where(l => !FociComponents.IsAccountOnly(l.Wcid)).Select(l => (l.Wcid, 0)).ToArray();
         var accountOnly = noStop.Where(l => FociComponents.IsAccountOnly(l.Wcid)).Take(8).Select(l => (l.Wcid, 0)).ToArray(); // the first lines stand for the rest
         Assert.NotEmpty(components);
@@ -188,11 +189,12 @@ public sealed partial class LogisticsCountersTests
 
         var list = ResupplyPlanner.BuyList(ground, counters, 924, scrolls, waiting);
 
-        Assert.Equal(["Armor Self II", "Bludgeoning Protection Self II"], list.Where(b => b.Line.Name.Contains("Self", StringComparison.Ordinal)).Select(b => b.Line.Name));
-        Assert.Equal("Fire Vulnerability Other II", Assert.Single(waiting).Line.Name); // 54 of the budget left: it waits, the plan's order stands
+        // Every scarab is a line with a stop line of one (her settings file), so the scarabs she is out of are bought to it first, before the scrolls: they take most of the 554, and one scroll fits what is left.
+        Assert.Equal(["Armor Self II"], list.Where(b => b.Line.Name.Contains("Self", StringComparison.Ordinal)).Select(b => b.Line.Name));
+        Assert.Equal(["Bludgeoning Protection Self II", "Fire Vulnerability Other II"], waiting.Select(w => w.Line.Name)); // they wait, the plan's order stands
         foreach (var (wcid, _) in components)
         {
-            Assert.Contains(list, b => b.Line.Wcid == wcid);
+            Assert.True(list.Any(b => b.Line.Wcid == wcid), $"no buy of {wcid} in: " + string.Join(", ", list.Select(b => b.Line.Name + " " + b.Count)) + $"; waiting {waiting.Count}");
         }
 
         foreach (var (wcid, _) in accountOnly)

@@ -265,7 +265,7 @@ public sealed class HuntStockTests
     {
         var counters = new LogisticsCounters(GroundCatalog.Get("tusker-armory"));
         var i = Enumerable.Range(0, counters.LineCount).First(n => counters.LineAt(n).Wcid == Taper);
-        Assert.Equal((850, 300), (counters.LineAt(i).Keep, counters.LineAt(i).TripUnder)); // the profile's line, which called the hunt's trips at 298 and 299
+        Assert.Equal((850, 25), (counters.LineAt(i).Keep, counters.LineAt(i).TripUnder)); // the profile's keep and the default trip line, before any count reads her file
         Assert.False(counters.RaiseKeep(i, 850));
         Assert.True(counters.RaiseKeep(i, 1612));
         Assert.Equal(1612, counters.LineAt(i).Keep);

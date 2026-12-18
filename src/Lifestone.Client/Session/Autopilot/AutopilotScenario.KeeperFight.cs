@@ -33,7 +33,7 @@ public sealed partial class AutopilotScenario
     private string _keeperHaltWait = string.Empty;
     private bool _tripLullLogged; // the trip's wait for the lull, logged once a wait
     private bool _tripUnpayableLogged; // the urgent recall that was asked and cannot be paid, logged once a wait
-    private bool _tripUrgent; // the fight stops for a stop line with a hostile on her: the recall, then the trip
+    private bool _tripUrgent; // the fight stops to leave at once: the recall, then the trip
     private bool _urgentAsked; // the next BeginRun is the urgent recall
     private bool _urgentRecall; // the urgent recall's run: no keeper's pass, and the rule stands down
     private bool _urgentNoLullAsked; // the next urgent recall leaves a fight-back that owed a trip and got no lull
@@ -383,7 +383,8 @@ public sealed partial class AutopilotScenario
 
         var hostile = _tripWait.Holding(_hostiles, _clock);
         var (payable, why) = UrgentRecallRead(session);
-        if (!payable)
+        var lifestone = !payable && RecallShortOfTapers(session, out _);
+        if (!payable && !lifestone)
         {
             if (!_tripUnpayableLogged)
             {
@@ -395,7 +396,28 @@ public sealed partial class AutopilotScenario
         }
 
         _tripUrgent = true;
-        _log.Warn(LogCategory, $"autopilot fight: urgent-trip: {what}: {hostile}: Lifestone Recall is payable ({why}): she leaves the fight by it, with no keeper's pass and no leave refresh, and the trip runs from home");
+        var by = lifestone ? "short of a component for Lifestone Recall, so /lifestone" : $"Lifestone Recall is payable ({why})";
+        _log.Warn(LogCategory, $"autopilot fight: urgent-trip: {what}: {hostile}: {by}: she leaves the fight by it, with no keeper's pass and no leave refresh, and the trip runs from home");
+        return true;
+    }
+
+    /// <summary>
+    /// A stock line under its stop line (<see cref="LogisticsVerdict.IsUnderStop"/>; the Prismatic Taper's is her settings file's trip line): she leaves now, hit or not, with no keeper's pass and no leave refresh,
+    /// which burn what she is short of. With no recall to cast she goes the trip's usual way once no one is on her.
+    /// </summary>
+    private bool LeavesOutOfSupply(IGameSessionView session, string what)
+    {
+        if (!TripUrgent(session, what))
+        {
+            return false;
+        }
+
+        if (!_tripUrgent && (UrgentRecallRead(session).Payable || RecallShortOfTapers(session, out _)))
+        {
+            _tripUrgent = true;
+            _log.Warn(LogCategory, $"autopilot fight: urgent-trip: {what}: out of a needed component: she leaves at once, with no keeper's pass and no leave refresh, and the trip runs from home");
+        }
+
         return true;
     }
 
@@ -441,7 +463,7 @@ public sealed partial class AutopilotScenario
         var what = stop
             ? $"the fight-back: {read.Reason}"
             : string.Create(CultureInfo.InvariantCulture, $"the fight-back owes a trip ({(lineTrip ? read.Reason : "it stands in for the trip state")}) and no lull came in {ran:0} s ({KeeperTripTag})");
-        if (!TripUrgent(session, what))
+        if (!(stop ? LeavesOutOfSupply(session, what) : TripUrgent(session, what)))
         {
             return false;
         }
@@ -457,7 +479,7 @@ public sealed partial class AutopilotScenario
         (_tripPending, _tripForced, _tripCutWork, _tripStartedAt) = (true, true, false, _clock);
         _urgentAsked = true;
         var owed = _urgentNoLullAsked ? "a trip she owes got no lull" : "a stop line";
-        return BeginRun(AutopilotState.Travel, RecallHomeSpec, $"urgent-trip: {owed} with a hostile on her: Lifestone Recall, then the trip");
+        return BeginRun(AutopilotState.Travel, RecallHomeSpec, $"urgent-trip: {owed}: Lifestone Recall, then the trip");
     }
 
     /// <summary>What the urgent recall reads from the session, as <c>TravelLeg.Retreat</c> judges it: the book, the tie, the pack's components, the mana for the cast and the station's need.</summary>

@@ -96,11 +96,11 @@ internal sealed class VendorRig
         H.R.Reducer.OnCreateObject(H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.UseRadius, UseRadius = useRadius, WeenieClassId = wcid } }, isUpdate: false);
     }
 
-    /// <summary>A vendor's object at a cell and point of the world (a ground's vendor at his own place), with its UseRadius and weenie class.</summary>
-    public void PlaceAt(uint guid, string name, uint cell, Vector3 at, float useRadius = 3f, uint wcid = 0)
+    /// <summary>A vendor's object at a cell and point of the world (a ground's vendor at his own place), with its UseRadius, weenie class and description flags (a player's, for the buff bot).</summary>
+    public void PlaceAt(uint guid, string name, uint cell, Vector3 at, float useRadius = 3f, uint wcid = 0, uint descriptionFlags = 0)
     {
         var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(++_placed), new AcPosition(cell, at, Quaternion.Identity), name: name); // newer stamps each time: a re-placed vendor is not a stale create
-        H.R.Reducer.OnCreateObject(H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.UseRadius, UseRadius = useRadius, WeenieClassId = wcid } }, isUpdate: false);
+        H.R.Reducer.OnCreateObject(H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.UseRadius, UseRadius = useRadius, WeenieClassId = wcid, ObjectDescriptionFlags = descriptionFlags } }, isUpdate: false);
     }
 
     /// <summary>The player stands at <paramref name="at"/> in <paramref name="cell"/>: an own position update with the next position sequence.</summary>

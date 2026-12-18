@@ -131,7 +131,7 @@ public sealed partial class ResupplyStationTests
         Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields() + " | " + string.Join(" | ", home.Lines.Where(l => l.Contains("components", StringComparison.Ordinal))));
         Assert.Equal(1, run.Learned);
         Assert.Equal(2, memory.ComponentShopping[gold].Want);
-        const string stop = ": the town stock buys it at Archmage Sammam al-Ashiz in Uziz, at the stop on the way out (to 100 when under 40)";
+        const string stop = ": the town stock buys it at Archmage Sammam al-Ashiz in Uziz, at the stop on the way out (to 50 when under 20)";
         Assert.True(home.Logged("learn: components: Aura of Spirit Drinker Self IV (3256): check before: no vendor of Holtburg sells Gold Scarab 687 (want 2, held 0): the scroll is bought all the same; the line goes on the shopping list" + stop));
         Assert.True(home.Logged("learn: components: check after: Gold Scarab 687 short 2 (held 0 of 2): no vendor of Holtburg sells it; the shopping list keeps it until the pack holds it" + stop));
         Assert.True(home.Logged("learn: components: Aura of Spirit Drinker Self IV (3256): check after: short of Gold Scarab 687 (held 0 of 2); the scroll is read all the same" + stop));

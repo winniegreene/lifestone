@@ -55,7 +55,7 @@ public sealed class ManaScarabStockTests(DatSetFixture fixture) : IClassFixture<
 
         Assert.True(plan.Needed);
         Assert.Equal(4, needs.WantOf(ManaScarab)); // two passes of the two lines that burn it, one a cast (ComponentNeeds.WantOf)
-        Assert.Equal((0, ScarabStock.Keep, ScarabStock.Keep), (plan.Held, plan.Want, plan.Count)); // the scarab stock: never fewer than 50 of a scarab her book burns
+        Assert.Equal((0, Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabKeep, Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabKeep), (plan.Held, plan.Want, plan.Count)); // the scarab stock: never fewer than 50 of a scarab her book burns
         Assert.Equal(("Gilly", 24588u, "Candeth Keep", 0x72B12019u), (plan.Seller!.Name, plan.Seller.Wcid, plan.Place!.Town, plan.Place.Guid));
         Assert.Equal(27_000, plan.Price); // ACE's Vendor.GetSellCost: ceil(SellPrice 1.8 x Value 15,000 - 0.1)
         Assert.Equal((1_350_000L, 200), (plan.Cost, plan.Burden)); // 50 at 27,000; burden 4 each (weenie 37155, PropertyInt 5)
@@ -65,8 +65,8 @@ public sealed class ManaScarabStockTests(DatSetFixture fixture) : IClassFixture<
         Assert.Contains("50 at Gilly in Candeth Keep, 1350000 pyreals at 27000 each, burden 200", plan.Why, StringComparison.Ordinal);
 
         // No need noted yet: the list wants the scarab stock's keep, and a pack that holds it buys none.
-        Assert.Equal((ScarabStock.Keep, ScarabStock.Keep), (PlanFor(Book(RevitalizeSelfViii), 0, 0).Want, PlanFor(Book(RevitalizeSelfViii), 0, 0).Count));
-        var holds = PlanFor(Book(RevitalizeSelfViii), ScarabStock.Keep, 4);
+        Assert.Equal((Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabKeep, Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabKeep), (PlanFor(Book(RevitalizeSelfViii), 0, 0).Want, PlanFor(Book(RevitalizeSelfViii), 0, 0).Count));
+        var holds = PlanFor(Book(RevitalizeSelfViii), Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabKeep, 4);
         Assert.Equal((true, 0, "holds"), (holds.Needed, holds.Count, holds.Token));
     }
 

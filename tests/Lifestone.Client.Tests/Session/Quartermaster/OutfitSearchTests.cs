@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
@@ -13,7 +14,6 @@ using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Rating;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -388,7 +388,7 @@ public sealed class OutfitSearchTests(ITestOutputHelper output)
         Assert.Empty(plan.Jewellery);
         Assert.Null(plan.Ground);
         Assert.Single(plan.At(ArmourPlace.Koji));
-        Assert.Equal("A full set of cantrip armour beats her robe: took back 1 piece of it from " + ServerTools.BuffBotWire.Name + ".", AutopilotPlain.ArmourStory(new ArmourStoreEvent(ArmourStoreEventKind.FetchedFromBot, 1)));
+        Assert.Equal("A full set of cantrip armour beats her robe: took back 1 piece of it from " + BuffBotWire.Name + ".", AutopilotPlain.ArmourStory(new ArmourStoreEvent(ArmourStoreEventKind.FetchedFromBot, 1)));
 
         // the score, the search and the keep read on by default, and the search's start line says what it does
         static AutopilotOptions Read(params string[] args) => AutopilotOptions.FromArguments(Lifestone.Client.Options.CommandLineArgument.ParseAll(args));

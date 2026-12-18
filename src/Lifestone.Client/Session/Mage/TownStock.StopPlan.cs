@@ -1,9 +1,9 @@
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -16,9 +16,9 @@ public readonly record struct TownStockPackCut(TownStockLine Line, int Keep);
 /// <param name="Line">The line before the fee's keep is put on it.</param>
 /// <param name="Fee">The fee's keep and budget, read now.</param>
 /// <param name="Held">The count held.</param>
-/// <param name="Lot">The lot one visit buys.</param>
+/// <param name="Count">The count this stop buys.</param>
 /// <param name="Keep">The keep the lot is counted toward.</param>
-public sealed record TownStockFeeNote(TownStockLine Line, FeeKeep Fee, int Held, int Lot, int Keep);
+public sealed record TownStockFeeNote(TownStockLine Line, FeeKeep Fee, int Held, int Count, int Keep);
 
 /// <summary>One vendor's town stock as a way out that passes his town's door plans it now.</summary>
 /// <param name="Lines">The vendor's lines with the keeps the stop buys to.</param>
@@ -49,7 +49,7 @@ public static partial class TownStock
         ArgumentNullException.ThrowIfNull(facts);
         var lines = vendorLines.ToList();
         var room = PackRoomMemory.For(state);
-        var scarabs = ScarabStock.Of(state.Self.Spellbook, spells);
+        var scarabs = ScarabStock.Of(state, spells);
         var cuts = new List<TownStockPackCut>();
         for (var i = 0; i < lines.Count; i++)
         {
@@ -66,21 +66,39 @@ public static partial class TownStock
         }
 
         TownStockFeeNote? note = null;
-        for (var i = 0; i < lines.Count; i++)
+        FeeKeep? fee = null;
+        var spare = 0L;
+        var figures = state.OwnerFigures.Scarabs;
+        var scarabLines = Enumerable.Range(0, lines.Count).Where(i => ScarabStock.IsScarab(lines[i].Wcid)).ToList();
+        if (scarabLines.Count > 0)
         {
-            if (lines[i].Wcid != BuffBotWire.FeeWcid)
-            {
-                continue;
-            }
+            // BuffBotFee: the purse, the reserves and the spare money are read at each stop, and a buy never spends into the villa's reserve
+            fee = BuffBotFee.KeepFor(ground, state, facts, spells);
+            // Her file's counts (the owner, 2026-12-17): the stock she needs of every line is set aside first, what is over it is bought only from the spare money left, and early a visit buys a share of a count.
+            var level = state.Self.Qualities.Level;
+            var selfBuffs = BuffBotCover.For(state).SelfBuffs;
+            var needCost = scarabLines.Where(i => NeedOf(lines[i], level, state.Self.Spellbook, spells, ditch ? danceWhy : null, selfBuffs, scarabs) is null)
+                .Sum(i => (long)Math.Max(0, figures.TownStopUnder - GearInventory.CountOf(state, [], lines[i].Wcid)) * Math.Max(1, lines[i].Price));
+            spare = Math.Max(0, fee.Spare - needCost);
+        }
 
-            // BuffBotFee: the keep is read at each buy, and a buy never spends into the villa's reserve
-            var fee = BuffBotFee.KeepFor(ground, state, facts, spells);
+        foreach (var i in scarabLines)
+        {
             var vendor = lines[i].Vendor.Guid;
             var profileKeep = ground.TownStock.First(l => l.Wcid == lines[i].Wcid && l.Vendor.Guid == vendor).Keep;
-            var keep = lines[i].Keep < profileKeep ? Math.Min(lines[i].Keep, fee.Keep) : fee.Keep; // a cut of the pack budget above stands
+            var full = lines[i].Keep < profileKeep ? Math.Min(lines[i].Keep, figures.KeepOf(lines[i].Wcid)) : figures.KeepOf(lines[i].Wcid); // a cut of the pack budget above stands
+            var need = figures.TownStopUnder;
             var held = GearInventory.CountOf(state, [], lines[i].Wcid);
-            note = new TownStockFeeNote(lines[i], fee, held, BuffBotFee.LotOf(keep, held), keep);
-            lines[i] = lines[i] with { Keep = Math.Max(lines[i].TripUnder, keep) }; // the rule buys one lot of it at most (Decide)
+            var price = Math.Max(1, lines[i].Price);
+            var extra = (int)Math.Min(Math.Max(0, full - Math.Max(held, need)), spare / price);
+            spare -= (long)extra * price;
+            var keep = Math.Max(need, Math.Min(scarabs.VisitCeiling(lines[i].Wcid, held), Math.Max(held, need) + extra));
+            if (lines[i].Wcid == BuffBotWire.FeeWcid)
+            {
+                note = new TownStockFeeNote(lines[i], fee!, held, Math.Max(0, keep - held), keep);
+            }
+
+            lines[i] = lines[i] with { Keep = keep, TripUnder = need };
         }
 
         var budget = note?.Fee.Budget;

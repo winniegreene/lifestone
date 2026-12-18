@@ -204,6 +204,45 @@ public sealed class VendorCounterTests
     }
 
     [Fact]
+    public void A_shop_the_range_rule_closed_between_two_buys_is_opened_again_once_and_the_second_buy_goes_through()
+    {
+        // Live 2026-12-18 17:06:15 UTC, Stonehold's Grand Master: the walk's stop stands 4.0 m from him, the rule's own limit (UseRadius 3 + 1 m), and the shop closed in the model between two buys. ACE checks no range on a buy.
+        var c = new Counter(1_000).Open();
+        Assert.True(c.Buy(c.Request(1)).Ok);
+
+        c.Rig.WalkTo(16.5f, 3); // 4.5 m from Thelnoth at x 12: beyond the 4 m the model allows
+        Assert.Null(c.Rig.State.Vendor);
+        Assert.True(c.Rig.State.LastVendorClose is { ByRange: true } close && close.Vendor == VendorRig.Thelnoth);
+
+        var second = c.Buy(c.Request(1));
+
+        Assert.True(second.Ok, second.Why);
+        Assert.Equal((2, 2, 2), (c.Held(Ware), c.Shops.Buys, c.Shops.Uses)); // the one re-open is the second Use
+        Assert.Null(c.Rig.State.LastVendorClose); // the shop is open again
+        Assert.True(c.Logged("t: Thelnoth's shop had closed in the model since the last send (the player is 4."), string.Join(" | ", c.Lines));
+        Assert.True(c.Logged("opened again once: open"), string.Join(" | ", c.Lines));
+    }
+
+    [Fact]
+    public void A_shop_closed_by_anything_but_the_range_rule_or_long_ago_is_not_opened_again_by_a_buy()
+    {
+        var byHand = new Counter(1_000).Open();
+        byHand.Rig.H.R.Reducer.CloseOpenVendor("the player closed the vendor window");
+        var refused = byHand.Buy(byHand.Request(1));
+        Assert.Equal(("vendor-closed", 1, 0), (refused.Refusal, byHand.Shops.Uses, byHand.Shops.Buys)); // a deliberate close stays closed
+
+        var old = new Counter(1_000).Open();
+        old.Rig.WalkTo(16.5f, 3);
+        old.Rig.Tick(VendorCounter.ReopenWithinSeconds + 5);
+        var late = old.Buy(old.Request(1));
+        Assert.Equal(("vendor-closed", 1, 0), (late.Refusal, old.Shops.Uses, old.Shops.Buys)); // the caller walked away long ago: not undone here
+
+        var never = new Counter(1_000);
+        Assert.Equal("vendor-closed", never.Buy(never.Request(1)).Refusal);
+        Assert.Equal(0, never.Shops.Uses); // a shop never opened is a caller's fault, not a close to undo
+    }
+
+    [Fact]
     public void The_counters_open_is_open_only_when_the_server_says_yes_and_this_vendors_shop_shows()
     {
         var c = new Counter(1_000);

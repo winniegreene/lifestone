@@ -41,7 +41,8 @@ public sealed class KeepAsideRuleTests
 
     private static SpellInfo Named(uint id, string name) => WorldActionRig.Spell(id, SpellType.Enchantment) with { Name = name };
 
-    private static MageLootThresholds Den() => new FightOptions { Loot = true }.EffectiveLootThresholds;
+    /// <summary>The den's thresholds with a payout floor of 4,000 and 60 Value a burden unit set on them, so a find under every floor is kept aside or left.</summary>
+    private static MageLootThresholds Den() => new FightOptions { Loot = true }.EffectiveLootThresholds with { MinPayout = 4000, MinValuePerBurden = 60 };
 
     private static MageLootRules DenRules() => new(Den(), Spells);
 

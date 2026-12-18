@@ -64,14 +64,14 @@ public static class CarriedScrolls
         return ResupplyRun.CanRead(q, info.School, info.Power, out why);
     }
 
-    /// <summary>The sale's and the bank's keep reason for a scroll carried unread, or null.</summary>
+    /// <summary>The sale's and the bank's keep reason for a scroll carried unread, or null; null for a spell outside her kit (<see cref="ScrollKeepRule.OutsideKit"/>), which no rule carries or picks up to be read.</summary>
     /// <param name="item">The item.</param>
     /// <param name="book">Her spellbook.</param>
     /// <param name="q">Her qualities.</param>
     /// <param name="spells">The SpellTable.</param>
     public static string? KeepReason(WorldObject item, Spellbook book, PlayerQualities q, IReadOnlyDictionary<uint, SpellInfo>? spells)
     {
-        if (Judge(item, book, q, spells, out var info, out var why) is not { } read)
+        if (Judge(item, book, q, spells, out var info, out var why) is not { } read || ScrollKeepRule.OutsideKit(info!) is not null)
         {
             return null;
         }

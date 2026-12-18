@@ -86,7 +86,7 @@ public sealed class RecordingFormatTests
         Assert.Throws<ArgumentException>(() => (Header with { LifestoneVersion = "1.0 built by someone" }).ToJson());
         Assert.Throws<ArgumentException>(() => (Header with { AceCommit = "../../secrets" }).ToJson());
         Assert.Throws<ArgumentException>(() => (Header with { ClientVersion = "1802x" }).ToJson());
-        Assert.Equal("""{"format":"lsrec","formatVersion":1,"runner":"x","createdUtc":"2026-10-12T14:22:33.0000000Z","clientVersion":"1802","clientRules":1}""",
+        Assert.Equal("""{"format":"lsrec","formatVersion":1,"runner":"x","createdUtc":"2026-10-12T14:22:33.0000000Z","clientVersion":"1802","clientRules":2}""",
             Encoding.UTF8.GetString(new RecordingHeader { Runner = "x", CreatedUtc = Created }.ToJson()));
     }
 
@@ -97,7 +97,7 @@ public sealed class RecordingFormatTests
         var old = RecordingHeader.FromJson("""{"format":"lsrec","formatVersion":1,"runner":"x","createdUtc":"2026-10-12T14:22:33.0000000Z","clientVersion":"1802"}"""u8);
         Assert.Equal(RecordingHeader.ClientRulesKeepOrphans, old.ClientRules);
         Assert.Equal(RecordingHeader.CurrentClientRules, new RecordingHeader { Runner = "x", CreatedUtc = Created }.ClientRules);
-        Assert.Equal(RecordingHeader.ClientRulesDropOrphans, RecordingHeader.CurrentClientRules);
+        Assert.Equal(RecordingHeader.ClientRulesQueuedContents, RecordingHeader.CurrentClientRules);
         Assert.Throws<ArgumentException>(() => (Header with { ClientRules = -1 }).ToJson());
     }
 

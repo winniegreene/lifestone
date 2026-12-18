@@ -13,7 +13,7 @@ public interface IGearDiscardFiles
     string? WriteLedger(string json) => null;
 }
 
-/// <summary>The host's discard-list file, set once at start as <see cref="Mage.LootTableStore"/> is. A host that sets none writes no list, and the stop's log line says so.</summary>
+/// <summary>The host's discard-list file, set once at start. A host that sets none writes no list, and the stop's log line says so.</summary>
 public static class GearDiscardStore
 {
     private static IGearDiscardFiles? _files;

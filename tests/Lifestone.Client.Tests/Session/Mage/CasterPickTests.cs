@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Mage;

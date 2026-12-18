@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -327,7 +328,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 armour.Note(ArmourStoreEventKind.Stored, _armourStored);
                 if (_keepStored > 0)
                 {
-                    armour.Say(Autopilot.AutopilotPlain.GearToVilla(ServerTools.BuffBotWire.Name, _keepStored));
+                    armour.Say(Autopilot.AutopilotPlain.GearToVilla(BuffBotWire.Name, _keepStored));
                 }
 
                 if (_bagsStored > 0)

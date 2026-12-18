@@ -100,6 +100,17 @@ public sealed class BotBrainFilingTests
     }
 
     [Fact]
+    public void His_trade_notes_leave_the_bank_for_a_side_pack_and_a_banked_one_stays()
+    {
+        const uint Note = 0x8001F002;
+        List<Item> items = [.. Live().Where(i => i.Guid is not (StrayA or StrayB or NewTapers)), new Item(Note, BotKit.NoteWcid, 1, Me)];
+
+        Assert.Equal((BotKitStepKind.Pack, Note, Sack, 0L), Of(BotBrainScenario.Filing(State(items), NoBank, _ => false)));
+        Assert.Null(BotBrainScenario.Filing(State(items), new HashSet<uint> { Note }, _ => false));
+        Assert.Equal("material", BotPicture.KindOf(new BotCarried(Note, BotKit.NoteWcid, null, 1, BotCarriedWhere.Side, Sack, false, null, null), new BotBank()));
+    }
+
+    [Fact]
     public void A_fee_is_filed_once_its_give_line_is_read_onto_a_scarab_stack_else_into_the_Sack_else_left_by_name()
     {
         var filed = Live().Where(i => i.Guid is not (StrayA or StrayB or NewTapers)).ToList();

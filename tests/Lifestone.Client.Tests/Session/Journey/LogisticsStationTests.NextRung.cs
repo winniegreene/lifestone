@@ -51,7 +51,7 @@ public sealed partial class LogisticsStationTests
         var next = GroundCatalog.Get(Burrow);
         var taper = next.Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
         var redoubtTaper = GroundCatalog.Get(Redoubt).Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
-        Assert.True(taper.Keep > redoubtTaper.Keep && taper.TripUnder > redoubtTaper.Keep); // the Burrow's taper line is over the Redoubt's keep: a visit to the Redoubt's lines leaves it due
+        Assert.True(taper.Keep > redoubtTaper.Keep); // the Burrow keeps more tapers than the Redoubt
         var trip = Make(Redoubt);
         StockShopsFor(trip, next);
         var context = trip.Context();

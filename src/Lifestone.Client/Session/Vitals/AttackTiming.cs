@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="Id">The spell.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Share">Its share of the creature's attacks (ACE's <c>TryRollSpell</c> in book order, over the attacks that happen).</param>
-/// <param name="MeanDamage">Its mean damage on an unresisted target a cast (every projectile counted, the safe side; a magic critical's add at ACE's chance), 0 for a spell that deals no health damage.</param>
+/// <param name="MeanDamage">Its mean damage on an unresisted target a cast (every projectile that can strike her, <see cref="CreatureSpell.Striking"/>; a magic critical's add at ACE's chance), 0 for a spell that deals no health damage.</param>
 /// <param name="LargestDamage">Its largest damage a projectile without a critical, the top of its range (<see cref="AttackTimings.SpellMargin"/>).</param>
 /// <param name="Element">Its DamageType bits (0: none).</param>
 /// <param name="Unpriced">Why its health damage is not priced (a named TODO), or null.</param>
@@ -859,7 +859,7 @@ public static class AttackTimings
         if (s.Projectiles > 0 && s.BaseIntensity >= 0 && s.Variance >= 0 && s.Element != 0)
         {
             var top = s.BaseIntensity + s.Variance;
-            var mean = s.Projectiles * ((s.BaseIntensity + (s.Variance / 2.0)) + (MagicCriticalChance * MagicCriticalAdd * top));
+            var mean = s.Striking * ((s.BaseIntensity + (s.Variance / 2.0)) + (MagicCriticalChance * MagicCriticalAdd * top));
             return new SpellAttack(s.Id, s.Name, share, mean, top, s.Element, null); // SpellMargin: the critical is in the mean, not the margin
         }
 

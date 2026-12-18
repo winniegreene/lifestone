@@ -15,7 +15,7 @@ public sealed class AuditKitCountersTests(ITestOutputHelper output)
     [Fact]
     public void A_line_the_counters_hold_back_is_neither_short_nor_low_in_the_audit_and_calls_no_trip()
     {
-        var w = new ApWorld(Den, output, held: static l => Math.Max(l.StopUnder, l.TripUnder - 1), atHome: true); // every line at or over its stop line and under its trip line: "low"
+        var w = new ApWorld(Den, output, held: static l => l.TripUnder - 1, atHome: true); // every line under its trip line, which is its stop line
         w.Trip.Vendor.Coins(43);
         w.Trip.Vendor.R.Tick();
         var state = w.Trip.Vendor.State;

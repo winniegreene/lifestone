@@ -1,11 +1,11 @@
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
 
@@ -18,12 +18,9 @@ public sealed class BuffBotFeeTests
     private static string? NoFailure(uint wcid) => null;
 
     [Fact]
-    public void The_lines_counts_come_from_the_stops_renew_rule_four_stops_an_hour()
+    public void The_lines_counts_are_her_settings_files()
     {
-        Assert.Equal(2700, BuffBotRule.RenewUnderSeconds); // a stop whenever a line has under 45 minutes of its hour: at most one each 15 minutes
-        Assert.Equal((4, 4), (BuffBotFee.StopsPerHour, BuffBotFee.TripUnder)); // the trip line: an hour of stops
-        Assert.Equal((100, 100, 250, 2, 25), (BuffBotFee.Keep, BuffBotFee.BaseKeep, BuffBotFee.RichKeep, BuffBotFee.RichCover, BuffBotFee.Lot)); // the owner's rulings of 2026-11-23: she carries a lot of Platinum Scarabs, one lot a visit
-        Assert.Equal(6.25, (double)BuffBotFee.Lot / BuffBotFee.StopsPerHour); // a lot is about six hours of the bot's rounds
+        Assert.Equal((100, 20), (BuffBotFee.Keep, BuffBotFee.TripUnder)); // the defaults of platinum_scarab_keep and scarab_town_stop_under
         Assert.Equal((60, 8897u, "Platinum Scarab"), (BuffBotWire.FeeLevel, BuffBotWire.FeeWcid, BuffBotWire.FeeName));
     }
 
@@ -45,7 +42,7 @@ public sealed class BuffBotFeeTests
     {
         var holding = GroundCatalog.Get("tusker-holding");
         var merged = holding.TownStockOf(BuffBotWire.FeeWcid)!;
-        Assert.Equal((BuffBotFee.BaseKeep, 6, 60, false), (merged.Keep, merged.TripUnder, merged.FeeFromLevel, merged.FeeOnly)); // the larger keep (the fee's 100 over the profile's 15) and trip line (the profile's 6 over the fee's 4); it asks from 60 and for her book
+        Assert.Equal((BuffBotFee.Keep, BuffBotFee.TripUnder, 60, false), (merged.Keep, merged.TripUnder, merged.FeeFromLevel, merged.FeeOnly)); // one keep and one trip line, her file's
         Assert.Single(holding.TownStock, l => l.Wcid == BuffBotWire.FeeWcid);
 
         var den = GroundCatalog.Get("black-spawn-den-aluvian");
@@ -66,14 +63,14 @@ public sealed class BuffBotFeeTests
         Assert.Equal("under-fee", under!.Value.Token);
         Assert.Contains("level 59 is under the buff bot's fee level 60: a round is free", under.Value.Why, StringComparison.Ordinal);
 
-        // The trip: two held, under the trip line 4: one lot of 25 toward the keep of 100, at 15,500 each; at level 30 the line is said once and not bought.
+        // The trip: two held, under the trip line 20: the buy goes to the keep of 100, at 15,500 each; at level 30 the line is said once and not bought.
         var due = TownStock.Plan([line], [2], 2_000_000, 2_000, 17_400, 110, NoFailure, l => TownStock.NeedOf(l, 64, book, spells));
-        Assert.Equal((TownStockKind.Due, BuffBotFee.Lot, BuffBotFee.Lot * 15_500L, "due"), (due[0].Kind, due[0].Count, due[0].Cost, due[0].Token));
-        Assert.Contains("buys 25 of the 25 of one lot toward the keep 100", due[0].Why, StringComparison.Ordinal);
+        Assert.Equal((TownStockKind.Due, 98, 98 * 15_500L, "due"), (due[0].Kind, due[0].Count, due[0].Cost, due[0].Token));
+        Assert.Contains("buys 98 of the 98 to the keep 100", due[0].Why, StringComparison.Ordinal);
         var capped = TownStock.Plan([line], [2], 2_000_000, 2_000, 17_400, 110, NoFailure, l => TownStock.NeedOf(l, 64, book, spells), _ => 310_000);
         Assert.Equal((TownStockKind.Due, 20), (capped[0].Kind, capped[0].Count)); // the line's own cap (never into the villa's reserve): 310,000 pays 20
         var held = TownStock.Plan([line], [2], 2_000_000, 2_000, 17_400, 110, NoFailure, l => TownStock.NeedOf(l, 64, book, spells), _ => 15_500);
-        Assert.Equal((TownStockKind.HeldBack, "purse"), (held[0].Kind, held[0].Token)); // one under the cap, two to the trip line: held back
+        Assert.Equal((TownStockKind.HeldBack, "purse"), (held[0].Kind, held[0].Token)); // one under the cap, eighteen to the trip line: held back
         Assert.Contains("(the line's cap 15500)", held[0].Why, StringComparison.Ordinal);
         var free = TownStock.Plan([line], [0], 1_000_000, 2_000, 17_400, 110, NoFailure, l => TownStock.NeedOf(l, 30, book, spells));
         Assert.Equal((TownStockKind.NotNeeded, 0, "under-fee"), (free[0].Kind, free[0].Count, free[0].Token));
@@ -101,96 +98,46 @@ public sealed class BuffBotFeeTests
 
         Assert.Null(TownStock.NeedOf(line, 53, book, spells)); // her book burns it: bought (run 9's level 53)
         var due = TownStock.Plan([line], [0], 2_000_000, 2_000, 17_400, 110, NoFailure, l => TownStock.NeedOf(l, 53, book, spells));
-        Assert.Equal((TownStockKind.Due, BuffBotFee.Lot), (due[0].Kind, due[0].Count)); // one lot toward the line's keep of 100
+        Assert.Equal((TownStockKind.Due, 100), (due[0].Kind, due[0].Count)); // to the line's keep of 100
 
         var none = new Spellbook { IsKnown = true }; // no level VII spell: a round is free and nothing of hers burns it
         Assert.Equal("under-fee", TownStock.NeedOf(line, 53, none, spells)!.Value.Token);
         Assert.Equal("under-fee", TownStock.NeedOf(line, 53, book, null)!.Value.Token); // no spell table: the book cannot be read, so the fee's word stands
     }
 
-    /// <summary>The owner's ruling of 2026-11-23: at Uziz's 15,500 the 150 more of the larger keep cost 2,325,000, so the spare must reach 4,650,000.</summary>
-    private const long Test = 2 * 150 * 15_500L;
-
     [Fact]
-    public void The_keep_is_250_once_her_spare_money_covers_the_150_more_twice_over()
+    public void The_keep_is_her_files_and_a_buy_never_spends_the_villas_reserve()
     {
-        Assert.Equal(4_650_000L, Test);
-        var at = BuffBotFee.KeepNow(15_500, purse: 200_000 + 3_000_000 + Test, coinFloor: 200_000, reserve: 3_000_000, villa: 2_100_000);
+        var at = BuffBotFee.KeepNow(15_500, purse: 10_000_000, coinFloor: 200_000, reserve: 3_000_000, villa: 2_100_000, keep: 100);
 
-        Assert.Equal((BuffBotFee.RichKeep, Test, Test), (at.Keep, at.Spare, at.Test));
-        Assert.Equal(200_000 + 3_000_000 + Test - 200_000 - 2_100_000, at.Budget); // a buy spends at most the purse less the coin floor and the villa's reserve
-        Assert.StartsWith("keep 250: her spare money 4650000 (the purse 7850000 less the coin floor 200000 and the reserves 3000000) covers 4650000, 2 times the 150 more at 15500 (the owner's ruling of 2026-11-23)", at.Why, StringComparison.Ordinal);
+        Assert.Equal((100, 6_800_000L, 7_700_000L), (at.Keep, at.Spare, at.Budget)); // spare: less every reserve; a buy's most: less the villa's alone
+        Assert.StartsWith("keep 100 (platinum_scarab_keep) at 15500: her spare money 6800000 (the purse 10000000 less the coin floor 200000 and the reserves 3000000)", at.Why, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void The_keep_is_100_while_her_spare_money_is_one_pyreal_short_of_the_test()
+    public void The_fees_term_in_the_reserve_is_the_stock_she_needs()
     {
-        var under = BuffBotFee.KeepNow(15_500, purse: 200_000 + 3_000_000 + Test - 1, coinFloor: 200_000, reserve: 3_000_000, villa: 2_100_000);
-
-        Assert.Equal((BuffBotFee.BaseKeep, Test - 1), (under.Keep, under.Spare));
-        Assert.StartsWith("keep 100: her spare money 4649999 (", under.Why, StringComparison.Ordinal);
-        Assert.Contains("is under 4650000", under.Why, StringComparison.Ordinal);
-        Assert.Equal(BuffBotFee.BaseKeep, BuffBotFee.KeepNow(0, long.MaxValue / 2, 0, 0, 0).Keep); // no price on the ground: the larger keep is not judged
-    }
-
-    [Fact]
-    public void The_villas_reserve_holds_the_keep_at_100_where_the_same_purse_without_it_buys_to_250()
-    {
-        // The reserves read as a buy reads them (EverySpellPlan.ReserveOf at level 74 on the outskirts, the fee's term at the line's 100): the villa's price and first rent are 2,100,000 of them.
         var ground = GroundCatalog.Get("holtburg-outskirts");
-        var withVilla = EverySpellPlan.ReserveOf(ground, 74, botOn: true, villaOn: true, HouseOwnership.None, 0, "none");
-        var without = EverySpellPlan.ReserveOf(ground, 74, botOn: true, villaOn: false, HouseOwnership.None, 0, "none");
-        Assert.Equal(withVilla.Total - without.Total, withVilla.Villa);
-        Assert.Equal(VillaFacts.PricePyreals + VillaFacts.RentPyreals, withVilla.Villa);
-        Assert.Equal((long)BuffBotFee.Lot * 15_500, withVilla.BuffBot); // the fee's term is what the next lot costs
 
-        const long floor = 25_000;
-        var purse = floor + without.Total + Test; // the test met with nothing held back for the villa
-        Assert.Equal(BuffBotFee.RichKeep, BuffBotFee.KeepNow(15_500, purse, floor, without.Total, without.Villa).Keep);
-        var held = BuffBotFee.KeepNow(15_500, purse, floor, withVilla.Total, withVilla.Villa);
-        Assert.Equal((BuffBotFee.BaseKeep, Test - withVilla.Villa), (held.Keep, held.Spare));
-        Assert.Equal(purse - floor - withVilla.Villa, held.Budget);
-
-        // The reserve's fee term follows the next lot: 10 at 240 held toward 250.
-        Assert.Equal(10L * 15_500, EverySpellPlan.ReserveOf(ground, 74, true, true, HouseOwnership.None, 0, "none", feeCount: BuffBotFee.LotOf(BuffBotFee.RichKeep, 240)).BuffBot);
+        Assert.Equal(20L * 15_500, EverySpellPlan.ReserveOf(ground, 74, botOn: true, villaOn: true, HouseOwnership.None, 0, "none").BuffBot);
+        Assert.Equal(10L * 15_500, EverySpellPlan.ReserveOf(ground, 74, true, true, HouseOwnership.None, 0, "none", feeCount: 10).BuffBot);
     }
 
     [Fact]
-    public void A_visit_buys_one_lot_from_none_the_rest_toward_the_keep_at_240_and_the_keep_takes_many_visits()
+    public void A_visit_buys_the_ware_to_her_keep_at_once()
     {
         var line = GroundCatalog.Get("holtburg-outskirts").TownStockOf(BuffBotWire.FeeWcid)!;
-        var rich = line with { Keep = BuffBotFee.RichKeep };
 
-        // From none: 25, not 100 or 250.
-        Assert.Equal(25, Visit(rich, 0).Count);
-        Assert.Equal(25, Visit(line, 0).Count);
+        Assert.Equal(100, Visit(line, 0).Count);
 
-        // At 240 toward 250, at a stop made anyway (riding): 10.
-        var at240 = Visit(rich, 240);
-        Assert.Equal((TownStockKind.Due, 10, "riding"), (at240.Kind, at240.Count, at240.Token));
-        Assert.Equal(10, BuffBotFee.LotOf(BuffBotFee.RichKeep, 240));
-
-        // The keep takes many visits: 10 to 250 from none, 4 to 100.
-        Assert.Equal(10, VisitsTo(rich));
-        Assert.Equal(4, VisitsTo(line));
+        // Over the trip line, at a stop made anyway (riding), the rest.
+        var at90 = Visit(line, 90);
+        Assert.Equal((TownStockKind.Due, 10, "riding"), (at90.Kind, at90.Count, at90.Token));
     }
 
     /// <summary>One visit to Sammam: due under the trip line, riding above it (a stop made anyway).</summary>
     private static TownStockVerdict Visit(TownStockLine line, int held) =>
         TownStock.Decide(line, new TownStockInput(held, 100_000_000, 0, 0, 100, null, Riding: held >= line.TripUnder));
-
-    private static int VisitsTo(TownStockLine line)
-    {
-        var (held, visits) = (0, 0);
-        while (held < line.Keep && visits < 100)
-        {
-            held += Visit(line, held).Count;
-            visits++;
-        }
-
-        Assert.Equal(line.Keep, held);
-        return visits;
-    }
 
     [Fact]
     public void The_coin_float_leaves_the_fees_ware_out_its_buys_are_paid_from_the_notes()

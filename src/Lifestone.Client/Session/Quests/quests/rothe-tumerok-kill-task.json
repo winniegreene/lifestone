@@ -154,7 +154,7 @@
   },
   "timer_seconds": 72000,
   "level": {
-    "min": 77,
+    "min": 40,
     "max": null
   },
   "experience": {
@@ -169,7 +169,6 @@
     "timer_seconds 72000: KilltaskTumerokGladiatorWait min_Delta (quest id 3670); while it runs, set 52796 says 'The Queen thanks you...', 'Return to me later...', 'The wind carries a strong odor of tumeroks.' and 'You may complete this quest again in %tqt.' (ACE EmoteManager.Replace: QuestManager.GetNextSolveTime, TimeSpanExtensions.GetFriendlyString), the server's own time left, which DailyQuests.TimeLeft reads",
     "His give emote 52794 (Mark of the Overlord 87436) pays AwardLevelProportionalXP percent 1.0, max 18,000,000: not part of the task",
     "--daily-quests (AutopilotOptions.DailyQuests) runs this file as a kill task; it is not a ladder quest the settings file picks",
-    "level {min 77, max null}: no emote of Lieutenant Rothe tests a level; the floor is the level of the sheet the simulator proved against the Tumerok Gladiator (not Deadly)",
-    "TODO(m6-daily-band-floor): the band's floor is the level of the one sheet the simulator was run on; a lower floor needs a matchup on a lower sheet"
+    "level {min 40, max null}: no emote of Lieutenant Rothe tests a level (the live world database, read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-18: weenie_properties_emote_action of object 32650 holds no InqIntStat) and none of the town-network portals on the way (weenie classes 43065, 42813) has a MinLevel or MaxLevel (weenie_properties_int types 86 and 87: no row). The floor is 40, ruled in docs/autopilot-rules.md (Repeats by level window), over the lowest level proved, 32, where the climber trains Mana Conversion (fight-sim grow --her Qwinnie --build qwinnie.json --build-level 32: trained at 32, untrained at 31). At 32 her sheet kills one Tumerok Gladiator in 3.8 s and six at once in 27.5 s, dying and running out of mana in 0.0 % of 2,000 fights each (fight-sim matchup 227 --her Qwinnie --build qwinnie.json --build-level 32); the Gladiator is the only kind on its ground, hits for 10 at most and pays 30,000 a kill"
   ]
 }

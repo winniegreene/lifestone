@@ -22,6 +22,7 @@ public sealed class TownVisitRatchetTests
         [Session + "Scenarios/Journey/BuyTripStation.cs"] = (1, "the buy trip: a trip to another town's archmage for one carried line, not a visit at home"),
         [Session + "Scenarios/Journey/QuestStation.cs"] = (1, "a quest's own buy step at the quest's vendor, where the quest sends her, not a visit at home"),
         [Session + "Housing/LockpickBuyStation.cs"] = (1, "the villa's lockpick from the Merchant, not a town visit"),
+        [Session + "BuffBot/BotShopTrip.cs"] = (1, "the buff bot's own walk for his tapers, on the owner's word: it is his shopping, not her town visit"),
         [Session + "Quartermaster/VendorCounter.cs"] = (2, "the counter itself, the one place a buy and a sell are sent"),
     };
 
@@ -63,13 +64,12 @@ public sealed class TownVisitRatchetTests
     }
 
     [Fact]
-    public void The_trip_starts_the_visit_and_the_one_named_taper_buy_back_and_the_next_rungs_stock_walks_to_no_vendor()
+    public void The_trip_starts_the_visit_and_its_one_recovery_and_the_next_rungs_stock_walks_to_no_vendor()
     {
         var code = CheckoutFiles.ReadCSharpCode(Session + "Scenarios/Journey/LogisticsStation.cs");
 
-        // the visit, and the buy-back of the tapers she handed the bot: the one named exception to the buffs being last and to each store once (the owner, 2026-12-11: infrequent, and leaving her short would cut her time out of town)
+        // the visit, and the second resupply of the recovery of a visit that left a stock trip due
         Assert.Equal(2, Regex.Matches(code, @"new ResupplyStation\(").Count);
-        Assert.Single(Regex.Matches(code, @"foreach \(var h in BuyBack\("));
         Assert.DoesNotContain("_nextResupply", code, StringComparison.Ordinal);
     }
 }

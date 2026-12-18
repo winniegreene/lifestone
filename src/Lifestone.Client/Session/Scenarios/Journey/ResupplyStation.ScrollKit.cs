@@ -538,7 +538,7 @@ public sealed partial class ResupplyRun
 
         var held = GearInventory.CountOf(S.State, [], wcid);
         var want = Math.Max(ComponentNeeds.Shared.WantOf(wcid), Memory.ComponentShopping.TryGetValue(wcid, out var listed) ? listed.Want : 0);
-        var plan = ManaScarabRestock.Plan(S.State.Self.Spellbook, Context.Spells, held, want, ScrivenerCatalog.Default, ground.Home.Town, ground.Vendors, TownNetworkTrip.InputOf(S.State, Context.Routes, ground.Home.LifestoneCell, RecallRead().Castable, fromBody: false), Context.Routes, LeverDoors.Default);
+        var plan = ManaScarabRestock.Plan(S.State.Self.Spellbook, Context.Spells, held, want, ScrivenerCatalog.Default, ground.Home.Town, ground.Vendors, TownNetworkTrip.InputOf(S.State, Context.Routes, ground.Home.LifestoneCell, RecallRead().Castable, fromBody: false), Context.Routes, LeverDoors.Default, S.State.OwnerFigures.Scarabs);
         if (!plan.Needed)
         {
             return; // no spell of her book burns it (or the book is not read): nothing goes on the list

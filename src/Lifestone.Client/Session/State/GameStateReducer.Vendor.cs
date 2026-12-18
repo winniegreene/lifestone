@@ -48,6 +48,7 @@ internal sealed partial class GameStateReducer
 
         var stock = new VendorStock(message, ++_vendorRevision, _clock.Now);
         _state.Vendor = stock;
+        _state.LastVendorClose = null;
         if (_state.Objects.TryGet(message.Vendor, out var vendorObject))
         {
             _state.RememberVendorMask(vendorObject.Weenie.WeenieClassId, message.MerchandiseItemTypes);
@@ -109,7 +110,7 @@ internal sealed partial class GameStateReducer
         var distance = Math.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
         if (distance > radius + VendorCloseMarginMetres)
         {
-            CloseVendor("the player is " + distance.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m away, beyond the use radius " + radius.ToString("0.0##", System.Globalization.CultureInfo.InvariantCulture) + " + " + VendorCloseMarginMetres.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+            CloseVendor("the player is " + distance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " m away, beyond the use radius " + radius.ToString("0.0##", System.Globalization.CultureInfo.InvariantCulture) + " + " + VendorCloseMarginMetres.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), byRange: true);
         }
     }
 
@@ -127,13 +128,14 @@ internal sealed partial class GameStateReducer
     {
         var guid = _state.Vendor?.Vendor ?? 0;
         _state.Vendor = null;
+        _state.LastVendorClose = null;
         return guid;
     }
 
     /// <summary>The player closed the vendor window (3.2-R23): closes the open vendor in the model and publishes <see cref="VendorClosed"/>.</summary>
     internal void CloseOpenVendor(string why) => CloseVendor(why);
 
-    private void CloseVendor(string why)
+    private void CloseVendor(string why, bool byRange = false)
     {
         if (_state.Vendor is not { } stock)
         {
@@ -141,6 +143,7 @@ internal sealed partial class GameStateReducer
         }
 
         _state.Vendor = null;
+        _state.LastVendorClose = new VendorClose(stock.Vendor, why, _clock.Now, byRange);
         Changed();
         if (_log.IsEnabled(LogSeverity.Debug))
         {

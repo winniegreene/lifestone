@@ -809,10 +809,10 @@ public sealed class GearScenarioTests(DatSetFixture fixture) : IClassFixture<Dat
 
         var seconds = rig.Session.Clock.Now - start;
         Assert.True(seconds < first.SpawnLimit, $"{seconds:0.#} s against a spawn limit of {first.SpawnLimit:0.#} s");
-        Assert.Equal("gear=wielded worn=2 kit=16/16 gear_steps=12 topup=11 cast=n/a", first.VerdictFields()); // M5 7 lead (3c10c079): two side packs, not seven, five requests fewer (gear_steps 17 -> 12); M5 7 G3: the kit line of seven side packs is one more line and seven more requests (gear_steps 10 -> 17); M5 7 F25 (D93): the Silver and Gold Scarab lines are two more requests, topup 10 -> 12 and kit 16; M5 7 F10: the Pyreal Scarab line of 400 is four requests and the Diamond Scarab line one more, so topup 7 -> 9 and kit 13;  M5 7 F3 (D87): the Pyreal Scarab line of 300 is three requests of 100, so topup 5 -> 7 and gear_steps 8 stays (the wand, the robe, the four foci, the wield and the wear); M5 7 F13 (D87): the gauntlets add a request and a wear, worn 2, kit 12, gear_steps 10); // M5 3 m1: 6 requests (the wand, the robe, the four foci) and 2 wields, and the 5 stock lines
+        Assert.Equal("gear=wielded worn=2 kit=15/15 gear_steps=12 topup=7 cast=n/a", first.VerdictFields()); // M5 7 lead (3c10c079): two side packs, not seven, five requests fewer (gear_steps 17 -> 12); M5 7 G3: the kit line of seven side packs is one more line and seven more requests (gear_steps 10 -> 17); M5 7 F25 (D93): the Silver and Gold Scarab lines are two more requests, topup 10 -> 12 and kit 16; M5 7 F10: the Pyreal Scarab line of 400 is four requests and the Diamond Scarab line one more, so topup 7 -> 9 and kit 13;  M5 7 F3 (D87): the Pyreal Scarab line of 300 is three requests of 100, so topup 5 -> 7 and gear_steps 8 stays (the wand, the robe, the four foci, the wield and the wear); M5 7 F13 (D87): the gauntlets add a request and a wear, worn 2, kit 12, gear_steps 10); // M5 3 m1: 6 requests (the wand, the robe, the four foci) and 2 wields, and the 5 stock lines
         var second = new GearScenario(spells, "gear-test-account", rig.Log, endSession: false);
         Assert.Equal(ScenarioStatus.Succeeded, rig.Run(second));
-        Assert.Equal("gear=wielded worn=2 kit=16/16 gear_steps=0 topup=0 cast=n/a", second.VerdictFields()); // M5 7 F25: the two buff scarab lines
+        Assert.Equal("gear=wielded worn=2 kit=15/15 gear_steps=0 topup=0 cast=n/a", second.VerdictFields()); // M5 7 F25: the two buff scarab lines
     }
 
     // ---------------------------------------------------------------- M4 P4 sess2: a session already in the world (one login, several scenarios)
@@ -952,6 +952,7 @@ public sealed class GearScenarioTests(DatSetFixture fixture) : IClassFixture<Dat
         const uint dangling = 0x80FFF002;
         rig.Inventory.PutInContainer(dangling, 0, rig.Session.State.Self.Guid, 0);
         rig.World.MuteIdentify = true;
+        rig.Session.Reducer.ReleasesObjectlessHeld = false; // the pack sweep is the rule that settles it first; with it off the verify's own bound shows
 
         var play = new GearScenario(kit, rig.Log, endSession: false, cast: false) { NoGrant = true };
         Assert.Equal(ScenarioStatus.Failed, rig.Run(play));
@@ -960,6 +961,27 @@ public sealed class GearScenarioTests(DatSetFixture fixture) : IClassFixture<Dat
         Assert.Contains("0x80FFF002: not asked or not answered", play.Failure, StringComparison.Ordinal);
         Assert.Equal(1, Unsettled(rig));
         Assert.Single(rig.Log.Lines, l => l.Contains("recovery held-item-ask", StringComparison.Ordinal)); // one recovery, not a loop
+    }
+
+    [Fact]
+    public void The_no_grant_verify_goes_on_when_the_server_holds_an_item_it_never_described_because_the_pack_sweep_releases_it()
+    {
+        // Live: a looted Silver Pea (0x80000586) held 3 h with no world object; the buff station's verify failed after its Identify ("the server holds it") and the run stopped. The race that lost its object is fixed
+        // in the reducer (ObjectOrphanTests); this is the net for a create that never comes for another reason.
+        using var rig = new Rig();
+        var kit = SmallKit();
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(new GearScenario(kit, rig.Log, endSession: false, cast: false)));
+        const uint held = 0x80FFF003;
+        rig.Inventory.PutInContainer(held, 0, rig.Session.State.Self.Guid, 0);
+        rig.World.MuteIdentify = true;
+        Assert.Equal(1, Unsettled(rig));
+
+        var play = new GearScenario(kit, rig.Log, endSession: false, cast: false) { NoGrant = true };
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(play));
+
+        Assert.Equal(0, Unsettled(rig));
+        Assert.False(rig.Inventory.Contains(held));
+        Assert.Single(rig.Log.Lines, l => l.Contains("TODO(m6-held-without-object)", StringComparison.Ordinal) && l.Contains("80FFF003", StringComparison.Ordinal));
     }
 
     private static int Unsettled(Rig rig)

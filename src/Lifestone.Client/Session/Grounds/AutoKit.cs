@@ -1,5 +1,6 @@
 using System.Globalization;
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -234,7 +235,7 @@ public static class AutoKit
     /// <param name="her">Her sheet and the spell table.</param>
     /// <param name="lines">The bot's lines (<c>BuffBotWire.Default.Lines</c>).</param>
     /// <param name="buffChance">The buff cycle's chance (<see cref="Ladder.PlanBuffChance"/>).</param>
-    public static AutoKitBot? Bot(AutoKitHer her, IReadOnlyList<Lifestone.ServerTools.BuffBotLine> lines, double buffChance)
+    public static AutoKitBot? Bot(AutoKitHer her, IReadOnlyList<BuffBotLine> lines, double buffChance)
     {
         ArgumentNullException.ThrowIfNull(her);
         ArgumentNullException.ThrowIfNull(lines);
@@ -258,12 +259,10 @@ public static class AutoKit
     }
 
     /// <summary>
-    /// The Prismatic Taper's line, the owner's own (the ruling of 2026-11-27, docs/autopilot-rules.md, "Tapers"): the keep is <see cref="TaperFigures.KeepWithBot"/>, or <see cref="TaperFigures.KeepSelfBuffed"/> once she buffs
-    /// herself; the trip line is <see cref="TaperFigures.TripUnder"/>; the stop line one over the slots a cast needs.
+    /// The Prismatic Taper's counts she plays a generated ground with (<see cref="TaperRuling.Counts"/>): the keep with the buff bot, or self-buffed, and her trip line, which a ground does not name.
     /// </summary>
-    /// <param name="slotsACast">The most Prismatic Tapers one cast's foci formula holds.</param>
     /// <param name="figures">Her settings file's taper figures (<see cref="TaperFigures.Defaults"/> when none is read).</param>
-    /// <param name="selfBuffed">True for the line after the cut-over.</param>
-    public static (int Keep, int TripUnder, int StopUnder) TaperLine(int slotsACast, TaperFigures figures, bool selfBuffed = false) =>
-        (selfBuffed ? figures.KeepSelfBuffed : figures.KeepWithBot, figures.TripUnder, Math.Min(figures.TripUnder, slotsACast + 1));
+    /// <param name="selfBuffed">True for the counts after the cut-over.</param>
+    public static (int Keep, int TripUnder) TaperLine(TaperFigures figures, bool selfBuffed = false) =>
+        TaperRuling.Counts(0, selfBuffed ? TaperRule.SelfBuffs : TaperRule.WithBot, figures);
 }

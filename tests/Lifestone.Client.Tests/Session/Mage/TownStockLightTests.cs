@@ -1,8 +1,8 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.ServerTools;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -22,28 +22,28 @@ public sealed class TownStockLightTests
 
     private static TownStockLine PyrealLine => Uziz.Single(l => l.Wcid == Pyreal);
 
-    /// <summary>The buff bot's fee ware as the rung change hands it to the plan: the fee's keep of 100 and its trip line 4 (the live log's "under the trip line 4"), 15,500 at Sammam.</summary>
-    private static TownStockLine PlatinumLine => GoldLine with { Wcid = BuffBotWire.FeeWcid, Name = "Platinum Scarab", Keep = 100, TripUnder = 4, Price = 15_500 };
+    /// <summary>The buff bot's fee ware as the rung change hands it to the plan: the Platinum Scarab's keep of 100 and the stop line of 20, 15,500 at Sammam.</summary>
+    private static TownStockLine PlatinumLine => GoldLine with { Wcid = BuffBotWire.FeeWcid, Name = "Platinum Scarab", Keep = 100, TripUnder = 20, Price = 15_500 };
 
     /// <summary>A book that burns the Gold and the Pyreal Scarab: both are in the scarab stock.</summary>
     private static ScarabStock Stock => ScarabStock.Of(new Dictionary<uint, int> { [Gold] = 1, [Pyreal] = 1 });
 
     [Fact]
-    public void The_profile_lines_the_rule_reads_keep_100_with_a_trip_line_of_40()
+    public void The_profile_lines_the_rule_reads_keep_50_with_a_trip_line_of_20()
     {
-        Assert.Equal((100, 40, 775), (GoldLine.Keep, GoldLine.TripUnder, GoldLine.Price));
-        Assert.Equal((100, 40, 1550), (PyrealLine.Keep, PyrealLine.TripUnder, PyrealLine.Price));
+        Assert.Equal((50, 20, 775), (GoldLine.Keep, GoldLine.TripUnder, GoldLine.Price));
+        Assert.Equal((50, 20, 1550), (PyrealLine.Keep, PyrealLine.TripUnder, PyrealLine.Price));
     }
 
     [Theory]
-    // held, top-up (a scarab of the stock), detour, riding -> kind, token, count (Gold Scarab: keep 100, trip line 40)
-    [InlineData(94, true, true, false, TownStockKind.NotDue, TownStock.LightToken, 0)] // over the trip line on a detour: no stop of its own
-    [InlineData(40, true, true, false, TownStockKind.NotDue, TownStock.LightToken, 0)] // at the trip line: not under it
-    [InlineData(39, true, true, false, TownStockKind.Due, "due", 61)] // under the trip line: the stop, to the keep
-    [InlineData(94, true, true, true, TownStockKind.Due, "riding", 6)] // a stop another line called: topped up to the keep
-    [InlineData(100, true, true, false, TownStockKind.NotDue, "holds", 0)] // at the keep: nothing to buy
-    [InlineData(94, true, false, false, TownStockKind.Due, "top-up", 6)] // the rule off: under the keep calls the stop, as before
-    [InlineData(94, false, true, false, TownStockKind.NotDue, "holds", 0)] // a line out of the stock holds its trip line, detour or not
+    // held, top-up (a scarab of the stock), detour, riding -> kind, token, count (Gold Scarab: keep 50, trip line 20)
+    [InlineData(44, true, true, false, TownStockKind.NotDue, TownStock.LightToken, 0)] // over the trip line on a detour: no stop of its own
+    [InlineData(20, true, true, false, TownStockKind.NotDue, TownStock.LightToken, 0)] // at the trip line: not under it
+    [InlineData(19, true, true, false, TownStockKind.Due, "due", 31)] // under the trip line: the stop, to the keep
+    [InlineData(44, true, true, true, TownStockKind.Due, "riding", 6)] // a stop another line called: topped up to the keep
+    [InlineData(50, true, true, false, TownStockKind.NotDue, "holds", 0)] // at the keep: nothing to buy
+    [InlineData(44, true, false, false, TownStockKind.Due, "top-up", 6)] // the rule off: under the keep calls the stop, as before
+    [InlineData(44, false, true, false, TownStockKind.NotDue, "holds", 0)] // a line out of the stock holds its trip line, detour or not
     public void A_detour_is_due_only_under_the_trip_line(int held, bool topUp, bool detour, bool riding, TownStockKind kind, string token, int count)
     {
         var verdict = TownStock.Decide(GoldLine, new TownStockInput(held, 10_000_000, 0, 0, 100, null, Riding: riding, TopUp: topUp, Detour: detour));
@@ -54,9 +54,9 @@ public sealed class TownStockLightTests
     [Fact]
     public void The_skipped_line_names_the_rule_with_its_count_trip_line_and_keep()
     {
-        var verdict = TownStock.Decide(GoldLine, new TownStockInput(94, 10_000_000, 0, 0, 100, null, TopUp: true, Detour: true));
+        var verdict = TownStock.Decide(GoldLine, new TownStockInput(44, 10_000_000, 0, 0, 100, null, TopUp: true, Detour: true));
 
-        Assert.Contains("94 Gold Scarab held, over its trip line 40 and under its keep 100", verdict.Why, StringComparison.Ordinal);
+        Assert.Contains("44 Gold Scarab held, over its trip line 20 and under its keep 50", verdict.Why, StringComparison.Ordinal);
         Assert.Contains(TownStock.LightTag, verdict.Why, StringComparison.Ordinal);
     }
 
@@ -71,7 +71,7 @@ public sealed class TownStockLightTests
 
     /// <summary>
     /// Qwinnie's sprint of 2026-12-06 (cache/m6/sprint/run-fresh-m6r5/one-window.log, each stop's "town_stock: check before" line): the Gold, Pyreal and Platinum Scarabs she held at each stop in Uziz. The first five are the stops
-    /// made before level 40 only to top up Gold Scarabs; the rule off makes every stop, as the run did; on, only the two a line under its trip line called.
+    /// made before level 40 only to top up Gold Scarabs. With her file's counts (50 each, the stop under 20, 100 of Platinum) the rule on makes a stop only for a line under 20.
     /// </summary>
     [Theory]
     [InlineData(95225, 99, 100, 100, false)]
@@ -80,9 +80,9 @@ public sealed class TownStockLightTests
     [InlineData(186287, 90, 100, 100, false)]
     [InlineData(213967, 94, 100, 100, false)]
     [InlineData(110076, 96, 0, 100, true)] // the Pyreal Scarab at 0 called it; the Gold rides
-    [InlineData(243070, 96, 100, 0, true)] // the Platinum Scarab at 0, under its trip line 4
-    [InlineData(262389, 99, 100, 13, false)]
-    [InlineData(292957, 94, 96, 14, false)]
+    [InlineData(243070, 96, 100, 0, true)] // the Platinum Scarab at 0
+    [InlineData(262389, 99, 100, 13, true)] // the Platinum Scarab at 13, under the stop line of 20
+    [InlineData(292957, 94, 96, 14, true)]
     [InlineData(323125, 100, 85, 22, false)]
     [InlineData(353927, 100, 86, 39, false)]
     [InlineData(368472, 100, 93, 100, false)]
@@ -97,7 +97,7 @@ public sealed class TownStockLightTests
 
         Assert.True(logLine > 0);
         Assert.Equal(stops, light.Any(v => v.Kind == TownStockKind.Due));
-        Assert.Contains(off, v => v.Kind == TownStockKind.Due); // the run's rule made every one of these stops
+        Assert.True(!light.Any(v => v.Kind == TownStockKind.Due) || off.Any(v => v.Kind == TownStockKind.Due)); // a stop the rule makes is a stop with the rule off too
         if (stops)
         {
             Assert.All(light.Where(v => v.Held < v.Line.Keep), v => Assert.Equal(TownStockKind.Due, v.Kind)); // once made, every line under its keep is topped up there

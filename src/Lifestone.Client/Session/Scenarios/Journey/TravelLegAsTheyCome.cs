@@ -183,7 +183,7 @@ internal abstract partial class TravelLeg
     }
 
     /// <summary>
-    /// A creature chasing her that she cannot beat (<see cref="PullOnPurpose.Unbeatable"/>: alone on her from a full bar, the race reads a death risk) is never stood for: the leg's retreat is set due (<see cref="DeadlyChaserWhy"/>),
+    /// A creature chasing her that she cannot beat (<see cref="PullOnPurpose.Unbeatable"/>: alone on her from a full bar, the race reads her out of time) is never stood for: the leg's retreat is set due (<see cref="DeadlyChaserWhy"/>),
     /// which leaves by Lifestone Recall when her book holds it and the mana pays, else by the walk back. Logged and told once a creature. The stop's words.
     /// </summary>
     private string? DeadlyChaser((ComingCreature Read, PullAnswer Answer) deadly)

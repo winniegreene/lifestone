@@ -231,6 +231,18 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     }
 
     [Fact]
+    public void A_trip_made_for_a_school_order_says_so_by_the_schools_name()
+    {
+        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Trip, StationKinds.Logistics, AutopilotState.Fight, trip: JourneyPlans.TripForced, inGround: true) with { LearnSchool = "War Magic" });
+
+        Assert.Equal(new PlainNow("On a trip to town.", "Ordered to buy every War Magic spell she does not know yet.", "Left Crater Caves: ordered to buy every War Magic spell she does not know yet."), plain);
+        foreach (var text in new[] { plain.Doing, plain.Why, plain.Story! })
+        {
+            Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");
+        }
+    }
+
+    [Fact]
     public void A_trip_says_what_called_it_with_its_numbers()
     {
         var taper = new StockLine(0x1234, "Prismatic Taper", 500, 300, 50);

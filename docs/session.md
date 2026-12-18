@@ -71,7 +71,7 @@ A section with several subjects is listed under each.
 - **The autopilot HUD and its plain words:** 212, 213
 - **Housing and the villa:** 116, 117, 118, 148, 213
 - **The secure trade: the model, the actions, the stand-in's trader and the audit's close:** 202
-- **The buff bot and its bank:** 69, 144, 149, 170, 171, 172, 173, 174, 175, 176, 177, 178, 201, 216
+- **The buff bot and its bank:** 69, 144, 149, 170, 171, 172, 173, 174, 175, 176, 178, 201, 216
 - **The collision oracle and ACE's differences from retail:** 197, 198
 - **Which dungeons a character or a build can run (dungeon-fit, offline):** 179
 
@@ -759,7 +759,8 @@ string from F658 and writes the privilege words as 0.
   a non-stackable is ignored (one is made); **`Clamped` is a result, not an error**. The failures are `ServerError` `unknown-wcid`, `not-creatable` (a type ACE never spawns) or `no-room`
   (nothing created); `ItemOutcomes.Of(handle)` types the ending (Pending, Created, UnknownWcid, NotCreatable, NoRoom, Failed). `TODO(item-creature)`: the verb does not refuse creature weenies, as `@ci` does not.
 
-- **Item clones** (`ActionKind.ToolItem`; wire `@lifestone item clone "Qwinnie" 0x8000163D #a<id>`). `CloneItem(string character, uint item, ActionSource)` asks for a clone of the character's held or worn item into Dora's pack (section 219, "A copy of a climber"); `ItemCloneResult` names the clone's guid, the source's, the weenie and the rows copied, left out and re-pointed. The failures are `ServerError` `not-clone-target`, `unknown-character`, `not-theirs`, `not-creatable` or `no-room`.
+- **Item removal** (`ActionKind.ToolItem`; wire `@lifestone item remove 0x800005C0 #a<id>`). `RemoveItem(uint item, ActionSource)` takes one item out of the character's pack for good, as ACE's own consume path does ([character-file.md](character-file.md), "The wire: `item remove`"); `ItemRemoveResult` names the guid, the weenie, the name and the stack. The load's pack clear uses it for an attuned item, which ACE refuses to drop.
+- **Item builds** (`ActionKind.ToolItem`; wire `@lifestone item build 46128 main 0 i5=150;s1=Wand #a<id>`). `BuildItem(uint wcid, uint container, int position, IReadOnlyList<ItemRow> rows, ActionSource)` asks for one item made from property rows, in the main pack (container 0) or a side pack, at a place (section 219, "A copy of a climber, and a character from a file"; [character-file.md](character-file.md), "The wire"); `ItemBuildResult` names the new guid, the weenie, the container, the position and the row counts. The failures are `ServerError` `not-build-target`, `unknown-wcid`, `not-creatable`, `unknown-property`, `row-refused`, `not-your-pack` or `no-room`.
 
 - **SpawnGear.** `PlayerTools.SpawnGear(GearKit kit, ActionSource source) -> GearSpawn`, over the `item` verb (`SpawnItem`). It is idempotent: it counts the inventory read model (main pack, side packs, their contents, equipped; by weenie class id; stacks summed from the last 0x0197 or the world object's StackSize) and requests only what is missing: a component's missing count (topped up to the kit's stack), the wand and each armour piece only when none is held. A kit already held makes no request (`Requested` 0, `Arrived` true at once).
 
@@ -1845,7 +1846,7 @@ xp, train or raise). `template_short` holds no spaces or semicolons (each short 
 
 **The consume order and `item-creature`.** ACE's consume order is 0x0024 then F747 for a whole stack, and 0x0197 for a partial one (`LoginCompleteWaitTests` pins the client's handling). ACE also sends F747 with no 0x0024, for a wielded item dropped at a death (section 32). The kit holds items only (WeenieTypes Caster 35, Clothing 2, SpellComponent 32), and the mod's `item` verb makes no creature: `TODO(item-creature)` stays open.
 
-**GearScenario** (`Session/Scenarios/GearScenario.cs`; Headless `--scenario=gear`, `HeadlessScenario.Gear`, 300 s default limit; `--character` / `--create-character` are ignored with a warning; any `--account` but the default test account is refused, as for mage-build). It enters BSD Mage (which must exist: it creates nobody), has the server mod grant the kit (`PlayerTools.SpawnGear`, an idempotent top-up built for the account's stored login name, read from `secrets.json` at run time and never logged or printed), wields the wand and wears the kit's worn pieces through `IActionApi.Wield` with each piece's `ValidLocations` as the mask, casts once (below), logs off and quits. Stages: login, choosing, entering, arriving, spawning, wielding, logging-off, quitting, done (a session already in the world starts at arriving; `endSession: false` ends at done, for tests and hosts that own the session). The spawn limit is 60 s plus a second a kit line (the tools lane allows 2 requests a second). A spawn that cannot count the inventory yet (`NotStarted`, a pack entry with no world object) is asked again at most every `GearScenario.SpawnAskSeconds` (0.5 s on the session clock) and sends nothing meanwhile. A piece is skipped when the read model already shows a world object of its weenie equipped within its locations. A spawn that does not succeed fails the run loudly with `GearSpawn.Describe()`. The no-grant verify (`NoGrant`) that still finds held guids with no world object after `GearScenario.SettleSeconds` runs one recovery before it fails: it logs `recovery held-item-ask` with each guid, sends Identify for each (ACE answers a guid it cannot find with an empty 0x00C9, `Appraisal.IsNotFound`), and `GameStateReducer.ReleaseUnknownHeld` releases a held entry the server says it does not know; the pack is recounted for `GearScenario.RecoverySeconds`, and a verify still unsettled then fails naming each guid and what the server answered.
+**GearScenario** (`Session/Scenarios/GearScenario.cs`; Headless `--scenario=gear`, `HeadlessScenario.Gear`, 300 s default limit; `--character` / `--create-character` are ignored with a warning; any `--account` but the default test account is refused, as for mage-build). It enters BSD Mage (which must exist: it creates nobody), has the server mod grant the kit (`PlayerTools.SpawnGear`, an idempotent top-up built for the account's stored login name, read from `secrets.json` at run time and never logged or printed), wields the wand and wears the kit's worn pieces through `IActionApi.Wield` with each piece's `ValidLocations` as the mask, casts once (below), logs off and quits. Stages: login, choosing, entering, arriving, spawning, wielding, logging-off, quitting, done (a session already in the world starts at arriving; `endSession: false` ends at done, for tests and hosts that own the session). The spawn limit is 60 s plus a second a kit line (the tools lane allows 2 requests a second). A spawn that cannot count the inventory yet (`NotStarted`, a pack entry with no world object) is asked again at most every `GearScenario.SpawnAskSeconds` (0.5 s on the session clock) and sends nothing meanwhile. A piece is skipped when the read model already shows a world object of its weenie equipped within its locations. A spawn that does not succeed fails the run loudly with `GearSpawn.Describe()`. The no-grant verify (`NoGrant`) that still finds held guids with no world object after `GearScenario.SettleSeconds` runs one recovery before it fails: it logs `recovery held-item-ask` with each guid, sends Identify for each (ACE answers a guid it cannot find with an empty 0x00C9, `Appraisal.IsNotFound`), and `GameStateReducer.ReleaseUnknownHeld` releases a held entry the server says it does not know; the pack is recounted for `GearScenario.RecoverySeconds`, and a verify still unsettled then fails naming each guid and what the server answered. The cause found live is fixed where the object was lost: `GameStateReducer.DropContentsOf` no longer removes a deleted corpse's contents with it but queues them for retail's 25 s (`ObjectCull.Doom`), so a 0x0022 that lands in the pack after the corpse's F747 takes its item off the queue and finds its object. The reducer also settles the pack for any other create that never comes: `GameStateReducer.ReleaseObjectlessHeld` (ticked with the cull; `GameStateReducer.ObjectlessHeld.cs`) releases a held entry that has had no world object for `GameStateReducer.ObjectlessHeldSeconds` (12 s) with one WARN naming it (`TODO(m6-held-without-object)`), so every reader of the pack counts again; the item is back at the next login. Recordings made before the two rules (`ClientRulesQueuedContents`) replay without them.
 
 The verdict (`[gear] verdict`, and the headless line `gear <fields>` before `headless done`) is `gear=wielded|failed worn=<0-5> kit=<lines held>/<lines> gear_steps=<n> topup=<n> cast=ok|fizzled|failed|n/a`. `gear=wielded` (the judged field) means the wand and every worn piece are equipped within their locations in the read model. `gear_steps` counts the requests for the wand and the worn pieces plus the wields: 0 on a ready mage. `topup` (report-only) counts the component requests. With the cast on, a ready mage still sends a Magic mode change, a Cast and a Non-combat change, and burns mana and components; a host that judges `gear_steps=0` on a second run passes `cast: false`, and the headless `--scenario=gear` casts by default.
 
@@ -2500,7 +2501,7 @@ no creature (section 16). The Bowl's and the Smock's Value and ItemType are plac
 
 **The trackers follow the capture's order** (`cache/m4/3-2/capture.md`, gitignored). A buy's refreshed 0062 comes before its UseDone; a sale's refreshed 0062 comes before the coins at Thelnoth (C1) and after the UseDone at Renald (C2). The trackers never wait for the refreshed 0062, and the payout's new stack is a new entry (never merged into a held stack).
 
-**The close rule (`TODO(m4-vendor-close-rule)`: the range rule is unread).** ACE's `Vendor.CheckClose` (every 1.5 s) only plays the Close emote when the player's cylinder distance exceeds the UseRadius, and the vendor's close sends no message. Retail's client close is the object-range exit: `gmVendorUI::OnObjectRangeExit` 0x004C0F70 (11.6096), with `gmVendorUI::RecvNotice_CloseVendor` 0x004C0F40, `CM_Vendor::SendNotice_CloseVendor` 0x006AB1D0 and `VendorItemsUI::CloseVendor` 0x004C1210 (the addresses named by the review, 3.2-R4; the range itself is not re-read). The model closes the open vendor when an own position update puts the centres more than UseRadius (0.6 m when the vendor sent none) plus `VendorCloseMarginMetres` (1.0 m, standing for the two cylinder radii) apart, when another vendor's 0062 arrives, when the vendor is deleted (F747) and when the world is left (`LeaveWorld`). A vendor whose object is unknown is never closed by distance. The vendors' UseRadius (3 m for Thelnoth, 5 m for Renald) is read in section 5.9 of `docs/milestones/m4-fights-and-loot.md`.
+**The close rule (`TODO(m4-vendor-close-rule)`: the range rule is unread).** ACE's `Vendor.CheckClose` (every 1.5 s) only plays the Close emote when the player's cylinder distance exceeds the UseRadius, and the vendor's close sends no message. Retail's client close is the object-range exit: `gmVendorUI::OnObjectRangeExit` 0x004C0F70 (11.6096), with `gmVendorUI::RecvNotice_CloseVendor` 0x004C0F40, `CM_Vendor::SendNotice_CloseVendor` 0x006AB1D0 and `VendorItemsUI::CloseVendor` 0x004C1210 (the addresses named by the review, 3.2-R4; the range itself is not re-read). The model closes the open vendor when an own position update puts the centres more than UseRadius (0.6 m when the vendor sent none) plus `VendorCloseMarginMetres` (1.0 m, standing for the two cylinder radii) apart, when another vendor's 0062 arrives, when the vendor is deleted (F747) and when the world is left (`LeaveWorld`). A vendor whose object is unknown is never closed by distance. The vendors' UseRadius (3 m for Thelnoth, 5 m for Renald) is read in section 5.9 of `docs/milestones/m4-fights-and-loot.md`. **ACE checks no range on a buy or a sale** (`Player_Commerce.HandleActionBuyItem` and `HandleActionSellItem` need only the vendor in her landblock), so a close by the range rule is the client's own, and a walk that stops on the rule's edge closes it on a hair of drift: the Stonehold Grand Master's catalogue stop is 4.0 m from him (`scriveners.json`, his own room's step is refused by the walker's physics), the same figure as the rule's 3.0 + 1.0, and a buy through the counter found the shop closed after two of three scrolls (11 of the earlier Renald visits ended beyond his 6.0 m reach as well, two followed by the same refusal). `GameState.LastVendorClose` keeps the model's last close and whether the range rule made it; `VendorCounter.EnsureOpen` is the one recovery every buy asks: a shop the range rule closed within `ReopenWithinSeconds` (10 s) is opened again once, said by name (`<prefix>: <vendor>'s shop had closed in the model since the last send (<the rule's distance>; ACE checks no range on a buy): opened again once: open`), and the check before is read again; a close by anything else, an older close and a shop never opened stay `vendor-closed`. The note buy at an open counter asks the same.
 
 **Retail's price and open code (not read).** `VendorBuyUI::UpdateTransactionValue` 0x004C3D40, `VendorSellUI::UpdateTransactionValue` 0x004C41A0 and `gmVendorUI::UpdateTotalValue` 0x004C54D0 (11.6096; the review's addresses, 3.2-R4) hold the totals; the prices above are ACE's rule until they are read (`TODO(m4-retail-vendor-price)`). The 0062's consumer is `gmVendorUI::OpenVendor` 0x004C5790, and its sender is `CM_Vendor::SendNotice_OpenVendor` 0x006AB220.
 
@@ -3913,28 +3914,26 @@ Section 90 adds the spend in the fight after each level-up and the health floor 
 
 **The line.** `buy_trip: scarab= town= vendor= want= bought= price= purse_before= purse_after= travel= ok= reason=` is logged once, after the buy or at the end. The logistics stop on a carried line reads `logistics: stop: <reason>; buy-trip due: <scarab> x<n> at <archmage> (<wcid>) in <town>; the station buy-trip makes it (D12)` (`BuyTripRule.StopNote`): it stays a named stop for a town the audit cannot reach or a trip already tried. A line that is not due reads `buy-trip not due: <why>`.
 
-**The buff bot's fee: its keep and its stop** (`BuffBotFee`, `BuyTripRule.FeeDecide`, `BuyTripStation.FeeArgument`). The owner's ruling
-of 2026-11-23 is in [autopilot-rules.md](autopilot-rules.md): she carries a lot of Platinum Scarabs.
+**The buff bot's fee: its keep and its stop** (`BuffBotFee`, `BuyTripRule.FeeDecide`, `BuyTripStation.FeeArgument`). The owner's rulings of
+2026-11-23 and 2026-12-17 are in [autopilot-rules.md](autopilot-rules.md), "Scarab counts are her settings file's".
 
 - **The line.** Every ground with the bot's home carries a town stock line of the ware from the fee's level (D138, section 149). Its
-  trip line is an hour of the bot's stops: 4 (`BuffBotFee.StopsPerHour`, 3600 / (3600 - 2700) by `BuffBotRule.RenewUnderSeconds`). A
-  merged line keeps the larger of its own and the fee's (the Holding's and the Armory's trip line 6). Her own level VII casts burn
-  the same ware, and no rate of that burn an hour is measured apart from the fee's gives: `TODO(m6-fee-own-burn)`, a WARN once a run
-  where the way out reads the line. While she casts every spell the bot does (section 201), the fee decides nothing: the line is judged
-  by her book's rule alone, no fee stop is made and the reserve holds no fee term.
-- **The keep, read at each buy** (`BuffBotFee.KeepFor`, `KeepNow`). 100 (`BaseKeep`: the dens' home stock line, the stack's limit,
-  `black-spawn-den-aluvian.json` `sources.supplies`), and 250 (`RichKeep`) while her spare money covers the 150 more twice over
-  (`RichCover`). The spare is her coin and the faces of her trade notes, less the coin floor and every reserve: the every-spell
-  reserve with the fee's term at one lot, the villa's 2,100,000 among it (`VillaFacts`: the price 2,000,000 and the first rent
-  100,000). At Archmage Sammam al-Ashiz's 15,500 (ceil(1.55 x 10,000 - 0.1), `Vendor.cs` 577-585 @95ef426d; `scriveners.json` row
-  68792) the test is 4,650,000. Each read logs its keep, the spare and the test.
-- **One lot a visit** (`BuffBotFee.Lot`, `LotOf`; the owner's ruling of 2026-11-23). A visit to the seller, whatever made it, buys at
-  most 25, about six hours of the bot's rounds at four an hour, toward the keep: from none, 25; at 240 toward 250, 10. The rule is
-  `TownStock.Decide`'s for the way out and `BuyTripRule.FeeDecide`'s for the fee's stop; each logs the lot, what she holds and the keep.
+  counts are her settings file's, not a ground's: the keep `platinum_scarab_keep` (100) and the stock she needs `scarab_town_stop_under`
+  (20). A merged line takes the larger of its own and the fee's. Her own level VII casts burn the same ware, and no rate of that burn
+  an hour is measured apart from the fee's gives: `TODO(m6-fee-own-burn)`, a WARN once a run where the way out reads the line. While
+  she casts every spell the bot does (section 201), the fee decides nothing: the line is judged by her book's rule alone, no fee stop
+  is made and the reserve holds no fee term.
+- **The keep, read at each buy** (`BuffBotFee.KeepFor`, `KeepNow`). The stock she needs is bought from the purse and what is over it
+  only from her spare money: her coin and the faces of her trade notes, less the coin floor and every reserve (the every-spell reserve
+  with the fee's term at the stock she needs, the villa's 2,100,000 among it: `VillaFacts`, the price 2,000,000 and the first rent
+  100,000). Each read logs its keep and the spare. The wares of one counter set aside every line's need before any line's excess
+  (`TownStock.StopPlan`).
+- **No lot.** The lot of 25 a visit and the rule of 250 while rich are gone (2026-12-17): a visit buys to the count its money allows.
+  The fee's stop is made only when she holds fewer than `scarab_trip_under` (1).
 - **Never into the villa's money.** A buy spends at most the purse less the coin floor and the villa's reserve (`FeeKeep.Budget`;
   the town stock's `TownStockInput.Cap`), and at one counter the lines bought before it lower that cap, riders among them
-  (`TownStock.Plan`). The coin float leaves the ware out (`CoinFloat.Spend`): a lot of 25 at 15,500 is 387,500, 16 coin stacks of
-  25,000, so its buys are paid from the notes, changed at the counter. The every-spell reserve's fee term is what the next lot costs
+  (`TownStock.Plan`). The coin float leaves the ware out (`CoinFloat.Spend`): the stock she needs at 15,500 is 310,000, 12 coin stacks of
+  25,000, so its buys are paid from the notes, changed at the counter. The every-spell reserve's fee term is what that stock costs
   (`EverySpellPlan.ReserveOf`'s `feeCount`).
 - **Paid in chunks her packs carry** (`BuyChunks`, `VendorBuyRequest.Chunked`). ACE pays a buy from coin alone (`FinalizeBuyTransaction`,
   `Player_Commerce.cs` 59-65 @95ef426d); a note sold for coin pays out stacks of 25,000, and ACE refuses the sale when they do not fit
@@ -3972,6 +3971,10 @@ The sale skips a scroll the rule keeps (`ResupplyRun.ScrollKeepReason`, section 
 **Carried scrolls (`Mage/CarriedScrolls.cs`; the owner, 2026-12-11).** A scroll of a spell the scrivener catalog sells that the book lacks is carried unread, never sold and never banked. `ScrollKeepRule.Hook` keeps it (the sale's and the loot's keep hook) and the sale context and the trip's keep reason ask it after the every-spell rule; `BankBook.Deposits` skips every scroll by name. Readable means ACE's `CanReadScroll` with the spell table's power (`ResupplyRun.CanRead`: power under 50 or from 300 at any skill, else trained and current skill at or over power less 50). She reads a readable carried scroll between fights (`FightScenario.ReadStep`, which logs `read: ... is carried unread: <skill, power, need>` once per skill value, so each raise logs again) and at the trip (`PlanHeldScrolls`, which reads one the plan's verdict would leave, with the spell and not a plan line, and logs the unreadable ones the same way). The check after is the spellbook holding the spell. The read waits for the next scan or trip after a raise, not for the raise's own call.
 
 **Only a trained school (the owner, 2026-12-12).** No scroll of a spell whose school is not trained (`FociPlan.Trained`, the one rule; `CarriedScrolls.UntrainedReason`) is picked up, bought or kept. Loot: `MageLootThresholds.UntrainedScroll` gives `MageLootVerdict.UntrainedScroll`, so the scroll stays on the corpse, and the decision line names the school and why. `ScrollKeepRule.Evaluate` answers `ScrollKeepKind.Untrained` and `CarriedScrolls.Judge` answers null, so a scroll already held is sold as loot and never banked. Buys: `ResupplyStation.LearnBefore` returns `LearnReason.Untrained` for every learn line (plan, every-spell step, town trips, scroll kits), the carry of the gate scrolls is for `SkillShort` alone, and `PlanGateScrolls` logs the gate as waiting for the school's training. A trained school's scroll keeps the carry rule above. Tests: `CarriedScrollsTests` (loot and held), `ResupplyStationTests.VisitBuys` (a town visit's gate buys).
+
+**Only spells she casts (the owner, 2026-12-17).** `ScrollKeepRule.OutsideKit` names the spells she never casts and answers the reason, or null. Below level VII (power 300, ACE `SpellFormula.MinPower`) two kinds are outside her kit: an enchantment with no Beneficial flag that is none of `EverySpellPlan.CastDebuffLines` (a Lure, a Bait, an Ineptitude Other, Leaden Weapon, a lock spell), and a beneficial spell that is not `SelfTargeted` in Creature Enchantment or Life Magic (Strength Other, Heal Other, the Boons). Item buffs stay in her kit: the armour Banes and Impenetrability carry the same missing SelfTargeted flag, and she casts them on her own gear. A level VII or over is always in the kit, because no vendor sells one. The keep rule's `Unknown` answers `ScrollKeepKind.NotInKit` before it asks `CanRead`, so `ScrollKeepRule.Hook` returns null and the loot rules judge the scroll by its price; the between-fights read (`FightScenario.ScrollRead.cs`) skips such a scroll and logs it once, so a scroll held for its price is sold. `CarriedScrolls.KeepReason` returns null for such a spell too, since the scriveners' stock sells Lures and Other buffs, so neither the loot nor the sale carries one. The trip's read (`ResupplyStation.PlanHeldScrolls`) is unchanged. There is no switch.
+
+**The shop asks the same test (the owner, 2026-12-18).** `EverySpellPlan.AimedAtAnother(beneficial, selfTargeted, school)` is the one test for a buff or heal she can only cast on another character, and `ScrollKeepRule.OutsideKit` calls it. In `EverySpellPlan.Evaluate` a line of the Rest tier whose every sold level passes it is `NotCast` ("a buff or heal aimed at another character"), after the plan's own lines are decided and before the school, the skill and the purse are asked; `EverySpellFact` carries `SelfTargeted` for it (`EverySpellKeep.InputOf` reads the flag from the spell table). The sale's keep check (`EverySpellKeep.Reason` over `EverySpellPlan.Judge`) therefore keeps no held scroll of such a line. m6r18 bought 19 such scrolls at level VI for 50,000 pyreals each (lifestone.log, "learn: bought the scroll", Grand Master Scriveners) and cast none; 18 of them are this kind (900,000 pyreals), the nineteenth is the weapon aura Aura of Heart Seeker Other (Item Enchantment, still judged as before, because the flags do not tell it from the armour Banes). The debuff lines the fight scores (`CastDebuffLines`) are bought as before.
 
 ## 71. The picker by band and the debuffs below VI (DebuffRows, FightDebuffs.LowerLevelEffects)
 
@@ -4352,7 +4355,7 @@ Sections 97, 102, 103 and 111 hold the later rules of the death station: no trip
 
 **The line from the attackers present (`DerivedLineNow`, `LiveFightLine.ReadAttackers`, `KindIncoming.KeepOnHer`).** On a place whose targets carry attack facts the line is the larger of the place's derived line and the line from the creatures present: those the threat board names (within `HuntScenario.DefendReachMetres`, a kind heard attacking within `HostileWatch.AttackQuietSeconds`), each priced by its own facts. The board names a creature by its kind's name, so each melee kind is first cut to the nearest of it on her, counted as the race counts it (section 140, `KindIncoming.OnHer`): those within melee reach, or the fewest that make its attacks heard, never more than are present. A kind that strikes from afar, or one whose attacks or facts are not read, keeps every one present. The line logs as `fight line: retreat <p>% from the attackers present: ...; over the place's <q>%` when theirs is the larger, and as `fight line: retreat <p>% derived on <ground>: the place's pack of <n> x ...` when the place's is, followed by what the attackers on her read (`; the <n> attacker(s) on her (<count> <kind>, ...) read <q>% at <r>/s, not over it`, or `; no attacker on her read`; `PlaceAndAttackersLine`). The place's pack is the rung's `health.pack`, a fact of the place, never a count of the creatures on her. A losing race leaves whatever the line (section 140); the line sizes the rule's other arms and the upkeep's health floor (`HealthFloorNow`).
 
-**On a run leg.** The walk keeps the leg's start point (where the walk began: the last hop's arrival, the Refuge or the hub drop) and runs the guarded loop. A retreat is due on four whys: `cap` (the ninth stop by an attacker, 8 fight-backs a walk), `health` (under the ground's line during a fight-back), `timeout` (a fight-back past `Skirmish.FightBackSeconds`, 180 s, counted over the whole fight-back and every attacker in it, not one creature's kill; the attacker is left, so the walk back does not stop for it again) and `no-components` (no War Magic bolt left that the pack can pay for). None is for mana (docs/autopilot-rules.md, "Staying alive"): a fight-back short of the mana for its bolt, once the dance under fire and a spare drink cannot make it, leaves that attacker for the leg and the walk goes on (`ISkirmishHost.WaitsForMana`'s default), one line `fight-back: mana <m> is under <bolt>'s <cost> with '<name>' 0x<guid> attacking: no dance pays and no spare drink is held: left; the walk goes on (...)`; the health line and the survival layer still read its hits. The skirmish's other hosts keep the same rule: the quest steps take their one rest first where nothing attacks her (section 80), and the heal station steps away (section 86). The check comes first, one line: `retreat on <leg>: check before: why= (...); health, mana; lifestone_recall=yes|no|yes but the mana ... is under its <cost> from= start= -> way=`. The way is Lifestone Recall 1635 when the book holds it and the mana pays its cost (the magic cast with the travel cast rules, the teleport within 20 s, the death check, present in the home lifestone's landblock, peace); otherwise the walk back to the leg's start point by the guarded walk, with no fight-back cap, still answering an attacker that hits (M5 D88). On the walk back an attacker that cannot be fought (no mana, the timeout) is left and the walk goes on; the health line does not apply there. The leg then fails `retreat:<leg>:recall` or `retreat:<leg>:walked-back` (named, never `died:`), logged `retreat on <leg>: why=<cap|health|timeout|no-components> way=<recall|walk-back> from=<cell> to=<cell>`. A retreat that itself fails is the named stop `retreat-failed:<leg>:recall:<not-sent|refused|no-teleport|not-present|elsewhere:<landblock>>` or `retreat-failed:<leg>:walk-back[:no-start]`; a death during either stays `died:<leg>:respawned=<cell>`. A refusal `0x049E` marks the lifestone untied. The journey and the autopilot take a `retreat:` failure as any station failure.
+**On a run leg.** The walk keeps the leg's start point (where the walk began: the last hop's arrival, the Refuge or the hub drop) and runs the guarded loop. A retreat is due on four whys: `cap` (the ninth stop by an attacker, 8 fight-backs a walk), `health` (the retreat rule's answer, in a fight-back or running past: the walk asks `RetreatRule` as a hunt does, `JourneyFacts.WalkLeave`, under the line of the attackers present, so health under the line alone is no reason; a plain journey, with no rule to ask, takes the line alone), `timeout` (a fight-back past `Skirmish.FightBackSeconds`, 180 s, counted over the whole fight-back and every attacker in it, not one creature's kill; the attacker is left, so the walk back does not stop for it again) and `no-components` (no War Magic bolt left that the pack can pay for). None is for mana (docs/autopilot-rules.md, "Staying alive"): a fight-back short of the mana for its bolt, once the dance under fire and a spare drink cannot make it, leaves that attacker for the leg and the walk goes on (`ISkirmishHost.WaitsForMana`'s default), one line `fight-back: mana <m> is under <bolt>'s <cost> with '<name>' 0x<guid> attacking: no dance pays and no spare drink is held: left; the walk goes on (...)`; the health line and the survival layer still read its hits. The skirmish's other hosts keep the same rule: the quest steps take their one rest first where nothing attacks her (section 80), and the heal station steps away (section 86). The check comes first, one line: `retreat on <leg>: check before: why= (...); health, mana; lifestone_recall=yes|no|yes but the mana ... is under its <cost> from= start= -> way=`. The way is Lifestone Recall 1635 when the book holds it and the mana pays its cost (the magic cast with the travel cast rules, the teleport within 20 s, the death check, present in the home lifestone's landblock, peace); otherwise the walk back to the leg's start point by the guarded walk, with no fight-back cap, still answering an attacker that hits (M5 D88). On the walk back an attacker that cannot be fought (no mana, the timeout) is left and the walk goes on; the health line does not apply there. The leg then fails `retreat:<leg>:recall` or `retreat:<leg>:walked-back` (named, never `died:`), logged `retreat on <leg>: why=<cap|health|timeout|no-components> way=<recall|walk-back> from=<cell> to=<cell>`. A retreat that itself fails is the named stop `retreat-failed:<leg>:recall:<not-sent|refused|no-teleport|not-present|elsewhere:<landblock>>` or `retreat-failed:<leg>:walk-back[:no-start]`; a death during either stays `died:<leg>:respawned=<cell>`. A refusal `0x049E` marks the lifestone untied. The journey and the autopilot take a `retreat:` failure as any station failure.
 
 **The bolt.** `WarBoltPick.ChooseCastable` (`Session/Scenarios/Journey/WarBoltPick.cs`) is the one pick for the run leg's fight-back, the quest steps' kills and the harm-heal station's pre-check (section 86), both of which ask the skirmish's pick (`Skirmish.BoltFor`). It takes the War Magic projectiles the book holds, less the bolts ACE refused for a component on this leg and the bolts the pack is short of (`LevelFloor.ShortOf`: the foci formula when the pack holds the War Magic focus, else the account's formula when the caller gives the account's name; with neither, the pack is not judged before the cast). Then `WarBoltPick.Choose` takes the highest power whose chance on the War Magic skill reaches the fight's chance, else the lowest; ties go to the lower id, and the choice is logged with its why. The fight's chance is `WarBoltPick.FightChance`: the chance the job's fight casts at, stated once a session (`Wardrobe.KeepCastChance`, from `AutopilotScenario.FightCastChance`: `--buff-cast-chance`, else the level up job's ladder `plan_cast_chance`, else `BuffOptions.DefaultCastChance`). So the walk casts the level the ground fight casts (`FightScenario.ChooseLevel` at the same chance; `WarBoltPickTests`). The ground fight's own level tests (`StartElement`, `ChooseOnLine`, the war options, `ChooseLevel`, the named `--spell`) ask `WarBoltPick.TopLevel` and `WarBoltPick.Reaches`, each keeping its own book, dropped-spell and short-stock inputs. The Life Magic strikes of the fight-back (`LifeStrike.Choose`) and the vitals guard's bolt price (`AutopilotVitalsGuard`) read the same chance. A journey run without the autopilot states no chance, so its walk reads `BuffOptions.DefaultCastChance` even when `--buff-cast-chance` sets its den fight's. A bolt refused for a component is dropped for the leg and the next is picked at once. A book with no War Magic projectile is the named stop `fight-back:<leg>:no-war-spell`; no bolt left with components is `no-components`. Before each fight-back cast the combat mode is checked and the magic mode entered (`WarBoltPick.MagicBeforeCast`, one line before and one after), and a mode not reached within 10 s is `fight-back:<leg>:no-magic-mode`. `WarBoltPick.ChooseCastableFor` makes the same pick for a named target (the quest kill, `Skirmish`'s fight-back).
 
@@ -4741,11 +4744,11 @@ each a kill-task quest file: Zahir's 25 elementals at Stonehold (`zahir-elementa
 Mosswart Townsfolk at Kryst (`massein-mosswart-kill-task`) and Lieutenant Rothe's 25 Tumerok Gladiators at Dryreach
 (`rothe-tumerok-kill-task`). Their rows and the simulator's matchups are in each file's sources. A kill step's `counts`
 names the other kinds whose kills the task's counter counts, and a kill step may have no `ground` while its `todo`
-names why; the quest station stops such a hunt by name (`kill:no-ground`). The settings file's `[Quests]` does not
-list them: `daily_quests` (section 220), or `--daily-quests` over it, decides. At each home pass, before the kill task's errand, `DailyQuests.Judge` reads each daily in order: its
-timer, her level against its band, its hunt's ground, then its last round's experience an hour against her ground's
-this run. A daily never measured, or one whose ground's rate is not read, is taken, and the line says why. Every pass
-logs one `daily: mode=... key=... level=... call=take|not-due|out-of-band|no-ground|slower|in-round would=|does=...`
+names why; the quest station stops such a hunt by name (`kill:no-ground`). `daily_quests` (section 220), or `--daily-quests`
+over it, is the master switch; the settings file's `[Quests]` also holds a line for each daily (`off`, `command`, `auto`,
+levels, `once`), read first at the home pass (call `settings`). At each home pass, before the kill task's errand, `DailyQuests.Judge` reads each daily in order: its
+timer, her level against its band, then its hunt's ground. Her file's word and levels for it are read before these (call `settings`); no rate of hers is read. Every pass
+logs one `daily: mode=... key=... level=... call=take|not-due|out-of-band|no-ground|settings|in-round would=|does=...`
 line a daily. Report does nothing more. On gives the go-ahead the kill task's arm reads for a daily (in place of the
 settings file's word), carries as a kill task each daily whose hunt has a ground, and tells each change of a call on
 the HUD (`AutopilotPlain.Daily`). In report and on, a daily giver's wait reply records the timer as seen then (an upper
@@ -5565,7 +5568,7 @@ The race compares the seconds her kills take with the seconds her health lasts a
   lands:
   - her health is what the incoming leaves over the busy seconds, plus the heal's health: Heal Self's measured mean where it has landed, else
     ACE's for its level (the pick's own read), cut to what she misses;
-  - the way out is then the recall's alone, and the death-risk read asks the next heal and the recall from there.
+  - the way out is then the recall's alone, and the leave line is read from there.
 
   The recall cannot be cast before her hands are free of the heal, so a leave decided at the landing starts no later than one decided at the send.
   A heal that does not land is read at its end, when it is known: no heal is then in flight, and the race reads her health as it is. A heal she
@@ -5577,15 +5580,26 @@ The race compares the seconds her kills take with the seconds her health lasts a
   the share of her bolts that land there (ACE's resist roll, her measured landings taking over), over one bolt's seconds (her measured casts, else 2.7 s).
 - **Held, she fights back and keeps healing** (M5 D88). A bolt goes while one more bolt still leaves the next heal above the line at the full incoming
   (`BoltFits`); otherwise the heal goes first. No leave.
-- **Still lost:** the kills outlast her health at the net loss; or the death-risk read (after a largest hit, at the full incoming, she cannot cover the next
-  heal's cast and the way out); or her mana pays no heal (`HealPaid`: no heal her mana covers), when the net loss is the
-  whole incoming and the old read stands. Lifestone Recall's check before, the reserve and the leave are unchanged.
-- **The escape** (`RecallWayOut.EscapeDue`): falling, she leaves when her time to death, her health over the loss (the larger of the measured and the
-  modelled, `LosingRace.Loss`), less a margin of the next cast and a slow recall's 1 s (`RecallWayOut.SpreadSeconds`), reaches her time to get out (the
-  cast in flight, the recall's cast and ACE's delay). It is lost whatever heal she could sustain, unless she kills first; under the way out a leave is too
-  late and the reads above decide. Every reader of the race takes it: the fight's retreat, the guard, the travel leg's walk and dance, a quest's
-  sub-fight and the pull on purpose. The fight's retreat asks the race only when it may matter (`RecallWayOut.MayMatter`, on the same larger loss), and
-  a race read held is logged with its words on the retreat line.
+- **Lost** when she does not kill first, and either of two things is true.
+  - **Out of time:** her health is falling and at or under the leave line (`RecallWayOut.LeaveLine`): the loss (the larger of the measured and the
+    modelled, `LosingRace.Loss`) over her next cast and the way out, with a margin of a slow recall's 1 s of the loss (`RecallWayOut.SpreadSeconds`).
+    While the heal she can sustain does not keep up, the margin is the largest hit when that is more. A heal that keeps up on paper does not hold her
+    past the line: the heal she could cast is not the heal she is casting. Under the way out's own seconds with such a heal, a leave is too late and
+    she heals. This is the one test of whether another cast still leaves her time to get out.
+  - **Cannot win:** she is losing and the kills outlast her health at the net loss. Her mana paying no heal (`HealPaid`) makes the net loss the whole
+    incoming.
+
+  A race read held is logged with its words on the retreat line.
+- **Leave now, and can she win this, are two reads** (the owner, 2026-12-17: one rule for walk and hunt, she stays and fights).
+  - `LosingRace.Decide` is the leave: the fight's retreat, the guard, the travel leg's walk and dance, a quest's sub-fight. It calls no race lost while
+    her health is over `RecallWayOut.MayMatter`'s figure, worked from the damage that has landed: the hits now, or the measured loss. Then she stays and
+    fights, the heal first (the verdict `stays`).
+  - `LosingRace.Forecast` reads the race to its end at any health. The choices made before a fight read it: the creatures a walk stands for, the group
+    she pulls, the rating's verdict.
+  - The fight's retreat asks `MayMatter` itself before it reads the race, so that no heal is picked on a frame where nothing can be lost. Lifestone Recall's check before, the reserve and
+  the leave are unchanged.
+  - A walk asks the fight's retreat whole, not the race alone (`JourneyFacts.WalkLeave`, `RetreatDue` as `walk`): the lost race, and under the line of the attackers present the next hit, no payable heal, the emergency set aside and
+    the incoming over the heal. The walk keeps its own way out, the recall with its own tries or the walk back.
 - **The line logs both times**: `at the net loss of 0.4/s (...) she lasts 143.7 s above the line, and kills in 49.5 s: she outlasts the kills`, and a held
   race's next move. A held race's verdict is `outlasts` (the heal first) or `fights-on` (the bolt).
 - **The kills about to land** (the owner's ruling of 2026-11-24; `LosingRace.NearKills`, `RaceAttacker`). A race read lost is read again before it
@@ -5775,9 +5789,8 @@ The home station's own mana need before a pass that casts nothing is section 196
 - **Great cantrips first** is unchanged: they are outside the rule, and their room is still made from the sell loot.
 
 - **What it does not change.** A piece that was not the lowest at its take can still be reached by a later swap chain. That is the owner's swap, and the check after's counts measure it live.
-- **The opening of a cycle.** Such chains came almost all from a cycle's first 10 corpses and 300 s, while the loot table's floor waited for the cycle's own corpse rate and the take read only the flat floor with her pack near its line. That
-  opening now prices the room with the corpse rate carried from her last cycle on the ground, or the lowest of her grounds, kept between sessions in the checkpoint ([loot-table.md](loot-table.md), "The rule", step 2). Only a
-  character with no rate read yet opens with no floor.
+- **The opening of a cycle.** Such chains came almost all from a cycle's first 10 corpses and 300 s, while the take read only the flat floor with her pack near its line. Her `[Loot]` line (section 220) is the floor
+  from a cycle's first corpse ([loot-table.md](loot-table.md), "Her loot floors").
 
 ### 145.2 The corpses the fight gives up
 
@@ -5795,7 +5808,6 @@ The put-off and the retry window are unchanged. The retry asks for no target in 
 - That the hour's sale value does not fall: a find left as the next drop is lost when no better one comes before the trip.
 - That the room left short by a corpse is then filled by the next corpse's finds with no drop.
 - That `corpses_given_up=` on each `[ladder]` line equals the log's given-up lines plus the kills left unlooked.
-- That a cycle's opening with a carried corpse rate leaves `loot_taken_dropped` near nought, and that a ground's first cycle opened with another ground's lowest rate does not leave loot the swap would have kept.
 
 ### 145.4 Cantrip pieces in the field (`CantripGrade`)
 
@@ -5803,7 +5815,7 @@ The put-off and the retry window are unchanged. The retry asks for no target in 
 the cantrips the judge calls useful (or cannot read), then how many, then the highest tier of any, then how many. A piece that needs a defence skill has none: it is never picked up.
 
 - **At the corpse** (`MageLootRules.Plan`). A graded piece the keep-aside rule does not keep is ranked after the keep-aside finds and the kit's stones and before the plain loot, the higher grade first. No floor leaves it: the value,
-  the value per burden, the payout, the burden cap, the loot table's floor and the next-drop rule are not asked of it. Its verdict is `Keep`, and its decision line names its cantrips (`, a cantrip piece (Minor Focus (useful))`).
+  the value per burden, the payout, the burden cap, her `[Loot]` line and the next-drop rule are not asked of it. Its verdict is `Keep`, and its decision line names its cantrips (`, a cantrip piece (Minor Focus (useful))`).
 - **Its room.** When the line or the slots refuse it, room is made from the sell loot she carries: all the plain loot first, the lowest value per burden first, then the carried cantrip pieces of a lower grade, the lowest first
   (`MakeRoom`, `forGrade`). A piece of the same grade or higher is never dropped for it. The line is `loot: make room for the cantrip piece ...`; with not enough to drop it is left, loudly: `loot: NO ROOM for the cantrip piece ...`.
 - **A plain find** never drops a carried cantrip piece: the swap's candidates are the plain loot only, and the next-drop rule ranks a plain find against plain loot only.
@@ -6135,7 +6147,7 @@ Ten rules for the order of a town trip, its ground, its stock, its learn plan, i
 
   **Read again after the pass** (`m6-gate-scrolls-first`, `--autopilot-gate-scrolls-first`, on by default). A gate's buff line reads up only
   once it is cast, and her pass at home runs in the bot's stop, after the first read. So when the first read was held by a gate
-  (`gate-held:<rung>`), the trip reads the rung again after the bot's stop and the buy-back (`JourneyFacts.NextRungGroundAfterPass`,
+  (`gate-held:<rung>`), the trip reads the rung again after the bot's stop (`JourneyFacts.NextRungGroundAfterPass`,
   `GateScrollRule.ReadAgainAfterPass`), before the check after and any way back. A move it finds is handled as a move found after the buys:
   the next ground's lines are bought, no way back is made, and the story says `Her new spells open <ground>: heading straight there from town
   instead of going back.` A read held by the band or by vitae is not made again, since nothing at home changes it. The line is
@@ -6145,15 +6157,15 @@ Ten rules for the order of a town trip, its ground, its stock, its learn plan, i
   plan, after its sale:
   - **the trip's one plan**: the first visit, which is over the ground the trip decided (`learn: plan: the trip's one plan, for <key>`). Its
     learn hold, when it buys no scroll, is that visit's;
-  - **none again**: a later visit while the decided ground is the one planned for, such as the bot's taper buy-back
+  - **none again**: a later visit while the decided ground is the one planned for, such as the recovery's buys again
     (`learn: plan: none again: ...`). A scroll that only a later spend lets her read waits for the next trip;
   - **again**: the rung moved after the plan, when the read after the buys or after her pass moved her. Its scrolls are new to the trip, so
     that visit plans (`learn: plan: again: the rung moved to <key> after the trip's plan for <key>`), and holds its learn when it buys none. A
     town trip from it to a town the trip went to already names the reason (`learn: town trip: a second trip to <town> on this trip: ...`). A
     second trip with no named reason is a WARNING.
 - **The sale is made once a trip** (`m6-trip-sale-once`, `TripPlan.Sale`). The trip's first visit sells, by the keep of the ground it buys
-  for (`sale: the trip's one sale, by the keep of <key>`). A later visit of the same trip (a next rung's found after the buys, the bot's
-  buy-back) sells nothing and walks to no shop to sell (`sale: none again: ...`): what the first sale kept, such as a piece kept for the
+  for (`sale: the trip's one sale, by the keep of <key>`). A later visit of the same trip (a next rung's found after the buys, the recovery's
+  buys again) sells nothing and walks to no shop to sell (`sale: none again: ...`): what the first sale kept, such as a piece kept for the
   wear pick's review, waits for the next trip. A resupply started on its own sells as before.
 - **The town stop's sale** (`m6-town-sale`, `m6-town-sale-in-town`; `--autopilot-town-sale=off|report|on`, on by default since Dora's
   report and acting proof, options-report, options-report-own and options-on; docs/autopilot-rules.md, "She sells at every town
@@ -6212,7 +6224,7 @@ Ten rules for the order of a town trip, its ground, its stock, its learn plan, i
     buys it pays; the others are named and wait for the next visit, never for a second walk. The bought scroll is read after the walk, and the check after names each rest buy not made.
   - **One walk for every caller.** The kit trip of the death handler, the replace walk, the scroll kits' components and the slot-limited sale rounds plan their vendors with `TownVisitRoute.Plan` and walk them with `TownVisitStops` (`ResupplyRun.TownVisitLate`); `VisitVendor` is called from that loop alone. `TownVisitRatchetTests` holds it: no vendor buy or sell is sent outside the visit's files except the files it names with a reason (the fresh start's journey, the one exception; the buy trip to another town's archmage; a quest's own buy step; the villa's lockpick), and `VisitVendor` has one call. A resumed trip (`ResumeTrip`, `_tripPending`) is not a new visit: it continues where it stopped.
   - **Not yet in the code:** the return pass's walk to an attuned piece's NPC, which stays after the equip pass and is
-    not a stop of the route; the scroll kits' own walks, which are visits to vendors outside the route. The next rung's stock makes no resupply of its own; the bot's taper buy-back is the one named second resupply (`TownVisitRatchetTests` holds that the trip starts exactly those two).
+    not a stop of the route; the scroll kits' own walks, which are visits to vendors outside the route. The next rung's stock makes no resupply of its own; the recovery's buys again are the one second resupply (`TownVisitRatchetTests` holds that the trip starts exactly two).
   After its sale the stop wears as the trip does (`ResupplyRun.WearAfterSale`, the equip pass and the return pass): a piece the outfit search picked, for an empty place too, is put on before the bot's stop.
 - **Whatever the trip home owes is done before the way back** (`m6-trip-owes-home`, `m6-errand-before-out`). After the buys, the next rung
   and the bot, the trip asks `JourneyFacts.HomeErrandDue` (`AutopilotScenario.HomeJobAtTripEnd`). It names the first job that would start
@@ -6653,7 +6665,7 @@ The contracts and page-list pages' backdrop is retail's 0x06004CC2, a 48x48 blac
 
 - **The account in the automation's allow-list.** `TestAccounts.BuffBot` and its one character, `tools\lib\Play.psm1`, and the accounts rule in CLAUDE.md.
   `AutomatedAccountRule.TryCharacters` lets the account enter and create only Koji.
-- **The bank's words and lines** (`BuffBotBankWire`, server/mod/Shared, so the bot's client says them and hers reads them). The commands are `held`,
+- **The bank's words and lines** (`BuffBotBankWire`, so the bot's client says them and hers reads them). The commands are `held`,
   `giveback <n>` and `giveback all`, each read whole, ignoring case; `giveback <words>` names a piece by its inscription (section 216). Each line has its own reader, and no line is read by another's reader or as a stand-in
   line her station already reads.
 
@@ -6722,29 +6734,29 @@ He still trains Item Enchantment and learns the tie and summon spells, because t
 
 Each wait is 15 s (`BotTieRun.SettleSeconds`) and fails by name.
 
-The real bot's numbers are a player's at the cap, not the stand-in's: the stand-in's 900 mana is a weenie's InitLevel. So the real bot draws on its stamina dance more than the stand-in does.
+The bot's numbers are a player's at the cap, so it draws on its stamina dance to get through a long queue of rounds.
 
 **Its gear** (read-only SELECT):
 - The Koujia set and the Kasa and Gloves (`BuffBotWire.Worn`, the one list both bots read).
 
 - A Pack (weenie 136, 24 slots).
 - The Foci of Enchantment (15268), of Artifice (15269) and of Verdancy (15270).
-- 1,000 Prismatic Tapers (one stack: `BuffBotWire.RestockTo`, what he asks payers to bring him back to), 10 Platinum Scarabs (stack 100), 10 Copper and 10 Pyreal Scarabs and 50,000 pyreals (stack 25,000).
+- 1,000 Prismatic Tapers (one stack: `BuffBotWire.RestockTo`, what a shop trip brings him back to), 10 Platinum Scarabs (stack 100), 10 Copper and 10 Pyreal Scarabs, 50,000 pyreals (stack 25,000) and 50 Trade Notes of 250,000 (`BotKit.NoteCount`, weenie 20630, stack 250), his reserve for tapers (section 176).
 
 - The Training Wand (weenie 12748), its caster (section 172).
 
-**The shared wire** (one owner, both bots) holds the kit facts, the self lines and the dance's spell ids. The stand-in's rules forward to them.
+**The wire** (`BuffBotWire`) holds the kit facts, the self lines and the dance's spell ids.
 
 **Why Strength is raised.** A player carries 150 burden a point of Strength and is refused past three times that (ACE `GetEncumbranceCapacity` and `HasEnoughBurdenToAddToInventory`, Player_Inventory.cs 46-57): 4,500 at Strength 10. The Koujia set alone weighs 5,037 (world weenies 6003, 6004, 6005). So Strength is raised to its top (rank 190, Strength 200: 30,000 before he slows, 90,000 at most), and that capacity is the bank's room by weight.
 
 **The pack step.** The creation gives him things the plan does not name: the Foci of Enchantment and of Verdancy, 50 tapers, 10,000 pyreals, a Sack, a letter, a training wand, bread, tokens. The pack step moves everything in the main pack that is not banked into his side packs, the Sack among them; the banked items are the bank notebook's (section 175). A side pack's slots are its ItemsCapacity as the server describes it (24 for the Pack, weenie 136, and the Sack, weenie 166: a read-only SELECT). A focus stays: it needs a pack slot (RequiresBackpackSlot, ACE WorldObject.cs 459-460), so the read model lists it with the side packs, not in the bank's item slots.
 
-A whole kit logs `the kit is whole: ...` with its counts: 10 raises at their top ranks, 42 spells, 15 item lines with the wand, and its portal ties. The level it reaches with Item Enchantment's raise is not read yet (the kit's live run logs it).
+A whole kit logs `the kit is whole: ...` with its counts: 10 raises at their top ranks, 42 spells, 16 item lines with the wand, and its portal ties. The level it reaches with Item Enchantment's raise is not read yet (the kit's live run logs it).
 
 ## 172. The real buff bot's brain (--scenario=bot-run, BotBrainScenario)
 
 **What it is.** `--scenario=bot-run --account=buffbot` (bot-create's account and name rules) logs Koji in and runs `BotBrainScenario`, the
-client's side of the day the stand-in runs. The day itself is the one shared owner, `BuffBotDesk`; the brain feeds it the tells and gives it hears
+bot's own client. The day itself has one owner, `BuffBotDesk`; the brain feeds it the tells and gives it hears
 and does its acts as a player. It ends with success at `--quit-after`; without it, it runs until it is stopped.
 
 **Its pieces.**
@@ -6752,23 +6764,24 @@ and does its acts as a player. It ends with success at `--quit-after`; without i
   the receiver, `"{giver} gives you {count }{item}."` (Broadcast, `GiveObjectToPlayer`, Player_Inventory.cs 3361-3372 @95ef426d). ACE's caster
   line, `"You cast {spell} on {target}{suffix}"` (Magic, `CreateEnchantment`, WorldObject_Magic.cs 409-443): the only proof that a buff on another
   character landed, because the client's targeted cast completes only as Sent.
-- **Its words** (`BotTells`, pure): a bank word, the credit word or a profile's word, read as the stand-in's hook; anything else gets the help and
+- **Its words** (`BotTells`, pure): a bank word, the credit word or a profile's word, read as an ask of the day; anything else gets the help and
   the bank's line.
 - **The fee's level.** A profile's word costs a credit from level 60 (D138). The bot appraises the teller first: ACE answers any id at any
   distance, and Level is an assessed property (PropertyInt.cs 44-45). An appraisal without a level is told so, and nothing is cast.
 
-- **Its post** is `BotBrainScenario.PostFor`'s (section 174). Off its landblock or farther than 60 m, the mod's `place loc` puts it there (a granted kit, D143; at most five places a run). Nearer, it walks back on the journey's runner, which also follows ACE's own walk to a receiver.
+- **Its post** is `BotBrainScenario.Post`, by Holtburg's lifestone. Off its landblock or farther than 60 m, the mod's `place loc` puts it there (a granted kit, D143; at most five places a run). Nearer, it walks back on the journey's runner, which also follows ACE's own walk to a receiver.
 - **Gives received.** An item that arrives is matched to its give line by name (`BotEars.SameItem`, section 178; or the plural ACE writes for a stack), and the giver is found by name beside the bot. A Platinum Scarab is a credit, and a stack of Prismatic Tapers is his supply (section 176): both are filed with his own materials (below). Anything else is a deposit (`BotBankClerk.Deposit`): banked in the main pack, or handed straight back with why (a pack, or no free slot: ACE puts an item in a side pack only when the main pack is full).
 
 - **The bank's gives** go one at a time, never during a cast: told, given, checked (the item left the pack), then the walk back.
-- **Filing his own materials** (`BotBrainScenario.FileStep`, `Filing`, `Filed`). His tapers, scarabs and pyreals belong in his side packs, never the main pack, the bank. While he is free, each one in the main pack that is not banked and not waiting for its give line or its appraisal is filed by the kit's pack rule (section 171, step 6; `BotKitSteps.PackStep`):
+- **The taper trip** (`BotShopTrip`, section 176). Once it starts, nothing else moves him or acts on his pack until he is back: no order, no walk back to the post, none of his own lines.
+- **Filing his own materials** (`BotBrainScenario.FileStep`, `Filing`, `Filed`). His tapers, scarabs, pyreals and trade notes belong in his side packs, never the main pack, the bank. While he is free, each one in the main pack that is not banked and not waiting for its give line or its appraisal is filed by the kit's pack rule (section 171, step 6; `BotKitSteps.PackStep`):
   - it is merged onto a stack of its weenie with room in any side pack, even a full one, because a merge takes no slot: ACE checks only the burden and the stack's MaxStackSize (Player_Inventory.cs `HandleActionStackableMerge`, Container.cs `CanMergeToInventory` 483-493 @95ef426d);
   - else it is moved into a side pack with a free slot, his Pack first;
   - else it stays in the main pack, nothing is sent, and one warning names the packs.
 
   A fee is filed only once its give line is read, so the credit is counted first. One step is in hand at a time, and the read model is checked after it: a move left the item in that side pack, and a merge grew the stack by the amount and took it from the source. A step that fails is read again and sent once more after 5 s (`FileRetrySeconds`); a second failure leaves that item in the main pack for the run, logged as an error.
-- **A round** casts each line on the teller in the magic mode, with its caster in hand. Before each cast it takes the dance's step by the
-  stand-in's rule (`BuffBotSelf.Next`, moved to the shared code), over its live vitals, the spell table's base mana (Mana Conversion only saves)
+- **A round** casts each line on the teller in the magic mode, with its caster in hand. Before each cast it takes the dance's step by
+  `BuffBotSelf.Next`, over its live vitals, the spell table's base mana (Mana Conversion only saves)
   and its skills before buffs (so the chance it reads is the least the cast has). A fizzle (0x0402) is cast again, up to three times. ACE's other
   refusals end the round by the desk's endings: components 0x0400, reach 0x0550, the teller gone 0x042C. Its own lines due are renewed before the
   first line, and between rounds 600 s ahead of their lapse, one at a time.
@@ -6804,24 +6817,20 @@ and does its acts as a player. It ends with success at `--quit-after`; without i
 **Loud stubs.**
 - `TODO(m6-real-bot-walk-back)`: a failed walk back becomes a place.
 - `TODO(m6-bank-unknown-arrival)` and `TODO(m6-bank-unknown-giver)`: an item with no give line in 5 s, or a giver not beside the bot, is left in the pack, banked for no one, and logged.
-- The real bot makes no taper trip: under 100 tapers it asks its payer for them (section 176).
 - The two bots keep their own credits.
 
-**Not yet confirmed live:** a give-back and the walk back after it. Section 178 has the first live stop.
+**Not yet confirmed live:** a give-back and the walk back after it, and the taper trip. Section 178 has the first live stop.
 
 ## 173. Her side of the real bot and the bank (BuffBotRule.FindBot, BankBook)
 
-**The stop finds the real bot.** `BuffBotRule.FindBot` looks for a player of the bot's name on its landblock first. The real bot's id is the
-database's, and the player bit keeps the stand-in of the same name out. Without him, it takes the stand-in by its static id. The first look picks the
-bot, and every look after follows that one, so a stop never switches bots in its middle. The real one is told by name (`Tell`), and the stand-in is
-talked to directly as before; she walks to and gives to the one found. A stand-in's stop, and its verdict line, are exactly as they were. At the real
-bot the line gains `bot_kind=real banked= back=` before `ok=`.
+**The stop finds the bot.** `BuffBotRule.FindBot` looks for a player of the bot's name on its landblock. He is told by name (`Tell`), and she walks
+to him and gives to him. The verdict line ends `gave= banked= back= ok=`. His tests stand him up as a player in Holtburg at his post
+(`Bot` in `BuffBotStationTests`), told by name.
 
-**The bank, after the round, at the real bot only** (ACE destroys an item given to an NPC, so the stand-in holds nothing). Nothing in it fails the stop, because the buffs are done.
+**The bank, after the round.** Nothing in it fails the stop, because the buffs are done.
 1. Her book is set to the bot's `held` list. The bot tells one line a piece, then the end line, so she waits in steps of `TellSeconds`: a step in which a piece line came earns another, up to one a booked piece plus two (`BankHeldWait`), and a step with no new line ends the wait with no bank this stop. A piece in her book that it does not list is dropped, loudly. A piece it lists that her book lacks (a restart) is asked back, to be judged anew.
 2. The bank's pieces are given (`BankBook.Deposits`), each one's number read from the bot's banked line, and a refusal logged by its line. Section 175 has what she banks. She offers no more than the bot's main pack holds (`BotBankRoom`): its room is read from the `held` list's end line and from every banked line, each of which names its free slots, and a refusal for a full pack (`BuffBotBankWire.FullWhy`) reads as no slot free. With no slot free she offers nothing; else at most the free slots, heaviest first. The first refusal for a full pack ends the offers for the stop, and the refused pieces wait for a read with a free slot. The deposits that wait are named in one line (`bank: the bot's main pack has <free> of <slots> slots free: <n> deposit(s) wait`), and the check after names the bot's free slots. A `held` answer of none names no room, so the room is forgotten and read anew at the next deposit.
 3. Then, one free main-pack slot each: the pieces her book lacks, the great pieces whose activation she now meets (`BankBook.AskBacks`: `SelfEquipJudge.ActivationUnmet` reads nothing short), and a caster while she holds fewer than two. Each is asked by `giveback <n>`, its gave-back line read, and her pack checked for the new item. Her wear pick, run at the end of the bank, decides what she wears.
-4. Then the tapers he asks for (section 176).
 
 **Her book** (`BankBook.Shared`, one for the process; the pack and sale memories are the session's, on `SaleDesk`) keeps each piece's number, name and appraisal tables (ints, data
 ids, spell book) as she read them before the give, so her rules judge it while the bot holds it. Her Arcane Lore spend counts the banked great
@@ -6830,21 +6839,12 @@ pieces as her own (`LoreSpend.HeldPieces`), so a banked piece still waits on her
 
 **Open.** Banking a caster that the fight's element line would pick is guarded only by "another caster of its element stays". Section 175 closes the other items: her book crosses a restart, and a piece is banked by its activation, not its item mana.
 
-## 174. The stand-in yields to the real bot (BuffBotRules.KeepNow, BotBrainScenario.PostFor)
+## 174. One buff bot, run by its own client
 
-The stand-in is placed only when `LIFESTONE_BUFF_BOT=on` (section 177). This is the keeper's rule when it runs.
-
-**The mod's keeper.** Each look (`BuffBotRules.LookSeconds`) it asks ACE for an online player of the bot's name
-(`PlayerManager.GetOnlinePlayer(string)`, PlayerManager.cs 358-375 @95ef426d). The stand-in, a creature, is never one. `BuffBotRules.KeepNow`
-decides:
-- **He is online:** the stand-in is not placed. One that stands is taken off on its landblock's queue once its day is idle, so no round, credit or
-  taper trip it has in hand is cut. Its day is reset and its ledger kept. It is an object in no save, so taking it off writes nothing.
-- **He is offline:** the stand-in is placed as before while a player is in Holtburg (`PlaceNow`).
-- Each change (he comes online, he goes offline, the stand-in taken off) is logged once.
-
-**The real bot's post** (`BotBrainScenario.PostFor`, read each step): the stand-in's own post when the stand-in is not in view, and 2.5 m east of it while a stand-in stands there, so the two never stand in one place. Both are within the 3 m her stop reads as the bot at its post (`BuffBotRule.PostMetres`).
-
-**Installing it.** The keeper is mod code, so a change to it takes `setup-server.ps1 -ModOnly` and a backend restart, from the main checkout. Both are the owner's to allow.
+The buff bot is Koji, a player on the buffbot account whose own client runs his day (`--scenario=bot-run`). The server mod places no bot and holds
+none of his code: his words, lines, day, ledger and dance are in `Lifestone.Client` (`Session/BuffBot/BuffBot*.cs`), so a change to him needs no mod
+reinstall. His portal ties use the mod's `portal` verb (section 171). With Koji offline nobody stands at the post: her stop fails `absent` by name,
+and her own buff pass casts her lines, as it does for any absent bot.
 
 ## 175. What she banks, and the bank across a restart (BankBook.Deposits, AutopilotCheckpoint.Banked)
 
@@ -6860,54 +6860,34 @@ decides:
 - **The kit reads the notebook.** The headless host hands the kit the notebook's items (`Program.BankedItems`), so a `bot-create` after deposits leaves them in the main pack.
 - **Her book keeps the whole appraisal** of each piece (`BankedPiece`; docs/rating.md section 14, "A banked piece's record is whole").
 - **Her book crosses a restart.** `AutopilotCheckpoint.Banked` is written with each checkpoint and read back at each start (`ReadBanked`, `RecallBank`), for the same character name and guid only, as the pack hold is.
-- **The real bot makes no taper trip** (section 176). A trade written in the brain breaks the one-owner ratchet: every vendor send goes through the quartermaster's vendor counter (`EngineRatchetTests` `VendorSends`, ceiling 0 for a new file), and the counter has a buy but no open or sale. `TODO(m6-real-bot-trip-counter)` names that trade in the brain. What is built of it:
-  - the count rule, `BotBrainScenario.TapersToBuy`: tapers up to 1,000 held, no more than her stock, and the most the purse pays at her price, found by halving over `VendorStock.PriceToBuy`, because her price rounds each created stack;
-  - Cindrue's facts in `BuffBotWire` (`CindrueGuid`, `ShopCell`);
-  - its own materials found in the main pack are filed into its side packs (section 172).
 
-## 176. The real bot asks for tapers, and she hands him some (BuffBotWire.TapersWanted, BuffBotRule.TapersToSpare, LogisticsStation.BuyBack)
+## 176. The real bot shops for its tapers (BotShopTrip)
 
-Under 100 tapers the real bot asks for tapers, and she hands him some. He walks to no shop.
+Under 250 tapers the real bot walks to Archmage Cindrue, buys back up to 1,000 and walks back to his post.
 
-**Koji's side.**
+**When** (the shared desk, `BuffBotDesk`): under `BuffBotWire.RestockUnder` (250), with no round in hand, after `LeaveDelaySeconds` (35) quiet
+seconds. A customer who says or gives anything in that wait is served as at any other time, and the wait starts again: her banking after the
+buffs pauses up to 30 s. Then he says "I am out of tapers. Back shortly." and leaves. While he is away a word or a bank ask is answered "I am away
+for tapers: I will answer you when I am back." and kept; on his return he says "I am back. Tell me your word." and answers the kept asks in order.
+Her stop waits for a bot away (`BuffBotRule.AwaySeconds`).
 
-- The shared desk has a switch: `new BuffBotDesk(ledger, trips: false)` for the real bot. It never leaves for the shop.
+**The trip** (`BotShopTrip`, check, act, check):
+1. On foot, on the journey's runner, to the shop point in her entry hall (`BuffBotWire.ShopCell`, `ShopX`, `ShopY`, `ShopZ`), at most 180 s.
+   `BuffBotRouteDatTests` plans that walk and the way back on the dats.
+2. Cindrue (`CindrueGuid`) in view and her shop open, 15 s each.
+3. One buy through the quartermaster's counter (`VendorCounter.Buy`): up to `RestockTo` (1,000) held, partial allowed, merged after. When his coin
+   is short the counter changes one trade note at her first: a note's payout is its face, and she takes notes (world weenie 2304,
+   MerchandiseItemTypes 831488, a read-only SELECT).
+4. On foot back to the post, whatever failed before. A walk back that fails leaves him to the post's own rule (section 172): it walks or places him.
 
-- While he holds fewer than `RestockUnder` (100) tapers, each round's payer hears `BuffBotWire.TapersWanted` after the done line: "I am low on
-  Prismatic Tapers: {held} left. Hand me {want} when you can.", where the count asked brings him back to `RestockTo` (1,000).
-- The stand-in's desk keeps its trip.
-- A taper give is his supply, never a deposit. He tells the giver `BuffBotWire.TapersThanks`: "Thank you for {given} Prismatic Tapers: I hold
-  {held}.", and the stack is filed with his other materials (section 172).
+A trip that failed, or left him under 250 tapers, is named and not tried again for `RetryTripSeconds` (600 s); rounds go on while the tapers last.
+What comes to him while he is out with no give line (the tapers bought, a note split off, its coins) is his own and is filed with his materials.
+He sells no spare scarabs and buys none.
 
-**Her side** (`BuffBotStation`, after the bank, at the real bot only). Her stop reads his ask since the round's word and hands him what she can
-spare, from her largest stack, once a stop, then reads his thanks (`tapers_given=` in the stop's line). What she can spare
-(`BuffBotRule.TapersToSpare`) is what she holds over her own Prismatic Taper line's clear count (`LogisticsCounters.ClearOf`: halfway from its
-trip line to its keep). On the tusker grounds that line is keep 850 and trip line 300, so the clear count is 575.
+A taper give is still his supply, never a deposit. He tells the giver `BuffBotWire.TapersThanks`: "Thank you for {given} Prismatic Tapers: I hold
+{held}.", and the stack is filed with his other materials (section 172).
 
-- She gives 88 at 663 held, and 275 just after a town visit.
-
-- Her own next trip is no nearer, and her town visits buy the line back to 850 as before. That is her buying him tapers, a batch at a time,
-  through her one vendor code. Her buy list is unchanged, and so is the `VendorSends` ratchet.
-- He asks again only once he is back under 100.
-
-**At a town visit she gives more**, because she buys them back at once.
-- At a town visit's stop (`LogisticsStation.BuffBotStop`, `new BuffBotStation(buyBack: true)`), she hands the real bot its whole ask, down to her taper line's stop line (5) so she can still cast: 658 of 663 held against an ask of 913.
-
-- The visit then runs a second resupply on the same ground from where she stands (`LogisticsStation.BuyBack`, stage `buy-back`, the
-  `m6-bot-taper-buy-back` lines). It buys her taper line, and any other line under its keep, back to its keep before the check after and the way
-  back. The visit reads what she gave from the stop's line (`BuffBotRule.TapersGivenIn`, `tapers_given=`). It is the one named exception to the buffs
-  being the last step and to each store once (the owner, 2026-12-11: infrequent, and leaving her short would cut her time out of town); it is a second
-  `ResupplyRun`, so its own check after does not flag a vendor the first walk met, and `TownVisitRatchetTests` names it.
-- At any other stop (the autopilot's at-home stop after a death or a start), nothing buys back, so the clear-count rule stands.
-- A failed buy-back never fails the trip: the counters' check after names a line still under its trip line, as for any visit.
-
-## 177. The stand-in is retired (BuffBotRules.IsOn, LIFESTONE_BUFF_BOT)
-
-The buff bot is the real Koji, a player on the buffbot account whose own client runs his day (`--scenario=bot-run`). The server mod's stand-in is not placed.
-- `BuffBotRules.IsOn` is true only when `LIFESTONE_BUFF_BOT=on` at the server's start. Unset (the default) or any other value, the keeper is not started and the mod logs that the stand-in is retired. `=on` places it again, with section 174's yield to the real bot.
-- With the real Koji offline, nobody stands at the post. Her stop then fails `absent` by name, and her own buff pass casts her lines, as it does for any absent bot (`m6-buffbot-fallback`). The absent line and the `--autopilot-buff-bot` doc name the real bot and the switch.
-- The stand-in's code stays: the real bot shares its day (`BuffBotDesk`), its dance (`BuffBotSelf`) and its facts (`BuffBotWire`).
-- Gates and journeys that stop at the bot need Koji's brain running, or `LIFESTONE_BUFF_BOT=on`.
+**Not yet seen live:** the trip, and whether her stop sees him while he is inside the shop.
 
 ## 178. The bank stop live: give lines name the material, and taken-off pieces are banked (BotEars.SameItem, BankBook.Deposits)
 
@@ -7429,12 +7409,13 @@ The world walk's rooms (77 landblocks, 60,788 legs) are 60,671 clean under the d
   - Its seller is the catalog's (`scriveners.json` `scarab_sellers`): the cheapest away from home that a Town Network trip admits (`TownNetworkTrip.Choose`), else the cheapest listed, with the refusal named. Six shops list it (`weenie_properties_create_list` 37155, destination 4). Gilly of Candeth Keep (24588, SellPrice 1.8, 27,000 a scarab) is the only one without a gate. The three society strongholds' archmages want the society's membership and level 180, and Northwatch Castle's and Freebooter Keep's want level 180 (their portals' string 37 and int 86).
   - Candeth Keep is no place of `travel-routes.json`, so the plan is `reason=no-route`, a warning each visit that names `TODO(m6-mana-scarab-route)`. Nothing is bought, and the level floor casts level VII for those lines as before.
   - Her burn, for scale: the log's window of 2.41 hours (23:15:20 to 01:39:54 UTC) holds 28 casts of the two lines' level VII spells (Robustification 6, Meditative Trance 22). ACE burns a slot with the chance component loss x CDM x min(1, power / skill) (`Spell.TryBurnComponents`, Spell.cs 157-189), at most 0.15 x 0.03 = 0.0045 a cast at level VIII. At 11.6 casts an hour that is at most 0.0522 scarabs an hour, so the stock of 50 lasts at least 957 hours.
-- **Fifty of every scarab** (the owner's ruling of 2026-11-24, [autopilot-rules.md](autopilot-rules.md); `Mage/ScarabStock.cs`). The rule's one home is `ScarabStock`: `Keep` is the owner's 50, `Covers` is a scarab her book burns (`FociComponents.BookBurns`, filtered by `SpellFormulaRules.IsScarabOnlyComponent` less chorizite, component 111), and `KeepOf` gives a line the larger of its own keep and 50. An unread book, or no spell table, covers nothing. The buff bot's fee scarab (8897) keeps its own rule (`BuffBotFee`, 100 or 250); a scarab her book does not burn is untouched (`FociComponents.Judge` still sells one with every focus held).
-  - **No trip of its own.** The counters' keeps and trip lines stay the profile's, so the session's first audit (`SupplyTopUp`) and the trip triggers never read the 50. The rule is read only where she shops.
-  - **The home walk.** `ResupplyPlanner.BuyList` takes the stock: a covered line under 50 is a row, and its top-up is the pass after every line's own keep, inside the trip share, before the casting components' pass from the whole purse. A share that pays part of it buys that part. `ResupplyRun.ScarabTopUpLines` logs each covered line: `resupply: <scarab> (<wcid>) held <n>, the stock keep 50 (scarab-stock: ...): buys <k> of the <m>: a partial buy, ...`.
-  - **The pack budget.** `PackBudgetRead.Lines` weighs a covered line at its stock keep and sets `PackLine.Least` to it, so no verdict cuts it under that keep (`PackBudgetRule.LowOf`). The budget is planned a second time without the hold, and each cut it kept is logged: `pack budget: <scarab> (<wcid>, Stock) stays at <keep>, not cut to <cut> (held <n>): scarab-stock: ...` (`PackBudget.HoldLines`). The live log of 2026-11-25 02:34:48 UTC (`cache/m6/sprint/run-fresh/one-window.log`) cut the Silver Scarab 20 to 10, the Copper 20 to 15, the Gold 100 to 79 and the Pyreal 100 to 41.
-  - **The way out.** `TownStock.Plan` takes the stock (read from her book in its live overload): a covered line keeps at least 50 (the Gold and the Pyreal Scarab at Sammam of Uziz keep 100, trip line 40: the profiles' `town_stock`, e.g. `tusker-abode.json`). The stop is a detour into another town (two portals and the walks between), so with the light rule on (`--autopilot-light-town-stock`, default on; docs/autopilot-rules.md, "A town stop away from home is made for a line that is low") a covered line calls it only under its trip line (`TownStockInput.Detour`); over its trip line and under its keep it is not due, token `light`, logged on every way out that passes the door: `town_stock: no stop at Archmage Sammam al-Ashiz in Uziz for Gold Scarab (reason=light): 94 Gold Scarab held, over its trip line 40 and under its keep 100: a stop in Uziz is made only for a line under its trip line, ...`. Once a line under its trip line calls the stop, every line of that vendor under its keep rides it and is topped up (`riding`), and the HUD's story says why (`AutopilotPlain.TownStockStop`: "Stopping in Uziz on the way out: down to 35 Gold Scarabs, and she restocks under 40. Topping up Pyreal Scarabs while she is there."). Off, `TownStockInput.TopUp` makes a covered line due whenever it is under its keep, token `top-up`. A budget or a load that takes part of a covered line buys that part (`a partial buy` in the verdict's words); one that takes none holds the line back (`reason=purse`, said once a run) and the way out goes on. `RungChangeStation` applies no budget cut to a covered line.
-    - Why: Qwinnie's sprint of 2026-12-06 (`cache/m6/sprint/run-fresh-m6r5/one-window.log`, "town_stock: check before" and "town=Uziz") stopped in Uziz on five hourly breaks before level 40 only to top Gold Scarabs up from 99, 97, 94, 90 and 94 (lines 95225, 128900, 157759, 186287 and 213967), 52.7 to 60.9 s a stop (`ms=` of the stop's line), and on six more later for scarabs over their trip lines. The light rule makes none of these eleven and keeps the two a line under its trip line called (the Pyreal Scarab at 0, line 110076; the Platinum Scarab at 0 under its trip line 4, line 243070) (`TownStockLightTests`).
+- **Scarab counts are her settings file's** (the owner's rulings of 2026-11-24 and 2026-12-17, [autopilot-rules.md](autopilot-rules.md); `Mage/ScarabStock.cs`, `Contracts/OwnerFigures.cs` `ScarabFigures`). The rule's one home is `ScarabStock`: `KeepOf` gives a scarab its count (`scarab_keep` 50, `platinum_scarab_keep` 100), `Covers` is a scarab her book burns (`FociComponents.BookBurns`, filtered by `SpellFormulaRules.IsScarabOnlyComponent` less chorizite, component 111), `CanCastWith` is a scarab a spell she casts at `plan_cast_chance` burns, and `VisitCeiling` is the most she holds after this visit's buys. An unread book, or no spell table, covers nothing. A scarab her book does not burn is untouched (`FociComponents.Judge` still sells one with every focus held). No ground profile names a scarab count: `GroundCatalog` reads a scarab line by its wcid and name and gives it the file's figures.
+  - **Trip and stop lines.** A scarab a home vendor sells has trip line = stop line = `scarab_trip_under` (1): she goes home for it only when out (`LogisticsCounters.AssertScarabLines`, after the buff passes have restated the lines, so a pass short of a scarab raises no line). A carried scarab (no home vendor) keeps what one cast takes as its stop line and calls no trip. A line in another town (`town_stock`) has trip line `scarab_town_stop_under` (20).
+  - **The home walk.** `ResupplyPlanner.BuyList` takes the stock: a covered line under its count is a row, and its top-up is the pass after every line's own keep, inside the trip share, before the casting components' pass from the whole purse. The stock she needs is paid from the purse, what is over it only from spare money: `ScarabStock.Spare` (`BuffBotFee.KeepFor`'s `Spare`, read at each visit by `ResupplyStation.Scarabs`) less what the list has bought before the top-up pass (`ResupplyPlanner.BuyList`, `Filled`). The one of each scarab a cast needs is bought from the whole purse ahead of any top-up. A share that pays part of it buys that part. `ResupplyRun.ScarabTopUpLines` logs each covered line.
+  - **Early.** Until `ScarabStock.Early` is false (her skill casts a spell that burns a Gold, Pyreal or Platinum Scarab at `plan_cast_chance`), `VisitCeiling` is what she held as the visit began plus `scarab_early_visit_percent` (20%) of the line's count, and `TownStock.NeedOf` returns `not-castable` for a scarab she cannot cast with yet, so no stop is made for it (the fee ware from the fee's level is the exception).
+  - **The pack budget.** `PackBudgetRead.Lines` weighs a covered line at its count and sets `PackLine.Least` to it, so no verdict cuts it under that count (`PackBudgetRule.LowOf`). The budget is planned a second time without the hold, and each cut it kept is logged: `pack budget: <scarab> (<wcid>, Stock) stays at <keep>, not cut to <cut> (held <n>): scarab-stock: ...` (`PackBudget.HoldLines`).
+  - **The way out.** `TownStock.StopPlan` sets each scarab line's keep for the stop: the stock she needs (`scarab_town_stop_under`), over it what spare money pays, capped by `VisitCeiling`. The stop is a detour into another town (two portals and the walks between), so with the light rule on (`--autopilot-light-town-stock`, default on; docs/autopilot-rules.md, "Scarab counts are her settings file's") a covered line calls it only under its stop line (`TownStockInput.Detour`); over it and under its keep it is not due, token `light`, logged on every way out that passes the door. Once a line under its stop line calls the stop, every line of that vendor under its keep rides it and is topped up (`riding`), and the HUD's story says why (`AutopilotPlain.TownStockStop`). Off, `TownStockInput.TopUp` makes a covered line due whenever it is under its keep, token `top-up`. A budget or a load that takes part of a covered line buys that part (`a partial buy` in the verdict's words); one that takes none holds the line back (`reason=purse`, said once a run) and the way out goes on.
+    - Why: Qwinnie's sprint of 2026-12-06 (`cache/m6/sprint/run-fresh-m6r5/one-window.log`, "town_stock: check before" and "town=Uziz") stopped in Uziz on five hourly breaks before level 40 only to top Gold Scarabs up from 99, 97, 94, 90 and 94, 52.7 to 60.9 s a stop (`ms=` of the stop's line), and on six more later for scarabs over their trip lines. The log of 2026-12-17 (`cache/m6/sprint/run-fresh-m6r18/one-window.log`) puts the most a scarab burns in one outing of about 49 minutes at 16 (Pyreal), 10 (Gold) and 7 (Platinum), against the counts of 50 and 100 (`TownStockLightTests`).
 - **A lapse is got, never a drop** (`m6-gate-get`).
 
   - At the run's first check, a gate at or under the gate guarding the ground the run was built on, shut only by lapses of lines she has learned (`RungGateRule.LapseOnly`), is read and reported but holds nothing (`RungChoice.LapseUnheld`, logged once). Mid-run, the gate lapse's guard does the same.
@@ -8106,8 +8087,8 @@ The simulator is the offline check. The live judgement is the vitals guard's own
 health, kill seconds) through `AsTheyCome.With`.
 
 - **Deadly:** first, each member is read alone on her from a full bar (her maximum health, nothing else on her, the live race's heal,
-  next cast and way out). A member that race reads a death risk against (`LosingRaceAnswer.DeathRisk`: after its largest hit she lasts
-  less than the next heal and the way out need) while it does not read lost is one she cannot beat, and the whole group is `Deadly`. A
+  next cast and way out). A member one of whose largest hits puts that full bar under the leave line (`RecallWayOut.LeaveLine`, the hit
+  counted) while the race does not read it lost is one she cannot beat, and the whole group is `Deadly`. A
   member the race reads lost alone is too many at once (0 that fit), with that call's reroute, piece and run past; `Deadly` catches the
   race that reads a member won (her heal holds its average) while one of its hits leaves her too short to heal or leave.
 - **Pull:** every member fits.
@@ -8317,7 +8298,7 @@ Fire, Cold, Acid and Lightning Protections) are lines of her profile (`OwnCoverL
 
 **Her pass beside the bot's round.** She casts her own pass while the bot casts.
 - ACE adds the bot's enchantment to her with no check of what she is doing (`WorldObject_Magic.cs` `CreateEnchantment` 373-406 @95ef426d).
-  The bot's mod checks only her distance, its components and its mana for each cast (`BuffBotBody.CastNext`). Her pass's spells are on
+  A cast on her asks nothing but that she stands in range. Her pass's spells are on
   herself and her worn pieces, so she casts where she stands.
 - The real bot's own client holds each of its casts until its hands are back at Ready, as hers does (section 214). Its brain casts as
   `BotBrainScenario.CastSource`, a program's source, so `CastTracker.WaitReason` holds it.
@@ -8430,29 +8411,33 @@ own skill lands it at the buff bar, and it is paid for (`SelfBuffVerdict.Covered
   is not cast. The log says `buff: she casts <n> of the bot's <total> lines at level VII, at least the cut-over's <need> ...`,
   and the story says `AutopilotPlain.CutOverOn` ("Buffing herself now: casts 27 of Koji the Enchanter's 28 buffs at level VII.") or `CutOverOff`.
   Short of it, the bot's buffs are the hard line again, as before.
-- **The taper line** (`TaperRuling`, `BuffBotCover.Tapers`, set each frame by `TaperRuleSync`). On, with all four foci
-  held (the counters' own read, `LogisticsCounters.AllFociHeld`), the Prismatic Taper stock line is the ruling's over the
-  ground's: keep 750 while she works with the bot (`TaperRule.WithBot`), 1,500 once she buffs herself
-  (`TaperRule.SelfBuffs`), a trip under 25, never over `TaperRuling.NeverTripOver` (50), the ground's stop line kept
-  under it, and the keep never under the buff plan's want over the trip line (`LogisticsCounters.RuleTapers`,
-  `AssertTaperRule`, after every restating of the lines). A focus missing, or the option not on, the ground's line
-  stands, with the buff plan's raise read again. The figures are her settings file's
+- **The taper line** (`TaperRuling`, `BuffBotCover.Tapers`, set each frame by `TaperRuleSync`). Every ground, at every
+  level: the trip line and the stop line of the Prismatic Taper are both her settings file's `taper_trip_under`
+  (`TaperRuling.Line`, applied after every restating of the lines by `LogisticsCounters.AssertTaperRule`, so the buff
+  plan cannot raise them). A ground's profile says only how many she buys; it names no trip or stop line
+  (`GroundCatalog`). With all four foci held (`LogisticsCounters.AllFociHeld`) and the option on, the count is hers too:
+  650 while she works with the bot (`TaperRule.WithBot`), 2,000 once she buffs herself (`TaperRule.SelfBuffs`), and
+  never under the buff plan's want over the trip line. A focus missing, or the option not on, the ground's count
+  stands (`TaperRule.Ground`). **Under the line she is out of tapers** (`LogisticsVerdict.IsUnderStop`): `TripHeldBy`
+  holds the trip for nothing, in the fight she leaves at once by Lifestone Recall with no keeper's pass and no leave
+  refresh (`LeavesOutOfSupply`), and with too few tapers to cast the recall the way home is `/lifestone`
+  (`LifestoneForTapers`). The figures are her settings file's
   (`taper_keep_with_bot`, `taper_keep_self_buffed`, `taper_trip_under`; `GameState.OwnerFigures`), said in the line logged at each change: `stock: the Prismatic Taper line is ...`.
 - **What reads the ruled line.** The trip trigger and its purse check read the counters' line, so the clear count is
-  the ruled keep's (`ClearOf`: 763 at 1,500). No visit's budget cuts its keep: `PackBudgetRead.Lines` gives it the ruled
+  the ruled keep's (`ClearOf`: 1,013 at 2,000). No visit's budget cuts its keep: `PackBudgetRead.Lines` gives it the ruled
   keep as its least (`PackLine.Least`, logged `pack budget: ... the taper ruling`), and `LogisticsCounters.CutKeep`
-  never cuts under `RuledKeepOf`. The bot's taper spare reads the session's line while the ruling stands
-  (`BuffBotStation.Supply`). The home buy of the line goes in chunks her free slots carry (`ResupplyRun.RuledTaperBuy`,
+  never cuts under `RuledKeepOf`.
+  The home buy of the line goes in chunks her free slots carry (`ResupplyRun.RuledTaperBuy`,
   `BuyChunks`): ACE makes a stack of at most 1,000 a bought row (weenie 20631, MaxStackSize 1000, a read-only SELECT)
   and refuses the whole buy when the stacks outnumber her free slots, the main pack's and the side packs' together
   (`Vendor.BuyItems_ValidateTransaction`, Vendor.cs 470-503, over `ItemsToReceive` and
   `Container.GetFreeInventorySlots`, @95ef426d). Each chunk is checked after by the count held.
 - **What it leaves.** The kit build's burden check (`GearKit.KitPlan.For`) reads the ground's keeps, not the ruling, and
-  is a gate character's build only; 1,500 tapers weigh 9,000 (6 each, the same SELECT), under 150% of 150 x 131
+  is a gate character's build only; 2,000 tapers weigh 12,000 (6 each, the same SELECT), under 150% of 150 x 131
   (ACE's `EncumbranceSystem.EncumbranceCapacity`, Physics/Common/EncumbranceSystem.cs). No bolt cap reads the taper
   line: the fight's level cap is the live cap at the plan chance, and the war pick's component check asks only that a
-  cast's tapers be within the line's stop line (`FightScenario.WarKitCarries`, the ground's 5 or 12 against 4 a
-  cast). The loot rules are untouched: the loot's load line counts the tapers she holds as burden like any ware.
+  cast's tapers be within the ground line's stop line (`FightScenario.WarKitCarries`: `taper_trip_under`'s default
+  against 4 a cast). The loot rules are untouched: the loot's load line counts the tapers she holds as burden like any ware.
 
 **A hunt that gained is set aside like any failure.** A leave of a quest's fight about her staying alive fails the quest at the first and
 sets it aside for one buff cycle (section 213.4), whatever the call's hunt gained. What the hunt gathered stays in her packs, and the call
@@ -9417,8 +9402,8 @@ It is built offline by `tools\auto-ground.ps1` (217.5). The run's `kills.json` a
 - **No bolt cap.** Every row of the plan names at least the highest level of the family's bolt line her book holds that her War Magic casts at her plan chance (`AutoKitHer.CastChance`), so a fight the row caps is not held under what she can cast. The level bands stay copied.
 - **The components.** For each level the plan or the copied rows name, the foci formula of the family's bolt (`GearKit.FociFormulaCounts` over the dats: the level's scarab and the Prismatic Tapers). The account formula's rows beside them stay copied: no cast burns them while she holds the school's focus (`FociComponents`, ACE's `SpellFormula.GetCurrentFormula`).
 - **The burn.** The kills an hour are the ranking's own figure for the dungeon, worked out again on the run's map and numbers at the live pace (`SpotRanking.Rank`, `SpotPace.MeasuredLive`): the higher paying of the best spot and the round, each slot counted the same. A kind's casts a kill are her seconds a kill over the server's seconds for one cast of her fastest spell (`CastGesturePlanner` over the dats, as the simulator's `Strikes.CastSeconds` sums them), so resisted and fizzled casts are in. Beside them each kill has her other casts of one live run, her openers, heals, Revitalizes and presses (`AutoKit.LiveOtherCastsPerKill`, `TODO(auto-ground-kit-other-casts)`; docs/session-log.md section 217 has the measure), each counted as a cast of the kind's bolt. A cast uses its foci formula's slots, and ACE burns a slot with the chance ComponentLoss x CDM x Power / skill (`GearCasts.FociBurnPerCast`). Her rebuffs and her casts while travelling are not counted.
-- **The Prismatic Taper's line** (`AutoKit.TaperLine`) is the owner's, not a derived one (the ruling of 2026-11-27, docs/autopilot-rules.md, "Tapers"): keep 750 and trip line 25 while she works with the buff bot (her settings file's `taper_keep_with_bot` and `taper_trip_under`, carried in `AutoGroundInputs.Taper`). The stop line is one over the slots a cast needs. The burn is information: the ground's `.txt` gives the tapers this dungeon burns an hour and how long the keep lasts over its trip line.
-- **The cut-over, said and not switched on.** The ground's `.txt` states how many of the bot's lines (`AutoKit.Bot`, `BuffBotWire.Default`) her book and her saved skills cast on herself at level VII at the buff cycle's chance, against the 75% of the ruling, and the line after it: keep 1,500 (`AutoKit.TaperKeepSelfBuffed`), trip line 25, with how long it lasts in this dungeon. The generator writes the line with the bot whatever her standing: the run time has no rule yet that stays out past the bot's buffs (`TODO(auto-ground-kit-cut-over)`).
+- **The Prismatic Taper's line** (`AutoKit.TaperLine`) is the owner's, not a derived one (the ruling of 2026-11-27, docs/autopilot-rules.md, "Tapers"): keep 650 and trip line 25 while she works with the buff bot (her settings file's `taper_keep_with_bot` and `taper_trip_under`, carried in `AutoGroundInputs.Taper`). The trip and stop lines a generated file still writes are not read: the run's line replaces them (section 201). The burn is information: the ground's `.txt` gives the tapers this dungeon burns an hour and how long the keep lasts over its trip line.
+- **The cut-over, said and not switched on.** The ground's `.txt` states how many of the bot's lines (`AutoKit.Bot`, `BuffBotWire.Default`) her book and her saved skills cast on herself at level VII at the buff cycle's chance, against the 75% of the ruling, and the line after it: keep 2,000 (`AutoKit.TaperKeepSelfBuffed`), trip line 25, with how long it lasts in this dungeon. The generator writes the line with the bot whatever her standing: the run time has no rule yet that stays out past the bot's buffs (`TODO(auto-ground-kit-cut-over)`).
 - **The purse's coin** is written as 0. The profile's coin is only what a build grants (`GearKit.KitPlan.For`), and a climber is never granted anything; at run time her purse is the coin she holds and the face of her trade notes (`LogisticsCounters`).
 - **Said, not changed:** for each scarab her bolts burn, its mean burn an hour and how many hours of bolts the copied keep lasts. A scarab's keep is a stack and the run-time scarab rules' (section 194), not a burn's.
 
@@ -9447,7 +9432,7 @@ A refusal keeps the profile from being used. A note is a limit that does not.
 | `TODO(auto-ground-kit-counts)` | no kills an hour, or a kind with no fastest spell, seconds a kill or cast time: the taper's keep and trip line are still the owner's, its stop line is copied, and how long the keep lasts is not known | note |
 | `TODO(auto-ground-kit-tour-rate)` | the kills an hour are the ranking's for the dungeon; the ground's own tour, as the bot walks it, is not priced | note |
 | `TODO(auto-ground-kit-other-casts)` | her casts a kill beside her bolts are one live run's, in one dungeon, each counted as a cast of the bolt; her rebuffs and travel casts are not counted | note |
-| `TODO(auto-ground-kit-cut-over)` | the Prismatic Taper's line after the cut-over (keep 1,500, trip line 25) is said and not written: no run-time rule stays out past the bot's buffs | note |
+| `TODO(auto-ground-kit-cut-over)` | the Prismatic Taper's line after the cut-over (keep 2,000, trip line 25) is said and not written: no run-time rule stays out past the bot's buffs | note |
 | `TODO(auto-ground-kit-bot)` | the bot's spells were not read from the SpellTable: her standing against the cut-over is not said | note |
 | `TODO(auto-ground-entry)`, `TODO(auto-ground-way-in)` | no placed portal leads in, no chain of portals she passes reaches one with walks of at most 3,500 m outside the walks the walk proof refused, and no route of the travel file runs to an entry she passes; or the travel overlay is missing or does not merge. A dungeon entered only by a spell cast on her (Portal Sending) or by a portal no landblock row places has no chain | refusal |
 | `TODO(auto-ground-entry-front)` | an indoor entry portal where a body stands at neither side's front point (`AutoGround.StandingEntryFront`), or an outdoor one where the tile blocks every point round it (`AutoGround.StandingOutdoorEntryFront`): the draft's front is kept, and the walk proof walks the rung change's run to it | note |
@@ -9782,19 +9767,20 @@ pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Join join-aerlinthe-landing-crate
 - **The log.** Everything goes to `cache\dora\<tag>` (an existing tag is refused): `dora.log`, the build's and the game's consoles, the order's report, her sheets, her desk's picture, events and outbox, and the game's own log files. `dora.log`'s start line names the commit and, beside it, the stamp of each build the run uses (`headless_build=`, `game_build=`); each override line follows it, the game options among them. `-Plan` prints the command lines and the refusals and starts nothing.
 - **The game's hard stop** (`-TimeoutSeconds`) defaults to four times the hunt's fight minutes plus half an hour, 9,000 s for the default 30 minutes: the launcher's choice, not a game fact, made after a level 30 hunt that rested and rebuffed for about twenty minutes was cut at 1,680 of its 1,800 fight seconds by the earlier fixed 3,600 s (2026-11-30). A value given on the command line wins.
 
-**A copy of a climber** (`tools\dora.ps1 -CopyOf <character>`, `--dora-copy FILE`; `DoraCopy`, `tools\lib\DoraCopy.psm1`; `DoraCopyTests`, `DoraCopyScriptTests`; the owner, 2026-12-10). Her default build stays as above; with `-CopyOf` she is re-created as an exact copy of a climber as last saved in the shard:
+**A copy of a climber, and a character from a file** (`tools\dora.ps1 -CopyOf <character>` and `-FromFile <file>`, `tools\character-file.ps1 save|show|load`, `--dora-file FILE`; `DoraCopy`, `CharacterItem`, `tools\lib\CharacterFile.psm1`; `DoraCopyTests`, `CharacterFileScriptTests`, `ItemBuildRulesTests`, `ItemRowsWireTests`; the owner, 2026-12-10 and 2026-12-18). The format, the save, the load, the wire, the name rule and the fault of the old clone verb are in [character-file.md](character-file.md); this section is how her build uses it. Her default build stays as above; with `-CopyOf` the source is saved to a character file (read-only SELECTs) and the file is loaded; with `-FromFile` a saved file is loaded. One path, no second copy routine.
 
-- **The sheet** is read by read-only SELECTs (`Get-DoraCopySql`) of `character`, `biota` and its property tables (`int`, `int64`, `float`, `bool`, `string`, `d_i_d`, `i_i_d`, `attribute`, `attribute_2nd`, `skill`, `spell_book`, `enchantment_registry`): level (PropertyInt 25), total and unspent experience (PropertyInt64 1 and 2), skill credits (PropertyInt 24), each attribute's innate value, ranks and experience, each vital's ranks and experience, each skill's class, starting level, ranks and experience, the spellbook, each worn or wielded item (Wielder, PropertyInstanceId 3) with every property row and item spell, the supply lines (weenie types Food, Healer and SpellComponent in her pack and side packs, by weenie, every stack added), and the augmentations and luminance that are not zero. The launcher writes it to `<tag>\copy-sheet.json` and passes it as `--dora-copy`; `--dora-level` is the sheet's level, and `-Fresh` is implied.
-- **The plan** (`DoraCopy.Plan`) is her ordinary build's steps with the source's values: created with its innate attributes, given its total experience, each raise ending at the experience the source spent on that stat (not at the ranks' XpTable price: ACE takes any amount up to a stat's top, `SpendSkillXp`), each skill the source trained and her creation does not trained by credits, its spellbook and none more, its supply lines at its counts, and no outfit or caster of her own. A source no build of hers can copy is refused by name: a specialisation her creation does not buy (`TODO(dora-copy-specialise)`), an augmentation or luminance past her heritage's innate Jack of All Trades (`TODO(dora-copy-augmentations)`: no verb grants one), or innate attributes ACE would not create.
-- **The worn items** are cloned by the mod's `item clone "<character>" <guid>` (section 171's verbs; `ItemCloneVerb`, `ItemCloneRules`): the source item's biota as last saved, every property row and item spell kept, its Owner, Container and Wielder ids and its slot dropped, an id naming the source re-pointed to her, its position and enchantments left out, then made into her pack with a new guid. It refuses any caller but Dora (`not-clone-target`), the source herself, a character not found, an item the source neither holds nor wears (`not-theirs`) and a pack (`not-creatable`). The step `Clone` asks for each, then `Wear` or `Wield` puts the clone in the source's slot; a clone in another clone's way fails the build. A creation garment comes off for its clone, also when both are one weenie (`DoraBuild.StaysOn`).
-- **The check.** After her buff pass the Done step compares her sheet from the read model to the source's field by field (`DoraCopy.Compare`) and fails the build on any difference, each logged. After the log off the launcher reads her back from the shard and compares each saved clone's property rows and item spells to the source item's (`Compare-DoraCopyItems`), and the augmentations. Not compared, and logged (`DoraCopy.Allowed`): her enchantments and her items'; her name, guid and account; quest flags; house ownership; the rest of the source's packs; and an item's save time (PropertyFloat 96) and current mana (PropertyInt 107), which ACE moves while it is worn. The run's own start check is report only for a copy, since her supplies are the source's, and her pass's missing components are logged, not granted.
-- **Her settings file** is the source's `Autopilot-<name>.ini` written as `Autopilot-Dora-copy-<name>.ini` and passed by `--settings`: `pc_window = 1920x1080`, the change logged; every other line is kept, the buff-bot lines (`buff_bot`, `taper_keep_with_bot`, `koji_portals`) among them, each logged.
-- **The buff bot** (the owner, 2026-12-10). A copy uses Koji as its source does: the game is not given `--autopilot-buff-bot=off`, so her copied file's `buff_bot` decides, and she asks him for buffs and pays his fee by tells and gives from her own account. She may use his summoned portals (`koji_portals`, its own slice). She never banks with him: `CharacterPolicy.BanksWithBuffBot` is off for her, read by the bank's every gate (the stop's bank, the run's bank, the villa's bank on the way), since `tools\koji-reset.ps1` drops only the climber's pieces. She is created in the source's skill order: the bot's (`PlanClimberCreation` with the bot) unless the source's file turns him off (`createdWithBuffBot` in the sheet).
+- **The plan** (`DoraCopy.Plan`) is her ordinary build's steps with the file's values: created with its innate attributes, given its total experience, each raise ending at the experience the source spent on that stat (not at the ranks' XpTable price: ACE takes any amount up to a stat's top, `SpendSkillXp`), each skill the file trained and her creation does not trained by credits, its spellbook and none more, and no outfit, caster or supply line of her own: her items are the file's. A file no build of hers can load is refused by name: a specialisation her creation does not buy (`TODO(dora-copy-specialise)`), an augmentation or luminance past her heritage's innate Jack of All Trades (`TODO(dora-copy-augmentations)`: no verb grants one), or innate attributes ACE would not create.
+- **What her creation gave her goes first** (`DoraBuild.PurgeOf` through the pack clear's own `Sort` and `Clear` stages: a worn piece first goes back to the pack by `Unwield`; an attuned item, which ACE refuses to drop, is taken out by the mod's `item remove`, `attuned-removed` in the log, and so is the side pack and the foci her creation gave her, `pack-slot-removed`), because a main pack holds 102 items (`Container.cs:527` @95ef426d) and a climber's file can hold 99 of them, and a character has seven pack slots (`Player.cs:173`) that a Sack and six Foci fill.
+- **The items** are then built, one step each (`DoraStepKind.Build`, `DoraBuildSteps.Next`), by the mod's `item build` from the item's rows, in the file's order (a side pack before its contents), into the main pack or the side pack the file had them in, at their order there; the rows are the file's less the five the pack sets, with an instance id that named the source re-pointed to her (`CharacterItem.SentRows`). A worn item is built last and then worn or wielded in its slot by the one wear routine (a creation garment comes off for it, `DoraBuild.StaysOn`); a built item in another's way fails the build.
+- **The check.** A load runs no buff pass of its own (it would burn components the file carries, and enchantments are not carried); at its Done step it compares her sheet from the read model to the file's field by field (`DoraCopy.Compare`) and by weenie for everything she carries (main pack, side packs and the packs themselves) and fails the build on any difference, each logged. After the log off the launcher reads her back from the shard with the save's own reader and compares every item and every row to the file (`Compare-CharacterFileItems`), and the augmentations; any difference fails the run by name. Not compared, and logged (`DoraCopy.Allowed`): her enchantments and her items'; her name, guid and account; quest flags and titles; house ownership and the rest of the file's `notCarried`; an item's save time (PropertyFloat 96) and current mana (PropertyInt 107), which ACE moves while it is worn. The run's own start check is report only for a load, since her supplies are the file's, and her pass's missing components are logged, not granted.
+- **Her name and account.** Dora on `dora` by default; `--dora-character NAME` and `--account test-tools` make a new test character (only with `--dora-file`), and the build then creates and never enters or replaces one (a character of that name on the account fails the build by name). The launcher gives such a name only after the rename rule, and only with `-NewTestCharacter`, which an agent gives on the owner's word.
+- **Her settings file** is the source's `Autopilot-<name>.ini` written as `Autopilot-Dora-copy-<name>.ini` and passed by `--settings`: `pc_window = 1920x1080`, the change logged; every other line is kept, the buff-bot lines (`buff_bot`, `taper_keep_with_bot`, `koji_portals`) among them, each logged; when the source has no file, her template (logged, no buff bot).
+- **The buff bot** (the owner, 2026-12-10). A load whose source file has the bot on uses Koji as its source does: the game is not given `--autopilot-buff-bot=off`, so her copied file's `buff_bot` decides, and she asks him for buffs and pays his fee by tells and gives from her own account. She may use his summoned portals (`koji_portals`, its own slice). She never banks with him: `CharacterPolicy.BanksWithBuffBot` is off for her, read by the bank's every gate (the stop's bank, the run's bank, the villa's bank on the way), since `tools\koji-reset.ps1` drops only the climber's pieces. She is created in the source's skill order: the bot's (`PlanClimberCreation` with the bot) unless the source's file turns him off (`createdWithBuffBot`, in the run's copy of the file).
 - **`-Record`** records her game window from her first live picture to the game's exit by ffmpeg's `gfxcapture` of the window itself (`tools\WindowCapture.psm1`, [hero-video.md](hero-video.md) section 9), looked for at most 120 s, into `<tag>\record` and joined to `<tag>\video.mp4`. With no window her stop file is written and the run fails by name.
 
 **Batches.** `tools\dora-batch.ps1` runs her tests from a list, one after another, through this launcher, and `tools\dora-measure.ps1` measures each run (section 221).
 
-Not seen live yet: a copy of a climber, its clones and its recording; the build, the portal tie before the hop, the vitals fill (it needs the mod reinstalled, `server\setup-server.ps1 -ModOnly`), the hop (to a hand or a generated ground), the pack's clear and the kit piece not granted, the supply fit and its trim, the components' grant and the pass again, and a test's start, with the start under `restock = grant` (section 220). Open: `TODO(dora-build-knows)` (the build is grown as if every buff level were in her book, as the dungeon fit's tests grow one); `TODO(dora-hop-quest)` (a quest walk has no one start to hop to).
+Not seen live yet: a load of a character file (built and unit tested, and its save seen live: `tools\character-file.ps1 save -Character Qwinnie`, 2026-12-17, 70 items and 2,891 rows; the mod's `item build` needs the mod reinstalled, `server\setup-server.ps1 -ModOnly`, which restarts the backend), a load under another name or account, and her recording; the build, the portal tie before the hop, the vitals fill (it needs the mod reinstalled, `server\setup-server.ps1 -ModOnly`), the hop (to a hand or a generated ground), the pack's clear and the kit piece not granted, the supply fit and its trim, the components' grant and the pass again, and a test's start, with the start under `restock = grant` (section 220). Open: `TODO(dora-build-knows)` (the build is grown as if every buff level were in her book, as the dungeon fit's tests grow one); `TODO(dora-hop-quest)` (a quest walk has no one start to hop to).
 
 ## 220. A character's autopilot settings file (`AutopilotSettingsFile`, `AutopilotSettingsHost`, `AutopilotGroundRules`, `AutopilotSettingsPlay`, `AutopilotSettingsLive`, `AutopilotDisplay`, `tools/lib/AutopilotSettings.psm1`, `AutopilotSettingsFileTests`, `AutopilotGroundRulesTests`, `AutopilotSettingsPlayTests`, `AutopilotSettingsRunTests`, `AutopilotSettingsEditTests`, `AutopilotQuestPicks`, `AutopilotSettingsQuestsTests`, `AutopilotSettingsDisplayTests`)
 
@@ -9803,7 +9789,7 @@ One file per character holds where she hunts, what she carries and which quests 
 the store that holds `UserPreferences.ini` (the Godot user data, or memory for the checks and review frames). A
 character's name is cleaned for a file name as the layout file's is (`ScreenLayoutFile.FileNamePart`). In play its
 `[Grounds]`, each ground by a word or a level range, decide where she hunts ("In play" below), its `[Settings]` act as
-"The settings in play" below says, its `[Items]` drop what she carries ("Items in play" below), its `[QuestCash]` decides which quest's hold also waits for coin (section 80), and its `[Quests]` decide which
+"The settings in play" below says, its `[Items]` drop what she carries ("Items in play" below), its `[QuestCash]` decides which quest's hold also waits for coin (section 80), its `[Loot]` holds her loot floors, the one floor of every ground ([loot-table.md](loot-table.md), "Her loot floors"), and its `[Quests]` decide which
 quests, kill tasks and trophy turn-ins she runs by herself or by an order ("Quests in play" below). Its run switches in
 `[Settings]` and its `[Display]` are read when the game starts ("Read at the start" below). `--settings=<name>` reads
 `Autopilot-<name>.ini` in the same store in place of the character's own (`AutopilotSettingsFile.NameFor`); a file of
@@ -9828,9 +9814,15 @@ potions_to_carry = 20    ; how many she carries at or under that level
 recall_dance = on        ; off | report | on: press Lifestone Recall again until it lands with no drink held (112.1)
 press_waits_for_best = on ; on | off: a press waits for the cheapest level's whole give to fit
 start_only_lines = none  ; none | buff line names joined by commas: lines cast only at a pass's start
-taper_keep_with_bot = 750 ; the Prismatic Tapers kept while she works with the buff bot
-taper_keep_self_buffed = 1500 ; the tapers kept once she buffs herself
+taper_keep_with_bot = 650 ; the Prismatic Tapers kept while she works with the buff bot
+taper_keep_self_buffed = 2000 ; the tapers kept once she buffs herself
 taper_trip_under = 25    ; she goes to town for tapers when she holds fewer
+scarab_keep = 50         ; the scarabs she tops up to at any seller
+platinum_scarab_keep = 100 ; the Platinum Scarabs she tops up to
+scarab_town_stop_under = 20 ; the stock she needs: she stops in another town for a scarab under it
+scarab_trip_under = 1    ; she goes home for a scarab when she holds fewer (1: only when out)
+scarab_early_visit_percent = 20 ; until she casts with a Gold Scarab or above, a visit buys this share of a count
+diamond_scarab_keep = 0  ; the Diamond Scarabs she aims to hold (no shop sells them; the Diamond Heart trade hunts while she holds fewer)
 leave_without_mana = off ; off | report | on: the leave with no payable heal drops its mana condition
 shared_fight_answers = off ; off | report | on: one answer to a blocked shot, one release of a left-alone attacker, one Harm Other level
 pack_slots_kept_free = 3 ; 0 to 10: the main-pack slots loot to sell never takes
@@ -9841,7 +9833,7 @@ plan_cast_chance = 95 ; 1 to 100, in percent: the chance a spell level must be c
 wall_hits = 3 ; 1 to 10: the bolts into the world on one creature outdoors before she leaves it for the next
 fight_back_cap = none ; none | 1 to 20: one cap on the fight-backs of every walk and every station
 trip_wait_seconds = none ; none | 10 to 600: how long a trip she owes waits for a lull before she leaves by Lifestone Recall
-timer_to_level = 80 ; none | 2 to 275: the on-screen clock since her creation, stopped at this level
+timer_to_level = 126 ; none | 2 to 275: the on-screen clock since her creation, stopped at this level
 walk_group = off ; off | report | on: a chaser of a group too many is not stood for alone
 daily_quests = off ; off | report | on: the three daily kill tasks
 gear_keep = on ; off | report | on: the one rule of what gear is banked, stored and sold
@@ -9905,7 +9897,7 @@ tusker-holding = 50-126  ; listed second: the Armory's alternate
 [Items]                  ; KEEP | DROP by exact item name; no entry = KEEP
 Some Junk Item = DROP
 
-[Quests]                 ; off | command | auto | level | from-to; no entry = the first file's word
+[Quests]                 ; off | command | auto | once | level | from-to; no entry = the first file's word
 tusker-guard-kill-task = auto
 atlan-wand = 65          ; auto from level 65 up, command below
 
@@ -9949,7 +9941,10 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `recall_dance` | `off` \| `report` \| `on` (default `on`; section 112.1) |
 | | `press_waits_for_best` | `on` \| `off` (default `on`; the vitals policy's press, `VitalsPolicy.Decide`; the ladder file holds no value) |
 | | `start_only_lines` | `none` \| buff line names joined by commas, none empty and none twice (default `none`; `BuffCycle.RebuffKeeps`) |
-| | `taper_keep_with_bot`, `taper_keep_self_buffed`, `taper_trip_under` | whole numbers, 1 to 100000 (the owner's 750, 1500 and 25; `TaperRuling`, `AutoKit.TaperLine`, `HuntLease.Met`) |
+| | `taper_keep_with_bot`, `taper_keep_self_buffed`, `taper_trip_under` | whole numbers, 1 to 100000 (the owner's 650, 2000 and 25; `TaperRuling`, `AutoKit.TaperLine`, `HuntLease.Met`) |
+| | `scarab_keep`, `platinum_scarab_keep`, `scarab_town_stop_under`, `scarab_trip_under` | whole numbers, 1 to 100000 (the owner's 50, 100, 20 and 1; `ScarabFigures`, `ScarabStock`) |
+| | `scarab_early_visit_percent` | a whole number of percent, 1 to 100 (the owner's 20) |
+| | `diamond_scarab_keep` | a whole number, 0 to 100000 (the owner's 0; `ScarabFigures.DiamondKeep`, `AutopilotQuestRule.WithHerCounts`, `GearKit.Granted`) |
 | | `leave_without_mana` | `off` \| `report` \| `on` (default `off`; F-0088, the owner 2026-12-09; `SurvivalRule.LeavesWithNoHeal`: attacked, no heal payable, health under its line. `off` also needs mana under `leave_mana_percent`; `report` acts as `off` and logs one `survival: ... leave without mana (report)` line naming both answers where they differ; `on` leaves whatever her mana. `leave_mana_percent` stays until her run proves `on`) |
 | | `pack_slots_kept_free` | `0` to `10` (default `3`; ruled 2026-12-09, the Slots kept free rule in docs/autopilot-rules.md; `JourneyFacts.PackSlotsKeptFree` and `FightScenario.PackSlotsKeptFree` carry it to the loot plan, `MageLootRules.HoldsReserve` says which finds it binds; an absent key or a bad value reads `3`) |
 | | `indoor_target_band` | `off` \| `report` \| `on` (default `off`; F-0049, F-0134; `FightScenario.PickWcids` bands a dungeon's pick by the rung's `target_margin` as an outdoor ground's, `JourneyFacts.IndoorTargetBand` carries it; `report` acts as `off` and logs one `targets: indoor band (report)` line per level naming the creatures it would skip; the rung's `ladder: targets:` line names them under `report` and `on`) |
@@ -9958,7 +9953,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `finish` | `none` \| `all` \| a list of `wand`, `villa`, `turn-ins` (default `none`; F-0026, R5 + R7: the end goals the level stop waits for, section 213; `AutopilotDisplay.Switches` hands it to the run as `--autopilot-finish`, so a given `--autopilot-finish` wins and the launcher keeps passing it only when `climb.ps1 -Finish` is given; Qwinnie's template names `wand,villa`) |
 | | `fight_back_cap` | `none` \| a whole number, 1 to 20 (default `none`; F-0325, R7): one cap on the times attackers stop a walk or a station, each fought back, before it gives up (`Skirmish.FightBackCap`, read at each ask from `OwnerFigures.FightBackCap` by the travel leg's guarded walk, the quest walk and its lane, the heal station's pre-check and the rung change's recharge); `none` keeps each place's own, `Skirmish.MaxWalkFightBacks` 8 (a walk whose distance to its goal is not read) and `Skirmish.MaxStationFightBacks` 3; absent or bad reads `none` |
 | | `trip_wait_seconds` | `none` \| a whole number, 10 (`HostileWatch.AttackQuietSeconds`, the lull itself) to 600 (default `none`; Qwinnie's template names `45`, `KeeperTripLullSeconds`, after the test character's live proof; owner, 2026-12-15): how long a trip she owes waits for a lull, with attackers on her, before she leaves by Lifestone Recall. Read at each ask, `AutopilotScenario.TripWaitLimit` from her settings. The hunt's trip (`TripWaitsForLull`, asked by the counters' trip, the buff bot's, the hour's, the lapsed line's and the forced trip) leaves by the urgent recall (`TripUrgent`, `LeavesAtTheLimit`; the HUD's `NoLullRecall` sentence) when it is payable, otherwise she fights on, by name, and goes at the lull; the keeper's fight-back that owes a trip leaves at this figure in place of `KeeperTripLullSeconds`. `none` keeps each place's own: no limit on the hunt's trip, `KeeperTripLullSeconds` (45 s) on the fight-back; absent or bad reads `none` |
-| | `timer_to_level` | `none` \| a level, 2 to 275 (default `none`; Qwinnie's template `80`, `AutopilotSettingsFile.SprintTimerLevel`; F-1116, R6): the clock since her creation under the indicators, stopped at this level (`LevelClock`, drawn by `VideoTimer`; docs/hero-video.md section 10). Read when the game starts; a given `--video-timer` wins for the run |
+| | `timer_to_level` | `none` \| a level, 2 to 275 (default `none`; Qwinnie's template `126`, `AutopilotSettingsFile.SprintTopLevel`; F-1116, R6): the clock since her creation under the indicators, stopped at this level (`LevelClock`, drawn by `VideoTimer`; docs/hero-video.md section 10). Read when the game starts; a given `--video-timer` wins for the run |
 | | `survival_hold_seconds`, `survival_aside_seconds` | whole numbers, 1 to 60 (default `6`) and 5 to 600 (default `30`); F-0153, R7: `AutopilotScenario.SubFloorLaneSeconds` and `SurvivalAsideSeconds` read them from the settings; absent or bad reads the default |
 | | `shared_fight_answers` | `off` \| `report` \| `on` (default `off`; F-0140, F-0164, F-0166, the owner 2026-12-09; one key for the three rules in docs/autopilot-rules.md, "The fights answer alike"; `JourneyFacts.SharedFightAnswers` and `FightScenario.SharedFightAnswers` carry it to the fights; `report` acts as `off` and logs `shared fight answers (report)` lines naming both answers where they differ) |
 | | `walk_group` | `off` \| `report` \| `on` (default `off`; `--walk-group`, section 196.1) |
@@ -10021,6 +10016,8 @@ The engine reads these keys' figures from `GameState.OwnerFigures` (`OwnerFigure
 | `[Items]` | an item's exact name | `KEEP` \| `DROP` |
 | `[Quests]` | a quest's catalog key (a kill task or a trophy turn-in is a quest) | `off` \| `command` \| `auto` \| `now` \| a level `n`, 1 or more \| `from-to`, 1 <= from <= to |
 | `[QuestCash]` | a quest's catalog key, the first levels' quests too (`AutopilotSettingsFile.AllQuestKeys`) | `gate` \| a whole number of pyreals, 1 to 100,000,000 (`QuestCashWant`): what the quest's hold waits for in coin, section 80; no line, no cash hold; a fresh climber's file has `worcer-heirlooms = gate` (`Sprint()`, `tools/templates/Autopilot-Qwinnie.ini`) |
+| `[Loot]` | `smallest_coin_pile` | `off`, or a whole number of pyreals, 0 to 1,000,000 (default `0`, every pile): a coin pile under it is left (`MageLootVerdict.SmallCoinPile`); `off` leaves every pile (`MageLootThresholds.NoCoin`). The section is read at the start into `CharacterPolicy.LootFloors`, which the journey's fights carry (`FightOptions.LootFloors`); it always applies. The old `floors` word is retired (`AutopilotSettingsFile.RetiredKeys`): a file that names it is told once and the line is kept out |
+| | a ground's key (checked against the catalog as `[Grounds]` is), or `default` | `F, R` \| `F, R \| F, R`, whole numbers, F 0 to 10,000,000 and R 0 to 100,000 (`LootFloorLine`): the least payout and the least payout a burden unit; the second pair once she buffs herself (`BuffBotCover.SelfBuffs`). `default` serves a ground with no line; with neither, the loot rule's own default floor stands. The section is written only when the file has it or a value differs from these defaults; a new file has it. Every first file has sixteen lines (`AutopilotSettingsFile.FirstLootLines`; [loot-table.md](loot-table.md), "Her loot floors"); a fresh climber's has `smallest_coin_pile = off` (`Sprint()`), Winnie's and Dora's `0` |
 | `[Display]` | `pc_window`, `mac_window` | `WxH`, 800x600 to 16384x16384 \| `fullscreen` |
 | | `pc_ui_scale`, `mac_ui_scale` | a whole number, 1 to 16 (`rule` and `screen` are no values: the owner, 2026-12-02) |
 | | `graphics` | `high` \| `default` |
@@ -10101,13 +10098,15 @@ and `atlan-wand = 65`. It turns on the rules of play the sprint runs (`walk_grou
 `gear_keep`, `outfit_armour`, `outfit_outdoor`, `gate_first`, `quest_exit_recall` and `mana_charges_at_once` on; the eight keys
 moved after them, from `every_spell` to `villa`, the fifteen figure keys after those, the fourteen keys after them, from `fight_hold_spot` to `walk_portal_run`, the six after those, from `hop_use_reach` to `player_rules`, the three after them, from `leave_by_recall` to `plate_crossing`, and `vitals_infight_potion` keep their options' defaults), and has
 `tusker-holding = command`, which holds the Holding for the ladder as `--autopilot-hold-grounds=tusker-holding` does
-(`AutopilotGroundRulesTests`). A file she already has is kept, so one without these lines plays at their defaults and
+(`AutopilotGroundRulesTests`). A file she already has is kept on a resumed run, so one without these lines plays at their defaults and
 ranges the Holding as it says. The template is `SprintText()` as committed text: `AutopilotGroundRulesTests` holds the two equal (on a mismatch
 it writes the expected text under `cache\autopilot-settings\`), reads it with no problem, and checks the rung owner's
 choice and reasons at every level 1 to 126 against the committed ladder's. `tools\climb.ps1 -Climber Qwinnie` copies it
 into her user data (`Set-ClimbSettingsFile`, in the climb's isolated user data, `Get-ClimbUserDataFolder`) when she
-has no file, and keeps a file she has, saying how every section of it differs from the template (`Get-ClimbFileDifferences`, `ClimbScriptTests`), since a re-created climber plays
-by the kept file, not the template; `-PlanOnly` says what it would write. Winnie's template is the first file of a climber
+has no file, and on a fresh run, which re-creates her (no `-SkipCreate`): a file she has that is not the template's is renamed
+`Autopilot-<climber>.ini.before-<UTC time>`, never deleted, and the template is copied in its place, so the line names every
+section it changed (`Get-ClimbFileDifferences`); the launch reads the template for her switches. A resumed run (`-SkipCreate`) keeps
+the file she has and says how it differs from the template (`ClimbScriptTests`); `-PlanOnly` says what it would write or rename. Winnie's template is the first file of a climber
 (`tools/templates/Autopilot-Winnie.ini`, `FirstClimberText()`: the first file with `plays_as = climber`, which the test of the same name holds equal), copied the same way, and the live test
 character's is `tools/templates/Autopilot-Dora.ini` (`FirstTestClimberText()`, "Who she is"). A climber with no template of her own gets the game's first file, which says `plays_as = other`, so the level up job stops
 by name until the file says `plays_as = climber`.
@@ -10255,6 +10254,22 @@ an order (`QuestTaker.Order`), at her level:
 - `command`, and a level or range outside its levels, refuses her own pick (`settings:command: ...`); an order runs it.
 - `auto` refuses no one; the quest's own rules (its ladder band, its level gate, its timer, the kill task's ground and
   rate) still decide when.
+- `once` is `auto` until her quest timers hold a completion of it, and `command` from then on (`settings:once: ...`;
+  `AutopilotQuestPicks` reads the completions from `AutopilotScenario.QuestCompletions`). An order still runs it.
+- The dailies and the villa's four stone fetches have a line too (`AutopilotSettingsFile.PickedByHerself`, default
+  `auto`, so a file that lacks the line plays as before). `daily_quests` stays the dailies' master switch; the file's
+  word is read first at the daily pass (call `settings`). The villa schedule reads the word of each fetch
+  (`VillaFetchWordAllows`) when her file decides her picks, and names a refused fetch once. A file written before this
+  has `command` for the stones, which now stops them: set `auto`.
+
+**Levels for each repeat, and the villa's two figures** (`AutopilotSettingsFile.SprintWindows`, `QuestWordsTests`,
+`KillTaskLadderTests`, `DailyQuestsTests`; docs/autopilot-rules.md, "Repeats by level window"). No rule of her rate decides a
+repeat: the file's word for the quest does, and a `<from>-<to>` word is the window she may start a round in. Qwinnie's
+first file carries the windows (the Male, Female and Crimsonback tusks 5-39, 1-41 and 12-60, the Guard kill task 40-57,
+Massein's and Zahir's dailies 77 to the run's top, 126, Rothe's 40 to the same top). The kill task's arm reads the word through `AutopilotQuestPicks.Names`, the daily pass
+through `AutopilotQuestPicks.Refusal` (call `settings`), the trophy turn-in through `Allows`. `villa_from_level` (50)
+and `villa_stone_hours` (1) are `[Settings]` figures: the first is `VillaInput.FromLevel`, the second the hours
+`WritRule.NextFetch` lets pass after a cave's last stone, with the cave's own 3,600 s timer as the floor.
 
 Her own picks read it through `AutopilotQuestPicks` at her level now: the ladder errands (`LadderErrandCalled`,
 `ErrandBandClosing`, the errand stock), the trophy turn-ins and the fight's want (`QuestErrand`, `LadderFightSpec`),
@@ -10747,7 +10762,7 @@ so the simulator's columns can be filled on macOS; it has not run on the Mac yet
 - **The way in.** No chain from Holtburg passes. The nearest, by the Town Network, Arwic and the Artifice Cottages Portal, ends in a 971 m walk to the Propylaeum portal (14503) past four Crystal Golem (14800) groups. The generator's creature judgement (`-WayInCreatures`) refuses that walk: the rating reads each group a 100% death, while the simulator at her save reads 0.0% deaths from one to four Crystal Golems (`fight-sim matchup 14800 --her Qwinnie`), a disagreement not reconciled. Inside the Propylaeum, the walk from its arrival 0x5274014B to the cistern portals stops `indoor-start-unreachable` (`TODO(m6-room-way-out)`).
 - **The maps.** The current dungeon maps join both cisterns into `empyrean-lightning-propylaeum-5274`. `tools\auto-ground.ps1 -Dungeon 5274` drafts the Propylaeum's own storeys only: its targets are Olthoi, and its ranked spots in 0x5273 are "on no storey of the draft". The cistern's key is not in the map index, so the ground cannot be made again from these maps.
 
-Until both are fixed, and the walk to the smith, the errand reads `no-ground` at every home pass while she holds under 50 Diamond Scarabs, and a heart she has picked up is still turned in. Qwinnie's settings template has `diamond-heart-trade = auto`. Not seen live. `QuestCatalogSqlTests.Every_value_of_the_diamond_heart_trade_is_what_the_pinned_world_SQL_holds` pins the smith, his Give set 13557 (the reply, 3 scarabs, 5,000 experience), the carriers' rows and the portal's level. A test reads a quest's ground through `QuestGroundCheck`: a ground missing from the profiles passes only as a generated ground whose errand is refused `no-ground` for it, so a mistyped ground fails (`DiamondHeartTradeTests.A_ground_missing_from_the_profiles_passes_only_as_the_refused_generated_case`).
+Until both are fixed, and the walk to the smith, the errand reads `no-ground` at every home pass while she holds under her `diamond_scarab_keep` Diamond Scarabs, and a heart she has picked up is still turned in. Qwinnie's settings template has `diamond-heart-trade = auto`. Not seen live. `QuestCatalogSqlTests.Every_value_of_the_diamond_heart_trade_is_what_the_pinned_world_SQL_holds` pins the smith, his Give set 13557 (the reply, 3 scarabs, 5,000 experience), the carriers' rows and the portal's level. A test reads a quest's ground through `QuestGroundCheck`: a ground missing from the profiles passes only as a generated ground whose errand is refused `no-ground` for it, so a mistyped ground fails (`DiamondHeartTradeTests.A_ground_missing_from_the_profiles_passes_only_as_the_refused_generated_case`).
 
 ## 223. Salvage (`SalvageGoals`, `SalvageRun`, `SalvageMaterials`, `GameSalvagePanel`, `SalvageRuleTests`, `StandInSalvageTests`)
 

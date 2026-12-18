@@ -239,7 +239,7 @@ public readonly record struct GroupRating(
         var heal = her.Heal;
         var healSeconds = heal.CastSeconds + her.LoopSeconds;
         var paid = heal.Heal > 0 && (manaLeft >= heal.Mana || !double.IsPositiveInfinity(SessionStart.PressSeconds(her, heal.Mana - manaLeft, 0, 0, pressed, start.StaminaShare)));
-        var race = LosingRace.Decide(new LosingRaceInput((uint)Math.Max(0, start.Health), all, biggest, heal.PerSecond, healSeconds, RecallWayOut.Seconds)
+        var race = LosingRace.Forecast(new LosingRaceInput((uint)Math.Max(0, start.Health), all, biggest, heal.PerSecond, healSeconds, RecallWayOut.Seconds)
         {
             Attackers = count,
             AttackersHealth = health,

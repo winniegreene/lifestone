@@ -1,11 +1,11 @@
 using System.Globalization;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Journey;
@@ -23,18 +23,19 @@ public sealed class BuyTripFeeTests(ITestOutputHelper output)
 
     private static TownStockLine Line => GroundCatalog.Get(Outskirts).TownStockOf(BuffBotWire.FeeWcid)!;
 
-    private static FeeKeep Keep(long purse, long villa = 2_100_000) => BuffBotFee.KeepNow(15_500, purse, 25_000, villa + 1_566_091, villa);
+    private static FeeKeep Keep(long purse, long villa = 2_100_000) => BuffBotFee.KeepNow(15_500, purse, 25_000, villa + 1_566_091, villa, 100);
 
     [Fact]
     public void Under_the_trip_line_from_level_60_the_fee_stop_buys_to_the_keep_at_the_lines_own_archmage()
     {
         var rich = BuffBotRule.Pays(74) ? BuyTripRule.FeeDecide(Line, 0, Keep(19_014_255), 74, ScrivenerCatalog.Default) : null; // run 17's purse at its trip's end (the villa line, 01:43:57.481 UTC)
         output.WriteLine(rich!.Why);
-        Assert.Equal((BuyTripKind.Due, "fee:due", 0, BuffBotFee.Lot, BuffBotFee.RichKeep, Sammam, "Uziz", 15_500), (rich.Kind, rich.Token, rich.Held, rich.Want, rich.Line!.Keep, rich.Seller!.Wcid, rich.Place!.Town, rich.CatalogPrice)); // one lot toward the keep of 250
+        Assert.Equal((BuyTripKind.Due, "fee:due", 0, 100, 100, Sammam, "Uziz", 15_500), (rich.Kind, rich.Token, rich.Held, rich.Want, rich.Line!.Keep, rich.Seller!.Wcid, rich.Place!.Town, rich.CatalogPrice)); // to the keep of 100
         Assert.Null(rich.Arrival); // no ground calls Uziz home: the catalog's places are the town
 
-        var plain = BuyTripRule.FeeDecide(Line, 3, Keep(6_000_000), 74, ScrivenerCatalog.Default);
-        Assert.Equal((BuyTripKind.Due, BuffBotFee.Lot, BuffBotFee.BaseKeep), (plain.Kind, plain.Want, plain.Line!.Keep)); // spare under the test: one lot toward the keep of 100
+        // Spare money just short of the 20 she needs: those come from the purse, and nothing over them.
+        var tight = BuyTripRule.FeeDecide(Line, 0, Keep(4_000_000), 74, ScrivenerCatalog.Default);
+        Assert.Equal((BuyTripKind.Due, 20), (tight.Kind, tight.Want));
     }
 
     [Fact]
@@ -49,12 +50,12 @@ public sealed class BuyTripFeeTests(ITestOutputHelper output)
     [Fact]
     public void A_budget_that_does_not_reach_the_trip_line_past_the_villas_reserve_is_the_stop_purse_short()
     {
-        // The purse less the coin floor and the villa's 2,100,000 leaves 50,000: three at 15,500, one short of the trip line 4.
+        // The purse less the coin floor and the villa's 2,100,000 leaves 50,000: three at 15,500, short of the trip line 20.
         var keep = Keep(25_000 + 2_100_000 + 50_000);
         Assert.Equal(50_000, keep.Budget);
         var d = BuyTripRule.FeeDecide(Line, 0, keep, 74, ScrivenerCatalog.Default);
         Assert.Equal((BuyTripKind.Stop, "purse-short"), Tok(d));
-        Assert.Contains("the budget 50000 pays 3 at 15500, fewer than the 4 to the trip line", d.Why, StringComparison.Ordinal);
+        Assert.Contains("the budget 50000 pays 3 at 15500, fewer than the 20 to the trip line", d.Why, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -67,11 +68,11 @@ public sealed class BuyTripFeeTests(ITestOutputHelper output)
 
         var line = Assert.Single(trip.Lines, l => l.Contains(BuyTripStation.LinePrefix + " ", StringComparison.Ordinal));
         output.WriteLine(line);
-        var want = BuffBotFee.Lot; // one lot a visit, toward this purse's keep of 100
+        var want = 100; // to the keep of 100: this purse pays it
         Assert.EndsWith(string.Create(CultureInfo.InvariantCulture, $"scarab=Platinum_Scarab town=Uziz vendor=1824 want={want} bought={want} price=15500 purse_before=2000000 purse_after={2_000_000 - (want * 15_500)} travel=budgeted-teleport ok=yes reason=bought left=yes"), line, StringComparison.Ordinal);
         Assert.Equal([TravelPurpose.Ground, TravelPurpose.Vendor, TravelPurpose.Home], trip.Travel.Requests.Select(r => r.Purpose));
         Assert.Equal(want, GearInventory.CountOf(trip.Vendor.State, [], BuffBotWire.FeeWcid));
-        Assert.True(trip.Logged("buy-trip: decide: Due fee:due: Platinum Scarab: 0 held, the trip line 4; keep 100: her spare money "));
+        Assert.True(trip.Logged("buy-trip: decide: Due fee:due: Platinum Scarab: 0 held, the trip line 1; keep 100 (platinum_scarab_keep) at 15500: her spare money "));
     }
 
     [Fact]
@@ -116,7 +117,7 @@ public sealed class BuyTripFeeTests(ITestOutputHelper output)
     [Fact]
     public void A_lot_paid_from_trade_notes_goes_in_chunks_her_free_slots_carry()
     {
-        // No coin, 18 notes of 250,000 and 14 free slots: a note pays out 10 coin stacks, so the lot of 25 (387,500, 16 stacks at once) goes as 16 and then 9, one note each.
+        // No coin, 18 notes of 250,000 and 14 free slots: a note pays out 10 coin stacks, so the 100 of her platinum_scarab_keep (the purse is spare money) go in chunks of 16, one note each, the last of 4.
         var trip = Make(coins: 0, mask: VendorStock.PromissoryNoteType);
         for (var i = 0; i < 18; i++)
         {
@@ -128,11 +129,11 @@ public sealed class BuyTripFeeTests(ITestOutputHelper output)
 
         Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
 
-        Assert.Equal(BuffBotFee.Lot, GearInventory.CountOf(trip.Vendor.State, [], BuffBotWire.FeeWcid));
-        Assert.Equal(2, trip.Shops.Buys);
+        Assert.Equal(100, GearInventory.CountOf(trip.Vendor.State, [], BuffBotWire.FeeWcid));
+        Assert.Equal(7, trip.Shops.Buys);
         Assert.Equal(0, trip.Shops.SlotRefusals); // no sale was refused for its payout
-        Assert.True(trip.Logged("buy-trip: chunk 1: note: the coin 0 and one note of at most 250000 (10 coin stack(s) and its split) pay 16 of the 25 left (248000)"));
-        Assert.True(trip.Logged("buy-trip: chunk 2: note: the coin 2000 and one note of at most 250000 (10 coin stack(s) and its split) pay 9 of the 9 left (139500)"));
+        Assert.Equal(7, trip.Lines.Count(l => l.Contains("buy-trip: chunk ", StringComparison.Ordinal)));
+        Assert.True(trip.Logged("buy-trip: chunk 1: note: the coin 0 and one note of at most 250000 (10 coin stack(s) and its split) pay 16 of the 100 left (248000)"));
         Assert.True(trip.Logged("buy-trip: check before leaving: the first chunk fits: "));
     }
 

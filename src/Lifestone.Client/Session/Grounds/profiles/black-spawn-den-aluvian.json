@@ -446,58 +446,35 @@
       {
         "wcid": 20631,
         "name": "Prismatic Taper",
-        "keep": 1000,
-        "trip_under": 200,
-        "stop_under": 12
+        "keep": 1000
       },
       {
         "wcid": 690,
-        "name": "Pyreal Scarab",
-        "keep": 400,
-        "trip_under": 3,
-        "stop_under": 3
+        "name": "Pyreal Scarab"
       },
       {
         "wcid": 8897,
-        "name": "Platinum Scarab",
-        "keep": 100,
-        "trip_under": 3,
-        "stop_under": 3
+        "name": "Platinum Scarab"
       },
       {
         "wcid": 686,
-        "name": "Copper Scarab",
-        "keep": 20,
-        "trip_under": 5,
-        "stop_under": 2
+        "name": "Copper Scarab"
       },
       {
         "wcid": 7299,
-        "name": "Diamond Scarab",
-        "keep": 6,
-        "trip_under": 2,
-        "stop_under": 2
+        "name": "Diamond Scarab"
       },
       {
         "wcid": 691,
-        "name": "Lead Scarab",
-        "keep": 100,
-        "trip_under": 20,
-        "stop_under": 2
+        "name": "Lead Scarab"
       },
       {
         "wcid": 688,
-        "name": "Silver Scarab",
-        "keep": 20,
-        "trip_under": 2,
-        "stop_under": 2
+        "name": "Silver Scarab"
       },
       {
         "wcid": 687,
-        "name": "Gold Scarab",
-        "keep": 20,
-        "trip_under": 2,
-        "stop_under": 2
+        "name": "Gold Scarab"
       }
     ],
     "kit": [
@@ -564,8 +541,6 @@
     "source": "M5 7 F16 (D91, the owner): the fight never retreats on the den at the soak's level; the autopilot's upkeep health stop is off (0 = never) and the emergency drain (Drain Health Other I at the fullest tusker in reach, FightEmergency) holds the health. The first soak round (55 minutes, the level-80 mage without Melee Defense) showed the upkeep pulling the mage out of 13 fights at 30 percent while the tuskers hit about 3.9 a hit (1,433 hits, 5,614 damage over 15 fight legs)"
   },
   "loot": {
-    "min_value_per_burden": 60,
-    "min_payout": 4000,
     "max_item_burden": 150,
     "trip_every_buff_cycles": 2,
     "min_free_slots": 5,
@@ -588,7 +563,7 @@
       ],
       "source": "M5 7 F30 (the owner): the level-80 mage keeps aside and never sells a caster with a War Magic damage bonus of at least +3 percent (ACE PropertyFloat ElementalDamageMod 152, 1.03 is +3 percent) and any wearable, jewellery or caster with a cantrip useful to it: the War, Life, Creature and Item Enchantment aptitudes, Focus, Willpower, Mana Conversion Prowess, Arcane Prowess and the three defences (ACE names the defence cantrips Magic Resistance for Magic Defense, Invulnerability for Melee Defense and Impregnability for Missile Defense); the spell is the tier and the family (Major Focus). Tier 4 drops Major at most, so Epic and Legendary are for a ground that drops them (cache/m5/7/loot-sim.md section 2.3: about 6 such wands and 8 cantrip pieces in 2,000 corpses)"
     },
-    "source": "M5 7 F28 (D95, the owner: loot only the most valuable stuff to sell): ACE's own loot generator run offline over 20,000 tusker corpses (cache/m5/7/loot-sim.md, DeathTreasureType 448, tier 4): a corpse averages 3.5 items and 17,800 Value; a floor of 10 Value per burden unit keeps armour, clothing, jewellery, essences, scrolls, wands, gems, concentrated components and mana stones and leaves weapons, shields and cloaks (median 6 to 8 a burden unit), about 13,800 pyreals a corpse against 16,600 at a floor of 1, with a sell trip every 30 corpses instead of every 13 (the trip is burden-bound) M5 7 F29 (D96, the owner: a sell trip about once every two buff cycles, never burdened, weight is bad): the keep rule is both a payout (the Value times the best buyer's buy_price, ACE's max(1, floor(rate x Value + 0.1))) of at least min_payout 4000 and a Value per burden unit of at least min_value_per_burden 60 (cache/loot-sim/tuskers-448-summary.md: about 47 slots and 2,982 burden an hour of corpses at 140 corpses an hour, about 380,000 pyreals an hour), and no single item over max_item_burden 150 (that leaves every tier-4 armour piece at about 760 and the heavy weapons, logged too heavy); the trip is due every trip_every_buff_cycles 2 buff cycles, early when the free slots fall under min_free_slots 5 or the burden passes load_line_percent 85 of the capacity (the load line is also the loot rule's bound; the supplies' burden_trip_percent 90 stays the kit's check); each vendor's buy_price is the world SQL's float property 37 (0.9 for all five) M5 7 D121 (the owner: packs, one job each): what the loot step keeps goes to the pack of its job (PackLayout): the coin, the notes and the loot to sell to the main pack, a spell component to the components pack, a mana stone, a stock potion or a kit spare to the kit pack, a find worth a look to the review pack; the three side packs (two Packs and a Sack, ItemsCapacity 24 each, ACE weenies 136 and 166) take those jobs by their contents, else by their slot order; min_free_slots reads the main pack alone, and the sale offers the main pack alone"
+    "source": "M5 7 F29 (D96, the owner: a sell trip about once every two buff cycles, never burdened, weight is bad): no single item over max_item_burden 150 is kept (that leaves every tier-4 armour piece at about 760 and the heavy weapons, logged too heavy); the trip is due every trip_every_buff_cycles 2 buff cycles, early when the free slots fall under min_free_slots 5 or the burden passes load_line_percent 85 of the capacity (the load line is also the loot rule's bound; the supplies' burden_trip_percent 90 stays the kit's check); each vendor's buy_price is the world SQL's float property 37 (0.9 for all five). The floors, a least payout and a least payout a burden unit, are her settings file's [Loot] line, not the profile's (docs/loot-table.md, Her loot floors) M5 7 D121 (the owner: packs, one job each): what the loot step keeps goes to the pack of its job (PackLayout): the coin, the notes and the loot to sell to the main pack, a spell component to the components pack, a mana stone, a stock potion or a kit spare to the kit pack, a find worth a look to the review pack; the three side packs (two Packs and a Sack, ItemsCapacity 24 each, ACE weenies 136 and 166) take those jobs by their contents, else by their slot order; min_free_slots reads the main pack alone, and the sale offers the main pack alone"
   },
   "hold_spots": [],
   "respawn": {

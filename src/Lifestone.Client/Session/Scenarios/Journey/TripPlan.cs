@@ -80,7 +80,7 @@ public sealed class TripPlan(string tripGround)
     }
 
     /// <summary>
-    /// Whether the visit over <paramref name="visitGround"/> makes the trip's sale: the first visit that asks does, by the keep of the ground it buys for; a later visit of the trip (a next rung's, the bot's buy-back) sells nothing, so no
+    /// Whether the visit over <paramref name="visitGround"/> makes the trip's sale: the first visit that asks does, by the keep of the ground it buys for; a later visit of the trip (a next rung's, the recovery's buys again) sells nothing, so no
     /// shop is walked to twice and what the first sale kept waits for the next trip.
     /// </summary>
     /// <param name="visitGround">The key of the ground the visit buys for.</param>

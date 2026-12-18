@@ -101,12 +101,12 @@ public sealed partial class FightScenarioTests
     [Fact]
     public void A_ground_with_a_stock_line_of_the_scarab_is_judged_as_before_by_its_stop_line()
     {
-        // The default ground carries the Gold Scarab as a stock line (stop under 2): the war option is judged on that line and its floor (D148), as before, and no town stock is read.
+        // The default ground carries the Gold Scarab as a stock line (stop under 1): the war option is judged on that line and its floor (D148), as before, and no town stock is read.
         const uint ring = 1785;
         var bolts = ArenaProfile.Lines.Where(l => l.Role == ProfileRole.WarBolt).SelectMany(l => l.Spells).Select(s => s.Id);
         var r = new Rig(known: [.. bolts, ring], characterLevel: 80);
         Assert.Empty(r.Fight.GroundProfile.TownStock);
-        Assert.Equal(2, r.Fight.GroundProfile.Supplies.StockOf(GoldScarabWcid)!.StopUnder);
+        Assert.Equal(1, r.Fight.GroundProfile.Supplies.StockOf(GoldScarabWcid)!.StopUnder);
         r.Table[ring] = WorldActionRig.Spell(ring, SpellType.Projectile, SpellFlags.Projectile) with { Name = "Cassius' Ring of Fire", School = MagicSchool.WarMagic, Power = 200, BaseMana = 40, BaseRangeConstant = 4.5f, Formula = [5, 0, 0, 0, 0, 0, 0, 0] };
         HoldStack(r, 0x80007687, GoldScarabWcid, 9); // over the carried line's floor
         r.Add(TuskerGuid, TuskerSlave, FloorCell, 40, hitsToKill: 1000);

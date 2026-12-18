@@ -87,7 +87,7 @@ public sealed class LevelingAuditDatTests(DatSetFixture fixture) : IClassFixture
         var input = new EverySpellInput
         {
             Knows = id => id == five.SpellId,
-            Fact = id => spells.TryGetValue(id, out var info) ? new EverySpellFact(info.Name, info.School, info.Power, (info.Flags & Lifestone.Data.Magic.SpellFlags.Beneficial) != 0) : null, // as EverySpellKeep builds it
+            Fact = id => spells.TryGetValue(id, out var info) ? new EverySpellFact(info.Name, info.School, info.Power, (info.Flags & Lifestone.Data.Magic.SpellFlags.Beneficial) != 0, (info.Flags & Lifestone.Data.Magic.SpellFlags.SelfTargeted) != 0) : null, // as EverySpellKeep builds it
             Skill = _ => 270,
             Catalog = catalog,
             AtHome = _ => false,
@@ -100,5 +100,35 @@ public sealed class LevelingAuditDatTests(DatSetFixture fixture) : IClassFixture
         Assert.Equal(EverySpellVerdict.PlanLine, pick.Verdict); // fixed (the owner, 2026-11-19): the plan's answer, V, stands; before the fix the rule bought VI
         var six = catalog.Stock.LineSpells("Heal Self").Single(s => s.Level == 6);
         Assert.InRange(SpellPlan.Chance(270, spells[six.SpellId].Power), 0.75, 0.95); // VI at 270: over the buff bar, under the fight's 0.95
+    }
+
+    /// <summary>
+    /// The owner, 2026-12-18: m6r18's log (lifestone.log, "learn: bought the scroll", 2026-12-16 to 12-18) shows 19 beneficial "Other" scrolls bought at level VI, 50,000 pyreals each at a Grand Master Scrivener, none ever cast.
+    /// Over the real spell table and the shop's whole stock: the 18 of them that are creature or life buffs and heals aimed at another character are <see cref="EverySpellVerdict.NotCast"/> now; the item aura on another's weapon
+    /// (Aura of Heart Seeker Other, Item Enchantment) is not told from her own gear's banes by the flags and is still judged as before; no "Self" line and no debuff the fight scores is touched.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Audit_fixed_the_every_spell_rule_no_longer_buys_the_creature_and_life_buffs_aimed_at_another_character()
+    {
+        var spells = Lifestone.Data.Magic.SpellTableData.Load(fixture.Dats).Spells;
+        var catalog = Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default;
+        var input = new EverySpellInput
+        {
+            Knows = _ => false,
+            Fact = id => spells.TryGetValue(id, out var info) ? new EverySpellFact(info.Name, info.School, info.Power, (info.Flags & Lifestone.Data.Magic.SpellFlags.Beneficial) != 0, (info.Flags & Lifestone.Data.Magic.SpellFlags.SelfTargeted) != 0) : null, // as EverySpellKeep builds it
+            Skill = _ => 400,
+            Catalog = catalog,
+            AtHome = _ => false,
+            Purse = 10_000_000,
+        };
+        string[] bought = ["Armor Tinkering Expertise Other", "Coordination Other", "Bludgeoning Protection Other", "Finesse Weapon Mastery Other", "Focus Other", "Healing Mastery Other", "Infuse Mana Other", "Lightning Protection Other", "Life Magic Mastery Other", "Lockpick Mastery Other", "Mana Conversion Mastery Other", "Recklessness Mastery Other", "Sneak Attack Mastery Other", "Regeneration Other", "Revitalize Other", "Strength Other", "Two Handed Combat Mastery Other", "Void Magic Mastery Other"];
+
+        Assert.All(bought, line => Assert.Equal(EverySpellVerdict.NotCast, EverySpellPlan.Judge(input, line).Verdict));
+        Assert.NotEqual(EverySpellVerdict.NotCast, EverySpellPlan.Judge(input, "Aura of Heart Seeker Other").Verdict);
+        Assert.All(EverySpellPlan.CastDebuffLines.Where(l => catalog.Stock.LineSpells(l).Count > 0), line => Assert.NotEqual(EverySpellVerdict.NotCast, EverySpellPlan.Judge(input, line).Verdict));
+
+        var selfLines = catalog.Stock.Spells.Select(sp => sp.Line).Where(l => l.EndsWith(" Self", StringComparison.Ordinal)).Distinct().ToList();
+        Assert.NotEmpty(selfLines);
+        Assert.All(selfLines, line => Assert.DoesNotContain("aimed at another character", EverySpellPlan.Judge(input, line).Why, StringComparison.Ordinal));
     }
 }

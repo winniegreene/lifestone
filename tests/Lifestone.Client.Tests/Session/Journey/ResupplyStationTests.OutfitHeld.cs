@@ -1,4 +1,5 @@
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
@@ -83,9 +84,9 @@ public sealed partial class ResupplyStationTests
 
         public int Passes { get; private set; }
 
-        public IStationRun? OwnPass(IGameSessionView session, Lifestone.ServerTools.BuffBotProfile profile) => null;
+        public IStationRun? OwnPass(IGameSessionView session, BuffBotProfile profile) => null;
 
-        public BotLinesRead ReadBotLines(IGameSessionView session, Lifestone.ServerTools.BuffBotProfile profile) => BotLinesRead.None;
+        public BotLinesRead ReadBotLines(IGameSessionView session, BuffBotProfile profile) => BotLinesRead.None;
 
         public BotLinesRead ReadOwnLines(IGameSessionView session) => _up ? new(["Focus Self", "Armor Self"], [], [], 0) : unread && Passes == 0 ? BotLinesRead.None : new(["Focus Self"], ["Armor Self"], [], 0);
 

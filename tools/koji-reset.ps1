@@ -10,7 +10,8 @@
        Each piece is read again from his live inventory before its order, and its report must say done:dropped and that the notebook
        struck it before the next goes. Any other outcome stops the tool by name.
     2. With -Kit, once Koji is stopped (his desk closed), his kit is run again (`--scenario=bot-create --account=buffbot`,
-       docs/session.md section 171). The kit's item step tops his Prismatic Tapers back to a full stack (BotKit, BuffBotWire.RestockTo).
+       docs/session.md section 171). The kit's item step tops his Prismatic Tapers back to a full stack (BotKit, BuffBotWire.RestockTo) and
+       his trade notes back to their count (BotKit.NoteCount).
        The kit refuses to start while his desk is online, because the account can hold one login.
 
     The tool starts and stops nothing else: stopping Koji and starting him again is the lead's (CLAUDE.md, "Live runs").

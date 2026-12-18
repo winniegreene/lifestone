@@ -33,7 +33,6 @@ internal sealed class StartupWatch : IDisposable
     private readonly Thread thread;
     private volatile ArrivalGuard? guard;
     private volatile ChessEndGuard? chessEnd;
-    private volatile BuffBot? buffBot;
 
     private StartupWatch()
     {
@@ -54,7 +53,6 @@ internal sealed class StartupWatch : IDisposable
         stop.Cancel();
         guard?.Stop();
         chessEnd?.Stop();
-        buffBot?.Stop();
         if (thread.IsAlive && Thread.CurrentThread != thread && !thread.Join(TimeSpan.FromSeconds(2)))
         {
             ModManager.Log("Lifestone startup watch did not stop within 2 s", ModManager.LogLevel.Warn);
@@ -113,8 +111,6 @@ internal sealed class StartupWatch : IDisposable
                 ModManager.Log("Lifestone mod not ready: the house account-age rule could not be set", ModManager.LogLevel.Error);
                 return;
             }
-
-            buffBot = BuffBot.Start(); // M6 item 14: the buff bot by Holtburg's lifestone (D124), placed while a player is in Holtburg
 
             var network = ConfigManager.Config.Server.Network;
             ModManager.Log(string.Create(

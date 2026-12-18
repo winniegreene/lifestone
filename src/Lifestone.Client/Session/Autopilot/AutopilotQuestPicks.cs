@@ -11,17 +11,19 @@ public sealed class AutopilotQuestPicks
     private readonly LadderQuestSelection? _selection;
     private readonly AutopilotGroundRules? _rules;
     private readonly int _level;
+    private readonly Func<string, int>? _completions;
 
-    private AutopilotQuestPicks(LadderQuestSelection? selection, AutopilotGroundRules? rules, int level) => (_selection, _rules, _level) = (selection, rules, level);
+    private AutopilotQuestPicks(LadderQuestSelection? selection, AutopilotGroundRules? rules, int level, Func<string, int>? completions) => (_selection, _rules, _level, _completions) = (selection, rules, level, completions);
 
     /// <summary>The picks of the settings file at <paramref name="level"/>.</summary>
     /// <param name="rules">The file's rules in force.</param>
     /// <param name="level">Her level.</param>
-    public static AutopilotQuestPicks OfFile(AutopilotGroundRules rules, int level) => new(null, rules ?? throw new ArgumentNullException(nameof(rules)), level);
+    /// <param name="completions">How many times a quest was completed (her quest timers); the file's <c>once</c> is read against it. Null: none was.</param>
+    public static AutopilotQuestPicks OfFile(AutopilotGroundRules rules, int level, Func<string, int>? completions = null) => new(null, rules ?? throw new ArgumentNullException(nameof(rules)), level, completions);
 
     /// <summary>The picks of a quest selection.</summary>
     /// <param name="selection">The selection.</param>
-    public static AutopilotQuestPicks OfSelection(LadderQuestSelection selection) => new(selection ?? throw new ArgumentNullException(nameof(selection)), null, 0);
+    public static AutopilotQuestPicks OfSelection(LadderQuestSelection selection) => new(selection ?? throw new ArgumentNullException(nameof(selection)), null, 0, null);
 
     /// <summary>True when the file decides.</summary>
     public bool ByFile => _rules is not null;
@@ -61,7 +63,7 @@ public sealed class AutopilotQuestPicks
             return Allows(key);
         }
 
-        return rules.Settings.QuestLevelsOf(key) is not null || rules.QuestUse(key, _level) is not (AutopilotQuestUse.Off or AutopilotQuestUse.Command);
+        return rules.Settings.QuestLevelsOf(key) is not null || (rules.QuestUse(key, _level) is not (AutopilotQuestUse.Off or AutopilotQuestUse.Command) && Refusal(key) is null);
     }
 
     /// <summary>The first of the file's levels for <paramref name="key"/> when it is above her level, so she climbs into it; null when she may run it now, or the file never lets her.</summary>
@@ -76,7 +78,7 @@ public sealed class AutopilotQuestPicks
         ArgumentNullException.ThrowIfNull(key);
         if (_rules is { } rules)
         {
-            return rules.QuestRefusal(key, QuestTaker.Self, _level);
+            return rules.QuestRefusal(key, QuestTaker.Self, _level, _completions?.Invoke(key) ?? 0);
         }
 
         return _selection!.Allows(key) ? null

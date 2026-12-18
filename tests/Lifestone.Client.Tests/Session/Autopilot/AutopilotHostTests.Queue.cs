@@ -158,6 +158,7 @@ public sealed partial class AutopilotHostTests
         }
 
         Assert.Equal(["trip", "trip", "trip", "trip", "trip"], new[] { "trip", "sell", "restock", "learn", "learn plan" }.Select(Intent));
+        Assert.Equal(["learn-school|war", "learn-school|war", "learn-school|life"], new[] { "learn school war", "learn school War-Magic", "learn school life" }.Select(Intent)); // a school order is its own act: a queued trip does not stand for it
         Assert.Equal(["rebuff|self", "rebuff|self", "rebuff|bot"], new[] { "rebuff", "rebuff SELF", "rebuff bot" }.Select(Intent));
         Assert.Equal(["home", "home", "ladder", "den"], new[] { "home", "recall", "ladder", "den" }.Select(Intent));
         Assert.Equal("quest|tusk-female", Intent("quest tusk-female"));

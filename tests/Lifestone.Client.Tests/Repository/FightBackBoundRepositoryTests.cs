@@ -17,7 +17,7 @@ public sealed class FightBackBoundRepositoryTests
 
     private static readonly Regex CapDeclared = new(@"\bconst\s+int\s+Max\w*FightBacks\b", RegexOptions.CultureInvariant);
 
-    private static readonly Regex LeavesOnHealthHost = new(@"\bstring\?\s+ISkirmishHost\.LeavesOnHealth\(", RegexOptions.CultureInvariant);
+    private static readonly Regex LeavesOnHealthHost = new(@"\bstring\?\s+ISkirmishHost\.LeaveDue\(", RegexOptions.CultureInvariant);
 
     private static readonly Regex Runs = new(@"\bSkirmish\.Run\(", RegexOptions.CultureInvariant);
 
@@ -79,6 +79,6 @@ public sealed class FightBackBoundRepositoryTests
             .Select(path => path[(path.LastIndexOf('/') + 1)..])
             .ToArray();
         Assert.Equal(["TravelLegSkirmishHost.cs"], implementers); // the null hosts take the interface's default
-        Assert.Equal(leavesOnHealth is true, CheckoutFiles.ReadCSharpCode(journey + file).Contains("string? LeavesOnHealth(", StringComparison.Ordinal)); // only the travel leg's own member
+        Assert.Equal(leavesOnHealth is true, CheckoutFiles.ReadCSharpCode(journey + file).Contains("string? LeaveDue(", StringComparison.Ordinal)); // only the travel leg's own member
     }
 }

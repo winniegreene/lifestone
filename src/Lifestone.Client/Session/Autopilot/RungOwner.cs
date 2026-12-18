@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -580,7 +581,7 @@ public static class RungOwner
             choice,
             line => armour.Contains(EverySpellPlan.GateLineStockName(catalog, line)),
             (line, level) => catalog.Stock.LineSpells(EverySpellPlan.GateLineStockName(catalog, line)).Any(s => s.Level >= level),
-            line => Lifestone.ServerTools.BuffBotWire.LineNamed(line) is not null);
+            line => BuffBotWire.LineNamed(line) is not null);
     }
 
     /// <summary>M6 14 far below: logs the choice's far-below line (<see cref="RungChoice.FarBelow"/>) as a warning (report-only: it changes no choice); nothing when it has none.</summary>

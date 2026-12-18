@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Avatars;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Options;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -207,7 +208,7 @@ public static class JourneyStations
             return options;
         }
 
-        var profile = Lifestone.ServerTools.BuffBotWire.ProfileOf(word) ?? throw new ArgumentException($"the buff spec's BesideBot '{word}' names no profile of the buff bot", nameof(spec));
+        var profile = BuffBotWire.ProfileOf(word) ?? throw new ArgumentException($"the buff spec's BesideBot '{word}' names no profile of the buff bot", nameof(spec));
         return options with { LeftToBot = profile.Lines.Select(l => l.Line).ToHashSet(StringComparer.Ordinal) };
     }
 
@@ -706,7 +707,7 @@ public static class JourneyStations
             }
 
             _fight = _fight with { BuffProfile = plan.BuffProfile }; // M6 7 H: the den fight's, the quest's sub-fights' and the death station's composed fight's cycles run the plan's profile
-            _fight = _fight with { KeepAsideDefault = policy.KeepAsideDefault }; // M6 14 (m6-lore-cantrips): the climber keeps great cantrips on every ground, a profile's own block first
+            _fight = _fight with { KeepAsideDefault = policy.KeepAsideDefault, LootFloors = policy.LootFloors }; // M6 14 (m6-lore-cantrips): the climber keeps great cantrips on every ground, a profile's own block first; her file's [Loot] floors
             _death = DeathOptions.FromArguments(arguments);
             Refuse(_death.Errors, "--death-*");
             _mageLevel = MageLevelOf(arguments);

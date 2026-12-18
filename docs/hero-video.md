@@ -310,8 +310,8 @@ recording. `tools/climb.ps1 -Record -OneWindow` runs the whole sprint in one gam
 character screen on (the game holds at the character list until the recording has begun). The recording is the window capture of
 section 9 (`tools/WindowCapture.psm1`, segmented `rec-NNN.ts`). `-Record` also sets the hero cut's screen: `--clean-hud` (no
 diagnostic text), `--video-chat`, `--video-cantrip-look` (each ideal great cantrip she loots is shown in the examine window for 3 s)
-and `--video-timer`. The timer is the clock since her creation, under the indicators. It stops at level 80 (`-TimerLevel`, default 80)
-and stays on screen. Her settings file's `timer_to_level` (80 in Qwinnie's template) shows the same clock without `-Record`; a given
+and `--video-timer`. The timer is the clock since her creation, under the indicators. It stops at level 126 (`-TimerLevel`, default 126, the run's top level)
+and stays on screen. Her settings file's `timer_to_level` (126 in Qwinnie's template) shows the same clock without `-Record`; a given
 `--video-timer` wins. `LevelClock` decides what it reads: the time since her `CreationTimestamp` (PropertyInt 98, in the
 PlayerDescription) until the level message (PrivateUpdatePropertyInt of PropertyInt 25) takes her to the level, then that time, with
 her level beside it once she is past it ("Time to Lvl 80: 49:55:39 (now Lvl 82)"). ACE keeps no time of a level-up, so the stop is

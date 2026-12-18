@@ -3,15 +3,14 @@ using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot;
 
-/// <summary>The player's sentences for the daily kill tasks' moves (<c>--daily-quests</c>, <see cref="DailyQuests"/>). The giver, the count and the creatures are the quest file's; the rates and the times are read live by the caller.</summary>
+/// <summary>The player's sentences for the daily kill tasks' moves (<c>--daily-quests</c>, <see cref="DailyQuests"/>). The giver, the count and the creatures are the quest file's; the times are read live by the caller.</summary>
 public static partial class AutopilotPlain
 {
     /// <summary>The sentence for a daily's read at a home pass under <c>--daily-quests=on</c>.</summary>
     /// <param name="read">The read.</param>
     /// <param name="level">Her level.</param>
     /// <param name="now">The time (UTC).</param>
-    /// <param name="groundXpPerHour">Her own ground's experience an hour, or null when it is not read.</param>
-    public static string Daily(DailyRead read, int level, DateTimeOffset now, double? groundXpPerHour)
+    public static string Daily(DailyRead read, int level, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(read);
         var c = CultureInfo.InvariantCulture;
@@ -19,10 +18,8 @@ public static partial class AutopilotPlain
         var task = DailyTask(read.Quest);
         return read.Call switch
         {
-            DailyCall.Take => groundXpPerHour is { } g
-                ? string.Create(c, $"Taking {giver}'s daily task, {task}: it is ready again, and its pay is worth more than the {g:N0} experience an hour she earns here.")
-                : $"Taking {giver}'s daily task, {task}: it is ready again, and she has not measured her hunting here yet.",
-            DailyCall.Slower => string.Create(c, $"Skipped {giver}'s daily task: her last round of it paid less an hour than the {groundXpPerHour ?? 0:N0} she earns here."),
+            DailyCall.Take => $"Taking {giver}'s daily task, {task}: it is ready again, and her settings say it is worth the trip at her level.",
+            DailyCall.Settings => $"Skipped {giver}'s daily task: her settings do not have her take it by herself at her level.",
             DailyCall.NotDue => read.DueAt is { } due && due > now
                 ? string.Create(c, $"{giver}'s daily task is not ready again for {Math.Ceiling((due - now).TotalHours):0} hours: she hunts meanwhile.")
                 : $"{giver}'s daily task is not ready again: she hunts meanwhile.",

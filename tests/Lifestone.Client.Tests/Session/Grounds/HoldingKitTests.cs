@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
@@ -61,15 +62,15 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
     }
 
     [Fact]
-    public void The_Prismatic_Taper_line_is_the_general_rules_from_the_rungs_move_on_numbers()
+    public void The_Prismatic_Taper_keep_is_the_general_rules_from_the_rungs_move_on_numbers()
     {
         var rung = HoldingRung; // M6 barracks and armory: the Armory's rung, the Holding its alternate; the floor and the ceiling the Holding's rung carried (86, 7.3)
         var casts = 2 * rung.MoveOn.KillsAnHourFloor!.Value * rung.MoveOn.CastsAKillCeiling!.Value; // twice the floor at the ceiling, the worst case
         var tenMinutes = Math.Ceiling(casts * 4 / 6); // four tapers a cast on the foci formula, ten minutes
         var keep = (int)Math.Min(1000, Math.Ceiling(tenMinutes / 50) * 50);
-        var trip = (int)(Math.Ceiling(keep / 3.0 / 50) * 50);
-        Assert.Equal(new StockLine(20631, "Prismatic Taper", keep, trip, 5), Holding.Supplies.StockOf(20631)); // a cast needs 4
-        Assert.Equal((850, 300), (keep, trip));
+        var line = AutopilotSettings.DefaultTaperTripUnder; // when she goes home is her settings file's, never the ground's
+        Assert.Equal(new StockLine(20631, "Prismatic Taper", keep, line, line), Holding.Supplies.StockOf(20631));
+        Assert.Equal(850, keep);
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
         }
 
         var platinum = ground.TownStockOf(8897)!;
-        Assert.Equal(("Platinum Scarab", BuffBotFee.BaseKeep, 6, 15_500, 4, "Uziz", 1824u), (platinum.Name, platinum.Keep, platinum.TripUnder, platinum.Price, platinum.Burden, platinum.Town, platinum.Vendor.Wcid)); // ceil(1.55 x 10,000 - 0.1); the keep is the fee's, larger than the profile's 15 (the owner's ruling of 2026-11-23), the trip line the profile's 6
+        Assert.Equal(("Platinum Scarab", BuffBotFee.Keep, BuffBotFee.TripUnder, 15_500, 4, "Uziz", 1824u), (platinum.Name, platinum.Keep, platinum.TripUnder, platinum.Price, platinum.Burden, platinum.Town, platinum.Vendor.Wcid)); // ceil(1.55 x 10,000 - 0.1); the keep and the trip line are her settings file's
         var seller = ScrivenerCatalog.Default.ScarabSellers.Single(s => s.Wcid == 1824);
         Assert.Equal(15_500, (int)Math.Ceiling((seller.SellRate * seller.SaleOf(8897)!.Value) - 0.1)); // the catalog's seller row (Vendor.GetSellCost)
         Assert.Equal(3, ground.TownStock.Count); // the Gold, the Pyreal and the Platinum Scarab

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
@@ -15,7 +16,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="Direction">The rung change's direction argument, or null.</param>
 /// <param name="TripArgument">The logistics station's trip argument, or null.</param>
 /// <param name="Retreating">True when the move is the way home of a retreat.</param>
-/// <param name="UrgentRecall">True when the move is the urgent recall: a supply line is out with a hostile on her.</param>
+/// <param name="UrgentRecall">True when the move is the urgent recall: a supply line is out.</param>
 /// <param name="StopPending">True when a stop rule or a stop request is due.</param>
 /// <param name="StopName">The stop's token once stopped, else null.</param>
 /// <param name="Trip">The trip the trigger called or the station holds, or null.</param>
@@ -44,6 +45,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="PortalRecall">True when the way out is Primary Portal Recall to the ground's portal.</param>
 /// <param name="TiesPortal">True when the way out ties to the ground's portal on the way in.</param>
 /// <param name="ErrandAfterHome">For the way home an errand called on the ground waits for: the quest in a player's words, or null.</param>
+/// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -79,7 +81,8 @@ public readonly record struct PlainFacts(
     bool NextStoneFromHome = false,
     bool PortalRecall = false,
     bool TiesPortal = false,
-    string? ErrandAfterHome = null);
+    string? ErrandAfterHome = null,
+    string? LearnSchool = null);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -239,7 +242,7 @@ public static partial class AutopilotPlain
 
             case StationKinds.Logistics:
             {
-                var why = TripReason(f.Trip, f.TripArgument, f.ErrandStock);
+                var why = f.LearnSchool is { } school ? $"Ordered to buy every {school} spell she does not know yet." : TripReason(f.Trip, f.TripArgument, f.ErrandStock);
                 return new("On a trip to town.", why, (f.InGround ? $"Left {ground}: " : "Trip to town: ") + Lower(why));
             }
 
@@ -450,9 +453,9 @@ public static partial class AutopilotPlain
     /// <param name="e">The event, with its count read from the stop.</param>
     public static string ArmourStory(ArmourStoreEvent e) => OutfitStory(e) ?? e.Kind switch
     {
-        ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {ServerTools.BuffBotWire.Name} rather than carry them.",
+        ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {BuffBotWire.Name} rather than carry them.",
         ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
-        ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats her robe: took back {Pieces(e.Count)} of it from {ServerTools.BuffBotWire.Name}.",
+        ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats her robe: took back {Pieces(e.Count)} of it from {BuffBotWire.Name}.",
         ArmourStoreEventKind.FetchedFromVilla => $"A full set of cantrip armour beats her robe: took {Pieces(e.Count)} of it out of the villa's chests.",
         ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} of it waiting on her Arcane Lore to light.",
         ArmourStoreEventKind.SetWorn => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}.",
@@ -1287,6 +1290,9 @@ public static partial class AutopilotPlain
     [GeneratedRegex(@"0x[0-9A-Fa-f]+|\bm\d+-|\b[DM]\d+\b|TODO|\b[a-z]+[a-z-]*:[a-z]|\b(rung|rungs|station|stations|keeper|cycle|cycles|verdict|counters|scenario|wcid|landblock)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex JargonPattern();
 
+    /// <summary>She has not the components to cast her recall, so she uses the lifestone command.</summary>
+    public const string LifestoneForTapers = "Not enough tapers or scarabs to cast her recall: using the lifestone command.";
+
     /// <summary>Why she recalls out of a fight-back that owed a trip and never got a lull.</summary>
     public const string NoLullRecall = "Due in town, but enemies kept coming: recalling home while she can still pay for it.";
 
@@ -1294,7 +1300,7 @@ public static partial class AutopilotPlain
         f.SuppliesLeave && f.Trip is not null ? TripReason(f.Trip)
         : f.Retreating ? "Too dangerous to stay."
         : f.UrgentRecall && f.NoLull ? NoLullRecall
-        : f.UrgentRecall ? "Out of a supply with enemies close."
+        : f.UrgentRecall ? "Out of a supply: leaving for home at once."
         : f.NextStoneFromHome ? "The next stone's cave cannot be reached from here: home first."
         : f.StopPending ? "The run is ending."
         : f.ErrandAfterHome is { } errand ? $"To sell and bank first, then {errand}."

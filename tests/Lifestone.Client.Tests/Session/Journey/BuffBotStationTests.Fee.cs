@@ -1,9 +1,9 @@
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -88,21 +88,20 @@ public sealed partial class BuffBotStationTests
         bot.Level(74);
         var owner = new FeeOwner(bot);
         bot.StopOwner = owner;
-        var line = Outskirts.TownStockOf(BuffBotWire.FeeWcid)!;
         var (run, status, f) = bot.Run(maxSeconds: 900);
 
         Assert.True(status == ScenarioStatus.Succeeded && run.Ok, run.Failure + " / " + run.VerdictFields());
-        Assert.Equal(new FeeStopAsk(0, line.TripUnder, BuffBotWire.FeeName, "Uziz"), Assert.Single(owner.Asked)); // asked once, with what the stop read
+        Assert.Equal(new FeeStopAsk(0, Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabTripUnder, BuffBotWire.FeeName, "Uziz"), Assert.Single(owner.Asked)); // asked once, with what the stop read
         Assert.True(Assert.Single(owner.Ended).Ok);
-        Assert.Equal(("bought", 25, "paid", 1, N, "yes"), (f.Groups["feestop"].Value, Int(f, "feebought"), Fee(f), Int(f, "gave"), Int(f, "landed"), f.Groups["ok"].Value)); // one lot a visit
+        Assert.Equal(("bought", 25, "paid", 1, N, "yes"), (f.Groups["feestop"].Value, Int(f, "feebought"), Fee(f), Int(f, "gave"), Int(f, "landed"), f.Groups["ok"].Value)); // the stock she needs of the ware
         Assert.Equal(["credits", "tusker"], bot.Heard.Select(h => h.Text)); // the credits asked once, then the word after the give
         Assert.Equal(FeeStack, Assert.Single(bot.Given).Item);
         var lines = bot.Log.ToList();
-        Assert.Contains(lines, l => l.Contains($"fee stop: check before: the bot holds no credit of hers and she holds 0 Platinum Scarab, under the trip line {line.TripUnder}: the stop for them at Archmage Sammam al-Ashiz in Uziz first, then back to the bot", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains($"fee stop: check before: the bot holds no credit of hers and she holds 0 Platinum Scarab, under the trip line {Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabTripUnder}: the stop for them at Archmage Sammam al-Ashiz in Uziz first, then back to the bot", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains("fee stop: check after: Platinum Scarab 0 -> 25 held", StringComparison.Ordinal));
         Assert.True(At(lines, "fee stop: check after") < At(lines, "travel back to the buff bot after the fee stop: arrived"));
         Assert.True(At(lines, "travel back to the buff bot after the fee stop: arrived") < At(lines, "give: one Platinum Scarab"));
-        Assert.Equal(2, bot.T.Travel.Requests.Count(r => r.ObjectGuid == BuffBotWire.Guid)); // to the bot, then back to it after the fee stop
+        Assert.Equal(2, bot.T.Travel.Requests.Count(r => r.ObjectGuid == BotTestId.Guid)); // to the bot, then back to it after the fee stop
     }
 
     [Fact]
@@ -138,7 +137,7 @@ public sealed partial class BuffBotStationTests
             Assert.Equal("held-back", f.Groups["feestop"].Value);
             Assert.Contains("the stop for them was held back before she left (", run.Failure, StringComparison.Ordinal);
             Assert.Null(bot.Facts!.TownStockFailure(BuffBotWire.FeeWcid)); // nothing remembered: the way out's buys of the ware go on
-            Assert.Equal(1, bot.T.Travel.Requests.Count(r => r.ObjectGuid == BuffBotWire.Guid)); // she never left the bot: no walk back
+            Assert.Equal(1, bot.T.Travel.Requests.Count(r => r.ObjectGuid == BotTestId.Guid)); // she never left the bot: no walk back
         }
     }
 
@@ -186,7 +185,7 @@ public sealed partial class BuffBotStationTests
 
         public ScenarioStatus Step(IGameSessionView session, double now) => death.BuffBotBeforeRebuff(session, now) ? ScenarioStatus.Running : ScenarioStatus.Succeeded;
 
-        public string VerdictFields() => "bot=7A9B4F14 word=tusker lines=1 landed=0 told=0 recoveries=0 s=0 min_left_s=0 fee=paid credits=- gave=0 ok=no";
+        public string VerdictFields() => "bot=50000F14 word=tusker lines=1 landed=0 told=0 recoveries=0 s=0 min_left_s=0 fee=paid credits=- gave=0 banked=0 back=0 ok=no";
     }
 
     [Fact]

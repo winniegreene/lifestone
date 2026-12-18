@@ -1,11 +1,11 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Data.Motion;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Mage;
 

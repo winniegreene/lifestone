@@ -30,7 +30,7 @@ internal static class Report
             s.Append(CultureInfo.InvariantCulture, $"| {step.MinPayoutPerBurden:0.##} | {step.ItemsPerCorpse:0.###} | {step.BurdenPerCorpse:0.#} | {step.PayoutPerCorpse:0} |\n");
         }
 
-        s.Append("\n'take' and 'leave' price a kind's mean burden and its slot at the reference floor against its mean payout; the live rule compares each item's shown Value at the ground's best buyer with the floor of her own cycle (docs/loot-table.md).\n");
+        s.Append("\n'take' and 'leave' price a kind's mean burden and its slot at the reference floor against its mean payout; the live rule reads none of it: her settings file's [Loot] lines, worked out by the floors command, are its floors (docs/loot-table.md).\n");
         return s.ToString();
     }
 

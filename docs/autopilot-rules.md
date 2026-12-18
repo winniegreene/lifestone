@@ -68,7 +68,8 @@ section of [session.md](session.md).
 - **Profiles hold facts only** (2026-11-13). A ground's profile holds its layout, its creatures' world stats with
   their sources, the entry, the exit, the routes, the home and the vendors. Every number about how a character
   fights, or what it carries, is computed at run time from the live character and the creatures' facts. A constant
-  that remains is general, one line, with its reason.
+  that remains is general, one line, with its reason. The loot floors are the one exception the owner made
+  (2026-12-17): they are her own figures in her settings file ("Her loot floors"), and no profile holds one.
 - **Rules are audited for her level** (2026-11-06). Before a new rung or ground, every fight, vitals, buff and trip
   rule is checked against what she really has at that level (the spell learned, the item, the skill, the stock), and
   a live log shows that it fired. A rule that silently does nothing looks the same as one that works.
@@ -89,6 +90,11 @@ section of [session.md](session.md).
 
 - **Survival sits above every activity** (2026-11-09; M6 D119; [automation-engine.md](automation-engine.md)). One
   layer decides go, wait or leave for fights, quests, walks and trips alike.
+- **She stays and fights** (the owner, 2026-12-17). A walk and a hunt leave a fight by one rule. A fight that looks
+  lost does not send her home while the damage that has landed leaves her health high; she fights until it is low. What
+  she takes on is still judged beforehand: the group she pulls, and the creatures she stands for on a walk. A walk has
+  no health line of its own: under her retreat line it asks the hunt's reasons to leave ("Retreat on real danger only"),
+  so health under the line alone sends her nowhere.
 - **Vitals** (M5 D88). In a fight mana may run down to its floor, and stamina is kept near full. At the floor she
   presses Stamina to Mana until it lands, then Revitalize Self, then fights on. She never waits for mana. Mana costs
   time, not stock, so fights are compared in all-in seconds a kill. Under the vitals policy (the climber) the policy
@@ -256,6 +262,18 @@ section of [session.md](session.md).
   with the school and why) and is bought by no path (the learn plan, the gates' scrolls, the every-spell step, scroll
   kits); one already in her packs is sold as loot and never banked. A gate that wants such a spell waits for the
   school's training. Scrolls of a trained school keep the rule above.
+  **Only spells she casts (2026-12-17, the owner; on, with no switch):** below level VII she does not pick up, keep or
+  read a scroll of a spell she never casts: one that only weakens a target or its items (no Beneficial flag in the spell
+  table, an enchantment) and is none of the debuff lines her fight scores (`EverySpellPlan.CastDebuffLines`), or a buff or
+  heal aimed at another character (beneficial, not self-targeted, Creature Enchantment or Life Magic). The flag alone is
+  not the test: the armour Banes and Impenetrability are not self-targeted either, but she casts them on her own gear.
+  Every scroll of level VII (power 300 and up) is kept and read whatever it does, because no vendor sells one. The
+  check is `ScrollKeepRule.OutsideKit`, asked by the keep rule, the carry rule and the between-fights read; the loot rules judge such
+  a scroll by its price, and one held for its price is sold, not read. The every-spell step asks the same test for what she
+  buys (2026-12-18, the owner; on, with no switch): a buff or heal aimed at another character is `NotCast` there too, so
+  the scriveners' Other lines of Creature Enchantment and Life Magic are no longer bought. The weapon auras on another
+  character (Aura of ... Other, Item Enchantment) are not told from her own gear's banes by the flags, so they are still
+  bought.
 - **She buffs everything herself** (2026-11-06): every base attribute and every school. The order is Focus, Willpower
   and Creature Enchantment Mastery at level II, the same three at III, then the rest. Each level is chosen from her
   buffed skill, read again after each step.
@@ -299,6 +317,9 @@ section of [session.md](session.md).
   and how long it stands. He refuses by name: no portal there, not tied, low mana, or its gateway still standing. One
   portal at a time, in the order asked, after the round in hand. He answers any player; Dora may use his portals, but
   never his bank (the owner, 2026-12-10).
+- **The buff bot shops for itself** (the owner, 2026-12-17; session.md section 176). Koji's kit holds 50 Trade Notes of 250,000 beside his purse.
+  Under 250 Prismatic Tapers, once no customer has said or given him anything for 35 s, he walks to Archmage Cindrue, buys back up to 1,000 and
+  walks back to his post. He never asks the climber for tapers, and she hands him none.
 - **She recasts every buff the bot gives her that she knows** (2026-11-22; session.md section 201). The bot's lines
   she holds a level of are lines of her own pass, at the level her book holds.
 - **She casts her own buffs while the bot casts** (2026-11-22; session.md section 201). At the bot she casts her own
@@ -316,8 +337,16 @@ section of [session.md](session.md).
   brings her up to him. She then steps back to stand 4 to 5 m from him before his round, not 1 m away.
 - **She buys every spell she might cast** (2026-11-16; amended 2026-11-20 and 2026-11-22; session.md section 194):
   every castable spell of her trained schools, as her coin allows above a reserve, ordered by use. She does not buy
-  the lines that only weaken a target or its armour; buffs for others are still bought. Upgrades ride on trips she
+  the lines that only weaken a target or its armour, nor the buffs and heals aimed at another character (2026-12-18).
+  Upgrades ride on trips she
   makes anyway. Only a spell a gate needs calls a trip of its own.
+- **A school ordered by name is bought whole, or not at all** (2026-12-17, the owner; `/learn school <school>`, the
+  instruction `learn` with `school`). The order buys every unknown spell of one trained school, every level (what
+  her home scriveners sell on the home walk, levels V and VI in the towns the Town Network takes her to, one town a
+  trip; the owner ruled on 2026-12-18 that the levels sold off home are part of the order), and the order is refused when her purse (coin and the faces
+  of her trade notes) does not pay for all of it, the towns' scrolls included: she never buys part of a school she was told to buy whole. The rule above, which leaves out
+  the lines that only weaken, is the automatic rule's; the order asks for every spell. The coin the trip keeps for
+  her supplies, the buff bot's fee and the villa does not refuse it: a price that dips into it is a warning.
 - **Her portal tie and its recall** (2026-12-10; session.md sections 68 and 76; on by default). She learns Primary
   Portal Tie and Primary Portal Recall once her Item Enchantment casts them, and uses them at once: on the way in to a
   ground whose entry portal she can tie to, she ties there, and on the way back from town she recalls to it instead of
@@ -377,7 +406,7 @@ section of [session.md](session.md).
 - **One shopping walk a trip, for the ground she goes to** (2026-12-07; session.md section 149). When a town trip finds
   she is moving on to another ground hunted from the same town, it shops once, for that ground: it sells by that
   ground's keep and buys its supplies and its spells. It makes no stop for the ground she leaves. A trip sells once: a
-  later stop of the same trip (the buy-back after the buff bot, a ground her new spells opened) buys and sells nothing,
+  later stop of the same trip (a ground her new spells opened) buys and sells nothing,
   so she never walks back to a shop to sell again. The next rung's stock walks to no vendor: the one visit bought for every
   ground she can reach, the gate and errand grounds included (2026-12-11).
 - **A hunt's stock** (2026-11-26; session.md section 131, "The hunt's stock"). Before a ladder errand hunts for an
@@ -493,9 +522,7 @@ with that option on until Dora's proof flips the default. Each option needs the 
   of what she carries pays every one of those scrolls, the visit is planned for that rung's ground: the gate's scrolls,
   that ground's stock and its rung's spells are bought together. No second trip follows for the new ground.
 - **The buffs are the last step before the hunt** (the owner, 2026-12-11). The bot's stop, where she casts her own
-  buffs during its round, is the last thing a town visit does before she sets off; no shopping follows it. The one
-  exception is buying back the tapers she handed the bot. It is also the one exception to each store once: infrequent, and
-  leaving her short would cut her time out of town (the owner, 2026-12-11).
+  buffs during its round, is the last thing a town visit does before she sets off; no shopping follows it.
 - **The town visit's order, each store once** (the owner, 2026-12-11; session.md section 149, the town visit's order).
   Every path that brings her to town to buy or sell goes through the one town visit, in this order. The fresh start's
   journey (the academy, the first shopping) is the one exception, and other ways into town are not forced through it. A
@@ -539,8 +566,7 @@ with that option on until Dora's proof flips the default. Each option needs the 
   piece of the second kind is sold before the outfit's answer. The buys are not frozen at arrival: what the purse's budget
   did not pay, stock lines and scrolls alike, is a rest buy (`TODO(town-visit-rest-buys)`) made at its vendor's stop of
   the same walk, after the sale that funds it, in part when that is all the coin pays, never by a second walk to him. A
-  store where she sells and buys is one stop, placed after the sale that funds it; the taper buy-back after Koji stays
-  the one exception. Check after: a stock line still under its trip line at the end of the visit is a WARNING naming the
+  store where she sells and buys is one stop, placed after the sale that funds it. Check after: a stock line still under its trip line at the end of the visit is a WARNING naming the
   line, the coin and why it was not bought (`TODO(town-visit-stock-short)`).
   **Guard.** A ratchet test (`TownVisitRatchetTests`) holds that no vendor buy or sale at home happens outside the one
   visit, the fresh start's journey being the one exception. A trip to another town's vendor (the buy trip, a town stock
@@ -587,11 +613,23 @@ with that option on until Dora's proof flips the default. Each option needs the 
   her is sold". With `--outfit-search` on, its "a Minor cantrip keeps nothing" is superseded for a piece a planned
   outfit wears by "The sale never sells what a planned outfit wears".
 - **A kept cantrip piece outranks plain loot** (2026-11-25; session.md section 145.4). No floor (the value per
-  burden, the loot table's, the opening's) leaves such a piece, and no room drop drops one for plain loot. When room
+  burden, the payout, her `[Loot]` line's) leaves such a piece, and no room drop drops one for plain loot. When room
   runs out, the plain loot goes first, then the kept cantrip piece of the lowest grade by her cantrip judgement.
-- **She picks up only what she keeps** (2026-11-25; [loot-table.md](loot-table.md), "The rule"). The loot table's
-  floor is in force from a cycle's first corpse: until the cycle reads its own corpse rate, it uses the rate her last
-  cycle on the ground read, kept between sessions, or on a ground she has no rate for, the lowest rate she read on any.
+- **She picks up only what she keeps** (2026-11-25). Superseded by "Her loot floors" (2026-12-17): the loot table's
+  floor in play, and the corpse rates it carried between sessions, came out; her `[Loot]` line, worked out from the
+  table offline, is the one floor.
+- **Her loot floors** (2026-12-17; [loot-table.md](loot-table.md), "Her loot floors"). The least payout an item
+  must fetch and the least payout a burden unit are her own figures, one line a ground in her settings file's `[Loot]`,
+  worked out offline from the ground's loot table: the sale loot that fills her main pack to 80% in an hour, and, once
+  she no longer uses the buff bot, in four hours. They are the one floor: a ground's line always applies, with no
+  switch, and no ground profile or loot table sets another (the owner, 2026-12-17). Every first file carries the same
+  lines, Qwinnie's, Winnie's and Dora's. On the Redoubt, the Outskirts, the Retreat, the Burrow and the Sho den, where
+  too few corpses were measured, the line is the floor that ground's profile held, as payout. A fight with no settings
+  file keeps the loot rule's own default floor. **Coin is left**: Qwinnie's `smallest_coin_pile` is `off`, so no coin
+  pile is picked up. A coin pick-up took 2.9 s in sprint run m6r18. Her piles before level 25 came to 4,394 pyreals in
+  all, and the largest pile of the run was 4,953, under the least payout of every item her floors take (the run's loot
+  log). Coin was about 453,000 of the 18.8 M she earned by level 72, almost all of it at the Armory, where money no
+  longer binds her.
 - **No more mana stones than the kit keeps** (2026-11-26; session.md section 56, "the kit's stones"). She picks up a
   mana stone only while she holds fewer than the kit's 4. Past that a stone is left on the corpse whatever its value;
   a quest's want is the one exception. **The four best, not the first four found** (2026-12-09): the stones she keeps
@@ -646,52 +684,61 @@ with that option on until Dora's proof flips the default. Each option needs the 
 - **Consumables are sized to about 75 minutes** of measured use, and to her carrying capacity, so that town trips
   fall about once an hour and loot has room (2026-11-19). A hunt's stock is the exception ("A hunt's stock", above).
   For Prismatic Tapers on a generated ground this sizing is replaced by "Tapers" (next line).
-- **Tapers** (2026-11-27; session.md section 217.1; `AutoKit`). She loads up on Prismatic Tapers and goes to town for
-  them only when she is nearly out: under 25. Coming home with hundreds left is wrong. Her bolts are not capped.
-  - **With the buff bot** she keeps 750. What ends a hunt is the bot: she goes home when its buffs on her run out,
-    and tapers are never the reason to come home earlier.
+- **Tapers** (2026-11-27, amended 2026-12-17; session.md section 201; `TaperRuling`). One line says when she goes home
+  for Prismatic Tapers, on every ground and at every level: her settings file's `taper_trip_under`, 25. A ground never
+  says when she goes home for them, only how many she buys. Coming home with hundreds left is wrong. Her bolts are not
+  capped.
+  - **At the line she leaves at once** (2026-12-17). Under it she is out of tapers: nothing holds the trip (no minimum
+    hunt, no buff bot's hour, no hold after trips that changed nothing, no wait for a lull). In a fight she leaves by
+    Lifestone Recall, with no rebuff and no rest first, because both burn tapers. The same holds for any stock line
+    under its stop line.
+  - **Out of tapers, `/lifestone`** (2026-12-17). Running out should not happen. If too few are left to cast Lifestone
+    Recall, she leaves by `/lifestone`, which needs no components and halves her mana; a refused command is sent again.
+    This covers a trip, a retreat and the way home, and widens the last resort (M6 D120).
+  - **How many she buys.** With all four foci held: 650 while she works with the buff bot, 2,000 once she buffs herself
+    (her settings file's `taper_keep_with_bot` and `taper_keep_self_buffed`). Otherwise the ground's own count. The
+    figures are from her log of 2026-12-16 and 17 (`cache/m6/sprint/run-fresh-m6r18`): with the bot an outing of about 49
+    minutes used at most 547, and self-buffed on the Armory the heaviest hour used 463.
   - **The cut-over** is when she can cast on herself, at level VII, three quarters of the lines the bot casts on her.
     The lines she cannot cast at VII she casts at VI.
-  - **After the cut-over** she buffs herself, keeps 1,500 and stays out until the tapers are nearly gone, under 25.
   - **A hunt until her tapers run low** (2026-11-28): she leaves town with the full keep and the hunt ends when she
-    holds under 25.
+    holds under the line.
     As the tapers burn, the burden they free fills with loot worth selling.
-  - **Her settings file** holds the two keeps and the trip line (`taper_keep_with_bot` 750, `taper_keep_self_buffed` 1,500,
-    `taper_trip_under` 25); the figures above are its defaults.
-  - **Every ground** (2026-11-28): the run plays this line on every ground, the hand dungeons and the generated ones,
-    by the cut-over option, on by default ("The cut-over from the buff bot", below). A generated ground's own file
-    still writes the line with the bot (`TODO(auto-ground-kit-cut-over)`); the run's line replaces it.
 - **Components: Prismatic Tapers and scarabs only** (2026-11-30). She never buys coloured tapers, herbs, powders,
   potions or talismans, the components only a spell cast without its school's focus burns. A school whose focus she
   does not hold yet goes uncast until she buys the focus ("Foci first"); the buff bot covers its buffs meanwhile.
   Scarabs (and chorizite) stay: this server requires components, and every spell cast with a focus still needs its
   scarab in her pack (ACE `SpellFormula.GetFociFormula`). (Supersedes "A school without its focus is supplied for the
   stretch", 2026-11-25.)
-- **Fifty of every scarab** (2026-11-24; session.md section 194; `ScarabStock`). Scarabs weigh little and burn slowly,
-  so of every scarab her book burns she carries 50, as the purse allows. Every shop she visits tops them back up to 50,
-  at home and at a stop on the way out, whenever she is under it, so they never run short. A line that keeps more keeps
-  more. Being under 50 calls no trip of its own and no stop away from home (next rule but one), and the pack budget
-  never cuts them. The top-up comes after the wares before it
-  (the Prismatic Tapers and the drinks first); when the money runs short she buys what it pays and goes on. The Platinum
-  Scarab keeps its own rule (next line), and a scarab her book does not burn is not stocked.
-- **She carries a lot of Platinum Scarabs** (2026-11-23; session.md section 69). They pay the buff bot's fee and are the
-  component of her level VII spells. She keeps 100, and 250 while that is easily affordable: while her spare money (her
-  coin and trade notes above the coin floor and every reserve, the villa's money among them) covers the 150 more twice
-  over. At Uziz's 15,500 each that is 4,650,000. She does not buy them all at once: each visit to Uziz's archmage buys
-  one lot of at most 25, about six hours of the bot's rounds, so she reaches the keep over many visits. A lot is bought
-  whenever she stops at his counter, and when she holds under an hour of the bot's fees the stop at the bot goes there
-  first. A buy never spends the villa's money.
-- **A town stop away from home is made for a line that is low** (2026-12-06; session.md sections 56 and 194;
-  `--autopilot-light-town-stock`, on by default). A stop in another town, through a portal and back (Uziz's archmage for
-  the scarabs), is made only for a line under its trip line. Once she makes it,
-  every line of that seller under its keep is topped up while she is there. A line that is only under its keep is
-  topped up at a seller she is visiting anyway, never by a detour of its own. The log names each line skipped, with
-  its count, its trip line and its keep. The same goes for her coin: she changes it into trade notes at the counter of
-  the note seller her shopping walk already visits, keeping as coin what the rest of the trip will spend, and walks back
-  to that seller at the trip's end only when the notes would still free a pack slot.
+- **Scarab counts are her settings file's** (2026-12-17; session.md sections 69 and 194; `ScarabStock`, `ScarabFigures`).
+  No ground names a scarab count. Scarabs weigh little and burn slowly, so she carries `scarab_keep` (50) of every scarab
+  her book burns and `platinum_scarab_keep` (100) of the Platinum Scarab, which pays the buff bot's fee and is the
+  component of her level VII spells.
+  - **She tops up wherever she shops.** Every seller she visits, at home or on the way out, is bought from until she
+    holds the count, so they never run short. Being under a count calls no trip and no stop away from home.
+  - **The stock she needs and the excess.** `scarab_town_stop_under` (20) of each scarab is the stock she needs; it is
+    bought from the purse. Whatever is over it is bought only from spare money, at home and in another town alike: her
+    coin and trade notes above the coin floor and every reserve, the villa's among them, less what the stock she needs
+    costs. A buy never spends the villa's money. The wares before it (the
+    Prismatic Tapers) come first, and when the money runs short she buys what it pays and goes on.
+  - **When she goes for them.** She makes no trip home for a scarab until she holds fewer than `scarab_trip_under`
+    (1: only when she is out). A stop in another town, through a portal and back (Uziz's archmage for the Gold, Pyreal
+    and Platinum Scarabs), is made for a scarab under the stock she needs (20), and only while she can cast with it.
+    Once she makes it, every line of that seller under its count is topped up there. A scarab only under its count is
+    bought at a seller she is visiting anyway, never by a detour (`--autopilot-light-town-stock`, on by default). The
+    log names each line skipped, with its count, its stop line and its count to buy up to.
+  - **Early, a share of a count.** Until her skill casts a spell that burns a Gold, Pyreal or Platinum Scarab at
+    `plan_cast_chance`, a visit buys only `scarab_early_visit_percent` (20%) of a count, and no stop is made in another
+    town for a scarab she cannot cast with yet. The buff bot's fee ware is the exception from the fee's level: the fee
+    needs it whatever her book casts.
+  - A line that keeps more keeps more, and the pack budget never cuts them. A scarab her book does not burn is not
+    stocked. The Diamond Scarab is not one of these (Diamond Scarabs are earned, below).
+  - The coin she changes into trade notes at the note seller her shopping walk already visits, keeping as coin what the
+    rest of the trip will spend, and she walks back to that seller at the trip's end only when the notes would still
+    free a pack slot.
 - **Mana Scarabs go on her shopping list** (2026-11-24; session.md section 194). Every level VIII spell burns one.
-  She lists them only while her book holds a spell that burns them, at the scarab stock's 50 (Fifty of every scarab,
-  above). (Amended 2026-11-24: it was two casts of each line that burns them.) Her home sells none, so the list names the cheapest seller away from home that a trip reaches. No
+  She lists them only while her book holds a spell that burns them, at her `scarab_keep` (Scarab counts are her settings
+  file's, above). (Amended 2026-11-24: it was two casts of each line that burns them.) Her home sells none, so the list names the cheapest seller away from home that a trip reaches. No
   such trip exists yet: the one seller without a gate is Gilly in Candeth Keep, which none of her routes reach. Until
   one does, each visit home says so as a warning, and her level VIII lines cast level VII.
 - **Mana Potions** (the owner, 2026-12-14; M6 D154; `ManaPotionRule`). Mana Potions are a speed tool for the first levels.
@@ -861,7 +908,7 @@ with that option on until Dora's proof flips the default. Each option needs the 
 ## The cut-over from the buff bot
 
 The owner's rulings of 2026-11-27 (session.md section 201, "The cut-over"). They are behind the option
-`--autopilot-self-buff-cutover`, on by default since 2026-11-28: the taper rule holds on every ground, the hand
+`--autopilot-self-buff-cutover`, on by default since 2026-11-28: the taper counts hold on every ground, the hand
 dungeons too. `off` is the play before it; `report` logs the judge and changes nothing; `on` plays these rulings.
 
 - **The bot's buffs are the hard line until she can cast them herself.** While she works with the bot, she comes home
@@ -871,10 +918,8 @@ dungeons too. `off` is the play before it; `report` logs the judge and changes n
   Prismatic Tapers, and buffs herself: a line she cannot cast at VII she casts at the highest level she can. If she
   loses the ability (a drained skill, a lost spell), she works with the bot again.
 - **The pick moment.** Her buff cycle is the moment for this decision: she is freshly buffed and standing still.
-- **Prismatic Tapers.** With all four foci held: keep 750 and go to town under 25 while she works with the bot; keep
-  1,500 and go to town under 25 once she buffs herself. She never goes to town for tapers while she holds more than 50.
-  No pack budget cuts these keeps, and her bolts are never capped below what she can cast. The player will set these
-  figures later; for now they are fixed.
+- **Prismatic Tapers.** How many she buys and when she goes home are "Tapers", above. No pack budget cuts her counts,
+  and her bolts are never capped below what she can cast.
 - **Not yet:** as tapers burn, the freed burden fills with loot to sell, and she leaves town loaded after banking and
   selling. Not built; there is no 99% load.
 
@@ -1023,15 +1068,79 @@ carries, and its quests' words decide which quests she runs by herself or by an 
   trophy turn-ins `auto`, the kill tasks and the on-demand quests `command`. The first levels' quests (the Training Academy, the
   Pathwarden chest) are the ladder's, not the file's. A trial is a ground, so its ground's word decides it. Qwinnie's file has
   `tusker-guard-kill-task = auto` and `atlan-wand = 65`. A kill task round she has started is finished whatever its word now.
+  `once` (the owner, 2026-12-17): she runs it by herself until it has been completed once, then it is `command`. Every repeatable quest
+  has its own line, the three dailies and the villa's four stone fetches among them (`auto` when a file lacks the line), so each can
+  be turned off, on or to once by itself. A quest that is `off` or `once` and done is never started by herself, whatever calls it:
+  the ladder, a way home, a quest's step, the villa schedule or Dora.
+- **Repeats by level window** (the owner, 2026-12-17; [session.md](session.md) section 220, "Quests in play"). Her rate
+  does not decide whether a repeat runs; her file's levels do. Each repeatable quest has its own `[Quests]` line (`off`,
+  `command`, `auto`, `once`, a level, or `<from>-<to>`), and the three dailies and the villa's four stone fetches have
+  one too. Qwinnie's levels were worked out once, from her own run and the simulator (every figure is a line of run
+  m6r18's `one-window.log` or a `tools\fight-sim.ps1 matchup`, her sheet at level 75, 2026-12-18). A repeat is worth
+  running at a level when its round pays more experience than she earns in the same time hunting. Her experience an
+  hour on her own ground, from the `xp_per_h` of the `[ladder]` lines: level 21 0.83M, 25 1.38M, 30 2.95M, 40 3.92M,
+  46 5.93M, 53 8.39M, 57 9.57M, 59 12.74M, 63 17.34M, 66 20.52M, 72 18.54M, 74 17.25M.
+  - **Where a window ends.** A repeat with a fixed reward is worth a time, not a level: it pays at every level or at
+    none, because a kill pays the same at every level (ACE `Player.EarnXP` and `Creature.OnDeath_GrantXP` read no
+    level; [dungeon-fit.md](dungeon-fit.md)) and her rate is her ground's. A window ends only where her ground's
+    rate overtakes the repeat. The ladder's last rung, the Tusker Armory (`war-mage.json`, levels 50 to 126), is her
+    ground to the top of the run, and her rate on it is flat: 17.25M to 20.52M an hour at levels 63 to 74 (the lines
+    above) and 18.36M at levels 80 to 82 (run m6r7o, `cache/m6/rates.md`). Her rate above level 82 is not measured
+    yet; the first hours above 82 of a run that reaches them measure it.
+  - **Tusks.** A turn-in is a station on a trip she makes anyway, and its pay is fixed, so it stops paying when her rate
+    passes the pay a second of the station (the station's start to its done line in the log, run m6r18). Male: 229,993 in
+    213.8 s, 3.87M an hour, levels 5 to 39 (level 39 earns 3.54M an hour, level 40 3.92M). Female: 106,080 in 84.1 s,
+    4.54M, levels 1 to 41 (41 earns 4.12M, 44 4.87M). Crimsonback: 369,310 in 84.1 s, 15.81M, levels 12 to 60 (60 earns
+    12.13M, 63 17.34M). Guard: 2,600,000 in 56.0 s and Armored: 3,640,000 in 54.8 s, 167M and 239M an hour, `auto` to the
+    top of the run. The windows end at the last level whose measured cycle is under the tusk's rate; levels between two
+    logged cycles are not measured. The other five (Goldenback, Liberator, Redeemer, Slave, Rampager) were not turned
+    in during the run, so no station time is measured for them: `auto`, no window, until a round is.
+  - **The Tusker Guard kill task: levels 40 to 57.** Round one (armed 2026-12-17T00:49:59Z, turned in 04:13:05Z, 3.39 h)
+    earned 36.48M (39.08M of her total experience less the Guard tusk's 2.6M, the reward line 20.8M in it): 10.78M an
+    hour, 2.2 to 2.8 times her rate at levels 40 to 46. It equals her rate at about level 58, so the window ends at 57
+    (level 57 earns 9.57M an hour, level 59 12.74M). This is the one window that ends below the run's top: her rate
+    climbs to the Armory's after it.
+  - **Massein's daily: 77 to 126.** Round value 16.85M (reward 15.6M, 40 kills of 31,200 at 1.6 s each); it beats her
+    rate when the whole round takes under 49.3 minutes at her best measured rate (20.52M an hour) and under 58.6 minutes
+    at her lowest (17.25M). **Zahir's daily: 77 to 126.** 33.28M (reward 31.2M, 25 kills of 83,200 at 8.5 to 20.9 s);
+    under 97.3 to 115.8 minutes. Their pay is fixed, so those minutes are the same at level 77 and at level 126; the
+    window is the floor the simulator proved to the top of the run, and no level between ends it. Massein's round is
+    measured: Dora at level 80 (run rothe-daily-2) took 24.1 minutes from the home pass to the reward line, 15,599,999
+    paid, 42M an hour against her 17.25M to 20.52M, so it pays 9.5M a round more than hunting. Zahir's walk is not
+    measured, and its ground is not in a run without `--autopilot-grounds-dir`, so it waits there.
+  - **Rothe's daily: 40 to 126** (the owner, 2026-12-18). Its pay is 1.33 times the next level's
+    experience, at most 5,000,000 (ACE `GrantLevelProportionalXp`; the server's 4% makes 5.2M), so it is capped from
+    level 46 up. A round is worth the reward and the 25 Gladiators' 31,200 each: 5.98M from level 46, 2.0M at level 30.
+    The Gladiator is the only kind on its ground, level 80 with 223 health, and hits for 10 at most. No gate stops a
+    low level: the four town-network portals on the way carry no MinLevel or MaxLevel, and none of Rothe's emotes tests
+    a level. The floor is the owner's 40. The lowest level proved is 32, where the climber trains Mana Conversion (untrained at 31, `fight-sim grow`): the
+    simulator's `matchup 227 --her Qwinnie --build <qwinnie build> --build-level N` has her kill one in 3.8 s and six at
+    once in 27.5 s at 32, dying and running out of mana in 0.0% of 2,000 fights. At 30 it is 4.4 s and 32.6 s with six
+    running out of mana in 0.3%, at 25 four at once run her out of mana in 4.4% and at 20 even one does in 26%. The
+    simulator keeps the saved sheet's spell book and gear at every level, so the low levels are read as a little kind.
+    Dora's one round at level 80 (run rothe-daily-2) measured the arm (0.9 minutes), the hunt (12.2 minutes for 25
+    kills, the cast part 2.4 s each) and the way home (2.5 minutes); the turn-in is taken as Massein's 56 seconds. The
+    round is 16.5 minutes, and against her measured rate it pays 1.1M more than hunting at level 77, 3.5M at 55 and
+    4.3M to 4.4M at 45 to 50: it beats her rate wherever her rate is under 21.7M an hour, and none measured reaches it. The Gladiators are level 80, so no rung's `target_margin` bands a
+    kill task's hunt (a rung's margin is for its own ground; the quest names the kind): under the abode rung's 35 they
+    would be skipped below level 45.
+  - A window is the levels she may *start* a round at; a round she has started is finished. Massein's and Zahir's floor,
+    77, is the level of the one sheet the simulator was run on (no counted kind Deadly); a lower floor needs their own
+    matchup on a lower sheet, as Rothe's had.
+  This replaces the two rate rules that asked a later round to pay more an hour than her ground (the kill task's of
+  2026-11-19 and the dailies' of 2026-12-09), measured over the run's whole history: both are gone.
 - **The daily kill tasks** (the owner, 2026-12-09). Zahir's elementals, Corporal Massein's Mosswart Townsfolk and
   Lieutenant Rothe's Tumerok Gladiators are taken again whenever their 20-hour timer allows, when her level is in the
-  band the simulator proved and a round pays more an hour than her own ground. A kind the simulator reads Deadly is
+  band the simulator proved and her file's levels for the daily hold her level ("Repeats by level window"). A kind the simulator reads Deadly is
   never hunted. Her settings file's `daily_quests` decides them, and `--daily-quests` overrides it for a run
   ([session.md](session.md) section 115, "The daily kill tasks"). The owner turned them on for Qwinnie's climb without
   Dora's proof first (2026-12-09), so her file has `on`; the default stays off.
 - **Diamond Scarabs are earned, never given up on** (the owner, 2026-12-10). Every ring spell burns them, and no shop
-  sells them. While she holds fewer than 50 (Fifty of every scarab), she hunts a Diamond Golem's heart and trades it
-  to the Black Hill Trophy Smith for 3; a heart she holds is traded at her next home pass whatever she holds. It is a
+  sells them, so no shopping count covers them. Her settings file's `diamond_scarab_keep` (0 for now, the owner,
+  2026-12-18) is how many she aims to hold. While she holds fewer, she hunts a Diamond Golem's heart and trades it
+  to the Black Hill Trophy Smith for 3; a heart she holds is traded at her next home pass whatever she holds. At 0 she
+  hunts none. A character built for a test is granted that many too. The scarab counts above never apply to them: no
+  top-up, no stop in another town. A ring spell is left out of her pick while she holds fewer than it burns. It is a
   ladder errand from level 80, `diamond-heart-trade = auto` in her settings file ([session.md](session.md) section 222).
 - **The owner changes the file in play, one line at a time** (the MCP's `set_setting`, the owner's role only). The
   line is written at once; she reads the file again at her next safe point, never in a fight.

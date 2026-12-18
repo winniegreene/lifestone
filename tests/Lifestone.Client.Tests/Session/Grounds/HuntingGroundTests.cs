@@ -3,6 +3,7 @@ using Lifestone.Data.Animation;
 using Lifestone.Data.World;
 using System.Text.Json.Nodes;
 using Lifestone.Client.Interiors;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -221,18 +222,17 @@ public sealed class HuntingGroundTests
     }
 
     [Fact]
-    public void The_dens_loot_setting_is_a_floor_of_ten_and_the_Jeweler_buys_the_jewellery_and_gems_the_floor_keeps_M5_7_F28()
+    public void The_dens_loot_setting_and_the_Jeweler_buys_the_jewellery_and_gems_M5_7_F28()
     {
         var den = Den;
-        // M5 7 F29 (D96): the owner's rule: a payout of 4,000, 60 Value per burden unit, no item over 150 burden, a trip every two buff cycles, an early one under five free slots, the load line at 85%
-        Assert.Equal(new GroundLoot(60) { MinPayout = 4000, MaxItemBurden = 150, TripEveryBuffCycles = 2, MinFreeSlots = 5, LoadLinePercent = 85, KeepAside = den.Loot!.KeepAside }, den.Loot);
+        // M5 7 F29 (D96): the owner's rule: no item over 150 burden, a trip every two buff cycles, an early one under five free slots, the load line at 85%; the floors are her [Loot] line's
+        Assert.Equal(new GroundLoot { MaxItemBurden = 150, TripEveryBuffCycles = 2, MinFreeSlots = 5, LoadLinePercent = 85, KeepAside = den.Loot!.KeepAside }, den.Loot);
         Assert.Equal(3.0, den.Loot.KeepAside!.MinWarBonusPercent); // M5 7 F30 (the owner): the wands at +3 percent and the cantrip pieces kept aside and never sold
         Assert.Equal(["Major", "Epic", "Legendary"], den.Loot.KeepAside.Tiers);
         Assert.Equal(["War Magic Aptitude", "Life Magic Aptitude", "Creature Enchantment Aptitude", "Item Enchantment Aptitude", "Focus", "Willpower", "Mana Conversion Prowess", "Arcane Prowess", "Magic Resistance", "Invulnerability", "Impregnability"], den.Loot.KeepAside.Cantrips);
         Assert.All(den.Vendors.Where(v => v.BuysItemTypes != 0), v => Assert.Equal(0.9, v.BuyPrice)); // the world SQL: every Holtburg vendor of the profile pays 0.9 (float property 37)
         Assert.Equal(den.Vendors.Count(v => v.BuysItemTypes != 0), den.LootBuyers.Count); // M5 7 P7j: the scrivener (mask 0) buys nothing here
         Assert.Equal(1.0, GroundVendor.DefaultBuyPrice);
-        Assert.Equal(GroundLoot.DefaultMinValuePerBurden, 1.0);
         Assert.Null(GroundCatalog.Get("low-b-belt").Loot); // a ground without the section: today's floor
 
         var monyra = den.VendorOf(716)!; // the pinned world SQL: weenie 716 holtburgjeweler, int property 74 = 264200
@@ -257,11 +257,11 @@ public sealed class HuntingGroundTests
         var without = GroundCatalog.Parse(DenFile, none.ToJsonString());
         Assert.Equal(0u, without.SellableItemTypes & (0x8 | 0x800)); // the finding that made the Jeweler a profile vendor: nobody else takes them
 
-        var low = FullDenCopy();
-        ((JsonObject)low["loot"]!)["min_value_per_burden"] = -1;
-        Assert.Equal("$.loot.min_value_per_burden", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(DenFile, low.ToJsonString())).JsonPath);
+        var floor = FullDenCopy();
+        ((JsonObject)floor["loot"]!)["min_value_per_burden"] = 60; // a floor is her [Loot] line's: a profile that still names one is refused by name
+        Assert.Equal("$.loot.min_value_per_burden", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(DenFile, floor.ToJsonString())).JsonPath);
 
-        foreach (var field in new[] { "min_payout", "max_item_burden", "trip_every_buff_cycles", "min_free_slots", "load_line_percent" }) // M5 7 F29: each is optional and strict
+        foreach (var field in new[] { "max_item_burden", "trip_every_buff_cycles", "min_free_slots", "load_line_percent" }) // M5 7 F29: each is optional and strict
         {
             var bad = FullDenCopy();
             ((JsonObject)bad["loot"]!)[field] = -1;
@@ -461,19 +461,46 @@ public sealed class HuntingGroundTests
     }
 
     [Fact]
+    public void A_ground_that_still_names_a_scarab_s_keep_trip_and_stop_lines_loads_and_none_is_used()
+    {
+        var copy = FullDenCopy();
+        var scarab = (JsonObject)Node(copy, "$.supplies.stock[1]");
+        scarab["keep"] = 400;
+        scarab.Add("trip_under", 40);
+        scarab.Add("stop_under", 4);
+
+        var line = GroundCatalog.Parse(DenFile, copy.ToJsonString()).Supplies.StockOf(690)!;
+
+        var figures = Lifestone.Client.Session.Contracts.ScarabFigures.Defaults;
+        Assert.Equal((figures.TownStopUnder, figures.TripUnder, figures.TripUnder), (line.Keep, line.TripUnder, line.StopUnder));
+    }
+
+    [Fact]
+    public void A_ground_that_still_names_the_taper_s_trip_and_stop_lines_loads_and_neither_is_used()
+    {
+        var copy = FullDenCopy();
+        ((JsonObject)Node(copy, "$.supplies.stock[0]")).Add("trip_under", 200);
+        ((JsonObject)Node(copy, "$.supplies.stock[0]")).Add("stop_under", 12);
+
+        var line = GroundCatalog.Parse(DenFile, copy.ToJsonString()).Supplies.StockOf(20631)!;
+
+        Assert.Equal((AutopilotSettings.DefaultTaperTripUnder, AutopilotSettings.DefaultTaperTripUnder), (line.TripUnder, line.StopUnder));
+    }
+
+    [Fact]
     public void The_den_s_supplies_are_Cindrue_s_taper_the_carried_scarabs_her_robe_and_wand_and_a_550000_pyreal_purse()
     {
         var den = Den;
         Assert.Equal(
             [
-                new StockLine(20631, "Prismatic Taper", 1000, 200, 12),
-                new StockLine(690, "Pyreal Scarab", 400, 3, 3), // M5 7 F3 (D87): a day of VI casts at the soak's level 80; M5 7 F10: 300 -> 400 for the picker's extra VI casts (the opener, the drains), four stacks of 100
-                new StockLine(8897, "Platinum Scarab", 100, 3, 3),
-                new StockLine(686, "Copper Scarab", 20, 5, 2), // M5 3 m1: the travel spells' scarab on the foci formula
-                new StockLine(7299, "Diamond Scarab", 6, 2, 2), // M5 7 F10 (the owner's components rule): the ring's two a cast, carried (F9: one burns about every 450 casts)
-                new StockLine(691, "Lead Scarab", 100, 20, 2), // M5 7 F16 (D91): the emergency drain's level I scarab, bought on trips from Cindrue
-                new StockLine(688, "Silver Scarab", 20, 2, 2), // M5 7 F25 (D93): the buff's level IV scarab, carried (Holtburg sells none)
-                new StockLine(687, "Gold Scarab", 20, 2, 2), // M5 7 F25: the buff's level V scarab, carried
+                new StockLine(20631, "Prismatic Taper", 1000, 25, 25), // the trip line is her settings file's default: a ground names none
+                new StockLine(690, "Pyreal Scarab", 20, 1, 1), // a scarab line carries the settings file's figures, not its own
+                new StockLine(8897, "Platinum Scarab", 20, 1, 1),
+                new StockLine(686, "Copper Scarab", 20, 1, 1),
+                new StockLine(7299, "Diamond Scarab", 20, 1, 1),
+                new StockLine(691, "Lead Scarab", 20, 1, 1),
+                new StockLine(688, "Silver Scarab", 20, 1, 1),
+                new StockLine(687, "Gold Scarab", 20, 1, 1),
             ],
             den.Supplies.Stock);
         Assert.Equal([new KitLine(5851, "Faran Robe with Hood", KitSlot.Worn), new KitLine(56, "Leather Gauntlets", KitSlot.Worn), new KitLine(2472, "Wand", KitSlot.Wielded), new KitLine(136, "Pack", KitSlot.Pack, 2)], den.Supplies.Kit); // M5 7 F13 (D87): a hooded robe and gloves; M5 7 G3: the seven side packs a player can carry
@@ -498,9 +525,9 @@ public sealed class HuntingGroundTests
             Assert.True(den.IsCarried(carried), $"{carried} is carried");
             Assert.Null(den.VendorSelling(carried));
             Assert.Null(den.PriceOf(carried));
-            Assert.Equal(3, den.Supplies.StockOf(carried)!.StopUnder); // D8: a stack under three stops the loop
-            Assert.Equal(den.Supplies.StockOf(carried)!.StopUnder, den.Supplies.StockOf(carried)!.TripUnder); // no trip restocks it
-            Assert.True(den.Supplies.StockOf(carried)!.Keep <= 400, "M5 7 F3 (D87), F10: at most four stacks of 100 (the build asks for each stack, GearKit.StackSizes)");
+            Assert.Equal(1, den.Supplies.StockOf(carried)!.StopUnder); // her settings file's scarab_trip_under: out of it is the stop
+            Assert.Equal(den.Supplies.StockOf(carried)!.StopUnder, den.Supplies.StockOf(carried)!.TripUnder);
+            Assert.True(den.Supplies.StockOf(carried)!.Keep <= 400, "at most four stacks of 100 (the build asks for each stack, GearKit.StackSizes)");
         }
 
         Assert.False(den.IsCarried(20631));
@@ -727,7 +754,6 @@ public sealed class HuntingGroundTests
         { "$.spell_plan", false }, { "$.spell_plan[0].min_level", false }, { "$.spell_plan[0].max_level", false }, { "$.spell_plan[0].family", false }, { "$.spell_plan[0].spell_level", false },
         { "$.components", false }, { "$.components[0].wcid", false }, { "$.components[0].name", false }, { "$.components[0].spell_level", false }, { "$.components[0].per_cast", false },
         { "$.supplies", false }, { "$.supplies.stock", false }, { "$.supplies.stock[0].wcid", false }, { "$.supplies.stock[0].name", false }, { "$.supplies.stock[0].keep", false },
-        { "$.supplies.stock[0].trip_under", false }, { "$.supplies.stock[0].stop_under", false },
         { "$.supplies.kit", false }, { "$.supplies.kit[0].wcid", false }, { "$.supplies.kit[0].name", false }, { "$.supplies.kit[0].slot", false },
         { "$.supplies.burden_trip_percent", false }, { "$.supplies.purse", false }, { "$.supplies.purse.coin", false }, { "$.supplies.purse.notes", false },
         { "$.supplies.purse.notes[0].wcid", false }, { "$.supplies.purse.notes[0].name", false }, { "$.supplies.purse.notes[0].value", false }, { "$.supplies.purse.notes[0].count", false },
@@ -801,10 +827,6 @@ public sealed class HuntingGroundTests
     [InlineData("$.supplies.stock[0].wcid", "0", "$.supplies.stock[0].wcid", "out of range")]
     [InlineData("$.supplies.stock[0].name", "\"\"", "$.supplies.stock[0].name", "not a non-empty string")]
     [InlineData("$.supplies.stock[0].keep", "0", "$.supplies.stock[0].keep", "out of range")]
-    [InlineData("$.supplies.stock[0].trip_under", "-1", "$.supplies.stock[0].trip_under", "out of range")]
-    [InlineData("$.supplies.stock[0].trip_under", "1001", "$.supplies.stock[0].trip_under", "above keep")]
-    [InlineData("$.supplies.stock[0].stop_under", "-1", "$.supplies.stock[0].stop_under", "out of range")]
-    [InlineData("$.supplies.stock[0].stop_under", "201", "$.supplies.stock[0].stop_under", "above trip_under")]
     [InlineData("$.supplies.stock[0].keep", "\"many\"", "$.supplies.stock[0].keep", "not an integer")]
     [InlineData("$.supplies.kit[0].wcid", "0", "$.supplies.kit[0].wcid", "out of range")]
     [InlineData("$.supplies.kit[0].slot", "\"head\"", "$.supplies.kit[0].slot", "out of range")]

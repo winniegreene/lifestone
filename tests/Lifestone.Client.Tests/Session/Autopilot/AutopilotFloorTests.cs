@@ -29,7 +29,7 @@ public sealed class AutopilotFloorTests(ITestOutputHelper output)
             if (!lowered)
             {
                 lowered = true;
-                world.SetHeld(DiamondScarab, 1); // the ring burned one: 1 held, under its stop line of 2
+                world.SetHeld(DiamondScarab, 0); // the ring burned the last: none held, under its stop line of 1
             }
         });
         var made = w.Trip.Context();
@@ -50,10 +50,10 @@ public sealed class AutopilotFloorTests(ITestOutputHelper output)
         Assert.Equal(ScenarioStatus.Succeeded, w.Run(autopilot));
 
         Assert.DoesNotContain("logistics-stop", autopilot.StopName ?? string.Empty, StringComparison.Ordinal);
-        Assert.Single(chat, l => l == "Autopilot: Diamond Scarab is down to 1 and no shop sells it, so Cassius' Ring of Fire is put away; fighting on with bolts.");
+        Assert.Single(chat, l => l == "Autopilot: Diamond Scarab is down to 0 and no shop sells it, so Cassius' Ring of Fire is put away; fighting on with bolts.");
         Assert.Single(chat, l => l == "Autopilot: Diamond Scarab is back to 6, so Cassius' Ring of Fire is cast again.");
-        Assert.Single(w.Lines, l => l.Contains("components: Diamond Scarab (wcid 7299) is at its floor: 1 held, under its stop line 2; carried, no shop on the ground's trips sells it: Cassius' Ring of Fire is not cast until more turn up", StringComparison.Ordinal));
-        Assert.Single(w.Lines, l => l.Contains("autopilot chat: Autopilot: Diamond Scarab is down to 1", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.Contains("components: Diamond Scarab (wcid 7299) is at its floor: 0 held, under its stop line 1; carried, no shop on the ground's trips sells it: Cassius' Ring of Fire is not cast until more turn up", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.Contains("autopilot chat: Autopilot: Diamond Scarab is down to 0", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("the counters say stop", StringComparison.Ordinal));
     }
 }

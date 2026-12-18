@@ -1,11 +1,11 @@
 using System.Numerics;
 using Lifestone.Client.Movement;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Animation;
 using Lifestone.Data.World;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -27,7 +27,7 @@ public sealed partial class BuffBotStationTests
         private uint _held;
         private uint _walk;
         private int _walkPresses;
-        private CellFrame _at = new(J3bRig.AcademyCell, new AcFrame(Vector3.Zero, Quaternion.Identity));
+        private CellFrame _at = new(BuffBotWire.Cell, new AcFrame(Vector3.Zero, Quaternion.Identity));
         private CellFrame? _placed;
         private Vector3 _walked;
 
@@ -117,7 +117,7 @@ public sealed partial class BuffBotStationTests
 
         // The walk asks for the stand distance, not the reach.
         var request = Assert.Single(bot.T.Travel.Requests);
-        Assert.Equal((BuffBotWire.Guid, BuffBotStation.StandMetres), (request.ObjectGuid, request.Range));
+        Assert.Equal((BotTestId.Guid, BuffBotStation.StandMetres), (request.ObjectGuid, request.Range));
 
         // One key pressed, then released, and none held after; her heading ends on the face line, at most one rig frame past it.
         var body = bot.Body;

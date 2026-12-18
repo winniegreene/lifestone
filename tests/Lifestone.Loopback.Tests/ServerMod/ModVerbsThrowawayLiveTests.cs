@@ -39,6 +39,7 @@ public sealed class ModVerbsThrowawayLiveTests(ITestOutputHelper output)
             Unhide(client);
             Section(failures, "spell learn", () => SpellLearn(client));
             Section(failures, "item", () => Item(client));
+            Section(failures, "item build", () => ItemBuild(client));
             Section(failures, "spell learn x128", () => SpellLearn128(client));
             LogOffAndQuit(client);
         }
@@ -172,6 +173,50 @@ public sealed class ModVerbsThrowawayLiveTests(ITestOutputHelper output)
         Assert.Equal(ToolErrors.UnknownWcid, missing.Error);
         Assert.Equal(ToolVerbs.Item, missing.Verb);
         Assert.Null(missing.Data);
+    }
+
+    /// <summary>
+    /// WRITTEN AND COMPILED, RUN BY THE LEAD (character files; docs/character-file.md). What it proves, on <c>Lifestone Throwaway</c> (the tools account, one of the two accounts an item build is made for):
+    /// <c>item build</c> makes the Platemail Gauntlets (57) from the rows the request carries, in the main pack, and the reply names a new object id, the weenie, the name the rows gave (not the weenie's),
+    /// the container and the counts of the rows (the wire's rows word is the mod's grammar, as ItemRowsWireTests pin it); and each refusal answers by its own code with no data and nothing made: a row ACE's
+    /// PropertyInt does not define (<c>unknown-property</c>), a row the pack sets itself, the Wielder (<c>row-refused</c>), a weenie the world lacks (<c>unknown-wcid</c>), and a container that is not a side
+    /// pack the caller holds (<c>not-your-pack</c>). Then <c>item remove</c> takes the item just built out of the pack (the reply names its guid, weenie and the built name), a second removal of the same guid
+    /// is refused <c>not-your-pack</c> with no data, and the guid of the pack's owner (an object that is not an item in a pack) is refused the same way.
+    /// </summary>
+    private void ItemBuild(LiveNetClient client)
+    {
+        ItemRow[] rows = [new(ItemRowKind.Int, 5, 150), new(ItemRowKind.Int, 19, 4000), new(ItemRowKind.String, 1, Text: "Built Gauntlets"), new(ItemRowKind.Float, 13, Real: 1.5)];
+        var built = AskData<ItemBuildData>(client, new ItemBuildRequest(57, 0, 0, rows, NextId()));
+        output.WriteLine(built.Describe());
+        Assert.Equal(57u, built.Wcid);
+        Assert.NotEqual(0u, built.Guid);
+        Assert.Equal("Built Gauntlets", built.Name);
+        Assert.NotEqual(0u, built.Container);
+        Assert.Equal((2, 0, 1, 0, 1), (built.Ints, built.Int64s, built.Floats, built.Bools, built.Strings));
+
+        void Refused(ItemBuildRequest request, string code)
+        {
+            var reply = Ask(client, request);
+            Assert.False(reply.Ok);
+            Assert.Equal(code, reply.Error);
+            Assert.Equal(ToolVerbs.Item, reply.Verb);
+            Assert.Null(reply.Data);
+        }
+
+        Refused(new ItemBuildRequest(57, 0, 0, [new ItemRow(ItemRowKind.Int, 60_000, 1)], NextId()), ToolErrors.UnknownProperty);
+        Refused(new ItemBuildRequest(57, 0, 0, [new ItemRow(ItemRowKind.Iid, 3, built.Container)], NextId()), ToolErrors.RowRefused);
+        Refused(new ItemBuildRequest(4_000_000_000, 0, 0, rows, NextId()), ToolErrors.UnknownWcid);
+        Refused(new ItemBuildRequest(57, built.Guid, 0, rows, NextId()), ToolErrors.NotYourPack);
+
+        var removed = AskData<ItemRemoveData>(client, new ItemRemoveRequest(built.Guid, NextId()));
+        output.WriteLine(removed.Describe());
+        Assert.Equal((built.Guid, 57u, "Built Gauntlets"), (removed.Guid, removed.Wcid, removed.Name));
+
+        var again = Ask(client, new ItemRemoveRequest(built.Guid, NextId()));
+        Assert.False(again.Ok);
+        Assert.Equal(ToolErrors.NotYourPack, again.Error);
+        Assert.Equal(ToolVerbs.Item, again.Verb);
+        Assert.Null(again.Data);
     }
 
     /// <summary>

@@ -46,7 +46,7 @@ public sealed partial class LadderErrandTests
         QuestTimers? timers = null;
         var (w, autopilot, t) = Climber(quest, (spec, _) => Completes(spec, quest, timers!, () => world!.Trip.Vendor.StandAt(world.Ground.Home.LifestoneCell, world.Ground.Home.LifestonePoint)));
         (world, timers) = (w, t);
-        Measured(w, burned: 50); // 2 tapers a corpse: 663 corpses burn 1326, over the Lodge's trip line 130 a target of 1456; she holds its keep, 400
+        Measured(w, burned: 50); // 2 tapers a corpse: 663 corpses burn 1326, over the trip line 25 a target of 1351; she holds the Lodge's keep, 400
         w.Trip.Vendor.StandAt(Shoushi, new Vector3(100, 100, 0));
         w.Run(autopilot, a => a.LadderErrands > 0 && a.State != AutopilotState.Trip, 20000);
 
@@ -59,8 +59,8 @@ public sealed partial class LadderErrandTests
         foreach (var part in new[]
                  {
                      "the hunt wants 16 Pyreal Mote (6353), 0 held in its equivalents, 16 missing", "Nubilous Golem 23082 at 0.04 a looted corpse (create-list row 46840", "663 corpses is the fewest with a chance of 0.99 or more of 16",
-                     "Prismatic Taper a corpse 2 (her own measure on crater-caves this session: 50 burned over 25 looted Nubilous Golem corpses", "so the hunt burns 1326; room kept under the load line for what the errand gains: 0 burden, none for ", "; over its trip line 130 the target is 1456; held 400: 135 corpses before the trip line",
-                     "1056 under the target: act: the logistics station first (trigger=errand-stock), then the errand from home (m6-hunt-stock)",
+                     "Prismatic Taper a corpse 2 (her own measure on crater-caves this session: 50 burned over 25 looted Nubilous Golem corpses", "so the hunt burns 1326; room kept under the load line for what the errand gains: 0 burden, none for ", "; over its trip line 25 the target is 1351; held 400: 187 corpses before the trip line",
+                     "951 under the target: act: the logistics station first (trigger=errand-stock), then the errand from home (m6-hunt-stock)",
                  })
         {
             Assert.Contains(part, before, StringComparison.Ordinal);
@@ -83,7 +83,7 @@ public sealed partial class LadderErrandTests
         QuestTimers? timers = null;
         var (w, autopilot, t) = Climber(quest, (spec, _) => Completes(spec, quest, timers!, () => world!.Trip.Vendor.StandAt(world.Ground.Home.LifestoneCell, world.Ground.Home.LifestonePoint)));
         (world, timers) = (w, t);
-        Measured(w, burned: 5); // 0.2 a corpse: 663 corpses burn 133, a target of 263 under the 400 she holds
+        Measured(w, burned: 5); // 0.2 a corpse: 663 corpses burn 133, a target of 158 under the 400 she holds
         w.Trip.Vendor.StandAt(Shoushi, new Vector3(100, 100, 0));
         w.Run(autopilot, a => a.LadderErrands > 0 && a.State != AutopilotState.Trip, 20000);
 
@@ -91,7 +91,7 @@ public sealed partial class LadderErrandTests
         Assert.Single(Quests(w));
         var line = Assert.Single(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: errand stock: check", StringComparison.Ordinal));
         Assert.Contains("so the hunt burns 133; ", line, StringComparison.Ordinal);
-        Assert.Contains("; over its trip line 130 the target is 263; held 400: 1350 corpses before the trip line, a chance of 1 of the 16 missing in one hunt: enough: the errand goes", line, StringComparison.Ordinal);
+        Assert.Contains("; over its trip line 25 the target is 158; held 400: 1875 corpses before the trip line, a chance of 1 of the 16 missing in one hunt: enough: the errand goes", line, StringComparison.Ordinal);
     }
 
     [Fact]

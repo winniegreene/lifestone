@@ -115,8 +115,8 @@ public sealed class AutopilotSettingsQuestsTests
         var rungs = AutopilotJobSource.LadderQuestKeys(LadderLoader.WarMage);
 
         Assert.NotEmpty(rungs);
-        Assert.Equal(QuestCatalog.All.Select(q => q.Key).Where(k => !rungs.Contains(k) && !DailyQuests.Is(k)), first.Quests.Keys); // the dailies are --daily-quests's, not the file's
-        Assert.All(QuestCatalog.All.Where(q => !rungs.Contains(q.Key) && !DailyQuests.Is(q.Key)), q => Assert.Equal(AutopilotSettingsFile.PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command, first.Quests[q.Key]));
+        Assert.Equal(QuestCatalog.All.Select(q => q.Key).Where(k => !rungs.Contains(k)), first.Quests.Keys); // the dailies and the villa's stone fetches have a line too; --daily-quests stays the dailies' master switch
+        Assert.All(QuestCatalog.All.Where(q => !rungs.Contains(q.Key)), q => Assert.Equal(AutopilotSettingsFile.PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command, first.Quests[q.Key]));
         Assert.Equal((AutopilotQuestUse.Command, AutopilotQuestUse.Auto, AutopilotQuestUse.Auto), (first.Quests[KillTask], first.Quests[Wand], first.Quests[Tusk]));
         Assert.Equal(AutopilotQuestUse.Command, first.Quests["downgrade-war-magic"]); // an on-demand quest: only an order runs it, today and with the file
         Assert.Empty(first.QuestLevels);
@@ -143,7 +143,7 @@ public sealed class AutopilotSettingsQuestsTests
             {
                 if (DailyQuests.Is(quest.Key))
                 {
-                    Assert.Null(rules.QuestUse(quest.Key, level)); // not the file's: --daily-quests decides it
+                    Assert.Equal(AutopilotQuestUse.Auto, rules.QuestUse(quest.Key, level)); // its own line, auto as before: --daily-quests still decides whether the dailies are read at all
                 }
                 else if (AutopilotSettingsFile.PickedByHerself(quest) || AutopilotSettingsFile.IsKillTask(quest))
                 {
@@ -165,26 +165,32 @@ public sealed class AutopilotSettingsQuestsTests
         }
     }
 
-    /// <summary>Qwinnie's file holds the owner's two lines (2026-12-02) and the two quests off, and every other quest at today's word.</summary>
+    /// <summary>Qwinnie's file holds the wand from 65, each repeatable kill task at its levels (the dailies to the run's top level), Rothe's daily by an order only, the two quests off, and every other quest at today's word.</summary>
     [Fact]
-    public void Qwinnies_file_runs_the_guard_kill_task_by_herself_and_the_wand_from_65()
+    public void Qwinnies_file_runs_the_wand_from_65_and_each_repeatable_kill_task_at_its_levels()
     {
         var read = AutopilotSettingsFile.Parse(AutopilotSettingsFile.SprintText(), GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal), Quests);
         Assert.Empty(read.Problems);
         var s = read.Settings;
-        Assert.Equal((AutopilotQuestUse.Auto, null), (s.Quests[KillTask], s.QuestLevelsOf(KillTask)));
+        Assert.Equal((AutopilotQuestUse.Auto, new AutopilotQuestLevels(40, 57)), (s.Quests[KillTask], s.QuestLevelsOf(KillTask)));
         Assert.Equal(new AutopilotQuestLevels(65, null), s.QuestLevelsOf(Wand));
-        Assert.Contains("\r\ntusker-guard-kill-task = auto\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Contains("\r\ntusker-guard-kill-task = 40-57\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Contains("\r\nmassein-mosswart-kill-task = 77-126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Contains("\r\nzahir-elemental-kill-task = 77-126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Contains("\r\nrothe-tumerok-kill-task = 40-126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.Contains("\r\natlan-wand = 65\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.All(AutopilotSettingsFile.SprintWindows, w => Assert.Equal(new AutopilotQuestLevels(w.From, w.To), s.QuestLevelsOf(w.Quest)));
         var first = AutopilotSettingsFile.First();
-        Assert.All(first.Quests.Where(q => q.Key is not (KillTask or Wand) && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
+        Assert.All(first.Quests.Where(q => q.Key != Wand && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
         Assert.All(AutopilotSettingsFile.SprintQuestsOff, q => Assert.Equal(AutopilotQuestUse.Off, s.Quests[q]));
 
         var rules = AutopilotGroundRules.Of("Autopilot-Qwinnie.ini", s);
         Assert.StartsWith("settings:command: atlan-wand is 65 in Autopilot-Qwinnie.ini, so at level 64 it is command", rules.QuestRefusal(Wand, QuestTaker.Self, 64), StringComparison.Ordinal);
         Assert.Null(rules.QuestRefusal(Wand, QuestTaker.Self, 65));
         Assert.Null(rules.QuestRefusal(Wand, QuestTaker.Order, 64));
-        Assert.All(Enumerable.Range(1, 126), level => Assert.True(AutopilotQuestPicks.OfFile(rules, level).Names(KillTask)));
+        Assert.All(Enumerable.Range(1, 126), level => Assert.Equal(level is >= 40 and <= 57, AutopilotQuestPicks.OfFile(rules, level).Names(KillTask)));
+        Assert.All(new[] { "massein-mosswart-kill-task", "zahir-elemental-kill-task" }, daily => Assert.All(Enumerable.Range(1, 126), level => Assert.Equal(level >= 77, AutopilotQuestPicks.OfFile(rules, level).Allows(daily))));
+        Assert.All(Enumerable.Range(1, 126), level => Assert.Equal(level >= 40, AutopilotQuestPicks.OfFile(rules, level).Allows("rothe-tumerok-kill-task")));
         Assert.True(AutopilotQuestPicks.OfFile(rules, 20).Keeps(Wand)); // its materials and its wield spend are kept below 65: she climbs into it
     }
 

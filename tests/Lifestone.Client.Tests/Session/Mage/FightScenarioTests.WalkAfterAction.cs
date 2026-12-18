@@ -1,3 +1,4 @@
+using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -65,6 +66,27 @@ public sealed partial class FightScenarioTests
         Assert.Equal(1, walk.Legs); // the leg walks on: no stuck rung gave it up
         Assert.Equal(0, LinesWith(r, "walk: given up"));
         Assert.Equal(0, scenario.WalksUnderAction);
+    }
+
+    [Fact]
+    public void A_held_scroll_of_a_spell_she_never_casts_is_not_read_between_fights_but_left_for_the_sale_the_owners_ruling_of_2026_12_17()
+    {
+        const uint lure = 60_001;
+        var r = new Rig(fight: LootRetryFight(kills: 1), known: KnownButTheScroll());
+        r.Table[lure] = WorldActionRig.Spell(lure, SpellType.Enchantment) with { Name = "Frost Lure I", School = MagicSchool.ItemEnchantment, Power = 25 }; // under 50: ACE lets anyone read it, so only the ruling stops the read
+        r.Scrolls[ScrollGuid] = (lure, 2.25, 3.0);
+        r.Add(TuskerGuid, TuskerSlave, FloorCell, 80);
+        var scenario = ToTheFight(r, r.Scenario(new FakeWalk { TicksPerLeg = 100_000, StuckUnderAction = true }));
+        HoldScroll(r, ScrollGuid, lure);
+        for (var i = 0; i < 80; i++)
+        {
+            r.Frame(scenario);
+        }
+
+        Assert.Equal(0, scenario.ScrollsRead);
+        Assert.False(r.View.State.Self.Spellbook.Knows(lure));
+        Assert.Equal(0, LinesWith(r, "read now, between fights"));
+        Assert.Equal(1, LinesWith(r, "left in the pack for the sale, not read"));
     }
 
     [Fact]

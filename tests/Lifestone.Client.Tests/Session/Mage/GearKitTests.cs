@@ -30,11 +30,11 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
         var kit = KitFor(Account);
         output.WriteLine(kit.Describe());
         Assert.Equal<uint>([1, 3, 4, 6, 112, 188], kit.CustomisedComponentIds); // M5 7 F16: the Lead Scarab (1) of the emergency drain joins the four; M5 7 P7j: the Silver Scarab (4) of Spirit Drinker IV, the learn list's level
-        Assert.Equal("20631:1000 690:400 8897:100 686:20 7299:6 691:100 688:20 687:20", string.Join(' ', kit.Components.Select(c => c.Wcid + ":" + c.Stack))); // M5 7 F25 (D93): the buff's Silver (IV) and Gold (V) Scarabs, carried
-        Assert.Equal(["Wand", "Faran Robe with Hood", "Leather Gauntlets", "Pack", "Foci of Enchantment", "Foci of Artifice", "Foci of Verdancy", "Foci of Strife", "Prismatic Taper", "Pyreal Scarab", "Platinum Scarab", "Copper Scarab", "Diamond Scarab", "Lead Scarab", "Silver Scarab", "Gold Scarab"], kit.Items.Select(i => i.Name));
-        Assert.Equal(18, kit.Slots); // the owner, 2026-12-14: no Mana Potion line (the den buys none from level 15 on), one stack less; M5 7 F25: the Silver and Gold Scarab lines are two more stacks; // M5 7 F16: the Lead Scarab line is one more stack; 13 lines (M5 7 F13, D87: the hooded robe and the gloves are two worn lines; M5 7 F10: the ring's Diamond Scarab), and the Pyreal Scarab's 400 are four stacks of 100 (M5 7 F3, D87; F10: 300 -> 400)
-        Assert.Equal(16, kit.Items.Count); // no Mana Potion line (2026-12-14); M5 7 G3: the side-pack line; M5 7 F16: the Lead Scarab line; M5 7 F25: the Silver and Gold Scarab lines
-        Assert.Equal(8, kit.Components.Count()); // no Mana Potion line (2026-12-14); M5 7 F10: and the Diamond Scarab line; M5 7 F25: the Silver and Gold Scarab lines
+        Assert.Equal("20631:1000 690:50 8897:100 686:50 691:50 688:50 687:50", string.Join(' ', kit.Components.Select(c => c.Wcid + ":" + c.Stack))); // M5 7 F25 (D93): the buff's Silver (IV) and Gold (V) Scarabs, carried
+        Assert.Equal(["Wand", "Faran Robe with Hood", "Leather Gauntlets", "Pack", "Foci of Enchantment", "Foci of Artifice", "Foci of Verdancy", "Foci of Strife", "Prismatic Taper", "Pyreal Scarab", "Platinum Scarab", "Copper Scarab", "Lead Scarab", "Silver Scarab", "Gold Scarab"], kit.Items.Select(i => i.Name));
+        Assert.Equal(14, kit.Slots); // the owner, 2026-12-14: no Mana Potion line (the den buys none from level 15 on), one stack less; M5 7 F25: the Silver and Gold Scarab lines are two more stacks; // M5 7 F16: the Lead Scarab line is one more stack; 13 lines (M5 7 F13, D87: the hooded robe and the gloves are two worn lines; M5 7 F10: the ring's Diamond Scarab), and the Pyreal Scarab's 400 are four stacks of 100 (M5 7 F3, D87; F10: 300 -> 400)
+        Assert.Equal(15, kit.Items.Count); // no Mana Potion line (2026-12-14); M5 7 G3: the side-pack line; M5 7 F16: the Lead Scarab line; M5 7 F25: the Silver and Gold Scarab lines
+        Assert.Equal(7, kit.Components.Count()); // the Diamond Scarab is earned: her settings file's count of it is 0 // no Mana Potion line (2026-12-14); M5 7 F10: and the Diamond Scarab line; M5 7 F25: the Silver and Gold Scarab lines
     }
 
     [RequiresDatsFact]
@@ -137,7 +137,7 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
         Assert.Equal(19_650, capacity);
         // M5 3 m1: wand 50 + robe 200 (M5 7 F13, D87: the hooded robe, same burden) + gloves 270 + the four foci 1,600 + 1,000 tapers x 6 + 30 potions x 15 + 420 scarabs x 4 = 10,250 (M5 7 F3, D87: the Pyreal Scarab line keeps 300, was 100; the loot kit was 17,143 of the same capacity).
         Assert.Equal(2_150, kit.Items.Where(i => i.Kind != GearKind.Component).Sum(i => i.Burden)); // M5 7 G3: 2,120 + two side packs at 15 each (seven refused live: no room)
-        Assert.Equal(10_814, kit.Burden); // 2026-12-14: no Mana Potion line, 30 x 15 less (was 11,264); M5 7 G3 (seven side packs of burden 15, 11,234 + 105); M5 7 F25 (D93): 20 Silver and 20 Gold Scarabs at 4 each, 11,074 + 160; M5 7 F16 (D91): 100 Lead Scarabs for the emergency drain at 4 each, 10,674 + 400; M5 7 F10 (the components rule): 100 more Pyreal Scarabs and 6 Diamond Scarabs at 4 each, 10,250 + 424
+        Assert.Equal(9_550, kit.Burden); // 2026-12-14: no Mana Potion line, 30 x 15 less (was 11,264); M5 7 G3 (seven side packs of burden 15, 11,234 + 105); M5 7 F25 (D93): 20 Silver and 20 Gold Scarabs at 4 each, 11,074 + 160; M5 7 F16 (D91): 100 Lead Scarabs for the emergency drain at 4 each, 10,674 + 400; M5 7 F10 (the components rule): 100 more Pyreal Scarabs and 6 Diamond Scarabs at 4 each, 10,250 + 424
         Assert.True(kit.Burden * 100 <= capacity * 90, $"the kit's burden {kit.Burden} is over 90% of {capacity}");
         Assert.True(kit.Slots <= GearKit.PackCapacity / 4, $"{kit.Slots} slots of {GearKit.PackCapacity}");
         Assert.Equal(kit.Items.Sum(i => i.Burden), kit.Burden);

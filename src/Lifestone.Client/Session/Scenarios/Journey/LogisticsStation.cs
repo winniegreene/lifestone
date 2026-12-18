@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -67,7 +68,6 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         private string _trigger = "none";
         private string? _skipped;
         private ResupplyRun? _resupply;
-        private int _tapersGiven; // M6 item 17: the tapers the buff bot's stop gave the real bot (BuyBack)
         private HuntingGround? _nextGround;
         private string? _botStop; // null: no stop at the bot was asked; else ok or failed:<token>
         private string? _botFailure; // the failed stop's verdict, for the check after
@@ -257,15 +257,6 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 Stage = "buff-bot";
                 foreach (var h in BuffBotStop()) { yield return h; } // M6 item 14: the trip's own stop at the buff bot: a trip ends in the ground, so the autopilot's Home arrow never sees it
 
-                // M6 item 17 (the owner, 2026-11-22): she handed the real bot tapers; she is in town, so a second resupply buys her taper line back to its keep before the check after and the way back.
-                // No sale follows the bank: the outfit search makes the keep before the visit's first sale (ResupplyStation.SaleReads), so that sale already sold what the keep does not hold, and the bot's stop stays her
-                // last step before the hunt (docs/autopilot-rules.md, "One visit, planned for where she goes")
-                if (_tapersGiven > 0)
-                {
-                    Stage = "buy-back";
-                    foreach (var h in BuyBack(visit)) { yield return h; }
-                }
-
                 // m6-gate-scrolls-first (docs/session.md section 149): a gate's buff line reads up only once cast, so a first read the gate held is made again after the bot's stop and her pass, before the check after and any way back
                 if (_nextGround is null)
                 {
@@ -398,7 +389,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             Log(string.Create(CultureInfo.InvariantCulture, $"logistics: the buff bot before the way back: {BuffBotRule.CountWith(reads, 1)} of {reads.Count} lines of '{profile.Key}' are up, the least {least:0} s left (under {BuffBotRule.RenewUnderSeconds:0})"));
             for (var attempt = 1; attempt <= S.State.OwnerFigures.TriesBeforeMovingOn; attempt++)
             {
-                var stop = new BuffBotStation(buyBack: true).Start(Context); // M6 item 17: a town visit buys her tapers back at once (BuyBack)
+                var stop = new BuffBotStation().Start(Context);
                 var status = stop.Step(S, S.Clock.Now);
                 while (status == ScenarioStatus.Running)
                 {
@@ -410,7 +401,6 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 {
                     Log($"logistics: the buff bot's stop ended {status}: {stop.VerdictFields()}");
                     _botStop = "ok";
-                    _tapersGiven = BuffBotRule.TapersGivenIn(stop.VerdictFields());
                     yield break;
                 }
 
@@ -479,7 +469,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             Log(bags == 0
                 ? string.Create(CultureInfo.InvariantCulture, $"logistics: the buff bot's bank before the way back: she buffs herself, but the armour set waits on {away.Count} piece(s) he holds ({string.Join(", ", away)}): a stop for the bank alone")
                 : string.Create(CultureInfo.InvariantCulture, $"logistics: the buff bot's bank before the way back: {bags} full bag(s) of salvage wait to be left with him, and the armour set waits on {away.Count} piece(s) he holds: a stop for the bank alone"));
-            var stop = new BuffBotStation(buyBack: false, bankOnly: true).Start(Context);
+            var stop = new BuffBotStation(bankOnly: true).Start(Context);
             var status = stop.Step(S, S.Clock.Now);
             while (status == ScenarioStatus.Running)
             {
@@ -496,7 +486,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         /// Act: her own whole pass, here at home (<see cref="IBotStopOwner.OwnPass"/>), at most the owner's limit, cut by name past it. After: the lines read again. A line she knows still down gets one named recovery, the pass
         /// again (<c>recovery=pass-again</c>); still down after it, a warning names them (<c>logistics: bot-fallback-short</c>) and the trip goes on without them. A read in doubt names it and goes on.
         /// </summary>
-        private IEnumerable<ActionHandle?> OwnPassAfterFailedStop(ServerTools.BuffBotProfile profile)
+        private IEnumerable<ActionHandle?> OwnPassAfterFailedStop(BuffBotProfile profile)
         {
             var c = CultureInfo.InvariantCulture;
             if (Context.Facts.BotStopOwner is not { } owner)
@@ -549,7 +539,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         private ResupplyRun? _secondRun;
         private ScenarioStatus _secondStatus;
 
-        /// <summary>The trip's second resupply from where she stands (it sells nothing, <c>m6-trip-sale-once</c>): the one run of the buy-back and of the recovery of a visit that left a stock trip due. Its run and status are left in <see cref="_secondRun"/> and <see cref="_secondStatus"/>.</summary>
+        /// <summary>The trip's second resupply from where she stands (it sells nothing, <c>m6-trip-sale-once</c>): the run of the recovery of a visit that left a stock trip due. Its run and status are left in <see cref="_secondRun"/> and <see cref="_secondStatus"/>.</summary>
         private IEnumerable<ActionHandle?> SecondResupply(HuntingGround visit)
         {
             var run = (ResupplyRun)new ResupplyStation(VisitOptions).Start(Context.WithDungeon(visit));
@@ -575,25 +565,6 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             foreach (var h in SecondResupply(visit)) { yield return h; }
 
             Log($"logistics: the recovery resupply ended {_secondStatus}: {_secondRun!.VerdictFields()} (m6-visit-left-a-trip-due)");
-        }
-
-        /// <summary>
-        /// M6 item 17 (the owner's ruling of 2026-11-22: she gives the real bot its whole ask, because she is in town and buys the tapers back at once): after the stop gave tapers, the one named exception to the buffs-last step and to each store once (the owner, 2026-12-11: infrequent, and leaving her short would cut her time out of town): a second resupply over the ground the trip's visit
-        /// bought for, from where she stands, which buys her taper line (and any other line under its keep) back to its keep; it sells nothing (<c>m6-trip-sale-once</c>). Check before: her taper count; act: the resupply; check
-        /// after: her taper count. A failed second resupply never fails the trip: the counters' check after names a line still under its trip line, as for any visit.
-        /// </summary>
-        private IEnumerable<ActionHandle?> BuyBack(HuntingGround visit)
-        {
-            var c = CultureInfo.InvariantCulture;
-            var before = GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.TaperWcid);
-            Log(string.Create(c, $"logistics: she gave the bot {_tapersGiven} Prismatic Tapers and holds {before}: a second resupply buys her line back to its keep before the way back (m6-bot-taper-buy-back)"));
-            foreach (var h in SecondResupply(visit)) { yield return h; }
-
-            var (run, status) = (_secondRun!, _secondStatus);
-            var after = GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.TaperWcid);
-            Log(status == ScenarioStatus.Succeeded && run.Ok
-                ? string.Create(c, $"logistics: the buy-back resupply ended {status}: {run.VerdictFields()}; her tapers {before} -> {after} (m6-bot-taper-buy-back)")
-                : string.Create(c, $"WARNING: logistics: the buy-back resupply ended {status}: {run.VerdictFields()}; her tapers {before} -> {after}: the trip goes on, and the check after names a line still due (m6-bot-taper-buy-back)"));
         }
 
         /// <summary>

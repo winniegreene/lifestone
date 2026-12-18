@@ -372,6 +372,20 @@ public static class AutopilotQuestRule
     /// <summary>The refusal of a quest whose supply line is met with nothing to turn in (<see cref="QuestSupply"/>; docs/session.md section 222).</summary>
     public const string SupplyHeldRefusal = "supply-held";
 
+    /// <summary>The quests with the line of each scarab supply taken from her settings file (<see cref="ScarabFigures.KeepOf"/>): the Diamond Heart trade hunts while she holds fewer Diamond Scarabs than <c>diamond_scarab_keep</c>.</summary>
+    /// <param name="quests">The quests.</param>
+    /// <param name="figures">Her file's scarab counts.</param>
+    public static IReadOnlyList<Quest> WithHerCounts(IReadOnlyList<Quest> quests, ScarabFigures figures)
+    {
+        ArgumentNullException.ThrowIfNull(quests);
+        if (!quests.Any(q => q.Supply is { } s && s.Under != figures.KeepOf(s.Wcid) && Lifestone.Client.Session.Mage.ScarabStock.IsScarab(s.Wcid)))
+        {
+            return quests;
+        }
+
+        return [.. quests.Select(q => q.Supply is { } s && Lifestone.Client.Session.Mage.ScarabStock.IsScarab(s.Wcid) ? q with { Supply = s with { Under = figures.KeepOf(s.Wcid) } } : q)];
+    }
+
     /// <summary>
     /// Why <paramref name="quest"/>'s hunt is not wanted: its <see cref="Quest.Supply"/> line is met and no hunt-until item is held to its count, or null when it is called (no line, the ware short, or an item to turn in).
     /// </summary>

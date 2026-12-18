@@ -30,11 +30,11 @@ public sealed class TripPlanTests
         Assert.True(sale.Sells);
         Assert.Equal("sale: the trip's one sale, by the keep of tusker-armory (m6-trip-sale-once)", sale.Line);
 
-        // the buy-back after the bot's stop is over the same ground: no plan again and no sale again
-        var buyBack = plan.Ask(Armory);
-        Assert.False(buyBack.Plan);
-        Assert.Equal(TripLearnKind.Made, buyBack.Kind);
-        Assert.Equal("learn: plan: none again: the trip's plan was made for tusker-armory; a scroll payable or learnable only now waits for the next trip (m6-learn-plan-once)", buyBack.Line);
+        // a later visit of the trip over the same ground: no plan again and no sale again
+        var asked = plan.Ask(Armory);
+        Assert.False(asked.Plan);
+        Assert.Equal(TripLearnKind.Made, asked.Kind);
+        Assert.Equal("learn: plan: none again: the trip's plan was made for tusker-armory; a scroll payable or learnable only now waits for the next trip (m6-learn-plan-once)", asked.Line);
         var again = plan.Sale(Armory);
         Assert.False(again.Sells);
         Assert.Equal("sale: none again: the trip's sale was made in the visit over tusker-armory; what it kept waits for the next trip (m6-trip-sale-once)", again.Line);
@@ -60,7 +60,7 @@ public sealed class TripPlanTests
         Assert.Null(plan.TownAgain("Dryreach")); // another town is no second trip
         Assert.False(plan.Sale(Armory).Sells); // the Armory's visit buys; the trip's sale was the first visit's
 
-        Assert.False(plan.Ask(Barracks).Plan); // the buy-back after it: none again
+        Assert.False(plan.Ask(Barracks).Plan); // a later visit after it: none again
     }
 
     [Fact]

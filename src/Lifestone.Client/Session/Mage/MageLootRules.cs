@@ -85,17 +85,14 @@ public enum MageLootVerdict
     /// <summary>Left (the owner's ruling of 2026-12-12): a scroll whose spell's school is not trained (<see cref="MageLootItem.UntrainedScroll"/>), whatever its value. A quest's want is not left by it.</summary>
     UntrainedScroll,
 
-    /// <summary>
-    /// Left: plain sell loot whose shown payout is under the price of its burden and its slot at the ground's loot-table floor for the rest of the load cycle (<see cref="MageLootThresholds.TableFloor"/>, <see cref="LootTable.FloorFor"/>): this ground drops enough
-    /// better loot to fill the room before the trip, so it would be dropped again for a better find (docs/loot-table.md, "The rule").
-    /// </summary>
-    TableFloor,
-
     /// <summary>Kept: a rare find (<see cref="RareItems"/>), whatever any floor or line says.</summary>
     Rare,
 
     /// <summary>Kept: an item of a salvage material she is short of, at or over its workmanship line, whatever the value floors say (docs/autopilot-rules.md, "Salvage"); it is salvaged, not sold.</summary>
     Salvage,
+
+    /// <summary>Left: a coin pile under <see cref="MageLootThresholds.SmallestCoinPile"/> (her settings file's <c>smallest_coin_pile</c>): its pick-up earns less a second than the hunt (docs/autopilot-rules.md, "Small coin piles").</summary>
+    SmallCoinPile,
 }
 
 /// <summary>
@@ -104,7 +101,7 @@ public enum MageLootVerdict
 /// </summary>
 public sealed record MageLootThresholds
 {
-    /// <summary>The default floor: one pyreal of value for each unit of burden. Lifestone's own start value; <c>m5-loot-floor-measure (closed)</c>: item 3's measured den loot value sets it.</summary>
+    /// <summary>The default floor: one pyreal of value for each unit of burden, the floor of a ground with no <c>[Loot]</c> line. Lifestone's own start value, not a game fact.</summary>
     public const double DefaultMinValuePerBurden = 1.0;
 
     /// <summary>The default load line: the whole capacity the inventory page reads (the share of it the burden may reach with the item taken, in percent; 0 is no limit).</summary>
@@ -146,8 +143,20 @@ public sealed record MageLootThresholds
         return JumpCapped(ground.Loot is { LoadLinePercent: > 0 } named ? named.LoadLinePercent : DefaultLoadLinePercent, ground.Jumps.Count > 0);
     }
 
-    /// <summary>The least value per burden unit an item must have to be kept (pyreals excepted).</summary>
+    /// <summary>The least value per burden unit an item must have to be kept (pyreals excepted); a <c>[Loot]</c> line sets it to 0 (<see cref="LootFloors.Apply"/>).</summary>
     public double MinValuePerBurden { get; init; } = DefaultMinValuePerBurden;
+
+    /// <summary>The least payout a burden unit an item must fetch (<see cref="PayoutOf"/> over its burden); 0 is off. Set by a <c>[Loot]</c> line (<see cref="LootFloors.Apply"/>).</summary>
+    public double MinPayoutPerBurden { get; init; }
+
+    /// <summary>The smallest coin pile taken, in pyreals; a pile under it is left (<see cref="MageLootVerdict.SmallCoinPile"/>). 0 takes every pile.</summary>
+    public long SmallestCoinPile { get; init; }
+
+    /// <summary>The <see cref="SmallestCoinPile"/> of <c>smallest_coin_pile = off</c>: every coin pile is left.</summary>
+    public const long NoCoin = long.MaxValue;
+
+    /// <summary>The <c>[Loot]</c> line in force (<see cref="LootFloors.Apply"/>), or null: the log names it beside the floors it set.</summary>
+    public LootFloorInForce? OwnerFloor { get; init; }
 
     /// <summary>
     /// M5 7 F28 (D95): the item types the ground's vendors buy (<see cref="Lifestone.Client.Session.Grounds.HuntingGround.SellableItemTypes"/>); an item whose type has no bit in it is left (<see cref="MageLootVerdict.NotSold"/>). 0, the default, is
@@ -209,9 +218,6 @@ public sealed record MageLootThresholds
     /// </summary>
     public bool NextDropCheck { get; init; } = true;
 
-    /// <summary>The ground's loot-table floor for the rest of the load cycle (<see cref="LootTable.FloorFor"/>), or null for none: plain sell loot paying less than the price of its burden and slot is left (<see cref="MageLootVerdict.TableFloor"/>).</summary>
-    public LootTableFloor? TableFloor { get; init; }
-
     /// <summary>M5 7 F30: the keep-aside rule (the ground's <c>loot.keep_aside</c> block), or null for none.</summary>
     public KeepAsideRule? KeepAside { get; init; }
 
@@ -227,7 +233,7 @@ public sealed record MageLootThresholds
     /// <summary>The thresholds in one phrase, for the log.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"value per burden at least {MinValuePerBurden:0.##}{(MinPayout > 0 ? $", payout at least {MinPayout}" : string.Empty)}{(MaxItemBurden > 0 ? $", no item over {MaxItemBurden} burden" : string.Empty)}{(SellableItemTypes == 0 ? string.Empty : $", types sold here 0x{SellableItemTypes:X}")}, load line {(LoadLinePercent == 0 ? "unlimited" : LoadLinePercent + "% of the capacity")}, {SlotsKeptFree} slot(s) kept free");
+        $"{(OwnerFloor is { } owner ? owner + ", " : string.Empty)}value per burden at least {MinValuePerBurden:0.##}{(MinPayout > 0 ? $", payout at least {MinPayout}" : string.Empty)}{(MinPayoutPerBurden > 0 ? $", payout per burden at least {MinPayoutPerBurden:0.##}" : string.Empty)}{(SmallestCoinPile > 0 ? $", coin piles from {SmallestCoinPile}" : string.Empty)}{(MaxItemBurden > 0 ? $", no item over {MaxItemBurden} burden" : string.Empty)}{(SellableItemTypes == 0 ? string.Empty : $", types sold here 0x{SellableItemTypes:X}")}, load line {(LoadLinePercent == 0 ? "unlimited" : LoadLinePercent + "% of the capacity")}, {SlotsKeptFree} slot(s) kept free");
 }
 
 /// <summary>One item of a corpse as the rule sees it: what the description (or an appraisal) said of it.</summary>
@@ -277,7 +283,7 @@ public readonly record struct MageLootItem(uint Guid, string Name, uint ItemType
 /// <see cref="LootRules"/> reads it) and the main pack's free slots. Pure: it decides from a list of <see cref="MageLootItem"/> and the numbers of the load, touches no session and allocates once per plan.
 /// </summary>
 /// <remarks>
-/// <para><b>The order.</b> Pyreals first, always taken (no floor, no bound: money is weightless to the rule). Then the items whose value per burden reaches the floor (<see cref="MageLootThresholds.MinValuePerBurden"/>), the
+/// <para><b>The order.</b> Pyreals first, always taken (no floor, no bound: money is weightless to the rule) unless the pile is under <see cref="MageLootThresholds.SmallestCoinPile"/>. Then the items whose value per burden reaches the floor (<see cref="MageLootThresholds.MinValuePerBurden"/>), the
 /// highest ratio first (a tie goes to the greater value, then to the corpse's order); each is kept while it fits under the load line and a free slot remains, else it is left with the reason, and a lighter item further down the list
 /// may still fit. A weightless item with a value is the best ratio.</para>
 /// <para><b>The value.</b> The description's <c>Value</c> when it has one, else an appraisal's (session.md section 38, <see cref="ValueOf"/>); with neither the item is worth nothing to the rule and is left as
@@ -355,9 +361,16 @@ public sealed class MageLootRules
         return [];
     }
 
-    /// <summary>The same rule with the loot table's floor for this corpse (<see cref="MageLootThresholds.TableFloor"/>); itself when the floor is unchanged.</summary>
-    /// <param name="floor">The floor, or null for none.</param>
-    public MageLootRules WithTableFloor(LootTableFloor? floor) => Equals(floor, Thresholds.TableFloor) ? this : new MageLootRules(Thresholds with { TableFloor = floor }, _spells);
+    /// <summary>The same rule with <paramref name="floors"/> laid over its figures (<see cref="LootFloors.Apply"/>, the one place a <c>[Loot]</c> line becomes figures); itself when nothing changes.</summary>
+    /// <param name="floors">Her settings file's <c>[Loot]</c> section.</param>
+    /// <param name="ground">The ground's key.</param>
+    /// <param name="selfBuffs">True once she no longer visits the buff bot for buffs (<see cref="BuffBotCover.SelfBuffs"/>, read live).</param>
+    public MageLootRules WithFloors(LootFloors floors, string? ground, bool selfBuffs)
+    {
+        ArgumentNullException.ThrowIfNull(floors);
+        var laid = floors.Apply(Thresholds, ground, selfBuffs);
+        return laid == Thresholds ? this : new MageLootRules(laid, _spells);
+    }
 
     /// <summary>True when some vendor of the ground buys the item's type (or the ground's sellable types are not known, mask 0). Pyreals are not asked.</summary>
     /// <param name="item">The corpse's item.</param>
@@ -614,6 +627,10 @@ public sealed class MageLootRules
             {
                 verdicts[i] = MageLootVerdict.AlreadyHeld;
             }
+            else if (item.IsMoney && (Thresholds.SmallestCoinPile == MageLootThresholds.NoCoin || (Thresholds.SmallestCoinPile > 0 && item.Value is { } pile && pile < Thresholds.SmallestCoinPile)))
+            {
+                verdicts[i] = MageLootVerdict.SmallCoinPile; // the owner, 2026-12-17: a coin pick-up took 2.9 s in run m6r18, so a small pile earns less a second than the hunt
+            }
             else if (item.IsMoney)
             {
                 verdicts[i] = MageLootVerdict.Pyreals;
@@ -670,7 +687,7 @@ public sealed class MageLootRules
             }
             else if (item.Cantrips.Any)
             {
-                graded.Add(i); // a piece with any cantrip: no floor (value, value per burden, payout, burden cap, the loot table's) and no next-drop leaves it; ranked before plain loot, the higher grade first
+                graded.Add(i); // a piece with any cantrip: no floor (value, value per burden, payout, burden cap) and no next-drop leaves it; ranked before plain loot, the higher grade first
             }
             else if (item.Salvage == SalvageMode.On)
             {
@@ -692,13 +709,10 @@ public sealed class MageLootRules
             {
                 verdicts[i] = MageLootVerdict.NotSold;
             }
-            else if (Thresholds.MinPayout > 0 && Thresholds.PayoutOf(item.ItemType, item.Value ?? 0) < Thresholds.MinPayout)
+            else if ((Thresholds.MinPayout > 0 && Thresholds.PayoutOf(item.ItemType, item.Value ?? 0) < Thresholds.MinPayout)
+                || (Thresholds.MinPayoutPerBurden > 0 && item.Burden > 0 && Thresholds.PayoutOf(item.ItemType, item.Value ?? 0) < Thresholds.MinPayoutPerBurden * item.Burden))
             {
                 verdicts[i] = MageLootVerdict.Payout;
-            }
-            else if (Thresholds.TableFloor is { } table && LootTable.Under(table, Thresholds.PayoutOf(item.ItemType, item.Value ?? 0), item.Burden, item.ItemType))
-            {
-                verdicts[i] = MageLootVerdict.TableFloor; // the ground's loot table: better loot fills the room before the trip, so this would be dropped again
             }
             else
             {
@@ -1381,6 +1395,10 @@ public sealed class MageLootPlan : LootRules
     /// <summary>The items left for <paramref name="verdict"/>.</summary>
     public int Count(MageLootVerdict verdict) => _counts[(int)verdict];
 
+    /// <summary>True for a verdict that takes the item.</summary>
+    /// <param name="verdict">The verdict.</param>
+    public static bool IsKept(MageLootVerdict verdict) => verdict is MageLootVerdict.Keep or MageLootVerdict.Pyreals or MageLootVerdict.KeepAside or MageLootVerdict.KitStone or MageLootVerdict.Rare or MageLootVerdict.Salvage;
+
     /// <summary>The Value the plan read for <paramref name="guid"/>, or 0 for an item it does not know or one with none.</summary>
     public long ValueOf(uint guid)
     {
@@ -1436,7 +1454,7 @@ public sealed class MageLootPlan : LootRules
         return VerdictOf(item.Guid) switch
         {
             MageLootVerdict.Keep or MageLootVerdict.Pyreals or MageLootVerdict.KeepAside or MageLootVerdict.KitStone or MageLootVerdict.Rare or MageLootVerdict.Salvage => LootDecision.Take,
-            MageLootVerdict.ValueUnknown or MageLootVerdict.ValuePerBurden or MageLootVerdict.Payout or MageLootVerdict.TableFloor => LootDecision.Value,
+            MageLootVerdict.ValueUnknown or MageLootVerdict.ValuePerBurden or MageLootVerdict.Payout or MageLootVerdict.SmallCoinPile => LootDecision.Value,
             MageLootVerdict.NotSold => LootDecision.Type,
             MageLootVerdict.Load or MageLootVerdict.Slots or MageLootVerdict.TooHeavy or MageLootVerdict.HeavyNotUpgrade or MageLootVerdict.NextDrop => LootDecision.Burden,
             MageLootVerdict.AlreadyHeld => LootDecision.AlreadyHeld,
@@ -1521,7 +1539,7 @@ public sealed class MageLootPlan : LootRules
         {
             var item = Items[i];
             var verdict = Verdicts[i];
-            var kept = verdict is MageLootVerdict.Keep or MageLootVerdict.Pyreals or MageLootVerdict.KeepAside or MageLootVerdict.KitStone or MageLootVerdict.Rare or MageLootVerdict.Salvage;
+            var kept = IsKept(verdict);
             var ratio = item.Burden <= 0 ? "-" : item.ValuePerBurden.ToString("0.##", CultureInfo.InvariantCulture);
             var why = verdict switch
             {
@@ -1531,7 +1549,8 @@ public sealed class MageLootPlan : LootRules
                 MageLootVerdict.AlreadyHeld => ", already held",
                 MageLootVerdict.OwnCorpse => ", the own corpse",
                 MageLootVerdict.TooHeavy => ", too heavy",
-                MageLootVerdict.Payout => ", under the payout floor",
+                MageLootVerdict.Payout => _rules.Thresholds.OwnerFloor is { } owner ? ", under " + owner : ", under the payout floor",
+                MageLootVerdict.SmallCoinPile => _rules.Thresholds.SmallestCoinPile == MageLootThresholds.NoCoin ? ", coin is left (smallest_coin_pile = off): its pick-up earns less a second than the items her floors take" : string.Create(CultureInfo.InvariantCulture, $", a coin pile under {_rules.Thresholds.SmallestCoinPile} pyreals (smallest_coin_pile): its pick-up earns less a second than the hunt"),
                 MageLootVerdict.KeepAside => ", worth a look",
                 MageLootVerdict.Rare => ", a rare find",
                 MageLootVerdict.KitStone => ", for the kit's mana stones",
@@ -1543,7 +1562,6 @@ public sealed class MageLootPlan : LootRules
                 MageLootVerdict.PotionUnused => ", a potion she does not drink: no drink is looted to sell (m6-loot-potions-unused)",
                 MageLootVerdict.DefenceSkill => ", it needs " + item.DefenceSkill + ": a piece that needs a defence skill is never picked up (the owner, 2026-11-22)",
                 MageLootVerdict.UntrainedScroll => ", " + item.UntrainedScroll,
-                MageLootVerdict.TableFloor => string.Create(CultureInfo.InvariantCulture, $", under the loot table's floor ({_rules.Thresholds.TableFloor!.Price}): {_rules.Thresholds.TableFloor.Why}"),
                 _ => string.Empty,
             };
             if (item.Salvage == SalvageMode.Report)
@@ -1617,7 +1635,7 @@ public sealed class MageLootPlan : LootRules
 
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"keep {Kept.Count} of {Items.Count} (pyreals={Count(MageLootVerdict.Pyreals)} ranked={Count(MageLootVerdict.Keep)} value_per_burden={Count(MageLootVerdict.ValuePerBurden)} unknown_value={Count(MageLootVerdict.ValueUnknown)} not_sold={Count(MageLootVerdict.NotSold)} load={Count(MageLootVerdict.Load)} slots={Count(MageLootVerdict.Slots)} held={Count(MageLootVerdict.AlreadyHeld)} own_corpse={Count(MageLootVerdict.OwnCorpse)} too_heavy={Count(MageLootVerdict.TooHeavy)} payout_floor={Count(MageLootVerdict.Payout)} worth_a_look={WorthALookCount}{(Count(MageLootVerdict.HeavyNotUpgrade) > 0 ? $" heavy_not_upgrade={Count(MageLootVerdict.HeavyNotUpgrade)}" : string.Empty)}{(Count(MageLootVerdict.Rare) > 0 ? $" rare={Count(MageLootVerdict.Rare)}" : string.Empty)}{(Count(MageLootVerdict.KitStone) > 0 ? $" kit_stones={Count(MageLootVerdict.KitStone)} stones_past_keep={Count(MageLootVerdict.StoneKeepFull)}" : string.Empty)}{(Drops.Count > 0 ? $" room_drops={Drops.Count} room_dropped_burden={DroppedBurden}" : string.Empty)}{(Swaps.Any() ? $" swaps={Swaps.Count()} swap_dropped_value={Drops.Where(d => d.Swap).Sum(d => d.Loot.Value)}" : string.Empty)}{(SwapShorts.Count > 0 ? $" no_swap={SwapShorts.Count}" : string.Empty)}{(Shorts.Count > 0 ? $" no_room={Shorts.Count}" : string.Empty)}{(OverLine.Count > 0 ? $" over_line={OverLine.Count}" : string.Empty)}{(Count(MageLootVerdict.NextDrop) > 0 ? $" next_drop={Count(MageLootVerdict.NextDrop)}" : string.Empty)}{(Count(MageLootVerdict.Ditched) > 0 ? $" drinks_ditched={Count(MageLootVerdict.Ditched)}" : string.Empty)}{(Count(MageLootVerdict.PotionUnused) > 0 ? $" potions_unused={Count(MageLootVerdict.PotionUnused)}" : string.Empty)}{(Count(MageLootVerdict.TableFloor) > 0 ? $" table_floor={Count(MageLootVerdict.TableFloor)}" : string.Empty)}); value {KeptValue}, burden {KeptBurden}{(list.Length == 0 ? string.Empty : ": " + list)}");
+            $"keep {Kept.Count} of {Items.Count} (pyreals={Count(MageLootVerdict.Pyreals)} ranked={Count(MageLootVerdict.Keep)} value_per_burden={Count(MageLootVerdict.ValuePerBurden)} unknown_value={Count(MageLootVerdict.ValueUnknown)} not_sold={Count(MageLootVerdict.NotSold)} load={Count(MageLootVerdict.Load)} slots={Count(MageLootVerdict.Slots)} held={Count(MageLootVerdict.AlreadyHeld)} own_corpse={Count(MageLootVerdict.OwnCorpse)} too_heavy={Count(MageLootVerdict.TooHeavy)} payout_floor={Count(MageLootVerdict.Payout)} worth_a_look={WorthALookCount}{(Count(MageLootVerdict.HeavyNotUpgrade) > 0 ? $" heavy_not_upgrade={Count(MageLootVerdict.HeavyNotUpgrade)}" : string.Empty)}{(Count(MageLootVerdict.Rare) > 0 ? $" rare={Count(MageLootVerdict.Rare)}" : string.Empty)}{(Count(MageLootVerdict.KitStone) > 0 ? $" kit_stones={Count(MageLootVerdict.KitStone)} stones_past_keep={Count(MageLootVerdict.StoneKeepFull)}" : string.Empty)}{(Drops.Count > 0 ? $" room_drops={Drops.Count} room_dropped_burden={DroppedBurden}" : string.Empty)}{(Swaps.Any() ? $" swaps={Swaps.Count()} swap_dropped_value={Drops.Where(d => d.Swap).Sum(d => d.Loot.Value)}" : string.Empty)}{(SwapShorts.Count > 0 ? $" no_swap={SwapShorts.Count}" : string.Empty)}{(Shorts.Count > 0 ? $" no_room={Shorts.Count}" : string.Empty)}{(OverLine.Count > 0 ? $" over_line={OverLine.Count}" : string.Empty)}{(Count(MageLootVerdict.NextDrop) > 0 ? $" next_drop={Count(MageLootVerdict.NextDrop)}" : string.Empty)}{(Count(MageLootVerdict.Ditched) > 0 ? $" drinks_ditched={Count(MageLootVerdict.Ditched)}" : string.Empty)}{(Count(MageLootVerdict.PotionUnused) > 0 ? $" potions_unused={Count(MageLootVerdict.PotionUnused)}" : string.Empty)}{(Count(MageLootVerdict.SmallCoinPile) > 0 ? $" small_coin_piles={Count(MageLootVerdict.SmallCoinPile)}" : string.Empty)}); value {KeptValue}, burden {KeptBurden}{(list.Length == 0 ? string.Empty : ": " + list)}");
     }
 }
 

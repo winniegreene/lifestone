@@ -77,13 +77,13 @@ public sealed class StartInPlaceTests(ITestOutputHelper output)
     {
         var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: Level);
         var copper = GroundCatalog.Get(Quarters).Supplies.Stock.First(l => l.Name == "Copper Scarab");
-        var held = c.World.Ground.Supplies.Stock.First(l => l.Wcid == copper.Wcid).Keep; // the scripted world stands her on its own ground with that ground's keeps
-        Assert.True(copper.TripUnder < copper.Keep - 2 && held < copper.Keep - 2, "the line has room between its trip line and its keep");
-        foreach (var line in new[] { Quarters, Abode }.SelectMany(k => GroundCatalog.Get(k).Supplies.Stock).GroupBy(l => l.Wcid).Select(g => g.MaxBy(l => l.Keep)!))
+        Assert.True(copper.TripUnder < copper.Keep - 2, "the line has room between its trip line and its keep");
+        foreach (var line in new[] { Quarters, Abode }.SelectMany(k => GroundCatalog.Get(k).Supplies.Stock).GroupBy(l => l.Wcid).Select(g => g.MaxBy(l => l.Keep)!).Where(l => l.Wcid != copper.Wcid))
         {
-            c.World.Trip.Own(line.Name, line.Wcid, VendorRig.MiscType, 1, (ushort)(line.Wcid == copper.Wcid ? copper.Keep - 2 - held : line.Keep));
+            c.World.Trip.Own(line.Name, line.Wcid, VendorRig.MiscType, 1, (ushort)line.Keep);
         }
 
+        c.World.SetHeld(copper.Wcid, copper.Keep - 2); // the scripted world stands her on its own ground with that ground's keeps: the Copper Scarab is two under
         return c;
     }
 

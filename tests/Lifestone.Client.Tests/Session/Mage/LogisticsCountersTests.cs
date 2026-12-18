@@ -170,9 +170,9 @@ public sealed partial class LogisticsCountersTests
         for (var i = 0; i < counters.LineCount; i++)
         {
             var line = counters.LineAt(i);
-            if (counters.IsCarried(i) || line.TripUnder <= line.StopUnder || line.TripUnder == 0)
+            if (counters.IsCarried(i) || line.TripUnder == 0)
             {
-                continue; // a carried line has no trip; a line whose trip line is its stop line is a stop (below)
+                continue; // a carried line has no trip
             }
 
             checkedLines++;

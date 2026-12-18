@@ -109,7 +109,7 @@ public sealed class PitHoldTests(ITestOutputHelper output)
         var abode = GroundCatalog.Get("tusker-abode");
         var ground = abode with
         {
-            Loot = loot > 0 ? new GroundLoot(1.0) { LoadLinePercent = loot } : null,
+            Loot = loot > 0 ? new GroundLoot { LoadLinePercent = loot } : null,
             Supplies = abode.Supplies with { BurdenTripPercent = burden },
             Jumps = jumps ? abode.Jumps : [],
         };

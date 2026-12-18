@@ -53,7 +53,7 @@ public sealed class GroundApproachTests
     public void The_guards_no_retreat_line_names_the_way_out_as_the_way_out()
     {
         var outbound = AutopilotScenario.GuardNoRetreatWhy(AutopilotState.Travel, eligible: false, AutopilotScenario.RungOutSpec.Name, homeward: false);
-        Assert.StartsWith("she travels out to the ground, not home: the rung change's legs keep the ground's retreat line", outbound, StringComparison.Ordinal);
+        Assert.StartsWith("she travels out to the ground, not home: the rung change's legs ask the retreat rule", outbound, StringComparison.Ordinal);
         Assert.Equal("she is on her way home", AutopilotScenario.GuardNoRetreatWhy(AutopilotState.Travel, false, AutopilotScenario.RungHomeSpec.Name, homeward: true));
         Assert.Equal("the state is the death's", AutopilotScenario.GuardNoRetreatWhy(AutopilotState.Death, false, null, false));
         Assert.Equal("not on the ground", AutopilotScenario.GuardNoRetreatWhy(AutopilotState.Upkeep, eligible: true, null, false));

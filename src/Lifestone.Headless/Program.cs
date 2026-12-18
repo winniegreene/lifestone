@@ -614,7 +614,6 @@ internal static class Program
                     }
 
                     var checkpoint = new AutopilotFileCheckpointStore(Path.Combine(checkpointFolder, Lifestone.Client.Session.Autopilot.AutopilotHostOptions.CheckpointFileName(autopilotPlan.Character)));
-                    Lifestone.Client.Session.Mage.LootTableStore.Use(new LootTableFolder(Path.Combine(root, Lifestone.Client.Session.Mage.LootTableStore.Directory))); // the fight's loot rule reads the ground tables (docs/loot-table.md)
                     // 4-R11: never an absolute path in a log line: the file relative to the output folder (it is resolved under it), else its file name.
                     var checkpointRelative = Path.GetRelativePath(root, checkpoint.Path);
                     log.Info("headless", "autopilot checkpoint: " + (Path.IsPathRooted(checkpointRelative) || checkpointRelative.StartsWith("..", StringComparison.Ordinal) ? checkpoint.Describe : checkpointRelative.Replace('\\', '/')));
@@ -820,12 +819,13 @@ internal static class Program
         }
 
         Lifestone.Client.Session.Scenarios.DoraCopySheet? copy = null;
-        if (options.DoraCopyFile is { } copyFile)
+        if (options.DoraFile is { } characterFile)
         {
-            copy = Lifestone.Client.Session.Scenarios.DoraCopySheet.Parse(File.ReadAllText(Path.IsPathRooted(copyFile) ? copyFile : Path.Combine(root, copyFile)));
+            copy = Lifestone.Client.Session.Scenarios.DoraCopySheet.Parse(File.ReadAllText(Path.IsPathRooted(characterFile) ? characterFile : Path.Combine(root, characterFile)));
+            log.Info(Lifestone.Client.Session.Scenarios.DoraBuild.LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"file: {copy.Name} (0x{copy.Guid:X8}) saved {copy.Saved} at commit {copy.Commit}: level {copy.Level}, {copy.Items.Count} items, loaded as {options.DoraCharacter}"));
             if (copy.Level != options.DoraLevel)
             {
-                throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--dora-copy: {copy.Name}'s sheet is level {copy.Level}, and --dora-level is {options.DoraLevel}"));
+                throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--dora-file: {copy.Name}'s sheet is level {copy.Level}, and --dora-level is {options.DoraLevel}"));
             }
 
             build = Lifestone.Client.Session.Scenarios.DoraCopy.BuildOf(copy);
@@ -839,7 +839,7 @@ internal static class Program
         var plan = copy is not null
             ? Lifestone.Client.Session.Scenarios.DoraCopy.Plan(copy, creation, attributeCredits, ground.Key)
             : Lifestone.Client.Session.Scenarios.DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, attributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
-        var intent = Lifestone.Client.Session.Scenarios.DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build);
+        var intent = Lifestone.Client.Session.Scenarios.DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build, options.DoraCharacter);
 
         Directory.CreateDirectory(sheets);
         return new DoraBuildScenario(

@@ -3,6 +3,7 @@ using Godot;
 using Lifestone.Client.Options;
 using Lifestone.Client.Play;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;

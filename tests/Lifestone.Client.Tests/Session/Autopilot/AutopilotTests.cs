@@ -214,14 +214,14 @@ public sealed class AutopilotTests(ITestOutputHelper output)
     public void Without_the_force_the_counters_trip_ends_a_cycle_and_back_in_the_ground_the_fight_goes_on(string key)
     {
         var ground = GroundCatalog.Get(key);
-        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
+        var low = AutopilotRig.TaperLine(ground);
         var lowered = false;
         var w = new ApWorld(key, output, atHome: false, onKill: (world, _) => // M5 7: the pack is full at the start (a short line there is the start-up audit's trip); the fight uses the line up
         {
             if (!lowered)
             {
                 lowered = true;
-                world.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1));
+                world.SetHeld(low.Wcid, low.TripUnder - 1);
             }
         });
         var autopilot = w.Autopilot(new AutopilotOptions());

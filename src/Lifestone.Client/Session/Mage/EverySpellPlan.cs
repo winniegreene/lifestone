@@ -1,12 +1,12 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -82,18 +82,20 @@ public enum EverySpellVerdict
     Room,
 
     /// <summary>
-    /// A spell no rule of hers casts: one that only weakens (no level of it is beneficial) and is neither a damage line nor a debuff the fight's picker scores (<see cref="EverySpellPlan.CastDebuffLines"/>), or a travel line her
-    /// travel rule does not cast (<see cref="ScrivenerLearnPlan.TravelLines"/>). Not bought (the owner, 2026-11-20: buy every spell she might cast, not the ones that make a target or its armour weaker).
+    /// A spell no rule of hers casts: one that only weakens (no level of it is beneficial) and is neither a damage line nor a debuff the fight's picker scores (<see cref="EverySpellPlan.CastDebuffLines"/>), a travel line her
+    /// travel rule does not cast (<see cref="ScrivenerLearnPlan.TravelLines"/>), or a buff or heal aimed at another character (<see cref="EverySpellPlan.AimedAtAnother"/>). Not bought (the owner, 2026-11-20: buy every spell
+    /// she might cast, not the ones that make a target or its armour weaker; 2026-12-18: nor the ones that help another character).
     /// </summary>
     NotCast,
 }
 
-/// <summary>A spell's facts from the SpellTable (the dats): the name, the school, the power, and whether it is beneficial (a buff reads the buff bar).</summary>
+/// <summary>A spell's facts from the SpellTable (the dats): the name, the school, the power, and whether it is beneficial (a buff reads the buff bar) and aimed at the caster.</summary>
 /// <param name="Name">The spell's name.</param>
 /// <param name="School">Its school.</param>
 /// <param name="Power">Its power.</param>
 /// <param name="Beneficial">SpellFlags.Beneficial.</param>
-public readonly record struct EverySpellFact(string Name, MagicSchool School, uint Power, bool Beneficial);
+/// <param name="SelfTargeted">SpellFlags.SelfTargeted.</param>
+public readonly record struct EverySpellFact(string Name, MagicSchool School, uint Power, bool Beneficial, bool SelfTargeted);
 
 /// <summary>What the spell plan said of one of its lines on this trip (<see cref="ScrivenerLearnPlan.Needs"/>).</summary>
 /// <param name="Kind">The plan's answer (the most active of its needs on the line).</param>
@@ -285,6 +287,15 @@ public static class EverySpellPlan
     /// </summary>
     public static IReadOnlySet<string> CastDebuffLines { get; } = FightDebuffs.Spells.Where(s => s.Level == 6 && s.Name.EndsWith(" VI", StringComparison.Ordinal)).Select(s => s.Name[..^3]).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>
+    /// True for a buff or heal she can only cast on another character: beneficial, not <c>SelfTargeted</c>, Creature Enchantment or Life Magic ("Strength Other", "Revitalize Other"). The flag alone is not enough: the armour Banes and
+    /// Impenetrability are not self-targeted either, but they are item buffs she casts on her own gear, so the school is read too. The one test the shop and the scroll rule share (<see cref="ScrollKeepRule.OutsideKit"/>).
+    /// </summary>
+    /// <param name="beneficial">SpellFlags.Beneficial.</param>
+    /// <param name="selfTargeted">SpellFlags.SelfTargeted.</param>
+    /// <param name="school">The spell's school.</param>
+    public static bool AimedAtAnother(bool beneficial, bool selfTargeted, MagicSchool school) => beneficial && !selfTargeted && school is MagicSchool.CreatureEnchantment or MagicSchool.LifeMagic;
+
     /// <summary>The protection line of each war element (the SpellTable's names: "Fire Protection Self" cuts fire), the fights' when the ground's targets deal that element.</summary>
     private static readonly Dictionary<string, string> ProtectionOf = new(StringComparer.Ordinal)
     {
@@ -452,11 +463,13 @@ public static class EverySpellPlan
     /// <param name="planned">The trip's planned needs, in pyreals.</param>
     /// <param name="plannedWhy">What they are.</param>
     /// <param name="drinksDitched">M6 audit (fix 6): true while the stamina dance replaced the drinks (<see cref="PackRoomMemory.DrinksDitched"/>): the drink lines are left out.</param>
-    /// <param name="feeCount">The count of the fee's ware the next lot buys (<see cref="BuffBotFee.LotOf"/>), or null for one whole <see cref="BuffBotFee.Lot"/>, never over the line's keep.</param>
+    /// <param name="feeCount">The count of the fee's ware to price, or null for the stock of it she needs, never over the line's keep.</param>
     /// <param name="potions">The Mana Potion rule's two figures (<see cref="ManaPotionRule"/>), or null for the defaults: over <c>MaxLevel</c> the line is left out, at or under it the line is the count to carry.</param>
-    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null, PotionFigures? potions = null)
+    /// <param name="scarabs">The scarab counts of her settings file; the defaults when null.</param>
+    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null, PotionFigures? potions = null, ScarabFigures? scarabs = null)
     {
         var figures = potions ?? PotionFigures.Defaults;
+        var needs = (scarabs ?? ScarabFigures.Defaults).TownStopUnder; // the fee term is the stock of the ware she needs
         bool Out(uint wcid) => LogisticsCounters.IsDitchedDrink(wcid, drinksDitched) || (wcid == ManaPotionRule.Wcid && !ManaPotionRule.Carries(level, figures));
         ArgumentNullException.ThrowIfNull(ground);
         var c = CultureInfo.InvariantCulture;
@@ -478,9 +491,9 @@ public static class EverySpellPlan
 
             if (line.Wcid == BuffBotWire.FeeWcid)
             {
-                var lot = feeCount ?? Math.Min(line.Keep, BuffBotFee.Lot);
+                var lot = feeCount ?? Math.Min(line.Keep, needs);
                 fee = (long)price * lot;
-                feeLine = string.Create(c, $"the next lot, {lot} {line.Name} at {price}");
+                feeLine = string.Create(c, $"the stock she needs, {lot} {line.Name} at {price}");
                 continue;
             }
 
@@ -498,9 +511,9 @@ public static class EverySpellPlan
 
             if (line.Wcid == BuffBotWire.FeeWcid)
             {
-                var lot = feeCount ?? Math.Min(line.Keep, BuffBotFee.Lot);
+                var lot = feeCount ?? Math.Min(line.Keep, needs);
                 fee = Math.Max(fee, (long)line.Price * lot);
-                feeLine = string.Create(c, $"the next lot, {lot} {line.Name} at {line.Price} in {line.Town}");
+                feeLine = string.Create(c, $"the stock she needs, {lot} {line.Name} at {line.Price} in {line.Town}");
                 continue;
             }
 
@@ -690,6 +703,11 @@ public static class EverySpellPlan
         if (tier == EverySpellTier.Rest && !facts.Any(f => f.Beneficial) && !CastDebuffLines.Contains(line))
         {
             return Say(EverySpellVerdict.NotCast, "it only weakens (no level is beneficial) and no rule of hers casts it: neither a damage line nor a debuff the fight's picker scores; not bought (the owner, 2026-11-20)", usable[^1]);
+        }
+
+        if (tier == EverySpellTier.Rest && facts.All(f => AimedAtAnother(f.Beneficial, f.SelfTargeted, f.School)))
+        {
+            return Say(EverySpellVerdict.NotCast, "a buff or heal aimed at another character: she casts none; not bought (the owner, 2026-12-18)", usable[^1]);
         }
 
         var school = facts[0].School;

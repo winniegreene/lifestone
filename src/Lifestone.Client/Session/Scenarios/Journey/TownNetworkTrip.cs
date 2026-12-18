@@ -283,13 +283,20 @@ public static class TownNetworkTrip
     /// </summary>
     /// <param name="state">The game state (the body, the level, the spellbook and the pack).</param>
     /// <param name="context">The journey's context (the routes, the facts, the spell table and the ground's home).</param>
-    /// <exception cref="InvalidOperationException">The body's position is unknown.</exception>
-    public static TownTripInput InputOf(GameState state, JourneyContext context)
+    /// <param name="fromBody">False: the start is the home's place whatever the body's, as the resupply's trips read it (a check made away from the trip's start).</param>
+    /// <param name="homeLifestoneCell">The home lifestone's cell when it is not the journey's own ground's; null for the journey's.</param>
+    /// <exception cref="InvalidOperationException">The body's position is unknown and <paramref name="fromBody"/> is true.</exception>
+    public static TownTripInput InputOf(GameState state, JourneyContext context, bool fromBody = true, uint? homeLifestoneCell = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(context);
+        var input = InputOf(state, context.Routes, homeLifestoneCell ?? context.Dungeon.Home.LifestoneCell, RecallReadiness.Of(state, context.Facts, context.Spells).Castable, fromBody);
+        if (!fromBody)
+        {
+            return input;
+        }
+
         var here = state.Self.Position ?? throw new InvalidOperationException("the body's position is unknown");
-        var input = InputOf(state, context.Routes, context.Dungeon.Home.LifestoneCell, RecallReadiness.Of(state, context.Facts, context.Spells).Castable);
         return input with { AlsoStart = [.. context.Routes.PlacesAt((ushort)(here.CellId >> 16)).Select(p => p.Key).Where(k => k != input.StartPlace)] };
     }
 
@@ -425,7 +432,7 @@ public static class TownNetworkTrip
     /// True when the file has a way from where she stands into the travel place <paramref name="placeKey"/>: the same search <see cref="Judge"/> makes (the body's place, then the other places of her landblock). False when no edge
     /// leads on from there, which the quest station's go step refuses as <c>no-route</c>. An unread start (<see cref="TownTripInput.StartPlace"/> null) is no route.
     /// </summary>
-    /// <param name="input">The character, as <see cref="InputOf(GameState, JourneyContext)"/> reads her.</param>
+    /// <param name="input">The character, as <see cref="InputOf(GameState, JourneyContext, bool, uint?)"/> reads her.</param>
     /// <param name="placeKey">The destination's travel place.</param>
     /// <param name="routes">The travel file.</param>
     public static bool Reaches(TownTripInput input, string placeKey, TravelRoutes routes)

@@ -79,12 +79,7 @@ public sealed partial class RungChangeStation
                 if (stop.Fee is { } fee)
                 {
                     Log(string.Create(c, $"town_stock: {fee.Line.Name} at {seller.Name} in {town}: {fee.Fee.Why}; the trip line {fee.Line.TripUnder}"));
-                    if (Context.Facts.TownStockSayOnce(fee.Line.Wcid, BuffBotFee.OwnBurnTodo))
-                    {
-                        Context.Log.Warn("journey", $"[live {StationName}] {BuffBotFee.OwnBurnTodo}: the {fee.Line.Name} line's trip line {fee.Line.TripUnder} is an hour of the buff bot's stops alone: her own level VII casts burn the ware too, and no rate of that burn an hour is measured apart from the fee's gives");
-                    }
-
-                    Log(string.Create(c, $"town_stock: {fee.Line.Name}: one lot a visit: {fee.Lot} (at most {BuffBotFee.Lot}): she holds {fee.Held}, toward the keep {fee.Keep}"));
+                    Log(string.Create(c, $"town_stock: {fee.Line.Name}: she holds {fee.Held}, buying {fee.Count} toward {fee.Keep}"));
                 }
 
                 lines = [.. stop.Lines];

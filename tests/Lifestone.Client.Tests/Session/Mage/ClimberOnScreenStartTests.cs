@@ -1,6 +1,7 @@
 using Lifestone.Client.Options;
 using Lifestone.Client.Play;
 using Lifestone.Client.Session;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Hosting;
@@ -8,7 +9,6 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared;
 
 namespace Lifestone.Client.Tests.Session.Mage;

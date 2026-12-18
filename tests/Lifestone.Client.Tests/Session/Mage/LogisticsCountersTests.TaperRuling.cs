@@ -1,11 +1,13 @@
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// The owner's ruling of 2026-11-27 on the Prismatic Taper line (<see cref="TaperRuling"/>), on the Armory's stock (its own taper line keeps 850, trips under 300 and stops under 5): the ground's line while the
-/// rule is the ground's (the option off) or a focus is missing; 750 / 25 with the bot and 1,500 / 25 once she buffs herself, with all four foci held; no trip for tapers over 50; and the keep no visit cuts.
+/// The Prismatic Taper line (<see cref="TaperRuling"/>), on the Armory's stock (it keeps 850): her settings file's trip line, 25, is the trip and the stop line under every rule; the rule says only the keep, the
+/// ground's while it is the ground's (the option off) or a focus is missing, 650 with the bot and 2,000 once she buffs herself with all four foci held; and no visit cuts a ruled keep.
 /// </summary>
 public sealed partial class LogisticsCountersTests
 {
@@ -15,18 +17,19 @@ public sealed partial class LogisticsCountersTests
         new(With(Ground(Armory), PrismaticTaper, tapers), burden: 100, foci: allFoci ? GearKit.MageFociWcids : [.. GearKit.MageFociWcids.Take(3)]);
 
     [Theory]
-    [InlineData(TaperRule.Ground, true, 850, 300, 299, true)]
-    [InlineData(TaperRule.WithBot, false, 850, 300, 299, true)]
-    [InlineData(TaperRule.WithBot, true, 750, 25, 299, false)]
-    [InlineData(TaperRule.WithBot, true, 750, 25, 51, false)]
-    [InlineData(TaperRule.WithBot, true, 750, 25, 24, true)]
-    [InlineData(TaperRule.SelfBuffs, true, 1500, 25, 26, false)]
-    [InlineData(TaperRule.SelfBuffs, true, 1500, 25, 24, true)]
-    public void The_taper_line_is_the_rulings_with_every_focus_held(TaperRule rule, bool allFoci, int keep, int tripUnder, int held, bool trip)
+    [InlineData(TaperRule.Ground, true, 850, 299, false)]
+    [InlineData(TaperRule.Ground, true, 850, 24, true)]
+    [InlineData(TaperRule.WithBot, false, 850, 24, true)]
+    [InlineData(TaperRule.WithBot, true, 650, 299, false)]
+    [InlineData(TaperRule.WithBot, true, 650, 25, false)]
+    [InlineData(TaperRule.WithBot, true, 650, 24, true)]
+    [InlineData(TaperRule.SelfBuffs, true, 2000, 26, false)]
+    [InlineData(TaperRule.SelfBuffs, true, 2000, 24, true)]
+    public void The_trip_line_is_her_files_under_every_rule_and_the_rule_says_the_keep(TaperRule rule, bool allFoci, int keep, int held, bool trip)
     {
         var ground = Ground(Armory);
         var line = ground.Supplies.StockOf(PrismaticTaper)!;
-        Assert.Equal((850, 300, 5), (line.Keep, line.TripUnder, line.StopUnder)); // the profile's, the ground rows' reference
+        Assert.Equal((850, 25, 25), (line.Keep, line.TripUnder, line.StopUnder)); // the profile names the keep alone
         var pack = ArmoryPack(held, allFoci);
         BuffBotCover.For(pack.State).SetTapers(rule);
         var counters = new LogisticsCounters(ground);
@@ -34,17 +37,32 @@ public sealed partial class LogisticsCountersTests
         var verdict = counters.Check(pack.State);
 
         var i = counters.TaperIndex;
-        Assert.Equal((keep, tripUnder, 5), (counters.LineAt(i).Keep, counters.LineAt(i).TripUnder, counters.LineAt(i).StopUnder));
+        Assert.Equal((keep, 25, 25), (counters.LineAt(i).Keep, counters.LineAt(i).TripUnder, counters.LineAt(i).StopUnder));
         Assert.Equal(trip, verdict.Cause == LogisticsCause.StockLow && verdict.Line?.Wcid == PrismaticTaper);
         Assert.Equal(allFoci && rule != TaperRule.Ground ? keep : 0, counters.RuledKeepOf(i));
     }
 
+    [Fact]
+    public void A_different_trip_line_in_her_file_is_followed_and_a_buff_pass_short_of_tapers_does_not_raise_it()
+    {
+        var pack = ArmoryPack(300, allFoci: false);
+        pack.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse($"[Settings]{Environment.NewLine}{AutopilotSettingsFile.TaperTripUnderKey} = 40{Environment.NewLine}").Settings);
+        var needs = new ComponentNeeds();
+        Assert.True(needs.Note(PrismaticTaper, "Prismatic Taper", "Focus Self", 4));
+        var counters = new LogisticsCounters(Ground(Armory), componentNeeds: needs);
+
+        counters.Check(pack.State);
+
+        var line = counters.LineAt(counters.TaperIndex);
+        Assert.Equal((850, 40, 40), (line.Keep, line.TripUnder, line.StopUnder));
+    }
+
     [Theory]
-    [InlineData(TaperRule.SelfBuffs, true, 300, 1500, true)]
+    [InlineData(TaperRule.SelfBuffs, true, 300, 2000, true)]
     [InlineData(TaperRule.SelfBuffs, false, 300, 25, false)]
-    [InlineData(TaperRule.SelfBuffs, true, 1500, 1500, false)]
+    [InlineData(TaperRule.SelfBuffs, true, 2000, 2000, false)]
     [InlineData(TaperRule.Ground, true, 300, 850, true)]
-    [InlineData(TaperRule.Ground, false, 300, 300, false)]
+    [InlineData(TaperRule.Ground, false, 300, 25, false)]
     public void A_hunt_until_tapers_sets_off_with_the_full_keep_past_the_never_trip_line(TaperRule rule, bool fill, int held, int tripUnder, bool trip)
     {
         var ground = Ground(Armory);
@@ -57,7 +75,7 @@ public sealed partial class LogisticsCountersTests
         var verdict = counters.Check(pack.State);
 
         var i = counters.TaperIndex;
-        var own = rule == TaperRule.Ground ? 300 : 25; // the line's own trip line: the fill is read at the trip line, the line itself is unchanged
+        const int own = 25; // the line's own trip line: the fill is read at the trip line, the line itself is unchanged
         Assert.Equal((fill, tripUnder, own), (counters.FillsTapers, counters.TripUnderOf(i), counters.LineAt(i).TripUnder));
         Assert.Equal(trip, verdict.Cause == LogisticsCause.StockLow && verdict.Line?.Wcid == PrismaticTaper);
         if (trip)
@@ -81,9 +99,9 @@ public sealed partial class LogisticsCountersTests
         counters.Check(pack.State);
         var i = counters.TaperIndex;
 
-        Assert.False(counters.CutKeep(i, 200)); // the pack budget's cut: the ruling's 1,500 stands
-        Assert.Equal(1500, counters.LineAt(i).Keep);
-        Assert.Equal(25 + ((1500 - 25 + 1) / 2), LogisticsCounters.ClearOf(counters.LineAt(i))); // the purse check's clear count reads the ruled keep: 763
+        Assert.False(counters.CutKeep(i, 200)); // the pack budget's cut: the ruling's 2,000 stands
+        Assert.Equal(2000, counters.LineAt(i).Keep);
+        Assert.Equal(25 + ((2000 - 25 + 1) / 2), LogisticsCounters.ClearOf(counters.LineAt(i))); // the purse check's clear count reads the ruled keep: 1,013
 
         cover.SetTapers(TaperRule.Ground); // the option turned off: the ground's line again
         counters.Check(pack.State);

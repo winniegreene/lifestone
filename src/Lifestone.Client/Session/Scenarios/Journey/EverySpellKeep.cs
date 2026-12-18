@@ -69,7 +69,7 @@ internal static class EverySpellKeep
         return new EverySpellInput
         {
             Knows = book.Knows,
-            Fact = id => spells.TryGetValue(id, out var info) ? new EverySpellFact(info.Name, info.School, info.Power, (info.Flags & SpellFlags.Beneficial) != 0) : null,
+            Fact = id => spells.TryGetValue(id, out var info) ? new EverySpellFact(info.Name, info.School, info.Power, (info.Flags & SpellFlags.Beneficial) != 0, (info.Flags & SpellFlags.SelfTargeted) != 0) : null,
             Skill = school => GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(school), out var current, out _) ? standing?.SkillOf(school) ?? current : null,
             OwnSkill = school => GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(school), out var current, out _) ? own?.SkillOf(school) ?? current : null,
             BootstrapLines = EverySpellPlan.BootstrapLines(catalog, id => q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass, gearNeedsLore), // M6 14 own buffs: right after the gates, covered or not; M6 14 own lore: Arcane Enlightenment when her gear needs it

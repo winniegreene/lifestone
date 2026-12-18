@@ -1006,37 +1006,23 @@
       {
         "wcid": 20631,
         "name": "Prismatic Taper",
-        "keep": 400,
-        "trip_under": 130,
-        "stop_under": 4
+        "keep": 400
       },
       {
         "wcid": 689,
-        "name": "Iron Scarab",
-        "keep": 10,
-        "trip_under": 3,
-        "stop_under": 2
+        "name": "Iron Scarab"
       },
       {
         "wcid": 686,
-        "name": "Copper Scarab",
-        "keep": 5,
-        "trip_under": 1,
-        "stop_under": 1
+        "name": "Copper Scarab"
       },
       {
         "wcid": 691,
-        "name": "Lead Scarab",
-        "keep": 2,
-        "trip_under": 1,
-        "stop_under": 1
+        "name": "Lead Scarab"
       },
       {
         "wcid": 688,
-        "name": "Silver Scarab",
-        "keep": 3,
-        "trip_under": 1,
-        "stop_under": 0
+        "name": "Silver Scarab"
       }
     ],
     "kit": [],
@@ -1356,12 +1342,11 @@
     ]
   },
   "loot": {
-    "min_value_per_burden": 10,
     "min_free_slots": 3,
     "load_line_percent": 110,
     "radius_m": 25,
     "sale_trip_value": 100000,
-    "source": "M6 7 lead (2026-11-07, live: the tusk dropped and the pack had no slot; 160 refused pick-ups): min_free_slots 3: the pack keeps room for what a quest needs. M6 7 lead (2026-11-06, live): a sale trip from a dungeon costs about 14 minutes, so sale_trip_value is 100,000 here, not 15,000: the trio at the Lodge paid about 19,000, and a trip a fight left 3 kills in 14 minutes. M6 7 AR: the Burrow's rule (tusker-burrow.json loot's source): min_value_per_burden 10, radius_m 25, load_line_percent 110. Not measured here"
+    "source": "M6 7 lead (2026-11-07, live: the tusk dropped and the pack had no slot; 160 refused pick-ups): min_free_slots 3: the pack keeps room for what a quest needs. M6 7 lead (2026-11-06, live): a sale trip from a dungeon costs about 14 minutes, so sale_trip_value is 100,000 here, not 15,000: the trio at the Lodge paid about 19,000, and a trip a fight left 3 kills in 14 minutes. M6 7 AR: the Burrow's rule (tusker-burrow.json loot's source): radius_m 25, load_line_percent 110. Not measured here"
   },
   "fight": {
     "retreat_health_percent": 0,

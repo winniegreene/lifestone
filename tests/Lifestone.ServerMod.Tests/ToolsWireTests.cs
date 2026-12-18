@@ -129,7 +129,7 @@ public sealed class ToolsWireTests
     }
 
     /// <summary>The code is an opaque string on the wire: one with a hyphen and the last of the list stand for all (The_error_codes_are_the_contracts pins the list).</summary>
-    public static TheoryData<string> ErrorCodes => [ToolErrors.BadArgs, ToolErrors.NotTheirs];
+    public static TheoryData<string> ErrorCodes => [ToolErrors.BadArgs, ToolErrors.NotYourPack];
 
     [Fact]
     public void The_error_codes_are_the_contracts()
@@ -138,7 +138,7 @@ public sealed class ToolsWireTests
             [
                 "bad-args", "unknown-verb", "not-found", "invalid-cell", "busy", "not-in-world", "not-loopback", "needs-player", "failed",
                 "graduated", "own-character", "unknown-character", "character-online", "not-pending-deletion",
-                "unknown-wcid", "not-creatable", "no-room", "not-clone-target", "not-theirs", "not-tie-target",
+                "unknown-wcid", "not-creatable", "no-room", "not-build-target", "unknown-property", "row-refused", "not-your-pack", "not-removable", "not-tie-target",
             ],
             ToolErrors.All);
     }

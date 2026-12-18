@@ -1,7 +1,7 @@
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 

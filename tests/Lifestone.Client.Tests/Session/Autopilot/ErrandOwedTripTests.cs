@@ -167,7 +167,7 @@ public sealed class ErrandOwedTripTests(ITestOutputHelper output)
 
                 return null;
             }, () => Fields(TuskKey, done: false, "none")),
-            prepare: x => x.HeldAfterRelogin = l => ground.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1)); // the login after the drop delivers supply lines under their trip line
+            prepare: x => x.HeldAfterRelogin = l => ground.IsCarried(l.Wcid) ? l.Keep : l.TripUnder - 1); // the login after the drop delivers supply lines under their trip line
         world = w;
         var autopilot = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1 }, null, new Host(w, () => ClimberAgain(w)));
         autopilot.BuffsForTest = climber.BuffsForTest;

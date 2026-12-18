@@ -72,7 +72,7 @@ public readonly record struct TownStockInput(int Held, long Budget, int Burden, 
 /// foci formula and no vendor of Holtburg sells either): a town stock line may be a spell component (the two scarabs at Archmage Sammam al-Ashiz of Uziz). Such a line is bought only while a spell of the book burns it
 /// (<see cref="UnusedWhy"/>: the component is in the base formula of a known spell, so a mage who knows no level VI spell buys no Pyreal Scarab), else it is <see cref="TownStockKind.NotNeeded"/>, said once a run. It never stops the run:
 /// with none held the level floor (<see cref="LevelFloor"/>) casts the level the pack pays for, as before the line existed.</para>
-/// <para><b>Scarabs</b> (<see cref="ScarabStock"/>): a scarab line her book burns keeps at least <see cref="ScarabStock.Keep"/>, and it is due whenever it is under its keep, so every way out that passes its vendor tops it up; a budget or a
+/// <para><b>Scarabs</b> (<see cref="ScarabStock"/>): a scarab line her book burns keeps at least her file's <c>scarab_keep</c> (<c>platinum_scarab_keep</c> for Platinum), and it is due whenever it is under its keep, so every way out that passes its vendor tops it up; a budget or a
 /// load that takes only part of the top-up buys that part and says so (<see cref="TownStockInput.TopUp"/>). Its trip line is unchanged.</para>
 /// <para><b>A detour is made for a line under its trip line</b> (docs/autopilot-rules.md, "A town stop away from home is made for a line that is low"; <see cref="LightToken"/>): the stop in another town costs two portals and the walks between,
 /// so a scarab under its keep but over its trip line calls no stop; once a line under its trip line calls it, every line of that vendor under its keep is topped up there.</para>
@@ -129,10 +129,6 @@ public static partial class TownStock
 
         var need = toKeep ? 1 : line.TripUnder - input.Held;
         var want = line.Keep - input.Held;
-        if (line.Wcid == ServerTools.BuffBotWire.FeeWcid)
-        {
-            want = Math.Min(want, BuffBotFee.Lot); // one lot a visit toward the keep (BuffBotFee.Lot)
-        }
         var budget = Math.Min(Math.Max(0, input.Budget), Math.Max(0, input.Cap));
         var affordable = budget / line.Price;
         if (affordable < need)
@@ -154,7 +150,7 @@ public static partial class TownStock
         var cost = (long)count * line.Price;
         var token = input.Riding ? "riding" : input.TopUp && input.Held >= line.TripUnder ? "top-up" : "due";
         var partial = input.TopUp && count < want ? string.Create(c, $"; a partial buy: the {(affordable < want ? "budget" : "load")} takes {count} of the {want}, and the rest waits for the next stop ({ScarabStock.Tag})") : string.Empty;
-        return new(TownStockKind.Due, line, input.Held, count, cost, token, string.Create(c, $"{input.Held} {line.Name} held, under the {low.Word} {low.At}: buys {count} of the {want} {(want < line.Keep - input.Held ? "of one lot toward" : "to")} the keep {line.Keep} at {line.Vendor.Name} in {line.Town}, {cost} pyreals at {line.Price} each, burden {count * line.Burden}{partial}"));
+        return new(TownStockKind.Due, line, input.Held, count, cost, token, string.Create(c, $"{input.Held} {line.Name} held, under the {low.Word} {low.At}: buys {count} of the {want} to the keep {line.Keep} at {line.Vendor.Name} in {line.Town}, {cost} pyreals at {line.Price} each, burden {count * line.Burden}{partial}"));
     }
 
     /// <summary>
@@ -177,11 +173,7 @@ public static partial class TownStock
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(held);
         ArgumentNullException.ThrowIfNull(failed);
-        var stock = scarabs ?? ScarabStock.None;
-        if (lines.Any(l => stock.Covers(l.Wcid)))
-        {
-            lines = [.. lines.Select(l => l with { Keep = stock.KeepOf(l.Wcid, l.Keep) })];
-        }
+        var stock = scarabs ?? ScarabStock.None; // the keeps are the lines': the stop plan has set each scarab's from the purse and the spare money
 
         var verdicts = new TownStockVerdict[lines.Count];
         var startBudget = budget;
@@ -264,8 +256,12 @@ public static partial class TownStock
         var loadLine = MageLootThresholds.LoadLineOf(ground, trip: true);
         var budget = PurseOf(state) * Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100) / 100;
         var level = state.Self.Qualities.Level;
-        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs), cap, ScarabStock.Of(state.Self.Spellbook, spells), detour);
+        var scarabs = ScarabStock.Of(state, spells);
+        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs, scarabs), cap, scarabs, detour);
     }
+
+    /// <summary>The token of a scarab line not bought while she cannot cast a spell that burns it.</summary>
+    public const string NotCastableToken = "not-castable";
 
     /// <summary>The token of a drink line not bought while the stamina dance covers her mana (<c>m6-drinks-ditched</c>).</summary>
     public const string DitchedToken = "ditched";
@@ -281,8 +277,15 @@ public static partial class TownStock
     /// <param name="spells">The spell table, or null.</param>
     /// <param name="ditched">The stamina dance's reading when it covers her mana (<see cref="DrinkDitch.Now"/>), else null.</param>
     /// <param name="selfBuffs">True while she casts every spell the bot does (<see cref="BuffBotCover.SelfBuffs"/>): the bot is not visited, so its fee decides nothing and the book's rule does.</param>
-    public static (string Token, string Why)? NeedOf(TownStockLine line, int level, Spellbook book, IReadOnlyDictionary<uint, SpellInfo>? spells, string? ditched = null, bool selfBuffs = false)
+    /// <param name="scarabs">The scarab rule over her: a scarab she cannot yet cast with is not needed; null: not judged.</param>
+    public static (string Token, string Why)? NeedOf(TownStockLine line, int level, Spellbook book, IReadOnlyDictionary<uint, SpellInfo>? spells, string? ditched = null, bool selfBuffs = false, ScarabStock? scarabs = null)
     {
+        // the owner, 2026-12-17: no stop for a scarab she cannot cast with yet; the fee's ware from the fee's level is needed to pay the bot, cast or not
+        if (scarabs is not null && ScarabStock.IsScarab(line.Wcid) && !scarabs.CanCastWith(line.Wcid) && !(line.FeeFromLevel is { } from && level >= from && !selfBuffs))
+        {
+            return (NotCastableToken, "she cannot yet cast a spell that burns it: no stop for it");
+        }
+
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(book);
         if (ditched is not null && DrinkDitch.IsDrink(line.Wcid))

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Data.World.Cells;
@@ -193,7 +194,7 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
     public bool ExitPortalCellsByClearance { get; init; }
 
     /// <summary>The buff bot's portal the profile names as its way in (<see cref="KojiWayIn"/>), or null: no <c>way_in</c> is written.</summary>
-    public Lifestone.ServerTools.BuffBotPortalSide? KojiPortal { get; init; }
+    public BuffBotPortalSide? KojiPortal { get; init; }
 }
 
 /// <summary>A door the server places locked, and the doorway it shuts to her: the two cells it joins.</summary>
@@ -1022,27 +1023,27 @@ public static class AutoGround
 
         if (taperLine is not null && burn is not null && taper is not null)
         {
-            var bot = AutoKit.Bot(her, Lifestone.ServerTools.BuffBotWire.Default.Lines, LadderLoader.WarMage.PlanBuffChance);
-            var (keep, trip, stop) = AutoKit.TaperLine(taper.SlotsACast, inputs.Taper);
-            var after = AutoKit.TaperLine(taper.SlotsACast, inputs.Taper, selfBuffed: true);
-            var was = $"{taperLine["keep"]}, {taperLine["trip_under"]}, {taperLine["stop_under"]}";
-            (taperLine["keep"], taperLine["trip_under"], taperLine["stop_under"]) = (keep, trip, stop);
+            var bot = AutoKit.Bot(her, BuffBotWire.Default.Lines, LadderLoader.WarMage.PlanBuffChance);
+            var (keep, trip) = AutoKit.TaperLine(inputs.Taper);
+            var after = AutoKit.TaperLine(inputs.Taper, selfBuffed: true);
+            var was = $"{taperLine["keep"]}";
+            SetTaperKeep(taperLine, keep);
             string Lasts(int kept) => taper.MeanPerHour > 0 ? $"{N((kept - trip) / taper.MeanPerHour)} hours" : "not known";
-            var counts = $"Prismatic Taper keep {keep}, trip_under {trip}, stop_under {stop} (copied: {was}): the owner's line while she works with the buff bot (2026-11-27, AutoKit.TaperLine; her settings file's taper_keep_with_bot and taper_trip_under); the stop line one over the {taper.SlotsACast} a cast needs. For information: this dungeon's casts burn a mean of {N(taper.MeanPerHour)} tapers an hour, so the {keep - trip} over the trip line last {Lasts(keep)}";
+            var counts = $"Prismatic Taper keep {keep} (copied: {was}): the owner's count while she works with the buff bot (AutoKit.TaperLine; her settings file's taper_keep_with_bot); she goes home under {trip} (taper_trip_under), which a ground does not name. For information: this dungeon's casts burn a mean of {N(taper.MeanPerHour)} tapers an hour, so the {keep - trip} over that line last {Lasts(keep)}";
             var standing = bot is null ? "her standing against the cut-over is not read (TODO(auto-ground-kit-bot): the bot's spells were not read from the SpellTable)" : $"the cut-over ({N(100 * AutoKit.CutOverShare)}% of the bot's lines cast on herself at level VII): her book and her skills as saved cast {bot.Hers} of the {bot.Lines} at the buff cycle's chance {N(LadderLoader.WarMage.PlanBuffChance)}{(bot.Missing.Count == 0 ? string.Empty : $" (not {string.Join(", ", bot.Missing)})")}, {N(100.0 * bot.Hers / bot.Lines)}%: {(bot.CutOver ? "she is past it" : "she is short of it")}";
-            notes.Add($"TODO(auto-ground-kit-cut-over): {standing}. After it the owner's line is keep {after.Keep}, trip_under {after.TripUnder}, stop_under {after.StopUnder}, which lasts {Lasts(after.Keep)} here. It is not switched on: the line written is the one with the bot, because the run time has no rule yet that stays out past the bot's buffs");
+            notes.Add($"TODO(auto-ground-kit-cut-over): {standing}. After it the owner's keep is {after.Keep}, which lasts {Lasts(after.Keep)} here. The keep written is the one with the bot; the run's own taper rule states hers");
             notes.Add($"kit burn: {burn.Text}");
             notes.Add($"kit counts: {counts}");
             notes.Add("TODO(auto-ground-kit-tour-rate): the kills an hour are the ranking's for the dungeon (its best spot or its round); the ground's own tour, as the bot walks it, is not priced");
 
-            // The scarabs her bolts burn keep their copied lines: a keep of theirs is a stack and the run-time scarab rules' (ScarabStock, BuffBotFee), not a burn's. How long each lasts is said.
+            // The scarabs her bolts burn keep their lines: how many she carries is her settings file's (ScarabStock, BuffBotFee), not a burn's. How much each burns is said.
             var stocked = (root["supplies"]!["stock"] as JsonArray ?? []).Concat(root["town_stock"] as JsonArray ?? []).ToArray();
             foreach (var use in burn.Uses.Values.Where(u => u.Wcid != taper.Wcid).OrderBy(u => u.Wcid))
             {
                 var line = stocked.FirstOrDefault(l => l!["wcid"]!.GetValue<uint>() == use.Wcid);
                 notes.Add(line is null
                     ? $"kit counts: {use.Name}: her casts burn a mean of {N(use.MeanPerHour)} an hour and the kit has no line of it"
-                    : $"kit counts: {use.Name} keep {line["keep"]}, trip_under {line["trip_under"]} (copied, not sized by the burn): her casts burn a mean of {N(use.MeanPerHour)} an hour, so the keep lasts {N(line["keep"]!.GetValue<int>() / use.MeanPerHour)} hours");
+                    : $"kit counts: {use.Name}: her casts burn a mean of {N(use.MeanPerHour)} an hour; her settings file says how many she carries");
             }
 
             sources["supplies"] = $"the owner's taper line and this dungeon's burn (AutoKit.TaperLine, AutoKit.Burn): {counts}; the purse's coin is 0, a build's grant alone. The burn: {burn.Text}. Everything else is copied: {inputs.KitSource}";
@@ -1051,14 +1052,21 @@ public static class AutoGround
         {
             if (taperLine is not null)
             {
-                (taperLine["keep"], taperLine["trip_under"]) = (inputs.Taper.KeepWithBot, Math.Max(inputs.Taper.TripUnder, taperLine["stop_under"]!.GetValue<int>()));
+                SetTaperKeep(taperLine, inputs.Taper.KeepWithBot);
             }
 
-            notes.Add($"TODO(auto-ground-kit-counts): {(taperLine is null ? "the Prismatic Taper's line is copied" : $"the Prismatic Taper's keep {inputs.Taper.KeepWithBot} and trip line are the owner's (her settings file's taper_keep_with_bot and taper_trip_under)")}; its stop line is copied, and how long the keep lasts here is not known: {why}");
-            copied.Add("the Prismatic Taper's stop line");
+            notes.Add($"TODO(auto-ground-kit-counts): {(taperLine is null ? "the kit has no Prismatic Taper line" : $"the Prismatic Taper's keep {inputs.Taper.KeepWithBot} is the owner's (her settings file's taper_keep_with_bot)")}; how long the keep lasts here is not known: {why}");
         }
 
         notes.Add($"TODO(auto-ground-kit): still copied, not this dungeon's ({inputs.KitSource}): {string.Join("; ", copied)}");
+    }
+
+    /// <summary>A generated ground says how many Prismatic Tapers she buys, never when she goes home for them: a copied taper line keeps the count alone.</summary>
+    private static void SetTaperKeep(JsonObject line, int keep)
+    {
+        line["keep"] = keep;
+        line.Remove("trip_under");
+        line.Remove("stop_under");
     }
 
     /// <summary>

@@ -587,6 +587,11 @@ public sealed partial class AutopilotScenario
         return (ground.LevelBand.Min, Math.Min(ground.LevelBand.Max, level + margin));
     }
 
+    /// <summary>The target margin the fight is given: the rung's, and none on a kill task's hunt, where the quest names the kind and its levels' floor is the simulator's proof against it.</summary>
+    /// <param name="rungMargin">The rung's <c>target_margin</c>.</param>
+    /// <param name="questHunt">True when a kill task steers her onto its own ground.</param>
+    public static int? FightMargin(int? rungMargin, bool questHunt) => questHunt ? null : rungMargin;
+
     /// <summary>True when a creature of <paramref name="creatureLevel"/> is skipped by a character of <paramref name="level"/> (above the level + <paramref name="margin"/>).</summary>
     /// <param name="creatureLevel">The creature's level.</param>
     /// <param name="level">The character's level.</param>
@@ -871,8 +876,15 @@ public sealed partial class AutopilotScenario
             c,
             $"ladder: bolt: {rung.Element} {lineName} plan={rung.SpellLevel.Min}-{rung.SpellLevel.Max} live={(skill is null ? "n/a" : live.ToString(c))} skill={(skill is { } s3 ? s3.ToString(c) : "n/a")} chance={chance} plan_chance={ladder.PlanCastChance.ToString(c)} cap={bolt}: {why}{(skill is null ? "; the War Magic skill is not read: " + skillWhy : string.Empty)}{(bolt == 0 ? " (the fight stops by its own rule when it has no level to cast)" : string.Empty)}"));
 
-        _ladderMargin = rung.TargetMargin; // M6 0 F5 (0-R5): the rung's margin reaches the fight (LadderFightSpec) and this line
-        if (rung.TargetMargin is { } margin)
+        // The rung's margin is a fact of her rung's own ground. A kill task's hunt is on the quest's ground, chosen for the kind its giver names, and the daily's floor is proved by the simulator against that kind
+        // (quest `level`), so no margin bands it: Rothe's level-80 Gladiators would be skipped under the abode rung's 35 at levels 25 to 39 and she would stand among them.
+        var questHunt = SteeringKillTask() is { } steering && string.Equals(steering.Ground, _ground.Key, StringComparison.Ordinal);
+        _ladderMargin = FightMargin(rung.TargetMargin, questHunt); // M6 0 F5 (0-R5): the rung's margin reaches the fight (LadderFightSpec) and this line
+        if (questHunt)
+        {
+            _log.Info(LogCategory, $"ladder: targets: the kill task's hunt on {_ground.Key} is not banded by the rung's target_margin (level {level}): its quest names the kind");
+        }
+        else if (rung.TargetMargin is { } margin)
         {
             var (min, max) = TargetBand(_ground, level, margin);
             var skipped = _ground.Outdoor is { } outdoor ? outdoor.Creatures.Where(c => c.Level >= _ground.LevelBand.Min && TargetSkipped(c.Level, level, margin)).Select(c => c.Name).Distinct().ToArray()
@@ -960,7 +972,7 @@ public sealed partial class AutopilotScenario
         uint? health = _session is { } h && h.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max) && max > 0 ? max : null; // M6 7 R: report-only (D27)
         if (at == "cycle" && tally.Seconds > 0 && _rung is { } own && (string.Equals(_ground.Key, own.GroundKey, StringComparison.Ordinal) || own.Alternates.Any(a => string.Equals(a.GroundKey, _ground.Key, StringComparison.Ordinal))) && _trialCycle is null && !_options.KillTasks.Any(t => string.Equals(t.Ground, _ground.Key, StringComparison.Ordinal)))
         {
-            (_rungXp, _rungSeconds) = (_rungXp + tally.Xp, _rungSeconds + tally.Seconds); // M6 audit (fix 3): the rate a later kill-task round is weighed against
+            (_rungXp, _rungSeconds) = (_rungXp + tally.Xp, _rungSeconds + tally.Seconds); // carried in the checkpoint; no rule reads it now
         }
 
         if (at == "cycle")
@@ -985,9 +997,6 @@ public sealed partial class AutopilotScenario
 
     private double _rungXp;
     private double _rungSeconds;
-
-    /// <summary>M6 audit (fix 3): this run's experience an hour over its cycles on the rung's own ground (or its alternate; never the kill task's ground or a trial's), or null before one such cycle closed.</summary>
-    private double? RungXpPerHour() => _rungSeconds > 0 ? _rungXp * 3600.0 / _rungSeconds : null;
 
     /// <summary>The ladder's quests (the keys of its quest rungs) the job knows to be done (<see cref="LadderQuestDone"/>), for the <c>[ladder]</c> line's <c>quests_done=</c> (M6 0 F5, 0-R6).</summary>
     private int LadderQuestsDone() => (_ladder ??= LadderLoader.WarMage).Rungs.Where(r => r.Kind == LadderRungKind.Quest).SelectMany(r => r.QuestKeys).Distinct(StringComparer.Ordinal).Count(LadderQuestDone);
@@ -2523,7 +2532,7 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>The one answer to "may she run this quest by herself?" at <paramref name="level"/>, else her level now (<see cref="AutopilotOptions.QuestPicks"/>).</summary>
-    private AutopilotQuestPicks Picks(int? level = null) => _options.QuestPicks(level ?? _session?.State.Self.Qualities.Level ?? 0);
+    private AutopilotQuestPicks Picks(int? level = null) => _options.QuestPicks(level ?? _session?.State.Self.Qualities.Level ?? 0, QuestCompletions);
 
     /// <summary>The quests the trophy errand reads (null: <see cref="QuestCatalog.All"/>); a test sets its own records.</summary>
     internal IReadOnlyList<Quest>? TrophyQuests { get; set; }
@@ -2591,9 +2600,15 @@ public sealed partial class AutopilotScenario
         }
 
         var state = s.State;
+        var quests = TrophyQuests ?? QuestCatalog.All;
+        if (!ReferenceEquals(quests, _questsRead) || state.OwnerFigures.Scarabs != _questsFigures)
+        {
+            (_questsRead, _questsFigures, _questsWithCounts) = (quests, state.OwnerFigures.Scarabs, AutopilotQuestRule.WithHerCounts(quests, state.OwnerFigures.Scarabs)); // read again only when her file's counts change: the check allocates nothing
+        }
+
         return new TrophyQuestInput(
             _rung?.GroundKey,
-            TrophyQuests ?? QuestCatalog.All,
+            _questsWithCounts!,
             _context.QuestTimersInUse,
             s.Clock.Time.GetUtcNow(),
             w => GearInventory.CountOf(state, _trophyScratch, w),
@@ -2603,6 +2618,10 @@ public sealed partial class AutopilotScenario
             _context.Grounds,
             _context.Routes);
     }
+
+    private IReadOnlyList<Quest>? _questsRead;
+    private IReadOnlyList<Quest>? _questsWithCounts;
+    private ScarabFigures _questsFigures;
 
     private readonly HashSet<string> _tuskWaitLogged = new(StringComparer.Ordinal); // M6 audit: a held tusk's wait for the next town run, named once a run
 

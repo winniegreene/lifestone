@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.BuffBot;
 
@@ -19,7 +18,7 @@ public sealed record BotBankEntry(uint Giver, string GiverName, int Number, uint
 /// <summary>What the bot does with an item a player has just given it (<see cref="BotBank.Intake"/>).</summary>
 public enum BotBankIntakeKind
 {
-    /// <summary>A <see cref="BuffBotWire.FeeName"/>: a credit, as with the stand-in (it joins the bot's own scarabs in a side pack).</summary>
+    /// <summary>A <see cref="BuffBotWire.FeeName"/>: a credit (it joins the bot's own scarabs in a side pack).</summary>
     Credit,
 
     /// <summary>Banked: it goes in the main pack and the notebook.</summary>
@@ -50,7 +49,7 @@ public sealed record BotBankCheck(IReadOnlyList<uint> Unclaimed, IReadOnlyList<B
 /// <para><b>Numbers (<see cref="BuffBotBankWire"/>).</b> A giver's pieces are numbered from 1 in the order given; the last number given is kept per giver, so a number is never used again, even after its piece went back.</para>
 /// <para><b>Only the giver (D144).</b> <see cref="HeldBy"/>, <see cref="Find"/> and <see cref="HeldAnswer"/> read one giver's pieces only.</para>
 /// <para><b>The file.</b> Lifestone.Client does no file I/O (hosts supply bytes: <c>ArchitectureTests</c>), so the notebook is its text (<see cref="ToJson"/>, <see cref="FromJson"/>) and the bot's windowless host (stage R3) reads
-/// and writes <see cref="FileName"/>: whole, to a side file first and then moved over the old one, as the stand-in's ledger is (<c>BuffBotLedger</c>), so a crash mid-write leaves the last good copy. A text that cannot be read
+/// and writes <see cref="FileName"/>: whole, to a side file first and then moved over the old one, so a crash mid-write leaves the last good copy. A text that cannot be read
 /// throws by name, and the host never replaces such a file.</para>
 /// </remarks>
 public sealed class BotBank

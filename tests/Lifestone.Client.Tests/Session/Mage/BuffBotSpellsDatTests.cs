@@ -1,8 +1,8 @@
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 

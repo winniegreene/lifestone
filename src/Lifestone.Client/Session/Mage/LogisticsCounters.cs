@@ -1,13 +1,13 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -1033,6 +1033,48 @@ public sealed class LogisticsCounters
         }
     }
 
+    private ScarabFigures _scarabFigures = ScarabFigures.Defaults;
+
+    /// <summary>
+    /// A scarab line's figures are her settings file's (the owner, 2026-12-17): the stock she needs is its keep, and under <c>scarab_trip_under</c> she is out of it. A ground names the ware alone. Writes only on a change.
+    /// </summary>
+    private void ApplyScarabLines(GameState state)
+    {
+        var figures = state.OwnerFigures.Scarabs;
+        if (figures == _scarabFigures)
+        {
+            return;
+        }
+
+        _scarabFigures = figures;
+        for (var i = 0; i < _lines.Length; i++)
+        {
+            if (ScarabStock.IsScarab(_profile[i].Wcid))
+            {
+                _profile[i] = _profile[i] with { Keep = figures.TownStopUnder, TripUnder = figures.TripUnder, StopUnder = figures.TripUnder };
+                _lines[i] = _profile[i];
+                _keepBeforePlan[i] = 0;
+                _needsSeen = int.MinValue; // the buff plan's raise is read again over the new line
+            }
+        }
+
+        ApplyNeeds();
+    }
+
+    /// <summary>After the buff plan restates the lines: a pass short of a scarab raises no trip line, so she goes home for one only under <c>scarab_trip_under</c>. Allocation-free while nothing changed.</summary>
+    private void AssertScarabLines()
+    {
+        var trip = _scarabFigures.TripUnder;
+        for (var i = 0; i < _lines.Length; i++)
+        {
+            var line = _lines[i];
+            if ((line.TripUnder != trip || line.StopUnder != trip) && ScarabStock.IsScarab(line.Wcid))
+            {
+                _lines[i] = line with { TripUnder = trip, StopUnder = trip };
+            }
+        }
+    }
+
     /// <summary>M6 14: the station's reading that the stamina dance covers her mana, set at once; the next counted <see cref="Check"/> reads the rule again (<see cref="DrinksDitched"/>), on the same live state.</summary>
     /// <param name="off">True to suspend every drink's line.</param>
     public void DrinksOff(bool off) => _drinksOff = off;
@@ -1222,11 +1264,11 @@ public sealed class LogisticsCounters
 
     /// <summary>
     /// True while the taper line calls a trip under its keep, as the last counted <see cref="Check"/> read <see cref="BuffBotCover.FillTapers"/>: a hunt until her tapers run low sets off with the full keep. Its trip line
-    /// (<see cref="TripUnderOf"/>) is then the line's keep, past <see cref="TaperRuling.NeverTripOver"/>; the line itself, ruled or the ground's, is unchanged.
+    /// (<see cref="TripUnderOf"/>) is then the line's keep; the line itself is unchanged.
     /// </summary>
     public bool FillsTapers => _taperIndex >= 0 && _fillTapers;
 
-    /// <summary>States the taper rule (see <see cref="TaperRuling"/>): the ruled line over the profile's, or the profile's line back with the buff plan's raise read again.</summary>
+    /// <summary>States the taper rule (see <see cref="TaperRuling"/>): the ruled keep over the profile's line, or the profile's keep back with the buff plan's raise read again.</summary>
     private void RuleTapers(TaperRule rule)
     {
         if (_taperIndex < 0)
@@ -1235,49 +1277,57 @@ public sealed class LogisticsCounters
         }
 
         var i = _taperIndex;
-        if (rule == TaperRule.Ground)
+        if (rule == TaperRule.Ground && _taperRule != TaperRule.Ground)
         {
-            if (_taperRule != TaperRule.Ground)
+            _taperRule = TaperRule.Ground;
+            _lines[i] = _profile[i];
+            _keepBeforePlan[i] = 0;
+            if (_keepRaised is not null)
             {
-                _taperRule = TaperRule.Ground;
-                _lines[i] = _profile[i];
-                _keepBeforePlan[i] = 0;
-                if (_keepRaised is not null)
-                {
-                    _keepRaised[i] = 0;
-                }
-
-                if (_keepBeforeCut is not null)
-                {
-                    _keepBeforeCut[i] = 0;
-                }
-
-                _needsSeen = int.MinValue; // the buff plan's raise is read again over the profile's line
-                ApplyNeeds();
+                _keepRaised[i] = 0;
             }
 
-            return;
+            if (_keepBeforeCut is not null)
+            {
+                _keepBeforeCut[i] = 0;
+            }
+
+            _needsSeen = int.MinValue; // the buff plan's raise is read again over the profile's line
+            ApplyNeeds();
         }
 
         _taperRule = rule;
         AssertTaperRule();
     }
 
-    /// <summary>Holds the taper line at the rule after anything that restates the lines (the buff plan's raise), with an errand's raise of this visit kept over it.</summary>
+    /// <summary>
+    /// Holds the taper line at her settings file's trip line after anything that restates the lines (the buff plan's raise). Under the ground's rule the keep stands as it is; a ruled keep is stated again, with an errand's
+    /// raise of this visit kept over it.
+    /// </summary>
     private void AssertTaperRule()
     {
-        if (_taperIndex < 0 || _taperRule == TaperRule.Ground)
+        if (_taperIndex < 0)
         {
             return;
         }
 
         var i = _taperIndex;
-        var ruled = TaperRuling.Line(_profile[i], _taperRule, _taperFigures, _needs.KeepOf(_profile[i].Wcid));
-        ruled = ruled with { Keep = ruled.Keep + (_keepRaised?[i] ?? 0) };
-        _keepBeforePlan[i] = 0;
-        if (_lines[i] != ruled)
+        var line = _lines[i];
+        int keep, trip;
+        if (_taperRule == TaperRule.Ground)
         {
-            _lines[i] = ruled;
+            (keep, trip) = TaperRuling.Counts(line.Keep, _taperRule, _taperFigures);
+        }
+        else
+        {
+            (keep, trip) = TaperRuling.Counts(_profile[i].Keep, _taperRule, _taperFigures, _needs.KeepOf(_profile[i].Wcid));
+            keep += _keepRaised?[i] ?? 0;
+            _keepBeforePlan[i] = 0;
+        }
+
+        if (line.Keep != keep || line.TripUnder != trip || line.StopUnder != trip) // a check allocates nothing: it writes only on a change
+        {
+            _lines[i] = line with { Keep = keep, TripUnder = trip, StopUnder = trip };
         }
     }
 
@@ -1454,6 +1504,7 @@ public sealed class LogisticsCounters
         _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
         _potionsOut = !Vitals.ManaPotionRule.Carries(state);
         ApplyPotionLine(state);
+        ApplyScarabLines(state);
 
         for (var i = 0; i < _lines.Length; i++)
         {
@@ -1763,6 +1814,7 @@ public sealed class LogisticsCounters
             }
         }
 
+        AssertScarabLines();
         AssertTaperRule();
     }
 

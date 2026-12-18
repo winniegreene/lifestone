@@ -29,7 +29,7 @@ public sealed class AutopilotTripDeskTests(ITestOutputHelper output)
             if (!lowered)
             {
                 lowered = true;
-                world.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1));
+                world.SetHeld(low.Wcid, low.TripUnder - 1);
             }
         });
     }
@@ -40,18 +40,18 @@ public sealed class AutopilotTripDeskTests(ITestOutputHelper output)
     public void The_trip_the_counters_call_carries_the_triggers_verdict_through_the_station_to_the_town_trip_which_counts_again_at_home(string key)
     {
         var ground = GroundCatalog.Get(key);
-        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
+        var low = AutopilotRig.TaperLine(ground);
         var w = LowAfterAKill(key, low);
         var autopilot = w.Autopilot(new AutopilotOptions());
         w.Run(autopilot, a => a.Cycles == 1 && a.State == AutopilotState.Fight);
 
         // made once, by the trigger; taken by the logistics station; counted again at home by the town trip; and the visit judged against it
-        var said = $"stock:{low.Name} ({low.Name}: {Math.Max(low.StopUnder, low.TripUnder - 1)} held, under its trip line {low.TripUnder}, wanted {low.Keep}, ";
+        var said = $"stock:{low.Name} ({low.Name}: {low.TripUnder - 1} held, under its trip line {low.TripUnder}, wanted {low.Keep}, ";
         Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: trip: the verdict the trip carries: " + said, StringComparison.Ordinal));
         Assert.Single(w.Lines, l => l.Contains("logistics: the trip was called by the trigger ", StringComparison.Ordinal));
         Assert.Single(w.Lines, l => l.Contains("trip: the verdict stands at the fight's end: " + said, StringComparison.Ordinal));
         Assert.Single(w.Lines, l => l.Contains("trip: the verdict stands at home: " + said, StringComparison.Ordinal)); // the town trip's own count, compared, never a silent second verdict
-        Assert.Single(w.Lines, l => l.Contains($"trip: check after: the verdict's reason is served: stock:{low.Name} ({low.Name} {Math.Max(low.StopUnder, low.TripUnder - 1)} held when called, {low.Keep} now, its trip line {low.TripUnder})", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.Contains($"trip: check after: the verdict's reason is served: stock:{low.Name} ({low.Name} {low.TripUnder - 1} held when called, {low.Keep} now, its trip line {low.TripUnder})", StringComparison.Ordinal));
 
         var desk = TripDesk.For(w.Trip.Vendor.State);
         Assert.Null(desk.Called); // taken
@@ -62,8 +62,7 @@ public sealed class AutopilotTripDeskTests(ITestOutputHelper output)
     public void What_changed_on_the_way_home_is_named_against_the_verdict_the_trip_carries()
     {
         var ground = GroundCatalog.Get(Den);
-        var stock = ground.Supplies.Stock.Where(l => !ground.IsCarried(l.Wcid) && l.TripUnder > 1).ToList();
-        var (low, other) = (stock[0], stock[1]);
+        var (low, other) = (AutopilotRig.TaperLine(ground), ground.Supplies.StockOf(686)!); // the taper falls under its line; on the way home the Copper Scarab, a line she buys at home, is out
         var w = LowAfterAKill(Den, low);
         var changed = false;
         var autopilot = w.Autopilot(new AutopilotOptions());
@@ -73,7 +72,7 @@ public sealed class AutopilotTripDeskTests(ITestOutputHelper output)
             if (!changed && TripDesk.For(w.Trip.Vendor.State).InHand is not null && w.Lines.Any(l => l.Contains("walking: purpose=home", StringComparison.Ordinal)))
             {
                 changed = true;
-                w.SetHeld(other.Wcid, other.TripUnder - 1);
+                w.SetHeld(other.Wcid, 0);
             }
         });
 
@@ -81,7 +80,7 @@ public sealed class AutopilotTripDeskTests(ITestOutputHelper output)
         Assert.Single(w.Lines, l => l.Contains("trip: the verdict stands at the fight's end: stock:" + low.Name, StringComparison.Ordinal));
         var home = Assert.Single(w.Lines, l => l.Contains("trip: the verdict said stock:" + low.Name + " (", StringComparison.Ordinal));
         Assert.Contains(", at home stock:", home, StringComparison.Ordinal);
-        Assert.Contains($"{other.Name} {other.Keep} held is now {other.TripUnder - 1}", home, StringComparison.Ordinal);
+        Assert.Contains($"{other.Name} {other.Keep} held is now 0", home, StringComparison.Ordinal);
         Assert.DoesNotContain(w.Lines, l => l.Contains("trip: the verdict stands at home", StringComparison.Ordinal));
         Assert.Single(w.Lines, l => l.Contains("trip: check after: the verdict's reason is served: stock:" + low.Name, StringComparison.Ordinal)); // the visit bought both: the buy list is the count at home's
     }
@@ -116,8 +115,8 @@ public sealed class AutopilotTripDeskTests(ITestOutputHelper output)
         // The named change. The trigger calls the trip for a line one under its trip line; before the fight ends the line is back at its keep (she looted a stack), so the station's own count finds nothing due.
         // Before: the station skipped (skipped=no-trip-due), she went back to the fight and the trigger read the pack again. Now the trip is the trigger's: made on the reason it was called for, the difference named.
         var ground = GroundCatalog.Get(key);
-        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
-        var held = Math.Max(low.StopUnder, low.TripUnder - 1);
+        var low = AutopilotRig.TaperLine(ground);
+        var held = low.TripUnder - 1;
         var w = LowAfterAKill(key, low);
         var restored = false;
         var autopilot = w.Autopilot(new AutopilotOptions());

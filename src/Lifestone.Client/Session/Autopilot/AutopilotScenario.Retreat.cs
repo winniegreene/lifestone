@@ -189,18 +189,20 @@ public sealed partial class AutopilotScenario
     /// <param name="nothingPaid">True when the guard has just found nothing payable under its line.</param>
     /// <param name="raceLost">M6 14 the losing race: true when the guard has just found the race lost and handed it to this rule (a state on the ground).</param>
     /// <param name="sub">M6 16 E3.1: a quest's sub-fight, asked as the ground fight is (<paramref name="where"/> then names it): the line is read on its own ground, the lost race is read, and its finishing bolt holds the retreat. Null: as ever.</param>
-    private bool RetreatDue(IGameSessionView session, string where, bool nothingPaid = false, bool raceLost = false, FightScenario? sub = null)
+    /// <param name="walk">A travel leg's walk, asked as a fight is, with the line the leg derives from the attackers present. Its way out has its own recall tries, so a recall short of mana alone does not take the race.</param>
+    private bool RetreatDue(IGameSessionView session, string where, bool nothingPaid = false, bool raceLost = false, FightScenario? sub = null, (int Percent, string Why)? walk = null)
     {
-        var inFight = where == "fight" || sub is not null;
+        var inFight = where == "fight" || sub is not null || walk is not null;
         if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0 || health == 0)
         {
             return false; // unread or dead: the death path, never a retreat
         }
 
-        var line = RetreatLineNow(session, out var lineWhy, sub?.Ground);
+        var lineWhy = walk?.Why ?? string.Empty;
+        var line = walk?.Percent ?? RetreatLineNow(session, out lineWhy, sub?.Ground);
         var share = health * 100.0 / max;
         var raceHeld = false;
-        var losing = raceLost || (inFight && FightRaceLost(session, health, sub is null, out _, out raceHeld));
+        var losing = raceLost || (inFight && FightRaceLost(session, health, sub is null && walk is null, out _, out raceHeld));
         var under = (line > 0 && share < line) || losing;
         if (!under && !_retreatUnder)
         {
@@ -247,6 +249,9 @@ public sealed partial class AutopilotScenario
 
         return decided.Retreat;
     }
+
+    /// <summary>A travel leg's walk asks the hunt's rule (<see cref="JourneyFacts.WalkLeave"/>): the reason she leaves, or null.</summary>
+    private string? WalkLeaves(IGameSessionView session, int line, string lineWhy) => RetreatDue(session, "walk", walk: (line, lineWhy)) ? _retreatWhy : null;
 
     private string _fightRaceWhy = string.Empty;
     private (LosingRaceInput Input, LosingRaceAnswer Answer)? _raceHeldRead; // the race read held at the last FightRaceLost, for the retreat line
@@ -304,6 +309,7 @@ public sealed partial class AutopilotScenario
             return false; // the ladder's job only, as the survival layer: the den's fights keep their order
         }
 
+        // LosingRace.Decide holds to this same bound on the same figures; asked here first so that no heal is picked on a frame where the race cannot be lost
         var read = watch.Read(_clock);
         var biggest = Math.Max(read.BiggestHit, watch.LargestOfAttack(_clock));
         var busy = guard.HandsBusy(session, _clock, out _); // a cast in flight comes before the recall: ACE gives a non-PK player no way to cancel it (Player_Magic.cs DoCastSpell_Inner)
@@ -485,7 +491,7 @@ public sealed partial class AutopilotScenario
     /// <summary>
     /// M6 14 entry recharge (live 2026-11-13 19:29:08 UTC: the climber travelling OUT to the Tusker Barracks, health 103 of 180 under the guard's line with no heal payable, was told "the state is on its way home or is the death's"): why the
     /// guard's nothing-paid answer takes no retreat from a state that may not leave by it, named by the state and, travelling, by its direction. The way home (the rung change home, the recall home, the urgent recall, the recall
-    /// before a stop) is on its way home. The way out is not: there the rung change's legs keep the ground's retreat line in their own fight-backs (the walks and the hops' walks, <c>TravelLegSafety</c>; the entry's recharge and the
+    /// before a stop) is on its way home. The way out is not: there the rung change's legs ask the retreat rule in their own fight-backs (the walks and the hops' walks, <c>TravelLegSafety</c>; the entry's recharge and the
     /// top-up before a hostile drop, <c>TravelLegRest</c>), whose retreat leaves by Lifestone Recall (live, 19:29:20: the run leg's own retreat at 88 of 180), and the survival layer holds a bar under its line with no hostile near; the guard
     /// lays no second retreat over theirs.
     /// </summary>
@@ -498,7 +504,7 @@ public sealed partial class AutopilotScenario
         _ when eligible => "not on the ground",
         AutopilotState.Travel when homeward => "she is on her way home",
         AutopilotState.Travel when string.Equals(travel, RungOutSpec.Name, StringComparison.Ordinal) =>
-            "she travels out to the ground, not home: the rung change's legs keep the ground's retreat line in their own fight-backs (the walks, the hops' walks, the entry's recharge, the top-up before a hostile drop) and the survival layer holds a bar under its line",
+            "she travels out to the ground, not home: the rung change's legs ask the retreat rule in their own fight-backs (the walks, the hops' walks, the entry's recharge, the top-up before a hostile drop) and the survival layer holds a bar under its line",
         AutopilotState.Travel => $"she travels by {travel ?? "a station"}: its own legs answer",
         AutopilotState.Death => "the state is the death's",
         _ => $"the {StateName(state)} state keeps its own way out",

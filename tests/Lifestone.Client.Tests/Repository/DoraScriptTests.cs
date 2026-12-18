@@ -198,12 +198,27 @@ public sealed class DoraScriptTests : IDisposable
     }
 
     [Fact]
-    public void A_copy_is_refused_beside_the_switches_it_sets_and_a_recording_needs_a_test()
+    public void A_load_is_refused_beside_the_switches_it_sets_and_a_recording_needs_a_test()
     {
-        Assert.Contains("-Level, -Build, -SkipBuild and -Settings are refused beside it", Pwsh("-File", Script, "-Plan", "-CopyOf", "Qwinnie", "-Level", "40", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
-        Assert.Contains("-Level, -Build, -SkipBuild and -Settings are refused beside it", Pwsh("-File", Script, "-Plan", "-CopyOf", "Qwinnie", "-Settings", "Mine", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
+        Assert.Contains("-Level, -Build, -SkipBuild and -Settings are refused beside them", Pwsh("-File", Script, "-Plan", "-CopyOf", "Qwinnie", "-Level", "40", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
+        Assert.Contains("-Level, -Build, -SkipBuild and -Settings are refused beside them", Pwsh("-File", Script, "-Plan", "-CopyOf", "Qwinnie", "-Settings", "Mine", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
+        Assert.Contains("-Level, -Build, -SkipBuild and -Settings are refused beside them", Pwsh("-File", Script, "-Plan", "-FromFile", "q.json", "-Level", "40", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
         Assert.Contains("not Dora herself", Pwsh("-File", Script, "-Plan", "-CopyOf", "Dora", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
+        Assert.Contains("give one of them", Pwsh("-File", Script, "-Plan", "-CopyOf", "Qwinnie", "-FromFile", "q.json", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
         Assert.Contains("-Record records her test", Pwsh("-File", Script, "-Plan", "-Level", "40", "-Record").Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A character other than Dora on dora is a new test character, which is the owner's decision (CLAUDE.md, Accounts): the launcher refuses it before it reads anything, unless -NewTestCharacter says that the
+    /// owner gave the word, and only a load of a file may make one, and only the build runs on it.
+    /// </summary>
+    [Fact]
+    public void A_character_other_than_Dora_is_refused_without_the_owners_word_and_is_only_a_load_with_no_test()
+    {
+        Assert.Contains("makes a NEW test character", Pwsh("-File", Script, "-Plan", "-FromFile", "q.json", "-CharacterName", "Qwinnie").Output, StringComparison.Ordinal);
+        Assert.Contains("makes a NEW test character", Pwsh("-File", Script, "-Plan", "-FromFile", "q.json", "-Account", "test-tools").Output, StringComparison.Ordinal);
+        Assert.Contains("that is a load of a character file (-FromFile)", Pwsh("-File", Script, "-Plan", "-Level", "40", "-Hunt", "tusker-armory", "-Account", "test-tools", "-NewTestCharacter").Output, StringComparison.Ordinal);
+        Assert.Contains("a test runs on Dora only", Pwsh("-File", Script, "-Plan", "-FromFile", "q.json", "-CharacterName", "Qwinnie", "-NewTestCharacter", "-Hunt", "tusker-armory").Output, StringComparison.Ordinal);
     }
 
     /// <summary>

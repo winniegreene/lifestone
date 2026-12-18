@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.World;
@@ -263,7 +264,7 @@ public sealed record HuntingGround(
     public bool ExitPortalCellsClearance { get; init; }
 
     /// <summary>The buff bot's portal her way out may take from Holtburg (the optional <c>way_in</c>, <see cref="KojiWayIn"/>), or null: the ground's own way in alone.</summary>
-    public Lifestone.ServerTools.BuffBotPortalSide? WayIn { get; init; }
+    public BuffBotPortalSide? WayIn { get; init; }
 
     /// <summary>
     /// M6 14 holding plates: <see cref="Plates"/> as the room graph's walls (empty without plates), each plate's shape read from its Setup in <paramref name="dats"/> (<see cref="Lifestone.Client.Movement.Wayfinding.PlateKeepOff.ShapeOf(DatSet, uint)"/>).
@@ -387,8 +388,8 @@ public sealed record HuntingGround(
     public IReadOnlyList<GroundAvoidRegion> AvoidRegions { get; init; } = [];
 
     /// <summary>
-    /// M5 7 F28 (D95, the owner's rule: loot only the most valuable stuff to sell): the ground's loot setting (the profile's optional <c>loot</c> section), or null when the section is absent (the fight's loot rule then keeps today's floor of
-    /// <see cref="GroundLoot.DefaultMinValuePerBurden"/> and every item type). Read by <c>FightOptions.EffectiveLootThresholds</c>.
+    /// M5 7 F28 (D95, the owner's rule: loot only the most valuable stuff to sell): the ground's loot setting (the profile's optional <c>loot</c> section), or null when the section is absent (the fight's loot rule then keeps every item
+    /// type and its own defaults). Read by <c>FightOptions.EffectiveLootThresholds</c>; the floors are her <c>[Loot]</c> line's, never the profile's.
     /// </summary>
     public GroundLoot? Loot { get; init; }
 
@@ -703,16 +704,11 @@ public sealed record GroundPortal(uint Guid, uint Cell, uint TieSpell, uint Reca
 public sealed record GroundHome(string Town, uint LifestoneCell, Vector3 LifestonePoint);
 
 /// <summary>
-/// The ground's loot setting (M5 7 F28, D95; the profile's optional <c>loot</c> section): the fewest pyreals of Value per burden unit an item must carry for the fight's loot step to keep it. A den fact is a profile value, never a constant
-/// (D38): the Black Spawn Den's 10 comes from ACE's own loot generator run offline over 20,000 tusker corpses (cache/m5/7/loot-sim.md): it keeps armour, clothing, jewellery, essences, scrolls, wands, gems, components and mana stones and leaves
-/// weapons, shields and cloaks.
+/// The ground's loot setting (M5 7 F28, D95; the profile's optional <c>loot</c> section): the burden cap, the sell-trip cadence, the load line, the corpse walk and the loot kept aside. Its floors are not here: a ground's least payout
+/// and least payout a burden unit are her settings file's <c>[Loot]</c> line (<see cref="Mage.LootFloors"/>; docs/loot-table.md, "Her loot floors").
 /// </summary>
-/// <param name="MinValuePerBurden">The least Value per burden unit kept (0 to 100000).</param>
-public sealed record GroundLoot(double MinValuePerBurden)
+public sealed record GroundLoot
 {
-    /// <summary>M5 7 F29 (D96): the least payout (the Value times the best buyer's BuyPrice) an item must fetch to be kept; 0 is off. Coins are always kept.</summary>
-    public long MinPayout { get; init; }
-
     /// <summary>M5 7 F29 (D96, the owner's point that weight is bad): the heaviest single item kept, whatever its value; 0 is off.</summary>
     public int MaxItemBurden { get; init; }
 
@@ -736,9 +732,6 @@ public sealed record GroundLoot(double MinValuePerBurden)
 
     /// <summary>M5 7 F30 (the owner): the loot kept aside whatever the floors say and never sold (<see cref="GroundKeepAside"/>); null is none.</summary>
     public GroundKeepAside? KeepAside { get; init; }
-
-    /// <summary>What a ground without the section keeps: one pyreal of Value per burden unit (today's floor, <c>MageLootThresholds.DefaultMinValuePerBurden</c>).</summary>
-    public const double DefaultMinValuePerBurden = 1.0;
 }
 
 /// <summary>

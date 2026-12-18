@@ -20,15 +20,16 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
     private const string Barracks = "tusker-barracks";
     private const string Armory = "tusker-armory"; // M6 barracks and armory: her rung's own ground at 55
     private const string Key = "tusker-guard-kill-task";
+    private static readonly DateTimeOffset LongAgo = DateTimeOffset.UnixEpoch.AddYears(-50); // before the scripted clock, so a completion made then is long due again
     private const string Start = "If you wish to do the same you must first go out and experience combat with these creatures. Return to me after you have killed 500 Tusker Guards and I will reward you.";
     private const string TurnIn = "Excellent, now go contemplate what you have learned from fighting the Tusker Guards. You may be able to apply these pratices in various different types of combat with a great variety of creatures.";
 
     /// <summary>The climber at level 55 with the task selected (the quest selection names it alone unless <paramref name="selected"/> says more: no other errand), every gate line up and the bot's hour standing, the Armory's and the Barracks' stock in the pack.</summary>
-    private (AutopilotMoveOnLoopTests.Climb Climb, List<StationSpec> Quests) Climb(LadderKillTask task, Func<StationSpec, int, AutopilotMoveOnLoopTests.Climb, ScenarioStatus?> talk, string selected = Key, IReadOnlyList<Quest>? trophies = null, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? more = null, int level = 55)
+    private (AutopilotMoveOnLoopTests.Climb Climb, List<StationSpec> Quests) Climb(LadderKillTask task, Func<StationSpec, int, AutopilotMoveOnLoopTests.Climb, ScenarioStatus?> talk, string selected = Key, IReadOnlyList<Quest>? trophies = null, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? more = null, int level = 55, Action<AutopilotScenario>? setUp = null)
     {
         var selection = LadderQuestSelection.Parse(selected, QuestCatalog.All, out _)!;
-        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: level, active: active, withOptions: o => (more ?? (static x => x))(o with { LadderQuests = true, QuestSelection = selection, KillTasks = [task] }), trophyQuests: trophies);
-        foreach (var key in new[] { Barracks, Armory })
+        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: level, active: active, withOptions: o => (more ?? (static x => x))(o with { LadderQuests = true, QuestSelection = selection, KillTasks = [task] }), trophyQuests: trophies, setUp: setUp);
+        foreach (var key in new[] { Barracks, Armory, "tusker-abode", task.Ground }.Distinct())
         {
             foreach (var line in GroundCatalog.Get(key).Supplies.Stock)
             {
@@ -132,6 +133,34 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>The file's <c>once</c> word: she arms the kill task until it was completed once (her quest timers), and then starts no round by herself, by name.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void With_the_word_once_the_kill_task_starts_no_second_round(bool completed, bool arms)
+    {
+        var quest = QuestCatalog.Get(Key);
+        var task = new LadderKillTask(quest);
+        var rules = AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse($"[Quests]\n{Key} = once\n").Settings);
+        var (c, quests) = Climb(task, (_, step, x) => Talk(x, step, Start), more: o => o with { QuestSelection = null, GroundRules = rules }, setUp: s =>
+        {
+            if (completed)
+            {
+                s.QuestTimersForTest.Complete(quest, LongAgo, QuestTimers.HowReply); // long due again: only her file's word keeps the round away
+            }
+        });
+
+        c.Press();
+        static bool NoArm(AutopilotMoveOnLoopTests.Climb x) => TaskLines(x).Any(l => l.Contains(": no arm: settings:once: tusker-guard-kill-task is once in ", StringComparison.Ordinal));
+        c.Run(x => arms ? x.FightsOn(Barracks) : NoArm(x), frames: 6000);
+        c.Print();
+
+        Assert.Empty(c.Stopped);
+        Assert.Equal(arms, c.FightsOn(Barracks));
+        Assert.Equal(arms ? 1 : 0, quests.Count);
+        Assert.Equal(!arms, NoArm(c));
+    }
+
     [Theory]
     [InlineData("tusks,tusker-guard-kill-task", true)]
     [InlineData("tusker-guard-kill-task", false)]
@@ -163,6 +192,25 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
         var call = Assert.Single(AutopilotQuestRule.Calls(input));
         Assert.Equal(("tusk-guard", JourneyPlans.FromHome), (call.Quest.Key, call.From));
         Assert.Empty(AutopilotQuestRule.Want(input)); // held: no second one is wanted (the pickup's own 20 h gate)
+    }
+
+    [Theory]
+    [InlineData(Key, "You've killed 10 out of 500 Tusker Guards.", Barracks, 55)]
+    [InlineData("rothe-tumerok-kill-task", "You've killed 3 out of 25 Tumerok Gladiators.", "dryreach-tumerok-siege", 40)]
+    public void A_kill_tasks_hunt_is_given_no_target_margin_from_the_rung_whichever_task_it_is(string key, string counter, string ground, int level)
+    {
+        // Rothe's Gladiators are level 80: the abode rung's margin 35 would skip them below level 45 (FightTargets.Band), and the quest names them
+        var task = new LadderKillTask(QuestCatalog.Get(key)) { DailyOn = DailyQuests.Is(key) }; // the option builds a daily as the daily rule's
+        task.Read(new Lifestone.Client.Session.Contracts.ChatLine(0, Lifestone.Client.Session.Contracts.ChatKind.System, 0, null, 0, counter), Lifestone.Client.Diagnostics.NullLogSink.Instance);
+        var (c, _) = Climb(task, (_, step, x) => Talk(x, step), key, more: o => o with { DailyQuests = DailyQuestMode.On }, level: level); // a daily steers only while daily_quests is on
+
+        c.Press();
+        c.Run(x => x.FightsOn(ground), frames: 4000);
+
+        Assert.True(c.FightsOn(ground), string.Join('\n', c.Lines.Where(l => l.StartsWith("ladder:", StringComparison.Ordinal) && !l.Contains("bolt", StringComparison.Ordinal)).Take(30)));
+        var fight = c.World.Factory.Made.Last(s => s.Kind == StationKinds.DenFight);
+        Assert.False(fight.Arguments.ContainsKey(JourneyPlans.TargetMarginArgument));
+        Assert.Contains(c.Lines, l => l.StartsWith("ladder: targets: the kill task's hunt on " + ground + " is not banded by the rung's target_margin", StringComparison.Ordinal));
     }
 
     [Fact]

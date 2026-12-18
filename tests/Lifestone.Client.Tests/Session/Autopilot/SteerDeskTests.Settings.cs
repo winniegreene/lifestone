@@ -47,7 +47,8 @@ public sealed partial class SteerDeskTests
         var evidence = rig.Report("s3").GetProperty("evidence");
         Assert.Equal((SettingsFile, 1L, 0L), (evidence.GetProperty("file").GetString(), evidence.GetProperty("revision").GetInt64(), evidence.GetProperty("read_revision").GetInt64()));
         Assert.Contains("tusker-holding = never", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("tusker-armory =", text, StringComparison.Ordinal);
+        var grounds = text[text.IndexOf("[Grounds]", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("tusker-armory =", grounds[..grounds.IndexOf("\n[", StringComparison.Ordinal)], StringComparison.Ordinal); // the [Grounds] line is gone; the [Loot] line stays
         Assert.Contains("restock = trip", text, StringComparison.Ordinal);
 
         rig.Drop("sh", "sheet", $"\"section\":\"{SteerPicture.SettingsSection}\"", guard: string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\"guard\":{{\"character_guid\":\"0x{VendorRig.Player:X8}\"}},"), sequence: 9);
@@ -62,7 +63,7 @@ public sealed partial class SteerDeskTests
         Assert.Equal((50, 126, "tusker-quarters"), (top.GetProperty("from").GetInt32(), top.GetProperty("to").GetInt32(), top.GetProperty("grounds")[0].GetString())); // the Armory out and the Holding never: the Quarters leads 50-80
         Assert.Equal("40-126", root.GetProperty("grounds").GetProperty("tusker-quarters").GetString()); // D149: her ladder runs to 126 // a range is written as the file has it
         Assert.Equal("DROP", root.GetProperty("items").GetProperty("Pink Taper").GetString());
-        Assert.Equal(("off", "auto", "command"), (root.GetProperty("quests").GetProperty("atlan-wand").GetString(), root.GetProperty("quests").GetProperty("tusker-guard-kill-task").GetString(), root.GetProperty("quests").GetProperty("academy").GetString()));
+        Assert.Equal(("off", "40-57", "command"), (root.GetProperty("quests").GetProperty("atlan-wand").GetString(), root.GetProperty("quests").GetProperty("tusker-guard-kill-task").GetString(), root.GetProperty("quests").GetProperty("academy").GetString()));
         Assert.Equal(0, root.GetProperty("problems").GetArrayLength());
 
         var bare = AsPlayer(new DeskRig(output, observeOnly: true, orders: true));

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Instructions;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Travel;
@@ -49,6 +50,22 @@ public sealed class DiamondHeartTradeTests
         Assert.Equal((0, false, 80), (quest.TimerSeconds, quest.Ladder?.Once, quest.Ladder?.FromLevel));
         Assert.Equal((Scarab, 50), (quest.Supply?.Wcid, quest.Supply?.Under));
         Assert.Equal(5000L, quest.Experience?.Amount);
+    }
+
+    /// <summary>The owner, 2026-12-18: the Diamond Scarab is earned, so her settings file's <c>diamond_scarab_keep</c> (0 for now) is the line, not the file's 50.</summary>
+    [Fact]
+    public void Her_settings_files_diamond_count_is_the_line_and_the_default_of_none_wants_no_hunt()
+    {
+        var quests = new[] { OnCatalogGround(QuestCatalog.Get(Key)) };
+
+        var none = AutopilotQuestRule.WithHerCounts(quests, ScarabFigures.Defaults);
+        var some = AutopilotQuestRule.WithHerCounts(quests, ScarabFigures.Defaults with { DiamondKeep = 80 });
+
+        Assert.Equal((0, 80), (Assert.Single(none).Supply!.Under, Assert.Single(some).Supply!.Under));
+        Assert.Same(quests, AutopilotQuestRule.WithHerCounts(quests, ScarabFigures.Defaults with { DiamondKeep = 50 })); // the file's own line: nothing is made again
+        Assert.Equal((false, AutopilotQuestRule.SupplyHeldRefusal), (Call(none[0], scarabs: 0).Runs, Call(none[0], scarabs: 0).Refusal)); // none held and none wanted
+        Assert.True(Call(some[0], scarabs: 79).Runs); // under her line: the hunt is wanted
+        Assert.True(Call(none[0], scarabs: 0, hearts: 1).Runs); // a heart held is turned in whatever the line
     }
 
     /// <summary>The line on a hand-profiled ground: under it the errand runs; at or over it, refused by name; at or over it with a heart held, it runs to turn the heart in.</summary>

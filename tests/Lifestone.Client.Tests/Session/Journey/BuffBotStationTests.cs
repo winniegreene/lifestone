@@ -1,20 +1,19 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
-/// M6 item 14 S2c: the stop at the buff bot (<see cref="BuffBotStation"/>) over <see cref="J3bRig"/> with the bot scripted as the server mod's answers a direct talk (ACE's GameActionTalkDirect.cs @95ef426d and the
-/// mod's emote chain): the confirmation line <c>You tell NAME, "WORD"</c> of chat type OutgoingTell, a tell that it begins, one enchantment a cast (GameEvent 0x02C2, the Other spell of the line at level VII for an
-/// hour), then the tell that it is done. The station finds the bot, walks to five metres of it through the travel seam, tells it the word by its id, reads each line as it lands and ends with every line fresh; one
+/// M6 item 14 S2c: the stop at the buff bot (<see cref="BuffBotStation"/>) over <see cref="J3bRig"/> with the bot scripted as Koji's client answers a tell (ACE's tell, GameActionTell.cs @95ef426d): the confirmation line <c>You tell NAME, "WORD"</c> of chat type OutgoingTell, a tell that it begins, one enchantment a cast (GameEvent 0x02C2, the Other spell of the line at level VII for an
+/// hour), then the tell that it is done. The station finds the bot, walks to five metres of it through the travel seam, tells it the word by name, reads each line as it lands and ends with every line fresh; one
 /// recovery (the word told again); every failure by name. The stop's mechanics are proved on a run whose profile is the tuskers' (<see cref="Bot.Profile"/>: the option naming <c>tusker</c>); the default run's word,
 /// <c>all</c>, and its 28 lines have their own tests at the end.
 /// </summary>
@@ -22,25 +21,29 @@ public sealed partial class BuffBotStationTests
 {
     private const uint OutgoingTell = 0x04;
 
-    [GeneratedRegex(@"^bot=7A9B4F14 word=(?<word>\S+) lines=(?<lines>\d+) landed=(?<landed>\d+) told=(?<told>\d+) recoveries=(?<recoveries>\d+) s=(?<s>\d+) min_left_s=(?<min>\d+) fee=(?<fee>free|paid) credits=(?<credits>-|\d+) gave=(?<gave>\d+)(?: beside=(?<beside>\S+))?(?: fee_stop=(?<feestop>\S+) fee_bought=(?<feebought>\d+))?(?: back_off=(?<backoff>\S+))? ok=(?<ok>yes|no)(?: why=(?<why>\S+))?$")]
+    [GeneratedRegex(@"^bot=[0-9A-F]{8} word=(?<word>\S+) lines=(?<lines>\d+) landed=(?<landed>\d+) told=(?<told>\d+) recoveries=(?<recoveries>\d+) s=(?<s>\d+) min_left_s=(?<min>\d+) fee=(?<fee>free|paid) credits=(?<credits>-|\d+) gave=(?<gave>\d+)(?: beside=(?<beside>\S+))?(?: fee_stop=(?<feestop>\S+) fee_bought=(?<feebought>\d+))?(?: back_off=(?<backoff>\S+))? banked=\d+ back=\d+ ok=(?<ok>yes|no)(?: why=(?<why>\S+))?$")]
     private static partial Regex Verdict();
 
     private static BuffBotProfile Tusker => BuffBotWire.Tusker;
 
-    /// <summary>The profile's lines: read, never written here, so a line added to the profile changes no test of the stop (the list is pinned in the mod's <c>BuffBotRulesTests</c>).</summary>
+    /// <summary>The profile's lines: read, never written here, so a line added to the profile changes no test of the stop (the list is pinned in <c>BuffBotWireTests</c>).</summary>
     private static int N => Tusker.Lines.Count;
 
     /// <summary>The seconds one answer may take (<see cref="BuffBotRule.AnswerSeconds"/>: a cast's 8 s a line and the margin), as the logs print it.</summary>
     private static string Allowance => BuffBotRule.AnswerSeconds(Tusker).ToString("0", CultureInfo.InvariantCulture);
 
-    /// <summary>The scripted bot: placed in view, it hears each direct talk sent to its id and answers as <see cref="Casts"/> says.</summary>
+    /// <summary>The scripted bot: placed in view as a player, it hears each tell sent to its name and answers as <see cref="Casts"/> says.</summary>
     private sealed class Bot
     {
         private readonly List<(double Due, Action What)> _later = [];
         private int _heard;
 
+        /// <summary>Where the bot stands: at its post, in Holtburg (a player of its name is the bot only on its landblock).</summary>
+        private static readonly (uint Cell, float X, float Y) Stand = (BuffBotWire.Cell, BuffBotWire.X, BuffBotWire.Y);
+
         public Bot(bool inView = true)
         {
+            T.StandAt(Stand.Cell, Stand.X - 4, Stand.Y - 6); // her, as far from him as the rig always stood her: about 7 m
             if (inView)
             {
                 Place();
@@ -67,19 +70,19 @@ public sealed partial class BuffBotStationTests
         /// <summary>The profile the run asks the bot for (<see cref="JourneyFacts.BuffBotProfile"/>, the option's): the tuskers' here, as <c>--autopilot-buff-bot-word=tusker</c> sets it; null: the facts' own default.</summary>
         public BuffBotProfile? Profile { get; set; } = Tusker;
 
-        /// <summary>The lines the bot casts in answer to the n-th talk it hears (1 the first), in that order; null: the whole profile in its order.</summary>
+        /// <summary>The lines the bot casts in answer to the n-th tell it hears (1 the first), in that order; null: the whole profile in its order.</summary>
         public Func<int, IEnumerable<BuffBotLine>>? Casts { get; set; }
 
         /// <summary>False: the server sends no confirmation line (and the bot answers nothing).</summary>
         public bool Echo { get; set; } = true;
 
-        /// <summary>When set, the server answers each talk with this WeenieError and nothing more.</summary>
+        /// <summary>When set, the server answers each tell with this WeenieError and nothing more.</summary>
         public uint Refusal { get; set; }
 
-        /// <summary>The talks the bot answers nothing to after the confirmation line (ACE's emote manager drops a talk that arrives while an answer runs).</summary>
+        /// <summary>The tells the bot answers nothing to after the confirmation line.</summary>
         public HashSet<int> Dropped { get; } = [];
 
-        /// <summary>M6 14 bot reach: by the n-th talk the bot hears (1 the first), the lines it casts before it stops the round with <see cref="BuffBotWire.OutOfReach"/> and returns the credit the round took.</summary>
+        /// <summary>M6 14 bot reach: by the n-th tell the bot hears (1 the first), the lines it casts before it stops the round with <see cref="BuffBotWire.OutOfReach"/> and returns the credit the round took.</summary>
         public Dictionary<int, int> OutOfReachAfter { get; } = [];
 
         /// <summary>Seconds between two casts.</summary>
@@ -88,7 +91,7 @@ public sealed partial class BuffBotStationTests
         /// <summary>The profiles this bot knows (a server mod of before the second profile knows the tuskers' alone); null: every profile of <see cref="BuffBotWire"/>.</summary>
         public IReadOnlyList<BuffBotProfile>? Knows { get; set; }
 
-        /// <summary>The talks heard: the session clock and the text.</summary>
+        /// <summary>The tells heard: the session clock and the text.</summary>
         public List<(double At, string Text)> Heard { get; } = [];
 
         /// <summary>D138: her credits in the bot's ledger.</summary>
@@ -112,7 +115,7 @@ public sealed partial class BuffBotStationTests
         /// <summary>D138: the bot answers every word with <see cref="BuffBotWire.NeedCredit"/>.</summary>
         public bool AlwaysNeedsCredit { get; set; }
 
-        /// <summary>D138: while true the bot is at the shop: every talk is answered <see cref="BuffBotWire.AwayTell"/> and the last word is kept for its return (<see cref="ComeBack"/>).</summary>
+        /// <summary>D138: while true the bot is at the shop: every tell is answered <see cref="BuffBotWire.AwayTell"/> and the last word is kept for its return (<see cref="ComeBack"/>).</summary>
         public bool Away { get; set; }
 
         /// <summary>D138: the rests the bot tells before its first cast, in seconds (each delays the casts by as long).</summary>
@@ -151,7 +154,7 @@ public sealed partial class BuffBotStationTests
         }
 
         /// <summary>The bot's say in local chat.</summary>
-        public void Say(string text) => T.R.Raw(AceWireWriters.HearSpeech(text, BuffBotWire.Name, BuffBotWire.Guid, 0x02));
+        public void Say(string text) => T.R.Raw(AceWireWriters.HearSpeech(text, BuffBotWire.Name, BotTestId.Guid, 0x02));
 
         /// <summary>The <c>landed=</c> field each time it changed, with the session clock.</summary>
         public List<(double At, int Landed)> LandedOverTime { get; } = [];
@@ -163,7 +166,8 @@ public sealed partial class BuffBotStationTests
         public void Place()
         {
             var r = T.R.H.R;
-            r.Reducer.OnCreateObject(r.Context, ReducerHarness.Create(BuffBotWire.Guid, ReducerHarness.Stamps(), ReducerHarness.Position(J3bRig.AcademyCell, 14, 26), name: BuffBotWire.Name), isUpdate: false);
+            var basis = ReducerHarness.Create(BotTestId.Guid, ReducerHarness.Stamps(), ReducerHarness.Position(Stand.Cell, Stand.X, Stand.Y), name: BuffBotWire.Name);
+            r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ObjectDescriptionFlags = WorldObjectTable.PlayerFlag } }, isUpdate: false);
         }
 
         public void After(double seconds, Action what) => _later.Add((Now + seconds, what));
@@ -172,13 +176,13 @@ public sealed partial class BuffBotStationTests
         public void Enchant(BuffBotLine line, double duration = 3600)
         {
             var category = (ushort)(1000 + BuffBotWire.All.Lines.ToList().IndexOf(line)); // a category a line: every profile begins with the tuskers' lines
-            T.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, duration, BuffBotWire.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
+            T.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, duration, BotTestId.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
         }
 
         public void Tell(string text)
         {
             var r = T.R.H.R;
-            r.Reducer.OnTell(r.Context, T.R.H.Header, new TellEvent(text, BuffBotWire.Name, BuffBotWire.Guid, WorldActionRig.Player, 3, 0));
+            r.Reducer.OnTell(r.Context, T.R.H.Header, new TellEvent(text, BuffBotWire.Name, BotTestId.Guid, WorldActionRig.Player, 3, 0));
         }
 
         /// <summary>Her body as her client moves it: it turns while a turn key is held (<see cref="TurningBody"/>).</summary>
@@ -186,12 +190,12 @@ public sealed partial class BuffBotStationTests
 
         private double _lastFrame = double.NaN;
 
-        /// <summary>One frame: every new talk is heard, and what is due is done.</summary>
+        /// <summary>One frame: every new tell is heard, and what is due is done.</summary>
         public void Frame(IStationRun run)
         {
             Body.Advance(T.R.H.State, double.IsNaN(_lastFrame) ? 0 : Now - _lastFrame);
             _lastFrame = Now;
-            var talks = T.R.H.Net.Of(FakeSendKind.TalkDirect);
+            var talks = T.R.H.Net.Of(FakeSendKind.Tell);
             while (_heard < talks.Count)
             {
                 Hear(talks[_heard++]);
@@ -211,7 +215,7 @@ public sealed partial class BuffBotStationTests
                 // ACE's give to an NPC with a Give emote: the walk to it, the item leaves the pack, "You give ...", then the bot's answer.
                 After(0.7, () =>
                 {
-                    if (PullOnGive is { } metres && T.R.H.State.Objects.TryGet(BuffBotWire.Guid, out var o) && o.Position is { } at)
+                    if (PullOnGive is { } metres && T.R.H.State.Objects.TryGet(BotTestId.Guid, out var o) && o.Position is { } at)
                     {
                         Body.PlaceBy(at, metres);
                     }
@@ -245,7 +249,7 @@ public sealed partial class BuffBotStationTests
 
         private void Hear(FakeSend talk)
         {
-            Assert.Equal(BuffBotWire.Guid, talk.Guid);
+            Assert.Equal(BuffBotWire.Name, talk.Target);
             Heard.Add((Now, talk.Text!));
             if (Refusal != 0)
             {
@@ -313,7 +317,7 @@ public sealed partial class BuffBotStationTests
 
             if (OutOfReachAfter.TryGetValue(_heard, out var short_))
             {
-                // the mod's reach rule (BuffBotBody.CastNext): the round stops at the first line whose spell's range she stands past; the credit is given back
+                // the bot's reach rule: the round stops at the first line whose spell's range she stands past; the credit is given back
                 After(first, () => Tell(BuffBotWire.Begins(profile)));
                 var stopAt = first;
                 foreach (var line in profile.Lines.Take(short_))
@@ -426,21 +430,21 @@ public sealed partial class BuffBotStationTests
 
         // The walk: one request through the travel seam, to the bot as an object goal, within the stand distance; no place.
         var request = Assert.Single(bot.T.Travel.Requests);
-        Assert.Equal((TravelPurpose.Vendor, BuffBotWire.Guid, BuffBotStation.StandMetres), (request.Purpose, request.ObjectGuid, request.Range)); // she stands back so the camera shows the bot (BuffBotStationTests.Face)
-        Assert.Equal(J3bRig.AcademyCell, request.Destination.Location.Position.CellId);
-        Assert.Equal(new System.Numerics.Vector3(14, 26, 30), request.Destination.Location.Position.Local);
+        Assert.Equal((TravelPurpose.Vendor, BotTestId.Guid, BuffBotStation.StandMetres), (request.Purpose, request.ObjectGuid, request.Range)); // she stands back so the camera shows the bot (BuffBotStationTests.Face)
+        Assert.Equal(BuffBotWire.Cell, request.Destination.Location.Position.CellId);
+        Assert.Equal(new System.Numerics.Vector3(BuffBotWire.X, BuffBotWire.Y, 30), request.Destination.Location.Position.Local);
         Assert.Equal(0, bot.T.Places);
 
-        // The word: one direct talk to the bot's id, as automation, sent after the walk.
+        // The word: one tell to the bot by name, as automation, sent after the walk.
         var (_, text) = Assert.Single(bot.Heard);
         Assert.Equal("tusker", text);
-        var entry = Enumerable.Range(0, bot.T.View.ActionLog.Count).Select(i => bot.T.View.ActionLog[i]).Single(e => e.Kind == ActionKind.TalkDirect);
+        var entry = Enumerable.Range(0, bot.T.View.ActionLog.Count).Select(i => bot.T.View.ActionLog[i]).Single(e => e.Kind == ActionKind.Tell);
         Assert.Equal((ActionSource.Automation, ActionOutcomeKind.Confirmed), (entry.Source, entry.Outcome.Kind));
         var lines = bot.Log.ToList();
         Assert.True(lines.FindIndex(l => l.Contains("travel to the buff bot: arrived", StringComparison.Ordinal)) < lines.FindIndex(l => l.Contains("told 'tusker': the server echoed it", StringComparison.Ordinal)));
 
         // Check before and after, one line each; one "landed n of N" line a line, in the order cast, each naming the bot's spell and the line it stands over.
-        Assert.Single(lines, l => l.Contains($"check before: Koji the Enchanter stands in cell 0x860201AD (14, 26); the profile 'tusker' has {N} lines, 0 of them up, the least 0 s left", StringComparison.Ordinal));
+        Assert.Single(lines, l => l.Contains($"check before: Koji the Enchanter stands in cell 0xA9B40019 (74.5, 6); the profile 'tusker' has {N} lines, 0 of them up, the least 0 s left", StringComparison.Ordinal));
         Assert.Single(lines, l => l.Contains($"check after: {N} of {N} lines are up with at least 3300 s left, the least ", StringComparison.Ordinal) && !l.Contains("missing", StringComparison.Ordinal));
         var landed = bot.LandedLines();
         Assert.Equal(N, landed.Length);
@@ -458,7 +462,7 @@ public sealed partial class BuffBotStationTests
     [Fact]
     public void A_bot_that_comes_into_view_within_the_find_time_is_found()
     {
-        // The mod places the bot within two seconds of her arrival, and its description follows: the station looks for 15 s.
+        // He comes into view a moment after her arrival, and his description follows: the station looks for 15 s.
         var bot = new Bot(inView: false);
         bot.After(13, bot.Place);
         var (run, status, f) = bot.Run();
@@ -490,8 +494,7 @@ public sealed partial class BuffBotStationTests
 
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.False(run.Ok);
-        Assert.StartsWith("find: buff-bot: absent: Koji the Enchanter (the real bot, a player of that name on landblock 0xA9B4, or the stand-in 0x7A9B4F14) is not in view within 15 s of cell 0x", run.Failure, StringComparison.Ordinal); // M6 item 17 R5: either bot
-        Assert.Contains("the stand-in is retired (LIFESTONE_BUFF_BOT=on at the server's start places it again)", run.Failure, StringComparison.Ordinal); // M6 item 17: retired
+        Assert.StartsWith("find: buff-bot: absent: Koji the Enchanter (a player of that name on landblock 0xA9B4) is not in view within 15 s of cell 0x", run.Failure, StringComparison.Ordinal);
         Assert.Equal((N, 0, 0, 0, "no"), Counts(f));
         Assert.Equal(15, Int(f, "s")); // the station's own find time (BuffBotStation.FindSeconds), not a travel leg's
         Assert.StartsWith("find:_buff-bot:_absent:", f.Groups["why"].Value, StringComparison.Ordinal);
@@ -525,30 +528,30 @@ public sealed partial class BuffBotStationTests
         Assert.Empty(bot.Heard);
     }
 
-    // ------------------------------------------------------------------------------------------------ (c) the talk not echoed
+    // ------------------------------------------------------------------------------------------------ (c) the tell not echoed
 
     [Fact]
-    public void A_talk_the_server_does_not_echo_fails_tell_refused_at_the_actions_own_limit()
+    public void A_tell_the_server_does_not_echo_fails_tell_refused_at_the_actions_own_limit()
     {
         var bot = new Bot { Echo = false };
         var (run, status, f) = bot.Run();
 
         Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Equal("tell: buff-bot: tell-refused: the word 'tusker' told to 0x7A9B4F14 was not echoed by the server (TimedOut: no confirmation within 5 s)", run.Failure);
+        Assert.Equal("tell: buff-bot: tell-refused: the word 'tusker' told to 0x50000F14 was not echoed by the server (TimedOut: no confirmation within 5 s)", run.Failure);
         Assert.Equal((N, 0, 1, 0, "no"), Counts(f));
         Assert.Single(bot.Heard); // the refusal is no reason to tell again
         Assert.DoesNotContain(bot.Log, l => l.Contains("recovery=", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void A_talk_the_server_refuses_as_no_creature_fails_tell_refused_by_ACEs_name()
+    public void A_tell_the_server_refuses_as_no_such_player_fails_tell_refused_by_ACEs_name()
     {
-        // ACE answers a direct talk to an id that is no creature on the landblock with CharacterNotAvailable (GameActionTalkDirect.cs 21-27).
+        // ACE answers a tell to a name no player online has with CharacterNotAvailable (GameActionTell.cs 27-34).
         var bot = new Bot { Refusal = 0x052B };
         var (run, status, f) = bot.Run();
 
         Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.StartsWith("tell: buff-bot: tell-refused: the word 'tusker' told to 0x7A9B4F14 was not echoed by the server (ServerError (code 0x52B): no creature with the id 0x7A9B4F14 is on the landblock", run.Failure, StringComparison.Ordinal);
+        Assert.StartsWith("tell: buff-bot: tell-refused: the word 'tusker' told to 0x50000F14 was not echoed by the server (ServerError (code 0x52B): the character is not available (WeenieError 0x052B)", run.Failure, StringComparison.Ordinal);
         Assert.Equal((N, 0, 1, 0, "no"), Counts(f));
         Assert.Single(bot.Heard);
     }
@@ -575,7 +578,7 @@ public sealed partial class BuffBotStationTests
     }
 
     [Fact]
-    public void A_talk_the_bot_drops_is_told_again_after_the_answers_time_and_the_second_answer_lands()
+    public void A_tell_the_bot_drops_is_told_again_after_the_answers_time_and_the_second_answer_lands()
     {
         // The confirmation line comes (ACE sends it before the creature hears), and the bot answers nothing: no tell, no cast.
         var bot = new Bot();
@@ -684,7 +687,7 @@ public sealed partial class BuffBotStationTests
 
         // The log lines that show the word told and the lines landed.
         var lines = bot.Log.ToList();
-        Assert.Single(lines, l => l.Contains("check before: Koji the Enchanter stands in cell 0x860201AD (14, 26); the profile 'all' has 28 lines, 0 of them up, the least 0 s left", StringComparison.Ordinal));
+        Assert.Single(lines, l => l.Contains("check before: Koji the Enchanter stands in cell 0xA9B40019 (74.5, 6); the profile 'all' has 28 lines, 0 of them up, the least 0 s left", StringComparison.Ordinal));
         Assert.Single(lines, l => l.Contains("told 'all': the server echoed it; the bot's answer is read line by line", StringComparison.Ordinal));
         Assert.Single(lines, l => l.Contains("check after: 28 of 28 lines are up with at least 3300 s left, the least ", StringComparison.Ordinal) && !l.Contains("missing", StringComparison.Ordinal));
         var landed = bot.LandedLines();

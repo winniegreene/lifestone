@@ -80,6 +80,10 @@ internal static class BestiaryTables
         Col.Spell("damage_type", "DamageType", -1),
         Col.Spell("transfer_source", "Source", -1),
         Col.Spell("transfer_cap", "TransferCap", -1),
+        Col.Spell("spread_angle", "SpreadAngle", 0),
+        Col.Spell("rows", "DimsOriginY", 1),
+        Col.Spell("layers", "DimsOriginZ", 1),
+        Col.Spell("gap", "PaddingOriginX", 0),
     ];
 
     /// <summary>creature-resists.json: one row a creature weenie that records any of the seven; 1 is ACE's default (Creature.GetResistanceMod reads <c>ResistX ?? 1.0</c>).</summary>

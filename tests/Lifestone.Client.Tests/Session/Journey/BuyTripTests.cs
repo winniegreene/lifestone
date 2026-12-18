@@ -35,9 +35,9 @@ public sealed class BuyTripTests(ITestOutputHelper output)
 
     /// <summary>The den's trip world with the Pyreal Scarab at <paramref name="pyreal"/>, every other line at its keep, War Magic trained with <paramref name="warRanks"/> ranks, and Zisaha at her catalog place with her two scarabs.</summary>
     /// <param name="mask">M6 16 E5b: the ItemType mask the scripted shop buys on the wire (0: nothing, as before; <see cref="ZisahaMask"/>: her profile's, which takes a trade note).</param>
-    private LogisticsStationTests.Trip Make(int pyreal, int coins = 1_000_000, int warRanks = 300, string? refusal = null, uint mask = 0)
+    private LogisticsStationTests.Trip Make(int pyreal, int coins = 1_000_000, int warRanks = 300, string? refusal = null, uint mask = 0, bool notes = true)
     {
-        var trip = new LogisticsStationTests.Trip(Den, coins, held: l => l.Wcid == PyrealScarab ? pyreal : l.Keep).WithOutput(output);
+        var trip = new LogisticsStationTests.Trip(Den, coins, held: l => l.Wcid == PyrealScarab ? pyreal : l.Keep, notes: notes).WithOutput(output);
         trip.Vendor.H.R.Reducer.OnPrivateUpdate(trip.Vendor.H.R.Context, new PrivateUpdateMsg(PrivateUpdateKind.Skill, 30, MageTemplate.WarMagic, 0, default, default, new SkillDesc(MageTemplate.WarMagic, (ushort)warRanks, 1, 2u, 0, 0u, 0, 0)));
         var seller = ScrivenerCatalog.Default.ScarabSellers.Single(s => s.Wcid == Zisaha);
         var place = seller.Places.Single();
@@ -96,7 +96,7 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     [InlineData(null, BuyTripKind.Stop, "plan-unread")]
     public void The_due_rule_reads_the_plans_level_against_the_first_level_the_grounds_components_burn_the_line_at(int? plan, BuyTripKind kind, string token)
     {
-        var trip = Make(pyreal: 2);
+        var trip = Make(pyreal: 0);
         var counters = new LogisticsCounters(trip.Ground);
         Assert.False(counters.Check(trip.Vendor.State).IsStop); // no stop verdict since the owner's ruling of 2026-11-24
         Assert.True(counters.FirstCarriedShort() >= 0); // the Pyreal Scarab under its stop line, which the rule reads
@@ -110,7 +110,7 @@ public sealed class BuyTripTests(ITestOutputHelper output)
         if (kind == BuyTripKind.Due)
         {
             var keep = trip.Ground.Supplies.StockOf(PyrealScarab)!.Keep;
-            Assert.Equal((2, keep - 2, 6, plan!.Value, Zisaha, "Fort Tethana", 1800), (d.Held, d.Want, d.FirstLevel, d.PlanLevel, d.Seller!.Wcid, d.Place!.Town, d.CatalogPrice));
+            Assert.Equal((0, keep, 6, plan!.Value, Zisaha, "Fort Tethana", 1800), (d.Held, d.Want, d.FirstLevel, d.PlanLevel, d.Seller!.Wcid, d.Place!.Town, d.CatalogPrice));
             Assert.Equal(GroundCatalog.All.First(g => g.Home.Town == "Fort Tethana").Home, d.Arrival); // the arrival: the lifestone of the ground whose home is Fort Tethana
         }
     }
@@ -118,7 +118,7 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     [Fact]
     public void The_Platinum_Scarab_is_due_only_from_the_first_VII_of_the_plan_D4()
     {
-        var trip = new LogisticsStationTests.Trip(Den, held: l => l.Wcid == PlatinumScarab ? 1 : l.Keep).WithOutput(output);
+        var trip = new LogisticsStationTests.Trip(Den, held: l => l.Wcid == PlatinumScarab ? 0 : l.Keep).WithOutput(output);
         var counters = new LogisticsCounters(trip.Ground);
         counters.Check(trip.Vendor.State);
 
@@ -130,7 +130,7 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     [Fact]
     public void The_built_characters_trip_teleports_to_Fort_Tethana_buys_to_the_keep_at_Zisaha_with_check_act_check_and_recalls_home()
     {
-        var trip = Make(pyreal: 2);
+        var trip = Make(pyreal: 0);
         var keep = trip.Ground.Supplies.StockOf(PyrealScarab)!.Keep;
         var run = new BuyTripStation(memory: new BuyTripMemory()).Start(Context(trip));
 
@@ -139,7 +139,7 @@ public sealed class BuyTripTests(ITestOutputHelper output)
         var line = TripLine(trip);
         output.WriteLine(line);
         Assert.Equal(LineFields, line[(line.IndexOf(BuyTripStation.LinePrefix + " ", StringComparison.Ordinal) + BuyTripStation.LinePrefix.Length + 1)..].Split(' ').Select(t => t[..t.IndexOf('=', StringComparison.Ordinal)]));
-        var want = keep - 2;
+        var want = keep;
         var paid = want * 1800;
         Assert.EndsWith(string.Create(CultureInfo.InvariantCulture, $"scarab=Pyreal_Scarab town=Fort_Tethana vendor=2314 want={want} bought={want} price=1800 purse_before=1000000 purse_after={1_000_000 - paid} travel=budgeted-teleport ok=yes reason=bought"), line, StringComparison.Ordinal);
         Assert.Equal([TravelPurpose.Ground, TravelPurpose.Vendor, TravelPurpose.Home], trip.Travel.Requests.Select(r => r.Purpose));
@@ -155,7 +155,7 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     [Fact]
     public void A_short_purse_is_a_named_stop_before_the_travel_and_nothing_is_bought()
     {
-        var trip = Make(pyreal: 2, coins: 10_000);
+        var trip = Make(pyreal: 0, coins: 10_000, notes: false);
         var run = new BuyTripStation(memory: new BuyTripMemory()).Start(Context(trip));
 
         Assert.Equal(ScenarioStatus.Failed, trip.Run(run));
@@ -169,27 +169,27 @@ public sealed class BuyTripTests(ITestOutputHelper output)
 
     /// <summary>
     /// M6 16 E5b (closes <c>TODO(m6-buy-trip-notes)</c>): the trip's buy is the vendor counter's. The den's trip world holds 510,000 pyreals in trade notes (the profile's purse: one 250,000, one 10,000, five 50,000) beside the coin;
-    /// 398 Pyreal Scarabs cost 716,400 at Zisaha's 1,800. Before E5b a coin of 700,000 was the stop <c>buy-trip:purse-short</c> before the travel.
+    /// 20 Pyreal Scarabs cost 36,000 at Zisaha's 1,800. Before E5b a coin of 20,000 was the stop <c>buy-trip:purse-short</c> before the travel.
     /// </summary>
     [Fact]
     public void A_trip_the_coin_does_not_cover_is_paid_from_a_trade_note_changed_at_the_archmages_counter_M6_16_E5b()
     {
-        var trip = Make(pyreal: 2, coins: 700_000, mask: ZisahaMask);
+        var trip = Make(pyreal: 0, coins: 20_000, mask: ZisahaMask);
         var keep = trip.Ground.Supplies.StockOf(PyrealScarab)!.Keep;
-        var want = keep - 2;
+        var want = keep;
         var cost = want * 1800;
         Assert.Equal(ZisahaMask, GroundCatalog.All.SelectMany(g => g.Vendors).First(v => v.Wcid == Zisaha).BuysItemTypes); // the fact the trip's check before reads: her counter takes a note
         var run = new BuyTripStation(memory: new BuyTripMemory()).Start(Context(trip));
 
         Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
 
-        Assert.True(trip.Logged($"buy-trip: the coin 700000 is short of {cost}; the trade notes held (510000) cover the rest: a note is changed at Zisaha bint Jaidka the Mage's counter before the buy (the mask 0x000CB000 takes a trade note, by the ground profiles)"));
-        Assert.True(trip.Logged($"buy-trip: check before the buy: Zisaha bint Jaidka the Mage in reach and open, Pyreal Scarab listed at 1800, the cost {cost} over the coin 700000 (a trade note is changed first); the pack holds 2"));
-        Assert.True(trip.Logged("buy-trip: purse: the coin was short: changed Trade Note (50,000) to coin at Zisaha bint Jaidka the Mage: paid 50000 pyreals (the coin 700000 -> 750000)")); // D99's rule: the smallest note that covers the 16,400 short
+        Assert.True(trip.Logged($"buy-trip: the coin 20000 is short of {cost}; the trade notes held (510000) cover the rest: a note is changed at Zisaha bint Jaidka the Mage's counter before the buy (the mask 0x000CB000 takes a trade note, by the ground profiles)"));
+        Assert.True(trip.Logged($"buy-trip: check before the buy: Zisaha bint Jaidka the Mage in reach and open, Pyreal Scarab listed at 1800, the cost {cost} over the coin 20000 (a trade note is changed first); the pack holds 0"));
+        Assert.True(trip.Logged("buy-trip: purse: the coin was short: changed Trade Note (50,000) to coin at Zisaha bint Jaidka the Mage: paid 50000 pyreals (the coin 20000 -> 70000)")); // D99's rule: the smallest note that covers the 16,000 short
         Assert.True(trip.Logged("buy-trip: paid from the purse: 1 trade note(s) changed to coin at Zisaha bint Jaidka the Mage before the buy"));
-        Assert.True(trip.Logged($"buy-trip: check after the buy: the pack holds {keep} Pyreal Scarab (+{want}), the coin 750000 -> {750_000 - cost} (paid {cost})"));
+        Assert.True(trip.Logged($"buy-trip: check after the buy: the pack holds {keep} Pyreal Scarab (+{want}), the coin 70000 -> {70_000 - cost} (paid {cost})"));
         var line = TripLine(trip);
-        Assert.EndsWith(string.Create(CultureInfo.InvariantCulture, $"scarab=Pyreal_Scarab town=Fort_Tethana vendor=2314 want={want} bought={want} price=1800 purse_before=700000 purse_after={750_000 - cost} travel=budgeted-teleport ok=yes reason=bought"), line, StringComparison.Ordinal);
+        Assert.EndsWith(string.Create(CultureInfo.InvariantCulture, $"scarab=Pyreal_Scarab town=Fort_Tethana vendor=2314 want={want} bought={want} price=1800 purse_before=20000 purse_after={70_000 - cost} travel=budgeted-teleport ok=yes reason=bought"), line, StringComparison.Ordinal);
         Assert.Equal((1, 1), (trip.Shops.Buys, trip.Shops.Sells));
         Assert.Equal(keep, GearInventory.CountOf(trip.Vendor.State, [], PyrealScarab));
         Assert.Equal([TravelPurpose.Ground, TravelPurpose.Vendor, TravelPurpose.Home], trip.Travel.Requests.Select(r => r.Purpose));
@@ -198,23 +198,23 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     [Fact]
     public void A_counter_whose_wire_mask_takes_no_note_is_the_stop_purse_short_there_and_nothing_is_bought_M6_16_E5b()
     {
-        var trip = Make(pyreal: 2, coins: 700_000); // the scripted shop's wire mask is 0, whatever the profile says: the counter reads the wire
+        var trip = Make(pyreal: 0, coins: 20_000); // the scripted shop's wire mask is 0, whatever the profile says: the counter reads the wire
         var run = new BuyTripStation(memory: new BuyTripMemory()).Start(Context(trip));
 
         Assert.Equal(ScenarioStatus.Failed, trip.Run(run));
 
-        Assert.StartsWith("buy-trip:purse-short: the coin 700000 does not cover 398 Pyreal Scarab at Zisaha bint Jaidka the Mage's wire price (716400); nothing is bought, never retried", run.Failure, StringComparison.Ordinal);
+        Assert.StartsWith("buy-trip:purse-short: the coin 20000 does not cover 20 Pyreal Scarab at Zisaha bint Jaidka the Mage's wire price (36000); nothing is bought, never retried", run.Failure, StringComparison.Ordinal);
         Assert.Contains("the shop's mask takes no trade note (the 510000 held in notes are not changed here)", run.Failure, StringComparison.Ordinal);
         Assert.Equal((0, 0), (trip.Shops.Buys, trip.Shops.Sells));
         Assert.Equal([TravelPurpose.Ground, TravelPurpose.Vendor], trip.Travel.Requests.Select(r => r.Purpose));
         var line = TripLine(trip);
-        Assert.Equal(("0", "no", "purse-short", "700000"), (Field(line, "bought"), Field(line, "ok"), Field(line, "reason"), Field(line, "purse_before")));
+        Assert.Equal(("0", "no", "purse-short", "20000"), (Field(line, "bought"), Field(line, "ok"), Field(line, "reason"), Field(line, "purse_before")));
     }
 
     [Fact]
     public void A_refused_buy_is_a_named_stop_never_retried()
     {
-        var trip = Make(pyreal: 2, refusal: "You can't buy that right now.");
+        var trip = Make(pyreal: 0, refusal: "You can't buy that right now.");
         var run = new BuyTripStation(memory: new BuyTripMemory()).Start(Context(trip));
 
         Assert.Equal(ScenarioStatus.Failed, trip.Run(run));
@@ -230,7 +230,7 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     [Fact]
     public void The_climber_away_from_the_town_goes_by_the_Town_Network_and_a_failed_hop_is_named_then_home_by_portals_M6_4_t4a()
     {
-        var trip = Make(pyreal: 2);
+        var trip = Make(pyreal: 0);
         var run = new BuyTripStation(memory: new BuyTripMemory()).Start(Context(trip, MageTemplate.ClimberName, teleports: 0));
         Assert.Equal(ScenarioStatus.Failed, trip.Run(run));
         var dump = string.Join(" | ", trip.Lines.Where(l => l.Contains("buy", StringComparison.Ordinal) || l.Contains("hop", StringComparison.Ordinal)));
@@ -292,19 +292,19 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     public void A_carried_line_under_its_stop_line_stops_no_logistics_trip_and_is_named_loudly(string character, int teleports)
     {
         // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): before it, this pack failed the trip by the stop's name, the buy-trip named in it.
-        var trip = Make(pyreal: 2);
+        var trip = Make(pyreal: 0);
         var run = new LogisticsStation(forced: true).Start(Context(trip, character, teleports));
 
         Assert.NotEqual(ScenarioStatus.Failed, trip.Run(run));
 
         Assert.Null(run.Failure);
-        Assert.True(trip.Logged("logistics: supply-short: Pyreal Scarab: 2 held, under its stop line 3 (carried: no home vendor sells it)"), string.Join(" | ", trip.Lines.TakeLast(8)));
+        Assert.True(trip.Logged("logistics: supply-short: Pyreal Scarab: 0 held, under its stop line 1 (carried: no home vendor sells it)"), string.Join(" | ", trip.Lines.TakeLast(8)));
     }
 
     [Fact]
     public void A_character_with_no_teleport_budget_goes_by_the_Town_Network_whatever_its_name_M6_1_fix_1_R13()
     {
-        var trip = Make(pyreal: 2);
+        var trip = Make(pyreal: 0);
         var run = new BuyTripStation(memory: new BuyTripMemory()).Start(Context(trip, "BSD Mage", teleports: 0));
 
         Assert.Equal(ScenarioStatus.Failed, trip.Run(run));

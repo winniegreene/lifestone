@@ -102,7 +102,7 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
 - **`--set "Focus=250,War Magic=420,Life Magic.base=350,health=320,level=80"`** (on every command) answers "what if
   her sheet were this". It works like `--bars`, for attributes, skills (ACE's names, spaces allowed), vitals and
   level:
-  - each figure is reached by raising or lowering her ranks in memory until ACE's own figure reaches it;
+  - each figure is reached by raising or lowering her ranks in memory until ACE's own figure reaches it, a skill's spent experience with them (ACE raises a used skill from its experience, so ranks set alone are undone by her first resisted spell);
   - a figure is the one ACE reads with her enchantments in, and `Name.base=N` the one before them;
   - attributes go first, because skills and vitals are worked out from them;
   - a skill she has not trained is trained in memory, and the printed line says so;

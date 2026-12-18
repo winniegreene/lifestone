@@ -132,11 +132,6 @@ public sealed partial class AutopilotScenario
             warnings.Add(string.Create(CultureInfo.InvariantCulture, $"until-past-portal:{entry.Wcid}: the entry admits levels to {max}; until level {until}"));
         }
 
-        if (ask.Until.Kind == HuntUntilKind.Tapers && (_counters.TaperIndex >= 0 ? _counters.TaperRuleNow : BuffBotCover.For(session.State).Tapers) == TaperRule.Ground)
-        {
-            warnings.Add(string.Create(CultureInfo.InvariantCulture, $"taper-line:ground: the Prismatic Taper line is the ground's own (the cut-over is off, or a focus is not held): she goes to town under its trip line, which may stand over {session.State.OwnerFigures.Taper.TripUnder}, so the hunt may end only by its life"));
-        }
-
         OrderTake(order, where);
         foreach (var warning in warnings)
         {

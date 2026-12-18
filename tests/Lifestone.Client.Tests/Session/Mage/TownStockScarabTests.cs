@@ -45,7 +45,7 @@ public sealed class TownStockScarabTests
         var ground = GroundCatalog.Get(key);
         var lines = ground.TownStock.Where(l => l.Town == "Uziz" && !l.FeeOnly).ToList();
         Assert.Equal(
-            [(Gold, "Gold Scarab", 100, 40, 775, 4), (Pyreal, "Pyreal Scarab", 100, 40, 1550, 4)],
+            [(Gold, "Gold Scarab", 50, 20, 775, 4), (Pyreal, "Pyreal Scarab", 50, 20, 1550, 4)],
             lines.Select(l => (l.Wcid, l.Name, l.Keep, l.TripUnder, l.Price, l.Burden)));
         Assert.Equal(775, (int)Math.Max(1, Math.Ceiling((1.55 * 500) - 0.1))); // ACE's Vendor.GetSellCost on his SellPrice 1.55 and the Gold Scarab's Value 500
         Assert.Equal(1550, (int)Math.Max(1, Math.Ceiling((1.55 * 1000) - 0.1))); // and the Pyreal Scarab's Value 1,000
@@ -56,7 +56,7 @@ public sealed class TownStockScarabTests
             Assert.Null(ground.Supplies.StockOf(l.Wcid)); // no stock line: nothing of it calls a trip or stops the run (LogisticsCounters reads the stock lines only)
             Assert.Null(ground.VendorSelling(l.Wcid)); // no home vendor sells it
             Assert.True(ComponentWeenies.TryGetByWcid(l.Wcid, out var component));
-            Assert.Equal(l.Keep, component.MaxStack); // the keep is one stack
+            Assert.True(l.Keep <= component.MaxStack); // the keep is within one stack
             Assert.Equal(("network-to-uziz", "uziz-to-network"), TownStock.EdgesOf(l, "town-network", TravelRoutes.Default) is { } e ? (e.Into.Key, e.Back.Key) : default);
         });
         Assert.Null(ground.TownStockOf(688)); // the Silver Scarab is the home walk's
@@ -76,7 +76,7 @@ public sealed class TownStockScarabTests
         Assert.DoesNotContain(temple.TownStock, l => !l.FeeOnly); // D138: the buff bot's fee line is every ground's (BuffBotFeeTests); inert here
         Assert.Null(temple.TownStockOf(Gold));
         var line = temple.Supplies.StockOf(Gold)!;
-        Assert.Equal((20, 0, 0), (line.Keep, line.TripUnder, line.StopUnder)); // never a trip, never a stop: it only marks the scarabs she brings as supplies
+        Assert.Equal((20, 1, 1), (line.Keep, line.TripUnder, line.StopUnder)); // a scarab line carries her settings file's figures; nothing of it is bought here, so it only marks the scarabs she brings as supplies
         Assert.DoesNotContain("holtburg-to-network", TravelRoutes.Default.RoutesFor("tusker-temple-20-40")[0].Steps.Select(s => s.Edge.Key)); // the New Colier Portal on foot: a stop there would never be made
     }
 
@@ -102,10 +102,10 @@ public sealed class TownStockScarabTests
         ((JsonArray)both["supplies"]!["stock"]!).Add(JsonNode.Parse("""{ "wcid": 687, "name": "Gold Scarab", "keep": 20, "trip_under": 2, "stop_under": 2 }"""));
         Assert.Equal("$.town_stock[0].wcid", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(file, both.ToJsonString())).JsonPath); // the Gold Scarab is the Cave's first town stock row
 
-        // A keep under the trip line is refused, as any town stock line's.
+        // A scarab line takes its counts from her settings file: a profile that still names its own keep and trip line loads and neither is used.
         var low = JsonNode.Parse(GroundCatalog.ResourceText(file)!)!;
         low["town_stock"]![0]!["trip_under"] = 101;
-        Assert.Equal("$.town_stock[0].trip_under", Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(file, low.ToJsonString())).JsonPath);
+        Assert.Equal((50, 20), GroundCatalog.Parse(file, low.ToJsonString()).TownStock.Where(l => !l.FeeOnly).Select(l => (l.Keep, l.TripUnder)).First());
     }
 
     [Fact]
@@ -149,26 +149,26 @@ public sealed class TownStockScarabTests
         // A level V spell in the book and no level VI one: the Pyreal Scarab is not needed.
         (string Token, string Why)? OnlyGold(TownStockLine l) => l.Wcid == Pyreal ? ("unused", "no spell of the book burns it") : null;
 
-        // None held: 100 Gold Scarabs, 77,500 pyreals, burden 400; the Pyreal Scarab neither calls the stop nor rides it.
+        // None held: 50 Gold Scarabs, 38,750 pyreals, burden 200; the Pyreal Scarab neither calls the stop nor rides it.
         var first = TownStock.Plan(Uziz, [0, 0], 900_000, 2_000, 17_400, 110, NoFailure, OnlyGold);
-        Assert.Equal([(TownStockKind.Due, 100, 77_500L, "due"), (TownStockKind.NotNeeded, 0, 0L, "unused")], first.Select(v => (v.Kind, v.Count, v.Cost, v.Token)));
-        Assert.Equal("0 Gold Scarab held, under the trip line 40: buys 100 of the 100 to the keep 100 at Archmage Sammam al-Ashiz in Uziz, 77500 pyreals at 775 each, burden 400", first[0].Why);
-        Assert.Equal("0 Pyreal Scarab held, under the trip line 40, but no spell of the book burns it: nothing is bought", first[1].Why);
+        Assert.Equal([(TownStockKind.Due, 50, 38_750L, "due"), (TownStockKind.NotNeeded, 0, 0L, "unused")], first.Select(v => (v.Kind, v.Count, v.Cost, v.Token)));
+        Assert.Equal("0 Gold Scarab held, under the trip line 20: buys 50 of the 50 to the keep 50 at Archmage Sammam al-Ashiz in Uziz, 38750 pyreals at 775 each, burden 200", first[0].Why);
+        Assert.Equal("0 Pyreal Scarab held, under the trip line 20, but no spell of the book burns it: nothing is bought", first[1].Why);
 
-        // 39 held: one under the trip line, the stop is made and buys the 61 to the keep. 40 held: the line holds, no line is due, no stop.
-        Assert.Equal((TownStockKind.Due, 61, 47_275L), TownStock.Plan(Uziz, [39, 0], 900_000, 2_000, 17_400, 110, NoFailure, OnlyGold).Select(v => (v.Kind, v.Count, v.Cost)).First());
-        var holds = TownStock.Plan(Uziz, [40, 0], 900_000, 2_000, 17_400, 110, NoFailure, OnlyGold);
+        // 19 held: one under the trip line, the stop is made and buys the 31 to the keep. 20 held: the line holds, no line is due, no stop.
+        Assert.Equal((TownStockKind.Due, 31, 24_025L), TownStock.Plan(Uziz, [19, 0], 900_000, 2_000, 17_400, 110, NoFailure, OnlyGold).Select(v => (v.Kind, v.Count, v.Cost)).First());
+        var holds = TownStock.Plan(Uziz, [20, 0], 900_000, 2_000, 17_400, 110, NoFailure, OnlyGold);
         Assert.Equal([(TownStockKind.NotDue, "holds"), (TownStockKind.NotNeeded, "unused")], holds.Select(v => (v.Kind, v.Token)));
         Assert.DoesNotContain(holds, v => v.Kind == TownStockKind.Due);
 
-        // A level VI spell in the book: the Pyreal Scarab is due from none (100, 155,000 pyreals) and the Gold line, holding 60, rides to its keep.
-        var both = TownStock.Plan(Uziz, [60, 0], 900_000, 2_000, 17_400, 110, NoFailure);
-        Assert.Equal([(TownStockKind.Due, 40, 31_000L, "riding"), (TownStockKind.Due, 100, 155_000L, "due")], both.Select(v => (v.Kind, v.Count, v.Cost, v.Token)));
+        // A level VI spell in the book: the Pyreal Scarab is due from none (50, 77,500 pyreals) and the Gold line, holding 30, rides to its keep.
+        var both = TownStock.Plan(Uziz, [30, 0], 900_000, 2_000, 17_400, 110, NoFailure);
+        Assert.Equal([(TownStockKind.Due, 20, 15_500L, "riding"), (TownStockKind.Due, 50, 77_500L, "due")], both.Select(v => (v.Kind, v.Count, v.Cost, v.Token)));
 
-        // A purse that pays fewer than the 40 to the trip line makes no stop for it (the rule of M6 7 V): 30,000 pays 38.
-        var poor = TownStock.Plan(Uziz, [0, 0], 30_000, 2_000, 17_400, 110, NoFailure, OnlyGold);
+        // A purse that pays fewer than the 20 to the trip line makes no stop for it (the rule of M6 7 V): 15,000 pays 19.
+        var poor = TownStock.Plan(Uziz, [0, 0], 15_000, 2_000, 17_400, 110, NoFailure, OnlyGold);
         Assert.Equal((TownStockKind.HeldBack, 0, "purse"), (poor[0].Kind, poor[0].Count, poor[0].Token));
-        Assert.Equal(TownStockKind.Due, TownStock.Plan(Uziz, [0, 0], 31_000, 2_000, 17_400, 110, NoFailure, OnlyGold)[0].Kind); // 40 for 31,000: the trip line is reached
+        Assert.Equal(TownStockKind.Due, TownStock.Plan(Uziz, [0, 0], 15_500, 2_000, 17_400, 110, NoFailure, OnlyGold)[0].Kind); // 20 for 15,500: the trip line is reached
 
         // A stop given up for one buff cycle is not planned again; it never stops anything.
         var failed = TownStock.Plan(Uziz, [0, 0], 900_000, 2_000, 17_400, 110, w => w == Gold ? "hop:network-to-uziz: no teleport; 3 stops failed, the bound 3" : null, OnlyGold);

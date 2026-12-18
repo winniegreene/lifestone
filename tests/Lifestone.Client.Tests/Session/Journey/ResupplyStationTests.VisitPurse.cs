@@ -43,7 +43,7 @@ public sealed partial class ResupplyStationTests
         Assert.False(home.Vendor.State.Self.Inventory.Contains(gem));
         foreach (var line in home.Ground.Supplies.Stock.Where(l => home.Ground.VendorSelling(l.Wcid) is not null && l.Wcid != 20630))
         {
-            Assert.True(GearInventory.CountOf(home.Vendor.State, [], line.Wcid) >= line.Keep, $"{line.Name} is held {GearInventory.CountOf(home.Vendor.State, [], line.Wcid)}, keep {line.Keep}");
+            Assert.True(GearInventory.CountOf(home.Vendor.State, [], line.Wcid) >= FromNone(line), $"{line.Name} is held {GearInventory.CountOf(home.Vendor.State, [], line.Wcid)}, keep {line.Keep}");
         }
 
         Assert.False(home.Logged("WARNING: town visit: check after"), string.Join("\n", home.Lines.Where(l => l.Contains("WARNING", StringComparison.Ordinal))));

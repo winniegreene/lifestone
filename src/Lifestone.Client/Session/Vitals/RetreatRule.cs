@@ -27,7 +27,7 @@ public readonly record struct RetreatInput(double HealthPercent, double Incoming
 
     /// <summary>
     /// The owner's ruling of 2026-11-22 (retreat on real danger only; no death in 12 hours of testing): true when the fight's race is read and not lost (<see cref="LosingRace"/>: she holds the incoming, kills first, or outlasts the
-    /// kills with no death risk; or the incoming cannot make the race lost before her next cast). The line's incoming-beats-heal arm then holds: a rate over the heal for three seconds is no danger the race read sees. Nothing payable,
+    /// kills and she is not out of time; or the incoming cannot make the race lost before her next cast). The line's incoming-beats-heal arm then holds: a rate over the heal for three seconds is no danger the race read sees. Nothing payable,
     /// the emergency set aside, the next hit killing and a lost race still retreat.
     /// </summary>
     public bool RaceHeld { get; init; }

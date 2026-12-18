@@ -133,7 +133,8 @@ public sealed partial class AutopilotScenario
             _villaFetchHome && (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)),
             ReferenceEquals(spec, DenTravelSpec) && _plainOut is { PortalRecall: true },
             ReferenceEquals(spec, RungOutSpec) && _plainOut is { TiesPortal: true },
-            (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && _errandPending is { Wait: ErrandWait.Home } waiting ? QuestPlain(waiting.Key) : null);
+            (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && _errandPending is { Wait: ErrandWait.Home } waiting ? QuestPlain(waiting.Key) : null,
+            spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         var plain = AutopilotPlain.Describe(facts);
         if (fightBack)

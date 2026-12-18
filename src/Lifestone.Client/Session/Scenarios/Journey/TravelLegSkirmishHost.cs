@@ -6,7 +6,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <summary>
 /// M6 16 Q7: the travel leg as the skirmish's first host (<see cref="ISkirmishHost"/>). The skirmish (<see cref="Skirmish"/>) is the leg's fight-back moved out of it unchanged; it lives as long as the leg, so what it learns (the bolts
 /// refused for a component, the targets whose bolts came to nothing, the dance's rounds) is the leg's, as before. Each member hands it the leg's own piece: the attackers it picks and leaves (<see cref="Attacker"/>, <see cref="Leave"/>),
-/// the run past judged again (<see cref="RunPastAgain"/>), the retreat due and the safety lines (<see cref="RetreatDue"/>, <see cref="LeavesOnHealth"/>), the crossing's measure, the published target and the leg's log and hands. Short of
+/// the run past judged again (<see cref="RunPastAgain"/>), the retreat due and the leave rule (<see cref="RetreatDue"/>, <see cref="LeaveDue"/>), the crossing's measure, the published target and the leg's log and hands. Short of
 /// the mana for a bolt, the leg takes no creature back to wait for it (<see cref="ISkirmishHost.WaitsForMana"/>'s default): the creature is left and the walk goes on.
 /// </summary>
 internal abstract partial class TravelLeg : ISkirmishHost
@@ -61,7 +61,7 @@ internal abstract partial class TravelLeg : ISkirmishHost
 
     void ISkirmishHost.RetreatDue(string why, string detail) => RetreatDue(why, detail);
 
-    string? ISkirmishHost.LeavesOnHealth(string? name, uint guid) => LeavesOnHealth(name, guid);
+    string? ISkirmishHost.LeaveDue(string? name, uint guid) => LeaveDue(name, guid);
 
     void ISkirmishHost.Counted(SkirmishTally what, double netted)
     {

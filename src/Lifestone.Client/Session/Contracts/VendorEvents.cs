@@ -19,6 +19,16 @@ public readonly record struct VendorStockChanged(uint Vendor) : IGameEvent;
 public readonly record struct VendorClosed(uint Vendor) : IGameEvent;
 
 /// <summary>
+/// The model's last close of a vendor (<see cref="GameState.LastVendorClose"/>), kept until a vendor opens. ACE itself checks no range on a buy or a sale
+/// (<c>Player_Commerce.HandleActionBuyItem</c> needs only the vendor in her landblock), so a close by the range rule is the client's own and a re-open undoes it.
+/// </summary>
+/// <param name="Vendor">The vendor's object id.</param>
+/// <param name="Why">The rule's reason, with its numbers.</param>
+/// <param name="At">The session clock when it closed.</param>
+/// <param name="ByRange">True when the player's position put her beyond the use radius (a deliberate close, another vendor, a deleted object or a logoff is false).</param>
+public sealed record VendorClose(uint Vendor, string Why, double At, bool ByRange);
+
+/// <summary>
 /// The player's pyreals (PropertyInt 20, <see cref="PlayerQualities.CoinValue"/>) changed (M4 3.2 s1): a 0x02CD private update with a different value. It comes before the trade's UseDone, so a tracker or a panel reads the
 /// new total at the UseDone. <see cref="QualitiesChanged"/> follows as for every int.
 /// </summary>

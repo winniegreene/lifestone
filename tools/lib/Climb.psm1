@@ -393,17 +393,23 @@ function Get-ClimbFileDifferences {
 }
 function Set-ClimbSettingsFile {
     <#
-      The climber's settings file (docs/session.md section 220, "A fresh climber's file"): when her user data holds no Autopilot-<climber>.ini, the template named after her (tools\templates\Autopilot-<climber>.ini: Qwinnie's is the sprint's
-      ladder to 126, Winnie's the first file of a climber) is copied there; a file she has is kept as it is, and the line says how it differs from the template, since a re-created climber plays by the kept file. A climber with
-      no template of her own is left to the game, which writes a first file that does not say plays_as = climber, so the level up job stops by name until the file does. Returns one line for the climb's log: written, kept or not-hers.
+      The climber's settings file (docs/session.md section 220, "A fresh climber's file"): the template named after her (tools\templates\Autopilot-<climber>.ini: Qwinnie's is the sprint's ladder to 126, Winnie's the first file of a
+      climber) is copied into her user data when she has no Autopilot-<climber>.ini, and on a fresh run (-Fresh: she is re-created) when the file she has is not the template's: that file is renamed to
+      Autopilot-<climber>.ini.before-<UTC time>, never deleted. On a resumed run a file she has is kept, and the line says how it differs from the template. A climber with no template of her own is left to the game, which
+      writes a first file that does not say plays_as = climber, so the level up job stops by name until the file does. Returns one line for the climb's log: written, replaced, kept or not-hers.
     #>
-    param([string] $UserData, [string] $Climber, [string] $Template, [switch] $PlanOnly)
+    param([string] $UserData, [string] $Climber, [string] $Template, [switch] $Fresh, [switch] $PlanOnly)
     if (-not (Test-Path -LiteralPath $Template)) { return "settings file: not-hers: $Climber has no template $Template, so her first file is the game's (it does not say plays_as = climber)" }
     $file = Join-Path $UserData "Autopilot-$Climber.ini"
     if (Test-Path -LiteralPath $file) {
         $differs = Get-ClimbFileDifferences -File $file -Template $Template
-        $note = if ($differs) { "; it is not the template's, and she plays by her file: $differs" } else { "; it says what the template says" }
-        return "settings file: kept: $file is hers already$note"
+        if (-not $differs) { return "settings file: kept: $file is hers already; it says what the template says" }
+        if (-not $Fresh) { return "settings file: kept: $file is hers already; it is not the template's, and she plays by her file: $differs" }
+        $aside = "$file.before-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture))Z"
+        if ($PlanOnly) { return "settings file: would rename $file to $(Split-Path -Leaf $aside) and write it from $Template (a fresh run; her file is not the template's: $differs)" }
+        Move-Item -LiteralPath $file -Destination $aside
+        Copy-Item -LiteralPath $Template -Destination $file
+        return "settings file: replaced: $file from $Template (a fresh run); her old file is ${aside}: $differs"
     }
     if ($PlanOnly) { return "settings file: would write $file from $Template" }
     New-Item -ItemType Directory -Force -Path $UserData | Out-Null

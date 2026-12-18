@@ -237,6 +237,7 @@ public sealed partial class ResupplyRun
             }
         }
 
+        PlanSchool(ground, buys); // the school order in hand (ResupplyStation.School.cs): before the every-spell step, which then defers to its spells as the trip's own
         PlanEverySpell(ground, buys); // M6 14 (the owner, 2026-11-16): every spell she can cast, beyond the plan, on the trip she makes anyway
         PlanHeldScrolls(ground);
         return buys;
@@ -435,7 +436,7 @@ public sealed partial class ResupplyRun
             Log(Text($"learn: {learn.Name} ({learn.SpellId}): no components kit beside it (the every-spell rule's rest: no pass or fight casts it; its components are the stock's when a rule does)"));
         }
 
-        buys.Add(new ResupplyBuy(new StockLine(ware.Wcid, ware.Name, 1, 1, 1), vendor, 0, 1) { Components = supply?.Components, WholePurse = _gateLearns.Contains(learn.SpellId) }); // M6 sprint (m6-gate-learn-floor): a gate's scroll from the whole purse
+        buys.Add(new ResupplyBuy(new StockLine(ware.Wcid, ware.Name, 1, 1, 1), vendor, 0, 1) { Components = supply?.Components, WholePurse = _gateLearns.Contains(learn.SpellId) || _schoolIds.Contains(learn.SpellId) }); // M6 sprint (m6-gate-learn-floor): a gate's scroll from the whole purse; so is a school order's (the order's price was checked against the purse)
         var walk = ScrivenerCatalog.Default.ScrivenerOf(vendor.Wcid)?.Places.FirstOrDefault(p => p.Guid == vendor.Guid) is { CellFromPoint: true } place
             ? Text($"; his row's cell 0x{place.RowCell:X8} has the low word 0, so the walk goes to the outdoor cell 0x{place.Cell:X8} under his point and reads him live by guid before the last metres")
             : string.Empty;
@@ -607,6 +608,13 @@ public sealed partial class ResupplyRun
             return;
         }
 
+        if (_schoolIds.Remove(learn.SpellId))
+        {
+            // the school order: its scroll is paid from the whole purse, so this is what the stock lines' stop lines left of it; the order's own check after names what is not learned
+            Log(Text($"school_learn: {learn.Name} ({learn.SpellId}): waits: its scroll costs {price} and the purse {FloorPurse()} after the stock lines' stop lines cannot pay it; the order's check after names it"));
+            return;
+        }
+
         _waitingScrollCoin += price; // M6 item 14: a scroll put off comes before the leather set (LeatherSwap)
         var percent = ground.Supplies.Purse.TripSpendPercent;
         var q = S.State.Self.Qualities;
@@ -642,12 +650,7 @@ public sealed partial class ResupplyRun
             return;
         }
 
-        var candidates = far.Sellers
-            .Select(s => catalog.ScrivenerOf(s.VendorWcid))
-            .OfType<Scrivener>()
-            .SelectMany(s => s.Places.Select(p => new TownTripCandidate(p.Town, s.Name, s.Wcid, p)))
-            .OrderBy(k => k.Town, StringComparer.Ordinal) // the towns as the plan names them (ScrivenerCatalog.TownsSelling)
-            .ToList();
+        var candidates = TownScrollChoice.Candidates(catalog, far.Sellers.Select(s => s.VendorWcid)); // the towns as the plan names them (ScrivenerCatalog.TownsSelling)
         var choice = TownNetworkTrip.Choose(candidates, TownNetworkTrip.InputOf(S.State, Context.Routes, ground.Home.LifestoneCell, RecallRead().Castable, fromBody: false), Context.Routes, LeverDoors.Default);
         if (choice.Chosen is not { } plan)
         {
@@ -1200,6 +1203,7 @@ public sealed partial class ResupplyRun
                 Learned++;
                 Log(Text($"learn: learned {learn.Name} ({learn.SpellId}): the spellbook holds it (the server's update); ACE said: {answer ?? "(no line yet)"}; scrolls of it left in the pack {ScrollsHeld(learn.ScrollWcid).Count}"));
                 EverySpellRead(learn, LearnReason.None, string.Empty);
+                SchoolRead(learn, LearnReason.None, string.Empty);
                 yield break;
             }
 
@@ -1256,6 +1260,7 @@ public sealed partial class ResupplyRun
         LearnRefusals.Add(Text($"{learn.SpellId}:{Token(reason)}"));
         Refuse("learn", Text($"{learn.Name} ({learn.SpellId}): {Token(reason)}: {why}; not tried again this session (no loop)"));
         EverySpellRead(learn, reason, why); // M6 14: a read the every-spell rule planned and ACE refused: kept, named loud, never bought again
+        SchoolRead(learn, reason, why);
     }
 
     /// <summary>The reason as the log's token (kebab case).</summary>

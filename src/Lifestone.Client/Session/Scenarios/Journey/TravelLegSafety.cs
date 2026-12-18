@@ -594,35 +594,48 @@ internal abstract partial class TravelLeg
     private int _fightLineLogged = -1;
 
     /// <summary>
-    /// Her health under the derived retreat line sets the retreat due (<c>why=health</c>) and returns the stop's words, else null. With <paramref name="name"/>, the words name the attacker of a fight-back; without, they are the run past's.
+    /// Whether the walk's retreat is due now: the hunt's own rule (<see cref="JourneyFacts.WalkLeave"/>) under the line of the attackers present, so health under the line alone sends her nowhere. A plain journey has no rule to
+    /// ask, and the line alone decides. A leave sets the retreat due (<c>why=health</c>) and returns the stop's words, else null. With <paramref name="name"/>, the words name the attacker of a fight-back; without, they are the run past's.
     /// </summary>
     /// <param name="name">The attacker's name, or null on the run past.</param>
     /// <param name="guid">The attacker.</param>
-    protected string? LeavesOnHealth(string? name = null, uint guid = 0)
+    protected string? LeaveDue(string? name = null, uint guid = 0)
     {
-        if (HealthUnderLine(out var healthWord) is not { } under)
+        var (line, source) = RetreatLine();
+        var health = "health " + VitalWord(MageTemplate.MaxHealth);
+        string words;
+        if (Context.Facts.WalkLeave is { } rule)
+        {
+            if (rule(S, (int)line, source) is not { } reason)
+            {
+                return null;
+            }
+
+            words = $"{health}: {reason}; the line {source}";
+        }
+        else if (HealthUnder(line))
+        {
+            words = $"{health} is under the retreat line {source}";
+        }
+        else
         {
             return null;
         }
 
         if (name is null)
         {
-            RetreatDue("health", $"{healthWord} is under the retreat line {under} on the run past (M6 14 run past, D137: the safety lines stand)");
-            return $"retreat due: {healthWord} is under the retreat line";
+            RetreatDue("health", $"{words} on the run past (M6 14 run past, D137: the safety lines stand)");
+            return $"retreat due: {words}";
         }
 
-        var why = $"{healthWord} is under the retreat line {under} with '{name}' 0x{guid:X8} attacking";
-        RetreatDue("health", why);
-        return why;
+        words = $"{words} with '{name}' 0x{guid:X8} attacking";
+        RetreatDue("health", words);
+        return words;
     }
 
-    /// <summary>The line in words when the health is read and under the retreat line (a line of 0 never retreats), else null; <paramref name="health"/> the health in words.</summary>
-    private string? HealthUnderLine(out string health)
-    {
-        health = "health " + VitalWord(MageTemplate.MaxHealth);
-        var (line, source) = RetreatLine();
-        return line > 0 && S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var cur, out var max) && max > 0 && cur * 100.0 < line * max ? source : null;
-    }
+    /// <summary>True when the health is read and under <paramref name="line"/> percent (a line of 0 never retreats).</summary>
+    private bool HealthUnder(double line) =>
+        line > 0 && S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var cur, out var max) && max > 0 && cur * 100.0 < line * max;
 
     // ------------------------------------------------------------------------------------------------ M6 14 retreat attackers: the retreat's own price (rule 4)
 

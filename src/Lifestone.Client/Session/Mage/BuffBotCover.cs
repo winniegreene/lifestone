@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Mage;
 

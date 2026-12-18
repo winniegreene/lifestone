@@ -97,7 +97,8 @@ public sealed record CreatureTimingFacts(
 
 /// <summary>
 /// M6 14 attack timing: one spell of a creature's book (the <c>spells</c> table of <c>creatures.json</c>): its chance a decision (ACE's <c>TryRollSpell</c>: a probability over 2 is <c>probability - 2</c>, else <c>probability / 100</c>) and what it
-/// deals (a war projectile's <c>base_Intensity</c> to <c>base_Intensity + variance</c> a projectile, <c>num_Projectiles</c> of them, of element <c>e_Type</c>; a life boost or transfer by its <c>boost</c> and <c>source</c>).
+/// deals (a war projectile's <c>base_Intensity</c> to <c>base_Intensity + variance</c> a projectile, <c>num_Projectiles</c> of them, of element <c>e_Type</c>; a life boost or transfer by its <c>boost</c> and <c>source</c>) and the
+/// shape a cast of projectiles leaves in (<c>spread_Angle</c>, <c>dims_Origin_Y</c>, <c>dims_Origin_Z</c>, <c>padding_Origin_X</c>).
 /// </summary>
 /// <param name="Id">The spell.</param>
 /// <param name="Name">Its name.</param>
@@ -110,8 +111,19 @@ public sealed record CreatureTimingFacts(
 /// <param name="BoostVariance">A boost's spread.</param>
 /// <param name="DamageType">A boost's or a life projectile's damage type (0x80 health), -1 when none.</param>
 /// <param name="TransferSource">A transfer's source vital (2: health), -1 when none.</param>
-public sealed record CreatureSpell(uint Id, string Name, double Probability, uint Element, int BaseIntensity, int Variance, int Projectiles, int Boost, int BoostVariance, int DamageType, int TransferSource)
+/// <param name="SpreadAngle">The degrees its projectiles fan over, 0 when they fly parallel.</param>
+/// <param name="Rows">The rows one behind another.</param>
+/// <param name="Layers">The layers one above another.</param>
+/// <param name="Gap">The metres between two projectiles of a row, beyond their own size.</param>
+public sealed record CreatureSpell(uint Id, string Name, double Probability, uint Element, int BaseIntensity, int Variance, int Projectiles, int Boost, int BoostVariance, int DamageType, int TransferSource,
+    double SpreadAngle = 0, int Rows = 1, int Layers = 1, double Gap = 0)
 {
+    /// <summary>
+    /// The projectiles of a cast that can strike one player it is aimed at. A volley leaves as one flat row and flies parallel (ACE <c>WorldObject_Magic.CalculateProjectileOrigins</c>, one velocity for all), its side bolts a gap and two
+    /// bolt radii off the middle one. With an odd count and a metre's gap only the middle one reaches her. Every other shape counts each projectile, the safe side.
+    /// </summary>
+    public int Striking => SpreadAngle == 0 && Rows <= 1 && Layers <= 1 && Projectiles > 1 && Projectiles % 2 == 1 && Gap >= 1 ? 1 : Projectiles;
+
     /// <summary>ACE's chance of the spell when the book is rolled (<c>Monster_Magic.TryRollSpell</c>).</summary>
     public double Chance => Probability > 2.0 ? Probability - 2.0 : Probability / 100.0;
 }
@@ -291,7 +303,7 @@ public static class CreatureTable
     private static Dictionary<uint, CreatureSpell> SpellsOf(JsonElement root)
     {
         var columns = root.GetProperty("spell_columns").EnumerateArray().Select(c => c.GetString()).ToArray();
-        string[] expected = ["id", "name", "element", "base_intensity", "variance", "projectiles", "boost", "boost_variance", "damage_type", "transfer_source", "transfer_cap"];
+        string[] expected = ["id", "name", "element", "base_intensity", "variance", "projectiles", "boost", "boost_variance", "damage_type", "transfer_source", "transfer_cap", "spread_angle", "rows", "layers", "gap"];
         if (!columns.SequenceEqual(expected))
         {
             throw new InvalidDataException($"creatures.json: the spell columns are [{string.Join(", ", columns)}], not [{string.Join(", ", expected)}]");
@@ -301,7 +313,8 @@ public static class CreatureTable
         foreach (var s in root.GetProperty("spells").EnumerateArray())
         {
             var id = s[0].GetUInt32();
-            spells[id] = new CreatureSpell(id, s[1].GetString() ?? string.Empty, 0, (uint)Math.Max(0, s[2].GetInt32()), s[3].GetInt32(), s[4].GetInt32(), s[5].GetInt32(), s[6].GetInt32(), s[7].GetInt32(), s[8].GetInt32(), s[9].GetInt32());
+            spells[id] = new CreatureSpell(id, s[1].GetString() ?? string.Empty, 0, (uint)Math.Max(0, s[2].GetInt32()), s[3].GetInt32(), s[4].GetInt32(), s[5].GetInt32(), s[6].GetInt32(), s[7].GetInt32(), s[8].GetInt32(), s[9].GetInt32(),
+                s[11].GetDouble(), (int)s[12].GetDouble(), (int)s[13].GetDouble(), s[14].GetDouble());
         }
 
         return spells;

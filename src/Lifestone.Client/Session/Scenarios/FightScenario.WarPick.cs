@@ -327,7 +327,7 @@ public sealed partial class FightScenario
                 continue;
             }
 
-            if (_ground.Supplies.StockOf(weenie.Wcid) is not { } stock || stock.StopUnder < n)
+            if (_ground.Supplies.StockOf(weenie.Wcid) is not { } stock || stock.Keep < n)
             {
                 missing = $"{weenie.Name} (wcid {weenie.Wcid}) x{n} a cast is no stock line of {_ground.Name}";
                 return false;

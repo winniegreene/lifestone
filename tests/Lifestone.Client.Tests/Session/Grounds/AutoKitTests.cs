@@ -1,4 +1,5 @@
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.Magic;
@@ -105,12 +106,10 @@ public sealed class AutoKitTests
     }
 
     [Fact]
-    public void The_taper_line_is_the_owner_s_with_the_bot_and_after_the_cut_over()
+    public void The_taper_counts_are_the_owner_s_with_the_bot_and_after_the_cut_over()
     {
-        Assert.Equal((750, 25, 5), AutoKit.TaperLine(4, TaperFigures.Defaults));
-        Assert.Equal((1500, 25, 5), AutoKit.TaperLine(4, TaperFigures.Defaults, selfBuffed: true));
-        Assert.Equal((750, 25, 2), AutoKit.TaperLine(1, TaperFigures.Defaults)); // the stop line is one over a cast's slots
-        Assert.Equal((750, 25, 25), AutoKit.TaperLine(40, TaperFigures.Defaults)); // keep >= trip_under >= stop_under, the loader's rule
+        Assert.Equal((650, 25), AutoKit.TaperLine(TaperFigures.Defaults));
+        Assert.Equal((2000, 25), AutoKit.TaperLine(TaperFigures.Defaults, selfBuffed: true));
     }
 
     [Fact]
@@ -118,7 +117,7 @@ public sealed class AutoKitTests
     {
         SpellInfo Buff(uint id, double seconds) => Spell(id, "Made " + id) with { Duration = seconds };
         var spells = new[] { Buff(100, 3600), Buff(101, 3600), Buff(200, 1800), Buff(201, 1800), Buff(300, 3600), Buff(301, 3600), Buff(400, 3600), Buff(401, 3600) }.ToDictionary(x => x.Id);
-        var lines = new[] { new Lifestone.ServerTools.BuffBotLine(100, "A", "A Self"), new(200, "B", "B Self"), new(300, "C", "C Self"), new(400, "D", "D Self") };
+        var lines = new[] { new BuffBotLine(100, "A", "A Self"), new(200, "B", "B Self"), new(300, "C", "C Self"), new(400, "D", "D Self") };
         AutoKitHer Sheet(uint skill, params uint[] book) => new(400, book.ToHashSet(), spells, _ => 3.0, "made up") { Skills = new Dictionary<MagicSchool, uint> { [MagicSchool.WarMagic] = skill } };
 
         var three = AutoKit.Bot(Sheet(400, 101, 201, 301), lines, 0.75)!;
@@ -128,26 +127,6 @@ public sealed class AutoKitTests
 
         Assert.False(AutoKit.Bot(Sheet(400, 101, 201), lines, 0.75)!.CutOver);
         Assert.Equal(0, AutoKit.Bot(Sheet(300, 101, 201, 301, 401), lines, 0.75)!.Hers); // a skill at the spell's power casts it half the time
-        Assert.Null(AutoKit.Bot(Sheet(400), [new Lifestone.ServerTools.BuffBotLine(999, "E", "E Self")], 0.75)); // a spell the table does not hold: not read
-    }
-
-    [Theory]
-    [InlineData(false, 1)]
-    [InlineData(false, 5)]
-    [InlineData(false, 24)]
-    [InlineData(false, 25)]
-    [InlineData(false, 30)]
-    [InlineData(true, 1)]
-    [InlineData(true, 25)]
-    [InlineData(true, 30)]
-    public void Taper_figures_are_the_rulings(bool selfBuffed, int slots)
-    {
-        var (keep, trip, stop) = AutoKit.TaperLine(slots, TaperFigures.Defaults, selfBuffed);
-        var rule = selfBuffed ? Lifestone.Client.Session.Mage.TaperRule.SelfBuffs : Lifestone.Client.Session.Mage.TaperRule.WithBot;
-        var ruled = Lifestone.Client.Session.Mage.TaperRuling.Line(new StockLine(PrismaticTaper, "Prismatic Taper", 100, 100, slots + 1), rule, TaperFigures.Defaults);
-        Assert.Equal(Lifestone.Client.Session.Mage.TaperRuling.KeepOf(rule, TaperFigures.Defaults), keep);
-        Assert.Equal(TaperFigures.Defaults.TripUnder, trip);
-        Assert.Equal(Math.Min(TaperFigures.Defaults.TripUnder, slots + 1), stop);
-        Assert.Equal((ruled.Keep, ruled.TripUnder, ruled.StopUnder), (keep, trip, stop)); // equal while the stop is under the trip line and no plan raises the keep (the two differ beyond: the owner's rows)
+        Assert.Null(AutoKit.Bot(Sheet(400), [new BuffBotLine(999, "E", "E Self")], 0.75)); // a spell the table does not hold: not read
     }
 }

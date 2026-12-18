@@ -5434,33 +5434,15 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return Appraise(session, clock);
         }
 
-        /// <summary>The ground's loot-table floor for this corpse (<see cref="CycleLoad.TableFloor"/>), logged when its reading changes; a ground with no table names <see cref="LootTableStore.MissingTodo"/> once.</summary>
-        private LootTableFloor? TableFloorNow(IGameSessionView session, CycleLoad cycle, LootContext context)
+        /// <summary>
+        /// The rule a plan runs now: the loot step's own, with the slots kept free for what comes next, and her <c>[Loot]</c> line for the ground laid over it with the cut-over from the buff bot as the autopilot last read it
+        /// (<see cref="MageLootRules.WithFloors"/>; <see cref="BuffBotCover.SelfBuffs"/>). A corpse's plan and the cantrip fetch's check before both read it, so the two judge a piece by the same floors.
+        /// </summary>
+        private MageLootRules PlanRules(GameState state)
         {
-            if (LootTableStore.For(owner._ground.Key, out var read) is not { } table)
-            {
-                if (!_tableMissingNamed)
-                {
-                    _tableMissingNamed = true;
-                    log.Warn(LogCategory, $"loot: table: {read}; the loot rule runs without a table floor");
-                }
-
-                return null;
-            }
-
-            var floor = cycle.TableFloor(table, session.Clock.Now, context.Burden, context.Capacity, Quartermaster.PackView.MainPackFree(session.State), rules.Thresholds.LoadLinePercent, owner._ground.Jumps.Count > 0, out var why);
-            var reading = floor?.Price ?? why;
-            if (reading != _tableReading)
-            {
-                _tableReading = reading;
-                log.Info(LogCategory, $"loot: table: {why} ({read})");
-            }
-
-            return floor;
+            var keptFree = rules.WithSlotsKeptFree(owner.PackSlotsKeptFree?.Invoke());
+            return owner._options.LootFloors is { } floors ? keptFree.WithFloors(floors, owner._ground.Key, BuffBotCover.For(state).SelfBuffs) : keptFree;
         }
-
-        private bool _tableMissingNamed;
-        private string? _tableReading;
 
         private bool Appraise(IGameSessionView session, double clock)
         {
@@ -5508,11 +5490,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             var sellLoot = RoomCandidates(state, items); // M6 14 keep every great cantrip and the hour load's swap: the sell loot she may drop to make room, read for a corpse with a find that may need it
             var baseLine = rules.Thresholds.LoadLinePercent;
             var cycle = CycleLoad.For(state);
-            cycle.NoteCorpse();
-            var planRules = rules.WithSlotsKeptFree(owner.PackSlotsKeptFree?.Invoke()).WithTableFloor(TableFloorNow(session, cycle, context)); // the ground's loot table: sell loot that better loot would displace before the trip is not picked up (docs/loot-table.md)
             var loadLine = cycle.LineFor(baseLine, owner._ground.Jumps.Count > 0, session.Clock.Now); // M6 14 hour load: the cycle's rising line on a comfortable ground, else the base line
             var drinksDitched = DrinksDitchedNow(state); // M6 sprint (m6-loot-drinks-ditched, section 191): check before: the stamina dance's one read (DrinkDitch.Now), logged at each change
-            _plan = planRules.Plan(_corpseName, state.Self.Name, items, context.Burden, context.Capacity, Quartermaster.PackView.MainPackFree(state), layout, _packRules, ItemManaKeeper.StonesWanted(state), sellLoot, loadLine, CantripOverLineNow(state, cycle), WantOverLineNow(state, cycle), drinksDitched, ItemManaKeeper.StoneBar(state), !ManaPotionRule.Carries(state)); // M6 sprint (m6-want-over-line, section 157): a wanted item over the line too; M5 7 S2b: the kit's stones are kept under the floors; M6 sprint (m6-cantrip-over-line); M6 sprint (m6-loot-drinks-ditched): no drink while the dance covers her mana
+            var (freeSlots, stonesWanted, cantripOver, wantOver, stoneBar, potionsOut) = (Quartermaster.PackView.MainPackFree(state), ItemManaKeeper.StonesWanted(state), CantripOverLineNow(state, cycle), WantOverLineNow(state, cycle), ItemManaKeeper.StoneBar(state), !ManaPotionRule.Carries(state));
+            var planRules = PlanRules(state);
+            _plan = planRules.Plan(_corpseName, state.Self.Name, items, context.Burden, context.Capacity, freeSlots, layout, _packRules, stonesWanted, sellLoot, loadLine, cantripOver, wantOver, drinksDitched, stoneBar, potionsOut); // M6 sprint (m6-want-over-line, section 157): a wanted item over the line too; M5 7 S2b: the kit's stones are kept under the floors; M6 sprint (m6-cantrip-over-line); M6 sprint (m6-loot-drinks-ditched): no drink while the dance covers her mana
+
             DrinksBeforeTake(state); // M6 sprint (m6-loot-drinks-ditched): the drinks held before the take, for the check after
             foreach (var line in _plan.DecisionLines())
             {

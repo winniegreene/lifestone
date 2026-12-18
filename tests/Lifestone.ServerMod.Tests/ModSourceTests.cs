@@ -51,7 +51,6 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/ChessEndGuard.cs",
             "server/mod/Lifestone.ServerMod/CorpseCoin.cs",
             "server/mod/Lifestone.ServerMod/HouseAccountAge.cs",
-            "server/mod/Lifestone.ServerMod/BuffBot.cs",
             "server/mod/Lifestone.ServerMod/ToolCall.cs",
             "server/mod/Lifestone.ServerMod/AceFacts.cs",
             "server/mod/Lifestone.ServerMod/Verbs/StatusVerb.cs",
@@ -64,7 +63,8 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/Verbs/CharVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/SpellVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/ItemVerb.cs",
-            "server/mod/Lifestone.ServerMod/Verbs/ItemCloneVerb.cs",
+            "server/mod/Lifestone.ServerMod/Verbs/ItemBuildVerb.cs",
+            "server/mod/Lifestone.ServerMod/Verbs/ItemRemoveVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/CorpsesVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/VitalsVerb.cs",
             "server/mod/Lifestone.ServerMod/Core/CorpseRotRules.cs",
@@ -72,9 +72,8 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/Core/ChessEndRules.cs",
             "server/mod/Lifestone.ServerMod/Core/CorpseCoinRules.cs",
             "server/mod/Lifestone.ServerMod/Core/HouseAccountAgeRules.cs",
-            "server/mod/Lifestone.ServerMod/Core/BuffBotRules.cs",
             "server/mod/Lifestone.ServerMod/Core/ItemCreateRules.cs",
-            "server/mod/Lifestone.ServerMod/Core/ItemCloneRules.cs",
+            "server/mod/Lifestone.ServerMod/Core/ItemBuildRules.cs",
             "server/mod/Lifestone.ServerMod/Core/ToolRouting.cs",
             "server/mod/Lifestone.ServerMod/Core/CharPurgeRules.cs",
             "server/mod/Lifestone.ServerMod/Core/OneAnswer.cs",
@@ -83,7 +82,6 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/Core/QuestChange.cs",
             "server/mod/Shared/ToolsWire.cs",
             "server/mod/Shared/PlaceRules.cs",
-            "server/mod/Shared/BuffBotWire.cs",
         ];
         var found = Files.Select(Relative).ToArray();
         Assert.All(expected, e => Assert.Contains(e, found));
@@ -219,20 +217,12 @@ public sealed partial class ModSourceTests
     [Fact]
     public void The_mod_writes_no_files_and_opens_nothing_to_the_network()
     {
-        // D138 (the owner, 2026-11-14: the bot's credits survive a restart): one named writer, the buff bot's state file, written to a side file and moved over the old one, in ACE's runtime folder (the parent of
-        // the mods folder, BuffBot.Start); its two calls are the whole exception.
-        const string Ledger = "server/mod/Lifestone.ServerMod/Core/BuffBotLedgerFile.cs";
-        string[] stateFile = ["File.WriteAllText(side, ", "File.Move(side, path, "];
-        var calls = Files
+        var offences = Files
             .Where(p => !p.EndsWith(".editorconfig", StringComparison.Ordinal))
             .SelectMany(p => File.ReadAllLines(p).Select((line, i) => (p, i, line)))
-            .SelectMany(x => ForbiddenCall().Matches(x.line).Select(m => (
-                Where: $"{Relative(x.p)}:{x.i + 1}: {m.Value}",
-                Allowed: Relative(x.p) == Ledger && stateFile.Any(s => x.line.TrimStart().StartsWith(s, StringComparison.Ordinal)))))
+            .SelectMany(x => ForbiddenCall().Matches(x.line).Select(m => $"{Relative(x.p)}:{x.i + 1}: {m.Value}"))
             .ToArray();
-        var offences = calls.Where(c => !c.Allowed).Select(c => c.Where).ToArray();
         Assert.True(offences.Length == 0, "forbidden calls in the server mod:\n" + string.Join('\n', offences));
-        Assert.Equal(stateFile.Length, calls.Count(c => c.Allowed));
     }
 
     [Theory]
@@ -390,17 +380,27 @@ public sealed partial class ModSourceTests
         Assert.All(forbidden, word => Assert.DoesNotContain(word, text, StringComparison.Ordinal));
 
         var writers = CSharp(Path.Combine(ProjectFolder, "Verbs")).Concat(CSharp(Path.Combine(ProjectFolder, "Core")))
-            .Where(p => !p.EndsWith("CharVerb.cs", StringComparison.Ordinal) && !p.EndsWith("ItemCloneVerb.cs", StringComparison.Ordinal))
+            .Where(p => !p.EndsWith("CharVerb.cs", StringComparison.Ordinal) && !p.EndsWith("ItemBuildVerb.cs", StringComparison.Ordinal))
             .Where(p => Regex.IsMatch(File.ReadAllText(p), @"DatabaseManager\s*\.\s*Shard|SaveCharacter|\.ExecuteSql|\bSaveBiota"))
             .Select(Relative)
             .ToArray();
         Assert.True(writers.Length == 0, "only char purge (CharVerb.cs) may touch the shard database:\n" + string.Join('\n', writers));
 
-        // item clone only reads the shard: one read of the source's possessed biotas. The clone is saved by ACE's own pack path, as item's is.
-        var clone = string.Join(Environment.NewLine, File.ReadLines(Path.Combine(ProjectFolder, "Verbs", "ItemCloneVerb.cs")).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
-        Assert.Single(Regex.Matches(clone, @"DatabaseManager\s*\.\s*Shard"));
-        Assert.Single(Regex.Matches(clone, @"DatabaseManager\.Shard\.GetPossessedBiotasInParallel\("));
-        Assert.DoesNotMatch(@"SaveCharacter|\.ExecuteSql|\bSaveBiota|RemoveBiota|PurgeCharacter", clone);
+        // item build never touches the shard database by name: the world database's cached weenie is its one read, and the new item is saved by the call ACE's own pack path makes (the item's own save,
+        // as TryCreateInInventoryWithNetworking does); it purges, removes and executes nothing.
+        var build = string.Join(Environment.NewLine, File.ReadLines(Path.Combine(ProjectFolder, "Verbs", "ItemBuildVerb.cs")).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+        Assert.DoesNotMatch(@"DatabaseManager\s*\.\s*Shard|SaveCharacter|\.ExecuteSql|RemoveBiota|PurgeCharacter", build);
+        Assert.Single(Regex.Matches(build, @"DatabaseManager\.World\.GetCachedWeenie\("));
+        Assert.Single(Regex.Matches(build, @"\.SaveBiotaToDatabase\("));
+        Assert.Contains("ItemBuildRules.EarlyRefusal(player.Session.Account)", build, StringComparison.Ordinal);
+
+        // item remove takes one item out of the caller's own pack by ACE's consume path and touches no database by name: the object's destruction is ACE's own.
+        var remove = string.Join(Environment.NewLine, File.ReadLines(Path.Combine(ProjectFolder, "Verbs", "ItemRemoveVerb.cs")).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+        Assert.DoesNotMatch(@"DatabaseManager|SaveCharacter|\.ExecuteSql|RemoveBiota|PurgeCharacter|SaveBiota|\.Destroy\(|DeleteObject", remove);
+        Assert.Single(Regex.Matches(remove, @"\.TryConsumeFromInventoryWithNetworking\("));
+        Assert.Single(Regex.Matches(remove, @"\.FindObject\([^;]*Player\.SearchLocations\.MyInventory\)"));
+        Assert.Contains("ItemBuildRules.EarlyRefusal(player.Session.Account)", remove, StringComparison.Ordinal);
+        Assert.Contains("ItemBuildRules.RemoveRefusal(", remove, StringComparison.Ordinal);
     }
 
     [Fact]

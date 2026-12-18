@@ -30,8 +30,14 @@ public sealed record RecordingHeader
     /// </summary>
     public const int ClientRulesDropOrphans = 1;
 
+    /// <summary>
+    /// <see cref="ClientRules"/> from the held-item rules on: a deleted object's contents wait out 25 s (<see cref="Lifestone.Client.Session.State.ObjectCull.Doom"/>) instead
+    /// of leaving with it, and a held entry with no world object leaves the model after <see cref="Lifestone.Client.Session.State.GameStateReducer.ObjectlessHeldSeconds"/>.
+    /// </summary>
+    public const int ClientRulesQueuedContents = 2;
+
     /// <summary>The rules this build's client applies, written into every new header.</summary>
-    public const int CurrentClientRules = ClientRulesDropOrphans;
+    public const int CurrentClientRules = ClientRulesQueuedContents;
 
     /// <summary>Who recorded: a short token such as <c>headless</c>, <c>godot</c> or <c>test</c> (lower-case letters, digits, dashes).</summary>
     public required string Runner { get; init; }

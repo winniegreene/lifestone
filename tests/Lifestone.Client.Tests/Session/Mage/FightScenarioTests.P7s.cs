@@ -213,8 +213,8 @@ public sealed partial class FightScenarioTests
 
         Assert.NotEmpty(r.CastTargets); // the bolt goes on
         Assert.DoesNotContain("Cassius' Ring of Fire", scenario.WarOptionNames);
-        Assert.Equal(1, LinesWith(r, "components: Diamond Scarab at its floor (0 held, under its stop line 2; carried, no shop sells it): Cassius' Ring of Fire is left out of the war pick until more turn up"));
-        Assert.Equal(1, LinesWith(r, "war pick: ring: left out at a carried component's floor (Diamond Scarab 0 held, under its stop line 2)"));
+        Assert.Equal(1, LinesWith(r, "components: Diamond Scarab at its floor (0 held, under its stop line 1; carried, no shop sells it): Cassius' Ring of Fire is left out of the war pick until more turn up"));
+        Assert.Equal(1, LinesWith(r, "war pick: ring: left out at a carried component's floor (Diamond Scarab 0 held, under its stop line 1)"));
 
         var basis = ReducerHarness.Create(scarabs, ReducerHarness.Stamps(), null, name: "Diamond Scarab"); // three turn up (loot, a trade)
         r.R.H.R.Reducer.OnCreateObject(r.R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.StackSize, WeenieClassId = 7299, ContainerId = WorldActionRig.Player, StackSize = 3 } }, isUpdate: false);
@@ -225,6 +225,6 @@ public sealed partial class FightScenarioTests
         }
 
         Assert.Contains("Cassius' Ring of Fire", scenario.WarOptionNames);
-        Assert.Equal(1, LinesWith(r, "components: Diamond Scarab back over its floor (3 held, its stop line 2): Cassius' Ring of Fire returns to the war pick"));
+        Assert.Equal(1, LinesWith(r, "components: Diamond Scarab back over its floor (3 held, its stop line 1): Cassius' Ring of Fire returns to the war pick"));
     }
 }

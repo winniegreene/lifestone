@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -121,12 +122,7 @@ public sealed partial class ResupplyRun
             return;
         }
 
-        var candidates = pick.Sellers
-            .Select(catalog.ScrivenerOf)
-            .OfType<Scrivener>()
-            .SelectMany(s => s.Places.Select(p => new TownTripCandidate(p.Town, s.Name, s.Wcid, p)))
-            .OrderBy(k => k.Town, StringComparer.Ordinal)
-            .ToList();
+        var candidates = TownScrollChoice.Candidates(catalog, pick.Sellers);
         var choice = TownNetworkTrip.Choose(candidates, TownNetworkTrip.InputOf(S.State, Context.Routes, ground.Home.LifestoneCell, RecallRead().Castable, fromBody: false), Context.Routes, LeverDoors.Default);
         if (choice.Chosen is not { } plan)
         {
@@ -201,7 +197,7 @@ public sealed partial class ResupplyRun
 
         var planned = listed + town + saving + leather;
         var why = string.Create(c, $"this trip's list {listed} ({buys.Count} line(s): the spell plan's scrolls and the focus), the plan's town learns {town}, the scrolls it saves for {saving}, the leather set's missing pieces {leather}");
-        return EverySpellPlan.ReserveOf(ground, S.State.Self.Qualities.Level, Context.Facts.BuffBotOn?.Invoke() ?? false, Context.Facts.EverySpellVilla, S.State.HouseStatus, planned, why, DrinkDitch.Now(S.State, Context.Spells, out _), BuffBotFee.LotOf(BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells).Keep, GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.FeeWcid)), potions: S.State.OwnerFigures.Potions); // M6 audit (fix 6); M6 sprint (m6-drinks-ditched): the rule read live, not the resupply's memory; the fee's term is what the next lot costs (BuffBotFee.LotOf)
+        return EverySpellPlan.ReserveOf(ground, S.State.Self.Qualities.Level, Context.Facts.BuffBotOn?.Invoke() ?? false, Context.Facts.EverySpellVilla, S.State.HouseStatus, planned, why, DrinkDitch.Now(S.State, Context.Spells, out _), Math.Max(0, S.State.OwnerFigures.Scarabs.TownStopUnder - GearInventory.CountOf(S.State, [], BuffBotWire.FeeWcid)), potions: S.State.OwnerFigures.Potions); // M6 audit (fix 6); M6 sprint (m6-drinks-ditched): the rule read live, not the resupply's memory; the fee's term is what the next lot costs (BuffBotFee.LotOf)
     }
 
     /// <summary>

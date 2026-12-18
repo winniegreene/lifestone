@@ -154,7 +154,7 @@ public sealed partial class FightScenario
         }
 
         /// <summary>
-        /// M6 sprint (<c>m6-cantrip-fetch</c>), the check before a fetch: true for a kill with no remembered piece; for one with a piece, true when the plan's own rule (<see cref="MageLootRules.Plan"/> over the piece alone, with the burden, the
+        /// M6 sprint (<c>m6-cantrip-fetch</c>), the check before a fetch: true for a kill with no remembered piece; for one with a piece, true when the corpse plan's own rule (<see cref="PlanRules"/>, <see cref="MageLootRules.Plan"/> over the piece alone, with the burden, the
         /// free slots, the line, the sell loot she may drop and the over-line limit read now) keeps it. The room is read again only when the burden, the free slots or the line changed since the last read; each read is logged.
         /// </summary>
         private bool RoomNow(IGameSessionView session, double clock, LootKill k)
@@ -178,7 +178,7 @@ public sealed partial class FightScenario
             _packRules ??= new PackRules(owner._ground, packs);
             var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), packs.Rotation.Contains);
             var one = new List<MageLootItem> { piece };
-            var plan = rules.Plan(k.CorpseName, state.Self.Name, one, load.Burden, load.Capacity, read.Slots, layout, _packRules, 0, RoomCandidates(state, one, quiet: true), read.Line, CantripOverLineNow(state, CycleLoad.For(state)));
+            var plan = PlanRules(state).Plan(k.CorpseName, state.Self.Name, one, load.Burden, load.Capacity, read.Slots, layout, _packRules, 0, RoomCandidates(state, one, quiet: true), read.Line, CantripOverLineNow(state, CycleLoad.For(state)));
             var room = string.Create(CultureInfo.InvariantCulture, $"burden {load.Burden} of {load.Capacity}, {read.Slots} free slot(s), the line {read.Line}%");
             if (!plan.Kept.Contains(piece.Guid))
             {

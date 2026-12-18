@@ -26,7 +26,8 @@ public sealed class ToolRoutingTests
         { "char purge \"Lifestone Throwaway\" #c1", "CharPurge", true },
         { "spell learn 1,2,3 #s1", "SpellLearn", true },
         { "item 1628 2 #i1", "Item", true },
-        { "item clone \"Qwinnie\" 0x8000B3EF #c2", "ItemClone", true },
+        { "item build 46128 main 0 i5=150;s1=Wand #c2", "ItemBuild", true },
+        { "item remove 0x800005C0 #c3", "ItemRemove", true },
         { "corpses rot #k1", "CorpsesRot", true },
         { "vitals #v1", "Vitals", true },
         { "portal tie primary 22657 #p1", "Portal", true },
@@ -80,12 +81,12 @@ public sealed class ToolRoutingTests
         // The samples above cover every concrete ToolRequest type, so the theory above reaches every one of them.
         var sampled = EveryVerb.Select(row => ToolRequestParser.Parse((string)row[0]).Request!.GetType()).ToHashSet();
         var all = typeof(ToolRequest).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(ToolRequest)) && !t.IsAbstract).ToHashSet();
-        Assert.Equal(15, all.Count);
+        Assert.Equal(16, all.Count);
         Assert.Equal(all.OrderBy(t => t.Name, StringComparer.Ordinal), sampled.OrderBy(t => t.Name, StringComparer.Ordinal));
 
         // Status reports every verb form as carried out.
         Assert.Equal(ToolsWire.Verbs, ToolRouting.Implemented);
-        Assert.Equal(18, ToolRouting.Implemented.Count);
+        Assert.Equal(19, ToolRouting.Implemented.Count);
     }
 
     [Theory]
@@ -200,7 +201,8 @@ public sealed class ToolRoutingTests
         // The spellbook and the pack are the calling player's own: both need the player in the world.
         Assert.Equal(ToolScope.Player, ToolRouting.ScopeOf(new SpellLearnRequest([1])));
         Assert.Equal(ToolScope.Player, ToolRouting.ScopeOf(new ItemRequest(1628)));
-        Assert.Equal(ToolScope.Player, ToolRouting.ScopeOf(new ItemCloneRequest("Qwinnie", 1)));
+        Assert.Equal(ToolScope.Player, ToolRouting.ScopeOf(new ItemBuildRequest(46128, 0, 0, [new ItemRow(ItemRowKind.Int, 5, 150)])));
+        Assert.Equal(ToolScope.Player, ToolRouting.ScopeOf(new ItemRemoveRequest(0x800005C0)));
 
         // The corpses are the calling player's own, in the landblock the player is in: the player must be in the world.
         Assert.Equal(ToolScope.Player, ToolRouting.ScopeOf(new CorpsesRotRequest()));
@@ -268,7 +270,9 @@ public sealed class ToolRoutingTests
 
         public void Item(string player, ItemRequest request) => Record("Item " + player, request);
 
-        public void ItemClone(string player, ItemCloneRequest request) => Record("ItemClone " + player, request);
+        public void ItemBuild(string player, ItemBuildRequest request) => Record("ItemBuild " + player, request);
+
+        public void ItemRemove(string player, ItemRemoveRequest request) => Record("ItemRemove " + player, request);
 
         public void CorpsesRot(string player, CorpsesRotRequest request) => Record("CorpsesRot " + player, request);
 

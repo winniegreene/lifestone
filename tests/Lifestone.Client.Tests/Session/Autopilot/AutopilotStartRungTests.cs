@@ -1,10 +1,10 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
@@ -30,7 +30,7 @@ public sealed class AutopilotStartRungTests(ITestOutputHelper output)
     private static void Enchant(ApWorld w, BuffBotLine line, double seconds)
     {
         var category = (ushort)(1000 + BuffBotWire.Tusker.Lines.ToList().IndexOf(line));
-        w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, seconds, BuffBotWire.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
+        w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, seconds, BotTestId.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
     }
 
     /// <summary>

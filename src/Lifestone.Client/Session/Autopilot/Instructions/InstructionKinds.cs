@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot.Instructions;
@@ -16,7 +17,7 @@ namespace Lifestone.Client.Session.Autopilot.Instructions;
 public static partial class InstructionKinds
 {
     /// <summary>The registry's version: the live picture writes it (<c>registry.version</c>). Raised by hand when a row's name, arguments or binding change.</summary>
-    public const int Version = 10;
+    public const int Version = 11;
 
     /// <summary>
     /// The refusals every job item may meet beside its own: the kill switch, a person's stop, the envelope's guard, the queue's cap, the same intent queued, a stub; and from M7 slice S4 the game's restart since the picture the
@@ -66,9 +67,12 @@ public static partial class InstructionKinds
             Job(
                 "learn",
                 "logistics",
-                [new("what", ArgType.Text, false, "'plan' (the default): a trip whose buys follow the scroll plan; one spell by name is TODO(m6-cmd-learn-spell)")],
-                "A trip whose buys follow the scroll plan.",
-                trip,
+                [
+                    new("what", ArgType.Text, false, "'plan' (the default): a trip whose buys follow the scroll plan; one spell by name is TODO(m6-cmd-learn-spell)"),
+                    new("school", ArgType.Choice, false, "buys every unknown spell of that school, every level (home scriveners on the walk, levels V and VI in the Town Network's towns), over as many trips as the pack's room and the towns need; all or nothing on the price: refused untrained when she has not trained the school and purse-short when her purse cannot pay for all of it; not with what", [.. SchoolLearnPlan.Words]),
+                ],
+                "A trip whose buys follow the scroll plan; with school, a trip order that buys and reads every unknown spell of one school, or is refused when she cannot pay for all of them.",
+                [.. trip, "untrained", "purse-short"],
                 ResumeKind.Proof,
                 "learn",
                 Learn),
@@ -239,6 +243,13 @@ public static partial class InstructionKinds
     private static InstructionBind Learn(JsonElement item)
     {
         var what = Text(item, "what");
+        if (Text(item, "school") is { } school)
+        {
+            return what is not null
+                ? Bad("learn takes school or what, not both: school buys every unknown spell of one school, what names the scroll plan")
+                : Line("learn school " + school);
+        }
+
         if (what is null)
         {
             return Line("learn");

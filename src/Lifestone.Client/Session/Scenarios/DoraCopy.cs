@@ -3,6 +3,7 @@ using System.Text.Json;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
+using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Scenarios;
 
@@ -27,9 +28,54 @@ public sealed record DoraCopyItem(uint Guid, uint Wcid, string Name, uint Slot);
 /// <param name="Count">How many, every stack added.</param>
 public sealed record DoraCopySupply(uint Wcid, string Name, int Count);
 
+/// <summary>Where an item of a character file was: worn or wielded, in the main pack, or in a side pack.</summary>
+public enum CharacterItemPlace
+{
+    /// <summary>Worn or wielded (its slot is <see cref="CharacterItem.Slot"/>).</summary>
+    Worn,
+
+    /// <summary>In the main pack (a side pack is an item of the main pack).</summary>
+    Main,
+
+    /// <summary>In a side pack (<see cref="CharacterItem.Container"/> is the pack's guid in the file).</summary>
+    Pack,
+}
+
+/// <summary>One item of a character file: what it is, where it was, and every property row and spell it had (docs/character-file.md).</summary>
+/// <param name="Guid">The item's guid in the file; the loaded item has a new one.</param>
+/// <param name="Wcid">Its weenie.</param>
+/// <param name="WeenieType">Its ACE WeenieType.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Place">Where it was.</param>
+/// <param name="Container">For an item in a side pack, that pack's guid in the file; the character's own guid for the main pack; 0 for a worn item.</param>
+/// <param name="Slot">Where a worn item is worn or wielded; 0 otherwise.</param>
+/// <param name="IsPack">True for a side pack.</param>
+/// <param name="Order">The item's index among its container's items of its kind.</param>
+/// <param name="Rows">Every property row and spell the item had.</param>
+public sealed record CharacterItem(uint Guid, uint Wcid, int WeenieType, string Name, CharacterItemPlace Place, uint Container, uint Slot, bool IsPack, int Order, IReadOnlyList<ItemRow> Rows)
+{
+    /// <summary>
+    /// The rows a load does not send, because the pack sets them when it takes the item: PropertyInstanceId 1 Owner, 2 Container and 3 Wielder, PropertyInt 10 CurrentWieldedLocation and 53 PlacementPosition.
+    /// The server mod refuses a build that carries one (<c>ItemBuildRules.PackSets</c>); tools\lib\CharacterFile.psm1 lists the same five, and a test pins that the three agree.
+    /// </summary>
+    public static IReadOnlySet<(ItemRowKind Kind, ushort Id)> NotSent { get; } = new HashSet<(ItemRowKind, ushort)> { (ItemRowKind.Iid, 1), (ItemRowKind.Iid, 2), (ItemRowKind.Iid, 3), (ItemRowKind.Int, 10), (ItemRowKind.Int, 53) };
+
+    /// <summary>PropertyInt 12 StackSize (PropertyInt.cs @95ef426d).</summary>
+    public const ushort StackSizeInt = 12;
+
+    /// <summary>The rows the build sends: every row but <see cref="NotSent"/>, an instance id that names the source character re-pointed to <paramref name="self"/>.</summary>
+    /// <param name="sourceGuid">The source character's guid.</param>
+    /// <param name="self">The new character's guid.</param>
+    public IReadOnlyList<ItemRow> SentRows(uint sourceGuid, uint self) =>
+        [.. Rows.Where(r => !NotSent.Contains((r.Kind, r.Id))).Select(r => r.Kind == ItemRowKind.Iid && r.Whole == sourceGuid ? r with { Whole = self } : r)];
+
+    /// <summary>The item's stack size (1 for an item that does not stack).</summary>
+    public int Stack => Rows.FirstOrDefault(r => r.Kind == ItemRowKind.Int && r.Id == StackSizeInt) is { Whole: > 0 } row ? (int)row.Whole : 1;
+}
+
 /// <summary>
-/// A character's sheet as the copy compares it (docs/session.md section 219, "A copy of a climber"): the source's as last saved in the shard (tools\lib\DoraCopy.psm1 reads it with SELECTs and writes it as
-/// JSON), or Dora's as the read model holds her (<see cref="DoraCopy.SheetOf"/>).
+/// A character's sheet as the load builds and compares it (docs/character-file.md; docs/session.md section 219, "A copy of a climber"): the source's as last saved in the shard (tools\lib\CharacterFile.psm1 reads it with
+/// SELECTs and writes it as a character file), or Dora's as the read model holds her (<see cref="DoraCopy.SheetOf"/>).
 /// </summary>
 /// <param name="Name">The character's name.</param>
 /// <param name="Guid">Its guid.</param>
@@ -39,6 +85,12 @@ public sealed record DoraCopySupply(uint Wcid, string Name, int Count);
 /// <param name="SkillCredits">Its unspent skill credits (PropertyInt 24).</param>
 public sealed record DoraCopySheet(string Name, uint Guid, int Level, long TotalXp, long AvailableXp, int SkillCredits)
 {
+    /// <summary>The file format's name and the version this reader takes (<c>format</c> and <c>version</c> of the file).</summary>
+    public const string FileFormat = "lifestone-character";
+
+    /// <summary>The version of the file format this reader takes.</summary>
+    public const int FileVersion = 1;
+
     /// <summary>The six attributes.</summary>
     public IReadOnlyList<DoraCopyStat> Attributes { get; init; } = [];
 
@@ -54,42 +106,151 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
     /// <summary>What she wears and wields.</summary>
     public IReadOnlyList<DoraCopyItem> Worn { get; init; } = [];
 
+    /// <summary>Every item of a character file, in the order a load builds them: the main pack's items and side packs in order, each side pack's items, then what is worn. Empty for a sheet read from the read model.</summary>
+    public IReadOnlyList<CharacterItem> Items { get; init; } = [];
+
     /// <summary>Her supply lines: tapers, scarabs, peas, healing kits and potions (ACE's weenie types SpellComponent, Healer and Food).</summary>
     public IReadOnlyList<DoraCopySupply> Supplies { get; init; } = [];
 
+    /// <summary>
+    /// What she carries, not worn: per weenie, every stack's size added, in her main pack, in her side packs and the side packs themselves. Null when the sheet has no such list (a file's, before it is read).
+    /// </summary>
+    public IReadOnlyDictionary<uint, int>? Carried { get; init; }
+
     /// <summary>The source was created in the buff bot's skill order (<see cref="MageTemplate.PlanClimberCreation"/>): its settings file does not turn the bot off. The copy is created the same way.</summary>
     public bool CreatedWithBuffBot { get; init; }
+
+    /// <summary>When the file was saved (UTC, as the file writes it); empty for a sheet read from the read model.</summary>
+    public string Saved { get; init; } = string.Empty;
+
+    /// <summary>The repository commit that wrote the file; empty for a sheet read from the read model.</summary>
+    public string Commit { get; init; } = string.Empty;
 
     /// <summary>Her augmentations and luminance that are not zero, by <c>int &lt;id&gt;</c> or <c>int64 &lt;id&gt;</c>; null when the sheet cannot read them (the read model).</summary>
     public IReadOnlyDictionary<string, long>? Augmentations { get; init; }
 
     /// <summary>
-    /// Reads the sheet tools\lib\DoraCopy.psm1 writes: <c>{"name", "guid", "level", "totalXp", "availableXp", "skillCredits", "attributes": [{"id", "init", "ranks", "spent"}], "vitals": [...],
-    /// "skills": [{"id", "class", "init", "ranks", "spent"}], "spells": [...], "worn": [{"guid", "wcid", "name", "slot"}], "supplies": [{"wcid", "name", "count"}], "augmentations": {"int 218": 1}}</c>.
-    /// Other fields (the items' property rows, which the launcher's own check compares) are ignored. A field that is missing throws by name.
+    /// Reads a character file (docs/character-file.md): <c>{"format", "version", "saved", "source": {"name", "guid", "level", "commit"}, "notCarried": [...], "sheet": {"level", "totalXp", "availableXp", "skillCredits",
+    /// "attributes": [{"id", "init", "ranks", "spent"}], "vitals": [...], "skills": [{"id", "class", "init", "ranks", "spent"}], "spells": [...], "augmentations": {"int 326": 1}}, "items": [{"guid", "wcid", "type", "name", "where",
+    /// "container", "slot", "pack", "order", "spells": ["id probability"], "rows": {"int 5": "150"}}]}</c>, and the load's own <c>load.createdWithBuffBot</c> when the launcher has added it. A field that is missing throws by name.
     /// </summary>
     /// <param name="json">The file's text.</param>
     public static DoraCopySheet Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        JsonElement Need(JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v : throw new FormatException($"the copy sheet has no \"{name}\"");
-        IEnumerable<JsonElement> Each(string name) => Need(root, name).EnumerateArray();
+        JsonElement Need(JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v : throw new FormatException($"the character file has no \"{name}\"");
+        IEnumerable<JsonElement> Each(JsonElement e, string name) => Need(e, name).EnumerateArray();
+        if (Need(root, "format").GetString() != FileFormat)
+        {
+            throw new FormatException($"the file is not a {FileFormat} file");
+        }
+
+        if (Need(root, "version").GetInt32() != FileVersion)
+        {
+            throw new FormatException($"the character file is version {Need(root, "version").GetInt32()}; this reader takes version {FileVersion}");
+        }
+
+        var source = Need(root, "source");
+        var sheet = Need(root, "sheet");
         DoraCopyStat Stat(JsonElement e) => new(
             Need(e, "id").GetUInt32(), e.TryGetProperty("init", out var i) ? i.GetUInt32() : 0, Need(e, "ranks").GetInt32(), Need(e, "spent").GetUInt32(), e.TryGetProperty("class", out var k) ? k.GetUInt32() : 0);
+        var items = Each(root, "items").Select(ParseItem).ToArray();
         return new DoraCopySheet(
-            Need(root, "name").GetString() ?? string.Empty, Need(root, "guid").GetUInt32(), Need(root, "level").GetInt32(), Need(root, "totalXp").GetInt64(), Need(root, "availableXp").GetInt64(), Need(root, "skillCredits").GetInt32())
+            Need(source, "name").GetString() ?? string.Empty, Need(source, "guid").GetUInt32(), Need(sheet, "level").GetInt32(), Need(sheet, "totalXp").GetInt64(), Need(sheet, "availableXp").GetInt64(), Need(sheet, "skillCredits").GetInt32())
         {
-            Attributes = [.. Each("attributes").Select(Stat)],
-            Vitals = [.. Each("vitals").Select(Stat)],
-            Skills = [.. Each("skills").Select(Stat)],
-            Spells = [.. Each("spells").Select(s => s.GetUInt32())],
-            Worn = [.. Each("worn").Select(e => new DoraCopyItem(Need(e, "guid").GetUInt32(), Need(e, "wcid").GetUInt32(), Need(e, "name").GetString() ?? string.Empty, Need(e, "slot").GetUInt32()))],
-            Supplies = [.. Each("supplies").Select(e => new DoraCopySupply(Need(e, "wcid").GetUInt32(), Need(e, "name").GetString() ?? string.Empty, Need(e, "count").GetInt32()))],
-            Augmentations = Need(root, "augmentations").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt64()),
-            CreatedWithBuffBot = root.TryGetProperty("createdWithBuffBot", out var bot) && bot.GetBoolean(),
+            Attributes = [.. Each(sheet, "attributes").Select(Stat)],
+            Vitals = [.. Each(sheet, "vitals").Select(Stat)],
+            Skills = [.. Each(sheet, "skills").Select(Stat)],
+            Spells = [.. Each(sheet, "spells").Select(s => s.GetUInt32())],
+            Items = items,
+            Worn = [.. items.Where(i => i.Place == CharacterItemPlace.Worn).Select(i => new DoraCopyItem(i.Guid, i.Wcid, i.Name, i.Slot))],
+            Supplies = SuppliesOf(items),
+            Carried = CarriedOf(items.Where(i => i.Place != CharacterItemPlace.Worn).Select(i => (i.Wcid, i.Stack))),
+            Augmentations = Need(sheet, "augmentations").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt64()),
+            Saved = Need(root, "saved").GetString() ?? string.Empty,
+            Commit = source.TryGetProperty("commit", out var commit) ? commit.GetString() ?? string.Empty : string.Empty,
+            CreatedWithBuffBot = root.TryGetProperty("load", out var load) && load.TryGetProperty("createdWithBuffBot", out var bot) && bot.GetBoolean(),
+        };
+
+        CharacterItem ParseItem(JsonElement e)
+        {
+            var rows = new List<ItemRow>();
+            foreach (var p in Need(e, "rows").EnumerateObject())
+            {
+                var key = p.Name.Split(' ');
+                var text = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? string.Empty : p.Value.GetRawText();
+                if (key.Length != 2 || !TryKind(key[0], out var kind) || !ushort.TryParse(key[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+                {
+                    throw new FormatException($"an item row of the character file is named '{p.Name}', not '<int|int64|float|bool|string|did|iid> <id>'");
+                }
+
+                rows.Add(RowOf(kind, id, text, p.Name));
+            }
+
+            foreach (var spell in Need(e, "spells").EnumerateArray())
+            {
+                var parts = (spell.GetString() ?? string.Empty).Split(' ');
+                if (parts.Length != 2 || !ushort.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id) || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var probability))
+                {
+                    throw new FormatException($"an item spell of the character file is '{spell.GetString()}', not '<id> <probability>'");
+                }
+
+                rows.Add(new ItemRow(ItemRowKind.Spell, id, Real: probability));
+            }
+
+            var where = Need(e, "where").GetString();
+            var place = where switch { "worn" => CharacterItemPlace.Worn, "main" => CharacterItemPlace.Main, "pack" => CharacterItemPlace.Pack, _ => throw new FormatException($"an item of the character file is '{where}', not worn, main or pack") };
+            return new CharacterItem(
+                Need(e, "guid").GetUInt32(), Need(e, "wcid").GetUInt32(), Need(e, "type").GetInt32(), Need(e, "name").GetString() ?? string.Empty, place, Need(e, "container").GetUInt32(), Need(e, "slot").GetUInt32(),
+                Need(e, "pack").GetBoolean(), Need(e, "order").GetInt32(), rows);
+        }
+    }
+
+    private static bool TryKind(string word, out ItemRowKind kind)
+    {
+        (var found, kind) = word switch
+        {
+            "int" => (true, ItemRowKind.Int),
+            "int64" => (true, ItemRowKind.Int64),
+            "float" => (true, ItemRowKind.Float),
+            "bool" => (true, ItemRowKind.Bool),
+            "string" => (true, ItemRowKind.String),
+            "did" => (true, ItemRowKind.Did),
+            "iid" => (true, ItemRowKind.Iid),
+            _ => (false, ItemRowKind.Int),
+        };
+        return found;
+    }
+
+    private static ItemRow RowOf(ItemRowKind kind, ushort id, string text, string name)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var bad = new FormatException($"the value '{(text.Length > 40 ? text[..40] + "..." : text)}' of the item row '{name}' is not a {kind} value");
+        return kind switch
+        {
+            ItemRowKind.Int => int.TryParse(text, NumberStyles.AllowLeadingSign, c, out var i) ? new ItemRow(kind, id, i) : throw bad,
+            ItemRowKind.Int64 => long.TryParse(text, NumberStyles.AllowLeadingSign, c, out var l) ? new ItemRow(kind, id, l) : throw bad,
+            ItemRowKind.Bool => text is "0" or "1" ? new ItemRow(kind, id, text == "1" ? 1 : 0) : throw bad,
+            ItemRowKind.Did or ItemRowKind.Iid => uint.TryParse(text, NumberStyles.None, c, out var u) ? new ItemRow(kind, id, u) : throw bad,
+            ItemRowKind.Float => double.TryParse(text, NumberStyles.Float, c, out var d) && double.IsFinite(d) ? new ItemRow(kind, id, Real: d) : throw bad,
+            _ => new ItemRow(kind, id, Text: text),
         };
     }
+
+    /// <summary>
+    /// The supply lines of a file's items: the Food (18), Healer (28) and SpellComponent (32) weenie types and a focus (Generic, named 'Foci of ...') she carries, not worn, every stack added; the same rule
+    /// tools\lib\CharacterFile.psm1 applies (Get-CharacterFileSupplies; ACE's WeenieType.cs @95ef426d).
+    /// </summary>
+    /// <param name="items">The file's items.</param>
+    public static IReadOnlyList<DoraCopySupply> SuppliesOf(IEnumerable<CharacterItem> items) =>
+        [.. items.Where(i => i.Place != CharacterItemPlace.Worn && (i.WeenieType is 18 or 28 or 32 || (i.WeenieType == 1 && i.Name.StartsWith("Foci of ", StringComparison.Ordinal))))
+            .GroupBy(i => i.Wcid).OrderBy(g => g.Key).Select(g => new DoraCopySupply(g.Key, g.First().Name, g.Sum(i => i.Stack)))];
+
+    /// <summary>What a list of (weenie, stack) pairs adds up to, per weenie.</summary>
+    /// <param name="lines">The pairs.</param>
+    public static IReadOnlyDictionary<uint, int> CarriedOf(IEnumerable<(uint Wcid, int Stack)> lines) =>
+        lines.GroupBy(l => l.Wcid).ToDictionary(g => g.Key, g => g.Sum(l => l.Stack));
 }
 
 /// <summary>One field on which Dora is not her source.</summary>
@@ -110,16 +271,15 @@ public sealed record DoraCopyDifference(string Field, string Source, string Her)
 public static class DoraCopy
 {
     /// <summary>
-    /// What a copy does not copy, and why; the build logs it beside the check. The first four are the owner's (2026-12-10); the last two are what the copy's scope leaves: only the hunt's sheet,
-    /// worn items and supply lines are copied, and an item's clocks move on their own.
+    /// What a load does not carry, and why; the build logs it beside the check (the file's own <c>notCarried</c> list says the same, with how much the source held of each). The check compares everything else:
+    /// the sheet, the spellbook, every item and its rows.
     /// </summary>
     public static IReadOnlyList<string> Allowed { get; } =
     [
         "her enchantments and her items': each spell runs on its own clock",
         "her name, guid and account",
-        "her quest flags: only the hunt matters",
-        "house ownership",
-        "the rest of the source's packs (loot, spare gear, coin, keys): only her worn items and her supply lines are copied",
+        "her quest flags and titles: no verb sets either exactly",
+        "house ownership, allegiance, friends and options",
         "an item's save time (PropertyFloat 96 CheckpointTimestamp) and the mana it holds now (PropertyInt 107 ItemCurMana): ACE moves both while it is worn",
     ];
 
@@ -225,8 +385,8 @@ public static class DoraCopy
             Add(MageStatKind.Skill, s, SkillName(s.Id), s.Class == HeadlessCharacter.SpecializedSkill);
         }
 
-        var supplies = sheet.Supplies.Select(s => new DoraGrant(s.Wcid, s.Count, s.Name + ": " + sheet.Name + "'s supply line")).ToArray();
-        return new DoraBuildPlan(build, sheet.Level, sheet.TotalXp, raises, train, [.. sheet.Skills.Where(s => s.Class < HeadlessCharacter.TrainedSkill).Select(s => s.Id)], supplies, 0, groundKey)
+        // Her supplies are the file's items, built from their rows (DoraBuildSteps.Next): no line is granted by count.
+        return new DoraBuildPlan(build, sheet.Level, sheet.TotalXp, raises, train, [.. sheet.Skills.Where(s => s.Class < HeadlessCharacter.TrainedSkill).Select(s => s.Id)], [], 0, groundKey)
         {
             Spells = [.. sheet.Spells.Distinct()],
             Copy = sheet,
@@ -353,9 +513,14 @@ public static class DoraCopy
             diffs.Add(new DoraCopyDifference("worn", Worn(onlyA.Length > 0 ? onlyA : wornA), Worn(onlyB.Length > 0 ? onlyB : wornB)));
         }
 
-        foreach (var line in source.Supplies.OrderBy(s => s.Wcid))
+        // Everything she carries but wears, by weenie, every stack added (the shard check after the run compares each pack's items in order, with their rows).
+        if (source.Carried is { } carriedA && her.Carried is { } carriedB)
         {
-            Check(string.Create(c, $"supply {line.Name} ({line.Wcid})"), line.Count, her.Supplies.Where(s => s.Wcid == line.Wcid).Sum(s => s.Count));
+            var names = source.Items.GroupBy(i => i.Wcid).ToDictionary(g => g.Key, g => g.First().Name);
+            foreach (var wcid in carriedA.Keys.Union(carriedB.Keys).Order())
+            {
+                Check(string.Create(c, $"carried {names.GetValueOrDefault(wcid, "weenie")} ({wcid})"), carriedA.GetValueOrDefault(wcid), carriedB.GetValueOrDefault(wcid));
+            }
         }
 
         if (source.Augmentations is { } augA && her.Augmentations is { } augB)
@@ -369,13 +534,13 @@ public static class DoraCopy
         return diffs;
     }
 
-    /// <summary>Dora as the read model holds her, on the copy's sheet; her supply lines are counted for the weenies <paramref name="lines"/> names (the source's), across her main pack and side packs.</summary>
+    /// <summary>Dora as the read model holds her, on the copy's sheet; what she carries is counted by weenie, across her main pack and side packs and the side packs themselves.</summary>
     /// <param name="state">The session's read model.</param>
-    /// <param name="lines">The supply lines to count.</param>
-    public static DoraCopySheet SheetOf(GameState state, IReadOnlyList<DoraCopySupply> lines)
+    /// <param name="items">The file's items: an item whose weenie id the client does not hold (0) is known by its name here.</param>
+    public static DoraCopySheet SheetOf(GameState state, IReadOnlyList<CharacterItem> items)
     {
         ArgumentNullException.ThrowIfNull(state);
-        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(items);
         var self = state.Self;
         var q = self.Qualities;
         var attributes = CharacterBuild.AttributeNames.Select(a => q.TryGetAttribute(a.Id, out var d) ? new DoraCopyStat(a.Id, d.Start, (int)d.Ranks, d.Experience) : new DoraCopyStat(a.Id, 0, 0, 0)).ToArray();
@@ -383,15 +548,15 @@ public static class DoraCopy
         var skills = q.Skills.Values.Select(s => new DoraCopyStat(s.Id, s.Init, s.Ranks, s.Experience, s.AdvancementClass)).ToArray();
         var inv = self.Inventory;
         var worn = inv.Equipped.Select(e => state.Objects.TryGet(e.Guid, out var o) ? new DoraCopyItem(e.Guid, o.Weenie.WeenieClassId, o.Weenie.Name ?? string.Empty, e.Location) : new DoraCopyItem(e.Guid, 0, string.Empty, e.Location)).ToArray();
-        var counts = new Dictionary<uint, int>();
+        var byName = items.GroupBy(i => i.Name, StringComparer.Ordinal).Where(g => g.Select(i => i.Wcid).Distinct().Count() == 1).ToDictionary(g => g.Key, g => g.First().Wcid, StringComparer.Ordinal);
+        var carried = new List<(uint, int)>();
         foreach (var e in inv.Carried)
         {
             if (state.Objects.TryGet(e.Guid, out var o))
             {
-                // An item whose weenie id the client does not hold (0) is known by its line's name: the copy check counted the four foci the mod
-                // created as 0 each (cache/dora/b40-ast-copy).
-                var wcid = o.Weenie.WeenieClassId is not 0 ? o.Weenie.WeenieClassId : lines.FirstOrDefault(l => string.Equals(l.Name, o.Weenie.Name, StringComparison.Ordinal))?.Wcid ?? 0;
-                counts[wcid] = counts.GetValueOrDefault(wcid) + (o.Weenie.StackSize is { } st and > 0 ? st : 1);
+                // An item whose weenie id the client does not hold (0) is known by its name: the copy check counted the four foci the mod created as 0 each (cache/dora/b40-ast-copy).
+                var wcid = o.Weenie.WeenieClassId is not 0 ? o.Weenie.WeenieClassId : byName.GetValueOrDefault(o.Weenie.Name ?? string.Empty);
+                carried.Add((wcid, o.Weenie.StackSize is { } st and > 0 ? st : 1));
             }
         }
 
@@ -402,7 +567,7 @@ public static class DoraCopy
             Skills = skills,
             Spells = [.. self.Spellbook.Spells.Keys],
             Worn = worn,
-            Supplies = [.. lines.Select(l => new DoraCopySupply(l.Wcid, l.Name, counts.GetValueOrDefault(l.Wcid)))],
+            Carried = DoraCopySheet.CarriedOf(carried),
         };
     }
 }

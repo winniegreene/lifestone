@@ -6,7 +6,6 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.BuffBot;
 
@@ -79,7 +78,7 @@ public sealed record BotKitPlan(CharacterCreateIntent Intent, IReadOnlyList<Mage
 /// three skills, the mod's <c>xp</c> verb grants the experience the raises cost, its client spends it as a player does, the <c>spell learn</c> verb teaches its spells and the <c>item</c> verb gives its gear.
 /// </summary>
 /// <remarks>
-/// <para><b>Its numbers are a player's.</b> The stand-in's are a weenie's (its mana's InitLevel alone is 610, BuffBotRules); a player raises each attribute, vital and skill only to its XpTable's top rank (the table's
+/// <para><b>Its numbers are a player's.</b> A player raises each attribute, vital and skill only to its XpTable's top rank (the table's
 /// counts: <see cref="XpTableData"/>). So the kit raises Focus, Self, Endurance and Strength to the top attribute rank, Mana and Stamina to the top vital rank, Creature Enchantment and Life Magic to the top specialised rank
 /// and Mana Conversion and Item Enchantment (trained with the credits the creation leaves, for his portals: <see cref="BotPortals"/>) to the top trained rank: what a player at the cap holds. <c>BotKitDatTests</c> reads the ranks, the experience and the skills they give from the dats.</para>
 /// <para><b>Strength is the bank's size.</b> A player carries 150 burden a point of Strength (ACE <c>GetEncumbranceCapacity</c>, Player_Inventory.cs 46-51 @95ef426d) and is refused an item past three times that
@@ -91,7 +90,7 @@ public sealed record BotKitPlan(CharacterCreateIntent Intent, IReadOnlyList<Mage
 /// <para><b>Its materials</b> (<see cref="BotGrant.Own"/>), and whatever the creation put in its main pack, go in its side packs (its Pack, weenie 136, 24 slots: a read-only SELECT; and the creation's Sack), so its main pack is all bank
 /// (<see cref="BotKitSteps"/>). A focus is the one exception: it needs a pack slot (PropertyBool RequiresBackpackSlot, ACE WorldObject.cs 459-460 @95ef426d), so it sits beside the side packs, not in the bank's item
 /// slots, and stays. The materials are the foci of the schools it casts (ACE
-/// <c>HasFoci</c>, Player_Spells.cs 460-486 @95ef426d: Enchantment 15268, Artifice 15269, Verdancy 15270), the foci formula's components of every spell it casts (<c>GearKit.FociFormulaCounts</c>) at the monarchy's outfit, and its purse.</para>
+/// <c>HasFoci</c>, Player_Spells.cs 460-486 @95ef426d: Enchantment 15268, Artifice 15269, Verdancy 15270), the foci formula's components of every spell it casts (<c>GearKit.FociFormulaCounts</c>) at the monarchy's outfit, its purse and its trade notes.</para>
 /// </remarks>
 public static class BotKit
 {
@@ -109,6 +108,12 @@ public static class BotKit
     /// the client's <c>CombatModeGuard</c>), and a cast needs that mode, so the kit wears it in the hand.
     /// </summary>
     public const uint CasterWcid = 12748;
+
+    /// <summary>The Trade Note (250,000), retail's MMD note: his reserve for the tapers once his coin is short (world weenie 20630: MaxStackSize 250; a read-only SELECT, 2026-12-17).</summary>
+    public const uint NoteWcid = 20630;
+
+    /// <summary>The notes he holds when the kit is whole (the owner, 2026-12-17).</summary>
+    public const int NoteCount = 50;
 
     /// <summary>The order the creation credits buy its skills in, each with the class it ends in.</summary>
     public static IReadOnlyList<(uint Skill, uint Class)> CreationOrder { get; } =
@@ -247,7 +252,7 @@ public static class BotKit
     }
 
     /// <summary>
-    /// The items (see the class): what it wears, its side pack, the foci of the schools it casts, the foci formula's components of every spell it casts at the monarchy's outfit, and its purse. The portal spells' scarabs
+    /// The items (see the class): what it wears, its side pack, the foci of the schools it casts, the foci formula's components of every spell it casts at the monarchy's outfit, its purse and its trade notes. The portal spells' scarabs
     /// (Copper for the ties, the summons' own) are his keep, <see cref="BuffBotWire.ScarabKeep"/> each; any other component of those formulas but the Prismatic Taper and the Platinum Scarab has no outfit count, and throws by name.
     /// </summary>
     /// <param name="spells">The spell table.</param>
@@ -290,7 +295,7 @@ public static class BotKit
             var weenie = ComponentWeenies.TryGetByComponent(component, out var c) ? c : throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"TODO(m6-bot-kit-component): no weenie for component {component}"));
             var count = weenie.Wcid switch
             {
-                BuffBotWire.TaperWcid => BuffBotWire.RestockTo, // a full stack, what he asks his payers to bring him back to (the stand-in's ledger keeps OutfitTapers)
+                BuffBotWire.TaperWcid => BuffBotWire.RestockTo, // a full stack, what a shop trip brings him back to
                 BuffBotWire.FeeWcid => BuffBotWire.OutfitScarabs,
                 _ when portalComponents.Contains(component) => BuffBotWire.ScarabKeep,
                 _ => throw new InvalidDataException($"TODO(m6-bot-kit-component): the foci formula needs {weenie.Name} ({weenie.Wcid}), which has no outfit count"),
@@ -299,6 +304,7 @@ public static class BotKit
         }
 
         items.Add(new BotGrant(PyrealWcid, checked((int)BuffBotWire.OutfitPyreals), "its purse", Own: true));
+        items.Add(new BotGrant(NoteWcid, NoteCount, "its trade notes", Own: true));
         return items;
     }
 }

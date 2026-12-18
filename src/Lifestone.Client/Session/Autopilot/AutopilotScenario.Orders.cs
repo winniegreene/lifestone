@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -177,6 +178,12 @@ public sealed class ScenarioOrder(string id, ScenarioOrderKind kind, string? arg
     /// <summary>A villa order's end and who asked; null for every other kind.</summary>
     public VillaAsk? Villa { get; init; }
 
+    /// <summary>A school order's school (<c>/learn school</c>): a trip order that buys every unknown spell of it; null for every other order.</summary>
+    public SchoolAsk? Learn { get; init; }
+
+    /// <summary>The school's spells her book held when the school order was taken: the check after counts what its trip learned from it.</summary>
+    internal int SchoolKnownAt { get; set; }
+
     /// <summary>True when it ended with no work done, or after one step of <see cref="VillaUntil.Owned"/>: its owner queues it again instead of finishing it.</summary>
     public bool Again { get; internal set; }
 
@@ -280,6 +287,12 @@ public sealed partial class AutopilotScenario
             return storage;
         }
 
+        if (order is { Kind: ScenarioOrderKind.Trip, Learn: { } school } && SchoolRefusal(school) is { } schoolRefused)
+        {
+            _log.Warn(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: refused: {schoolRefused.Token}: {schoolRefused.Detail}");
+            return schoolRefused.Token;
+        }
+
         _order = order;
         _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: check before: asked in the {StateName(_state)} state; it waits for the next safe point (the known state, or a lull in a fight; {LastHitNow()})");
         if (order.Errand is { } errand && _session is { } session)
@@ -365,7 +378,7 @@ public sealed partial class AutopilotScenario
 
     private static string Describe(ScenarioOrder order) => order.Kind switch
     {
-        ScenarioOrderKind.Trip => "trip",
+        ScenarioOrderKind.Trip => order.Learn is { } school ? "trip (learn school " + school.Word + ")" : "trip",
         ScenarioOrderKind.Rebuff => "rebuff",
         ScenarioOrderKind.RebuffBot => "rebuff bot",
         ScenarioOrderKind.Quest => "quest " + order.Arg + (order.Steps is { } s ? " steps " + s : string.Empty),
@@ -458,6 +471,10 @@ public sealed partial class AutopilotScenario
         order.State = ok ? ScenarioOrderState.Done : ScenarioOrderState.Failed;
         order.Outcome = outcome;
         order.Detail = detail;
+        if (order.Learn is not null && ReferenceEquals(_context.Facts.LearnSchool, order.Learn))
+        {
+            _context.Facts.LearnSchool = null; // the school step buys for an order in hand only
+        }
         _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: {(ok ? "done" : "failed")}: {outcome}: {detail}");
     }
 
@@ -518,8 +535,15 @@ public sealed partial class AutopilotScenario
         switch (order.Kind)
         {
             case ScenarioOrderKind.Trip:
+                if (SchoolTakeEnds(order, "known-state"))
+                {
+                    return null; // a school order refused or already true: the known state decides as if no order were asked
+                }
+
                 OrderTake(order, "known-state");
-                return OrderBegin(order, AutopilotState.Trip, TripSpec(forced: true), $"order {order.Id}: one logistics trip now (sale, buys with the scroll plan, supplies, back)");
+                return OrderBegin(order, AutopilotState.Trip, TripSpec(forced: true), order.Learn is { } school
+                    ? $"order {order.Id}: one logistics trip now, buying every unknown {school.Word} spell (sale, buys, supplies, back)"
+                    : $"order {order.Id}: one logistics trip now (sale, buys with the scroll plan, supplies, back)");
             case ScenarioOrderKind.Rebuff:
                 OrderTake(order, "known-state");
                 return OrderBegin(order, AutopilotState.Buff, home ? BuffSpec : GroundBuffSpec(start: true), $"order {order.Id}: her own pass now, from her spell bar (every line due within a buff cycle)");
@@ -609,6 +633,11 @@ public sealed partial class AutopilotScenario
             return OrderStop;
         }
 
+        if (order.Kind == ScenarioOrderKind.Trip && SchoolTakeEnds(order, "lull"))
+        {
+            return null; // a school order refused or already true: the fight goes on
+        }
+
         OrderTake(order, "lull");
         return OrderStop;
     }
@@ -683,6 +712,11 @@ public sealed partial class AutopilotScenario
     {
         order.Spec = spec;
         order.Detail = why;
+        if (order.Learn is { } school)
+        {
+            _context.Facts.LearnSchool = school; // the trip's school step reads it (ResupplyRun.PlanSchool); OrderEnd clears it
+        }
+
         return BeginRun(state, spec, why);
     }
 
@@ -856,6 +890,12 @@ public sealed partial class AutopilotScenario
     /// <summary>A logistics trip ended well (counted): a trip order's check after, at once (the trip's end may start an errand in the same step).</summary>
     private void OrderTripEnded(string fields)
     {
+        if (_order is { State: ScenarioOrderState.Taken, Kind: ScenarioOrderKind.Trip, Learn: { } school } learning && TripsMade > learning.TripsAt)
+        {
+            SchoolTripEnded(learning, school);
+            return;
+        }
+
         if (_order is { State: ScenarioOrderState.Taken, Kind: ScenarioOrderKind.Trip } trip && TripsMade > trip.TripsAt)
         {
             OrderEnd(trip, ok: true, "trip-done", string.Create(CultureInfo.InvariantCulture, $"check after: the trip's station ended well (trips this run {trip.TripsAt} -> {TripsMade}): sold {Int(fields, "sold")}, bought {Int(fields, "bought")}, scrolls {Int(fields, "scrolls_bought")}"));
@@ -876,6 +916,11 @@ public sealed partial class AutopilotScenario
         if (fight.StopReason is not null || _stopAsked is not null || HuntLull(session, fight) is not null)
         {
             return null;
+        }
+
+        if (SchoolTakeEnds(order, "errand-lull"))
+        {
+            return null; // a school order refused or already true: the errand's fight goes on
         }
 
         var key = _questKey;

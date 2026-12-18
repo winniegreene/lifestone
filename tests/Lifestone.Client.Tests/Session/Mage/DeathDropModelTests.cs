@@ -334,7 +334,7 @@ public sealed class DeathDropModelTests(DatSetFixture fixture) : IClassFixture<D
             Assert.Contains(kit.WandItem.Wcid, needed); // the vendor wand, not weenie 8552
             Assert.All(kit.ArmourItems, a => Assert.Contains(a.Wcid, needed));
             Assert.All(GearKit.MageFociWcids, f => Assert.Contains(f, needed));
-            Assert.All(ground.Supplies.Stock, line => Assert.Contains(line.Wcid, needed));
+            Assert.All(ground.Supplies.Stock.Where(line => GearKit.Granted(line) > 0), line => Assert.Contains(line.Wcid, needed)); // the Diamond Scarab is the kit's none: her file's count of it is 0
             Assert.DoesNotContain(GearKit.Wand.Wcid, needed); // The Healer's Heart is retired
         }
 

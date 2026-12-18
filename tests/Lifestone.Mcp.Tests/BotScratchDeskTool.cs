@@ -1,6 +1,5 @@
 using System.Globalization;
 using Lifestone.Client.Session.BuffBot;
-using Lifestone.ServerTools;
 using Xunit.Abstractions;
 
 namespace Lifestone.Mcp.Tests;
@@ -76,7 +75,7 @@ public sealed class BotScratchDeskTool(ITestOutputHelper output)
         var views = new List<BotPackView> { new(0, "main pack", mainItems, capacity) };
         views.AddRange(packs.Values.Select(p => new BotPackView(Guid(p["guid"]), p["name"], items.Count(i => i.Container == Guid(p["guid"])), Int(p["items_capacity"]))));
         var now = DateTimeOffset.UtcNow;
-        var snapshot = new BotSnapshot(Koji, "Koji the Enchanter", Int(self["level"]) ?? 0, now, now, "scratch", "Idle", 0, Guid(self["cell"]), double.NaN, false, null, null, null, null, ledger, bank, Math.Max(0, capacity - mainItems), capacity, items, 0, null, "not known: a scratch picture from his saved files, not his live state", views);
+        var snapshot = new BotSnapshot(Koji, "Koji the Enchanter", Int(self["level"]) ?? 0, now, now, "scratch", "Idle", 0, Guid(self["cell"]), double.NaN, null, null, null, null, ledger, bank, Math.Max(0, capacity - mainItems), capacity, items, 0, null, "not known: a scratch picture from his saved files, not his live state", views);
         var desk = Path.Combine(scratch, "desk");
         new BotOrderDesk(new Disk(desk), now, w => output.WriteLine("[warn] " + w)).Picture(snapshot);
         output.WriteLine($"[tool] {items.Count} items, {bank.Count} banked, {ledger.Payers.Count} payers: {desk}");

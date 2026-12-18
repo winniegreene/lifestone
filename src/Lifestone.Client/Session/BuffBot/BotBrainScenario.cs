@@ -14,7 +14,6 @@ using Lifestone.Data.Magic;
 using Lifestone.Data.Motion;
 using Lifestone.Data.World;
 using Lifestone.Net.Session;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.BuffBot;
 
@@ -42,25 +41,24 @@ public interface IBotFiles
 }
 
 /// <summary>
-/// M6 item 17 R3c and R4b (m6-plan.md section 3.3, D141-D144): the real buff bot's brain, a long scenario after the login that found Koji with his kit. It runs the day the stand-in runs (<see cref="BuffBotDesk"/>, shared), as a
+/// M6 item 17 R3c and R4b (m6-plan.md section 3.3, D141-D144): the real buff bot's brain, a long scenario after the login that found Koji with his kit. It runs the buff bot's day (<see cref="BuffBotDesk"/>) as a
 /// player: its ears read the tells and gives (<see cref="BotEars"/>), ACE casts its spells, and every step is checked after.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item><b>Its post.</b> The stand-in's own (<see cref="Post"/>), which the stand-in leaves while the real bot is online (R6, the mod's keeper); while a stand-in stands there all the same (a mod from before R6), the bot stands
-/// <see cref="Beside"/> it instead, so the two never stand in one place (<see cref="PostFor"/>, read each step). Off its landblock, or farther than <see cref="PlaceMetres"/>, it is placed there by the mod's <c>place loc</c> (a granted kit, D143: as the stand-in
-/// is placed); nearer than that but past <see cref="PostMetres"/>, it walks back (the journey's runner: ACE's walk to a receiver moves it too, and the runner follows it).</item>
-/// <item><b>Tells.</b> Each tell is read as the stand-in's hook (<see cref="BotTells"/>). A profile's word needs the teller's level (the fee, D138): the bot appraises the teller (ACE answers any guid, at any distance) and reads
+/// <item><b>Its post.</b> <see cref="Post"/>, by the lifestone. Off its landblock, or farther than <see cref="PlaceMetres"/>, it is placed there by the mod's <c>place loc</c> (a granted kit, D143);
+/// nearer than that but past <see cref="PostMetres"/>, it walks back (the journey's runner: ACE's walk to a receiver moves it too, and the runner follows it).</item>
+/// <item><b>Tells.</b> Each tell is read as an ask (<see cref="BotTells"/>). A profile's word needs the teller's level (the fee, D138): the bot appraises the teller (ACE answers any guid, at any distance) and reads
 /// its level from the appraisal, never a guess; an appraisal without a level is told <see cref="NoLevel"/>, and nothing is cast.</item>
 /// <item><b>Gives.</b> An item that arrives in its pack is matched to ACE's give line by its name (<see cref="BotEars.SameItem"/>), and the giver found by name beside the bot. A Platinum Scarab is a credit, filed with its own materials;
 /// anything else is a deposit (<see cref="BotBankClerk.Deposit"/>), banked in the main pack or handed straight back. An item with no give line in <see cref="GiveLineSeconds"/> is logged loudly and left.</item>
-/// <item><b>A round</b> casts each line on the teller with the client's targeted cast, in the magic mode with its caster in hand. Before each cast the dance's step is the stand-in's rule (<see cref="BuffBotSelf.Next"/>) over its
+/// <item><b>A round</b> casts each line on the teller with the client's targeted cast, in the magic mode with its caster in hand. Before each cast the dance's step is <see cref="BuffBotSelf.Next"/>'s over its
 /// live vitals, the spell table's costs (base mana: Mana Conversion only saves) and its skills; a line landed only when ACE's "You cast" line names it on the teller; a fizzle is cast again up to
 /// <see cref="MaxFizzlesPerLine"/>; ACE's refusals end the round by the desk's endings (components, reach, the teller gone). Before the first line, its own lines due are renewed (the payer hears
 /// <see cref="BuffBotWire.Renew"/>); between rounds it renews them ahead of their lapse, one at a time.</item>
 /// <item><b>The bank's gives</b> (<see cref="BotBankClerk"/>) go one at a time, never during a cast: told, given, checked (the item left the pack), then the walk back.</item>
-/// <item><b>The taper trip</b> is <c>TODO(m6-real-bot-trip-counter)</c>: its trade goes through the quartermaster's vendor counter, the one owner of a vendor send (its count rule is built: <see cref="TapersToBuy"/>). Until then the
-/// desk's leave is answered as a failed trip by name, it is not tried again for <see cref="BuffBotWire.RetryTripSeconds"/>, and the rounds go on while the tapers last.</item>
+/// <item><b>The taper trip.</b> The desk's leave starts <see cref="BotShopTrip"/>: on foot to the shop and back, the buy through the quartermaster's vendor counter. A trip that did not bring him over his restock line is not
+/// tried again for <see cref="BuffBotWire.RetryTripSeconds"/>, and the rounds go on while the tapers last.</item>
 /// <item><b>Portals.</b> A portal tell opens one of the two portals his settings name, by the desk's order rules (<see cref="BotPortals"/>, BotBrainScenario.Portal.cs; docs/session.md section 172).</item>
 /// <item><b>Its own materials</b> found in the main pack (a fee, a supply of tapers, its purse) are filed into its side packs by the kit's pack rule, one checked step at a time while it is free (<see cref="FileStep"/>).</item>
 /// </list>
@@ -73,15 +71,8 @@ public sealed partial class BotBrainScenario : IScenario
     /// <summary>The log category.</summary>
     public const string LogCategory = "bot-brain";
 
-    /// <summary>M6 item 17 R6: the real bot's post, the stand-in's own (<see cref="BuffBotWire.Cell"/>, <see cref="BuffBotWire.X"/>, <see cref="BuffBotWire.Y"/>, <see cref="BuffBotWire.Z"/>): the stand-in yields it while the real bot is online.</summary>
+    /// <summary>His post (<see cref="BuffBotWire.Cell"/>, <see cref="BuffBotWire.X"/>, <see cref="BuffBotWire.Y"/>, <see cref="BuffBotWire.Z"/>).</summary>
     public static readonly CellFrame Post = new(BuffBotWire.Cell, new AcFrame(new Vector3(BuffBotWire.X, BuffBotWire.Y, BuffBotWire.Z), Quaternion.Identity));
-
-    /// <summary>M6 item 17: 2.5 m east of the stand-in's post, in the same outdoor cell: where the real bot stands while a stand-in stands at the post (a mod from before R6), so the two never stand in one place.</summary>
-    public static readonly CellFrame Beside = new(BuffBotWire.Cell, new AcFrame(new Vector3(BuffBotWire.X + 2.5f, BuffBotWire.Y, BuffBotWire.Z), Quaternion.Identity));
-
-    /// <summary>The post now: <see cref="Beside"/> while the stand-in is in view, else <see cref="Post"/>.</summary>
-    /// <param name="standInInView">The stand-in (<see cref="BuffBotWire.Guid"/>) is in the bot's view.</param>
-    public static CellFrame PostFor(bool standInInView) => standInInView ? Beside : Post;
 
     /// <summary>How far off its post the bot may stand before it walks back, in metres.</summary>
     public const double PostMetres = 2.0;
@@ -100,7 +91,7 @@ public sealed partial class BotBrainScenario : IScenario
     /// </summary>
     internal const ActionSource CastSource = ActionSource.Host;
 
-    /// <summary>The fizzles one line is tried through (the stand-in's <c>BuffBotCasting.MaxFizzlesPerLine</c>, 3).</summary>
+    /// <summary>The fizzles one line is tried through (a player tries again; Lifestone's cap).</summary>
     public const int MaxFizzlesPerLine = 3;
 
     /// <summary>The seconds a rest waits before the dance is read again while the regeneration has not been measured yet.</summary>
@@ -140,7 +131,7 @@ public sealed partial class BotBrainScenario : IScenario
     private long _mark;
     private HashSet<uint> _held = [];
     private readonly Dictionary<uint, string> _names = [];
-    private readonly List<(uint Guid, double Since)> _arrivals = [];
+    private readonly List<(uint Guid, double Since, bool Shopping)> _arrivals = []; // Shopping: it came while he was out for tapers
     private readonly List<BotHeard> _giveLines = [];
     private readonly List<BotHeard> _castLines = [];
     private readonly List<(BuffBotCaller Caller, BuffBotHook Hook, IdentifyHandle Handle)> _appraising = [];
@@ -149,13 +140,13 @@ public sealed partial class BotBrainScenario : IScenario
     private (BotBankAct Act, ActionHandle Handle)? _giving;
     private ActionHandle? _placing;
     private ITravelLeg? _walk;
+    private BotShopTrip? _trip;
     private double _nextSecond;
     private double _upkeepAt;
     private double _restUntil = double.NegativeInfinity;
     private double _started = double.NaN;
     private double _placedAt = double.NegativeInfinity;
     private int _places;
-    private CellFrame _post = Post;
 
     // The cast in hand: a round's line, one of its own lines or a dance step.
     private Job? _job;
@@ -240,7 +231,6 @@ public sealed partial class BotBrainScenario : IScenario
             return ScenarioStatus.Running; // a login or portal space (a place goes through it)
         }
 
-        _post = PostFor(session.State.Objects.TryGet(BuffBotWire.Guid, out var standIn) && standIn?.Position is not null);
         if (Stage == "start")
         {
             return Begin(session, now);
@@ -250,6 +240,7 @@ public sealed partial class BotBrainScenario : IScenario
         {
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"the run's {_quitAfter:0} s are up: {Rounds} rounds; {_desk.Ledger.Summary()}; {_bank.Summary()}"));
             Stage = "done";
+            _trip?.Cancel();
             CloseOrders(session, "the run's time is up");
             return ScenarioStatus.Succeeded;
         }
@@ -309,7 +300,7 @@ public sealed partial class BotBrainScenario : IScenario
                 return PlaceAtPost(session, "the walk back failed");
             }
 
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"back at its post ({Metres(at, _post):0.0} m off)"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"back at its post ({Metres(at, Post):0.0} m off)"));
             return ScenarioStatus.Running;
         }
 
@@ -331,6 +322,13 @@ public sealed partial class BotBrainScenario : IScenario
             return ScenarioStatus.Running;
         }
 
+        // The taper trip holds everything below it: he is off his post on purpose.
+        if (_trip is { } trip)
+        {
+            TripStep(session, trip, now);
+            return ScenarioStatus.Running;
+        }
+
         // M7: an order that acts on his pack, one at a time, once no cast, round or bank give is in hand.
         if (OrderStep(session, now))
         {
@@ -341,7 +339,7 @@ public sealed partial class BotBrainScenario : IScenario
         Examine(session, now);
 
         // Idle: off its post, back; else its own lines.
-        if (!OnLandblock(at) || Metres(at, _post) > PlaceMetres)
+        if (!OnLandblock(at) || Metres(at, Post) > PlaceMetres)
         {
             if (now - _placedAt < PlaceSettleSeconds)
             {
@@ -350,16 +348,16 @@ public sealed partial class BotBrainScenario : IScenario
 
             if (_places >= MaxPlaces)
             {
-                return Fail(string.Create(CultureInfo.InvariantCulture, $"placed {_places} times and still off its post (cell 0x{at.CellId:X8}, {Metres(at, _post):0.0} m off)"));
+                return Fail(string.Create(CultureInfo.InvariantCulture, $"placed {_places} times and still off its post (cell 0x{at.CellId:X8}, {Metres(at, Post):0.0} m off)"));
             }
 
-            return PlaceAtPost(session, string.Create(CultureInfo.InvariantCulture, $"it is in cell 0x{at.CellId:X8}, off its landblock or {Metres(at, _post):0.0} m from its post"));
+            return PlaceAtPost(session, string.Create(CultureInfo.InvariantCulture, $"it is in cell 0x{at.CellId:X8}, off its landblock or {Metres(at, Post):0.0} m from its post"));
         }
 
-        if (Metres(at, _post) > PostMetres && _host.Body.Placed)
+        if (Metres(at, Post) > PostMetres && _host.Body.Placed)
         {
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{Metres(at, _post):0.0} m off its post ({(_post == Beside ? "beside the stand-in" : "the stand-in's own")}): it walks back"));
-            _walk = _host.Run(session, new TravelRequest(PostDestination(_post), TravelPurpose.Spot, Range: PostMetres / 2), now);
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{Metres(at, Post):0.0} m off its post: it walks back"));
+            _walk = _host.Run(session, new TravelRequest(PostDestination(Post), TravelPurpose.Spot, Range: PostMetres / 2), now);
             return ScenarioStatus.Running;
         }
 
@@ -393,7 +391,7 @@ public sealed partial class BotBrainScenario : IScenario
         var self = session.State.Self;
         var ledgerText = _files.LoadLedger();
         var ledger = ledgerText is null ? BuffBotLedger.Outfit() : BuffBotLedger.FromJson(ledgerText);
-        _desk = new BuffBotDesk(ledger, trips: false); // the owner (2026-11-22): it asks its payers for tapers under the restock line, and walks to no shop
+        _desk = new BuffBotDesk(ledger);
         var bankText = _files.LoadBank();
         _bank = bankText is null ? new BotBank() : BotBank.FromJson(bankText);
         _mark = session.State.Chat.Total;
@@ -410,7 +408,7 @@ public sealed partial class BotBrainScenario : IScenario
 
         var (free, capacity) = MainPack(session.State);
         var check = _bank.Check(MainPackItems(session.State));
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"the brain starts: {self.Qualities.Level} level, its post 0x{_post.CellId:X8} ({_post.Origin.X:0.0}, {_post.Origin.Y:0.0}; {(_post == Beside ? "beside the stand-in, which is in view" : "the stand-in's own")}), {Metres(self.Position!.Value, _post):0.0} m off; {_desk.Ledger.Summary()}; {_bank.Summary()}; main pack {free} of {capacity} free"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"the brain starts: {self.Qualities.Level} level, its post 0x{Post.CellId:X8} ({Post.Origin.X:0.0}, {Post.Origin.Y:0.0}), {Metres(self.Position!.Value, Post):0.0} m off; {_desk.Ledger.Summary()}; {_bank.Summary()}; main pack {free} of {capacity} free"));
         if (check.Unclaimed.Count > 0 || check.Missing.Count > 0)
         {
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"the notebook and the main pack disagree: {check.Unclaimed.Count} item(s) in the main pack it holds for no one ({string.Join(", ", check.Unclaimed.Select(g => $"0x{g:X8}"))}), {check.Missing.Count} it holds that are not in the main pack ({string.Join(", ", check.Missing.Select(e => $"#{e.Number} {e.Name}"))})"));
@@ -693,8 +691,7 @@ public sealed partial class BotBrainScenario : IScenario
             _desk.Phase.ToString(),
             Rounds,
             at?.CellId ?? 0,
-            at is { } here ? Metres(here, _post) : double.NaN,
-            _post == Beside,
+            at is { } here ? Metres(here, Post) : double.NaN,
             Vital(MageTemplate.MaxHealth),
             Vital(MageTemplate.MaxStamina),
             Vital(MageTemplate.MaxMana),
@@ -706,7 +703,7 @@ public sealed partial class BotBrainScenario : IScenario
             carried,
             _orders?.Waiting ?? 0,
             _orders?.InHand?.Id,
-            _placing is not null ? "being placed at his post" : _walk is not null ? "walking back to his post" : null,
+            _placing is not null ? "being placed at his post" : _trip is not null ? "out for tapers" : _walk is not null ? "walking back to his post" : null,
             Packs(state, free, capacity),
             appraisals,
             id => session.Spell(id)?.Name);
@@ -773,7 +770,7 @@ public sealed partial class BotBrainScenario : IScenario
     {
         _places++;
         _log.Info(LogCategory, $"placed at its post by the mod's place (a granted kit, D143): {why}");
-        _placing = session.Tools.Place(PostDestination(_post, LifestoneHeading(session.State, _post) ?? 0), ActionSource.Host);
+        _placing = session.Tools.Place(PostDestination(Post, LifestoneHeading(session.State, Post) ?? 0), ActionSource.Host);
         Stage = "post";
         return ScenarioStatus.Running;
     }
@@ -782,7 +779,7 @@ public sealed partial class BotBrainScenario : IScenario
     /// <param name="post">The post.</param>
     /// <param name="heading">The compass heading.</param>
     internal static TeleportDestination PostDestination(CellFrame post, float heading = 0) =>
-        new("Koji's post", [], new WorldLocation("Koji's post", new CellPosition(post.CellId, post.Origin), HasHeight: true, HeadingDegrees: heading), "BotBrainScenario.PostFor: the stand-in's post, or 2.5 m east of it while the stand-in stands there (BuffBotWire)");
+        new("Koji's post", [], new WorldLocation("Koji's post", new CellPosition(post.CellId, post.Origin), HasHeight: true, HeadingDegrees: heading), "BotBrainScenario.Post (BuffBotWire)");
 
     /// <summary>The compass heading from <paramref name="post"/> to the nearest lifestone in view within <see cref="PlaceMetres"/>, read live, or null when none is in view.</summary>
     /// <param name="state">The read model.</param>
@@ -854,11 +851,12 @@ public sealed partial class BotBrainScenario : IScenario
         var items = AllItems(state).ToHashSet();
         foreach (var guid in items.Where(g => !_held.Contains(g) && !_arrivals.Any(a => a.Guid == g)))
         {
-            _arrivals.Add((guid, now));
+            _arrivals.Add((guid, now, _trip is not null));
         }
 
         _held.IntersectWith(items);
-        foreach (var (guid, since) in _arrivals.ToArray())
+        _arrivals.RemoveAll(a => !items.Contains(a.Guid)); // gone before it was judged: a bought stack merged, a note split off and sold
+        foreach (var (guid, since, shopping) in _arrivals.ToArray())
         {
             if (!state.Objects.TryGet(guid, out var item) || item is null)
             {
@@ -871,7 +869,12 @@ public sealed partial class BotBrainScenario : IScenario
             {
                 if (now - since > GiveLineSeconds)
                 {
-                    _log.Error(LogCategory, $"TODO(m6-bank-unknown-arrival): '{item.Name}' 0x{guid:X8} (x{stack}) arrived with no give line in {GiveLineSeconds:0} s: left where it is, banked for no one");
+                    // What he bought, and a note's coins, come with no give line: his own materials.
+                    if (!shopping || !OwnMaterial(item.Weenie.WeenieClassId))
+                    {
+                        _log.Error(LogCategory, $"TODO(m6-bank-unknown-arrival): '{item.Name}' 0x{guid:X8} (x{stack}) arrived with no give line in {GiveLineSeconds:0} s: left where it is, banked for no one");
+                    }
+
                     Settle(guid);
                 }
 
@@ -940,10 +943,10 @@ public sealed partial class BotBrainScenario : IScenario
                     Stage = "round";
                     break;
                 case BuffBotActKind.Leave:
-                    // TODO(m6-real-bot-trip-counter): the trip's trade (open Cindrue's shop, sell the surplus scarabs, buy tapers: TapersToBuy) goes through the quartermaster's vendor counter, the one owner of a vendor send
-                    // (EngineRatchetTests VendorSends; the counter has a buy and no open or sale yet). Until then the trip fails by name, is not tried for RetryTripSeconds, and the rounds go on while tapers last.
-                    _log.Error(LogCategory, $"TODO(m6-real-bot-trip-counter): {_desk.Ledger.Tapers} tapers, under {BuffBotWire.RestockUnder}, and the real bot's trade waits on the quartermaster's vendor counter: the trip fails by name and is not tried for {BuffBotWire.RetryTripSeconds:0} s");
-                    Do(session, _desk.TripEnded(false, "TODO(m6-real-bot-trip-counter): the real bot's trade waits on the vendor counter", now), now);
+                    _walk?.Dispose();
+                    _walk = null;
+                    _trip = new BotShopTrip(_host.Run, PostDestination(Post), PostMetres / 2, line => _log.Info(LogCategory, line));
+                    Stage = "shop";
                     break;
                 case BuffBotActKind.Log:
                     _log.Info(LogCategory, act.Text ?? string.Empty);
@@ -1086,39 +1089,20 @@ public sealed partial class BotBrainScenario : IScenario
 
     // ------------------------------------------------------------------------------------------------ the taper trip
 
-    /// <summary>
-    /// How many tapers it buys and what they cost: up to <see cref="BuffBotWire.RestockTo"/> held, no more than the stock holds, and no more than the purse pays at her price (<see cref="VendorStock.PriceToBuy(VendorStockEntry, uint)"/>, ACE's rule).
-    /// </summary>
-    /// <param name="stock">Her open shop.</param>
-    /// <param name="taper">The taper's entry in it.</param>
-    /// <param name="held">The tapers held.</param>
-    /// <param name="purse">The pyreals held.</param>
-    public static (int Count, uint Price) TapersToBuy(VendorStock stock, VendorStockEntry taper, int held, long purse)
+    /// <summary>One frame of the trip; at its end the desk is told, with what he holds now. A walk back that failed leaves him off his post, where the idle rules walk or place him.</summary>
+    private void TripStep(IGameSessionView session, BotShopTrip trip, double now)
     {
-        ArgumentNullException.ThrowIfNull(stock);
-        ArgumentNullException.ThrowIfNull(taper);
-        var want = Math.Max(0, BuffBotWire.RestockTo - held);
-        if (!taper.IsUnlimited)
+        if (trip.Step(session, now) == ScenarioStatus.Running)
         {
-            want = Math.Min(want, Math.Max(0, taper.Stack));
+            Stage = "shop";
+            return;
         }
 
-        // Her price rounds each created stack, not each taper, and grows with the count: the most the purse pays is found by halving (a unit-price estimate undercounts).
-        var (lo, hi) = (0, want);
-        while (lo < hi)
-        {
-            var mid = lo + ((hi - lo + 1) / 2);
-            if (stock.PriceToBuy(taper, (uint)mid) <= purse)
-            {
-                lo = mid;
-            }
-            else
-            {
-                hi = mid - 1;
-            }
-        }
-
-        return lo > 0 ? (lo, stock.PriceToBuy(taper, (uint)lo)) : (0, 0);
+        trip.Cancel();
+        _trip = null;
+        Sync(session);
+        var ok = trip.Failure is null && _desk.Ledger.Tapers >= BuffBotWire.RestockUnder;
+        Do(session, _desk.TripEnded(ok, trip.Summary, now), now);
     }
 
     /// <summary>The seconds before a refused filing is read again and sent once more, and between two reads while no side pack has room.</summary>
@@ -1303,9 +1287,11 @@ public sealed partial class BotBrainScenario : IScenario
         }
     }
 
-    /// <summary>One of its own materials, which live in its side packs and never in the bank (tapers, scarabs, its purse), not banked and not waiting.</summary>
+    /// <summary>One of its own materials, which live in its side packs and never in the bank (tapers, scarabs, its purse, its trade notes), not banked and not waiting.</summary>
     private static bool ToFile(uint guid, uint wcid, IReadOnlyCollection<uint> banked, Func<uint, bool> waits) =>
-        wcid is BuffBotWire.TaperWcid or BuffBotWire.FeeWcid or BotKit.PyrealWcid && !banked.Contains(guid) && !waits(guid);
+        OwnMaterial(wcid) && !banked.Contains(guid) && !waits(guid);
+
+    private static bool OwnMaterial(uint wcid) => wcid is BuffBotWire.TaperWcid or BuffBotWire.FeeWcid or BotKit.PyrealWcid or BotKit.NoteWcid;
 
     // ------------------------------------------------------------------------------------------------ casting: a round, its own lines, the dance
 

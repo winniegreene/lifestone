@@ -32,6 +32,7 @@ public sealed class InstructionKindsTests
     [InlineData("""{"do":"learn"}""", "learn")]
     [InlineData("""{"do":"learn","what":"plan"}""", "learn plan")]
     [InlineData("""{"do":"learn","what":"PLAN"}""", "learn plan")]
+    [InlineData("""{"do":"learn","school":"war"}""", "learn school war")]
     [InlineData("""{"do":"rebuff"}""", "rebuff self")]
     [InlineData("""{"do":"rebuff","target":"self"}""", "rebuff self")]
     [InlineData("""{"do":"rebuff","target":"bot"}""", "rebuff bot")]
@@ -201,7 +202,7 @@ public sealed class InstructionKindsTests
             Assert.Equal(["items"], storage.Args.Select(a => a.Name));
         }
 
-        Assert.Equal(10, InstructionKinds.Version); // raised with the equip row's pin binding (4), the villa built (5), retrieve and discard (6), the pin's lifetime (7), the hunt until tapers (8), the hunt's tries (9), then the quest row's refusals losing held-this-cycle (10)
+        Assert.Equal(11, InstructionKinds.Version); // raised with the equip row's pin binding (4), the villa built (5), retrieve and discard (6), the pin's lifetime (7), the hunt until tapers (8), the hunt's tries (9), the quest row's refusals losing held-this-cycle (10), then the learn row's school (11)
     }
 
     [Fact]

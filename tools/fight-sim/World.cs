@@ -408,6 +408,11 @@ internal static class World
                 s.Ranks++;
             }
 
+            // The experience spent goes with the ranks: ACE raises a used skill from it (Proficiency.OnSuccessUse -> HandleActionRaiseSkill), so
+            // ranks set alone are undone at her first resisted spell and every later attack meets her saved defence.
+            var list = s.AdvancementClass == SkillAdvancementClass.Specialized ? Build.Table.SpecializedSkillXpList : Build.Table.TrainedSkillXpList;
+            s.ExperienceSpent = list[Math.Min((int)s.Ranks, list.Count - 1)];
+
             done.Add(Line($"{which}{(isBase ? " base" : string.Empty)} {was} -> {Figure()}{Exact(Figure(), target)}, ranks {ranksWere} -> {s.Ranks}{trained}"));
         }
 

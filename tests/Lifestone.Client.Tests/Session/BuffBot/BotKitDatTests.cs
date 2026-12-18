@@ -98,6 +98,7 @@ public sealed class BotKitDatTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.Equal(BuffBotWire.RestockTo, own[BuffBotWire.TaperWcid]);
         Assert.Equal(BuffBotWire.OutfitScarabs, own[BuffBotWire.FeeWcid]);
         Assert.Equal((int)BuffBotWire.OutfitPyreals, own[BotKit.PyrealWcid]);
+        Assert.Equal((20630u, 50), (BotKit.NoteWcid, own[BotKit.NoteWcid])); // the MMD notes
         Assert.All(BuffBotWire.Worn, w => Assert.Contains(plan.Items, i => i.Wcid == w && !i.Own));
         Assert.Contains(plan.Items, i => i.Wcid == BotKit.PackWcid && !i.Own);
         Assert.Contains(plan.Items, i => i.Wcid == BotKit.CasterWcid && !i.Own); // worn in the hand: ACE refuses the magic mode without a caster

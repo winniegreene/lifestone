@@ -1,8 +1,8 @@
 using System.Numerics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Journey;

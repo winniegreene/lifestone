@@ -6,8 +6,8 @@ using Xunit;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, its line Fifty of every scarab; <see cref="ScarabStock"/>): 50 of every scarab her book burns, as the purse allows, topped up at every shop; never a trip of its own, never cut
-/// by the pack budget, and a scarab her book does not burn is left as it was.
+/// The owner's rulings of 2026-11-24 and 2026-12-17 (docs/autopilot-rules.md, "Scarab counts are her settings file's"; <see cref="ScarabStock"/>): her file's count of every scarab her book burns, topped up at every shop; never a trip of its own
+/// (a home scarab calls one only when out), never cut by the pack budget, and a scarab her book does not burn is left as it was.
 /// </summary>
 public sealed partial class LogisticsCountersTests
 {
@@ -33,14 +33,14 @@ public sealed partial class LogisticsCountersTests
         var stock = BookOfFourAndFive();
 
         Assert.Equal((covered, stockKeep), (stock.Covers(wcid), stock.KeepOf(wcid, keep)));
-        Assert.Equal(50, ScarabStock.Keep); // the owner's number (docs/autopilot-rules.md, its line Fifty of every scarab)
+        Assert.Equal(50, Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabKeep); // the owner's number (docs/autopilot-rules.md, its line Fifty of every scarab)
         Assert.False(ScarabStock.None.Covers(wcid));
     }
 
     [Fact]
     public void An_unread_book_raises_no_keep()
     {
-        Assert.Same(ScarabStock.None, ScarabStock.Of(new Lifestone.Client.Session.Contracts.Spellbook(), new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>()));
+        Assert.Same(ScarabStock.None, ScarabStock.Of(new Lifestone.Client.Session.Contracts.GameState(), new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>()));
     }
 
     /// <summary>The Abode with a trip share of 60%, so the buy list spends inside a budget (its profile names none: 100, no budget).</summary>
@@ -72,15 +72,31 @@ public sealed partial class LogisticsCountersTests
         var ground = AbodeAtShare(60);
         var (counters, verdict) = AbodeCounters(ground, (SilverScarab, held));
         var silver = counters.LineAt(IndexOf(counters, SilverScarab));
-        Assert.Equal((20, 5), (silver.Keep, silver.TripUnder)); // the profile's line: the counters' keep and trip line are not raised
+        Assert.Equal((20, 1), (silver.Keep, silver.TripUnder)); // her file's figures: the counters' keep and trip line are not raised
         Assert.NotEqual(LogisticsCause.StockLow, verdict.Cause); // under the stock is no trip of its own
 
         var list = ResupplyPlanner.BuyList(ground, counters, PurseFor(share, 60), called: null, scarabs: BookOfFourAndFive());
 
         Assert.Equal(bought, list.Where(b => b.Line.Wcid == SilverScarab).Sum(b => b.Count));
-        Assert.All(list.Where(b => b.Line.Wcid == SilverScarab), b => Assert.Equal(ScarabStock.Keep, b.Line.Keep));
+        Assert.All(list.Where(b => b.Line.Wcid == SilverScarab), b => Assert.Equal(Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultScarabKeep, b.Line.Keep));
         Assert.DoesNotContain(list, b => b.Line.Wcid == CopperScarab); // her book does not burn it: at its keep 20, nothing is bought
         Assert.DoesNotContain(ResupplyPlanner.BuyList(ground, counters, PurseFor(share, 60)), b => b.Line.Wcid == SilverScarab); // with no stock, a line at its keep buys nothing
+    }
+
+    [Theory]
+    [InlineData(20, 50L * 338, 30)] // the spare money pays the whole excess over the 20 she needs
+    [InlineData(20, 7L * 338, 7)] // a partial buy: the spare money pays 7
+    [InlineData(20, 0L, 0)] // no spare money: the stock she needs is held and nothing over it is bought
+    [InlineData(10, 0L, 10)] // the stock she needs comes from the purse whatever the spare money is
+    [InlineData(10, 15L * 338, 15)] // the 10 she needs cost 10 of the spare money too: it pays 5 over them
+    public void A_scarab_over_the_stock_she_needs_is_bought_only_from_spare_money(int held, long spare, int bought)
+    {
+        var ground = AbodeAtShare(100);
+        var (counters, _) = AbodeCounters(ground, (SilverScarab, held));
+
+        var list = ResupplyPlanner.BuyList(ground, counters, 1_000_000, called: null, scarabs: BookOfFourAndFive().WithSpare(spare));
+
+        Assert.Equal(bought, list.Where(b => b.Line.Wcid == SilverScarab).Sum(b => b.Count));
     }
 
     [Fact]
@@ -120,30 +136,18 @@ public sealed partial class LogisticsCountersTests
     private static readonly IReadOnlyList<TownStockLine> UzizScarabs = [.. Ground("tusker-cave").TownStock.Where(l => l.Town == "Uziz" && !l.FeeOnly)];
 
     [Theory]
-    [InlineData(GoldScarab, 60, 100_000L, TownStockKind.Due, "top-up", 40)] // over its trip line 40, under its keep 100: the stop tops it up (Gold Scarab 775 at Sammam, TownStockScarabTests)
-    [InlineData(GoldScarab, 30, 100_000L, TownStockKind.Due, "due", 70)] // under its trip line, as before
-    [InlineData(GoldScarab, 100, 100_000L, TownStockKind.NotDue, "holds", 0)] // Gold at 100 stays 100: nothing to buy
-    [InlineData(GoldScarab, 60, 7L * 775, TownStockKind.Due, "top-up", 7)] // a partial buy: the budget pays 7 of the 40
-    [InlineData(GoldScarab, 60, 0L, TownStockKind.HeldBack, "purse", 0)] // none paid: no stop for it, said once, the way out goes on
-    [InlineData(PyrealScarabWcid, 60, 100_000L, TownStockKind.NotDue, "holds", 0)] // a scarab her book does not burn keeps its trip line alone
+    [InlineData(GoldScarab, 30, 100_000L, TownStockKind.Due, "top-up", 20)] // over its stop line 20, under its keep 50: the stop tops it up (Gold Scarab 775 at Sammam, TownStockScarabTests)
+    [InlineData(GoldScarab, 10, 100_000L, TownStockKind.Due, "due", 40)] // under its stop line
+    [InlineData(GoldScarab, 50, 100_000L, TownStockKind.NotDue, "holds", 0)] // Gold at its keep: nothing to buy
+    [InlineData(GoldScarab, 30, 7L * 775, TownStockKind.Due, "top-up", 7)] // a partial buy: the budget pays 7 of the 20
+    [InlineData(GoldScarab, 30, 0L, TownStockKind.HeldBack, "purse", 0)] // none paid: no stop for it, said once, the way out goes on
+    [InlineData(PyrealScarabWcid, 30, 100_000L, TownStockKind.NotDue, "holds", 0)] // a scarab her book does not burn keeps its stop line alone
     public void The_way_out_tops_up_a_burned_scarab_at_every_stop_as_the_budget_allows(uint wcid, int held, long budget, TownStockKind kind, string token, int count)
     {
         var lines = UzizScarabs.Where(l => l.Wcid == wcid).ToList();
         var verdict = Assert.Single(TownStock.Plan(lines, [held], budget, 0, 0, 0, _ => null, scarabs: BookOfFourAndFive()));
 
         Assert.Equal((kind, token, count), (verdict.Kind, verdict.Token, verdict.Count));
-        Assert.Equal(count > 0 && count < 100 - held, verdict.Why.Contains("a partial buy", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void A_town_line_keeping_under_the_stock_is_raised_to_it_and_its_trip_line_stands()
-    {
-        var gold = UzizScarabs.Single(l => l.Wcid == GoldScarab) with { Keep = 20, TripUnder = 5 };
-
-        var raised = Assert.Single(TownStock.Plan([gold], [30], 100_000, 0, 0, 0, _ => null, scarabs: BookOfFourAndFive()));
-        var plain = Assert.Single(TownStock.Plan([gold], [30], 100_000, 0, 0, 0, _ => null));
-
-        Assert.Equal((TownStockKind.Due, 20, 50, 5), (raised.Kind, raised.Count, raised.Line.Keep, raised.Line.TripUnder));
-        Assert.Equal(TownStockKind.NotDue, plain.Kind); // with no stock, 30 over its trip line is no stop
+        Assert.Equal(count > 0 && count < 50 - held && held >= 20, verdict.Why.Contains("a partial buy", StringComparison.Ordinal));
     }
 }

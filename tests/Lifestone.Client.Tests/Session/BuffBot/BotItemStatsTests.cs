@@ -5,7 +5,6 @@ using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Net.Messages;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Tests.Session.BuffBot;
 
@@ -67,7 +66,7 @@ public sealed class BotItemStatsTests
     }
 
     private static BotSnapshot Snapshot(IReadOnlyDictionary<uint, Appraisal> appraisals) => new(
-        Koji, "Koji the Enchanter", 196, Start, Start, "idle", "Idle", 0, 0xA9B40031, 0, false, null, null, null, null, new BuffBotLedger(), new BotBank(), 90, 102,
+        Koji, "Koji the Enchanter", 196, Start, Start, "idle", "Idle", 0, 0xA9B40031, 0, null, null, null, null, new BuffBotLedger(), new BotBank(), 90, 102,
         [new(Coat, 5000, "Koujia Breastplate", 1, BotCarriedWhere.Worn, 0, false, 800, 4000), new(0x80001001, BuffBotWire.TaperWcid, BuffBotWire.TaperName, 50, BotCarriedWhere.Main, 0, false, 50, 300)],
         0, null, null, null, appraisals, id => id switch { 2101 => "Impenetrability VII", 2102 => "Brogard's Defiance", _ => null });
 

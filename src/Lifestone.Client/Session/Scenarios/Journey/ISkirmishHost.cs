@@ -155,7 +155,7 @@ internal interface ISkirmishHost
     /// </summary>
     /// <param name="name">The attacker's name, for the retreat's words.</param>
     /// <param name="guid">The attacker.</param>
-    string? LeavesOnHealth(string? name, uint guid) => null;
+    string? LeaveDue(string? name, uint guid) => null;
 
     /// <summary>A cast, a kill or the dance's mana the host counts (the crossing's measure).</summary>
     /// <param name="what">Which.</param>

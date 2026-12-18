@@ -47,13 +47,16 @@ public sealed record DoraBuildPlan(CharacterBuild Build, int Level, long TotalXp
     /// <summary>For a copy, the experience each raise ends at: the source's spent on the stat (<see cref="DoraCopy.Remaining"/>); null for her own build, whose raises end at their ranks' XpTable price.</summary>
     public IReadOnlyDictionary<(MageStatKind Kind, uint Id), uint>? Spent { get; init; }
 
-    /// <summary>For a copy, each item the source wears or wields: cloned by the mod's <c>item clone</c> and worn in the same slot. Empty for her own build.</summary>
-    public IReadOnlyList<DoraCopyItem> Clones => Copy?.Worn ?? [];
+    /// <summary>
+    /// For a load, each item of the character file in the order the load builds them (<see cref="DoraCopySheet.Items"/>): made by the mod's <c>item build</c> from its rows and put where the file had it, and worn or wielded in
+    /// the same slot when the file wore it. Empty for her own build.
+    /// </summary>
+    public IReadOnlyList<CharacterItem> Built => Copy?.Items ?? [];
 
     /// <summary>The plan in one line, for the log.</summary>
     public string Describe() => string.Create(
         CultureInfo.InvariantCulture,
-        $"dora build: '{Build.Name}' ({Build.StartLine}) at level {Level}: {TotalXp:N0} experience{(Copy is { } copy ? $"; a copy of {copy.Name} (0x{copy.Guid:X8}): {Clones.Count} worn items cloned ({string.Join(", ", Clones.Select(i => $"{i.Name} at 0x{i.Slot:X}"))})" : string.Empty)}; trains {(Train.Count == 0 ? "nothing" : string.Join(", ", Train.Select(t => $"{MageTemplate.SkillName(t.Skill)} ({t.Cost})")))}; "
+        $"dora build: '{Build.Name}' ({Build.StartLine}) at level {Level}: {TotalXp:N0} experience{(Copy is { } copy ? $"; a copy of {copy.Name} (0x{copy.Guid:X8}): {Built.Count} items built from the file's rows ({Built.Count(i => i.Place == CharacterItemPlace.Worn)} worn: {string.Join(", ", Built.Where(i => i.Place == CharacterItemPlace.Worn).Select(i => $"{i.Name} at 0x{i.Slot:X}"))})" : string.Empty)}; trains {(Train.Count == 0 ? "nothing" : string.Join(", ", Train.Select(t => $"{MageTemplate.SkillName(t.Skill)} ({t.Cost})")))}; "
         + $"raises {string.Join(", ", Raises.Select(r => $"{r.Name} {r.Ranks}"))}; {Spells.Count} spells; outfit {string.Join(", ", Outfit.Select(i => $"{i.Wcid} ({i.What})"))}; supplies by the ground '{GroundKey}': {string.Join(", ", Items.Select(i => $"{i.Count} x {i.Wcid} ({i.What})"))}");
 }
 
@@ -95,8 +98,8 @@ public readonly record struct DoraHeld(uint Guid, uint Wcid, int Stack, uint Val
 /// <param name="Clear">
 /// What her pack clear removes before her supply fit (<see cref="DoraBuild.ClearOf"/>, the lines that go), in order; null until her pack has been read by the pack rules, which the step asks for by <see cref="DoraStepKind.Sort"/>.
 /// </param>
-/// <param name="Cloned">For a copy, each clone made this run: the source item's guid to the clone's.</param>
-public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int Credits, IReadOnlyDictionary<uint, uint> Start, IReadOnlyDictionary<(MageStatKind Kind, uint Id), DoraStat> Stats, IReadOnlyList<uint> SpellsWanted, int SpellsKnown, IReadOnlyList<DoraHeld> Held, IReadOnlyDictionary<uint, int>? Caps = null, bool InAcademy = false, bool Bound = true, IReadOnlySet<uint>? OutfitLeft = null, int ForeignSpells = 0, uint ForeignSpell = 0, IReadOnlyDictionary<uint, string>? KitBlocked = null, IReadOnlyList<DoraClearLine>? Clear = null, IReadOnlyDictionary<uint, uint>? Cloned = null);
+/// <param name="Built">For a load, each item built this run: the file's guid of the item to the built one's.</param>
+public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int Credits, IReadOnlyDictionary<uint, uint> Start, IReadOnlyDictionary<(MageStatKind Kind, uint Id), DoraStat> Stats, IReadOnlyList<uint> SpellsWanted, int SpellsKnown, IReadOnlyList<DoraHeld> Held, IReadOnlyDictionary<uint, int>? Caps = null, bool InAcademy = false, bool Bound = true, IReadOnlySet<uint>? OutfitLeft = null, int ForeignSpells = 0, uint ForeignSpell = 0, IReadOnlyDictionary<uint, string>? KitBlocked = null, IReadOnlyList<DoraClearLine>? Clear = null, IReadOnlyDictionary<uint, uint>? Built = null);
 
 /// <summary>One item of her main pack or side packs as her pack clear reads it.</summary>
 /// <param name="Guid">The item.</param>
@@ -106,7 +109,8 @@ public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int
 /// <param name="Burden">Its burden as the server sent it (the whole stack's).</param>
 /// <param name="Attuned">True when its appraisal reads it attuned: ACE refuses its drop (<c>Player.HandleActionDropItem</c>, Player_Inventory.cs:1389-1393 @95ef426d).</param>
 /// <param name="Answer">The pack rules' whole answer on it (<see cref="Quartermaster.SaleVerdict.Of"/>), as the town trip's sale and drop passes ask it.</param>
-public sealed record DoraPackItem(uint Guid, uint Wcid, string Name, int Stack, int Burden, bool Attuned, Quartermaster.SaleAnswer Answer);
+/// <param name="InPackSlot">True for a side pack or a focus, which take one of the seven pack slots (ACE's ContainerCapacity) and which the sale's read leaves out.</param>
+public sealed record DoraPackItem(uint Guid, uint Wcid, string Name, int Stack, int Burden, bool Attuned, Quartermaster.SaleAnswer Answer, bool InPackSlot = false);
 
 /// <summary>What her pack clear says of one item: whether it goes, the rule that says so, and why.</summary>
 /// <param name="Item">The item.</param>
@@ -115,6 +119,9 @@ public sealed record DoraPackItem(uint Guid, uint Wcid, string Name, int Stack, 
 /// <param name="Why">The reason in one line.</param>
 public sealed record DoraClearLine(DoraPackItem Item, bool Goes, string Rule, string Why)
 {
+    /// <summary>True when the clear takes the item out with the mod's <c>item remove</c> instead of dropping it (<see cref="DoraBuild.AttunedRemoveRule"/>, <see cref="DoraBuild.PackSlotRemoveRule"/>).</summary>
+    public bool Removes => Rule is DoraBuild.AttunedRemoveRule or DoraBuild.PackSlotRemoveRule;
+
     /// <summary>The line for the log: <c>'Academy Coat' x1 0x80000012 (burden 600): gear-loot</c>.</summary>
     public string Text => string.Create(CultureInfo.InvariantCulture, $"'{Item.Name}' x{Item.Stack} 0x{Item.Guid:X8} (burden {Item.Burden}): {Rule}");
 }
@@ -158,8 +165,8 @@ public enum DoraStepKind
     /// </summary>
     Trim,
 
-    /// <summary>Ask the mod's <c>item clone</c> verb for a clone of the source's item <see cref="DoraStep.Item"/> (weenie <see cref="DoraStep.Id"/>, worn at <see cref="DoraStep.Mask"/>).</summary>
-    Clone,
+    /// <summary>Ask the mod's <c>item build</c> verb for the character file's item <see cref="DoraStep.Item"/> (weenie <see cref="DoraStep.Id"/>, worn at <see cref="DoraStep.Mask"/> when it is worn), from its rows.</summary>
+    Build,
 
     /// <summary>Ask the mod's <c>item</c> verb for the weenie <see cref="DoraStep.Id"/>, a stack of <see cref="DoraStep.Amount"/>.</summary>
     Spawn,
@@ -336,18 +343,53 @@ public static class DoraBuildSteps
             }
         }
 
-        // A copy's worn items: each cloned from the source's, then worn or wielded in the source's slot, before her supplies so the fit weighs them and before her buff pass so her armour lines land on them.
-        foreach (var piece in plan.Clones)
+        // A load is the file and nothing else: what her creation gave her goes first, worn pieces back to the pack and then the pack clear drops the rest, so the file's items are built into a pack that has the room
+        // (a main pack holds 102 items, Container.cs:527 @95ef426d, and a climber's file can hold 99 of them).
+        if (plan.Copy is not null)
         {
-            if (her.Cloned is null || !her.Cloned.TryGetValue(piece.Guid, out var clone))
+            var mine = her.Built?.Values.ToHashSet() ?? [];
+            var foreignWorn = her.Held.FirstOrDefault(h => h.Location != 0 && !mine.Contains(h.Guid));
+            if (foreignWorn.Guid != 0)
             {
-                return new(DoraStepKind.Clone, string.Create(c, $"clone {plan.Copy!.Name}'s {piece.Name} (wcid {piece.Wcid}, 0x{piece.Guid:X8}), worn at 0x{piece.Slot:X}"), Id: piece.Wcid, Item: piece.Guid, Mask: piece.Slot);
+                return new(DoraStepKind.Unwield, string.Create(c, $"put {foreignWorn.Wcid} (0x{foreignWorn.Guid:X8}) back in the pack: {plan.Copy.Name}'s file does not wear it"), Item: foreignWorn.Guid);
             }
 
-            var held = her.Held.FirstOrDefault(h => h.Guid == clone);
+            if (her.Clear is null)
+            {
+                return new(DoraStepKind.Sort, "read her pack against the character file before her buff pass: what the file does not hold is cleared");
+            }
+
+            if (her.Clear.Count > 0)
+            {
+                var go = her.Clear[0];
+                return new(DoraStepKind.Clear, "clear " + go.Text, Id: go.Item.Wcid, Item: go.Item.Guid);
+            }
+        }
+
+        // A load's items: each built from the file's rows in the file's order (a side pack before its contents), the worn ones then worn or wielded in their slots, before her supplies so the fit weighs them and before her
+        // buff pass so her armour lines land on them.
+        foreach (var piece in plan.Built)
+        {
+            if (her.Built is null || !her.Built.TryGetValue(piece.Guid, out var made))
+            {
+                var where = piece.Place switch
+                {
+                    CharacterItemPlace.Worn => string.Create(c, $"worn at 0x{piece.Slot:X}"),
+                    CharacterItemPlace.Main => string.Create(c, $"{(piece.IsPack ? "side pack" : "item")} #{piece.Order + 1} of her main pack"),
+                    _ => string.Create(c, $"item #{piece.Order + 1} of side pack 0x{piece.Container:X8}"),
+                };
+                return new(DoraStepKind.Build, string.Create(c, $"build {plan.Copy!.Name}'s {piece.Name} (wcid {piece.Wcid}, 0x{piece.Guid:X8}), {where}, from its {piece.Rows.Count} rows"), Id: piece.Wcid, Item: piece.Guid, Mask: piece.Slot);
+            }
+
+            if (piece.Place != CharacterItemPlace.Worn)
+            {
+                continue;
+            }
+
+            var held = her.Held.FirstOrDefault(h => h.Guid == made);
             if (held.Guid == 0)
             {
-                return new(DoraStepKind.Fault, string.Create(c, $"the clone 0x{clone:X8} of {piece.Name} is not among what she holds"));
+                return new(DoraStepKind.Fault, string.Create(c, $"the built 0x{made:X8} of {piece.Name} is not among what she holds"));
             }
 
             if (held.Location == piece.Slot)
@@ -357,13 +399,13 @@ public static class DoraBuildSteps
 
             if ((piece.Slot & (uint)EquipMask.Selectable) == 0)
             {
-                return new(DoraStepKind.Wear, string.Create(c, $"wear the clone of {piece.Name} ({piece.Wcid}, 0x{clone:X8}) at 0x{piece.Slot:X}"), Id: piece.Wcid, Item: clone, Mask: piece.Slot);
+                return new(DoraStepKind.Wear, string.Create(c, $"wear the built {piece.Name} ({piece.Wcid}, 0x{made:X8}) at 0x{piece.Slot:X}"), Id: piece.Wcid, Item: made, Mask: piece.Slot);
             }
 
-            var inTheWay = her.Held.FirstOrDefault(h => h.Guid != clone && h.Location != 0 && (h.Location & piece.Slot) != 0);
+            var inTheWay = her.Held.FirstOrDefault(h => h.Guid != made && h.Location != 0 && (h.Location & piece.Slot) != 0);
             return inTheWay.Guid != 0
-                ? new(DoraStepKind.Unwield, string.Create(c, $"put {inTheWay.Wcid} (0x{inTheWay.Guid:X8}) back in the pack: it is where the clone of {piece.Name} goes"), Item: inTheWay.Guid)
-                : new(DoraStepKind.Wield, string.Create(c, $"wield the clone of {piece.Name} ({piece.Wcid}, 0x{clone:X8}) at 0x{piece.Slot:X}"), Item: clone, Mask: piece.Slot);
+                ? new(DoraStepKind.Unwield, string.Create(c, $"put {inTheWay.Wcid} (0x{inTheWay.Guid:X8}) back in the pack: it is where the built {piece.Name} goes"), Item: inTheWay.Guid)
+                : new(DoraStepKind.Wield, string.Create(c, $"wield the built {piece.Name} ({piece.Wcid}, 0x{made:X8}) at 0x{piece.Slot:X}"), Item: made, Mask: piece.Slot);
         }
 
         var trimRead = false;
@@ -717,6 +759,12 @@ public static class DoraBuild
     /// <summary>The rule name of her pack clear's drop of a worn kit piece her outfit blocks (<see cref="KitBlocked"/>).</summary>
     public const string KitUnwearableRule = "kit-unwearable";
 
+    /// <summary>The rule name of a load's clear of an attuned item her creation gave her: ACE refuses a player's drop of it, so the mod's <c>item remove</c> takes it out of her pack.</summary>
+    public const string AttunedRemoveRule = "attuned-removed";
+
+    /// <summary>The rule name of a load's clear of a side pack or a focus her creation gave her (a Sack, the Foci): each takes one of her seven pack slots, which the file's own packs and foci need, and the mod's <c>item remove</c> takes it out.</summary>
+    public const string PackSlotRemoveRule = "pack-slot-removed";
+
     /// <summary>
     /// The weenies her pack clear never removes: every line of her build (the caster, the foci, the kit, the purse, every supply line and every buff-pass need, <see cref="DoraBuildPlan.Items"/>; her outfit; her caster), and every
     /// stock, town stock and kit line, coin and purse note of <paramref name="ground"/>, whatever their count. The build would grant a removed one back.
@@ -741,12 +789,12 @@ public static class DoraBuild
     }
 
     /// <summary>
-    /// The weenies that do not come off while the build dresses her (the blockers of <see cref="PathwardenWear.Plan"/>): her outfit's, and those of the copy's clones she already wears.
-    /// A creation garment of a cloned weenie is not a clone, so it comes off for the clone.
+    /// The weenies that do not come off while the build dresses her (the blockers of <see cref="PathwardenWear.Plan"/>): her outfit's, and those of the load's built items she already wears.
+    /// A creation garment of a built weenie is not a built item, so it comes off for it.
     /// </summary>
     /// <param name="outfit">The outfit's weenies.</param>
     /// <param name="worn">What she wears now.</param>
-    /// <param name="clones">The guids of the copy's clones.</param>
+    /// <param name="clones">The guids of the load's built items.</param>
     public static HashSet<uint> StaysOn(IEnumerable<uint> outfit, IReadOnlyCollection<PathwardenWear.WornPiece> worn, IEnumerable<uint> clones)
     {
         var mine = clones.ToHashSet();
@@ -838,6 +886,28 @@ public static class DoraBuild
         }
 
         return lines;
+    }
+
+    /// <summary>The rule name of a load's pack clear: the file does not hold the item.</summary>
+    public const string NotInFileRule = "not-in-file";
+
+    /// <summary>
+    /// A load's pack clear: the character file is the whole of her, so each item of her main pack and side packs that the load did not build (what her creation gave her, before anything is built) goes. An attuned item,
+    /// which ACE refuses to drop (Player_Inventory.cs:1389-1393 @95ef426d), goes by the mod's <c>item remove</c> (<see cref="AttunedRemoveRule"/>), and so does a side pack or a focus (<see cref="PackSlotRemoveRule"/>).
+    /// </summary>
+    /// <param name="pack">Her pack's items.</param>
+    /// <param name="built">The guids of the items the load built.</param>
+    public static List<DoraClearLine> PurgeOf(IEnumerable<DoraPackItem> pack, IReadOnlySet<uint> built)
+    {
+        ArgumentNullException.ThrowIfNull(pack);
+        ArgumentNullException.ThrowIfNull(built);
+        return [.. pack.Select(item => built.Contains(item.Guid)
+            ? new DoraClearLine(item, false, BuildLineRule, "built from the character file")
+            : item.Attuned
+                ? new DoraClearLine(item, true, AttunedRemoveRule, "attuned: ACE refuses its drop (Player_Inventory.cs:1389-1393 @95ef426d), so the mod removes it")
+                : item.InPackSlot
+                    ? new DoraClearLine(item, true, PackSlotRemoveRule, "it takes a pack slot the file's packs and foci need, and the character file does not hold it")
+                    : new DoraClearLine(item, true, NotInFileRule, "the character file does not hold it"))];
     }
 
     /// <summary>
@@ -1320,10 +1390,11 @@ public static class DoraBuild
     /// <param name="retailClasses">The heritage's own skill classes.</param>
     /// <param name="creation">The climber's creation credits.</param>
     /// <param name="build">The build.</param>
-    public static CharacterCreateIntent Intent(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan creation, CharacterBuild build)
+    /// <param name="character">The new character's name: Dora, or the name a load was given.</param>
+    public static CharacterCreateIntent Intent(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan creation, CharacterBuild build, string character = TestAccounts.DoraCharacter)
     {
         ArgumentNullException.ThrowIfNull(build);
-        return MageTemplate.ClimberCreationIntent(TestAccounts.DoraCharacter, retailClasses, creation, CharacterPolicy.Other) with
+        return MageTemplate.ClimberCreationIntent(character, retailClasses, creation, CharacterPolicy.Other) with
         {
             Strength = build.Start[MageTemplate.Strength],
             Endurance = build.Start[MageTemplate.Endurance],

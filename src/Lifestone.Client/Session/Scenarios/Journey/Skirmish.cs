@@ -174,7 +174,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 continue;
             }
 
-            if (!retreating && host.LeavesOnHealth(name, guid) is not null)
+            if (!retreating && host.LeaveDue(name, guid) is not null)
             {
                 yield break;
             }

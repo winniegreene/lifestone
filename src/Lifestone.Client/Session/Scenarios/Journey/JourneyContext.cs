@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
@@ -568,9 +569,9 @@ public sealed class JourneyFacts
     /// <summary>
     /// M6 item 14 (the owner, 2026-11-12: she says <c>all</c>): the profile the run asks the buff bot for, which every stop at the bot tells by its key when its spec names no word (<see cref="BuffBotStation"/>) and every read of
     /// the bot's lines reads (the trip's stop, the death's, the Pathwarden's). The autopilot and the headless journey set it from the option (<c>--autopilot-buff-bot-word</c>); a plain journey has the default,
-    /// <see cref="Lifestone.ServerTools.BuffBotWire.Default"/>.
+    /// <see cref="BuffBotWire.Default"/>.
     /// </summary>
-    public Lifestone.ServerTools.BuffBotProfile BuffBotProfile { get; set; } = Lifestone.ServerTools.BuffBotWire.Default;
+    public BuffBotProfile BuffBotProfile { get; set; } = BuffBotWire.Default;
 
     /// <summary>
     /// M6 item 14 (the den run, the owner, 2026-11-12): while set, the road is run only: no walk of a travel leg stops for an attacker, none fights back and none retreats (<c>TravelLeg.AttackerStops</c>), the autopilot's survival
@@ -589,6 +590,12 @@ public sealed class JourneyFacts
     /// <c>--autopilot-every-spell</c> for the level up job; a plain journey keeps it off.
     /// </summary>
     public bool EverySpell { get; set; }
+
+    /// <summary>
+    /// The school order in hand (<see cref="Mage.SchoolLearnPlan"/>): while set, every logistics trip buys and reads the unknown spells of that school, at home and in the towns of the Town Network (<c>ResupplyRun.PlanSchool</c>). The autopilot sets it when
+    /// it takes a school order and clears it when the order ends; a plain journey has none.
+    /// </summary>
+    public Mage.SchoolAsk? LearnSchool { get; set; }
 
     /// <summary>
     /// True (the default): a town stop away from home is made only for a line under its trip line (<see cref="Mage.TownStock.LightToken"/>), and the trip's notes are bought at the counter she already visits
@@ -683,6 +690,12 @@ public sealed class JourneyFacts
     /// then stands alone (no dance while any attacker is on her).
     /// </summary>
     public Func<IGameSessionView, double, (Vitals.LosingRaceInput Input, Vitals.LosingRaceAnswer Answer)?>? Race { get; set; }
+
+    /// <summary>
+    /// The autopilot's leave rule (<see cref="Vitals.RetreatRule"/>) for a travel leg's walk, asked with the retreat line the leg derives from the attackers present, in percent, and its words: the reason she leaves, or null to
+    /// walk on. Unset (a plain journey): nothing reads her heal or the race, so the walk leaves on the line alone.
+    /// </summary>
+    public Func<IGameSessionView, int, string, string?>? WalkLeave { get; set; }
 
     /// <summary>
     /// M6 fight as they come (the owner's ruling of 2026-11-22; docs/session.md section 196): the vitals guard's read of one creature that will catch her anyway on a travel leg (its derived incoming, its largest hit, its known health and

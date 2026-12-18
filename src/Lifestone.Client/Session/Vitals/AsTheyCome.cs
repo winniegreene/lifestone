@@ -77,7 +77,7 @@ public static class AsTheyCome
             }
 
             var next = With(in race, string.Create(c, $"'{x.Name}' 0x{x.Guid:X8} {incoming:0.#}/s derived, not yet on her"), incoming, x.LargestHit, health, kill);
-            var answer = LosingRace.Decide(in next);
+            var answer = LosingRace.Forecast(in next); // one more on her: can she win that? (the leave itself is the live race's)
             if (answer.Lost)
             {
                 stopped = string.Create(c, $"with '{x.Name}' 0x{x.Guid:X8} at {x.Metres:0.0} m too the race reads {LosingRace.Words(in next, in answer)}: it and the farther ones are left to the run");

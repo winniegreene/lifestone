@@ -58,8 +58,11 @@ internal interface IToolVerbs<in TPlayer>
     /// <summary>Runs <c>item</c> for a player in the world.</summary>
     void Item(TPlayer player, ItemRequest request);
 
-    /// <summary>Runs <c>item clone</c> for a player in the world (the caller receives the clone).</summary>
-    void ItemClone(TPlayer player, ItemCloneRequest request);
+    /// <summary>Runs <c>item build</c> for a player in the world (the caller receives the item).</summary>
+    void ItemBuild(TPlayer player, ItemBuildRequest request);
+
+    /// <summary>Runs <c>item remove</c> for a player in the world (the item leaves the caller's own pack).</summary>
+    void ItemRemove(TPlayer player, ItemRemoveRequest request);
 
     /// <summary>Runs <c>corpses rot</c> for a player in the world (the landblock searched is the player's own).</summary>
     void CorpsesRot(TPlayer player, CorpsesRotRequest request);
@@ -102,7 +105,7 @@ internal static class ToolRouting
     {
         StatusRequest or NetRequest => ToolScope.Console,
         PlacesRequest => ToolScope.Session,
-        WhereRequest or PlacePoiRequest or PlaceLocRequest or XpRequest or QuestRequest or CharPurgeRequest or SpellLearnRequest or ItemRequest or ItemCloneRequest or CorpsesRotRequest or VitalsRequest or PortalRequest => ToolScope.Player,
+        WhereRequest or PlacePoiRequest or PlaceLocRequest or XpRequest or QuestRequest or CharPurgeRequest or SpellLearnRequest or ItemRequest or ItemBuildRequest or ItemRemoveRequest or CorpsesRotRequest or VitalsRequest or PortalRequest => ToolScope.Player,
         _ => null,
     };
 
@@ -201,8 +204,11 @@ internal static class ToolRouting
             case ItemRequest item:
                 verbs.Item(player, item);
                 return;
-            case ItemCloneRequest clone:
-                verbs.ItemClone(player, clone);
+            case ItemBuildRequest build:
+                verbs.ItemBuild(player, build);
+                return;
+            case ItemRemoveRequest remove:
+                verbs.ItemRemove(player, remove);
                 return;
             case CorpsesRotRequest rot:
                 verbs.CorpsesRot(player, rot);

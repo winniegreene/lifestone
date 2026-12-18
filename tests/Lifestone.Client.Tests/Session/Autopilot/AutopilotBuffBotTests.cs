@@ -3,6 +3,7 @@ using DatReaderWriter.Enums;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -12,7 +13,6 @@ using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
@@ -31,13 +31,13 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
 {
     private const string Outskirts = "holtburg-outskirts";
 
-    /// <summary>The stop's failure with two lines missing, as the station words it (the profile's count read, not written: the list is pinned in the mod's <c>BuffBotRulesTests</c>).</summary>
+    /// <summary>The stop's failure with two lines missing, as the station words it (the profile's count read, not written: the list is pinned in <c>BuffBotWireTests</c>).</summary>
     private static readonly string MissingTwo = $"buffs: buff-bot: lines-missing: {N - 2} of {N} lines landed after 2 tell(s): Armor Self, Mana Renewal Self";
 
     /// <summary>The scripted stop's verdict fields when every line landed, and when two did not.</summary>
-    private static readonly string BotLanded = $"bot=7A9B4F14 word={P.Key} lines={N} landed={N} told=1 recoveries=0 s=70 min_left_s=3536 ok=yes";
+    private static readonly string BotLanded = $"bot=50000F14 word={P.Key} lines={N} landed={N} told=1 recoveries=0 s=70 min_left_s=3536 ok=yes";
 
-    private static readonly string BotMissedTwo = $"bot=7A9B4F14 word={P.Key} lines={N} landed={N - 2} told=2 recoveries=1 s=150 min_left_s=0 ok=no";
+    private static readonly string BotMissedTwo = $"bot=50000F14 word={P.Key} lines={N} landed={N - 2} told=2 recoveries=1 s=150 min_left_s=0 ok=no";
 
     /// <summary>The profile a run that names no word asks the bot for: the default's, <c>all</c>.</summary>
     private static BuffBotProfile P => BuffBotWire.Default;
@@ -72,7 +72,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     private static void Enchant(ApWorld w, BuffBotLine line, double duration = 3600)
     {
         var category = (ushort)(1000 + BuffBotWire.All.Lines.ToList().IndexOf(line)); // a category a line: every profile begins with the tuskers' lines
-        w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, duration, BuffBotWire.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
+        w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, duration, BotTestId.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
     }
 
     /// <summary>

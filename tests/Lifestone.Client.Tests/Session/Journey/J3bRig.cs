@@ -242,6 +242,10 @@ internal sealed class J3bRig
         After(1.0, () => R.H.Unhide(++_stateStamp));
     }
 
+    /// <summary>Puts the player at (<paramref name="x"/>, <paramref name="y"/>) of <paramref name="cell"/> as an own position update does, with no teleport.</summary>
+    public void StandAt(uint cell, float x, float y) =>
+        R.H.R.Reducer.OnUpdatePosition(R.H.R.Context, new UpdatePositionMsg(WorldActionRig.Player, PositionFlags.Grounded, ReducerHarness.Position(cell, x, y), null, null, 1, ++_positionStamp, _teleportStamp, 1));
+
     /// <summary>Answers every send since the last call as ACE does, and runs what is due.</summary>
     /// <summary>The cells of the places made straight through the session's tools (M5 7 F30: the build's bind leg), in order.</summary>
     public List<uint> PlacedCells { get; } = [];

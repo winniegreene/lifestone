@@ -29,10 +29,10 @@ public enum DailyCall
     /// <summary>The hunt has no ground profile yet: the kill step's todo names why.</summary>
     NoGround,
 
-    /// <summary>Its last round paid less an hour than her own ground pays now.</summary>
-    Slower,
+    /// <summary>Her settings file says she does not take it by herself: <c>off</c>, <c>command</c>, levels she is not at, or <c>once</c> after one round.</summary>
+    Settings,
 
-    /// <summary>Due, in its band, its hunt built and not slower: taken.</summary>
+    /// <summary>Due, in its band and her file's levels, its hunt built: taken.</summary>
     Take,
 }
 
@@ -52,7 +52,7 @@ public sealed record DailyRead(Quest Quest, DailyCall Call, string Why, DateTime
         DailyCall.NotDue => "not-due",
         DailyCall.OutOfBand => "out-of-band",
         DailyCall.NoGround => "no-ground",
-        DailyCall.Slower => "slower",
+        DailyCall.Settings => "settings",
         _ => "take",
     };
 
@@ -110,17 +110,13 @@ public static partial class DailyQuests
 
     /// <summary>
     /// The rule for one daily at a home pass, read in order: its timer (the client's quest timers, which a done reply, the giver's wait reply and his time left record); her level against the quest's band (the file's
-    /// <c>level</c>, from the simulator's matchups); its hunt's ground; then its experience an hour against her own ground's. A daily whose last round was not measured is taken (the round measures it), and so is one
-    /// whose ground's rate is not read (<paramref name="groundUnread"/> names why).
+    /// <c>level</c>, from the simulator's matchups); then its hunt's ground. Which levels she takes it at is her settings file's (<c>[Quests]</c>, read before this by the daily pass), not a rate of hers.
     /// </summary>
     /// <param name="quest">The daily.</param>
     /// <param name="level">Her level.</param>
     /// <param name="timers">Her quest timers.</param>
     /// <param name="now">The time (UTC).</param>
-    /// <param name="roundXpPerHour">The daily's last whole round's experience an hour, or null when none was measured.</param>
-    /// <param name="groundXpPerHour">Her own ground's experience an hour this run, or null when it is not read.</param>
-    /// <param name="groundUnread">Why the ground's rate is not read, for the line.</param>
-    public static DailyRead Judge(Quest quest, int level, QuestTimers timers, DateTimeOffset now, double? roundXpPerHour, double? groundXpPerHour, string groundUnread = "no fight on her ground was measured this run")
+    public static DailyRead Judge(Quest quest, int level, QuestTimers timers, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(quest);
         ArgumentNullException.ThrowIfNull(timers);
@@ -148,15 +144,7 @@ public static partial class DailyQuests
             return new DailyRead(quest, DailyCall.NoGround, $"due, but its ground may not be hunted by this run: {unusable}", null);
         }
 
-        if (roundXpPerHour is { } round && groundXpPerHour is { } ground && round < ground)
-        {
-            return new DailyRead(quest, DailyCall.Slower, string.Create(c, $"due, but its last round paid {round:0} an hour, under the {ground:0} an hour of her ground"), null);
-        }
-
-        var rate = roundXpPerHour is { } r
-            ? groundXpPerHour is { } g ? string.Create(c, $"its last round paid {r:0} an hour, over the {g:0} an hour of her ground") : string.Create(c, $"its last round paid {r:0} an hour; her ground's rate is not read ({groundUnread}), so it is taken at each home pass")
-            : groundXpPerHour is { } g2 ? string.Create(c, $"its rate is not measured before its first round, which measures it; her ground pays {g2:0} an hour") : $"neither its rate (no round measured) nor her ground's ({groundUnread}) is read, so it is taken at each home pass";
-        return new DailyRead(quest, DailyCall.Take, string.Create(c, $"due, level {level} in its band {quest.Level}, the hunt on {kill.Ground}: {rate}"), null);
+        return new DailyRead(quest, DailyCall.Take, string.Create(c, $"due, level {level} in its band {quest.Level}, the hunt on {kill.Ground}"), null);
     }
 
     /// <summary>

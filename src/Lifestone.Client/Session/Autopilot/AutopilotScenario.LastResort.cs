@@ -24,6 +24,7 @@ public sealed partial class AutopilotScenario
     private uint? _lastResortLanded; // the landblock the last one landed on: one from there would only land there again
     private readonly HashSet<string> _lastResortTaken = [];
     private ActionHandle? _lastResortHandle;
+    private int _lastResortResends; // a leave for want of tapers: a refused /lifestone is sent again this many more times
     private CellFrame? _lastResortFrom;
     private string _lastResortWalk = string.Empty;
     private string _lastResortFor = string.Empty;
@@ -94,9 +95,12 @@ public sealed partial class AutopilotScenario
     /// home begins from a dungeon's kept-out hall (<see cref="LastResortRule.NoSafeWalkOut"/>), and on any way home when the guard finds her under its line with nothing payable.
     /// Null: not this rule's case (off the ladder, dead, not placed, or standing where the last one landed).
     /// </summary>
-    private ScenarioStatus? LastResortNoWayHome(IGameSessionView session, string walk, string why)
+    private ScenarioStatus? LastResortNoWayHome(IGameSessionView session, string walk, string why) => SurvivalOn() ? LifestoneHome(session, walk, why) : null;
+
+    /// <summary><c>/lifestone</c> as the way home where she can send it: in the world, placed, alive, and not from where the last one landed. Null otherwise.</summary>
+    private ScenarioStatus? LifestoneHome(IGameSessionView session, string walk, string why)
     {
-        if (!SurvivalOn() || _finalDone || _deathSeen || _deathPending || _phase == RunPhase.LastResort || session.State.Phase != SessionPhase.InWorld || session.State.Self.Travel != SelfTravel.Present || session.State.Self.Position is not { } at
+        if (_finalDone || _deathSeen || _deathPending || _phase == RunPhase.LastResort || session.State.Phase != SessionPhase.InWorld || session.State.Self.Travel != SelfTravel.Present || session.State.Self.Position is not { } at
             || at.CellId >> 16 == _lastResortLanded)
         {
             return null;
@@ -104,8 +108,44 @@ public sealed partial class AutopilotScenario
 
         _lastResortWalk = walk;
         _lastResortFor = "no ladder errand";
-        _log.Warn(LogCategory, $"survival: {StateName(_state)}: leave: lifestone-recall: check before: {why}: no way home works, so /lifestone is the last resort (m6-no-safe-way-home)");
+        _log.Warn(LogCategory, $"survival: {StateName(_state)}: leave: lifestone-recall: check before: {why}: /lifestone is the way home (m6-no-safe-way-home)");
         return BeginLastResort(session);
+    }
+
+    /// <summary>
+    /// She is away from home with too few Prismatic Tapers, or none of a scarab, to cast Lifestone Recall: <c>/lifestone</c> needs no components (the owner, 2026-12-17; it halves her mana, ACE <c>HandleActionTeleToLifestone</c>). False at
+    /// home, without the spell, or while her book, her pack or the spell table is unread.
+    /// </summary>
+    private bool RecallShortOfTapers(IGameSessionView session, out string why)
+    {
+        why = string.Empty;
+        var state = session.State;
+        var account = _options.Buff?.AccountName;
+        if (!state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell)
+            || !_context.Spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var info)
+            || LevelFloor.HeldForAccount(state, info.School, account) is not { } held
+            || !LevelFloor.ShortComponent(held, info, out var need, out var shortWeenie, out _, account)
+            || (shortWeenie.Wcid != GearKit.PrismaticTaperWcid && !ScarabStock.IsScarab(shortWeenie.Wcid))
+            || AutopilotTravelRule.Input(state, _ground, _context.Facts, _context.Routes, RungDirection.Home, _context.Grounds, _context.Spells).Where == RungWhere.Home)
+        {
+            return false;
+        }
+
+        why = $"the pack is short of a component of Lifestone Recall ({need})";
+        return true;
+    }
+
+    /// <summary>A way home that would cast a recall she has not the components for is <c>/lifestone</c> instead; null: not this case. A refused command is sent again, as often as a recall is recast on a fizzle.</summary>
+    private ScenarioStatus? LifestoneForTapers(string walk)
+    {
+        if (_session is not { } session || !RecallShortOfTapers(session, out var why) || LifestoneHome(session, walk, why) is not { } begun) // whatever the job: she is never left without a way out
+        {
+            return null;
+        }
+
+        _lastResortResends = Fighter.RecallHome.MaxFizzles;
+        _story.Add(_clock, AutopilotPlain.LifestoneForTapers);
+        return begun;
     }
 
     /// <summary>True when the walk home from where she stands is no way home (<see cref="LastResortRule.NoSafeWalkOut"/>): the body's own ground is read, not the run's (a rung move leaves her on the last one).</summary>
@@ -138,6 +178,7 @@ public sealed partial class AutopilotScenario
         _phase = RunPhase.LastResort;
         _phaseStart = _clock;
         _lastResortHandle = null;
+        _lastResortResends = 0;
         _lastResortFrom = session.State.Self.Position;
         _lastResortAt = _clock;
         _lastResortConfirmedAt = double.NaN;
@@ -167,7 +208,15 @@ public sealed partial class AutopilotScenario
 
         if (outcome.Kind != ActionOutcomeKind.Confirmed)
         {
-            return LastResortStop(LastResortReason(outcome), $"the recall ended {outcome.Kind}: {outcome.Detail ?? "no detail"}");
+            if (_lastResortResends <= 0)
+            {
+                return LastResortStop(LastResortReason(outcome), $"the recall ended {outcome.Kind}: {outcome.Detail ?? "no detail"}");
+            }
+
+            _lastResortResends--;
+            _log.Warn(LogCategory, $"survival: {StateName(_state)}: leave: lifestone-recall: the recall ended {outcome.Kind}: {outcome.Detail ?? "no detail"}: /lifestone is sent again");
+            (_lastResortHandle, _lastResortAt) = (null, _clock);
+            return ScenarioStatus.Running;
         }
 
         if (double.IsNaN(_lastResortConfirmedAt))
@@ -264,7 +313,7 @@ public sealed partial class AutopilotScenario
     {
         _lastResortHandle = null;
         var stop = LastResortRule.Stop(reason);
-        _log.Error(LogCategory, $"survival: {StateName(_state)}: leave: lifestone-recall: check failed: {why}: the run stops by name {stop} (no retry; walk failed: {_lastResortWalk}, after {_lastResortFor})");
+        _log.Error(LogCategory, $"survival: {StateName(_state)}: leave: lifestone-recall: check failed: {why}: the run stops by name {stop} (no further try; walk failed: {_lastResortWalk}, after {_lastResortFor})");
         return Stop(stop, ok: false, $"the last resort /lifestone after the failed walk {_lastResortWalk} ({_lastResortFor}): {why}");
     }
 }

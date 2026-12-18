@@ -91,6 +91,9 @@ public sealed record VillaInput(
     /// <summary>The level the villa's steps start at while no house is owned (<see cref="VillaSchedule.FromLevel"/>; a rig may lower it to drive the schedule on a low character).</summary>
     public int FromLevel { get; init; } = VillaSchedule.FromLevel;
 
+    /// <summary>The hours after a cave's stone before its next fetch (<see cref="VillaSchedule.StoneHours"/>; <see cref="WritRule.NextFetch"/>).</summary>
+    public int StoneHours { get; init; } = VillaSchedule.StoneHours;
+
     /// <summary>M6 16 E5a2: what the lockpick step says of the notes it counted or left out (<see cref="Quartermaster.PurseView.CounterSays"/>), or empty.</summary>
     public string LockpickNotesSay { get; init; } = string.Empty;
 
@@ -164,6 +167,12 @@ public static class VillaSchedule
     /// stones). A house already owned keeps its rent and storage steps at any level.
     /// </summary>
     public const int FromLevel = 50;
+
+    /// <summary>
+    /// The hours she lets pass after a cave's stone before she fetches that cave's next one, when her settings do not say (<c>villa_stone_hours</c>): the hour of each cave's own pick-up timer, the server's
+    /// quest rows' 3,600 s (<see cref="WritFacts.Caves"/>, <see cref="WritRule.NextFetch"/>). No setting shortens a cave's own timer.
+    /// </summary>
+    public const int StoneHours = 1;
 
     /// <summary>The weigh order.</summary>
     public static IReadOnlyList<VillaStep> Order { get; } = [VillaStep.Rent, VillaStep.Purchase, VillaStep.LockpickBuy, VillaStep.WritHandIn, VillaStep.WritFetch, VillaStep.Storage];
@@ -425,7 +434,7 @@ public static class VillaSchedule
                     return (false, pace.Token, pace.Why, null);
                 }
 
-                var cave = WritRule.NextFetch(input.Caves, input.Timers, input.Now, out var why);
+                var cave = WritRule.NextFetch(input.Caves, input.Timers, input.Now, out var why, input.StoneHours);
                 return cave is null ? (false, "no-cave-due", pace.Why + "; " + why, null) : (true, pace.Token, pace.Why + "; " + why, cave);
             }
 

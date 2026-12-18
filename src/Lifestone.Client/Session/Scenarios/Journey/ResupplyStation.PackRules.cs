@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -33,7 +34,7 @@ public static class CoinFloat
     /// <summary>
     /// The trip's own spend at the profile's prices: every home stock line a vendor sells, under its keep, to its keep (an account formula's line is left out while every focus is held: <see cref="FociComponents"/>), and every town stock
     /// line under its trip line to its keep (bought on the way out, from the same purse). The scrolls and the leather set are not in it: they wait on the sale's coin (D123), and a note changed for them is named at the buy. The buff bot's
-    /// fee ware is not in it either (its keep of 100, <see cref="BuffBotFee.BaseKeep"/>, is 1,550,000 pyreals at Uziz, 62 coin stacks): a buy of it is paid from the trade notes, changed at the counter.
+    /// fee ware is not in it either (its keep of 100, <c>platinum_scarab_keep</c>'s default, is 1,550,000 pyreals at Uziz, 62 coin stacks): a buy of it is paid from the trade notes, changed at the counter.
     /// </summary>
     /// <param name="ground">The ground.</param>
     /// <param name="held">The count the pack holds of a weenie.</param>
@@ -62,7 +63,7 @@ public static class CoinFloat
         foreach (var line in ground.TownStock)
         {
             var have = held(line.Wcid);
-            if (line.Wcid == ServerTools.BuffBotWire.FeeWcid || (line.FeeOnly && level < line.FeeFromLevel))
+            if (line.Wcid == BuffBotWire.FeeWcid || (line.FeeOnly && level < line.FeeFromLevel))
             {
                 continue; // the fee's ware is paid from the notes; under the bot's fee level nothing asks for its line
             }

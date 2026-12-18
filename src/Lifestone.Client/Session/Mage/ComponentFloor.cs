@@ -108,7 +108,7 @@ public static class ComponentFloor
         ArgumentNullException.ThrowIfNull(info);
         ArgumentNullException.ThrowIfNull(counters);
         line = string.Empty;
-        foreach (var (component, _) in SlotsOf(info, accountName, holdsFocus))
+        foreach (var (component, count) in SlotsOf(info, accountName, holdsFocus))
         {
             if (!ComponentWeenies.TryGetByComponent(component, out var weenie))
             {
@@ -117,9 +117,10 @@ public static class ComponentFloor
 
             for (var i = 0; i < counters.LineCount; i++)
             {
-                if (counters.LineAt(i).Wcid == weenie.Wcid && counters.AtFloor(i))
+                // a floor-only line is at its floor for a spell that burns more of it than she holds, whatever the stop line says (the ring burns two Diamond Scarabs a cast)
+                if (counters.LineAt(i).Wcid == weenie.Wcid && (counters.AtFloor(i) || (counters.IsFloorOnly(i) && counters.HeldOf(i) < count)))
                 {
-                    line = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{weenie.Name} {counters.HeldOf(i)} held, under its stop line {counters.LineAt(i).StopUnder}");
+                    line = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{weenie.Name} {counters.HeldOf(i)} held, under its stop line {Math.Max(counters.LineAt(i).StopUnder, count)}");
                     return true;
                 }
             }

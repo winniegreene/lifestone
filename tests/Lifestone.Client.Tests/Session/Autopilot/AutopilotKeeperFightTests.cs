@@ -522,10 +522,10 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_counters_trip_waits_for_the_lull_by_name()
+    public void The_counters_trip_for_the_taper_waits_for_the_lull_by_name_when_her_way_home_is_not_payable()
     {
         var ground = GroundCatalog.Get(Den);
-        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
+        var low = AutopilotRig.TaperLine(ground);
         var lowered = false;
         var w = new ApWorld(Den, output, atHome: false, onKill: (world, _) => // the fight uses the line up with a hostile on her
         {
@@ -533,7 +533,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
             {
                 lowered = true;
                 Hostile(world);
-                world.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1));
+                world.SetHeld(low.Wcid, low.TripUnder - 1);
             }
         });
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
@@ -551,7 +551,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         });
 
         Assert.Equal(AutopilotState.Fight, autopilot.State);
-        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: ", StringComparison.Ordinal) && l.Contains("Male Tusker hit her ", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith(Urgent, StringComparison.Ordinal) && l.Contains("Male Tusker hit her ", StringComparison.Ordinal) && l.Contains("she fights on and the trip waits for the lull", StringComparison.Ordinal)); // no recall in the book: the trip waits
         Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Trip);
         Assert.Contains(w.Lines, l => l.Contains("stop asked (logistics-trip)", StringComparison.Ordinal));
@@ -561,7 +561,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
     public void A_counters_trip_the_lull_holds_is_recorded_with_its_hold_since_it_first_stood_and_cleared_when_it_goes()
     {
         var ground = GroundCatalog.Get(Den);
-        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
+        var low = AutopilotRig.TaperLine(ground);
         var lowered = false;
         var w = new ApWorld(Den, output, atHome: false, onKill: (world, _) =>
         {
@@ -569,7 +569,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
             {
                 lowered = true;
                 Hostile(world);
-                world.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1));
+                world.SetHeld(low.Wcid, low.TripUnder - 1);
             }
         });
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
@@ -882,12 +882,12 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         Assert.Null(AutopilotPlain.Jargon(said));
     }
 
-    /// <summary>The counters' trip, the other asker of the one wait: its line under the trip line with an attacker on her every 3 s leaves by Lifestone Recall at the file's limit.</summary>
+    /// <summary>The counters' trip for the taper under its line, with an attacker on her every 3 s: the line is the stop line, so she leaves at once by Lifestone Recall and waits for no lull (trip_wait_seconds is for the trips that can wait).</summary>
     [Fact]
-    public void The_counters_trip_that_waited_the_files_limit_for_a_lull_leaves_by_lifestone_recall()
+    public void The_counters_trip_for_a_taper_line_under_its_trip_line_leaves_at_once_by_lifestone_recall_though_attacked()
     {
         var ground = GroundCatalog.Get(Den);
-        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
+        var low = AutopilotRig.TaperLine(ground);
         var lowered = false;
         var w = new ApWorld(Den, output, atHome: false, onKill: (world, _) =>
         {
@@ -895,7 +895,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
             {
                 lowered = true;
                 Hostile(world);
-                world.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1)); // under the trip line, not under the stop line
+                world.SetHeld(low.Wcid, low.TripUnder - 1);
             }
         })
         {
@@ -907,12 +907,12 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => lowered);
-        Attacked(w, autopilot, _ => w.Lines.Any(l => l.StartsWith(TripWaitingLine, StringComparison.Ordinal)));
         var began = w.Now;
         Attacked(w, autopilot, _ => UrgentArrow(arrows));
-        Assert.InRange(w.Now - began, 28, 36); // the counters check each second; the wait began a check or two before its line
+        Assert.InRange(w.Now - began, 0, 10); // not the 30 s of a trip that can wait
 
-        Assert.Single(w.Lines, l => l.StartsWith(Urgent, StringComparison.Ordinal) && l.Contains("no lull came in 30 s (trip_wait_seconds)", StringComparison.Ordinal) && l.Contains("Lifestone Recall is payable", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith(TripWaitingLine, StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith(Urgent, StringComparison.Ordinal) && l.Contains("Lifestone Recall", StringComparison.Ordinal));
         Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == AutopilotState.Travel && a.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal));
         w.Run(autopilot, a => a.State == AutopilotState.Trip);
         Assert.Contains(RecallHomeStation.StationName, Kinds(w));
@@ -955,6 +955,53 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         Attacked(w, autopilot, a => UrgentArrow(arrows));
         Assert.InRange(w.Now - began, 20, AutopilotScenario.KeeperTripLullSeconds - 5);
         Assert.Single(w.Lines, l => l.StartsWith(Urgent + "the fight-back owes a trip", StringComparison.Ordinal) && l.Contains("Lifestone Recall is payable", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The owner, 2026-12-17: under her taper line she leaves at once by the recall, whatever would hold another trip: the minimum stint, and attackers on her. The line is her settings file's, on every ground.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Under_her_taper_line_she_leaves_the_fight_at_once_held_by_nothing(bool attacked)
+    {
+        var taper = GroundCatalog.Get(Den).Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
+        var low = double.NaN;
+        var w = new ApWorld(Den, output, atHome: false, onKill: (world, _) =>
+        {
+            if (double.IsNaN(low))
+            {
+                low = world.Now;
+                if (attacked)
+                {
+                    Hostile(world);
+                }
+
+                world.SetHeld(taper.Wcid, taper.TripUnder - 1);
+            }
+        })
+        {
+            Spells = RecallSpells,
+            MinStintSeconds = 10_000, // a trip for a line she is not out of waits this long
+        };
+        LearnRecall(w);
+        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        w.Run(autopilot, _ => !double.IsNaN(low));
+        if (attacked)
+        {
+            Attacked(w, autopilot, _ => UrgentArrow(arrows));
+        }
+        else
+        {
+            w.Run(autopilot, _ => UrgentArrow(arrows));
+        }
+
+        Assert.InRange(w.Now - low, 0, 5); // the counters read each second
+        Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == AutopilotState.Travel && a.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("held back by the minimum stint", StringComparison.Ordinal) || l.StartsWith(TripWaitingLine, StringComparison.Ordinal) || l.StartsWith("buff refresh: leave asked", StringComparison.Ordinal));
     }
 
     [Theory]

@@ -222,32 +222,35 @@ public sealed record FightOptions
     /// </summary>
     public GroundKeepAside? KeepAsideDefault { get; init; }
 
-    /// <summary>
-    /// The thresholds the loot step runs with (M5 7 F28, D95): <see cref="LootThresholds"/> with the ground's loot setting laid under it. The keep floor is the profile's <c>loot.min_value_per_burden</c> (<see cref="HuntingGround.Loot"/>) unless
-    /// <see cref="LootThresholds"/> already sets another floor than the default (an explicit value of the run wins); a ground without the section keeps the default. The sellable item types are the types some vendor of the ground buys
-    /// (<see cref="HuntingGround.SellableItemTypes"/>) when the profile has a loot section and the thresholds name none, so a ground that has not been told what its loot is for keeps every type as before.
-    /// </summary>
-    public MageLootThresholds EffectiveLootThresholds
-    {
-        get
-        {
-            var ground = GroundProfile;
-            if (ground.Loot is not { } setting)
-            {
-                return JumpCapped(LootThresholds.KeepAside is null && KeepAsideDefault is { } byDefault ? LootThresholds with { KeepAside = new KeepAsideRule(byDefault) } : LootThresholds, ground); // M6 14 (m6-lore-cantrips): the climber's default
-            }
+    /// <summary>Her settings file's <c>[Loot]</c> section (<see cref="Mage.CharacterPolicy.LootFloors"/>), set by the journey's stations from the character's policy; null (a plain fight): none.</summary>
+    public LootFloors? LootFloors { get; init; }
 
-            return JumpCapped(LootThresholds with
+    /// <summary>The thresholds the loot step starts with: <see cref="LootThresholdsFor"/> while she still visits the buff bot.</summary>
+    public MageLootThresholds EffectiveLootThresholds => LootThresholdsFor(selfBuffs: false);
+
+    /// <summary>
+    /// The thresholds the loot step runs with (M5 7 F28, D95): <see cref="LootThresholds"/> with the ground's loot setting laid under it (<see cref="HuntingGround.Loot"/>: the burden cap, the load line and the keep-aside block) and the
+    /// ground's buyers on every ground. The sellable item types are the types some vendor of the ground buys (<see cref="HuntingGround.SellableItemTypes"/>) when the profile has a loot section and the thresholds name none, so a ground that has not been
+    /// told what its loot is for keeps every type as before. The floors are her <see cref="LootFloors"/>' line for the ground (<see cref="LootFloors.Apply"/>), else the thresholds' own; the fight lays them again at each corpse
+    /// with the live cut-over (<see cref="MageLootRules.WithFloors"/>).
+    /// </summary>
+    /// <param name="selfBuffs">True once she no longer visits the buff bot for buffs (<see cref="BuffBotCover.SelfBuffs"/>).</param>
+    public MageLootThresholds LootThresholdsFor(bool selfBuffs)
+    {
+        var ground = GroundProfile;
+        // Every ground prices an item at its buyers' rates, loot section or not: a [Loot] line is a payout, worked out at the same buyers (tools/loot-table Sampler, ground.LootBuyers).
+        var buyers = LootThresholds.Buyers.Count != 0 ? LootThresholds.Buyers : ground.LootBuyers;
+        var thresholds = ground.Loot is not { } setting
+            ? JumpCapped((LootThresholds.KeepAside is null && KeepAsideDefault is { } byDefault ? LootThresholds with { KeepAside = new KeepAsideRule(byDefault) } : LootThresholds) with { Buyers = buyers }, ground) // M6 14 (m6-lore-cantrips): the climber's default
+            : JumpCapped(LootThresholds with
             {
-                MinValuePerBurden = LootThresholds.MinValuePerBurden == MageLootThresholds.DefaultMinValuePerBurden ? setting.MinValuePerBurden : LootThresholds.MinValuePerBurden,
                 SellableItemTypes = LootThresholds.SellableItemTypes != 0 ? LootThresholds.SellableItemTypes : ground.SellableItemTypes,
-                MinPayout = LootThresholds.MinPayout != 0 ? LootThresholds.MinPayout : setting.MinPayout, // M5 7 F29 (D96): the payout floor, the per-item burden cap, the buyers' rates and the load line, all the profile's
-                MaxItemBurden = LootThresholds.MaxItemBurden != 0 ? LootThresholds.MaxItemBurden : setting.MaxItemBurden,
-                Buyers = LootThresholds.Buyers.Count != 0 ? LootThresholds.Buyers : ground.LootBuyers,
+                MaxItemBurden = LootThresholds.MaxItemBurden != 0 ? LootThresholds.MaxItemBurden : setting.MaxItemBurden, // M5 7 F29 (D96): the per-item burden cap and the load line, the profile's
+                Buyers = buyers,
                 LoadLinePercent = LootThresholds.LoadLinePercent == MageLootThresholds.DefaultLoadLinePercent && setting.LoadLinePercent > 0 ? setting.LoadLinePercent : LootThresholds.LoadLinePercent,
                 KeepAside = LootThresholds.KeepAside ?? ((setting.KeepAside ?? KeepAsideDefault) is { } keepAside ? new KeepAsideRule(keepAside) : null), // M5 7 F30 (the owner): the wands and cantrip pieces kept aside and never sold; M6 14 (m6-lore-cantrips): the profile's block, else the climber's default
             }, ground);
-        }
+        return LootFloors is { } floors ? floors.Apply(thresholds, ground.Key, selfBuffs) : thresholds;
     }
 
     /// <summary>M6 14 pit-hold: on a ground with jumps the loot's load line is held to <see cref="MageLootThresholds.JumpLoadLinePercent"/> (100%: past it the load slows her run and lowers her jump, and the jump's need is fixed).</summary>

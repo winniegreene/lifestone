@@ -136,11 +136,11 @@ public sealed class LevelingAuditTests
     {
         var cave = GroundCatalog.Get("tusker-cave");
         var reserve = Lifestone.Client.Session.Mage.EverySpellPlan.ReserveOf(cave, 22, botOn: true, villaOn: false, Lifestone.Client.Session.Contracts.HouseOwnership.None, 0, "none");
-        var scarabs = cave.TownStock.Where(l => l.Name is "Gold Scarab" or "Pyreal Scarab").Sum(l => (long)l.Price * l.Keep);
+        var scarabs = cave.TownStock.Where(l => l.Name is "Gold Scarab" or "Pyreal Scarab").Sum(l => (long)l.Price * Lifestone.Client.Session.Contracts.ScarabFigures.Defaults.TownStopUnder);
 
-        Assert.Equal(232_500, scarabs);
-        Assert.True(reserve.Supplies >= 232_500); // the town stock's 232,500 is in it whole: a fix leaves out the held-back lines
-        Assert.Contains("town stock line(s) 232500", reserve.Why, StringComparison.Ordinal);
+        Assert.Equal(46_500, scarabs); // the stock she needs: 20 of each at 775 and 1,550
+        Assert.True(reserve.Supplies >= 46_500); // the town stock's 46,500 is in it whole: a fix leaves out the held-back lines
+        Assert.Contains("2 town stock line(s) ", reserve.Why, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -210,36 +210,6 @@ public sealed class LevelingAuditTests
     }
 
     /// <summary>
-    /// Fix 3 (the owner's decision of 2026-11-19: the task repeats while it remains a boost to her experience an hour): a round's rate is its kills' experience from the arm to the counter's completion, plus the
-    /// quest's fixed reward, over the hours from the arm to the turn-in. Here the earlier climber's live round (cache/m6/14/live/ladder3, 2026-11-13 20:54 to 2026-11-14 00:12 UTC and the turn-in at 00:17:33: about
-    /// 3.4 hours) with 500 Guards at 31,200 each (30,000 x her 1.04, the simulator's matchup): (15,600,000 + 20,000,000) / 3.4 h.
-    /// </summary>
-    [Fact]
-    public void Fix_3_a_whole_round_of_the_kill_task_measures_its_experience_an_hour_with_the_reward()
-    {
-        var quest = QuestCatalog.Get("tusker-guard-kill-task");
-        var task = new Lifestone.Client.Session.Autopilot.LadderKillTask(quest);
-        var log = new Lifestone.Client.Tests.RecordingLogSink(Lifestone.Client.Diagnostics.LogSeverity.Info);
-        static Lifestone.Client.Session.Contracts.ChatLine Line(string text, Lifestone.Client.Session.Contracts.ChatKind kind) => new(0, kind, 0, kind == Lifestone.Client.Session.Contracts.ChatKind.Tell ? "Shoichi" : null, 0, text);
-        var t0 = DateTimeOffset.UnixEpoch;
-
-        void Read(string text, Lifestone.Client.Session.Contracts.ChatKind kind, DateTimeOffset at, long xp)
-        {
-            var before = task.Phase;
-            Assert.True(task.Read(Line(text, kind), log), text);
-            task.NoteRound(before, at, xp);
-        }
-
-        Read(task.ArmTalk.Expect.Reply!, Lifestone.Client.Session.Contracts.ChatKind.Tell, t0, 100_000_000);
-        Assert.Equal(Lifestone.Client.Session.Autopilot.KillTaskPhase.Armed, task.Phase);
-        Read("You have killed 500 Tusker Guards! Your task is complete!", Lifestone.Client.Session.Contracts.ChatKind.System, t0.AddMinutes(198), 115_600_000);
-        Read(quest.Done.Reply!, Lifestone.Client.Session.Contracts.ChatKind.Tell, t0.AddMinutes(204), 115_600_000);
-
-        Assert.Equal(TimeSpan.FromMinutes(204), task.LastRoundTime);
-        Assert.Equal((15_600_000 + 20_000_000) / 3.4, task.LastRoundXpPerHour!.Value, 1);
-    }
-
-    /// <summary>
     /// Finding "no spell plan on the kill task's ground": ScrivenerLearnPlan.RungOf matches a rung's own ground or its outdoor fallback only, so on
     /// the Tusker Barracks (the Quarters' second alternate, hunted for the kill task from level 40) it is null: the learn plan, the held-scroll
     /// read and the scroll keep rule are all off there (LogisticsCounters' ladder null, ScrollKeepRule.cs:242), for the task's hours. M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks is the rung of 40-49, so its
@@ -286,27 +256,27 @@ public sealed class LevelingAuditTests
     /// (scrivener-stock.json) holds 89 such lines at each level I to VI: 89 x (1,000 + 5,000 + 10,000 + 50,000) = 5,874,000 pyreals from III
     /// to VI. Here: the run's level-9 trip on real stock rows, each line's school and powers as the spell table gives them (the I to VI
     /// pattern 1, 50, 100, 150, 200, 250, pinned by EverySpellPlanTests). M6 sprint (the owner, 2026-11-20: buy every spell she might cast, not
-    /// the ones that make a target or its armour weaker): the item debuff (Brittlemail) is no longer bought (EverySpellVerdict.NotCast); the
-    /// buffs for others and the weapon auras still are.
+    /// the ones that make a target or its armour weaker): the item debuff (Brittlemail) is no longer bought (EverySpellVerdict.NotCast). The owner,
+    /// 2026-12-18: nor are the buffs and heals she can only cast on another character (EverySpellPlan.AimedAtAnother); her own weapon auras still are.
     /// </summary>
     [Fact]
-    public void Audit_at_level_9_the_every_spell_rule_buys_buffs_for_others_and_weapon_auras()
+    public void Audit_at_level_9_the_every_spell_rule_buys_the_weapon_auras_and_no_longer_the_buffs_for_others()
     {
         uint[] powers = [1, 50, 100, 150, 200, 250];
-        var lines = new Dictionary<string, (DatReaderWriter.Enums.MagicSchool School, bool Beneficial)>(StringComparer.Ordinal)
+        var lines = new Dictionary<string, (DatReaderWriter.Enums.MagicSchool School, bool Beneficial, bool SelfTargeted)>(StringComparer.Ordinal)
         {
-            ["Armor Other"] = (DatReaderWriter.Enums.MagicSchool.LifeMagic, true),
-            ["Heal Other"] = (DatReaderWriter.Enums.MagicSchool.LifeMagic, true),
-            ["Infuse Health Other"] = (DatReaderWriter.Enums.MagicSchool.LifeMagic, true),
-            ["Aura of Blood Drinker Self"] = (DatReaderWriter.Enums.MagicSchool.ItemEnchantment, true),
-            ["Aura of Swift Killer Self"] = (DatReaderWriter.Enums.MagicSchool.ItemEnchantment, true),
-            ["Brittlemail"] = (DatReaderWriter.Enums.MagicSchool.ItemEnchantment, false),
+            ["Armor Other"] = (DatReaderWriter.Enums.MagicSchool.LifeMagic, true, false),
+            ["Heal Other"] = (DatReaderWriter.Enums.MagicSchool.LifeMagic, true, false),
+            ["Infuse Health Other"] = (DatReaderWriter.Enums.MagicSchool.LifeMagic, true, false),
+            ["Aura of Blood Drinker Self"] = (DatReaderWriter.Enums.MagicSchool.ItemEnchantment, true, true),
+            ["Aura of Swift Killer Self"] = (DatReaderWriter.Enums.MagicSchool.ItemEnchantment, true, true),
+            ["Brittlemail"] = (DatReaderWriter.Enums.MagicSchool.ItemEnchantment, false, false),
         };
         var catalog = ScrivenerCatalog.Default.WithStock(ScrivenerStock.Of(ScrivenerStock.Default.Spells.Where(s => lines.ContainsKey(s.Line))));
         var holtburg = ScrivenerCatalog.Default.Scriveners.Where(s => s.Places.Any(p => p.Town == "Holtburg")).Select(s => s.Wcid).ToHashSet();
         Lifestone.Client.Session.Mage.EverySpellFact? Fact(uint id) =>
             catalog.Stock.Spell(id) is { } spell && lines.TryGetValue(spell.Line, out var line)
-                ? new Lifestone.Client.Session.Mage.EverySpellFact(spell.Name, line.School, powers[spell.Level - 1], line.Beneficial)
+                ? new Lifestone.Client.Session.Mage.EverySpellFact(spell.Name, line.School, powers[spell.Level - 1], line.Beneficial, line.SelfTargeted)
                 : null;
         var input = new Lifestone.Client.Session.Mage.EverySpellInput
         {
@@ -323,10 +293,10 @@ public sealed class LevelingAuditTests
         foreach (var line in lines.Keys)
         {
             var pick = result.Picks.Single(p => p.Line == line);
-            var expected = line == "Brittlemail" ? Lifestone.Client.Session.Mage.EverySpellVerdict.NotCast : Lifestone.Client.Session.Mage.EverySpellVerdict.Buy;
-            Assert.Equal(expected, pick.Verdict); // the buffs for others and the auras: a fix still open (refused, no use to her); the debuff: not bought since the owner's rule of 2026-11-20
+            var expected = line.Contains("Self", StringComparison.Ordinal) ? Lifestone.Client.Session.Mage.EverySpellVerdict.Buy : Lifestone.Client.Session.Mage.EverySpellVerdict.NotCast;
+            Assert.Equal(expected, pick.Verdict); // the auras on her own weapon: bought; the buffs for others (the owner, 2026-12-18) and the debuff (2026-11-20): not
         }
 
-        Assert.True(result.Spent >= 5 * 250); // each bought line at its highest level at the bar (II or III here), from 250 to 1,000 a scroll at III
+        Assert.True(result.Spent >= 2 * 250); // each bought line at its highest level at the bar (II or III here), from 250 to 1,000 a scroll at III
     }
 }

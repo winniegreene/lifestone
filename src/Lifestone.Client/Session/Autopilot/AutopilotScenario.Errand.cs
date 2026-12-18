@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot.Instructions;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -525,7 +526,7 @@ public sealed partial class AutopilotScenario
         ArgumentNullException.ThrowIfNull(session);
         var state = session.State;
         var level = state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var read) ? read : 0;
-        reserve = EverySpellPlan.ReserveOf(_ground, level, _context.Facts.BuffBotOn?.Invoke() ?? false, _context.Facts.EverySpellVilla, state.HouseStatus, 0, OrderBuyPlanned, DrinkDitch.Now(state, _context.Spells, out _), BuffBotFee.LotOf(BuffBotFee.KeepFor(_ground, state, _context.Facts, _context.Spells).Keep, GearInventory.CountOf(state, [], Lifestone.ServerTools.BuffBotWire.FeeWcid)), potions: state.OwnerFigures.Potions); // decision E9: the trip's own rule, read live as the resupply's is (ResupplyStation.EverySpell.cs)
+        reserve = OrderReserve(state, level);
         return new OrderTurn
         {
             State = state,
@@ -537,6 +538,12 @@ public sealed partial class AutopilotScenario
             Reserve = reserve.Total,
         };
     }
+
+    /// <summary>The coin an order's buy keeps (<see cref="EverySpellPlan.ReserveOf"/>), read live as the resupply reads it (<c>ResupplyRun.EverySpellReserveFor</c>); an errand's buy and a school order's price are checked against it.</summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="level">Her level.</param>
+    private EverySpellReserve OrderReserve(GameState state, int level) =>
+        EverySpellPlan.ReserveOf(_ground, level, _context.Facts.BuffBotOn?.Invoke() ?? false, _context.Facts.EverySpellVilla, state.HouseStatus, 0, OrderBuyPlanned, DrinkDitch.Now(state, _context.Spells, out _), Math.Max(0, state.OwnerFigures.Scarabs.TownStopUnder - GearInventory.CountOf(state, [], BuffBotWire.FeeWcid)), potions: state.OwnerFigures.Potions); // decision E9: the trip's own rule, read live as the resupply's is (ResupplyStation.EverySpell.cs)
 
     /// <summary>True when <paramref name="key"/> is an order's compiled key (it starts <see cref="ErrandCompiler.KeyPrefix"/>) that the order quest book does not hold: no station may begin for it (risk G1).</summary>
     /// <param name="key">The quest's key.</param>

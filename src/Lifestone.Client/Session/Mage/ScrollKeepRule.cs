@@ -1,11 +1,11 @@
 using System.Globalization;
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -56,6 +56,9 @@ public enum ScrollKeepKind
 
     /// <summary>M6 item 14 S3: a level of a plan line the buff bot casts while its stop applies to the run: not kept and not read, a VII included; the loot rules judge it.</summary>
     BotCovers,
+
+    /// <summary>The owner's ruling of 2026-12-17: the spell is one she never casts (<see cref="ScrollKeepRule.OutsideKit"/>): not kept, not carried, never picked up to be read; the loot and sale rules judge it.</summary>
+    NotInKit,
 }
 
 /// <summary>The keep rule's answer for one item: the kind and the reason (the line, the level and why).</summary>
@@ -236,7 +239,7 @@ public static class ScrollKeepRule
 
     /// <summary>
     /// M6 sprint (the owner's rule of 2026-11-19): a looted scroll is kept to be read when its spell is not in the book and ACE lets her read it now (<c>Player.CanReadScroll</c>, Player_Skills.cs:458-471 @95ef426d:
-    /// <see cref="ResupplyRun.CanRead(PlayerQualities, MagicSchool, uint, out string)"/>); known, or refused now, it is the loot rules'. The verdict's <see cref="ScrollKeepVerdict.Level"/> names the spell (level 0: no plan line).
+    /// <see cref="ResupplyRun.CanRead(PlayerQualities, MagicSchool, uint, out string)"/>); known, refused now, or outside her kit (<see cref="OutsideKit"/>, the owner's ruling of 2026-12-17), it is the loot rules'. The verdict's <see cref="ScrollKeepVerdict.Level"/> names the spell (level 0: no plan line).
     /// </summary>
     private static ScrollKeepVerdict Unknown(uint id, SpellInfo info, Spellbook book, PlayerQualities q)
     {
@@ -247,12 +250,54 @@ public static class ScrollKeepRule
             return new ScrollKeepVerdict(ScrollKeepKind.NotAbove, string.Create(c, $"{info.Name} ({id}) is in the book already: not kept"), null, level);
         }
 
+        if (OutsideKit(info) is { } outside)
+        {
+            return new ScrollKeepVerdict(ScrollKeepKind.NotInKit, string.Create(c, $"{info.Name} ({id}) {outside}: not kept, not carried, not picked up to be read (the owner, 2026-12-17)"), null, level);
+        }
+
         if (ResupplyRun.CanRead(q, info.School, info.Power, out var readWhy) != LearnReason.None)
         {
             return new ScrollKeepVerdict(ScrollKeepKind.Unreadable, string.Create(c, $"{info.Name} ({id}) is not in the book, but ACE would refuse the read now ({readWhy}): not kept"), null, level);
         }
 
         return new ScrollKeepVerdict(ScrollKeepKind.Keep, string.Create(c, $"scroll of {info.Name} ({id}, {info.School}, power {info.Power}): not in her book and ACE lets her read it ({readWhy}): kept to be read (the owner's rule of 2026-11-19)"), null, level);
+    }
+
+    /// <summary>ACE's level VII starts at this power (<c>SpellFormula.MinPower</c>, SpellFormula.cs:95-106 @95ef426d). No vendor sells a level VII scroll, so loot is the only way to one.</summary>
+    private const uint ViiPower = 300;
+
+    private static readonly HashSet<string> LevelNumerals = new(StringComparer.Ordinal) { "I", "II", "III", "IV", "V", "VI", "VII", "VIII" };
+
+    /// <summary>
+    /// The owner's ruling of 2026-12-17: why a spell is one she never casts, or null when it may be. Below level VII, two kinds are outside her kit: a spell that only weakens a target or its items
+    /// (no <c>Beneficial</c> flag, an enchantment) and is none of the debuff lines the fight scores (<see cref="EverySpellPlan.CastDebuffLines"/>); and a buff or heal aimed at another character (beneficial, not
+    /// <c>SelfTargeted</c>, Creature Enchantment or Life Magic: <see cref="EverySpellPlan.AimedAtAnother"/>). A level VII or over is kept whatever it does, as no shop sells one. What she buys asks the same two tests
+    /// (<see cref="EverySpellVerdict.NotCast"/>, 2026-11-20 and 2026-12-18).
+    /// </summary>
+    /// <param name="info">The spell's SpellTable row.</param>
+    public static string? OutsideKit(SpellInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (info.Power >= ViiPower)
+        {
+            return null;
+        }
+
+        if ((info.Flags & SpellFlags.Beneficial) == 0)
+        {
+            return info.MetaSpellType == SpellType.Enchantment && !EverySpellPlan.CastDebuffLines.Contains(LineOf(info.Name))
+                ? "only weakens a target or its items and is no debuff her fight scores"
+                : null;
+        }
+
+        return EverySpellPlan.AimedAtAnother(true, (info.Flags & SpellFlags.SelfTargeted) != 0, info.School) ? "is a buff or heal aimed at another character" : null;
+    }
+
+    /// <summary>A spell's line: its name without the level numeral ("Fire Vulnerability Other II" is "Fire Vulnerability Other").</summary>
+    private static string LineOf(string name)
+    {
+        var cut = name.LastIndexOf(' ');
+        return cut > 0 && LevelNumerals.Contains(name[(cut + 1)..]) ? name[..cut] : name;
     }
 
     /// <summary>

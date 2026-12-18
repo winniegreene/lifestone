@@ -93,6 +93,9 @@ public enum AutopilotQuestUse
 
     /// <summary>She may run it by herself whenever its own rules (its level band, its gate, its timer) allow; a quest given levels is this at those levels (<see cref="AutopilotSettings.QuestLevels"/>).</summary>
     Auto,
+
+    /// <summary>She may run it by herself, as <see cref="Auto"/>, until it has been completed once. From then on it is <see cref="Command"/>: only an order runs it again.</summary>
+    Once,
 }
 
 /// <summary>A quest's levels in <c>[Quests]</c>, both ends inclusive: <c>65</c> is from 65 up (<see cref="To"/> null), <c>60-80</c> between the two. The quest is <c>auto</c> there and <c>command</c> elsewhere.</summary>
@@ -194,14 +197,32 @@ public sealed class AutopilotSettings
     /// <summary>The default of <see cref="PressWaitsForBest"/>: the vitals policy's press waits for the cheapest level's whole give to fit (docs/autopilot-rules.md, "Her fight and her mana").</summary>
     public const bool DefaultPressWaitsForBest = true;
 
-    /// <summary>The default of <see cref="TaperKeepWithBot"/>: the owner's ruling of 2026-11-27 (docs/autopilot-rules.md, "The cut-over from the buff bot").</summary>
-    public const int DefaultTaperKeepWithBot = 750;
+    /// <summary>The default of <see cref="TaperKeepWithBot"/>: the owner's ruling of 2026-12-17 (docs/autopilot-rules.md, "Tapers").</summary>
+    public const int DefaultTaperKeepWithBot = 650;
 
     /// <summary>The default of <see cref="TaperKeepSelfBuffed"/>: the same ruling.</summary>
-    public const int DefaultTaperKeepSelfBuffed = 1500;
+    public const int DefaultTaperKeepSelfBuffed = 2000;
 
     /// <summary>The default of <see cref="TaperTripUnder"/>: the same ruling.</summary>
     public const int DefaultTaperTripUnder = 25;
+
+    /// <summary>The default of <see cref="ScarabKeep"/>: the owner's ruling of 2026-12-17 (docs/autopilot-rules.md, "Scarabs").</summary>
+    public const int DefaultScarabKeep = 50;
+
+    /// <summary>The default of <see cref="PlatinumScarabKeep"/>: the same ruling.</summary>
+    public const int DefaultPlatinumScarabKeep = 100;
+
+    /// <summary>The default of <see cref="ScarabTownStopUnder"/>: the same ruling; the most of one scarab an outing of her run used was 16 (cache/m6/sprint/run-fresh-m6r18).</summary>
+    public const int DefaultScarabTownStopUnder = 20;
+
+    /// <summary>The default of <see cref="ScarabTripUnder"/>: the same ruling: she goes home from the field for a scarab only when she holds none.</summary>
+    public const int DefaultScarabTripUnder = 1;
+
+    /// <summary>The default of <see cref="ScarabEarlyVisitPercent"/>: the owner's ruling of 2026-12-17: little money early, so a fifth of each count a visit.</summary>
+    public const int DefaultScarabEarlyVisitPercent = 20;
+
+    /// <summary>The default of <see cref="DiamondScarabKeep"/>: the owner's ruling of 2026-12-18: no shop sells the Diamond Scarab and it is earned, so for now she aims to hold none.</summary>
+    public const int DefaultDiamondScarabKeep = 0;
 
     /// <summary>The <c>press_waits_for_best</c> setting: true waits for the cheapest level's whole give to fit; false sends the cheapest level whose whole give fits now (<see cref="Lifestone.Client.Session.Contracts.OwnerFigures"/>).</summary>
     public bool PressWaitsForBest { get; set; } = DefaultPressWaitsForBest;
@@ -229,6 +250,24 @@ public sealed class AutopilotSettings
 
     /// <summary>The <c>taper_trip_under</c> setting: the Prismatic Taper count under which she goes to town for tapers.</summary>
     public int TaperTripUnder { get; set; } = DefaultTaperTripUnder;
+
+    /// <summary>The <c>scarab_keep</c> setting: the count she tops each scarab up to at a seller, from spare money; Platinum Scarabs are <see cref="PlatinumScarabKeep"/>'s.</summary>
+    public int ScarabKeep { get; set; } = DefaultScarabKeep;
+
+    /// <summary>The <c>platinum_scarab_keep</c> setting: the count she tops Platinum Scarabs up to, from spare money (the buff bot's fee and her level VII spells).</summary>
+    public int PlatinumScarabKeep { get; set; } = DefaultPlatinumScarabKeep;
+
+    /// <summary>The <c>scarab_town_stop_under</c> setting: the stock of a scarab she needs: she stops at another town on her way out when she holds fewer.</summary>
+    public int ScarabTownStopUnder { get; set; } = DefaultScarabTownStopUnder;
+
+    /// <summary>The <c>scarab_trip_under</c> setting: she goes home from the field when she holds fewer of a scarab.</summary>
+    public int ScarabTripUnder { get; set; } = DefaultScarabTripUnder;
+
+    /// <summary>The <c>scarab_early_visit_percent</c> setting: until she can cast a spell that burns a Gold, Pyreal or Platinum Scarab, a visit buys at most this share of a scarab's count.</summary>
+    public int ScarabEarlyVisitPercent { get; set; } = DefaultScarabEarlyVisitPercent;
+
+    /// <summary>The <c>diamond_scarab_keep</c> setting: how many Diamond Scarabs she aims to hold. No shop sells them, so this is no shopping count: the Diamond Heart trade hunts while she holds fewer, a built character is granted this many, and 0 is none.</summary>
+    public int DiamondScarabKeep { get; set; } = DefaultDiamondScarabKeep;
 
     /// <summary>The <c>recall_dance</c> setting: whether, with her mana under the recall's cost and no mana drink held, she presses Lifestone Recall again until a cast starts (<see cref="RecallDanceMode"/>); on by the owner's ruling of 2026-12-09.</summary>
     public RecallDanceMode RecallDance { get; set; } = RecallDanceMode.On;
@@ -316,6 +355,18 @@ public sealed class AutopilotSettings
 
     /// <summary>The <c>daily_quests</c> setting, <c>--daily-quests</c>'s value at the start; off is the option's default.</summary>
     public DailyQuestMode DailyQuests { get; set; } = DailyQuestMode.Off;
+
+    /// <summary>The default of <see cref="VillaFromLevel"/>: the villa is not turned on under level 50 (the owner, 2026-11-24), so a fresh climber's first town trips buy no Crude Lockpick and fetch no writ stone.</summary>
+    public const int DefaultVillaFromLevel = Housing.VillaSchedule.FromLevel;
+
+    /// <summary>The <c>villa_from_level</c> setting: the level the villa's steps start at while no house is owned; a house already owned keeps its rent and storage at any level.</summary>
+    public int VillaFromLevel { get; set; } = DefaultVillaFromLevel;
+
+    /// <summary>The default of <see cref="VillaStoneHours"/>: the hour of the four caves' own pick-up timers (the server's quest rows, 3,600 s each), which no setting shortens.</summary>
+    public const int DefaultVillaStoneHours = Housing.VillaSchedule.StoneHours;
+
+    /// <summary>The <c>villa_stone_hours</c> setting: the hours she lets pass after a cave's stone before she fetches that cave's next one. A cave's own pick-up timer is the floor, so 1 is as it was.</summary>
+    public int VillaStoneHours { get; set; } = DefaultVillaStoneHours;
 
     /// <summary>The <c>gear_keep</c> setting, <c>--gear-keep</c>'s value at the start; on is the option's default.</summary>
     public Quartermaster.GearJudgeMode GearKeep { get; set; } = Quartermaster.GearJudgeMode.On;
@@ -590,6 +641,21 @@ public sealed class AutopilotSettings
     /// </summary>
     public OrderedDictionary<uint, SalvageWant?> SalvageWants { get; } = new() { [34] = new SalvageWant(1, 5), [64] = new SalvageWant(8, 10) };
 
+    /// <summary>The <c>[Loot]</c> section's <c>smallest_coin_pile</c>: a coin pile under it is left (0: every pile is taken; <see cref="Mage.MageLootThresholds.NoCoin"/>, the word <c>off</c>: every pile is left).</summary>
+    public long SmallestCoinPile { get; set; }
+
+    /// <summary>The <c>[Loot]</c> lines by key, in file order: a ground's key, or <see cref="Mage.LootFloors.DefaultKey"/> for a ground with no line.</summary>
+    public OrderedDictionary<string, Mage.LootFloorLine> LootLines { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>True while the <c>[Loot]</c> section says nothing a file without it does not: every coin pile, no line.</summary>
+    public bool LootAtDefaults => SmallestCoinPile == 0 && LootLines.Count == 0;
+
+    /// <summary>The <c>[Loot]</c> section as the loot rule reads it (<see cref="Mage.LootFloors"/>): a ground's line always applies.</summary>
+    public Mage.LootFloors LootFloorsOf() => new(
+        SmallestCoinPile,
+        LootLines.Where(l => l.Key != Mage.LootFloors.DefaultKey).ToDictionary(l => l.Key, l => l.Value, StringComparer.Ordinal),
+        LootLines.TryGetValue(Mage.LootFloors.DefaultKey, out var fallback) ? fallback : null);
+
     /// <summary>The ground's word; <see cref="AutopilotGroundUse.Command"/> for a ground not in the file. A ground given a range is <see cref="AutopilotGroundUse.Auto"/>; <see cref="GroundUseAt"/> reads its range.</summary>
     public AutopilotGroundUse GroundUse(string key) => Grounds.TryGetValue(key, out var use) ? use : AutopilotGroundUse.Command;
 
@@ -780,7 +846,7 @@ public sealed record AutopilotLadderConversion(string Text, IReadOnlyList<string
 public static partial class AutopilotSettingsFile
 {
     /// <summary>The sections, in the order a new file has them.</summary>
-    public static IReadOnlyList<string> Sections { get; } = ["Settings", "Grounds", "Items", SalvageSection, "Quests", QuestCashSection, DisplaySection];
+    public static IReadOnlyList<string> Sections { get; } = ["Settings", "Grounds", "Items", SalvageSection, LootSection, "Quests", QuestCashSection, DisplaySection];
 
     /// <summary>The section of the salvage materials: <c>material = off | lowest workmanship, full bags</c>.</summary>
     public const string SalvageSection = "Salvage";
@@ -796,6 +862,21 @@ public static partial class AutopilotSettingsFile
 
     private const string SalvageComment = "; material = off | lowest workmanship, full bags to gather. A material not listed is off; any salvage material may be named.";
 
+    /// <summary>The section of the owner's loot floors: <c>smallest_coin_pile</c>, and <c>ground-key | default = payout, per burden [| payout, per burden]</c>.</summary>
+    public const string LootSection = "Loot";
+
+    /// <summary>The <c>[Loot]</c> key of the smallest coin pile taken, in pyreals.</summary>
+    public const string SmallestCoinPileKey = "smallest_coin_pile";
+
+    /// <summary>The largest <c>smallest_coin_pile</c>: a bound against a mistyped count, not a game fact.</summary>
+    public const long MaxSmallestCoinPile = 1_000_000;
+
+    private const string LootComment =
+        "; smallest_coin_pile = off | pyreals: a coin pile under it is left on the corpse (0 = every pile is taken, off = none is).\r\n" +
+        "; ground-key = least payout an item must fetch, least payout a burden unit [| the same once she buffs herself and no longer visits the buff bot]. default = the line of a ground with none; with neither, the loot rule's own default floor stands.\r\n" +
+        "; tools\\loot-table.ps1 floors works the lines out from the grounds' loot tables (docs/loot-table.md).\r\n" +
+        "; The Redoubt's, the Outskirts', the Retreat's and the Burrow's lines (0, 9) and the Sho den's (4000, 54) are their old ground figures: the value a burden unit (10; 60) times the home buyers' buy price 0.9 (Renald and Cindrue; ACE Vendor.cs 591-598, payout = floor(rate x Value + 0.1)), the least payout as it was.";
+
     /// <summary>The section of the quests' cash holds: <c>quest-key = gate | pyreals</c>.</summary>
     public const string QuestCashSection = "QuestCash";
 
@@ -808,13 +889,14 @@ public static partial class AutopilotSettingsFile
     /// <summary>The old section a file may still have: read once, its bands turned into ground ranges, and taken out (<see cref="ConvertLadder"/>).</summary>
     public const string OldLadderSection = "Ladder";
 
-    /// <summary>The keys of settings the file no longer holds, with what a line that still names one is told: it is kept out and the rest of the file stands (the owner, 2026-12-14: the Mana Potion settings are potions_max_level and potions_to_carry).</summary>
-    private static readonly Dictionary<string, string> RetiredKeys = new(StringComparer.Ordinal)
+    /// <summary>The keys the file no longer holds, by section, with what a line that still names one is told: it is kept out and the rest of the file stands (the owner, 2026-12-14: the Mana Potion settings are potions_max_level and potions_to_carry).</summary>
+    private static readonly Dictionary<(string Section, string Key), string> RetiredKeys = new()
     {
-        ["mana_potions"] = "the way out keeps no reserve; potions_to_carry is the count she carries",
-        ["mana_potions_under_level"] = "use potions_max_level, the highest level at which she carries Mana Potions",
-        ["leave_after_retreats"] = "a ground that fails her is set aside for one buff cycle at its first failure, so no count of retreats is kept",
-        ["opener_tries"] = "tries_before_moving_on is the one count of tries every place gives a thing before it goes on, the opener's casts too",
+        [("Settings", "mana_potions")] = "the way out keeps no reserve; potions_to_carry is the count she carries",
+        [("Settings", "mana_potions_under_level")] = "use potions_max_level, the highest level at which she carries Mana Potions",
+        [("Settings", "leave_after_retreats")] = "a ground that fails her is set aside for one buff cycle at its first failure, so no count of retreats is kept",
+        [("Settings", "opener_tries")] = "tries_before_moving_on is the one count of tries every place gives a thing before it goes on, the opener's casts too",
+        [(LootSection, "floors")] = "a ground's line always applies, and smallest_coin_pile with it",
     };
 
     /// <summary>The quest word that runs a quest first, once, at the run's start; replaces <c>--autopilot-start-quest</c>, which overrides it for one release.</summary>
@@ -893,8 +975,17 @@ public static partial class AutopilotSettingsFile
         return settings;
     }
 
-    /// <summary>The first file from the war mage's ladder, the ground catalog, <see cref="AutopilotComponentDrops"/> and <see cref="QuestDefaults()"/>.</summary>
-    public static AutopilotSettings First() => First(LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), AutopilotComponentDrops.Names, QuestDefaults());
+    /// <summary>The first file from the war mage's ladder, the ground catalog, <see cref="AutopilotComponentDrops"/> and <see cref="QuestDefaults()"/>, with her loot floors: <see cref="FirstLootLines"/>.</summary>
+    public static AutopilotSettings First()
+    {
+        var settings = First(LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), AutopilotComponentDrops.Names, QuestDefaults());
+        foreach (var (ground, line) in FirstLootLines)
+        {
+            settings.LootLines[ground] = Mage.LootFloorLine.Parse(line)!;
+        }
+
+        return settings;
+    }
 
     /// <summary>
     /// Today's word of each quest the file holds (<see cref="QuestKeys"/>), in the catalog's order, as the level up job runs it with <c>--autopilot-ladder-quests</c> at its default: <c>auto</c> for a quest a rule of hers picks
@@ -903,24 +994,26 @@ public static partial class AutopilotSettingsFile
     /// </summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(QuestCatalog.All, LadderLoader.WarMage);
 
-    /// <summary><see cref="QuestDefaults()"/> over <paramref name="quests"/>, less the quest rungs of <paramref name="ladder"/> and the dailies (<see cref="DailyQuests"/>: <c>--daily-quests</c> decides them).</summary>
+    /// <summary><see cref="QuestDefaults()"/> over <paramref name="quests"/>, less the quest rungs of <paramref name="ladder"/>. The dailies (<see cref="DailyQuests"/>) and the villa's four stone fetches are among them: each has its own word, and <c>daily_quests</c> stays the master switch of the dailies.</summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(IEnumerable<Quest> quests, Ladder ladder)
     {
         ArgumentNullException.ThrowIfNull(quests);
         ArgumentNullException.ThrowIfNull(ladder);
         var rungs = LadderRungQuests(ladder);
-        return [.. quests.Where(q => !rungs.Contains(q.Key) && !DailyQuests.Is(q.Key)).Select(q => KeyValuePair.Create(q.Key, PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command))];
+        return [.. quests.Where(q => !rungs.Contains(q.Key)).Select(q => KeyValuePair.Create(q.Key, PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command))];
     }
 
     /// <summary>The keys of the quests the file holds: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are.</summary>
     public static IReadOnlySet<string> QuestKeys() => QuestDefaults().Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// True for a quest a rule of hers may pick with no order: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>) or a trophy turn-in (a hunt-until step on a ground,
-    /// <see cref="AutopilotQuestRule.Trophies"/>), never a kill task. A kill task is picked by herself only when the file says so (<see cref="LadderKillTask"/>).
+    /// True for a quest a rule of hers may pick with no order: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>), a trophy turn-in (a hunt-until step on a ground,
+    /// <see cref="AutopilotQuestRule.Trophies"/>), a daily (<see cref="DailyQuests"/>, which <c>daily_quests</c> also has to allow) or one of the villa's stone fetches (<see cref="Housing.WritFacts.Caves"/>), never another kill task.
+    /// A kill task is picked by herself only when the file says so (<see cref="LadderKillTask"/>).
     /// </summary>
     public static bool PickedByHerself(Quest quest) =>
-        quest is not null && !IsKillTask(quest) && (quest.Ladder is not null || quest.Steps.Any(s => s.Kind == QuestStepKind.HuntUntil && s.Ground is not null));
+        quest is not null && !IsKillTask(quest)
+        && (quest.Ladder is not null || DailyQuests.Is(quest.Key) || Housing.WritFacts.Caves.Any(c => c.QuestKey == quest.Key) || quest.Steps.Any(s => s.Kind == QuestStepKind.HuntUntil && s.Ground is not null));
 
     /// <summary>True for a kill task the file decides: a quest with a kill step (<see cref="LadderKillTask"/>), not a daily (<see cref="DailyQuests"/>, which <c>--daily-quests</c> decides).</summary>
     public static bool IsKillTask(Quest quest) => quest is not null && quest.Steps.Any(s => s.Kind == QuestStepKind.Kill) && !DailyQuests.Is(quest.Key);
@@ -940,8 +1033,8 @@ public static partial class AutopilotSettingsFile
     public static string SprintText() => Write(null, Sprint());
 
     /// <summary>
-    /// Qwinnie's sprint file: <see cref="FirstTo"/> at <see cref="SprintTopLevel"/> with no level stop (M6 D149), looting on, and the owner's two quest lines: the Tusker Guard kill task <c>auto</c>, and the Atlan wand from <see cref="SprintWandLevel"/>; the on-screen clock to <see cref="SprintTimerLevel"/>; <see cref="SprintQuestsOff"/> off.
-    /// Every other quest keeps today's word. The rules of play the sprint turns on are on, and <see cref="SprintHeldGround"/> is <c>command</c>.
+    /// Qwinnie's sprint file: <see cref="FirstTo"/> at <see cref="SprintTopLevel"/> with no level stop (M6 D149), looting on, and the owner's quest lines: the Atlan wand from <see cref="SprintWandLevel"/>, each repeatable quest at the levels <see cref="SprintWindows"/>;
+    /// the on-screen clock to <see cref="SprintTopLevel"/>; <see cref="SprintQuestsOff"/> off. Every other quest keeps today's word. The rules of play the sprint turns on are on, and <see cref="SprintHeldGround"/> is <c>command</c>.
     /// </summary>
     public static AutopilotSettings Sprint()
     {
@@ -950,7 +1043,11 @@ public static partial class AutopilotSettingsFile
         settings.EnduranceForCoordination = true; // the owner's ruling of 2026-11-18: Endurance 100 and Coordination 10 at creation
         settings.Look = Scenarios.ClimberLooks.AuburnPigtails; // the owner's choice of 2026-11-28
         settings.Loot = true;
-        settings.SetQuestWord(SprintKillTask, AutopilotQuestUse.Auto);
+        foreach (var (quest, from, to) in SprintWindows)
+        {
+            settings.SetQuestLevels(quest, new AutopilotQuestLevels(from, to));
+        }
+
         foreach (var quest in SprintQuestsOff)
         {
             settings.SetQuestWord(quest, AutopilotQuestUse.Off);
@@ -958,7 +1055,7 @@ public static partial class AutopilotSettingsFile
 
         settings.SetQuestLevels(SprintWand, new AutopilotQuestLevels(SprintWandLevel, null));
         settings.Finish = FinishGoals.Wand | FinishGoals.Villa; // the sprint's end goals (M6 D151): the Atlan wand and the villa
-        settings.TimerToLevel = SprintTimerLevel;
+        settings.TimerToLevel = SprintTopLevel;
         settings.QuestCash[SprintCashQuest] = new QuestCashWant(null); // the first dungeon pays for the next gate
         settings.WalkGroup = Movement.Wayfinding.WalkGroupMode.Report;
         settings.DailyQuests = DailyQuestMode.On;
@@ -972,8 +1069,41 @@ public static partial class AutopilotSettingsFile
         settings.SalvageFromLevel = SprintSalvageFromLevel;
         settings.TripWaitSeconds = (int)AutopilotScenario.KeeperTripLullSeconds; // the fight-back's own wait, so one figure serves the hunt's owed trip too
         settings.SetWord(SprintHeldGround, AutopilotGroundUse.Command);
+        settings.SmallestCoinPile = SprintSmallestCoinPile;
         return settings;
     }
+
+    /// <summary>
+    /// Qwinnie's coin (the owner, 2026-12-17): none. A coin pick-up took 2.9 s in sprint run m6r18; piles before level 25 came to 4,394 pyreals in all and the largest of the run was 4,953 (the run's
+    /// loot log), far under the least payout of the items her floors take a pick-up for.
+    /// </summary>
+    public const long SprintSmallestCoinPile = Mage.MageLootThresholds.NoCoin;
+
+    /// <summary>
+    /// The <c>[Loot]</c> lines of a first file, Qwinnie's, Winnie's and Dora's alike: <c>tools\loot-table.ps1 floors</c> over the 25,000-corpse tables (seed 0) with run m6r18's measured inputs, the main pack filled to 80% in an
+    /// hour, and, for the three grounds of her last levels, in four hours once she buffs herself (docs/loot-table.md, "Her loot floors"). A ground with no rate of its own takes a measured one: the Cavern the Cave's, the Habitat
+    /// the Abode's, the Quarters and Temple Fort Tethana the Barracks', the Holding and the Black Spawn Den the Armory's. Too few corpses were measured on the Redoubt, the Outskirts, the Retreat, the Burrow and the Sho den, so
+    /// their lines are their old ground figures, converted as <see cref="LootComment"/> says. The Crater Caves have no line.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Ground, string Line)> FirstLootLines =
+    [
+        ("tusker-lodge", "8750, 10"),
+        ("tusker-cave", "6500, 0"),
+        ("tusker-cavern", "8750, 0"),
+        ("tusker-abode", "12500, 0"),
+        ("tusker-habitat", "12000, 10"),
+        ("tusker-barracks", "10500, 10"),
+        ("tusker-quarters", "10250, 10"),
+        ("tusker-temple-fort-tethana", "9750, 10"),
+        ("tusker-armory", "12500, 10 | 21000, 20"),
+        ("tusker-holding", "12750, 10 | 21000, 15"),
+        ("black-spawn-den-aluvian", "9500, 10 | 19000, 5"),
+        ("black-spawn-den-sho", "4000, 54"),
+        ("holtburg-redoubt", "0, 9"),
+        ("holtburg-outskirts", "0, 9"),
+        ("tusker-retreat", "0, 9"),
+        ("tusker-burrow", "0, 9"),
+    ];
 
     /// <summary>
     /// The first file of a climber that plays the war mage's ladder, cheat-free, created with the traditional mage's attributes: <see cref="First()"/> with <c>plays_as = climber</c>
@@ -1011,11 +1141,23 @@ public static partial class AutopilotSettingsFile
     /// <summary>The quest whose hold waits for the next gate's coin in a fresh climber's file (<c>[QuestCash]</c>).</summary>
     public const string SprintCashQuest = "worcer-heirlooms";
 
-    /// <summary>The level the sprint's on-screen clock stops at: M6's gate (M6 D151).</summary>
-    public const int SprintTimerLevel = 80;
-
-    /// <summary>The kill task the owner set <c>auto</c> in Qwinnie's file.</summary>
-    public const string SprintKillTask = "tusker-guard-kill-task";
+    /// <summary>
+    /// The levels Qwinnie's file runs each repeatable kill task at, first and last (docs/autopilot-rules.md, "Repeats by level window", holds the numbers and their sources):
+    /// the Male, Female and Crimsonback tusks to the last level her measured experience an hour is under what their turn-in pays an hour (39, 41, 60);
+    /// the Tusker Guard kill task from the Barracks' gate (40) to the last level her own ground pays under the round's rate (57), because her hunting rate climbs to the Armory's after it;
+    /// Zahir's and Massein's dailies from the floor the simulator proved (77) to <see cref="SprintTopLevel"/>: their pay is a fixed amount of experience and a kill pays the same at every level (ACE <c>Player.EarnXP</c> has no level term), so no level past the floor ends them;
+    /// Rothe's daily from level 40, the floor that section rules, to <see cref="SprintTopLevel"/>.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Quest, int From, int To)> SprintWindows =
+    [
+        ("tusk-male", 5, 39),
+        ("tusk-female", 1, 41),
+        ("tusk-crimsonback", 12, 60),
+        ("tusker-guard-kill-task", 40, 57),
+        ("massein-mosswart-kill-task", 77, SprintTopLevel),
+        ("zahir-elemental-kill-task", 77, SprintTopLevel),
+        ("rothe-tumerok-kill-task", 40, SprintTopLevel),
+    ];
 
     /// <summary>The quests a sprint never runs: they pay less experience a minute than the hunt does at their levels (docs/autopilot-rules.md).</summary>
     public static readonly IReadOnlyList<string> SprintQuestsOff = ["lubziklan-stolen-goods", "nen-ai-pet-drudge"];
@@ -1313,6 +1455,22 @@ public static partial class AutopilotSettingsFile
                 }
 
                 return null;
+            case LootSection:
+                switch (key.Trim().ToLowerInvariant())
+                {
+                    case SmallestCoinPileKey:
+                        settings.SmallestCoinPile = one.SmallestCoinPile;
+                        break;
+                    default:
+                        foreach (var (k, v) in one.LootLines)
+                        {
+                            settings.LootLines[k] = v;
+                        }
+
+                        break;
+                }
+
+                return null;
             default:
                 foreach (var (k, v) in one.Items)
                 {
@@ -1348,6 +1506,11 @@ public static partial class AutopilotSettingsFile
                     settings.SalvageWants.Remove(material.Id);
                 }
 
+                return null;
+            case LootSection when key.ToLowerInvariant() is SmallestCoinPileKey:
+                return AutopilotSettingsEdit.Refused(AutopilotSettingsProblemKind.NotAWord, $"a key of [{section}] is not taken out: {key} takes a value");
+            case LootSection:
+                settings.LootLines.Remove(key.ToLowerInvariant());
                 return null;
             default:
                 settings.Items.Remove(key);
@@ -1401,6 +1564,12 @@ public static partial class AutopilotSettingsFile
                 case QuestCashSection:
                     settings.QuestCash[line.Key!] = new QuestCashWant(line.Canonical == QuestCashWant.GateWord ? null : long.Parse(line.Canonical!, CultureInfo.InvariantCulture));
                     break;
+                case LootSection when line.Key == SmallestCoinPileKey:
+                    settings.SmallestCoinPile = line.Canonical == SalvageOffWord ? Mage.MageLootThresholds.NoCoin : long.Parse(line.Canonical!, CultureInfo.InvariantCulture);
+                    break;
+                case LootSection:
+                    settings.LootLines[line.Key!] = Mage.LootFloorLine.Parse(line.Canonical)!;
+                    break;
                 case "Quests":
                     if (line.QuestLevels is { } levels)
                     {
@@ -1435,7 +1604,7 @@ public static partial class AutopilotSettingsFile
         Check(settings);
         var lines = Scan(text ?? Template, null, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
-        var wanted = Wanted(settings);
+        var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults);
         var written = new HashSet<(string Section, string Key)>();
         var output = new List<ScannedLine>();
         foreach (var line in lines)
@@ -1476,6 +1645,10 @@ public static partial class AutopilotSettingsFile
                 if (section == SalvageSection)
                 {
                     output.Add(Plain(SalvageComment, newline));
+                }
+                else if (section == LootSection)
+                {
+                    output.AddRange(LootComment.Split("\r\n").Select(c => Plain(c, newline)));
                 }
 
                 at = output.Count;
@@ -1578,7 +1751,8 @@ public static partial class AutopilotSettingsFile
 
     private static string BandKey(int from, int to) => string.Create(CultureInfo.InvariantCulture, $"{from}-{to}");
 
-    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings)
+    // lootKeys: the [Loot] section's two keys are written; a file without the section, whose values are at their defaults, is not given one.
+    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings, bool lootKeys)
     {
         var wanted = new Dictionary<(string, string), string>();
         foreach (var row in SettingRows)
@@ -1612,6 +1786,16 @@ public static partial class AutopilotSettingsFile
         foreach (var (key, want) in settings.QuestCash)
         {
             wanted[(QuestCashSection, key)] = want.ToString();
+        }
+
+        if (lootKeys)
+        {
+            wanted[(LootSection, SmallestCoinPileKey)] = settings.SmallestCoinPile == Mage.MageLootThresholds.NoCoin ? SalvageOffWord : settings.SmallestCoinPile.ToString(CultureInfo.InvariantCulture);
+        }
+
+        foreach (var (key, line) in settings.LootLines)
+        {
+            wanted[(LootSection, key)] = line.ToString();
         }
 
         foreach (var (key, use) in settings.Quests)
@@ -1669,6 +1853,19 @@ public static partial class AutopilotSettingsFile
             if (want.Pyreals is < 1)
             {
                 throw new ArgumentException($"the cash of {key} is {want.Pyreals}, not gate or 1 pyreal or more", nameof(settings));
+            }
+        }
+
+        if (settings.SmallestCoinPile is < 0 or > MaxSmallestCoinPile && settings.SmallestCoinPile != Mage.MageLootThresholds.NoCoin)
+        {
+            throw new ArgumentException($"{SmallestCoinPileKey} = {settings.SmallestCoinPile} is not 0 to {MaxSmallestCoinPile}", nameof(settings));
+        }
+
+        foreach (var (key, line) in settings.LootLines)
+        {
+            if ((key != Mage.LootFloors.DefaultKey && !IsGroundKey(key)) || Mage.LootFloorLine.Parse(line.ToString()) != line)
+            {
+                throw new ArgumentException($"[{LootSection}] {key} = {line} is not a line the file can hold", nameof(settings));
             }
         }
 
@@ -1816,7 +2013,7 @@ public static partial class AutopilotSettingsFile
                     var keys = section == DisplaySection ? DisplayKeys : SettingKeys;
                     if (!keys.Contains(normal))
                     {
-                        if (section == "Settings" && RetiredKeys.TryGetValue(normal, out var retired))
+                        if (RetiredKeys.TryGetValue((section, normal), out var retired))
                         {
                             Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retired}");
                             continue;
@@ -2005,6 +2202,55 @@ public static partial class AutopilotSettingsFile
                     if (knownQuests is not null && !AllQuestKeys().Contains(normal))
                     {
                         Problem(AutopilotSettingsProblemKind.UnknownQuest, $"no quest '{normal}' in the quest catalog");
+                        continue;
+                    }
+
+                    break;
+                }
+
+                case LootSection:
+                {
+                    normal = key.ToLowerInvariant();
+                    if (RetiredKeys.TryGetValue((section, normal), out var retiredLoot))
+                    {
+                        Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retiredLoot}");
+                        continue;
+                    }
+
+                    if (normal == SmallestCoinPileKey && value.Equals(SalvageOffWord, StringComparison.OrdinalIgnoreCase))
+                    {
+                        canonical = SalvageOffWord;
+                        break;
+                    }
+
+                    if (normal == SmallestCoinPileKey)
+                    {
+                        if (!LevelPattern().IsMatch(value) || !long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var pile) || pile > MaxSmallestCoinPile)
+                        {
+                            Problem(AutopilotSettingsProblemKind.NotACount, $"{SmallestCoinPileKey} is off or a whole number of pyreals, 0 to {MaxSmallestCoinPile:N0}");
+                            continue;
+                        }
+
+                        canonical = pile.ToString(CultureInfo.InvariantCulture);
+                        break;
+                    }
+
+                    if (normal != Mage.LootFloors.DefaultKey && !IsGroundKey(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.BadGroundName, $"'{key}' is not a ground's name (lower-case words joined by '-'), {SmallestCoinPileKey} or {Mage.LootFloors.DefaultKey}");
+                        continue;
+                    }
+
+                    canonical = Mage.LootFloorLine.Parse(value)?.ToString();
+                    if (canonical is null)
+                    {
+                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a ground's loot line is 'least payout, least payout a burden unit' (whole numbers, 0 to {Mage.LootFloorLine.MaxPayout:N0} and 0 to {Mage.LootFloorLine.MaxPerBurden:N0}), with an optional '| payout, per burden' once she buffs herself, as '12500, 10 | 21000, 20'");
+                        continue;
+                    }
+
+                    if (knownGrounds is not null && normal != Mage.LootFloors.DefaultKey && !knownGrounds.Contains(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.UnknownGround, $"no hunting ground '{normal}'");
                         continue;
                     }
 

@@ -267,7 +267,7 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
         private uint _row = 0x80006000;
         private uint _item = 0x80007000;
 
-        public Trip(string key, int coins = 300_000, Func<StockLine, int>? held = null, bool inGround = true, long xp = 6000, int sidePacks = 0)
+        public Trip(string key, int coins = 300_000, Func<StockLine, int>? held = null, bool inGround = true, long xp = 6000, int sidePacks = 0, bool notes = true)
         {
             Ground = GroundCatalog.Get(key);
             Vendor = new VendorRig(coins);
@@ -325,7 +325,7 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
                 Own("Mana Potion", Lifestone.Client.Session.Fighter.FighterKit.ManaPotionWcid, MiscType, 1, (ushort)Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultPotionsToCarry);
             }
 
-            foreach (var note in Ground.Supplies.Purse.Notes)
+            foreach (var note in notes ? Ground.Supplies.Purse.Notes : [])
             {
                 for (var i = 0; i < note.Count; i++)
                 {
@@ -405,8 +405,8 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
 
     private static int Int(string fields, string name) => int.Parse(Field(fields, name), CultureInfo.InvariantCulture);
 
-    /// <summary>Every restockable line one under its trip line (above its stop line); the carried lines at their keep.</summary>
-    private static Func<StockLine, int> AllLow(HuntingGround g) => l => g.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1);
+    /// <summary>Every restockable line one under its trip line (the taper is out there: its stop line is its trip line); the carried lines at their keep.</summary>
+    private static Func<StockLine, int> AllLow(HuntingGround g) => l => g.IsCarried(l.Wcid) ? l.Keep : l.TripUnder - 1;
 
     [Theory]
     [InlineData(Den, "Archmage Cindrue", null, "Archmage Cindrue", 1)] // the note seller is the visit's last stop (TownVisitRoute), and the notes are bought there after the wear; no Mana Potion line, so Thelnoth is no stop (the owner, 2026-12-14)
@@ -465,7 +465,7 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
     {
         var ground = GroundCatalog.Get(key);
         var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid));
-        var trip = Make(key, held: l => l.Wcid == low.Wcid ? Math.Max(l.StopUnder, l.TripUnder - 1) : l.Keep);
+        var trip = Make(key, held: l => l.Wcid == low.Wcid ? l.TripUnder - 1 : l.Keep);
         var run = trip.Start(forced: false);
 
         Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));

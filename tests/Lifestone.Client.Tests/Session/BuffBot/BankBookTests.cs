@@ -33,23 +33,18 @@ public sealed class BankBookTests
         new(number, "Piece " + number, 9200, kind, 0x2, 0x200, 0x400, 100, ImmutableDictionary<uint, int>.Empty.Add(AppraisalIds.ArcaneLore, lore).Add(AppraisalIds.ManaCurrent, mana), ImmutableDictionary<uint, uint>.Empty, [MajorFocus]);
 
     [Fact]
-    public void The_stop_finds_the_real_bot_first_and_the_stand_in_only_without_him()
+    public void The_stop_finds_the_bot_by_his_name_and_the_player_bit_on_his_landblock()
     {
         var r = new WorldActionRig();
-        Assert.False(BuffBotRule.FindBot(r.H.State, out _, out _));
-
-        Place(r, BuffBotWire.Guid, BuffBotWire.Name, Holtburg, 0);
-        Assert.True(BuffBotRule.FindBot(r.H.State, out var guid, out var real));
-        Assert.Equal((BuffBotWire.Guid, false), (guid, real));
+        Assert.False(BuffBotRule.FindBot(r.H.State, out _));
 
         Place(r, 0x5000099A, BuffBotWire.Name, 0x8602019A, WorldObjectTable.PlayerFlag); // a player of the name on another landblock: not the bot
-        Place(r, 0x80001111, BuffBotWire.Name, Holtburg, 0); // a thing of the name that is not a player: not the real bot
-        Assert.True(BuffBotRule.FindBot(r.H.State, out guid, out real));
-        Assert.Equal((BuffBotWire.Guid, false), (guid, real));
+        Place(r, 0x80001111, BuffBotWire.Name, Holtburg, 0); // a thing of the name that is not a player: not the bot
+        Assert.False(BuffBotRule.FindBot(r.H.State, out _));
 
         Place(r, Real, BuffBotWire.Name, Holtburg, WorldObjectTable.PlayerFlag);
-        Assert.True(BuffBotRule.FindBot(r.H.State, out guid, out real));
-        Assert.Equal((Real, true), (guid, real));
+        Assert.True(BuffBotRule.FindBot(r.H.State, out var guid));
+        Assert.Equal(Real, guid);
     }
 
     [Fact]
@@ -300,30 +295,4 @@ public sealed class BankBookTests
         Assert.Contains("not this character's", note, StringComparison.Ordinal);
         Assert.Null(AutopilotCheckpoint.ReadBanked(new MemoryCheckpointStore { Json = new AutopilotCheckpoint { Character = "Qwinnie", CharacterGuid = 0x5000010B }.ToJson() }, "Qwinnie", 0x5000010B, out _)); // none banked
     }
-
-    /// <summary>M6 item 17 (the owner, 2026-11-22): she hands the bot what she holds over her own taper line's clear count (850 keep, 300 trip line: 575), never more than it asks; none on a ground with no taper line.</summary>
-    [Theory]
-    [InlineData(663, 913, 88)] // her live count: 88 over the clear count
-    [InlineData(850, 913, 275)] // after a town visit
-    [InlineData(850, 50, 50)] // never more than it asks
-    [InlineData(500, 913, 0)] // under the clear count: none
-    public void She_spares_the_bot_what_her_taper_line_holds_over_its_clear_count(int held, int want, int give) =>
-        Assert.Equal(give, BuffBotRule.TapersToSpare(new Lifestone.Client.Session.Grounds.StockLine(BuffBotWire.TaperWcid, BuffBotWire.TaperName, 850, 300, 5), held, want));
-
-    [Fact]
-    public void She_spares_nothing_on_a_ground_with_no_taper_line() => Assert.Equal(0, BuffBotRule.TapersToSpare(null, 900, 913));
-
-    /// <summary>M6 item 17 (the owner, 2026-11-22: she is in town and buys them back at once): at a town visit's stop she hands the whole ask, down to her line's stop line (5).</summary>
-    [Theory]
-    [InlineData(663, 913, 658)] // her live count: all but her stop line's 5
-    [InlineData(1200, 913, 913)] // the whole ask
-    [InlineData(4, 913, 0)] // under her stop line: none
-    public void At_a_town_visit_she_hands_the_whole_ask_down_to_her_stop_line(int held, int want, int give) =>
-        Assert.Equal(give, BuffBotRule.TapersToSpare(new Lifestone.Client.Session.Grounds.StockLine(BuffBotWire.TaperWcid, BuffBotWire.TaperName, 850, 300, 5), held, want, buyBack: true));
-
-    [Theory]
-    [InlineData("bot=5000010C word=all lines=28 landed=28 told=1 recoveries=0 s=70 min_left_s=3590 fee=paid credits=2 gave=0 bot_kind=real banked=3 back=0 tapers_given=658 ok=yes", 658)]
-    [InlineData("bot=7A9B4F14 word=all lines=28 landed=28 told=1 recoveries=0 s=70 min_left_s=3590 fee=free credits=- gave=0 ok=yes", 0)]
-    [InlineData(null, 0)]
-    public void The_visit_reads_the_tapers_given_from_the_stops_line(string? verdict, int given) => Assert.Equal(given, BuffBotRule.TapersGivenIn(verdict));
 }

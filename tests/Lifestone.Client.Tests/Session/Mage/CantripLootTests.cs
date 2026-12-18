@@ -27,9 +27,9 @@ public sealed class CantripLootTests
 
     private static SpellInfo Named(uint id, string name) => WorldActionRig.Spell(id, SpellType.Enchantment) with { Name = name };
 
-    /// <summary>The climber's rule with a value-per-burden floor of 10 and the loot table's floor given (payout 20 a burden unit plus 5000 a slot), the load line at 100%.</summary>
+    /// <summary>The climber's rule with a value-per-burden floor of 10 and a <c>[Loot]</c> line's payout floor of 25 a burden unit, the load line at 100%.</summary>
     private static MageLootRules Floored() =>
-        new(new MageLootThresholds { MinValuePerBurden = 10, LoadLinePercent = 100, KeepAside = new KeepAsideRule(KeepAsideRule.ClimberDefault), TableFloor = new LootTableFloor(20, 5000, "a fixed floor") }, Spells);
+        new(new MageLootThresholds { MinValuePerBurden = 10, MinPayoutPerBurden = 25, LoadLinePercent = 100, KeepAside = new KeepAsideRule(KeepAsideRule.ClimberDefault) }, Spells);
 
     private static MageLootItem Piece(MageLootRules rules, uint guid, string name, uint type, uint value, ushort burden, params uint[] spells) =>
         rules.ItemFor(LootRulesTests.Item(type, value, burden, guid, name), KeepAsideRuleTests.Appraised(guid, null, spells), held: false, null, UsefulCantripTests.Qwinnie);
@@ -43,7 +43,7 @@ public sealed class CantripLootTests
         Piece(rules, 4, "Necklace", Jewelry, 300, 90, MajorFocus), // a useful great cantrip: the keep-aside rule's
         Piece(rules, 5, "Covenant Bracers", Armor, 9000, 600, MinorFocus) with { DefenceSkill = "Missile Defense 245" }, // needs a defence skill: never picked up
         new MageLootItem(6, "Sunstone", Gem, 9000, 5), // plain loot over every floor
-        Piece(rules, 7, "Shirt", 0x4, 2000, 100), // plain clothing, v/b 20: over the value floor, under the table's (20 x 100 + 5000)
+        Piece(rules, 7, "Shirt", 0x4, 2000, 100), // plain clothing, v/b 20: over the value floor, under the payout a burden unit (25 x 100)
     ];
 
     [Theory]
@@ -53,7 +53,7 @@ public sealed class CantripLootTests
     [InlineData(4u, MageLootVerdict.KeepAside, true)]
     [InlineData(5u, MageLootVerdict.DefenceSkill, false)]
     [InlineData(6u, MageLootVerdict.Keep, false)]
-    [InlineData(7u, MageLootVerdict.TableFloor, false)]
+    [InlineData(7u, MageLootVerdict.Payout, false)]
     public void No_floor_leaves_a_kept_cantrip_piece_a_Minor_or_an_unused_one_is_plain_loot_and_the_standing_rules_stand(uint guid, MageLootVerdict verdict, bool cantripLine)
     {
         var rules = Floored();
@@ -95,7 +95,7 @@ public sealed class CantripLootTests
     [InlineData(1200, new uint[] { })] // 1100 over, and 1000 is all under its grade: nothing is dropped and the piece is left, loudly
     public void Room_for_a_cantrip_piece_drops_the_plain_loot_first_then_the_lowest_grade_never_a_higher_one(int burden, uint[] dropped)
     {
-        var rules = new MageLootRules(new MageLootThresholds { MinValuePerBurden = 10, LoadLinePercent = 100, TableFloor = new LootTableFloor(20, 5000, "a fixed floor") }, Spells); // no keep-aside rule: the grade's own room
+        var rules = new MageLootRules(new MageLootThresholds { MinValuePerBurden = 10, MinPayoutPerBurden = 25, LoadLinePercent = 100 }, Spells); // no keep-aside rule: the grade's own room
         var ring = Piece(rules, 31, "Bracelet", Jewelry, 500, (ushort)burden, EpicWar); // one useful Epic: over the old girth's grade, level with the old ring's
         var plan = rules.Plan("Corpse of Tusker Guard", "Qwinnie", [ring], burden: Capacity - 100, Capacity, freeSlots: 50, sellLoot: Carried);
 

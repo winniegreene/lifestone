@@ -24,7 +24,8 @@
     The level up job's level stop rule (--autopilot-level). Default 10.
 
 .PARAMETER SkipCreate
-    Resume from the existing Winnie: steps 1 and 2 are skipped, with a WARN that their counts are not in the sum.
+    Resume from the existing climber: steps 1 and 2 are skipped, with a WARN that their counts are not in the sum, and her settings file is kept. Without it she is re-created, and a settings file of hers that
+    is not her template's is renamed aside (Autopilot-<climber>.ini.before-<UTC time>) and the template copied in its place.
 
 .PARAMETER OutDir
     Where the step logs and the verdict go. Default cache\m6\climb\<UTC time>.
@@ -138,8 +139,8 @@
     The length of one recording file in seconds (default 3600, soak.ps1's). Read only with -Record.
 
 .PARAMETER TimerLevel
-    The level the on-screen clock (--video-timer) stops at, never above -TargetLevel. Default 80, M6's gate (M6 D151):
-    the sprint runs on to its target level while the clock shows the time to 80. Read only with -Record.
+    The level the on-screen clock (--video-timer) stops at, never above -TargetLevel. Default 126, the run's top level:
+    the clock shows the time to that level. Read only with -Record.
 
 .PARAMETER OneWindow
     M6 onscreen start (owner ruling 2026-11-19: the sprint's whole run in one game window, one process, recorded from its first frame): the three steps run as ONE tools\play.ps1 process with --login-check=climber-start. In the window the live
@@ -202,7 +203,7 @@ param(
     [ValidateRange(10, 86400)]
     [int] $RecordSegmentSeconds = 3600,
     [ValidateRange(2, 275)]
-    [int] $TimerLevel = 80,
+    [int] $TimerLevel = 126,
     [ValidateSet('Winnie', 'Qwinnie')]
     [string] $Climber = 'Winnie',
     [string] $SteerRun = '',
@@ -250,11 +251,13 @@ if ($Resolution -and $FullScreen) { Write-Host '[climb] REFUSED: -FullScreen dra
 # The climber's settings file (docs/session.md section 220): Qwinnie's, or the one -Settings names, decides the run's switches and her window; a file not written yet is read from the template that will be copied.
 # Winnie's file is her template's first file (a climber's, copied before the run), so her switches stay the launcher's (the game logs that they override her file).
 $settingsFile = $null
+$settingsFromTemplate = $false
 if ($Climber -eq 'Qwinnie' -or $Settings) {
     $settingsName = if ($Settings) { $Settings } else { $Climber }
     $settingsPath = Join-Path (Get-ClimbUserDataFolder -RepoRoot $repoRoot) "Autopilot-$settingsName.ini"
-    if (Test-Path -LiteralPath $settingsPath) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsPath }
-    elseif (-not $Settings -and (Test-Path -LiteralPath $settingsTemplate)) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsTemplate; $settingsFile.Path = $settingsPath }
+    # A fresh run (no -SkipCreate) re-creates her, and her file is the template's from then on (Set-ClimbSettingsFile -Fresh), so the template decides; a resumed run plays by the file she has.
+    if ((Test-Path -LiteralPath $settingsPath) -and ($SkipCreate -or $Settings -or -not (Test-Path -LiteralPath $settingsTemplate))) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsPath }
+    elseif (-not $Settings -and (Test-Path -LiteralPath $settingsTemplate)) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsTemplate; $settingsFile.Path = $settingsPath; $settingsFromTemplate = $true }
     elseif ($Settings) { Write-Host "[climb] REFUSED: -Settings $Settings`: no file $settingsPath (the game would write a first file in its place)"; exit 1 }
 }
 $systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
@@ -264,7 +267,7 @@ $playFile = [IO.Path]::GetRelativePath($repoRoot, (Join-Path (Get-ClimbUserDataF
 $commands = Get-ClimbCommands -Minutes $Minutes -TargetLevel $TargetLevel -PlayTimeoutSeconds $playTimeout -NoLoot:$NoLoot -NoQuests:$NoQuests -Quests $Quests -NoBuffBot:$NoBuffBot -Climber $Climber -SteerRun $SteerRun -NoOrders:$NoOrders -Record:$Record -DenRun:$DenRun -DenRunRehearse:$DenRunRehearse `
     -File $settingsFile -System $systemWord -Given $given -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -Settings $Settings -AllowStaleBuild:$AllowStaleBuild -SettingsFile $playFile
 $fileDecides = { param([string] $Key) Test-AutopilotSettingDecides -File $settingsFile -Key $Key }
-if ($settingsFile) { Write-Host "[climb] settings file: $($settingsFile.Path)$(if (-not (Test-Path -LiteralPath $settingsFile.Path)) { ' (from the template, written before the run)' }): its [Settings] and [Display] decide where no switch was given; system $systemWord" }
+if ($settingsFile) { Write-Host "[climb] settings file: $($settingsFile.Path)$(if ($settingsFromTemplate) { ' (from the template, written before the run)' }): its [Settings] and [Display] decide where no switch was given; system $systemWord" }
 foreach ($note in $commands.Notes) { Write-Host "[climb] override: $note" }
 
 function ConvertTo-ClimbArgumentString([string[]] $Arguments) {
@@ -401,7 +404,7 @@ if ($PlanOnly) {
     Write-Host "[climb] plan: character $Climber, minutes=$minutesPlan target_level=$levelText loot=$lootText quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
     if (-not $NoBuild) { Write-Host '[climb] build: dotnet build Lifestone.slnx --disable-build-servers -nologo' }
     if ($refreshGrounds) { Write-Host "[climb] grounds: brought up to date first: tools\grounds-ready.ps1 -Her $Climber" }
-    Write-Host "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -PlanOnly)"
+    Write-Host "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -Fresh:(-not $SkipCreate) -PlanOnly)"
     if ($OneWindow) {
         Write-Host "[climb] one window: pwsh $(ConvertTo-ClimbArgumentString $commands.OneWindow)"
         Write-Host "[climb] one window: the creation through the retail screens (pace $($CreationPace.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) s), the start-up journey, the game's gate, then the level up job, in one process (hard stop $oneWindowTimeout s)"
@@ -538,8 +541,8 @@ function Read-ClimbLog {
     return $text
 }
 
-# Qwinnie's settings file: the sprint's ladder to 80 when her user data has none (docs/session.md section 220); the game writes any other climber's first file itself.
-Write-Climb "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate)"
+# The climber's settings file from her template, on a fresh run or when she has none (docs/session.md section 220); the game writes the first file of a climber with no template.
+Write-Climb "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -Fresh:(-not $SkipCreate))"
 
 $total = [Diagnostics.Stopwatch]::StartNew()
 $create = $null; $journey = $null; $levelUp = $null; $failed = $false

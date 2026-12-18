@@ -305,6 +305,19 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
         Assert.Equal((4, 0), (old.Totals.ToTally().Kills, old.Totals.ToTally().Retreats));
     }
 
+    /// <summary>A checkpoint written while it kept each ground's corpse rate still loads: the old field is read past, the run resumes, and the file is written back without it.</summary>
+    [Fact]
+    public void A_checkpoint_that_still_holds_the_corpse_rates_loads_and_its_run_resumes()
+    {
+        const string older = """{ "schema": 1, "character": "Qwinnie", "characterGuid": 1342177547, "cycle": 2, "cycles": 1, "minutesUsed": 12.5, "totals": { "kills": 4 }, "corpseRates": [ { "ground": "tusker-abode", "perHour": 181 } ] }""";
+
+        var read = AutopilotCheckpoint.Parse(older, "Qwinnie", out var why, 1342177547) ?? throw new InvalidOperationException("the checkpoint does not parse: " + why);
+        Assert.Equal((2, 4), (read.Cycle, read.Totals.ToTally().Kills));
+        Assert.Equal(2, AutopilotCheckpoint.Load(new MemoryCheckpointStore { Json = older }, "Qwinnie", out _, out var warn, 1342177547)!.Cycle);
+        Assert.False(warn);
+        Assert.DoesNotContain("corpseRates", read.ToJson(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_resumed_run_carries_the_retreats_total_and_writes_it_back_M6_6_F3()
     {
@@ -960,7 +973,7 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
     public void A_drop_during_the_trip_runs_the_logistics_station_again_and_the_cut_trips_sold_and_bought_count(string key)
     {
         var ground = GroundCatalog.Get(key);
-        var w = new ApWorld(key, output, held: l => ground.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1), atHome: false)
+        var w = new ApWorld(key, output, held: l => ground.IsCarried(l.Wcid) ? l.Keep : l.TripUnder - 1, atHome: false)
         {
             HeldAfterRelogin = l => l.Keep, // what the cut trip bought is in the pack the login delivers
         };
@@ -1050,7 +1063,7 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
         // 4-R2: a trip cut by the abandon is kept in the seed, with what it sold and bought in the checkpoint
         var store3 = new MemoryCheckpointStore();
         var ground = GroundCatalog.Get(key);
-        var t = new ApWorld(key, output, held: l => ground.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1), atHome: false) { HeldAfterRelogin = l => l.Keep };
+        var t = new ApWorld(key, output, held: l => ground.IsCarried(l.Wcid) ? l.Keep : l.TripUnder - 1, atHome: false) { HeldAfterRelogin = l => l.Keep };
         var cutTrip = t.Autopilot(new AutopilotOptions(), store3);
         t.Run(cutTrip, a => a.State == AutopilotState.Trip && a.CurrentRun is { } r && Int(r.VerdictFields(), "bought") > 0);
         var cutBought = Int(cutTrip.CurrentRun!.VerdictFields(), "bought");

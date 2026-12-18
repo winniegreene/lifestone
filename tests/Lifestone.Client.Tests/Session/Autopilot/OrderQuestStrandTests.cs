@@ -98,7 +98,7 @@ public sealed class OrderQuestStrandTests(ITestOutputHelper output)
 
                 return null; // the station never ends by itself: the death drops it
             }, () => $"key={TuskKey} from=home steps=0/3 done=no ok=no fail=none"),
-            prepare: x => x.HeldAfterRelogin = l => ground.IsCarried(l.Wcid) ? l.Keep : Math.Max(l.StopUnder, l.TripUnder - 1), // the login after the drop delivers supply lines under their trip line: the reconnect audit makes a supply trip
+            prepare: x => x.HeldAfterRelogin = l => ground.IsCarried(l.Wcid) ? l.Keep : l.TripUnder - 1, // the login after the drop delivers supply lines under their trip line: the reconnect audit makes a supply trip
             host: x => new Host(x));
         var order = AskTusk(autopilot);
 

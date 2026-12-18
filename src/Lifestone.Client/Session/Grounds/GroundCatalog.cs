@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Reflection;
 using System.Text.Json;
+using Lifestone.Client.Session.BuffBot;
 
 namespace Lifestone.Client.Session.Grounds;
 
@@ -601,7 +602,7 @@ public static class GroundCatalog
                 exitCells.End();
             }
 
-            Lifestone.ServerTools.BuffBotPortalSide? wayIn = null;
+            BuffBotPortalSide? wayIn = null;
             if (top.OptionalText(KojiWayIn.Field) is { } wayInWord)
             {
                 // The buff bot's portal her way out may take (optional; docs/autopilot-rules.md, "Koji's portals")
@@ -707,7 +708,27 @@ public static class GroundCatalog
             var stock = suppliesSection.List("stock", (e, p) =>
             {
                 var s = Object(e, p, nullable: false)!;
-                var line = new StockLine((uint)s.Int("wcid", 1, int.MaxValue), s.Text("name"), s.Int("keep", 1, MaxCount), s.Int("trip_under", 0, MaxCount), s.Int("stop_under", 0, MaxCount));
+                var wcid = (uint)s.Int("wcid", 1, int.MaxValue);
+                var name = s.Text("name");
+                // A ground names a scarab and nothing more: every count of hers is her settings file's (ScarabRuling). It says how many Prismatic Tapers she buys, never when she goes home for them (TaperRuling.Line).
+                // A file that still names the figures her settings file has taken over loads.
+                var scarab = Lifestone.Client.Session.Mage.ScarabStock.IsScarab(wcid);
+                var taper = wcid == Lifestone.Client.Session.Mage.GearKit.PrismaticTaperWcid;
+                if (scarab)
+                {
+                    s.OptionalInt("keep", 1, MaxCount);
+                }
+
+                if (scarab || taper)
+                {
+                    s.OptionalInt("trip_under", 0, MaxCount);
+                    s.OptionalInt("stop_under", 0, MaxCount);
+                }
+
+                var figures = Lifestone.Client.Session.Contracts.ScarabFigures.Defaults;
+                var keep = scarab ? figures.TownStopUnder : s.Int("keep", 1, MaxCount);
+                var trip = scarab ? figures.TripUnder : taper ? Math.Min(keep, Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultTaperTripUnder) : s.Int("trip_under", 0, MaxCount);
+                var line = new StockLine(wcid, name, keep, trip, scarab || taper ? trip : s.Int("stop_under", 0, MaxCount));
                 if (line.TripUnder > line.Keep)
                 {
                     throw Fail($"{p}.trip_under", $"{line.TripUnder} is above keep {line.Keep} (keep >= trip_under >= stop_under >= 0)");
@@ -1062,10 +1083,9 @@ public static class GroundCatalog
             if (top.Has("loot"))
             {
                 var lootSection = top.Object("loot")!;
-                lootSetting = new GroundLoot(lootSection.Number("min_value_per_burden", 0, 100_000)) // M5 7 F28 (D95): the keep floor, in pyreals of Value per burden unit
+                lootSetting = new GroundLoot
                 {
-                    // M5 7 F29 (D96): the payout floor, the per-item burden cap, the sell-trip cadence and the load line; 0 (absent) is off for each
-                    MinPayout = lootSection.OptionalInt("min_payout", 0, 100_000_000),
+                    // M5 7 F29 (D96): the per-item burden cap, the sell-trip cadence and the load line; 0 (absent) is off for each
                     MaxItemBurden = lootSection.OptionalInt("max_item_burden", 0, 100_000),
                     TripEveryBuffCycles = lootSection.OptionalInt("trip_every_buff_cycles", 0, 1000),
                     MinFreeSlots = lootSection.OptionalInt("min_free_slots", 0, 1000),
@@ -1166,8 +1186,16 @@ public static class GroundCatalog
                     var s = Object(e, p, nullable: false)!;
                     var wcid = (uint)s.Int("wcid", 1, int.MaxValue);
                     var wareName = s.Text("name");
-                    var keep = s.Int("keep", 1, MaxCount);
-                    var tripUnder = s.Int("trip_under", 1, MaxCount);
+                    var scarab = Lifestone.Client.Session.Mage.ScarabStock.IsScarab(wcid);
+                    if (scarab)
+                    {
+                        s.OptionalInt("keep", 1, MaxCount);
+                        s.OptionalInt("trip_under", 1, MaxCount);
+                    }
+
+                    var figures = Lifestone.Client.Session.Contracts.ScarabFigures.Defaults;
+                    var keep = scarab ? figures.KeepOf(wcid) : s.Int("keep", 1, MaxCount);
+                    var tripUnder = scarab ? figures.TownStopUnder : s.Int("trip_under", 1, MaxCount);
                     if (tripUnder > keep)
                     {
                         throw Fail($"{p}.trip_under", $"{tripUnder} is above keep {keep} (keep >= trip_under >= 1)");

@@ -1,8 +1,8 @@
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.Magic;
-using Lifestone.ServerTools;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -69,7 +69,7 @@ public sealed class BuffCycleStandsByAnotherTests
             var own = ArenaProfile.LineNamed(line)!;
             var mod = BuffStatMods.BySpell.TryGetValue(own.Spells[6].Id, out var known) ? known : new BuffStatMod(spell, 0x9001, 1, 0.0);
             var of = category ?? (ushort)Caster.Table[own.Spells[0].Id].Category;
-            R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment(spell, 1, of, 0, power, 0.0, duration, BuffBotWire.Guid, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
+            R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment(spell, 1, of, 0, power, 0.0, duration, BotTestId.Guid, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
             R.Tick();
         }
 

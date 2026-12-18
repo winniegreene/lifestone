@@ -32,7 +32,7 @@ public sealed record SteerRun(int StopLevel, FinishGoals Finish, LadderQuestSele
 
         var options = logic.Options;
         var scenario = logic.Scenario;
-        return new SteerRun(options.Level, options.Finish, options.Quests, options.KillTasks.Select(t => t.Key).ToHashSet(StringComparer.Ordinal), scenario?.QuestRunning, scenario?.QuestMaterialsKept, scenario is null ? null : scenario.QuestOf, options.QuestsByFile ? options.QuestPicks : null);
+        return new SteerRun(options.Level, options.Finish, options.Quests, options.KillTasks.Select(t => t.Key).ToHashSet(StringComparer.Ordinal), scenario?.QuestRunning, scenario?.QuestMaterialsKept, scenario is null ? null : scenario.QuestOf, options.QuestsByFile ? level => options.QuestPicks(level, scenario is null ? null : scenario.QuestCompletions) : null);
     }
 
     /// <summary>

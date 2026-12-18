@@ -1,11 +1,10 @@
-using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// The loot table (<see cref="LootTable"/>, docs/loot-table.md): the writer's shape over a fixed draw, the floor it sets for the rest of a load cycle from fixed samples, and the loot rule's decisions on a corpse with the floor in
-/// force (<see cref="MageLootVerdict.TableFloor"/>) beside the standing rules it leaves alone. Nothing here draws from luck: the draw is seeded and every assert reads fixed inputs.
+/// The loot table (<see cref="LootTable"/>, docs/loot-table.md), which only the offline tool reads: the writer's shape over a fixed draw, its file read back, and the floor it sets for a load cycle from fixed samples (the tool's
+/// reference cycle). Nothing here draws from luck: the draw is seeded and every assert reads fixed inputs.
 /// </summary>
 public sealed class LootTableTests
 {
@@ -15,7 +14,6 @@ public sealed class LootTableTests
     private const uint Money = 0x40;
     private const uint Gem = 0x800;
     private const uint Component = 0x1000;
-    private const uint Writable = 0x2000;
 
     /// <summary>A fixed draw of samples over five kinds, one of them left by a standing rule and one that no vendor buys.</summary>
     private static LootTable Drawn(int corpses = 400)
@@ -80,36 +78,6 @@ public sealed class LootTableTests
         Assert.Equal(table.FloorFor(20_000, 80, 140), back.FloorFor(20_000, 80, 140));
     }
 
-    private sealed class MemoryFiles(Dictionary<string, string> files) : ILootTableFiles
-    {
-        public string? ReadText(string ground) => files.TryGetValue(ground, out var text) ? text : null;
-
-        public string Where(string ground) => "memory/" + ground + ".json";
-    }
-
-    [Fact]
-    public void The_store_reads_the_tables_the_host_supplies_and_names_the_todo_when_it_has_none()
-    {
-        try
-        {
-            LootTableStore.Use(null);
-            Assert.Null(LootTableStore.For("loot-table-test-ground", out var none));
-            Assert.StartsWith(LootTableStore.MissingTodo + ": the host supplied no loot table files", none, StringComparison.Ordinal);
-
-            LootTableStore.Use(new MemoryFiles(new() { ["loot-table-test-ground"] = Drawn(50).ToJson(), ["loot-table-test-bad"] = "{" }));
-            Assert.Equal(50, LootTableStore.For("loot-table-test-ground", out var read)!.Corpses);
-            Assert.Equal("read memory/loot-table-test-ground.json", read);
-            Assert.Null(LootTableStore.For("loot-table-test-absent", out var absent));
-            Assert.StartsWith(LootTableStore.MissingTodo + ": no memory/loot-table-test-absent.json", absent, StringComparison.Ordinal);
-            Assert.Null(LootTableStore.For("loot-table-test-bad", out var bad));
-            Assert.StartsWith(LootTableStore.MissingTodo + ": memory/loot-table-test-bad.json did not read", bad, StringComparison.Ordinal);
-        }
-        finally
-        {
-            LootTableStore.Use(null);
-        }
-    }
-
     [Theory]
     [InlineData("8326:0x1000:plain", 8326u, 0x1000u, false)]
     [InlineData("121:0x4:magic", 121u, 0x4u, true)]
@@ -160,173 +128,5 @@ public sealed class LootTableTests
         Assert.True(LootTable.Under(none!, 999, 10, Gem)); // the best gem itself sets the line, and nothing under it is taken
         Assert.True(LootTable.Under(none!, 500, 100, Armour));
         Assert.False(LootTable.Under(none!, 5000, 10, Component), "a weightless, slotless share of the room is not priced: a component takes no slot");
-    }
-
-    [Fact]
-    public void The_cycle_reads_no_floor_until_its_corpse_rate_is_read_then_shares_the_room_to_the_ramps_end()
-    {
-        var load = CycleLoad.For(new GameState());
-        load.Begin("three", clock: 0, burden: 10_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
-        var table = ThreeKinds();
-
-        for (var i = 0; i < CycleLoad.TableFloorMinCorpses - 1; i++)
-        {
-            load.NoteCorpse();
-        }
-
-        Assert.Null(load.TableFloor(table, CycleLoad.TableFloorMinSeconds, 10_000, 20_000, 40, 100, hasJumps: false, out var early));
-        Assert.Contains("no table floor yet", early, StringComparison.Ordinal);
-
-        load.NoteCorpse();
-        var floor = load.TableFloor(table, 600, 19_000, 20_000, 40, 100, hasJumps: false, out var why);
-
-        // not comfortable yet, so the line at the ramp's end is the base 100%: 1000 burden of room and 40 slots for 10 corpses a 600 s over the 3000 s left, 50 corpses
-        Assert.Contains("room to the line 100% then: burden 1000, 40 slot(s)", why, StringComparison.Ordinal);
-        Assert.Equal(table.FloorFor(1000, 40, 50), floor);
-    }
-
-    /// <summary>A session whose last cycle on <paramref name="ground"/> read 10 corpses in 600 s, and a new cycle begun on <paramref name="next"/> at 1000 s with one corpse planned: its opening.</summary>
-    private static CycleLoad Opening(string ground, string next)
-    {
-        var load = CycleLoad.For(new GameState());
-        load.Begin(ground, clock: 0, burden: 10_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
-        for (var i = 0; i < CycleLoad.TableFloorMinCorpses; i++)
-        {
-            load.NoteCorpse();
-        }
-
-        Assert.NotNull(load.TableFloor(ThreeKinds(), 600, 19_000, 20_000, 40, 100, hasJumps: false, out _));
-        load.End();
-        load.Begin(next, clock: 1000, burden: 19_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
-        load.NoteCorpse();
-        return load;
-    }
-
-    [Fact]
-    public void The_opening_of_a_cycle_prices_the_room_with_her_last_cycles_corpse_rate_on_the_ground()
-    {
-        var table = ThreeKinds();
-        var load = Opening("three", "three");
-
-        var floor = load.TableFloor(table, 1010, 19_000, 20_000, 40, 100, hasJumps: false, out var why);
-
-        // 10 corpses in 600 s carried over the 3590 s left of the new cycle's hour: 59.8 corpses share 1000 burden and 40 slots
-        var expected = table.FloorFor(1000, 40, 10.0 / 600 * 3590)!;
-        Assert.NotNull(floor);
-        Assert.Equal(expected.PerBurden, floor!.PerBurden, 9);
-        Assert.Equal(expected.PerSlot, floor.PerSlot, 9);
-        Assert.StartsWith(expected.Why, floor.Why, StringComparison.Ordinal);
-        Assert.Contains("the corpse rate 60 an hour, her last cycle's on this ground, until the cycle's corpse rate is read after 10 corpses and 300 s (1 in 10 s)", why, StringComparison.Ordinal);
-        Assert.Contains("her last cycle's on this ground", floor.Why, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void A_ground_with_no_rate_of_its_own_opens_with_the_lowest_rate_of_the_sessions_grounds_and_a_fresh_session_with_none()
-    {
-        var table = ThreeKinds();
-        var load = Opening("three", "fast");
-        for (var i = 0; i < 2 * CycleLoad.TableFloorMinCorpses - 1; i++)
-        {
-            load.NoteCorpse();
-        }
-
-        Assert.NotNull(load.TableFloor(table, 1600, 19_000, 20_000, 40, 100, hasJumps: false, out _)); // "fast": 20 corpses in 600 s
-        load.End();
-        load.Begin("new", clock: 2000, burden: 19_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
-
-        Assert.Equal(10.0 / 600, load.CarriedRate("new", out var source)!.Value, 9);
-        Assert.Contains("the lowest of her grounds (three)", source, StringComparison.Ordinal);
-        Assert.Equal(20.0 / 600, load.CarriedRate("fast", out _)!.Value, 9);
-
-        var fresh = CycleLoad.For(new GameState());
-        fresh.Begin("three", clock: 0, burden: 19_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
-        Assert.Null(fresh.TableFloor(table, 10, 19_000, 20_000, 40, 100, hasJumps: false, out var none));
-        Assert.Contains("no table floor yet", none, StringComparison.Ordinal);
-        Assert.Contains("no cycle has read one, in this session or an earlier one", none, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(10u, MageLootVerdict.Pyreals, MageLootVerdict.Pyreals)] // money is always taken
-    [InlineData(11u, MageLootVerdict.TableFloor, MageLootVerdict.Keep)] // a heavy weapon: the swap's first drop once the room is short
-    [InlineData(12u, MageLootVerdict.Keep, MageLootVerdict.Keep)] // a gem paying over its slot's price
-    [InlineData(13u, MageLootVerdict.Keep, MageLootVerdict.Keep)] // a component takes no slot
-    [InlineData(14u, MageLootVerdict.Keep, MageLootVerdict.Keep)] // light, dear clothing
-    [InlineData(15u, MageLootVerdict.DefenceSkill, MageLootVerdict.DefenceSkill)] // the owner's ruling, unchanged
-    [InlineData(16u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a quest's want, whatever its value
-    [InlineData(17u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a scroll she reads
-    [InlineData(18u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a great cantrip outranks every floor
-    [InlineData(19u, MageLootVerdict.TableFloor, MageLootVerdict.Keep)] // a scroll to sell, under its slot's price
-    [InlineData(20u, MageLootVerdict.ValueUnknown, MageLootVerdict.ValueUnknown)] // no Value shown: left as before
-    public void The_opening_leaves_what_the_swap_would_drop_and_no_standing_rule_changes(uint guid, MageLootVerdict carried, MageLootVerdict none)
-    {
-        var rules = new MageLootRules();
-        var opening = Opening("three", "three").TableFloor(ThreeKinds(), 1010, 19_000, 20_000, 40, 100, hasJumps: false, out _);
-        var fresh = CycleLoad.For(new GameState());
-        fresh.Begin("three", clock: 1000, burden: 19_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
-        var unread = fresh.TableFloor(ThreeKinds(), 1010, 19_000, 20_000, 40, 100, hasJumps: false, out _);
-
-        var plan = rules.WithTableFloor(opening).Plan("Corpse of Tusker Guard", "Amy", Corpse, burden: 5000, capacity: 30_000, freeSlots: 50);
-        var before = rules.WithTableFloor(unread).Plan("Corpse of Tusker Guard", "Amy", Corpse, burden: 5000, capacity: 30_000, freeSlots: 50);
-
-        Assert.Equal(carried, plan.VerdictOf(guid));
-        Assert.Equal(none, before.VerdictOf(guid));
-        if (carried == MageLootVerdict.TableFloor)
-        {
-            Assert.Contains(plan.DecisionLines(), l => l.StartsWith("loot: left ", StringComparison.Ordinal) && l.Contains("under the loot table's floor", StringComparison.Ordinal) && l.Contains("her last cycle's on this ground", StringComparison.Ordinal));
-        }
-    }
-
-    private static MageLootItem Item(uint guid, string name, uint type, long? value, long burden, string? keepAside = null, bool great = false, string? defence = null) =>
-        new(guid, name, type, value, burden, KeepAside: keepAside, Look: keepAside is not null && !keepAside.StartsWith(MageLootRules.QuestWantPrefix, StringComparison.Ordinal), GreatCantrip: great, DefenceSkill: defence);
-
-    /// <summary>One corpse of the rule's table: what the floor leaves, and what it never touches.</summary>
-    private static readonly MageLootItem[] Corpse =
-    [
-        Item(10, "Pyreal", Money, 400, 0),
-        Item(11, "Flaming Schlager", Melee, 3163, 416),
-        Item(12, "Amber", Gem, 1157, 5),
-        Item(13, "Copper Pea", Component, 5000, 10),
-        Item(14, "Gloves", Clothing, 12231, 38),
-        Item(15, "Leather Boots", Armour, 12896, 378, defence: "Missile Defense 204"),
-        Item(16, "Pyreal Mote", 0x80, 0, 1, keepAside: MageLootRules.QuestWantPrefix + "6353"),
-        Item(17, "Scroll of Flame Bolt VI", Writable, 100, 30, keepAside: "scroll: she learns it"),
-        Item(18, "Tenassa Leggings", Armour, 2000, 800, keepAside: "Major Life Magic Aptitude", great: true),
-        Item(19, "Scroll of Blade Arc VI", Writable, 1000, 30),
-        Item(20, "Cloak", Clothing, null, 50),
-    ];
-
-    [Theory]
-    [InlineData(10u, MageLootVerdict.Pyreals, MageLootVerdict.Pyreals)] // money is always taken
-    [InlineData(11u, MageLootVerdict.TableFloor, MageLootVerdict.Keep)] // 3163 under 416 x 10 + 3000: left; the floor of 1 alone keeps it
-    [InlineData(12u, MageLootVerdict.TableFloor, MageLootVerdict.Keep)] // 1157 under 5 x 10 + 3000: a slot is worth more than this gem
-    [InlineData(13u, MageLootVerdict.Keep, MageLootVerdict.Keep)] // a component takes no slot: 5000 over 10 x 10
-    [InlineData(14u, MageLootVerdict.Keep, MageLootVerdict.Keep)] // 12231 over 38 x 10 + 3000
-    [InlineData(15u, MageLootVerdict.DefenceSkill, MageLootVerdict.DefenceSkill)] // the owner's ruling, unchanged
-    [InlineData(16u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a quest's want, whatever its value
-    [InlineData(17u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a scroll she reads
-    [InlineData(18u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a great cantrip outranks every floor
-    [InlineData(19u, MageLootVerdict.TableFloor, MageLootVerdict.Keep)] // a scroll to sell: by its price like any loot
-    [InlineData(20u, MageLootVerdict.ValueUnknown, MageLootVerdict.ValueUnknown)] // no Value shown: left as before
-    public void The_floor_leaves_sell_loot_under_its_price_and_no_standing_rule_changes(uint guid, MageLootVerdict withFloor, MageLootVerdict without)
-    {
-        var floor = new LootTableFloor(PerBurden: 10, PerSlot: 3000, "a fixed floor");
-        var rules = new MageLootRules();
-
-        var plan = rules.WithTableFloor(floor).Plan("Corpse of Tusker Guard", "Amy", Corpse, burden: 5000, capacity: 30_000, freeSlots: 50);
-        var before = rules.Plan("Corpse of Tusker Guard", "Amy", Corpse, burden: 5000, capacity: 30_000, freeSlots: 50);
-
-        Assert.Equal(withFloor, plan.VerdictOf(guid));
-        Assert.Equal(without, before.VerdictOf(guid));
-    }
-
-    [Fact]
-    public void A_left_item_names_the_floor_and_its_numbers_and_the_summary_counts_them()
-    {
-        var floor = new LootTableFloor(PerBurden: 10, PerSlot: 3000, "the numbers");
-
-        var plan = new MageLootRules().WithTableFloor(floor).Plan("Corpse of Tusker Guard", "Amy", Corpse, burden: 5000, capacity: 30_000, freeSlots: 50);
-
-        Assert.Contains(plan.DecisionLines(), l => l.StartsWith("loot: left Flaming Schlager", StringComparison.Ordinal) && l.Contains("under the loot table's floor (payout 10 a burden unit plus 3000 a slot): the numbers", StringComparison.Ordinal));
-        Assert.Contains("table_floor=3", plan.Summary(), StringComparison.Ordinal);
     }
 }

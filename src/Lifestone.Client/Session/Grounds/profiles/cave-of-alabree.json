@@ -733,23 +733,15 @@
       {
         "wcid": 20631,
         "name": "Prismatic Taper",
-        "keep": 400,
-        "trip_under": 130,
-        "stop_under": 4
+        "keep": 400
       },
       {
         "wcid": 689,
-        "name": "Iron Scarab",
-        "keep": 10,
-        "trip_under": 3,
-        "stop_under": 2
+        "name": "Iron Scarab"
       },
       {
         "wcid": 686,
-        "name": "Copper Scarab",
-        "keep": 20,
-        "trip_under": 5,
-        "stop_under": 2
+        "name": "Copper Scarab"
       }
     ],
     "kit": [],

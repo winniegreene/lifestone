@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Quartermaster;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -52,7 +53,7 @@ public static partial class AutopilotPlain
     /// <summary>What the armour rule did at a stop for the outfit search's plan (<see cref="ArmourStoreEvent.Outfit"/>), or null for an event the set rule's sentence tells.</summary>
     private static string? OutfitStory(ArmourStoreEvent e) => e.Outfit is not { } ground ? null : e.Kind switch
     {
-        ArmourStoreEventKind.FetchedFromBot => OutfitFetched(ground, ServerTools.BuffBotWire.Name, e.Count),
+        ArmourStoreEventKind.FetchedFromBot => OutfitFetched(ground, BuffBotWire.Name, e.Count),
         ArmourStoreEventKind.FetchedFromVilla => OutfitFetched(ground, null, e.Count),
         ArmourStoreEventKind.SetWorn => OutfitWorn(ground, e.Count),
         ArmourStoreEventKind.SwapFailed => OutfitUndone(ground),

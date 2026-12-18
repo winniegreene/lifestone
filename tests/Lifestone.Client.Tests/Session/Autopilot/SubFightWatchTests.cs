@@ -547,7 +547,7 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
     private static int Held(World x, uint wcid) => x.W.Trip.View.State.Self.Inventory.Pack.Count(e => x.W.Trip.View.State.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == wcid);
 
     /// <summary>
-    /// The counters over a quest's hunt (<c>AutopilotScenario.SubFightTripDue</c>): a stock line under its trip line leaves the fight by name, uncounted; the trip runs from home first and the hunt is called again
+    /// The counters over a quest's hunt (<c>AutopilotScenario.SubFightTripDue</c>): a stock line under its trip line (the taper's) leaves the fight by name, uncounted; the trip runs from home first and the hunt is called again
     /// after it from what she holds. The scripted trip restocks the line, as the vendor would.
     /// </summary>
     [Fact]
@@ -564,8 +564,8 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         }
 
         var ground = x.Autopilot.Ground;
-        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid) && l.TripUnder > 0 && Held(x, l.Wcid) > 0);
-        x.W.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1));
+        var low = ground.Supplies.Stock.First(l => l.Wcid == GearKit.PrismaticTaperWcid && Held(x, l.Wcid) > 0); // the taper under its line: out of it, so nothing holds the trip
+        x.W.SetHeld(low.Wcid, low.TripUnder - 1);
         TuskerHealth(x, 1f);
         x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip, 120, _ => Pump(x));
         Assert.True(x.Autopilot.State == AutopilotState.Travel && x.Autopilot.SubFightLeaves == 1, $"state {x.Autopilot.State}: {string.Join(" | ", x.W.Lines.TakeLast(10))}");

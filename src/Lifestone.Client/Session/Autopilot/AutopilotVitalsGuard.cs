@@ -345,6 +345,7 @@ internal sealed partial class AutopilotVitalsGuard
             HealInFlight = busy > 0 ? HealOfCast(session, _handsSpell, health) : 0,
             TrendPerSecond = trend,
             IncomingAllPerSecond = _watch.AverageOfAll(clock),
+            HitsPerSecond = read.PerSecond,
             IncomingWhy = why,
             Attackers = attackers,
             AttackersHealth = killUnknown is null ? remaining : null,
@@ -1105,7 +1106,8 @@ internal sealed partial class AutopilotVitalsGuard
         {
             (_raceVerdictLogged, _raceLoggedAt) = (verdict, clock);
             var then = answer.FightsOn
-                ? answer.KillsFirst ? $"she kills first: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on" : $"the race is held, she outlasts the kills and the next bolt fits: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on (M5 D88); no leave"
+                ? answer.KillsFirst ? $"she kills first: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on" : answer.NotYet ? $"not judged yet at this health and the next bolt fits: she stays and fights, the hold released for {FightOnSeconds:0.#} s" : $"the race is held, she outlasts the kills and the next bolt fits: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on (M5 D88); no leave"
+                : answer.NotYet && answer.Held ? "not judged yet at this health: she stays and fights, the heal first"
                 : answer.Held ? "the race is held, she outlasts the kills: the heal goes first, and the bolts after it (M5 D88); no leave"
                 : answer.Losing ? "one more heal still leaves the way out paid, so it goes" : "the heal goes";
             _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: race at health {health}/{max}: {words}: {then} (M6 14 the losing race)"));

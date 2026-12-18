@@ -17,29 +17,25 @@ public enum SelfBuffCutover
     On,
 }
 
-/// <summary>Which Prismatic Taper line stands for the session (<see cref="BuffBotCover.Tapers"/>).</summary>
+/// <summary>Which Prismatic Taper buy count stands for the session (<see cref="BuffBotCover.Tapers"/>).</summary>
 public enum TaperRule
 {
-    /// <summary>The ground's own stock line.</summary>
+    /// <summary>The ground's own buy count.</summary>
     Ground,
 
-    /// <summary>The ruling's line while she works with the buff bot.</summary>
+    /// <summary>Her settings file's count while she works with the buff bot.</summary>
     WithBot,
 
-    /// <summary>The ruling's line once she buffs herself.</summary>
+    /// <summary>Her settings file's count once she buffs herself.</summary>
     SelfBuffs,
 }
 
 /// <summary>
-/// The owner's ruling of 2026-11-27 on the Prismatic Taper line (docs/autopilot-rules.md, "The cut-over from the buff bot"): for the climber with all four foci held, a keep while she works with the buff bot, a keep once she
-/// buffs herself, a trip to town under a count, and never a trip for tapers while she holds more than <see cref="NeverTripOver"/>. The three figures are her settings file's (<see cref="TaperFigures"/>); they are policy
-/// figures, the owner's, not game facts.
+/// The one Prismatic Taper line (docs/autopilot-rules.md, "Tapers"). Her settings file's <c>taper_trip_under</c> says when she goes home, on every ground and at every level. The rule only says how many she buys: the
+/// ground's count, or for the climber with all four foci held her file's count with the bot or self-buffed. The figures (<see cref="TaperFigures"/>) are policy the owner sets, not game facts.
 /// </summary>
 public static class TaperRuling
 {
-    /// <summary>She never goes to town for tapers while she holds more than this.</summary>
-    public const int NeverTripOver = 50;
-
     /// <summary>The keep of <paramref name="rule"/>, or 0 for the ground's.</summary>
     /// <param name="rule">The rule.</param>
     /// <param name="figures">Her settings file's taper figures.</param>
@@ -51,9 +47,20 @@ public static class TaperRuling
     };
 
     /// <summary>
-    /// The ruled line over the ground's <paramref name="ground"/>: the rule's keep (never under <paramref name="planned"/> over the trip line, the buff plan's want), the trip line <see cref="TaperFigures.TripUnder"/> held at
-    /// most <see cref="NeverTripOver"/>, and the ground's stop line never over the trip line. The ground's line for <see cref="TaperRule.Ground"/>.
+    /// The taper line's counts over a line that keeps <paramref name="groundKeep"/>: the rule's keep, never under <paramref name="planned"/> over the trip line. The trip line and the stop line are both
+    /// <see cref="TaperFigures.TripUnder"/>: under it she is out of tapers, and nothing holds the trip (<see cref="LogisticsVerdict.IsUnderStop"/>). Allocation-free: the counters read it at every check.
     /// </summary>
+    /// <param name="groundKeep">The ground's keep, or what stands of it.</param>
+    /// <param name="rule">The rule.</param>
+    /// <param name="figures">Her settings file's taper figures.</param>
+    /// <param name="planned">The buff plan's keep of tapers before the next trip (<see cref="ComponentNeeds.KeepOf"/>), or 0.</param>
+    public static (int Keep, int TripUnder) Counts(int groundKeep, TaperRule rule, TaperFigures figures, int planned = 0)
+    {
+        var keep = rule == TaperRule.Ground ? groundKeep : KeepOf(rule, figures);
+        return (Math.Max(keep, figures.TripUnder + Math.Max(0, planned)), figures.TripUnder);
+    }
+
+    /// <summary>The taper line over <paramref name="ground"/> with <see cref="Counts"/>'s figures.</summary>
     /// <param name="ground">The ground's stock line.</param>
     /// <param name="rule">The rule.</param>
     /// <param name="figures">Her settings file's taper figures.</param>
@@ -61,13 +68,8 @@ public static class TaperRuling
     public static StockLine Line(StockLine ground, TaperRule rule, TaperFigures figures, int planned = 0)
     {
         ArgumentNullException.ThrowIfNull(ground);
-        if (rule == TaperRule.Ground)
-        {
-            return ground;
-        }
-
-        var trip = Math.Min(figures.TripUnder, NeverTripOver);
-        return ground with { Keep = Math.Max(KeepOf(rule, figures), trip + Math.Max(0, planned)), TripUnder = trip, StopUnder = Math.Min(ground.StopUnder, trip) };
+        var (keep, trip) = Counts(ground.Keep, rule, figures, planned);
+        return ground with { Keep = keep, TripUnder = trip, StopUnder = trip };
     }
 
     /// <summary>The rule in words for the log.</summary>
@@ -77,6 +79,6 @@ public static class TaperRuling
     {
         TaperRule.WithBot => string.Create(CultureInfo.InvariantCulture, $"the ruling's line while she works with the buff bot: keep {figures.KeepWithBot}, a trip under {figures.TripUnder} (her settings file's taper_keep_with_bot and taper_trip_under)"),
         TaperRule.SelfBuffs => string.Create(CultureInfo.InvariantCulture, $"the ruling's line once she buffs herself: keep {figures.KeepSelfBuffed}, a trip under {figures.TripUnder} (her settings file's taper_keep_self_buffed and taper_trip_under)"),
-        _ => "the ground's own line",
+        _ => string.Create(CultureInfo.InvariantCulture, $"the ground's buy count, a trip under {figures.TripUnder} (her settings file's taper_trip_under)"),
     };
 }

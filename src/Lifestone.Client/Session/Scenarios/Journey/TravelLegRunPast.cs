@@ -18,8 +18,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <see cref="RunPast.Judge"/> against her live run (<see cref="CreaturePace.Her"/>) through the leg's <see cref="RunPastReader"/>: its pace live or from its facts and the dats, the attacks its name lands after the reader first saw it,
 /// the farthest it attacked from (a thrower or a caster), and for a ranged one its measured damage a second over the seconds left in its range on her way to the walk's goal. Each verdict is logged when it changes (<c>run past: ...</c>;
 /// a creature she outruns is named with both speeds).</item>
-/// <item><b>The safety lines stand</b> (M6 6 E, M6 14 retreat attackers): her health under the derived retreat line of the attackers present stops the walk for the leg's retreat by recall (<see cref="Retreat"/>), as in a
-/// fight-back; no mana line stops it (docs/autopilot-rules.md, "Staying alive"). The walk back never retreats again.</item>
+/// <item><b>The safety lines stand</b> (M6 6 E, M6 14 retreat attackers): the leave rule (<see cref="LeaveDue"/>, under the derived retreat line of the attackers present) stops the walk for the leg's retreat by recall
+/// (<see cref="Retreat"/>), as in a fight-back; no mana line stops it (docs/autopilot-rules.md, "Staying alive"). The walk back never retreats again.</item>
 /// <item><b>Act</b>: she stops only for the attackers the rule must fight (<c>caught</c>, <c>keeps-pace</c>, <c>blocked</c>, <c>ranged-line</c>): the fight-back takes those alone (<see cref="_fightOnly"/>). M6 14 caught on the run
 /// (the owner, 2026-11-15; live ladder25 04:07:39 to 04:09:43 UTC: she sheathed, ran, stopped and drew again with six tuskers at 2 to 3 m): when that set is spent the run past judges the attackers present again right there
 /// (<see cref="RunPastAgain"/>, the safety lines included), and while it names any to fight the same fight-back goes on, no peace and no new walk; the walk is planned again only when none must be fought, and the slower ones are left
@@ -228,10 +228,10 @@ internal abstract partial class TravelLeg
         return _runPresent.Count > 0;
     }
 
-    /// <summary>The safety line on the run (M6 6 E, M6 14 retreat attackers): her health under the derived line sets the retreat due; the stop's reason, or null. No mana line stops a walk (docs/autopilot-rules.md, "Staying alive").</summary>
+    /// <summary>The leave rule on the run (<see cref="LeaveDue"/>): the stop's reason when it sets the retreat due, or null. No mana line stops a walk (docs/autopilot-rules.md, "Staying alive").</summary>
     private string? SafetyStops()
     {
-        return LeavesOnHealth();
+        return LeaveDue();
     }
 
     /// <summary>Her side of the rule now: her run speed (0 when her Run skill is not read: every creature keeps pace), the blocked and door flags, her health over the derived retreat line.</summary>

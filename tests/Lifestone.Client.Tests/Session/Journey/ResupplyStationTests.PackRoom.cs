@@ -59,8 +59,8 @@ public sealed partial class ResupplyStationTests
         Assert.True(home.Logged("pack budget: measured: 57."), string.Join(" | ", home.Lines.Where(l => l.Contains("pack budget", StringComparison.Ordinal))));
 
         var tapers = Assert.Single(run.BuyList, b => b.Line.Wcid == GearKit.PrismaticTaperWcid);
-        Assert.Equal((850, 517), (tapers.Line.Keep, tapers.Count)); // her line 300 and 75 minutes of the 517 she burned in 57 (981) pass the profile's 850: the keep stands (it was 817, one interval's use)
-        Assert.False(home.Logged("pack budget: Prismatic Taper: this visit buys to"));
+        Assert.Equal((706, 373), (tapers.Line.Keep, tapers.Count)); // her line 25 and 75 minutes of the 517 she burned in 57 (681) are under the profile's 850: the keep is trimmed to what she needs
+        Assert.True(home.Logged("pack budget: Prismatic Taper: this visit buys to"));
         Assert.DoesNotContain(run.BuyList, b => b.Line.Wcid is FighterKit.ManaPotionWcid or FighterKit.PotionWcid);
 
         int Held(uint wcid) => GearInventory.CountOf(state, [], wcid);
@@ -76,7 +76,7 @@ public sealed partial class ResupplyStationTests
 
         Assert.Equal((2, 0), (room.Visits, room.LoadLeftItems)); // the visit ended: the measure starts again, the full-pack line waits for the next item the loot leaves
         Assert.Null(room.KeepOf(HealthDrinks.TinctureWcid)); // no line, so the town stock's stop on the way out buys none
-        Assert.Equal(95, room.KeepOf(690));
+        Assert.Null(room.KeepOf(690)); // held over her file's count of 50: nothing is cut
         Assert.Null(run.Failure);
     }
 

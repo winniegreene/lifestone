@@ -33,7 +33,7 @@ public sealed partial class LogisticsCountersTests
     {
         var ground = Ground(Quarters);
         var line = ground.Supplies.Stock.Single(l => l.Wcid == Taper);
-        Assert.Equal((850, 300, 5, 575), (line.Keep, line.TripUnder, line.StopUnder, LogisticsCounters.ClearOf(line))); // the profile's line; run 7's trip line of 18:28:33.383 reads "clear of its line at 575"
+        Assert.Equal((850, 25, 25, 438), (line.Keep, line.TripUnder, line.StopUnder, LogisticsCounters.ClearOf(line))); // the profile's keep and her trip line
         var (counters, pack) = RunSeven();
 
         var kit = StartupAudit.ReadKit(pack.State, ground, counters);
@@ -55,20 +55,20 @@ public sealed partial class LogisticsCountersTests
     [Fact]
     public void M6_sprint_with_run6s_use_carried_the_target_is_the_line_and_75_minutes_of_it_at_most_the_keep_and_a_light_use_calls_nothing()
     {
-        // one mean visit of the record: 170 tapers in 22.83 min; 300 + ceil(170 x 75 / 22.83) = 300 + 559 = 859, over the keep: the keep 850 is the target (the pack's limit)
-        Assert.Equal(850, PackBudgetRule.NeedOf(300, 850, 170, 22.83));
-        Assert.Equal(859, PackBudgetRule.NeedOf(300, 1000, 170, 22.83));
+        // one mean visit of the record: 230 tapers in 22.83 min; 25 + ceil(230 x 75 / 22.83) = 25 + 756 = 781, under the keep 850 and over the 665 held; a keep of 700 would be the target (the pack's limit)
+        Assert.Equal(781, PackBudgetRule.NeedOf(25, 850, 230, 22.83));
+        Assert.Equal(700, PackBudgetRule.NeedOf(25, 700, 230, 22.83));
 
         var (counters, pack) = RunSeven();
         var memory = PackRoomMemory.For(pack.State);
-        memory.Carry(RunSixOnTheQuarters());
+        memory.Carry(RunSixOnTheQuarters() with { Use = new Dictionary<uint, int> { [Taper] = 2300 } });
         var read = SupplyTopUp.Read(counters, memory, Quarters);
-        Assert.StartsWith("her use carried from an earlier session's visits on tusker-quarters over 228.3 min (10 visit(s), level 53 at the last): used 20631 x1700", read.Source, StringComparison.Ordinal);
+        Assert.StartsWith("her use carried from an earlier session's visits on tusker-quarters over 228.3 min (10 visit(s), level 53 at the last): used 20631 x2300", read.Source, StringComparison.Ordinal);
         var taper = Assert.Single(read.Short);
-        Assert.Equal((665, 850), (taper.Held, taper.Target));
-        Assert.Equal("its line 300 and 75 min of her use, 1700 in 228.3 min, at most its keep 850", taper.Why);
+        Assert.Equal((665, 781), (taper.Held, taper.Target));
+        Assert.Equal("its line 25 and 75 min of her use, 2300 in 228.3 min, at most its keep 850", taper.Why);
 
-        // a light use: 10 a mean visit of 22.83 min, 300 + ceil(10 x 75 / 22.83) = 333, under the 665 held: no top-up
+        // a light use: 10 a mean visit of 22.83 min, 25 + ceil(10 x 75 / 22.83) = 58, under the 665 held: no top-up
         var (lightCounters, lightPack) = RunSeven();
         var light = PackRoomMemory.For(lightPack.State);
         light.Carry(new SupplyUse(Quarters, 53, 228.3, new Dictionary<uint, int> { [Taper] = 100 }, 10));

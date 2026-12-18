@@ -286,12 +286,14 @@ public sealed class MageLootRulesTests
 
     private static MageLootThresholds Den() => new FightOptions { Loot = true }.EffectiveLootThresholds; // the default ground is the den: its profile's loot section
 
+    /// <summary>The den's thresholds with a payout floor of 4,000 and 60 Value a burden unit set on them, to try the two floors together.</summary>
+    private static MageLootThresholds DenFloors() => Den() with { MinPayout = 4000, MinValuePerBurden = 60 };
+
     [Fact]
-    public void The_dens_profile_says_a_payout_of_4000_sixty_Value_per_burden_unit_and_no_item_over_150_burden_M5_7_F29()
+    public void The_dens_profile_says_no_item_over_150_burden_and_sets_no_floor_of_its_own_M5_7_F29()
     {
         var thresholds = Den();
-        Assert.Equal(60.0, thresholds.MinValuePerBurden);
-        Assert.Equal(4000, thresholds.MinPayout);
+        Assert.Equal((MageLootThresholds.DefaultMinValuePerBurden, 0L), (thresholds.MinValuePerBurden, thresholds.MinPayout)); // the floors are her [Loot] line's
         Assert.Equal(150, thresholds.MaxItemBurden);
         Assert.Equal(85, thresholds.LoadLinePercent); // the loot section's load line
         Assert.Equal(6, thresholds.Buyers.Count); // M6 14 grocer: Fispur Ansel the Grocer is the sixth (the scrivener's mask is 0: no buyer)
@@ -306,7 +308,7 @@ public sealed class MageLootRulesTests
     [Fact]
     public void An_item_is_kept_only_when_both_its_payout_and_its_value_per_burden_reach_the_floors_M5_7_F29()
     {
-        var thresholds = Den() with { MaxItemBurden = 0 }; // the table without the weight cap, which has its own test
+        var thresholds = DenFloors() with { MaxItemBurden = 0 }; // the table without the weight cap, which has its own test
         var items = new[]
         {
             Item(2, 5600, 70, Jewelry, "Opal Ring"), // payout 5,040 (0.9), v/b 80: kept
@@ -329,7 +331,7 @@ public sealed class MageLootRulesTests
     [Fact]
     public void A_single_item_over_150_burden_is_left_as_too_heavy_whatever_its_value_and_the_log_says_so_apart_from_the_floor_M5_7_F29()
     {
-        var thresholds = Den();
+        var thresholds = DenFloors();
         var items = new[]
         {
             Item(2, 60000, 1200, 0x2, "Covenant Breastplate"), // v/b 50, payout 54,000: heavy and valuable
@@ -367,7 +369,7 @@ public sealed class MageLootRulesTests
     }
 
     [Fact]
-    public void Another_floor_set_on_the_options_wins_over_the_profile_s_and_the_sellable_types_come_from_the_grounds_vendors_M5_7_F28()
+    public void A_floor_set_on_the_options_stands_and_the_sellable_types_come_from_the_grounds_vendors_M5_7_F28()
     {
         var own = new FightOptions { Loot = true, LootThresholds = new MageLootThresholds { MinValuePerBurden = 3 } }.EffectiveLootThresholds;
         Assert.Equal(3.0, own.MinValuePerBurden);
@@ -416,9 +418,9 @@ public sealed class MageLootRulesTests
     }
 
     [Fact]
-    public void The_decision_line_gains_the_payout_and_the_two_thresholds_when_the_profile_names_them_M5_7_F29()
+    public void The_decision_line_gains_the_payout_and_the_two_thresholds_when_they_are_set_M5_7_F29()
     {
-        var lines = Plan(Den(), [Item(2, 5600, 70, Jewelry, "Opal Ring"), Item(3, 3400, 17, Jewelry, "Pearl"), Item(4, 60000, 1200, 0x2, "Covenant Breastplate"), Item(5, 250, 0, Money, "Pyreal")]).DecisionLines().ToArray();
+        var lines = Plan(DenFloors(), [Item(2, 5600, 70, Jewelry, "Opal Ring"), Item(3, 3400, 17, Jewelry, "Pearl"), Item(4, 60000, 1200, 0x2, "Covenant Breastplate"), Item(5, 250, 0, Money, "Pyreal")]).DecisionLines().ToArray();
 
         Assert.Equal(
             [

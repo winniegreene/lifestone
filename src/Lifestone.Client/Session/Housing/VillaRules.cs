@@ -86,7 +86,8 @@ public static class WritRule
     /// <param name="timers">The character's quest timers.</param>
     /// <param name="now">The time now (UTC).</param>
     /// <param name="why">The chosen cave, or every cave's next due time.</param>
-    public static StoneCave? NextFetch(IReadOnlyList<StoneCave> caves, QuestTimers timers, DateTimeOffset now, out string why)
+    /// <param name="hoursBetween">The hours a cave waits after its last stone (<c>villa_stone_hours</c>); a cave's own timer is the floor.</param>
+    public static StoneCave? NextFetch(IReadOnlyList<StoneCave> caves, QuestTimers timers, DateTimeOffset now, out string why, int hoursBetween = 0)
     {
         ArgumentNullException.ThrowIfNull(caves);
         ArgumentNullException.ThrowIfNull(timers);
@@ -100,7 +101,8 @@ public static class WritRule
             }
 
             var quest = QuestCatalog.Get(cave.QuestKey);
-            if (timers.IsDue(quest, now))
+            var waitsUntil = timers.Get(quest.Key) is { } last ? last.LastCompleted.AddHours(hoursBetween) : DateTimeOffset.MinValue;
+            if (timers.IsDue(quest, now) && now >= waitsUntil)
             {
                 var carries = quest.Todos.Select(t => t.Split(':')[0]).Distinct(StringComparer.Ordinal).ToList();
                 why = $"{cave.QuestKey} is due ({cave.StoneName}, its pick-up timer {cave.QuestRow} passed)" + (carries.Count == 0 ? string.Empty : "; its file carries " + string.Join(", ", carries))
@@ -108,7 +110,8 @@ public static class WritRule
                 return cave;
             }
 
-            waiting.Add(string.Create(CultureInfo.InvariantCulture, $"{cave.QuestKey} due {timers.NextDue(quest):yyyy-MM-ddTHH:mm:ssZ}"));
+            var next = timers.NextDue(quest) is { } due && due > waitsUntil ? due : waitsUntil;
+            waiting.Add(string.Create(CultureInfo.InvariantCulture, $"{cave.QuestKey} due {next:yyyy-MM-ddTHH:mm:ssZ}"));
         }
 
         why = "no stone fetch is due: " + string.Join(", ", waiting);

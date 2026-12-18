@@ -45,6 +45,12 @@ internal sealed partial class GameStateReducer
     internal bool KeepsOrphans { get; set; }
 
     /// <summary>
+    /// A deleted object's contents wait out retail's 25 s instead of leaving with it (<see cref="DropContentsOf"/>). On by default; the replayer turns it off with
+    /// <see cref="ReleasesObjectlessHeld"/> for a recording made before <see cref="Recording.RecordingHeader.ClientRulesQueuedContents"/>.
+    /// </summary>
+    internal bool QueuesDeletedContents { get; set; } = true;
+
+    /// <summary>
     /// F745 ObjectCreate and F7DB UpdateObject. Re-expresses <c>SmartBox::HandleCreateObject</c> (11.4186 0x00454C80,
     /// 11.6096 0x00454D20) and <c>SmartBox::HandleUpdateObject</c> (0x00455580 / 0x00455620), which is the same call with
     /// a forced re-create:
@@ -131,13 +137,15 @@ internal sealed partial class GameStateReducer
     }
 
     /// <summary>
-    /// M5 7 P7d (D139 row f): a deleted object's contents, and what it wielded or carried, go with it, at any depth, except what the player holds.
+    /// M5 7 P7d (D139 row f): what a deleted object wielded or carried goes with it at once, and its contents wait out retail's 25 s
+    /// (<see cref="ObjectCull.Doom"/>), at any depth, except what the player holds.
     /// ACE deletes a rotted corpse (or a chest, or a creature) with one F747 and sends nothing for what was inside it, which it showed this client
-    /// only when the player opened it; the round-13 soak kept about 110 such orphans a den stretch. Retail never keeps them either: closing the
-    /// ground container queues its contents for destruction (<c>ClientUISystem::SetGroundObject</c>, 11.6096 0x005652B0, then
-    /// <c>ACCWeenieObject::AddContentsToDestructionQueue</c>, 0x0058D7D0), and <c>CObjectMaint::DeleteObject</c> (0x00508F30) unparents
-    /// a deleted object's children; with the holder gone nothing can reach them, so they leave at once, through the F747 path, one line per
-    /// delete that took any (category <c>objects</c>).
+    /// only when the player opened it; the round-13 soak kept about 110 such orphans a den stretch. Retail does not destroy the contents with the
+    /// holder: <c>CObjectMaint::DeleteObject</c> (11.6096 0x00508F30) unparents a deleted object's children, and closing the ground container queues
+    /// its contents for destruction (<c>ClientUISystem::SetGroundObject</c>, 0x005652B0, then <c>ACCWeenieObject::AddContentsToDestructionQueue</c>,
+    /// 0x0058D7D0), so a 0x0022 that lands in the pack afterwards takes the item off the queue (<see cref="RestoreDoomed"/>). ACE sends that 0x0022
+    /// after the corpse's F747 when the pick-up was still in flight (live: a Silver Pea looted 0.8 s before its corpse left the client's view),
+    /// and an item removed with the corpse reached the pack with no world object. One INFO line per delete that took any (category <c>objects</c>).
     /// </summary>
     private void DropContentsOf(uint holder)
     {
@@ -150,20 +158,32 @@ internal sealed partial class GameStateReducer
             return;
         }
 
+        var queued = 0;
         for (var i = 1; i < _culled.Count; i++)
         {
-            if (_state.Objects.Contains(_culled[i]))
+            if (!_state.Objects.TryGet(_culled[i], out var held))
             {
-                RemoveObject(_culled[i]);
+                continue;
+            }
+
+            if (QueuesDeletedContents && held.ContainerId is { } and not 0)
+            {
+                Cull.Doom(held.Guid, _clock.Now);
+                queued++;
+            }
+            else
+            {
+                RemoveObject(held.Guid);
             }
         }
 
-        Cull.NoteContentsDropped(count);
+        Cull.NoteContentsDropped(count - queued); // the queued ones are counted when their time comes
         _log.Info(
             ObjectsLogCategory,
-            "a deleted object's contents left with it",
+            "a deleted object's contents are queued for destruction, as retail (what it wielded or carried left with it)",
             new LogField("holder", holder.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)),
             new LogField("count", count),
+            new LogField("queued", queued),
             new LogField("first", _culled[1].ToString("X8", System.Globalization.CultureInfo.InvariantCulture)),
             new LogField("orphans_total", Cull.OrphansDropped),
             new LogField("objects", _state.Objects.Count));
@@ -191,10 +211,11 @@ internal sealed partial class GameStateReducer
     /// The client-side cull's tick (<see cref="ObjectCull"/>; retail's <c>CObjectMaint::UseTime</c>, 11.6096 0x00509480): the
     /// session calls it once per tick, after the parked messages expire. Each due object leaves through
     /// <see cref="RemoveObject"/>, holders before what they hold; one INFO line per batch (category <c>objects</c>).
-    /// Allocation-free when nothing is culled.
+    /// It first runs the held-entry sweep (<see cref="ReleaseObjectlessHeld"/>). Allocation-free when nothing is culled.
     /// </summary>
     internal void CullObjects()
     {
+        ReleaseObjectlessHeld();
         _culled.Clear();
         var count = Cull.Collect(_state, _clock.Now, _culled);
         if (!_cullTodoLogged && Cull.CellsMissingSeen)

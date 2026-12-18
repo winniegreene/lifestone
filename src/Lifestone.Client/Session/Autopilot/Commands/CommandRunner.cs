@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot.Commands;
@@ -1229,8 +1230,19 @@ public sealed partial class CommandRunner
         {
             case "rebuff" when args.Count == 1 && args[0].ToLowerInvariant() is not ("self" or "bot"):
                 return ("bad-args", "usage: " + spec.Usage);
+            case "learn" when args.Count >= 1 && args[0].Equals("school", StringComparison.OrdinalIgnoreCase):
+                if (args.Count != 2)
+                {
+                    return ("bad-args", "usage: " + spec.Usage);
+                }
+
+                return SchoolLearnPlan.TryParse(args[1], out _)
+                    ? null
+                    : ("unknown-school", $"'{args[1]}' is no school she can learn spells of; the schools are {string.Join(", ", SchoolLearnPlan.Words)}");
+            case "learn" when args.Count == 2:
+                return ("bad-args", "usage: " + spec.Usage);
             case "learn" when args.Count == 1 && !args[0].Equals("plan", StringComparison.OrdinalIgnoreCase):
-                return ("not-built", $"TODO(m6-cmd-learn-spell): one spell's scroll by name is not built; /learn (or /learn plan) runs a trip whose buys follow the scroll plan");
+                return ("not-built", $"TODO(m6-cmd-learn-spell): one spell's scroll by name is not built; /learn (or /learn plan) runs a trip whose buys follow the scroll plan, /learn school <school> buys every unknown spell of a school");
             case "quest" or "quest-step":
                 if (QuestCatalog.All.FirstOrDefault(q => q.Key == args[0]) is not { } quest)
                 {
@@ -1255,7 +1267,7 @@ public sealed partial class CommandRunner
         var args = request.Args;
         return spec.Action switch
         {
-            CommandAction.Trip => "trip",
+            CommandAction.Trip => SchoolAskOf(args) is { } school ? "learn-school|" + school.Word : "trip", // a school order is its own act: a queued /trip does not stand for it
             CommandAction.Rebuff => args.Count == 1 && args[0].Equals("bot", StringComparison.OrdinalIgnoreCase) ? "rebuff|bot" : "rebuff|self",
             CommandAction.Quest when spec.Name == "quest-step" => "quest|" + args[0] + "|" + int.Parse(args[1], NumberStyles.None, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
             CommandAction.Quest => "quest|" + args[0],
@@ -1269,6 +1281,10 @@ public sealed partial class CommandRunner
             _ => null,
         };
     }
+
+    /// <summary>The school a <c>/learn school &lt;school&gt;</c> line names, or null for any other line (<see cref="SchoolLearnPlan.TryParse"/>).</summary>
+    private static SchoolAsk? SchoolAskOf(IReadOnlyList<string> args) =>
+        args is [var first, var word] && first.Equals("school", StringComparison.OrdinalIgnoreCase) && SchoolLearnPlan.TryParse(word, out var school) ? new SchoolAsk(school, SchoolLearnPlan.WordOf(school)) : null;
 
     /// <summary>A hunt line's end and tries (the words after its ground), or null when they do not read.</summary>
     private static HuntLine? HuntLineOf(IReadOnlyList<string> args) => args.Count < 2 ? null : HuntLine.Parse([.. args.Skip(1)], out _);
@@ -1476,6 +1492,10 @@ public sealed partial class CommandRunner
     /// <summary>A retrieve's or discard's ask from its line's one word, or null for another command or a word that does not read (its row's check refused it first).</summary>
     private static StorageAsk? StorageAskOf(CommandAction action, IReadOnlyList<string> args) =>
         action is CommandAction.Retrieve or CommandAction.Discard && args.Count == 1 && StorageOrderRule.ParseItems(args[0], out _) is { } guids ? new StorageAsk(guids, action == CommandAction.Discard) : null;
+
+    /// <summary>A school order's refusal in words (the scenario's, with the purse and the price), when it is <paramref name="refusal"/>, or null for any other entry.</summary>
+    private string? SchoolDetail(CommandEntry entry, string refusal) =>
+        entry.Spec!.Action == CommandAction.Trip && _dial.Scenario is { } scenario && SchoolAskOf(entry.Request!.Args) is { } ask && scenario.SchoolRefusal(ask) is { } refused && refused.Token == refusal ? refused.Detail : null;
 
     /// <summary>A retrieve's or discard's check in words, or null when it is neither or no run is in hand.</summary>
     private string? StorageDetail(CommandEntry entry) =>
@@ -1868,6 +1888,8 @@ public sealed partial class CommandRunner
                 return entry.AcceptedUtc is { } since && scenario.QuestCompletedSince(key, since)
                     ? string.Create(CultureInfo.InvariantCulture, $"the quest {key} was completed since it was accepted ({since.UtcDateTime:u}): its timers record it")
                     : null;
+            case CommandAction.Trip when SchoolAskOf(args) is { } school:
+                return scenario?.SchoolAlready(school); // a trip the start made says nothing of a school: the book does
             case CommandAction.Trip when scenario is not null && !ReferenceEquals(entry.AskedOf, scenario) && scenario.TripsMade > 0:
                 return string.Create(CultureInfo.InvariantCulture, $"the run in hand made {scenario.TripsMade} trip(s), and it was never asked this one (its start checks' own supply trip counts): the trip is made");
             case CommandAction.Rebuff when args.Count == 1 && args[0].Equals("bot", StringComparison.OrdinalIgnoreCase):
@@ -2069,7 +2091,7 @@ public sealed partial class CommandRunner
         var retry = entry.Cuts > 0;
         return entry.Spec!.Action switch
         {
-            CommandAction.Trip => new ScenarioOrder(entry.Id, ScenarioOrderKind.Trip) { Retry = retry },
+            CommandAction.Trip => new ScenarioOrder(entry.Id, ScenarioOrderKind.Trip) { Retry = retry, Learn = SchoolAskOf(args) },
             CommandAction.Rebuff => new ScenarioOrder(entry.Id, args.Count == 1 && args[0].Equals("bot", StringComparison.OrdinalIgnoreCase) ? ScenarioOrderKind.RebuffBot : ScenarioOrderKind.Rebuff) { Retry = retry },
             CommandAction.Quest => QuestOrder(entry, retry),
             CommandAction.Hunt when HuntLineOf(args) is { } hunt => new ScenarioOrder(entry.Id, ScenarioOrderKind.Hunt, args[0]) { Hunt = new HuntAsk(args[0], hunt.Until, entry.SavedLease, hunt.Tries), Retry = retry },
@@ -2237,7 +2259,7 @@ public sealed partial class CommandRunner
 
         if (scenario.AskOrder(order) is { } refusal)
         {
-            Finish(entry, CommandEntryState.Refused, refusal, (VillaDetail(entry) ?? StorageDetail(entry)) is { } why ? $"the run refused the order ({refusal}): {why}" : $"the run refused the order ({refusal})");
+            Finish(entry, CommandEntryState.Refused, refusal, (VillaDetail(entry) ?? StorageDetail(entry) ?? SchoolDetail(entry, refusal)) is { } why ? $"the run refused the order ({refusal}): {why}" : $"the run refused the order ({refusal})");
             return;
         }
 
@@ -2537,7 +2559,7 @@ public sealed partial class CommandRunner
         {
             if (order.State == ScenarioOrderState.Waiting && mode == AutopilotMode.Running && _dial.Scenario is { } fresh)
             {
-                var again = new ScenarioOrder(order.Id, order.Kind, order.Arg, order.Steps) { Retry = order.Retry, Errand = order.Errand, Hunt = order.Hunt, Villa = order.Villa, Storage = order.Storage };
+                var again = new ScenarioOrder(order.Id, order.Kind, order.Arg, order.Steps) { Retry = order.Retry, Errand = order.Errand, Hunt = order.Hunt, Villa = order.Villa, Storage = order.Storage, Learn = order.Learn };
                 if (fresh.AskOrder(again) is { } refusal)
                 {
                     var why = $"the run was replaced ({_dial.LastDecision}) and the fresh run refused the order";

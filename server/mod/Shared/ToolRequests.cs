@@ -58,8 +58,11 @@ public static class ToolVerbs
     /// <summary>Creates an item in the player's own pack (<see cref="ItemData"/>).</summary>
     public const string Item = "item";
 
-    /// <summary>The <c>item</c> form that clones one item of another character into the caller's pack (<see cref="ItemCloneData"/>); the caller must be Dora.</summary>
-    public const string ItemClone = "clone";
+    /// <summary>The <c>item</c> form that builds one item from the property rows the request carries, in the caller's main pack or one of its side packs (<see cref="ItemBuildData"/>); only a test account's character may call it.</summary>
+    public const string ItemBuild = "build";
+
+    /// <summary>The <c>item</c> form that removes one item from the caller's pack for good (<see cref="ItemRemoveData"/>); only a test account's character may call it.</summary>
+    public const string ItemRemove = "remove";
 
     /// <summary>Acts on the corpses the player's own characters left in the landblock the player is in (<see cref="CorpsesData"/>).</summary>
     public const string Corpses = "corpses";
@@ -256,13 +259,35 @@ public sealed record ItemRequest(uint Wcid, int? Stack = null, string? Id = null
 }
 
 /// <summary>
-/// <c>@lifestone item clone "&lt;character&gt;" &lt;guid&gt;</c>: clones one item the named character holds or wears, as last saved in the shard, into the calling player's
-/// own pack: the same weenie and every rolled property, with the caller as its new owner. Only Dora may call it, and only an item of the named character's own is cloned.
+/// <c>@lifestone item build &lt;wcid&gt; &lt;main|0xGUID&gt; &lt;position&gt; &lt;rows&gt;</c>: builds one item of the weenie <see cref="Wcid"/> whose property rows are exactly <see cref="Rows"/> (a rolled loot item as a
+/// character file saved it), and puts it in the calling player's main pack or in one of the caller's side packs at <see cref="Position"/>. The mod refuses a caller whose account is not a test account that
+/// may be granted items, a weenie the world does not have, a row that names no ACE property or that the pack sets itself, a pack that is not the caller's, and a pack with no room.
 /// </summary>
-/// <param name="Source">The character whose item is cloned: a character name as <see cref="ToolRequestParser.IsValidCharacterName"/> allows, in double quotes on the wire.</param>
-/// <param name="Item">The item's guid, written <c>0x</c> and 8 hexadecimal digits.</param>
+/// <param name="Wcid">The weenie class id the item is made from.</param>
+/// <param name="Container">0 for the main pack (<c>main</c> on the wire), else the guid of a side pack the caller holds (<c>0x</c> and 8 hexadecimal digits).</param>
+/// <param name="Position">Where the item goes among the container's items of its kind (ACE's PlacementPosition): 0 puts it first and moves the others over; a position past the end puts it last.</param>
+/// <param name="Rows">The item's property rows (<see cref="ItemRowsWire"/>); every row of every table the item has, none from the weenie.</param>
 /// <param name="Id">The correlation id, or null.</param>
-public sealed record ItemCloneRequest(string Source, uint Item, string? Id = null) : ToolRequest(Id)
+public sealed record ItemBuildRequest(uint Wcid, uint Container, int Position, IReadOnlyList<ItemRow> Rows, string? Id = null) : ToolRequest(Id)
+{
+    /// <inheritdoc/>
+    public override string Verb => ToolVerbs.Item;
+
+    /// <summary>Equal when the rows are equal in order (a record's default would compare the list by reference).</summary>
+    public bool Equals(ItemBuildRequest? other) => other is not null && Wcid == other.Wcid && Container == other.Container && Position == other.Position && Id == other.Id && Rows.SequenceEqual(other.Rows);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(Wcid, Container, Position, Id, Rows.Count);
+}
+
+/// <summary>
+/// <c>@lifestone item remove &lt;0xGUID&gt;</c>: removes the item of that guid from the calling player's main pack or one of its side packs, as ACE removes an item it consumes (the burden and the client's view follow).
+/// It is for what no player action removes: an attuned item, which ACE will not let a player drop, such as the ones a new character starts with. The mod refuses a caller whose account is not a test account that
+/// may be granted items, an item the caller does not hold in a pack (a worn one included), and an item that holds other items.
+/// </summary>
+/// <param name="Item">The guid of the item to remove.</param>
+/// <param name="Id">The correlation id, or null.</param>
+public sealed record ItemRemoveRequest(uint Item, string? Id = null) : ToolRequest(Id)
 {
     /// <inheritdoc/>
     public override string Verb => ToolVerbs.Item;

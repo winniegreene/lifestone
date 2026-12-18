@@ -310,10 +310,11 @@ public sealed class MageLevelPlanDatTests(DatSetFixture fixture, ITestOutputHelp
         Assert.True(kit.Load <= line);
         Assert.True(kit.Load <= (long)real * den.Supplies.BurdenTripPercent / 100);
 
-        // The Pyreal Scarab line is the profile's value; its hours at the lead's measured burn (about 12 a hour): 300 is a day.
-        var scarabs = den.Supplies.StockOf(690)!.Keep;
-        Assert.True(scarabs >= 12 * 24, $"{scarabs} Pyreal Scarabs are fewer than a day's 12 an hour");
-        Assert.Equal(4, GearKit.StackSizes(scarabs, 100).Count); // M5 7 F10: 400, the picker's extra VI casts (the opener, the drains) at the same burn
+        // A scarab count is her settings file's, topped up at every shop: it must cover the most one outing burns. The Pyreal Scarab, the hungriest, burned 16 in an outing of about 49 minutes
+        // (cache/m6/sprint/run-fresh-m6r18/one-window.log, 19 outings of 2026-12-16 and 17).
+        var scarabs = Lifestone.Client.Session.Contracts.ScarabFigures.Defaults.KeepOf(690);
+        Assert.True(scarabs >= 16, $"{scarabs} Pyreal Scarabs are fewer than the 16 an outing burns");
+        Assert.Single(GearKit.StackSizes(scarabs, 100)); // one stack
 
         // The gate's level 126 casts VII and still passes its load check with the same profile.
         var gate = GearKit.KitPlan.For(den, spells, "kit-test-account");

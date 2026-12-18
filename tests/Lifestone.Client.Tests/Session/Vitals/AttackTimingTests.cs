@@ -126,6 +126,17 @@ public sealed class AttackTimingTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal(3, wasp.Spells[1].Projectiles);
     }
 
+    [Theory] // shapes of ace_world.spell rows: a volley; Blizzard's five; a fanned blast; a wave of rows; a whip in two layers; a narrow gap; an even count
+    [InlineData(3, 0, 1, 1, 1.0, 1)]
+    [InlineData(5, 0, 1, 1, 1.0, 1)]
+    [InlineData(3, 90, 1, 1, 1.0, 3)]
+    [InlineData(8, 0, 8, 1, 1.0, 8)]
+    [InlineData(10, 0, 1, 2, 0.8, 10)]
+    [InlineData(5, 0, 1, 1, 0.5, 5)]
+    [InlineData(4, 0, 1, 1, 1.0, 4)]
+    public void Only_a_volleys_middle_bolt_can_strike_the_player_it_is_aimed_at(int projectiles, double spread, int rows, int layers, double gap, int striking) =>
+        Assert.Equal(striking, new CreatureSpell(1, "spell", 2.1, 0x8, 20, 20, projectiles, 0, 0, -1, -1, spread, rows, layers, gap).Striking);
+
     [Fact]
     public void Without_the_dats_a_creature_is_the_named_2_75_s_fallback_never_a_silent_one()
     {
@@ -214,7 +225,7 @@ public sealed class AttackTimingTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal(0.64, wasp.PhysicalShare, 6);
         Assert.Equal([0.2, 0.16], wasp.Spells.Select(s => Math.Round(s.Share, 6)).ToArray());
         Assert.Equal(52 + 26.5 + (0.05 * 0.5 * 105), wasp.Spells[0].MeanDamage, 6);
-        Assert.Equal(3 * (20 + 10 + (0.05 * 0.5 * 40)), wasp.Spells[1].MeanDamage, 6); // every projectile of the volley counted, the safe side
+        Assert.Equal(20 + 10 + (0.05 * 0.5 * 40), wasp.Spells[1].MeanDamage, 6); // of the volley's three, side by side a metre apart, one can reach her
         Assert.Equal(0x8u, wasp.Spells[0].Element);
     }
 

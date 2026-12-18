@@ -1,9 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.ServerTools;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Types;
 

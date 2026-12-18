@@ -200,12 +200,12 @@ public sealed partial class TownStockStopTests
         var uses = t.Events.Where(e => e.StartsWith("use:", StringComparison.Ordinal)).ToList();
         Assert.True(uses.Take(7).SequenceEqual([Use("holtburg-to-network"), Use("network-to-dryreach"), Use("dryreach-to-network"), Use("network-to-uziz"), Use("uziz-to-network"), Use("network-to-facility-hub"), Use("hub-burrow")]), string.Join(' ', uses) + " | " + tail);
         Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: check before: in town-network", StringComparison.Ordinal)
-            && l.Contains("0 Gold Scarab held, under the trip line 40: buys 100 of the 100 to the keep 100 at Archmage Sammam al-Ashiz in Uziz, 77500 pyreals at 775 each, burden 400; 77500 pyreals in all; hops network-to-uziz,uziz-to-network", StringComparison.Ordinal));
+            && l.Contains("0 Gold Scarab held, under the trip line 20: buys 20 of the 20 to the keep 20 at Archmage Sammam al-Ashiz in Uziz, 15500 pyreals at 775 each, burden 80; 15500 pyreals in all; hops network-to-uziz,uziz-to-network", StringComparison.Ordinal));
         // No level VI spell: the Pyreal Scarab is not bought and is said once.
-        Assert.Single(t.Lines("town_stock: no Pyreal Scarab at Archmage Sammam al-Ashiz in Uziz (reason=unused): 0 Pyreal Scarab held, under the trip line 40, but no spell of the book burns it"));
+        Assert.Single(t.Lines("town_stock: no Pyreal Scarab at Archmage Sammam al-Ashiz in Uziz (reason=not-castable): 0 Pyreal Scarab held, under the trip line 20, but she cannot yet cast a spell that burns it"));
         Assert.Empty(t.Lines("town_stock: no Gold Scarab"));
         // This rig holds no Sammam: the shop step fails by name, the line is remembered for the next way out, and the stop's line says so.
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Uziz vendor=1824 wares=687 asked=100 bought=0 hops=network-to-uziz,uziz-to-network", StringComparison.Ordinal) && l.Contains("ok=no reason=shop", StringComparison.Ordinal)
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Uziz vendor=1824 wares=687 asked=20 bought=0 hops=network-to-uziz,uziz-to-network", StringComparison.Ordinal) && l.Contains("ok=no reason=shop", StringComparison.Ordinal)
             && l.Contains("the way out goes on without it; it is tried again on the next way out (at most 3 failed stops a ware a run)", StringComparison.Ordinal));
         Assert.Contains("Archmage_Sammam_al-Ashiz_0x7A260006_was_not_met_in_reach", context.Facts.TownStockFailure(GoldScarab), StringComparison.Ordinal);
         Assert.Null(context.Facts.TownStockGivenUp(GoldScarab));
@@ -231,15 +231,15 @@ public sealed partial class TownStockStopTests
     [Fact]
     public void With_Gold_Scarabs_at_their_trip_line_and_under_their_keep_no_stop_is_made_for_them_and_the_line_is_named()
     {
-        // The light town stock (docs/autopilot-rules.md, "A town stop away from home is made for a line that is low"): the stop at Uziz is a detour, made only for a line under its trip line.
-        var t = UzizRig(coins: 400_000, levelV: true, gold: 40);
+        // The light town stock (docs/autopilot-rules.md, "A town stop away from home is made for a line that is low"): the stop at Uziz is a detour, made only for a line under its trip line. The purse leaves spare money, so the keep is 50.
+        var t = UzizRig(coins: 1_200_000, levelV: true, gold: 20);
         var context = t.Context(Burrow);
 
         var (run, status) = t.RunStation(new RungChangeStation(), context);
 
         Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields());
         Assert.DoesNotContain(Use("network-to-uziz"), t.Events);
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: no stop at Archmage Sammam al-Ashiz in Uziz for Gold Scarab (reason=light): 40 Gold Scarab held, over its trip line 40 and under its keep 100", StringComparison.Ordinal));
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: no stop at Archmage Sammam al-Ashiz in Uziz for Gold Scarab (reason=light): 20 Gold Scarab held, over its trip line 20 and under its keep 50", StringComparison.Ordinal));
         Assert.Empty(t.Lines("town=Uziz"));
     }
 
@@ -247,7 +247,7 @@ public sealed partial class TownStockStopTests
     public void With_the_light_rule_off_Gold_Scarabs_over_their_trip_line_and_under_their_keep_call_the_stop_at_Uziz_and_the_way_out_goes_on()
     {
         // The scarab stock (ScarabStock, docs/autopilot-rules.md its line Fifty of every scarab) with --autopilot-light-town-stock=off: a scarab her book burns is topped up at every stop on the way out, not only under its trip line.
-        var t = UzizRig(coins: 400_000, levelV: true, gold: 40);
+        var t = UzizRig(coins: 1_200_000, levelV: true, gold: 40);
         var context = t.Context(Burrow);
         context.Facts.LightTownStock = false;
 
@@ -257,8 +257,8 @@ public sealed partial class TownStockStopTests
         Assert.Equal(0x01D4u, t.Landblock); // this rig holds no Sammam: the shop fails by name and the way out goes on
         Assert.Contains(Use("network-to-uziz"), t.Events);
         Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: check before: in town-network", StringComparison.Ordinal)
-            && l.Contains("40 Gold Scarab held, under the keep 100: buys 60 of the 60 to the keep 100 at Archmage Sammam al-Ashiz in Uziz, 46500 pyreals at 775 each", StringComparison.Ordinal));
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Uziz vendor=1824 wares=687 asked=60 bought=0", StringComparison.Ordinal));
+            && l.Contains("40 Gold Scarab held, under the keep 50: buys 10 of the 10 to the keep 50 at Archmage Sammam al-Ashiz in Uziz, 7750 pyreals at 775 each", StringComparison.Ordinal));
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Uziz vendor=1824 wares=687 asked=10 bought=0", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -272,10 +272,10 @@ public sealed partial class TownStockStopTests
 
         Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields());
         Assert.DoesNotContain(Use("network-to-uziz"), t.Events);
-        Assert.Single(t.Lines("town_stock: no Gold Scarab at Archmage Sammam al-Ashiz in Uziz (reason=unused)"));
-        Assert.Single(t.Lines("town_stock: no Pyreal Scarab at Archmage Sammam al-Ashiz in Uziz (reason=unused)"));
+        Assert.Single(t.Lines("town_stock: no Gold Scarab at Archmage Sammam al-Ashiz in Uziz (reason=not-castable)"));
+        Assert.Single(t.Lines("town_stock: no Pyreal Scarab at Archmage Sammam al-Ashiz in Uziz (reason=not-castable)"));
         Assert.Contains("nothing is bought; said once a run, the way out goes on", t.Lines("no Gold Scarab")[0], StringComparison.Ordinal);
-        Assert.False(context.Facts.TownStockSayOnce(GoldScarab, "unused")); // said: the next way out of this run stays silent
+        Assert.False(context.Facts.TownStockSayOnce(GoldScarab, "not-castable")); // said: the next way out of this run stays silent
         Assert.Null(context.Facts.TownStockFailure(GoldScarab));
     }
 
@@ -291,7 +291,7 @@ public sealed partial class TownStockStopTests
         Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields() + " | " + string.Join(" | ", t.Lines("town_stock").Select(l => l.Length > 400 ? l[..400] : l)));
         Assert.Equal(0x01D4u, t.Landblock);
         Assert.DoesNotContain(Use("uziz-to-network"), t.Events); // she never left the Network
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Uziz vendor=1824 wares=687 asked=100 bought=0", StringComparison.Ordinal) && l.Contains("ok=no reason=hop", StringComparison.Ordinal));
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Uziz vendor=1824 wares=687 asked=20 bought=0", StringComparison.Ordinal) && l.Contains("ok=no reason=hop", StringComparison.Ordinal));
         Assert.StartsWith("hop:", context.Facts.TownStockFailure(GoldScarab), StringComparison.Ordinal);
         Assert.StartsWith("hop:", context.Facts.TownStockFailure(PyrealScarab), StringComparison.Ordinal); // the hop's failure is every line's of that vendor
         Assert.StartsWith("shop: ", context.Facts.TownStockFailure(ManaDrinks.TinctureWcid), StringComparison.Ordinal); // Dryreach's stop was made before it (this rig holds no Ludora)

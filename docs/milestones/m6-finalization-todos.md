@@ -2,7 +2,7 @@
 
 Appendix B of [m6-finalization.md](m6-finalization.md). Each name is listed once, under the area of the folder where it first appears, with its tag count, its first place and the placement `m6-plan.md` section 9 or `m6-plan-history.md` gives it ("unplaced" when neither names it). Like every row of the finalization list, a placement here is the record, not an order, until the owner rules.
 
-Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/, tools/ and server/.
+Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/, tools/ and server/. Names closed since are taken out of their tables.
 
 ### Buff bot (20 names)
 
@@ -21,10 +21,10 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-bot-kit-school` | 1 | `src/Lifestone.Client/Session/BuffBot/BotKit.cs:219` | unplaced |
 | `m6-bot-kit-spell` | 1 | `src/Lifestone.Client/Session/BuffBot/BotKit.cs:213` | unplaced |
 | `m6-bot-kit-step` | 1 | `src/Lifestone.Client/Session/BuffBot/BotKitScenario.cs:158` | unplaced |
+| `m6-buffbot-dance` | 1 | `src/Lifestone.Client/Session/BuffBot/BotBrainScenario.cs:1441` | unplaced |
+| `m6-buffbot-profiles` | 4 | `src/Lifestone.Client/Session/BuffBot/BuffBotWire.cs:33` | m6-plan-history.md (named) |
 | `m6-real-bot-capacity` | 1 | `src/Lifestone.Client/Session/BuffBot/BotBrainScenario.cs:1723` | m6-plan-history.md (named) |
 | `m6-real-bot-spell` | 1 | `src/Lifestone.Client/Session/BuffBot/BotBrainScenario.cs:1376` | m6-plan-history.md (named) |
-| `m6-real-bot-trip` | 1 | `tests/Lifestone.Client.Tests/Session/BuffBot/BotTripTests.cs:11` | unplaced |
-| `m6-real-bot-trip-counter` | 4 | `src/Lifestone.Client/Session/BuffBot/BotBrainScenario.cs:58` | unplaced |
 | `m6-real-bot-vitals` | 1 | `src/Lifestone.Client/Session/BuffBot/BotBrainScenario.cs:1393` | m6-plan-history.md (named) |
 | `m6-real-bot-walk-back` | 1 | `src/Lifestone.Client/Session/BuffBot/BotBrainScenario.cs:302` | m6-plan-history.md (named) |
 | `m7-bot-stat-names` | 2 | `src/Lifestone.Client/Session/BuffBot/BotItemStats.cs:14` | unplaced |
@@ -218,7 +218,7 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m4-template-skill` | 2 | `src/Lifestone.Client/Session/Fighter/FighterTemplate.cs:548` | item 0 |
 | `m4-template-vital` | 1 | `src/Lifestone.Client/Session/Fighter/FighterTemplate.cs:874` | m6-plan-history.md (named) |
 
-### Gear, loot and supplies (49 names)
+### Gear, loot and supplies (48 names)
 
 | TODO name | Tags | First place | Placed by the plan |
 |---|---|---|---|
@@ -231,7 +231,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `gear-keep-utility-source` | 2 | `src/Lifestone.Client/Session/Quartermaster/GearKeep.cs:150` | unplaced |
 | `gear-keep-utility-worth` | 1 | `src/Lifestone.Client/Session/Quartermaster/GearKeep.cs:147` | unplaced |
 | `gear-keep-villa-jewellery` | 2 | `src/Lifestone.Client/Session/Quartermaster/GearKeep.cs:153` | unplaced |
-| `loot-table-missing` | 1 | `src/Lifestone.Client/Session/Mage/LootTable.cs:288` | unplaced |
 | `m3-cast-mana-unknown` | 2 | `src/Lifestone.Client/Session/Scenarios/GearScenario.cs:817` | unplaced |
 | `m3-kit-burdens` | 1 | `src/Lifestone.Client/Session/Mage/GearKit.cs:106` | unplaced |
 | `m3-kit-foci` | 1 | `src/Lifestone.Client/Session/Mage/GearKit.cs:96` | unplaced |
@@ -495,17 +494,12 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `rating-upkeep-items-live` | 1 | `src/Lifestone.Client/Session/Rating/HerSheetLive.cs:97` | unplaced |
 | `rating-volley-rows` | 1 | `src/Lifestone.Client/Session/Rating/Incoming.cs:547` | unplaced |
 
-### Server and backend (7 names)
+### Server and backend (2 names)
 
 | TODO name | Tags | First place | Placed by the plan |
 |---|---|---|---|
 | `chess-exit-delay` | 2 | `server/mod/Lifestone.ServerMod/Core/ChessEndRules.cs:26` | unplaced |
 | `item-creature` | 4 | `server/mod/Lifestone.ServerMod/Verbs/ItemVerb.cs:28` | unplaced |
-| `m6-buffbot-dance` | 2 | `server/mod/Lifestone.ServerMod/BuffBotBody.cs:399` | unplaced |
-| `m6-buffbot-hook` | 1 | `server/mod/Lifestone.ServerMod/BuffBotBody.cs:134` | unplaced |
-| `m6-buffbot-profiles` | 5 | `server/mod/Shared/BuffBotWire.cs:34` | m6-plan-history.md (named) |
-| `m6-buffbot-spell` | 1 | `server/mod/Lifestone.ServerMod/BuffBotBody.cs:290` | unplaced |
-| `m6-buffbot-step` | 1 | `server/mod/Lifestone.ServerMod/BuffBot.cs:342` | unplaced |
 
 ### Session core (actions, state, wire) (73 names)
 

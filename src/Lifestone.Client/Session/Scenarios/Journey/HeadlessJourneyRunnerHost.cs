@@ -3,6 +3,7 @@ using Lifestone.Client.Avatars;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.Dat;
@@ -629,7 +630,7 @@ public sealed class HeadlessJourneyScenario(JourneyPlan plan, IReadOnlyList<stri
     /// chest and the level up job that follows it tell the bot the same word. A word the bot does not know is the option's own error (the host reports it); here it keeps the default.
     /// </summary>
     /// <param name="arguments">The host's command line.</param>
-    public static Lifestone.ServerTools.BuffBotProfile BotProfileOf(IReadOnlyList<string> arguments)
+    public static BuffBotProfile BotProfileOf(IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         return Autopilot.AutopilotOptions.FromArguments(Lifestone.Client.Options.CommandLineArgument.ParseAll(arguments)).BuffBotProfile;

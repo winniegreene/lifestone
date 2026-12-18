@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Data.CharacterCreation;
@@ -16,8 +17,8 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public static class StandingLore
 {
-    /// <summary>Every spell the buff bot casts, by id (every profile's lines: <see cref="Lifestone.ServerTools.BuffBotWire.Profiles"/>).</summary>
-    public static IReadOnlySet<uint> BotSpells { get; } = Lifestone.ServerTools.BuffBotWire.Profiles.SelectMany(p => p.Lines).Select(l => l.SpellId).ToHashSet();
+    /// <summary>Every spell the buff bot casts, by id (every profile's lines: <see cref="BuffBotWire.Profiles"/>).</summary>
+    public static IReadOnlySet<uint> BotSpells { get; } = BuffBotWire.Profiles.SelectMany(p => p.Lines).Select(l => l.SpellId).ToHashSet();
 
     /// <summary>The Arcane Lore that stands at a wield (see the class remarks), or null when it is not read; <paramref name="why"/> names the reading: <c>Arcane Lore 222 now, 222 standing (base 164; ...)</c>.</summary>
     /// <param name="q">Her qualities.</param>

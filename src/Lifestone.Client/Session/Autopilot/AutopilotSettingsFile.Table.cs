@@ -69,11 +69,38 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>taper_trip_under</c> key.</summary>
     public const string TaperTripUnderKey = "taper_trip_under";
 
+    /// <summary>The <c>scarab_keep</c> key.</summary>
+    public const string ScarabKeepKey = "scarab_keep";
+
+    /// <summary>The <c>platinum_scarab_keep</c> key.</summary>
+    public const string PlatinumScarabKeepKey = "platinum_scarab_keep";
+
+    /// <summary>The <c>scarab_town_stop_under</c> key.</summary>
+    public const string ScarabTownStopUnderKey = "scarab_town_stop_under";
+
+    /// <summary>The <c>scarab_trip_under</c> key.</summary>
+    public const string ScarabTripUnderKey = "scarab_trip_under";
+
+    /// <summary>The <c>scarab_early_visit_percent</c> key.</summary>
+    public const string ScarabEarlyVisitPercentKey = "scarab_early_visit_percent";
+
+    /// <summary>The <c>diamond_scarab_keep</c> key.</summary>
+    public const string DiamondScarabKeepKey = "diamond_scarab_keep";
+
     /// <summary>The <c>leave_without_mana</c> key: <c>off</c>, <c>report</c> or <c>on</c>.</summary>
     public const string LeaveWithoutManaKey = "leave_without_mana";
 
     /// <summary>The <c>shared_fight_answers</c> key: <c>off</c>, <c>report</c> or <c>on</c>.</summary>
     public const string SharedFightAnswersKey = "shared_fight_answers";
+
+    /// <summary>The <c>villa_from_level</c> key: a level, 1 to <see cref="MaxStopLevel"/>.</summary>
+    public const string VillaFromLevelKey = "villa_from_level";
+
+    /// <summary>The <c>villa_stone_hours</c> key: a whole number of hours, 1 to <see cref="MaxVillaStoneHours"/>.</summary>
+    public const string VillaStoneHoursKey = "villa_stone_hours";
+
+    /// <summary>The most <c>villa_stone_hours</c> takes: a bound against a mistyped figure, not a game fact.</summary>
+    public const int MaxVillaStoneHours = 168;
 
     /// <summary>The <c>pack_slots_kept_free</c> key: a whole number, 0 to <see cref="MaxPackSlotsKeptFree"/>.</summary>
     public const string PackSlotsKeptFreeKey = "pack_slots_kept_free";
@@ -340,8 +367,11 @@ public static partial class AutopilotSettingsFile
     private const string PressWaitsForBestHelp = "; press_waits_for_best: on | off. on = a press waits until the cheapest level's whole give fits; off = the cheapest level whose whole give fits now goes.\r\n";
     private const string StartOnlyLinesHelp = "; start_only_lines: none | buff line names joined by commas (Coordination Self, ...): lines cast only at a buff pass's start and not kept up in a fight.\r\n";
     private const string TaperHelp = "; taper_keep_with_bot, taper_keep_self_buffed: the Prismatic Tapers she keeps while she works with the buff bot and once she buffs herself; taper_trip_under: she goes to town for tapers when she holds fewer.\r\n";
+    private const string ScarabHelp = "; scarab_keep, platinum_scarab_keep: the scarabs she tops up to at any seller, over scarab_town_stop_under only from spare money; scarab_town_stop_under: the stock she needs, and she stops in another town on her way out when she holds fewer; scarab_trip_under: she goes home from the field when she holds fewer (1 = only when out); scarab_early_visit_percent: until she can cast with a Gold, Pyreal or Platinum Scarab, a visit buys at most this share of a count; diamond_scarab_keep: how many Diamond Scarabs she aims to hold (no shop sells them, so 0 for none).\r\n";
     private const string LeaveWithoutManaHelp = "; leave_without_mana: off | report | on. When she is attacked and no heal can be paid, whether she leaves on low health whatever her mana (the recall costs more mana than the old mana line allowed). off = she leaves only with her mana under the ladder's leave line too; report = that acts, and a line names both answers where they differ.\r\n";
     private const string SharedFightAnswersHelp = "; shared_fight_answers: off | report | on. Whether every fight answers a blocked shot the same way (she steps to a clear spot and shoots again, a few tries, then the fight's own way out), releases only the left-alone creature she can tell attacked (every one of its kind only when she cannot tell which), and picks the top Harm Other level she can cast with the components in hand. off = each fight keeps its own answer; report = that acts, and a line names both answers where they differ.\r\n";
+    private const string VillaFromLevelHelp = "; villa_from_level: a level. While no house is owned, the villa's steps (the Crude Lockpick, the writ stones, the purchase) start at this level; a house she owns keeps its rent and storage at any level.\r\n";
+    private const string VillaStoneHoursHelp = "; villa_stone_hours: 1 to 168. The hours she lets pass after a cave's stone before she fetches that cave's next one. Each cave's own timer is one hour, so 1 is the quickest the game allows. Which caves she runs is each stone's line under [Quests].\r\n";
     private const string PackSlotsKeptFreeHelp = "; pack_slots_kept_free: 0 to 10. The main-pack slots loot to sell never takes, so a scroll she can learn, a great-cantrip piece, a quest's wanted item or coin is not left for want of a slot.\r\n";
     private const string SurvivalHoldSecondsHelp = "; survival_hold_seconds: 1 to 60. How long the health floor holds a quest's fight, waiting for her last action to finish, before it gives the hold up and lets the fight go on.\r\n";
     private const string SurvivalAsideSecondsHelp = "; survival_aside_seconds: 5 to 600. How long after a wait that did nothing (her needs already met, or nothing to restore them) the survival layer starts no new wait.\r\n";
@@ -433,6 +463,7 @@ public static partial class AutopilotSettingsFile
         PressWaitsForBestHelp +
         StartOnlyLinesHelp +
         TaperHelp +
+        ScarabHelp +
         LeaveWithoutManaHelp +
         SharedFightAnswersHelp +
         PackSlotsKeptFreeHelp +
@@ -448,6 +479,8 @@ public static partial class AutopilotSettingsFile
         KojiPortalsHelp +
         WalkGroupHelp +
         DailyQuestsHelp +
+        VillaFromLevelHelp +
+        VillaStoneHoursHelp +
         GearKeepHelp +
         OutfitArmourHelp +
         OutfitOutdoorHelp +
@@ -517,10 +550,14 @@ public static partial class AutopilotSettingsFile
         "peridot = 1, 5\r\n" +
         "steel = 8, 10\r\n" +
         "\r\n" +
+        "[Loot]\r\n" +
+        LootComment + "\r\n" +
+        "\r\n" +
         "[Quests]\r\n" +
         "; off | command | auto | level | from-to, by the quest's key; a kill task or a trophy turn-in is a quest here. off = never run, not even by an order; command = only by an order from the keyboard or the MCP;\r\n" +
         "; auto = she runs it by herself when its own rules (its level band, its gate, its timer) allow; level = auto from that level up; from-to = auto at those levels. Below or past them it is command.\r\n" +
-        "; now = run it first, once, at the run's start, then command.\r\n" +
+        "; now = run it first, once, at the run's start, then command. once = she runs it by herself until it has been completed once, then command.\r\n" +
+        "; A daily kill task and each of the villa's four stone fetches has a line here too; daily_quests stays the master switch of the dailies.\r\n" +
         "; The first levels' quests (the Training Academy, the Pathwarden chest) are the ladder's and are not listed. A quest not listed keeps the game's own word, and is written here at the next save.\r\n" +
         "\r\n" +
         "[QuestCash]\r\n" +
@@ -566,6 +603,12 @@ public static partial class AutopilotSettingsFile
         new(TaperKeepWithBotKey, Tapers(s => s.TaperKeepWithBot, (s, v) => s.TaperKeepWithBot = v), TaperHelp),
         new(TaperKeepSelfBuffedKey, Tapers(s => s.TaperKeepSelfBuffed, (s, v) => s.TaperKeepSelfBuffed = v), TaperHelp),
         new(TaperTripUnderKey, Tapers(s => s.TaperTripUnder, (s, v) => s.TaperTripUnder = v), TaperHelp),
+        new(ScarabKeepKey, Scarabs(s => s.ScarabKeep, (s, v) => s.ScarabKeep = v), ScarabHelp),
+        new(PlatinumScarabKeepKey, Scarabs(s => s.PlatinumScarabKeep, (s, v) => s.PlatinumScarabKeep = v), ScarabHelp),
+        new(ScarabTownStopUnderKey, Scarabs(s => s.ScarabTownStopUnder, (s, v) => s.ScarabTownStopUnder = v), ScarabHelp),
+        new(ScarabTripUnderKey, Scarabs(s => s.ScarabTripUnder, (s, v) => s.ScarabTripUnder = v), ScarabHelp),
+        new(ScarabEarlyVisitPercentKey, Count(1, 100, "a share in percent", s => s.ScarabEarlyVisitPercent, (s, v) => s.ScarabEarlyVisitPercent = v), ScarabHelp),
+        new(DiamondScarabKeepKey, Count(0, MaxTaperCount, "a count of Diamond Scarabs, 0 for none", s => s.DiamondScarabKeep, (s, v) => s.DiamondScarabKeep = v), ScarabHelp),
         new(LeaveWithoutManaKey, OneOf(s => s.LeaveWithoutMana, (s, v) => s.LeaveWithoutMana = v), LeaveWithoutManaHelp),
         new(SharedFightAnswersKey, OneOf(s => s.SharedFightAnswers, (s, v) => s.SharedFightAnswers = v), SharedFightAnswersHelp),
         new(PackSlotsKeptFreeKey, Count(0, MaxPackSlotsKeptFree, "a count of slots", s => s.PackSlotsKeptFree, (s, v) => s.PackSlotsKeptFree = v), PackSlotsKeptFreeHelp),
@@ -581,6 +624,8 @@ public static partial class AutopilotSettingsFile
         new(TimerToLevelKey, CountOrNone(MinTimerLevel, MaxStopLevel, "a level", s => s.TimerToLevel, (s, v) => s.TimerToLevel = v), TimerToLevelHelp) { AtStart = true },
         new(WalkGroupKey, OneOf(s => s.WalkGroup, (s, v) => s.WalkGroup = v), WalkGroupHelp) { AtStart = true, Run = new(7, SessionOptions.WalkGroupOption) },
         new(DailyQuestsKey, OneOf(s => s.DailyQuests, (s, v) => s.DailyQuests = v), DailyQuestsHelp) { AtStart = true, Run = new(8, AutopilotOptions.DailyQuestsOption) },
+        new(VillaFromLevelKey, Count(1, MaxStopLevel, "a level", s => s.VillaFromLevel, (s, v) => s.VillaFromLevel = v), VillaFromLevelHelp),
+        new(VillaStoneHoursKey, Count(1, MaxVillaStoneHours, "hours", s => s.VillaStoneHours, (s, v) => s.VillaStoneHours = v), VillaStoneHoursHelp),
         new(GearKeepKey, OneOf(s => s.GearKeep, (s, v) => s.GearKeep = v), GearKeepHelp) { AtStart = true, Run = new(9, AutopilotOptions.GearKeepOption) },
         new(OutfitArmourKey, OneOf(s => s.OutfitArmour, (s, v) => s.OutfitArmour = v), OutfitArmourHelp) { AtStart = true, Run = new(10, AutopilotOptions.OutfitArmourOption) },
         new(OutfitOutdoorKey, OneOf(s => s.OutfitOutdoor, (s, v) => s.OutfitOutdoor = v), OutfitOutdoorHelp) { AtStart = true, Run = new(11, AutopilotOptions.OutfitOutdoorOption) },
@@ -691,6 +736,8 @@ public static partial class AutopilotSettingsFile
         (s, text) => set(s, int.Parse(text, CultureInfo.InvariantCulture)));
 
     private static SettingValue Tapers(Func<AutopilotSettings, int> get, Action<AutopilotSettings, int> set) => Count(1, MaxTaperCount, "a count of Prismatic Tapers", get, set);
+
+    private static SettingValue Scarabs(Func<AutopilotSettings, int> get, Action<AutopilotSettings, int> set) => Count(1, MaxTaperCount, "a count of scarabs", get, set);
 
     private static SettingValue CountOrNone(int low, int high, string what, Func<AutopilotSettings, int?> get, Action<AutopilotSettings, int?> set) => new(
         (key, value) => ReadCount(key, value, low, high, true, what),
