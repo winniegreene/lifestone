@@ -190,6 +190,39 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         }
     }
 
+    private sealed class PausedMapStore(TaskCompletionSource started, ManualResetEventSlim release) : IRatingStore
+    {
+        public string? Read(string name)
+        {
+            started.TrySetResult();
+            release.Wait(TimeSpan.FromSeconds(20));
+            throw new OperationCanceledException();
+        }
+
+        public void Write(string name, string text) => throw new InvalidOperationException();
+    }
+
+    [RequiresDatsFact]
+    public async Task A_cached_ground_can_be_read_while_another_ground_is_still_loading()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var maps = new RatedGroundMaps(fixture.Dats, new PausedMapStore(started, release));
+        var outdoor = GroundCatalog.Get("holtburg-outskirts");
+        var cached = maps.For(outdoor);
+        var loading = Task.Run(() => Assert.Throws<OperationCanceledException>(() => maps.For(GroundCatalog.Get(Burrow))));
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(cached, await Task.Run(() => maps.For(outdoor)).WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            release.Set();
+            await loading;
+        }
+    }
+
     [RequiresDatsFact]
     public void A_ground_s_map_is_built_from_the_dats_once_and_read_from_the_folder_after()
     {
