@@ -182,6 +182,28 @@ public sealed class TrophyQuestTests(ITestOutputHelper output)
         Assert.Equal(JourneyPlans.FromHome, Assert.Single(AutopilotQuestRule.Calls(input with { Level = 16, KnowsLifestoneRecall = true })).From);
     }
 
+    [Theory]
+    [InlineData(791999, 1.04, false)]
+    [InlineData(792000, 1.04, true)]
+    [InlineData(792000, 1.00, false)]
+    [InlineData(800000, 1.00, true)]
+    public void A_due_male_tusk_can_pay_for_the_lodge_move_on_before_the_next_supply_run(long total, double modifier, bool leaves)
+    {
+        var lodge = GroundCatalog.Get(Lodge);
+        var input = new TrophyQuestInput(Lodge, QuestCatalog.All, new QuestTimers("Winnie"), Now, w => w == 22427 ? 1 : 0, 19, true, lodge.ArrivalDestination().Location.Position.CellId, GroundCatalog.All, TravelRoutes.Default);
+        var levels = new ulong[21];
+        levels[19] = 750000;
+        levels[20] = 1000000;
+        QuestHoldRead? Read(TrophyQuestInput at, ulong[]? table) => AutopilotQuestRule.MoveOnAward(
+            Assert.Single(AutopilotQuestRule.Calls(at)), LadderLoader.WarMage, table, total, at.Level, modifier);
+
+        Assert.Equal(leaves, Read(input, levels)?.Level == 20);
+        Assert.Null(Read(input, null));
+        Assert.Null(Read(input with { Held = _ => 0 }, levels));
+        Assert.Null(Read(input with { BodyCell = null }, levels));
+        Assert.Null(Read(input with { Level = 20 }, levels));
+    }
+
     // ------------------------------------------------------------------------------------------------ the autopilot over the scripted ACE
 
     /// <summary>A level-15 climber on the Lodge (M6 7 AC; the Burrow rung is dropped) in the level up job, two casters held (one wielded), the tusk in the pack when <paramref name="tusk"/>; the trip forced after one kill so the fight stops for it.</summary>
@@ -303,6 +325,40 @@ public sealed class TrophyQuestTests(ITestOutputHelper output)
         Assert.Equal(hold, restart.PackHoldNow);
         Assert.Contains(w.Lines, l => l.Contains("pack: pack hold: carried from the checkpoint: ground=tusker-lodge deaths=2 held=yes", StringComparison.Ordinal));
         Assert.Equal("yes", w.Factory.Made.Last(s => s.Kind == StationKinds.DenFight).Arguments[JourneyStations.PackHoldArgument]);
+    }
+
+    [Fact]
+    public void Crossing_the_tusk_threshold_during_a_fight_starts_the_errand_without_a_forced_trip()
+    {
+        var (w, autopilot) = MakeClimber(output, tusk: false,
+            quest: spec => new ScriptedRun(spec.Name, _ => ScenarioStatus.Running, () => string.Empty),
+            options: new AutopilotOptions { Job = AutopilotJob.LevelUp });
+        w.Level(19);
+        w.OwnKit();
+        foreach (var spell in ScrivenerCatalog.Default.Spells)
+        {
+            w.Trip.Vendor.State.Self.Spellbook.Learn(spell.SpellId);
+        }
+
+        autopilot.TrophyQuests = [QuestCatalog.All.Single(q => q.Key == "tusk-male")];
+        w.Run(autopilot, a => a.State == AutopilotState.Fight, 6000);
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        w.Trip.Own("Male Tusker Tusk", 22427, 1, 0);
+        var target = (long)w.Trip.View.XpTable!.CharacterLevelXpList[20];
+        var rig = w.Trip.Vendor.H.R;
+        void Earn(byte sequence, long xp) => rig.Reducer.OnPrivateUpdate(rig.Context,
+            new PrivateUpdateMsg(PrivateUpdateKind.PropertyInt64, sequence, PlayerQualities.TotalExperienceProperty, xp, default, default, default));
+        Earn(1, target - 200001);
+        w.Run(autopilot, frames: 20);
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        Earn(2, target - 200000);
+        w.Run(autopilot, _ => Kinds(w).Contains("quest"), 240);
+        var quest = Assert.Single(w.Factory.Made, s => s.Kind == StationKinds.Quest);
+        Assert.Equal("tusk-male", quest.Arguments[JourneyPlans.QuestArgument]);
+        Assert.Equal(JourneyPlans.FromHome, quest.Arguments[JourneyPlans.FromArgument]);
+        Assert.Contains(w.Lines, line => line.Contains("stop asked (errand-due)", StringComparison.Ordinal));
+        // Recall and her own buff pass are normal on the way to the turn-in.
+        Assert.DoesNotContain("logistics", Kinds(w).SkipWhile(k => k != "den-fight"));
     }
 
     [Fact]

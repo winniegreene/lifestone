@@ -2623,16 +2623,38 @@ public sealed partial class AutopilotScenario
 
     private readonly HashSet<string> _tuskWaitLogged = new(StringComparer.Ordinal); // M6 audit: a held tusk's wait for the next town run, named once a run
 
+    private (string Key, string Why)? MoveOnTrophy(IGameSessionView session)
+    {
+        if (!_options.LadderQuests || _options.Task.Kind != AutopilotTaskKind.Job || _options.Job != AutopilotJob.LevelUp
+            || _questTripActive || _trophyTripTried || _options.Leases.Steering is not null || _options.Trial is { Phase: LadderTrialPhase.On }
+            || SteeringKillTask() is not null || session.XpTable is not { } table || TrophyInput() is not { } input)
+        {
+            return null;
+        }
+
+        var q = session.State.Self.Qualities;
+        foreach (var call in AutopilotQuestRule.Calls(input))
+        {
+            if (call.Runs && Picks(input.Level).Allows(call.Quest.Key) && !AsideNow(call.Quest.Key)
+                && AutopilotQuestRule.MoveOnAward(call, _ladder ??= LadderLoader.WarMage, table.CharacterLevelXpList, q.TotalExperience, input.Level, Rating.HerSheetLive.QuestXpModifier(q)) is { } read)
+            {
+                return (call.Quest.Key, string.Create(CultureInfo.InvariantCulture, $"{call.Quest.Key} reaches level {read.Level} ({read.Experience} + {read.HandIn} >= {read.LevelTotal})"));
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// The errand's call at a way home (the fight's trip, the way home from elsewhere, the recall before an ok stop). First the trophies (D58): each trophy quest of the rung's ground decided by <see cref="AutopilotQuestRule"/> on one line. Then, when no trophy runs, the
     /// ladder errands (M6 8 F, D118; <see cref="LadderErrandCall"/>), each decided on one line. The first that runs starts the quest station in the Trip state. Never a loop: one errand a way's end (<see cref="ErrandSlotTake"/>; a cut or failed errand waits
     /// for the next logistics trip's or death's end, <see cref="ErrandAgain"/>), and a quest that failed is set aside for one buff cycle (logged by its stop's name). Null: nothing to run, so the caller goes on; a run with no ground rung has no input and asks nothing.
     /// </summary>
     /// <remarks>
-    /// M6 audit (the owner's decision of 2026-11-19: tusks only on town runs, never a trip of their own): <paramref name="trophies"/> false (the call after a trip that ended back on her ground, <see cref="ErrandAfterTrip"/>) leaves the
-    /// trophies out: a held due tusk waits, named once, for the next way home (the hourly trip, a rung change's stop, the way home from elsewhere), where its turn-in is a detour on a trip she makes anyway.
+    /// Ordinary trophies wait for a town trip. A turn-in that pays for the next
+    /// band can start its own errand and gets priority among eligible trophies.
     /// </remarks>
-    private ScenarioStatus? QuestErrand(QuestThen then, bool forced, string why, bool trophies = true)
+    private ScenarioStatus? QuestErrand(QuestThen then, bool forced, string why, bool trophies = true, string? preferredTrophy = null)
     {
         if ((ErrandSlotHolder is not null && _trophyTripTried) || _questTripActive || TrophyInput() is not { } input)
         {
@@ -2650,7 +2672,7 @@ public sealed partial class AutopilotScenario
             {
                 if (_tuskWaitLogged.Add(waits.Quest.Key))
                 {
-                    _log.Info(LogCategory, $"autopilot quest: key={waits.Quest.Key}: its trophy is held and due, and it waits for the next town run ({why}: no trip of its own from the ground; m6-audit-tusk-town-run); logged once a run");
+                    _log.Info(LogCategory, $"autopilot quest: key={waits.Quest.Key}: its trophy is held and due, and it waits for the next town run ({why}: unless its award opens the next band); logged once a run");
                 }
             }
 
@@ -2686,7 +2708,7 @@ public sealed partial class AutopilotScenario
         }
 
         var closing = ErrandBandClosing(input); // M6 sprint (m6-errand-band-closing): her band's last level: the errand before the trophy and the kill task, whose rewards could carry her past it
-        var trophy = AutopilotQuestRule.First(calls.Where(c => !AsideNow(c.Quest.Key)).ToList());
+        var trophy = AutopilotQuestRule.First(calls.Where(c => !AsideNow(c.Quest.Key)).OrderByDescending(c => c.Quest.Key == preferredTrophy).ToList());
         if (closing is null && trophy is { } call)
         {
             return StartErrand(then, forced, call.Quest.Key, call.From!, ladder: false, QuestPurpose.Trophy, $"{why}: the trophy {call.Quest.Key} is held and due: the quest station from={call.From} first (D58)");

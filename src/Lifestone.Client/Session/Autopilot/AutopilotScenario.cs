@@ -2901,6 +2901,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 }
             }
 
+            if (reason is null && !verdict.IsStop && !verdict.IsTrip && !_tripLoop.Holding(TripLoopKills(kills))
+                && _departureWait.Quiet(_hostiles, _clock) && MoveOnTrophy(session) is { } award)
+            {
+                _errandDueWhy = award.Why;
+                reason = ErrandDue;
+            }
+
             if (reason is null && !verdict.IsStop && !verdict.IsTrip && HourLoadTripDue(session, kills))
             {
                 _tripCadence = true; // M6 14 hour load: the hour's trip, after every other trigger (they win); forced: the station's own counters know nothing of the hour
@@ -3476,6 +3483,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (reason == ErrandDue)
         {
             EndCycle("errand"); // M6 sprint (m6-errand-at-level): the cycle's check spends, then starts the ladder errand due at the new level, or the hold's work
+            // Recheck the pack, timers and route after the fight settles. Use
+            // the normal turn-in and home path without forcing a vendor visit.
+            if (_session is { } live && MoveOnTrophy(live) is { } award && QuestErrand(QuestThen.Home, forced: false, award.Why, preferredTrophy: award.Key) is { } trophy)
+            {
+                return trophy;
+            }
+
             return EnterKnown(_errandDueWhy ?? "a ladder errand is due at the new level (m6-errand-at-level)");
         }
 

@@ -637,6 +637,12 @@ public static class RungOwner
     /// </summary>
     private static bool Held(RungAsk ask, LadderRung rung) => ask.AheadHeld is { } isHeld && (isHeld(rung.Key) || (rung.GroundKey is { } ground && isHeld(ground)));
 
+    // An optional detour must be enabled at her real level. A trophy's
+    // quest window can be wider than the ground's automatic hunting window.
+    private static bool OptionalGround(RungAsk ask, string ground) =>
+        ask.Grounds is not { } rules || (rules.Settings.GroundUseAt(ground, LiveOf(ask)) == AutopilotGroundUse.Auto
+            && rules.Refusal(ground, GroundTaker.Ladder) is null);
+
     /// <summary>True when her settings file says <c>gates = ignore</c> (<see cref="AutopilotGroundRules.GatesIgnored"/>): no rung gate, gate read at a way out or entry portal's level limit holds the choice.</summary>
     private static bool GatesIgnored(RungAsk ask) => ask.Grounds?.GatesIgnored == true;
 
@@ -1198,7 +1204,7 @@ public static class RungOwner
         // M6 14 (D135): the rung after the band's that the move-on may take before its band, by the facts and her strength (its gate is read below)
         var ahead = Ahead(ladder, ask.Level, ask.Qualities, ask.PlanWar, out _, ask.Solo ? null : ask.Now);
         if (ahead is not null && (Held(ask, ahead) || ahead.GroundKey is { } candidate
-            && ask.Grounds?.Refusal(candidate, GroundTaker.Rating, LiveOf(ask)) is not null))
+            && !OptionalGround(ask, candidate)))
         {
             ahead = null; // M6 14: its approach held it at a way out this session (approach-held, approach-costly or approach-abandoned): not taken ahead of its band
         }
@@ -1647,7 +1653,7 @@ public static class RungOwner
             // M6 retreat: the rung's own ground, then its live alternates (the 10-14 rung hunts the Retreat; the Female Tusk's carriers stand in its alternate, the Burrow): the job's rung is played on the ground that holds the pull
             foreach (var key in rung.Alternates.Where(a => !a.Pending).Select(a => a.GroundKey).Prepend(rung.GroundKey))
             {
-                if (GroundCatalog.TryGet(key) is not { Hunt: { } hunt } ground)
+                if (!OptionalGround(ask, key) || GroundCatalog.TryGet(key) is not { Hunt: { } hunt } ground)
                 {
                     continue;
                 }

@@ -820,6 +820,11 @@ with that option on until Dora's proof flips the default. Each option needs the 
   errand she fetches what the villa's chests hold of it, so what she counts is all she has. (Amended 2026-11-25: nor
   does the sale offer one or drop it at home, while a quest she may still run uses it; [pack-rules.md](pack-rules.md),
   `quest-item`.)
+- **Leave when a trophy can pay for the next band.** During automatic leveling, a held, enabled and due
+  trophy with a route can start a turn-in at the next safe lull. For the Male Tusker Tusk, compare total XP
+  plus the 200,000 award including equipped quest XP bonuses with the level 20 requirement. Keep hunting if
+  short. Use the confirmed level, active spells and enabled grounds for the next hunt. A trophy's quest
+  window alone cannot send her back to a ground outside its automatic range.
 - **Every tusk goes in on one visit** (2026-11-26; session.md section 83, "The trophy errand"). When she turns in a
   tusk, she turns in every other held, due tusk at once before the way goes on. A ladder errand or a villa fetch
   never uses up a trip's turn-in of a tusk: the tusks have their own.

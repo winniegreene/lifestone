@@ -594,15 +594,21 @@ public readonly record struct QuestHoldRead(long Experience, long HandIn, int Le
             return null;
         }
 
-        if (levelXp is null || ladder.BeforeLevel >= levelXp.Count || level < 1 || level + 1 >= levelXp.Count)
+        return Toward(award, ladder.BeforeLevel, levelXp, experience, level, out why, questModifier);
+    }
+
+    // A dungeon hold and a trophy departure must predict the same award.
+    internal static QuestHoldRead? Toward(QuestExperience award, int target, IReadOnlyList<ulong>? levelXp, long experience, int level, out string why, double questModifier)
+    {
+        if (levelXp is null || target < 1 || target >= levelXp.Count || level < 1 || level + 1 >= levelXp.Count)
         {
-            why = string.Create(CultureInfo.InvariantCulture, $"TODO(quest-hold-xptable): no xp table holds level {ladder.BeforeLevel}'s total (table {(levelXp is null ? "missing" : levelXp.Count + " levels")}, her level {level})");
+            why = string.Create(CultureInfo.InvariantCulture, $"TODO(quest-hold-xptable): no xp table holds level {target}'s total (table {(levelXp is null ? "missing" : levelXp.Count + " levels")}, her level {level})");
             return null;
         }
 
         why = string.Empty;
         var next = (long)(levelXp[level + 1] - levelXp[level]);
-        return new QuestHoldRead(experience, (long)Math.Round(award.At(next) * questModifier), ladder.BeforeLevel, (long)levelXp[ladder.BeforeLevel]);
+        return new QuestHoldRead(experience, (long)Math.Round(award.At(next) * questModifier), target, (long)levelXp[target]);
     }
 
     /// <summary>The read as one log fragment.</summary>

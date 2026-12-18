@@ -109,6 +109,12 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
             new EnchantmentDesc(2152, 1, 52, 0, 300, 0, 1800, 1, 0, 0, 0, 0, 0, 0, 0, EnchantmentBucket.Additive)];
         var choice = RungOwner.Decide(L, ask);
         Assert.Equal(expected, choice.Decision.Rung?.Key);
+        // The Female Tusk can still be due after Burrow's 10–14 hunting window.
+        if (level >= 15)
+        {
+            Assert.Equal(expected, RungOwner.Decide(L, ask with { TrophyDue = key => key == "tusk-female" }).Decision.Rung?.Key);
+        }
+
         if (expected != L.RungFor(level).Key)
         {
             Assert.Equal(L.RungFor(level).Key, RungOwner.Decide(L, ask with { Solo = true }).Decision.Rung?.Key);
