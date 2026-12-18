@@ -286,7 +286,12 @@ public static class OrderBookLock
     public static string Refusal(Exception failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
-        return failure is IOException && (failure.HResult & Win32CodeMask) is SharingViolation or LockViolation
+        // A second FileShare.None open reports the native EWOULDBLOCK on Unix.
+        // Use the full errno there. Masking other IO errors can mislabel them as contention.
+        var held = OperatingSystem.IsMacOS() ? failure.HResult == 35
+            : OperatingSystem.IsLinux() ? failure.HResult == 11
+            : (failure.HResult & Win32CodeMask) is SharingViolation or LockViolation;
+        return failure is IOException && held
             ? HeldElsewhere
             : $"the order book's lock could not be taken ({failure.GetType().Name}: {failure.Message.ReplaceLineEndings(" ")}): this client neither reads nor saves it";
     }
