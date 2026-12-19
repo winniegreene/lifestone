@@ -9605,7 +9605,7 @@ It runs the generator, then the walk proofs, then the picture, at BelowNormal, o
 - **A refused ground is refused by name.** A hunt order for it answers `generated: <key> is a generated ground that may not be hunted yet: <the reasons>` (`RungOwner.OrderedHuntRefusal`) in place of `unknown`. The host logs every ground read, taken and refused at its start.
 - **The run's ground switches.** What a ground asks of a run (`--leave-by-recall`, `--exit-portal-cells`, `--plate-crossing`; 217.1 and 217.4) is decided where the ground is used, never where the catalog is read: the catalog is read once, before the settings file is, and the file needs the catalog to be read at all. `GroundSwitches.Laid` holds the run's values: the session's start lays them from its arguments (`SessionBootstrap`), and no ground check reads the process's command line. `GroundSwitches.Refusal` names what a ground asks that the run lacks, and every rule that would hunt a ground by its key asks it: the fight's ground rule (`FightOptions.GroundError`, so the ladder, an order, the hold list and `--fight-ground`), the quests' and the dailies' hunts (`RungOwner.UnusableGround`) and the rating's held reasons (`RatingPlay.HeldWhy`). The one command-line read left in the grounds is the start-order guard `GeneratedGrounds.LateRead`, which asks only whether `--autopilot-grounds-dir` was given before the host supplied the folder.
 - **The headless host refuses the option by name** (`TODO(auto-ground-load-headless)`, exit code for bad arguments): it supplies no generated ground. Dora's build reads one ground's profile for her hop through its own `--dora-grounds-dir` (section 219), which supplies nothing to the catalogue.
-- **No rung names a generated ground.** A hunt order reaches one, and so does her own switch by the rating ( [rating.md](rating.md), "In play").
+- **No rung names a generated ground.** A hunt order reaches one, and so does her own switch by the rating ([rating.md](rating.md), "In play").
 - **One folder of her grounds.** `pwsh -File tools\grounds-ready.ps1 -Her <character>` copies the newest result of each dungeon to `cache/auto-ground/ready/<character>/` and runs the stale walk proofs there again. A dungeon is left out when its newest result carries a refusal that is not a walk proof's. `tools\climb.ps1 -GroundsDir ready` does this before a run and passes the folder.
 - **A change to a profile's fields stales every ground.** The loader refuses a field it does not know (`$.fight.pull_rest_potions`), and a re-prove cannot mend one: generate again (`tools\grounds-ready.ps1 -Her <character> -Rebuild -Kit <ground>`).
 
@@ -10066,11 +10066,10 @@ nothing in play:
 
 The new file starts from `AutopilotSettingsFile.Template`, the three sections with a note on their words.
 
-**Ranges, not bands** (M6 D148, the owner, 2026-12-02). A ground's level range is `auto` between its levels and
-`command` outside them (`AutopilotSettings.GroundUseAt`). Where several grounds' ranges hold a level, the first in the
-file's order is her ground there and the rest its alternates in order. The levels where the same grounds' ranges hold
-make one band (`AutopilotSettings.Ladder`), and the bands are laid over the committed ladder's rungs ("In play"). A
-ground whose word is not `auto` has no range, so it drops out where its range was.
+**Allowed areas.** A ground's level range is `auto` between its levels and `command` outside them
+(`AutopilotSettings.GroundUseAt`). Where ranges overlap the rating compares all allowed areas.
+The ladder still uses ranges for quest and preparation decisions. Its ordering gives no XP bonus.
+The [live rating](rating.md#11-in-play) chooses the hunting area and builds a target plan from spawns.
 
 **An old `[Ladder]` section** (`AutopilotSettingsFile.ConvertLadder`). The file had one before the ranges. The host's
 `Load` reads it once: each ground an `auto` line names in the bands gets the levels of the bands that name it (one run

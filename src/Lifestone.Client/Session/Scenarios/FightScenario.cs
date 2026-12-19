@@ -1381,11 +1381,6 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     {
         if (_options.HuntKinds is not null)
         {
-            if (_targetWcids.Count == 0)
-            {
-                return Fail(session, $"fight: no eligible target on {_ground.Key} for the current rating");
-            }
-
             _log.Info(LogCategory, $"hunt: current rating on {_ground.Key} selects [{string.Join(",", _targetWcids)}]");
         }
 
@@ -1881,6 +1876,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         var found = false;
         // M5 7 F4 (self-defence, FightScenario.SelfDefence.cs): a creature that attacked the player is the target before the profile's, whatever the profile says of it; none that can be cast at from here walks (the line rule) or, in a no-go cell, holds.
         var defence = DefenceStep(session, clock, in here, announce: true, out var defender);
+        // A reconnect can start under attack before the rating finishes. Never block
+        // survival or retaliation on a voluntary target list.
+        if (defence == DefenceMove.None && _options.HuntKinds is not null && _targetWcids.Count == 0)
+        {
+            return Fail(session, $"fight: no eligible target on {_ground.Key} for the current rating");
+        }
+
         if (defence == DefenceMove.Hold)
         {
             if (HealDecide(session, clock))

@@ -1426,11 +1426,12 @@ public static class RungOwner
     private static int TargetDefence(HuntingGround ground)
     {
         var defence = 0;
-        foreach (var target in ground.Targets)
+        foreach (var slot in ground.Respawn.Slots)
         {
-            if (target.Role == GroundRole.Target)
+            if (ground.IsWalkable(slot.Cell) && ground.MayHunt(slot.Wcid)
+                && Creatures.Bestiary.Find(slot.Wcid) is { Defence.Attackable: not false } kind)
             {
-                defence = Math.Max(defence, target.MagicDefence);
+                defence = Math.Max(defence, kind.Defence.MagicDefence ?? 0);
             }
         }
 

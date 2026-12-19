@@ -225,6 +225,11 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
             }
 
             (_lease, _endDue, _acted) = (null, null, Math.Max(_acted, _seen));
+            if (!failed && now.AtHome && now.Pick is { Wants: true, Best: { } replacement } && replacement.Key != lease.Ground)
+            {
+                now.RateAgain(); // the next choice may be a third area, outside the ladder too
+            }
+
             return;
         }
 
@@ -251,11 +256,11 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
             _weighed = pick.Pass;
             if (pick.Wants && pick.Best?.Key == lease.Ground)
             {
-                log.Info(RatingPlay.LogCategory, string.Create(c, $"rating-switch: stays: buff_cycle={pick.Cycle} ground={lease.Ground} xp_h={pick.Best.XpPerHour:0} own={own} own_xp_h={pick.TodayRated?.XpPerHour:0} gain={pick.Gain * 100:+0;-0}% bar=+{GroundPickRule.LeaveGain * 100:0}% survives=yes: still the rating's pick by the margin"));
+                log.Info(RatingPlay.LogCategory, string.Create(c, $"rating-switch: stays: buff_cycle={pick.Cycle} ground={lease.Ground} xp_h={pick.Best.XpPerHour:0} own={own} own_xp_h={pick.TodayRated?.XpPerHour:0} gain={pick.Gain * 100:+0;-0}% bar=+{GroundPickRule.LeaveGain * 100:0}% survives=yes: retained as the preferred hunt"));
             }
             else
             {
-                var why = string.Create(c, $"buff_cycle={pick.Cycle}: {lease.Ground} is no longer the rating's pick by +{GroundPickRule.LeaveGain * 100:0}% over {own} (rated={pick.Best?.Key ?? "none"} rated_xp_h={pick.Best?.XpPerHour:0} own_xp_h={pick.TodayRated?.XpPerHour:0} gain={(pick.Gain is { } g ? (g * 100).ToString("+0;-0", c) + "%" : "unknown")} why={pick.Why})");
+                var why = string.Create(c, $"buff_cycle={pick.Cycle}: {lease.Ground} is no longer the preferred eligible hunt (rated={pick.Best?.Key ?? "none"} rated_xp_h={pick.Best?.XpPerHour:0} own_xp_h={pick.TodayRated?.XpPerHour:0} gain={(pick.Gain is { } g ? (g * 100).ToString("+0;-0", c) + "%" : "unknown")} why={pick.Why})");
                 _endDue = (pick.Pass, why);
                 log.Info(RatingPlay.LogCategory, $"rating-switch: ends: {why}: the switch ends when she next sets off from town");
             }

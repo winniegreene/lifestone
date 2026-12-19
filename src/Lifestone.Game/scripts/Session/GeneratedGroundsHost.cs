@@ -25,45 +25,14 @@ public static class GeneratedGroundsHost
     {
         var parsed = CommandLineArgument.ParseAll(arguments).ToArray();
         var given = parsed.Where(a => a.Name == GeneratedGrounds.Option).Select(a => a.Value).LastOrDefault();
-        if (given is not { Length: > 0 })
+        var character = parsed.LastOrDefault(a => a.Name == "--autopilot-climber").Value?.Trim() ?? AutopilotOptions.LadderCharacter;
+        var local = Godot.ProjectSettings.GlobalizePath("user://grounds");
+        var ready = Path.GetFullPath(Path.Combine(Godot.ProjectSettings.GlobalizePath("res://"), "..", "..", "cache", "auto-ground", "ready"));
+        var files = GeneratedGrounds.Discover(given, character, [local, ready], Directory.Exists,
+            Directory.EnumerateDirectories, path => File.Exists(path) ? File.ReadAllText(path) : null);
+        if (files.Count == 0 && string.IsNullOrWhiteSpace(given))
         {
-            // This runs before the catalog and route tables are frozen. Never borrow another
-            // character's proof, or interpret a character name as a path.
-            var character = parsed.LastOrDefault(a => a.Name == "--autopilot-climber").Value?.Trim() ?? AutopilotOptions.LadderCharacter;
-            if (string.IsNullOrWhiteSpace(character) || character is "." or ".." || character.IndexOfAny(['/', '\\', ';', ':']) >= 0)
-            {
-                return;
-            }
-
-            var local = Path.Combine(Godot.ProjectSettings.GlobalizePath("user://grounds"), character);
-            var ready = Path.GetFullPath(Path.Combine(Godot.ProjectSettings.GlobalizePath("res://"), "..", "..", "cache", "auto-ground", "ready", character));
-            given = string.Join(';', new[] { local, ready }.Where(Directory.Exists));
-            if (given.Length == 0)
-            {
-                return;
-            }
-        }
-
-        // Several folders may be named, separated by ';': a grounds' cache-key folder and the quest places' folder (docs/session.md section 217.8).
-        var files = new List<GeneratedGroundFiles>();
-        foreach (var part in given.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var folder = Path.GetFullPath(part);
-            if (!Directory.Exists(folder))
-            {
-                throw new DirectoryNotFoundException($"{GeneratedGrounds.Option}: no folder '{part}'");
-            }
-
-            foreach (var dir in Directory.EnumerateDirectories(folder).Order(StringComparer.Ordinal))
-            {
-                var key = Path.GetFileName(dir);
-                string? Text(string extension) => Path.Combine(dir, key + extension) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
-                var (profile, travel) = (Text(".json"), Text(".travel.json"));
-                if (profile is not null || travel is not null)
-                {
-                    files.Add(new GeneratedGroundFiles(key, profile, Text(".proof.json"), travel)); // no profile: a quest place
-                }
-            }
+            return;
         }
 
         GeneratedGrounds.Supply(files);

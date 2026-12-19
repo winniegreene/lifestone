@@ -240,7 +240,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Equal(["buff-bot", "buff"], home.Order);
         Assert.Equal(1, asked);
         Assert.Equal(picked, w.Now - since < FirstPickGate.BoundSeconds);
-        Assert.Equal(picked ? 0 : 1, said.Count(l => l.StartsWith("rating-pick: first-departure: bound: no start pick within 149.2 s", StringComparison.Ordinal) && l.Contains("she sets off for today's ground " + w.Ground.Key, StringComparison.Ordinal)));
+        Assert.Equal(picked ? 0 : 1, said.Count(l => l.StartsWith("rating-pick: first-departure: bound: no start pick within 149.2 s", StringComparison.Ordinal) && l.Contains("no verified hunt on " + w.Ground.Key, StringComparison.Ordinal)));
         Assert.Equal(picked ? 1 : 0, said.Count(l => l.StartsWith("rating-pick: first-departure: picked:", StringComparison.Ordinal)));
         Assert.Single(said, l => l.StartsWith("rating-pick: first-departure: waits:", StringComparison.Ordinal));
     }

@@ -17,6 +17,9 @@ The game discovers embedded areas and the character's proved grounds under
 `--autopilot-grounds-dir` selects the supplied folders. A ground still needs an allowed
 entry in `[Grounds]` for automatic hunting.
 
+The world scan writes `discovered-grounds.ini` beside `fit.tsv` with commented candidate keys
+and their estimated XP per hour before travel. It leaves the character's settings untouched.
+
 For a new dungeon, the generated key is `auto-` followed by the map key from the world index.
 For example, `auto-colossus-foundry-portal-5457 = auto` requests that map. When `climb.ps1`
 finds allowed generated keys without an explicit grounds directory, it checks for missing

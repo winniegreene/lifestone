@@ -6,7 +6,7 @@ namespace Lifestone.Client.Session.Rating;
 /// <summary>
 /// The wait of a run's first departure from town for the rating's start pick (<c>--rating-in-play=on</c>; docs/rating.md, "In play", "The start pick"). A run that starts in town has made no buff cycle yet, so no
 /// pick stands when she first sets off; the departure asks one (<see cref="RatingPlay.AskStart"/>) and waits for it, <see cref="BoundSeconds"/> at most. One object of the process, as the leases: only the first
-/// departure waits, and every later one takes the last pick of a buff cycle. Unarmed (off, report, a job other than her own ladder) it holds nothing.
+/// departure and any departure after invalidation wait for a current plan. Unarmed (off, report, a job other than her own ladder) it holds nothing.
 /// </summary>
 public sealed class FirstPickGate
 {
@@ -62,7 +62,7 @@ public sealed class FirstPickGate
     {
         ArgumentNullException.ThrowIfNull(pick);
         _noCandidate = pick.Best is null;
-        // The gate waits only once. Each subsequent buff cycle still replaces the next hunt's plan.
+        // Publish each completed snapshot, including a pass with no viable destination.
         _huntKinds = _ask is not null && pick.Mode == RatingPlayMode.On ? pick.HuntKinds : null;
         if (!Holding)
         {

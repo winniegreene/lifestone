@@ -656,6 +656,24 @@ public sealed class ClimbScriptTests
         Assert.NotEqual(0, gone.ExitCode);
     }
 
+    [Fact]
+    public void Discovery_requests_only_allowed_generated_maps_and_preserves_the_first_declaration()
+    {
+        var read = Pwsh("-Command", $"Import-Module '{SettingsModule}' -Force -DisableNameChecking; " + """
+            $ErrorActionPreference = 'Stop'
+            $file = New-TemporaryFile
+            try {
+                @('[Grounds]', 'auto-first-00ff = 5-12 ; ok', 'auto-next-1234 = auto',
+                  'auto-manual-0001 = command', 'auto-denied-0002 = never', 'auto-denied-0002 = auto',
+                  'auto-backwards-0123 = 40-3', 'auto-../outside-1234 = auto', 'tusker-cave = auto',
+                  '[Quests]', 'auto-quest-0003 = auto') | Set-Content $file.FullName
+                Get-AutopilotGeneratedGround -File (Read-AutopilotSettingsFile -Path $file.FullName)
+            } finally { Remove-Item -LiteralPath $file.FullName }
+            """);
+        Assert.Equal(0, read.ExitCode);
+        Assert.Equal(["auto-first-00ff", "auto-next-1234"], read.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+    }
+
     private static readonly string SettingsModule = RepositoryFiles.PathOf("tools", "lib", "AutopilotSettings.psm1");
 
     private static (int ExitCode, string Output) Pwsh(params string[] arguments)

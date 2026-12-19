@@ -177,7 +177,7 @@ public sealed class RatedGroundMaps(DatSet dats, IRatingStore? store, TimeProvid
         var generators = ground.Respawn.Generators.Select(g => new DraftGenerator(g.Guid, 0, g.Cell, g.DelaySeconds, g.TickSeconds) { Point = Middle(g.Cell) }).ToArray();
         var slots = ground.Respawn.Slots.Select(s => new DraftSlot(s.Generator, 0, s.Cell, s.Wcid) { Point = graph.RoomFrame(s.Cell)?.Origin }).ToArray();
         var creatures = slots.Select(s => s.Wcid).Distinct().Order()
-            .Select(w => new DraftCreature(w, Bestiary.Find(w)?.Identity.Name ?? ground.Targets.FirstOrDefault(t => t.Wcid == w)?.Name ?? "(no name)", Bestiary.Find(w)?.Identity.Level)).ToArray();
+            .Select(w => new DraftCreature(w, Bestiary.Find(w)?.Identity.Name ?? "(no name)", Bestiary.Find(w)?.Identity.Level)).ToArray();
         var draft = new DraftWorld(generators, slots, creatures, [], null, []);
         var map = DungeonMapBuilder.Build(plan, world.GraphOf, (_, _) => draft, null, world.StandOf, null, world.DropsOf, world.BodyCellOf, null, world.WalksOf);
         map = map with { Notes = [.. map.Notes, SlotPointTodo, ObjectsTodo] };

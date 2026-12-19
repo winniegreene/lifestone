@@ -26,6 +26,51 @@ public sealed record GeneratedGroundFiles(string Key, string? Profile, string? P
 /// </remarks>
 public static partial class GeneratedGrounds
 {
+    /// <summary>Resolve profiles and their matching proofs and routes before the catalog is opened. Hosts own the file access.</summary>
+    public static IReadOnlyList<GeneratedGroundFiles> Discover(string? given, string character, IEnumerable<string> roots,
+        Func<string, bool> exists, Func<string, IEnumerable<string>> directories, Func<string, string?> read)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(exists);
+        ArgumentNullException.ThrowIfNull(directories);
+        ArgumentNullException.ThrowIfNull(read);
+        var automatic = string.IsNullOrWhiteSpace(given);
+        if (automatic && (string.IsNullOrWhiteSpace(character) || character is "." or ".." || character.IndexOfAny(['/', '\\', ';', ':']) >= 0))
+        {
+            return [];
+        }
+
+        var folders = automatic ? roots.Select(root => Path.Combine(root, character)) :
+            given!.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Path.GetFullPath);
+        var files = new List<GeneratedGroundFiles>();
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var folder in folders)
+        {
+            if (!exists(folder))
+            {
+                if (automatic)
+                {
+                    continue;
+                }
+
+                throw new DirectoryNotFoundException($"{Option}: no folder '{folder}'");
+            }
+
+            foreach (var dir in directories(folder).Order(StringComparer.Ordinal))
+            {
+                var key = Path.GetFileName(dir);
+                string? Text(string extension) => read(Path.Combine(dir, key + extension));
+                var (profile, travel) = (Text(".json"), Text(".travel.json"));
+                if ((profile is not null || travel is not null) && (!automatic || keys.Add(key)))
+                {
+                    files.Add(new GeneratedGroundFiles(key, profile, Text(".proof.json"), travel));
+                }
+            }
+        }
+
+        return files;
+    }
+
     /// <summary>A quest step's <c>ground_from</c> for a ground this folder supplies (<see cref="Quests.QuestStep.GroundFrom"/>).</summary>
     public const string AutoGroundFrom = "auto-ground";
 

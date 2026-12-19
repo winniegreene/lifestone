@@ -98,8 +98,8 @@ public sealed class RatingPlay
     private bool _startAsked;
     private Queue<HuntingGround>? _ahead; // with on, the maps read or built before the start pick is asked, so that its wait is the sums'
 
-    /// <summary>The last pick made, or null before the first. Published by the rating thread.</summary>
-    public GroundPick? Last => _again ? null : _last;
+    /// <summary>The last completed pick, withheld while a replacement is requested or being calculated.</summary>
+    public GroundPick? Last => _again || _pass is not null ? null : _last;
     private volatile GroundPick? _last;
 
     public GroundExperience? Experience { get; init; }
@@ -262,7 +262,7 @@ public sealed class RatingPlay
         if (_pass is null && (start || buffCycles > _ratedCycle || _again) && state.Self.Qualities.IsKnown)
         {
             var at = buffCycles > _ratedCycle ? AtBuffCycle : start ? AtRunStart : AtAskedAgain;
-            (_again, _ahead) = (false, null);
+            (_again, _ahead, _last) = (false, null, null);
             var started = _clock.GetTimestamp();
             var sheet = HerSheetLive.FromState(state, tables.Tables, now);
             var grounds = _grounds();

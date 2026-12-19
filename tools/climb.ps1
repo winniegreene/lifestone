@@ -98,10 +98,9 @@
     about to be rebuilt (the owner, 2026-11-16: the rebuild tosses everything), whose villa steps would only spend her hunting time.
 
 .PARAMETER GroundsDir
-    Passes --autopilot-grounds-dir=<full path> to the level up job: the folder of generated grounds a hunt order may name
-    (docs/session.md section 217.6; tools\auto-ground.ps1 prints it). The ladder still hunts its own rungs' grounds. The folder must exist.
-    The word 'ready' names the main checkout's gathered grounds of -Climber (cache\auto-ground\ready\<Climber>): they are
-    brought up to date before the run (tools\grounds-ready.ps1), which re-proves each stale walk proof.
+    Supplies a directory of proved grounds. Without an override the launcher prepares allowed generated
+    dungeons from the character's [Grounds] list. The game scores eligible grounds on the live sheet.
+    Use 'ready' to refresh the gathered folder explicitly (tools/grounds-ready.ps1).
 
 .PARAMETER Finish
     The end goals the level stop waits for (default none): passes --autopilot-finish=<list> to the level up job. The list names wand (the Atlan wand's errand), villa (the purchase of her house) and turn-ins (a held trophy

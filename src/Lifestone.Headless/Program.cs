@@ -6,6 +6,10 @@ using Lifestone.Client.Options;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Hosting;
+using Lifestone.Client.Session.Rating;
+using GeneratedGrounds = Lifestone.Client.Session.Grounds.GeneratedGrounds;
+using GroundRules = Lifestone.Client.Session.Autopilot.AutopilotGroundRules;
+using SettingsFile = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile;
 using Lifestone.Client.Session.Recording;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -176,10 +180,10 @@ internal static class Program
             return 0;
         }
 
-        // The generated grounds are read by the game's play host alone (docs/session.md section 217.6). Here the option is refused by name, so no headless run hunts without the grounds it was asked to read.
-        if (args.Any(a => a == Lifestone.Client.Session.Grounds.GeneratedGrounds.Option || a.StartsWith(Lifestone.Client.Session.Grounds.GeneratedGrounds.Option + "=", StringComparison.Ordinal)))
+        var automaticHunt = options.Scenario == HeadlessScenario.Autopilot && LiveHuntSelection.Automatic(options.Autopilot);
+        if (!automaticHunt && args.Any(a => a == GeneratedGrounds.Option || a.StartsWith(GeneratedGrounds.Option + "=", StringComparison.Ordinal)))
         {
-            error.WriteLine($"headless: {Lifestone.Client.Session.Grounds.GeneratedGrounds.Option}: the headless host does not read generated grounds (TODO(auto-ground-load-headless)); the game's play host does");
+            error.WriteLine($"headless: {GeneratedGrounds.Option}: the headless host does not read generated grounds outside automatic level-up hunts");
             return BadArgumentsExitCode;
         }
 
@@ -400,6 +404,7 @@ internal static class Program
             LifestoneVersion = typeof(Program).Assembly.GetName().Version?.ToString(),
             AceCommit = aceCommit,
         };
+        var automaticHunt = options.Scenario == HeadlessScenario.Autopilot && LiveHuntSelection.Automatic(options.Autopilot);
         IScenario scenario = new LoginScenario(options.Session.Character);
         Lifestone.Client.Session.Mage.CharacterPolicy? filePolicy = null; // the character's own settings file's policy (--settings-file), or null: no file named
         var context = new GameThreadSynchronizationContext();
@@ -410,9 +415,31 @@ internal static class Program
             var secrets = Array.Empty<byte>();
             try
             {
+                if (automaticHunt)
+                {
+                    var given = CommandLineArgument.ParseAll(options.Arguments).LastOrDefault(a => a.Name == GeneratedGrounds.Option).Value;
+                    var files = GeneratedGrounds.Discover(given, options.Autopilot.Climber, [Path.Combine(root, "cache", "auto-ground", "ready")],
+                        Directory.Exists, Directory.EnumerateDirectories, path => File.Exists(path) ? File.ReadAllText(path) : null);
+                    if (files.Count > 0 || !string.IsNullOrWhiteSpace(given))
+                    {
+                        GeneratedGrounds.Supply(files);
+                        foreach (var (key, why) in GeneratedGrounds.Refused)
+                        {
+                            log.Warn("headless", $"generated ground {key} refused: {why}");
+                        }
+                    }
+                }
+
+                Lifestone.Client.Session.Autopilot.AutopilotSettings? huntSettings = null;
                 if (options.SettingsFile is { } settingsFile)
                 {
-                    filePolicy = SettingsFilePolicy(settingsFile, root, log);
+                    filePolicy = SettingsFilePolicy(settingsFile, root, log, out huntSettings);
+                }
+
+                if (automaticHunt)
+                {
+                    var rules = GroundRules.Of(Path.GetFileName(options.SettingsFile) ?? "default settings", huntSettings ?? SettingsFile.First());
+                    options = options with { Autopilot = options.Autopilot with { GroundRules = rules } };
                 }
 
                 if (options.Scenario == HeadlessScenario.HoltburgLaps)
@@ -768,7 +795,7 @@ internal static class Program
     /// The policy of the character's settings file (<c>--settings-file</c>, relative to the repository root or absolute): <see cref="Lifestone.Client.Session.Mage.CharacterPolicy.Of"/> over what the file says. A file that is not there, or a line of it kept out, is
     /// named and the run does not start on settings it did not read.
     /// </summary>
-    private static Lifestone.Client.Session.Mage.CharacterPolicy SettingsFilePolicy(string file, string root, ILogSink log)
+    private static Lifestone.Client.Session.Mage.CharacterPolicy SettingsFilePolicy(string file, string root, ILogSink log, out Lifestone.Client.Session.Autopilot.AutopilotSettings settings)
     {
         var path = Path.IsPathRooted(file) ? file : Path.Combine(root, file);
         if (!File.Exists(path))
@@ -782,7 +809,8 @@ internal static class Program
             log.Warn("headless", $"settings file {Path.GetFileName(path)}: a line kept out: {problem}");
         }
 
-        var policy = Lifestone.Client.Session.Mage.CharacterPolicy.Of(read.Settings);
+        settings = read.Settings;
+        var policy = Lifestone.Client.Session.Mage.CharacterPolicy.Of(settings);
         log.Info("headless", $"settings file {Path.GetFileName(path)}: plays_as={Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Word(read.Settings.PlaysAs)} cheat_free={policy.CheatFree} banks_with_buff_bot={policy.BanksWithBuffBot} endurance_for_coordination={policy.EnduranceForCoordination} look={Lifestone.Client.Session.Scenarios.ClimberLooks.WordOf(policy.Look)}");
         return policy;
     }

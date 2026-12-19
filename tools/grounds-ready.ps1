@@ -24,6 +24,13 @@
 .PARAMETER Rebuild
     Generate again every gathered ground whose result was made by other walk code.
 
+.PARAMETER Discover
+    Prepare missing or stale dungeons in -Only, running one world scan if generation is required.
+    The launcher supplies the allowed keys from [Grounds]. The game checks level ranges at departure.
+
+.PARAMETER LandGraph
+    The land graph used to generate and re-prove the walks.
+
 .PARAMETER Odds
     With -Rebuild: also generate again each gathered ground whose result has no odds file (<key>.odds.json: the odds at levels 60, 80 and 100 the route reply shows).
 
@@ -200,7 +207,8 @@ if ($gathered.Count -eq 0) {
     Say "no generated dungeon passed. The game can still use other allowed grounds"
     return
 }
-& $pwshExe -NoProfile -File (Join-Path $PSScriptRoot 'auto-ground.ps1') -Reprove $ready
+$graphArgs = @(if ($LandGraph) { '-LandGraph', $LandGraph })
+& $pwshExe -NoProfile -File (Join-Path $PSScriptRoot 'auto-ground.ps1') -Reprove $ready @graphArgs
 if ($LASTEXITCODE -ne 0) { throw "the re-prove did not finish (exit $LASTEXITCODE)" }
 
 $stand = @($gathered.Keys | Where-Object {

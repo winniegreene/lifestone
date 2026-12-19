@@ -45,6 +45,20 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
+    public void An_empty_voluntary_plan_still_defends_against_an_attacker()
+    {
+        var rig = new Rig(fight: new FightOptions { HuntKinds = new HashSet<uint>() });
+        var passive = rig.Add(TuskerGuid, TuskerSlave, FloorCell, 25);
+        var attacker = rig.Add(VirindiGuid, Virindi, FloorCell, 30, "Virindi");
+        using var scenario = ToTheFight(rig, rig.Scenario(new FakeWalk { Tour = new RecordingTour() }));
+        MeleeHit(rig);
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(scenario));
+        Assert.True(attacker.Dead);
+        Assert.False(passive.Dead);
+        Assert.All(rig.CastTargets, target => Assert.Equal(VirindiGuid, target));
+    }
+
+    [Fact]
     public void An_avoided_creature_that_damages_the_player_is_the_target_before_the_tuskers_and_is_killed_and_counted()
     {
         var r = new Rig();

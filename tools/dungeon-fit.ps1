@@ -614,6 +614,19 @@ try {
     }
     $tsv | Set-Content (Join-Path $viewDir 'fit.tsv')
 
+    # Share the world scan with the launcher without granting any new permissions.
+    # Keep suggestions commented out. Entry, approach and walk proofs are checked separately.
+    $suggestions = @(
+        '[Grounds]'
+        '; Candidates from this sheet. Copy selected entries into the character file without the leading comment.'
+        foreach ($d in $open) {
+            if ($d.id -match '^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{4}$') {
+                '; auto-{0} = auto  ; {1} ({2:N0} XP/h before travel)' -f $d.id, $d.name, (Pays $d)
+            }
+        }
+    )
+    $suggestions | Set-Content (Join-Path $viewDir 'discovered-grounds.ini')
+
     $standLine = if ($stand.Count) { ($stand -join ' ') } else { 'none: her sheet as last saved' }
     if ($rankLevel -ne [int]$sheet.level) { $standLine += "; ranked at level $rankLevel (her sheet's is $($sheet.level))" }
     $md = [System.Collections.Generic.List[string]]::new()
@@ -674,7 +687,7 @@ try {
     foreach ($line in @($lastPace)) { if ($line) { $md.Add("- Her pace: $line.") } }
     foreach ($line in @($lastDoors)) { if ($line) { $md.Add("- The doors: $line.") } }
     if (@($kills.her_restored).Count) { $md.Add("- TODO(fight-sim-her-drift): $(@($kills.her_restored).Count) creatures left her changed after their fights; she was restored afresh for the next (kills.json, her_restored).") }
-    $md.Add("- Files: fit.tsv (every dungeon that pays, open first), spots\best-spots.json (each dungeon's ten best spots), spots\*.svg (the best $SvgTop open dungeons, her spots drawn), kills.json, packs.json, sheet.json.")
+    $md.Add("- Files: discovered-grounds.ini (candidate settings), fit.tsv (every dungeon that pays, open first), spots\best-spots.json (each dungeon's ten best spots), spots\*.svg (the best $SvgTop open dungeons, her spots drawn), kills.json, packs.json, sheet.json.")
     $md | Set-Content (Join-Path $viewDir 'fit.md')
 
     [ordered]@{ character = $sheet.character; level = $rankLevel; sheet_level = $sheet.level; stand_ins = $standLine; reused = $reused; model = $model; run_key = $runKey; fight_code = $fightKey; maps = $mapsDir; finished_utc = (Get-Date).ToUniversalTime().ToString('o'); seconds = [math]::Round($clock.Elapsed.TotalSeconds); steps = $steps } |

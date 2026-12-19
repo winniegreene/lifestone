@@ -76,7 +76,7 @@ internal static partial class Ranking
     /// <summary>The fights of each pack size with her heals in rank (<c>--healed-fights</c>).</summary>
     public const int DefaultHealedFights = 300;
 
-    /// <summary>Her bolt against <paramref name="monster"/>: every bolt screened with a few casts, the best two sampled in full, the faster kill kept; null when she has none.</summary>
+    /// <summary>Her bolt against <paramref name="monster"/>: every bolt screened with a few casts, the leading candidates sampled in full, the faster kill kept; null when she has none.</summary>
     public static (Strike Strike, KillStats Kill)? Choose(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options) => Bolts(her, monster, bolts, options, priced: false, opener: false, out _).Best;
 
     /// <summary>Her bolt against <paramref name="monster"/> twice: the faster kill (<c>Best</c>, as <see cref="Choose"/>) and the client's war pick (<c>Pick</c>, what the fights with her heals cast); null when she has none.</summary>
@@ -95,9 +95,9 @@ internal static partial class Ranking
     }
 
     /// <summary>
-    /// The bolts sampled in full: the faster kill of the screen's best two (<c>Best</c>), and the client's war pick (<c>Pick</c>, the lowest <see cref="InFightRules.KillPrice"/>); with <paramref name="priced"/> the screen's best by its price a
-    /// cast is sampled in full too when it is not one of the two. With <paramref name="opener"/> each kill plays the fight's opener (<see cref="Openers"/>, docs/fight-sim.md, "The opener"); the fights with her heals then bolt
-    /// with the pick's decider (<paramref name="pickPlan"/>).
+    /// Sample the leading damage rates and the fastest estimated finish in full. When <paramref name="priced"/>
+    /// is set, add the lowest estimated cost and keep the best measured kill price for the live picker.
+    /// With <paramref name="opener"/> each kill plays the opener and returns the chosen <paramref name="pickPlan"/>.
     /// </summary>
     private static ((Strike Strike, KillStats Kill)? Best, (Strike Strike, KillStats Kill)? Pick) Bolts(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options, bool priced, bool opener, out FightPlan? pickPlan)
     {
@@ -151,7 +151,7 @@ internal static partial class Ranking
     }
 
     /// <summary>
-    /// Her against <paramref name="monster"/>: her bolts screened with a few casts, the best two sampled in full; its attacks over the simulated stretch; with <paramref name="herFight"/>, the fights with her heals at
+    /// Her against <paramref name="monster"/>: her bolts screened with a few casts, the leading candidates sampled in full; its attacks over the simulated stretch; with <paramref name="herFight"/>, the fights with her heals at
     /// <paramref name="company"/> on her (the census's mean pack: the two whole sizes around it, taken in proportion, at most <see cref="MaxHealedPack"/>).
     /// </summary>
     /// <param name="healedSizes">dungeon-fit (kills --healed): with <paramref name="herFight"/>, the fights with her heals at one to this many on her too (<see cref="Verdict.HealedNotWon"/>; 0: none).</param>

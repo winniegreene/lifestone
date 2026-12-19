@@ -1,5 +1,7 @@
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
@@ -116,6 +118,8 @@ public sealed class HeadlessAutopilotScenario : IScenario, IDisposable
     private sealed class ClimbInWorld : IInWorld
     {
         private readonly HeadlessClimbScenario _climb;
+        private readonly ThinkingThread? _thinking;
+        private readonly LiveHuntSelection? _selection;
         private bool _ended;
 
         public ClimbInWorld(AutopilotOptions options, IReadOnlyList<string> arguments, DatSet dats, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, string? kitAccount, HeadlessJourneyRunnerHost host, IAutopilotCheckpointStore? checkpoints, IAutopilotCheckpointStore? questStore)
@@ -130,6 +134,12 @@ public sealed class HeadlessAutopilotScenario : IScenario, IDisposable
 
             var kits = new HeadlessAutopilotKits(options, Parts, checkpoints, (session, plan) => session is GameSession game ? new GameSessionAutopilotSession(game, plan.Character) : null);
             _climb = new HeadlessClimbScenario(options, kits, log, host.Tick);
+            if (LiveHuntSelection.Automatic(options))
+            {
+                _thinking = new ThinkingThread(log);
+                var desk = new RatingDesk(dats, null, kitAccount ?? string.Empty, log, _thinking.Run, TimeProvider.System);
+                _selection = new LiveHuntSelection(options, _climb.Logic, desk, log, TimeProvider.System);
+            }
         }
 
         public AutopilotScenario? Autopilot => _climb.Autopilot;
@@ -152,15 +162,23 @@ public sealed class HeadlessAutopilotScenario : IScenario, IDisposable
 
         public ScenarioStatus Step(IGameSessionView session, double now)
         {
-            if (!_ended && _climb.Step(session, now) != ScenarioStatus.Running)
+            if (!_ended)
             {
-                _ended = true;
+                _ended = _climb.Step(session, now) != ScenarioStatus.Running;
+                if (!_ended)
+                {
+                    _selection?.Tick(session);
+                }
             }
 
             return _ended ? ScenarioStatus.Succeeded : ScenarioStatus.Running;
         }
 
-        public void Dispose() => _climb.Dispose();
+        public void Dispose()
+        {
+            _climb.Dispose();
+            _thinking?.Dispose();
+        }
     }
 
     /// <summary>The autopilot as the login's <c>play</c> scenario: built at its first step (the keeper needs the session), ticks the runner host before it, and ends well when the autopilot has written its done line (the login then logs off).</summary>

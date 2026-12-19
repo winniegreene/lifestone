@@ -416,6 +416,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private double _lastCounters = double.NegativeInfinity;
     private bool _testDeathDone;
     private bool _forcedTripDone;
+    private bool _defendingBeforePick;
     private (StationSpec Spec, string Reason, bool Resume)? _waitingForHunt;
     private string? _firstPickLeaving; // the reason of the departure that waits for the rating's start pick (Rating.FirstPickGate)
     private int _buffStations; // M5 7 F29 (D96): upkeeps (the buff station run between fight segments) that ended well: each is a buff cycle
@@ -1141,7 +1142,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_waitingForHunt is { } pendingHunt)
         {
-            if (_options.FirstPick.Hold(_clock, _ground.Key) is not null && _hostiles?.InReach(_clock, out _) != true)
+            if (_options.FirstPick.Hold(_clock, _ground.Key) is not null && !HostileInReach(out _))
             {
                 _watchdogs.Hold(_state);
                 return ScenarioStatus.Running;
@@ -1377,7 +1378,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         if (state == AutopilotState.Fight && AutomaticHunt() && _options.FirstPick.Holding
-            && _hostiles?.InReach(_clock, out _) != true && _options.FirstPick.Hold(_clock, _ground.Key) is { } waiting)
+            && !HostileInReach(out _) && _options.FirstPick.Hold(_clock, _ground.Key) is { } waiting)
         {
             _waitingForHunt = (spec, why, resume);
             return EnterKnown(waiting);
@@ -1404,6 +1405,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (state == AutopilotState.Fight)
         {
+            _defendingBeforePick = AutomaticHunt() && _options.FirstPick.Holding;
             _fightBeganAt = _clock; // M6 sprint (m6-trip-before-way-out): a fight since the last trip: the way out home asks the counters again
         }
 
@@ -3210,6 +3212,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         refresh.RequestBuffRefresh(_buffOptions.RebuffMarginSeconds, _options.AggroReachMetres, detail);
     }
 
+    private bool HostileInReach(out string what)
+    {
+        what = string.Empty;
+        return _hostiles is { } watch && watch.InReach(_clock, out what);
+    }
+
     /// <summary>The upkeep's two triggers, read every <see cref="UpkeepCheckSeconds"/>: the health under <see cref="HealthFloorPercent"/> (first: a mage near death is healed before it is buffed), a buff line of the profile under its margin (the lines the rebuff driver would call due).</summary>
     private bool _floorHeldLogged; // the health floor held back for a hostile in reach was logged for this episode
 
@@ -3271,7 +3279,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return null;
         }
 
-        if (_hostiles is { } watch && watch.InReach(_clock, out var what))
+        if (HostileInReach(out var what))
         {
             // M5 7 F23: never stop the fight for a buff margin while a hostile is in reach or attacking: the upkeep waits until it is clear (a line that runs out is the lesser harm)
             if (!_upkeepDeferLogged)
@@ -3456,6 +3464,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (status != ScenarioStatus.Succeeded)
         {
+            if (_defendingBeforePick && why?.Contains("no eligible target", StringComparison.Ordinal) == true)
+            {
+                return EnterKnown("defence ended, check the current hunting plan");
+            }
+
             return StationFailed("failed:fight:" + JourneyVerdict.Token(why ?? "failed"), "the fight failed", why);
         }
 
