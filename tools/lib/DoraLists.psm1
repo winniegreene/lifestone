@@ -53,7 +53,7 @@ function Read-DoraFitRanking {
     $rows = @()
     $inTable = $false
     foreach ($line in (Get-Content -LiteralPath $Path)) {
-        if ($line -match '^## The \d+ best of the \d+ dungeons she can run') { $inTable = $true; continue }
+        if ($line -match '^## The \d+ best of the \d+ (?:dungeon candidates before travel|dungeons she can run)') { $inTable = $true; continue }
         if (-not $inTable) { continue }
         if ($line -match '^## ') { break }
         if ($line -match '^\|\s*(\d+)\s*\|\s*(.+?)\s*\(0x([0-9A-Fa-f]{4})\)\s*\|') { $rows += @{ Rank = [int]$Matches[1]; Name = $Matches[2]; Landblock = $Matches[3].ToLowerInvariant() } }

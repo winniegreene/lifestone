@@ -358,7 +358,7 @@ try {
             Step 'maps' "cached: $mapsDir"
         }
         else {
-            Step 'maps' "world walk maps (every dungeon of the world, about 5 minutes) to $mapsDir"
+            Step 'maps' "building the world map cache at $mapsDir (room and jump checks first, then one file per dungeon). Progress in $mapsDir.log"
             & $dotnet $worldWalkDll maps "--out=$mapsDir" "--world-sql=$worldSql" "--dat-dir=$datDir" '--ignore-climb=on' *> (Join-Path $CacheRoot ("maps\{0}.log" -f $mapsKey.Substring(0, 12)))
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $mapsDir 'wcids.txt'))) { throw "the world walk's maps verb failed (exit $LASTEXITCODE; its log beside $mapsDir)" }
             [ordered]@{ world_sql = $worldSql; world_sql_sha256 = (HashBigFile $worldSql); dats = @($dats | ForEach-Object { $_.Name }); maps_code = $mapsKey; built_utc = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content $mapsDone
@@ -618,7 +618,7 @@ try {
     # Keep suggestions commented out. Entry, approach and walk proofs are checked separately.
     $suggestions = @(
         '[Grounds]'
-        '; Candidates from this sheet. Copy selected entries into the character file without the leading comment.'
+        '; Route checks are still required. Uncomment only the areas you want to allow in the character file.'
         foreach ($d in $open) {
             if ($d.id -match '^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{4}$') {
                 '; auto-{0} = auto  ; {1} ({2:N0} XP/h before travel)' -f $d.id, $d.name, (Pays $d)
@@ -637,7 +637,9 @@ try {
     $md.Add("Quests counted as letting her in: $(if (@($sheet.portal_quests).Count) { @($sheet.portal_quests) -join ', ' } else { 'none' }).")
     if ($reused) { $md.Add("Her fight numbers reused (-Nearest): $reused.") }
     $md.Add('')
-    $md.Add("## The $([math]::Min($Top, $open.Count)) best of the $($open.Count) dungeons she can run")
+    $md.Add('These estimates cover fights and movement inside each dungeon. Before departure the live selector checks the allowed areas, verifies the route and accounts for travel time.')
+    $md.Add('')
+    $md.Add("## The $([math]::Min($Top, $open.Count)) best of the $($open.Count) dungeon candidates before travel")
     $md.Add('')
     $md.Add('| # | Dungeon | XP an hour at its best spot | XP an hour walking its round | What she fights from the spot | Her bolts land (its Magic Defense) | Largest pack | Busy | Walk in | Way in |')
     $md.Add('|---|---|---|---|---|---|---|---|---|---|')
@@ -697,7 +699,7 @@ try {
     if (-not (Test-Path $index)) { "utc`tcharacter`tlevel`tmodel`tstand_ins`tfolder`tbest_open`tbest_xp_per_hour`topen_paying" | Set-Content $index }
     Add-Content $index $line
 
-    Say "done: $($open.Count) dungeons she can run that pay; the best: $(if ($open.Count) { "$($open[0].name), $('{0:N1}' -f ((Pays $open[0]) / 1e6)) M XP an hour" } else { 'none' })"
+    Say "done: $($open.Count) candidates before travel; the best: $(if ($open.Count) { "$($open[0].name), $('{0:N1}' -f ((Pays $open[0]) / 1e6)) M XP an hour" } else { 'none' })"
     Say "report: $(Join-Path $viewDir 'fit.md')"
 }
 finally { $runLock.Dispose() }
