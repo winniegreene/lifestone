@@ -1169,6 +1169,11 @@ public static partial class AutopilotPlain
     public static string SwitchWhy(Rating.RatedSwitchFacts self)
     {
         ArgumentNullException.ThrowIfNull(self);
+        if (self.FromXpPerHour == 0)
+        {
+            return $"Her usual hunt at {Place(self.FromName)} looks too dangerous.";
+        }
+
         return string.Create(CultureInfo.InvariantCulture, $"It pays {self.GainPercent} % more experience an hour than {Place(self.FromName)} at her level.");
     }
 

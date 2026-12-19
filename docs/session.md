@@ -10094,13 +10094,12 @@ after the first read, when the catalog holds a ground the file lacks (a generate
 before it); nothing else saves, and nothing saves in a fight.
 
 **A fresh climber's file** (`AutopilotSettingsFile.FirstTo`, `SprintText`; `tools/templates/Autopilot-Qwinnie.ini`).
-Qwinnie's sprint climbs to level 126 (M6 D149, superseding the cap at 80; `AutopilotSettingsFile.SprintTopLevel`), the
-committed ladder's top, so her ranges are the first file's (the Armory's own rung is 50-126) and `FirstTo` cuts nothing.
-`FirstTo` and the ranged ladder's one allowed cut stay, for a file whose ranges end inside a rung. Every other ground is
-`command`, the settings are today's but `loot = on` (the climb launcher's sprint value) and `stop_at_level = none` (D149),
-`buff_bot = on` (the sprint's), `[Display]` is the first file's, and `[Items]` is the drop list. Its `[Quests]` are the
-first file's with the owner's two lines (2026-12-02, `AutopilotSettingsFile.Sprint`): `tusker-guard-kill-task = auto`
-and `atlan-wand = 65`. It turns on the rules of play the sprint runs (`walk_group = report`; `daily_quests`,
+The sprint template uses `pick = rating`. It keeps the opening Holtburg and Retreat/Burrow windows. From the Lodge
+onward, the enabled dungeons use `auto` so a character can take an earlier route or stay in a productive dungeon.
+[The ground rating](rating.md#11-in-play) compares accessible, survivable destinations using her current stats and
+recent hunting results. The committed ladder supplies the fallback through 126. A new run uses `loot = on`,
+`buff_bot = on`, `timer_to_level = 80` and `stop_at_level = none`. The launcher can set the actual level stop.
+It turns on the rules of play the sprint runs (`walk_group = report`; `daily_quests`,
 `gear_keep`, `outfit_armour`, `outfit_outdoor`, `gate_first`, `quest_exit_recall` and `mana_charges_at_once` on; the eight keys
 moved after them, from `every_spell` to `villa`, the fifteen figure keys after those, the fourteen keys after them, from `fight_hold_spot` to `walk_portal_run`, the six after those, from `hop_use_reach` to `player_rules`, the three after them, from `leave_by_recall` to `plate_crossing`, and `vitals_infight_potion` keep their options' defaults), and has
 `tusker-holding = command`, which holds the Holding for the ladder as `--autopilot-hold-grounds=tusker-holding` does

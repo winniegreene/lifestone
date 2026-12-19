@@ -48,6 +48,27 @@ public sealed class OrderedRungTests(ITestOutputHelper output)
     // ------------------------------------------------------------------------------------------------ one steer builder
 
     [Fact]
+    public void Her_own_early_switch_uses_the_destinations_combat_margin()
+    {
+        var ask = Ask(30, Abode, null) with { Ordered = new OrderedHunt(Id, Quarters, Self: true) };
+        var pick = RungOwner.Decide(L, ask);
+        Assert.True(pick.Ordered?.Steers);
+        Assert.Equal(Quarters, pick.Decision.Rung?.GroundKey);
+        Assert.Equal("barracks", pick.Decision.Rung?.Key);
+        Assert.Equal(30, pick.HeldLevel);
+    }
+
+    [Fact]
+    public void A_trophy_outranks_a_rating_switch_but_an_explicit_order_still_wins()
+    {
+        var ask = Ask(18, Lodge, Cave) with { TrophyDue = static key => key == "tusk-female" };
+        Assert.True(RungOwner.Decide(L, ask).Ordered?.Steers);
+        var own = RungOwner.Decide(L, ask with { Ordered = new OrderedHunt(Id, Cave, Self: true) });
+        Assert.False(own.Ordered?.Steers);
+        Assert.Equal("job:tusk-female", own.Reason);
+    }
+
+    [Fact]
     public void A_trial_keeps_the_due_trophy_job_it_displaced()
     {
         // the Female Tusk's stand is levels 16 to 29 of the Burrow's ground (tusker-burrow.json): a kill task's ground admits her only from 40 (the Barracks' portal), so the trial carries the trophy case here

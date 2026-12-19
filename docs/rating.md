@@ -1580,7 +1580,7 @@ hands a ground's map to a below-normal thread of its own. `RatingPlay` reads the
 | Step | Thread | When |
 |---|---|---|
 | The dats' tables (`RatingTables.FromDats`: the SpellTable, every War and Life spell's cast seconds, the attack times' readers) | the thinking thread, a job that holds no decision | once, at the first frame of a run |
-| Her sheet (`HerSheetLive.FromState`) and her body (`RatingPlay.BodyOf`) | the game thread | once for the start pick and once at each new buff cycle (`AutopilotScenario.BuffCycles`); the line's `sheet_ms` is its time |
+| Her sheet (`HerSheetLive.FromState`) and her body (`RatingPlay.BodyOf`) | the game thread | at startup, buff cycles and changes to the character or destination in automatic mode |
 | Each ground's map (`RatedGroundMaps.For`) | a below-normal thread of its own (`LowPriorityWork`), one ground at a time | at that pass; with **on** also ahead of the start pick, from the run's first frames; read from the user data, or built |
 | The sums and the pick (`RatedSpotHer.Of`, `SpotRanking.Rank`, `GroundPickRule.Decide`) | the thinking thread, when it is free | after the last map |
 
@@ -1605,9 +1605,28 @@ The first build, measured by `RatingPlayTests.Every_hand_ground_s_map_is_built_f
 embedded profiles took 132.0 s in all, from 2.6 s (tusker-retreat) to 17.2 s (black-spawn-den-aluvian). A map read
 back from the user data is rated in the same pass with no build.
 
-**The pick** (`GroundPickRule`; the owner's rules are in [autopilot-rules.md](autopilot-rules.md), "Picking a
-dungeon"). Each ground's figure is the ranking's for her: the higher of its best spot held and its round walked, at
-`SpotPace.MeasuredLive` and a death bar of 0.01, the spots verb's default. One line a pass:
+**Picking a ground.** Qwinnie's sprint uses `pick = rating`. Her opening quests and the 10–14 Retreat and
+Burrow window stay in the file. From the Lodge onward, the enabled dungeons use `auto`. The built-in level bands
+still provide a fallback and identify each ground's protection requirements. An explicit range, `command` or
+`never` in a character file still limits the automatic choices.
+
+The rating checks the whole route from town including the entry portal. Both trips to Tusker Island start at
+level 10. The Refuge route permits the Lodge at 10 and the Cave at 12. The Facility Hub route to either opens
+at 15. Abode opens at 20, Habitat at 25, Quarters at 30, Barracks at 40 and Armory at 50. These are admission
+levels. A switch must also pass the character's gate, the route safety checks and the combat estimate.
+
+`GroundPickRule` takes the better of a stationary spot and a walking tour at `SpotPace.MeasuredLive` with a
+modeled pack death probability of at most 1%. It estimates net XP per hour using the current run speed, the
+admitted route's walking distance, a normal buff cycle and the default town trip duration. A completed hunting
+cycle contributes actual combat XP divided by elapsed time including travel, restocking and recovery. The latest
+eligible cycle per ground is kept in memory. A full cycle weighs as much as the prediction. Its weight halves
+every five levels. Short samples (under five kills or one minute), quest errands, trials, turn-ins, assisted
+placements, grants and reconnects are excluded. The log shows the model and any measurement separately.
+
+A switch normally requires a 20% improvement. If the current map has no survivable hunt, an eligible positive
+alternative can win immediately. Missing map data leaves the usual ladder in charge. The client only takes an
+automatic switch in town. It checks the destination's gate again at the take and uses that ground's combat
+margin. A trial, a directed hunt or a quest takes priority.
 
 ```
 rating-pick: mode=report buff_cycle=N today=<key> today_xp_h=<n> rated=<key> rated_xp_h=<n> gain=+x% bar=+20% survives=yes|no|unknown would=stay|leave acts=no|switch|switch-at-town why=<rule> at=run-start|buff-cycle|asked-again sums_ms= sheet_ms= grounds= rated_grounds= kinds= maps_built= maps_built_ms=
@@ -1674,7 +1693,8 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
    switched to again before a later buff cycle's sums.
 5. **A pick is not carried stale.** Sums made at another level, or weighed against another ground than the one she
    now sets off for, are not acted on, and the grounds are rated again on her live sheet (`RatingPlay.RateAgain`).
-   `TODO(rating-pick-lapsed-buff)`: a buff that lapsed since the sums is not read; the next buff cycle's sums are.
+   A change in level, XP spent, spell count, enchantments, town gear, recent hunts or fallback destination triggers
+   another pass in automatic mode. Returning to town refreshes the comparison before a new switch.
 6. **An order outranks it.** A `hunt` order's take ends her switch (`cancelled:hunt-order`, `OrderLeases.YieldsTo`).
 
 ```
@@ -1692,8 +1712,8 @@ pick and its wait are proved the same way.
 On Dora: `pwsh -File tools\dora.ps1 -SkipBuild -OwnMinutes <n> -Rating on` plays her own ladder with no order
 ([session.md](session.md) section 219).
 
-- `TODO(rating-live-quests)` and `TODO(rating-live-jump)`: her portal quests and her Jump are not read from the live
-  state, so a quest-held way in and a way that needs a flight count as closed to her.
+- The live rating reads Run and Jump from the character. A missing skill keeps routes requiring a jump closed.
+  `TODO(rating-live-quests)` still applies to portals requiring quest flags.
 
 **The files for the MCP.** With a steer folder, each pass writes `rating-sheet.json` (her built sheet,
 `HerSheetJson`) and `rating-pick.json` (every ground's row, the pick and the named gaps) there. The MCP's `rate` reads

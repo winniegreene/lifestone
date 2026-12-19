@@ -41,6 +41,50 @@ public sealed partial class AutopilotScenario
     /// <param name="wcid">The weenie class id.</param>
     public int HeldCountOf(uint wcid) => _session is { } session ? GearInventory.CountOf(session.State, _leaseScratch, wcid) : 0;
 
+    /// <summary>Check the same gates before ranking and again at the take so a blocked winner cannot hide the next choice.</summary>
+    public string? RatingRefusal(string ground, int level)
+    {
+        if (_session is not { } session || level < 1)
+        {
+            return "character not ready";
+        }
+
+        if (_options.Trial is { Steers: true } || SteeringKillTask() is not null || RungReason?.StartsWith(RungOwner.JobPrefix, StringComparison.Ordinal) == true)
+        {
+            return "a trial or quest is steering";
+        }
+
+        if (_options.GroundRules?.Refusal(ground, GroundTaker.Rating, level) is { } settings)
+        {
+            return settings;
+        }
+
+        var holds = _options.ApproachHolds;
+        if (holds.AbandonedOf(ground) is { } abandoned)
+        {
+            return abandoned;
+        }
+
+        if (holds.IsHeld(ground))
+        {
+            return "ground held this session";
+        }
+
+        if (_options.GroundRules?.GatesIgnored == true || _options.RungHoldsReportOnly)
+        {
+            return null;
+        }
+
+        if (GroundCatalog.TryGet(ground) is { Kind: GroundKind.Dungeon } target &&
+            Rating.GroundPickRule.Route(target, level, session.State.Self.Qualities.TryGetVitae(out _)).Route is null)
+        {
+            return "no admitted route";
+        }
+
+        var ladder = _options.GroundRules?.Ladder ?? (_ladder ??= LadderLoader.WarMage);
+        return holds.Vitae.HeldWhy(ground) ?? (OrderGate.Of(ladder, ground, out _) is { } gate ? TakeGateShut(session, gate) : null);
+    }
+
     /// <summary>
     /// Takes a hunt order at a safe point. In order: the job, a trial that steers, her level, an end already met (<see cref="Commands.CommandRunner.AlreadyName"/>, nothing armed), the facts of <see cref="RungOwner.OrderedHuntRefusal"/>, the run a move-on started
     /// still in its first second (the order waits), then the risks named warnings on the order and the lease, the lease armed, and the order ended <c>lease-armed:&lt;ground&gt;</c>. True when the lease was armed.
@@ -81,6 +125,10 @@ public sealed partial class AutopilotScenario
         {
             refused = "level:unread: her level is not read (PropertyInt 25)";
         }
+        else if (ask.Until.Kind == HuntUntilKind.Rating && RatingRefusal(ask.Ground, level) is { } blocked)
+        {
+            refused = blocked;
+        }
         else if (lease.Met(level, HeldCountOf, out var evidence, session.State.OwnerFigures.Taper.TripUnder))
         {
             OrderTake(order, where);
@@ -115,15 +163,8 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        if (gate is not null && TakeGateShut(session, gate) is { } shut)
+        if (ask.Until.Kind != HuntUntilKind.Rating && gate is not null && TakeGateShut(session, gate) is { } shut)
         {
-            if (RungOwner.SelfSwitchHeldBy(shut, _options.RungHoldsReportOnly) && ask.Until.Kind == HuntUntilKind.Rating)
-            {
-                OrderTake(order, where);
-                OrderEnd(order, ok: false, "refused:" + TokenOf(shut), "her own switch is held where her own rung is: " + shut);
-                return false;
-            }
-
             warnings.Add(shut);
         }
 

@@ -47,9 +47,6 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
     /// <summary>The lease's end when a later weighing no longer picks its ground.</summary>
     public const string WeighedOut = "rating";
 
-    /// <summary>A pick is made again when her level changed since its sums; a buff that lapsed since them is not read.</summary>
-    public const string LapsedBuffTodo = "TODO(rating-pick-lapsed-buff): a buff that lapsed since the sums is not read before a switch; the next buff cycle's sums weigh it again";
-
     private readonly Dictionary<string, int> _failed = new(StringComparer.Ordinal); // ground -> the last pass before which it failed her: a later pass may pick it again
     private ScenarioOrder? _order;
     private RatedSwitchFacts? _facts;
@@ -108,7 +105,7 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
 
     private void Idle(in RatedSwitchNow now)
     {
-        if (now.Pick is not { Wants: true, Best: { } best, TodayRated: { XpPerHour: { } fromXp } from, Gain: { } gain } pick || pick.Pass <= _acted || !now.LevelUp)
+        if (now.Pick is not { Wants: true, Best: { } best, TodayRated: { XpPerHour: { } fromXp } from } pick || pick.Pass <= _acted || !now.LevelUp)
         {
             return;
         }
@@ -146,11 +143,11 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
 
         if (!now.AtHome)
         {
-            Say(string.Create(c, $"rating-switch: waits: buff_cycle={pick.Cycle} to={best.Key} gain={gain * 100:+0;-0}%: she picks a ground only when setting off from town: taken at her next departure"));
+            Say(string.Create(c, $"rating-switch: waits: buff_cycle={pick.Cycle} to={best.Key} gain={pick.Gain * 100:+0;-0}%: she picks a ground only when setting off from town: taken at her next departure"));
             return;
         }
 
-        var facts = new RatedSwitchFacts(from.Key, from.Name, fromXp, best.Key, best.Name, best.XpPerHour!.Value, gain, best.Generated, pick.Cycle);
+        var facts = new RatedSwitchFacts(from.Key, from.Name, fromXp, best.Key, best.Name, best.XpPerHour!.Value, pick.Gain ?? 0, best.Generated, pick.Cycle);
         var order = Autopilot.Instructions.RatedSwitchHunt.Order(string.Create(c, $"{OrderPrefix}{pick.Cycle}-{++_orders}"), facts);
         if (now.Ask(order) is { } refused)
         {
@@ -175,7 +172,7 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
                 (_lease, _weighed, _endDue) = (armed, _seen, null);
                 var profile = GroundCatalog.TryGet(facts.To);
                 var stock = profile is null ? "unread" : string.Join(", ", profile.Supplies.Stock.Select(s => string.Create(c, $"{s.Name} keep {s.Keep} trip under {s.TripUnder}")));
-                log.Info(RatingPlay.LogCategory, string.Create(c, $"rating-switch: switched: {Numbers(facts, now.Pick?.Best)} order={order.Id}: her rung choice is steered to {facts.To} by the lease the hunt order armed ({order.Detail}); the ground's own stock lines: {stock} (the run's taper line replaces the file's); warnings at the take: {(order.Warnings.Count == 0 ? "none" : string.Join("; ", order.Warnings))}; {LapsedBuffTodo}"));
+                log.Info(RatingPlay.LogCategory, string.Create(c, $"rating-switch: switched: {Numbers(facts, now.Pick?.Best)} order={order.Id}: her rung choice is steered to {facts.To} by the lease the hunt order armed ({order.Detail}); the ground's own stock lines: {stock} (the run's taper line replaces the file's); warnings at the take: {(order.Warnings.Count == 0 ? "none" : string.Join("; ", order.Warnings))}"));
                 return;
             }
 
@@ -188,6 +185,16 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
         {
             _order = null;
             log.Info(RatingPlay.LogCategory, $"rating-switch: dropped: to={facts.To} order={order.Id}: the run that held the order ended before its take: asked again while she is in town");
+            return;
+        }
+
+        if (order.State == ScenarioOrderState.Waiting && now.AtHome &&
+            (now.Pick is not { Wants: true } current || current.Level != now.Level || current.Best?.Key != facts.To || !now.LevelUp))
+        {
+            if (now.Cancel("rating changed before the hunt was taken"))
+            {
+                _order = null;
+            }
             return;
         }
 
@@ -227,8 +234,20 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
         }
 
         var own = now.OwnGround ?? _facts!.From;
-        if (_endDue is null && now.Pick is { } pick && pick.Pass > _weighed && pick.Today == own)
+        if (now.Pick is not { } pick || pick.Level != now.Level || pick.Today != own)
         {
+            if (now.Pick is { } stale && stale.Pass > _weighed)
+            {
+                _weighed = stale.Pass;
+                now.RateAgain();
+                log.Info(RatingPlay.LogCategory, $"rating-switch: re-based: waiting for a current comparison with {own}");
+            }
+            return;
+        }
+
+        if (pick.Pass > _weighed)
+        {
+            _endDue = null; // a fresh town reading can supersede a field verdict
             _weighed = pick.Pass;
             if (pick.Wants && pick.Best?.Key == lease.Ground)
             {
@@ -240,12 +259,6 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
                 _endDue = (pick.Pass, why);
                 log.Info(RatingPlay.LogCategory, $"rating-switch: ends: {why}: the switch ends when she next sets off from town");
             }
-        }
-        else if (_endDue is null && now.Pick is { } other && other.Pass > _weighed && other.Today != own)
-        {
-            _weighed = other.Pass;
-            now.RateAgain();
-            log.Info(RatingPlay.LogCategory, string.Create(c, $"rating-switch: re-based: buff_cycle={other.Cycle} ground={lease.Ground}: the sums were weighed against {other.Today} and the ground she would otherwise set off for is now {own}: rated again against it"));
         }
 
         if (_endDue is { } due && now.AtHome)
