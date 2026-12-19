@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
-using System.Runtime.Versioning;
 using System.Text.Json;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement;
@@ -25,10 +24,9 @@ namespace Lifestone.WorldWalk;
 /// threads; the split into dungeons (<see cref="DungeonSplit"/>); then each dungeon's map (<see cref="DungeonMapBuilder.Build"/>), written as <c>&lt;key&gt;.json</c> in the run's folder and recorded by key, so a stopped
 /// run resumes. <c>index.json</c>, the catalogue, is written from the record at the end. Rooms are joined at the buildings' doorway lean, as the rooms verb joins them.
 /// </summary>
-[SupportedOSPlatform("windows")]
 internal static class MapRun
 {
-    public static int Run(WorldWalkOptions options, RunStore store, MachineLimits limits, WalkContext context)
+    public static int Run(WorldWalkOptions options, RunStore store, Action gate, WalkContext context)
     {
         if (options.WorldSql is null)
         {
@@ -70,7 +68,7 @@ internal static class MapRun
         var (pitDirections, pitUnlanded, pitTrials, pitJumps) = (0, 0, 0, 0);
         var pitMisses = new ConcurrentDictionary<JumpTrialOutcome, int>();
         var pitLines = new ConcurrentBag<string>();
-        RunThreads(options.Threads, limits, byLandblock.Length, i =>
+        RunThreads(options.Threads, gate, byLandblock.Length, i =>
         {
             var group = byLandblock[i];
             try
@@ -123,7 +121,7 @@ internal static class MapRun
         var closedLines = new ConcurrentBag<string>();
         var wayLines = new ConcurrentBag<string>();
         var kinds = new ConcurrentDictionary<uint, byte>();
-        RunThreads(options.Threads, limits, plans.Count, i =>
+        RunThreads(options.Threads, gate, plans.Count, i =>
         {
             var plan = plans[i];
             if (store.IsDone(plan.Key))
@@ -272,14 +270,14 @@ internal static class MapRun
     }
 
     /// <summary>Runs <paramref name="count"/> items on the walking threads, each taking the next item; the machine limits gate every item.</summary>
-    private static void RunThreads(int threads, MachineLimits limits, int count, Action<int> work)
+    private static void RunThreads(int threads, Action gate, int count, Action<int> work)
     {
         var next = -1;
         void Loop()
         {
             while (true)
             {
-                limits.Gate();
+                gate();
                 var at = Interlocked.Increment(ref next);
                 if (at >= count)
                 {

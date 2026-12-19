@@ -64,7 +64,12 @@ A landblock is on disk the moment it finishes, so running the same command again
 
 ## Light mode
 
-The owner set Light mode on 2026-11-06, and there is no heavier mode. It applies to every run, and the run checks it took effect:
+The standalone dungeon commands (`maps`, `map`, `spots` and `tours`) also run on macOS.
+They run at below-normal priority with up to four workers and the same 8 GB heap cap.
+During map generation, the output limit and the `PAUSE` file still apply. Processor affinity,
+the awake request and automatic pauses for other processes are Windows features.
+
+On Windows the walk checks that Light mode is active.
 
 - 4 threads at most, on cores 16 to 31 only. Cores 0 to 15 hold the 96 MB cache games favour, so they stay free for Godot.
 - Below-normal priority.

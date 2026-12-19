@@ -8,12 +8,6 @@ using Lifestone.Data.World;
 using Lifestone.WorldWalk;
 
 // The world walk (docs/world-walk.md). Exit codes: 0 done, 1 a compare found differences, 2 a bad command line, 3 stopped by name (a cap, or a landblock's failure that ends the run).
-if (!OperatingSystem.IsWindows())
-{
-    Console.Error.WriteLine("the world walk's Light mode is written for this project's Windows machine");
-    return 2;
-}
-
 WorldWalkOptions options;
 try
 {
@@ -25,13 +19,47 @@ catch (Exception e) when (e is ArgumentException or FormatException or OverflowE
     return 2;
 }
 
+// The offline dungeon tools need the data files and a bounded worker pool. Only Windows
+// can use MachineLimits' processor mask, awake request and process watcher.
+if (!OperatingSystem.IsWindows())
+{
+    if (options.Verb is not ("maps" or "spots" or "tours" or "map"))
+    {
+        Console.Error.WriteLine("only the offline dungeon tools support this platform");
+        return 2;
+    }
+
+    using var self = Process.GetCurrentProcess();
+    if (self.PriorityClass is not (ProcessPriorityClass.BelowNormal or ProcessPriorityClass.Idle))
+    {
+        self.PriorityClass = ProcessPriorityClass.BelowNormal;
+    }
+
+    if (options.Verb == "maps")
+    {
+        using var store = new RunStore(options.Out);
+        using var dats = DatSet.Open(options.DatDir);
+        var pause = Path.Combine(store.Folder, "PAUSE");
+        void Gate()
+        {
+            while (File.Exists(pause))
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(1));
+            }
+        }
+
+        return MapRun.Run(options, store, Gate, new WalkContext(dats));
+    }
+}
+
 return options.Verb switch
 {
     "compare" => Compare.Run(options),
     "map" => MapPage.Run(options),
     "spots" => SpotRun.Run(options),
     "tours" => TourRun.Run(options),
-    _ => Driver.Run(options),
+    _ when OperatingSystem.IsWindows() => Driver.Run(options),
+    _ => 2,
 };
 
 /// <summary>Runs a verb's landblocks on the walking threads.</summary>
@@ -53,7 +81,7 @@ internal static class Driver
 
         if (options.Verb == "maps")
         {
-            return MapRun.Run(options, store, limits, context);
+            return MapRun.Run(options, store, limits.Gate, context);
         }
 
         var clock = Stopwatch.StartNew();
