@@ -141,8 +141,9 @@ section of [session.md](session.md).
   At Worcer's last pickup, count all eight rewards with her active XP enchantment. The trinket raises
   the base 36,000 to 37,440. Level 10 opens the Town Network route to the island. If she is short,
   approach living enemies on the current floor first. A completed collection point is never a hunting destination.
-  Price ordinary sale loot at the ground's vendors using her `[Loot]` settings. While collecting, a cash
-  shortfall permits a step of up to one extra metre in the same room, with three seconds to get in range.
+  For ordinary sale loot, divide the missing pyreals by the burden she can still carry. Use that payout
+  per unit of burden or the ground's `[Loot]` minimum, whichever is higher. Recalculate for each corpse.
+  During collection, a cash shortfall permits a step of up to one extra metre in the same room, with three seconds to get in range.
   **She hunts only while she lacks what the quest is for** (the owner, 2026-12-11). The quest checks her current XP
   before choosing another target, continuing a hunting tour or taking loot. When the hand-in reaches its level and
   her coin with the loot's payout pays the next rung's way in (`[QuestCash]`), she ends these detours, even halfway

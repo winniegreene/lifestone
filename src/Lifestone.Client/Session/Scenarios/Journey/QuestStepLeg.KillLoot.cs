@@ -146,7 +146,8 @@ public abstract partial class QuestStepLeg
         // During collection, pay for at most a short step in the same room
         // when the existing shopping quote still needs sale proceeds.
         var step = Collecting && away > HuntScenario.CorpseReachMetres;
-        if (step && (away > HuntScenario.CorpseReachMetres + 1 || HuntNeed is not { NeedsCash: true } ||
+        var stepLimit = HuntScenario.CorpseReachMetres + 1;
+        if (step && (away > stepLimit || HuntNeed is not { NeedsCash: true } ||
             S.State.Self.Position is not { } self || !S.State.Objects.TryGet(corpse, out var remains) ||
             remains.Position?.CellId != self.CellId))
         {
@@ -173,7 +174,9 @@ public abstract partial class QuestStepLeg
             var walkStarted = S.Clock.Now;
             bool EndApproach() => StopLoot() || (step && (S.Clock.Now - walkStarted >= 3 || HuntNeed is not { NeedsCash: true }));
             foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, HuntScenario.CorpseReachMetres, UseReach: UseReachMetres), corpseName, optional: true, finished: EndApproach)) { yield return h; }
-            if (step && (Distance(corpse) > HuntScenario.CorpseReachMetres || HuntNeed is not { NeedsCash: true }))
+            // A clear approach can hand the last metre to the server's Use
+            // chain without moving our body. Only a completed approach may do so.
+            if (step && (EndApproach() || Distance(corpse) > stepLimit))
             {
                 yield break;
             }
@@ -196,13 +199,16 @@ public abstract partial class QuestStepLeg
             if (attempt == 1)
             {
                 Recoveries++;
-                Log($"recovery=kill-loot-open-again: '{corpseName}' is not open {AfterSeconds:0} s after the Open; one more Open");
+                Log($"recovery=kill-loot-open-again: '{corpseName}' is still closed. Retrying once.");
             }
 
             var open = S.Actions.OpenContainer(corpse, ActionSource.Host);
             yield return open;
             Log($"loot: OpenContainer {corpseName} (0x{corpse:X8}) from {Distance(corpse):0.0} m: {Describe(open)}");
-            foreach (var h in Until(() => S.State.Containers.Viewed is { } v && v.Guid == corpse, attempt == 0 ? AfterSeconds : 1)) { yield return h; }
+            // Busy is a definitive refusal. Don't wait for a container event
+            // from that request. Retain the existing single retry.
+            var wait = open.Outcome is { Code: WeenieErrorText.YoureTooBusy } || attempt > 0 ? 1 : AfterSeconds;
+            foreach (var h in Until(() => StopLoot() || (S.State.Containers.Viewed is { } v && v.Guid == corpse), wait)) { yield return h; }
 
             opened = S.State.Containers.Viewed is { } viewed && viewed.Guid == corpse;
         }
@@ -305,7 +311,13 @@ public abstract partial class QuestStepLeg
 
         items = MageLootRules.WithPackMarks(items, state);
         var load = LootContext.Of(state);
-        var plan = judge.Plan(corpseName, state.Self.Name, items, load.Burden, LoadLine(load.Capacity), Quartermaster.PackView.MainPackFree(state), stonesWanted: ItemManaKeeper.StonesWanted(state), stoneBar: ItemManaKeeper.StoneBar(state));
+        var limit = LoadLine(load.Capacity);
+        if (HuntNeed is { NeedsCash: true, Cash: { } budget })
+        {
+            judge = judge.WithCashTarget(budget.Short, limit - load.Burden);
+        }
+
+        var plan = judge.Plan(corpseName, state.Self.Name, items, load.Burden, limit, Quartermaster.PackView.MainPackFree(state), stonesWanted: ItemManaKeeper.StonesWanted(state), stoneBar: ItemManaKeeper.StoneBar(state));
         Log($"loot: plan for 0x{corpse:X8} by the hunt's rule (burden {load.Burden} of {load.Capacity}{(LootLoadPercent == 100 ? string.Empty : $", the line {LootLoadPercent}%")}): {plan.Summary()}");
         return plan;
     }

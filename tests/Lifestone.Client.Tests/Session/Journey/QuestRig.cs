@@ -500,6 +500,8 @@ internal sealed class QuestRig
     {
         public List<TravelRequest> Requests { get; } = [];
 
+        public bool HandOverToUse { get; set; }
+
         /// <summary>M6 8 G: the steps a request keeps running before it arrives (<see cref="int.MaxValue"/>: until the station stops it); called once at the request, so a test may set an attacker on the body there; null: it arrives at once.</summary>
         public Func<TravelRequest, int>? RunningSteps { get; set; }
 
@@ -534,6 +536,11 @@ internal sealed class QuestRig
                 if (_steps++ < running)
                 {
                     return TravelStatus.Running;
+                }
+
+                if (rig.Travel.HandOverToUse && request.ObjectGuid != 0 && request.UseReach > 0)
+                {
+                    return TravelStatus.Arrived;
                 }
 
                 if (request.ObjectGuid != 0 && session.State.Objects.TryGet(request.ObjectGuid, out var o) && o.Position is { } op)

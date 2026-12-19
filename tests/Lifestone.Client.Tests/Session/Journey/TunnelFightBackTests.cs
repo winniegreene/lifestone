@@ -40,7 +40,12 @@ public sealed class TunnelFightBackTests
         var rig = new QuestRig();
         rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
         rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
-        rig.R.Api.UseShots(new Shots(new ShotVerdict(answer, answer == ShotAnswer.Blocked ? "the tunnel's wall" : "open air")));
+        rig.R.Api.UseShots(new Shots(new ShotVerdict(answer, answer switch
+        {
+            ShotAnswer.Blocked => "the tunnel's wall",
+            ShotAnswer.NotChecked => "touching",
+            _ => "open air",
+        }) { Touching = answer == ShotAnswer.NotChecked }));
         rig.Travel.RunningSteps = r =>
         {
             if (r.Destination.Name != "her room" || rig.Travel.Requests.Count(q => q.Destination.Name == "her room") > 1)
@@ -70,6 +75,7 @@ public sealed class TunnelFightBackTests
     [Theory]
     [InlineData(ShotAnswer.Blocked, 0)]
     [InlineData(ShotAnswer.Clear, 1)]
+    [InlineData(ShotAnswer.NotChecked, 1)]
     public void Indoors_no_bolt_is_sent_without_a_line(ShotAnswer answer, int bolts)
     {
         var rig = Rig(answer);
@@ -81,7 +87,7 @@ public sealed class TunnelFightBackTests
         Assert.Single(rig.Lines("TODO(m6-line-step-indoor)"));
         Assert.Single(rig.Lines("she walks toward it, round the wall, until her bolt has a line"));
         Assert.Single(rig.Lines("the bolt is given up before it is paid for, and Life Magic takes this cast"));
-        Assert.Equal(answer == ShotAnswer.Clear ? 1 : 0, rig.Lines($"fight-back: the server let no bolt fly at '{WispName}' 0x{Wisp:X8} from here").Count);
+        Assert.Equal(bolts, rig.Lines($"fight-back: the server let no bolt fly at '{WispName}' 0x{Wisp:X8} from here").Count);
         Assert.Empty(rig.Lines("no damage or resist line"));
     }
 

@@ -113,6 +113,37 @@ public sealed class QuestKillLootTests
     }
 
     [Fact]
+    public void A_clear_hand_over_at_two_and_a_half_metres_opens_the_corpse_and_retries_busy_promptly()
+    {
+        var rig = Rig();
+        rig.Travel.HandOverToUse = true;
+        rig.Creature(Reaver, ReaverName, 2.5f);
+        var opens = new List<double>();
+        rig.CastAt = (_, target) =>
+        {
+            rig.Kill(target);
+            rig.Corpse(Corpse, ReaverName, 2.5f);
+            rig.OnOpen[Corpse] = () =>
+            {
+                opens.Add(rig.Now);
+                if (opens.Count == 1)
+                {
+                    rig.R.UseDone(WeenieErrorText.YoureTooBusy);
+                }
+                else
+                {
+                    rig.ChestOpens(Corpse);
+                }
+            };
+        };
+        var (_, status) = rig.Run(new Probe(Context(rig, true), collecting: true, shortOfCash: true));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(2, opens.Count);
+        Assert.InRange(opens[1] - opens[0], 1, 3);
+        Assert.Contains($"close:{Corpse:X8}", rig.Events);
+    }
+
+    [Fact]
     public void A_short_loot_step_cannot_hold_up_collection_for_a_blocked_walk()
     {
         var rig = Rig();

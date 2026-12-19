@@ -24,6 +24,30 @@ public sealed class MageLootRulesTests
         new MageLootRules(thresholds).Plan(corpse, player, items, burden, capacity, freeSlots);
 
     [Fact]
+    public void A_tight_quest_budget_reserves_room_for_light_sales_and_eases_back_to_the_ground_floor()
+    {
+        var ground = new MageLootRules(new MageLootThresholds { Buyers = [new(Misc, 0.9)], MinPayoutPerBurden = 9 });
+        var boots = Item(1, 8298, 750);
+        var essence = Item(2, 4000, 50);
+        var cheap = Item(3, 837, 550);
+        var scroll = new MageLootItem(4, "Scroll", Misc, 5, 5, KeepAside: "scroll: learnable");
+
+        var tight = ground.WithCashTarget(60050 - 4, 6300 - 2373);
+        var first = tight.Plan("Corpse of Drudge", "Amy", [boots, essence, cheap, scroll], 2373, 6300, 10);
+        Assert.Equal(MageLootVerdict.Payout, first.VerdictOf(1));
+        Assert.Contains(2u, first.Kept);
+        Assert.Contains(4u, first.Kept);
+        Assert.DoesNotContain(3u, first.Kept);
+
+        var close = ground.WithCashTarget(6546, 1000);
+        Assert.Same(ground, close);
+        Assert.Contains(1u, close.Plan("Corpse of Drudge", "Amy", [boots], 5300, 6300, 10).Kept);
+        Assert.DoesNotContain(3u, close.Plan("Corpse of Drudge", "Amy", [cheap], 5300, 6300, 10).Kept);
+        Assert.Same(ground, ground.WithCashTarget(0, 1000));
+        Assert.Same(ground, ground.WithCashTarget(6546, 0));
+    }
+
+    [Fact]
     public void The_rest_rank_by_value_per_burden_and_pyreals_come_first()
     {
         // 40 per burden, 10 per burden, 3 per burden, and a stack of pyreals listed last.

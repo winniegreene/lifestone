@@ -29,7 +29,11 @@ public enum ShotAnswer
 /// <summary>A shot check's answer and its reason.</summary>
 /// <param name="Answer">The answer.</param>
 /// <param name="Why">The reason, for the log.</param>
-public readonly record struct ShotVerdict(ShotAnswer Answer, string Why);
+public readonly record struct ShotVerdict(ShotAnswer Answer, string Why)
+{
+    /// <summary>Both bodies were measured and the gap was too small for the projectile sweep.</summary>
+    public bool Touching { get; init; }
+}
 
 /// <summary>M6 8 L: asks, before a bolt is paid for, whether it can reach its target. Both fights ask through <see cref="Actions.ActionApi.Shots"/>.</summary>
 public interface IShotCheck
@@ -209,7 +213,7 @@ public sealed class PhysicsShotCheck : IShotCheck
 
         var gap = BoltLaunch.CylinderDistance(in caster, in me, in at, in it);
         return gap < TouchingMetres
-            ? new ShotVerdict(ShotAnswer.NotChecked, string.Create(CultureInfo.InvariantCulture, $"touching ({gap:0.00} m apart)"))
+            ? new ShotVerdict(ShotAnswer.NotChecked, string.Create(CultureInfo.InvariantCulture, $"touching ({gap:0.00} m apart)")) { Touching = true }
             : Sweep(world, in caster, in me, in at, in it, in bolt);
     }
 
