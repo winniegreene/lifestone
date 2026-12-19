@@ -65,7 +65,15 @@ $newestSource = $sources | Sort-Object LastWriteTimeUtc -Descending | Select-Obj
 if ($Rebuild -or -not (Test-Path $tool) -or (Get-Item $tool).LastWriteTimeUtc -lt $newestSource.LastWriteTimeUtc) {
     $log = Join-Path $checkout 'cache/fight-sim/build.log'
     New-Item -ItemType Directory -Force (Split-Path -Parent $log) | Out-Null
-    & $dotnet build $project --disable-build-servers -c Release -o $bin *> $log
+    # Sibling worktrees cannot find the main checkout by walking up the project directory.
+    $buildOptions = @()
+    if (-not $env:AceDir) {
+        $runtime = Find-LifestoneServerRuntime -RepoRoot $checkout -AllowMissing
+        if ($runtime -and (Test-Path -LiteralPath (Join-Path $runtime 'ace/ACE.Server.dll'))) {
+            $buildOptions += "-p:AceDir=$(Join-Path $runtime 'ace')"
+        }
+    }
+    & $dotnet build $project --disable-build-servers -c Release -o $bin @buildOptions *> $log
     if ($LASTEXITCODE -ne 0) {
         Get-Content $log -Tail 20 | Write-Host
         throw "fight-sim did not build (the log: $log)"
