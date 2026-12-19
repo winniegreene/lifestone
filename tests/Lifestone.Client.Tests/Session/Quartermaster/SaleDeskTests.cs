@@ -10,6 +10,20 @@ public sealed class SaleDeskTests
 {
     private const uint Guid = 0x8E5D0001;
 
+    [Fact]
+    public void A_potential_upgrade_is_reserved_only_when_its_pickup_is_confirmed()
+    {
+        var rig = new VendorRig();
+        var desk = SaleDesk.For(rig.State);
+        desk.ReviewHeldUpgrade(Guid);
+        Assert.DoesNotContain(Guid, desk.Packs.WearReview);
+
+        rig.Arrive(Guid, "Shirt", 130, 4, 100);
+        rig.Put(Guid);
+        desk.ReviewHeldUpgrade(Guid);
+        Assert.Contains(Guid, desk.Packs.WearReview);
+    }
+
     private static readonly Dictionary<string, (Action<SaleDesk, GameState> Write, Func<SaleDesk, GameState, bool> Has)> Rows = new(StringComparer.Ordinal)
     {
         ["Packs.Rotation"] = ((d, _) => d.Packs.Rotation.Add(Guid), (d, _) => d.Packs.Rotation.Contains(Guid)),

@@ -41,6 +41,15 @@ public sealed class SaleDesk
     /// <summary>What the pack layout and the self-equip remember this session.</summary>
     public PackMemory Packs { get; } = new();
 
+    /// <summary>Reserve a potential upgrade for the outfit check once the server confirms it is in the pack.</summary>
+    internal void ReviewHeldUpgrade(uint guid)
+    {
+        if (_state.Self.Inventory.Find(guid).Held)
+        {
+            Packs.WearReview.Add(guid);
+        }
+    }
+
     /// <summary>The character's name the job stated (the keep-aside default), or null.</summary>
     public string? Character { get; private set; }
 

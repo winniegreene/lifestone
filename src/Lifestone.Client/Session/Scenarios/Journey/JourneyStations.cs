@@ -893,7 +893,7 @@ public static class JourneyStations
                     fight with
                     {
                         Travel = c.Travel,
-                        HuntKinds = spec.Arguments.ContainsKey(OpenEndedArgument) && fight.Until is null && fight.SpellId == 0
+                        HuntKinds = fight.Seconds == OpenEndedFailSeconds && fight.Until is null && fight.SpellId == 0
                             ? c.Facts.HuntKinds?.Invoke(fight.Ground) : null,
                     },
                     FightWalkChoice.For(c, fight.GroundProfile, dats, spec.Name), // M6 0 a5: an outdoor ground's cells through the journey's travel seam; M6 14 body: else the host's walk over the drawn body for any ground, never the offline walker under it

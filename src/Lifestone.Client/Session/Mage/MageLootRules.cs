@@ -1533,9 +1533,9 @@ public sealed class MageLootPlan : LootRules
     {
         foreach (var item in Items)
         {
-            if (item.IsWearUpgrade && (item.ItemType & SelfEquipJudge.CasterType) == 0 && Kept.Contains(item.Guid) && state.Self.Inventory.Find(item.Guid).Held)
+            if (item.IsWearUpgrade && (item.ItemType & SelfEquipJudge.CasterType) == 0 && Kept.Contains(item.Guid))
             {
-                SaleDesk.For(state).Packs.WearReview.Add(item.Guid);
+                SaleDesk.For(state).ReviewHeldUpgrade(item.Guid);
             }
         }
     }
