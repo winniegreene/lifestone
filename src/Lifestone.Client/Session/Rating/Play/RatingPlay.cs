@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -11,6 +12,7 @@ using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Rating;
 
@@ -22,6 +24,8 @@ namespace Lifestone.Client.Session.Rating;
 /// <param name="Line">What was made, for the log.</param>
 public sealed record RatingTables(HerTables Tables, CreatureAttackTimes Times, CreaturePaces Paces, Func<uint, double?> DeathAnimSeconds, string Line)
 {
+    internal SkillRule? Jump { get; init; }
+
     /// <summary>
     /// The tables from <paramref name="dats"/>, with the cast seconds of every War Magic and Life Magic spell worked out here, so a sheet built later on the game thread only looks them up. Made for the thinking
     /// thread: it reads the SpellTable, the SkillTable and the motion tables.
@@ -60,7 +64,10 @@ public sealed record RatingTables(HerTables Tables, CreatureAttackTimes Times, C
         });
         var ms = started is { } s ? clock!.GetElapsedTime(s).TotalMilliseconds : 0;
         return new RatingTables(tables, times, CreaturePaces.FromDats(source), RatedSpotHer.DeathAnimations(new DatAnimationSource(dats)),
-            string.Create(CultureInfo.InvariantCulture, $"the rating's tables made from the dats in {ms:0} ms: {timed} War and Life spells' cast seconds, {untimed} with no player gesture"));
+            string.Create(CultureInfo.InvariantCulture, $"the rating's tables made from the dats in {ms:0} ms: {timed} War and Life spells' cast seconds, {untimed} with no player gesture"))
+        {
+            Jump = skills.TryGetSkill(MageTemplate.Jump, out var jump) ? SkillRule.Of(jump) : null,
+        };
     }
 }
 
@@ -96,7 +103,15 @@ public sealed class RatingPlay
     private Queue<HuntingGround>? _ahead; // with on, the maps read or built before the start pick is asked, so that its wait is the sums'
 
     /// <summary>The last pick made, or null before the first. Set on the thinking thread.</summary>
-    public GroundPick? Last { get; private set; }
+    public GroundPick? Last => _again ? null : _last;
+    private volatile GroundPick? _last;
+
+    public GroundExperience? Experience { get; init; }
+    private readonly record struct Inputs(int Level, string Ground, long Spent, int Book, ImmutableArray<EnchantmentDesc> Buffs, ImmutableDictionary<string, GroundExperience.Sample>? Recent);
+    private Inputs? _inputs;
+    private EquippedItem[] _worn = [];
+    private bool _wasHome;
+    private double _settleUntil;
 
     /// <summary>How many maps this run built from the dats, and their summed time.</summary>
     public (int Maps, double Milliseconds) Built => _rating.Built;
@@ -137,7 +152,7 @@ public sealed class RatingPlay
     /// </summary>
     public void AskStart() => _startAsked = true;
 
-    private sealed record Pass(int Cycle, int Number, string At, HerSheet Sheet, RatedBody Body, string Today, bool SettingOff, bool ToldToSwitch, IReadOnlyDictionary<string, string> Held, double SheetMilliseconds, Queue<HuntingGround> Waiting, List<(HuntingGround Ground, GroundMapRead Map)> Maps);
+    private sealed record Pass(int Cycle, int Number, string At, HerSheet Sheet, RatedBody Body, string Today, bool SettingOff, bool ToldToSwitch, IReadOnlyDictionary<string, string> Held, double SheetMilliseconds, Queue<HuntingGround> Waiting, List<(HuntingGround Ground, GroundMapRead Map)> Maps, bool HasVitae, ImmutableDictionary<string, GroundExperience.Sample>? Recent);
 
     /// <summary>Creates it.</summary>
     /// <param name="mode">The option's mode.</param>
@@ -171,11 +186,28 @@ public sealed class RatingPlay
         _embedded = GroundCatalog.EmbeddedKeys();
     }
 
+    private bool EquipmentMatches(IReadOnlyList<EquippedItem> equipped)
+    {
+        if (_worn.Length != equipped.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < _worn.Length; ++i)
+        {
+            if (_worn[i] != equipped[i])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>True while a pass waits for its maps or its sums.</summary>
     public bool Rating => _pass is not null;
 
     /// <summary>
-    /// One step, on the game thread, each frame of the autopilot. It reads the state only at a new buff cycle (her sheet), and otherwise only hands the next job over.
+    /// One step, on the game thread, each frame of the autopilot. A changed character invalidates a pending automatic pick before it can steer a hunt.
     /// </summary>
     /// <param name="state">The live state.</param>
     /// <param name="now">The session clock.</param>
@@ -189,6 +221,27 @@ public sealed class RatingPlay
         if (_mode == RatingPlayMode.Off)
         {
             return;
+        }
+
+        var q = state.Self.Qualities;
+        if (_mode == RatingPlayMode.On && q.IsKnown)
+        {
+            // The immutable registry changes on a replacement enchantment too.
+            // Do not start a map pass per spell while a buff service is casting.
+            var inputs = new Inputs(q.Level, today, q.TotalExperience - q.AvailableExperience, state.Self.Spellbook.Count, q.Enchantments, Experience?.Recent);
+            var equipped = state.Self.Inventory.Equipped;
+            var changedGear = settingOff && !EquipmentMatches(equipped);
+            if (changedGear)
+            {
+                _worn = [.. equipped];
+            }
+            if (_inputs is { } previous && _passes > 0 && (previous != inputs || changedGear || (settingOff && !_wasHome)))
+            {
+                _again = true;
+                _settleUntil = previous.Buffs != inputs.Buffs || changedGear ? now + 1 : now;
+            }
+            _inputs = inputs;
+            _wasHome = settingOff;
         }
 
         if (_job is { IsCompleted: false })
@@ -216,6 +269,16 @@ public sealed class RatingPlay
             _ratedCycle = buffCycles;
         }
 
+        if (_again)
+        {
+            _pass = null; // discard an obsolete sheet, retaining the maps already cached
+            if (now < _settleUntil)
+            {
+                return;
+            }
+            _last = null;
+        }
+
         var start = _passes == 0 && (_mode == RatingPlayMode.Report || _startAsked);
         if (_pass is null && (start || buffCycles > _ratedCycle || _again) && state.Self.Qualities.IsKnown)
         {
@@ -233,7 +296,10 @@ public sealed class RatingPlay
                 }
             }
 
-            _pass = new Pass(buffCycles, ++_passes, at, sheet, BodyOf(state, sheet), today, settingOff, toldToSwitch, held, _clock.GetElapsedTime(started).TotalMilliseconds, new Queue<HuntingGround>(grounds), []);
+            // Never queue expensive map work for destinations forbidden by her settings.
+            var eligible = grounds.Where(g => g.Key == today || !held.ContainsKey(g.Key));
+            _pass = new Pass(buffCycles, ++_passes, at, sheet, BodyOf(state, sheet, tables.Jump), today, settingOff, toldToSwitch,
+                held, _clock.GetElapsedTime(started).TotalMilliseconds, new Queue<HuntingGround>(eligible), [], q.TryGetVitae(out _), Experience?.Recent);
             (_ratedCycle, _toldWait) = (buffCycles, false);
         }
 
@@ -243,7 +309,7 @@ public sealed class RatingPlay
             {
                 if (_ahead is null)
                 {
-                    _ahead = new Queue<HuntingGround>(_grounds());
+                    _ahead = new Queue<HuntingGround>(_grounds().Where(g => g.Key == today || HeldWhy(Held, g, q.Level) is null));
                     _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: maps: the maps of {_ahead.Count} grounds are read or built now, ahead of the start pick her first departure from town asks"));
                 }
 
@@ -281,10 +347,16 @@ public sealed class RatingPlay
     private void Finish(Pass pass, RatingTables tables)
     {
         var started = _clock.GetTimestamp();
-        var (pick, rated, her) = Compute(_mode, pass.Sheet, pass.Body, pass.Today, pass.SettingOff, pass.ToldToSwitch, pass.Maps, tables, _embedded, GeneratedGiven, pass.Held, GatesIgnored);
-        pick = pick with { Cycle = pass.Cycle, Pass = pass.Number, Level = pass.Sheet.Level };
+        var (pick, rated, her) = Compute(_mode, pass.Sheet, pass.Body, pass.Today, pass.SettingOff, pass.ToldToSwitch, pass.Maps, tables, _embedded, GeneratedGiven, pass.Held, GatesIgnored, pass.HasVitae, pass.Recent);
+        pick = pick with
+        {
+            Cycle = pass.Cycle,
+            Pass = pass.Number,
+            Level = pass.Sheet.Level,
+            PassedOver = [.. pick.PassedOver, .. pass.Held.Where(pair => pair.Key != pass.Today).Select(pair => $"{pair.Key}: held: {pair.Value}")],
+        };
         var ms = _clock.GetElapsedTime(started).TotalMilliseconds;
-        Last = pick;
+        _last = pick;
         _log.Info(LogCategory, pick.Line(pass.Cycle) + string.Create(CultureInfo.InvariantCulture, $" at={pass.At} sums_ms={ms:0} sheet_ms={pass.SheetMilliseconds:0.0} grounds={rated.Count} rated_grounds={rated.Count(r => r.XpPerHour is not null)} kinds={her.Kills.Count} maps_built={Built.Maps} maps_built_ms={Built.Milliseconds:0}"));
         foreach (var row in rated.OrderByDescending(r => r.XpPerHour ?? -1).ThenBy(r => r.Key, StringComparer.Ordinal))
         {
@@ -293,7 +365,7 @@ public sealed class RatingPlay
 
         var generated = rated.Count(r => r.Generated);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: candidates: buff_cycle={pass.Cycle} at={pass.At} level={pass.Sheet.Level} hand_written={rated.Count - generated} generated={generated} ({(GeneratedGiven ? "from the run's grounds folder, " + GeneratedGrounds.Option : "no " + GeneratedGrounds.Option + " was given: only hand-written grounds are candidates")}); passed over: {(pick.PassedOver.Count == 0 ? "none" : string.Join("; ", pick.PassedOver))}"));
-        foreach (var todo in pass.Sheet.Todos.Append(GroundPickRule.QuestsTodo).Append(GroundPickRule.JumpTodo))
+        foreach (var todo in pass.Sheet.Todos.Append(GroundPickRule.QuestsTodo))
         {
             _log.Info(LogCategory, "rating-pick: " + todo);
         }
@@ -308,14 +380,14 @@ public sealed class RatingPlay
     }
 
     /// <summary>Her numbers on every kind the maps place, each ground rated, and the pick. Reads nothing live.</summary>
-    public static (GroundPick Pick, IReadOnlyList<RatedGround> Rated, SpotHer Her) Compute(RatingPlayMode mode, HerSheet sheet, RatedBody body, string today, bool settingOff, bool toldToSwitch, IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)> maps, RatingTables tables, IReadOnlySet<string> embedded, bool generatedGiven = true, IReadOnlyDictionary<string, string>? held = null, bool gatesIgnored = false)
+    public static (GroundPick Pick, IReadOnlyList<RatedGround> Rated, SpotHer Her) Compute(RatingPlayMode mode, HerSheet sheet, RatedBody body, string today, bool settingOff, bool toldToSwitch, IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)> maps, RatingTables tables, IReadOnlySet<string> embedded, bool generatedGiven = true, IReadOnlyDictionary<string, string>? held = null, bool gatesIgnored = false, bool hasVitae = false, IReadOnlyDictionary<string, GroundExperience.Sample>? recent = null)
     {
         ArgumentNullException.ThrowIfNull(maps);
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(embedded);
         var wcids = maps.Where(m => m.Map.Map is not null).SelectMany(m => m.Map.Map!.Slots.Select(s => s.Wcid)).Distinct().Order().ToArray();
         var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, gatesIgnored ? GroundPickRule.IgnoredDeathBar : GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }) with { Pace = SpotPace.MeasuredLive };
-        var rated = maps.Select(m => GroundPickRule.Rate(m.Ground, m.Map, her, !embedded.Contains(m.Ground.Key))).ToArray();
+        var rated = maps.Select(m => GroundPickRule.Rate(m.Ground, m.Map, her, !embedded.Contains(m.Ground.Key), hasVitae, recent?.GetValueOrDefault(m.Ground.Key))).ToArray();
         return (GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored), rated, her);
     }
 
@@ -346,8 +418,8 @@ public sealed class RatingPlay
         }
     }
 
-    /// <summary>Who she is beside her fight numbers, from the live state: her level, her Run and her War Magic's start level plus ranks (ACE's cast range reads it, <see cref="Scenarios.FightScenario.CastRange"/>).</summary>
-    public static RatedBody BodyOf(GameState state, HerSheet sheet)
+    /// <summary>Who she is beside her fight numbers, from the live state: her level, her Run, her Jump and her War Magic's start level plus ranks (ACE's cast range reads it, <see cref="Scenarios.FightScenario.CastRange"/>).</summary>
+    public static RatedBody BodyOf(GameState state, HerSheet sheet, SkillRule? jump = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(sheet);
@@ -355,6 +427,7 @@ public sealed class RatingPlay
         return new RatedBody(sheet.Name, sheet.Level)
         {
             RunSkill = SkillRules.TryCurrent(q, MageTemplate.Run, CreaturePace.RunFormula, SkillRules.TrainedClass, out var run) ? (int)run : null,
+            JumpSkill = jump is { } rule && SkillRules.TryCurrent(q, MageTemplate.Jump, rule.Formula, rule.MinLevel, out var height) ? (int)height : null,
             WarInitPlusRanks = q.TryGetSkill(MageTemplate.WarMagic, out var war) ? war.Init + war.Ranks : null,
         };
     }
@@ -394,6 +467,6 @@ public sealed class RatingPlay
             ["generated"] = r.Generated,
             ["why"] = r.Why,
         })]),
-        ["todos"] = new JsonArray([.. pass.Sheet.Todos.Append(GroundPickRule.QuestsTodo).Append(GroundPickRule.JumpTodo).Append(RatedGroundMaps.SlotPointTodo).Append(RatedGroundMaps.ObjectsTodo).Select(t => (JsonNode)t)]),
+        ["todos"] = new JsonArray([.. pass.Sheet.Todos.Append(GroundPickRule.QuestsTodo).Append(RatedGroundMaps.SlotPointTodo).Append(RatedGroundMaps.ObjectsTodo).Select(t => (JsonNode)t)]),
     };
 }

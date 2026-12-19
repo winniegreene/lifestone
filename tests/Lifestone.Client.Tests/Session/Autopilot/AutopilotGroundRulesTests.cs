@@ -87,8 +87,7 @@ public sealed class AutopilotGroundRulesTests
     public void The_sprint_files_command_word_holds_the_Holding_as_the_hold_option_does()
     {
         var options = AutopilotOptions.FromArguments(CommandLineArgument.ParseAll([$"{AutopilotOptions.HoldGroundsOption}={Holding}"]));
-        var ranged = AutopilotSettingsFile.Sprint();
-        ranged.SetRange(Holding, 50, AutopilotSettingsFile.SprintTopLevel);
+        var ranged = AutopilotSettingsFile.First(); // all the original ranges, including the Holding
         var optionRules = AutopilotGroundRules.Of(File, ranged, holdOverride: options.HoldGrounds);
         var optionHolds = options.ApproachHolds;
         var (wordRules, wordHolds) = Started(AutopilotSettingsFile.Sprint());
@@ -386,13 +385,8 @@ public sealed class AutopilotGroundRulesTests
         }
     }
 
-    /// <summary>
-    /// A fresh climber's file (tools/templates/Autopilot-Qwinnie.ini, the climb launcher's copy) is exactly <see cref="AutopilotSettingsFile.SprintText"/>; it reads with no problem; its ladder is the first file's to 126
-    /// (M6 D149: the sprint's goal is 126 again, so no range is cut at 80) less the Holding, which with every other ground is command; its items are the drop list; and it gives the committed ladder's choice and reasons
-    /// at every level 1 to 126. On a mismatch the expected text is written under cache/ to copy over the template.
-    /// </summary>
     [Fact]
-    public void The_sprint_template_is_the_first_file_to_126_and_gives_todays_choice_at_every_level()
+    public void The_sprint_rates_open_destinations_and_keeps_the_full_ladder_as_fallback()
     {
         var path = RepositoryFiles.PathOf("tools", "templates", "Autopilot-Qwinnie.ini");
         var expected = AutopilotSettingsFile.SprintText().Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -413,22 +407,18 @@ public sealed class AutopilotGroundRulesTests
         Assert.Equal(AutopilotComponentDrops.Names.Order(StringComparer.Ordinal), s.Items.Where(i => i.Value == AutopilotItemKeep.Drop).Select(i => i.Key).Order(StringComparer.Ordinal));
         Assert.Equal(s.Items.Count, AutopilotComponentDrops.Names.Count);
         var first = AutopilotSettingsFile.First();
-        var windows = first.Ladder.Take(first.Ladder.Count - 1).Select(b => (b.From, b.To, string.Join(",", b.Grounds) + (b.From switch
-        {
-            10 => ",tusker-lodge",
-            15 => ",tusker-cave",
-            20 => ",tusker-abode",
-            _ => string.Empty,
-        })));
-        Assert.Equal(windows, s.Ladder.Take(s.Ladder.Count - 1).Select(b => (b.From, b.To, string.Join(",", b.Grounds))));
-        Assert.Equal((50, AutopilotSettingsFile.SprintTopLevel, string.Join(",", first.Ladder[^1].Grounds.Where(g => g != Holding))), (s.Ladder[^1].From, s.Ladder[^1].To, string.Join(",", s.Ladder[^1].Grounds)));
-        var ladderGrounds = s.Ladder.SelectMany(b => b.Grounds).ToHashSet(StringComparer.Ordinal);
-        Assert.All(s.Grounds, g => Assert.Equal(ladderGrounds.Contains(g.Key) ? AutopilotGroundUse.Auto : AutopilotGroundUse.Command, g.Value));
-        Assert.Subset(s.Grounds.Keys.ToHashSet(StringComparer.Ordinal), ladderGrounds);
-        Assert.All(ladderGrounds, g => Assert.True(s.RangeOf(g)!.To <= AutopilotSettingsFile.SprintTopLevel, g));
-
+        Assert.Equal(AutopilotPick.Rating, s.Pick);
+        Assert.Equal(first.Ladder.Take(2).Select(b => (b.From, b.To, string.Join(",", b.Grounds))),
+            s.Ladder.Select(b => (b.From, b.To, string.Join(",", b.Grounds))));
+        var enabled = first.Ladder.SelectMany(b => b.Grounds).Where(k => k != Holding).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(enabled.Order(StringComparer.Ordinal), s.Grounds.Where(g => g.Value == AutopilotGroundUse.Auto).Select(g => g.Key).Order(StringComparer.Ordinal));
+        Assert.All(s.Grounds.Where(g => !enabled.Contains(g.Key)), g => Assert.Equal(AutopilotGroundUse.Command, g.Value));
         var (rules, holds) = Started(s);
-        Assert.Equal(["armory"], rules.Ladder.Rungs.Zip(L.Rungs).Where(p => !ReferenceEquals(p.First, p.Second)).Select(p => p.First.Key)); // only the Armory's alternates differ: the Holding is not ranged
+        Assert.Null(rules.Refusal("tusker-cave", GroundTaker.Rating, 12));
+        Assert.Null(rules.Refusal("tusker-quarters", GroundTaker.Rating, 30));
+        Assert.NotNull(rules.Refusal(Holding, GroundTaker.Rating, 80));
+        Assert.NotNull(rules.Refusal("tusker-burrow", GroundTaker.Rating, 15));
+        Assert.Equal(L.Rungs, rules.Ladder.Rungs);
         Assert.Empty(rules.Notes);
         Assert.Equal([Holding], rules.LadderHeld);
         for (var level = 1; level <= AutopilotSettingsFile.SprintTopLevel; level++)

@@ -116,8 +116,9 @@ public sealed class AutopilotSettingsDisplayTests
         var read = AutopilotSettingsFile.Parse(text);
         Assert.Empty(read.Problems);
         var s = read.Settings;
-        Assert.Equal(((int?)null, (int?)null, true, true, AutopilotPick.File), (s.StopAtLevel, s.StopAfterMinutes, s.Loot, s.BuffBot, s.Pick)); // M6 D149: no stop at 80; tools\lib\Climb.psm1's sprint: loot on, the bot used
+        Assert.Equal(((int?)null, (int?)null, true, true, AutopilotPick.Rating), (s.StopAtLevel, s.StopAfterMinutes, s.Loot, s.BuffBot, s.Pick)); // M6 D149: no stop at 80; tools\lib\Climb.psm1's sprint: loot on, the bot used
         var (args, _) = AutopilotDisplay.Switches([], s, "Autopilot-Qwinnie.ini");
+        Assert.Contains("--rating-in-play=on", args);
         Assert.Equal(["--walk-group=report", "--daily-quests=on", "--gear-keep=on", "--outfit-armour=on", "--outfit-outdoor=on", "--autopilot-gate-first=on", "--quest-exit-recall=on", "--mana-charges-at-once=on", .. RulesOfPlayLeftAtDefault], args.TakeLast(RuleSwitchDefaults.Length)); // the sprint turns on the first eight; the others keep their options' defaults
         Assert.Equal(AutopilotGroundUse.Command, s.GroundUse("tusker-holding"));
         AssertDisplay(s);

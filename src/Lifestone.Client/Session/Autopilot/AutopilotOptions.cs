@@ -326,6 +326,9 @@ public sealed record AutopilotOptions
     /// </summary>
     public OrderLeases Leases { get; init; } = new();
 
+    /// <summary>Shared across scenario changes within this character's run, like the first pick and leases.</summary>
+    public Rating.GroundExperience GroundExperience { get; init; } = new();
+
     /// <summary>The wait of the first departure from town for the rating's start pick (<see cref="Rating.FirstPickGate"/>). One object, as <see cref="Leases"/>; unarmed it holds nothing.</summary>
     public Rating.FirstPickGate FirstPick { get; init; } = new();
 

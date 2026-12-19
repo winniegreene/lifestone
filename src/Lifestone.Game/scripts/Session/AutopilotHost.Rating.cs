@@ -48,11 +48,10 @@ public sealed partial class AutopilotHost
                 var steer = _hostOptions.SteerDirectory is { Length: > 0 } dir ? System.IO.Path.GetFullPath(dir) : null;
                 _rating = new RatingPlay(options.Mode, desk, steer is null ? null : new RatingFolder(steer), GodotLogSink.Instance, _thinking.Run, TimeProvider.System)
                 {
+                    Experience = _jobOptions?.GroundExperience,
                     GeneratedGiven = _hostOptions.GroundsDirectory is { Length: > 0 },
                     GatesIgnored = _jobOptions?.GroundRules?.GatesIgnored == true,
-                    Held = (key, level) => _jobOptions?.GroundRules?.Refusal(key, GroundTaker.Rating, level)
-                        ?? (_jobOptions?.ApproachHolds is not { } holds ? null
-                        : holds.AbandonedOf(key) ?? (holds.IsHeld(key) ? "held this session (a way out's approach hold, or a ground held at launch)" : holds.Vitae.HeldWhy(key))),
+                    Held = (key, level) => _logic.Scenario?.RatingRefusal(key, level),
                 };
                 if (_jobOptions is { } job)
                 {
