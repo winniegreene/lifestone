@@ -64,7 +64,9 @@ public sealed partial class AutopilotScenario
     /// </summary>
     public AutopilotHandOver HandOver => new(_characterGuid, _ground.Key, StopName ?? "running", _clock, _bindProof, _passBookAny, _passEndedAt, _lastKit, MoveOnGateStands(), _startQuestAsked, _aside.Carry(_clock), RunRecordNow(), ErrandWalksNow, _townSaleAsked)
     {
-        BotUnavailable = !_options.BuffBot || _botUnavailable || _botStationKnown == false,
+        // Station availability belongs to the new ground. Only a failed
+        // visit is evidence about the bot across grounds.
+        BotUnavailable = _botUnavailable,
         StartPotionsChecked = _wayOutPotionAsked,
     };
 

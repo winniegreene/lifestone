@@ -228,14 +228,15 @@ public sealed partial class AutopilotScenario
             return;
         }
 
+        var failedVisits = BuffBotFailures;
         var why = on ? $"the stop at {BuffBotWire.Name} applies to this run (home {_ground.Home.Town})"
             : _selfBuffs ? (_selfBuffVerdict!.Holds ? SelfBuffRule.OnLine(_selfBuffVerdict) : SelfBuffRule.CutOverOnLine(_selfBuffVerdict))[6..]
             : !_options.BuffBot ? "--autopilot-buff-bot=off"
             : !here ? $"the home of {_ground.Key} is {_ground.Home.Town}, and the bot stands in Holtburg (TODO(m6-buffbot-towns))"
             : _botStationKnown == false ? $"the host's station catalog makes no {BuffBotStation.StationName} station"
-            : BuffBotFailures == 0 && _handOver?.BotUnavailable == true ? "the last visit failed before the ground changed"
+            : failedVisits == 0 && _handOver?.BotUnavailable == true ? "the last visit failed before the ground changed"
             : BuffBotStops > 0 ? "the latest stop at the bot failed"
-            : string.Create(CultureInfo.InvariantCulture, $"the bot has not answered this run ({BuffBotFailures} stop(s) failed, none landed)");
+            : string.Create(CultureInfo.InvariantCulture, $"the bot has not answered this run ({failedVisits} stop(s) failed, none landed)");
         cover.Set(on, why, BotProfile);
         _log.Info(LogCategory, on
             ? $"bot cover: on: {why}: she buys, keeps and reads no Self scroll of the {BotProfile.Lines.Count} lines of '{BotProfile.Key}', and the experience push counts them in the bootstrap's place"

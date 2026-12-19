@@ -141,7 +141,7 @@ public static class BindProofRule
 /// </param>
 public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string Stop, double EndedAt, BindProof? Bind = null, int? PassBook = null, double PassEndedAt = double.NaN, string? Kit = null, IReadOnlyList<GateStanding>? GateStands = null, bool StartQuestAsked = false, IReadOnlyList<SetAsideCarry>? SetAside = null, RunRecordCarry? Record = null, IReadOnlyList<ErrandWalkCarry>? ErrandWalks = null, bool TownSaleAsked = false)
 {
-    /// <summary>The bot is disabled, missing or the last visit failed. Keep planning solo until a successful visit in this session.</summary>
+    /// <summary>The last bot visit failed. Keep planning solo until a successful visit in this session.</summary>
     public bool BotUnavailable { get; init; }
 
     /// <summary>The first-hunt potion check already ran in this climb.</summary>

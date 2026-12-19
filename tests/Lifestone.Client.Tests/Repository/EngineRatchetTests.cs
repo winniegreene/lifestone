@@ -80,8 +80,8 @@ public sealed class EngineRatchetTests
         ["WalkStopChains"] = new("src/Lifestone.Client/Session/", Rx(@"(private|protected|internal|public) [\w?]+ (AttackerStops(Walk|Seek)?|AttackerStopsUnlessPortal|AttackerOnTheWalk|TripHostile|HostileNearPathOwn|LegRunPast)\("), "D146", "one walk-stop chain (RunPast.Judge) asked by every walk", Rx(@"(if \(!?|=>? |\?\? |, |return )(AttackerStops(Walk|Seek)?|AttackerStopsUnlessPortal|AttackerOnTheWalk|TripHostile)\b|[Rr]unPast\.Judge\(")),
         // A creature in her lane is judged by the lane and again by the leg's own npc-in-lane stop
         ["LaneHostile"] = new("src/Lifestone.Client/Session/", Rx(@"""npc-in-lane"), "D146", "Lane's blocker reading, asked by each leg", Rx(@"(= |&& |\|\| |\(|\.)(HostileInLane|LaneBlockerIn)\(")),
-        // The quest walk's hold drops its target by a distance test beside SeenTarget
-        ["QuestWalkHold"] = new("src/Lifestone.Client/Session/", Rx(@"\|\| here\.ToGlobal\(\)\.DistanceTo\(held\.Place\.Caster"), "D146", "QuestStepLeg.SeenTarget", Rx(@"(\(|= |\| )SeenTarget\(\)")),
+        // Count both the walk's SeenTarget(walking: true) and the stopped fight's SeenTarget().
+        ["QuestWalkHold"] = new("src/Lifestone.Client/Session/", Rx(@"\|\| here\.ToGlobal\(\)\.DistanceTo\(held\.Place\.Caster"), "D146", "QuestStepLeg.SeenTarget", Rx(@"(\(|= |\| )SeenTarget\([^,)]*\)")),
         // The wall block and the quest fight each counted wasted bolts against WallHitsBeforeBlock; the wall stay's count is now her settings file's wall_hits
         ["WastedBoltCount"] = new("src/Lifestone.Client/Session/", Rx(@"(>=|<)\s*(FightScenario\.)?WallHitsBeforeBlock\b|_noHurt\["), "D146", "ShotLedger's wasted-bolt count"),
         // The health the way out needs (the incoming over its seconds and one largest hit) was summed by hand in the race, the retreat lines and the approach check
