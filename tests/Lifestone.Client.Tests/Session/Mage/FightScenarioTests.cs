@@ -1161,7 +1161,7 @@ public sealed partial class FightScenarioTests
                 // M5 7 F8: the opener line (Fire Vulnerability Other I-VIII, Life Magic enchantments) is in the table and the book only when a test asks for it, so the other tests' Slaves keep their bolts alone.
                 foreach (var spell in ArenaProfile.ExtraNamed("Fire Vulnerability Other")!.Spells)
                 {
-                    table[spell.Id] = WorldActionRig.Spell(spell.Id, SpellType.Enchantment, SpellFlags.None) with { Name = spell.Name, School = MagicSchool.LifeMagic, Power = spell.Power, BaseMana = 40 };
+                    table[spell.Id] = WorldActionRig.Spell(spell.Id, SpellType.Enchantment, SpellFlags.None) with { Name = spell.Name, School = MagicSchool.LifeMagic, Power = spell.Power, BaseMana = 40, BaseRangeConstant = range };
                 }
             }
 
@@ -1770,11 +1770,19 @@ public sealed partial class FightScenarioTests
     [Fact]
     public void A_confirmed_projectile_with_no_damage_line_in_its_flight_and_the_margin_is_a_miss()
     {
-        var r = new Rig();
+        // The follow-up also flies for a second. Its answer must not arrive before the dud's deadline.
+        var r = new Rig { HitDelay = 1.0 };
         r.Add(0x80001001, TuskerSlave, 0x01050303, 40);
         r.Script(Shot.Dud);
         var scenario = r.Scenario(new FakeWalk());
 
+        for (var i = 0; i < 500 && scenario.Tally.Misses == 0; i++)
+        {
+            r.Frame(scenario);
+        }
+
+        Assert.Equal(2, r.CastSpells.Count);
+        r.HitDelay = 0;
         Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
 
         Assert.Equal(1, scenario.Tally.Misses);
@@ -1787,9 +1795,16 @@ public sealed partial class FightScenarioTests
     {
         // The rig's bolt flies at 20 m/s (its CreateObject velocity): 60 m is 3 s of flight, so the hit wait is 3.7 s and the line at 3.5 s is cast 1's (package 2, finding 6: at the old fixed 3 s it was a miss, then cast 2's hit).
         var r = new Rig(range: 75f) { HitDelay = 3.5 };
-        r.Add(0x80001001, TuskerSlave, 0x01050303, PlayerY + 60);
+        var victim = r.Add(0x80001001, TuskerSlave, 0x01050303, PlayerY + 60, health: 400);
         var scenario = r.Scenario(new FakeWalk());
+        for (var i = 0; i < 80 && victim.Hits == 0; i++)
+        {
+            r.Frame(scenario);
+        }
 
+        Assert.Equal(2, r.CastSpells.Count); // the second was sent before the first damage line
+        victim.Health = 100; // the selected target's health push: its second incoming bolt now covers the remainder
+        r.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, victim.Guid, 0.25f));
         Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
 
         Assert.Equal(0, scenario.Tally.Misses);

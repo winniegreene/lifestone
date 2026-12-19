@@ -256,6 +256,14 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             else
             {
                 spell = Bolt(wcid, out bolt, out lack);
+                if (spell is not null && S.State.OwnerFigures.OptimizeCombat
+                    && ThreatBoard.For(S).Health.Read(guid, S.Clock.Now) is { Known: true } health && health.Health < health.Max
+                    && WarBoltPick.Finisher(S.State, Context.Spells, spell, wcid, health.Health, planar, WarBoltPick.FightChance(S.State), host.AccountName, _boltsRefused) is { } cheaper)
+                {
+                    bolt = string.Create(CultureInfo.InvariantCulture, $"finisher: {cheaper.Name} covers {health.Health:0.#} health even on its lowest hit, saving mana over {spell.Name}");
+                    spell = cheaper;
+                }
+
                 if (spell is not null && SpellReach(spell) is var reach && planar > reach)
                 {
                     // M6 14 the hovering Zefir (rule 1): ACE refuses a targeted spell beyond its range (Player.VerifySpellRange, Player_Magic.cs:481-506 @95ef426d): the bolt is not cast. Life Magic when a Harm Other reaches it (rule 2),

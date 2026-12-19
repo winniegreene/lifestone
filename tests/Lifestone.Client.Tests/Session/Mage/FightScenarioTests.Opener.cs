@@ -129,10 +129,10 @@ public sealed partial class FightScenarioTests
         Assert.Equal(ScenarioStatus.Succeeded, hurt.Run(skipped));
         Assert.True(slave.Dead);
         Assert.DoesNotContain(hurt.CastSpells, id => OpenerIds.Contains(id));
-        // M5 7 F10 (D90): the picker decides by the arithmetic before F8's half-health rule is reached: on 160 health the vulnerability (VII here, the rig's cap) saves less than its cast costs, so it is never chosen (nothing sent,
+        // M5 7 F10 (D90): the picker decides by the arithmetic before F8's half-health rule is reached: on 160 health the vulnerability saves less than its cast costs, so it is never chosen (nothing sent,
         // nothing skipped), and the log says once why.
         Assert.Equal((0, 0, 0, 0), (skipped.OpenersSent, skipped.OpenersLanded, skipped.OpenersResisted, skipped.OpenersSkipped));
-        Assert.Equal(1, LinesWith(hurt, "pick: Inferno's Gift does not win here"));
+        Assert.Equal(1, LinesWith(hurt, "does not win here"));
     }
 
     [Fact]

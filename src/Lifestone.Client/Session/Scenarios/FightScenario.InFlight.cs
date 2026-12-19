@@ -48,22 +48,47 @@ public sealed partial class FightScenario : IDealtLines
     private WarSpellPicker InFlightPicker => _warPicks?.Picker ?? ProjectilesInFlight.DefaultModel;
 
     /// <summary>A war cast at <paramref name="target"/> was confirmed (its projectile exists): it is entered as in flight.</summary>
-    internal void NoteInFlight(IGameSessionView session, double clock, uint spellId, uint target, double sentAt)
+    internal ProjectilesInFlight.Cast? NoteInFlight(IGameSessionView session, double clock, uint spellId, uint target, double sentAt)
     {
         if (InFlightOptionOf(spellId) is not { } option || session.State.Self.Position is not { } here)
         {
-            return;
+            return null;
         }
 
         GearCasts.TryCurrentSkill(session.State.Self.Qualities, MageTemplate.WarMagic, out var war, out _);
         var from = here.ToGlobal();
         var reach = option.Row.Kind == WarKind.Ring ? option.ReachMetres : session.State.Objects.TryGet(target, out var t) && StandsAt(session, t) is { } at ? at.ToGlobal().DistanceTo(from) : option.ReachMetres;
-        var slot = _flight.Enter(target, null, option, InFlightPicker.MeanHit(option, war, CasterWar.DamageRatingOf(session.State)), from, reach, clock, sentAt);
+        var factor = CasterWar.DamageRatingOf(session.State);
+        if (session.State.OwnerFigures.OptimizeCombat && option.Row.Kind == WarKind.Bolt && session.State.Objects.TryGet(target, out var victim))
+        {
+            var element = BoltElement.OfBolt(spellId);
+            factor = Journey.WarBoltPick.BoltFactor(session.State, victim.Weenie.WeenieClassId, element) * Picker.BoltMultiplier(target, element, clock + reach / option.Row.SpeedMetresPerSecond);
+        }
+
+        var slot = _flight.Enter(target, null, option, InFlightPicker.MeanHit(option, war, factor), from, reach, clock, sentAt);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"in flight: {option.Name} at 0x{target:X8}, mean hit {slot.MeanHit:0}, counted until {slot.Until - clock:0.0#} s from now ({option.Row.Kind.ToString().ToLowerInvariant()}, {reach:0.#} m at {option.Row.SpeedMetresPerSecond:0.#} m/s)"));
+        return slot;
     }
 
     /// <summary>A damage line of a spell in flight landed on <paramref name="guid"/>: one expected hit fewer on it, taken from the oldest cast of that spell that still expects a hit there (the first sent lands first).</summary>
-    internal void NoteInFlightHit(uint guid, string text) => _flight.NoteHit(guid, null, text, _lastClock, InFlightPicker);
+    internal void NoteInFlightHit(uint guid, string text)
+    {
+        if (_flight.ClaimHit(guid, null, text, _view?.Clock.Now ?? _lastClock, InFlightPicker) is { Watching: true } cast)
+        {
+            // This line is in the tally but cannot answer a newer cast or prove a missing projectile.
+            if (_phase is Phase.Cast or Phase.Hit)
+            {
+                _damageMark++;
+            }
+
+            cast.Watching = false;
+            _refreshAfterImpact = guid;
+            _wallHitsOn.Remove(guid);
+            Shots.NoteDamage(guid);
+            NoteHitByHer(guid);
+            _missesInARow = 0;
+        }
+    }
 
     /// <summary>
     /// The creature her damage line <paramref name="text"/> names, or 0. ACE's line names its victim by name alone (<paramref name="victim"/>), and the tuskers on her share one, so the cast's own target is the one meant, as a resist
@@ -139,7 +164,7 @@ public sealed partial class FightScenario : IDealtLines
     private void NoteInFlightResist(IGameSessionView session, string victim)
     {
         var objects = session.State.Objects;
-        var oldest = _flight.OldestUnanswered(g => objects.TryGet(g, out var t) && t.Name == victim, InFlightPicker);
+        var oldest = _flight.OldestUnanswered(g => objects.TryGet(g, out var t) && t.Name == victim, InFlightPicker, session.Clock.Now);
         if (oldest is null)
         {
             if (objects.TryGet(_target, out var target) && target.Name == victim)
@@ -152,6 +177,18 @@ public sealed partial class FightScenario : IDealtLines
         }
 
         oldest.NoteHit(oldest.Target);
+        if (oldest.Watching)
+        {
+            oldest.Watching = false;
+            if (_phase is Phase.Cast or Phase.Hit)
+            {
+                _resistMark++;
+            }
+
+            NoteDelayedMiss(oldest.Target, "the bolt was resisted");
+            return;
+        }
+
         if (oldest.Target == _target && oldest.Seen(_target) >= ProjectilesAt(oldest))
         {
             _boltResists++;

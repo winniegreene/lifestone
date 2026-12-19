@@ -3,10 +3,24 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Mage;
+
+/// <summary>The distribution of a landed bolt, using the same skill, critical roll and damage factors as the creature rating.</summary>
+public readonly record struct BoltRoll(BoltLine Line, uint Skill, double CriticalChance, double Factor)
+{
+    internal double HitsToKill(double health, double multiplier)
+    {
+        var factor = Factor * multiplier;
+        var (mean, variance) = KindRating.Hit(Line, Skill, CriticalChance, factor);
+        return KindRating.HitsToKill(health, mean, variance, KindRating.OneHitUnder(Line, Skill, CriticalChance, factor, health));
+    }
+
+    internal bool Finishes(double health) => health > 0 && KindRating.OneHitUnder(Line, Skill, 0, Factor, health) == 0;
+}
 
 /// <summary>What the fight's next move is (M5 7 F10, D90): the bolt, a war option of F9's (<see cref="WarSpellPicker"/>), a debuff (<see cref="FightDebuffs"/>) or Drain Health Other as an attack.</summary>
 public enum FightMoveKind : byte
@@ -152,7 +166,14 @@ public struct FightSnapshot
     public UInt128 KnownDebuffLevels;
 
     /// <summary>True when Drain Health Other VI (or VII) is offered: known, paid for by the pack, the mana over its floor, the target in its range.</summary>
-    public bool DrainVI, DrainVII;
+    public bool DrainVI { readonly get => OffersDrain(6); set => OfferDrain(6, value); }
+    public bool DrainVII { readonly get => OffersDrain(7); set => OfferDrain(7, value); }
+
+    internal MeasuredHeals? DrainTimings;
+    private int _drainLevels;
+    internal readonly bool OffersDrain(int level) => (_drainLevels & (1 << level)) != 0;
+    internal void OfferDrain(int level, bool offer) => _drainLevels = offer ? _drainLevels | (1 << level) : _drainLevels & ~(1 << level);
+    internal void ClearDrains() => _drainLevels = 0;
 
     /// <summary>The target.</summary>
     public uint TargetGuid;
@@ -207,6 +228,15 @@ public struct FightSnapshot
 
     /// <summary>The bolt's mean damage a landed cast, before our vulnerability; 0: unknown.</summary>
     public double BoltMeanDamage, BoltCastSeconds;
+
+    /// <summary>Time spent waiting only for impact. Survival reads the full time. Successive casts overlap this part.</summary>
+    public double BoltFlightSeconds;
+
+    /// <summary>Damage before a matching vulnerability.</summary>
+    public BoltRoll? Roll;
+
+    /// <summary>Bits of the matching vulnerability levels the caster can actually use now, or null for the book alone.</summary>
+    public int? VulnerabilityLevels;
 
     /// <summary>The bolt's dat base mana and power.</summary>
     public uint BoltBaseMana, BoltPower;
@@ -417,9 +447,26 @@ public sealed class FightPicker
 
     /// <summary>The vulnerability of the bolt's element (<see cref="FightSnapshot.BoltElement"/>; never filled reads as fire), or null when the element is not read: a vulnerability of another element multiplies nothing she casts.</summary>
     /// <param name="s">The snapshot.</param>
-    public static DebuffKind? VulnerabilityFor(in FightSnapshot s)
+    public static DebuffKind? VulnerabilityFor(in FightSnapshot s) => VulnerabilityOf(s.BoltElement ?? "fire");
+
+    internal double BoltMultiplier(uint guid, string element, double clock) => VulnerabilityOn(guid, clock, VulnerabilityOf(element));
+
+    internal DebuffSpell? VulnerabilitySpell(in FightSnapshot s, int level) =>
+        VulnerabilityFor(in s) is { } kind && (s.KnownDebuffs & s.AllowedDebuffs & Bit(kind)) != 0
+            ? Rows.Find(kind, level) : null;
+
+    // Before subtracting incoming damage, check that a drain will still fit if the bolt misses or arrives later.
+    internal void OfferDrain(ref FightSnapshot s, int level, uint id)
     {
-        var element = s.BoltElement ?? "fire";
+        if (Rows.Find(DebuffKind.DrainHealthOther, level) is { } row && row.Id == id
+            && DrainWholeGive(in s, in row) <= MissingHealth(in s))
+        {
+            s.OfferDrain(level, true);
+        }
+    }
+
+    private static DebuffKind? VulnerabilityOf(string element)
+    {
         var kinds = FightDebuffs.ElementVulnerabilities;
         for (var i = 0; i < kinds.Count; i++)
         {
@@ -468,7 +515,8 @@ public sealed class FightPicker
         SecondsPerStamina = Rates.SecondsPerMana, // a stamina point is a mana point through Stamina to Mana, at the dance's rate
         DebuffCastSeconds = s.DebuffCastSeconds,
         WarMeanDamage = s.BoltMeanDamage * vulnerability,
-        WarCastSeconds = s.BoltCastSeconds,
+        WarCastSeconds = s.BoltCastSeconds - s.BoltFlightSeconds,
+        Roll = s.Roll is { } roll ? roll with { Factor = roll.Factor * vulnerability } : null,
         WarBaseMana = s.BoltBaseMana,
         WarPower = s.BoltPower,
     };
@@ -555,10 +603,12 @@ public sealed class FightPicker
                 if (kind == DebuffKind.DrainHealthOther)
                 {
                     var drainOn = s.DrainOffWhy is null && !s.TargetHealthUnknown; // M5 7 F20: a drain is never scored as castable on a stale yield or an unknown health
-                    if (level >= 6)
+                    for (var at = 1; at <= level; at++)
                     {
-                        Consider(ref best, in s, in caster, in target, bolt, kind, 6, s.DrainVI && drainOn); // the drain as an attack is offered at VI and VII only (FillDrainOffer)
-                        Consider(ref best, in s, in caster, in target, bolt, kind, 7, s.DrainVII && level >= 7 && drainOn);
+                        if (s.OffersDrain(at) || at >= 6)
+                        {
+                            Consider(ref best, in s, in caster, in target, bolt, kind, at, s.OffersDrain(at) && drainOn);
+                        }
                     }
 
                     continue;
@@ -597,6 +647,19 @@ public sealed class FightPicker
                 if (FightDebuffs.ElementOf(kind) is not null && kind != vulnerable)
                 {
                     continue; // only the vulnerability of the bolt's element multiplies what she casts next (the owner, 2026-11-26)
+                }
+
+                if (kind == vulnerable && s.VulnerabilityLevels is { } levels)
+                {
+                    for (var at = level; at >= 1; at--)
+                    {
+                        if ((levels & (1 << at)) != 0)
+                        {
+                            Consider(ref best, in s, in caster, in target, bolt, kind, at, (s.AllowedDebuffs & Bit(kind)) != 0);
+                        }
+                    }
+
+                    continue;
                 }
 
                 Consider(ref best, in s, in caster, in target, bolt, kind, s.BookRead ? KnownLevel(in s, kind, level) : level, (s.AllowedDebuffs & Bit(kind)) != 0);
@@ -803,7 +866,10 @@ public sealed class FightPicker
             }
         }
 
-        var v = FightDebuffs.Evaluate(in spell, in target, in caster);
+        var priced = kind == DebuffKind.DrainHealthOther && s.DrainTimings is { } timings
+            ? caster with { DebuffCastSeconds = timings.Seconds(spell.Name, MeasuredHeals.DrainSeed(level)) }
+            : caster;
+        var v = FightDebuffs.Evaluate(in spell, in target, in priced);
         if (!v.HasValue)
         {
             if (!_noted[(int)kind] && FightDebuffs.ElementOf(kind) is null && kind != DebuffKind.DrainHealthOther)
@@ -817,7 +883,7 @@ public sealed class FightPicker
 
         var allIn = bolt - v.NetSeconds;
         Candidate(spell.Name, allIn, castable);
-        if (castable && allIn < best.AllIn - TieSeconds)
+        if (castable && (allIn < best.AllIn - TieSeconds || (best.Kind == FightMoveKind.Debuff && best.Debuff == kind && Math.Abs(allIn - best.AllIn) <= TieSeconds && v.ManaCost < best.Mana)))
         {
             var why = kind == DebuffKind.DrainHealthOther ? WhyDrain : FightDebuffs.ElementOf(kind) is not null ? WhyVulnerability : WhyDebuff;
             best = new FightPick(kind == DebuffKind.DrainHealthOther ? FightMoveKind.DrainHealth : FightMoveKind.Debuff, kind, level, spell.Name, allIn, bolt, v.Landing, v.ManaCost, why, give);

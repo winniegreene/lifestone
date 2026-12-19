@@ -1519,6 +1519,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         SettlePendingKill(session, clock);
+        CheckImpacts(session, clock);
         if (_claims.Count > 0)
         {
             PairSplashKills(session, clock); // M5 7 P7b (D139 i): a kill notice that was not the target's queues the corpse it names
@@ -1802,6 +1803,15 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return BeginTarget(session, clock, in here, _finishGuid, DefenceMove.Cast, leaving: false); // M6 7 Y: the bolt that kills the only attacker beats the emergency's heal (FightScenario.Emergency.cs)
         }
 
+        if (_delayedMiss)
+        {
+            _delayedMiss = false;
+            if (_missesInARow >= session.State.OwnerFigures.TriesBeforeMovingOn)
+            {
+                return StartWalk(session, clock, $"{_missesInARow} misses in a row");
+            }
+        }
+
         if (RefreshStep(session, clock))
         {
             return ScenarioStatus.Running; // M5 7 F23: the buff refresh between kills, when no hostile is in reach
@@ -2060,6 +2070,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             ElementFor(session, guid); // M6 14 the element line: the bolt line that hits this creature hardest from her book (FightScenario.Element.cs)
         }
 
+        _finisher = FinisherFor(session, clock, guid, in here);
         if (_finishGuid != 0)
         {
             // M6 7 Y: the finishing bolt's mana was read before it was chosen (FinishStep); no refill comes before it
@@ -2085,12 +2096,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         // M5 1 fix A, 1-R9: the mana wait closes at a bolt sent with the mana for it (at or over its ceiling: no 0x0401 is possible); a bolt sent from the try floor is a mana try that may be refused, so the wait stays open
         // until a try is accepted (CastAnswer), and a refused try opens it if it was not open.
-        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var held, out _) || held >= _manaNeeded)
+        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var held, out _) || held >= ShotCeiling)
         {
             EndManaWait(clock);
         }
 
-        if (!_warActive && _level >= 0 && ShotRefused(session, clock, guid, _levelIds[_level]))
+        if (_warChoice == 0 && _level >= 0 && ShotRefused(session, clock, guid, _finisher?.Row.Id ?? _levelIds[_level]))
         {
             return ScenarioStatus.Running; // M6 8 L: the shot is checked before it is paid for (FightScenario.ShotCheck.cs)
         }
@@ -2108,7 +2119,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _castNoted = 0;
         var (castLevels, castIndex) = WarCastFor(); // M5 7 F9 (D89) through F10's picker: the war option it chose, else the bolt in hand
         _cast.Start(
-            new CastRequest { Levels = castLevels, Index = castIndex, Target = _target, Rules = _boltRules, Purpose = "fight bolt", TargetGone = _targetGoneFn ??= TargetDeadOrGone, Usable = _usable, FizzlesSpent = _fizzlesSpent, LevelsDownSpent = _fizzleDropped ? 1 : 0, ManaTryFloor = _options.Mana.On ? _manaFloor : 0 },
+            new CastRequest { Levels = castLevels, Index = castIndex, Target = _target, Rules = _boltRules, Purpose = "fight bolt", TargetGone = _targetGoneFn ??= TargetDeadOrGone, Usable = _usable, FizzlesSpent = _fizzlesSpent, LevelsDownSpent = _fizzleDropped ? 1 : 0, ManaTryFloor = _options.Mana.On ? ShotFloor : 0 },
             clock);
         NoteCasts();
         NoteManaLoopBolt(); // M6 8 H: the bolts between the mana casts
@@ -2262,7 +2273,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// <summary>True (and logs once) while the read model's mana is under what the cast can cost.</summary>
     private bool ManaShort(IGameSessionView session)
     {
-        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || mana >= _manaNeeded)
+        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || mana >= ShotCeiling)
         {
             _manaLogged = false;
             return false;
@@ -2271,7 +2282,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         if (!_manaLogged)
         {
             _manaLogged = true;
-            _log.Info(LogCategory, $"waiting for mana: the cast needs up to {_manaNeeded}, the player has {mana}");
+            _log.Info(LogCategory, $"waiting for mana: the cast needs up to {ShotCeiling}, the player has {mana}");
         }
 
         return true;
@@ -2322,7 +2333,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             }
         }
 
-        var boltMana = _triesSpent ? _manaNeeded : _manaFloor;
+        var boltMana = _triesSpent ? ShotCeiling : ShotFloor;
         if (m >= boltMana)
         {
             // M5 7 F5 (D88): between kills, the stamina under the share and the mana paying a Revitalize Self with the bolt still in hand: the stamina first (the order decides the level; no mana wait: the bolt is not short of mana).
@@ -2365,7 +2376,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// </summary>
     private bool KeepOnePress(IGameSessionView session, double clock, uint mana, uint manaMax, uint stamina, uint staminaMax)
     {
-        var boltMana = _triesSpent ? _manaNeeded : _manaFloor;
+        var boltMana = _triesSpent ? ShotCeiling : ShotFloor;
         if (mana < boltMana)
         {
             return false; // the order's: ManaOrder.Decide presses when it can
@@ -3144,7 +3155,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         var confirmed = end == CastEnd.Landed && last is { Kind: ActionOutcomeKind.Confirmed };
         if (confirmed)
         {
-            NoteInFlight(session, clock, report.SpellId, _target, clock - report.Seconds); // M5 7 D124 (S1b): its projectiles count against the next picks until they land
+            _confirmedFlight = NoteInFlight(session, clock, report.SpellId, _target, clock - report.Seconds); // M5 7 D124 (S1b): its projectiles count against the next picks until they land
         }
 
         if (_ringOpen)
@@ -3211,6 +3222,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             // cast was sent: a close target can be hit in the frame the outcome arrives).
             _awaitSince = clock;
             _hitWait = HitWaitFor(session, in confirmedOutcome, report.SpellId);
+            if (_confirmedFlight is { Option.Row.Kind: WarKind.Bolt } flight && _boltGuid != 0 && session.State.OwnerFigures.OptimizeCombat)
+            {
+                flight.Until = clock + _hitWait;
+                flight.Arrival = flight.Until - HitWaitMarginSeconds;
+            }
+
             _boltResistMark = _boltResists; // M6 7 AA: taken here, not at the send: a resist of an earlier bolt during this one's wind-up says nothing of this one
             if (TakeEarlyResist(clock - report.Seconds, clock))
             {
@@ -3389,6 +3406,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             _phase = Phase.Choose;
         }
+        else
+        {
+            ContinueDuringFlight(session, clock);
+        }
 
         return ScenarioStatus.Running;
     }
@@ -3398,25 +3419,28 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// and its stop point (the bolt's origin plus its speed times the seconds it flew) is more than <see cref="WallStopShortMetres"/> short of the target's position now: a bolt that dies short of its target hit the world. A stop
     /// at the target is a resist or an evade, and so is any stop with an "X resists your spell" line since the cast (4.2 R2: a tusker that ran at the mage met the bolt early and resisted it).
     /// </summary>
-    private bool WallHit(IGameSessionView session, double clock)
+    private bool WallHit(IGameSessionView session, double clock) =>
+        _tally.Resists <= _resistMark && StoppedShort(session, clock, _boltGuid, _target, _boltOrigin, _boltSpeed, _awaitSince, ref _boltStopAt);
+
+    private bool StoppedShort(IGameSessionView session, double clock, uint projectile, uint target, CellFrame origin, double speed, double since, ref double stopAt)
     {
-        if (_options.IgnoreLine || _boltGuid == 0 || double.IsNaN(_boltSpeed) || !session.State.Objects.TryGet(_boltGuid, out var bolt) || bolt.Velocity.Length() >= MinProjectileSpeed)
+        if (_options.IgnoreLine || projectile == 0 || double.IsNaN(speed) || !session.State.Objects.TryGet(projectile, out var bolt) || bolt.Velocity.Length() >= MinProjectileSpeed)
         {
             return false;
         }
 
-        if (double.IsNaN(_boltStopAt))
+        if (double.IsNaN(stopAt))
         {
-            _boltStopAt = clock;
+            stopAt = clock;
         }
 
-        if (clock - _boltStopAt < WallGraceSeconds || _tally.Resists > _resistMark || !session.State.Objects.TryGet(_target, out var victim) || StandsAt(session, victim) is not { } at)
+        if (clock - stopAt < WallGraceSeconds || !session.State.Objects.TryGet(target, out var victim) || StandsAt(session, victim) is not { } at)
         {
             return false;
         }
 
-        var toTarget = PositionAgreement.DistanceMetres(in _boltOrigin, in at);
-        return !double.IsNaN(toTarget) && StoppedShortOfTarget(toTarget, _boltSpeed, _boltStopAt - _awaitSince);
+        var toTarget = PositionAgreement.DistanceMetres(in origin, in at);
+        return !double.IsNaN(toTarget) && StoppedShortOfTarget(toTarget, speed, stopAt - since);
     }
 
     /// <summary>The bolt's stop judged on its own, for the tests: see <see cref="WallHit"/>.</summary>

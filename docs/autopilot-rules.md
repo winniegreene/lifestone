@@ -109,6 +109,14 @@ section of [session.md](session.md).
   section 80, "No mana in a quest's fight").
 - **Choices are made at cast time** from her live skills and vitals (which drain level, a bolt or a vulnerability
   first), never fixed when the character is built.
+- With `optimize_combat` on (the default), she compares usable levels of the matching vulnerability and
+  Drain Health Other against attacking directly. A drain must fit the missing health even if a bolt still
+  in the air misses. She counts travel time once when comparing a run of bolts with a vulnerability first.
+- Once the cast animation finishes and her hands are ready, she can start a second bolt while the first
+  travels. She waits if the target's health is unknown or the first bolt is expected to kill. Each shot
+  still needs its own answer. She chooses a cheaper finishing bolt of the same element only if its lowest
+  ordinary hit covers the estimated health left after shots in flight. Quest travel also uses this
+  finishing rule, with its usual wait for impact.
 - **The vulnerability matches the bolt** (2026-11-26; session.md section 56, "The opener"). Each element has its own
   vulnerability spell, and only the one of the bolt she will cast next is scored: Lightning Vulnerability before a
   lightning bolt, Acid before acid, and so on. A bolt whose element is not read gets none.

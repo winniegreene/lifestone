@@ -172,7 +172,7 @@ public sealed partial class FightScenarioTests
         walk.BlockedCell = 0;
         Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario, 120));
 
-        var bolt = scenario.SpellId;
+        var bolt = WarSpellData.BoltLineIds["fire"][3]; // IV covers the health left after both Harms
         Assert.True(tusker.Dead);
         Assert.Equal([HarmFour, HarmFour, bolt, bolt], r.CastSpells.Take(4));
         Assert.Equal(0, walk.Legs);

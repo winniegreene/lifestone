@@ -104,7 +104,11 @@ public sealed partial class FightScenarioTests
         var next = 0x8000C000u;
         r.Caster.ProjectileHook = (_, _) =>
         {
-            r.R.Raw(AceWireWriters.ServerMessage($"{Slave} resists your spell", 7));
+            if (next == 0x8000C000u) // only the first wind-up. A later resist really could answer that bolt.
+            {
+                r.R.Raw(AceWireWriters.ServerMessage($"{Slave} resists your spell", 7));
+            }
+
             r.R.H.R.Reducer.OnCreateObject(
                 r.R.H.R.Context,
                 ReducerHarness.Create(next++, ReducerHarness.Stamps(), ReducerHarness.Position(0x01050303, PlayerX, PlayerY, 30), state: PhysicsState.Missile | PhysicsState.Gravity, velocity: new Vector3(0, 20, 0)),

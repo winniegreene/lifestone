@@ -31,7 +31,9 @@ public sealed class ProjectilesInFlight
         public uint Target;
         public WarOption Option = null!;
         public double MeanHit;
+        public double Arrival;
         public double Until;
+        public bool Watching; // A fight still owes this bolt an impact check. Do not recycle it for a new cast.
         public GlobalPosition From;
         public string LineEnd = string.Empty;
         public readonly uint[] HitGuids = new uint[HitCap];
@@ -78,12 +80,12 @@ public sealed class ProjectilesInFlight
     /// <returns>The slot entered.</returns>
     internal Cast Enter(uint target, string? targetName, WarOption option, double meanHit, GlobalPosition from, double reach, double clock, double sentAt)
     {
-        var slot = Casts[0];
+        Cast? free = null;
         foreach (var cast in Casts)
         {
-            if (!cast.Active || cast.Until < slot.Until)
+            if (!cast.Watching && (free is null || !cast.Active || cast.Until < free.Until))
             {
-                slot = cast;
+                free = cast;
                 if (!cast.Active)
                 {
                     break;
@@ -91,11 +93,13 @@ public sealed class ProjectilesInFlight
             }
         }
 
+        var slot = free ?? throw new InvalidOperationException("No free projectile slot");
         slot.Active = true;
         slot.Target = target;
         slot.Option = option;
         slot.MeanHit = meanHit;
-        slot.Until = clock + (option.Row.SpeedMetresPerSecond > 0 ? reach / option.Row.SpeedMetresPerSecond : 0) + MarginSeconds;
+        slot.Arrival = clock + (option.Row.SpeedMetresPerSecond > 0 ? reach / option.Row.SpeedMetresPerSecond : 0);
+        slot.Until = slot.Arrival + MarginSeconds;
         slot.From = from;
         slot.LineEnd = " with " + option.Name + ".";
         slot.HitN = 0;
@@ -116,13 +120,16 @@ public sealed class ProjectilesInFlight
     /// A damage line <paramref name="text"/> of a spell in flight landed on <paramref name="guid"/>: one expected hit fewer on it, taken from the oldest cast of that spell that still expects a hit there (the first sent lands first).
     /// A line no cast claims is kept a moment (<see cref="Enter"/> claims it). A host that hears lines by name passes <paramref name="name"/>, and guid 0 when no cast in flight has a target of that name. False when none claimed it.
     /// </summary>
-    internal bool NoteHit(uint guid, string? name, string text, double clock, WarSpellPicker picker)
+    internal bool NoteHit(uint guid, string? name, string text, double clock, WarSpellPicker picker) =>
+        ClaimHit(guid, name, text, clock, picker) is not null;
+
+    internal Cast? ClaimHit(uint guid, string? name, string text, double clock, WarSpellPicker picker)
     {
         Cast? oldest = null;
         foreach (var cast in Casts)
         {
-            if ((guid != 0 || name is null) && cast.Active && text.EndsWith(cast.LineEnd, StringComparison.Ordinal) && (oldest is null || cast.Until < oldest.Until)
-                && cast.Seen(guid) < Math.Max(1.0, picker.RawHits(cast.Option, 0, castTarget: guid == cast.Target)))
+            if ((guid != 0 || name is null) && cast.Active && clock <= cast.Until && text.EndsWith(cast.LineEnd, StringComparison.Ordinal) && (oldest is null || cast.Until < oldest.Until)
+                && cast.Seen(guid) < picker.RawHits(cast.Option, 0, castTarget: guid == cast.Target))
             {
                 oldest = cast;
             }
@@ -131,21 +138,21 @@ public sealed class ProjectilesInFlight
         if (oldest is not null)
         {
             oldest.NoteHit(guid);
-            return true;
+            return oldest;
         }
 
         _unclaimed[_unclaimedNext] = (guid, name, text, clock);
         _unclaimedNext = (_unclaimedNext + 1) % _unclaimed.Length;
-        return false;
+        return null;
     }
 
     /// <summary>The oldest active cast whose target matches <paramref name="target"/> and still expects a projectile there, or null: the one a resist line answers.</summary>
-    internal Cast? OldestUnanswered(Func<uint, bool> target, WarSpellPicker picker)
+    internal Cast? OldestUnanswered(Func<uint, bool> target, WarSpellPicker picker, double clock = double.NegativeInfinity)
     {
         Cast? oldest = null;
         foreach (var cast in Casts)
         {
-            if (cast.Active && (oldest is null || cast.Until < oldest.Until) && cast.Seen(cast.Target) < ProjectilesAt(cast, picker) && target(cast.Target))
+            if (cast.Active && clock <= cast.Until && (oldest is null || cast.Until < oldest.Until) && cast.Seen(cast.Target) < ProjectilesAt(cast, picker) && target(cast.Target))
             {
                 oldest = cast;
             }
@@ -177,9 +184,9 @@ public sealed class ProjectilesInFlight
         var seconds = 0.0;
         foreach (var cast in Casts)
         {
-            if (cast.Active && cast.Target == guid)
+            if (cast.Active && cast.Target == guid && (cast.Option.Row.Kind != WarKind.Bolt || cast.Seen(guid) == 0))
             {
-                seconds = Math.Max(seconds, cast.Until - MarginSeconds - clock);
+                seconds = Math.Max(seconds, cast.Arrival - clock);
             }
         }
 

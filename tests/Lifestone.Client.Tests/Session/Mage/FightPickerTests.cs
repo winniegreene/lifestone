@@ -48,6 +48,64 @@ public sealed class FightPickerTests(ITestOutputHelper output)
         DebuffCastSeconds = 2.7,
     };
 
+    [Fact]
+    public void A_known_low_drain_can_win_only_when_its_whole_heal_fits_and_the_target_allows_it()
+    {
+        var p = Picker(new Recording(), healRate: 0.2, incoming: 0);
+        var spell = WorldActionRig.Spell(DrainPicker.LevelI, SpellType.Transfer) with
+        {
+            Name = "Drain Health Other I", School = MagicSchool.LifeMagic, Power = 1, BaseMana = 10,
+        };
+        p.Rows = DebuffRows.FromSpellTable(new Dictionary<uint, SpellInfo> { [spell.Id] = spell }, out _);
+        var s = Slave(health: 200);
+        s.TargetMaxHealth = 160;
+        s.DebuffLevel = 3;
+        p.OfferDrain(ref s, 1, spell.Id);
+        s.DrainTimings = new MeasuredHeals();
+        var pick = p.Decide(in s, 1);
+        Assert.Equal((FightMoveKind.DrainHealth, 1, 60u), (pick.Kind, pick.Level, pick.WholeGive));
+        s.DrainTimings.NoteSeconds(spell.Name, 2.48);
+        Assert.Equal(pick.AllIn + 1, p.Decide(in s, 1.5).AllIn, 6);
+        s.Health = 241;
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, 2).Kind);
+        s.ClearDrains();
+        p.OfferDrain(ref s, 1, spell.Id);
+        Assert.False(s.OffersDrain(1));
+        s.OfferDrain(1, true);
+        s.Health = 200;
+        s.TargetHealthDrainResistance = 0;
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, 3).Kind);
+        s.TargetHealthDrainResistance = 1;
+        s.ClearDrains();
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, 4).Kind);
+    }
+
+    [Fact]
+    public void Flight_does_not_buy_a_vulnerability_and_a_low_roll_finisher_needs_none()
+    {
+        var s = Slave(allowed: FightPicker.Bit(DebuffKind.FireVulnerability));
+        var p = Picker(new Recording());
+        Assert.True(WarSpellData.TryGet(85, out var row));
+        var roll = new BoltRoll(BoltElement.LineOf(row, s.BoltPower), (uint)s.WarSkill, VitalsPolicy.CritChance, 1);
+        s.Roll = roll;
+        s.VulnerabilityLevels = 1 << 6;
+        s.TargetMaxHealth = 800;
+        var near = p.Decide(in s, 1);
+        Assert.Equal(FightMoveKind.Debuff, near.Kind);
+        s.BoltFlightSeconds = 5;
+        s.BoltCastSeconds += s.BoltFlightSeconds;
+        var far = p.Decide(in s, 2);
+        Assert.Equal(near.Kind, far.Kind);
+        Assert.Equal(near.AllIn, far.AllIn, 6);
+        s.VulnerabilityLevels = 0;
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, 3).Kind);
+        s.VulnerabilityLevels = 1 << 6;
+        s.TargetHealthFraction = 0.1;
+        Assert.True(roll.Finishes(80));
+        Assert.False(roll.Finishes(120));
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, 4).Kind);
+    }
+
     private static FightSnapshot Guard()
     {
         var s = Slave();

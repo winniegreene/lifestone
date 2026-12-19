@@ -275,6 +275,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>leave_without_mana</c> setting: whether the leave with no payable heal drops its mana condition (<see cref="LeaveWithoutManaMode"/>); off until a run proves it.</summary>
     public LeaveWithoutManaMode LeaveWithoutMana { get; set; } = LeaveWithoutManaMode.Off;
 
+    /// <summary>Plan attacks from the remaining health after projectiles in flight.</summary>
+    public bool OptimizeCombat { get; set; } = true;
+
     /// <summary>The <c>shared_fight_answers</c> setting: whether the fights answer a blocked shot, a left-alone attacker and the Harm Other level by one rule each (<see cref="SharedFightAnswersMode"/>); off until a run proves it.</summary>
     public SharedFightAnswersMode SharedFightAnswers { get; set; } = SharedFightAnswersMode.Off;
 
