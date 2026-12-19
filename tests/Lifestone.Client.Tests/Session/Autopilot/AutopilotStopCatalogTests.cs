@@ -62,6 +62,8 @@ public sealed class AutopilotStopCatalogTests
         ("AutopilotScenario.Ladder.cs|Stop|stop", Kind.Finish, "the ladder's decision at the cycle's check: rung-moved (ok), or rung-quest, rung-pending, rung-unfightable, ladder-top: no ground to hunt at her level"),
         ("AutopilotScenario.Ladder.cs|Stop|\"failed:rung-bolt-line:\" + rung.Key", Kind.CannotGoOn, "the ladder's data names no bolt line for the rung's element: a data defect"),
         ("AutopilotScenario.Ladder.cs|Stop|choice.Decision.Stop!", Kind.Finish, "the way out's ladder decision: a rung move, ok"),
+        ("AutopilotScenario.LastResort.cs|LastResortStop|\"wrong-home\"", Kind.Finish, "the final sanctuary teleport landed away from home, so the requested stop cannot report a safe return"),
+        ("AutopilotScenario.cs|LastResortStop|\"no-link\"", Kind.Finish, "the final spell recall was refused and the sanctuary command could not start"),
         ("AutopilotScenario.LastResort.cs|LastResortStop|LastResortReason(outcome)", Kind.Safety, "the last resort's recall after the failed way home did not land"),
         ("AutopilotScenario.LastResort.cs|LastResortStop|\"not-arrived\"", Kind.Safety, "the last resort's teleport did not place her"),
         ("AutopilotScenario.LastResort.cs|LastResortStop|decided.Reason!", Kind.Safety, "the last resort could not be cast while busy"),
