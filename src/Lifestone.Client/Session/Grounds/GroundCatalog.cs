@@ -398,7 +398,8 @@ public static class GroundCatalog
             var sources = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var section in HuntingGround.SectionNames)
             {
-                sources[section] = sourcesSection.Text(section);
+                sources[section] = section == "targets" && !sourcesSection.Has(section) && !top.Has(section)
+                    ? "live rating of the respawn slots" : sourcesSection.Text(section);
             }
 
             sourcesSection.End();
@@ -460,7 +461,7 @@ public static class GroundCatalog
 
             var noGo = Cells(top.Take("no_go"), "$.no_go");
 
-            var targets = top.List("targets", (e, p) =>
+            IReadOnlyList<GroundTarget> targets = !top.Has("targets") ? [] : top.List("targets", (e, p) =>
             {
                 var s = Object(e, p, nullable: false)!;
                 var roleText = s.Text("role");

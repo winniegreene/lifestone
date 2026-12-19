@@ -46,7 +46,7 @@ public sealed class RatedGroundMaps(DatSet dats, IRatingStore? store, TimeProvid
     /// <summary>A profile places no doors, levers or pressure plates, so the map's ways are the room graph's alone.</summary>
     public const string ObjectsTodo = "TODO(rating-map-objects): a profile places no doors, levers or plates; the map's ways are the room graph's";
 
-    public const string OutdoorTodo = "TODO(rating-outdoor-ground): the ground rating reads a dungeon's map, and an outdoor ground has none";
+    public const string OutdoorTodo = "outdoor circuit: the rating uses the stops and expected encounter yield";
 
     /// <summary>True for a ground with no dungeon map to rate: an outdoor ground, or one whose arrival is not in a room.</summary>
     public static bool Unmapped(HuntingGround ground)

@@ -509,6 +509,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _roadAttackers = attackers;
         var travel = fight.Travel ?? new PlaceTravel();
         var ground = attackers is null ? fight.GroundProfile : null;
+        if (ground is not null && fight.HuntKinds is { } kinds)
+        {
+            // Scope all combat readers (including priority and opener) to this pass.
+            ground = ground with { Targets = FightTargets.Discovered(ground, kinds) };
+        }
+
         if (ground is not null)
         {
             _route = new(ground, new KillFirstPick(ground), ground.ArrivalDestination(), new GroundExit(ground, log, LogCategory, travel));
@@ -520,12 +526,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         _storeysSeen = new bool[ground?.Storeys.Count ?? 0];
-        _targets = ground is null ? [] : FightTargets.Of(ground);
-        if (fight.HuntKinds is { } kinds)
-        {
-            _targets = _targets.Where(t => kinds.Contains(t.Wcid)).ToArray();
-        }
-
+        _targets = ground is null ? [] : fight.HuntKinds is null ? FightTargets.Of(ground) : ground.Targets;
         _targetWcids = _targets.Select(t => t.Wcid).ToArray();
         if (walk?.Tour is GroundTour tour)
         {

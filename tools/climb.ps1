@@ -307,6 +307,11 @@ if ($NoVilla) {
     $commands.LevelUp = $levelUp
     Write-Host '[climb] villa: off (-NoVilla: no villa steps at the town trips)'
 }
+$discover = @()
+if (-not $GroundsDir -and -not $DenRun -and -not $DenRunRehearse) {
+    $discover = @(Get-AutopilotGeneratedGround -File $settingsFile)
+    if ($discover.Count) { $GroundsDir = 'ready' }
+}
 $refreshGrounds = $GroundsDir -eq 'ready'
 if ($GroundsDir) {
     if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -GroundsDir is the level up job''s own loop; the den run is a task of its own'; exit 1 }
@@ -574,7 +579,12 @@ try {
 
     if ($refreshGrounds) {
         Write-Climb "[climb] grounds: bringing $groundsFull up to date (tools\grounds-ready.ps1 -Her $Climber); stale walk proofs take some seconds each"
-        $g = Invoke-ClimbProcess $pwshExe @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'grounds-ready.ps1'), '-Her', $Climber) (Join-Path $OutDir 'grounds-ready.log') 21600
+        $prepare = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'grounds-ready.ps1'), '-Her', $Climber)
+        if ($discover.Count) {
+            $prepare += @('-Discover', '-Only', ($discover -join ','))
+            if ($LandGraph) { $prepare += @('-LandGraph', $LandGraph) }
+        }
+        $g = Invoke-ClimbProcess $pwshExe $prepare (Join-Path $OutDir 'grounds-ready.log') 21600
         if ($g.ExitCode -ne 0) { throw "the grounds could not be brought up to date (exit code $($g.ExitCode)); see $(Join-Path $OutDir 'grounds-ready.log')" }
     }
 

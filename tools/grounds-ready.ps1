@@ -52,6 +52,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9 \-]+$')][string] $Her,
     [switch] $Rebuild,
+    [switch] $Discover,
+    [string] $LandGraph,
     [switch] $Odds,
     [string] $Kit = 'tusker-armory',
     [string[]] $Only = @(),
@@ -78,6 +80,13 @@ if (-not $OutDir) {
 }
 $source = Join-Path $OutDir $Her
 $ready = Join-Path (Join-Path $OutDir 'ready') $Her
+if ($Discover) {
+    if (-not $Only.Count -or @($Only | Where-Object { $_ -notmatch '^auto-[a-z0-9]+(-[a-z0-9]+)*-[a-f0-9]{4}$' }).Count) {
+        throw 'Discovery needs the allowed auto-<map key>-<landblock> keys'
+    }
+    $Rebuild = $true
+    New-Item -ItemType Directory -Force -Path $source | Out-Null
+}
 if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "no generated ground of '$Her' under $source`: run tools\auto-ground.ps1 -Her $Her first" }
 
 function Wait-FreeMemory {
@@ -158,19 +167,28 @@ function Invoke-Gather {
 
 $gathered = Invoke-Gather
 if ($GatherOnly) { return }
-if ($gathered.Count -eq 0) { throw "no ground of '$Her' to bring up to date" }
+if ($gathered.Count -eq 0 -and -not $Discover) { throw "no ground of '$Her' to bring up to date" }
 $walkCode = Get-DoraWalkCode -ClientProject (Join-Path $checkout 'src\Lifestone.Client\Lifestone.Client.csproj')
 
 if ($Rebuild) {
     $keys = @($gathered.Keys | Where-Object { ($Only.Count -eq 0 -or $Only -contains $_) -and ([string](Get-Field (Read-Proof $gathered[$_] $_) 'walk_code') -ne $walkCode -or ($Odds -and -not (Test-Path -LiteralPath (Join-Path $gathered[$_] "$_.odds.json")))) })
     $keys += @($Only | Where-Object { $_ -and -not $gathered.Contains($_) })
     Say "rebuilding $($keys.Count) ground(s) with the kit of $Kit"
+    $generation = @()
+    if ($Discover -and $keys.Count) {
+        # Index the world once for this sheet, then prove only allowed missing or stale destinations.
+        Say "discovering $($keys.Count) allowed dungeon(s) from the world maps"
+        & $pwshExe -NoProfile -File (Join-Path $PSScriptRoot 'dungeon-fit.ps1') -Her $Her -Rating -SvgTop 0
+        if ($LASTEXITCODE -ne 0) { throw "the dungeon rating failed (exit $LASTEXITCODE)" }
+        $generation += '-Rating'
+        if ($LandGraph) { $generation += @('-LandGraph', $LandGraph) }
+    }
     $done = 0
     foreach ($key in $keys) {
         $done++
         Wait-FreeMemory
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        $output = & $pwshExe -NoProfile -File (Join-Path $PSScriptRoot 'auto-ground.ps1') -Her $Her -Dungeon $key.Substring(5) -Kit $Kit @givenOut 2>&1
+        $output = & $pwshExe -NoProfile -File (Join-Path $PSScriptRoot 'auto-ground.ps1') -Her $Her -Dungeon $key.Substring(5) -Kit $Kit @givenOut @generation 2>&1
         $exit = $LASTEXITCODE
         $why = if ($exit -ne 0) { ": $(@($output | Where-Object { "$_" -match 'Error|Exception|no dungeon map|refused' } | Select-Object -Last 1) -join '')" } else { '' }
         Say ("{0}/{1} {2}: {3} in {4:0} s{5}" -f $done, $keys.Count, $key, $(if ($exit -eq 0) { 'generated' } else { "failed (exit $exit)" }), $clock.Elapsed.TotalSeconds, $why)
@@ -178,6 +196,10 @@ if ($Rebuild) {
     $gathered = Invoke-Gather
 }
 
+if ($gathered.Count -eq 0) {
+    Say "no generated dungeon passed. The game can still use other allowed grounds"
+    return
+}
 & $pwshExe -NoProfile -File (Join-Path $PSScriptRoot 'auto-ground.ps1') -Reprove $ready
 if ($LASTEXITCODE -ne 0) { throw "the re-prove did not finish (exit $LASTEXITCODE)" }
 

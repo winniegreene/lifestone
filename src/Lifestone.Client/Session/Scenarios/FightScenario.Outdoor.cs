@@ -30,6 +30,11 @@ public sealed partial class FightScenario
     /// <summary>The weenie class ids the pick takes from <paramref name="here"/>: a dungeon's targets as today unless <c>indoor_target_band</c> bands them; an outdoor ground's within the character's band.</summary>
     private IReadOnlyList<uint> PickWcids(IGameSessionView session, in CellFrame here)
     {
+        if (_options.HuntKinds is not null)
+        {
+            return _targetWcids;
+        }
+
         var outdoor = _ground.IsOutdoorFight();
         var mode = outdoor ? Autopilot.IndoorTargetBandMode.On : IndoorTargetBand?.Invoke() ?? Autopilot.IndoorTargetBandMode.Off;
         if (mode == Autopilot.IndoorTargetBandMode.Off || (!outdoor && _options.TargetMargin is null))

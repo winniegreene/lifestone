@@ -169,13 +169,13 @@ Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'lib\Toolchain.psm1') -Force
 $DotnetRoot = Find-LifestoneDotnetRoot -DotnetRoot $DotnetRoot
 $env:DOTNET_ROOT = $DotnetRoot
-$env:PATH = "$DotnetRoot;$env:PATH"
+$env:PATH = "$DotnetRoot$([IO.Path]::PathSeparator)$env:PATH"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-$dotnet = Join-Path $DotnetRoot 'dotnet.exe'
+$dotnet = Join-Path $DotnetRoot (Get-LifestoneExe)
 
 # BelowNormal beside a live run (the children inherit it).
 try { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch { Write-Warning "could not lower this process's priority: $_" }

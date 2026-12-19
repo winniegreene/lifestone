@@ -78,6 +78,21 @@ public sealed class OutdoorTour : IGroundTour
 /// </summary>
 public static class FightTargets
 {
+    internal static GroundTarget[] Discovered(HuntingGround ground, IReadOnlySet<uint> kinds)
+    {
+        var result = new List<GroundTarget>(kinds.Count);
+        foreach (var wcid in kinds.Order())
+        {
+            if (ground.MayHunt(wcid) && Creatures.Bestiary.Find(wcid) is { Defence.Attackable: not false } kind)
+            {
+                result.Add(new GroundTarget(wcid, kind.Identity.Name, kind.Identity.Level, GroundRole.Target,
+                    kind.Vitals.MaxHealth ?? 0, kind.Defence.MagicDefence ?? 0) { ResistHealthDrain = kind.Defence.HealthDrainResist });
+            }
+        }
+
+        return result.ToArray();
+    }
+
     /// <summary>The low word of a cell id from which the cells are indoor (an EnvCell); an outdoor ground's targets count on its outdoor (land) cells only.</summary>
     public const uint FirstIndoorCell = 0x0100;
 

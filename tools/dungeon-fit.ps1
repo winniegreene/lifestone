@@ -155,13 +155,13 @@ Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'lib\Toolchain.psm1') -Force
 $DotnetRoot = Find-LifestoneDotnetRoot -DotnetRoot $DotnetRoot
 $env:DOTNET_ROOT = $DotnetRoot
-$env:PATH = "$DotnetRoot;$env:PATH"
+$env:PATH = "$DotnetRoot$([IO.Path]::PathSeparator)$env:PATH"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-$dotnet = Join-Path $DotnetRoot 'dotnet.exe'
+$dotnet = Join-Path $DotnetRoot (Get-LifestoneExe)
 
 # BelowNormal beside a live run (the children inherit it): parallel checks once starved the climber.
 try { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch { Write-Warning "could not lower this process's priority: $_" }
@@ -300,7 +300,11 @@ function SheetDiff($was, $now) {
 }
 
 # The rating is worked out afresh each run (it costs under a second), so its folder is keyed by her sheet alone.
-$runKey = if ($Rating) { HashText ("$(FightSheet $sheet)|rating") } else { HashText ("$(FightSheet $sheet)|$fightKey|$model") }
+$runKey = if ($Rating) {
+    # Closed-form results depend on the rating code as well as the spell and combat tables.
+    $ratingKey = HashSources @('src/Lifestone.Client/Session/Rating') @('.cs')
+    HashText ("$(FightSheet $sheet)|rating|$ratingKey|$fightKey")
+} else { HashText ("$(FightSheet $sheet)|$fightKey|$model") }
 $who = if ($Build) { "build-$([IO.Path]::GetFileNameWithoutExtension($Build))-$BuildBuffs" } else { $sheet.character }
 $whoName = if ($Build) { "the build '$($sheet.stand_ins.build.name)' ($($sheet.stand_ins.build.start); on $($sheet.character), her own buffs: $BuildBuffs)" } else { $sheet.character }
 $safeName = ($who -replace '[^A-Za-z0-9_-]', '_')
@@ -595,7 +599,7 @@ try {
     }
     # A dungeon pays what the bot makes of it: its best spot held, or its round walked (the tour), whichever is more.
     function Pays($d) { [math]::Max([double]$d.xp_per_hour, [double]$d.tour_xp_per_hour) }
-    $all = @($spots.dungeons | Where-Object { $_.xp_per_hour -gt 0 })
+    $all = @($spots.dungeons | Where-Object { (Pays $_) -gt 0 })
     $open = @($all | Where-Object open_to_her | Sort-Object { Pays $_ } -Descending)
     $shut = @($all | Where-Object { -not $_.open_to_her } | Sort-Object { Pays $_ } -Descending)
     $tsv = [System.Collections.Generic.List[string]]::new()

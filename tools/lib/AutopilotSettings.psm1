@@ -1,4 +1,4 @@
-# A character's autopilot settings file as the launchers read it before the game starts (docs/session.md section 220, "Read at the start"): only its [Settings] and [Display] lines.
+# A character's autopilot settings file as the launchers read it before the game starts (docs/session.md section 220, "Read at the start"): its [Settings], [Grounds] and [Display] lines.
 # The game's own reader (AutopilotSettingsFile.Parse) is the one that judges the file and names a bad line; this reads what a launcher needs and leaves a value it cannot read to the launcher's own default.
 # Nothing here starts a process or writes a file.
 
@@ -6,11 +6,11 @@ Set-StrictMode -Version Latest
 
 function Read-AutopilotSettingsFile {
     <#
-      The [Settings] and [Display] values of the file at -Path: @{ Found; Path; Settings = @{ key = value }; Display = @{ key = value } }. Keys and words are lower-cased, a comment (';' or '#') is cut, the first
+      The [Settings], [Grounds] and [Display] values of the file at -Path: @{ Found; Path; Settings = @{ key = value }; Display = @{ key = value } }. Keys and words are lower-cased, a comment (';' or '#') is cut, the first
       line of a key wins, and a file that is not there reads as Found = $false with no values.
     #>
     param([string] $Path)
-    $read = @{ Found = $false; Path = $Path; Settings = @{}; Display = @{} }
+    $read = @{ Found = $false; Path = $Path; Settings = @{}; Display = @{}; Grounds = @{} }
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $read }
     $read.Found = $true
     $section = $null
@@ -19,7 +19,7 @@ function Read-AutopilotSettingsFile {
         if (-not $line -or $line[0] -in ';', '#') { continue }
         if ($line[0] -eq '[') {
             $name = ($line -split '[;#]')[0].Trim().TrimStart('[').TrimEnd(']').Trim().ToLowerInvariant()
-            $section = if ($name -in 'settings', 'display') { $name } else { $null }
+            $section = if ($name -in 'settings', 'display', 'grounds') { $name } else { $null }
             continue
         }
         if (-not $section) { continue }
@@ -27,10 +27,23 @@ function Read-AutopilotSettingsFile {
         if ($eq -lt 1) { continue }
         $key = $line.Substring(0, $eq).Trim().ToLowerInvariant()
         $value = ($line.Substring($eq + 1) -split '[;#]')[0].Trim().ToLowerInvariant()
-        $table = if ($section -eq 'settings') { $read.Settings } else { $read.Display }
+        $table = $read[$section]
         if (-not $table.ContainsKey($key)) { $table[$key] = $value }
     }
     return $read
+}
+
+# Only these keys request preparation. The game applies the current level, locks and proof checks.
+function Get-AutopilotGeneratedGround {
+    param([hashtable] $File)
+    if (-not $File) { return }
+    foreach ($key in ($File.Grounds.Keys | Sort-Object)) {
+        if ($key -notmatch '^auto-[a-z0-9]+(-[a-z0-9]+)*-[a-f0-9]{4}$') { continue }
+        $use = $File.Grounds[$key]
+        if ($use -eq 'auto' -or ($use -match '^([0-9]+)\s*-\s*([0-9]+)$' -and [double]$Matches[1] -ge 1 -and [double]$Matches[2] -ge [double]$Matches[1])) {
+            $key
+        }
+    }
 }
 
 function Get-AutopilotSettingsSystem {
@@ -76,4 +89,4 @@ function Test-AutopilotSettingDecides {
     return [bool]($File -and $File.Found -and $File.Settings.ContainsKey($Key))
 }
 
-Export-ModuleMember -Function Read-AutopilotSettingsFile, Get-AutopilotSettingsSystem, Get-AutopilotDisplayPlan, Test-AutopilotSettingDecides
+Export-ModuleMember -Function Read-AutopilotSettingsFile, Get-AutopilotGeneratedGround, Get-AutopilotSettingsSystem, Get-AutopilotDisplayPlan, Test-AutopilotSettingDecides

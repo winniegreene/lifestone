@@ -223,6 +223,9 @@ public sealed record HuntingGround(
     /// <summary>M6 item 3 a1: how the ground is left (the profile's optional <c>exit</c> section): by an exit portal, by recall or on foot; null when the profile does not say.</summary>
     public GroundExitSection? Exit { get; init; }
 
+    // Generated roles include the old sheet's risk verdicts, which expire on a new pass.
+    internal bool Generated { get; init; }
+
     /// <summary>
     /// M6 14 pits (<c>TODO(m6-abode-pits)</c>): the pits of the ground a running jump crosses (the profile's optional <c>jumps</c> section, each crossing with its source), the room graph's jump edges
     /// (<see cref="GroundRooms.GraphOf"/>); empty for a ground without one.

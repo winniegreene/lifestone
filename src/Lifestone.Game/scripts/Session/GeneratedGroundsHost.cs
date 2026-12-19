@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Lifestone.Client.Options;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Game.Core;
 using Lifestone.Game.Diagnostics;
@@ -18,14 +19,29 @@ public static class GeneratedGroundsHost
 {
     private const string LogCategory = "autopilot";
 
-    /// <summary>Reads the folder the arguments name and supplies its grounds; does nothing without the option.</summary>
+    /// <summary>Loads explicitly supplied folders or the character’s ready grounds on disk.</summary>
     /// <param name="arguments">The game's user arguments.</param>
     public static void Supply(IEnumerable<string> arguments)
     {
-        var given = CommandLineArgument.ParseAll(arguments).Where(a => a.Name == GeneratedGrounds.Option).Select(a => a.Value).LastOrDefault();
+        var parsed = CommandLineArgument.ParseAll(arguments).ToArray();
+        var given = parsed.Where(a => a.Name == GeneratedGrounds.Option).Select(a => a.Value).LastOrDefault();
         if (given is not { Length: > 0 })
         {
-            return;
+            // This runs before the catalog and route tables are frozen. Never borrow another
+            // character's proof, or interpret a character name as a path.
+            var character = parsed.LastOrDefault(a => a.Name == "--autopilot-climber").Value?.Trim() ?? AutopilotOptions.LadderCharacter;
+            if (string.IsNullOrWhiteSpace(character) || character is "." or ".." || character.IndexOfAny(['/', '\\', ';', ':']) >= 0)
+            {
+                return;
+            }
+
+            var local = Path.Combine(Godot.ProjectSettings.GlobalizePath("user://grounds"), character);
+            var ready = Path.GetFullPath(Path.Combine(Godot.ProjectSettings.GlobalizePath("res://"), "..", "..", "cache", "auto-ground", "ready", character));
+            given = string.Join(';', new[] { local, ready }.Where(Directory.Exists));
+            if (given.Length == 0)
+            {
+                return;
+            }
         }
 
         // Several folders may be named, separated by ';': a grounds' cache-key folder and the quest places' folder (docs/session.md section 217.8).

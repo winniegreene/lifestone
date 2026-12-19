@@ -5,6 +5,7 @@ using Lifestone.Client.Options;
 using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Game.Core;
@@ -32,6 +33,12 @@ public sealed partial class AutopilotHost
         {
             _ratingRead = true;
             var options = RatingPlayOptions.FromArguments(CommandLineArgument.ParseAll(_arguments ?? []));
+            var automatic = _jobOptions is { Job: AutopilotJob.LevelUp, Task.Kind: Lifestone.Client.Session.Contracts.AutopilotTaskKind.Job };
+            if (automatic)
+            {
+                options = options with { Mode = RatingPlayMode.On };
+            }
+
             foreach (var error in options.Errors)
             {
                 Log.Error(LogCategory, "autopilot: " + error);
@@ -49,20 +56,20 @@ public sealed partial class AutopilotHost
                 _rating = new RatingPlay(options.Mode, desk, steer is null ? null : new RatingFolder(steer), GodotLogSink.Instance, _thinking.Run, TimeProvider.System)
                 {
                     Experience = _jobOptions?.GroundExperience,
-                    GeneratedGiven = _hostOptions.GroundsDirectory is { Length: > 0 },
+                    GeneratedGiven = GeneratedGrounds.Available,
                     GatesIgnored = _jobOptions?.GroundRules?.GatesIgnored == true,
                     Held = (key, level) => _logic.Scenario?.RatingRefusal(key, level),
                 };
                 if (_jobOptions is { } job)
                 {
                     _ratedSwitch = new RatedSwitch(options.Mode, job.Leases, GodotLogSink.Instance) { GatesIgnored = job.GroundRules?.GatesIgnored == true };
-                    if (options.Mode == RatingPlayMode.On && job is { Job: AutopilotJob.LevelUp, Task.Kind: Lifestone.Client.Session.Contracts.AutopilotTaskKind.Job })
+                    if (automatic)
                     {
                         job.FirstPick.Arm(GodotLogSink.Instance, _rating.AskStart); // her own ladder's first departure from town waits for the start pick
                     }
                 }
 
-                Log.Info(LogCategory, $"autopilot: the rating in play is {options.Mode.ToString().ToLowerInvariant()}: the grounds are rated at the run's start and at each buff cycle off the game thread (rating-pick lines); the maps are kept in {ProjectSettings.GlobalizePath("user://rating/maps")}; {(options.Mode == RatingPlayMode.On ? "she switches ground by herself at a departure from town (rating-switch lines), and her first departure waits for the start pick" : "nothing she does changes")}; generated grounds: {(_hostOptions.GroundsDirectory is { Length: > 0 } given ? "from " + given : "none given: only hand-written grounds are candidates")}; never picked: {(_jobOptions?.GroundRules is { } read ? $"every ground that is not auto at her level in {read.File}" : "none named (no settings file read)")}");
+                Log.Info(LogCategory, $"autopilot: the rating in play is {options.Mode.ToString().ToLowerInvariant()}: the grounds are rated at the run's start and at each buff cycle off the game thread (rating-pick lines); the maps are kept in {ProjectSettings.GlobalizePath("user://rating/maps")}; {(options.Mode == RatingPlayMode.On ? "she switches ground by herself at a departure from town (rating-switch lines), and her first departure waits for the start pick" : "nothing she does changes")}; generated grounds: {(_hostOptions.GroundsDirectory is { Length: > 0 } given ? "from " + given : "automatic discovery")}; never picked: {(_jobOptions?.GroundRules is { } read ? $"every ground that is not auto at her level in {read.File}" : "none named (no settings file read)")}");
             }
         }
 

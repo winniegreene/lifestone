@@ -30,6 +30,13 @@ public sealed class FirstPickGate
 
     internal IReadOnlySet<uint>? HuntKinds(string ground) => _huntKinds?.GetValueOrDefault(ground);
 
+    private static readonly IReadOnlySet<uint> Empty = new HashSet<uint>();
+    private bool _noCandidate;
+
+    internal IReadOnlySet<uint>? PlanFor(string key) => _ask is null ? null : HuntKinds(key) ?? Empty;
+
+    internal bool Unavailable(string key) => _ask is not null && (_noCandidate || PlanFor(key)?.Count == 0);
+
     /// <summary>True while the first departure is still to be weighed.</summary>
     public bool Holding => _ask is not null && !_open;
 
@@ -45,6 +52,7 @@ public sealed class FirstPickGate
     public void Picked(GroundPick pick)
     {
         ArgumentNullException.ThrowIfNull(pick);
+        _noCandidate = pick.Best is null;
         // The gate waits only once. Each subsequent buff cycle still replaces the next hunt's plan.
         _huntKinds = _ask is not null && pick.Mode == RatingPlayMode.On ? pick.HuntKinds : null;
         if (!Holding)

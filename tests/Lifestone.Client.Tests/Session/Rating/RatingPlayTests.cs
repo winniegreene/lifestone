@@ -251,7 +251,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
             Assert.NotEqual(new RatedGroundMaps(fixture.Dats, null).FileOf(ground), new RatedGroundMaps(fixture.Dats, null).FileOf(changed));
             var outdoor = new RatedGroundMaps(fixture.Dats, new Folder(folder)).For(GroundCatalog.Get("holtburg-outskirts"));
             Assert.Null(outdoor.Map);
-            Assert.Contains("TODO(rating-outdoor-ground)", outdoor.Line, StringComparison.Ordinal);
+            Assert.Contains("outdoor circuit", outdoor.Line, StringComparison.Ordinal);
         }
         finally
         {
@@ -295,7 +295,9 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         var ground = GroundCatalog.Get(key);
         Assert.Null(GroundPickRule.Route(ground, minimum - 1, false).Route);
         Assert.Equal(route, GroundPickRule.Route(ground, minimum, false).Route?.Key);
-        Assert.Null(AutopilotGroundRules.Of("sprint.ini", AutopilotSettingsFile.Sprint()).Refusal(key, GroundTaker.Rating, minimum));
+        var settings = AutopilotSettingsFile.Sprint();
+        var allowed = settings.GroundUseAt(key, minimum) == AutopilotGroundUse.Auto;
+        Assert.Equal(allowed, AutopilotGroundRules.Of("sprint.ini", settings).Refusal(key, GroundTaker.Rating, minimum) is null);
     }
 
     [Fact]
@@ -367,7 +369,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
     [InlineData(100.0, 120.0, true, false, true, "over-the-bar", "switch")]
     [InlineData(100.0, 200.0, false, false, false, "not-setting-off-from-town-and-not-told-to-switch", "switch-at-town")]
     [InlineData(100.0, 200.0, false, true, true, "over-the-bar", "no")] // an order steers: the game switches nothing by itself
-    [InlineData(null, 200.0, true, true, false, "today-is-unrated:the-known-path-stays", "no")]
+    [InlineData(null, 200.0, true, true, true, "current-ground-unavailable", "no")]
     [InlineData(100.0, 90.0, true, true, false, "today-is-the-best-rated", "no")]
     [InlineData(100.0, 0.0, true, false, false, "today-is-the-best-rated", "no")] // the ranking scores nothing she survives there: no candidate
     public void She_leaves_the_known_path_only_for_a_fifth_more_on_a_ground_she_survives_and_only_setting_off_or_told(double? today, double other, bool settingOff, bool told, bool leaves, string why, string acts)
@@ -469,9 +471,11 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         {
             [236] = new(236, "Female Tusker", 900, 12, null, null, [0.001]),
             [22589] = new(22589, "Tusker", 950, 11, null, null, [0.3]),
-            [99] = new(99, "Outside the hunt", 99999, 1, null, null, [0.0]),
+            [99] = new(99, "Unattackable", 99999, 1, null, null, [0.0], Attackable: false),
         });
+        ground = ground with { Targets = [] };
         var first = RatedTargets.ForHunt(ground, slots, her, 0);
+        Assert.Equal(236u, Assert.Single(FightTargets.Discovered(ground, first!)).Wcid);
         Assert.Equal(236u, Assert.Single(first!));
         Assert.Empty(RatedTargets.ForHunt(ground, slots, her with { DeathBar = 0 }, 0)!);
         Assert.Null(RatedTargets.ForHunt(ground, [slots[2], slots[3]], her, 0));
@@ -550,7 +554,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
             Assert.Equal((0, 1, 60), (play.Last!.Cycle, play.Last.Pass, play.Last.Level));
             Assert.Contains(lines, l => l.StartsWith("rating-pick: waits: buff_cycle=0 at=run-start", StringComparison.Ordinal)); // the missing maps are a named wait
             Assert.DoesNotContain(lines, l => l.Contains("first-departure", StringComparison.Ordinal));
-            Assert.Contains(lines, l => l.StartsWith("rating-pick: ground=holtburg-outskirts xp_h=unrated", StringComparison.Ordinal) && l.Contains("TODO(rating-outdoor-ground)", StringComparison.Ordinal));
+            Assert.Contains(lines, l => l.StartsWith("rating-pick: ground=holtburg-outskirts xp_h=", StringComparison.Ordinal) && l.Contains("outdoor circuit estimate", StringComparison.Ordinal));
             Assert.Contains(lines, l => l.StartsWith("rating-pick: ground=" + Burrow + " xp_h=", StringComparison.Ordinal));
             var targets = Assert.Single(lines, l => l.StartsWith("rating-targets: ground=" + Burrow + " report-only: kinds=", StringComparison.Ordinal)); // ruling 6's report-only step on the hand-written ground
             output.WriteLine(targets);

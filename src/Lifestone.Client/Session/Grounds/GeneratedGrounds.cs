@@ -82,6 +82,9 @@ public static partial class GeneratedGrounds
     /// <summary>The generated grounds that are not usable, each with the named reason. A hunt order for one is refused with it.</summary>
     public static IReadOnlyDictionary<string, string> Refused => Loaded.Value.Refused;
 
+    /// <summary>Whether the host discovered any generated hunting grounds with valid proofs.</summary>
+    public static bool Available => Loaded.Value.Grounds.Count > 0;
+
     internal static Read Current => Loaded.Value;
 
     /// <summary>The quest places taken (docs/session.md section 217.8): their places and edges are in the travel routes, and no ground is made of them.</summary>
@@ -391,7 +394,7 @@ public static partial class GeneratedGrounds
 
         try
         {
-            ground = GroundCatalog.Parse(key + ".json", profileJson) with { ProofPlateCrossings = ProofPlates(proof, PlateCrossingPrice.ProofField), ProofRecallPlates = ProofPlates(proof, LeaveByRecall.ProofField) };
+            ground = GroundCatalog.Parse(key + ".json", profileJson) with { Generated = true, ProofPlateCrossings = ProofPlates(proof, PlateCrossingPrice.ProofField), ProofRecallPlates = ProofPlates(proof, LeaveByRecall.ProofField) };
             return null;
         }
         catch (GroundProfileException e)

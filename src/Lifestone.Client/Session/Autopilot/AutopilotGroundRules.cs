@@ -214,7 +214,7 @@ public sealed class AutopilotGroundRules
 
         if (!_catalog.Contains(ground))
         {
-            return null;
+            return taker == GroundTaker.Rating ? $"settings:unknown: {ground} is not an available hunting ground" : null;
         }
 
         if (taker == GroundTaker.Rating && level is { } at && Settings.RangeOf(ground) is { } range && !range.Holds(at))

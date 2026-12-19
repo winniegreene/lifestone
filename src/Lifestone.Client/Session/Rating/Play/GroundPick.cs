@@ -131,6 +131,35 @@ public static class GroundPickRule
         ArgumentNullException.ThrowIfNull(her);
         var route = Route(ground, her.Level, hasVitae);
         var open = route.Outcome == TravelOutcome.Admitted || (ground.Kind == GroundKind.Outdoor && route.Outcome == TravelOutcome.NoRoute && (ground.Entry?.Admits(her.Level) ?? true));
+        if (ground.Outdoor is { Cells.Count: > 0, ExpectedYieldPerSpot: > 0 } outdoors && her.HuntKinds is { Count: > 0 } kinds && her.RunMetresPerSecond is > 0)
+        {
+            // Approximate an outdoor circuit from the actual stop order and the encounter yield.
+            // No per-kind spawn weights are available, so scale the yield by the safe fraction.
+            var previous = outdoors.Cells[^1];
+            var metres = 0.0;
+            foreach (var cell in outdoors.Cells)
+            {
+                var dx = cell.East - previous.East;
+                var dy = cell.North - previous.North;
+                metres += Math.Sqrt((dx * dx) + (dy * dy)) * World.AcCoordinates.CellLength / World.AcCoordinates.MapUnitsPerCell;
+                previous = cell;
+            }
+
+            var population = outdoors.Creatures.Count(c => c.Level >= ground.LevelBand.Min && c.Level <= ground.LevelBand.Max);
+            var kills = outdoors.Cells.Count * outdoors.ExpectedYieldPerSpot * kinds.Count / Math.Max(kinds.Count, population);
+            var seconds = metres / her.RunMetresPerSecond.Value;
+            var xp = 0.0;
+            foreach (var wcid in kinds)
+            {
+                var kill = her.Kills[wcid];
+                seconds += kills * (kill.SecondsPerKill!.Value + kill.RestSeconds()!.Value + her.Pace.StandSecondsPerKill) / kinds.Count;
+                xp += kills * kill.Xp / kinds.Count;
+            }
+
+            var walk = new RatedGround(ground.Key, ground.Name, 3600 * xp / seconds, 3600 * kills / seconds, open, generated, "outdoor circuit estimate from encounter yield and walking time");
+            return Net(walk, her.Level, her.RunMetresPerSecond, route.Route, measured);
+        }
+
         if (map.Map is null)
         {
             return new RatedGround(ground.Key, ground.Name, null, 0, open, generated, map.Line);
@@ -167,11 +196,11 @@ public static class GroundPickRule
         var candidates = new List<RatedGround>();
         foreach (var r in rated.Where(r => (r.Open || gatesIgnored) && r.Survives))
         {
-            if (r.Key != today && r.Generated && !generatedGiven)
+            if (r.Generated && !generatedGiven)
             {
                 passed.Add($"{r.Key}: generated, and the run was given no grounds folder");
             }
-            else if (r.Key != today && held?.Invoke(r.Key) is { } why)
+            else if (held?.Invoke(r.Key) is { } why)
             {
                 passed.Add($"{r.Key}: held: {why}");
             }
@@ -198,15 +227,16 @@ public static class GroundPickRule
             return Pick(0, false, "today-is-the-best-rated");
         }
 
+        if (mine?.XpPerHour is null || (mine.XpPerHour > 0 && !candidates.Contains(mine)))
+        {
+            mine = new RatedGround(today, mine?.Name ?? today, 0, 0, false, mine?.Generated ?? false, "no eligible current hunt");
+            return Pick(null, true, "current-ground-unavailable");
+        }
+
         if (mine is { XpPerHour: 0 })
         {
             // A known failed survival verdict is different from a missing map.
             return Pick(null, true, "no-surviving-spot-on-current-ground");
-        }
-
-        if (mine?.XpPerHour is not > 0)
-        {
-            return Pick(null, false, "today-is-unrated:the-known-path-stays");
         }
 
         var gain = (best.XpPerHour!.Value / mine.XpPerHour.Value) - 1;

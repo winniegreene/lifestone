@@ -112,7 +112,7 @@ public sealed class GroundTour : IGroundTour
         KeepOut(_keepOut);
     }
 
-    private bool Hunted(uint wcid, uint cell) => (_huntKinds is null || _huntKinds.Contains(wcid)) && _ground.IsTarget(wcid, cell);
+    private bool Hunted(uint wcid, uint cell) => _ground.Hunts(wcid, cell, _huntKinds);
     private readonly Dictionary<uint, double> _lookedAt = [];
     private readonly Dictionary<uint, HashSet<uint>> _views = [];
     private readonly List<uint> _history = [];
@@ -556,7 +556,7 @@ public sealed class GroundTour : IGroundTour
     public void Created(uint wcid, uint cell, double now, uint guid = 0)
     {
         Schedule.Created(wcid, cell, now, guid);
-        if (_ground.RoleOf(wcid) == GroundRole.Target)
+        if (Hunted(wcid, cell))
         {
             _lookedAt.Remove(cell); // F5: a create seen in a looked-at cell makes it offerable again
             Progress(now);

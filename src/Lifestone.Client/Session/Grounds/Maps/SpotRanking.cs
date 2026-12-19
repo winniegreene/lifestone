@@ -92,6 +92,11 @@ public enum PackReachRule
 /// <param name="Kills">Her numbers by creature kind.</param>
 public sealed record SpotHer(string Character, int Level, string Source, double DeathBar, IReadOnlyDictionary<uint, SpotKill> Kills)
 {
+    // Restrict voluntary shots only. Every spawn still contributes to alerts and pack risk.
+    internal IReadOnlySet<uint>? HuntKinds { get; init; }
+
+    internal bool Hunts(uint wcid) => HuntKinds is null || HuntKinds.Contains(wcid);
+
     /// <summary>Her running jump's flight on level ground, from her Run and Jump skills (<see cref="JumpReach.FlightMetres(Lifestone.Data.Physics.Objects.IPhysicsWeenie)"/>), or null when the numbers do not say.</summary>
     public float? JumpFlightMetres { get; init; }
 
@@ -928,7 +933,7 @@ public static partial class SpotRanking
         private (Hit Hit, MapSlot Slot, double Tick)? HitOf(MapLine line)
         {
             var slot = _slots[line.Slot];
-            if (!her.Kills.TryGetValue(slot.Wcid, out var kill) || !kill.Attackable || kill.SecondsPerKill is not { } spk || kill.ReachMetres is not { } reach || line.Metres > reach
+            if (!her.Hunts(slot.Wcid) || !her.Kills.TryGetValue(slot.Wcid, out var kill) || !kill.Attackable || kill.SecondsPerKill is not { } spk || kill.ReachMetres is not { } reach || line.Metres > reach
                 || !_generators.TryGetValue(slot.Generator, out var generator) || generator.TickSeconds is not { } tick || tick <= 0 || (slot.DelaySeconds ?? generator.DelaySeconds) is not { } delay
                 || kill.RestSeconds() is not { } rest)
             {
@@ -1023,7 +1028,7 @@ public static partial class SpotRanking
 
             // The fight shoots whatever target is in a clear line, so one shot that brings a pack she is not judged to survive makes the place unsafe to fight from. A kind she does not win against alone is no target: the
             // fight leaves it be (a ground's avoid role).
-            var risky = unsafeShots.Select(id => _slots[id]).Where(s => IsTarget(her.Kills[s.Wcid], her.DeathBar)).ToArray();
+            var risky = unsafeShots.Select(id => _slots[id]).Where(s => her.Hunts(s.Wcid) && IsTarget(her.Kills[s.Wcid], her.DeathBar)).ToArray();
             if (risky.Length > 0)
             {
                 var kinds = string.Join(", ", risky.GroupBy(s => s.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));

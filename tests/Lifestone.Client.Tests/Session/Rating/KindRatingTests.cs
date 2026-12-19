@@ -151,7 +151,7 @@ public sealed class KindRatingTests(DatSetFixture fixture, ITestOutputHelper out
     /// one hit: the third by damage a second is the quickest to cast, and is not her line.
     /// </summary>
     [Fact]
-    public void Her_line_is_the_faster_kill_of_the_two_that_do_the_most_damage_a_second()
+    public void A_quick_finisher_beats_high_dps_overkill_and_equal_times_favour_lower_mana()
     {
         var slave = Bestiary.All.Where(k => k.Identity.Name == "Tusker Slave").OrderBy(k => k.Wcid).First();
         var fire = RatingElements.IndexOf("fire");
@@ -173,13 +173,10 @@ public sealed class KindRatingTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Equal(["big", "mid", "quick"], all.OrderByDescending(l => l.DamagePerSecond(0)).Select(l => l.Bolt.Name));
         Assert.Equal("quick", all.OrderBy(l => l.SecondsPerKill).First().Bolt.Name);
 
-        // "quick" is third by damage a second and out, though it would kill soonest; of "big" and "mid", which kill in the same seconds, the one that costs less mana stands
         var best = KindRating.Of(her, slave).Best;
-        Assert.Equal("mid", best.Bolt.Name);
-        Assert.True(all.Single(l => l.Bolt.Name == "quick").SecondsPerKill < best.SecondsPerKill);
-
-        // without "mid", "big" and "quick" are the two, and the quicker kill of them stands
-        Assert.Equal("quick", KindRating.Of(her with { Bolts = [her.Bolts[0], her.Bolts[2]] }, slave).Best.Bolt.Name);
+        Assert.Equal("quick", best.Bolt.Name);
+        Assert.Equal(all.Single(l => l.Bolt.Name == "quick"), best);
+        Assert.Equal("mid", KindRating.Of(her with { Bolts = [her.Bolts[0], her.Bolts[1]] }, slave).Best.Bolt.Name);
 
         // an opener that makes the kill no shorter is not her line: one hit kills already
         var opener = new VulnerabilityLine(fire, 5, 0, "opener", 2.0, 200, 1.0, 30, 3.0);

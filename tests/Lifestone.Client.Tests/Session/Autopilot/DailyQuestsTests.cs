@@ -378,7 +378,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
     [InlineData("off", false)]
     public void With_her_settings_file_the_dailys_levels_decide_whether_a_due_daily_is_armed(string word, bool arms)
     {
-        _file = AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse($"[Quests]\n{Rothe} = {word}\n").Settings);
+        _file = AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse($"[Grounds]\n{Armory} = auto\n[Quests]\n{Rothe} = {word}\n").Settings);
         var task = new LadderKillTask(Built());
         var (c, talks) = Climb(DailyQuestMode.On, task, RotheStart);
         c.Press();

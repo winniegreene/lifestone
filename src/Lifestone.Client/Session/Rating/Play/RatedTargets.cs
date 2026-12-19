@@ -23,7 +23,7 @@ public static class RatedTargets
     // A missing rating is different from a completed rating with no safe targets.
     internal static IReadOnlySet<uint>? ForHunt(HuntingGround ground, IReadOnlyList<MapSlot> slots, SpotHer her, double cycle)
     {
-        var available = slots.Where(s => ground.IsWalkable(s.Cell) && ground.RoleOf(s.Wcid) == GroundRole.Target);
+        var available = slots.Where(s => ground.IsWalkable(s.Cell) && ground.MayHunt(s.Wcid));
         var kinds = KindsOf(available.Select(s => s.Wcid), her);
         if (!kinds.Any(k => k.SecondsPerKill > 0 && k.DeathAlone is not null))
         {
@@ -32,6 +32,20 @@ public static class RatedTargets
 
         var roles = Choose(kinds, cycle, her.Pace.StandSecondsPerKill, her.DeathBar);
         return roles.Where(r => r.Value.Target).Select(r => r.Key).ToHashSet();
+    }
+
+    internal static IReadOnlySet<uint>? ForOutdoor(HuntingGround ground, SpotHer her)
+    {
+        if (ground.Outdoor is not { } outdoors)
+        {
+            return null;
+        }
+
+        // Outdoor encounters have no fixed spawn timers. Keep useful encounters along the walk.
+        return outdoors.Creatures.Where(c => c.Level >= ground.LevelBand.Min && c.Level <= ground.LevelBand.Max
+            && ground.MayHunt(c.Wcid) && her.Kills.TryGetValue(c.Wcid, out var kill)
+            && kill.Xp > 0 && kill.SecondsPerKill > 0 && kill.RestSeconds() is not null && SpotRanking.IsTarget(kill, her.DeathBar))
+            .Select(c => c.Wcid).ToHashSet();
     }
 
     /// <summary>The roles: for each kind, whether it is a target, and why.</summary>
@@ -64,34 +78,35 @@ public static class RatedTargets
             }
         }
 
-        double Rate(IEnumerable<RatedTargetKind> set)
+        // Once sorted, removing the least productive kind changes only two totals.
+        hunted.Sort((a, b) =>
         {
-            var (xp, busy) = (0.0, 0.0);
-            foreach (var k in set)
-            {
-                xp += k.Slots * k.Xp;
-                busy += k.Slots * (k.SecondsPerKill!.Value + standSeconds);
-            }
-
-            return busy <= 0 ? 0 : 3600.0 * xp / Math.Max(cycleSeconds, busy);
-        }
-
-        while (hunted.Count > 1)
+            var order = (a.Xp / (a.SecondsPerKill!.Value + standSeconds)).CompareTo(b.Xp / (b.SecondsPerKill!.Value + standSeconds));
+            return order != 0 ? order : a.Wcid.CompareTo(b.Wcid);
+        });
+        double Rate(double xp, double busy) => busy <= 0 ? 0 : 3600.0 * xp / Math.Max(cycleSeconds, busy);
+        var xp = hunted.Sum(k => k.Slots * k.Xp);
+        var busy = hunted.Sum(k => k.Slots * (k.SecondsPerKill!.Value + standSeconds));
+        var first = 0;
+        while (first + 1 < hunted.Count)
         {
-            var with = Rate(hunted);
-            var worst = hunted.MinBy(k => k.Xp / (k.SecondsPerKill!.Value + standSeconds));
-            var without = Rate(hunted.Where(k => k.Wcid != worst.Wcid));
-            if (without <= with)
+            var with = Rate(xp, busy);
+            var worst = hunted[first];
+            var nextXp = xp - (worst.Slots * worst.Xp);
+            var nextBusy = busy - (worst.Slots * (worst.SecondsPerKill!.Value + standSeconds));
+            var without = Rate(nextXp, nextBusy);
+            if (without <= with + 1e-9)
             {
                 break;
             }
 
-            hunted.Remove(worst);
+            (xp, busy) = (nextXp, nextBusy);
+            first++;
             roles[worst.Wcid] = (false, string.Create(CultureInfo.InvariantCulture, $"hunting it would lower her experience an hour: {with:N0} with it, {without:N0} without (RatedTargets, a respawn cycle of {cycleSeconds:0} s)"));
         }
 
-        var kept = Rate(hunted);
-        foreach (var k in hunted)
+        var kept = Rate(xp, busy);
+        foreach (var k in hunted.Skip(first))
         {
             roles[k.Wcid] = (true, string.Create(CultureInfo.InvariantCulture, $"hunting it does not lower her experience an hour ({kept:N0} over the kinds hunted; {k.Xp:0} XP in {k.SecondsPerKill!.Value:0.#} s a kill; one alone a death chance of {k.DeathAlone!.Value * 100:0.###}%)"));
         }
@@ -107,7 +122,7 @@ public static class RatedTargets
         ArgumentNullException.ThrowIfNull(slotWcids);
         ArgumentNullException.ThrowIfNull(her);
         return [.. slotWcids.GroupBy(w => w).Select(g => her.Kills.TryGetValue(g.Key, out var kill)
-            ? new RatedTargetKind(g.Key, g.Count(), kill.Xp, kill.Attackable ? kill.SecondsPerKill : null, kill.Death.Count > 0 ? kill.Death[0] : null)
+            ? new RatedTargetKind(g.Key, g.Count(), kill.Xp, kill.Attackable ? kill.SecondsPerKill + kill.RestSeconds() : null, kill.Death.Count > 0 ? kill.Death[0] : null)
             : new RatedTargetKind(g.Key, g.Count(), 0, null, null))];
     }
 

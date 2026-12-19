@@ -359,7 +359,7 @@ public static partial class AutopilotSettingsFile
     private const string RestockHelp = "; restock: trip | grant | stop. grant only for a character whose rules allow cheats.\r\n";
     private const string StopHelp = "; stop_at_level: none | a level: the run stops when she reaches it. stop_after_minutes: none | minutes: the run's own time limit.\r\n";
     private const string LootAndBuffBotHelp = "; loot: on | off: whether she loots her kills. buff_bot: on | off: whether she stops at the buff bot at home.\r\n";
-    private const string PickHelp = "; pick: file | report | rating. file = her main ground then its alternates; report = the same, the rating's would-switch logged; rating = the rating may switch among the grounds auto at her level.\r\n";
+    private const string PickHelp = "; Automatic hunting always rates the allowed grounds. The legacy pick setting is ignored for level-up hunts.\r\n";
     private const string PotionsHelp = "; potions_max_level: the highest level at which she carries Mana Potions (1 to 275); over it she buys, keeps and drinks none and sells those held. potions_to_carry: how many she carries up to that level; running low calls no trip, she tops up at the visits she makes anyway.\r\n";
     private const string RecallDanceHelp = "; recall_dance: off | report | on. When she must leave by Lifestone Recall with her mana under its cost and no mana drink held: on = she leaves and presses Lifestone Recall again, 3 to 4 times a second, until a cast starts; report = the press is only logged.\r\n";
     private const string PressWaitsForBestHelp = "; press_waits_for_best: on | off. on = a press waits until the cheapest level's whole give fits; off = the cheapest level whose whole give fits now goes.\r\n";
@@ -534,9 +534,9 @@ public static partial class AutopilotSettingsFile
         "; plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look, stop_at_level, stop_after_minutes, loot, buff_bot, pick, finish, timer_to_level, walk_group, daily_quests, gear_keep, outfit_armour, outfit_outdoor, gate_first, quest_exit_recall, mana_charges_at_once, every_spell, gate_scrolls_first, hour_load, hour_trip, light_town_stock, self_buff_cutover, town_sale, villa, rebuff_margin_seconds, buff_hard_margin_seconds, buff_lookahead_margin_seconds, buff_mana_wait_seconds, buff_transfer_tries, defend_forget_seconds, defend_hold_seconds, loot_walk_seconds, loot_aggro_metres, drain_until_percent, heal_below_percent, heal_until_percent, heal_kit_chance_percent, watchdog_recoveries, fight_hold_spot, fight_walk_worth, fight_life_through, fight_survival_mana, fight_ignore_line, death_rebuff, death_recover_corpse, gear_spares, outfit_score, outfit_search, outfit_field, hub_gem, travel_aggro, walk_portal_run, hop_use_reach, walk_losing_group, lever_doors, building_legs, walk_awareness, player_rules, leave_by_recall, exit_portal_cells, plate_crossing and vitals_infight_potion are read when the game starts.\r\n" + // the rows with AtStart
         "\r\n" +
         "[Grounds]\r\n" +
-        "; never | command | auto | from-to. command = only by a hunt order from the keyboard or the MCP; auto = the ladder or the rating may pick it if its gate allows.\r\n" +
-        "; from-to = auto at those levels and command outside them. Where several ranges hold a level, the first listed is her ground there and the rest its alternates in order.\r\n" +
-        "; A level no range holds keeps the built-in ladder's choice (the first levels' quests). A ground not listed is command, and is written here at the next save.\r\n" +
+        "; never | command | auto | from-to. command = only by a hunt order from the keyboard or the MCP; auto = eligible for automatic selection if its gate allows.\r\n" +
+        "; from-to = auto at those levels and command outside them. The rating compares all eligible grounds at the current level.\r\n" +
+        "; Quest objectives keep their own destinations. A ground not listed is command, and is written here at the next save.\r\n" +
         "\r\n" +
         "[Items]\r\n" +
         "; KEEP | DROP by exact item name; an item not listed is kept.\r\n" +

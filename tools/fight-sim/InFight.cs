@@ -497,13 +497,19 @@ internal static class InFight
                 return End(FightEnd.Won);
             }
 
-            // The client's one-target hold (FightScenario.OneTarget.cs, docs/session.md section 124): no new cast while the bolts in flight at a creature are expected to kill it (the live model's mean landed hit); she waits
-            // for them to land. A projectile strikes within its cast's recoil unless it flies more than the recoil (15 m at 15 m/s), so this waits only on a far first cast.
-            var hold = Hold(view, flights);
-            if (hold > view.Clock)
+            if (view.Clock >= LongestFight)
             {
-                trace?.Invoke(Line($"    {view.Clock,6:0.00} s  she holds until {hold:0.00} s: the bolt in flight is expected to kill its target"));
-                if (Until(hold))
+                return End(FightEnd.Stalled);
+            }
+
+            var move = InFightRules.Decide(view, mode);
+            // Let emergency and recovery moves run while a projectile travels. Only a further
+            // attack on this foe can be redundant. Never inspect the pre-sampled damage.
+            var pending = Pending(view, flights, move.Kind == FightMoveKind.OutOfMana ? view.Target : move.Foe);
+            if ((move.Kind == FightMoveKind.Bolt && pending.Hold) || (move.Kind == FightMoveKind.OutOfMana && pending.Count > 0))
+            {
+                trace?.Invoke(Line($"    {view.Clock,6:0.00} s  waiting for the next shot on this target until {pending.Next:0.00} s"));
+                if (Until(pending.Next))
                 {
                     return End(FightEnd.Died);
                 }
@@ -511,12 +517,6 @@ internal static class InFight
                 continue;
             }
 
-            if (view.Clock >= LongestFight)
-            {
-                return End(FightEnd.Stalled);
-            }
-
-            var move = InFightRules.Decide(view, mode);
             if (move.Kind == FightMoveKind.OutOfMana || move.Spell is null)
             {
                 return End(FightEnd.OutOfMana);
@@ -533,7 +533,7 @@ internal static class InFight
             if (move.Kind == FightMoveKind.Bolt)
             {
                 var state = states[move.Foe];
-                var choice = state.Plan?.At(foes[move.Foe].Health, state.Settled, state.On) ?? default;
+                var choice = state.Plan?.At(Math.Max(1, (int)Math.Ceiling(foes[move.Foe].Health - pending.Expected)), state.Settled, state.On) ?? default;
                 if (!state.Settled && choice.Opener is { } cast)
                 {
                     (opener, spell, rule) = (cast, cast.Spell, HerFight.Thrown(cast.Spell, cast.CastSeconds, cast.CastChance, cast.RecoilSeconds));
@@ -613,7 +613,7 @@ internal static class InFight
                 {
                     // ACE's sampled strike (0 where it resisted), at the projectile's strike: its flight from the distance given (KillEndsOn.Flight).
                     var hit = strike.Damage[random.Next(strike.Damage.Length)];
-                    flights.Add(new InFlight(release + pack[move.Foe].Ends.Flight(strike.Spell), move.Foe, hit));
+                    flights.Add(new InFlight(release + pack[move.Foe].Ends.Flight(strike.Spell), move.Foe, hit, strike.MeanLanded));
                     (landed, resisted, outcome) = (hit > 0, hit == 0, hit > 0 ? Line($"strikes for {hit}") : "resisted");
                 }
             }
@@ -636,20 +636,22 @@ internal static class InFight
         }
     }
 
-    /// <summary>The time the client's one-target hold waits to: the last strike of the bolts in flight at a living creature they are expected to kill (their count times its kind's mean landed hit), or the clock.</summary>
-    private static double Hold(FightView view, List<InFlight> flights)
+    private static (int Count, double Expected, double Next, bool Hold) Pending(FightView view, List<InFlight> flights, int target)
     {
-        var hold = view.Clock;
-        foreach (var group in flights.GroupBy(f => f.Foe))
+        var count = 0;
+        var expected = 0.0;
+        var next = double.PositiveInfinity;
+        foreach (var shot in flights)
         {
-            var foe = view.Foes[group.Key];
-            if (foe.Alive && group.Count() * foe.Kind.BoltMeanLanded >= foe.Health)
+            if (shot.Foe == target)
             {
-                hold = Math.Max(hold, group.Max(f => f.At));
+                count++;
+                expected += shot.Expected;
+                next = Math.Min(next, shot.At);
             }
         }
 
-        return hold;
+        return (count, expected, next, count > 0 && (count >= Lifestone.Client.Session.Casting.ShotLedger.WastedBeforeDrop || expected >= view.Foes[target].Health));
     }
 
     /// <summary>A creature's side of one fight: what her bolt strikes it with now and its opener's state.</summary>
@@ -682,7 +684,7 @@ internal static class InFight
     }
 
     /// <summary>A projectile of hers in flight: when it strikes, at which creature, for how much (0: resisted).</summary>
-    private readonly record struct InFlight(double At, int Foe, int Damage);
+    private readonly record struct InFlight(double At, int Foe, int Damage, double Expected);
 
     /// <summary>The effect of a cast that did not fizzle and is not a projectile, at its release: true when it landed, and whether it was resisted.</summary>
     private static (bool Landed, bool Resisted) Effect(FightView view, HerFight her, IReadOnlyList<FoeFight> pack, FightMove move, Spell spell, Random random)

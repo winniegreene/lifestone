@@ -24,7 +24,7 @@ public sealed class AutopilotSettingsEditTests
         "stop_after_minutes = none\n" +
         "loot = off\n" +
         "buff_bot = on\n" +
-        "pick = file\n" +
+        "pick = rating\n" +
         "potions_max_level = 14\n" +
         "potions_to_carry = 20\n" +
         "recall_dance = report\n" +

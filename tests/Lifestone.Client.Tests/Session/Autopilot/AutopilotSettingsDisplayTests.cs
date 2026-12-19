@@ -105,7 +105,7 @@ public sealed class AutopilotSettingsDisplayTests
     public void The_first_file_is_today_s_switches_and_the_owner_s_display()
     {
         var s = AutopilotSettingsFile.Parse(AutopilotSettingsFile.Write(null, AutopilotSettingsFile.First())).Settings;
-        Assert.Equal((null, null, false, true, AutopilotPick.File), (s.StopAtLevel, s.StopAfterMinutes, s.Loot, s.BuffBot, s.Pick)); // --autopilot-level, --autopilot-minutes, --fight-loot, --autopilot-buff-bot and --rating-in-play at their defaults
+        Assert.Equal((null, null, false, true, AutopilotPick.Rating), (s.StopAtLevel, s.StopAfterMinutes, s.Loot, s.BuffBot, s.Pick)); // --autopilot-level, --autopilot-minutes, --fight-loot, --autopilot-buff-bot and --rating-in-play at their defaults
         AssertDisplay(s);
     }
 

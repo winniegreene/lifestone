@@ -297,7 +297,7 @@ public sealed class RatingPlay
             }
 
             // Never queue expensive map work for destinations forbidden by her settings.
-            var eligible = grounds.Where(g => g.Key == today || !held.ContainsKey(g.Key));
+            var eligible = grounds.Where(g => !held.ContainsKey(g.Key));
             _pass = new Pass(buffCycles, ++_passes, at, sheet, BodyOf(state, sheet, tables.Jump), today, settingOff, toldToSwitch,
                 held, _clock.GetElapsedTime(started).TotalMilliseconds, new Queue<HuntingGround>(eligible), [], q.TryGetVitae(out _), Experience?.Recent);
             (_ratedCycle, _toldWait) = (buffCycles, false);
@@ -309,7 +309,7 @@ public sealed class RatingPlay
             {
                 if (_ahead is null)
                 {
-                    _ahead = new Queue<HuntingGround>(_grounds().Where(g => g.Key == today || HeldWhy(Held, g, q.Level) is null));
+                    _ahead = new Queue<HuntingGround>(_grounds().Where(g => HeldWhy(Held, g, q.Level) is null));
                     _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: maps: the maps of {_ahead.Count} grounds are read or built now, ahead of the start pick her first departure from town asks"));
                 }
 
@@ -353,23 +353,9 @@ public sealed class RatingPlay
             Cycle = pass.Cycle,
             Pass = pass.Number,
             Level = pass.Sheet.Level,
-            PassedOver = [.. pick.PassedOver, .. pass.Held.Where(pair => pair.Key != pass.Today).Select(pair => $"{pair.Key}: held: {pair.Value}")],
+            PassedOver = [.. pick.PassedOver, .. pass.Held.Select(pair => $"{pair.Key}: held: {pair.Value}")],
         };
         var ms = _clock.GetElapsedTime(started).TotalMilliseconds;
-        if (_mode == RatingPlayMode.On)
-        {
-            var plans = new Dictionary<string, IReadOnlySet<uint>>(StringComparer.Ordinal);
-            foreach (var (ground, read) in pass.Maps)
-            {
-                if (read.Map is { Slots.Count: > 0 } map && RatedTargets.ForHunt(ground, map.Slots, her, RespawnCycle(map)) is { } kinds)
-                {
-                    plans.Add(ground.Key, kinds);
-                }
-            }
-
-            pick = pick with { HuntKinds = plans };
-        }
-
         _last = pick;
         _log.Info(LogCategory, pick.Line(pass.Cycle) + string.Create(CultureInfo.InvariantCulture, $" at={pass.At} sums_ms={ms:0} sheet_ms={pass.SheetMilliseconds:0.0} grounds={rated.Count} rated_grounds={rated.Count(r => r.XpPerHour is not null)} kinds={her.Kills.Count} maps_built={Built.Maps} maps_built_ms={Built.Milliseconds:0}"));
         foreach (var row in rated.OrderByDescending(r => r.XpPerHour ?? -1).ThenBy(r => r.Key, StringComparer.Ordinal))
@@ -409,10 +395,34 @@ public sealed class RatingPlay
         ArgumentNullException.ThrowIfNull(maps);
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(embedded);
-        var wcids = maps.Where(m => m.Map.Map is not null).SelectMany(m => m.Map.Map!.Slots.Select(s => s.Wcid)).Distinct().Order().ToArray();
+        var wcids = maps.SelectMany(m => m.Map.Map?.Slots.Select(s => s.Wcid)
+            ?? m.Ground.Outdoor?.Creatures.Select(c => c.Wcid) ?? []);
         var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, gatesIgnored ? GroundPickRule.IgnoredDeathBar : GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }) with { Pace = SpotPace.MeasuredLive };
-        var rated = maps.Select(m => GroundPickRule.Rate(m.Ground, m.Map, her, !embedded.Contains(m.Ground.Key), hasVitae, recent?.GetValueOrDefault(m.Ground.Key))).ToArray();
-        return (GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored), rated, her);
+        var plans = new Dictionary<string, IReadOnlySet<uint>>(StringComparer.Ordinal);
+        var rated = new List<RatedGround>(maps.Count);
+        foreach (var (ground, read) in maps)
+        {
+            var kinds = read.Map is { } map
+                ? RatedTargets.ForHunt(ground, map.Slots, her, RespawnCycle(map))
+                : RatedTargets.ForOutdoor(ground, her);
+            plans[ground.Key] = kinds ?? new HashSet<uint>();
+            var hunter = her with { HuntKinds = plans[ground.Key] };
+            rated.Add(GroundPickRule.Rate(ground, read, hunter, !embedded.Contains(ground.Key), hasVitae, recent?.GetValueOrDefault(ground.Key)));
+        }
+
+        var pick = GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored);
+        return (mode == RatingPlayMode.On ? pick with { HuntKinds = plans } : pick, rated, her);
+    }
+
+    private static double RespawnCycle(DungeonMap map)
+    {
+        var delay = new Dictionary<uint, double?>();
+        foreach (var generator in map.Generators)
+        {
+            delay.TryAdd(generator.Guid, generator.DelaySeconds);
+        }
+
+        return map.Slots.Select(s => s.DelaySeconds ?? delay.GetValueOrDefault(s.Generator)).OfType<double>().DefaultIfEmpty().Average();
     }
 
     /// <summary>
@@ -440,10 +450,6 @@ public sealed class RatingPlay
             yield return string.Create(CultureInfo.InvariantCulture, $"rating-targets: ground={ground.Key} report-only: kinds={roles.Count} agree={roles.Count - differ.Count} differ={differ.Count}{(differ.Count == 0 ? string.Empty : ": " + string.Join("; ", differ))} (the ground's own list stands; the rating over her live sheet, a respawn cycle of {cycle:0} s)");
         }
     }
-
-    private static double RespawnCycle(DungeonMap map) => map.Slots
-        .Select(s => s.DelaySeconds ?? map.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds)
-        .OfType<double>().DefaultIfEmpty().Average();
 
     /// <summary>Who she is beside her fight numbers, from the live state: her level, her Run, her Jump and her War Magic's start level plus ranks (ACE's cast range reads it, <see cref="Scenarios.FightScenario.CastRange"/>).</summary>
     public static RatedBody BodyOf(GameState state, HerSheet sheet, SkillRule? jump = null)

@@ -62,9 +62,8 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
     public bool Rated => Unrated is null && Best.Kills;
 
     /// <summary>
-    /// The kind rated on her line, chosen as the simulator's kill chooses her spell (tools/fight-sim Rank.cs, <c>Ranking.Bolts</c>): of her spells, the two that do the most damage a second on it with no opener; of those two,
-    /// the one that kills in the fewest seconds. The rating adds the opener: each of the two is also rated behind every vulnerability of its element she holds, and the fastest of all stands (the less mana on a tie).
-    /// A streak, which does less damage a second than a bolt but wastes less of its last hit, is so never her line on a kind a bolt kills in two or three casts: its flight is not read (docs/rating.md, "Her bolt on it").
+    /// Compare each available spell with and without its matching vulnerabilities. Damage per second alone
+    /// can discard the fastest finisher or an equally fast spell that costs less mana.
     /// </summary>
     public static KindRating Of(HerSheet her, CreatureCapabilities kind) => Rate(her, kind, default, default, null);
 
@@ -92,75 +91,33 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
             return new KindRating(kind.Wcid, health, default, 0, DefenceTodo);
         }
 
-        // the screen, as the simulator's kill screens her spells (tools/fight-sim Rank.cs, Ranking.Bolts): the two that do the most damage a second, no opener cast
-        var (first, second) = (-1, -1);
-        var (firstLine, secondLine) = (default(BoltRating), default(BoltRating));
+        var best = default(BoltRating);
         var count = 0;
-        for (var i = 0; i < her.Bolts.Length; i++)
+        foreach (ref readonly var bolt in her.Bolts.AsSpan())
         {
-            ref readonly var bolt = ref her.Bolts.ItemRef(i);
-            var line = LineWith(her, kind, health, defence, in bolt, null, in magic, magic.Standing(fight, bolt.Element));
-            count++;
+            var standing = magic.Standing(fight, bolt.Element);
+            var plain = LineWith(her, kind, health, defence, in bolt, null, in magic, standing);
+            if (count == 0)
+            {
+                best = plain;
+            }
+
+            Better(in plain, ref best);
+            Write(in plain, into, ref count);
             foreach (var v in her.Vulnerabilities)
             {
-                count += v.Element == bolt.Element ? 1 : 0;
-            }
-
-            var rate = line.DamagePerSecond(her.LoopSeconds);
-            if (first < 0 || rate > firstLine.DamagePerSecond(her.LoopSeconds))
-            {
-                (second, secondLine, first, firstLine) = (first, firstLine, i, line);
-            }
-            else if (second < 0 || rate > secondLine.DamagePerSecond(her.LoopSeconds))
-            {
-                (second, secondLine) = (i, line);
-            }
-        }
-
-        if (first < 0)
-        {
-            return new KindRating(kind.Wcid, health, default, 0, NoBoltTodo);
-        }
-
-        // of those two, the faster kill, each plain or opened by a vulnerability of its element
-        var best = firstLine;
-        Faster(her, kind, health, defence, first, ref best, in magic, fight);
-        if (second >= 0)
-        {
-            Better(in secondLine, ref best);
-            Faster(her, kind, health, defence, second, ref best, in magic, fight);
-        }
-
-        if (into.Length > 0)
-        {
-            var at = 0;
-            foreach (var bolt in her.Bolts)
-            {
-                Write(LineWith(her, kind, health, defence, in bolt, null, in magic, magic.Standing(fight, bolt.Element)), into, ref at);
-                foreach (var v in her.Vulnerabilities)
+                if (v.Element != bolt.Element)
                 {
-                    if (v.Element == bolt.Element)
-                    {
-                        Write(LineWith(her, kind, health, defence, in bolt, v, in magic, magic.Standing(fight, bolt.Element)), into, ref at);
-                    }
+                    continue;
                 }
+
+                var opened = LineWith(her, kind, health, defence, in bolt, v, in magic, standing);
+                Better(in opened, ref best);
+                Write(in opened, into, ref count);
             }
         }
 
-        return new KindRating(kind.Wcid, health, best, count, null);
-    }
-
-    /// <summary>Keeps in <paramref name="best"/> the fastest of it and bolt <paramref name="index"/> opened by each vulnerability of its element.</summary>
-    private static void Faster(HerSheet her, CreatureCapabilities kind, int health, int defence, int index, ref BoltRating best, in TargetMagic magic, FightExposure? fight)
-    {
-        ref readonly var bolt = ref her.Bolts.ItemRef(index);
-        foreach (var v in her.Vulnerabilities)
-        {
-            if (v.Element == bolt.Element)
-            {
-                Better(LineWith(her, kind, health, defence, in bolt, v, in magic, magic.Standing(fight, bolt.Element)), ref best);
-            }
-        }
+        return new KindRating(kind.Wcid, health, best, count, count == 0 ? NoBoltTodo : null);
     }
 
     /// <summary>Keeps the line that kills in fewer seconds, the less mana on a tie; a line that kills over one that does not.</summary>

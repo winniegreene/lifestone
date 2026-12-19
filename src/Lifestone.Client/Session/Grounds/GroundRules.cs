@@ -31,6 +31,13 @@ public static class GroundRules
         return ground.RoleOf(wcid) == GroundRole.Target && ground.IsWalkable(cell);
     }
 
+    // Discovery uses the spawn records. Keep explicit exclusions and exit NPCs out of voluntary pulls.
+    internal static bool MayHunt(this HuntingGround ground, uint wcid) =>
+        wcid != 0 && ground.Exit?.Wcid != wcid && (ground.Generated || ground.RoleOf(wcid) != GroundRole.Avoid);
+
+    internal static bool Hunts(this HuntingGround ground, uint wcid, uint cell, IReadOnlySet<uint>? kinds) =>
+        kinds is null ? ground.IsTarget(wcid, cell) : kinds.Contains(wcid) && ground.MayHunt(wcid) && ground.IsWalkable(cell);
+
     /// <summary>The destination that teleports the player to the ground's arrival (the profile's cell, origin and heading), not a Places row.</summary>
     /// <param name="ground">The ground.</param>
     public static TeleportDestination ArrivalDestination(this HuntingGround ground)

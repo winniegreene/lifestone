@@ -300,8 +300,7 @@ public sealed class RespawnSchedule
         ArgumentNullException.ThrowIfNull(cells);
         for (var i = 0; i < _slots.Length; i++)
         {
-            _hunted[i] = (kinds is null || kinds.Contains(_slots[i].Wcid))
-                && _ground.RoleOf(_slots[i].Wcid) == GroundRole.Target && _ground.IsWalkable(_slots[i].Cell) && !cells.Contains(_slots[i].Cell);
+            _hunted[i] = _ground.Hunts(_slots[i].Wcid, _slots[i].Cell, kinds) && !cells.Contains(_slots[i].Cell);
         }
 
         HuntedCount = _hunted.Count(h => h);

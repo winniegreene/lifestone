@@ -191,8 +191,8 @@ public sealed class AutopilotSettings
     /// <summary>The <c>buff_bot</c> setting: whether she stops at the buff bot at home; on is <c>--autopilot-buff-bot</c>'s default.</summary>
     public bool BuffBot { get; set; } = true;
 
-    /// <summary>The <c>pick</c> setting: who picks her ground among those the file allows; <see cref="AutopilotPick.File"/> is <c>--rating-in-play</c>'s default, off.</summary>
-    public AutopilotPick Pick { get; set; } = AutopilotPick.File;
+    /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
+    public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 
     /// <summary>The default of <see cref="PressWaitsForBest"/>: the vitals policy's press waits for the cheapest level's whole give to fit (docs/autopilot-rules.md, "Her fight and her mana").</summary>
     public const bool DefaultPressWaitsForBest = true;

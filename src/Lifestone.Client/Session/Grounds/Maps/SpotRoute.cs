@@ -776,7 +776,7 @@ public static partial class SpotRanking
                     {
                         var unsafeShots = new List<int>();
                         var spot = Score(stand, unsafeShots);
-                        var risky = unsafeShots.Select(id => _slots[id]).Where(s => her.Kills.TryGetValue(s.Wcid, out var k) && IsTarget(k, her.DeathBar)).ToArray();
+                        var risky = unsafeShots.Select(id => _slots[id]).Where(s => her.Hunts(s.Wcid) && her.Kills.TryGetValue(s.Wcid, out var k) && IsTarget(k, her.DeathBar)).ToArray();
                         notes.Add(risky.Length > 0
                             ? $"there: a bolt at {risky.Length} creatures in a clear line brings a pack she is not judged to survive ({string.Join(", ", risky.GroupBy(s => s.Name, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))}); the fight shoots what is in line"
                             : $"there: {(spot.Survives ? "every shot in line is one she survives" : spot.Reason)}");

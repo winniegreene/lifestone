@@ -521,7 +521,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         context.Facts.CombatOptions = JourneyStations.CombatOptionsFor(factory) ?? context.Facts.CombatOptions;
         context.Facts.LadderBoltCap = options.Job == AutopilotJob.LevelUp ? () => _ladderBolt : null;
         context.Facts.HuntKinds = options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job
-            ? options.FirstPick.HuntKinds : null;
+            ? key => AutomaticHunt() ? options.FirstPick.PlanFor(key) : null : null;
         context.Facts.Buff = runBuff; // the journey's stations read the run's re-buff margin from it
         _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, AccountFormula.StarterFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
         _counters = Quartermaster.TripDesk.Stated(_ground, _floorOnly.Keys); // M6 16 E5d: the job's statement; the session's trip desk adopts it at the first step (AutopilotScenario.Trips.cs)
@@ -2510,6 +2510,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         return decided;
     }
 
+    private bool AutomaticHunt() =>
+        _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job
+        && _options.Trial is not { Steers: true } && SteeringKillTask() is null
+        && _options.Leases.Current is not { Steers: true, Until.Kind: not HuntUntilKind.Rating }
+        && RungReason?.StartsWith(RungOwner.JobPrefix, StringComparison.Ordinal) != true;
+
     /// <summary>The Travel state out of town: <c>den-travel</c>, the rung change, or the named gap (<see cref="AutopilotTravelRule.Out"/>).</summary>
     private ScenarioStatus BeginTravelOut(string why)
     {
@@ -2544,6 +2550,15 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (TripBeforeWayOut(why) is { } trip)
         {
             return trip; // M6 sprint (m6-trip-before-way-out): a trip the counters call now is made from home, so the arrival in the ground calls none
+        }
+
+        if (AutomaticHunt() && _session is { } live)
+        {
+            var refusal = _options.GroundRules?.Refusal(_ground.Key, GroundTaker.Rating, live.State.Self.Qualities.Level);
+            if (refusal is not null || _options.FirstPick.Unavailable(_ground.Key))
+            {
+                return Stop("failed:no-eligible-hunt", ok: false, refusal ?? $"No safe rated hunt on {_ground.Key} at departure");
+            }
         }
 
         if (LeavingHeld(why) is { } held)
