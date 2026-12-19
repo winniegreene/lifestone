@@ -354,7 +354,7 @@ public sealed class KeepAsideRuleTests
     }
 
     [Fact]
-    public void A_light_find_worth_a_look_is_kept_aside_without_asking_the_self_equip_even_one_it_could_not_wear_M5_7_D149()
+    public void Light_finds_are_scored_for_pickup_priority_even_when_already_kept_aside()
     {
         var rules = DenRules();
         var asked = new List<uint>();
@@ -364,8 +364,8 @@ public sealed class KeepAsideRuleTests
 
         var plan = rules.Plan("Corpse of Tusker Guard", "Amy", [sleeves, ring, wand], burden: 0, capacity: 5000, freeSlots: 20);
 
-        Assert.Empty(asked); // F30 unchanged for the light finds
-        Assert.All([sleeves, ring, wand], i => Assert.Null(i.Gear));
+        Assert.Equal([2u, 3u, 4u], asked);
+        Assert.All([sleeves, ring, wand], i => Assert.False(i.Gear!.IsUpgrade));
         Assert.Equal([2u, 3u, 4u], plan.WorthALookGuids.Order());
         Assert.Contains("loot: worth a look: 'Studded Leather Sleeves' 0x00000002 (Major Willpower)", plan.WorthALookLines());
     }

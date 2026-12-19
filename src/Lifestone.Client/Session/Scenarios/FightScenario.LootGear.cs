@@ -79,10 +79,10 @@ public sealed partial class FightScenario
         /// <summary>The SpellTable's row of a spell id, or null (one delegate a loot step).</summary>
         private Func<uint, Lifestone.Data.Magic.SpellInfo?> SpellRow => _spellRow ??= id => owner._spells.TryGetValue(id, out var row) ? row : null;
 
-        /// <summary>The loot step's judge: the resupply's wear pick on her live load when one is held (<see cref="WearJudge"/>), else the loot's own.</summary>
+        /// <summary>Ask the desk again because the last resupply may have run before the ground was ready.</summary>
         private SelfEquipJudge LootJudge(IGameSessionView session)
         {
-            if (owner.WearJudge?.Invoke() is not { Wear: { } terms } judge)
+            if (OutfitScoreDesk.For(session.State).Mode != GearJudgeMode.Off || owner.WearJudge?.Invoke() is not { Wear: { } terms } judge)
             {
                 return GearJudge(session);
             }

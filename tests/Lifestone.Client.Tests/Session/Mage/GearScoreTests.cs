@@ -259,7 +259,7 @@ public sealed class GearScoreTests
         Assert.Equal(0x7F01u, choice.Location);
         Assert.StartsWith("gear: replace with 'Pathwarden Robe' 0x90000010: above the worn 'Faran Robe with Hood' 0x80000001 by more than x1.1: gear score: armour 'Pathwarden Robe' 0x90000010 326.86 = parts 8", choice.ToString(), StringComparison.Ordinal);
         Assert.Contains("against gear score: armour 'Faran Robe with Hood' 0x80000001 0 = ", choice.Why, StringComparison.Ordinal);
-        Assert.False(choice.IsUpgrade); // the loot's keep-aside of heavy finds stays D149's
+        Assert.True(choice.IsUpgrade);
     }
 
     [Fact]

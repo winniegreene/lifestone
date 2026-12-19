@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Quartermaster;
 
@@ -296,6 +297,8 @@ public sealed class OutfitScoreDesk
         {
             SheetOver = frame => (outfit, lore) => OutfitSheet.With(frame, tables.Tables, outfit, lore),
             FastKey = (pack, tables),
+            HealthTie = ArmourMode == GearJudgeMode.On ? new OutfitHealthTie(LadderLoader.WarMage.WearScore.SwapMargin) : null,
+            Gear = new GearRating(new QualitiesSkills(state.Self.Qualities), g => WearScore.LitOn(state.Self.Qualities, g), SelfEquipJudge.DamageTypesOf(ground), tables.Tables.Spell),
         };
     }
 
@@ -384,6 +387,8 @@ public sealed class OutfitScoreDesk
         return new OutfitTerms(mode, "all-around (" + string.Join(", ", parts.Select(p => p.Ground.Key)) + ")", parts[0].Terms.SheetOf, sheet => OutfitScore.AllAround([.. parts.Select(p => (p.Ground.Key, p.Terms.Fast(sheet)))]))
         {
             SheetOver = parts[0].Terms.SheetOver,
+            Gear = parts[0].Terms.Gear?.Across(parts.SelectMany(p => SelfEquipJudge.DamageTypesOf(p.Ground) ?? [])),
+            HealthTie = parts[0].Terms.HealthTie,
         };
     }
 

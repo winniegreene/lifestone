@@ -216,6 +216,12 @@ public sealed partial class ResupplyRun
         var q = S.State.Self.Qualities;
         var skills = new QualitiesSkills(q);
         var worn = SelfEquipJudge.Worn(S.State);
+        if (worn.Any(w => (w.ItemType & SelfEquipJudge.CasterType) == 0 && w.Appraisal is not { IsNotFound: false }))
+        {
+            Log("outfit: waiting for worn gear appraisals before planning a swap or sale");
+            return null;
+        }
+
         _wornAtOutfit = [.. worn.Select(w => w.Guid)];
         var standing = StandingLore.OwnOf(q, S.State.Self.Spellbook.Spells.Keys, out _);
         var ceiling = ArmourSetRule.LoreCeiling(q, S.XpTable, standing, out _);

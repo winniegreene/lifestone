@@ -229,7 +229,7 @@ public sealed class HourLoadTests
     }
 
     [Fact]
-    public void A_wear_upgrade_over_the_line_makes_room_by_the_same_swap_and_a_keep_aside_piece_keeps_its_own_rule()
+    public void A_wear_upgrade_makes_room_first_and_a_bonus_wand_can_use_the_remaining_space()
     {
         // ladder37 02:51:22: "left Slippers value 10061 burden 90 v/b 111.79 (floor 1, over the load line, a wear upgrade ranked first (replace with))"
         var slippers = new MageLootItem(61, "Slippers", Armor, 10_061, 90, Gear: new SelfEquipChoice(SelfEquipKind.Replace, 61, "Slippers", 0, 0, "replaces the worn shoes"));
@@ -238,9 +238,13 @@ public sealed class HourLoadTests
         var plan = Rules().Plan("Corpse of Tusker Slave", "Qwinnie", [slippers, wand], burden: Capacity, Capacity, freeSlots: 40, sellLoot: [Platter, Diamond, Leggings]);
 
         Assert.True(slippers.IsWearUpgrade);
-        Assert.Equal(MageLootVerdict.Load, plan.VerdictOf(62)); // the wand (v/b 200) is planned first: kept for its War Magic bonus alone, it keeps its present rule: no room is made for it
-        Assert.Equal([21u], plan.Drops.Select(d => d.Loot.Guid)); // the leggings (v/b 5.63) make way for the slippers (v/b 111.79)
-        Assert.Equal([61u], plan.Swaps);
+        Assert.Equal([61u, 62u], plan.Kept);
+        Assert.Equal(MageLootVerdict.KeepAside, plan.VerdictOf(62));
+        Assert.Equal([21u], plan.Drops.Select(d => d.Loot.Guid));
+        Assert.Equal(61u, Assert.Single(plan.Drops).ForGuid);
+        Assert.Contains("wear upgrade", Assert.Single(plan.RoomLines()), StringComparison.Ordinal);
+        Assert.Empty(plan.Swaps); // Sale price did not decide the drop.
+        Assert.Empty(Rules().Plan("Corpse of Tusker Slave", "Qwinnie", [wand], Capacity, Capacity, 40, sellLoot: [Leggings]).Kept);
         Assert.Equal(MageLootVerdict.Keep, plan.VerdictOf(61));
     }
 

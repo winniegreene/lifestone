@@ -222,6 +222,22 @@ public abstract partial class QuestStepLeg
         _openedLoot.Add(corpse);
         foreach (var h in Until(() => StopLoot() || (S.State.Containers.Viewed is { } v && v.Guid == corpse && v.Entries.All(e => e.Resolved)), CorpseLooter.UnresolvedCapSeconds)) { yield return h; }
 
+        if (!StopLoot() && S.State.Containers.Viewed is { } contents && contents.Guid == corpse)
+        {
+            var reads = contents.Entries.Where(e => e.Resolved && S.State.Objects.TryGet(e.Guid, out var item) && MageLootRules.NeedsGearRead(S.State, item))
+                .Select(e => S.Actions.Identify(e.Guid, ActionSource.Host)).ToList();
+            if (reads.Count > 0)
+            {
+                foreach (var h in Until(() => StopLoot() || S.State.Containers.ViewedGuid != corpse || reads.All(r => r.Outcome is not null), MageLootRules.AppraiseSeconds)) { yield return h; }
+            }
+        }
+
+        if (S.State.Containers.ViewedGuid != corpse)
+        {
+            Log($"loot: the view of '{corpseName}' closed before appraisal finished");
+            yield break;
+        }
+
         var judged = JudgeCorpse(corpse, corpseName);
         var looter = new CorpseLooter(Context.Log, "station", corpse, judged);
 
@@ -247,6 +263,11 @@ public abstract partial class QuestStepLeg
 
             looter.Step(S, S.Clock.Now);
             yield return null;
+        }
+
+        if (judged is MageLootPlan plan)
+        {
+            plan.ProtectUpgrades(S.State);
         }
 
         Log($"loot: '{corpseName}' done ({looter.StoppedBy}): {looter.Summary}");
@@ -294,22 +315,13 @@ public abstract partial class QuestStepLeg
         var ground = state.Self.Position is { } here
             ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId)) ?? Context.Dungeon
             : Context.Dungeon;
-        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers }, Context.Spells);
+        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy) }, Context.Spells);
         if (state.Policy.LootFloors is { } floors)
         {
             judge = judge.WithFloors(floors, ground.Key, BuffBotCover.For(state).SelfBuffs);
         }
 
-        var items = new List<MageLootItem>(view.Entries.Count);
-        foreach (var entry in view.Entries)
-        {
-            if (entry.Resolved && state.Objects.TryGet(entry.Guid, out var item))
-            {
-                items.Add(judge.ItemFor(item, state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null, state.Self.Inventory.Find(entry.Guid).Held));
-            }
-        }
-
-        items = MageLootRules.WithPackMarks(items, state);
+        var items = judge.ReadCorpse(state, view, () => Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _));
         var load = LootContext.Of(state);
         var limit = LoadLine(load.Capacity);
         if (HuntNeed is { NeedsCash: true, Cash: { } budget })

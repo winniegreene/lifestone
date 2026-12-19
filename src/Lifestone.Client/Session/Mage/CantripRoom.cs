@@ -35,6 +35,8 @@ public readonly record struct CarriedLoot(uint Guid, string Name, long Value, lo
 /// <param name="ForCantrips">The cantrips of the piece the drop makes room for when it is no useful great cantrip (<see cref="CantripGrade"/>), or null.</param>
 public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string ForName, bool Swap = false, double ForRatio = 0, bool BySlot = false, long ForValue = 0, bool Want = false, string? ForCantrips = null, bool Reserve = false)
 {
+    internal bool Upgrade { get; init; }
+
     /// <summary>What the dropped item is, for its line: sell loot, or a cantrip piece of a lower grade.</summary>
     private string What => Loot.Cantrips.Any ? "a cantrip piece of a lower grade: " + Loot.Cantrips : "sell loot, the lowest value per burden she carries";
 
@@ -47,6 +49,8 @@ public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string Fo
         ? string.Create(
             CultureInfo.InvariantCulture,
             $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: {What}) to make room for the wanted item '{ForName}' 0x{ForGuid:X8} (m6-want-room: a quest's want outranks every sell loot line)")
+        : Upgrade
+        ? string.Create(CultureInfo.InvariantCulture, $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} ({What}) to make room for the wear upgrade '{ForName}' 0x{ForGuid:X8}")
         : Swap && BySlot
         ? string.Create(
             CultureInfo.InvariantCulture,

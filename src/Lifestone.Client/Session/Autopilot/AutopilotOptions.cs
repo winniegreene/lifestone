@@ -934,7 +934,7 @@ public sealed record AutopilotOptions
         var lines = new List<string>();
         if (OutfitScore != Quartermaster.GearJudgeMode.Off)
         {
-            lines.Add($"gear: the outfit score is {OutfitScore.ToString().ToLowerInvariant()} ({OutfitScoreOption}): the wear judges rank a piece or a set by her experience an hour on the ground with the survival floor{(OutfitScore == Quartermaster.GearJudgeMode.Report ? ", written beside their own verdict, which is acted on" : ", and act on it")}");
+            lines.Add($"gear: the outfit score is {OutfitScore.ToString().ToLowerInvariant()} ({OutfitScoreOption}): the wear judges check survival and rank whole outfits mainly by active cantrips{(OutfitScore == Quartermaster.GearJudgeMode.Report ? ", written beside their own verdict, which is acted on" : ", and act on it")}");
         }
 
         if (OutfitSearch != Quartermaster.GearJudgeMode.Off)
@@ -967,7 +967,7 @@ public sealed record AutopilotOptions
         {
             lines.Add(OutfitSearch == Quartermaster.GearJudgeMode.Off || OutfitScore == Quartermaster.GearJudgeMode.Off
                 ? Quartermaster.OutfitScoreDesk.ArmourNeedsSearchTodo
-                : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"gear: the outfit armour key is {OutfitArmour.ToString().ToLowerInvariant()} ({OutfitArmourOption}): where two outfits both survive and earn within the swap margin of each other, the one that loses at least {Quartermaster.OutfitHealthTie.Cut:0}% less health a fight wins{(OutfitArmour == Quartermaster.GearJudgeMode.Report ? ", written as 'outfit armour (report): would choose' beside the search's pick, which is acted on" : ", and the search acts on it")}"));
+                : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"gear: the outfit armour key is {OutfitArmour.ToString().ToLowerInvariant()} ({OutfitArmourOption}): among outfits she survives in, less health lost per fight earns extra credit{(OutfitArmour == Quartermaster.GearJudgeMode.Report ? ", written as 'outfit armour (report): would choose' beside the search's pick, which is acted on" : ", and the search acts on it")}"));
         }
 
         if (OutfitField != Quartermaster.GearJudgeMode.Off)
