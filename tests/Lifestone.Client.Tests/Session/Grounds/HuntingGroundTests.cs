@@ -772,7 +772,7 @@ public sealed class HuntingGroundTests
     public void A_dungeon_can_supply_spawns_without_a_target_list()
     {
         var copy = FullDenCopy();
-        copy.Remove("targets");
+        copy.AsObject().Remove("targets");
         copy["sources"]!.AsObject().Remove("targets");
         var ground = GroundCatalog.Parse(DenFile, copy.ToJsonString());
         Assert.Empty(ground.Targets);

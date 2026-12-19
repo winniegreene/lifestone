@@ -947,32 +947,18 @@ dungeons too. `off` is the play before it; `report` logs the judge and changes n
 
 ## Picking a dungeon
 
-The owner's rulings of 2026-11-27, amended 2026-11-30 (M6 D146). `GroundPickRule` holds them, and `RatedSwitch` acts
-on them with `--rating-in-play=on` ([rating.md](rating.md), "In play").
+The character's `[Grounds]` section is the allowlist for automatic hunting. Every departure
+uses the [live rating](rating.md#11-in-play). File order gives no scoring advantage.
 
-- **The ladder is her known path, and she may leave it by herself** (2026-11-27, amended 2026-11-30 by M6 D146).
-  When she sets off from town she may switch, with no order, to any ground the rating rates for her, hand-written
-  or made by the solver. (It was: a ground the solver made is reached by a hunt order only.)
-- **She picks a destination only when setting off from town, or when told to switch.**
-- **She picks what to hunt again at the start of each ordinary level-up fight.** With the live rating on,
-  she uses her last completed assessment of kill time, risk and experience over the respawn cycle.
-  The tour and the fight use the same creature list. They keep the route's exclusions, and she still
-  defends herself against other attackers. An explicit quest or item objective takes precedence.
-- **She switches only for 20% or more experience an hour** above the ground she would otherwise set off for
-  (`GroundPickRule.LeaveGain`), **and only to a ground the rating says she survives**, rated strict
-  ("Survival is rated strict").
-- **Her current ground is the one she would otherwise set off for** (the owner, 2026-11-30). While she is on a
-  ground she switched to, the margin is weighed against her own rung's ground, and against the new rung's ground
-  once her level opens one. She stays for as long as the ground is still the rating's pick by the margin, and goes
-  back to her own ground at a departure from town when it is not.
-- **The standing holds bind her own switch** (the owner, 2026-11-30): a ground whose ladder gate is shut (M6 D93), a
-  ground set aside for a buff cycle, and a ground the launch holds are never switched to. Where the gates are read
-  and reported only (the settings file's `gates = ignore`), they hold her switch no more than her own rung.
-- **An order outranks her own pick.** A `hunt` order takes the place of her switch, and still sends her whatever the
-  rating says ("An order may risk her").
-- **The pick's sums are made at her buff cycle,** on her live sheet, never on the render thread. The run's start in
-  town is such a moment (the owner, 2026-11-30): her first departure waits for that pick, for a bounded time
-  ([rating.md](rating.md), "The start pick").
+- `auto` permits consideration at any level. An inclusive range permits it at those levels.
+  A missing entry or `command` requires an order. `never` prohibits the ground.
+- The first choice maximizes net XP per hour among accessible, survivable destinations.
+  Only an active hunt gets the 20% margin against switching. Losing eligibility removes it.
+- The character changes destination in town. Approach holds, route requirements and the
+  character's configured gates still apply. A directed hunt, quest or trial takes priority.
+- The fight and the tour use the same plan generated from spawns and the live character.
+  Creatures outside that plan can still attack and trigger self-defence.
+- A failed assessment stops automatic departure. The log identifies held and unrated grounds.
 
 ## Generated grounds
 

@@ -204,7 +204,7 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - **With her heals** (`dies pack healed`, `oom pack`): the same pack with the fight played by her own rules, 300
     fights (`--healed-fights`) at each of the two whole sizes around the census's mean pack, taken in proportion, at
     most 12 at once and not capped at six. The fights bolt with the client's war pick (below), screened from her
-    spells as the race's two are. They cost little: `rank --her Winnie --min-level 5 --max-level 40` took 96.6 s before
+    spells by damage rate, estimated time to finish and recovery cost. They cost little: `rank --her Winnie --min-level 5 --max-level 40` took 96.6 s before
     them and 102.6 s with them (2026-11-19, the same machine beside the live run).
   - **The way in** is the portal the world database places that leads to the landblock, with its level limits.
   - The last two tables list the grounds she may enter now whose packs do not kill her: with no healing (no creature
@@ -473,9 +473,11 @@ last creature, which is what `s to clear` and the measure's live clear seconds b
 - **The effect** comes at the end of the cast gesture (`Strikes.ReleaseSeconds`): a heal, a drain, a press or an
   opener's enchantment then, and a bolt's damage at its strike, its flight from `--distance` later (`KillEndsOn.Flight`).
   The next cast starts `FinishCast`'s 1.0 s after the release. A creature stops attacking at the strike that kills it.
-- **The one-target hold** (`FightScenario.OneTarget.cs`): while the bolts in flight at a creature are expected to kill
-  it (their count times its kind's mean landed hit, the live model's "mean hit"), she casts nothing new and waits for
-  them to land. A projectile strikes within the 1.0 s recoil up to 15 m at 15 m/s, so this waits only on a far first cast.
+- **In-flight decisions.** A projectile carries its own expected landed damage until impact.
+  The next decision subtracts the estimates for that target only. It can cast again after recoil
+  if damage remains and the unanswered-shot limit allows it. Otherwise it checks again at the
+  earliest impact. Emergency healing and resource recovery remain available. The sampled damage
+  becomes visible at impact.
 - **Her vitals at the first try** are `--start-health`, `--start-stamina` and `--start-mana` (default her maxima), or
   with `--starts` the next of a list in turn (`HerFight.StartOf`: fight f takes entry f modulo the list's length). A list
   is played, not its mean. A fight from her maxima never reaches a stamina run-down, so the dance's Revitalize Self

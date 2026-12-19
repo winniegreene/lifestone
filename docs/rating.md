@@ -144,18 +144,11 @@ What a sheet does not read is named in `HerSheet.Todos`:
 
 ## 2. Her bolt on it
 
-`KindRating.Of(her, kind)` rates every bolt she holds on a kind and chooses her line as the simulator's kill chooses her spell (`tools/fight-sim` Rank.cs, `Ranking.Bolts`):
-
-- of her spells, the two that do the most damage a second on the kind, with no opener;
-- of those two, the one that kills in the fewest seconds.
-
-The rating adds the opener, which the simulator's kill does not cast: each of the two is also rated behind every vulnerability of its element she holds, and the fastest of all stands (the less mana on a tie).
-`KindRating.AllLines` gives every line, the opened ones of every bolt too.
-
-The two-spell screen keeps a streak from being her line on a kind a bolt kills in two or three casts. A streak does less damage a second than a bolt but wastes less of its last hit: on the Tusker Guard the level 82
-sheet's Sizzling Fury kills in 4.6 s for 53.2 mana, Ilservian's Flame in 5.3 s for 13.9 (`fight-sim matchup 1629 --her-sheet` on the run of section 8 agrees: 4.6 s, 53.2 mana). Chosen by the seconds alone, her lines
-cost a median 2.9 times the simulator's mana a kill for 15.0 % fewer seconds (`rate-check`, 2026-11-30 18:03 UTC, `check-20261130T180331Z.md`), and the packs the rating refused that the simulator wins went from 1,240 to 5,080. A
-streak's flight is not read, and the live fight casts one only to finish (`WarPickSettings.StreakFinisherFraction`).
+`KindRating.Of` evaluates each known projectile on the creature's current health and magic defence,
+both plain and with each matching vulnerability. It minimizes expected kill time and breaks ties by
+mana cost. The fastest spell on a nearly dead creature can have relatively low sustained damage.
+`KindRating.AllLines` records the same comparisons during that pass. Area scoring also includes
+the time needed to recover health and mana. The live combat picker still chooses individual casts.
 
 **The hit** (`KindRating.Hit`; ACE `SpellProjectile.CalculateDamage`, SpellProjectile.cs:378-560):
 
@@ -1568,8 +1561,9 @@ regeneration over the added casts is not rated again.
 
 ## 11. In play
 
-`--rating-in-play=off|report|on` (default off; `RatingPlayOptions`). With it the game rates the grounds it knows on her
-live sheet, and reads no file the simulator made (D146, ruling 7). The code is `Session/Rating/Play/`.
+Automatic level-up hunting always uses the live rating. Older `pick` and `--rating-in-play` values
+cannot disable it. The standalone report API remains available for diagnostics. See
+[Dungeon fit](dungeon-fit.md#automatic-discovery) for how generated areas enter the catalog.
 
 **The tables and the maps** are `RatingDesk`'s. The host makes one whenever the dats are at hand, with the option on
 or off, and it builds nothing until a reader asks: `MakeTables` hands the tables to the thinking thread, and `LoadMap`
@@ -1596,7 +1590,9 @@ iterations and the profile's part of the map, so a change to any of them is anot
 - `TODO(rating-map-slot-points)`: a profile's slot names its cell alone, so the map stands each slot at its room's
   middle. The offline maps read each slot's own point from the world SQL.
 - `TODO(rating-map-objects)`: a profile places no doors, levers or plates, so the map's ways are the room graph's.
-- `TODO(rating-outdoor-ground)`: an outdoor ground has no map and is not rated. Its outfit is section 15's.
+- Outdoors, the estimate uses the circuit distance, run speed, encounter yield and the share of eligible
+  kinds that can be killed safely. It assumes equal frequency within the encounter band. Outdoor estimates
+  lack the detailed pack and line-of-sight data available for a dungeon.
 - A map that is not there yet is a named wait: `rating-pick: waits: ... the pick waits for the maps of N grounds`.
   Today's ground stands meanwhile.
 
@@ -1605,10 +1601,10 @@ The first build, measured by `RatingPlayTests.Every_hand_ground_s_map_is_built_f
 embedded profiles took 132.0 s in all, from 2.6 s (tusker-retreat) to 17.2 s (black-spawn-den-aluvian). A map read
 back from the user data is rated in the same pass with no build.
 
-**Picking a ground.** Qwinnie's sprint uses `pick = rating`. Her opening quests and the 10–14 Retreat and
-Burrow window stay in the file. From the Lodge onward, the enabled dungeons use `auto`. The built-in level bands
-still provide a fallback and identify each ground's protection requirements. An explicit range, `command` or
-`never` in a character file still limits the automatic choices.
+**Picking a ground.** The character's `[Grounds]` section controls eligibility. An `auto` entry
+is always considered. A level range includes both endpoints. An omitted or `command` entry requires
+an order, and `never` blocks the destination. The client checks these rules before loading a map
+and again before departure. A quest or explicit command keeps its objective.
 
 The rating checks the whole route from town including the entry portal. Both trips to Tusker Island start at
 level 10. The Refuge route permits the Lodge at 10 and the Cave at 12. The Facility Hub route to either opens
@@ -1623,10 +1619,10 @@ eligible cycle per ground is kept in memory. A full cycle weighs as much as the 
 every five levels. Short samples (under five kills or one minute), quest errands, trials, turn-ins, assisted
 placements, grants and reconnects are excluded. The log shows the model and any measurement separately.
 
-A switch normally requires a 20% improvement. If the current map has no survivable hunt, an eligible positive
-alternative can win immediately. Missing map data leaves the usual ladder in charge. The client only takes an
-automatic switch in town. It checks the destination's gate again at the take and uses that ground's combat
-margin. A trial, a directed hunt or a quest takes priority.
+The first choice maximizes net XP per hour among eligible areas. Once hunting, the character
+keeps that area until another eligible area improves the estimate by at least 20% or the current
+area becomes ineligible. The switch takes effect in town. A trial, a directed hunt or a quest
+takes priority.
 
 ```
 rating-pick: mode=report buff_cycle=N today=<key> today_xp_h=<n> rated=<key> rated_xp_h=<n> gain=+x% bar=+20% survives=yes|no|unknown would=stay|leave acts=no|switch|switch-at-town why=<rule> at=run-start|buff-cycle|asked-again sums_ms= sheet_ms= grounds= rated_grounds= kinds= maps_built= maps_built_ms=
@@ -1637,39 +1633,24 @@ rating-targets: ground=<key> report-only: kinds=<n> agree=<n> differ=<n>: <name>
 
 #### Live hunt targets
 
-With `--rating-in-play=on`, ordinary level-up hunts use the most recent completed rating pass when
-the fight starts. This applies to both embedded and generated dungeon routes. The map provides spawn
-locations and the mean respawn delay. The character's sheet supplies kill times and risk. The planner
-first excludes inaccessible cells and creatures outside the route's permitted targets. It then applies
-`RatedTargets.Choose` to those spawns, removing dangerous or unprofitable choices before the fight
-and its tour begin. The next fight can use a new plan without resetting the tour's respawn history.
+For each dungeon the planner reads the reachable spawn slots and the character's current kills,
+including recovery time. It skips exit NPCs, explicit safety exclusions, unknown and unattackable
+creatures. A generated profile's old assessment of a monster expires when the live sheet is rated.
+`RatedTargets.Choose` removes kinds that exceed the risk limit or lower XP over a respawn cycle.
+The route scorer, respawn schedule and live fight use the same set for voluntary attacks. Other
+creatures still contribute to alerts and pack risk, and the character can defend against them.
 
-An absent map or a pass with no usable combat estimates leaves the route's ordinary targets in place.
-If a rating has usable estimates and rejects every eligible kind, the fight stops with a reason.
-An attacker can still trigger self-defence. Directed kills, item hunts and fixed-spell jobs retain
-their own objectives. Report mode compares the full map against the original list and logs differences.
-With the rating off, the game does no extra map or rating work.
+The hunt needs a usable, surviving plan. Missing data, a failed route or an empty target set
+cannot cause a fallback to an authored list. Directed kills, item hunts and fixed-spell jobs retain
+their objectives.
 
 **The start pick** (`at=run-start`, `buff_cycle=0`). A run that starts in town has made no buff cycle, and its first
 one can be most of an hour away, so the run's start is rated too.
 
-- With **report** the start pick is made at the run's first frames, and nothing waits for it.
-- With **on**, on her own ladder, the maps are read or built from the run's first frames, and the sums are asked by
-  her first departure from town (`FirstPickGate`, read by `AutopilotScenario.BeginTravelOut`). Her pass at home is
-  cast by then, so her sheet is the one she fights with. She waits in the known state, where an order her pick asks
-  is taken as any hunt order is.
-- The wait is bounded: `FirstPickGate.BoundSeconds`, 149.2 s, is the maps' first build measured above (132.0 s) plus
-  one more of the slowest map (17.2 s). At the bound she sets off for today's ground and the line says so; a pick
-  made later is taken at her next departure.
-- Only the first departure of the process waits. A buff cycle's pick made before it opens the wait at once. A run
-  that starts on its ground asks no start pick, and its first pick is its first buff cycle's.
-
-```
-rating-pick: maps: the maps of N grounds are read or built now, ahead of the start pick ...
-rating-pick: first-departure: waits: ... 149.2 s at most (FirstPickGate.BoundSeconds: ...); today's ground <key> stands if it is not made by then
-rating-pick: first-departure: picked: buff_cycle=0 today=<key> rated=<key> acts=<...>: the wait is over ...
-rating-pick: first-departure: bound: no start pick within 149.2 s ...: she sets off for today's ground <key> unweighed ...
-```
+At home the host preloads maps, then reads the buffed sheet before departure. A reconnect
+in the field requests an assessment on arrival. If the wait reaches the measured cold-build
+bound of 149.2 seconds without an eligible plan, automatic travel stops with
+`failed:no-eligible-hunt`. A replacement sheet invalidates the previous departure plan.
 
 A run the host builds after a move counts its buff cycles from 0 again; the rating says so once
 (`rating-pick: a new run counts her buff cycles from 0`) and rates at that run's next buff cycle.
@@ -1677,8 +1658,8 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
 - `today` is the ground she would otherwise set off for: the run's ground, or under her own switch the ground her own
   rung choice names (`RungChoice.DisplacedGround`).
 - A candidate is a rated ground that is open to her level and that she survives: the ranking scores only spots and
-  rounds whose packs she survives at the death bar, judged strict (section 4). A generated ground is a candidate only
-  when the run was given a grounds folder (`--autopilot-grounds-dir`). A ground that is held is passed over by name:
+  rounds whose packs she survives at the death bar, judged strict (section 4). Generated grounds
+  need a valid proof and a travel route. The log lists each reason a ground was passed over, including
   set aside for a buff cycle, held at launch, under the vitae hold, or not `auto` in her settings file
   ([session.md](session.md) section 220).
 - **report** changes nothing she does.
@@ -1696,10 +1677,8 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
 3. **The holds bind it.** A shut gate at the take refuses it (`refused:gate-shut:<rung>`). At the way out a shut
    gate, a held approach (a ground set aside among them) or the vitae hold refuses it, and her own choice stands
    (`RungOwner.SelfSwitchHeldBy`). Under the settings file's `gates = ignore` a gate holds it no more than her own rung.
-4. **Each later buff cycle weighs it again.** While the ground is still the pick by the margin over her own ground,
-   she stays. When it is not, the lease's end is asked when she is next in town (`done:hunt:<ground>:rating`), and she
-   sets off for her own ground. A death, or a hold, ends it as it ends an ordered hunt, and the ground is not
-   switched to again before a later buff cycle's sums.
+4. **Re-evaluation.** Changes to level, trained skills, gear, enchantments, spells and recent results
+   can trigger a new comparison. The current hunt has the switching margin while it remains eligible.
 5. **A pick is not carried stale.** Sums made at another level, or weighed against another ground than the one she
    now sets off for, are not acted on, and the grounds are rated again on her live sheet (`RatingPlay.RateAgain`).
    A change in level, XP spent, spell count, enchantments, town gear, recent hunts or fallback destination triggers

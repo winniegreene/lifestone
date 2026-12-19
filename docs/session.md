@@ -9605,7 +9605,7 @@ It runs the generator, then the walk proofs, then the picture, at BelowNormal, o
 - **A refused ground is refused by name.** A hunt order for it answers `generated: <key> is a generated ground that may not be hunted yet: <the reasons>` (`RungOwner.OrderedHuntRefusal`) in place of `unknown`. The host logs every ground read, taken and refused at its start.
 - **The run's ground switches.** What a ground asks of a run (`--leave-by-recall`, `--exit-portal-cells`, `--plate-crossing`; 217.1 and 217.4) is decided where the ground is used, never where the catalog is read: the catalog is read once, before the settings file is, and the file needs the catalog to be read at all. `GroundSwitches.Laid` holds the run's values: the session's start lays them from its arguments (`SessionBootstrap`), and no ground check reads the process's command line. `GroundSwitches.Refusal` names what a ground asks that the run lacks, and every rule that would hunt a ground by its key asks it: the fight's ground rule (`FightOptions.GroundError`, so the ladder, an order, the hold list and `--fight-ground`), the quests' and the dailies' hunts (`RungOwner.UnusableGround`) and the rating's held reasons (`RatingPlay.HeldWhy`). The one command-line read left in the grounds is the start-order guard `GeneratedGrounds.LateRead`, which asks only whether `--autopilot-grounds-dir` was given before the host supplied the folder.
 - **The headless host refuses the option by name** (`TODO(auto-ground-load-headless)`, exit code for bad arguments): it supplies no generated ground. Dora's build reads one ground's profile for her hop through its own `--dora-grounds-dir` (section 219), which supplies nothing to the catalogue.
-- **No rung names a generated ground.** A hunt order reaches one, and so does her own switch by the rating (`--rating-in-play=on`; [rating.md](rating.md), "In play").
+- **No rung names a generated ground.** A hunt order reaches one, and so does her own switch by the rating ( [rating.md](rating.md), "In play").
 - **One folder of her grounds.** `pwsh -File tools\grounds-ready.ps1 -Her <character>` copies the newest result of each dungeon to `cache/auto-ground/ready/<character>/` and runs the stale walk proofs there again. A dungeon is left out when its newest result carries a refusal that is not a walk proof's. `tools\climb.ps1 -GroundsDir ready` does this before a run and passes the folder.
 - **A change to a profile's fields stales every ground.** The loader refuses a field it does not know (`$.fight.pull_rest_potions`), and a re-prove cannot mend one: generate again (`tools\grounds-ready.ps1 -Her <character> -Rebuild -Kit <ground>`).
 
@@ -9812,7 +9812,7 @@ stop_at_level = none     ; none | a level
 stop_after_minutes = none ; none | minutes
 loot = off               ; on | off
 buff_bot = on            ; on | off
-pick = file              ; file | report | rating
+pick = rating            ; legacy setting, automatic hunts always use the rating
 potions_max_level = 14   ; the highest level at which she carries Mana Potions
 potions_to_carry = 20    ; how many she carries at or under that level
 recall_dance = on        ; off | report | on: press Lifestone Recall again until it lands with no drink held (112.1)
@@ -10047,7 +10047,7 @@ nothing in play:
 
 - `[Settings]` at today's behaviour: `gates = check`, `restock = trip`, and the switches at
   their options' defaults: `stop_at_level = none`, `stop_after_minutes = none`, `loot = off` (`--fight-loot`'s default),
-  `buff_bot = on`, `pick = file` (`--rating-in-play=off`), and each rule of play at its option's own default: `gear_keep`, `every_spell`,
+  `buff_bot = on`, `pick = rating`, and each rule of play at its option's own default: `gear_keep`, `every_spell`,
   `gate_scrolls_first`, `hour_load`, `light_town_stock`, `self_buff_cutover`, `town_sale` and `villa` on, the rest off. Each figure key (`rebuff_margin_seconds`
   to `watchdog_recoveries`, fifteen rows of the table) is at the value its option holds with none given, and so is each of the fourteen rows after them (`fight_hold_spot` to `walk_portal_run`) the six after those (`hop_use_reach` to `player_rules`) the three after them (`leave_by_recall` to `plate_crossing`) and `vitals_infight_potion`: the key's default is read from the option's parser, not typed again.
 - `[Display]`, the owner's (2026-12-02): `pc_window = 1920x1080`, `mac_window = fullscreen`, `pc_ui_scale = 1` (what the
@@ -10131,8 +10131,8 @@ Chorizite is kept (the owner, 2026-12-01): ACE's foci formula keeps component 11
 reads the file before anything reads the run's switches (`AutopilotHost.Install`).
 
 - **The switches.** `stop_at_level`, `stop_after_minutes`, `loot`, `buff_bot` and `pick` replace `--autopilot-level`,
-  `--autopilot-minutes`, `--fight-loot`, `--autopilot-buff-bot` and `--rating-in-play` (`pick`: `file` is off, `report`
-  report, `rating` on). `AutopilotDisplay.Switches` adds each option not given to the run's arguments with the file's
+  `--autopilot-minutes`, `--fight-loot` and `--autopilot-buff-bot`. Automatic hunts always use
+  the rating, including with legacy `pick` and `--rating-in-play` values. `AutopilotDisplay.Switches` adds each option not given to the run's arguments with the file's
   value (`none` is 0), so every reader of the options (the autopilot's, the fight's, the rating's) reads the file. Each
   option is kept one release as an override: given, it wins for the run and a start note at WARN says it "overrides the
   settings file". `walk_group`, `daily_quests`, `gear_keep`, `outfit_armour`, `outfit_outdoor`, `gate_first`,

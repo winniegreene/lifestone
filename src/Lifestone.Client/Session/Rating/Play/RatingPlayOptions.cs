@@ -25,7 +25,8 @@ public sealed record RatingPlayOptions(RatingPlayMode Mode)
 
     public IReadOnlyList<string> Errors { get; init; } = [];
 
-    public static RatingPlayOptions FromArguments(IEnumerable<CommandLineArgument> args)
+    /// <summary>Legacy mode values remain readable for diagnostics. The live level-up job always makes the pick.</summary>
+    public static RatingPlayOptions FromArguments(IEnumerable<CommandLineArgument> args, bool automaticHunt = false)
     {
         ArgumentNullException.ThrowIfNull(args);
         var mode = RatingPlayMode.Off;
@@ -54,6 +55,6 @@ public sealed record RatingPlayOptions(RatingPlayMode Mode)
             }
         }
 
-        return new RatingPlayOptions(mode) { Errors = errors };
+        return new RatingPlayOptions(automaticHunt ? RatingPlayMode.On : mode) { Errors = errors };
     }
 }

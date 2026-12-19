@@ -33,13 +33,8 @@ public sealed partial class AutopilotHost
         if (!_ratingRead)
         {
             _ratingRead = true;
-            var options = RatingPlayOptions.FromArguments(CommandLineArgument.ParseAll(_arguments ?? []));
             var automatic = _jobOptions is { Job: AutopilotJob.LevelUp, Task.Kind: Lifestone.Client.Session.Contracts.AutopilotTaskKind.Job };
-            if (automatic)
-            {
-                options = options with { Mode = RatingPlayMode.On };
-            }
-
+            var options = RatingPlayOptions.FromArguments(CommandLineArgument.ParseAll(_arguments ?? []), automatic);
             foreach (var error in options.Errors)
             {
                 Log.Error(LogCategory, "autopilot: " + error);

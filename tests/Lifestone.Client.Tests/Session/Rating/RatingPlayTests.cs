@@ -301,6 +301,22 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
     }
 
     [Fact]
+    public void The_file_allows_grounds_but_only_an_actual_hunt_gets_the_switching_margin()
+    {
+        GroundPick Pick(string current, string? held = null) => GroundPickRule.Decide(RatingPlayMode.On, "first",
+            [Ground("first", 100), Ground("second", 110), Ground("third", 95)], settingOff: true, toldToSwitch: false,
+            held: key => key == held ? "out of range" : null, incumbent: current);
+
+        Assert.Equal("second", Pick(string.Empty).Best?.Key);
+        Assert.True(Pick(string.Empty).Wants);
+        Assert.Equal("first", Pick("first").Best?.Key);
+        Assert.Equal("third", Pick("third").Best?.Key);
+        Assert.Equal("second", Pick("first", "first").Best?.Key);
+        Assert.True(Pick("first", "first").Wants);
+        Assert.Equal("first", Pick("second", "second").Best?.Key);
+    }
+
+    [Fact]
     public void Net_experience_compares_run_speed_and_real_cycle_cost_without_overriding_survival()
     {
         var lodge = Ground("tusker-lodge", 12000);
@@ -407,6 +423,10 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
 
         RatingPlayOptions Parse(params string[] args) => RatingPlayOptions.FromArguments(CommandLineArgument.ParseAll(args));
         Assert.Equal(RatingPlayMode.Off, Parse().Mode);
+        foreach (string[] legacy in new string[][] { [], ["--rating-in-play=off"], ["--rating-in-play=report"] })
+        {
+            Assert.Equal(RatingPlayMode.On, RatingPlayOptions.FromArguments(CommandLineArgument.ParseAll(legacy), automaticHunt: true).Mode);
+        }
         Assert.Equal(RatingPlayMode.Report, Parse("--rating-in-play=report").Mode);
         Assert.Equal(RatingPlayMode.On, Parse("--rating-in-play=on").Mode);
         Assert.Single(Parse("--rating-in-play=yes").Errors);
@@ -491,6 +511,10 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         gate.Picked(pick);
         Assert.Same(first, gate.HuntKinds(Burrow));
         Assert.Null(gate.HuntKinds("another-ground"));
+        Assert.Empty(gate.PlanFor("another-ground")!);
+        gate.Invalidate();
+        Assert.True(gate.Holding);
+        Assert.Empty(gate.PlanFor(Burrow)!);
         Assert.False(gate.Holding);
         var later = RatedTargets.ForHunt(ground, slots, her with { DeathBar = 0.5 }, 0);
         gate.Picked(pick with { HuntKinds = new Dictionary<string, IReadOnlySet<uint>> { [Burrow] = later! } });

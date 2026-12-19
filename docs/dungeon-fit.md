@@ -10,6 +10,21 @@ It joins three tools that already exist:
 - the fight simulator ([fight-sim.md](fight-sim.md)): ACE's own combat code, offline;
 - a cache, so nothing is worked out twice.
 
+## Automatic discovery
+
+The game discovers embedded areas and the character's proved grounds under
+`user://grounds/<character>/` and `cache/auto-ground/ready/<character>/`. An explicit
+`--autopilot-grounds-dir` selects the supplied folders. A ground still needs an allowed
+entry in `[Grounds]` for automatic hunting.
+
+For a new dungeon, the generated key is `auto-` followed by the map key from the world index.
+For example, `auto-colossus-foundry-portal-5457 = auto` requests that map. When `climb.ps1`
+finds allowed generated keys without an explicit grounds directory, it checks for missing
+or stale proofs. It runs the offline world scan with `-Rating` once if needed, builds only
+the requested destinations and checks the approaches and walks. An existing character sheet,
+local world data and the normal toolchain are required for this preparation. The game rejects
+an invalid proof. Discovery never grants permission to hunt an unlisted area.
+
 ## Running it
 
 ```powershell

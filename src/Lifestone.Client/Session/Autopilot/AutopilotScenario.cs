@@ -416,6 +416,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private double _lastCounters = double.NegativeInfinity;
     private bool _testDeathDone;
     private bool _forcedTripDone;
+    private (StationSpec Spec, string Reason, bool Resume)? _waitingForHunt;
     private string? _firstPickLeaving; // the reason of the departure that waits for the rating's start pick (Rating.FirstPickGate)
     private int _buffStations; // M5 7 F29 (D96): upkeeps (the buff station run between fight segments) that ended well: each is a buff cycle
     private int _fightLinePasses; // the fights' buff line passes that cast, over the run
@@ -1138,6 +1139,18 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return ordered; // the command registry: an order taken at the known state's safe point (AutopilotScenario.Orders.cs)
         }
 
+        if (_waitingForHunt is { } pendingHunt)
+        {
+            if (_options.FirstPick.Hold(_clock, _ground.Key) is not null && _hostiles?.InReach(_clock, out _) != true)
+            {
+                _watchdogs.Hold(_state);
+                return ScenarioStatus.Running;
+            }
+
+            _waitingForHunt = null;
+            return BeginRun(AutopilotState.Fight, pendingHunt.Spec, pendingHunt.Reason, pendingHunt.Resume);
+        }
+
         if (_firstPickLeaving is { } leaving)
         {
             if (_options.FirstPick.Hold(_clock, _ground.Key) is not null)
@@ -1363,6 +1376,14 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return lifestone; // use the sanctuary when the spell link or components are missing
         }
 
+        if (state == AutopilotState.Fight && AutomaticHunt() && _options.FirstPick.Holding
+            && _hostiles?.InReach(_clock, out _) != true && _options.FirstPick.Hold(_clock, _ground.Key) is { } waiting)
+        {
+            _waitingForHunt = (spec, why, resume);
+            return EnterKnown(waiting);
+        }
+
+        _waitingForHunt = null;
         _firstPickLeaving = null; // a run that begins is no longer the departure that waited
         TownSaleStay(state, spec); // whether the run ends the stay at home (AutopilotScenario.TownSale.cs)
         KeeperForget(); // M6 7 BD: a run that begins owes nothing to a fight-back before it
