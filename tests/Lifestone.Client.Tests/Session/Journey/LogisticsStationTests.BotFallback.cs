@@ -76,6 +76,8 @@ public sealed partial class LogisticsStationTests
         public double LimitSeconds => limit;
 
         public int Passes { get; private set; }
+        public List<(bool Landed, bool Retry)> Attempts { get; } = [];
+        public void ReportAttempt(IGameSessionView session, bool landed, bool retrying) => Attempts.Add((landed, retrying));
 
         public IStationRun? OwnPass(IGameSessionView session, BuffBotProfile profile)
         {
@@ -110,11 +112,10 @@ public sealed partial class LogisticsStationTests
 
     private static string Names() => string.Join(", ", Hers.Select(l => l.Line));
 
-    /// <summary>The trip's stops at an absent bot are her settings file's <c>tries_before_moving_on</c>, read from the state: 2 asks twice and 5 five times before her own pass casts the bot's lines.</summary>
     [Theory]
     [InlineData(2)]
     [InlineData(5)]
-    public void The_stops_asked_of_an_absent_bot_are_her_settings_files_tries_before_moving_on(int tries)
+    public void A_confirmed_absence_is_reported_once_and_only_transient_failures_use_the_retry_budget(int tries)
     {
         var (trip, run, owner) = BotTrip();
         trip.Vendor.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse($"[Settings]\ntries_before_moving_on = {tries}\n").Settings);
@@ -122,9 +123,10 @@ public sealed partial class LogisticsStationTests
         Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
 
         Assert.Equal(1, owner.Passes);
-        Assert.Equal(tries, trip.Lines.Count(l => l.Contains("why=find:_buff-bot:_absent:", StringComparison.Ordinal) && l.Contains("WARNING: logistics: the buff bot's stop failed", StringComparison.Ordinal)));
-        Assert.Equal(1, trip.Lines.Count(l => l.Contains($"after {tries} tries: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)", StringComparison.Ordinal)));
-        Assert.Equal(tries - 1, trip.Lines.Count(l => l.Contains($"of {tries} now (m6-audit-bot-retry)", StringComparison.Ordinal)));
+        Assert.Equal((false, false), Assert.Single(owner.Attempts));
+        Assert.DoesNotContain(trip.Lines, l => l.Contains("m6-audit-bot-retry", StringComparison.Ordinal));
+        Assert.True(BuffBotRule.RetryStop("missing two lines", tries - 1, tries));
+        Assert.False(BuffBotRule.RetryStop("missing two lines", tries, tries));
     }
 
     [Fact]
@@ -139,9 +141,9 @@ public sealed partial class LogisticsStationTests
         output.WriteLine(fields);
         Assert.Equal(1, owner.Passes);
         Assert.Equal(("failed:absent", "3/3"), (Field(fields, "bot"), Field(fields, "bot_lines_up")));
-        Assert.Equal(AutopilotSettings.DefaultTriesBeforeMovingOn, trip.Lines.Count(l => l.Contains("why=find:_buff-bot:_absent:", StringComparison.Ordinal) && l.Contains("WARNING: logistics: the buff bot's stop failed", StringComparison.Ordinal))); // an absent bot is tried again
+        Assert.Equal(1, trip.Lines.Count(l => l.Contains("why=find:_buff-bot:_absent:", StringComparison.Ordinal) && l.Contains("WARNING: logistics: the buff bot's stop failed", StringComparison.Ordinal)));
         var lines = trip.Lines.ToList();
-        var failed = lines.FindIndex(l => l.Contains("after 3 tries: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)", StringComparison.Ordinal));
+        var failed = lines.FindIndex(l => l.Contains("after 1 try: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)", StringComparison.Ordinal));
         var before = lines.FindIndex(l => l.EndsWith($"logistics: her own pass after the failed stop: check before: 0 of the 3 lines of the bot's she knows are up; down: {Names()}; {n - 3} of its lines are not hers (her book holds no level)", StringComparison.Ordinal));
         var after = lines.FindIndex(l => l.EndsWith($"logistics: her own pass after the failed stop: check after: 3 of the 3 lines of the bot's she knows are up ({Names()}); down: none; {n - 3} of its lines are not hers (her book holds no level)", StringComparison.Ordinal));
         var visit = lines.FindIndex(l => l.Contains("WARNING: logistics: check after the visit: the counters say ", StringComparison.Ordinal) && l.Contains(", but the buff bot's stop failed (bot=", StringComparison.Ordinal) && l.Contains("why=find:_buff-bot:_absent:", StringComparison.Ordinal) && l.EndsWith($"): 3 of the 3 lines of the bot's she knows are up ({Names()}); down: none; {n - 3} of its lines are not hers (her book holds no level) (m6-bot-fail-own-pass)", StringComparison.Ordinal));

@@ -65,7 +65,7 @@ public sealed partial class QuestRun : IStationSays
         Log(string.Create(c, $"hold: check before: level {q.Level}; {read} ({hunt.Source}; the hand-in: {_quest.Experience!.Source}); {(read.Holds ? $"she hunts {place} before the way out until the hand-in reaches level {read.Level}" : $"no hold: handing in reaches level {read.Level}")}"));
         if (need.Cash is { } before)
         {
-            Log($"hold: cash before: {before} (the settings file's [QuestCash] {_quest.Key} = {S.State.OwnerFigures.CashOf(_quest.Key)}){(need.PackFull ? "; her load is at the cash hold's line" : string.Empty)}");
+            Log($"hold: cash before: {before} (the settings file's [QuestCash] {_quest.Key} = {S.State.OwnerFigures.CashOf(_quest.Key)}){(need.PackFull ? "; no free slot or load capacity remains for the cash hold" : string.Empty)}");
         }
 
         EndCashIfFull(need);
@@ -79,6 +79,11 @@ public sealed partial class QuestRun : IStationSays
         var clock = new QuestHoldClock(S.Clock.Now, q.TotalExperience);
         var (started, killsBefore, xpBefore) = (S.Clock.Now, Kills, q.TotalExperience);
 
+        // Once money alone keeps her here, kills without sale proceeds must
+        // not extend the hold forever. Give the cash goal its own full window.
+        var bestShortfall = need.Cash?.Short ?? long.MaxValue;
+        var lastCashGain = started;
+
         // Read during pursuit as well as between legs. A partial award resets the same idle clock.
         string? EndReason()
         {
@@ -90,6 +95,12 @@ public sealed partial class QuestRun : IStationSays
             if (clock.Read(now, q.TotalExperience) is var rise and > 0)
             {
                 Log(string.Create(c, $"hold: +{rise:N0} experience ({Kills - killsBefore} kill(s) in the hold, {now - started:0} s); {read}"));
+            }
+
+            if (need.Reason == QuestHoldReason.Cash && need.Cash is { } quote &&
+                (previous.Reason != QuestHoldReason.Cash || quote.Short < bestShortfall))
+            {
+                (bestShortfall, lastCashGain) = (quote.Short, now);
             }
 
             if (need != previous)
@@ -105,6 +116,7 @@ public sealed partial class QuestRun : IStationSays
 
             return need.Enough ? (_cashEnded ? "pack-full" : "reached")
                 : !Hunting ? "left-dungeon"
+                : need.Reason == QuestHoldReason.Cash ? (now - lastCashGain >= idle ? "cash-idle" : null)
                 : clock.Over(now, idle) ? "idle" : null;
         }
 
@@ -173,6 +185,11 @@ public sealed partial class QuestRun : IStationSays
         {
             HoldWarn(string.Create(c, $"hold: she left {place} (cell 0x{S.State.Self.Position?.CellId ?? 0:X8}) with {read.Short:N0} experience short: the hold ends (hold:left-dungeon); the quest goes on"));
         }
+        else if (end == "cash-idle")
+        {
+            _cashEnded = true;
+            HoldWarn(string.Create(c, $"hold: cash target still short by {bestShortfall:N0} after {idle:0} s without improvement (hold:cash-idle). Returning to town to sell."));
+        }
         else if (end == "idle")
         {
             HoldWarn(string.Create(c, $"hold: {clock.Idle(S.Clock.Now):0} s with no creature in sight and no experience gained (the bound {idle:0} s: {hunt.Source}): the hold ends with {read.Short:N0} experience short (hold:idle); the quest goes on"));
@@ -193,7 +210,7 @@ public sealed partial class QuestRun : IStationSays
         if (!_cashEnded && need.PackFull && need.Cash is { Holds: true })
         {
             _cashEnded = true;
-            HoldWarn("hold: cash ends: her load is at the cash hold's line (hold:pack-full); the hold goes on for the experience alone");
+            HoldWarn("hold: cash ends: no free slot or load capacity remains for the cash hold (hold:pack-full); the hold goes on for the experience alone");
         }
     }
 
@@ -245,7 +262,8 @@ public sealed partial class QuestRun : IStationSays
             }
         }
 
-        var full = load.Capacity > 0 && (long)load.Burden * 100 >= (long)load.Capacity * QuestHoldCashRule.CashLoadPercent;
+        var full = PackView.MainPackFree(S.State) <= 0 ||
+            (load.Capacity > 0 && (long)load.Burden * 100 >= (long)load.Capacity * QuestHoldCashRule.CashLoadPercent);
         return new(read, _cash, full);
     }
 

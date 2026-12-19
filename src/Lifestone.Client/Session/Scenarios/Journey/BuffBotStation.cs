@@ -147,6 +147,11 @@ public static class BuffBotRule
     /// <param name="failure">The stop's failure, or null.</param>
     public static bool NoScarab(string? failure) => string.Equals(FailureToken(failure), NoScarabToken, StringComparison.Ordinal);
 
+    /// <summary>Retry transient failures within the visit budget. Another identical
+    /// search or fee request cannot fix confirmed absence or an empty pack.</summary>
+    public static bool RetryStop(string? failure, int attempt, int limit) =>
+        attempt < limit && FailureToken(failure) is not ("absent" or NoScarabToken);
+
     /// <summary>D138: true when a character of <paramref name="level"/> pays the bot's fee (a credit a round from <see cref="BuffBotWire.FeeLevel"/>); under it a round is free and no credit is asked for.</summary>
     /// <param name="level">Her level.</param>
     public static bool Pays(int level) => level >= BuffBotWire.FeeLevel;

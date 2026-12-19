@@ -37,6 +37,25 @@ public sealed class AutopilotBotStopTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_trip_updates_coverage_on_failure_and_recovery_before_the_next_ground_is_read()
+    {
+        var (world, run, context) = AtHome(LevelUp);
+        var owner = context.Facts.BotStopOwner!;
+        var session = world.Trip.View;
+        var cover = BuffBotCover.For(session.State);
+        cover.Set(true, "initial plan");
+        owner.ReportAttempt(session, landed: false, retrying: true);
+        Assert.True(cover.On);
+        owner.ReportAttempt(session, landed: false, retrying: false);
+        Assert.False(cover.On);
+        owner.ReportAttempt(session, landed: true, retrying: false);
+        Assert.True(cover.On);
+        owner.ReportAttempt(session, landed: false, retrying: false);
+        Assert.False(cover.On);
+        Assert.Equal((1, 3), (run.BuffBotStops, run.BuffBotFailures));
+    }
+
+    [Fact]
     public void The_level_up_job_owns_the_bot_stops_own_pass_and_fee_stop_and_the_dens_job_leaves_none()
     {
         var (_, _, climb) = AtHome(LevelUp);

@@ -67,9 +67,13 @@ public sealed class QuestKillLootTests
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.R.H.Log.Lines.Where(l => l.Contains("loot", StringComparison.Ordinal) || l.Contains("kill", StringComparison.Ordinal)).Take(40));
 
-    private sealed class Probe(JourneyContext context, bool collecting = false) : QuestStepLeg("kill-loot-probe", context)
+    private sealed class Probe(JourneyContext context, bool collecting = false, bool shortOfCash = false) : QuestStepLeg("kill-loot-probe", context)
     {
         private protected override bool Collecting => collecting;
+
+        private protected override QuestHoldCashRule.Status? HuntNeed => shortOfCash
+            ? new(default, new GateCashRead("next", "next", null, 5000, 0, 0, 0, []), false)
+            : null;
 
         protected override IEnumerable<ActionHandle?> Script()
         {
@@ -93,6 +97,31 @@ public sealed class QuestKillLootTests
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
         Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
         Assert.DoesNotContain(rig.R.H.Log.Lines, line => line.Contains("travel to Corpse of", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(2.5f, true)]
+    [InlineData(3.2f, false)]
+    public void The_shopping_shortfall_allows_one_extra_metre_during_collection(float distance, bool take)
+    {
+        var rig = Rig();
+        rig.Creature(Reaver, ReaverName, distance);
+        var (_, status) = rig.Run(new Probe(Context(rig, true), collecting: true, shortOfCash: true));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
+        Assert.Equal(take, rig.Travel.Requests.Any(request => request.ObjectGuid == Corpse));
+    }
+
+    [Fact]
+    public void A_short_loot_step_cannot_hold_up_collection_for_a_blocked_walk()
+    {
+        var rig = Rig();
+        rig.Creature(Reaver, ReaverName, 2.5f);
+        rig.Travel.RunningSteps = _ => int.MaxValue;
+        var (_, status) = rig.Run(new Probe(Context(rig, true), collecting: true, shortOfCash: true));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Single(rig.Travel.Requests, request => request.ObjectGuid == Corpse);
+        Assert.DoesNotContain($"use:{Corpse:X8}", rig.Events);
     }
 
     [Fact]

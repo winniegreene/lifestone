@@ -132,7 +132,9 @@ section of [session.md](session.md).
   corpses alone during collection and stop looting once the money for supplies is covered.
   At Worcer's last pickup, count all eight rewards with her active XP enchantment. The trinket raises
   the base 36,000 to 37,440. Level 10 opens the Town Network route to the island. If she is short,
-  hunt along the quest route until she has enough or the configured idle limit expires.
+  approach living enemies on the current floor first. A completed collection point is never a hunting destination.
+  Price ordinary sale loot at the ground's vendors using her `[Loot]` settings. While collecting, a cash
+  shortfall permits a step of up to one extra metre in the same room, with three seconds to get in range.
   **She hunts only while she lacks what the quest is for** (the owner, 2026-12-11). The quest checks her current XP
   before choosing another target, continuing a hunting tour or taking loot. When the hand-in reaches its level and
   her coin with the loot's payout pays the next rung's way in (`[QuestCash]`), she ends these detours, even halfway
@@ -673,9 +675,11 @@ with that option on until Dora's proof flips the default. Each option needs the 
   ladder errand for cash. Single components are sold only once all four foci are held.
 - **The first dungeon pays for the next gate** (the owner, 2026-12-10; session.md section 80, "A hunt in the quest's
   dungeon"; her settings file's `[QuestCash]`: `quest-key = gate` or a number of pyreals; a quest with no line has no cash hold). A quest's hunt holds her in its dungeon until
-  the hand-in brings her to the band's level and her coin, with the sale of what she carries, pays the focus and the
-  next rung's gate scrolls (`gate`), or reaches the number of pyreals the line names. A fresh climber's file has `worcer-heirlooms = gate`. She then buys them in the one visit after the hand-in and goes straight to the next rung,
-  with no ladder errand for cash and no second trip.
+  the hand-in brings her to the band's level and her coin plus expected sales cover the focus, uncovered scrolls
+  and missing supplies for the next ground (`gate`), or reach the named sum. A fresh climber uses `worcer-heirlooms = gate`.
+  A confirmed absence at either kind of buff stop immediately puts her own scrolls back in the budget.
+  Once the experience is covered, only a smaller cash shortfall restarts the idle timer. At the limit, with no main
+  pack slot, or at 150% burden, she finishes the quest. The town visit still checks what she actually bought.
 - **Consumables are sized to about 75 minutes** of measured use, and to her carrying capacity, so that town trips
   fall about once an hour and loot has room (2026-11-19). A hunt's stock is the exception ("A hunt's stock", above).
   For Prismatic Tapers on a generated ground this sizing is replaced by "Tapers" (next line).

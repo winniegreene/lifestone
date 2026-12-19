@@ -143,7 +143,12 @@ public abstract partial class QuestStepLeg
 
         // A corpse in the hunt's opening range needs no detour from the quest.
         var away = Distance(corpse);
-        if (Collecting && away > HuntScenario.CorpseReachMetres)
+        // During collection, pay for at most a short step in the same room
+        // when the existing shopping quote still needs sale proceeds.
+        var step = Collecting && away > HuntScenario.CorpseReachMetres;
+        if (step && (away > HuntScenario.CorpseReachMetres + 1 || HuntNeed is not { NeedsCash: true } ||
+            S.State.Self.Position is not { } self || !S.State.Objects.TryGet(corpse, out var remains) ||
+            remains.Position?.CellId != self.CellId))
         {
             Log($"loot: leaving '{corpseName}' at {away:0.0} m outside corpse reach while collecting quest items");
             yield break;
@@ -165,7 +170,13 @@ public abstract partial class QuestStepLeg
         Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} is {Distance(corpse):0.0} m away; taking from it by the rule: {rules.Describe()}"));
         if (away > HuntScenario.CorpseReachMetres && S.State.Objects.TryGet(corpse, out var o) && S.Live.PlaceOf(o) is { } p)
         {
-            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, HuntScenario.CorpseReachMetres, UseReach: UseReachMetres), corpseName, optional: true, finished: StopLoot)) { yield return h; }
+            var walkStarted = S.Clock.Now;
+            bool EndApproach() => StopLoot() || (step && (S.Clock.Now - walkStarted >= 3 || HuntNeed is not { NeedsCash: true }));
+            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, HuntScenario.CorpseReachMetres, UseReach: UseReachMetres), corpseName, optional: true, finished: EndApproach)) { yield return h; }
+            if (step && (Distance(corpse) > HuntScenario.CorpseReachMetres || HuntNeed is not { NeedsCash: true }))
+            {
+                yield break;
+            }
 
             if (LastTravelFailure is { } refused)
             {

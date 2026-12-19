@@ -403,12 +403,15 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 if (status == ScenarioStatus.Succeeded && stop.Ok)
                 {
                     Log($"logistics: the buff bot's stop ended {status}: {stop.VerdictFields()}");
+                    Context.Facts.BotStopOwner?.ReportAttempt(S, landed: true, retrying: false);
                     _botStop = "ok";
                     yield break;
                 }
 
                 var noScarab = BuffBotRule.NoScarab(stop.Failure);
-                if (attempt < S.State.OwnerFigures.TriesBeforeMovingOn && !noScarab)
+                var retry = BuffBotRule.RetryStop(stop.Failure, attempt, S.State.OwnerFigures.TriesBeforeMovingOn);
+                Context.Facts.BotStopOwner?.ReportAttempt(S, landed: false, retrying: retry);
+                if (retry)
                 {
                     Log(string.Create(CultureInfo.InvariantCulture, $"WARNING: logistics: the buff bot's stop failed ({stop.VerdictFields()}): try {attempt + 1} of {S.State.OwnerFigures.TriesBeforeMovingOn} now (m6-audit-bot-retry)")); // M6 audit (fix 1)
                     continue;
@@ -418,7 +421,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 _botFailure = stop.VerdictFields();
                 Log(noScarab && attempt < S.State.OwnerFigures.TriesBeforeMovingOn
                     ? $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) with no scarab after the stop for them: no try again now, it cannot change the pack; her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)"
-                    : $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) after {attempt} tries: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)");
+                    : $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) after {attempt} {(attempt == 1 ? "try" : "tries")}: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)");
                 foreach (var h in OwnPassAfterFailedStop(profile)) { yield return h; }
 
                 yield break;

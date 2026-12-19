@@ -240,6 +240,35 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
     }
 
     [RequiresDatsFact]
+    public void A_better_sale_quote_extends_the_cash_hunt_but_xp_alone_cannot()
+    {
+        var (rig, _, status, _) = Run(0, (r, total) =>
+        {
+            r.R.H.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[QuestCash]\ntest-hold = 5000").Settings);
+            var vendor = new VendorRig(r.R, 0);
+            r.Creature(0x80006877, "Drudge Sneaker", 45f);
+            r.Travel.RunningSteps = request =>
+            {
+                if (request.ObjectGuid != 0x80006877)
+                {
+                    return 0;
+                }
+
+                r.After(10, () => vendor.Coins(1000));
+                r.After(18, () => r.SetExperience(total - HandIn + 1000));
+                r.After(26, () => r.SetExperience(total - HandIn + 2000));
+                return int.MaxValue;
+            };
+        });
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.Single(rig.Lines("hold: check after: cash-idle:"));
+        Assert.Single(rig.Lines("cash target still short by 4,000"));
+        Assert.InRange(rig.Now, Idle + 10, Idle + 18);
+        Assert.Equal(Out.Name, rig.Travel.Requests[^1].Destination.Name);
+    }
+
+    [RequiresDatsFact]
     public void Delayed_xp_ends_a_corpse_approach_but_preserves_all_required_steps()
     {
         const uint corpse = 0x80001960;
