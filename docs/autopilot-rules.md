@@ -448,10 +448,15 @@ The first five rules are the gear redesign of 2026-12-06. Each is behind its own
 with that option on until Dora's proof flips the default. Each option needs the one before it. A rule marked "with
 `--option` on, superseded by" another still stands while that option is off.
 
-- **One score for an outfit** (2026-12-06; [rating.md](rating.md) section 12; `--outfit-score`). Her gear is ranked
-  by one number: her experience an hour on the ground she goes to, all in with her heals, on her sheet in that outfit.
-  Survival is a floor: an outfit qualifies when at most 1 fight in 100 at the ground's pack is not won
-  (`GroundPickRule.DeathBar`). Among the outfits that qualify, the highest rate wins.
+- **One score for an outfit** ([rating.md](rating.md#equipment-points), `--outfit-score`). Among outfits she
+  survives in, active cantrips carry the most weight. A duplicated line counts once at its strongest tier. Armour
+  level, resistances, lower workmanship for tinkering and hunting rate also matter. Ordinary built-in buffs earn
+  little because she casts her own. The survival floor is at most one fight in a hundred lost.
+- **From corpse to vendor.** Hunts and quest kills appraise wearables and compare the result of wearing each one.
+  A clear upgrade can use reserved space ahead of sale loot, even when the swap waits for a complete outfit in town.
+  While she carries it, the review protects it until the gear keep decides. Once a slot is filled with a better copy
+  that covers the old piece's lines, the vendor can take the old one after it comes off. Both places must be filled
+  for rings and bracelets. Another planned outfit, a utility job, a pin, an order or a quest can still keep it.
 - **Whole outfits, the robe one candidate** (2026-12-06; [rating.md](rating.md) section 13; `--outfit-search`). At
   each town visit she plans whole outfits, armour, jewellery and wards together, over everything she owns wherever it
   is: worn, her packs, the buff bot's bank and the villa. The robe is one piece among the rest, with no rule of its
@@ -460,12 +465,10 @@ with that option on until Dora's proof flips the default. Each option needs the 
   it beats what she wears by more than the swap margin.
 - **Outdoors, her best all-around outfit** (2026-12-07; [rating.md](rating.md) section 15; `--outfit-outdoor`, on in
   the sprint; the owner counts run m6r7b as its proof, 2026-12-08, M6 C-2). An outdoor ground has no map to fit an outfit to, so she wears the outfit that does best across
-  the dungeon grounds of her ladder at that ground's place and the two places after it: it must survive each of them, and among those that do, the best rate
-  over all of them wins, each ground's change counted alike.
-- **An empty slot takes any lit magic piece** (2026-12-07; [rating.md](rating.md) section 13, "Her empty places"; on
-  with `--outfit-search`). A ring, bracelet, necklace, trinket or free underwear place she has nothing in takes a
-  piece lit now with a spell, a Minor cantrip as much as a Major, as long as her score does not drop: a tie is enough,
-  and the strongest lines go first. The swap margin is only for replacing something she already wears.
+  the dungeon grounds on the current rung and the next two rungs. She must survive on every ground. Protection
+  earns points across their damage types. The hunting rate contribution uses the geometric mean of the rates.
+- **An empty slot takes any improvement.** Filling a gap needs a positive gain, even one below the swap margin.
+  A pinned piece stays on and a previously armoured body part retains armour.
 - **She keeps what a planned outfit or job uses** (2026-12-06; [rating.md](rating.md) section 14; `--gear-keep`). A
   piece is kept when one of her planned outfits wears it, or when it is the one utility piece for a line a planned job
   names (the Atlan wand's Alchemy). Pins, an order's keep and quest materials are kept as before. The rest is sold.
@@ -499,7 +502,7 @@ with that option on until Dora's proof flips the default. Each option needs the 
   `--gear-keep`, `--gear-spares`). Her armour, clothing and jewellery are judged by one rule wherever they are: worn,
   her packs, the buff bot's bank and the villa's chests. Storage must never fill.
   - **She keeps the best spares, and 80% is a ceiling, not a goal.** A spare is the best stand-in for one piece of an
-    outfit she plans. The room there is never decides how much she keeps.
+    outfit she plans. Free space alone gives her no reason to keep a piece.
   - **The cut is what a great piece is for her level.** A stand-in is kept only when it recovers a set share of what
     the planned piece gives her; the bar rises with what she wears. The share is 50% as a proposal, which the owner
     sets from a report run's list.
@@ -507,8 +510,7 @@ with that option on until Dora's proof flips the default. Each option needs the 
     one kind of piece. Among backups she prefers the smaller piece (more pieces worn carry more spells), then the
     lower workmanship (easier to tinker).
   - **Fantastic pieces.** Up to ten more pieces are kept beside the backups: the ones her fight score rates as good
-    as what she plans to wear, ranked by what they add to her fight. Every piece is ranked by what it does in her
-    fight, never by a count of its cantrips or a list of good spells.
+    as what she plans to wear, ranked by the gain they add to her outfit.
   - **Too far off is let go.** A piece whose magic needs more Arcane Lore than she reaches in 30 levels is sold,
     unless at that lore she would wear it over what she wears now.
   - **She takes back before she sells.** Once the armour math has answered she stops at the buff bot for the bank
@@ -612,7 +614,7 @@ with that option on until Dora's proof flips the default. Each option needs the 
 - **Only useful great cantrips are kept** (2026-11-26; replaces the 2026-11-25 rule that any cantrip outranked plain
   loot). A piece is kept for its cantrips only when one of them is Major or better and raises a basic attribute, a
   skill she holds trained or specialised, or a skill her plan trains. Loyalty and Salvaging never count, though she
-  holds both trained. A Minor cantrip keeps nothing: such a piece is plain loot, judged by its value like any other.
+  holds both trained. A Minor cantrip alone earns no automatic keep, but the piece may still be an upgrade.
   A kept piece is kept even while her Arcane Lore cannot light it; a piece whose activation needs a skill she lacks is
   kept too, but she wears the best piece that works for her. A defence skill is the exception (next line). With
   `--gear-keep` on, superseded by "She keeps what a planned outfit or job uses" and "A piece that can never light for

@@ -90,6 +90,8 @@ public sealed record FightShowing(string Backs, string Ground, double Share, dou
 /// <param name="Why">Why it is held or not, in words with the numbers.</param>
 public sealed record GearKeepPiece(OwnedArmour Piece, bool Held, GearKeepReason? Reason, double Worth, string Ground, GearLetGo Class, double Key, string Why)
 {
+    internal string WorthUnit { get; init; } = "% of the hour";
+
     /// <summary>The piece's guid (a banked piece's book guid).</summary>
     public uint Guid => Piece.Guid;
 
@@ -395,7 +397,13 @@ public static class GearKeep
         var c = CultureInfo.InvariantCulture;
         var lines = new List<string>();
         var distinct = owned.DistinctBy(p => p.Guid).ToList();
-        var pool = OutfitSearch.Pool(distinct, context, out _, out _, out var vectors);
+        var pool = search.Pool;
+        var vectors = search.Vectors;
+        if (pool is null || vectors is null)
+        {
+            pool = OutfitSearch.Pool(distinct, context, out _, out _, out var rebuilt);
+            vectors = rebuilt;
+        }
         var inPool = pool.Select(p => p.Guid).ToHashSet();
         var lore = context.Skills.Current(MageTemplate.ArcaneLore) ?? 0;
         if (jobs is null)
@@ -411,8 +419,34 @@ public static class GearKeep
 
         var worths = Worths(search.Profiles, pool, worn, vectors, search.Tie);
         var keptAlready = distinct.Where(p => heldBack(p) is not null || utility.ContainsKey(p.Guid) || search.Profiles.Any(r => r.Pick!.Pieces.Any(q => q.Guid == p.Guid))).Select(p => p.Guid).ToHashSet();
+        // A full slot with a better copy needs no backup of the same lines. Other profiles,
+        // utility jobs and explicit holds have first claim, even on a duplicate.
+        var selected = search.Profiles[0].Pick!;
+        var rating = search.Profiles[0].Profile.Terms.Gear;
+        var slots = selected.Pieces.Where(p => vectors.ContainsKey(p.Guid))
+            .ToLookup(p => (vectors[p.Guid].Jewellery, vectors[p.Guid].Shape));
+        bool Superseded(OwnedArmour piece)
+        {
+            if (rating is null || keptAlready.Contains(piece.Guid) || !vectors.TryGetValue(piece.Guid, out var v))
+            {
+                return false;
+            }
+
+            var replacements = slots[(v.Jewellery, v.Shape)];
+            if (replacements.Count() < v.Places)
+            {
+                return false;
+            }
+
+            // A better cantrip can pay for less base armour. Keep alternatives with a distinct line.
+            double Points(OwnedArmour item) => rating.Of([ArmourSetRule.AsWorn(item)], null).Total;
+            return replacements.Any(r => vectors[r.Guid].Dominates(v)
+                || (v.Light == OutfitLight.Now && vectors[r.Guid].CoversLines(v) && Points(r) > Points(piece)));
+        }
+
+        var superseded = distinct.Where(Superseded).Select(p => p.Guid).ToHashSet();
         var shows = new Dictionary<uint, FightShowing>();
-        var standIns = spares is null ? [] : StandIns(search.Profiles, distinct, pool, worn, vectors, search.Tie, keptAlready, spares, lines, shows);
+        var standIns = spares is null ? [] : StandIns(search.Profiles, [.. distinct.Where(p => !superseded.Contains(p.Guid))], pool, worn, vectors, search.Tie, keptAlready, spares, lines, shows);
         var pieces = new List<GearKeepPiece>();
         foreach (var p in distinct)
         {
@@ -456,6 +490,12 @@ public static class GearKeep
                 continue;
             }
 
+            if (superseded.Contains(p.Guid))
+            {
+                pieces.Add(new GearKeepPiece(p, false, null, 0, string.Empty, GearLetGo.Dominated, 0, "the planned outfit fills this slot with better gear covering its lines"));
+                continue;
+            }
+
             if (!never && vector is not null && spares is not null && SpareOf(p, vector, standIns.GetValueOrDefault(p.Guid), spares) is { } spare)
             {
                 pieces.Add(spare);
@@ -475,6 +515,11 @@ public static class GearKeep
             pieces = SlotSpares(pieces, spares);
             pieces = Fantastics(pieces, p => spares.Storable(p.Piece) ? shows.GetValueOrDefault(p.Guid) : null);
             pieces = [.. pieces.Select(p => shows.TryGetValue(p.Guid, out var shown) ? p with { Showing = shown } : p)];
+        }
+
+        if (selected.Fast.Gear.HasValue)
+        {
+            pieces = [.. pieces.Select(p => p with { WorthUnit = " equipment points" })];
         }
 
         var plan = new GearKeepPlan(pieces, search.Profiles[0].Profile.GroundName, lines, report);
@@ -515,7 +560,7 @@ public static class GearKeep
         {
             GearKeepReason.Held => "never let go",
             GearKeepReason.Utility => "worth above 0 and under every positive worth",
-            _ => string.Create(c, $"worth {p.Worth:0.###}% of the hour"),
+            _ => string.Create(c, $"worth {p.Worth:0.###}{p.WorthUnit}"),
         };
         var ward = p.Ward is { } damage ? string.Create(c, $"; the ward against {damage} of {p.Ground}") : string.Empty;
         return string.Create(c, $"gear-keep: {(report ? "would hold" : "holds")} {p.Piece} as {reason}, {worth} ({(p.Ground.Length > 0 ? p.Ground : p.Why)}){ward}");
@@ -587,7 +632,7 @@ public static class GearKeep
 
     /// <summary>The verdict on a profile's outfit of <paramref name="pieces"/> over what she wears that the search does not weigh, with her Arcane Lore at <paramref name="lore"/> (null: the profile's).</summary>
     private static OutfitVerdict FastOf(OutfitProfileRun run, IReadOnlyList<WornPiece> fixedWorn, IReadOnlyDictionary<uint, WornPiece> wornByGuid, IEnumerable<OwnedArmour> pieces, int? lore) =>
-        run.Profile.Terms.Fast(run.Profile.Terms.SheetOf([.. fixedWorn, .. pieces.Select(p => wornByGuid.TryGetValue(p.Guid, out var w) ? w : ArmourSetRule.AsWorn(p))], lore ?? run.Profile.Lore));
+        run.Profile.Terms.Evaluate([.. fixedWorn, .. pieces.Select(p => wornByGuid.TryGetValue(p.Guid, out var w) ? w : ArmourSetRule.AsWorn(p))], lore ?? run.Profile.Lore, out _, run.Memo);
 
     /// <summary>
     /// The share of a picked piece's gain a stand-in recovers: the gain of the outfit with the stand-in over the slot empty, over the gain with the picked piece (<see cref="OutfitScore.Gain"/>). 1 when the stand-in is at least
@@ -783,7 +828,7 @@ public static class GearKeep
         var c = CultureInfo.InvariantCulture;
         if (standIn is { Far: true } worn)
         {
-            return new GearKeepPiece(p, true, GearKeepReason.Spare, worn.Value, worn.Ground, GearLetGo.Spare, 1 + worn.Value, string.Create(c, $"its magic lights at Arcane Lore {v.LoreAt}, past the horizon ({HorizonLevels} levels), and at that lore she would wear it in place of '{worn.Backs}' ({worn.Ground}): a gain of {worn.Value:0.###}%, over the swap margin {spares.Margin:0.###}"));
+            return new GearKeepPiece(p, true, GearKeepReason.Spare, worn.Value, worn.Ground, GearLetGo.Spare, 1 + worn.Value, string.Create(c, $"its magic lights at Arcane Lore {v.LoreAt}, past the horizon ({HorizonLevels} levels), and at that lore she would wear it in place of '{worn.Backs}' ({worn.Ground}): a gain of {worn.Value:0.###}, over the swap margin {spares.Margin:0.###}"));
         }
 
         var far = v.Light == OutfitLight.Lore && spares.HorizonLore is { } h && v.LoreAt > h
@@ -820,7 +865,7 @@ public static class GearKeep
         {
             var pick = run.Pick!;
             OutfitVerdict Fast(IEnumerable<OwnedArmour> pieces) =>
-                run.Profile.Terms.Fast(run.Profile.Terms.SheetOf([.. fixedWorn, .. pieces.Select(p => wornByGuid.TryGetValue(p.Guid, out var w) ? w : ArmourSetRule.AsWorn(p))], run.Profile.Lore));
+                FastOf(run, fixedWorn, wornByGuid, pieces, null);
             var picked = pick.Pieces.Select(p => p.Guid).ToHashSet();
             foreach (var piece in pick.Pieces)
             {
@@ -906,7 +951,7 @@ public static class GearKeep
             ask.Add((b, string.Create(c, $"let go for '{Name(keep, d.Guid)}', ranked above it")));
             reasons.Add(string.Create(c, $"room: for '{Name(keep, d.Guid)}' rank {keep.RankOf(d.Guid)}"));
             letGo.Add(b);
-            lines.Add(string.Create(c, $"gear-keep: {would}let go {p.Piece} #{b.Number} rank {keep.RankOf(p.Guid)} ({p.Worth:0.###}% of the hour on {(p.Ground.Length > 0 ? p.Ground : "no ground")}) for '{Name(keep, d.Guid)}' rank {keep.RankOf(d.Guid)}"));
+            lines.Add(string.Create(c, $"gear-keep: {would}let go {p.Piece} #{b.Number} rank {keep.RankOf(p.Guid)} ({p.Worth:0.###}{p.WorthUnit} on {(p.Ground.Length > 0 ? p.Ground : "no ground")}) for '{Name(keep, d.Guid)}' rank {keep.RankOf(d.Guid)}"));
             h++;
             placed++;
         }
@@ -1096,7 +1141,7 @@ public static class GearKeep
     {
         var c = CultureInfo.InvariantCulture;
         var fill = before is { } b && after is { } a ? string.Create(c, $"the bot's fill {Fill(b, capacity)} to {Fill(a, capacity)}") : "the bot's fill unchanged";
-        return string.Create(c, $"{(report ? "would " : string.Empty)}let go '{p.Piece.Piece.Name}' 0x{guid:X8} {where} for {reason}: worth {p.Worth:0.###}% of the hour ({ClassWord(p)}), slot {SlotName(p.Piece.Piece)}, spare {p.Spare}, rank {keep.RankOf(guid)}; {fill}");
+        return string.Create(c, $"{(report ? "would " : string.Empty)}let go '{p.Piece.Piece.Name}' 0x{guid:X8} {where} for {reason}: worth {p.Worth:0.###}{p.WorthUnit} ({ClassWord(p)}), slot {SlotName(p.Piece.Piece)}, spare {p.Spare}, rank {keep.RankOf(guid)}; {fill}");
     }
 
     /// <summary>The stop's discard list as a file's text: a header with the time, the ground and the fill, then one row a piece.</summary>
@@ -1235,7 +1280,7 @@ public sealed class GearKeepMemory
             GearKeepReason.NextGround => string.Create(c, $"the outfit score wears it for {p.Ground}, a ground she goes to next"),
             _ => string.Create(c, $"the outfit score wears it for {p.Ground} at the Arcane Lore she reaches"),
         };
-        return string.Create(c, $"kept: {why} (worth {p.Worth:0.###}% of the hour; the gear keep of the last visit{(plan.Report ? ", in report" : string.Empty)})");
+        return string.Create(c, $"kept: {why} (worth {p.Worth:0.###}{p.WorthUnit}; the gear keep of the last visit{(plan.Report ? ", in report" : string.Empty)})");
     }
 
     /// <summary>

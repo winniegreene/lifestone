@@ -110,6 +110,9 @@ public sealed record LoreWant(uint Guid, string Name, int Difficulty, SelfEquipK
     /// <summary>M6 14 own lore: a piece she wears whose spells are off (her Arcane Lore was under its ItemDifficulty at its wield): lit by a re-wield at that lore (<see cref="LoreSpend.WornWants"/>).</summary>
     public bool Worn { get; init; }
 
+    internal bool EquipmentPoints { get; init; }
+    private string Unit => EquipmentPoints ? " equipment points" : "% of her hour";
+
     /// <summary>
     /// True for the lore a set out of the robe waits on (<see cref="Quartermaster.ArmourSetKind.Lore"/>): docs/autopilot-rules.md, "Armour: out of the robe at three lit great lines", makes the switch a rule, so the
     /// ranks are bought whenever they are in reach, whatever the same experience would bring her magic skills.
@@ -118,8 +121,8 @@ public sealed record LoreWant(uint Guid, string Name, int Difficulty, SelfEquipK
 
     /// <summary>The pick's verdict as the lines print it.</summary>
     public string Verdict => Worn
-        ? string.Create(CultureInfo.InvariantCulture, $"she wears it with its spells off: a re-wield at that lore lights them, gain {Gain:0.###}% of her hour")
-        : string.Create(CultureInfo.InvariantCulture, $"the wear pick would {(Kind == SelfEquipKind.Wear ? "wear" : "replace with")} it at that lore, gain {Gain:0.###}% of her hour over the margin {Margin:0.##}");
+        ? string.Create(CultureInfo.InvariantCulture, $"she wears it with its spells off: a re-wield at that lore lights them, gain {Gain:0.###}{Unit}")
+        : string.Create(CultureInfo.InvariantCulture, $"the wear pick would {(Kind == SelfEquipKind.Wear ? "wear" : "replace with")} it at that lore, gain {Gain:0.###}{Unit} over the margin {Margin:0.##}");
 }
 
 /// <summary>M6 14 (<c>m6-lore-spend</c>): what the experience spend reads for the Arcane Lore rule (<see cref="LoreSpend.Decide"/>).</summary>
@@ -188,7 +191,7 @@ public static class LoreSpend
             var choice = judge.Judge(c, worn, skills);
             if (choice is { Kind: SelfEquipKind.Review, LoreNeed: { } need, LoreKind: SelfEquipKind.Wear or SelfEquipKind.Replace })
             {
-                wants.Add(new LoreWant(c.Guid, c.Name, need, choice.LoreKind, choice.LoreGain, choice.LoreMargin));
+                wants.Add(new LoreWant(c.Guid, c.Name, need, choice.LoreKind, choice.LoreGain, choice.LoreMargin) { EquipmentPoints = judge.Outfit is { Mode: Quartermaster.GearJudgeMode.On, Gear: not null } });
             }
         }
 
@@ -248,7 +251,7 @@ public static class LoreSpend
         }
 
         var gain = WearScore.LitGain(worn, context, terms, lore, difficulty);
-        return gain > Eps ? new LoreWant(w.Guid, w.Name, difficulty, SelfEquipKind.Wear, gain, 0) { Worn = true } : null;
+        return gain > Eps ? new LoreWant(w.Guid, w.Name, difficulty, SelfEquipKind.Wear, gain, 0) { Worn = true, EquipmentPoints = context.Outfit is { Mode: Quartermaster.GearJudgeMode.On, Gear: not null } } : null;
     }
 
     /// <summary>
@@ -268,6 +271,7 @@ public static class LoreSpend
         return new LoreWant(top.Guid, string.Create(CultureInfo.InvariantCulture, $"the armour set's {top.Piece.Name} ({plan.Pieces.Count} pieces, {plan.Dark.Count} dark)"), plan.LoreWanted, plan.Kind == Quartermaster.ArmourSetKind.Wear ? SelfEquipKind.Wear : SelfEquipKind.Replace, plan.LoreGain, 0)
         {
             Ruled = plan.Kind == Quartermaster.ArmourSetKind.Lore,
+            EquipmentPoints = plan.EquipmentPoints,
         };
     }
 
@@ -400,6 +404,12 @@ public static class LoreSpend
 
             var cost = Math.Max(0, (long)list[to] - spent);
             var (alternative, alternativeWhy) = Alternative(table, q, cost, context, terms);
+            if (want.EquipmentPoints)
+            {
+                alternative = Quartermaster.OutfitScore.PointsForRateGain(alternative);
+                alternativeWhy += string.Create(c, $" ({alternative:0.###} equipment points)");
+            }
+
             var pays = want.Ruled || want.Gain > alternative + Eps;
             var by = CasterSpend.ReachedBy(prices, allocations);
             var time = facts.XpPerHour is > 0 and var rate ? string.Create(c, $"{cost / rate:0.0} h of her play at {rate:N0} an hour ({facts.Rate})") : $"the time is not priced: {facts.Rate}";
