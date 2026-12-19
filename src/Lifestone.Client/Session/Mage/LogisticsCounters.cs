@@ -541,8 +541,8 @@ public sealed class LogisticsCounters
             ? 0
             : FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out _)?.Price ?? 0;
 
-    /// <summary>The foci the scriveners refused her this session (the sale desk's memory), read in one place.</summary>
-    private static HashSet<uint> FociRefusedOf(GameState state) => SaleDesk.For(state).Memory.FociRefused;
+    /// <summary>Use the same session's focus and spell refusals for both shopping and the quest quote.</summary>
+    private static SaleMemory ShopHistory(GameState state) => SaleDesk.For(state).Memory;
 
     /// <summary>
     /// The coin the way in to the rung whose band holds <paramref name="beforeLevel"/> still asks (<see cref="GateCashRead"/>): the focus the plan names first and the gate's scrolls she lacks, against the purse and the payout of the loot
@@ -571,7 +571,8 @@ public sealed class LogisticsCounters
             return null;
         }
 
-        var refused = FociRefusedOf(state);
+        var memory = ShopHistory(state);
+        var refused = memory.FociRefused;
         var focus = state.Policy.StarterFoci
             ? FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, refused, out _)
             : null;
@@ -603,7 +604,6 @@ public sealed class LogisticsCounters
             }
         }
         var catalog = ScrivenerCatalog.Default;
-        var memory = SaleDesk.For(state).Memory;
         var planned = EverySpellKeep.PlanNeeds(state, destination, rung, OrderLines)
             .Where(n => n.Kind == LearnNeedKind.Due && n.Spell is not null)
             .Select(n => n.GateSpell ?? n.Spell!)
@@ -788,7 +788,7 @@ public sealed class LogisticsCounters
 
         var q = state.Self.Qualities;
         var load = LootContext.Of(state);
-        var fociRefused = FociRefusedOf(state);
+        var fociRefused = ShopHistory(state).FociRefused;
         var key = HashCode.Combine(q.Level, state.Self.Spellbook.Spells.Count, _fociHeld.Count, PurseOf(state), fociRefused.Count, load.Burden, SkillKey(q));
         if (key == _fociKey)
         {

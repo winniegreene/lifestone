@@ -35,6 +35,9 @@ public sealed class SaleDesk
     /// <summary>What the trips' sales remember this session.</summary>
     public SaleMemory Memory { get; } = new();
 
+    /// <summary>Items explicitly pinned or set aside stay in the pack during field exchanges.</summary>
+    internal bool ReservedInPack(uint guid) => Wardrobe.For(_state).IsPinned(guid) || Memory.KeptAside.Contains(guid);
+
     /// <summary>What the pack layout and the self-equip remember this session.</summary>
     public PackMemory Packs { get; } = new();
 

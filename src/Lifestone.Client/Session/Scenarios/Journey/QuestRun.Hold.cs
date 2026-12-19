@@ -246,7 +246,7 @@ public sealed partial class QuestRun : IStationSays
         }
 
         var load = Fighter.LootContext.Of(S.State);
-        var pack = (S.State.Self.Inventory.Count, load.Burden, q.CoinValue);
+        var pack = (S.State.Self.Inventory.Count, load.Burden, PurseView.CoinUnreadAsZero(S.State));
         if (S.Clock.Now - _cashAt >= 1 || pack != _quotedPack)
         {
             (_cashAt, _quotedPack) = (S.Clock.Now, pack);

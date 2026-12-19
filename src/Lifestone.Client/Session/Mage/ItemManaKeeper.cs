@@ -139,10 +139,10 @@ public static class ItemManaKeeper
             return [];
         }
 
-        var pins = Wardrobe.For(state);
+        var sales = SaleDesk.For(state);
         var orders = OrderKeeps.For(state);
         var quests = QuestUseHolds.For(state).Over(ResupplyRun.QuestItemWcids);
-        return [.. held.Where(s => !pins.IsPinned(s.Guid) && !SaleDesk.For(state).Memory.KeptAside.Contains(s.Guid)
+        return [.. held.Where(s => !sales.ReservedInPack(s.Guid)
             && state.Objects.TryGet(s.Guid, out var o) && orders.ReasonOf(o.Weenie.WeenieClassId) is null
             && !quests.Contains(o.Weenie.WeenieClassId) && EfficiencyOrCharge(o.Weenie.WeenieClassId))
             .OrderBy(Rank).ThenBy(s => s.Mana ?? 0).ThenBy(s => s.Guid)];

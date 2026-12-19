@@ -1780,7 +1780,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 {
                     _afterTripPass = false;
                     _log.Info(LogCategory, "ladder: pass: check after: the pass the trip's end owed ended: what waited for it starts now (m6-pass-before-errand)");
-                    return ErrandPendingStarts() ?? ErrandAfterTrip() ?? VillaErrand("after the trip's pass", boundary: true) ?? EnterKnown("after the trip's pass");
+                    return ResumeAfterShopping("after the trip's pass");
                 }
 
                 var walkedHome = _passHomeWalked;
@@ -3693,8 +3693,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return Stop("failed:trip:" + JourneyVerdict.Token(why ?? "failed"), ok: false, "the logistics station failed with the third death, the owner's stop"); // only Unrecoverable reaches here: every other failure is retried or given up above
         }
 
-        return PassBeforeErrand() ?? ErrandPendingStarts() ?? ErrandAfterTrip() ?? VillaErrand("after the trip", boundary: true) ?? EnterKnown("after the trip"); // an errand that waited for the trip runs now, lighter; then the villa schedule's step of this town trip
+        return PassBeforeErrand() ?? ResumeAfterShopping("after the trip"); // an errand that waited for the trip runs now, lighter; then the villa schedule's step of this town trip
     }
+
+    private ScenarioStatus ResumeAfterShopping(string why) =>
+        ErrandPendingStarts() ?? ErrandAfterTrip() ?? VillaErrand(why, boundary: true) ?? EnterKnown(why);
 
     private bool _passAtHomeOwed; // the trip's end read the pass as owed at home (PassAtHomeDue)
     private bool _afterTripPass; // the pass runs before the errands the trip's end would start; they follow its end
