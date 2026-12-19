@@ -391,6 +391,41 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>The shot check blocked until <see cref="Clear"/>; every spot round her is on the ground and none has a line.</summary>
+    private sealed class MovingCover(Func<bool> open) : IShotCheck
+    {
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) =>
+            target == Runner && !open() ? new(ShotAnswer.Blocked, "hill") : new(ShotAnswer.Clear, "clear");
+    }
+
+    [Fact]
+    public void On_a_travel_stop_a_clear_attacker_outside_the_stop_set_is_fought_before_the_blocked_one()
+    {
+        var (t, _) = RunPastRig(anim: 3.0, seconds: 20);
+        var context = t.Context(Burrow, new CreaturePaces(table => table == 0x0900000C ? 3.0 : 0.5));
+        const uint farther = Runner + 2;
+        var hits = new List<uint>();
+        t.R.Api.UseShots(new MovingCover(() => hits.Count > 0));
+        t.Travel.OnRun = (_, ran, _) =>
+        {
+            if (ran == 0)
+            {
+                t.Attacker(Runner, "Armored Tusker", 2f, wcid: 11540);
+                t.Attacker(farther, "Reedshark Ravager", 8f, wcid: 22746);
+                t.Bystander(Runner + 3, "Silver Tusker", 9f, wcid: 7184);
+            }
+        };
+        t.CastAt = (_, target) =>
+        {
+            hits.Add(target);
+            t.Kill(target);
+        };
+
+        var (_, status) = t.RunStation(new RungChangeStation(), context);
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.Lines("fight-back").Take(12)));
+        Assert.Equal([farther, Runner], hits);
+        Assert.Empty(t.Lines("fight-back: no clear line"));
+    }
+
     private sealed class LineShots : IShotCheck
     {
         public bool Clear { get; set; }

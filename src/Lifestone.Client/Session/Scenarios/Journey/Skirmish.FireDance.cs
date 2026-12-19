@@ -1,129 +1,51 @@
-using System.Globalization;
-using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Mage;
-using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
-/// <summary>
-/// M6 14 fire dance (<see cref="FireDance"/>; the owner, 2026-11-15: dancing under fire is ordinary retail play; live ladder23 02:51:52 UTC: the Reedshark Ravagers gave her no lull): the fight-back dances under fire (M6 16 Q7: moved from the travel leg with the fight-back into the skirmish, unchanged). Check, act, check for each cast:
-/// <list type="bullet">
-/// <item><b>Check before</b>: her mana is under the bolt's and the next press's (<see cref="StaminaDance.PressLine"/>), and the dance's answer on her live state (<see cref="FireDance.Decide"/>: it covers her, she is not losing, it still pays, the mana pays the cast). A leaving answer
-/// sends the fight-back on to a spare drink, then to the no-mana branch (<see cref="Run"/>), its token and numbers named.</item>
-/// <item><b>Act</b>: one cast, Revitalize Self or the press, through the cast policy as automation, in the magic mode.</item>
-/// <item><b>Check after</b>: a Revitalize raised her stamina, a press her mana; a round (from its first cast to its press, or to a Revitalize that lands nothing) that netted no mana counts toward <see cref="FireDance.BarrenRounds"/>; the mana
-/// it moved is counted for the crossing (<see cref="ISkirmishHost.Counted"/>). Then the fight-back's loop reads the attacker, the lines and the bolt again: she bolts on when the mana pays the bolt.</item>
-/// </list>
-/// The dance's seconds do not count against the fight-back's bound (<see cref="FightBackSeconds"/>).
-/// </summary>
 internal sealed partial class Skirmish
 {
-    private CastAttempt? _fireCast;
-    private CastChatProof? _fireProof;
-    private bool _fireAfterRevitalize;
-    private bool _fireRoundOpen;
-    private uint _fireRoundStart;
-    private int _fireBarren;
-    private int _fireRounds;
     private double _fireSeconds;
 
-    /// <summary>The casts the dance under fire made for this skirmish's host (report-only).</summary>
     internal int FireDanceCasts { get; private set; }
 
-    /// <summary>A fight-back begins: a round under fire starts again with it (the rounds in a row that netted nothing are the leg's, kept across its fight-backs).</summary>
-    private void FireDanceBegin()
+    // The route advances the same actions and checks as a hunt. Only the route's accounting
+    // and the handoff when no resource action is possible belong here.
+    private IEnumerable<ActionHandle?> Recover(FightScenario recovery, SpellInfo spell, uint mana)
     {
-        _fireAfterRevitalize = false;
-        _fireRoundOpen = false;
-        _fireSeconds = 0;
-    }
-
-    /// <summary>The dance's answer under fire now (pure, <see cref="FireDance.Decide"/>), on her live state and the bolt's <paramref name="boltCost"/>.</summary>
-    private FireDanceStep FireDanceNow(uint boltCost, out DanceLevel[] presses, out uint line)
-    {
-        var round = StaminaDance.Round(S.State, Context.Spells, out var coverWhy);
-        presses = StaminaPress.Levels(S.State, Context.Spells);
-        var q = S.State.Self.Qualities;
-        q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
-        q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
-        ManaOrder.TryManaConversion(q, out var conversion);
-        line = StaminaDance.PressLine(boltCost, presses, conversion, stamina, manaMax);
-        var incoming = host.Watch?.Incoming(S.Clock.Now).PerSecond ?? 0;
-        var input = new FireDanceInput(boltCost, mana, manaMax, stamina, staminaMax, health, incoming, _fireAfterRevitalize, _fireBarren) { Line = line, Conversion = conversion };
-        return FireDance.Decide(in input, round, coverWhy, presses);
-    }
-
-    /// <summary>One cast of the dance under fire (the class's list): <paramref name="step"/> at '<paramref name="name"/>' 0x<paramref name="guid"/>'s fight-back, checked after it lands.</summary>
-    private IEnumerable<ActionHandle?> FireDanceCast(FireDanceStep step, DanceLevel[] presses, string name, uint guid)
-    {
-        var c = CultureInfo.InvariantCulture;
-        var at = S.Clock.Now;
-        foreach (var h in WarBoltPick.MagicBeforeCast(S, TravelLeg.ModeSeconds, Log))
+        var start = S.Clock.Now;
+        while (recovery.Recovering && !recovery.RecoveryWaiting)
         {
-            yield return h;
-        }
-
-        var q = S.State.Self.Qualities;
-        q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
-        if (!_fireRoundOpen)
-        {
-            (_fireRoundOpen, _fireRoundStart) = (true, mana); // a round begins: with a Revitalize, or with a press from the stamina held
-        }
-
-        var revitalize = step.Move == FireDanceMove.Revitalize;
-        var spellId = revitalize ? VitalsMeans.RevitalizeSelf[step.Index] : presses[step.Index].SpellId;
-        var spellName = Context.Spells.TryGetValue(spellId, out var info) ? info.Name : spellId.ToString(c);
-        _fireCast ??= new CastAttempt(S.Actions, S.State, Context.Log, Context.Spells);
-        _fireProof ??= new CastChatProof(S.State, Context.Spells);
-        var request = revitalize
-            ? new CastRequest { Levels = VitalsMeans.RevitalizeSelf, Index = step.Index, Rules = CastRules.Utility(1), Purpose = "fire dance revitalize", Proof = _fireProof }
-            : new CastRequest { Levels = VitalsMeans.StaminaToManaSelf, Index = IndexOf(VitalsMeans.StaminaToManaSelf, spellId), Rules = CastRules.ManaDance(1), Purpose = "fire dance press", Proof = _fireProof };
-        _fireCast.Start(request, S.Clock.Now);
-        var end = CastEnd.Running;
-        while ((end = _fireCast.Step(S.Clock.Now)) == CastEnd.Running)
-        {
-            yield return null;
-        }
-
-        FireDanceCasts++;
-        q.TryGetVitalLevels(MageTemplate.MaxMana, out var manaAfter, out _);
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var staminaAfter, out _);
-        host.Counted(SkirmishTally.DanceCast, (double)manaAfter - mana);
-        string after;
-        if (revitalize && staminaAfter > stamina)
-        {
-            _fireAfterRevitalize = true;
-            after = "the stamina rose: the round's press next";
-        }
-        else
-        {
-            // the round ends: at its press, or at a Revitalize that landed nothing
-            var landed = !revitalize && manaAfter > mana;
-            var net = (double)manaAfter - _fireRoundStart;
-            _fireRounds++;
-            _fireBarren = net > 0 ? 0 : _fireBarren + 1;
-            (_fireAfterRevitalize, _fireRoundOpen) = (false, false);
-            after = string.Create(c, $"{(revitalize ? "check after: the stamina did not rise" : landed ? "the mana rose" : "check after: the mana did not rise")}; round {_fireRounds} netted {net:0} (the round's reading {step.Gives:0.#} {(revitalize ? "stamina" : "net")}); {_fireBarren} of {FireDance.BarrenRounds} rounds in a row netted nothing");
-        }
-
-        _fireSeconds += S.Clock.Now - at;
-        Log(string.Create(c, $"fire dance: {(revitalize ? "revitalize" : "press")}: {spellName} ({end.Name()}) under '{name}' 0x{guid:X8}'s attack: stamina {stamina} -> {staminaAfter} of {staminaMax}, mana {mana} -> {manaAfter} of {manaMax}, health {VitalWord(MageTemplate.MaxHealth)}: {after}"));
-    }
-
-    private static int IndexOf(IReadOnlyList<uint> ids, uint id)
-    {
-        for (var i = 0; i < ids.Count; i++)
-        {
-            if (ids[i] == id)
+            var casting = recovery.RecoveryCasting;
+            var status = recovery.RecoveringHealth
+                ? recovery.DrainStep(S, S.Clock.Now)
+                : recovery.ManaOrderStep(S, S.Clock.Now);
+            if (status != ScenarioStatus.Running)
             {
-                return i;
+                host.Fail("fight-back:recovery", recovery.Failure ?? "combat recovery stopped");
+                yield break;
+            }
+
+            if (casting && !recovery.RecoveryCasting)
+            {
+                FireDanceCasts++;
+                var after = ManaNow() ?? mana;
+                host.Counted(SkirmishTally.DanceCast, (double)after - mana);
+                Log($"fight-back: recovery for {spell.Name}: mana {mana} -> {after}, stamina {VitalWord(MageTemplate.MaxStamina)}");
+            }
+
+            if (recovery.RecoveryDeciding)
+            {
+                break; // Another action would need a fresh target, threat and price check.
+            }
+
+            if (recovery.Recovering && !recovery.RecoveryWaiting)
+            {
+                yield return null;
             }
         }
 
-        return 0;
+        _fireSeconds += S.Clock.Now - start;
     }
 }

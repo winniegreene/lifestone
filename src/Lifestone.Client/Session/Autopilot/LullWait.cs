@@ -39,6 +39,9 @@ internal sealed class LullWait(LullRead read, double atMost = double.PositiveInf
     private double _since = -1;
     private bool _spent; // the bound ended it: it holds no more
 
+    /// <summary>Time left on a running wait at the current frame, including time between trigger checks.</summary>
+    internal double? Remaining(double now, double limit) => _since < 0 || _spent ? null : Math.Max(0, limit - (now - _since));
+
     /// <summary>The seconds the wait had run at the last <see cref="Step"/>.</summary>
     public double Waited { get; private set; }
 

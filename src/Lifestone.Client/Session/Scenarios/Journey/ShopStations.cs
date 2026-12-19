@@ -39,14 +39,11 @@ public abstract class ShopLeg : StationLeg
     /// <summary>Thelnoth's spot (cache/m4/3-2/vendors.tsv).</summary>
     public static readonly Vector3 ThelnothAt = new(30.02f, 159.68f, 66.01f);
 
-    /// <summary>Renald's spot in his back room, behind the counter (the walks end at <see cref="RenaldStand"/> in his front room, never here).</summary>
+    /// <summary>Renald's spot behind the counter.</summary>
     public static readonly Vector3 RenaldAt = new(139.23f, 18.33f, 94.01f);
 
     /// <summary>
-    /// M5 7 P7p: the one stand point every walk to Renald the Elder ends at, as a point goal (the hunt's vendor stage, the vendor-facts station and the resupply station alike): the stop cell and the <c>stop_point</c>
-    /// the den profile names for him (<see cref="GroundVendor.StopPoint"/>), read from the profile, never copied. It lies inside ACE's use radius of him (5 m, cylinder to cylinder: <c>IsWithinUseRadiusOf</c>,
-    /// WorldObject_Use.cs:47-61 @95ef426d), so the open needs no MoveTo of ACE's: the item-end gate's walks that ended at 6.5 m from him, centre to centre, stood about 5.05 m out, and ACE's straight MoveTo from there ran into
-    /// the barrels by his counter and timed out (<c>VendorStopConfirmDatTests</c> proves both on the dats).
+    /// Renald's legacy front-room stop from the den profile. With geometry available the walk uses his outside service window.
     /// </summary>
     public static (uint Cell, Vector3 Point) RenaldStand => RenaldStandOf(GroundCatalog.Get(FightOptions.DefaultGround));
 
@@ -59,11 +56,11 @@ public abstract class ShopLeg : StationLeg
         {
             if (vendor.Wcid == HuntScenario.RenaldWcid)
             {
-                return (vendor.StopCell, vendor.StopPoint ?? throw new InvalidOperationException($"TODO(renald-stand): the profile '{ground.Key}' names Renald the Elder with no stop_point; every walk to him ends at it"));
+                return (vendor.StopCell, vendor.StopPoint ?? throw new InvalidOperationException($"TODO(renald-stand): the profile '{ground.Key}' names Renald the Elder with no stop_point"));
             }
         }
 
-        throw new InvalidOperationException($"TODO(renald-stand): the profile '{ground.Key}' does not name Renald the Elder (weenie class {HuntScenario.RenaldWcid}); every walk to him ends at its stop_point");
+        throw new InvalidOperationException($"TODO(renald-stand): the profile '{ground.Key}' does not name Renald the Elder (weenie class {HuntScenario.RenaldWcid})");
     }
 
     /// <summary>
@@ -142,6 +139,15 @@ public abstract class ShopLeg : StationLeg
     {
         NpcGuid = 0;
         using var doors = new DoorWatch(S);
+        if (Context.Dats is not null && nameContains == ThelnothName)
+        {
+            var healer = GroundCatalog.Get(FightOptions.DefaultGround).Vendors.Single(v => v.Wcid == HuntScenario.ThelnothWcid);
+            foreach (var h in MeetShop(healer, g => NpcGuid = g)) { yield return h; }
+
+            DoorOpened |= doors.DoorOpened;
+            yield break;
+        }
+
         foreach (var side in new[] { offset, -offset })
         {
             var known = NearestContaining(nameContains, 400);
@@ -178,6 +184,15 @@ public abstract class ShopLeg : StationLeg
     {
         NpcGuid = 0;
         using var doors = new DoorWatch(S);
+        if (Context.Dats is not null)
+        {
+            var elder = GroundCatalog.Get(FightOptions.DefaultGround).Vendors.Single(v => v.Wcid == HuntScenario.RenaldWcid);
+            foreach (var h in MeetShop(elder, g => NpcGuid = g)) { yield return h; }
+
+            DoorOpened |= doors.DoorOpened;
+            yield break;
+        }
+
         var (cell, point) = RenaldStand;
         var label = "Renald's stand";
         Log(string.Create(CultureInfo.InvariantCulture, $"Renald: {why}: a point goal to his stand 0x{cell:X8} ({point.X:0.##}, {point.Y:0.##}, {point.Z:0.##}), the den profile's stop_point, inside his 5 m use radius (no MoveTo of ACE's is needed)"));
@@ -216,6 +231,8 @@ public abstract class ShopLeg : StationLeg
     {
         var stuckBefore = S.Actions.Move.ServerMoveToStuckEnds;
         RenaldOpenGuid = renald;
+        foreach (var h in VendorCounter.Face(S, renald)) { yield return h; }
+
         RenaldOpen = VendorCounter.SendOpen(S, renald, ActionSource.Host);
         yield return RenaldOpen;
         var stuckAfter = S.Actions.Move.ServerMoveToStuckEnds;
@@ -230,6 +247,8 @@ public abstract class ShopLeg : StationLeg
 
         RenaldOpenGuid = NpcGuid != 0 ? NpcGuid : renald;
         var again = S.Actions.Move.ServerMoveToStuckEnds;
+        foreach (var h in VendorCounter.Face(S, RenaldOpenGuid)) { yield return h; }
+
         RenaldOpen = VendorCounter.SendOpen(S, RenaldOpenGuid, ActionSource.Host);
         yield return RenaldOpen;
         Log($"{what}, the recovery's open: {Describe(RenaldOpen)} (server MoveTos ended stuck: {again} -> {S.Actions.Move.ServerMoveToStuckEnds})");
@@ -517,6 +536,8 @@ public sealed class VendorFactsRun : ShopLeg
         }
 
         _vendorWindow = true; // the window opens with the send (VendorFrameSampler)
+        foreach (var h in VendorCounter.Face(S, thelnoth)) { yield return h; }
+
         var open = VendorCounter.SendOpen(S, thelnoth, ActionSource.Host);
         yield return open;
         var opened = Confirmed(open, "(a) OpenVendor Thelnoth") && S.State.Vendor is { } && S.State.Vendor.Vendor == thelnoth;

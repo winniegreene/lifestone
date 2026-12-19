@@ -14,6 +14,32 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// </summary>
 public sealed partial class FightScenarioTests
 {
+    [Fact]
+    public void A_rated_hunt_pursues_only_the_selected_kind_even_when_another_is_closer()
+    {
+        var fight = new FightOptions { HuntKinds = new HashSet<uint> { 1629 } };
+        var rig = new FightManaTests.Rig(426, 275, fight: fight);
+        rig.AddTusker(FightManaTests.PlayerY + 5);
+        rig.TuskerWcid = 1629;
+        rig.TuskerName = "Tusker Guard";
+        var expected = rig.AddTusker(FightManaTests.PlayerY + 10);
+        uint aimed = 0;
+        rig.Caster.ProjectileHook = (_, target) => aimed = target;
+        using var scenario = rig.Scenario();
+        rig.Run(scenario, 20, 0.1, () => aimed != 0);
+        Assert.Equal(expected, aimed);
+    }
+
+    [Fact]
+    public void An_empty_rating_cannot_fall_back_to_hunting_a_rejected_creature()
+    {
+        var rig = new FightManaTests.Rig(426, 275, fight: new FightOptions { HuntKinds = new HashSet<uint>() });
+        rig.AddTusker(FightManaTests.PlayerY + 5);
+        using var scenario = rig.Scenario();
+        rig.Run(scenario, 20);
+        Assert.Contains("no eligible target", scenario.Failure, StringComparison.Ordinal);
+    }
+
     private const uint SecondScoutGuid = 0x80003003;
 
     [Fact]

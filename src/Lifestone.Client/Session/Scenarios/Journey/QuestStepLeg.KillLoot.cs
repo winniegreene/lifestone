@@ -39,6 +39,7 @@ public abstract partial class QuestStepLeg
 
     void ISkirmishHost.Killed(uint guid, string name)
     {
+        ForgetAttacker(name);
         if (Context.Facts.KillLoot is null)
         {
             return;

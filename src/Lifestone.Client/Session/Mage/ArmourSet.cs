@@ -286,8 +286,8 @@ public static class ArmourForm
 /// armour set's burden (6,540 for the Pathwarden plate) is carried by them, not by ranks bought before every share:
 /// <list type="bullet">
 /// <item>a worn piece's own lasting spell (an enchantment with no end, duration below 0: ACE keeps an item's enchantments through a death, <c>EnchantmentManager.RemoveAllEnchantments</c>, Managers/EnchantmentManager.cs:354-365 @95ef426d, "except for vitae and item spells"); and</item>
-/// <item>the buff bot's Strength line while the stop at the bot applies to the run (m6-plan.md section 3.1: the line is renewed at home under 45 minutes and a trip home is called under 7; after a death the stop comes before the rebuff), counted whether
-/// or not it is in effect at the instant of the read, so a spend between a death and the stop does not buy forty ranks.</item>
+/// <item>the buff bot's Strength line while the stop at the bot applies to the run. She returns before it expires and renews it at home with under 45 minutes left.
+/// After a death the stop comes before her own rebuff. Counting the line during that gap keeps her from buying forty ranks.</item>
 /// </list>
 /// One Strength line counts, the strongest (ACE keeps the highest power of a spell category in effect, Managers/EnchantmentManager.cs:134-204).
 /// </summary>

@@ -15,7 +15,7 @@ using Xunit.Abstractions;
 namespace Lifestone.Client.Tests.Session.BuffBot;
 
 /// <summary>
-/// The bot's walk to Archmage Cindrue (<c>BotShopTrip</c>) on the retail dats: the journeys' leg planner finds a whole path from its post to her entry hall and back (Exhaustive tier, as the journeys' other
+/// The bot's walk to Archmage Cindrue (<c>BotShopTrip</c>) on the retail dats: the journeys' leg planner finds a whole path from its post to her shop floor and back (Exhaustive tier, as the journeys' other
 /// dat tests). What this does not show: the walk itself, which is proved by the bot's own trip.
 /// </summary>
 [Trait("Tier", "Exhaustive")]
@@ -36,14 +36,15 @@ public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelpe
         }
 
         var post = new CellFrame(BuffBotWire.Cell, new AcFrame(new Vector3(BuffBotWire.X, BuffBotWire.Y, BuffBotWire.Z), Quaternion.Identity));
-        var hall = new CellFrame(BuffBotWire.ShopCell, new AcFrame(new Vector3(BuffBotWire.ShopX, BuffBotWire.ShopY, BuffBotWire.ShopZ), Quaternion.Identity));
-        var there = planner.SourceFor(post.CellId, hall.CellId, map).Plan(post, NavGoal.ToPoint(new NavPoint(BuffBotWire.ShopCell & 0xFFFF0000u, hall.Frame.Origin), BuffBotWire.ShopCell), new NavScars());
-        output.WriteLine($"post -> hall: {there.Status} {there.Reason}, {there.Waypoints.Count} waypoints");
+        var shop = Assert.IsType<CellFrame>(BotShopTrip.ShopStand(fixture.Dats, post));
+        Assert.NotEqual(BuffBotWire.ShopCell, shop.CellId);
+        var there = planner.SourceFor(post.CellId, shop.CellId, map).Plan(post, NavGoal.ToPoint(new NavPoint(shop.CellId & 0xFFFF0000u, shop.Frame.Origin), shop.CellId), new NavScars());
+        output.WriteLine($"post -> shop: {there.Status} {there.Reason}, {there.Waypoints.Count} waypoints");
         Assert.Equal(NavPathStatus.Found, there.Status);
-        Assert.Equal(BuffBotWire.ShopCell, there.Waypoints[^1].At.CellId);
+        Assert.Equal(shop.CellId, there.Waypoints[^1].At.CellId);
 
-        var home = planner.SourceFor(hall.CellId, post.CellId, map).Plan(hall, NavGoal.ToPoint(new NavPoint(BuffBotWire.Cell & 0xFFFF0000u, post.Frame.Origin), BuffBotWire.Cell & 0xFFFF0000u), new NavScars());
-        output.WriteLine($"hall -> post: {home.Status} {home.Reason}, {home.Waypoints.Count} waypoints");
+        var home = planner.SourceFor(shop.CellId, post.CellId, map).Plan(shop, NavGoal.ToPoint(new NavPoint(BuffBotWire.Cell & 0xFFFF0000u, post.Frame.Origin), BuffBotWire.Cell & 0xFFFF0000u), new NavScars());
+        output.WriteLine($"shop -> post: {home.Status} {home.Reason}, {home.Waypoints.Count} waypoints");
         Assert.Equal(NavPathStatus.Found, home.Status);
     }
 }

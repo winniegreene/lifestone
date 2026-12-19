@@ -172,7 +172,7 @@ public sealed partial class FightScenario
     /// </summary>
     /// <param name="session">The session whose state holds the figure.</param>
     /// <param name="report">The cast's end.</param>
-    private bool RefusedForGood(IGameSessionView session, in CastReport report)
+    internal bool RefusedForGood(IGameSessionView session, in CastReport report)
     {
         if (ActionReasons.FromCode(report.Code) != ActionReason.None)
         {

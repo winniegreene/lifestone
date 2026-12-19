@@ -1438,6 +1438,9 @@ public sealed class LogisticsCounters
         }
     }
 
+    /// <summary>Face value already counted by Check for the trip budget.</summary>
+    internal long NoteFaces => _noteFaces;
+
     /// <summary>
     /// The pyreals the trip trigger counts as the purse: the coin now (unread counted as 0) and the face of every trade note held at the last <see cref="Check"/>, the side packs' too (the resupply's <c>FloorPurse</c>). M6 16
     /// E5a1: both from the quartermaster's read (<see cref="PurseView.CoinUnreadAsZero"/>, <see cref="PurseView.NotesHeld"/>), the same sum as before. M6 16 E5a2: a buy changes a note inside a side pack too (<see cref="VendorCounter"/>),
@@ -1485,15 +1488,8 @@ public sealed class LogisticsCounters
     /// <summary>True once a check counted the pack and judged the lines (<see cref="OutlookOf"/> before it holds the profile's lines, nothing held and no call).</summary>
     public bool OutlookCounted { get; private set; }
 
-    /// <summary>
-    /// Counts the stock and judges it. Allocation-free.
-    /// </summary>
-    /// <param name="state">The session's read model.</param>
-    /// <param name="buffCycles">M5 7 F29: the buff cycles the caller has counted so far (the schedule compares them with <see cref="CyclesAtTrip"/>); 0 for a caller that keeps no count, which then never sees the schedule.</param>
-    /// <param name="skipSale">M6 safe load (the owner, 2026-11-20): true to pass over the triggers whose cure is a sale (<see cref="LogisticsVerdict.IsSale"/>), so a trip the sale's floor holds does not hide a later trigger that is not
-    /// held to it (the foci, a scroll to learn).</param>
-    /// <param name="cycleClock">The session clock for the cycle's full-pack trip (<see cref="LogisticsCause.CycleFull"/>); null for a caller that keeps no cycle, or when the hour's clocked trip is asked instead.</param>
-    public LogisticsVerdict Check(GameState state, int buffCycles = 0, bool skipSale = false, double? cycleClock = null)
+    /// <summary>Stock only. HUD refreshes need the same counts as Check without planning sales, foci or spell purchases.</summary>
+    internal LogisticsVerdict CheckStock(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
         if (_lines.Length == 0)
@@ -1584,6 +1580,25 @@ public sealed class LogisticsCounters
         if (due >= 0)
         {
             return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _outlook[due].Under, 0, 0);
+        }
+
+        return LogisticsVerdict.AllWell;
+    }
+
+    /// <summary>
+    /// Counts the stock and judges it. Allocation-free.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="buffCycles">M5 7 F29: the buff cycles the caller has counted so far (the schedule compares them with <see cref="CyclesAtTrip"/>); 0 for a caller that keeps no count, which then never sees the schedule.</param>
+    /// <param name="skipSale">M6 safe load (the owner, 2026-11-20): true to pass over the triggers whose cure is a sale (<see cref="LogisticsVerdict.IsSale"/>), so a trip the sale's floor holds does not hide a later trigger that is not
+    /// held to it (the foci, a scroll to learn).</param>
+    /// <param name="cycleClock">The session clock for the cycle's full-pack trip (<see cref="LogisticsCause.CycleFull"/>); null for a caller that keeps no cycle, or when the hour's clocked trip is asked instead.</param>
+    public LogisticsVerdict Check(GameState state, int buffCycles = 0, bool skipSale = false, double? cycleClock = null)
+    {
+        var stock = CheckStock(state);
+        if (!Active || stock.Kind != LogisticsKind.None)
+        {
+            return stock;
         }
 
         FreeSlots = PackView.MainPackFree(state);

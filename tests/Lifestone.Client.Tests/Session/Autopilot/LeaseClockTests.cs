@@ -32,6 +32,19 @@ public sealed class LeaseClockTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void The_hud_counts_ordered_fight_time_only_after_the_first_kill()
+    {
+        var c = Climb(output);
+        var lease = new HuntLease("timed", Abode, new HuntUntil(HuntUntilKind.Minutes, 5), DateTimeOffset.UnixEpoch);
+        c.Options.Leases.Arm(lease);
+        c.Press();
+        c.Run(_ => lease.Phase == LeasePhase.On);
+        Assert.Equal("The 5m hunt starts with the first kill.", c.Logic.Scenario!.HudNow.Why);
+        c.Run(_ => lease.FightSeconds >= 3);
+        Assert.Equal("4m 57s of fighting left on this hunt.", c.Logic.Scenario!.HudNow.Why);
+    }
+
+    [Fact]
     public void Time_between_fights_never_counts_and_the_revision_rises_at_each_kill_and_each_step_of_fight_time()
     {
         var c = Climb(output, o => o with { TripAfterKills = 6 }); // a supply trip forced after the sixth kill: a gap between two fights on its ground

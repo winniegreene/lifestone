@@ -1,11 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
-using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
-using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -24,19 +22,13 @@ public abstract partial class QuestStepLeg
     /// <summary>The walker's failure words before the guid of the body in the lane (<c>NavRunner</c>'s <c>no path: npc-in-lane:0x&lt;guid&gt;</c>).</summary>
     private const string LaneMarker = "npc-in-lane:0x";
 
-    /// <summary>The seconds a drink's answer and the mana's rise are waited for.</summary>
-    private static readonly double DrinkSeconds = Vitals.DrinkWaits.Seconds(Vitals.DrinkWait.ManaAnswer);
-
     private readonly HashSet<uint> _laneFought = [];
-    private readonly List<uint> _drinkScratch = [];
     private uint _laneTarget;
 
     /// <summary>The one rest for mana a kill or a defence may take, and what came of the last ask.</summary>
     private sealed class ManaRest
     {
         public bool Taken { get; set; }
-
-        public int Drinks { get; set; }
 
         public bool Recovered { get; set; }
 
@@ -120,7 +112,7 @@ public abstract partial class QuestStepLeg
                 {
                     // handed back short of its cast's mana with nothing on her (WaitsForMana): the rest until that cast is paid, then the fight again; the rest is taken, so a shortfall after it leaves the creature
                     _short = null;
-                    foreach (var h in RestForMana(handedBack.Spell, handedBack.Lacking, rest)) { yield return h; }
+                    foreach (var h in RestForMana(handedBack, rest)) { yield return h; }
 
                     if (Alive(guid))
                     {
@@ -147,31 +139,16 @@ public abstract partial class QuestStepLeg
     }
 
     /// <summary>
-    /// A fight short of <paramref name="cost"/>'s mana with no dance to pay it (see the class): a mana drink when one is held, checked by the mana's rise; else the fight's one rest (<see cref="ManaRestRefusal"/>), in peace, lying down
-    /// where the rest rule says so and nothing is in sight (<see cref="RestPose"/>), until she pays <paramref name="cost"/> or one press of Stamina to Mana Self would (<see cref="PressPays"/>), an attack, or
-    /// <see cref="RestSeconds"/>; she stands before the fight goes on. That press is cast once after the rest. <paramref name="rest"/> says whether the mana came back.
+    /// One safe rest after combat recovery had no action available. Return control as soon as the
+    /// mana can fund the spell or a useful transfer. The skirmish rechecks both before casting.
     /// </summary>
-    private IEnumerable<ActionHandle?> RestForMana(SpellInfo cost, string lacking, ManaRest rest)
+    private IEnumerable<ActionHandle?> RestForMana(ShortOfMana handoff, ManaRest rest)
     {
+        var (_, cost, lacking, order) = handoff;
         var c = CultureInfo.InvariantCulture;
         rest.Recovered = false;
         var q = S.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
-        if (rest.Drinks < Vitals.DrinkWaits.ManaDrinksBound && ManaDrinks.Find(S.State, _drinkScratch, out var drinkGuid, out var drink, out _, out var held))
-        {
-            rest.Drinks++;
-            Log(string.Create(c, $"kill: {lacking}: a mana drink first: {drink.Name} 0x{drinkGuid:X8} (+{drink.Boost}, {held} drink(s) held besides the recall's kept potion); check after: the mana read again"));
-            var sent = S.Actions.Drink(drinkGuid, ActionSource.Automation);
-            foreach (var h in Until(() => sent.Outcome is not null, DrinkSeconds)) { yield return h; }
-
-            foreach (var h in Until(() => q.TryGetVitalLevels(MageTemplate.MaxMana, out var after, out _) && after > mana, DrinkSeconds)) { yield return h; }
-
-            rest.Recovered = q.TryGetVitalLevels(MageTemplate.MaxMana, out var drunk, out _) && drunk > mana;
-            rest.Why = string.Create(c, $"the mana drink: mana {mana} -> {drunk}");
-            Log($"kill: {rest.Why}");
-            yield break;
-        }
-
         var policy = RestPolicy.Applies(S.State);
         var mayLie = RestPolicy.MayLieDown(S.State);
         if (RestRefusedNow(rest) is { } refused)
@@ -195,7 +172,7 @@ public abstract partial class QuestStepLeg
         string end;
         while (true)
         {
-            if (ManaFor(cost) || PressPays(cost))
+            if (order.CanResume(q))
             {
                 end = "the mana is back";
                 break;
@@ -222,20 +199,10 @@ public abstract partial class QuestStepLeg
             yield return null;
         }
 
-        var pressed = false;
-        if (!ManaFor(cost) && PressPays(cost) && StaminaPress.NetNow(S.State, Context.Spells) is var net and > 0)
-        {
-            // the rest went to a press's mana: the press is the rest's own, as the fight's rest before a pull presses (FightScenario.PullRest.cs)
-            foreach (var h in ReadyMagic()) { yield return h; }
-
-            foreach (var h in PressOnce(cost, net)) { yield return h; }
-
-            pressed = true;
-        }
-
-        rest.Recovered = ManaFor(cost);
+        // The shared combat order rechecks whether to transfer or cast after standing up.
+        rest.Recovered = order.CanResume(q);
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var manaAfter, out _);
-        rest.Why = string.Create(c, $"recovery=rest-for-mana: {end} after {S.Clock.Now - started:0.0} s{(pressed ? ", then one press" : string.Empty)}: mana {mana} -> {manaAfter} of {manaMax}, {cost.Name}'s {cost.BaseMana} {(rest.Recovered ? "paid: the fight goes on" : "still short")}");
+        rest.Why = string.Create(c, $"recovery=rest-for-mana: {end} after {S.Clock.Now - started:0.0} s: mana {mana} -> {manaAfter} of {manaMax}, {cost.Name}'s {cost.BaseMana} {(rest.Recovered ? "paid: the fight goes on" : "still short")}");
         Log("check after: " + rest.Why);
     }
 
@@ -262,41 +229,5 @@ public abstract partial class QuestStepLeg
         }
 
         return false;
-    }
-
-    /// <summary>True when one press of Stamina to Mana Self now (<see cref="StaminaPress.NetNow"/>: the best level's net at the stamina and the mana held) would bring her mana to <paramref name="cost"/>'s.</summary>
-    private bool PressPays(SpellInfo cost) =>
-        S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) && StaminaPress.NetNow(S.State, Context.Spells) is var net and > 0 && mana + net >= cost.BaseMana;
-
-    /// <summary>One press of Stamina to Mana Self at the level that nets the most now (<see cref="ManaOrder.BestNetLevel"/>), cast through <see cref="CastAttempt"/> as the kill's dance casts it, checked by the vitals after.</summary>
-    private IEnumerable<ActionHandle?> PressOnce(SpellInfo cost, double net)
-    {
-        var q = S.State.Self.Qualities;
-        q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
-        var presses = StaminaPress.Levels(S.State, Context.Spells);
-        ManaOrder.TryManaConversion(q, out var conversion);
-        var best = ManaOrder.BestNetLevel(presses, stamina, mana, conversion, ManaOrderOptions.DefaultTryChance, out _);
-        if (best < 0)
-        {
-            Log("kill: the rest's press: no level lands now: none cast");
-            yield break;
-        }
-
-        var spellId = presses[best].SpellId;
-        _danceCast ??= new CastAttempt(S.Actions, S.State, Context.Log, Context.Spells);
-        _danceProof ??= new CastChatProof(S.State, Context.Spells);
-        _danceCast.Start(new CastRequest { Levels = VitalsMeans.StaminaToManaSelf, Index = LevelIndex(VitalsMeans.StaminaToManaSelf, spellId), Rules = CastRules.ManaDance(1), Purpose = "quest kill rest press", Proof = _danceProof }, S.Clock.Now);
-        CastEnd end;
-        while ((end = _danceCast.Step(S.Clock.Now)) == CastEnd.Running)
-        {
-            yield return null;
-        }
-
-        DanceCasts++;
-        q.TryGetVitalLevels(MageTemplate.MaxMana, out var manaAfter, out _);
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var staminaAfter, out _);
-        var name = Context.Spells.TryGetValue(spellId, out var info) ? info.Name : spellId.ToString(CultureInfo.InvariantCulture);
-        Log(string.Create(CultureInfo.InvariantCulture, $"kill: the rest's press for {cost.Name} ({cost.BaseMana} mana): {name} ({end.Name()}), {net:0} net expected; stamina {stamina} -> {staminaAfter} of {staminaMax}, mana {mana} -> {manaAfter} of {manaMax}"));
     }
 }

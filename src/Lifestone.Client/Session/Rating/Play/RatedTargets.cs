@@ -18,6 +18,22 @@ public readonly record struct RatedTargetKind(uint Wcid, int Slots, double Xp, d
 /// </summary>
 public static class RatedTargets
 {
+    // Generate the hunt from the current sheet and reachable spawns. Apply exclusions before
+    // scoring so an inaccessible or forbidden high-XP creature cannot displace a real target.
+    // A missing rating is different from a completed rating with no safe targets.
+    internal static IReadOnlySet<uint>? ForHunt(HuntingGround ground, IReadOnlyList<MapSlot> slots, SpotHer her, double cycle)
+    {
+        var available = slots.Where(s => ground.IsWalkable(s.Cell) && ground.RoleOf(s.Wcid) == GroundRole.Target);
+        var kinds = KindsOf(available.Select(s => s.Wcid), her);
+        if (!kinds.Any(k => k.SecondsPerKill > 0 && k.DeathAlone is not null))
+        {
+            return null;
+        }
+
+        var roles = Choose(kinds, cycle, her.Pace.StandSecondsPerKill, her.DeathBar);
+        return roles.Where(r => r.Value.Target).Select(r => r.Key).ToHashSet();
+    }
+
     /// <summary>The roles: for each kind, whether it is a target, and why.</summary>
     /// <param name="kinds">The ground's kinds.</param>
     /// <param name="cycleSeconds">The seconds from a kill to the slot's next creature (the generators' delay), 0 when not known: she is then counted as never waiting.</param>

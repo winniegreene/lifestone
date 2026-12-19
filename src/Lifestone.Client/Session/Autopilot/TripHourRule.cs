@@ -13,6 +13,10 @@ namespace Lifestone.Client.Session.Autopilot;
 /// </summary>
 public static class TripHourRule
 {
+    /// <summary>Errands that can share the return for bot buffs.</summary>
+    internal static bool Serves(LogisticsCause cause) =>
+        cause is LogisticsCause.StockLow or LogisticsCause.Learn or LogisticsCause.Sale or LogisticsCause.Foci or LogisticsCause.Cadence or LogisticsCause.Slots;
+
     /// <summary>True when the trip waits for the bot's trip; <paramref name="why"/> says why either way.</summary>
     /// <param name="cause">The counters' cause.</param>
     /// <param name="botLeast">The seconds left on the bot's least line (<c>BuffBotRule.MinRemaining</c>); NaN or infinite when unread.</param>
@@ -25,7 +29,7 @@ public static class TripHourRule
     public static bool Holds(LogisticsCause cause, double botLeast, double tripUnder, int held, int stopUnder, int used, double minutes, out string why)
     {
         var c = CultureInfo.InvariantCulture;
-        if (cause is not (LogisticsCause.StockLow or LogisticsCause.Learn or LogisticsCause.Sale or LogisticsCause.Foci or LogisticsCause.Cadence or LogisticsCause.Slots))
+        if (!Serves(cause))
         {
             why = string.Create(c, $"a {cause} trip never waits for the bot's hour");
             return false;

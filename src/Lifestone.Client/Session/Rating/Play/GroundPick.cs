@@ -28,6 +28,9 @@ public sealed record RatedGround(string Key, string Name, double? XpPerHour, dou
 /// <param name="Why">Which rule gave <paramref name="Leaves"/>.</param>
 public sealed record GroundPick(RatingPlayMode Mode, string Today, RatedGround? TodayRated, RatedGround? Best, double? Gain, bool Leaves, string Why)
 {
+    // Built on the rating thread before publication. Never mutate a plan in an active fight.
+    internal IReadOnlyDictionary<string, IReadOnlySet<uint>>? HuntKinds { get; init; }
+
     /// <summary>True when <see cref="Best"/> is a ground she survives that pays <see cref="GroundPickRule.LeaveGain"/> more than today's, wherever she stood when the sums were asked: <see cref="RatedSwitch"/> takes it at her next departure from town.</summary>
     public bool Wants { get; init; }
 

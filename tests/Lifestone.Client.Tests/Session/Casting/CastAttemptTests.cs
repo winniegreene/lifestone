@@ -145,6 +145,24 @@ public sealed class CastAttemptTests
         Assert.Equal(3, u.A.Report.Tries);
     }
 
+    private sealed class ClosedPath : IShotCheck
+    {
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => new(ShotAnswer.Blocked, "wall");
+    }
+
+    [Fact]
+    public void A_fizzle_cannot_retry_a_bolt_through_a_new_obstruction()
+    {
+        var t = new Rig();
+        var rig = new Journey.QuestRig();
+        rig.R.Api.UseShots(new ClosedPath());
+        t.A.Start(new CastRequest { Levels = Bolts, Index = 2, Target = Monster, Rules = CastRules.Bolt, ProjectileView = rig.Session }, t.Now);
+        t.Pump();
+        Assert.Equal(CastEnd.LineBlocked, t.Fizzle());
+        Assert.Equal(1, t.Sends);
+        Assert.Equal(1, t.A.Report.Tries);
+    }
+
     [Fact]
     public void Bolt_reproduces_the_fight_one_level_down_to_the_next_usable_level_once_per_scenario()
     {

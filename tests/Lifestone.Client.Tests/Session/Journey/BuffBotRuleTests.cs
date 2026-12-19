@@ -174,8 +174,8 @@ public sealed class BuffBotRuleTests
         Assert.Equal(["Blade Protection Self", "Piercing Protection Self", "Fire Protection Self", "Cold Protection Self", "Acid Protection Self", "Lightning Protection Self", "Magic Resistance Self", "Impregnability Self", "Arcane Enlightenment Self"], all.Where(r => !r.Up).Select(r => r.Line.Line));
 
         // Every line of 'all' on her: whole by both, and the least seconds are those of the profile read: a protection of 'all' alone about to lapse is the least of 'all' and is not read by the tuskers' profile.
-        var whole = Qualities([.. BuffBotWire.All.Lines.Select(l => Entry(l.SpellId, 0, l.Line == "Piercing Protection Self" ? 300 : 3600))]);
-        Assert.Equal((3600.0, 300.0), (BuffBotRule.MinRemaining(Read(whole, 0, Tusker)), BuffBotRule.MinRemaining(Read(whole, 0, BuffBotWire.All))));
+        var whole = Qualities([.. BuffBotWire.All.Lines.Select(l => Entry(l.SpellId, 0, l.Line == "Piercing Protection Self" ? 90 : 3600))]);
+        Assert.Equal((3600.0, 90.0), (BuffBotRule.MinRemaining(Read(whole, 0, Tusker)), BuffBotRule.MinRemaining(Read(whole, 0, BuffBotWire.All))));
         Assert.True(BuffBotRule.MinRemaining(Read(whole, 0, BuffBotWire.All)) < BuffBotRule.TripUnderSeconds); // what the trip home keys on
         Assert.False(BuffBotRule.Due(Read(Qualities([.. BuffBotWire.All.Lines.Select(l => Entry(l.SpellId, 0, 3600))]), 0, BuffBotWire.All)));
     }

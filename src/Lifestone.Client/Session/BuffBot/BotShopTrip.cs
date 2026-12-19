@@ -2,7 +2,12 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.Animation;
+using Lifestone.Data.Dat;
+using Lifestone.Data.World;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.ServerTools;
@@ -17,7 +22,8 @@ namespace Lifestone.Client.Session.BuffBot;
 /// <param name="post">Its post.</param>
 /// <param name="postRange">How near the post the walk back ends, in metres.</param>
 /// <param name="log">Where its lines go.</param>
-internal sealed class BotShopTrip(Func<IGameSessionView, TravelRequest, double, ITravelLeg> walk, TeleportDestination post, double postRange, Action<string> log) : ScriptLeg("bot-shop", log)
+/// <param name="dats">The host's collision data for choosing a clear spot on the shop floor.</param>
+internal sealed class BotShopTrip(Func<IGameSessionView, TravelRequest, double, ITravelLeg> walk, TeleportDestination post, double postRange, Action<string> log, DatSet? dats = null) : ScriptLeg("bot-shop", log)
 {
     /// <summary>The most one walk may take, in seconds: her stop waits <see cref="BuffBotRule.AwaySeconds"/> for the whole trip, and the shop is about 156 m off.</summary>
     public const double WalkSeconds = 180;
@@ -40,12 +46,26 @@ internal sealed class BotShopTrip(Func<IGameSessionView, TravelRequest, double, 
         _leg = null;
     }
 
+    internal static CellFrame? ShopStand(DatSet? data, CellFrame? from)
+    {
+        var shop = GroundCatalog.Get(FightOptions.DefaultGround).Vendors.Single(v => v.Wcid == BuffBotWire.CindrueWcid);
+        var target = new CellFrame(shop.Cell, new AcFrame(shop.Point, Quaternion.Identity));
+        return ShopWindow.For(data)?.Beside(target, from);
+    }
+
     /// <inheritdoc/>
     protected override IEnumerable<ActionHandle?> Script()
     {
         Stage = "to the shop";
-        var at = new Vector3(BuffBotWire.ShopX, BuffBotWire.ShopY, BuffBotWire.ShopZ);
-        var there = new TravelRequest(Destination(BuffBotWire.CindrueName, BuffBotWire.ShopCell, at), TravelPurpose.Vendor);
+        var at = ShopStand(dats, S.Actions.Move.BodyPosition ?? S.State.Self.Position);
+        if (dats is not null && at is null)
+        {
+            Fail("No visible stop for " + BuffBotWire.CindrueName);
+            yield break;
+        }
+
+        var point = at?.Origin ?? new Vector3(BuffBotWire.ShopX, BuffBotWire.ShopY, BuffBotWire.ShopZ);
+        var there = new TravelRequest(Destination(BuffBotWire.CindrueName, at?.CellId ?? BuffBotWire.ShopCell, point), TravelPurpose.Vendor);
         foreach (var h in Walk(there, "the walk to the shop")) { yield return h; }
 
         if (Failure is null)

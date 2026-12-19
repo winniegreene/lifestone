@@ -60,9 +60,6 @@ public readonly record struct ScarabFigures(int Keep, int PlatinumKeep, int Town
 /// <param name="TriesBeforeMovingOn"><c>tries_before_moving_on</c>: the one figure of every place that gives a thing a few tries and goes on.</param>
 public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> StartOnlyLines, TaperFigures Taper, double PlanCastChance = AutopilotSettings.DefaultPlanCastChance, int WallHits = AutopilotSettings.DefaultWallHits, int? FightBackCap = null, IReadOnlyDictionary<string, QuestCashWant>? QuestCash = null, int TriesBeforeMovingOn = AutopilotSettings.DefaultTriesBeforeMovingOn)
 {
-    /// <summary>Use the combat picker that accounts for bolts in flight.</summary>
-    public bool OptimizeCombat { get; init; } = true;
-
     /// <summary>The Mana Potion settings.</summary>
     public PotionFigures Potions { get; init; } = PotionFigures.Defaults;
 
@@ -86,7 +83,6 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new OwnerFigures(settings.PressWaitsForBest, [.. settings.StartOnlyLines], new TaperFigures(settings.TaperKeepWithBot, settings.TaperKeepSelfBuffed, settings.TaperTripUnder), settings.PlanCastChance, settings.WallHits, settings.FightBackCap, new Dictionary<string, QuestCashWant>(settings.QuestCash), settings.TriesBeforeMovingOn) {
-            OptimizeCombat = settings.OptimizeCombat,
             Potions = new PotionFigures(settings.PotionsMaxLevel, settings.PotionsToCarry),
             Scarabs = new ScarabFigures(settings.ScarabKeep, settings.PlatinumScarabKeep, settings.ScarabTownStopUnder, settings.ScarabTripUnder, settings.ScarabEarlyVisitPercent, settings.DiamondScarabKeep),
         };

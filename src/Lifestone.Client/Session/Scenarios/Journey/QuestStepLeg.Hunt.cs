@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <summary>
 /// The quest's hunt (<see cref="QuestHunt"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): while she stands in the hunt's dungeon, a creature in reach is fought as an attacker is. "In reach": a living creature
 /// that may be attacked (<see cref="HostileReach.LivingCreature"/>), in the dungeon, within <see cref="QuestStepLeg.CastRange"/> of her where the session draws it and on her level (<see cref="OffHerLevel"/>), not run past or left, and not dropped by the shot ledger. A wall
-/// does not hide it: its shot is read, and a blocked one gets the walk fight-back's answer to a blocked line (<see cref="Skirmish.AnswerShot"/>: the bounded step for a line, then Life Magic, then the run past), as on the
+/// does not hide it: its shot is read, and a blocked one gets the walk fight-back's answer to a blocked line (<see cref="Skirmish.Blocked"/>: the bounded step for a line, then Life Magic, then the run past), as on the
 /// ladder's hunt, whose tour walks toward a creature it has no line to. Only the pre-exit hunt may approach a more distant creature. The creature a walk stops for is the fight-back's on that read (<see cref="HeldForFight"/>).
 /// </summary>
 public abstract partial class QuestStepLeg
@@ -111,7 +111,7 @@ public abstract partial class QuestStepLeg
 
         // the read hands its creature to the walk's fight-back, so a blocked line is the fight-back's to answer, never a drop here (docs/autopilot-rules.md, "A quest's dungeon is hunted")
         var shot = _shots.Before(S.Actions.Shots, S, bolt.Id, best, name);
-        _seenBlocked = Skirmish.AnswerShot(shot, Skirmish.ShotFight.FightBack, Context.Facts.SharedFightAnswers) == Skirmish.ShotMove.Cast ? null : shot.Why;
+        _seenBlocked = Skirmish.Blocked(shot) ? shot.Why : null;
         _seen = best;
         LastSightAt = now;
         return best;

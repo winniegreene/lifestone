@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
@@ -97,7 +98,8 @@ public sealed class LockpickBuyStation(bool back = true) : IStation
                 }
 
                 var reached = false;
-                foreach (var h in Meet(merchant, TravelPurpose.Vendor, ShopLeg.UnseenVendorReachMetres, ShopLeg.UnseenVendorReachMetres + 1, g => reached = g != 0)) { yield return h; }
+                var shop = new GroundVendor(merchant.Name, merchant.Wcid, merchant.Guid, merchant.Cell, merchant.Point, merchant.Cell, null, 0, []);
+                foreach (var h in MeetShop(shop, g => reached = g != 0)) { yield return h; }
 
                 if (!reached)
                 {

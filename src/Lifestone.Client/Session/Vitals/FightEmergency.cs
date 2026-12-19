@@ -178,6 +178,8 @@ public sealed class FightEmergency
         return true;
     }
 
+    internal static Threat.FullestPick SourcePick() => new Threat.FullestPick(Threat.FullestRule.EmergencyDrain);
+
     /// <summary>
     /// The index of the best candidate among <paramref name="healthFractions"/> and <paramref name="distances"/> (parallel, the first <paramref name="count"/>): the most health left, the nearest among those within a hundredth of it;
     /// -1 for none. Candidates marked in <paramref name="excluded"/> are skipped.
@@ -188,7 +190,7 @@ public sealed class FightEmergency
     /// <param name="count">How many candidates.</param>
     public static int Fullest(ReadOnlySpan<float> healthFractions, ReadOnlySpan<float> distances, ReadOnlySpan<bool> excluded, int count)
     {
-        var pick = new Threat.FullestPick(Threat.FullestRule.EmergencyDrain); // M6 16 E2d: the one comparison, by this pick's rule (the most, the nearest among those within a hundredth of it)
+        var pick = SourcePick(); // M6 16 E2d: the one comparison, by this pick's rule (the most, the nearest among those within a hundredth of it)
         for (var i = 0; i < count; i++)
         {
             if (i < excluded.Length && excluded[i])

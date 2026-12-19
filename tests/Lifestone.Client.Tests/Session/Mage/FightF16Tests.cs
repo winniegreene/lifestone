@@ -248,13 +248,6 @@ public sealed class FightF16Tests
         // Once the bolt establishes the target's health, a low drain can still win as an attack.
         Assert.Equal(DrainOne, off.Caster.Answered[1].Spell);
         Assert.Contains(off.Log.Lines, line => line.Contains("health: drain as an attack:", StringComparison.Ordinal));
-
-        var legacy = Rig(healthPercent: 55, tuskers: 1, out _, fight: new FightOptions { EmergencyFloorPercent = 0 });
-        legacy.R.H.State.OwnerFigures = legacy.R.H.State.OwnerFigures with { OptimizeCombat = false };
-        var original = legacy.Scenario();
-        legacy.Run(original, 10, 0.1, () => legacy.Caster.Answered.Count >= 3);
-        Assert.DoesNotContain(legacy.Caster.Answered, a => a.Spell == DrainOne);
-        Assert.Equal(0, original.EmergencyDrains);
     }
 
     [Fact]

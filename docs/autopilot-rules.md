@@ -51,12 +51,12 @@ section of [session.md](session.md).
   one, or a line is under its trip line) waits for a lull at most 45 s, then she recalls home. Either way she leaves only
   while the recall can be paid; otherwise she fights on and goes at the lull.
 - **The limit of an owed trip's wait** (the owner, 2026-12-15; `trip_wait_seconds` in her settings file, `none` by
-  default). A trip she owes while she hunts (a line under its trip line, a sale, the buff bot, the hour, a lapsed buff
+  default). A trip she owes while she hunts (a line under its trip line, a sale, the hour, a lapsed buff
   line) waits for a lull with attackers on her. `none` = as long as it takes. With a number of seconds, 10 to 600, she
   leaves by Lifestone Recall once the wait has run that long, on the same terms as above: only while the recall can be
   paid, otherwise she fights on and goes at the lull. The number is the fight-back's limit too, in place of its 45 s.
   Her file is the only place it is set; it is `none` by default and 45 in Qwinnie's file, after the test character
-  left a fight by the recall at the limit.
+  left a fight by the recall at the limit. A return for bot buffs follows the spell timer described below.
 - **A lull means no hits** (2026-11-15). A lull is no damage notice from any creature inside the window, whatever
   list the creature is on. A creature she left that hits her again is fought. Every "lull" or "no attacker" log line
   names the last hit heard. One read answers it for the trip and the keeper alike (session.md section 111): a trip
@@ -104,30 +104,42 @@ section of [session.md](session.md).
   She keeps her stamina up with Revitalize Self so her mana never runs dry: when her mana runs short and her stamina is
   too low for a press, she casts Revitalize Self, and the press follows. Under the vitals policy the policy casts the
   Revitalize itself, only when its whole roll fits the stamina she is missing (session.md section 119).
-  With Mana Conversion untrained the dance as a whole does not pay, but a press from the stamina she holds does: on a
-  quest or a journey she presses it before a mana drink, and while her mana still pays for the press (session.md
-  section 80, "No mana in a quest's fight").
+  Hunting, quest kills and fights on a walk use the same rules for stamina drains, transfers, refills and drinks.
+  With Mana Conversion untrained she can still turn a surplus of stamina into mana. She makes a useful transfer
+  before a drink and before a shot that would leave her unable to afford the transfer. A cheaper finishing shot
+  counts at its own cost. When no recovery action pays under attack, she checks for a cheaper bolt before giving
+  up the shot. A route can stop to rest only when it is safe.
 - **Choices are made at cast time** from her live skills and vitals (which drain level, a bolt or a vulnerability
   first), never fixed when the character is built.
-- With `optimize_combat` on (the default), she compares usable levels of the matching vulnerability and
-  Drain Health Other against attacking directly. A drain must fit the missing health even if a bolt still
-  in the air misses. She counts travel time once when comparing a run of bolts with a vulnerability first.
+- Hunting, quest steps and travel use the same attack picker. Once a fight starts, she considers every
+  active attacker in reach, including those outside the group that stopped her walk. She keeps a target
+  she can still hit. When she needs another, she weighs the damage each attacker can do while she kills
+  the others. Only eligible targets with a usable line contribute to an area spell. A ring aims at the
+  healthiest of those within its reach.
+- She compares bolts, other War spells, the matching vulnerability and Drain Health Other. A drain must
+  fit the missing health even if a bolt in the air misses. She counts travel time once when comparing
+  a run of bolts with a vulnerability first. After a resist she checks the updated health and costs
+  before retrying within the same attempt limit. Each retry of a projectile checks the line again.
 - Once the cast animation finishes and her hands are ready, she can start a second bolt while the first
   travels. She waits if the target's health is unknown or the first bolt is expected to kill. Each shot
   still needs its own answer. She chooses a cheaper finishing bolt of the same element only if its lowest
-  ordinary hit covers the estimated health left after shots in flight. Quest travel also uses this
-  finishing rule, with its usual wait for impact.
+  ordinary hit covers the estimated health left after shots in flight. She counts extra damage from a
+  vulnerability only after its cast is confirmed and only while it will still be active when the bolt hits.
+  Once she sees the projectile she updates both the arrival time and the expected damage from its speed.
 - **The vulnerability matches the bolt** (2026-11-26; session.md section 56, "The opener"). Each element has its own
   vulnerability spell, and only the one of the bolt she will cast next is scored: Lightning Vulnerability before a
   lightning bolt, Acid before acid, and so on. A bolt whose element is not read gets none.
-- **Low health in a fight.** She drains an attacker when the drain heals more a second than Heal Self, and casts Heal
-  Self otherwise. The choice comes from the spell data, her skill and the target's known health.
-- **She answers every attacker** (M5 D88), even a creature the ground marks as avoided. Travel legs are the one
-  exception (see "Moving").
-- **A line before every bolt** (2026-11-23; session.md section 215). Off a mapped ground (travel, a quest's walk and
-  kill, the pull on a walk) she checks her line before each War Magic bolt. With none, she steps once to a spot that
-  has one; with no such spot near, she walks toward the target, round the wall and through its doorway, until her
-  bolt has a line (2026-11-26). Still none, she pays for no bolt and Life Magic takes the target.
+- **Low health in a fight.** Hunting and the travel guard use the same emergency and safe lines. They check
+  for a usable health drink, then compare Heal Self with affordable drain levels on the fullest reachable
+  creature with a clear line. Among creatures within one percentage point of each other, the nearer one wins.
+  The choice accounts for time until the next hit, missing health, drain resistance, spell speed and observed
+  success. A finishing bolt can take priority when it will stop the only attacker in time or no heal can save her.
+- **She answers every attacker** (M5 D88), even a creature the ground marks as avoided. Travel decides when
+  to run past or stop. Once stopped, she considers all active attackers.
+- **A line before every projectile.** She checks the selected spell and target, including a ring's new
+  aim. If she moves, waits to land or retries a cast, she checks again. A clear attacker takes priority
+  over one behind a wall. If she needs a better line, she can try up to two positions and check again.
+  A retreat keeps moving. A direct Life Magic spell can work where a projectile cannot.
 - **The aggro-aware walk is for outdoors** (2026-11-23; session.md section 200.6). Indoors she runs to where she is
   going and fights only what attacks her: no pull and no reroute round a group asleep on the way. A hostile that
   blocks her only way and a quest's hunt, both below, are the two exceptions.
@@ -236,17 +248,10 @@ section of [session.md](session.md).
   this way; the cap is not raised. Strength keeps its 10% cap.
 - **Slots kept free** (the owner, 2026-12-09; her settings file's `pack_slots_kept_free`, 0 to 10, default 3): plain sell loot never takes the last slots of the main pack, so coin, a scroll she can learn, a great cantrip, a quest's wanted item, a wear upgrade and the kit's mana stones always find one; sell loot may still trade with lower sell loot. A find that had to be taken may use the reserve; the next corpse's plan then drops the sell loot of the lowest value until the reserve is whole (a wearable held only for the next outfit search counts as sell loot here), and a pick-up the server refuses for room drops one piece the same way and tries once more (docs/session.md section 145.5).
 - **Portal gems live in the components pack** (the owner, 2026-12-13; docs/session.md, the packs section). A portal gem she keeps (the Aphus Lassel gem of each tusk quest, which stacks to 25, and the Facility Hub's) is put in the components pack, not the main pack, and so is Blackmoor's Favor, the eternal buff gem she keeps and uses at home. Where she holds part stacks of one gem she merges them first, so five single gems take one slot, then moves the stack in at the same moments the packs are sorted (the start, after a death, each town visit). With no free slot in the components pack the gem stays where it is, named in the log.
-- **The fights answer alike** (2026-12-09; F-0140, F-0164, F-0166; her settings file's `shared_fight_answers`, `on`
-  for the Qwinnie sprint profile, `off` by default elsewhere; `report` acts as `off` and logs a `shared fight answers (report)` line where the answers
-  differ). With it `on`: (1) the Harm Other level, for the Life Magic strike and the drain alike, is the top level she
-  can cast and holds the components for (`WarBoltPick.TopLevel` with `WarBoltPick.ComponentFloor`); (2) a creature she
-  left alone that attacks again is released alone when she can tell it attacked (in reach and facing her, its motion
-  names her), and every creature of its kind only when she cannot tell which; "attacked again" is an attack heard
-  after she left it, by the time of the last attack, in the walk and the quest step alike (`LeftRelease`); (3) every
-  fight answers a blocked shot the same way: she steps to a clear spot (the walk's own step, `Skirmish.ClearSpotStep`)
-  and shoots again, at most `Skirmish.ClearSpotTries` (2) times a target, then the fight's own drop. The walk's
-  fight-back, the ground fight and the quest step's kill and seek take the step. The quest's hunt read has no answer
-  of its own: it hands a blocked creature to the walk's fight-back (2026-12-11, "A quest's dungeon is hunted").
+- **The fights answer alike.** She picks the highest Harm Other level her skill and components allow.
+  A creature left behind for range becomes eligible again after a fresh attack within reach. When
+  several share a name, she uses their motion to identify the attackers. If none can be identified,
+  all matching creatures in reach become eligible again.
 - **Rebuffing** is done in the lull after a kill. Under fire she recasts only a line that has lapsed or is about to.
   On the ground she stays in the magic stance.
 - **She resumes from nearly any state.** At every start she checks her lifestone bind, her portal tie, her components
@@ -925,7 +930,9 @@ The owner's rulings of 2026-11-27 (session.md section 201, "The cut-over"). They
 dungeons too. `off` is the play before it; `report` logs the judge and changes nothing; `on` plays these rulings.
 
 - **The bot's buffs are the hard line until she can cast them herself.** While she works with the bot, she comes home
-  when its buffs run out, as before.
+  at the next lull once the first buff in her bot profile has less than two minutes left. Scrolls and other
+  errands waiting for that trip share its timing. If she keeps taking hits, she tries Lifestone Recall when the
+  first buff has less than one minute left. The general `trip_wait_seconds` limit does not apply to this return.
 - **The cut-over.** Once she can cast on herself 75% of the bot's buff lines at level VII, at the buff bar, on her own
   skills (her own buffs counted, the bot's not), that is close enough. From then on she stays out until she is low on
   Prismatic Tapers, and buffs herself: a line she cannot cast at VII she casts at the highest level she can. If she
@@ -944,7 +951,11 @@ on them with `--rating-in-play=on` ([rating.md](rating.md), "In play").
 - **The ladder is her known path, and she may leave it by herself** (2026-11-27, amended 2026-11-30 by M6 D146).
   When she sets off from town she may switch, with no order, to any ground the rating rates for her, hand-written
   or made by the solver. (It was: a ground the solver made is reached by a hunt order only.)
-- **She picks only when setting off from town, or when told to switch.**
+- **She picks a destination only when setting off from town, or when told to switch.**
+- **She picks what to hunt again at the start of each ordinary level-up fight.** With the live rating on,
+  she uses her last completed assessment of kill time, risk and experience over the respawn cycle.
+  The tour and the fight use the same creature list. They keep the route's exclusions, and she still
+  defends herself against other attackers. An explicit quest or item objective takes precedence.
 - **She switches only for 20% or more experience an hour** above the ground she would otherwise set off for
   (`GroundPickRule.LeaveGain`), **and only to a ground the rating says she survives**, rated strict
   ("Survival is rated strict").

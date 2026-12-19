@@ -11,7 +11,6 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </summary>
 public sealed partial class FightScenario
 {
-    private readonly HealCandidate[] _healCandidates = new HealCandidate[8];
 
     /// <summary>The level (1 to 7) of the Heal Self the fight casts, or 1 when it has none.</summary>
     private int HealSelfLevel() => FightHealPick.HealSelfLevel(_drain.HealId);
@@ -20,7 +19,7 @@ public sealed partial class FightScenario
     /// Heal Self as a candidate: the heal the spell rows give at its level (ACE rolls the boost between its rows, 55 to 120 at level VI, mean 87.5; <c>HandleCastSpell_Boost</c>, <c>WorldObject_Magic.cs</c> 481-491 @95ef426d) or the
     /// measured mean of its casts, cut to the missing health; its cast chance and no resist (a self cast never resists); its mana and seconds. False when it cannot be cast now (not known, not paid for, the mana short).
     /// </summary>
-    private bool HealSelfCandidate(uint missing, uint mana, uint life, out HealCandidate self) => FightHealPick.SelfCandidate(_drain, _heals, _emergencyHealSeconds, missing, mana, life, out self);
+    private bool HealSelfCandidate(uint missing, uint mana, uint life, out HealCandidate self) => FightHealPick.SelfCandidate(_drain, _heals, double.NaN, missing, mana, life, out self);
 
     /// <summary>
     /// One drain level on a target as a candidate: ACE's formula for the target's known health (<see cref="BuffStatMods.Transfer"/>), scaled by the spell's measured ratio and cut to the missing health; the damage it does to the target is
@@ -37,14 +36,8 @@ public sealed partial class FightScenario
     /// the caller casts Heal Self (the floor) or no drain (the picker).
     /// </summary>
     private bool DrainBeatsHealSelf(string place, in DrainLevel level, in DrainSituation s, uint guid, out HealCandidate self, out bool canSelf)
-    {
-        var missing = s.HealthMax > s.Health ? s.HealthMax - s.Health : 0u;
-        canSelf = HealSelfCandidate(missing, s.Mana, s.LifeMagic, out self);
-        _healCandidates[0] = DrainCandidate(in level, in s, guid, out _);
-        var choice = HealPick.Choose(in self, canSelf, _healCandidates.AsSpan(0, 1), Picker.Rates.SecondsPerMana, _options.HealDamageWeight, out var selfRate, out var best, out var bestRate);
-        LogHealPick(place, choice, in self, selfRate, _healCandidates.AsSpan(0, 1), best, bestRate);
-        return choice == 0;
-    }
+        => FightHealPick.BeatsSelf(_drain, _heals, double.NaN, in level, in s, guid, Picker.Rates.SecondsPerMana,
+            _options.HealDamageWeight, _log, LogCategory, place, out self, out canSelf);
 }
 
 /// <summary>
@@ -53,6 +46,18 @@ public sealed partial class FightScenario
 /// </summary>
 internal static class FightHealPick
 {
+    internal static bool BeatsSelf(FightDrain drain, MeasuredHeals heals, double selfSeconds, in DrainLevel level,
+        in DrainSituation situation, uint guid, double secondsPerMana, double damageWeight, ILogSink log, string category,
+        string place, out HealCandidate self, out bool canSelf)
+    {
+        var missing = situation.HealthMax > situation.Health ? situation.HealthMax - situation.Health : 0u;
+        canSelf = SelfCandidate(drain, heals, selfSeconds, missing, situation.Mana, situation.LifeMagic, out self);
+        ReadOnlySpan<HealCandidate> candidates = [DrainCandidate(in level, in situation, guid, heals, out _)];
+        var choice = HealPick.Choose(in self, canSelf, candidates, secondsPerMana, damageWeight, out var selfRate, out var best, out var bestRate);
+        log.Info(category, $"{place}: {HealPick.Line(choice, in self, selfRate, candidates, best, bestRate)}");
+        return choice == 0;
+    }
+
     /// <summary>
     /// M6 7 AA: the share of the blows falling due that are taken to spare the mage while a heal winds up, in <see cref="SaveChance"/> (Lifestone's own, not a retail or ACE figure: nothing here measures a creature's misses; it only orders a slow cast under a quick one).
     /// </summary>

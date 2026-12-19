@@ -64,10 +64,10 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     }
 
     [Theory]
-    [InlineData(true, "Before she hunts on.")] // her buffs cast where she hunts, between two fights
-    [InlineData(false, "Before she heads out to hunt.")]
+    [InlineData(true, "Getting ready to resume the hunt.")] // her buffs cast where she hunts, between two fights
+    [InlineData(false, "Getting ready to leave for the hunt.")]
     public void Casting_her_buffs_says_whether_she_is_already_where_she_hunts(bool inGround, string why) =>
-        Assert.Equal(new PlainNow("Casting her buffs.", why, "Cast her buffs."), AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff, inGround: inGround)));
+        Assert.Equal(new PlainNow("Casting her buffs.", why, "Started casting her buffs."), AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff, inGround: inGround)));
 
     [Fact]
     public void The_town_stops_sale_says_why_first_with_her_load_and_the_burden_read_at_the_move()
@@ -75,7 +75,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         // the numbers stand for what the stop read from the live state (as a live log read them at home, cache/m6/sprint/run-fresh-m6r6/one-window.log: 108% of her capacity at 18:14:05 UTC, 3,845 burden that sells at 18:11:32)
         var plain = AutopilotPlain.Describe(Facts(AutopilotState.Trip, StationKinds.TownSale) with { TownSale = new PlainTownSale("Holtburg", 108, 3_845) });
 
-        Assert.Equal(new PlainNow("Selling loot in Holtburg.", "Her pack is at 108% of what she can carry; 3,845 burden of it sells here before she heads out.", "Sold loot in Holtburg: her pack was at 108% of what she can carry."), plain);
+        Assert.Equal(new PlainNow("Selling loot in Holtburg.", "Her load is 108%. Selling this loot would free 3,845 burden.", "Stopped to sell in Holtburg at 108% load."), plain);
         foreach (var text in new[] { plain.Doing, plain.Why, plain.Story! })
         {
             Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");
@@ -150,7 +150,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     public void The_recall_by_her_portal_tie_and_the_tie_on_the_way_in_say_why()
     {
         var recall = AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.DenTravel, AutopilotState.Trip) with { PortalRecall = true });
-        Assert.Equal(new PlainNow("Recalling to Crater Caves.", "Supplies done; her portal tie takes her straight back.", "Recalled to Crater Caves by her portal tie."), recall);
+        Assert.Equal(new PlainNow("Recalling to Crater Caves.", "Supplies done; her portal tie takes her straight back.", "Started recalling to Crater Caves by her portal tie."), recall);
 
         var walk = AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.DenTravel, AutopilotState.Trip));
         Assert.Equal("Travelling to Crater Caves.", walk.Doing); // no tie: the walk's words, as before
@@ -197,7 +197,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
 
         Assert.Equal(AutopilotPlain.NotExplained, AutopilotPlain.Describe(Facts(AutopilotState.Travel, "no-such-kind")).Why);
         Assert.Equal(new PlainNow("Hunting in Crater Caves.", "Earning experience.", "Started hunting in Crater Caves."), AutopilotPlain.Describe(Facts(AutopilotState.Fight, StationKinds.DenFight, AutopilotState.Travel)));
-        Assert.Equal(new PlainNow("Hunting in Crater Caves.", "Back to hunting.", "Back in Crater Caves."), AutopilotPlain.Describe(Facts(AutopilotState.Fight, StationKinds.DenFight, AutopilotState.Buff, hunted: true, left: true)));
+        Assert.Equal(new PlainNow("Hunting in Crater Caves.", "Earning experience.", "Back in Crater Caves."), AutopilotPlain.Describe(Facts(AutopilotState.Fight, StationKinds.DenFight, AutopilotState.Buff, hunted: true, left: true)));
         Assert.Null(AutopilotPlain.Describe(Facts(AutopilotState.Fight, StationKinds.DenFight, AutopilotState.Upkeep, hunted: true)).Story); // a heal in place is no news
         Assert.Equal("Left Crater Caves: too dangerous to stay.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, retreating: true, inGround: true)).Story);
         Assert.Equal("Went home: the next stone's cave cannot be reached from here: home first.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome) with { NextStoneFromHome = true }).Story);
@@ -250,7 +250,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("Almost out of Prismatic Tapers (12 left).", AutopilotPlain.TripReason(Order(new LogisticsVerdict(LogisticsKind.Stop, LogisticsCause.StockStop, taper, 12, 50, 0, 0))));
         Assert.Equal("Low on Scarabs of Lead (3 left).", AutopilotPlain.TripReason(Order(new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, new StockLine(1, "Scarab of Lead", 10, 5, 1), 3, 5, 0, 0))));
         Assert.Equal("Her pack is too heavy (152% load).", AutopilotPlain.TripReason(Order(new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.Burden, null, 0, 0, 152, 150))));
-        Assert.Equal("An hour of hunting done (61 min); time to sell.", AutopilotPlain.TripReason(Order(LogisticsVerdict.HourUp(61, 60, 120, 150))));
+        Assert.Equal("Time to sell after 61 minutes of hunting.", AutopilotPlain.TripReason(Order(LogisticsVerdict.HourUp(61, 60, 120, 150))));
         Assert.Equal("To sell loot (about 3,600 pyreals) and buy supplies.", AutopilotPlain.TripReason(Order(new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.Sale, null, 0, 0, 0, 0) { SalePayout = 3600 })));
         Assert.Equal("Her buffs from the buff bot are running out.", AutopilotPlain.TripReason(Order(LogisticsVerdict.AllWell, "buff-bot")));
         Assert.Equal("Her regular trip to sell loot.", AutopilotPlain.TripReason(null, JourneyPlans.TripForced));
@@ -319,8 +319,13 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("She reached her target level.", AutopilotPlain.StopReason("level"));
         Assert.Equal("The run's time is up.", AutopilotPlain.StopReason("minutes"));
         Assert.Equal("Someone asked it to stop.", AutopilotPlain.StopReason("request:key"));
-        Assert.Equal("She ran out of a supply she cannot buy.", AutopilotPlain.StopReason("logistics-stop:Prismatic Taper"));
-        Assert.Equal("Something went wrong that it could not fix.", AutopilotPlain.StopReason("failed:fight:factory"));
+        Assert.Equal("She is short of a required supply.", AutopilotPlain.StopReason("logistics-stop:Prismatic Taper"));
+        Assert.Equal("Prismatic Taper stock is low. Her settings say to stop instead of restocking.",
+            AutopilotPlain.StopReason(AutopilotRestockRule.StopName(new StockLine(1, "Prismatic Taper", 500, 300, 50))));
+        Assert.Equal("Lifestone recall timed out without confirmation.", AutopilotPlain.StopReason(LastResortRule.Stop("timed-out")));
+        Assert.Equal("She has no lifestone to recall to.", AutopilotPlain.StopReason(LastResortRule.Stop("no-sanctuary")));
+        Assert.Equal("She could not reconnect to the game.", AutopilotPlain.StopReason(AutopilotScenario.ReconnectFailedStop));
+        Assert.Equal("Autopilot could not recover from an error.", AutopilotPlain.StopReason("failed:fight:factory"));
         Assert.Equal("The run ended.", AutopilotPlain.StopReason(null));
 
         Assert.Equal("Black Spawn Den", AutopilotPlain.Place("Black Spawn Den (Sho, the entrance at 60.0S 57.6W)"));
@@ -358,7 +363,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     public void Counts_and_spans_are_short()
     {
         Assert.Equal(("950", "1.2k", "12k", "1.2M", "34M"), (PlainNumbers.Short(950), PlainNumbers.Short(1_234), PlainNumbers.Short(12_400), PlainNumbers.Short(1_234_567), PlainNumbers.Short(34_000_000)));
-        Assert.Equal(("now", "4m", "1h 05m"), (PlainNumbers.Ago(42), PlainNumbers.Ago(250), PlainNumbers.Ago(3900)));
+        Assert.Equal(("42s", "4m", "1h 05m"), (PlainNumbers.Ago(42), PlainNumbers.Ago(250), PlainNumbers.Ago(3900)));
     }
 
     [Fact]
@@ -439,14 +444,49 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("123:00:01", AutopilotHudModel.Clock((123 * 3600) + 1));
         Assert.Equal("00:00:00", AutopilotHudModel.Clock(-5));
 
-        Assert.Equal("Back to hunting.", view.Why);
+        Assert.Equal("Earning experience.", view.Why);
         var paused = AutopilotHudModel.Format(Input(AutopilotMode.Interrupted));
         Assert.Equal("Autopilot: paused", paused.Title);
         Assert.StartsWith("You have the controls.", paused.Why, StringComparison.Ordinal);
         Assert.Equal(["Back to town when Prismatic Tapers drop under 300 (412 left).", "Stops at level 80."], view.NextLines);
-        Assert.Equal("Nothing planned yet.", AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Next = [] }).Next);
-        Assert.Equal(["now  Back in Crater Caves.", "7m  Left Crater Caves: low on Prismatic Tapers (43 left)."], view.Story);
-        Assert.Equal(["Nothing yet."], AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Story = [] }).Story);
+        Assert.Empty(AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Next = [] }).NextLines);
+        Assert.Equal(["10s  Back in Crater Caves.", "7m  Left Crater Caves: low on Prismatic Tapers (43 left)."], view.Story);
+        Assert.Empty(AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Story = [] }).Story);
+    }
+
+    [Theory]
+    [InlineData(AutopilotMode.Interrupted)]
+    [InlineData(AutopilotMode.Halted)]
+    [InlineData(AutopilotMode.Done)]
+    public void Inactive_modes_drop_the_old_combat_clock_predictions_and_shop_plans(AutopilotMode mode)
+    {
+        var input = Busy() with { Mode = mode };
+        var view = AutopilotHudModel.Format(input);
+        Assert.Equal("Right now", view.NowHeading);
+        Assert.Single(view.NowLines);
+        Assert.Empty(view.NextLines);
+        Assert.Empty(view.SuppliesLines);
+        Assert.DoesNotContain("XP/hr", view.Progress, StringComparison.Ordinal);
+        Assert.Contains("412 kills, 1 death.", view.ProgressLines);
+        Assert.NotEmpty(view.Story);
+    }
+
+    [Fact]
+    public void A_stop_request_replaces_the_schedule_but_keeps_the_live_action()
+    {
+        var view = AutopilotHudModel.Format(Busy() with { Mode = AutopilotMode.Stopping });
+        Assert.Contains("Armored Tusker", view.Now, StringComparison.Ordinal);
+        Assert.Equal("Stopping at the next safe point.", Assert.Single(view.NextLines));
+        Assert.Empty(view.SuppliesLines);
+        Assert.DoesNotContain("Est.", view.Progress, StringComparison.Ordinal);
+        Assert.Equal(20, AutopilotHudFit.Keep([[10], [], [], [], [], []], 10, 4, 20).Height);
+    }
+
+    [Fact]
+    public void The_health_of_a_living_target_never_rounds_to_zero_and_unread_health_is_omitted()
+    {
+        Assert.Contains("(1%)", AutopilotHudModel.Format(Busy() with { TargetHealth = 0.001f }).Now, StringComparison.Ordinal);
+        Assert.DoesNotContain("%", AutopilotHudModel.Format(Busy() with { TargetHealth = float.NaN }).Now, StringComparison.Ordinal);
     }
 
     private static readonly HudProgress Run = new(LevelShare: 0.62, XpPerHour: 840_000, KillsPerHour: 95, Kills: 412, Deaths: 1, VitaePercent: 5, VitaeXpOwed: 120_000, RunSeconds: 7800);
@@ -456,27 +496,27 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     {
         var full = Input(AutopilotMode.Running) with { XpToNext = 1_190_000, Progress = Run };
         Assert.Equal(
-            ["Level 38 (62%): 1.2M xp to go.", "840k xp an hour: level 39 in 1h 25m.", "412 kills (95 an hour), 1 death.", "Vitae 5%: 120k xp clears it.", "On for 2h 10m. Goal: level 80."],
+            ["Level 38 (62%): 1.2M XP left.", "840k XP/hr. Est. 1h 25m to level 39.", "Vitae 5%: 120k XP to clear.", "412 kills (95 an hour), 1 death.", "Run time 2h 10m. Goal: level 80."],
             AutopilotHudModel.Format(full).ProgressLines); // 1,190,000 xp at 840,000 an hour: 5,100 s
 
         (AutopilotHudInput Input, string[] Lines)[] cases =
         [
-            (Input(AutopilotMode.Running), ["Level 38: 1.2M xp to go.", "Goal: level 80."]), // nothing of the run read: what is known
-            (Input(AutopilotMode.Running) with { StopLevel = 0 }, ["Level 38: 1.2M xp to go."]),
-            (Input(AutopilotMode.Running) with { Level = 80 }, ["Level 80: 1.2M xp to go.", "Reached her goal: level 80."]),
+            (Input(AutopilotMode.Running), ["Level 38: 1.2M XP left.", "Goal: level 80."]), // nothing of the run read: what is known
+            (Input(AutopilotMode.Running) with { StopLevel = 0 }, ["Level 38: 1.2M XP left."]),
+            (Input(AutopilotMode.Running) with { Level = 80 }, ["Level 80: 1.2M XP left.", "Reached her goal: level 80."]),
             (Input(AutopilotMode.Running) with { Level = 81, XpToNext = null }, ["Level 81.", "Reached her goal: level 80."]),
-            (Input(AutopilotMode.Running) with { Level = 0, XpToNext = null, StopLevel = 0 }, [AutopilotHudModel.ProgressUnread]),
-            (full with { XpToNext = null, Progress = Run with { VitaeXpOwed = null } }, ["Level 38 (62%).", "840k xp an hour.", "412 kills (95 an hour), 1 death.", "Vitae 5%.", "On for 2h 10m. Goal: level 80."]),
-            (full with { Progress = Run with { XpPerHour = null, KillsPerHour = null, Kills = 0, Deaths = 0, VitaePercent = null, RunSeconds = 30 } }, ["Level 38 (62%): 1.2M xp to go.", "Measuring her pace.", "No kills yet, no deaths.", "On for under a minute. Goal: level 80."]),
-            (full with { Mode = AutopilotMode.Interrupted, Progress = Run with { XpPerHour = null, Kills = 1, KillsPerHour = null, Deaths = 2, VitaePercent = null, RunSeconds = 720 } }, ["Level 38 (62%): 1.2M xp to go.", "1 kill, 2 deaths.", "On for 12m. Goal: level 80."]), // paused: no pace is being measured
-            (full with { StopLevel = 0, Progress = Run with { LevelShare = 0.999, XpPerHour = 0, Kills = 1_204, KillsPerHour = null, Deaths = 0, VitaePercent = null } }, ["Level 38 (99%): 1.2M xp to go.", "0 xp an hour.", "1,204 kills, no deaths.", "On for 2h 10m."]), // a level nearly done never reads 100%
+            (Input(AutopilotMode.Running) with { Level = 0, XpToNext = null, StopLevel = 0 }, []),
+            (full with { XpToNext = null, Progress = Run with { VitaeXpOwed = null } }, ["Level 38 (62%).", "840k XP/hr.", "Vitae 5%.", "412 kills (95 an hour), 1 death.", "Run time 2h 10m. Goal: level 80."]),
+            (full with { Progress = Run with { XpPerHour = null, KillsPerHour = null, Kills = 0, Deaths = 0, VitaePercent = null, RunSeconds = 30 } }, ["Level 38 (62%): 1.2M XP left.", "No kills yet, no deaths.", "Run time 30s. Goal: level 80."]),
+            (full with { Mode = AutopilotMode.Interrupted, Progress = Run with { XpPerHour = null, Kills = 1, KillsPerHour = null, Deaths = 2, VitaePercent = null, RunSeconds = 720 } }, ["Level 38 (62%): 1.2M XP left.", "1 kill, 2 deaths.", "Run time 12m. Goal: level 80."]), // paused: no pace is being measured
+            (full with { StopLevel = 0, Progress = Run with { LevelShare = 0.999, XpPerHour = 0, Kills = 1_204, KillsPerHour = null, Deaths = 0, VitaePercent = null } }, ["Level 38 (99%): 1.2M XP left.", "1,204 kills, no deaths.", "Run time 2h 10m."]), // a level nearly done never reads 100%
         ];
         foreach (var (input, lines) in cases)
         {
             Assert.Equal(lines, AutopilotHudModel.Format(input).ProgressLines);
         }
 
-        Assert.Equal([AutopilotHudModel.SuppliesUnread], AutopilotHudModel.Format(Input(AutopilotMode.Running)).SuppliesLines);
+        Assert.Empty(AutopilotHudModel.Format(Input(AutopilotMode.Running)).SuppliesLines);
         Assert.Equal(Supplies, AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Supplies = Supplies }).SuppliesLines);
         Assert.Equal(string.Join("\n", Supplies), AutopilotHudModel.Format(Input(AutopilotMode.Running) with { Supplies = Supplies }).Supplies);
     }
@@ -598,13 +638,12 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
 
     private static readonly string[] Supplies =
     [
-        "412 Prismatic Tapers (town under 25).", "Pack 62% (town over 85%), 31 slots free.", "1 Mana Potion (kept for her recall).", "50 Platinum Scarabs.", "48,210 pyreals.",
-        "Her spells refill her mana, so she buys no other potions.",
+        "18 Prismatic Tapers (town under 25).", "Pack 62% (town over 85%), 31 slots free.", "48,210 pyreals.", "1 Mana Potion.", "50 Platinum Scarabs.",
     ];
 
     private static AutopilotHudInput Input(AutopilotMode mode) => new(
         mode,
-        new PlainNow("Hunting in Crater Caves.", "Back to hunting.", "Back in Crater Caves."),
+        new PlainNow("Hunting in Crater Caves.", "Earning experience.", "Back in Crater Caves."),
         null,
         null,
         ["Back to town when Prismatic Tapers drop under 300 (412 left).", "Stops at level 80."],
@@ -624,7 +663,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
 
         public event Action? Changed;
 
-        public AutopilotHudInput Read() => Dismissed ? input with { Rares = null } : input;
+        public AutopilotHudInput Read() => input with { Mode = Mode, Rares = Dismissed ? null : input.Rares };
 
         public bool Dismissed { get; private set; }
 
@@ -638,10 +677,11 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     {
         string[] lines =
         [
-            "Back in Crater Caves.", "Left Crater Caves: low on Prismatic Tapers (18 left).", "Bought 1,000 Prismatic Tapers in Uziz.", "Reached level 38.",
+            "Back in Crater Caves.", "Bought 1,000 Prismatic Tapers in Uziz.", "Left Crater Caves: low on Prismatic Tapers (18 left).", "Reached level 38.",
             "Started hunting in Crater Caves.", "Went to Uziz for Platinum Scarabs: 0 left to pay the buff bot.", "Her gear for Crater Caves earns more than what she wore: changed 3 pieces.", "Moving on to Crater Caves.",
         ];
-        var story = lines.Select((text, i) => new StoryEntry(4000 - (i * 300), text)).ToList();
+        const double backInCaves = 4010 - 735;
+        var story = lines.Select((text, i) => new StoryEntry(backInCaves - (i * 300), text)).ToList();
         return Input(AutopilotMode.Running) with
         {
             TargetName = "Armored Tusker",
@@ -654,12 +694,12 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
             Supplies = Supplies,
             Story = story,
             Now = 4010,
-            PlainSince = 4010 - 735,
+            PlainSince = backInCaves,
         };
     }
 
     [RequiresLocalDatsTheory]
-    [InlineData(800, 600, new[] { 3, 1, 2, 2, 2, 1 })] // 180 px wide: the long lines wrap, so supplies, progress and the story are cut
+    [InlineData(800, 600, new[] { 3, 1, 2, 2, 2, 2 })] // 180 px wide: the long lines wrap, so supplies, progress and the story are cut
     [InlineData(1280, 720, new[] { 3, 1, 2, 2, 2, 2 })] // 240 px wide over the chat's default place, 266 tall here: a band of 416, so two lines each of progress, supplies and the story
     public void Over_the_dats_the_window_shows_in_its_band_and_fits_its_sections_to_it(int width, int height, int[] kept)
     {
@@ -745,6 +785,18 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         rig.Frame();
         Assert.False(hud.IsShown); // the Apps key hid it
         hud.Toggle();
+        feed.Mode = AutopilotMode.Interrupted;
+        feed.Raise();
+        rig.Frame();
+        Assert.Equal(0, hud.Kept[AutopilotHudFit.Next]);
+        Assert.Equal(0, hud.Kept[AutopilotHudFit.Supplies]);
+        Assert.False(window.GetChildRecursive(AutopilotHud.FirstHeadingId + AutopilotHudFit.Next)!.Visible);
+        Assert.Equal("Right now", hud.View!.NowHeading);
+        feed.Mode = AutopilotMode.Running;
+        feed.Raise();
+        rig.Frame();
+        Assert.Equal(kept, hud.Kept);
+
         feed.Mode = AutopilotMode.Off;
         rig.Frame();
         Assert.False(hud.IsShown); // the dial is off

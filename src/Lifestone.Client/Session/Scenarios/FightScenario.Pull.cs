@@ -137,7 +137,7 @@ public sealed partial class FightScenario
     private ScenarioStatus? PullHolder(IGameSessionView session, double clock, in CellFrame here, PullStand stand, DefenceMove defence)
     {
         var c = CultureInfo.InvariantCulture;
-        if (_killFirstPick.Nearest(session.State.Objects, _pullWcid, in here, _range, _pullHolderCell, _pickExcluded, out var holder, session.Live))
+        if (Route.Priority.Nearest(session.State.Objects, _pullWcid, in here, _range, _pullHolderCell, _pickExcluded, out var holder, session.Live))
         {
             var memory = TrophyPullMemory.For(session.State);
             memory.NoteTry(stand.Quest);
@@ -166,7 +166,7 @@ public sealed partial class FightScenario
 
     private ScenarioStatus? PullFight(IGameSessionView session, double clock, in CellFrame here, DefenceMove defence)
     {
-        if (_killFirstPick.Nearest(session.State.Objects, _pullWcid, in here, _range, _cellFilter, _pickExcluded, out var holder, session.Live))
+        if (Route.Priority.Nearest(session.State.Objects, _pullWcid, in here, _range, _cellFilter, _pickExcluded, out var holder, session.Live))
         {
             _pullSince = clock;
             return BeginTarget(session, clock, in here, holder, defence, leaving: false); // a resisted shot left it asleep: the named holder again, no other

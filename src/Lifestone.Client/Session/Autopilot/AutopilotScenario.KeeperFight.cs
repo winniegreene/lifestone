@@ -331,10 +331,11 @@ public sealed partial class AutopilotScenario
     /// M6 7 BD: true while a logistics trip asked in the fight waits for the lull (<see cref="HostileWatch.Lull"/>): a trip never leaves a fight with attackers on her (the live death began with a trip asked with tuskers on her).
     /// A creature that only stands in reach does not hold it: sprint 20 held a trip 3 min for a tusker she could not hit that never attacked (docs/autopilot-rules.md, "A lull means no hits"). The keeper's check before the trip's
     /// station reads the same lull, so a trip this lets go is not turned into a fight-back there. The wait is logged once. The check repeats with the counters'.
-    /// With <c>trip_wait_seconds</c> in her settings file (<see cref="TripWaitLimit"/>) the wait ends at that limit too, by <see cref="LeavesAtTheLimit"/>. Every caller asks this one method, so the limit is the same for each.
+    /// With <c>trip_wait_seconds</c> in her settings file (<see cref="TripWaitLimit"/>) the wait ends at that limit too, by <see cref="LeavesAtTheLimit"/>. The buff bot's trip uses the spell's remaining time instead.
     /// </summary>
     /// <param name="what">The trip, for the line.</param>
-    private bool TripWaitsForLull(string what)
+    /// <param name="buffBot">The bot's trip has its own urgent recall deadline.</param>
+    private bool TripWaitsForLull(string what, bool buffBot = false)
     {
         if (_tripWait.Step(_hostiles, _clock) is LullStep.Free or LullStep.Came)
         {
@@ -342,14 +343,15 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
+        var waitLimit = buffBot ? null : TripWaitLimit;
         if (!_tripLullLogged)
         {
             _tripLullLogged = true;
-            var limit = TripWaitLimit is { } seconds ? string.Create(CultureInfo.InvariantCulture, $", at most {seconds:0} s ({AutopilotSettingsFile.TripWaitSecondsKey})") : string.Empty;
+            var limit = waitLimit is { } seconds ? string.Create(CultureInfo.InvariantCulture, $", at most {seconds:0} s ({AutopilotSettingsFile.TripWaitSecondsKey})") : string.Empty;
             _log.Info(LogCategory, $"autopilot fight: the trip waits for the lull: {what}: {_tripWait.Holding(_hostiles, _clock)}{limit} (M6 7 BD: a trip does not leave a fight with attackers on her)");
         }
 
-        return !(TripWaitLimit is { } cap && _tripWait.Waited >= cap && LeavesAtTheLimit(what, cap));
+        return !(waitLimit is { } cap && _tripWait.Waited >= cap && LeavesAtTheLimit(what, cap));
     }
 
     /// <summary>

@@ -48,6 +48,9 @@ public sealed record FightOptions
     /// <summary>A test's altered copy of the ground; null in every run.</summary>
     internal HuntingGround? GroundForTest { get; init; }
 
+    // A snapshot for autonomous XP hunting. Quest, loot and fixed-spell jobs keep their objectives.
+    internal IReadOnlySet<uint>? HuntKinds { get; init; }
+
     /// <summary>
     /// M6 5 q4 (D57): the weenie class ids of the items this fight wants (the den-fight spec's <c>want=</c>): a corpse's item of one is kept aside under every value floor and the heavy rule (the verdict <c>quest: want &lt;wcid&gt;</c>), never sold. Empty by default.
     /// </summary>

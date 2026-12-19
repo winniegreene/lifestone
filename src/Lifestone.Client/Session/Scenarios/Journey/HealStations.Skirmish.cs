@@ -7,8 +7,8 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// M6 16 Q8 (docs/automation-engine.md section 2, "one combat entry"; the one fight-back, part 2): the harm-heal station's pre-check is a host of the skirmish (<see cref="Skirmish"/>). The skirmish fights the one attacker the pre-check
-/// found; whatever ends the fight short of its death (the skirmish leaving it, a way out it sets due, a named failure of its own) is the station's refusal, named, and the pre-check's step away follows, as before. The station keeps no
+/// M6 16 Q8 (docs/automation-engine.md section 2, "one combat entry"; the one fight-back, part 2): the harm-heal station's pre-check is a host of the skirmish (<see cref="Skirmish"/>). The skirmish fights the attackers present during the pre-check;
+/// whatever ends the fight short of its death (the skirmish leaving it, a way out it sets due, a named failure of its own) is the station's refusal, named, and the pre-check's step away follows, as before. The station keeps no
 /// way-out reserve and no retreat line (its way out is the step away); its bolt pick judges the pack on the station's account (<see cref="ISkirmishHost.AccountName"/>), as the station's own pick did. Short of the mana for a bolt it
 /// takes the attacker back for no wait (<see cref="ISkirmishHost.WaitsForMana"/>'s default): the skirmish leaves it (<c>given-up</c>) and the step away follows, the station's one answer to an attacker it does not fight.
 /// </summary>
@@ -43,8 +43,6 @@ public sealed partial class HarmHealRun : ISkirmishHost
 
     IEnumerable<ActionHandle?> ISkirmishHost.Until(Func<bool> done, double max) => Until(done, max);
 
-    IEnumerable<ActionHandle?> ISkirmishHost.Cast(uint spell, uint target, TravelLeg.CastResult result) => SkirmishCast(spell, target, result);
-
     uint ISkirmishHost.RefusalSince(int mark) => ChatRefusalSince(mark);
 
     IEnumerable<ActionHandle?> ISkirmishHost.MagicNow() => MagicNow();
@@ -66,6 +64,18 @@ public sealed partial class HarmHealRun : ISkirmishHost
         name = guid == 0 ? string.Empty : _fightBackName;
         metres = guid != 0 && S.State.Objects.TryGet(guid, out var o) && S.Live.At(o) is { } there && S.State.Self.Position is { } here ? there.ToGlobal().DistanceTo(here.ToGlobal()) : double.NaN; // where its body is drawn (the one world picture)
         return guid != 0;
+    }
+
+    void ISkirmishHost.GatherAttackers(List<Threat.ThreatStander> into)
+    {
+        if (_fightBackGuid == 0)
+        {
+            into.Clear(); // a refusal ends this pre-check
+            return;
+        }
+
+        var query = Threat.ThreatQuery.OnHer(HostileReach.DefaultMetres, HostileReach.HeardSeconds);
+        Threat.ThreatBoard.For(S).Gather(S, in query, S.Clock.Now, into);
     }
 
     void ISkirmishHost.Leave(uint guid, string name, bool forRange, string why, double reach)
@@ -99,7 +109,7 @@ public sealed partial class HarmHealRun : ISkirmishHost
 
     string? ISkirmishHost.GivesUp() => null;
 
-    /// <summary>The skirmish at the one attacker <paramref name="guid"/>: a named failure of its own is caught as the station's refusal (the step away follows), never the station's end.</summary>
+    /// <summary>The skirmish starting with <paramref name="guid"/>: a named failure of its own is caught as the station's refusal (the step away follows), never the station's end.</summary>
     private IEnumerable<ActionHandle?> SkirmishFightBack(uint guid, string name)
     {
         (_fightBackGuid, _fightBackName, _fightBackFailed) = (guid, name, null);
@@ -138,14 +148,5 @@ public sealed partial class HarmHealRun : ISkirmishHost
 
         var mode = S.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
         foreach (var h in Until(() => mode.IsCompleted && S.State.Self.Qualities.CombatMode == CombatModes.Magic, 5)) { yield return h; }
-    }
-
-    /// <summary>The skirmish's cast: a targeted cast as automation (the station's own), the chat mark before it.</summary>
-    private IEnumerable<ActionHandle?> SkirmishCast(uint spell, uint target, TravelLeg.CastResult result)
-    {
-        result.Mark = (int)Math.Min(S.State.Chat.Total, int.MaxValue);
-        var cast = S.Actions.Cast(spell, target, ActionSource.Automation);
-        result.Handle = cast;
-        yield return cast;
     }
 }

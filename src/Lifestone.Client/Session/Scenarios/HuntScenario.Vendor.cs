@@ -5,7 +5,9 @@ using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
@@ -112,6 +114,7 @@ public sealed partial class HuntScenario
     private bool _sellMaskLogged;
     private VendorVisit _visit;
     private uint _vendorGuid;
+    private IEnumerator<ActionHandle?>? _vendorTurn;
     private uint _saleVendor;
     private VendorTradeHandle? _trade;
     private int _sellSent;
@@ -284,8 +287,7 @@ public sealed partial class HuntScenario
     private double VendorUseMetres => _visit == VendorVisit.Renald ? RenaldUseMetres : ThelnothUseMetres;
 
     /// <summary>
-    /// The centre-to-centre radius Renald the Elder counts as in reach after a walk (the hunt's arrival check and the vendor-facts station's, M4 P5b fix FC-b2): 6.5 m from his front room. Since M5 7 P7p no walk ends
-    /// at this radius any more: every walk to him is a point goal to <see cref="ShopLeg.RenaldStand"/> (an object goal within 6.5 m stood about 5.05 m out, cylinder to cylinder, outside ACE's 5 m use radius).
+    /// Legacy centre-to-centre reach for Renald. His walking goal is a point at the service window when the geometry is available.
     /// </summary>
     public const double RenaldUseMetres = 6.5;
 
@@ -293,9 +295,7 @@ public sealed partial class HuntScenario
     public const double ThelnothUseMetres = 3.0;
 
     /// <summary>
-    /// The shop door on foot (M4 P5b, lane J2a; closes the live walk of <c>m4-vendor-approach</c>). Thelnoth: the travel seam's object goal is the vendor within its use radius, the point his own x and y in his cellar; his
-    /// guid when he is in view, else a point goal. Renald (M5 7 P7p): a point goal to <see cref="ShopLeg.RenaldStand"/> in his front room <see cref="RenaldFrontRoomCell"/>, the den profile's stop point, inside his use
-    /// radius: the old object goal within <see cref="RenaldUseMetres"/> ended about 5.05 m out, cylinder to cylinder, and ACE's MoveTo from there ran into the barrels by his counter (the item-end gate).
+    /// Walk to Thelnoth in his cellar or to Renald's service window. Scripted travel without geometry keeps the profile stop.
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="why">Why the walk is made, for the log (the first walk, or the recovery after a refused open).</param>
@@ -307,9 +307,11 @@ public sealed partial class HuntScenario
         var renald = _visit == VendorVisit.Renald;
         if (renald)
         {
-            var (standCell, standPoint) = ShopLeg.RenaldStand;
+            var elder = GroundCatalog.Get(FightOptions.DefaultGround).Vendors.Single(v => v.Wcid == RenaldWcid);
+            var window = ShopWindow.For((_travel as JourneyTravel)?.Context?.Dats)?.Find(elder);
+            var (standCell, standPoint) = window is { } outside ? (outside.CellId, outside.Origin) : ShopLeg.RenaldStand;
             var stand = RenaldShop with { Name = "Renald the Elder's stand (on foot)", Location = RenaldShop.Location with { Position = new CellPosition(standCell, standPoint) } };
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vendors: on foot to Renald the Elder ({why}): a point goal to his stand 0x{standCell:X8} ({standPoint.X:0.##}, {standPoint.Y:0.##}, {standPoint.Z:0.##}), the den profile's stop_point, inside his 5 m use radius (no MoveTo of ACE's is needed)"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vendors: on foot to Renald the Elder ({why}): a point goal to his stand 0x{standCell:X8} ({standPoint.X:0.##}, {standPoint.Y:0.##}, {standPoint.Z:0.##}), {(window is null ? "counter" : "outside window")}"));
             BeginPlace(session, stand, "vendor-arrive", home: false, TravelPurpose.Vendor);
             return ScenarioStatus.Running;
         }
@@ -380,6 +382,7 @@ public sealed partial class HuntScenario
         var guid = FindVendor(session, wcid);
         if (guid == 0)
         {
+            EndVendorTurn();
             return _clock - _stageStart > WaitSeconds
                 ? VendorAbort(session, string.Create(CultureInfo.InvariantCulture, $"{VisitName} (weenie class {wcid}) is not in view within {WaitSeconds:0} s of the arrival"))
                 : ScenarioStatus.Running;
@@ -395,6 +398,13 @@ public sealed partial class HuntScenario
             return VendorGo(session, -1);
         }
 
+        _vendorTurn ??= VendorCounter.Face(session, guid).GetEnumerator();
+        if (_vendorTurn.MoveNext())
+        {
+            return ScenarioStatus.Running;
+        }
+
+        EndVendorTurn();
         _vendorGuid = guid;
         _saleVendor = _visit == VendorVisit.Renald ? guid : 0;
         _vendorWindow = true;
@@ -743,9 +753,16 @@ public sealed partial class HuntScenario
         return VendorEnd(session);
     }
 
+    private void EndVendorTurn()
+    {
+        _vendorTurn?.Dispose();
+        _vendorTurn = null;
+    }
+
     /// <summary>The visit is over (leaving the shop closes the vendor and ends the window): on to the purchase when it is wanted, else back to Holtburg by <c>place poi</c>.</summary>
     private ScenarioStatus VendorEnd(IGameSessionView session)
     {
+        EndVendorTurn();
         _vendorWindow = false;
         _saleVendor = 0;
         _vendorGuid = 0;

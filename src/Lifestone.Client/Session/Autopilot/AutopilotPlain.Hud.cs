@@ -1,7 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
-using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -15,17 +14,11 @@ internal readonly record struct PlainHold(TripHold Hold, double? Length = null, 
 /// <summary>The HUD's up next and supplies sentences (docs/session.md section 212): each says what the deciding code judged, with the numbers read from the live state.</summary>
 public static partial class AutopilotPlain
 {
-    /// <summary>Up next's supply sentence when no line is near the count it is judged against.</summary>
-    public const string Stocked = "Her supplies are stocked.";
-
     /// <summary>Why she fights when a creature came at her in the middle of something else (a trip, a walk, her buffs): she goes back to it afterwards.</summary>
     public const string AttackedOnHerWay = "A creature attacked her, so she fights it off first.";
 
     /// <summary>Why she presses Lifestone Recall over and over: her mana is under its cost and she holds no Mana Potion.</summary>
-    public const string RecallPressWhy = "Out of mana and potions: trying Lifestone Recall until it lands.";
-
-    /// <summary>Up next's and the supplies' sentence while the pack is not counted yet.</summary>
-    public const string Counting = "Still counting her supplies.";
+    public const string RecallPressWhy = "Too little mana and no potion. Retrying Lifestone Recall.";
 
     /// <summary>The trip the trigger found due and did not call, and what holds it: <c>A trip to town is due: low on Prismatic Tapers (18 left). She waits for a break in the fight.</c></summary>
     /// <param name="verdict">The verdict the trip would carry.</param>
@@ -41,14 +34,16 @@ public static partial class AutopilotPlain
     /// <param name="hold">The hold.</param>
     internal static string HoldWords(in PlainHold hold) => hold.Hold switch
     {
+        TripHold.Lull when hold.Left is > 0 and var wait => $"Waiting for a break in combat. Recall check in {PlainNumbers.Span(wait)}.",
+        TripHold.Lull when hold.Left == 0 => "Still waiting for a break in combat or a chance to recall.",
         TripHold.Lull => "She waits for a break in the fight.",
         TripHold.Stint => hold.Length is { } stint
             ? $"She hunts at least {PlainNumbers.Span(stint)} between trips{Left(hold.Left)}."
-            : "She hunts a while between trips first.",
+            : "She needs more hunting time between trips.",
         TripHold.SaleFloor => hold.Length is { } floor
-            ? $"A trip to sell waits until she has hunted {PlainNumbers.Span(floor)}{Left(hold.Left)}."
-            : "A trip to sell waits until she has hunted a while.",
-        TripHold.BotHour => hold.Left is { } bot ? $"It waits for the buff bot visit (in {PlainNumbers.Span(bot)})." : "It waits for the buff bot visit.",
+            ? $"She sells after hunting for {PlainNumbers.Span(floor)}{Left(hold.Left)}."
+            : "She sells after hunting for a while.",
+        TripHold.BotHour => hold.Left is > 0 and var bot ? $"She can combine it with the buff bot trip in {PlainNumbers.Span(bot)}." : "She can combine it with the buff bot trip.",
         TripHold.Loop => hold.Kills is { } kills
             ? string.Create(CultureInfo.InvariantCulture, $"Her last trips changed nothing: {kills:N0} more {(kills == 1 ? "kill" : "kills")} first.")
             : "Her last trips changed nothing, so she hunts on first.",
@@ -58,30 +53,6 @@ public static partial class AutopilotPlain
 
     private static string Left(double? seconds) => seconds is { } left ? $" ({PlainNumbers.Span(left)} left)" : string.Empty;
 
-    /// <summary>Up next's sentence for the stock line the HUD names, in the words its rule and the trigger's call need.</summary>
-    /// <param name="o">The line as the trigger judged it.</param>
-    internal static string StockNext(in StockOutlook o)
-    {
-        var c = CultureInfo.InvariantCulture;
-        var name = o.Line.Name;
-        var many = Plural(name);
-        return o.Call switch
-        {
-            StockCall.Due => o.Rule switch
-            {
-                StockRule.Fills => string.Create(c, $"Topping up her {many} for her hunt ({o.Held:N0} of {o.Keep:N0}): a trip to town is due."),
-                _ => string.Create(c, $"Low on {many} ({o.Held:N0} left): a trip to town is due."),
-            },
-            StockCall.HeldBack => string.Create(c, $"{many} are low ({o.Held:N0} left): the trip waits until she has {o.CoinWanted:N0} pyreals."),
-            StockCall.WaitsForTrip => string.Create(c, $"{many} are low ({o.Held:N0} left): bought on her next trip."),
-            _ => o.Rule switch
-            {
-                StockRule.Fills => string.Create(c, $"Her {many} are topped up for her hunt ({o.Held:N0} held)."),
-                _ => string.Create(c, $"Back to town when {many} drop under {o.Under:N0} ({o.Held:N0} left)."),
-            },
-        };
-    }
-
     /// <summary>A stock line in the supplies: the count, the name and the rule it is judged by: <c>412 Prismatic Tapers (town under 25).</c>, <c>20 Mana Potions.</c></summary>
     /// <param name="o">The line as the trigger judged it.</param>
     internal static string StockHeld(in StockOutlook o)
@@ -90,12 +61,13 @@ public static partial class AutopilotPlain
         var count = string.Create(c, $"{o.Held:N0} {(o.Held == 1 ? o.Line.Name : Plural(o.Line.Name))}");
         var rule = (o.Rule, o.Call) switch
         {
-            (_, StockCall.HeldBack) => string.Create(c, $"low: waits for {o.CoinWanted:N0} pyreals"),
-            (_, StockCall.WaitsForTrip) => "low: bought on her next trip",
-            (StockRule.FloorOnly, StockCall.AtFloor) => "too few: the spells that use them are put away",
-            (StockRule.FloorOnly, _) when o.Under > 0 => string.Create(c, $"the spells that use them are put away under {o.Under:N0}"),
-            (StockRule.Carried, _) => "no shop she visits sells them",
-            (StockRule.Fills, _) => string.Create(c, $"topped up to {o.Keep:N0} for her hunt"),
+            (_, StockCall.HeldBack) => string.Create(c, $"needs {o.CoinWanted:N0} pyreals to restock"),
+            (_, StockCall.WaitsForTrip) => "restock on next trip",
+            (StockRule.FloorOnly, StockCall.AtFloor) => "too few to cast",
+            (StockRule.FloorOnly, _) when o.Under > 0 => string.Create(c, $"skip spells below {o.Under:N0}"),
+            (StockRule.PotionsOut or StockRule.DrinksCovered, _) => "sell on next visit",
+            (StockRule.Carried, _) => "unavailable in her shops",
+            (StockRule.Fills, _) => string.Create(c, $"hunt target {o.Keep:N0}"),
             (StockRule.SkipOnly, _) => "only buffs she can skip use them",
             (StockRule.Normal, _) when o.Under > 0 => string.Create(c, $"town under {o.Under:N0}"),
             _ => null,
@@ -117,26 +89,13 @@ public static partial class AutopilotPlain
         {
             TownStockKind.NotNeeded => null,
             TownStockKind.NotDue => string.Create(c, $"{town} under {v.Under:N0}"),
-            TownStockKind.Due when v.Token == "due" => $"low: bought in {town} when she next heads out",
-            TownStockKind.Due => $"topped up in {town} when she next heads out",
-            _ => "low: " + TownStockWaits(v, town),
+            TownStockKind.Due => string.Create(c, $"plans to buy {v.Count:N0} in {town} on the way out"),
+            TownStockKind.Failed => $"last stop in {town} failed",
+            _ when v.Token == "burden" => $"too heavy to restock in {town}",
+            _ => $"not enough money to restock in {town}",
         };
         return rule is not null ? $"{count} ({rule})." : v.Held > 0 ? count + "." : null;
     }
-
-    /// <summary>Up next's sentence for a supply of another town that is low: <c>Mana Tinctures are low (0 left): bought in Dryreach when she next heads out.</c></summary>
-    /// <param name="v">A line the stop's rule finds under its trip line.</param>
-    internal static string TownStockNext(TownStockVerdict v)
-    {
-        var town = Place(v.Line.Town);
-        var then = v.Kind == TownStockKind.Due ? $"bought in {town} when she next heads out" : TownStockWaits(v, town);
-        return string.Create(CultureInfo.InvariantCulture, $"{Plural(v.Line.Name)} are low ({v.Held:N0} left): {then}.");
-    }
-
-    /// <summary>Why a low supply of another town is not bought at the next stop: the purse, the load, or a stop that failed.</summary>
-    private static string TownStockWaits(TownStockVerdict v, string town) => v.Kind == TownStockKind.Failed
-        ? $"the stop in {town} failed, so she tries again later"
-        : v.Token == "burden" ? "her pack is too heavy to buy them" : $"she cannot pay for them in {town} yet";
 
     /// <summary>The supplies' pack line: <c>Pack 62% (town over 85%), 31 slots free.</c></summary>
     /// <param name="burden">The load (the <c>EncumbranceVal</c> quality).</param>
@@ -159,32 +118,23 @@ public static partial class AutopilotPlain
         return string.Create(c, $"Pack {percent}%{(linePercent > 0 ? string.Create(c, $" (town over {linePercent}%)") : string.Empty)}, {slots}.");
     }
 
-    /// <summary>The supplies' purse line: <c>48,210 pyreals.</c></summary>
-    /// <param name="coin">The pyreals she carries.</param>
-    internal static string Pyreals(long coin) => string.Create(CultureInfo.InvariantCulture, $"{coin:N0} {(coin == 1 ? "pyreal" : "pyreals")}.");
+    /// <summary>The trip budget includes trade notes at face value.</summary>
+    internal static string Pyreals(long coin, long notes = 0) => notes > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"{coin + notes:N0} pyreals ({notes:N0} in notes).")
+        : string.Create(CultureInfo.InvariantCulture, $"{coin:N0} {(coin == 1 ? "pyreal" : "pyreals")}.");
 
-    /// <summary>The supplies' one line for the Mana Potion over the rule's level (<see cref="StockRule.PotionsOut"/>): none is bought, and those held are sold.</summary>
-    internal static string PotionsOut() => "At her level she carries no Mana Potions: none is bought, and those she holds are sold.";
+    internal static string BotVisitIn(double seconds, double? buffLeft = null) => seconds > 0
+        ? $"Buff bot trip due in {PlainNumbers.Span(seconds)}."
+        : buffLeft is > 0 and var left ? $"Buff bot trip due. First buff expires in {PlainNumbers.Span(left)}."
+        : "Buff bot trip due.";
 
-    /// <summary>The supplies' one line for the potions the stamina dance covers (<see cref="StockRule.DrinksCovered"/>): none is bought, and those held are sold.</summary>
-    internal static string DrinksCovered() => "Her spells refill her mana, so she buys no potions.";
+    internal static string RebuffIn(double seconds) => seconds > 0 ? $"Buff refresh due in {PlainNumbers.Span(seconds)}." : "Buff refresh due.";
 
-    /// <summary>Up next's buff bot timer: <c>Buff bot visit in 9m.</c></summary>
-    /// <param name="seconds">The seconds until the visit is wanted.</param>
-    internal static string BotVisitIn(double seconds) => $"Buff bot visit in {PlainNumbers.Span(seconds)}.";
+    internal static string SaleTripIn(double seconds) => seconds > 0 ? $"Sale trip due in {PlainNumbers.Span(seconds)}." : "Sale trip due.";
 
-    /// <summary>Up next's rebuff timer: <c>Recasts her buffs in 14m.</c></summary>
-    /// <param name="seconds">The seconds until a buff comes under the re-buff margin.</param>
-    internal static string RebuffIn(double seconds) => $"Recasts her buffs in {PlainNumbers.Span(seconds)}.";
-
-    /// <summary>Up next's hour timer: <c>A trip to sell in 23m.</c></summary>
-    /// <param name="seconds">The seconds of fighting left before the hour's trip.</param>
-    internal static string SaleTripIn(double seconds) => $"A trip to sell in {PlainNumbers.Span(seconds)}.";
-
-    /// <summary>Up next's forced trip: <c>Back to town after 5 kills (3 so far).</c></summary>
-    /// <param name="after">The kills the option sets.</param>
-    /// <param name="kills">The kills so far.</param>
-    internal static string ForcedTripAfter(int after, int kills) => string.Create(CultureInfo.InvariantCulture, $"Back to town after {after} kills ({kills} so far).");
+    internal static string ForcedTripAfter(int after, int kills) => kills >= after
+        ? "Kill goal reached. Town trip due."
+        : string.Create(CultureInfo.InvariantCulture, $"Town trip after {after:N0} {(after == 1 ? "kill" : "kills")} ({kills:N0} so far).");
 
     /// <summary>Up next's move-on: <c>Leaves Crater Caves at level 42.</c></summary>
     /// <param name="place">The ground's name as a player says it.</param>
@@ -195,16 +145,13 @@ public static partial class AutopilotPlain
     /// <param name="level">The level.</param>
     internal static string StopsAtLevel(int level) => string.Create(CultureInfo.InvariantCulture, $"Stops at level {level}.");
 
-    /// <summary>Up next's time stop: <c>Stops in 12m.</c></summary>
-    /// <param name="seconds">The seconds left.</param>
-    internal static string StopsIn(double seconds) => $"Stops in {PlainNumbers.Span(seconds)}.";
+    internal static string StopsIn(double seconds) => seconds > 0
+        ? $"Time limit in {PlainNumbers.Span(seconds)}."
+        : "Time is up. Stopping at the next safe point.";
 
-    /// <summary>Why she recasts her buffs in the fight's upkeep: <c>3 of her buffs had under 5m left.</c></summary>
-    /// <param name="due">The buff lines under the margin.</param>
-    /// <param name="marginSeconds">The re-buff margin in seconds.</param>
     internal static string RebuffWhy(int due, double marginSeconds) => due == 1
-        ? $"One of her buffs had under {PlainNumbers.Span(marginSeconds)} left."
-        : string.Create(CultureInfo.InvariantCulture, $"{due} of her buffs had under {PlainNumbers.Span(marginSeconds)} left.");
+        ? $"One buff had less than {PlainNumbers.Span(marginSeconds)} left."
+        : string.Create(CultureInfo.InvariantCulture, $"{due} buffs had less than {PlainNumbers.Span(marginSeconds)} left.");
 
     /// <summary>Why she heals in place: <c>Her health fell to 38%.</c></summary>
     /// <param name="percent">Her health in percent when the fight stopped for it.</param>

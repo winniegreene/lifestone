@@ -1,9 +1,8 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
-using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 
@@ -25,16 +24,17 @@ public sealed partial class FightScenario
     // the next confirmation. A stopped, untracked, lethal or multi-projectile shot keeps its normal wait.
     private void ContinueDuringFlight(IGameSessionView session, double clock)
     {
-        if (!session.State.OwnerFigures.OptimizeCombat || _options.ArenaHere || _options.SpellId != 0 || _finishInFlight
-            || _confirmedFlight is not { Active: true, Option.Row.Kind: WarKind.Bolt, MeanHit: > 0 } cast
-            || cast.Seen(_target) != 0 || _impacts.Count >= _flight.Casts.Length - 1
-            || _impacts.Count + 1 >= ShotLedger.WastedBeforeDrop || _missesInARow > 0
-            || _boltGuid == 0 || !double.IsNaN(_boltStopAt) || clock - _awaitSince >= _hitWait - HitWaitMarginSeconds
-            || !session.State.Objects.TryGet(_boltGuid, out var projectile) || projectile.Velocity.Length() < MinProjectileSpeed
-            || !session.State.Objects.TryGet(_target, out var target) || TargetStatsOf(target.Weenie.WeenieClassId).MaxHealth <= 0
-            || !ReadHealth(session.State.Objects, _target, clock, out _, out _, out _, Threat.HealthReader.FightPicker)
-            || InFlightFinishes(session, _target, clock, out _)
-            || (session.Actions is ActionApi api && (api.HandsAwaitReady() || api.HandsBusySeconds() > 0)))
+        if (_options.ArenaHere || _options.SpellId != 0 || _finishInFlight
+            || _confirmedFlight is not { } cast || cast.Target != _target || _impacts.Count >= _flight.Casts.Length - 1
+            || _missesInARow > 0 || !double.IsNaN(_boltStopAt)
+            || !session.State.Objects.TryGet(_target, out var target) || StandsAt(session, target) is not { } at
+            || !ReadHealth(session.State.Objects, _target, clock, out var fraction, out _, out _, Threat.HealthReader.FightPicker))
+        {
+            return;
+        }
+
+        var remaining = fraction * TargetStatsOf(target.Weenie.WeenieClassId).MaxHealth - InFlightDamageOn(_target, at.ToGlobal(), clock);
+        if (!WarBoltPick.CanFollow(session, Shots, cast, _boltGuid, _impacts.Count + 1, remaining))
         {
             return;
         }

@@ -10,8 +10,8 @@ using Lifestone.Data.Magic;
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M5 item 7 F8, the opener (owner decision D89): on a new target whose ground-profile entry names an opener (<see cref="GroundTarget.Opener"/>; the den's Tusker Slave names Fire Vulnerability Other, its Tusker Guard names none) the fight casts the
-/// opener once, then the bolts. A rule of the fight for any ground (D46): nothing here names a dungeon, a creature or a spell; the profile names the line and <see cref="ArenaProfile.ExtraNamed"/> holds it.
+/// An opener is offered only when its score beats attacking now. The picker supplies its
+/// line and the cast checks skill, supplies, range and retry budget against current observations.
 /// </summary>
 /// <remarks>
 /// <para><b>Why it pays.</b> ACE multiplies a war bolt's damage by the target's fire vulnerability (<c>SpellProjectile.cs</c> 526-557 through <c>GetResistanceMod</c>, <c>Creature_Properties.cs</c> 100-152, and the enchantment's StatModValue,
@@ -126,7 +126,8 @@ public sealed partial class FightScenario
             return made;
         }
 
-        var rules = OpenerRules(remaining);
+        // Re-score after a resist. Other hits can make the opener pointless before the next send.
+        var rules = OpenerRules(remaining) with { MaxResists = 0 };
         return _openerRules[remaining] = _options.Mana.On ? rules.WithManaTries(_options.Mana.Tries, _options.Mana.TrySpacingSeconds) : rules;
     }
 
@@ -135,6 +136,17 @@ public sealed partial class FightScenario
     {
         var again = Math.Clamp(remaining, 1, AutopilotSettings.MaxTriesBeforeMovingOn) - 1;
         return new CastRules { Name = string.Create(CultureInfo.InvariantCulture, $"Opener({again + 1})"), MaxFizzles = again, MaxResists = again, CeilingBeforeRetry = true };
+    }
+
+    internal bool RetryOpener(IGameSessionView session, uint guid, CastEnd end, int sent)
+    {
+        if (_openerGuid != guid)
+        {
+            (_openerGuid, _openerTries) = (guid, 0);
+        }
+
+        _openerTries += Math.Max(sent, end == CastEnd.ManaShort ? 1 : 0);
+        return end is CastEnd.Resisted or CastEnd.ManaShort && _openerTries < session.State.OwnerFigures.TriesBeforeMovingOn;
     }
 
     private int? ScoredVulnerability(FightPick pick) =>
@@ -170,9 +182,9 @@ public sealed partial class FightScenario
     /// <param name="session">The session.</param>
     /// <param name="clock">The fight's clock.</param>
     /// <param name="guid">The target.</param>
-    /// <param name="picked">The debuff line the picker chose (its score won), cast in place of the profile's opener; null for the profile's.</param>
+    /// <param name="picked">The debuff line selected by the attack picker.</param>
     /// <param name="scoredLevel">The matching vulnerability level that earned its cost, if scored.</param>
-    private bool TryBeginOpener(IGameSessionView session, double clock, uint guid, string? picked = null, int? scoredLevel = null)
+    private bool TryBeginOpener(IGameSessionView session, double clock, uint guid, string? picked, int? scoredLevel)
     {
         if (_options.ArenaHere || _options.SpellId != 0)
         {
@@ -181,7 +193,8 @@ public sealed partial class FightScenario
 
         var objects = session.State.Objects;
         PruneOpeners(objects);
-        if (_openerSettled.Contains(guid) || !objects.TryGet(guid, out var target) || (picked ?? _ground.OpenerOf(target.Weenie.WeenieClassId)) is not { } lineName)
+        if (_openerSettled.Contains(guid) || !objects.TryGet(guid, out var target)
+            || picked is not { } lineName || !ClearForBolt(session, guid))
         {
             return false;
         }
@@ -325,7 +338,7 @@ public sealed partial class FightScenario
         var guid = _openerGuid;
         var name = session.State.Objects.TryGet(guid, out var target) ? target.Name ?? "creature" : "creature";
         var sent = Math.Max(0, report.Tries - report.ManaRefusals);
-        _openerTries += Math.Max(sent, end == CastEnd.ManaShort ? 1 : 0);
+        var retry = RetryOpener(session, guid, end, sent);
         _openersSent += sent;
         var spell = _openerSpell;
         switch (end)
@@ -339,6 +352,9 @@ public sealed partial class FightScenario
                 NoteOpenerLanded(guid, spell, clock); // M5 7 F10: the picker's ledger of the debuffs we landed
                 _log.Info(LogCategory, $"opener: {spell} on {name} 0x{guid:X8}: landed");
                 break;
+            case CastEnd.Resisted when retry:
+                NoteDebuffSeconds(in report, sent);
+                break;
             case CastEnd.Resisted:
                 NoteDebuffSeconds(in report, sent);
                 SettleOpener(guid);
@@ -349,7 +365,7 @@ public sealed partial class FightScenario
                 // M6 14 airborne: held in the air past the bound: the moment's, not the opener's; not settled, so the pick may press it again (the tries bound it).
                 _log.Info(LogCategory, $"opener: {spell} on {name} 0x{guid:X8}: held in the air ({report.Why}); not settled");
                 break;
-            case CastEnd.ManaShort when _openerTries < session.State.OwnerFigures.TriesBeforeMovingOn:
+            case CastEnd.ManaShort when retry:
                 // Nothing was cast: the mana order funds the next cast, then the pick brings the target back and the opener is pressed again (the tries bound it).
                 _log.Info(LogCategory, $"opener: {spell} on {name} 0x{guid:X8}: short of mana (try {_openerTries} of {session.State.OwnerFigures.TriesBeforeMovingOn}); the mana order first");
                 BeginManaWait(clock);

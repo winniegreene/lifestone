@@ -323,7 +323,7 @@ public sealed class AutopilotHud : IUiGlobalListener, IUiElementListener, IDispo
         {
             var kept = fit.Kept[s];
             _kept[s] = kept;
-            var shown = kept > 0 || AutopilotHudFit.AlwaysShown(s);
+            var shown = kept > 0;
             var heading = _headings[s];
             var body = _bodies[s];
             if (heading is not null && heading.Visible != shown)

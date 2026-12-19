@@ -1,6 +1,7 @@
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
@@ -165,10 +166,10 @@ public sealed class HourLoadTests
         load.Begin("tusker-quarters", 0, 14_592, Capacity, new CycleLoadSettings(), 150);
         load.Apply(ComfortRule.Decide(Quarters()));
 
-        // ladder37 03:16:48: "a line of 'all' has 410 s left (under 420)" after 37 min of fighting: read at minute 10 with 2,700 s left, the bot's trip is 2,280 s away (2,700 - 420): the ramp ends at minute 48
-        load.RampEnds(600, 2700 - 420);
-        Assert.Equal(2880, load.RampEndClock);
-        Assert.Equal(150, load.LineFor(100, false, 2880)); // the pack is at the top when the bot's trip leaves
+        // At minute 10 the first buff has 45 minutes left. She heads home 43 minutes later.
+        load.RampEnds(600, 2700 - BuffBotRule.TripUnderSeconds);
+        Assert.Equal(53 * 60, load.RampEndClock);
+        Assert.Equal(150, load.LineFor(100, false, 53 * 60)); // the pack is at the top when the bot's trip leaves
         load.RampEnds(600, 9000);
         Assert.Equal(Hour, load.RampEndClock); // never later than the hour
 

@@ -529,7 +529,7 @@ public static class PackBudgetRule
 {
     /// <summary>
     /// M6 audit (the owner's decision of 2026-11-19): the minutes of her own measured use a consumable's need holds over its line, about 75, so a supply lasts past the hourly town trip that the buff bot's
-    /// rebuff calls (its lines last an hour; the trip home is due at <c>BuffBotRule</c>'s 420 s left) with a margin. A policy figure, the owner's, not a game fact.
+    /// rebuff calls (its lines last an hour and <c>BuffBotRule.TripUnderSeconds</c> brings her home before they expire) with a margin. A policy figure, the owner's, not a game fact.
     /// </summary>
     public const double SupplyMinutes = 75;
 

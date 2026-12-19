@@ -19,11 +19,23 @@ public sealed partial class LogisticsCountersTests
         counters.Check(PotionPack(level: AutopilotSettings.DefaultPotionsMaxLevel + 1).State);
         var over = Outlooks(counters)[i];
         Assert.Equal(StockRule.PotionsOut, over.Rule);
-        Assert.Contains(AutopilotPlain.PotionsOut(), AutopilotHostLogic.SuppliesOf(Outlooks(counters), null, null));
-        Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.PotionsOut()));
+        Assert.DoesNotContain(AutopilotHostLogic.SuppliesOf(Outlooks(counters), null, null), line => line.Contains("Mana Potion", StringComparison.Ordinal));
+
+        counters.Check(PotionPack(level: AutopilotSettings.DefaultPotionsMaxLevel + 1, manaPotions: 1).State);
+        Assert.Contains("1 Mana Potion (sell on next visit).", AutopilotHostLogic.SuppliesOf(Outlooks(counters), null, null));
+    }
+
+    [Fact]
+    public void A_stock_refresh_reports_an_unsettled_pack_even_after_a_successful_count()
+    {
+        var ground = Ground(Quarters);
+        var counters = new LogisticsCounters(ground);
+        var empty = new Pack([]).State;
+        Assert.Equal(counters.Check(empty), counters.CheckStock(empty));
+        Assert.True(counters.OutlookCounted);
+        Assert.Equal(LogisticsKind.Unread, counters.CheckStock(new Pack(Stocked(ground), extraUndescribed: 1).State).Kind);
+        Assert.Equal(LogisticsKind.None, counters.CheckStock(new Pack(Stocked(ground)).State).Kind);
     }
 
     private static StockOutlook[] Outlooks(LogisticsCounters counters) => [.. Enumerable.Range(0, counters.LineCount).Select(counters.OutlookOf)];
-
-    private static string UpNext(StockOutlook[] lines) => AutopilotHostLogic.NamedLine(lines) is >= 0 and var named ? AutopilotPlain.StockNext(lines[named]) : AutopilotPlain.Stocked;
 }

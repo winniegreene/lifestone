@@ -28,7 +28,7 @@ public sealed class FightF20Tests
             ManaConversion = 258,
             MeleeDefense = 100,
             DebuffLevel = 6,
-            DrainVI = true,
+            DrainLevels = 1 << 6,
             TargetGuid = Slave,
             TargetName = "Tusker Slave",
             TargetMaxHealth = 400,

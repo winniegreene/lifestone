@@ -873,54 +873,10 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
 
         private string Where() => S.State.Self.Position is { } p ? string.Create(CultureInfo.InvariantCulture, $"cell 0x{p.CellId:X8} ({p.Origin.X:0.#}, {p.Origin.Y:0.#})") : "an unknown place";
 
-        /// <summary>
-        /// Walks to the archmage (as the resupply's walk to a vendor): to his live place with an object goal and his use radius when the object table holds him, else to his catalog point stopping short of his body
-        /// (<see cref="ShopLeg.UnseenVendorReachMetres"/>), then once more when he appears out of reach. Found only when the live distance is within his reach (<see cref="ShopLeg.ReachOf"/>).
-        /// </summary>
         private IEnumerable<ActionHandle?> Meet(ScarabSeller seller, ScrivenerPlace place, Action<uint> found, Action<string> unreached)
         {
-            for (var walk = 0; walk < 2; walk++)
-            {
-                TravelRequest request;
-                if (S.State.Objects.TryGet(place.Guid, out var live) && live.Position is { } at)
-                {
-                    request = new TravelRequest(Destination(seller.Name, at.CellId, at.Origin), TravelPurpose.Vendor, place.Guid, ShopLeg.UseRadiusOf(live));
-                }
-                else if (walk == 0)
-                {
-                    request = new TravelRequest(Destination(seller.Name, place.Cell, place.Point), TravelPurpose.Vendor, Range: ShopLeg.UnseenVendorReachMetres);
-                }
-                else
-                {
-                    yield break;
-                }
-
-                Log($"walking: purpose=vendor (buy-trip: to {seller.Name} 0x{place.Guid:X8} in {place.Town})");
-                foreach (var h in TravelTo(request, "the archmage " + seller.Name, optional: true)) { yield return h; }
-
-                if (LastTravelFailure is { } why)
-                {
-                    unreached(why);
-                    yield break;
-                }
-
-                foreach (var h in Until(() => S.State.Objects.TryGet(place.Guid, out var o) && o.Position is not null, NpcSeconds)) { yield return h; }
-
-                if (!S.State.Objects.TryGet(place.Guid, out var met) || met.Position is not { } there || S.State.Self.Position is not { } me)
-                {
-                    yield break;
-                }
-
-                var distance = Vector2.Distance(ResupplyPlanner.WorldMetres(me.CellId, me.Origin), ResupplyPlanner.WorldMetres(there.CellId, there.Origin));
-                if (distance <= ShopLeg.ReachOf(met))
-                {
-                    Log(string.Create(CultureInfo.InvariantCulture, $"buy-trip: {seller.Name} is {distance:0.0} m away, within his reach {ShopLeg.ReachOf(met):0.0} m"));
-                    found(place.Guid);
-                    yield break;
-                }
-
-                Log(string.Create(CultureInfo.InvariantCulture, $"buy-trip: {seller.Name} is {distance:0.0} m away after the walk, beyond his reach {ShopLeg.ReachOf(met):0.0} m"));
-            }
+            var vendor = new GroundVendor(seller.Name, seller.Wcid, place.Guid, place.Cell, place.Point, place.StopCell ?? place.Cell, place.StopPoint, 0, []);
+            return MeetShop(vendor, found, unreached);
         }
 
         /// <summary>

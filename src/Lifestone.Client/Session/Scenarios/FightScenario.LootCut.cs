@@ -86,7 +86,7 @@ public sealed partial class FightScenario
 
         for (var tries = 0; tries < MaxLinePicks; tries++)
         {
-            if (!_killFirstPick.Nearest(session.State.Objects, PickWcids(session, in here), in here, _range, _huntFilter, _lootSight, out var guid, session.Live))
+            if (!Route.Priority.Nearest(session.State.Objects, PickWcids(session, in here), in here, _range, _huntFilter, _lootSight, out var guid, session.Live))
             {
                 return 0;
             }
@@ -101,6 +101,12 @@ public sealed partial class FightScenario
 
         return 0;
     }
+
+    internal uint LiveTarget => Fighting && Target != 0 && !TargetDeadOrGone(Target) ? Target : 0;
+
+    /// <summary>The spell sent at this target and still awaiting an answer. SpellId is the equipped bolt line, which can differ from the actual cast.</summary>
+    internal uint TargetSpellId => CastUnanswered() is { Handle.SentAt: not null, Request.Target: var target } cast && target != 0 && target == Target
+        ? cast.Report.SpellId : 0;
 
     /// <summary>The attempt whose cast the fight has asked and not had answered: the try in flight of whichever attempt is running (the bolt, the opener, the mana cast, the stamina drain, the heal), or null.</summary>
     private CastAttempt? CastUnanswered()

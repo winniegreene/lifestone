@@ -1052,19 +1052,9 @@ internal abstract partial class TravelLeg
 
         // M6 14 the hovering Zefir (live ladder51 02:56:00 UTC: one left at 38.9 m was taken back at each Harm Other it cast from there, for 180 s with no cast): an attack from beyond her reach does not take it back; one from within it
         // does (the distance unread: it does, as before)
-        var mode = Context.Facts.SharedFightAnswers;
         LeftRelease.Release(_left, _releasedLeft,
-            left =>
-            {
-                var (byCount, byTime) = (watch.AttacksOf(left.Name).Attacks > left.Attacks, watch.LastHeard(left.Name, out var heard) && heard > left.At);
-                var again = LeftRelease.AttackedAgain(mode, byCount, byTime, today: true, out var differs);
-                if (mode == SharedFightAnswersMode.Report && differs && _releaseSaid.Add(left.Name + "@" + left.At.ToString(CultureInfo.InvariantCulture)))
-                {
-                    Log($"shared fight answers (report): '{left.Name}' left {S.Clock.Now - left.At:0.0} s ago: the walk's count of attacks heard says {(byCount ? "attacked again" : "not attacked again")}, the time of the last attack says {(byTime ? "attacked again" : "not attacked again")}");
-                }
-
-                return (left.ForRange, again, left.Reach);
-            },
+            left => (left.ForRange, watch.LastHeard(left.Name, out var heard)
+                && LeftRelease.AttackedAgain(left.At, left.Attacks, heard, watch.AttacksOf(left.Name).Attacks), left.Reach),
             guid => Skirmish.PlanarMetres(guid, double.NaN),
             (guid, left) =>
             {
@@ -1072,10 +1062,9 @@ internal abstract partial class TravelLeg
                 var where = Skirmish.PlanarMetres(guid, double.NaN) is var d && !double.IsNaN(d) ? string.Create(CultureInfo.InvariantCulture, $", now {d:0.0} m off{(double.IsInfinity(left.Reach) ? string.Empty : $" within her reach {left.Reach:0.#} m")}") : string.Empty;
                 Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: '{left.Name}' 0x{guid:X8} was left {S.Clock.Now - left.At:0.0} s ago ({left.Why}) but attacked her again {ago} ({watch.AttacksOf(left.Name).Attacks - left.Attacks} attack(s) heard from its name since{where}): it is no longer left; an attacker on her is fought (M6 14 caught on the run)"));
             },
-            mode == SharedFightAnswersMode.Off ? null : new SharedRelease<LeftAttacker>(mode, left => left.Name, FacesHer, Log));
+            new SharedRelease<LeftAttacker>(left => left.Name, FacesHer));
     }
 
-    private readonly HashSet<string> _releaseSaid = [];
 
     /// <summary>True when <paramref name="guid"/> is facing her: its motion names her (<see cref="HostileReach.Names"/>), the state the fight-back already reads of a creature turned on her.</summary>
     private bool FacesHer(uint guid) => S.State.Objects.TryGet(guid, out var o) && HostileReach.Names(o.Motion, S.State.Self.Guid);

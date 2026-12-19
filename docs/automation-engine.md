@@ -26,6 +26,47 @@ fight can leave. A level change, a gear requirement or a finish goal starts one 
 the action and any Arcane Lore reading travel together until completion or cancellation. `AdvanceSpend`
 ticks the action and routes refusals to the original caller's policy.
 
+### Combat decisions and regression checks
+
+A ground or nested quest fight runs through `FightScenario`. Travel, quest walks and the heal station
+enter `Skirmish`. A skirmish uses a `FightScenario` for decisions without starting a second scenario.
+Both controllers build the attack with `FillSnapshot` and `ScoreAttack`. They submit casts through
+`CastAttempt`, including retries. A host cannot supply its own cast implementation.
+
+| Decision | Shared code |
+| --- | --- |
+| Attacker order, target changes and ring placement | `CombatTargets`, `TargetSwitch`, `CombatGroup` |
+| Element, spell levels, drains, vulnerability and spell costs | `CastElement`, `WarBoltPick`, `CombatAttack`, `FightPicker` |
+| Line of sight, repositioning and Life Magic fallback | `ShotLedger`, `Skirmish.Blocked`, `Skirmish.SpotRound`, `FightScenario.ChooseLife` |
+| Busy, fizzle, refusal and resisted opener handling | `CastAttempt`, `ProjectileRequest`, `NoteProjectileResult`, `RefusedForGood`, `RetryOpener` |
+| Pending damage, cheaper finishers and the next legal cast frame | `ProjectilesInFlight`, `WarBoltPick.TrackBolt`, `WarBoltPick.Finisher`, `WarBoltPick.CanFollow`, `ActionApi` |
+| Mana and stamina, transfer and refill levels, drains, drinks and cheaper attacks under fire | `FightScenario.BoltNeedsMana`, `FightScenario.ManaOrderStep`, `ManaOrder`, `VitalsPolicy` |
+| Emergency threshold, drinks, drain target, healing spell, level and outcome | `FightEmergency`, `EmergencyDrinks`, `EmergencyHealing` |
+| A finishing bolt versus healing | `FightPicker.Finishing` with the chosen heal's rate and duration |
+
+The guard can ask the active skirmish about a prepared or airborne bolt. The skirmish retains control
+of the cast and withdraws the offer when it ends. A skirmish gives the shared fight recovery code its
+current attackers, spell and vitals. Both controllers run the same recovery decisions and cast steps.
+Under fire, both check whether a transfer will still pay after the next shot. The route owns navigation,
+retreat and whether there is a safe place to stop when no combat action can pay for the next spell.
+
+Combat can run without a hunt route. A skirmish supplies observed attackers, carried inventory
+and the job's level cap. It never resolves a default hunting ground. Both controllers read creature
+attributes by class from the world table. A route can provide missing values, measured swing times
+and reserved stock. An unscored opener is skipped. Fixed-spell arena runs keep their test inputs.
+
+For ordinary level-up hunts, the active rating pass generates a set of eligible creature classes
+from reachable spawns and the character's current abilities. The fight and its tour take the same
+snapshot at the start of a hunt. A later plan can change the tour while preserving observed kills
+and respawn times. See [target selection](rating.md#live-hunt-targets) for eligibility and fallbacks.
+The route still owns access, movement and danger exclusions. The job owns quest and loot objectives.
+
+Run the client tests when changing combat. `CombatArchitectureTests` checks compiled calls from both
+controllers, the set of skirmish hosts and the direct cast sites. `EngineRatchetTests` limits duplicate
+decision sites. `CombatParityTests` and `QuestSkirmishTests` compare actions on matching observations.
+For a new combat decision, add the shared owner and both required callers to the architecture checks
+and exercise both controllers with the same inputs. A call alone cannot prove that its result was used.
+
 ## 1. What was found (m6/15 at 93d25f9e, 2026-11-17)
 
 | Decision | Copies |
@@ -113,7 +154,7 @@ can come under later.
 | Concern | Lines counted | At writing | Owner to come | Stage |
 | --- | --- | --- | --- | --- |
 | ThreatDetectors | a read of a defence event; a new `AttackWatch` or `HostileWatch` | 23 in 15 files (24 in 16 since E2a: the board's own one read is counted) | the threat board | E2 |
-| HealDeciders | `HealPick.Choose*`, a new `FightEmergency` | 5 in 4 (the rating's `HealedFight.cs` is a reader, not counted: section 3) | the survival layer | E3 |
+| HealDeciders | `HealPick.Choose*`, a new `FightEmergency` | 4 in 4 (the rating's `HealedFight.cs` is a reader, not counted: section 3) | the survival layer | E3 |
 | ManaDeciders | `ManaOrder.Decide`, `ManaLoopRule`, `RechargeRule`, `VitalsPolicy.Plan` | 20 in 5 (19 in 6 now: the buff cycle's two asks go through `BuffCycle.DecideMana`) | the survival layer | E3 |
 | BuffPasses | a new `BuffCycle` | 9 in 6 | one owner of a pass (`BuffPasses`: every cycle on the session's armour memory, one reading cycle a session; 1 in 1) | E4 |
 | BoltPickers | `WarBoltPick.Choose*`, `WarSpellPicker`, `FightPicker` | 11 in 6 | one bolt pick | E4 |
@@ -182,10 +223,8 @@ edit the fight's loot step or the outer loop's trip verdict, which wait their tu
   Stage 1 built, M6 16 Q6 (2026-11-18), behind `--fight-survival-mana` (`FightOptions.SurvivalMana`, default off): with it on, the mana loop's three rules (the fixed loop of another character, the climber's loop by the sum, her fills by the vitals policy and the upkeep's ask) hand the layer the reads they decided by (`SurvivalFight.ManaLoop`, `SurvivalManaLoop`: her bars, the bolt's most mana, the presses now, that fills and after the drain, the drain's give and mana and the fight's stamina source, the dying target, the attackers, the bolts owed, the rest's stamina line, the policy's facts and its two sources, and the ladder's vitals and policy lines) and `SurvivalRule.DecideFightMana` decides; the fight reads, guards and casts as before and says once a fight `survival-mana: the survival layer decides ...`. With the loop handed, `DecideFight` answers the mana by it and keeps E3.0's sum for the leave alone. Off, the fight decides by its own rule. Still the fight's and not this stage's: the reads (which creatures are asked for their stamina, the policy's facts, the fallback to the sum when they are not read), the gates before the reads (Mana Conversion trained or the mana over `mana_loop_under` for the fixed loop, the arena), the drain's pick (every creature of the ground in reach with a clear line, by appraisal or its kind's stamina as read, not the layer's own `FullestStamina` over the board's attackers: `TODO(engine-threat-flip)`), the presses after the loop in `BoltNeedsMana` (M6 7 AD's press before the bolt that would leave none, D27's pre-emptive transfer, the mana order's wait and drink), the pull's lines (`PolicyPullRule`), and the shadow's `mana-loop` site, which still compares E3.0's sum with the move. The live gate reads the fight's own `mana loop:` and `vitals policy:` lines against an off run before the default flips.
 - `TODO(engine-hover-from-setup)`: whether "a bolt cannot reach it" follows from the body's collision shapes and the
   height a bolt is aimed at. Until proven against a creature learned live, the learned layer stands.
-- `TODO(engine-quest-skirmish-watch)` (Q8, `S/Scenarios/Journey/QuestStepLeg.Skirmish.cs`): the quest steps host the skirmish with no attack
-  watch of their own (a new watch is a new detector), so the dance under fire there reads no hits coming in and never judges
-  her losing, and the fight-back keeps no tally of the hits; the threat board's incoming read takes the watch's place when the
-  detectors move onto it (`TODO(engine-threat-flip)`). The quest steps' old kill loop is gone: every quest kill and defence
+- Quest and travel fights use the session threat board to estimate incoming damage while making mana
+  under fire. The travel watch still keeps the crossing's safety tally. Every quest kill and defence
   casts through the skirmish.
 - `TODO(engine-fighters)`: the melee and archer paths under the engine, a later milestone.
 - `TODO(engine-bestiary-awareness)`, `TODO(engine-bestiary-run)`: the awareness reader still answers the 74 pinned ranges
@@ -506,17 +545,17 @@ yet. Each fold is its own item, with a Dora run as its proof.
 | WastedBoltCount | the wall block and the quest fight each count wasted bolts against WallHitsBeforeBlock | 0 (the quest fight's `_noHurt` went in 2eb6060fc; the wall stay's count is her settings file's `wall_hits`, 3 by default) | ShotLedger's wasted-bolt count; the wall stay's count is of spots tried for a line, not bolts | D146 |
 | GiveUpSeconds | how long a given-up target stays out of the pick is typed where the wall block is | 0 | ShotLedger's give-up window (`ShotLedger.DropSeconds`) | D146 |
 | GiveUpReads | whether a given-up target is still out of the pick is stored and read in several ways | 9 in 6 / 13 in 8 | ShotLedger.Holds (ShotDropHolds) | D146 |
-| BlockedShotAnswer | each fight answers a Blocked shot check its own way | 1 in 1 (`Skirmish.AnswerShot`, in Skirmish.Line.cs, the one read of a Blocked verdict; each fight keeps its own answer: step then Life Magic, wall stay, one walk closer; the quest's hunt read takes the walk fight-back's) / 4 in 4; under `shared_fight_answers` (F-0166, off by default) every fight answers `ShotMove.StepToClearSpot` (`Skirmish.ClearSpotStep`, at most `ClearSpotTries` a target, then the fight's own drop) | Skirmish.Line.AnswerNoLine | D146 |
+| BlockedShotAnswer | each fight answers a Blocked shot check its own way | 1 in 1 / 4 in 4. `Skirmish.Blocked` reads the verdict. Each fight can seek a clear spot up to twice before giving up the shot. | Skirmish.Line.AnswerNoLine | D146 |
 | NoBoltBooking | a cast that ended with no bolt is booked or not by each fight on its own | 1 in 1 / 1 in 1 | `ShotLedger.NoteNoBolt`, on the one ledger a leg | D146 |
 | LifeMagicTakeover | when life magic takes over from blocked bolts is decided apart in the quest fight and the main fight | 4 in 3 / 2 in 2 | one life-magic takeover rule fed by the wasted-bolt count | D146 |
 | DrainLineTest | the drain's target is tested for a clear line at several places of the drain | 1 in 1 | the drain pick, testing the line once | A |
 | DrainGathers | the drain gathers its fullest-stamina candidates beside FullestPick | 1 in 1 / 5 in 4: the three copies are one, `StaminaDrainSource` in FightScenario.ManaLoop.cs, still beside the owner | Threat.FullestPick | A |
-| LeftReleaseOnAttack | two fights each release a left-alone creature that attacks again | 0 / 2 in 2 (`LeftRelease.Release`; the walk counts attacks heard from the name, the quest step compares the time of the last one; under `shared_fight_answers` (F-0164, off by default) both compare the time and release only the creature she can tell attacked) | one release rule for left-alone attackers (`LeftRelease`) | D146 |
+| LeftReleaseOnAttack | two fights each release a left-alone creature that attacks again | 0 / 2 in 2. `LeftRelease` checks the last attack time, uses counts to break same-frame ties and narrows by facing when possible. | one release rule for left-alone attackers (`LeftRelease`) | D146 |
 | BoltSecondsPrice | the seconds one bolt costs are priced in several places | 1 in 1: the owner's own line (`CastCycleMeter.BoltSeedAt`) | the cast cycle's bolt seconds | A |
 | FightChanceCopies | the cast chance a plan needs is read or typed again in many places | 6 in 3 (was 19 in 15) | the ladder's PlanCastChance, handed to the plan rules by LadderPlan and her settings file's `plan_cast_chance` (F-1126), which AutoKit and the wardrobe now read too; the den's 0.9 (BuffOptions.DefaultCastChance) is the den job's own | A |
 | BoltLevelChoice | the bolt level she casts is chosen by a chance test in many places | 2 in 1: the owner's own lines (`WarBoltPick.Reaches`, and `Choose`'s lowest-power answer) / 9 in 7: the fight's copies (FightScenario.Element, .WarPick, .cs), the generator (AutoGround, AutoKit), BoltElement and CasterKeep ask `TopLevel` and `Reaches` with their own bars and caps (F-1131) | WarBoltPick, the one bolt-level choice | D146 |
 | FightBackElement | the fight-back's bolt element is chosen by BoltElement beside CastElement | 1 in 1: CastElement's own line / 7 in 6: AutoKit's note and the road's pick ask the skill-explicit `CastElement.BestOn` and `LinesOn` | CastElement | D146 |
-| HarmOtherLevel | the Harm Other level is picked by index into VitalsMeans in two places | 0 in 0 / 0 in 0: LifeStrike asks `WarBoltPick.TopHarmOther` (over `WarBoltPick.TopLevel`); under `shared_fight_answers` the drain (`FightDrain.FillHarm`) asks it too, and both take `WarBoltPick.ComponentFloor` (F-0140, off by default) | the bolt pick's level rule | D146 |
+| HarmOtherLevel | the Harm Other level is picked by index into VitalsMeans in two places | 0 in 0 / 0 in 0. LifeStrike and FightDrain both use `WarBoltPick.TopHarmOther` and `WarBoltPick.ComponentFloor`. | the bolt pick's level rule | D146 |
 | DrainSpellIds | the drain spells' ids are typed in many files | 2 in 1 | DrainPicker | A |
 | ComponentsHeld | whether she holds a cast's components is read in several ways | 5 in 1 | one components-held reading | A |
 | DrainHealLine | when a drain heals her is decided by the drain beside the heal pick | 1 in 1 / 4 in 3 | HealPick (the drain's heal line) | A |

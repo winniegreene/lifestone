@@ -1626,7 +1626,20 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var item = step.Item!.Wcid!.Value;
         var count = step.Count!.Value;
         uint vendor = 0;
-        foreach (var h in Approach(vendorWcid, step.Target.Name, g => vendor = g)) { yield return h; }
+        foreach (var h in Until(() => NearestOfWcid(vendorWcid) != 0, NpcSeconds)) { yield return h; }
+
+        var guid = NearestOfWcid(vendorWcid);
+        if (S.State.Objects.TryGet(guid, out var seller) && seller.Position is { } at)
+        {
+            var shop = new GroundVendor(step.Target.Name, vendorWcid, guid, at.CellId, at.Origin, at.CellId, null, 0, []);
+            foreach (var h in MeetShop(shop, g => vendor = g)) { yield return h; }
+        }
+
+        if (vendor == 0)
+        {
+            Stop("buy:vendor", $"{step.Target.Name} could not be seen in reach");
+            yield break;
+        }
 
         var open = new VendorOpenResult();
         foreach (var h in VendorCounter.Open(S, vendor, open, Until, AfterSeconds)) { yield return h; }

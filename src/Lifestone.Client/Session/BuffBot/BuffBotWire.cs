@@ -380,10 +380,7 @@ public static class BuffBotWire
     /// <summary>Her name.</summary>
     public const string CindrueName = "Archmage Cindrue";
 
-    /// <summary>
-    /// The shop's stop point, in her entry hall under her floor (cell 0xA9B40117), where the climber's shop step stands too: from here her use reaches her. <c>BuffBotRouteDatTests</c> plans the walk here
-    /// and back on the retail dats.
-    /// </summary>
+    /// <summary>Legacy entry hall for scripted walks without collision data. The live trip finds a stop upstairs.</summary>
     public const uint ShopCell = 0xA9B40117;
 
     /// <summary>The stop point's x.</summary>

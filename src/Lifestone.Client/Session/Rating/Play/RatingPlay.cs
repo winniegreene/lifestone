@@ -284,6 +284,20 @@ public sealed class RatingPlay
         var (pick, rated, her) = Compute(_mode, pass.Sheet, pass.Body, pass.Today, pass.SettingOff, pass.ToldToSwitch, pass.Maps, tables, _embedded, GeneratedGiven, pass.Held, GatesIgnored);
         pick = pick with { Cycle = pass.Cycle, Pass = pass.Number, Level = pass.Sheet.Level };
         var ms = _clock.GetElapsedTime(started).TotalMilliseconds;
+        if (_mode == RatingPlayMode.On)
+        {
+            var plans = new Dictionary<string, IReadOnlySet<uint>>(StringComparer.Ordinal);
+            foreach (var (ground, read) in pass.Maps)
+            {
+                if (read.Map is { Slots.Count: > 0 } map && RatedTargets.ForHunt(ground, map.Slots, her, RespawnCycle(map)) is { } kinds)
+                {
+                    plans.Add(ground.Key, kinds);
+                }
+            }
+
+            pick = pick with { HuntKinds = plans };
+        }
+
         Last = pick;
         _log.Info(LogCategory, pick.Line(pass.Cycle) + string.Create(CultureInfo.InvariantCulture, $" at={pass.At} sums_ms={ms:0} sheet_ms={pass.SheetMilliseconds:0.0} grounds={rated.Count} rated_grounds={rated.Count(r => r.XpPerHour is not null)} kinds={her.Kills.Count} maps_built={Built.Maps} maps_built_ms={Built.Milliseconds:0}"));
         foreach (var row in rated.OrderByDescending(r => r.XpPerHour ?? -1).ThenBy(r => r.Key, StringComparer.Ordinal))
@@ -298,9 +312,19 @@ public sealed class RatingPlay
             _log.Info(LogCategory, "rating-pick: " + todo);
         }
 
-        foreach (var line in TargetLines(pass.Maps, her, _embedded))
+        if (pick.HuntKinds is { } plansByKey)
         {
-            _log.Info(LogCategory, line);
+            foreach (var (key, kinds) in plansByKey)
+            {
+                _log.Info(LogCategory, $"rating-targets: ground={key} eligible kinds for level-up hunting=[{string.Join(",", kinds.Order())}]");
+            }
+        }
+        else
+        {
+            foreach (var line in TargetLines(pass.Maps, her, _embedded))
+            {
+                _log.Info(LogCategory, line);
+            }
         }
 
         _steer?.Write(SheetFileName, HerSheetJson.Write(pass.Sheet));
@@ -338,13 +362,16 @@ public sealed class RatingPlay
                 continue;
             }
 
-            var delays = map.Slots.Select(s => s.DelaySeconds ?? map.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds).OfType<double>().ToArray();
-            var cycle = delays.Length > 0 ? delays.Average() : 0;
+            var cycle = RespawnCycle(map);
             var roles = RatedTargets.Choose(RatedTargets.KindsOf(map.Slots.Select(s => s.Wcid), her), cycle, her.Pace.StandSecondsPerKill, her.DeathBar);
             var differ = RatedTargets.AgainstList(ground, roles, wcid => map.Slots.FirstOrDefault(s => s.Wcid == wcid)?.Name ?? "creature");
             yield return string.Create(CultureInfo.InvariantCulture, $"rating-targets: ground={ground.Key} report-only: kinds={roles.Count} agree={roles.Count - differ.Count} differ={differ.Count}{(differ.Count == 0 ? string.Empty : ": " + string.Join("; ", differ))} (the ground's own list stands; the rating over her live sheet, a respawn cycle of {cycle:0} s)");
         }
     }
+
+    private static double RespawnCycle(DungeonMap map) => map.Slots
+        .Select(s => s.DelaySeconds ?? map.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds)
+        .OfType<double>().DefaultIfEmpty().Average();
 
     /// <summary>Who she is beside her fight numbers, from the live state: her level, her Run and her War Magic's start level plus ranks (ACE's cast range reads it, <see cref="Scenarios.FightScenario.CastRange"/>).</summary>
     public static RatedBody BodyOf(GameState state, HerSheet sheet)

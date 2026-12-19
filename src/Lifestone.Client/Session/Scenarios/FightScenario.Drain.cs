@@ -70,7 +70,7 @@ public sealed partial class FightScenario
 
         if (_options.LifeThrough)
         {
-            _drain.FillHarm(self.Qualities, self.Spellbook, held, _buffOptions.CastChance, _buffOptions.AccountName, SharedFightAnswers?.Invoke() ?? Autopilot.SharedFightAnswersMode.Off, line => _log.Info(LogCategory, line)); // M6 14 (m6-life-through): the Harm Other level, by the Heal Self level's rule
+            _drain.FillHarm(self.Qualities, self.Spellbook, held, _buffOptions.CastChance, _buffOptions.AccountName);
         }
     }
 
@@ -101,7 +101,16 @@ public sealed partial class FightScenario
     }
 
     /// <summary>True when the line from <paramref name="here"/> to <paramref name="pick"/> is clear, or the fight ignores lines: the one line test of every drain pick.</summary>
-    private bool DrainLineOpen(IGameSessionView session, in CellFrame here, uint pick) => _options.IgnoreLine || LineIsClear(session, in here, pick);
+    private bool DrainLineOpen(IGameSessionView session, in CellFrame here, uint pick)
+    {
+        if (_roadAttackers is null)
+        {
+            return _options.IgnoreLine || LineIsClear(session, in here, pick);
+        }
+
+        return session.State.Objects.TryGet(pick, out var target) && StandsAt(session, target) is { } at
+            && session.Actions.Shots?.ReachWorld(session)?.Clear(in here, in at, target.Weenie.WeenieClassId) != false;
+    }
 
     /// <summary>
     /// The rule's hook in <c>Choose</c>, with a target picked and the bolt's mana order passed: true when the fight cast (or began to cast) a drain at <paramref name="guid"/> and the phase is now the drain's. Everything it reads is read
@@ -222,10 +231,12 @@ public sealed partial class FightScenario
     }
 
     /// <summary>The Heal Self level for the mana held now, by <see cref="FightDrain.FitHeal"/>'s rule: true when it is payable now.</summary>
-    private bool FitHeal(IGameSessionView session, double clock, uint mana) => _drain.FitHeal(mana, (PotionsInUse(session) || OrderCanPress(session, clock)) && !OrderPaidNothing(session, clock));
+    private bool FitHeal(IGameSessionView session, double clock, uint mana) => _drain.FitHeal(mana, ManaComing(session, clock));
+
+    private bool ManaComing(IGameSessionView session, double clock) => (PotionsInUse(session) || OrderCanPress(session, clock)) && !OrderPaidNothing(session, clock);
 
     /// <summary>The drain's or the heal's cast ends: counted, the scarabs it used read again, and the fight chooses again.</summary>
-    private ScenarioStatus DrainStep(IGameSessionView session, double clock)
+    internal ScenarioStatus DrainStep(IGameSessionView session, double clock)
     {
         var cast = _drain.Cast!;
         var end = cast.Step(clock);
@@ -350,6 +361,12 @@ public sealed partial class FightScenario
     /// </remarks>
     private (int MaxHealth, int Defence) TargetStatsOf(uint wcid)
     {
+        if (_route is null)
+        {
+            var facts = KindNumbers.Of(wcid);
+            return (_wireMaxHealth.GetValueOrDefault(wcid, facts.MaxHealth ?? 0), Math.Max(0, facts.MagicDefence ?? 0));
+        }
+
         var (health, defence, listed) = (0, 0, false);
         var targets = _ground.Targets;
         for (var i = 0; i < targets.Count; i++)
@@ -459,7 +476,7 @@ internal sealed class FightDrain
     /// <summary>Lifestone's own cast time for every level until the cast times are measured (<c>TODO(m5-drain-cast-time)</c>): equal across the line, so the score compares expected heals.</summary>
     public const double CastSeconds = 1.0;
 
-    private static readonly CastRules Rules = CastRules.Utility(3);
+    internal static readonly CastRules Rules = CastRules.Utility(3);
 
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
     private readonly ILogSink _log;
@@ -538,7 +555,6 @@ internal sealed class FightDrain
     /// <summary>M6 14: why <see cref="Harm"/> is null (<see cref="VitalsMeans.Pick"/>'s words: no level is known, none reaches the chance, none the pack can pay for); empty with a level.</summary>
     public string HarmWhy { get; private set; } = "Harm Other: not read yet";
 
-    private readonly HashSet<(uint, uint)> _harmSaid = [];
 
     /// <summary>The spell of the cast in flight (or last).</summary>
     public string LastName { get; private set; } = "Drain Health Other";
@@ -712,9 +728,7 @@ internal sealed class FightDrain
     /// <param name="held">What the pack holds when the level floor applies, else null.</param>
     /// <param name="castChance">The least cast chance.</param>
     /// <param name="accountName">The account's name (<see cref="BuffOptions.AccountName"/>), as <see cref="Fill"/> takes it.</param>
-    /// <param name="mode"><c>shared_fight_answers</c>: on reads the level by the one rule the Life Magic strike reads (<see cref="WarBoltPick.TopLevel"/> with <see cref="WarBoltPick.ComponentFloor"/>); report keeps <see cref="VitalsMeans.Pick"/> and says once where the two differ.</param>
-    /// <param name="log">Where report says it.</param>
-    public void FillHarm(PlayerQualities q, Spellbook? book, IReadOnlyDictionary<uint, int>? held, double castChance, string? accountName = null, Autopilot.SharedFightAnswersMode mode = Autopilot.SharedFightAnswersMode.Off, Action<string>? log = null)
+    public void FillHarm(PlayerQualities q, Spellbook? book, IReadOnlyDictionary<uint, int>? held, double castChance, string? accountName = null)
     {
         (_harm, _harmIndex, HarmWhy) = (null, -1, "Harm Other: the spellbook is not read");
         if (book is null)
@@ -722,25 +736,24 @@ internal sealed class FightDrain
             return;
         }
 
-        var harm = VitalsMeans.Pick(q, book, _spells, VitalsLine.HarmOther, castChance, out var why, held, accountName);
-        if (mode != Autopilot.SharedFightAnswersMode.Off && GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var skill, out _))
+        if (!VitalsMeans.HarmOther.Any(book.Knows))
         {
-            var floor = WarBoltPick.ComponentFloor(held, accountName);
-            var ids = VitalsMeans.HarmOther;
-            var top = WarBoltPick.TopHarmOther(id => book.Knows(id) ? _spells.GetValueOrDefault(id) : null, skill, castChance, floor is null ? null : info => floor(info) is null);
-            var shared = top >= 0 ? _spells[ids[top]] : null;
-            if (mode == Autopilot.SharedFightAnswersMode.On)
-            {
-                harm = shared;
-                why = shared is null ? "Harm Other: no known level reaches the chance with the components held" : string.Empty;
-            }
-            else if (shared?.Id != harm?.Id && _harmSaid.Add((shared?.Id ?? 0u, harm?.Id ?? 0u)))
-            {
-                log?.Invoke($"shared fight answers (report): the Harm Other level for the drain: today {harm?.Name ?? "none"}; the shared rule (the top level she can cast and holds the components for) {shared?.Name ?? "none"}");
-            }
+            HarmWhy = "Harm Other: no level is known";
+            return;
         }
 
-        HarmWhy = why;
+        if (!GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var skill, out _))
+        {
+            HarmWhy = "Harm Other: no Life Magic skill";
+            return;
+        }
+
+        var floor = WarBoltPick.ComponentFloor(held, accountName);
+        var top = WarBoltPick.TopHarmOther(id => book.Knows(id) ? _spells.GetValueOrDefault(id) : null,
+            skill, castChance, floor is null ? null : info => floor(info) is null);
+        var ids = VitalsMeans.HarmOther;
+        var harm = top >= 0 ? _spells[ids[top]] : null;
+        HarmWhy = harm is null ? "Harm Other: no known level reaches the chance with the components held" : string.Empty;
         if (harm is not null && HarmOtherRows.RowOf(harm.Id) is not null)
         {
             (_harm, _harmIndex) = (harm, IndexOf(VitalsMeans.HarmOther, harm.Id));

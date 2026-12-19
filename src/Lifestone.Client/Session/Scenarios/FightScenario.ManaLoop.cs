@@ -138,7 +138,7 @@ public sealed partial class FightScenario
         var levels = _danceLevels.AsSpan(0, clock >= _danceAsideUntil ? _danceCount : 0);
         var pressNow = ManaLoopRule.PressOption(levels, stamina, mana, manaMax, _manaConversion, _options.Mana.TryChance);
         var pressFill = ManaLoopRule.FillOption(levels, stamina, mana, manaMax, _manaConversion, _options.Mana.TryChance); // M6 14: the press fills
-        var bolt = _triesSpent ? _manaNeeded : _manaFloor;
+        var bolt = _triesSpent ? ShotCeiling : ShotFloor;
         if (bolt == 0)
         {
             return false; // no bolt is chosen yet: the bars read its mana
@@ -258,8 +258,11 @@ public sealed partial class FightScenario
     }
 
     /// <summary>A bolt was sent: one owed bolt is paid.</summary>
-    private void NoteManaLoopBolt()
+    internal void NoteManaLoopBolt()
     {
+        _recoveryDrinks = 0;
+        _afterRevitalize = false;
+        _barrenRounds = 0;
         if (_manaLoopBoltsOwed > 0)
         {
             _manaLoopBoltsOwed--;

@@ -28,7 +28,7 @@ public sealed partial class ResupplyStationTests
     private const uint ClothingType = 0x4;
 
     /// <summary>A travel seam that records each request and puts the player at its destination at once (a run that arrived).</summary>
-    private sealed class WalkingTravel(VendorRig rig) : IJourneyTravel
+    private sealed class WalkingTravel(VendorRig rig) : IJourneyTravel, IJourneyRunnerHost
     {
         public List<TravelRequest> Requests { get; } = [];
 
@@ -36,6 +36,8 @@ public sealed partial class ResupplyStationTests
         public Func<string, string?>? FailFor { get; set; }
 
         public bool Busy => false;
+
+        public ITravelLeg Run(IGameSessionView session, TravelRequest request, double now) => GoTo(session, request, now);
 
         public ITravelLeg GoTo(IGameSessionView session, TravelRequest request, double now)
         {
@@ -160,6 +162,8 @@ public sealed partial class ResupplyStationTests
 
         public HuntingGround Ground { get; }
 
+        public Lifestone.Data.Dat.DatSet? Dats { get; init; }
+
         /// <summary>M5 7 P7j: the trips' memory, shared by the runs of one home (a refused learn is remembered across trips).</summary>
         public SaleMemory Memory { get; } = new();
 
@@ -213,6 +217,8 @@ public sealed partial class ResupplyStationTests
                 Account = "test",
                 Log = Vendor.H.Log,
                 Travel = Travel,
+                Dats = Dats,
+                Runners = Dats is null ? null : Travel, // The scripted walk owns the position. No second body follows it.
                 Spells = spells ?? new Dictionary<uint, SpellInfo>(),
                 Dungeon = Ground,
             };
@@ -644,7 +650,7 @@ public sealed partial class ResupplyStationTests
     /// Thelnoth is the same-cell vendor. Cindrue is placed with the default use radius (0.6 m, reach 1.6 m) so the player at her stop point is out of reach, as the dats put it (3.0 m under her floor).
     /// </summary>
     [Fact]
-    public void A_vendor_in_a_room_in_front_of_him_is_walked_to_as_a_point_and_opened_beyond_his_reach_with_no_second_walk_while_a_same_cell_vendor_keeps_his_object_goal()
+    public void An_out_of_reach_counter_requires_a_second_position_before_opening_and_an_ordinary_vendor_keeps_his_object_goal()
     {
         var g = Lifestone.Client.Tests.Session.Grounds.TestManaPotion.With(GroundCatalog.Get(Den));
         var cindrue = g.VendorSelling(Line(g, "Prismatic Taper").Wcid)!;
@@ -657,16 +663,14 @@ public sealed partial class ResupplyStationTests
 
         Assert.Equal(ScenarioStatus.Succeeded, home.Run(run));
 
-        // Cindrue: one walk, a point request to her stop cell and stop point; no object goal, no range, no second walk.
-        var hers = Assert.Single(home.Travel.Requests, r => r.Destination.Name == cindrue.Name);
-        Assert.Equal(0u, hers.ObjectGuid);
-        Assert.Equal(0.0, hers.Range);
-        Assert.Equal(new CellPosition(cindrue.StopCell, cindrue.StopPoint!.Value), hers.Destination.Location.Position);
-        Assert.DoesNotContain(home.Travel.Requests, r => r.ObjectGuid == cindrue.Guid);
-        var metres = Vector3.Distance(cindrue.StopPoint!.Value, cindrue.Point);
-        Assert.True(metres > 1.6f, "the stop point is beyond the 1.6 m reach");
-        Assert.True(home.Logged($"vendor: {cindrue.Name} is {metres:0.0} m from his front room 0x{cindrue.StopCell:X8}, beyond his reach 1.6 m: the room graph stops here (TODO(room-steps)); the open asks ACE's move-to for the rest (Player_Use.cs:205 CreateMoveToChain, Player_Move.cs:92 MoveToObject @95ef426d)"));
-        Assert.False(home.Logged($"vendor: {cindrue.Name} is {metres:0.0} m away after the walk"), "no second walk is announced");
+        var walks = home.Travel.Requests.Where(r => r.Destination.Name == cindrue.Name).ToList();
+        Assert.Equal(2, walks.Count);
+        Assert.Equal(0u, walks[0].ObjectGuid);
+        Assert.Equal(new CellPosition(cindrue.StopCell, cindrue.StopPoint!.Value), walks[0].Destination.Location.Position);
+        Assert.Equal(cindrue.Guid, walks[1].ObjectGuid);
+        Assert.Equal(cindrue.Cell, walks[1].Destination.Location.Position.CellId);
+        Assert.Single(run.WalkedTo, v => v.Guid == cindrue.Guid);
+        Assert.True(home.Logged("trying another position"));
 
         // Thelnoth: stands in his own stop cell, so his walk is the object goal as before, and no front-room line.
         var his = Assert.Single(home.Travel.Requests, r => r.Destination.Name == thelnoth.Name);
@@ -675,7 +679,7 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(thelnoth.StopCell, his.Destination.Location.Position.CellId);
         Assert.False(home.Logged($"vendor: {thelnoth.Name} is"));
 
-        // The use opened both: the open is not gated on the distance, and both stocks were bought back to the keep.
+        // Both counters were reached and the purchases confirmed.
         Assert.Equal(2, run.Vendors);
         Assert.Equal(10, run.Bought);
         Assert.Equal(0, run.NotFound);

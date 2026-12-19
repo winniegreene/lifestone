@@ -1425,6 +1425,7 @@ public sealed partial class RungChangeTests
     public void The_lull_test_counts_a_bite_a_moment_ago_from_a_creature_the_fight_back_skipped()
     {
         var (t, context) = DanceRunRig(seconds: 20, new Lifestone.Client.Session.Vitals.CreaturePaces(table => table == 0x0900000C ? 3.0 : 0.5));
+        context.Facts.CombatOptions = new() { StaminaFullPercent = 0 }; // Leave stamina low for the walking top-off.
         const uint ravager = Runner + 2;
         t.Travel.OnRun = (r, ran, arrived) =>
         {
@@ -1899,6 +1900,7 @@ public sealed partial class RungChangeTests
         var (t, ground) = DanceRig();
         t.Caster.SetVitals(300, 40); // under the walk dance's start line (75% of 426 is 320): the first lull dances
         var context = t.Context(ground);
+        context.Facts.CombatOptions = new() { StaminaFullPercent = 0 }; // Isolate the crossing’s own top-off.
         var (walks, next) = (0, 0x80003000u);
         t.Travel.WalkingOn = r =>
         {
@@ -1953,6 +1955,7 @@ public sealed partial class RungChangeTests
         var (t, ground) = DanceRig(manaConversion: false);
         t.Caster.SetVitals(306, 40); // the old reserve of 120 under the rig's 426: the same crossing with no mana reserve
         var context = t.Context(ground);
+        context.Facts.CombatOptions = new() { StaminaFullPercent = 0 }; // Isolate the crossing’s own top-off.
         var next = 0x80003000u;
         t.Travel.WalkingOn = r =>
         {
@@ -1981,7 +1984,7 @@ public sealed partial class RungChangeTests
     /// on, kills it, and the run goes on.
     /// </summary>
     [Fact]
-    public void Under_fire_with_no_lull_she_bolts_on_to_the_kill_with_no_reserve_and_no_dance()
+    public void Under_fire_with_no_lull_she_refills_stamina_and_bolts_on_to_the_kill_with_no_reserve()
     {
         var (t, ground) = DanceRig();
         var context = t.Context(ground);
@@ -2008,7 +2011,7 @@ public sealed partial class RungChangeTests
         var trace = string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("fire dance", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal) || l.Contains("fight-back", StringComparison.Ordinal)).Take(30));
         Assert.True(status == ScenarioStatus.Succeeded, trace);
         Assert.Empty(t.Lines("retreat due"));
-        Assert.Empty(t.Lines("fire dance: "));
+        Assert.NotEmpty(t.Lines("fight-back: recovery for ")); // The usual combat refill applies even during a crossing.
         Assert.Equal(4, bolts);
         Assert.Single(t.Lines("fight-back: 'Tusker Slave' 0x80001944 is dead"));
     }
@@ -2392,9 +2395,9 @@ public sealed partial class RungChangeTests
         Assert.Contains(" fail=retreat:run:walked-back ", run.VerdictFields(), StringComparison.Ordinal);
         Assert.Single(t.Lines("retreat on run: why=no-components way=walk-back from=0x"));
         Assert.Contains(t.Lines("retreat due on the walk: why=no-components: no War Magic bolt can be cast at 'Tusker Slave' 0x80001944: no-components: "), l => l.Contains("was refused for a missing component on this leg", StringComparison.Ordinal));
-        var bolts = ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => $"cast:{b.Id}@80001944").ToList();
+        var bolts = ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Take(FightScenario.Levels).Select(b => $"cast:{b.Id}@80001944").ToList();
         var casts = t.Events.Where(e => e.EndsWith("@80001944", StringComparison.Ordinal)).ToList();
-        Assert.Equal(bolts.Order(StringComparer.Ordinal), casts.Order(StringComparer.Ordinal)); // each bolt of the book once, none twice
+        Assert.Equal(bolts.Order(StringComparer.Ordinal), casts.Order(StringComparer.Ordinal)); // each bolt within the combat cap exactly once
         Assert.DoesNotContain(t.R.H.Log.Lines, l => l.Contains("died on", StringComparison.Ordinal));
     }
 

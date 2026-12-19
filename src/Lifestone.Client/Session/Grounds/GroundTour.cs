@@ -103,6 +103,16 @@ public sealed class GroundTour : IGroundTour
     private readonly Dictionary<uint, double> _avoidedAt = []; // M5 7 P7b (D139 g): creatures a stuck walk toward was given up
     private uint _purposeGuid;
     private CellSet _keepOut = CellSet.Empty;
+    private IReadOnlySet<uint>? _huntKinds;
+
+    // A tour survives between fights. Update the choices without losing its observed respawn times.
+    internal void SetHuntKinds(IReadOnlySet<uint>? kinds)
+    {
+        _huntKinds = kinds;
+        KeepOut(_keepOut);
+    }
+
+    private bool Hunted(uint wcid, uint cell) => (_huntKinds is null || _huntKinds.Contains(wcid)) && _ground.IsTarget(wcid, cell);
     private readonly Dictionary<uint, double> _lookedAt = [];
     private readonly Dictionary<uint, HashSet<uint>> _views = [];
     private readonly List<uint> _history = [];
@@ -294,7 +304,7 @@ public sealed class GroundTour : IGroundTour
     {
         ArgumentNullException.ThrowIfNull(cells);
         _keepOut = cells;
-        Schedule.KeepOut(cells);
+        Schedule.KeepOut(cells, _huntKinds);
         Array.Clear(_hasHunted);
         for (var i = 0; i < Schedule.Count; i++)
         {
@@ -1218,7 +1228,7 @@ public sealed class GroundTour : IGroundTour
             var bestMetres = double.PositiveInfinity;
             foreach (var o in _objects.All)
             {
-                if (_live.At(o) is not { } at || !_prefer.Contains(o.Weenie.WeenieClassId) || !_ground.IsTarget(o.Weenie.WeenieClassId, at.CellId) || _keepOut.Contains(at.CellId) || o.Health is <= 0f
+                if (_live.At(o) is not { } at || !_prefer.Contains(o.Weenie.WeenieClassId) || !Hunted(o.Weenie.WeenieClassId, at.CellId) || _keepOut.Contains(at.CellId) || o.Health is <= 0f
                     || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord } || (_avoidedAt.TryGetValue(o.Guid, out var avoided) && now - avoided < FailedCellRestSeconds) || !Offerable(at.CellId, from, now))
                 {
                     continue;
@@ -1274,7 +1284,7 @@ public sealed class GroundTour : IGroundTour
         var bestMetres = double.PositiveInfinity;
         foreach (var o in _objects.All)
         {
-            if (_live.At(o) is not { } at || !_ground.IsTarget(o.Weenie.WeenieClassId, at.CellId) || _keepOut.Contains(at.CellId) || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord }
+            if (_live.At(o) is not { } at || !Hunted(o.Weenie.WeenieClassId, at.CellId) || _keepOut.Contains(at.CellId) || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord }
                 || (_avoidedAt.TryGetValue(o.Guid, out var avoided) && now - avoided < FailedCellRestSeconds))
             {
                 continue;

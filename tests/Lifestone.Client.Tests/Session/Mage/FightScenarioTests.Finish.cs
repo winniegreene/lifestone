@@ -34,6 +34,22 @@ public sealed partial class FightScenarioTests
         return (r, scenario, spells, guids);
     }
 
+    [Fact]
+    public void The_hud_shows_only_the_spell_sent_at_the_living_target()
+    {
+        var (rig, fight, spells, targets) = Engaged();
+        rig.Caster.CastSeconds = 1; // leave the sent cast unanswered for a HUD refresh
+        TuskerHealth(rig, targets[0], 0.02f);
+        var sent = FirstAfter(rig, fight, spells, spells.Count);
+        Assert.NotEqual(fight.SpellId, sent);
+        Assert.Equal(sent, fight.TargetSpellId);
+        Assert.Equal(targets[0], fight.LiveTarget);
+        rig.Run(fight, 10, 0.05, () => fight.TargetSpellId == 0);
+        Assert.Equal(0u, fight.TargetSpellId);
+        TuskerHealth(rig, targets[0], 0);
+        Assert.Equal(0u, fight.LiveTarget);
+    }
+
     private static uint MaxHealthOf(FightManaTests.Rig r)
     {
         r.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);

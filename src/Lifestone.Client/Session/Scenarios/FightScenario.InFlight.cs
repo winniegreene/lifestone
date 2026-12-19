@@ -59,7 +59,7 @@ public sealed partial class FightScenario : IDealtLines
         var from = here.ToGlobal();
         var reach = option.Row.Kind == WarKind.Ring ? option.ReachMetres : session.State.Objects.TryGet(target, out var t) && StandsAt(session, t) is { } at ? at.ToGlobal().DistanceTo(from) : option.ReachMetres;
         var factor = CasterWar.DamageRatingOf(session.State);
-        if (session.State.OwnerFigures.OptimizeCombat && option.Row.Kind == WarKind.Bolt && session.State.Objects.TryGet(target, out var victim))
+        if (option.Row.Kind == WarKind.Bolt && session.State.Objects.TryGet(target, out var victim))
         {
             var element = BoltElement.OfBolt(spellId);
             factor = Journey.WarBoltPick.BoltFactor(session.State, victim.Weenie.WeenieClassId, element) * Picker.BoltMultiplier(target, element, clock + reach / option.Row.SpeedMetresPerSecond);

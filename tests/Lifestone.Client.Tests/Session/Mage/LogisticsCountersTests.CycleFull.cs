@@ -41,7 +41,7 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal((LogisticsKind.Trip, LogisticsCause.CycleFull, "cycle-full"), (verdict.Kind, verdict.Cause, verdict.Trigger));
         Assert.True(verdict.IsSale); // a sale trip: the minimum stint and the sale's floor hold it as they hold the others
         Assert.Equal((counters.Burden, counters.Capacity, 150), (verdict.Held, verdict.Threshold, verdict.LinePercent));
-        Assert.Equal(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Going home to sell: pack full (burden {counters.Burden:N0} of {counters.Capacity:N0})."), AutopilotPlain.VerdictReason(in verdict));
+        Assert.Equal(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Selling to make room for loot ({verdict.BurdenPercent}% load, {verdict.LinePercent}% limit)."), AutopilotPlain.VerdictReason(in verdict));
     }
 
     [Fact]

@@ -46,8 +46,13 @@ internal abstract class VendorLaneTracker : ActionTracker
     /// <summary>The Action API this action was sent through (set by <see cref="Begin"/>).</summary>
     protected ActionApi? Api { get; private set; }
 
+    /// <summary>The live seller for this open, purchase or sale.</summary>
+    protected abstract uint VendorGuid { get; }
+
     /// <inheritdoc/>
-    internal override string? Refusal(ActionApi api) => WorldTrackers.NotInWorld(api);
+    internal override string? Refusal(ActionApi api) => WorldTrackers.NotInWorld(api) ??
+        (Handle.Source is ActionSource.Automation or ActionSource.Host && api.Move.SeesVendor(api.State.Objects, VendorGuid, requireFacing: true) == false
+            ? "the vendor is out of sight" : null);
 
     /// <inheritdoc/>
     internal override string? WaitReason(ActionApi api) => api.VendorActionPending(this) ? "another vendor action is in flight" : null;
@@ -122,6 +127,8 @@ internal abstract class VendorLaneTracker : ActionTracker
 /// </summary>
 internal sealed class OpenVendorTracker(ActionHandle handle, uint vendor) : VendorLaneTracker(handle, ActionPolicy.OpenVendorSeconds)
 {
+    protected override uint VendorGuid => vendor;
+
     private long _baseRevision;
     private bool _opened;
 
@@ -209,6 +216,8 @@ internal abstract class TradeTracker : VendorLaneTracker
 
     /// <summary>The vendor's guid.</summary>
     protected uint Vendor { get; }
+
+    protected override uint VendorGuid => Vendor;
 
     /// <summary>True for a buy, false for a sale.</summary>
     protected abstract bool IsBuy { get; }

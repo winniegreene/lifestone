@@ -28,7 +28,7 @@ public sealed class ProfileReadersTests
     }
 
     [Fact]
-    public void The_snapshot_takes_the_profile_s_attributes_and_swing_and_zeroes_them_for_a_creature_without()
+    public void The_same_creature_has_the_same_attributes_with_a_complete_sparse_or_absent_profile()
     {
         var slave = GroundCatalog.Get(TempleKey).Targets.Single(t => t.Wcid == 1628);
         var s = new FightSnapshot { TargetStrength = 1, TargetSwingSeconds = 9, TargetAttackSkill = 287 };
@@ -41,7 +41,11 @@ public sealed class ProfileReadersTests
         Assert.Equal(1.2, s.TargetSwingSeconds);
 
         FightPicker.FillTargetStats(ref s, GroundCatalog.Get("black-spawn-den-aluvian").Targets.Single(t => t.Wcid == 1628)); // the den's rows give none
-        Assert.Equal((0.0, 0.0, 0.0), (s.TargetStrength, s.TargetEndurance, s.TargetSwingSeconds));
+        Assert.Equal((210.0, 300.0, 0.0), (s.TargetStrength, s.TargetEndurance, s.TargetSwingSeconds));
+        FightPicker.FillTargetStats(ref s, 1628, null);
+        Assert.Equal((210.0, 300.0, 180.0, 200.0, 70.0, 60.0), (s.TargetStrength, s.TargetEndurance, s.TargetQuickness, s.TargetCoordination, s.TargetFocus, s.TargetSelf));
+        FightPicker.FillTargetStats(ref s, slave with { Wcid = uint.MaxValue });
+        Assert.Equal(210.0, s.TargetStrength); // a kind missing from the table still has the supplied facts
         FightPicker.FillTargetStats(ref s, null);
         Assert.Equal(0.0, s.TargetFocus);
     }

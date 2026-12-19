@@ -913,6 +913,13 @@ A vendor's own point is the other case: since item 5 his body stands on it in th
 so a point goal there with the 0.5 m tolerance jams against him and ends stuck (round 10, Thelnoth's cellar). The resupply station's point request
 to a same-cell vendor not yet in view stops `ShopLeg.UnseenVendorReachMetres` (1.6 m) short of his point; a vendor in view keeps his object goal.
 
+**Shopping positions.** A saved stop is a candidate. `StationLeg.MeetShop` keeps a good place already in reach, prefers a reachable street window,
+and checks each saved counter against the seller's position. `ShopWindow` uses the standing probe and an eye-level sweep. A street window also
+needs an open view through the building's rendering portals. When a wall or a floor hides the seller, the walk looks for a clear place on the
+seller's level. For a balcony this can be the adjoining upstairs room. The trip can change position once and skips the shop if the live check
+still fails. She turns toward the seller before opening. Automated opens, buys and sales recheck sight from the body against streamed collision
+and closed doors. `ShopSightDatTests` checks the catalog and `HoltburgScrivenerWalkDatTests` runs the pilot to windows and upstairs stops.
+
 **Cost** (Debug, 2026-10-23): 150 m of flat ground takes 1.35 ms (9 microseconds a metre); Holtburg to the belt, 1,016 m, takes
 12.8 ms (12.6 microseconds a metre); the shops, 57 to 164 m, take 1.5 to 7.5 ms. Headless confirms at once (`ConfirmAll`,
 `ConfirmBudgetMilliseconds` infinite). Godot confirms in slices (`Continue(budgetMs)`, at least one sample a call); the body

@@ -146,7 +146,6 @@ public sealed class WarBoltPickTests
 
         public IEnumerable<ActionHandle?> Until(Func<bool> done, double max) => throw new NotSupportedException();
 
-        public IEnumerable<ActionHandle?> Cast(uint spell, uint target, TravelLeg.CastResult result) => throw new NotSupportedException();
 
         public uint RefusalSince(int mark) => throw new NotSupportedException();
 

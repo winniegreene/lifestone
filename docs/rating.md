@@ -1616,11 +1616,20 @@ rating-pick: candidates: buff_cycle=N at=<as above> level=<n> hand_written=<n> g
 rating-targets: ground=<key> report-only: kinds=<n> agree=<n> differ=<n>: <name> (<wcid>): the list fights it, the rating would skip it: <why>; ... (the ground's own list stands; ...)
 ```
 
-**Targets on a hand-written ground** (ruling 6's report-only step, `RatingPlay.TargetLines`): at each pass, every
-hand-written ground whose map is read has its map's kinds chosen as a generated ground's are (`RatedTargets.Choose`
-below, the slots' mean respawn delay as the cycle), and the choice is set against the ground's own list
-(`RatedTargets.AgainstList`): a kind the list fights that the rating would skip, and a kind the list avoids or does not
-name that the rating would hunt, one clause each. The list stands; nothing changes.
+#### Live hunt targets
+
+With `--rating-in-play=on`, ordinary level-up hunts use the most recent completed rating pass when
+the fight starts. This applies to both embedded and generated dungeon routes. The map provides spawn
+locations and the mean respawn delay. The character's sheet supplies kill times and risk. The planner
+first excludes inaccessible cells and creatures outside the route's permitted targets. It then applies
+`RatedTargets.Choose` to those spawns, removing dangerous or unprofitable choices before the fight
+and its tour begin. The next fight can use a new plan without resetting the tour's respawn history.
+
+An absent map or a pass with no usable combat estimates leaves the route's ordinary targets in place.
+If a rating has usable estimates and rejects every eligible kind, the fight stops with a reason.
+An attacker can still trigger self-defence. Directed kills, item hunts and fixed-spell jobs retain
+their own objectives. Report mode compares the full map against the original list and logs differences.
+With the rating off, the game does no extra map or rating work.
 
 **The start pick** (`at=run-start`, `buff_cycle=0`). A run that starts in town has made no buff cycle, and its first
 one can be most of an hour away, so the run's start is rated too.

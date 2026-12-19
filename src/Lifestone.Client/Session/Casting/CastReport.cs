@@ -71,6 +71,9 @@ public enum CastEnd : byte
     /// never a try, <c>Player_Magic.cs</c>:105-109 @95ef426d). It names the moment, not the spell: never a refusal or a miss, and no rule demotes, drops or sets a spell aside for it; the caller decides again.
     /// </summary>
     InTheAir,
+
+    /// <summary>The path closed before a delayed projectile or retry could be sent. Re-evaluate the fight.</summary>
+    LineBlocked,
 }
 
 /// <summary>Helpers over <see cref="CastEnd"/>.</summary>
@@ -106,6 +109,7 @@ public static class CastEndExtensions
         CastEnd.TimeCap => "time-cap",
         CastEnd.ServerError => "server-error",
         CastEnd.InTheAir => "in-the-air",
+        CastEnd.LineBlocked => "line-blocked",
         _ => "not-implemented",
     };
 }

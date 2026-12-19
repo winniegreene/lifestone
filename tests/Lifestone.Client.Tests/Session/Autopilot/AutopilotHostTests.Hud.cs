@@ -24,7 +24,7 @@ public sealed partial class AutopilotHostTests
         output.WriteLine(string.Join(Environment.NewLine, story));
         var left = story.FindIndex(l => l.StartsWith($"Left {ground}: ", StringComparison.Ordinal));
         Assert.True(left >= 0, "the trip out names the ground and why");
-        Assert.Equal($"Left {ground}: her regular trip to sell loot.", story[left]); // the forced trip after the kills the options set
+        Assert.Equal($"Left {ground}: she reached the town trip goal of 2 kills.", story[left]); // the forced trip after the kills the options set
         Assert.Contains(story.Skip(left + 1), l => l == $"Back in {ground}.");
 
         var input = AutopilotHudFeed.Gather(rig.Host, rig.View);
@@ -51,7 +51,10 @@ public sealed partial class AutopilotHostTests
         Assert.True(taper >= 0, "the den's stock has a Prismatic Taper line");
         var supplies = Assert.IsAssignableFrom<IReadOnlyList<string>>(input.Supplies);
         Assert.Contains(AutopilotPlain.StockHeld(outlooks[taper]), supplies);
-        Assert.Equal(AutopilotHostLogic.NamedLine(outlooks) is >= 0 and var named ? AutopilotPlain.StockNext(outlooks[named]) : AutopilotPlain.Stocked, input.Next[0]);
+        var named = AutopilotHostLogic.NamedLine(outlooks);
+        Assert.Equal(AutopilotPlain.StockHeld(outlooks[named]), supplies[0]);
+        Assert.Contains(AutopilotPlain.StopsIn(30 * 60 - progress.RunSeconds), input.Next);
+        Assert.DoesNotContain(input.Next, line => line.Contains("so far", StringComparison.Ordinal));
         Assert.Equal(view.Supplies, string.Join("\n", supplies));
 
         // status.json's stock[] is the same judgment, line for line.
@@ -77,6 +80,33 @@ public sealed partial class AutopilotHostTests
         Assert.True(rig.RunUntil(() => rig.Host.Mode == AutopilotMode.Done));
         Assert.Equal("Stopped: someone asked it to stop.", rig.Host.Story.Back(0).Text);
         Assert.Equal("Stopped.", rig.Host.Scenario!.Plain.Doing);
+        var done = AutopilotHudModel.Format(AutopilotHudFeed.Gather(rig.Host, rig.View));
+        Assert.Equal("Someone asked it to stop.", done.Why);
+        Assert.Empty(done.NextLines);
+        Assert.Equal("Right now", done.NowHeading);
+    }
+
+    [Fact]
+    public void Pausing_clears_the_old_fight_and_resuming_uses_the_remaining_run_budget()
+    {
+        var rig = new Rig(output, Den, new AutopilotOptions { Minutes = 30, TripAfterKills = 20 });
+        rig.Host.Toggle(rig.View);
+        Assert.True(rig.RunUntil(() => rig.Fighting()));
+        var running = AutopilotHudFeed.Gather(rig.Host, rig.View);
+        Assert.Contains(running.Next, line => line.StartsWith("Town trip after 20 kills", StringComparison.Ordinal));
+
+        rig.Host.StopHere(rig.View);
+        rig.Frame();
+        var paused = AutopilotHudFeed.Gather(rig.Host, rig.View);
+        Assert.Null(paused.PlainSince);
+        Assert.Empty(paused.Next);
+        Assert.Null(paused.Supplies);
+        Assert.True(rig.Host.HandBack(rig.View));
+        Assert.True(rig.RunUntil(() => rig.Fighting()));
+        var resumed = AutopilotHudFeed.Gather(rig.Host, rig.View);
+        var elapsed = Assert.NotNull(resumed.Progress).RunSeconds;
+        Assert.True(elapsed > Assert.NotNull(running.Progress).RunSeconds);
+        Assert.Contains(AutopilotPlain.StopsIn(30 * 60 - elapsed), resumed.Next);
     }
 
     [Fact]

@@ -379,6 +379,45 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
             differ); // 22589 and 7 agree: hunted by both, skipped by both
     }
 
+    [Fact]
+    public void A_live_hunt_rates_reachable_spawns_only_and_replaces_the_plan_each_pass()
+    {
+        var ground = GroundCatalog.Get(Burrow);
+        var here = ground.Arrival.Cell;
+        Assert.True(ground.IsWalkable(here));
+        MapSlot Slot(int i, uint wcid, uint cell) => new(i, 1, wcid, "creature", 1, cell, default, false);
+        var slots = new[] { Slot(1, 236, here), Slot(2, 22589, here), Slot(3, 99, here), Slot(4, 22589, 0) };
+        var her = new SpotHer("Mage", 30, "test", 0.01, new Dictionary<uint, SpotKill>
+        {
+            [236] = new(236, "Female Tusker", 900, 12, null, null, [0.001]),
+            [22589] = new(22589, "Tusker", 950, 11, null, null, [0.3]),
+            [99] = new(99, "Outside the hunt", 99999, 1, null, null, [0.0]),
+        });
+        var first = RatedTargets.ForHunt(ground, slots, her, 0);
+        Assert.Equal(236u, Assert.Single(first!));
+        Assert.Empty(RatedTargets.ForHunt(ground, slots, her with { DeathBar = 0 }, 0)!);
+        Assert.Null(RatedTargets.ForHunt(ground, [slots[2], slots[3]], her, 0));
+
+        var gate = new FirstPickGate();
+        var pick = GroundPickRule.Decide(RatingPlayMode.On, Burrow, [], settingOff: false, toldToSwitch: false) with
+        {
+            HuntKinds = new Dictionary<string, IReadOnlySet<uint>> { [Burrow] = first! },
+        };
+        gate.Picked(pick);
+        Assert.Null(gate.HuntKinds(Burrow)); // unarmed job
+        gate.Arm(new Sink([]), () => { });
+        gate.Picked(pick);
+        Assert.Same(first, gate.HuntKinds(Burrow));
+        Assert.Null(gate.HuntKinds("another-ground"));
+        Assert.False(gate.Holding);
+        var later = RatedTargets.ForHunt(ground, slots, her with { DeathBar = 0.5 }, 0);
+        gate.Picked(pick with { HuntKinds = new Dictionary<string, IReadOnlySet<uint>> { [Burrow] = later! } });
+        Assert.Equal(22589u, Assert.Single(gate.HuntKinds(Burrow)!));
+        Assert.Equal(236u, Assert.Single(first!)); // the current fight keeps its snapshot
+        gate.Picked(pick with { Mode = RatingPlayMode.Report });
+        Assert.Null(gate.HuntKinds(Burrow));
+    }
+
     private sealed class Folder(string folder) : IRatingStore
     {
         public string? Read(string name) => Path.Combine(folder, name) is var path && File.Exists(path) ? File.ReadAllText(path) : null;

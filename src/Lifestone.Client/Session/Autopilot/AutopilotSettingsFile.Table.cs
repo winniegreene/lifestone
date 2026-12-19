@@ -90,11 +90,6 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>leave_without_mana</c> key: <c>off</c>, <c>report</c> or <c>on</c>.</summary>
     public const string LeaveWithoutManaKey = "leave_without_mana";
 
-    /// <summary>Use the combat picker that accounts for bolts in flight.</summary>
-    public const string OptimizeCombatKey = "optimize_combat";
-
-    /// <summary>The <c>shared_fight_answers</c> key: <c>off</c>, <c>report</c> or <c>on</c>.</summary>
-    public const string SharedFightAnswersKey = "shared_fight_answers";
 
     /// <summary>The <c>villa_from_level</c> key: a level, 1 to <see cref="MaxStopLevel"/>.</summary>
     public const string VillaFromLevelKey = "villa_from_level";
@@ -372,8 +367,6 @@ public static partial class AutopilotSettingsFile
     private const string TaperHelp = "; taper_keep_with_bot, taper_keep_self_buffed: the Prismatic Tapers she keeps while she works with the buff bot and once she buffs herself; taper_trip_under: she goes to town for tapers when she holds fewer.\r\n";
     private const string ScarabHelp = "; scarab_keep, platinum_scarab_keep: the scarabs she tops up to at any seller, over scarab_town_stop_under only from spare money; scarab_town_stop_under: the stock she needs, and she stops in another town on her way out when she holds fewer; scarab_trip_under: she goes home from the field when she holds fewer (1 = only when out); scarab_early_visit_percent: until she can cast with a Gold, Pyreal or Platinum Scarab, a visit buys at most this share of a count; diamond_scarab_keep: how many Diamond Scarabs she aims to hold (no shop sells them, so 0 for none).\r\n";
     private const string LeaveWithoutManaHelp = "; leave_without_mana: off | report | on. When she is attacked and no heal can be paid, whether she leaves on low health whatever her mana (the recall costs more mana than the old mana line allowed). off = she leaves only with her mana under the ladder's leave line too; report = that acts, and a line names both answers where they differ.\r\n";
-    private const string OptimizeCombatHelp = "; optimize_combat: on | off. Plan follow-up bolts during flight, save mana on finishing shots and score each usable health drain and matching vulnerability. Casting still waits for Ready.\r\n";
-    private const string SharedFightAnswersHelp = "; shared_fight_answers: off | report | on. Whether every fight answers a blocked shot the same way (she steps to a clear spot and shoots again, a few tries, then the fight's own way out), releases only the left-alone creature she can tell attacked (every one of its kind only when she cannot tell which), and picks the top Harm Other level she can cast with the components in hand. off = each fight keeps its own answer; report = that acts, and a line names both answers where they differ.\r\n";
     private const string VillaFromLevelHelp = "; villa_from_level: a level. While no house is owned, the villa's steps (the Crude Lockpick, the writ stones, the purchase) start at this level; a house she owns keeps its rent and storage at any level.\r\n";
     private const string VillaStoneHoursHelp = "; villa_stone_hours: 1 to 168. The hours she lets pass after a cave's stone before she fetches that cave's next one. Each cave's own timer is one hour, so 1 is the quickest the game allows. Which caves she runs is each stone's line under [Quests].\r\n";
     private const string PackSlotsKeptFreeHelp = "; pack_slots_kept_free: 0 to 10. The main-pack slots loot to sell never takes, so a scroll she can learn, a great-cantrip piece, a quest's wanted item or coin is not left for want of a slot.\r\n";
@@ -384,7 +377,7 @@ public static partial class AutopilotSettingsFile
     private const string WallHitsHelp = "; wall_hits: 1 to 10. How many of her bolts may hit the world on their way to one creature outdoors (she steps for a better line after each) before she leaves it for the next.\r\n";
     private const string FinishHelp = "; finish: none | all | a list of wand, villa, turn-ins. The end goals the level stop waits for: while one is open the run does not stop at stop_at_level (the Atlan wand, the villa's purchase, a held trophy's turn-in).\r\n";
     private const string FightBackCapHelp = "; fight_back_cap: none | 1 to 20. How many times attackers may stop a walk or a stop in town, each time fought back, before it gives up; none = 8 on a walk and 3 at a stop.\r\n";
-    private const string TripWaitSecondsHelp = "; trip_wait_seconds: none | 10 to 600. How long a trip she owes (town for supplies, a sale, the buff bot) waits for a lull while attackers are on her, before she leaves by Lifestone Recall; she leaves only while the recall can be paid, otherwise she fights on and goes at the lull. none = a hunt's trip waits for the lull as long as it takes, and a fight-back's trip leaves after 45 s.\r\n";
+    private const string TripWaitSecondsHelp = "; trip_wait_seconds: none | 10 to 600. How long a town trip waits for a lull before she tries Lifestone Recall. A return for bot buffs uses the last minute of the first expiring buff instead. none = a hunt's trip waits for the lull as long as it takes, and a fight-back's trip leaves after 45 s.\r\n";
     private const string KojiPortalsHelp = "; koji_portals: on | off. Where her hunting ground's way in starts at one of the buff bot's portals, whether she asks him to open it instead of walking there; no portal after one more ask, and she walks.\r\n";
     private const string TimerToLevelHelp = "; timer_to_level: none | a level, 2 to 275. A clock at the top left counts the time since she was created and stops when she reaches this level; past it the clock keeps that time, with her level beside it.\r\n";
     private const string WalkGroupHelp = "; walk_group: off | report | on. A creature chasing her on a walk, not yet attacking, whose group is more than she can take: on = she does not stop to fight it, she goes another way or runs past; off = she stops for it; report = as off, and the log says where on would differ.\r\n";
@@ -469,8 +462,6 @@ public static partial class AutopilotSettingsFile
         TaperHelp +
         ScarabHelp +
         LeaveWithoutManaHelp +
-        OptimizeCombatHelp +
-        SharedFightAnswersHelp +
         PackSlotsKeptFreeHelp +
         SurvivalHoldSecondsHelp +
         SurvivalAsideSecondsHelp +
@@ -615,8 +606,6 @@ public static partial class AutopilotSettingsFile
         new(ScarabEarlyVisitPercentKey, Count(1, 100, "a share in percent", s => s.ScarabEarlyVisitPercent, (s, v) => s.ScarabEarlyVisitPercent = v), ScarabHelp),
         new(DiamondScarabKeepKey, Count(0, MaxTaperCount, "a count of Diamond Scarabs, 0 for none", s => s.DiamondScarabKeep, (s, v) => s.DiamondScarabKeep = v), ScarabHelp),
         new(LeaveWithoutManaKey, OneOf(s => s.LeaveWithoutMana, (s, v) => s.LeaveWithoutMana = v), LeaveWithoutManaHelp),
-        new(OptimizeCombatKey, OnOff(s => s.OptimizeCombat, (s, v) => s.OptimizeCombat = v), OptimizeCombatHelp),
-        new(SharedFightAnswersKey, OneOf(s => s.SharedFightAnswers, (s, v) => s.SharedFightAnswers = v), SharedFightAnswersHelp),
         new(PackSlotsKeptFreeKey, Count(0, MaxPackSlotsKeptFree, "a count of slots", s => s.PackSlotsKeptFree, (s, v) => s.PackSlotsKeptFree = v), PackSlotsKeptFreeHelp),
         new(SurvivalHoldSecondsKey, Count(1, MaxSurvivalHoldSeconds, "a count of seconds", s => s.SurvivalHoldSeconds, (s, v) => s.SurvivalHoldSeconds = v), SurvivalHoldSecondsHelp),
         new(SurvivalAsideSecondsKey, Count(5, MaxSurvivalAsideSeconds, "a count of seconds", s => s.SurvivalAsideSeconds, (s, v) => s.SurvivalAsideSeconds = v), SurvivalAsideSecondsHelp),

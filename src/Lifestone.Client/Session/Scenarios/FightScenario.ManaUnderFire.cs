@@ -91,7 +91,7 @@ public sealed partial class FightScenario
         }
 
         _payForNeed = 0;
-        return new ManaNeed(_manaNeeded, _manaFloor);
+        return new ManaNeed(ShotCeiling, ShotFloor);
     }
 
     /// <summary>True when the mana order may still pay without a potion: a Stamina to Mana level is known and not set aside, and its verdict that it can pay nothing does not stand.</summary>

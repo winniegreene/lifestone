@@ -1,3 +1,4 @@
+using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Autopilot.Instructions;
@@ -36,6 +37,48 @@ public sealed partial class AutopilotScenario
 
     /// <summary>What she is doing and why, in a player's words, as of the last move.</summary>
     public PlainNow Plain { get; private set; } = new("Getting ready.", "The run has not started yet.", null);
+
+    // Read the active scenario's own budget. A hand-back can carry time or shorten the budget.
+    internal double? TimeLeft => _options.Minutes > 0 ? Math.Max(0, _options.Minutes * 60 - SecondsUsed) : null;
+
+    internal bool LevelStopPending => _levelStopDue;
+
+    private int? _plainKillTrip;
+
+    internal int StopLevel => DenRunOrdered ? 0 : _options.Level;
+
+    internal bool Hunting => _state == AutopilotState.Fight && _keeperBack is null && _fightStop is null;
+
+    internal int TripAfterKills => _forcedTripDone ? 0 : _options.TripAfterKills;
+
+    internal double? BotBuffLeft => _botTripWanted ? BotTripLeastNow : null;
+
+    /// <summary>Only show a recall deadline while the normal trip wait is actually running. The bot uses buff expiry instead.</summary>
+    internal double? TripRecallIn(in LogisticsVerdict verdict) =>
+        verdict.IsUnderStop || (_botTripWanted && BuffBotApplies() && TripHourRule.Serves(verdict.Cause)) || TripWaitLimit is not { } limit
+            ? null : _tripWait.Remaining(_clock, limit);
+
+    /// <summary>Live progress on the ordered ground. Reading HuntLease.Met here would change the taper order.</summary>
+    internal PlainNow HudNow
+    {
+        get
+        {
+            if (!Hunting || _options.Leases.Current is not { Phase: LeasePhase.On } hunt || hunt.Ground != _ground.Key)
+            {
+                return Plain;
+            }
+
+            var why = hunt.EndAsked is not null || _leaseLullFor == hunt.Id ? "Waiting for a break in combat to end this hunt."
+                : hunt.Until.Kind switch
+                {
+                    HuntUntilKind.Kills => string.Create(CultureInfo.InvariantCulture, $"Ordered hunt. {hunt.Kills:N0} of {hunt.Until.N:N0} {(hunt.Until.N == 1 ? "kill" : "kills")}."),
+                    HuntUntilKind.Minutes when hunt.FirstKillUtc is null => $"The {PlainNumbers.Span(hunt.Until.N * 60.0)} hunt starts with the first kill.",
+                    HuntUntilKind.Minutes => $"{PlainNumbers.Span(hunt.Until.N * 60.0 - hunt.FightSeconds)} of fighting left on this hunt.",
+                    _ => Plain.Why,
+                };
+            return Plain with { Why = why };
+        }
+    }
 
     /// <summary>The scenario clock, in seconds, when <see cref="Plain"/>'s doing last changed: the HUD's "so far" reads from it, and a move that says the same thing keeps it.</summary>
     public double? PlainSince { get; private set; }
@@ -136,6 +179,12 @@ public sealed partial class AutopilotScenario
             (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && _errandPending is { Wait: ErrandWait.Home } waiting ? QuestPlain(waiting.Key) : null,
             spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
+        if (spec?.Kind == StationKinds.Logistics && _plainKillTrip is { } goal && tripArgument == JourneyPlans.TripForced)
+        {
+            facts = facts with { KillTripGoal = goal };
+            _plainKillTrip = null;
+        }
+
         var plain = AutopilotPlain.Describe(facts);
         if (fightBack)
         {

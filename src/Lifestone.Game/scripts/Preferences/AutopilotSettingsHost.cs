@@ -52,7 +52,7 @@ public static class AutopilotSettingsHost
 
         Log.Info("autopilot", "autopilot settings loaded", ("file", name), ("grounds", read.Settings.Grounds.Count), ("ranges", read.Settings.Ranges.Count), ("items", read.Settings.Items.Count),
             ("quests", read.Settings.Quests.Count), ("problems", read.Problems.Count),
-            ("recall_dance", read.Settings.RecallDance), ("leave_without_mana", read.Settings.LeaveWithoutMana), ("pack_slots_kept_free", read.Settings.PackSlotsKeptFree), ("survival_hold_seconds", read.Settings.SurvivalHoldSeconds), ("survival_aside_seconds", read.Settings.SurvivalAsideSeconds), ("plan_cast_chance", read.Settings.PlanCastChancePercent), ("indoor_target_band", read.Settings.IndoorTargetBand), ("shared_fight_answers", read.Settings.SharedFightAnswers),
+            ("recall_dance", read.Settings.RecallDance), ("leave_without_mana", read.Settings.LeaveWithoutMana), ("pack_slots_kept_free", read.Settings.PackSlotsKeptFree), ("survival_hold_seconds", read.Settings.SurvivalHoldSeconds), ("survival_aside_seconds", read.Settings.SurvivalAsideSeconds), ("plan_cast_chance", read.Settings.PlanCastChancePercent), ("indoor_target_band", read.Settings.IndoorTargetBand),
             ("salvage", read.Settings.Salvage), ("salvage_materials", read.Settings.SalvageWants.Count)); // the report-only rules' modes, so a run's log names what it ran
         return read;
     }

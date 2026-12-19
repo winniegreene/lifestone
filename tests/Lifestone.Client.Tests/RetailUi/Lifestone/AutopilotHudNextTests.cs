@@ -31,21 +31,20 @@ public sealed class AutopilotHudNextTests
         Assert.Equal(used, AutopilotHostLogic.Used(O(Scarab, held, under, keep: keep)), 6);
     }
 
-    // Each row: the taper's held count (null: no taper line), its rule, the scarab's held count and call, and up next's supply sentence.
     [Theory]
-    [InlineData(480, StockRule.Normal, 10, StockCall.None, "Back to town when Prismatic Tapers drop under 300 (480 left).")] // tapers barely used: named all the same
-    [InlineData(480, StockRule.Normal, 7, StockCall.None, "Back to town when Prismatic Tapers drop under 300 (480 left).")] // a scarab half used does not take their place
-    [InlineData(480, StockRule.Normal, 4, StockCall.None, "Back to town when Lead Scarabs drop under 4 (4 left).")] // a scarab at its line comes first
-    [InlineData(300, StockRule.Normal, 3, StockCall.None, "Back to town when Prismatic Tapers drop under 300 (300 left).")] // tapers at their line too
-    [InlineData(480, StockRule.Normal, 3, StockCall.Due, "Low on Lead Scarabs (3 left): a trip to town is due.")] // the line the trigger calls is named first
-    [InlineData(500, StockRule.Fills, 10, StockCall.None, "Her Prismatic Tapers are topped up for her hunt (500 held).")] // a hunt that fills them judges them against the keep
-    [InlineData(480, StockRule.Carried, 10, StockCall.None, "Her supplies are stocked.")] // a carried taper line calls nothing
-    [InlineData(480, StockRule.Carried, 7, StockCall.None, "Back to town when Lead Scarabs drop under 4 (7 left).")]
-    [InlineData(480, StockRule.Normal, 7, StockCall.HeldBack, "Lead Scarabs are low (7 left): the trip waits until she has 1,200 pyreals.")]
-    [InlineData(480, StockRule.Normal, 7, StockCall.WaitsForTrip, "Lead Scarabs are low (7 left): bought on her next trip.")]
-    [InlineData(null, StockRule.Normal, 10, StockCall.None, "Her supplies are stocked.")] // no taper line (a fighter): named from half its room used
-    [InlineData(null, StockRule.Normal, 7, StockCall.None, "Back to town when Lead Scarabs drop under 4 (7 left).")]
-    public void Up_next_names_the_line_the_trigger_judged_short_else_the_tapers_else_the_most_used(int? taperHeld, StockRule taperRule, int scarabHeld, StockCall scarabCall, string expected)
+    [InlineData(480, StockRule.Normal, 10, StockCall.None, "480 Prismatic Tapers (town under 300).")]
+    [InlineData(480, StockRule.Normal, 7, StockCall.None, "480 Prismatic Tapers (town under 300).")]
+    [InlineData(480, StockRule.Normal, 4, StockCall.None, "4 Lead Scarabs (town under 4).")]
+    [InlineData(300, StockRule.Normal, 3, StockCall.None, "300 Prismatic Tapers (town under 300).")]
+    [InlineData(480, StockRule.Normal, 3, StockCall.Due, "3 Lead Scarabs (town under 4).")]
+    [InlineData(500, StockRule.Fills, 10, StockCall.None, "500 Prismatic Tapers (hunt target 500).")]
+    [InlineData(480, StockRule.Carried, 10, StockCall.None, null)]
+    [InlineData(480, StockRule.Carried, 7, StockCall.None, "7 Lead Scarabs (town under 4).")]
+    [InlineData(480, StockRule.Normal, 3, StockCall.HeldBack, "3 Lead Scarabs (needs 1,200 pyreals to restock).")]
+    [InlineData(480, StockRule.Normal, 3, StockCall.WaitsForTrip, "3 Lead Scarabs (restock on next trip).")]
+    [InlineData(null, StockRule.Normal, 10, StockCall.None, null)]
+    [InlineData(null, StockRule.Normal, 7, StockCall.None, "7 Lead Scarabs (town under 4).")]
+    public void Supplies_prioritize_shortages_then_tapers_and_show_the_applicable_rule(int? taperHeld, StockRule taperRule, int scarabHeld, StockCall scarabCall, string? expected)
     {
         var lines = new List<StockOutlook> { O(Scarab, scarabHeld, 4, call: scarabCall, coin: scarabCall == StockCall.HeldBack ? 1200 : 0) };
         if (taperHeld is { } held)
@@ -55,9 +54,12 @@ public sealed class AutopilotHudNextTests
         }
 
         var named = AutopilotHostLogic.NamedLine(lines);
-        var line = named >= 0 ? AutopilotPlain.StockNext(lines[named]) : AutopilotPlain.Stocked;
-        Assert.Equal(expected, line);
-        Assert.Null(AutopilotPlain.Jargon(line));
+        Assert.Equal(expected, named >= 0 ? AutopilotPlain.StockHeld(lines[named]) : null);
+        if (expected is not null)
+        {
+            Assert.Equal(expected, AutopilotHostLogic.SuppliesOf(lines, null, null)[0]);
+            Assert.Null(AutopilotPlain.Jargon(expected));
+        }
     }
 
     [Fact]
@@ -84,7 +86,6 @@ public sealed class AutopilotHudNextTests
                 foreach (var (held, under) in new[] { (0, 1), (1, 1), (3, 4), (480, 300), (1, 0) })
                 {
                     var o = O(held == 480 ? Taper : Scarab, held, under, rule, call, coin: 1_250);
-                    sentences.Add(AutopilotPlain.StockNext(o));
                     sentences.Add(AutopilotPlain.StockHeld(o));
                 }
             }
@@ -119,8 +120,8 @@ public sealed class AutopilotHudNextTests
 
         sentences.AddRange(
         [
-            AutopilotPlain.Stocked, AutopilotPlain.Counting, AutopilotPlain.AttackedOnHerWay, AutopilotPlain.ForcedTripAfter(5, 3), AutopilotPlain.LeavesAt(AutopilotPlain.Place("Crater Caves"), 42), AutopilotPlain.StopsAtLevel(80),
-            AutopilotPlain.PackLine(620, 1000, 85, 31, 5), AutopilotPlain.PackLine(620, 0, 85, 1, 0), AutopilotPlain.Pyreals(48_210), AutopilotPlain.Pyreals(1), AutopilotPlain.DrinksCovered(), AutopilotPlain.PotionsOut(),
+            AutopilotPlain.AttackedOnHerWay, AutopilotPlain.ForcedTripAfter(5, 3), AutopilotPlain.LeavesAt(AutopilotPlain.Place("Crater Caves"), 42), AutopilotPlain.StopsAtLevel(80),
+            AutopilotPlain.PackLine(620, 1000, 85, 31, 5), AutopilotPlain.PackLine(620, 0, 85, 1, 0), AutopilotPlain.Pyreals(48_210), AutopilotPlain.Pyreals(1), AutopilotPlain.Pyreals(1, 1000),
             AutopilotPlain.HealthFellTo(38),
         ]);
 
@@ -133,9 +134,9 @@ public sealed class AutopilotHudNextTests
     {
         var low = new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, Taper, 18, 300, 0, 0);
         Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). She waits for a break in the fight.", AutopilotPlain.TripDue(low, new PlainHold(TripHold.Lull)));
-        Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). She hunts at least 15m between trips (5m left).", AutopilotPlain.TripDue(low, new PlainHold(TripHold.Stint, 900, 312)));
-        Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). A trip to sell waits until she has hunted 40m (12m left).", AutopilotPlain.TripDue(low, new PlainHold(TripHold.SaleFloor, 2400, 720)));
-        Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). It waits for the buff bot visit (in 9m).", AutopilotPlain.TripDue(low, new PlainHold(TripHold.BotHour, Left: 540)));
+        Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). She hunts at least 15m between trips (5m 12s left).", AutopilotPlain.TripDue(low, new PlainHold(TripHold.Stint, 900, 312)));
+        Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). She sells after hunting for 40m (12m left).", AutopilotPlain.TripDue(low, new PlainHold(TripHold.SaleFloor, 2400, 720)));
+        Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). She can combine it with the buff bot trip in 9m.", AutopilotPlain.TripDue(low, new PlainHold(TripHold.BotHour, Left: 540)));
         Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). Her last trips changed nothing: 4 more kills first.", AutopilotPlain.TripDue(low, new PlainHold(TripHold.Loop, Kills: 4)));
         Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left). Buying it failed before, so she tries again later.", AutopilotPlain.TripDue(low, new PlainHold(TripHold.FocusAside)));
         Assert.Equal("A trip to town is due: low on Prismatic Tapers (18 left).", AutopilotPlain.TripDue(low, new PlainHold(TripHold.None)));
@@ -151,7 +152,7 @@ public sealed class AutopilotHudNextTests
     }
 
     [Fact]
-    public void The_supplies_read_the_named_line_the_pack_the_rest_nearest_first_the_purse_and_the_covered_drinks()
+    public void The_supplies_prioritize_the_named_line_pack_and_purse_and_hide_unused_drinks()
     {
         var stock = new[]
         {
@@ -170,12 +171,11 @@ public sealed class AutopilotHudNextTests
         [
             "412 Prismatic Tapers (town under 300).",
             "Pack 62% (town over 85%), 31 slots free (town under 5).",
+            "48,210 pyreals.",
             "5 Lead Scarabs (town under 4).",
             "9 Iron Scarabs (town under 4).",
-            "20 Hyssops (the spells that use them are put away under 2).",
-            "40 Gypsums (no shop she visits sells them).",
-            "48,210 pyreals.",
-            "Her spells refill her mana, so she buys no potions.",
+            "20 Hyssops (skip spells below 2).",
+            "40 Gypsums (unavailable in her shops).",
         ], supplies);
     }
 
@@ -201,42 +201,91 @@ public sealed class AutopilotHudNextTests
         Assert.Null(AutopilotHostLogic.StandingTrip(state, null, 100 + age));
     }
 
+    [Theory]
+    [InlineData(0.01, "1s")]
+    [InlineData(59, "59s")]
+    [InlineData(59.1, "1m")]
+    [InlineData(60.1, "1m 01s")]
+    [InlineData(3599, "59m 59s")]
+    [InlineData(3601, "1h 01m")]
+    public void Countdown_never_announces_a_deadline_early(double seconds, string text)
+    {
+        Assert.Equal($"Time limit in {text}.", AutopilotPlain.StopsIn(seconds));
+        Assert.Equal($"Buff refresh due in {text}.", AutopilotPlain.RebuffIn(seconds));
+        Assert.Equal($"Sale trip due in {text}.", AutopilotPlain.SaleTripIn(seconds));
+    }
+
+    [Fact]
+    public void Only_deadlines_before_the_stop_appear_in_time_order()
+    {
+        var lines = new List<string>();
+        AutopilotHostLogic.AddTimers(lines, limit: 90, visit: 90, refresh: 15, sale: 91, buffLeft: null);
+        Assert.Equal(["Buff refresh due in 15s.", "Time limit in 1m 30s."], lines);
+        lines.Clear();
+        AutopilotHostLogic.AddTimers(lines, limit: null, visit: 120, refresh: 75, sale: 0, buffLeft: null);
+        Assert.Equal(["Sale trip due.", "Buff refresh due in 1m 15s.", "Buff bot trip due in 2m."], lines);
+    }
+
+    [Fact]
+    public void A_due_timer_says_what_is_due_and_does_not_promise_immediate_action()
+    {
+        Assert.Equal("Time is up. Stopping at the next safe point.", AutopilotPlain.StopsIn(0));
+        Assert.Equal("Buff bot trip due. First buff expires in 46s.", AutopilotPlain.BotVisitIn(0, 45.1));
+        Assert.Equal("Buff refresh due.", AutopilotPlain.RebuffIn(0));
+        Assert.Equal("Sale trip due.", AutopilotPlain.SaleTripIn(0));
+        Assert.Equal("Town trip after 1 kill (0 so far).", AutopilotPlain.ForcedTripAfter(1, 0));
+        Assert.Equal("Kill goal reached. Town trip due.", AutopilotPlain.ForcedTripAfter(1, 2));
+        Assert.Equal("Waiting for a break in combat. Recall check in 11s.", AutopilotPlain.HoldWords(new PlainHold(TripHold.Lull, Left: 10.2)));
+    }
+
+    [Fact]
+    public void The_latest_count_refreshes_a_standing_shortage_and_a_restock_drops_it()
+    {
+        var trip = new TripCall(new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, Taper, 18, 300, 0, 0), TripHold.Lull, 1, 2);
+        var due = Assert.NotNull(AutopilotHostLogic.CurrentTrip(trip, trip.Verdict with { Held = 12 }));
+        Assert.Equal(12, due.Verdict.Held);
+        Assert.Equal(TripHold.Lull, due.Hold);
+        Assert.Null(AutopilotHostLogic.CurrentTrip(trip, LogisticsVerdict.AllWell));
+        Assert.Null(AutopilotHostLogic.CurrentTrip(trip, trip.Verdict with { Line = Scarab }));
+    }
+
+    [Fact]
+    public void A_blocked_purchase_shows_the_same_funds_as_the_trip_budget()
+    {
+        var stock = O(Scarab, 1, 4, call: StockCall.HeldBack, coin: 1200);
+        Assert.Equal(["1 Lead Scarab (needs 1,200 pyreals to restock).", "1,100 pyreals (1,000 in notes).", "Pack."],
+            AutopilotHostLogic.SuppliesOf([stock], "Pack.", 100, notes: 1000));
+    }
+
     private static readonly TownStockLine Tincture = TestTownStock.ManaTincture; // a test-made line: keep 30, trip line 10, at Ludora the Healer of Dryreach
 
-    public static TheoryData<string, TownStockInput, string?, string?, int> TownRows => new()
+    public static TheoryData<string, TownStockInput, string?, bool, int> TownRows => new()
     {
-        { "holds", new TownStockInput(30, 100_000, 0, 0, 100, null), "30 Mana Tinctures (Dryreach under 10).", null, 10 },
-        { "due", new TownStockInput(0, 100_000, 0, 0, 100, null), "0 Mana Tinctures (low: bought in Dryreach when she next heads out).", "Mana Tinctures are low (0 left): bought in Dryreach when she next heads out.", 10 },
-        { "purse", new TownStockInput(1, 0, 0, 0, 100, null), "1 Mana Tincture (low: she cannot pay for them in Dryreach yet).", "Mana Tinctures are low (1 left): she cannot pay for them in Dryreach yet.", 10 },
-        { "burden", new TownStockInput(0, 100_000, 1_000, 1_000, 100, null), "0 Mana Tinctures (low: her pack is too heavy to buy them).", "Mana Tinctures are low (0 left): her pack is too heavy to buy them.", 10 },
-        { "failed", new TownStockInput(0, 100_000, 0, 0, 100, "shop: nothing bought"), "0 Mana Tinctures (low: the stop in Dryreach failed, so she tries again later).", "Mana Tinctures are low (0 left): the stop in Dryreach failed, so she tries again later.", 10 },
-        { "riding", new TownStockInput(12, 100_000, 0, 0, 100, null, Riding: true), "12 Mana Tinctures (topped up in Dryreach when she next heads out).", null, 30 },
-        { "not needed, none held", new TownStockInput(0, 100_000, 0, 0, 100, null, Unused: (TownStock.DitchedToken, "the stamina dance covers her mana")), null, null, 10 },
-        { "not needed, some held", new TownStockInput(3, 100_000, 0, 0, 100, null, Unused: (TownStock.DitchedToken, "the stamina dance covers her mana")), "3 Mana Tinctures.", null, 10 },
+        { "holds", new TownStockInput(30, 100_000, 0, 0, 100, null), "30 Mana Tinctures (Dryreach under 10).", false, 10 },
+        { "due", new TownStockInput(0, 100_000, 0, 0, 100, null), "0 Mana Tinctures (plans to buy 30 in Dryreach on the way out).", true, 10 },
+        { "partial", new TownStockInput(0, Tincture.Price * 12, 0, 0, 100, null), "0 Mana Tinctures (plans to buy 12 in Dryreach on the way out).", true, 10 },
+        { "purse", new TownStockInput(1, 0, 0, 0, 100, null), "1 Mana Tincture (not enough money to restock in Dryreach).", true, 10 },
+        { "top-up", new TownStockInput(12, 0, 0, 0, 100, null, TopUp: true), "12 Mana Tinctures (not enough money to restock in Dryreach).", false, 30 },
+        { "burden", new TownStockInput(0, 100_000, 1_000, 1_000, 100, null), "0 Mana Tinctures (too heavy to restock in Dryreach).", true, 10 },
+        { "failed", new TownStockInput(0, 100_000, 0, 0, 100, "shop: nothing bought"), "0 Mana Tinctures (last stop in Dryreach failed).", true, 10 },
+        { "riding", new TownStockInput(12, 100_000, 0, 0, 100, null, Riding: true), "12 Mana Tinctures (plans to buy 18 in Dryreach on the way out).", false, 30 },
+        { "not needed, none held", new TownStockInput(0, 100_000, 0, 0, 100, null, Unused: (TownStock.DitchedToken, "the stamina dance covers her mana")), null, false, 10 },
+        { "not needed, some held", new TownStockInput(3, 100_000, 0, 0, 100, null, Unused: (TownStock.DitchedToken, "the stamina dance covers her mana")), "3 Mana Tinctures.", false, 10 },
     };
 
     [Theory]
     [MemberData(nameof(TownRows))]
-    public void A_supply_of_another_town_reads_as_the_stops_rule_judges_it(string row, TownStockInput input, string? held, string? next, int under)
+    public void A_supply_of_another_town_reads_as_the_stops_rule_judges_it(string row, TownStockInput input, string? held, bool low, int under)
     {
         var verdict = TownStock.Decide(Tincture, input);
-
         Assert.Equal(under, verdict.Under);
         Assert.Equal(held, AutopilotPlain.TownStockHeld(verdict));
-        Assert.Equal(next is not null, AutopilotHostLogic.TownLow(verdict)); // only a line under its trip line is said in up next
-        if (next is not null)
-        {
-            Assert.Equal(next, AutopilotPlain.TownStockNext(verdict));
-        }
-
-        foreach (var text in new[] { held, next }.OfType<string>())
-        {
-            Assert.True(AutopilotPlain.Jargon(text) is null, $"{row}: \"{text}\" has jargon: {AutopilotPlain.Jargon(text)}");
-        }
+        Assert.Equal(low, AutopilotHostLogic.TownLow(verdict));
+        Assert.True(held is null || AutopilotPlain.Jargon(held) is null, row);
     }
 
     [Fact]
-    public void The_supplies_list_another_towns_wares_after_the_stock_the_low_ones_first_and_never_a_ware_the_stock_already_tells()
+    public void Low_town_wares_come_before_spares_and_a_ware_in_stock_is_only_listed_once()
     {
         var stock = new[] { O(Taper, 412, 300), O(Scarab, 5, 4) };
         var health = Tincture with { Wcid = 27319, Name = "Health Tincture", Keep = 12, TripUnder = 6 }; // a test-made line: no ground buys a Health Tincture now (the owner, 2026-12-11), the list reads any town line
@@ -250,10 +299,10 @@ public sealed class AutopilotHudNextTests
         Assert.Equal(
         [
             "412 Prismatic Tapers (town under 300).",
-            "5 Lead Scarabs (town under 4).",
-            "0 Mana Tinctures (low: bought in Dryreach when she next heads out).",
-            "12 Health Tinctures (Dryreach under 6).",
+            "0 Mana Tinctures (plans to buy 30 in Dryreach on the way out).",
             "48,210 pyreals.",
+            "5 Lead Scarabs (town under 4).",
+            "12 Health Tinctures (Dryreach under 6).",
         ], AutopilotHostLogic.SuppliesOf(stock, null, 48_210, town));
     }
 }

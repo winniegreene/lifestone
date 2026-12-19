@@ -165,15 +165,12 @@ public struct FightSnapshot
     /// </summary>
     public UInt128 KnownDebuffLevels;
 
-    /// <summary>True when Drain Health Other VI (or VII) is offered: known, paid for by the pack, the mana over its floor, the target in its range.</summary>
-    public bool DrainVI { readonly get => OffersDrain(6); set => OfferDrain(6, value); }
-    public bool DrainVII { readonly get => OffersDrain(7); set => OfferDrain(7, value); }
-
+    /// <summary>One bit per usable Drain Health Other level. Bit 1 represents level I.</summary>
+    internal int DrainLevels;
     internal MeasuredHeals? DrainTimings;
-    private int _drainLevels;
-    internal readonly bool OffersDrain(int level) => (_drainLevels & (1 << level)) != 0;
-    internal void OfferDrain(int level, bool offer) => _drainLevels = offer ? _drainLevels | (1 << level) : _drainLevels & ~(1 << level);
-    internal void ClearDrains() => _drainLevels = 0;
+    internal readonly bool OffersDrain(int level) => (DrainLevels & (1 << level)) != 0;
+    internal void OfferDrain(int level, bool offer) => DrainLevels = offer ? DrainLevels | (1 << level) : DrainLevels & ~(1 << level);
+    internal void ClearDrains() => DrainLevels = 0;
 
     /// <summary>The target.</summary>
     public uint TargetGuid;
@@ -288,8 +285,7 @@ public readonly record struct FinishRead(bool Wins, string Why, double Remaining
 /// <para><b>The score.</b> The bolt's all-in seconds are <see cref="FightDebuffs.FightSeconds"/> (the casts it needs at its landing chance, each its cast seconds, its mana at the dance's seconds a mana point, and the damage taken over it at
 /// the heal's seconds a health point). A debuff or a drain is valued by <see cref="FightDebuffs.Evaluate"/>; its all-in seconds are the bolt's minus its net seconds (what it saves over the rest of the fight, less its own cast, mana and the blows
 /// taken while casting). F9's war option is scaled by its seconds a kill against the bolt's (<see cref="WarSpellPicker.Choose"/>), so one scale holds every move.</para>
-/// <para><b>Missing data</b> skips a move with one loud TODO line, never a guess: no bolt numbers or no target health means the bolt (the profile's opener stays the default, the caller's rule); a debuff that reads an attribute the source
-/// does not give is skipped.</para>
+/// <para>When the bolt or health estimate is missing, keep the bolt. Skip debuffs whose inputs are unavailable.</para>
 /// <para><b>The floors</b> of D88 (stamina, mana, the drain-health floor) stay above the picker, in the fight; the picker chooses only when no floor forces a move. <see cref="StaminaDrainWins"/> is the stamina floor's own choice between
 /// Revitalize Self and Drain Stamina Other, by the same seconds.</para>
 /// <para><b>A drain as an attack only when it fits</b> (M6 drain fits, docs/session.md section 126): a Drain Health Other level is scored only when its whole give at the target (<see cref="DrainWholeGive"/>) fits the health the mage is
@@ -605,9 +601,9 @@ public sealed class FightPicker
                     var drainOn = s.DrainOffWhy is null && !s.TargetHealthUnknown; // M5 7 F20: a drain is never scored as castable on a stale yield or an unknown health
                     for (var at = 1; at <= level; at++)
                     {
-                        if (s.OffersDrain(at) || at >= 6)
+                        if (s.OffersDrain(at))
                         {
-                            Consider(ref best, in s, in caster, in target, bolt, kind, at, s.OffersDrain(at) && drainOn);
+                            Consider(ref best, in s, in caster, in target, bolt, kind, at, drainOn);
                         }
                     }
 
@@ -817,18 +813,22 @@ public sealed class FightPicker
     private static bool NeedsAttackSkill(DebuffKind kind) => kind is DebuffKind.Weakness or DebuffKind.Clumsiness or DebuffKind.LightWeaponsIneptitude;
 
     /// <summary>
-    /// M6 3 a2 (closes the source half of <c>TODO(f10-target-attributes)</c>): fills the snapshot's target attributes and swing from the ground profile's row for the creature, or zeroes them when the profile has none (the
-    /// debuffs that read them are then skipped, named once). Each attribute feeds one ACE rule: Strength the melee damage mod (<c>SkillFormula.GetAttributeMod</c>, SkillFormula.cs:18-22 @95ef426d); Endurance the maximum health
-    /// (AttributeFormula.cs:55-71, CreatureVital.cs:104-131); Quickness the attack animation speed (<c>GetAnimSpeed</c>, Creature_Combat.cs:510-523); Coordination, with Strength, the Light Weapons skill and, with Quickness, the Melee Defense
-    /// (CreatureSkill.cs:154-163); Focus and Self, divided by 7, the Magic Defense our spells roll against (CreatureSkill.cs:154-163). The swing seconds are the profile's <c>swing_s</c> (Monster_Melee.cs:151-156), 0 when it has none
-    /// (<c>TODO(f11-swing-seconds)</c>: Slowness is then reported unscored). The attack skill and the PowerupTime are not profile fields and stay as they were.
+    /// Read the creature's attributes from the world data, with any supplied row as a fallback.
+    /// Swing time stays unknown unless a measurement is available.
     /// </summary>
     /// <param name="s">The snapshot.</param>
     /// <param name="target">The ground's row for the creature, or null.</param>
-    public static void FillTargetStats(ref FightSnapshot s, GroundTarget? target)
+    public static void FillTargetStats(ref FightSnapshot s, GroundTarget? target) =>
+        FillTargetStats(ref s, target?.Wcid ?? 0, target);
+
+    // The same creature has the same base attributes on a route, in a dungeon or outdoors.
+    // Legacy records fill gaps for kinds missing from the world data and measured swing lengths.
+    internal static void FillTargetStats(ref FightSnapshot s, uint wcid, GroundTarget? target)
     {
-        var a = target?.Attributes;
-        (s.TargetStrength, s.TargetEndurance, s.TargetQuickness, s.TargetCoordination, s.TargetFocus, s.TargetSelf) = a is null ? (0, 0, 0, 0, 0, 0) : (a.Strength, a.Endurance, a.Quickness, a.Coordination, a.Focus, a.Self);
+        var attributes = Creatures.Bestiary.TableRowOf(wcid)?.Timing?.Attributes
+            ?? (target?.Attributes is { } a ? new CreatureAttributes(a.Strength, a.Endurance, a.Quickness, a.Coordination, a.Focus, a.Self) : default);
+        (s.TargetStrength, s.TargetEndurance, s.TargetQuickness, s.TargetCoordination, s.TargetFocus, s.TargetSelf) =
+            (attributes.Strength, attributes.Endurance, attributes.Quickness, attributes.Coordination, attributes.Focus, attributes.Self);
         s.TargetSwingSeconds = target?.SwingSeconds is { } swing && swing > 0 ? swing : 0;
     }
 

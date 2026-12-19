@@ -60,6 +60,58 @@ public sealed class HoltburgScrivenerWalkDatTests(DatSetFixture fixture, ITestOu
     private DatSet Dats => fixture.Dats;
 
     [RequiresDatsFact]
+    public void Hidden_stops_are_replaced_with_visible_positions_on_the_vendors_floor()
+    {
+        var rig = Rig();
+        var windows = ShopWindow.For(Dats)!;
+        var den = GroundCatalog.Get(Den);
+        foreach (var vendor in new[] { den.Vendors.Single(v => v.Name == "Archmage Cindrue"), Holtburg().Single(v => v.Wcid == 20216) })
+        {
+            var target = new CellFrame(vendor.Cell, new AcFrame(vendor.Point, Quaternion.Identity));
+            Assert.False(windows.Visible(new CellFrame(vendor.StopCell, new AcFrame(vendor.StopPoint!.Value, Quaternion.Identity)), target));
+            var beside = windows.Beside(target, rig.Home);
+            output.WriteLine($"{vendor.Name}: {beside}");
+            Assert.NotNull(beside);
+            var stand = beside.Value;
+            var plan = rig.Plan(stand.CellId, stand.Origin, 0);
+            Assert.Equal(NavPathStatus.Found, plan.Path.Status);
+            var walk = Walk(rig, plan.Goal, vendor.Name, null, default, pilot: true);
+            output.WriteLine($"{walk.State} {walk.At}");
+            Assert.Equal(NavRunState.Arrived, walk.State);
+            Assert.InRange(walk.At.Distance(target), BodyClearMetres, Reach);
+            Assert.True(windows.Visible(walk.At, target));
+        }
+    }
+
+    [RequiresDatsFact]
+    public void Shop_windows_are_walked_from_the_street_with_a_clear_view_and_no_door()
+    {
+        var rig = Rig();
+        var windows = ShopWindow.For(Dats)!;
+        var den = GroundCatalog.Get(Den);
+        Assert.Null(windows.Find(den.Vendors.Single(v => v.Name == "Archmage Cindrue")));
+        Assert.Null(windows.Find(den.Vendors.Single(v => v.Name == "Thelnoth Cort the Healer")));
+        foreach (var vendor in new[] { den.Vendors.Single(v => v.Name == "Shopkeeper Renald the Elder"), Holtburg().Single(v => v.Wcid == 20217) })
+        {
+            var window = windows.Find(vendor);
+            output.WriteLine($"{vendor.Name}: {window}");
+            Assert.NotNull(window);
+            var stand = window.Value;
+            Assert.True(stand.IsOutdoor);
+            var plan = rig.Plan(stand.CellId, stand.Origin, 0);
+            Assert.Equal(NavPathStatus.Found, plan.Path.Status);
+            Assert.DoesNotContain(plan.Path.Waypoints, w => w.Doorway);
+            Assert.Equal(RouteConfirmStatus.Confirmed, rig.Confirm(plan));
+            var walk = Walk(rig, plan.Goal, vendor.Name, null, default, pilot: true);
+            output.WriteLine($"{walk.State} {walk.At}");
+            Assert.Equal(NavRunState.Arrived, walk.State);
+            Assert.True(walk.At.IsOutdoor);
+            Assert.InRange(Distance(walk.At.CellId, walk.At.Origin, vendor.Cell, vendor.Point), BodyClearMetres, Reach);
+            Assert.True(windows.Visible(walk.At, new CellFrame(vendor.Cell, new AcFrame(vendor.Point, Quaternion.Identity))));
+        }
+    }
+
+    [RequiresDatsFact]
     public void The_old_walk_to_the_balcony_is_refused_by_the_pre_check_and_the_counter_rooms_confirm_and_are_walked_within_reach()
     {
         var rig = Rig();

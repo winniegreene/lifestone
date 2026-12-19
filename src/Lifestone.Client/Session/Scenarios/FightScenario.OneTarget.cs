@@ -45,7 +45,6 @@ public sealed partial class FightScenario
 
     private readonly List<(uint Guid, double Distance)> _castableAttackers = [];
     private readonly List<(uint Guid, double Distance)> _orderCandidates = [];
-    private readonly List<SwitchSide> _orderSides = [];
     private readonly List<uint> _hitByHer = [];
     private (uint Kept, uint Over) _keepLogged;
     private uint _holdLogged;
@@ -181,13 +180,22 @@ public sealed partial class FightScenario
             return string.Create(CultureInfo.InvariantCulture, $"her target 0x{current:X8} is out of range ({distance:0.#} m, the cast range {_range:0.#} m)");
         }
 
-        if (attacking ? !CastableAttacker(current) : !(_options.IgnoreLine || LineIsClear(session, in here, current)))
+        if ((attacking ? !CastableAttacker(current) : !(_options.IgnoreLine || LineIsClear(session, in here, current)))
+            || (_castableAttackers.Count > 1 && !ClearForBolt(session, current)))
         {
             return string.Create(CultureInfo.InvariantCulture, $"her target 0x{current:X8} has no clear line from here");
         }
 
         return null;
     }
+
+    // Group pricing and kill order exclude the same dropped or obstructed candidates.
+    // A lone attacker can still trigger the normal blocked-shot recovery.
+    private bool BoltCandidate(IGameSessionView session, uint guid, double clock, bool requireClear) =>
+        !ShotDropHolds(session, guid, clock) && (!requireClear || ClearForBolt(session, guid));
+
+    private bool ClearForBolt(IGameSessionView session, uint guid) =>
+        _level < 0 || Casting.ShotLedger.CanAim(session, _levelIds[_level], guid);
 
     /// <summary>True when the self-defence pick of this frame found <paramref name="guid"/> in range with a line (or the struck proof).</summary>
     private bool CastableAttacker(uint guid)
@@ -213,38 +221,17 @@ public sealed partial class FightScenario
         _orderCandidates.Clear();
         foreach (var (g, d) in _castableAttackers)
         {
-            if (g != current && !_pickExcluded.Contains(g) && !ShotDropHolds(session, g, clock) && !InFlightFinishes(session, g, clock, out _))
+            if (g != current && !_pickExcluded.Contains(g) && !InFlightFinishes(session, g, clock, out _)
+                && BoltCandidate(session, g, clock, requireClear: _castableAttackers.Count > 1))
             {
                 _orderCandidates.Add((g, d));
             }
         }
 
         count = _orderCandidates.Count;
-        if (count == 0)
-        {
-            return 0;
-        }
-
-        _orderCandidates.Sort(static (a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Guid.CompareTo(b.Guid));
-        if (count == 1)
-        {
-            return _orderCandidates[0].Guid;
-        }
-
-        _orderSides.Clear();
-        foreach (var (g, _) in _orderCandidates)
-        {
-            if (session.State.Objects.TryGet(g, out var o))
-            {
-                _orderSides.Add(SideOf(session, clock, o));
-            }
-        }
-
-        var best = TargetSwitch.KillOrder(_orderSides, out last);
-        return best < 0 ? _orderCandidates[0].Guid : _orderSides[best].Guid;
+        return _combatTargets.First(session, clock, _orderCandidates, SideOf, out last);
     }
 
-    /// <summary>Her held target is kept; one line a pair with the nearest other attacker she can hit, and the kill order's weighing of the two beside it (report-only, the counters of M6 14 tactics).</summary>
     private void NoteKeep(IGameSessionView session, double clock, uint current, bool attacking, double distance)
     {
         var over = 0u;

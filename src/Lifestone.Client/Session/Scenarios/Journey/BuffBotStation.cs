@@ -42,17 +42,18 @@ public static class BuffBotRule
     public const double RenewUnderSeconds = 2700;
 
     /// <summary>
-    /// The seconds under which a line in the field sends her home for the bot: 7 minutes, the lull a trip waits for and the recall. Live 2026-11-11 18:42 UTC, the Cave: no supply trip came for an hour (120 potions in the
-    /// pack), the bot's lines lapsed in the field, her own level IV pass took their place in a ground she had entered on the bot's level VII, and she died ten minutes later. No trip "comes anyway": this one is asked.
+    /// With under two minutes on the first bot spell to expire, take the next lull to head home. The same cutoff releases errands waiting for the bot.
+    /// In qmovement/step3-levelup.log (2026-12-18 UTC), the old seven-minute cutoff released Revitalize Self IV at 21:24:18 and she arrived home at 21:24:33.
+    /// If no lull comes, the spell's remaining time alone determines when this trip becomes urgent.
     /// </summary>
-    public const double TripUnderSeconds = 420;
+    public const double TripUnderSeconds = 120;
 
     /// <summary>
-    /// The seconds under which the trip for the bot no longer waits for a lull: 4 minutes. Live 2026-11-12 11:01 to 11:09 UTC, the Cave at 258 kills an hour: the trip was due and waited seven and a half minutes for a
+    /// With under one minute left, try to recall even if combat continues. Live 2026-11-12 11:01 to 11:09 UTC, the Cave at 258 kills an hour: the trip was due and waited seven and a half minutes for a
     /// pause that never came, the bot's nineteen lines lapsed at 11:08, the hits went from 1 to 8 up to 14, 16 and a critical 25, and she died at 11:09:13. Under this she leaves by Lifestone Recall with the tuskers on her,
     /// while the bot's armour still stands and a recall's few seconds cost her nothing.
     /// </summary>
-    public const double TripUrgentUnderSeconds = 240;
+    public const double TripUrgentUnderSeconds = 60;
 
     /// <summary>The lines of <paramref name="profile"/> as the registry holds them at <paramref name="now"/>.</summary>
     /// <param name="profile">The profile.</param>

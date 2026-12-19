@@ -7,7 +7,6 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Threat;
 using Lifestone.Client.World;
-using Lifestone.Data.Magic;
 using Lifestone.Data.World;
 using DatReaderWriter.Enums;
 
@@ -77,7 +76,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
     private static readonly HashSet<uint> NoPieces = [];
     private readonly Dictionary<string, (double When, double Reach)> _attackers = new(StringComparer.Ordinal);
-    private readonly HashSet<uint> _shotWalked = []; // M6 8 L: the step's creatures already given their one walk for a clear line
     private ShotLedger? _shotLedger;
     private readonly HashSet<string> _heard = new(StringComparer.Ordinal); // M6 8 G: the names heard within the walk's window, refilled by each read
     private IDisposable? _combatSub;
@@ -1387,8 +1385,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     protected string HealthOf(uint guid) => S.State.Objects.TryGet(guid, out var o) && o.Health is { } f ? f.ToString("0.00", CultureInfo.InvariantCulture) : "?";
 
     protected string Mana() => S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var cur, out var max) ? $"{cur}/{max}" : "?";
-
-    protected bool ManaFor(SpellInfo spell) => !S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var cur, out _) || cur >= spell.BaseMana;
 
     /// <summary>
     /// The metres from her to <paramref name="guid"/> in her landblock, or <see cref="double.MaxValue"/>. M6 16 E2b (the one world picture): a creature is measured where the session's <see cref="IGameSessionView.Live"/> says

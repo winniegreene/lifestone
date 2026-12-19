@@ -273,6 +273,9 @@ public sealed class ThreatBoard
     private readonly Dictionary<uint, ThreatCreature> _byGuid = [];
     private readonly List<ThreatCreature> _striking = [];
     private readonly Dictionary<string, ThreatShadowLane> _lanes = new(StringComparer.Ordinal);
+    private readonly Vitals.RecentHits _recent = new();
+    internal Vitals.IncomingRead Incoming(double now) => _recent.Read(now);
+
     private readonly double[] _hitAt = new double[HitRing];
     private readonly ThreatAttacker?[] _hitBy = new ThreatAttacker?[HitRing];
     private readonly double[] _hitDamage = new double[HitRing];
@@ -805,6 +808,7 @@ public sealed class ThreatBoard
             Credit(name, blow, hit: true, how, now);
         }
 
+        _recent.Note(now, damage);
         (_hitAt[_hitNext], _hitBy[_hitNext], _hitDamage[_hitNext]) = (now, who, damage);
         _hitNext = (_hitNext + 1) % HitRing;
     }

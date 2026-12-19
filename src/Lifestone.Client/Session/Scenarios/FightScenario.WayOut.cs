@@ -159,5 +159,6 @@ public sealed partial class FightScenario
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="clock">The session clock.</param>
-    public bool AttackerOn(IGameSessionView session, double clock) => AttackingHer(session, clock, Math.Min(OnHerSeconds, _options.DefendForgetSeconds)).Any;
+    public bool AttackerOn(IGameSessionView session, double clock) =>
+        AttackingHer(session, clock, Math.Min(OnHerSeconds, _options.DefendForgetSeconds)).Any;
 }

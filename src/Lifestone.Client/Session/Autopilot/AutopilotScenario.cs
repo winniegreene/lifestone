@@ -518,6 +518,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         context.Facts.FormulaAccount = formulaAccount; // M6, the recall's components: every way-home decision of the run judges Lifestone Recall's components on this account's formula (RecallReadiness)
         var runBuff = (_options.Buff ?? new BuffOptions()) with { AccountName = formulaAccount, ComponentNeeds = ComponentNeeds.Shared }; // M6 7 AT: the passes name a short component to the counters; M6 1 h1 (TODO(m6-account-formula-callers)): the account's name reaches the autopilot's buff cycle and vitals guard through the buff options
         _options = _options with { Buff = runBuff };
+        context.Facts.CombatOptions = JourneyStations.CombatOptionsFor(factory) ?? context.Facts.CombatOptions;
+        context.Facts.LadderBoltCap = options.Job == AutopilotJob.LevelUp ? () => _ladderBolt : null;
+        context.Facts.HuntKinds = options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job
+            ? options.FirstPick.HuntKinds : null;
         context.Facts.Buff = runBuff; // the journey's stations read the run's re-buff margin from it
         _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, AccountFormula.StarterFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
         _counters = Quartermaster.TripDesk.Stated(_ground, _floorOnly.Keys); // M6 16 E5d: the job's statement; the session's trip desk adopts it at the first step (AutopilotScenario.Trips.cs)
@@ -552,7 +556,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.Worn = _worn; // M6 6 F2: the run's own worn memory, the death station's DeathOptions.Worn
         _context.Facts.Trial = options.Job == AutopilotJob.LevelUp ? options.Trial : null; // M6 item 14: the corpse run of a death on the trial's ground reads it
         _context.Facts.Ordered = options.Job == AutopilotJob.LevelUp ? options.Leases : null; // and the corpse run of a death on the ordered hunt's ground
-        _context.Facts.SharedFightAnswers = options.GroundRules?.Settings.SharedFightAnswers ?? SharedFightAnswersMode.Off;
         _context.Facts.HubGem = options.HubGem;
         _context.Facts.KojiPortals = KojiPortalRule.On(options.KojiPortals, options.GroundRules?.Settings.KojiPortals);
         _context.Facts.IndoorTargetBand = options.GroundRules?.Settings.IndoorTargetBand ?? IndoorTargetBandMode.Off;
@@ -845,7 +848,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         StationAsideWatch();
         _hostiles ??= new HostileWatch(session, _ground, _options.AggroReachMetres); // M5 7 F23
         ShadowHostiles(); // M6 16 E2a: the threat board in shadow beside the watch (report-only, AutopilotScenario.ThreatShadow.cs)
-        _guard ??= new AutopilotVitalsGuard(_context.Spells, _ground, _options, (_options.Buff ?? new BuffOptions()).CastChance, _hostiles, _log) { Times = Vitals.CreatureAttackTimes.For(_context.Dats), WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null, LeaveRoad = RaceRoad }; // a leg's fight-back target reaches the guard's drain (the travel legs run in these two states only); M6 14 the losing race: the leave a lost race is handed to
+        _guard ??= new AutopilotVitalsGuard(_context.Spells, _ground, _options, (_options.Buff ?? new BuffOptions()).CastChance, _hostiles, _log)
+        {
+            Times = Vitals.CreatureAttackTimes.For(_context.Dats),
+            FinishAvailable = (read, rate, seconds) => _context.Facts.EmergencyFinish?.Invoke(read, rate, seconds) == true,
+            WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null,
+            LeaveRoad = RaceRoad,
+        }; // a leg's fight-back target reaches the guard's drain (the travel legs run in these two states only); M6 14 the losing race: the leave a lost race is handed to
         _guard.Sample(session, _clock); // M6 14 the losing race: her health's trend and her damage a second are read every frame, whatever the state
         if (_end != ScenarioStatus.Running)
         {
@@ -3428,6 +3437,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (reason == FightStopReason.TestDeath)
         {
             return BeginRun(AutopilotState.Death, DeathSpec, "the scripted death (--autopilot-test-death, M4 D37)");
+        }
+
+        if (reason == FightStopReason.ForcedTrip)
+        {
+            _plainKillTrip = _options.TripAfterKills;
         }
 
         if (_tripUrgent && (reason == FightStopReason.LogisticsTrip || reason == FightStopReason.ForcedTrip))

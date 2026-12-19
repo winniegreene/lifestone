@@ -67,6 +67,15 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
     {
         ArgumentNullException.ThrowIfNull(logic);
         var scenario = logic.Scenario;
+        var active = session is not null && logic.Mode is AutopilotMode.Running or AutopilotMode.Stopping;
+        var plain = logic.Mode switch
+        {
+            AutopilotMode.Done when logic.MoveOnWaiting => new PlainNow("Changing hunting grounds.", "Getting ready for the next hunt.", null),
+            AutopilotMode.Done when scenario?.State == AutopilotState.Stopped => scenario.Plain,
+            AutopilotMode.Done => new PlainNow("Stopped.", "The run ended.", null),
+            _ when active && scenario is not null => scenario.HudNow,
+            _ => new PlainNow("Waiting for the game.", "Waiting for the character to enter the world.", null),
+        };
         string? targetName = null;
         float? targetHealth = null;
         string? spellName = null;
@@ -83,19 +92,19 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
                 xpToNext = SteerPicture.XpToNext(session.XpTable?.CharacterLevelXpList, l, q.TotalExperience);
             }
 
-            var fight = scenario?.CurrentRun switch
+            var fight = (active ? scenario?.CurrentRun : null) switch
             {
                 IStationInner { Scenario: FightScenario inner } => inner,
                 _ => null,
             };
-            if (fight is { Fighting: true, Target: not 0 } && session.State.Objects.TryGet(fight.Target, out var target))
+            if (fight?.LiveTarget is > 0 and var guid && session.State.Objects.TryGet(guid, out var target) && !string.IsNullOrWhiteSpace(target.Name))
             {
                 targetName = target.Name;
                 targetHealth = target.Health;
-                spellName = fight.SpellId is not 0 and var spell ? session.Spell(spell)?.Name : null;
+                spellName = fight.TargetSpellId is not 0 and var spell ? session.Spell(spell)?.Name : null;
             }
 
-            attackers = SteerPicture.AttackersOnHer(session); // the one threat board's query, as status.json's threat.attackers
+            attackers = active ? SteerPicture.AttackersOnHer(session) : 0; // the one threat board's query, as status.json's threat.attackers
             progress = logic.PlainProgress(session);
         }
 
@@ -106,19 +115,20 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             lines[i] = story.Back(i);
         }
 
-        var next = logic.PlainNext(out var supplies);
+        IReadOnlyList<string>? supplies = null;
+        var next = active ? logic.PlainNext(out supplies) : [];
         return new AutopilotHudInput(
             logic.Mode,
-            scenario?.Plain ?? new PlainNow("Waiting to start.", "The autopilot is not running.", null),
+            plain,
             targetName,
             targetHealth,
             next,
-            logic.Options.Level,
+            scenario?.StopLevel ?? logic.Options.Level,
             level,
             xpToNext,
             lines,
             session?.Clock.Now ?? 0,
-            scenario?.PlainSince,
+            active ? scenario?.PlainSince : null,
             supplies,
             progress,
             spellName,

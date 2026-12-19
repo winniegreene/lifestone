@@ -55,6 +55,7 @@ public sealed partial class RungChangeTests
     {
         var (t, ground) = DanceRig();
         var context = t.Context(ground, new CreaturePaces(table => table == 0x0900000C ? 3.0 : 0.5));
+        context.Facts.CombatOptions = new() { StaminaFullPercent = 0 }; // Leave stamina low for the walking top-off.
         context.Facts.Race = (_, _) => race();
         int EntryWalks() => t.Travel.Requests.Count(r => r.Destination.Name == "entry-front"); // this request's number (the request is listed before its leg is made)
         t.Travel.WalkingOn = r => r.Destination.Name == "entry-front" && secondStands && EntryWalks() == 2;

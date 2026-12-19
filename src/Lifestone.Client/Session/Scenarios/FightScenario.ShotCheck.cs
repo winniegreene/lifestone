@@ -19,9 +19,6 @@ public sealed partial class FightScenario
     /// <summary>The <c>indoor_target_band</c> setting, read at each pick on a dungeon (<see cref="Autopilot.IndoorTargetBandMode"/>); null (a plain fight): off.</summary>
     public Func<Autopilot.IndoorTargetBandMode>? IndoorTargetBand { get; init; }
 
-    /// <summary>The <c>shared_fight_answers</c> setting, read where the fight answers a blocked shot and reads the Harm Other level (<see cref="Autopilot.SharedFightAnswersMode"/>); null (a plain fight): off.</summary>
-    public Func<Autopilot.SharedFightAnswersMode>? SharedFightAnswers { get; init; }
-
     /// <summary>The <c>pack_slots_kept_free</c> setting, read at each loot plan (<see cref="Mage.MageLootRules.WithSlotsKeptFree"/>); null keeps the loot thresholds' own.</summary>
     public Func<int?>? PackSlotsKeptFree { get; init; }
 
@@ -63,40 +60,20 @@ public sealed partial class FightScenario
     /// <summary>The check before the bolt: true when the shot is blocked and the frame is taken (outdoors a step toward a better line; else the target is dropped and the pick goes on). Nothing is cast and nothing is paid.</summary>
     private bool ShotRefused(IGameSessionView session, double clock, uint guid, uint spellId)
     {
-        if (_options.IgnoreLine)
-        {
-            return false;
-        }
-
         var name = NameOfTarget(session, guid);
         var shot = Shots.Before(session.Actions.Shots, session, spellId, guid, name);
-        var mode = SharedFightAnswers?.Invoke() ?? Autopilot.SharedFightAnswersMode.Off;
-        var move = Journey.Skirmish.AnswerShot(shot, Journey.Skirmish.ShotFight.GroundFight, mode);
-        if (move == Journey.Skirmish.ShotMove.Cast)
+        if (!Journey.Skirmish.Blocked(shot))
         {
             _clearSpotTries.Remove(guid);
             return false;
         }
 
-        if (mode == Autopilot.SharedFightAnswersMode.Report)
-        {
-            Journey.Skirmish.ReportShot(line => _log.Info(LogCategory, line), _shotSaid, Journey.Skirmish.ShotFight.GroundFight, guid, name, in shot, () => ClearSpotWords(session, guid));
-        }
-
-        if (move == Journey.Skirmish.ShotMove.StepToClearSpot)
-        {
-            if (ClearSpotLeg(session, clock, guid, name))
-            {
-                return true;
-            }
-
-            _clearSpotTries.Remove(guid); // the tries are spent or no spot is there: the drop below, and a new set of tries when it is let back
-        }
-        else if (WallStay(session, clock))
+        if (ClearSpotLeg(session, clock, guid, name))
         {
             return true;
         }
 
+        _clearSpotTries.Remove(guid);
         Shots.Drop(guid, name, clock, "the shot is blocked: " + shot.Why, ShotDropKind.Blocked, PlaceOf(session, guid));
         _missesInARow = 0;
         _phase = Phase.Choose;
@@ -104,18 +81,8 @@ public sealed partial class FightScenario
     }
 
     private readonly Dictionary<uint, int> _clearSpotTries = [];
-    private readonly HashSet<(uint, Journey.Skirmish.ShotFight)> _shotSaid = [];
-
-    /// <summary>The spot a step for a line would take from where she stands, or why none, in words (report only).</summary>
-    private string ClearSpotWords(IGameSessionView session, uint guid)
-    {
-        var wcid = session.State.Objects.TryGet(guid, out var o) ? o.Weenie.WeenieClassId : 0;
-        _ = Journey.Skirmish.SpotRound(session, session.State.Self.Position, guid, wcid, _range - Journey.JourneyTravel.ToleranceMetres, out var why);
-        return why;
-    }
-
     /// <summary>
-    /// <c>shared_fight_answers = on</c>: the step to a clear spot (<see cref="Journey.Skirmish.SpotRound"/>, the fight-back's own spot search) as a leg of the walk, the way <see cref="WallStay"/> walks one; the pick shoots again from there. True when the leg began;
+    /// The step to a clear spot (<see cref="Journey.Skirmish.SpotRound"/>, the fight-back's own spot search) as a leg of the walk, the way <see cref="WallStay"/> walks one; the pick shoots again from there. True when the leg began;
     /// false when the target has had <see cref="Journey.Skirmish.ClearSpotTries"/> steps, or no leg or spot is there: the fight's own drop follows.
     /// </summary>
     private bool ClearSpotLeg(IGameSessionView session, double clock, uint guid, string name)
@@ -134,7 +101,14 @@ public sealed partial class FightScenario
 
         if (Journey.Skirmish.SpotRound(session, here, guid, target.Weenie.WeenieClassId, _range - Journey.JourneyTravel.ToleranceMetres, out var why) is not { } spot)
         {
-            _log.Info(LogCategory, $"clear spot: no spot round her has a line to 0x{guid:X8} ({name}): {why}; it is dropped");
+            _log.Info(LogCategory, $"clear spot: no spot round her has a line to 0x{guid:X8} ({name}): {why}");
+            // As on a walk, try approaching when none of the nearby spots has a line.
+            if (WallStay(session, clock))
+            {
+                _clearSpotTries[guid] = tries + 1;
+                return true;
+            }
+
             return false;
         }
 

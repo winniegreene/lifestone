@@ -115,6 +115,38 @@ public sealed partial class FightScenario
 
     private readonly Dictionary<uint, LifeState> _life = [];
     private LifePlan _lifePlan;
+    // Compare a payable drain and Harm Other on the same footing when no projectile can reach.
+    internal LifeThroughChoice ChooseLife(uint guid, in DrainSituation situation, HarmLevel? harm,
+        double harmChance, bool wholeCost, out DrainChoice drain)
+    {
+        drain = new DrainChoice(-1, 0, 0, 0, 0, DrainWhy.NoLevels);
+        var takes = 0u;
+        if (_drain.Count > 0 && !_live.DrainOff(guid, out _) && !_drain.AsideAt(_lastClock))
+        {
+            var levels = _drain.Levels;
+            _drain.Floors(_manaConversion, _options.Mana, _manaReserve, _drainFloors);
+            for (var i = 0; i < levels.Length; i++)
+            {
+                if (_droppedSpells.Contains(levels[i].Info.Id))
+                {
+                    _drainFloors[i] = uint.MaxValue;
+                }
+                else if (wholeCost)
+                {
+                    _drainFloors[i] = GearCasts.ManaCeiling(levels[i].Info, 0);
+                }
+            }
+
+            drain = DrainPicker.Pick(levels, _drainFloors.AsSpan(0, levels.Length), in situation);
+            if (drain.Index >= 0)
+            {
+                takes = LifeThroughRule.DrainTakes(in levels[drain.Index], in situation);
+            }
+        }
+
+        return LifeThroughRule.Choose(in drain, takes, harm, harmChance, situation.TargetHealth, situation.TargetDrainResist);
+    }
+
     private bool _lifeCasting;
     private uint _lifeGuid;
     private string _lifeSpell = string.Empty;
@@ -262,27 +294,8 @@ public sealed partial class FightScenario
             }
         }
 
-        // Drain Health Other: the drain picker's own choice (her missing health, the mana floors, the range, the expected heal's worth), unless the yield gate has set drains on this creature off.
-        var drain = new DrainChoice(-1, 0, 0, 0, 0, DrainWhy.NoLevels);
-        var drainTakes = 0u;
-        if (_drain.Count > 0 && !_live.DrainOff(guid, out _))
-        {
-            var s = new DrainSituation(health, healthMax, mana, life, initPlusRanks, targetHealth, (uint)defence, distance, resist);
-            var levels = _drain.Levels;
-            _drain.Floors(_manaConversion, _options.Mana, _manaReserve, _drainFloors);
-            for (var i = 0; _lifeWholeCost && i < levels.Length; i++)
-            {
-                _drainFloors[i] = GearCasts.ManaCeiling(levels[i].Info, 0);
-            }
-
-            drain = DrainPicker.Pick(levels, _drainFloors.AsSpan(0, levels.Length), in s);
-            if (drain.Index >= 0)
-            {
-                drainTakes = LifeThroughRule.DrainTakes(in levels[drain.Index], in s);
-            }
-        }
-
-        var choice = LifeThroughRule.Choose(in drain, drainTakes, harmRow, harmChance, targetHealth, resist);
+        var situation = new DrainSituation(health, healthMax, mana, life, initPlusRanks, targetHealth, (uint)defence, distance, resist);
+        var choice = ChooseLife(guid, in situation, harmRow, harmChance, _lifeWholeCost, out var drain);
         var dropped = ShotDropHoldsAt(guid, clock, in here, in at); // M6 fight targeting: the drop from where it was measured (m6-shot-drop-place)
         var dropReason = dropped ? DropReasonOf(guid) : string.Empty;
         if (choice.Spell != LifeThroughSpell.None)

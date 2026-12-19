@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.World;
+using Lifestone.Data.Animation;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -111,7 +112,7 @@ public static class TownVisitRoute
     /// The stops of <paramref name="needs"/>, one per vendor, in the walk's order from <paramref name="start"/> (world metres, <see cref="ResupplyPlanner.WorldMetres"/>). Standing outdoors, the stops outdoors of a group come
     /// before those in buildings, so no stop waits on leaving a building (<see cref="ResupplyPlanner.OutdoorStopsFirst"/>); <paramref name="startCell"/> is the cell she starts in (0: not outdoors).
     /// </summary>
-    public static IReadOnlyList<TownStop> Plan(IReadOnlyList<TownStopNeed> needs, Vector2 start, uint startCell = 0)
+    public static IReadOnlyList<TownStop> Plan(IReadOnlyList<TownStopNeed> needs, Vector2 start, uint startCell = 0, Func<GroundVendor, CellFrame?>? window = null)
     {
         ArgumentNullException.ThrowIfNull(needs);
         var merged = needs.GroupBy(n => n.Vendor.Guid).Select(g =>
@@ -141,13 +142,19 @@ public static class TownVisitRoute
             merged[i] = movable ? stop with { Phase = fociPhase } : stop with { Swap = false, SwapDeferred = true };
         }
 
+        // Preserve the original counter as a fallback. Only the walking order uses the predicted street position.
+        var stands = merged.ToDictionary(s => s.Vendor.Guid, s => window?.Invoke(s.Vendor)
+            ?? new CellFrame(s.Vendor.StopCell, new AcFrame(s.Vendor.StopPoint ?? s.Vendor.Point, Quaternion.Identity)));
+        CellFrame Stand(TownStop stop) => stands[stop.Vendor.Guid];
+        Vector2 Point(TownStop stop) => ResupplyPlanner.WorldMetres(Stand(stop).CellId, Stand(stop).Origin);
+
         var ordered = new List<TownStop>(merged.Count);
         var here = start;
-        var outdoors = LandDefs.IsOutdoorCell(startCell);
+        var cell = startCell;
         foreach (var phase in new[] { TownStopPhase.Free, TownStopPhase.Answer, TownStopPhase.Rest, TownStopPhase.Notes })
         {
             var open = merged.Where(s => s.Phase == phase).ToList();
-            if (phase == TownStopPhase.Free && open.Where(s => s.Peas).MinBy(s => Distance(here, s)) is { } peas)
+            if (phase == TownStopPhase.Free && open.Where(s => s.Peas).MinBy(s => Vector2.Distance(here, Point(s))) is { } peas)
             {
                 Take(peas);
             }
@@ -160,16 +167,16 @@ public static class TownVisitRoute
                     due = open;
                 }
 
-                var near = outdoors && due.Any(s => LandDefs.IsOutdoorCell(s.Vendor.StopCell)) ? due.Where(s => LandDefs.IsOutdoorCell(s.Vendor.StopCell)).ToList() : due;
-                Take(near.MinBy(s => Distance(here, s))!);
+                var nearby = due.Where(s => LandDefs.IsOutdoorCell(cell) ? Stand(s).IsOutdoor : Stand(s).CellId == cell).ToList();
+                Take((nearby.Count > 0 ? nearby : due).MinBy(s => Vector2.Distance(here, Point(s)))!);
             }
 
             void Take(TownStop stop)
             {
                 ordered.Add(stop);
                 open.Remove(stop);
-                here = ResupplyPlanner.WorldMetres(stop.Vendor.Cell, stop.Vendor.Point);
-                outdoors = LandDefs.IsOutdoorCell(stop.Vendor.StopCell);
+                here = Point(stop);
+                cell = Stand(stop).CellId;
             }
         }
 
@@ -191,6 +198,4 @@ public static class TownVisitRoute
         ArgumentNullException.ThrowIfNull(walked);
         return [.. walked.GroupBy(v => v.Guid).Where(g => g.Count() > 1).Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.First().Name} ({g.Count()} walks)"))];
     }
-
-    private static float Distance(Vector2 from, TownStop stop) => Vector2.Distance(from, ResupplyPlanner.WorldMetres(stop.Vendor.Cell, stop.Vendor.Point));
 }

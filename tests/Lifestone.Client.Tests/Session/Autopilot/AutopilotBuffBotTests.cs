@@ -552,10 +552,10 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         w.Level(9);
         w.Quests = new QuestTimers("Bot"); // M6 audit (the owner's decision of 2026-11-19): the heirloom errand's band is the Redoubt rung's 5 to 9 now; recorded done, so the trip asked is the bot's alone
         w.Quests.Complete(QuestCatalog.Get("worcer-heirlooms"), DateTimeOffset.UnixEpoch, QuestTimers.HowReply);
-        var home = new Home(w) { BotSeconds = 600 }; // the scripted bot's lines: fresh in the first fight's first read (it arms the rule), under the trip's line (420 s) three minutes on
+        var home = new Home(w) { BotSeconds = 600 };
         var run = w.Autopilot(LevelUp);
         Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
-        w.Run(run, _ => false, 200, _ => AnswerWieldsAndModes(w)); // 50 s of the fight: the lines are over the trip's line
+        w.Run(run, _ => false, 1200, _ => AnswerWieldsAndModes(w)); // Five minutes into a ten-minute buff, past the old seven-minute cutoff.
         Assert.Equal(0, run.BuffBotTrips);
         Assert.DoesNotContain(home.Order, o => o == "logistics");
 
@@ -565,7 +565,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Equal(["buff-bot", "buff", "logistics"], home.Order);
         var trip = Assert.Single(w.Factory.Made, m => m.Kind == StationKinds.Logistics);
         Assert.Equal(JourneyPlans.TripForced, trip.Arguments[JourneyPlans.TripArgument]); // the station's own counters know nothing of the bot
-        Assert.Contains(w.Lines, l => l.Contains("buff bot: a trip home is due: a line of 'all' has ", StringComparison.Ordinal) && l.Contains(" s left (under 420)", StringComparison.Ordinal) && l.Contains("(m6-buffbot-trip)", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.Contains("buff bot: a trip home is due: a line of 'all' has ", StringComparison.Ordinal) && l.Contains(" s left (under 120)", StringComparison.Ordinal) && l.Contains("(m6-buffbot-trip)", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains("the buff bot's trip: its lines are about to lapse (m6-buffbot-trip)", StringComparison.Ordinal));
         Assert.Null(run.StopName);
 
@@ -578,22 +578,37 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     private static void Hit(ApWorld w) =>
         w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, "Male Tusker", 4, 5, 0.1, false, 4, false, 0, "Male Tusker grazes your lower arm for 5 points of bludgeoning damage!"));
 
-    [Fact]
-    public void With_no_lull_the_bots_trip_waits_and_with_under_four_minutes_left_she_leaves_by_the_urgent_recall()
+    [Theory]
+    [InlineData("none", false)]
+    [InlineData("45", false)]
+    [InlineData("10", false)]
+    [InlineData("45", true)]
+    public void With_no_lull_the_bots_trip_waits_and_with_under_one_minute_left_she_leaves_by_the_urgent_recall(string tripWait, bool queuedSale)
     {
         // Live 2026-11-12 11:01 to 11:09 UTC, the Cave: the bot's trip was due and waited for the lull for seven and a half minutes (258 kills an hour, never a pause); the bot's lines lapsed in the field and she died 24 s later.
         var w = AtHome(output);
         w.Spells = new Dictionary<uint, SpellInfo> { [RecallHome.LifestoneRecallSpell] = WorldActionRig.Spell(RecallHome.LifestoneRecallSpell, SpellType.Boost, SpellFlags.SelfTargeted) with { Name = "Lifestone Recall", BaseMana = 0 } };
         w.Trip.Vendor.State.Self.Spellbook.Learn(RecallHome.LifestoneRecallSpell);
         w.Level(9); // under the ladder's first quest errand (level 10): the trip asked is the bot's alone
-        var home = new Home(w) { BotSeconds = 600 }; // fresh in the first fight's first read (it arms the rule); under the trip's line (420 s) three minutes on, under the urgent line (240 s) six minutes on
-        var run = w.Autopilot(LevelUp);
+        var home = new Home(w) { BotSeconds = 600 };
+        var settings = AutopilotSettingsFile.Parse($"[Settings]{Environment.NewLine}trip_wait_seconds = {tripWait}{Environment.NewLine}").Settings;
+        var run = w.Autopilot(LevelUp with { GroundRules = AutopilotGroundRules.Of("Autopilot-Test.ini", settings) });
         var arrows = new List<AutopilotTransition>();
         run.StateChanged = arrows.Add;
         Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
+        if (queuedSale)
+        {
+            // Leave two free slots so the sale waits for the bot, as a scroll would.
+            var free = Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(w.Trip.Vendor.State);
+            for (var i = 0; i < free - 2; i++)
+            {
+                w.Trip.Own("Loot " + i, 9000 + (uint)i, VendorRig.MiscType, 10);
+            }
+        }
+
         var next = 0.0;
         var waitedAt = double.NaN;
-
+        var saleWaiting = false;
         w.Run(
             run,
             _ => arrows.Any(t => t.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal)),
@@ -607,18 +622,21 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
                     Hit(w); // an attacker on her every 3 s: no lull ever comes
                 }
 
+                saleWaiting |= run.TripNow is { Hold: TripHold.Lull, Verdict.Cause: LogisticsCause.Slots };
                 if (double.IsNaN(waitedAt) && w.Lines.Any(l => l.StartsWith("autopilot fight: the trip waits for the lull: the buff bot's trip", StringComparison.Ordinal)))
                 {
                     waitedAt = w.Now;
                 }
             });
 
-        // The trip was due under 420 s and waited for the lull, by name, once; it left by the urgent recall only under 240 s.
-        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: the buff bot's trip", StringComparison.Ordinal));
+        // The trip waited once for a lull before the urgent recall.
+        var wait = Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: the buff bot's trip", StringComparison.Ordinal));
+        Assert.DoesNotContain("trip_wait_seconds", wait, StringComparison.Ordinal);
+        Assert.Equal(queuedSale, saleWaiting);
         var urgent = Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: urgent-trip: the buff bot's lines lapse in ", StringComparison.Ordinal));
-        Assert.Contains(" s (under 240) and no lull came (m6-buffbot-trip-urgent)", urgent, StringComparison.Ordinal);
+        Assert.Contains(" s (under 60) and no lull came (m6-buffbot-trip-urgent)", urgent, StringComparison.Ordinal);
         Assert.Contains("Lifestone Recall is payable", urgent, StringComparison.Ordinal);
-        Assert.True(w.Now - waitedAt >= BuffBotRule.TripUnderSeconds - BuffBotRule.TripUrgentUnderSeconds - 2 * AutopilotScenario.BotTripReadSeconds, $"waited {w.Now - waitedAt:0} s for the lull before the urgent leaving");
+        Assert.InRange(w.Now - waitedAt, 59, 61); // One minute between the two deadlines, within a frame of each check.
         Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == AutopilotState.Travel && a.Why.StartsWith("urgent-trip: ", StringComparison.Ordinal));
         Assert.Equal(1, run.BuffBotTrips);
         Assert.DoesNotContain(w.Lines, l => l.Contains("buff refresh: leave asked", StringComparison.Ordinal)); // no leave refresh: the bot's stop at home renews the hour
@@ -810,17 +828,17 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     [InlineData(false, 0)] // 'tusker': that line is no line of the profile: its own nineteen have their hour, and no trip is asked
     public void In_the_field_the_trip_home_keys_on_the_least_line_of_the_chosen_profile(bool all, int trips)
     {
-        // The bot casts every line of 'all'; the tuskers' nineteen last their hour, the nine more only ten minutes: fresh at the first fight's first read (it arms the rule), under the trip's line (420 s) three minutes on.
+        // The bot casts every line of 'all'; the tuskers' nineteen last their hour, the nine extra lines last only ten minutes.
         var w = AtHome(output);
         w.Level(9); // under the ladder's first quest errand (level 10): a trip asked is the bot's alone
         var home = new Home(w) { Casts = BuffBotWire.All, SecondsOf = l => BuffBotWire.Tusker.Lines.Contains(l) ? 3600 : 600 };
         var run = w.Autopilot(all ? LevelUp : LevelUpTusker);
         Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
 
-        w.Run(run, _ => run.BuffBotTrips > 0, 1200, _ => AnswerWieldsAndModes(w)); // five minutes of the fight
+        w.Run(run, _ => run.BuffBotTrips > 0, 2160, _ => AnswerWieldsAndModes(w)); // nine minutes of the fight
 
         Assert.Equal(trips, run.BuffBotTrips);
-        Assert.Equal(trips, w.Lines.Count(l => l.Contains("buff bot: a trip home is due: a line of 'all' has ", StringComparison.Ordinal) && l.Contains(" s left (under 420)", StringComparison.Ordinal)));
+        Assert.Equal(trips, w.Lines.Count(l => l.Contains("buff bot: a trip home is due: a line of 'all' has ", StringComparison.Ordinal) && l.Contains(" s left (under 120)", StringComparison.Ordinal)));
         Assert.DoesNotContain(w.Lines, l => l.Contains("buff bot: a trip home is due: a line of 'tusker'", StringComparison.Ordinal));
     }
 

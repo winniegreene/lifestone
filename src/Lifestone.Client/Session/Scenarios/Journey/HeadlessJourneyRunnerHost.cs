@@ -110,6 +110,8 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
     /// <summary>The leg planner (shared with the Godot host, M4 P5b J5b).</summary>
     public JourneyLegPlanner Planner => _planner;
 
+    internal DatSet Dats => _dats;
+
     /// <summary>The client's body.</summary>
     public HeadlessBody Body => _body;
 

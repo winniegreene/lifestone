@@ -162,8 +162,8 @@ public sealed partial class AutopilotScenario
                 return null;
             }
 
-            _buffOptions ??= _options.Buff ?? new BuffOptions(); // as the upkeep makes it
-            return cycle.NextRebuffIn(_clock, _buffOptions.RebuffMarginSeconds);
+            var options = _buffOptions ?? _options.Buff ?? new BuffOptions();
+            return cycle.NextRebuffIn(_clock, options.RebuffMarginSeconds);
         }
     }
 
@@ -305,6 +305,8 @@ public sealed partial class AutopilotScenario
         : _tripLoop.Holding(TripLoopKills(kills)) ? TripHold.Loop
         : GateScrollGoes(session, verdict, inFight) ? (inFight && TripWaitsForLull(verdict.Reason) ? TripHold.Lull : TripHold.None)
         : StintHolds(verdict) ? TripHold.Stint
+        // A queued errand shares the bot's wait for a lull. It cannot force the same recall early through trip_wait_seconds.
+        : inFight && _botTripWanted && BuffBotApplies() && TripHourRule.Serves(verdict.Cause) ? TripHold.Lull
         : BotHourHolds(session, verdict) ? TripHold.BotHour
         : inFight && TripWaitsForLull(verdict.Reason) ? TripHold.Lull
         : TripHold.None;

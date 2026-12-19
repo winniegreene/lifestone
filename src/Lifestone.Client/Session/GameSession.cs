@@ -111,6 +111,7 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
 
         _tap = new Tap(this);
         _actions = new ActionApi(_reducer, _bus, ActionLog, log, new ActionLink(setup.Server, () => _net, LogIn), _thread);
+        _actions.Move.RequireVendorSight = true;
         _reducer.SpellLookup = _actions.FindSpell;
     }
 

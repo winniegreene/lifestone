@@ -92,20 +92,32 @@ public static class PlainNumbers
         _ => value.ToString(CultureInfo.InvariantCulture),
     };
 
-    /// <summary>A span: now (under a minute), 12m, 1h 05m.</summary>
-    /// <param name="seconds">The seconds.</param>
-    public static string Ago(double seconds)
-    {
-        var s = Math.Max(0, (int)seconds);
-        return s switch
-        {
-            < 60 => "now",
-            < 3600 => string.Create(CultureInfo.InvariantCulture, $"{s / 60}m"),
-            _ => string.Create(CultureInfo.InvariantCulture, $"{s / 3600}h {s % 3600 / 60:00}m"),
-        };
-    }
+    /// <summary>Age of a story entry. Only the current second reads as "now".</summary>
+    public static string Ago(double seconds) => seconds < 1 ? "now" : Elapsed(seconds);
 
-    /// <summary>A span still to come: under a minute, 12m, 1h 05m.</summary>
-    /// <param name="seconds">The seconds.</param>
-    public static string Span(double seconds) => seconds < 60 ? "under a minute" : Ago(seconds);
+    /// <summary>Show completed seconds in the first minute, then completed minutes.</summary>
+    public static string Elapsed(double seconds) => Span(seconds < 60 ? Math.Floor(seconds) : Math.Floor(seconds / 60) * 60);
+
+    /// <summary>Round a countdown up to its displayed unit. Elapsed times are floored by their callers.</summary>
+    public static string Span(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds <= 0)
+        {
+            return "0s";
+        }
+
+        var s = (long)Math.Ceiling(seconds);
+        if (s < 3600)
+        {
+            return s switch
+            {
+                < 60 => string.Create(CultureInfo.InvariantCulture, $"{s}s"),
+                _ when s % 60 == 0 => string.Create(CultureInfo.InvariantCulture, $"{s / 60}m"),
+                _ => string.Create(CultureInfo.InvariantCulture, $"{s / 60}m {s % 60:00}s"),
+            };
+        }
+
+        var minutes = (s + 59) / 60;
+        return string.Create(CultureInfo.InvariantCulture, $"{minutes / 60}h {minutes % 60:00}m");
+    }
 }

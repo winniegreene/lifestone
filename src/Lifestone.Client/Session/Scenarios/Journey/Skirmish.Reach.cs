@@ -1,5 +1,4 @@
 using System.Globalization;
-using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
@@ -28,10 +27,10 @@ internal sealed partial class Skirmish
     /// <summary>Seconds one target of a fight-back may go with no cast at it before she runs past it (Lifestone's own: one decision window, the old wait's length).</summary>
     internal const double FightBackDecisionSeconds = 10;
 
-    /// <summary>Her range for <paramref name="spell"/>: ACE's (see the class), from the start level plus ranks of its school's skill (War Magic, else Life Magic).</summary>
+    /// <summary>Her range for <paramref name="spell"/>: ACE's (see the class), from the start level plus ranks of its school's skill.</summary>
     private float SpellReach(SpellInfo spell)
     {
-        var skillId = spell.School == MagicSchool.LifeMagic ? MageTemplate.LifeMagic : MageTemplate.WarMagic;
+        var skillId = GearCasts.SkillOf(spell.School);
         var initPlusRanks = S.State.Self.Qualities.TryGetSkill(skillId, out var skill) ? skill.Init + skill.Ranks : 0u;
         return FightScenario.CastRange(spell, initPlusRanks);
     }
@@ -61,7 +60,7 @@ internal sealed partial class Skirmish
         var best = 0f;
         foreach (var id in VitalsMeans.HarmOther)
         {
-            if (S.State.Self.Spellbook.Knows(id) && !_boltsRefused.Contains(id) && Context.Spells.TryGetValue(id, out var info))
+            if (S.State.Self.Spellbook.Knows(id) && !_boltsRefused.Contains(id) && !_permanentRefusals.Contains(id) && Context.Spells.TryGetValue(id, out var info))
             {
                 best = Math.Max(best, SpellReach(info));
             }

@@ -8,13 +8,11 @@ namespace Lifestone.Client.Tests.Session.Mage;
 public sealed partial class FightScenarioTests
 {
     [Theory]
-    [InlineData(true, 0.9f, true)]
-    [InlineData(false, 0.9f, false)]
-    [InlineData(true, 0.02f, false)]
-    public void Only_a_nonlethal_bolt_allows_the_next_cast_before_impact(bool optimize, float fraction, bool follows)
+    [InlineData(0.9f, true)]
+    [InlineData(0.02f, false)]
+    public void Only_a_nonlethal_bolt_allows_the_next_cast_before_impact(float fraction, bool follows)
     {
         var (r, scenario, spells, targets) = Engaged();
-        r.View.State.OwnerFigures = r.View.State.OwnerFigures with { OptimizeCombat = optimize };
         TuskerHealth(r, targets[0], fraction);
         BoltsFlySilently(r);
         UntilInTheWait(r, scenario);

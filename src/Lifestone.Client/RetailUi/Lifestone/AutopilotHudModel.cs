@@ -66,25 +66,19 @@ public static class AutopilotHudModel
     /// <summary>The first section's heading.</summary>
     public const string NowHeading = "Right now";
 
-    /// <summary>The supplies section while the feed has not read them.</summary>
-    public const string SuppliesUnread = "Still counting her supplies.";
-
-    /// <summary>The progress section when nothing of it is read.</summary>
-    public const string ProgressUnread = "Still reading her progress.";
-
     /// <summary>The HUD's text for <paramref name="input"/>.</summary>
     /// <param name="input">The input.</param>
     public static AutopilotHudView Format(AutopilotHudInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var heading = input.PlainSince is { } since ? NowHeading + "  " + Clock(input.Now - since) : NowHeading;
-
-        var why = input.Mode switch
+        var active = input.Mode is AutopilotMode.Running or AutopilotMode.Stopping;
+        var heading = active && input.PlainSince is { } since ? NowHeading + "  " + Clock(input.Now - since) : NowHeading;
+        var (doing, why) = input.Mode switch
         {
-            AutopilotMode.Interrupted => "You have the controls. It waits until you hand them back.",
-            AutopilotMode.Halted => "The safety switch is on. It sends nothing until it is off.",
-            AutopilotMode.Off => "The autopilot is off.",
-            _ => input.Plain.Why,
+            AutopilotMode.Interrupted => ("Autopilot paused.", "You have the controls. Type /auto to resume."),
+            AutopilotMode.Halted => ("Autopilot halted.", "Turn off the safety switch, then type /auto to resume."),
+            AutopilotMode.Off => ("Autopilot off.", string.Empty),
+            _ => (input.Plain.Doing, input.Plain.Why),
         };
 
         var story = new string[input.Story.Count];
@@ -97,12 +91,17 @@ public static class AutopilotHudModel
         return new AutopilotHudView(
             "Autopilot: " + ModeWord(input.Mode),
             heading,
-            NowLines(input),
-            [why],
-            input.Next.Count > 0 ? input.Next : ["Nothing planned yet."],
+            active ? NowLines(input) : [doing],
+            why.Length > 0 ? [why] : [],
+            input.Mode switch
+            {
+                AutopilotMode.Stopping => ["Stopping at the next safe point."],
+                AutopilotMode.Running => input.Next,
+                _ => [],
+            },
             ProgressLines(input),
-            input.Supplies is { Count: > 0 } supplies ? supplies : [SuppliesUnread],
-            story.Length > 0 ? story : ["Nothing yet."])
+            input.Mode == AutopilotMode.Running ? input.Supplies ?? [] : [],
+            story)
         {
             Notice = RareNotice(input.Rares, brief: false),
             ShortNotice = RareNotice(input.Rares, brief: true),
@@ -140,9 +139,11 @@ public static class AutopilotHudModel
     private static List<string> NowLines(AutopilotHudInput input)
     {
         var lines = new List<string>(3) { input.Plain.Doing };
-        if (input.TargetName is { } name)
+        var name = input.TargetName;
+        if (!string.IsNullOrWhiteSpace(name))
         {
-            var health = input.TargetHealth is { } share ? string.Create(CultureInfo.InvariantCulture, $" ({share * 100:0}%)") : string.Empty;
+            var health = input.TargetHealth is > 0 and <= 1 and var share
+                ? string.Create(CultureInfo.InvariantCulture, $" ({Math.Max(1, Math.Round(share * 100))}%)") : string.Empty;
             var spell = input.SpellName is { Length: > 0 } cast ? " with " + cast : string.Empty;
             lines.Add($"Fighting {Article(name)}{health}{spell}.");
         }
@@ -151,7 +152,7 @@ public static class AutopilotHudModel
         {
             lines.Add(string.Create(CultureInfo.InvariantCulture, $"{input.Attackers} creatures are attacking her."));
         }
-        else if (input.Attackers == 1 && input.TargetName is null)
+        else if (input.Attackers == 1 && string.IsNullOrWhiteSpace(name))
         {
             lines.Add("1 creature is attacking her.");
         }
@@ -168,7 +169,7 @@ public static class AutopilotHudModel
             // The share is floored, so a level nearly done never reads 100%.
             var share = p?.LevelShare is { } s && double.IsFinite(s) ? string.Create(CultureInfo.InvariantCulture, $" ({Math.Floor(Math.Clamp(s, 0, 1) * 100):0}%)") : string.Empty;
             lines.Add(input.XpToNext is { } toGo
-                ? string.Create(CultureInfo.InvariantCulture, $"Level {input.Level}{share}: {PlainNumbers.Short(toGo)} xp to go.")
+                ? string.Create(CultureInfo.InvariantCulture, $"Level {input.Level}{share}: {PlainNumbers.Short(toGo)} XP left.")
                 : string.Create(CultureInfo.InvariantCulture, $"Level {input.Level}{share}."));
         }
 
@@ -179,16 +180,17 @@ public static class AutopilotHudModel
                 lines.Add(pace);
             }
 
-            lines.Add(Kills(progress));
-            if (progress.VitaePercent is { } vitae)
+            if (progress.VitaePercent is > 0 and var vitae)
             {
                 lines.Add(progress.VitaeXpOwed is { } owed
-                    ? string.Create(CultureInfo.InvariantCulture, $"Vitae {vitae}%: {PlainNumbers.Short(owed)} xp clears it.")
+                    ? string.Create(CultureInfo.InvariantCulture, $"Vitae {vitae}%: {PlainNumbers.Short(owed)} XP to clear.")
                     : string.Create(CultureInfo.InvariantCulture, $"Vitae {vitae}%."));
             }
+
+            lines.Add(Kills(progress, input.Mode == AutopilotMode.Running));
         }
 
-        var on = p is { } run ? "On for " + PlainNumbers.Span(run.RunSeconds) + "." : null;
+        var on = p is { } run ? "Run time " + PlainNumbers.Elapsed(run.RunSeconds) + "." : null;
         var goal = input.StopLevel <= 0 ? null
             : input.Level >= input.StopLevel ? string.Create(CultureInfo.InvariantCulture, $"Reached her goal: level {input.StopLevel}.")
             : string.Create(CultureInfo.InvariantCulture, $"Goal: level {input.StopLevel}.");
@@ -197,34 +199,34 @@ public static class AutopilotHudModel
             lines.Add(on is not null && goal is not null ? on + " " + goal : on ?? goal!);
         }
 
-        return lines.Count > 0 ? lines : [ProgressUnread];
+        return lines;
     }
 
     private static string? Pace(AutopilotHudInput input, HudProgress p)
     {
-        if (p.XpPerHour is not { } rate || !double.IsFinite(rate) || rate < 0)
+        if (input.Mode != AutopilotMode.Running || p.XpPerHour is not { } rate || !double.IsFinite(rate) || rate <= 0)
         {
-            return input.Mode == AutopilotMode.Running && p.XpPerHour is null ? "Measuring her pace." : null;
+            return null;
         }
 
-        var perHour = PlainNumbers.Short((long)Math.Round(rate)) + " xp an hour";
-        if (rate <= 0 || input.XpToNext is not { } toGo)
+        var perHour = PlainNumbers.Short((long)Math.Round(rate)) + " XP/hr";
+        if (input.XpToNext is not > 0 || (input.StopLevel > 0 && input.Level >= input.StopLevel))
         {
             return perHour + ".";
         }
 
         // A projection at the measured rate; a span past what the clock words can say is left out rather than wrapped.
-        var seconds = toGo / rate * 3600;
+        var seconds = input.XpToNext.Value * 3600.0 / rate;
         if (seconds >= int.MaxValue)
         {
             return perHour + ".";
         }
 
         var next = input.Level > 0 ? string.Create(CultureInfo.InvariantCulture, $"level {input.Level + 1}") : "the next level";
-        return $"{perHour}: {next} in {PlainNumbers.Span(seconds)}.";
+        return $"{perHour}. Est. {PlainNumbers.Span(seconds)} to {next}.";
     }
 
-    private static string Kills(HudProgress p)
+    private static string Kills(HudProgress p, bool running)
     {
         var kills = p.Kills switch
         {
@@ -232,7 +234,7 @@ public static class AutopilotHudModel
             1 => "1 kill",
             _ => string.Create(CultureInfo.InvariantCulture, $"{p.Kills:N0} kills"),
         };
-        if (p.KillsPerHour is { } rate && double.IsFinite(rate) && rate >= 0)
+        if (running && p.KillsPerHour is { } rate && double.IsFinite(rate) && rate > 0)
         {
             kills += string.Create(CultureInfo.InvariantCulture, $" ({Math.Round(rate):N0} an hour)");
         }

@@ -484,7 +484,7 @@ public sealed class ShotLedger(Action<string> log)
             return new ShotVerdict(ShotAnswer.NotChecked, "no shot check on this host");
         }
 
-        var verdict = check.Check(session, spellId, target);
+        var verdict = Probe(check, session, spellId, target);
         if (verdict.Answer == ShotAnswer.Clear)
         {
             _calledClear = target;
@@ -501,6 +501,25 @@ public sealed class ShotLedger(Action<string> log)
     /// <summary>True when the last check asked called the shot at <paramref name="target"/> clear (and no disagreement has been counted on it since).</summary>
     /// <param name="target">The target's guid.</param>
     public bool CalledClear(uint target) => target != 0 && _calledClear == target;
+
+    // Probing another possible target must not change the verdict or miss count of a shot actually sent.
+    internal static bool CanAim(IGameSessionView session, uint spellId, uint target) =>
+        Probe(session.Actions.Shots, session, spellId, target).Answer != ShotAnswer.Blocked;
+
+    private static ShotVerdict Probe(IShotCheck? check, IGameSessionView session, uint spellId, uint target)
+    {
+        var shot = check?.Check(session, spellId, target) ?? new ShotVerdict(ShotAnswer.NotChecked, "no shot check on this host");
+        if (shot.Answer != ShotAnswer.NotChecked || shot.Touching || check?.ReachWorld(session) is not { } world
+            || session.State.Self.Position is not { } here || !session.State.Objects.TryGet(target, out var o)
+            || session.Live.At(o) is not { } at)
+        {
+            return shot;
+        }
+
+        // Projectiles with no recorded setup still get the spatial check with the widest known bolt.
+        var clear = world.Clear(in here, in at, o.Weenie.WeenieClassId);
+        return new ShotVerdict(clear ? ShotAnswer.Clear : ShotAnswer.Blocked, "line with the widest bolt: " + shot.Why);
+    }
 
     /// <summary>Counts a disagreement when the check called this shot clear, once a shot.</summary>
     /// <param name="target">The target's guid.</param>
@@ -616,6 +635,10 @@ public sealed class ShotLedger(Action<string> log)
 
     /// <summary>The targets whose bolts are given up (the tests read it).</summary>
     public IReadOnlyCollection<uint> GivenUpBolts => _boltsGivenUp;
+
+    // In-flight shots have no verdict yet. Leave room for all of them to miss before risking another.
+    internal bool CanFollow(uint target, int unanswered) =>
+        !BoltsGivenUp(target) && _wasted.GetValueOrDefault(target) + unanswered < WastedBeforeDrop;
 
     /// <summary>A bolt landed on <paramref name="target"/>: it is kept, and its count starts again.</summary>
     /// <param name="target">The target's guid.</param>

@@ -6,7 +6,6 @@
     "src/Lifestone.Client/Session/Mage/RebuffDriver.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/AttackWatch.cs": 4,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.SelfDefence.cs": 2,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.TargetSwitch.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightTally.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/HuntScenario.SelfDefence.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/HuntTally.cs": 2,
@@ -18,7 +17,7 @@
     "src/Lifestone.Client/Session/Vitals/HarmHealScript.cs": 1
   },
   "HealDeciders": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotVitalsGuard.cs": 2,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotVitalsGuard.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.Emergency.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.HealPick.cs": 1
@@ -37,7 +36,7 @@
   "BoltPickers": {
     "src/Lifestone.Client/Session/Mage/WarSpellPicker.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.Castable.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Picker.cs": 5,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Picker.cs": 4,
     "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1
   },
   "VendorSends": {
@@ -200,7 +199,6 @@
   "BlockedShotAnswer.asks": {
     "src/Lifestone.Client/Session/Scenarios/FightScenario.ShotCheck.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Hunt.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.Line.cs": 1
   },
   "NoBoltBooking": {
@@ -224,7 +222,6 @@
     "src/Lifestone.Client/Session/Scenarios/FightScenario.ManaLoop.cs": 1
   },
   "DrainGathers.asks": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotVitalsGuard.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/SurvivalRule.Fight.cs": 2,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.ManaLoop.cs": 1,
     "src/Lifestone.Client/Session/Vitals/FightEmergency.cs": 1
@@ -258,11 +255,11 @@
     "src/Lifestone.Client/Session/Mage/CastElement.cs": 1
   },
   "FightBackElement.asks": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotVitalsGuard.cs": 1,
     "src/Lifestone.Client/Session/Grounds/AutoKit.cs": 1,
     "src/Lifestone.Client/Session/Mage/HuntBurnModel.cs": 1,
     "src/Lifestone.Client/Session/Quartermaster/Wardrobe.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/FightScenario.Element.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.Element.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.TargetSwitch.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/WarBoltPick.cs": 1
   },
   "HarmOtherLevel": {},
@@ -641,15 +638,12 @@
   "DrinkWaits.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.RecallUnpaid.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/FightScenario.Hunt.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegRunOnly.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/ManaDance.cs": 1
   },
   "DrinkBounds.asks": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/Skirmish.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/FightScenario.cs": 1
   },
   "FightStartChoice": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1,

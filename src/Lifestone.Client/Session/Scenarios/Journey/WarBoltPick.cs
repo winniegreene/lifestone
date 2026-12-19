@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
@@ -25,8 +26,30 @@ public static class WarBoltPick
     /// <param name="state">The session's read model.</param>
     public static double FightChance(GameState state) => Wardrobe.For(state).KeepCastChance;
 
+    // Both combat hosts use the same release conditions. The action tracker owns animation and the next send.
+    internal static bool CanFollow(IGameSessionView session, ShotLedger shots, ProjectilesInFlight.Cast? cast, uint projectile, int unanswered, double healthLeft)
+    {
+        return cast is { Active: true, Option.Row.Kind: WarKind.Bolt, MeanHit: > 0 }
+            && cast.Seen(cast.Target) == 0 && session.Clock.Now < cast.Arrival
+            && healthLeft > 0 && shots.CanFollow(cast.Target, unanswered)
+            && projectile != 0 && session.State.Objects.TryGet(projectile, out var bolt)
+            && bolt.Velocity.Length() >= FightScenario.MinProjectileSpeed
+            && (session.Actions is not ActionApi api || (!api.HandsAwaitReady() && api.HandsBusySeconds() <= 0));
+    }
+
     internal static double BoltFactor(GameState state, uint wcid, string element) =>
         Bestiary.ResistOf(wcid, element) * CasterWar.Held(state).Whole(element);
+
+    // A measured arrival can fall on the other side of a vulnerability's expiry from the book estimate.
+    internal static void TrackBolt(GameState state, FightPicker picker, ProjectilesInFlight.Cast flight, uint wcid,
+        uint war, double released, double wait)
+    {
+        flight.Until = released + wait;
+        flight.Arrival = flight.Until - FightScenario.HitWaitMarginSeconds;
+        var element = BoltElement.OfBolt(flight.Option.Row.Id);
+        var factor = BoltFactor(state, wcid, element) * picker.BoltMultiplier(flight.Target, element, flight.Arrival);
+        flight.MeanHit = ProjectilesInFlight.DefaultModel.MeanHit(flight.Option, war, factor);
+    }
 
     /// <summary>Cheapest known lower bolt on the same line whose lowest ordinary hit covers the remaining health.</summary>
     internal static SpellInfo? Finisher(GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, SpellInfo top, uint wcid,
@@ -34,7 +57,7 @@ public static class WarBoltPick
         IReadOnlySet<uint>? shortStock = null, Func<double, double>? vulnerability = null, double clock = 0)
     {
         var self = state.Self;
-        if (!state.OwnerFigures.OptimizeCombat || remaining <= 0 || BoltElement.ElementOfSpell(top.Id) is not { } element
+        if (remaining <= 0 || BoltElement.ElementOfSpell(top.Id) is not { } element
             || !WarSpellData.TryGet(top.Id, out var current) || current.Level <= 1
             || !GearCasts.TryCurrentSkill(self.Qualities, MageTemplate.WarMagic, out var war, out _)
             || !self.Qualities.TryGetSkill(MageTemplate.WarMagic, out var skill))
@@ -136,43 +159,6 @@ public static class WarBoltPick
     /// <param name="accountName">The account's name, for a school the pack holds no focus of; null: the foci formula.</param>
     public static Func<SpellInfo, string?>? ComponentFloor(IReadOnlyDictionary<uint, int>? held, string? accountName) =>
         held is null ? null : info => LevelFloor.ShortOf(held, info, out var need, accountName) ? need : null;
-
-    /// <summary>
-    /// The Harm Other level of the Life Magic strike under <c>shared_fight_answers</c>: <paramref name="choose"/> runs with no floor (today's pick) or with <paramref name="floor"/> (the shared rule: the top level she can cast and holds the
-    /// components for, as the drain's pick reads it). Off and a null floor give today's; report gives today's and says once, through <paramref name="log"/>, where the two differ; on gives the shared one.
-    /// </summary>
-    /// <param name="mode">The setting.</param>
-    /// <param name="floor">The components floor, or null (not read: today's pick).</param>
-    /// <param name="choose">The pick under a floor (null: none) and its words.</param>
-    /// <param name="log">The fight's log.</param>
-    /// <param name="said">The differences already said.</param>
-    /// <param name="why">The pick's words, or why none.</param>
-    internal static LifeStrikePick? HarmOtherByMode(Autopilot.SharedFightAnswersMode mode, Func<SpellInfo, string?>? floor, Func<Func<SpellInfo, string?>?, (LifeStrikePick? Pick, string Why)> choose, Action<string> log, HashSet<string> said, out string why)
-    {
-        ArgumentNullException.ThrowIfNull(choose);
-        var today = choose(null);
-        if (mode == Autopilot.SharedFightAnswersMode.Off || floor is null)
-        {
-            why = today.Why;
-            return today.Pick;
-        }
-
-        var shared = choose(floor);
-        if (mode == Autopilot.SharedFightAnswersMode.On)
-        {
-            why = shared.Why;
-            return shared.Pick;
-        }
-
-        var (a, b) = (today.Pick?.Spell.Name ?? "none", shared.Pick?.Spell.Name ?? "none");
-        if (a != b && said.Add(a + ">" + b))
-        {
-            log($"shared fight answers (report): the Harm Other level for the strike: today {a}; the shared rule (the top level she can cast and holds the components for) {b} ({shared.Why})");
-        }
-
-        why = today.Why;
-        return today.Pick;
-    }
 
     /// <summary>Picks the bolt; <paramref name="why"/> says which rule chose it (logged by the caller), <c>none</c> with no War Magic projectile known.</summary>
     /// <param name="table">The SpellTable (the journey's <c>Spells</c>).</param>
@@ -303,6 +289,7 @@ public static class WarBoltPick
     /// <param name="wcid">The target's weenie class, or 0.</param>
     /// <param name="why">The choice in words.</param>
     /// <param name="lack">Why the pick is null.</param>
+    /// <param name="caster">The equipped caster used to compare elemental damage.</param>
     public static SpellInfo? ChooseCastableFor(
         IReadOnlyDictionary<uint, SpellInfo> table,
         IEnumerable<uint> known,
@@ -313,7 +300,8 @@ public static class WarBoltPick
         IReadOnlySet<uint> refused,
         uint wcid,
         out string why,
-        out BoltLack lack)
+        out BoltLack lack,
+        CasterWar? caster = null)
     {
         var knownSet = known as IReadOnlySet<uint> ?? known.ToHashSet();
         var pick = ChooseCastable(table, knownSet, warSkill, minChance, held, accountName, refused, out why, out lack);
@@ -323,7 +311,7 @@ public static class WarBoltPick
         }
 
         bool Usable(uint id) => knownSet.Contains(id) && !refused.Contains(id) && table.TryGetValue(id, out var info) && (held is null || !LevelFloor.ShortOf(held, info, out _, accountName));
-        var lines = CastElement.LinesOn(wcid, id => table.TryGetValue(id, out var info) ? info : null, Usable, skill, minChance, Scenarios.FightScenario.Levels, BoltElement.ElementOfSpell(pick.Id)); // reads no caster in her hands: TODO(m6-caster-line-pair)
+        var lines = CastElement.LinesOn(wcid, id => table.TryGetValue(id, out var info) ? info : null, Usable, skill, minChance, Scenarios.FightScenario.Levels, BoltElement.ElementOfSpell(pick.Id), caster);
         if (lines.Count == 0 || lines[0].SpellId == pick.Id)
         {
             return pick;

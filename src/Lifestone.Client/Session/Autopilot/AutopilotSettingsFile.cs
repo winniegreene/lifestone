@@ -275,11 +275,6 @@ public sealed class AutopilotSettings
     /// <summary>The <c>leave_without_mana</c> setting: whether the leave with no payable heal drops its mana condition (<see cref="LeaveWithoutManaMode"/>); off until a run proves it.</summary>
     public LeaveWithoutManaMode LeaveWithoutMana { get; set; } = LeaveWithoutManaMode.Off;
 
-    /// <summary>Plan attacks from the remaining health after projectiles in flight.</summary>
-    public bool OptimizeCombat { get; set; } = true;
-
-    /// <summary>The <c>shared_fight_answers</c> setting: whether the fights answer a blocked shot, a left-alone attacker and the Harm Other level by one rule each (<see cref="SharedFightAnswersMode"/>); off until a run proves it.</summary>
-    public SharedFightAnswersMode SharedFightAnswers { get; set; } = SharedFightAnswersMode.Off;
 
     /// <summary>The <c>koji_portals</c> setting: whether her way out asks the buff bot for a portal where her ground's way in starts at one of his (<see cref="Scenarios.Journey.KojiPortalRule"/>); off until a run proves it.</summary>
     public bool KojiPortals { get; set; }
@@ -1060,7 +1055,6 @@ public static partial class AutopilotSettingsFile
         settings.Finish = FinishGoals.Wand | FinishGoals.Villa; // the sprint's end goals (M6 D151): the Atlan wand and the villa
         settings.TimerToLevel = 80;
         settings.QuestCash[SprintCashQuest] = new QuestCashWant(null); // the first dungeon pays for the next gate
-        settings.SharedFightAnswers = SharedFightAnswersMode.On;
         settings.WalkGroup = Movement.Wayfinding.WalkGroupMode.Report;
         settings.DailyQuests = DailyQuestMode.On;
         settings.GearKeep = Quartermaster.GearJudgeMode.On;
@@ -2025,6 +2019,13 @@ public static partial class AutopilotSettingsFile
                 case DisplaySection:
                 {
                     normal = key.ToLowerInvariant();
+                    // Ignore retired combat switches in existing files.
+                    if (section == "Settings" && normal is "optimize_combat" or "shared_fight_answers")
+                    {
+                        lines[index] = Plain(string.Empty, string.Empty);
+                        continue;
+                    }
+
                     var keys = section == DisplaySection ? DisplayKeys : SettingKeys;
                     if (!keys.Contains(normal))
                     {

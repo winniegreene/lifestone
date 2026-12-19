@@ -1,5 +1,6 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Actions.Trackers;
 
@@ -111,6 +112,17 @@ public sealed partial class MoveIntents : IRunByDefaultSource
     /// @95ef426d), or null while nothing is bound.
     /// </summary>
     public Lifestone.Data.World.CellFrame? BodyPosition => _controller?.Position;
+
+    // A live session must wait for its physical body, even during a controller rebind.
+    // Stand-in sessions can simulate a shop without loading a world.
+    internal bool RequireVendorSight { get; set; }
+
+    /// <summary>Use the player's actual position and streamed collision, including changes since a shopping walk ended.</summary>
+    internal bool? SeesVendor(WorldObjectTable objects, uint guid, bool requireFacing = false) => _controller is PlayerMovementController body
+        ? body.Placed && objects.TryGet(guid, out var vendor) && vendor.Position is { } at &&
+            (!requireFacing || Math.Abs(VendorSight.BearingError(body.Position, at)) <= VendorSight.MaxBearingErrorDegrees) &&
+            VendorSight.Clear(body.Player.World, body.Position, at, objects)
+        : RequireVendorSight ? false : null;
 
     /// <summary>The motion command <see cref="EndServerMove"/> taps: TurnRight (a turn moves the player nowhere).</summary>
     public const uint EndServerMoveCommand = Lifestone.Data.Animation.MotionCommands.TurnRight;

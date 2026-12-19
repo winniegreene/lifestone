@@ -15,11 +15,9 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </summary>
 public sealed partial class FightScenario
 {
-    private const int WarTargetCap = 16;
     private const uint WarCreatureItemType = ItemTypeIds.Creature;
-    private const float WarSeeMetres = 12f;
 
-    private readonly WarTarget[] _warTargets = new WarTarget[WarTargetCap];
+    private readonly CombatGroup _group = new();
     private WarPicks? _warPicks;
     private (int Level, uint Skill, int Cap, uint ManaConversion, ulong Floors, int Dropped, ulong Town, (int Foci, int Turns) Pack) _warBuiltFor = (-1, 0, 0, 0, 0, 0, 0, (0, 0));
     private bool _warActive;
@@ -33,7 +31,6 @@ public sealed partial class FightScenario
     private bool _ringOpen;
     private string? _ringLineText;
     private double _ringAnchorHealth = double.NaN;
-    private readonly RingCandidate[] _ringCandidates = new RingCandidate[WarTargetCap];
 
     /// <summary>M5 7 P7s (D148): the session-clock seconds between two reads of the floor-only lines (the counts are read allocation-free; Lifestone's own).</summary>
     public const double FloorCheckSeconds = 5;
@@ -350,19 +347,22 @@ public sealed partial class FightScenario
     /// <summary>Builds the options (option 0 the bolt in hand) when the level, the War Magic skill, the cap or Mana Conversion changed since they were built. Allocates only then.</summary>
     private void WarBuildOptions(PlayerQualities q, Spellbook? book, uint warSkill, GameState state, double clock)
     {
-        ReadFoci(state, clock); // first: a focus lost or bought plans the floors again
-        ReadFloors(state, clock); // M5 7 P7s (D148)
-        ReadTownStock(state, clock); // M6 item 14 (m6-goldscarab)
+        if (_route is not null)
+        {
+            ReadFoci(state, clock);
+            ReadFloors(state, clock);
+            ReadTownStock(state, clock);
+        }
         var cap = _options.ArenaHere ? Math.Clamp(_options.MaxLevel, 1, Levels) : LevelCapFor(q);
         var key = (_level, warSkill, cap, _manaConversion, _floorMask, _droppedSpells.Count, _townHeld, (_fociHeld, _packTurns)); // M6 7 K: a spell dropped for the fight builds the options again; M6 item 14: so does a town stock component's cast's worth coming or going; and the pack's foci or an account formula component's cast's worth
-        if (_warPicks is not null && key == _warBuiltFor)
+        if (_route is not null && _warPicks is not null && key == _warBuiltFor)
         {
             return;
         }
 
         _warBuiltFor = key;
         _packComponents.Clear();
-        _warPicks ??= new WarPicks(new WarSpellPicker(new WarPickSettings { RingMinTargets = _ground.FightRingMinTargets ?? WarPickSettings.DefaultRingMinTargets }), _log, LogCategory); // M5 7 F22: the ground's ring floor
+        _warPicks ??= new WarPicks(new WarSpellPicker(new WarPickSettings { RingMinTargets = _route?.Ground.FightRingMinTargets ?? WarPickSettings.DefaultRingMinTargets }), _log, LogCategory); // M5 7 F22: the ground's ring floor
         _ringCasts ??= new RingCasts(_warPicks.Picker.RingFactor, _log, LogCategory);
         _volleyCasts ??= new RingCasts(_warPicks.Picker.VolleyFactor, _log, LogCategory, "volley"); // M5 7 F24: the volley hits are measured as the ring ones are
         var options = new List<WarOption>();
@@ -390,6 +390,49 @@ public sealed partial class FightScenario
             return;
         }
 
+        // A travel leg carries a live pack, with no reserved stock for a particular hunting ground.
+        var carried = _roadAttackers is null ? null : LevelFloor.HeldForAccount(state, DatReaderWriter.Enums.MagicSchool.WarMagic, _buffOptions.AccountName);
+        AddWarAlternatives(options, _warPicks, _spells, book, _droppedSpells, cap, warSkill, _buffOptions.CastChance,
+            _initPlusRanks, (best, label) =>
+            {
+                if (_roadAttackers is not null)
+                {
+                    return carried is null || !LevelFloor.ShortOf(carried, best, out _, _buffOptions.AccountName);
+                }
+
+                if (!_options.ArenaHere && !WarKitCarries(best, state, out var missing))
+                {
+                    _warPicks.NoteOnce($"war pick: {label}: left out, the kit does not carry its components: {missing}");
+                    return false;
+                }
+
+                if (!_options.ArenaHere && WarAtFloor(best, out var floor))
+                {
+                    _log.Info(LogCategory, $"war pick: {label}: left out at a carried component's floor ({floor}): not cast until more turn up, the bolt goes on (D148, m5-8-unsold-component-floor)");
+                    return false;
+                }
+
+                return true;
+            });
+
+        foreach (var option in options)
+        {
+            if (option.Row.Kind == WarKind.Ring)
+            {
+                _ringLineText = " with " + option.Name;
+            }
+            else if (option.Row.Kind == WarKind.Volley)
+            {
+                _volleyLineText = " with " + option.Name;
+            }
+        }
+
+        _warPicks.SetOptions(options);
+    }
+
+    internal static void AddWarAlternatives(List<WarOption> options, WarPicks picks, IReadOnlyDictionary<uint, SpellInfo> spells,
+        Spellbook? book, IReadOnlySet<uint> dropped, int cap, uint warSkill, double chance, uint initPlusRanks, Func<SpellInfo, string, bool> available)
+    {
         foreach (var line in ArenaProfile.Lines.Concat(ArenaProfile.Extras))
         {
             if (line.Role != ProfileRole.WarOption)
@@ -400,49 +443,27 @@ public sealed partial class FightScenario
             var bestRow = WarSpellData.HighestUnderCap(
                 line.Spells.Select(spell => spell.Id),
                 cap,
-                id => _spells.TryGetValue(id, out var info) && !_droppedSpells.Contains(id) && (book is not { IsKnown: true } || book.Knows(id)) && WarBoltPick.Reaches(warSkill, info.Power, _buffOptions.CastChance),
+                id => spells.TryGetValue(id, out var info) && !dropped.Contains(id) && (book is not { IsKnown: true } || book.Knows(id)) && WarBoltPick.Reaches(warSkill, info.Power, chance),
                 out var capped);
-            var best = bestRow is not null && _spells.TryGetValue(bestRow.Id, out var bestInfo) ? bestInfo : null;
+            var best = bestRow is not null && spells.TryGetValue(bestRow.Id, out var bestInfo) ? bestInfo : null;
             var short_ = line.Name.EndsWith("Ring of Fire", StringComparison.Ordinal) ? "ring" : line.Name;
             if (best is null || bestRow is null)
             {
-                _warPicks.NoteOnce(capped ? $"{short_}: no level payable under the cap ({Numerals[cap - 1]}); never cast above it" : $"{short_}: no known level reaches a cast chance of {_buffOptions.CastChance} at War Magic skill {warSkill}");
+                picks.NoteOnce(capped ? $"{short_}: no level payable under the cap ({Numerals[cap - 1]}); never cast above it" : $"{short_}: no known level reaches a cast chance of {chance} at War Magic skill {warSkill}");
                 continue;
             }
 
             if (bestRow.Kind == WarKind.Arc)
             {
-                _warPicks.NoteOnce($"{short_}: the code cannot test an arc's lob for a clear line, and a lobbed projectile does not track a moving target (TODO(m5-war-pick-arc-line)); the bolt");
+                picks.NoteOnce($"{short_}: the code cannot test an arc's lob for a clear line, and a lobbed projectile does not track a moving target (TODO(m5-war-pick-arc-line)); the bolt");
                 continue;
             }
 
-            if (!_options.ArenaHere && !WarKitCarries(best, state, out var missing))
+            if (available(best, short_))
             {
-                _warPicks.NoteOnce($"{short_}: left out, the kit does not carry its components: {missing}");
-                continue;
-            }
-
-            if (!_options.ArenaHere && WarAtFloor(best, out var floor))
-            {
-                _log.Info(LogCategory, $"war pick: {short_}: left out at a carried component's floor ({floor}): not cast until more turn up, the bolt goes on (D148, m5-8-unsold-component-floor)");
-                continue;
-            }
-
-            if (WarOptionOf(best, line.Name, bestRow) is { } option)
-            {
-                options.Add(option);
-                if (option.Row.Kind == WarKind.Ring)
-                {
-                    _ringLineText = " with " + option.Name; // ACE's damage line: "You scorch <target> for <n> points with <spell>."
-                }
-                else if (option.Row.Kind == WarKind.Volley)
-                {
-                    _volleyLineText = " with " + option.Name; // M5 7 F24: "... points with Flame Volley VI."
-                }
+                options.Add(WarOptionOf(best, line.Name, bestRow, initPlusRanks));
             }
         }
-
-        _warPicks.SetOptions(options);
     }
 
     /// <summary>The live health model's share for a war pick (M5 7 F20); a creature never told and with nothing dealt is taken as unhurt, which only makes its kill take longest (named in the notes).</summary>
@@ -473,37 +494,7 @@ public sealed partial class FightScenario
         }
 
         var objects = session.State.Objects;
-        var origin = here.ToGlobal();
-        var n = 0;
-        foreach (var o in objects.All)
-        {
-            if (n >= WarTargetCap)
-            {
-                break;
-            }
-
-            var isCurrent = o.Guid == _target;
-            if (StandsAt(session, o) is not { } p || (o.ItemType & WarCreatureItemType) == 0 || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord } || _killed.Contains(o.Guid) || !(isCurrent || IsTargetWcid(o.Weenie.WeenieClassId)))
-            {
-                continue;
-            }
-
-            if (!isCurrent && ((_cellFilter is not null && !_cellFilter(p.CellId)) || p.ToGlobal().DistanceTo(origin) > ring.ReachMetres))
-            {
-                continue;
-            }
-
-            _ringCandidates[n++] = new RingCandidate(o.Guid, LiveHealthOrFull(o), isCurrent || _options.IgnoreLine || LineIsClear(session, in here, o.Guid)); // the current target was picked with a clear line
-        }
-
-        var seen = n;
-        var best = _target;
-        var bestHealth = double.NaN;
-        if (ChooseRingAnchor(_ringCandidates.AsSpan(0, n), _target) is var index and >= 0)
-        {
-            (best, bestHealth) = (_ringCandidates[index].Guid, _ringCandidates[index].Health);
-        }
-
+        var best = _group.Anchor(ring, _target, out var bestHealth, out var seen);
         _ringAnchorHealth = bestHealth;
         if (best == _target)
         {
@@ -519,7 +510,7 @@ public sealed partial class FightScenario
         var count = WarGather(session, in here);
         if (count > 0)
         {
-            _ringPredicted = picks.Picker.PredictedHits(ring, _warTargets.AsSpan(0, count));
+            _ringPredicted = picks.Picker.PredictedHits(ring, _group.Targets);
         }
     }
 
@@ -528,48 +519,73 @@ public sealed partial class FightScenario
     {
         var objects = session.State.Objects;
         var origin = here.ToGlobal();
-        var count = 0;
+        _group.Clear();
         if (!objects.TryGet(_target, out var cast) || StandsAt(session, cast) is not { } castAt)
         {
             return 0;
         }
 
-        _warTargets[count++] = new WarTarget(castAt.ToGlobal().DistanceTo(origin), LiveHealthOrFull(cast));
+        _group.Add(_target, castAt.ToGlobal().DistanceTo(origin), LiveHealthOrFull(cast));
         foreach (var o in objects.All)
         {
-            if (count >= WarTargetCap)
-            {
-                break;
-            }
-
-            if (o.Guid == _target || StandsAt(session, o) is not { } p || (o.ItemType & WarCreatureItemType) == 0 || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord } || _killed.Contains(o.Guid))
+            if (o.Guid == _target || (o.ItemType & WarCreatureItemType) == 0 || o.Health is <= 0f
+                || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord } || _killed.Contains(o.Guid)
+                || StandsAt(session, o) is not { } p || (!IsAttacker(o.Guid) && !IsTargetWcid(o.Weenie.WeenieClassId))
+                || (_cellFilter is not null && !_cellFilter(p.CellId)))
             {
                 continue;
             }
 
-            var wcid = o.Weenie.WeenieClassId;
-            var listed = false;
-            for (var i = 0; i < _targetWcids.Count; i++)
+            var distance = p.ToGlobal().DistanceTo(origin);
+            if (distance <= CombatGroup.Sight && (_options.IgnoreLine || LineIsClear(session, in here, o.Guid))
+                && BoltCandidate(session, o.Guid, session.Clock.Now, requireClear: true))
             {
-                if (_targetWcids[i] == wcid)
-                {
-                    listed = true;
-                    break;
-                }
-            }
-
-            if (!listed || (_cellFilter is not null && !_cellFilter(p.CellId)))
-            {
-                continue;
-            }
-
-            var d = p.ToGlobal().DistanceTo(origin);
-            if (d <= WarSeeMetres)
-            {
-                _warTargets[count++] = new WarTarget(d, LiveHealthOrFull(o));
+                _group.Add(o.Guid, distance, LiveHealthOrFull(o));
             }
         }
 
-        return count;
+        return _group.Count;
+    }
+}
+
+/// <summary>The primary first, then every other eligible creature with a clear line. A ring uses this same set for its anchor.</summary>
+internal sealed class CombatGroup
+{
+    internal const double Sight = 12;
+    private WarTarget[] _targets = new WarTarget[16];
+    private FightScenario.RingCandidate[] _candidates = new FightScenario.RingCandidate[16];
+    internal int Count { get; private set; }
+    internal Span<WarTarget> Targets => _targets.AsSpan(0, Count);
+
+    internal void Clear() => Count = 0;
+
+    internal void Add(uint guid, double distance, double health)
+    {
+        if (Count == _targets.Length)
+        {
+            Array.Resize(ref _targets, Count * 2);
+            Array.Resize(ref _candidates, Count * 2);
+        }
+
+        _targets[Count] = new WarTarget(distance, health);
+        _candidates[Count++] = new FightScenario.RingCandidate(guid, (float)health, true);
+    }
+
+    internal uint Anchor(WarOption ring, uint current, out double health, out int seen)
+    {
+        seen = 0;
+        for (var i = 0; i < Count; i++)
+        {
+            var reachable = _targets[i].Distance <= ring.ReachMetres;
+            _candidates[i] = _candidates[i] with { Clear = reachable };
+            if (reachable)
+            {
+                seen++;
+            }
+        }
+
+        var best = FightScenario.ChooseRingAnchor(_candidates.AsSpan(0, Count), current);
+        health = best < 0 ? double.NaN : _candidates[best].Health;
+        return best < 0 ? current : _candidates[best].Guid;
     }
 }

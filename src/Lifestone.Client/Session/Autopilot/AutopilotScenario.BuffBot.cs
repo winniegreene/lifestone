@@ -67,16 +67,18 @@ public sealed partial class AutopilotScenario
             {
                 _botTripArmed = true;
             }
-
-            _botTripWanted = _botTripArmed && _botTripLeast < BuffBotRule.TripUnderSeconds && BuffBotStationKnown(out _);
         }
 
+        _botTripWanted = _botTripArmed && BotTripLeastNow < BuffBotRule.TripUnderSeconds && BuffBotStationKnown(out _);
         return _botTripWanted;
     }
 
+    // Count down between registry reads so neither deadline waits for the next 15 s check.
+    private double BotTripLeastNow => Math.Max(0, _botTripLeast - (_clock - (_botTripReadAt - BotTripReadSeconds)));
+
     /// <summary>
     /// The seconds until the bot's trip is wanted (<see cref="BuffBotTripWanted"/>): the least seconds any of the bot's lines had at its last read (each <see cref="BotTripReadSeconds"/>), less the time since that read and
-    /// <see cref="BuffBotRule.TripUnderSeconds"/>; 0 once due (the rule acts on it at its next read). Null while the bot's trip does not apply to her: the stop does not apply to the run, the host makes no bot station, or the rule is not armed (the lines have not read
+    /// <see cref="BuffBotRule.TripUnderSeconds"/>; 0 once due. Null while the bot's trip does not apply to her: the stop does not apply to the run, the host makes no bot station, or the rule is not armed (the lines have not read
     /// fresh since its last trip, so no trip would be asked).
     /// </summary>
     internal double? BotTripInSeconds
@@ -89,7 +91,7 @@ public sealed partial class AutopilotScenario
                 return null;
             }
 
-            return Math.Max(0, _botTripLeast - (_clock - readAt) - BuffBotRule.TripUnderSeconds); // a line's seconds left run down with the session clock (_clock is session.Clock.Now)
+            return Math.Max(0, BotTripLeastNow - BuffBotRule.TripUnderSeconds);
         }
     }
 
@@ -99,13 +101,13 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool BuffBotTripGoes(IGameSessionView session)
     {
-        if (!TripWaitsForLull("the buff bot's trip"))
+        if (!TripWaitsForLull("the buff bot's trip", buffBot: true))
         {
             return true;
         }
 
-        return _botTripLeast < BuffBotRule.TripUrgentUnderSeconds
-            && TripUrgent(session, string.Create(CultureInfo.InvariantCulture, $"the buff bot's lines lapse in {_botTripLeast:0} s (under {BuffBotRule.TripUrgentUnderSeconds:0}) and no lull came (m6-buffbot-trip-urgent)"));
+        return BotTripLeastNow < BuffBotRule.TripUrgentUnderSeconds
+            && TripUrgent(session, string.Create(CultureInfo.InvariantCulture, $"the buff bot's lines lapse in {BotTripLeastNow:0} s (under {BuffBotRule.TripUrgentUnderSeconds:0}) and no lull came (m6-buffbot-trip-urgent)"));
     }
 
     /// <summary>The trigger the bot's hour last held, so the hold is logged once a trigger (M6 audit, <see cref="BotHourHolds"/>).</summary>
@@ -177,7 +179,7 @@ public sealed partial class AutopilotScenario
     {
         (_botTripArmed, _botTripWanted, _botTrip) = (false, false, true);
         BuffBotTrips++;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: a trip home is due: a line of '{BotProfile.Key}' has {_botTripLeast:0} s left (under {BuffBotRule.TripUnderSeconds:0}): the fight ends in this lull ({LastHitNow()}), the trip stops at the bot and comes back (m6-buffbot-trip)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: a trip home is due: a line of '{BotProfile.Key}' has {BotTripLeastNow:0} s left (under {BuffBotRule.TripUnderSeconds:0}): the fight ends in this lull ({LastHitNow()}), the trip stops at the bot and comes back (m6-buffbot-trip)"));
     }
 
     /// <summary>The stops at the bot this run that ended with every line up.</summary>

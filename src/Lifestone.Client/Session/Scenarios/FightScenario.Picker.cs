@@ -13,10 +13,8 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M5 7 F10 (D90, the owner's option C): the fight's one live picker (<see cref="FightPicker"/>). At each decision with a target picked and the bolt's mana order passed, the fight asks D88's drain-health floor first (F7's
-/// <see cref="DrainPicker"/> picks its level), then the picker, which scores the bolt, F9's war options (<see cref="WarSpellPicker"/>), Drain Health Other as an attack and the debuffs of <see cref="FightDebuffs"/> (the profile's
-/// <c>opener</c> names the ones a target allows; F8's <see cref="TryBeginOpener"/> casts it) in all-in seconds, and the least wins. D88's stamina floor asks <see cref="FightPicker.StaminaDrainWins"/> whether Drain Stamina Other on the target
-/// gives more stamina an all-in second than Revitalize Self. One <c>pick:</c> line when the pick changes; <c>picks=</c> on the verdict line (report-only).
+/// At each decision the picker scores the available attacks and openers on the current
+/// target. The fastest affordable choice wins. A destination never prescribes a spell.
 /// </summary>
 public sealed partial class FightScenario
 {
@@ -103,20 +101,18 @@ public sealed partial class FightScenario
             return true; // M5 7 F20: a drain could be chosen and the target's health is not fresh: asked of the server first (at most 1 s)
         }
 
-        if (DrainDecide(session, clock, in here, guid))
+        if (PriorityDrain(session, clock, in here, guid))
         {
-            NoteDrainStart(session, clock);
-            picker.Count(_drain.LastName);
-            return true; // D88's floor: Drain Health Other at F7's level
+            return true;
         }
 
         if (_options.SpellId != 0 || !FillSnapshot(session, clock, in here, guid, attack: true))
         {
-            return TryBeginOpener(session, clock, guid); // no snapshot: F8's rule as it was (the profile's opener is the default)
+            return false; // Without a score there is no evidence the opener pays for itself.
         }
 
         // M6 1 f (f10-debuff-levels closed): the debuffs are scored at every level I to VII the SpellTable holds (DebuffRows), so a cap under VI no longer falls back to the opener unscored.
-        var pick = picker.Decide(in _snap, clock);
+        var pick = ScoreAttack(clock);
         if (pick.Kind == FightMoveKind.Debuff)
         {
             if (TryBeginOpener(session, clock, guid, LineOf(pick.Debuff), ScoredVulnerability(pick)))
@@ -128,20 +124,13 @@ public sealed partial class FightScenario
             // M5 7 F15 (7-F6): the picker chose a debuff but the target's opener is settled (cast, resisted, skipped or under half health), so no debuff will be cast: decide again without the debuffs, and the war picks (the streak,
             // the arc, the ring) are weighed instead of the bolt falling out of the switch below.
             _snap.AllowedDebuffs = 0;
-            pick = picker.Decide(in _snap, clock);
+            pick = ScoreAttack(clock);
         }
-
-        // M5 7 F21 (D92): a drain only when it beats Heal Self (FightScenario.PickGate.cs).
-        pick = DrainJudgedPick(session, clock, guid, pick);
 
         switch (pick.Kind)
         {
             case FightMoveKind.DrainHealth when StartDrainAttack(session, clock, guid, pick.Level, pick.WholeGive):
                 picker.Count(pick.Spell);
-                return true;
-
-            case FightMoveKind.Debuff when TryBeginOpener(session, clock, guid, LineOf(pick.Debuff), ScoredVulnerability(pick)):
-                picker.Count(_openerSpell); // the level F8's rule casts (the plan cap's, the pack's)
                 return true;
 
             case FightMoveKind.War:
@@ -150,16 +139,12 @@ public sealed partial class FightScenario
                 ReanchorRing(session, clock, in here); // M5 7 F28: the ring is aimed at the fullest tusker it will hit
                 return false;
 
-            case FightMoveKind.Bolt when double.IsNaN(pick.AllIn) && TryBeginOpener(session, clock, guid):
-                picker.Count(_openerSpell); // the data is missing: the profile's opener is the default (F8)
-                return true;
-
             default:
                 return false;
         }
     }
 
-    /// <summary>The levels array and index the bolt path casts: F9's option the picker chose, else the bolt in hand. Counts the cast for <c>picks=</c>.</summary>
+    /// <summary>The chosen war spell or bolt, including a cheaper finishing level when it was selected.</summary>
     private (uint[] Levels, int Index) WarCastFor()
     {
         _warActive = false;
@@ -218,7 +203,12 @@ public sealed partial class FightScenario
     /// <summary>M6 3 a2: the ground profile's row for the target class, or null. Allocates nothing.</summary>
     private GroundTarget? GroundTargetOf(uint wcid)
     {
-        var targets = _ground.Targets;
+        if (_route is null)
+        {
+            return null;
+        }
+
+        var targets = _route.Ground.Targets;
         for (var i = 0; i < targets.Count; i++)
         {
             if (targets[i].Wcid == wcid)
@@ -231,49 +221,59 @@ public sealed partial class FightScenario
     }
 
     /// <summary>Fills <see cref="_snap"/> from the live state. False when the mage's skills or the target are unknown. Allocation-free once F9's options are built.</summary>
-    private bool FillSnapshot(IGameSessionView session, double clock, in CellFrame here, uint guid, bool attack = false)
+    private bool FillSnapshot(IGameSessionView session, double clock, in CellFrame here, uint guid, bool attack = false, WalkTarget? walk = null)
     {
         var q = session.State.Self.Qualities;
         var objects = session.State.Objects;
-        if (!objects.TryGet(guid, out var target) || StandsAt(session, target) is not { } at || !GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var war, out _) || !GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out _))
+        if (!objects.TryGet(guid, out var target) || StandsAt(session, target) is not { } at || !GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var war, out _) || (!GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out _) && walk is null))
         {
             return false;
         }
 
-        var creatureTrained = GearCasts.TryCurrentSkill(q, MageTemplate.CreatureEnchantment, out var creature, out _);
-        GearCasts.TryCurrentSkill(q, MageTemplate.MeleeDefense, out var melee, out _);
-        q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
-        q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
-        var distance = at.ToGlobal().DistanceTo(here.ToGlobal());
+        ref var s = ref _snap;
+        var creatureTrained = CombatAttack.ReadCaster(ref s, q, war, life, _manaConversion);
+        var distance = walk?.Distance ?? at.ToGlobal().DistanceTo(here.ToGlobal());
         var (maxHealth, defence) = TargetStatsOf(target.Weenie.WeenieClassId);
-        if (GroundTargetOf(target.Weenie.WeenieClassId) is not { MaxHealth: > 0 } && WireMaxHealth(session, guid, target.Weenie.WeenieClassId, target.Name ?? "creature") is var wire and > 0)
+        if (walk is { } observed)
+        {
+            maxHealth = observed.Health.Max;
+            defence = observed.Defence;
+        }
+        else if (GroundTargetOf(target.Weenie.WeenieClassId) is not { MaxHealth: > 0 } && WireMaxHealth(session, guid, target.Weenie.WeenieClassId, target.Name ?? "creature") is var wire and > 0)
         {
             maxHealth = wire; // M6 1 f: an outdoor ground's creatures carry no health row; M6 16 E1b: the appraisal is still asked once a class (the server's own word), and the bestiary's health stands until it answers (TargetStatsOf)
         }
-        var fraction = 1f;
-        var known = ReadHealth(objects, guid, clock, out var f, out var healthSource, out var healthAge, Threat.HealthReader.FightPicker); // M5 7 F20: the one live model
-        if (known)
+        var fraction = 1.0;
+        if (walk is { Health: var read })
         {
-            fraction = f;
+            fraction = read.Health / read.Max;
+            s.TargetHealthSource = read.Basis.ToString();
+            s.TargetHealthAge = read.BaseAge;
+            s.TargetHealthUnknown = read.Basis == Threat.HealthBasis.Full && !session.State.Policy.ManaBySum;
+        }
+        else
+        {
+            var known = ReadHealth(objects, guid, clock, out var f, out var healthSource, out var healthAge, Threat.HealthReader.FightPicker);
+            if (known)
+            {
+                fraction = f;
+            }
+
+            (s.TargetHealthSource, s.TargetHealthAge, s.TargetHealthUnknown) = (known ? TargetHealthModel.Name(healthSource) : null, healthAge, !known);
         }
 
-        var optimize = attack && session.State.OwnerFigures.OptimizeCombat && !_options.ArenaHere;
-        ref var s = ref _snap;
+        var planAttack = attack && !_options.ArenaHere;
         s.Roll = null;
         s.VulnerabilityLevels = null;
         s.BoltFlightSeconds = 0;
-        (s.Health, s.HealthMax, s.Stamina, s.StaminaMax, s.Mana, s.ManaMax) = (health, healthMax, stamina, staminaMax, mana, manaMax);
-        (s.WarSkill, s.LifeSkill, s.CreatureSkill, s.ManaConversion, s.MeleeDefense) = (war, life, creature, _manaConversion, melee);
         (s.TargetGuid, s.TargetName, s.TargetHealthFraction, s.TargetMaxHealth, s.TargetMagicDefense, s.Distance, s.LineClear) = (guid, target.Name ?? "creature", fraction, maxHealth, defence, distance, true);
-        (s.TargetHealthSource, s.TargetHealthAge, s.TargetHealthUnknown) = (known ? TargetHealthModel.Name(healthSource) : null, healthAge, !known);
         s.DrainOffWhy = _live.DrainOff(guid, out var offWhy) ? offWhy : null;
         s.TargetHealthDrainResistance = DrainResistOf(target.Weenie.WeenieClassId, target.Name); // M6 14 drain resistance: the drains' and Harm Other's share (FightDebuffs), and no drain offered at 0
         s.TargetStamina = StaminaOf(session, guid, target.Weenie.WeenieClassId, target.Name, out _snapStaminaSource) ?? 0; // M6 sprint (f10-target-stamina closed, docs/session.md section 190): the one stamina read (its appraisal, else its kind's full stamina less her drains); only Drain Stamina Other reads it
-        FightPicker.FillTargetStats(ref s, GroundTargetOf(target.Weenie.WeenieClassId)); // M6 3 a2: the profile's attributes and swing for this creature, zero when it has none (the debuffs that read them are skipped, named)
+        FightPicker.FillTargetStats(ref s, target.Weenie.WeenieClassId, GroundTargetOf(target.Weenie.WeenieClassId));
         var cap = LevelCapFor(q);
         s.DebuffLevel = Math.Clamp(cap, 1, 7); // M6 1 f: the bolt's cap at this moment (slice a sets it from the ladder; the fight only reads it)
-        s.AllowedDebuffs = AllowedDebuffsOf(target.Weenie.WeenieClassId);
+        s.AllowedDebuffs = _options.ArenaHere ? 0 : CastableDebuffs;
         var book = _options.ArenaHere ? null : session.State.Self.Spellbook;
         if (!ReferenceEquals(book, _knowsBook))
         {
@@ -281,10 +281,11 @@ public sealed partial class FightScenario
         }
 
         FillDebuffBook(ref s, Picker.Rows, _knows, creatureTrained);
-        FillDrainOffer(ref s, q, distance, clock, optimize);
-        if (optimize && maxHealth > 0)
+        CombatAttack.OfferDrains(ref s, Picker, q, clock, _drain, _drainFloors, _heals, _options.Mana, _manaReserve, _buffOptions.CastChance, _droppedSpells);
+        if (planAttack && maxHealth > 0)
         {
-            s.TargetHealthFraction = Math.Max(0, fraction - InFlightDamageOn(guid, at.ToGlobal(), clock) / maxHealth);
+            var pending = walk?.Incoming ?? InFlightDamageOn(guid, at.ToGlobal(), clock);
+            s.TargetHealthFraction = Math.Max(0, s.TargetHealthFraction - pending / maxHealth);
         }
 
         // The bolt and F9's best war option.
@@ -305,7 +306,7 @@ public sealed partial class FightScenario
             }
 
             s.DebuffCastSeconds = DebuffCastSeconds(session, FallbackWarPicker.Settings, 0); // FillBolt holds the estimate
-            SeedHealRate(in s);
+            CombatAttack.SeedHealRate(Picker, in s);
             return true;
         }
 
@@ -313,50 +314,72 @@ public sealed partial class FightScenario
 
         var settings = picks.Picker.Settings;
         var bolt = attack && _finisher is { } shot ? shot : picks.Options[0];
-        s.BoltName = bolt.Name;
-        s.BoltElement = BoltElement.OfBolt(bolt.Row.Id); // the vulnerability scored is this element's
-        var rating = CasterWar.DamageRatingOf(session.State); // the mastery bonus of the caster in her hands, as the rating derives it (HerSheet.DamageRating)
-        if (optimize)
+        var castSeconds = CastSeconds(session, bolt.Row.Id, bolt.EffectSeconds + settings.CastOverheadSeconds);
+        if (planAttack && (_openerSettled.Contains(guid) || walk is { Opened: true }))
         {
-            rating = Journey.WarBoltPick.BoltFactor(session.State, target.Weenie.WeenieClassId, _boltElement);
-            s.Roll = new BoltRoll(BoltElement.LineOf(bolt.Row, bolt.Power), war, settings.CritChance, rating);
-            s.VulnerabilityLevels = VulnerabilityLevels(session.State, in s);
-            if (s.Roll.Value.Finishes(s.TargetHealthFraction * maxHealth))
-            {
-                // The healing floor already had its turn. An optional drain would add a cast to a one-hit kill.
-                s.ClearDrains();
-            }
-            s.BoltFlightSeconds = bolt.Row.SpeedMetresPerSecond > 0 ? distance / bolt.Row.SpeedMetresPerSecond : 0;
+            s.AllowedDebuffs = 0;
         }
 
-        s.BoltMeanDamage = picks.Picker.MeanHit(bolt, war, rating);
-        s.BoltCastSeconds = CastSeconds(session, bolt.Row.Id, bolt.EffectSeconds + settings.CastOverheadSeconds) + (bolt.Row.SpeedMetresPerSecond > 0 ? distance / bolt.Row.SpeedMetresPerSecond : 0);
-        (s.BoltBaseMana, s.BoltPower, s.BoltLevel) = (bolt.BaseMana, bolt.Power, bolt.Row.Level);
         s.DebuffCastSeconds = DebuffCastSeconds(session, settings, bolt.Row.Id);
-        SeedHealRate(in s);
-        if (picks.Options.Count > 1)
+        var supply = new CombatAttack.Supply(session.State, _spells, _buffOptions.AccountName, _buffOptions.CastChance, _droppedSpells, FloorFor);
+        var group = walk?.Group ?? _group;
+        var count = picks.Options.Count > 1 ? walk?.Group.Count ?? WarGather(session, in here) : 0;
+        var index = CombatAttack.Price(ref s, Picker, in supply, target.Weenie.WeenieClassId, bolt, picks, group.Targets[..count],
+            clock, castSeconds, planAttack);
+        if (index > 0)
         {
-            var count = WarGather(session, in here);
-            if (count > 0)
-            {
-                _warTargets[0] = new WarTarget(distance, s.TargetHealthFraction);
-                var shapeFactor = optimize ? rating * Picker.BoltMultiplier(guid, _boltElement, clock) : rating;
-                var index = picks.Picker.Choose(picks.Options, _warTargets.AsSpan(0, count), new WarMage(war, _manaConversion, mana, maxHealth, shapeFactor), out var seconds, out var boltSeconds, out var missing, bolt);
-                if (index > 0 && missing == WarSpellPicker.Unusable.None)
-                {
-                    var o = picks.Options[index];
-                    _ringPredicted = o.Row.Kind == WarKind.Ring ? picks.Picker.PredictedHits(o, _warTargets.AsSpan(0, count)) : 0;
-                    _volleyPredicted = o.Row.Kind == WarKind.Volley ? picks.Picker.PredictedHits(o, _warTargets.AsSpan(0, count)) : 0;
-                    (s.WarName, s.WarSeconds, s.WarBoltSeconds, s.WarLevel) = (o.Name, seconds, boltSeconds, o.Row.Level);
-                    s.WarMana = ManaConversionModel.ExpectedCost(o.BaseMana, o.Power, _manaConversion, o.IgnoresManaConversion);
-                }
-            }
+            var o = picks.Options[index];
+            _ringPredicted = o.Row.Kind == WarKind.Ring ? picks.Picker.PredictedHits(o, group.Targets[..count]) : 0;
+            _volleyPredicted = o.Row.Kind == WarKind.Volley ? picks.Picker.PredictedHits(o, group.Targets[..count]) : 0;
         }
 
         return true;
     }
 
     /// <summary>M6 1 f: the bolt's numbers when no war option was built (F9's estimates: the gesture, the overhead, the crit and the rating).</summary>
+    internal readonly record struct WalkTarget(Threat.HealthRead Health, int Defence, double Distance,
+        double Incoming, CombatGroup Group, bool Opened, uint LastOpener);
+
+    // The route supplies its visible group and health observation. All skill, component, drain,
+    // vulnerability, mana and timing calculations use the very same snapshot as a ground fight.
+    internal FightPick? ScoreWalk(IGameSessionView session, uint guid, in WalkTarget target, out FightSnapshot snapshot, out WarOption? alternative)
+    {
+        snapshot = default;
+        alternative = null;
+        _openerSpellId = target.LastOpener;
+        if (session.State.Self.Position is not { } here || !FillSnapshot(session, session.Clock.Now, in here, guid, attack: true, target))
+        {
+            return null;
+        }
+
+        var pick = ScoreAttack(session.Clock.Now);
+        snapshot = _snap;
+        if (pick.Kind == FightMoveKind.War && WarIndexOf(pick.Spell) is var index and > 0)
+        {
+            alternative = _warPicks!.Options[index];
+        }
+
+        return pick;
+    }
+
+    internal bool PriorityDrain(IGameSessionView session, double clock, in CellFrame here, uint guid)
+    {
+        if (!DrainDecide(session, clock, in here, guid))
+        {
+            return false;
+        }
+
+        NoteDrainStart(session, clock);
+        Picker.Count(_drain.LastName);
+        return true;
+    }
+
+    private FightPick ScoreAttack(double clock) =>
+        CombatAttack.Choose(Picker, ref _snap, clock, _drain, _heals, double.NaN, _options.HealDamageWeight, _log, LogCategory);
+
+    internal FightDrain AttackDrain => _drain;
+    internal MeasuredHeals AttackHeals => _heals;
+
     private static readonly WarSpellPicker FallbackWarPicker = new(new WarPickSettings());
 
     private readonly HashSet<string> _pickNoted = new(StringComparer.Ordinal); // M6 1 f: the once-only warnings (a ground's opener line the profile does not hold)
@@ -521,34 +544,6 @@ public sealed partial class FightScenario
         boltMeasured && !double.IsNaN(measured) ? measured : DebuffCastSeed(settings);
 
     /// <summary>
-    /// The debuff kinds the fight may cast on a target: every kind whose line the opener's cast holds (<see cref="CastableDebuffs"/>), on every creature, and the profile's <c>opener</c> line besides. No ground forbids a debuff: the
-    /// picker's score decides (docs/autopilot-rules.md, "Debuffs by their score").
-    /// </summary>
-    private uint AllowedDebuffsOf(uint wcid)
-    {
-        if (_options.ArenaHere)
-        {
-            return 0;
-        }
-
-        var allowed = CastableDebuffs;
-        if (_ground.OpenerOf(wcid) is { } line)
-        {
-            var spells = FightDebuffs.Spells;
-            for (var i = 0; i < spells.Count; i++)
-            {
-                if (spells[i].Name.StartsWith(line, StringComparison.Ordinal))
-                {
-                    allowed |= MaskOf([spells[i].Kind]);
-                    break;
-                }
-            }
-        }
-
-        return allowed;
-    }
-
-    /// <summary>
     /// Each debuff kind's line, the line the opener's cast casts: the <see cref="ArenaProfile.Extras"/> line that holds one of its rows (Fire Vulnerability Other), else, for an element vulnerability, its level VI row's line
     /// (<see cref="VulnerabilityLineOf"/>); a kind with none has no cast here. Read by the kind, since a level VII has a name of its own (Inferno's Gift).
     /// </summary>
@@ -569,87 +564,14 @@ public sealed partial class FightScenario
     /// <summary>The line of <paramref name="kind"/> the opener's cast casts, or null when it has none.</summary>
     internal static string? LineOf(DebuffKind kind) => DebuffLines.TryGetValue(kind, out var line) ? line : null;
 
-    /// <summary>
-    /// Which Drain Health Other levels are offered now: known, paid for, the mana over the floor and the target in range; M6 14 drain resistance: none on a target whose kind lets no drain through
-    /// (<see cref="FightSnapshot.TargetHealthDrainResistance"/> 0).
-    /// </summary>
-    private void FillDrainOffer(ref FightSnapshot s, PlayerQualities q, double distance, double clock, bool optimize)
-    {
-        s.ClearDrains();
-        s.DrainTimings = optimize ? _heals : null;
-        if (_drain.Count == 0 || _drain.AsideAt(clock) || s.TargetHealthDrainResistance is <= 0 || !q.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
-        {
-            return;
-        }
-
-        _drain.Floors(_manaConversion, _options.Mana, _manaReserve, _drainFloors);
-        var levels = _drain.Levels;
-        for (var i = 0; i < levels.Length; i++)
-        {
-            if (s.Mana < _drainFloors[i] || distance > CastRange(levels[i].Info, lifeSkill.Init + lifeSkill.Ranks))
-            {
-                continue;
-            }
-
-            var info = levels[i].Info;
-            var level = DrainLevelOf(info.Id);
-            if (optimize && GearCasts.Chance((uint)s.LifeSkill, info.Power) >= _buffOptions.CastChance)
-            {
-                Picker.OfferDrain(ref s, level, info.Id);
-            }
-            else if (!optimize && level >= 6)
-            {
-                s.OfferDrain(level, true);
-            }
-        }
-    }
-
-    /// <summary>Seeds the heal's seconds a health point from Drain Health Other VI's yield on this target at the current skill (cast, mana at the dance's rate, over the expected heal), until a drain or heal is measured.</summary>
-    private void SeedHealRate(in FightSnapshot s)
-    {
-        var rates = Picker.Rates;
-        if (rates.HealthSamples > 0 || s.TargetMaxHealth <= 0 || FightDebuffs.Find(DebuffKind.DrainHealthOther, 6) is not { } drain)
-        {
-            return;
-        }
-
-        var drained = Math.Min(Math.Round(s.TargetMaxHealth * drain.Proportion), drain.TransferCap);
-        var heal = Math.Round(drained * (1.0 - drain.LossPercent)) * FightDebuffs.Chance(s.LifeSkill, s.TargetMagicDefense);
-        var mana = ManaConversionModel.ExpectedCost(drain.BaseMana, drain.Power, _manaConversion);
-        rates.SeedHeal((s.DebuffCastSeconds + (mana * rates.SecondsPerMana)) / heal);
-    }
-
     /// <summary>True when a drain could be chosen now: a level is known, the mage is hurt (at full health a drain heals nothing), the target is not set off, and the fight is not a one-spell run.</summary>
     private bool DrainPossible(IGameSessionView session) =>
         _drain.Count > 0 && _options.SpellId == 0 && !_options.ArenaHere && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) && health < healthMax;
 
-    /// <summary>
-    /// M5 7 F21 (D92): the picker chose Drain Health Other as an attack at <paramref name="level"/> on <paramref name="guid"/>; true when that drain scores more than Heal Self in health a second (<see cref="HealPick"/>) at the
-    /// snapshot's numbers. False when the offered level is not found (the cast would fail anyway) or Heal Self scores at least as much.
-    /// </summary>
-    private bool DrainAttackBeatsHealSelf(IGameSessionView session, uint guid, int level)
-    {
-        var id = DrainAttackSpellId(level);
-        var levels = _drain.Levels;
-        for (var i = 0; i < levels.Length; i++)
-        {
-            if (levels[i].Info.Id == id)
-            {
-                ref readonly var s = ref _snap;
-                var targetHealth = (uint)Math.Round(s.TargetMaxHealth * Math.Clamp(s.TargetHealthFraction, 0, 1));
-                var life = GearCasts.TryCurrentSkill(session.State.Self.Qualities, MageTemplate.LifeMagic, out var current, out _) ? current : (uint)Math.Round(s.LifeSkill);
-                var situation = new DrainSituation(s.Health, s.HealthMax, s.Mana, life, 0, targetHealth, (uint)Math.Round(s.TargetMagicDefense), s.Distance, s.TargetHealthDrainResistance ?? 1.0);
-                return DrainBeatsHealSelf("pick", in levels[i], in situation, guid, out _, out _);
-            }
-        }
-
-        return false;
-    }
-
     /// <summary>Starts Drain Health Other as an attack at <paramref name="level"/> on <paramref name="guid"/>; <paramref name="wholeGive"/> is the picker's whole give at the target, which fits her missing health (M6 drain fits).</summary>
     private bool StartDrainAttack(IGameSessionView session, double clock, uint guid, int level, uint wholeGive)
     {
-        var id = DrainAttackSpellId(level);
+        var id = DrainPicker.Ids[level - 1];
         var levels = _drain.Levels;
         for (var i = 0; i < levels.Length; i++)
         {

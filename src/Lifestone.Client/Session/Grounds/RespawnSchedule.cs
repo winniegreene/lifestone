@@ -293,12 +293,15 @@ public sealed class RespawnSchedule
 
     /// <summary>M6 7 AR: takes the slots in <paramref name="cells"/> out of the hunt (<see cref="GroundHunt.KeepOut"/>); <see cref="CellSet.Empty"/> gives them back.</summary>
     /// <param name="cells">The cells kept out.</param>
-    public void KeepOut(CellSet cells)
+    public void KeepOut(CellSet cells) => KeepOut(cells, null);
+
+    internal void KeepOut(CellSet cells, IReadOnlySet<uint>? kinds)
     {
         ArgumentNullException.ThrowIfNull(cells);
         for (var i = 0; i < _slots.Length; i++)
         {
-            _hunted[i] = _ground.RoleOf(_slots[i].Wcid) == GroundRole.Target && _ground.IsWalkable(_slots[i].Cell) && !cells.Contains(_slots[i].Cell);
+            _hunted[i] = (kinds is null || kinds.Contains(_slots[i].Wcid))
+                && _ground.RoleOf(_slots[i].Wcid) == GroundRole.Target && _ground.IsWalkable(_slots[i].Cell) && !cells.Contains(_slots[i].Cell);
         }
 
         HuntedCount = _hunted.Count(h => h);

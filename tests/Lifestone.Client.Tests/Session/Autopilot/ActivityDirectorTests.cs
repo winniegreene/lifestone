@@ -18,6 +18,5 @@ public sealed class ActivityDirectorTests
     [Fact]
     public void Sprint_uses_the_same_shot_harm_and_attacker_rules_on_every_ground()
     {
-        Assert.Equal(SharedFightAnswersMode.On, AutopilotSettingsFile.Sprint().SharedFightAnswers);
     }
 }

@@ -32,8 +32,6 @@ internal abstract partial class TravelLeg : ISkirmishHost
 
     IEnumerable<ActionHandle?> ISkirmishHost.Until(Func<bool> done, double max) => Until(done, max);
 
-    IEnumerable<ActionHandle?> ISkirmishHost.Cast(uint spell, uint target, CastResult result) => Cast(spell, target, result);
-
     uint ISkirmishHost.RefusalSince(int mark) => RefusalSince(mark);
 
     IEnumerable<ActionHandle?> ISkirmishHost.MagicNow() => MagicNow();
@@ -48,6 +46,14 @@ internal abstract partial class TravelLeg : ISkirmishHost
         Skirmish.WalkForLine(S, Context.Travel, Log, Destination("a spot with a line", spot.CellId, spot.Frame.Origin), why, maxSeconds, result, doneWhen);
 
     bool ISkirmishHost.NextAttacker(out uint guid, out string name, out double metres) => Attacker(out guid, out name, out metres);
+
+    void ISkirmishHost.GatherAttackers(List<Threat.ThreatStander> into)
+    {
+        // Once stopped to fight, a newly engaged attacker matters even if it wasn't in the original stop set.
+        var query = Threat.ThreatQuery.OnHer(FightBackReachMetres, FightBackHeardSeconds, WhereSheStands().At)
+            with { Skip = _left.ContainsKey };
+        Threat.ThreatBoard.For(S).Gather(S, in query, S.Clock.Now, into);
+    }
 
     void ISkirmishHost.Leave(uint guid, string name, bool forRange, string why, double reach) => Leave(guid, name, forRange, why, reach);
 

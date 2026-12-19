@@ -205,11 +205,7 @@ public sealed partial class FightScenario
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"health: drain resistance measured: {spell} on {_yieldName} 0x{guid:X8} (wcid {_yieldWcid}) gave 0 of the {_yieldPicked:0.#} the pick expected, with {_yieldMissing:0} health missing: its kind is taken to resist drains wholly for the rest of the process (no drain and no Harm Other at it; Heal Self heals; the ground profiles record {DrainResist.RecordedOf(_yieldWcid):0.##}: TODO(m6-drain-resist-profile), record its ResistHealthDrain)"));
         }
 
-        var lost = gain / Math.Max(0.25, 1.0 - _yieldLoss);
-        if (_yieldCap > 0)
-        {
-            lost = Math.Min(lost, _yieldCap);
-        }
+        var lost = CombatAttack.DrainTake(gain, _yieldLoss, _yieldCap);
 
         var max = _view is { } v && v.State.Objects.TryGet(guid, out var o) ? TargetStatsOf(o.Weenie.WeenieClassId).MaxHealth : 0;
         _live.Took(guid, lost, max, _lastClock, _yieldSince);

@@ -45,6 +45,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="PortalRecall">True when the way out is Primary Portal Recall to the ground's portal.</param>
 /// <param name="TiesPortal">True when the way out ties to the ground's portal on the way in.</param>
 /// <param name="ErrandAfterHome">For the way home an errand called on the ground waits for: the quest in a player's words, or null.</param>
+/// <param name="KillTripGoal">The configured kill count that called this trip, if any.</param>
 /// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
@@ -82,7 +83,8 @@ public readonly record struct PlainFacts(
     bool PortalRecall = false,
     bool TiesPortal = false,
     string? ErrandAfterHome = null,
-    string? LearnSchool = null);
+    string? LearnSchool = null,
+    int? KillTripGoal = null);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -237,23 +239,25 @@ public static partial class AutopilotPlain
 
             case StationKinds.DenFight:
                 return !f.HuntedBefore ? new($"Hunting in {ground}.", "Earning experience.", $"Started hunting in {ground}.")
-                    : f.LeftSinceHunt ? new($"Hunting in {ground}.", "Back to hunting.", $"Back in {ground}.")
+                    : f.LeftSinceHunt ? new($"Hunting in {ground}.", "Earning experience.", $"Back in {ground}.")
                     : new($"Hunting in {ground}.", "Earning experience.", null);
 
             case StationKinds.Logistics:
             {
-                var why = f.LearnSchool is { } school ? $"Ordered to buy every {school} spell she does not know yet." : TripReason(f.Trip, f.TripArgument, f.ErrandStock);
+                var why = f.LearnSchool is { } school ? $"Ordered to buy every {school} spell she does not know yet."
+                    : f.KillTripGoal is { } goal ? string.Create(CultureInfo.InvariantCulture, $"She reached the town trip goal of {goal:N0} {(goal == 1 ? "kill" : "kills")}.")
+                    : TripReason(f.Trip, f.TripArgument, f.ErrandStock);
                 return new("On a trip to town.", why, (f.InGround ? $"Left {ground}: " : "Trip to town: ") + Lower(why));
             }
 
             case StationKinds.TownSale when f.TownSale is { } sale:
                 return new(
                     $"Selling loot in {Place(sale.Town)}.",
-                    string.Create(CultureInfo.InvariantCulture, $"Her pack is at {sale.LoadPercent}% of what she can carry; {sale.Burden:N0} burden of it sells here before she heads out."),
-                    string.Create(CultureInfo.InvariantCulture, $"Sold loot in {Place(sale.Town)}: her pack was at {sale.LoadPercent}% of what she can carry."));
+                    string.Create(CultureInfo.InvariantCulture, $"Her load is {sale.LoadPercent}%. Selling this loot would free {sale.Burden:N0} burden."),
+                    string.Create(CultureInfo.InvariantCulture, $"Stopped to sell in {Place(sale.Town)} at {sale.LoadPercent}% load."));
 
             case StationKinds.TownSale:
-                return new("Selling loot in town.", "She is in town, so she sells her loot before she heads out.", "Sold loot in town before heading out.");
+                return new("Selling loot in town.", "She is in town, so she sells her loot before she heads out.", "Stopped to sell loot before heading out.");
 
             case StationKinds.BuyTrip:
                 return new("Buying supplies.", "She needs a supply only one shop sells.", "Went to buy a rare supply.");
@@ -268,7 +272,7 @@ public static partial class AutopilotPlain
                 return new(
                     $"Recalling to {ground}.",
                     f.From == AutopilotState.Trip ? "Supplies done; her portal tie takes her straight back." : "Her portal tie takes her straight there.",
-                    $"Recalled to {ground} by her portal tie.");
+                    $"Started recalling to {ground} by her portal tie.");
 
             case StationKinds.DenTravel:
                 return new(
@@ -309,17 +313,17 @@ public static partial class AutopilotPlain
 
             case StationKinds.Buff:
                 return f.State == AutopilotState.Upkeep
-                    ? new("Recasting her buffs.", f.RebuffDue is > 0 and var due ? RebuffWhy(due, f.RebuffMarginSeconds) : "Some were about to wear off.", "Recast her buffs.")
-                    : new("Casting her buffs.", f.InGround ? "Before she hunts on." : "Before she heads out to hunt.", "Cast her buffs.");
+                    ? new("Recasting her buffs.", f.RebuffDue is > 0 and var due ? RebuffWhy(due, f.RebuffMarginSeconds) : "Some were about to wear off.", "Started refreshing her buffs.")
+                    : new("Casting her buffs.", f.InGround ? "Getting ready to resume the hunt." : "Getting ready to leave for the hunt.", "Started casting her buffs.");
 
             case StationKinds.BuffBot:
-                return new("Getting buffs from the buff bot.", "Its buffs are stronger than her own.", "Got buffs from the buff bot.");
+                return new("Getting buffs from the buff bot.", "To renew her buffs before she leaves town.", "Went to the buff bot.");
 
             case StationKinds.HarmHeal:
                 return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health) : "Her health was low.", "Stopped to heal.");
 
             case StationKinds.Bind:
-                return new("Binding to the lifestone.", "So she comes back here if she dies.", "Bound to the lifestone.");
+                return new("Binding to the lifestone.", "So she comes back here if she dies.", "Started binding to the lifestone.");
 
             case StationKinds.Death:
                 return new("Recovering from a death.", "She died and is getting back on her feet.", f.InGround ? $"Died in {ground}." : "Died.");
@@ -346,7 +350,7 @@ public static partial class AutopilotPlain
             }
 
             case StationKinds.Pathwarden:
-                return new("Opening the Pathwarden's chest.", "It holds a robe, gloves and boots for a new character.", "Collected the Pathwarden's gear.");
+                return new("Opening the Pathwarden's chest.", "It holds a robe, gloves and boots for a new character.", "Went to collect the Pathwarden's gear.");
 
             case StationKinds.Academy:
                 return new("Doing the Academy's training.", "The training quest for a new character.", "Started the Academy's training.");
@@ -533,15 +537,16 @@ public static partial class AutopilotPlain
             LogisticsCause.StockLow when line is not null => string.Create(CultureInfo.InvariantCulture, $"Low on {Plural(line)} ({v.Held:N0} left)."),
             LogisticsCause.StockStop when line is not null => string.Create(CultureInfo.InvariantCulture, $"Almost out of {Plural(line)} ({v.Held:N0} left)."),
             LogisticsCause.Burden => string.Create(CultureInfo.InvariantCulture, $"Her pack is too heavy ({v.BurdenPercent}% load)."),
-            LogisticsCause.Slots or LogisticsCause.FullPack => "Her pack is full of loot to sell.",
+            LogisticsCause.Slots => string.Create(CultureInfo.InvariantCulture, $"Only {v.Held} free pack {(v.Held == 1 ? "slot" : "slots")}. She needs {v.Threshold}."),
+            LogisticsCause.FullPack => string.Create(CultureInfo.InvariantCulture, $"She left {v.Held:N0} {(v.Held == 1 ? "item" : "items")} behind to stay within her load limit."),
             LogisticsCause.Cadence => "Her regular trip to sell loot.",
             LogisticsCause.Sale => v.SalePayout > 0
                 ? string.Create(CultureInfo.InvariantCulture, $"To sell loot (about {v.SalePayout:N0} pyreals) and buy supplies.")
                 : "To sell loot and buy supplies.",
             LogisticsCause.Learn => v.Learn?.Spell?.Name is { } spell ? $"To buy a new spell: {spell}." : "To buy a new spell.",
             LogisticsCause.Foci => v.Focus?.Focus.Name is { } focus ? $"To buy {Article(focus)}." : "To buy a spell focus.",
-            LogisticsCause.CycleFull => string.Create(CultureInfo.InvariantCulture, $"Going home to sell: pack full (burden {v.Held:N0} of {v.Threshold:N0})."),
-            LogisticsCause.Hour => string.Create(CultureInfo.InvariantCulture, $"An hour of hunting done ({v.Held} min); time to sell."),
+            LogisticsCause.CycleFull => string.Create(CultureInfo.InvariantCulture, $"Selling to make room for loot ({v.BurdenPercent}% load, {v.LinePercent}% limit)."),
+            LogisticsCause.Hour => string.Create(CultureInfo.InvariantCulture, $"Time to sell after {v.Held:N0} {(v.Held == 1 ? "minute" : "minutes")} of hunting."),
             _ => null,
         };
     }
@@ -598,14 +603,44 @@ public static partial class AutopilotPlain
             return "Someone asked it to stop.";
         }
 
+        if (stop.StartsWith(AutopilotRestockRule.StopPrefix, StringComparison.Ordinal))
+        {
+            var item = stop[AutopilotRestockRule.StopPrefix.Length..].Replace('_', ' ');
+            return $"{item} stock is low. Her settings say to stop instead of restocking.";
+        }
+
         if (stop.StartsWith("logistics-stop", StringComparison.Ordinal))
         {
-            return "She ran out of a supply she cannot buy.";
+            return "She is short of a required supply.";
+        }
+
+        if (stop.StartsWith(LastResortRule.StopPrefix, StringComparison.Ordinal))
+        {
+            return stop[LastResortRule.StopPrefix.Length..] switch
+            {
+                "timed-out" => "Lifestone recall timed out without confirmation.",
+                "not-arrived" => "She could not confirm her arrival at the lifestone.",
+                "wrong-home" => "Her lifestone took her to the wrong place.",
+                "no-sanctuary" => "She has no lifestone to recall to.",
+                "busy" => "She was too busy to recall.",
+                _ => "She could not recall to her lifestone.",
+            };
+        }
+
+        switch (stop)
+        {
+            case AutopilotScenario.NoBindStop:
+                return "Lifestone Recall still failed after binding again.";
+            case AutopilotScenario.ReconnectFailedStop:
+                return "She could not reconnect to the game.";
+            case AutopilotScenario.SessionClosedStop:
+            case AutopilotScenario.NoReconnectStop:
+                return "The game session ended.";
         }
 
         if (stop.StartsWith("failed", StringComparison.Ordinal))
         {
-            return "Something went wrong that it could not fix.";
+            return "Autopilot could not recover from an error.";
         }
 
         if (stop.StartsWith("body-lost", StringComparison.Ordinal))
@@ -1299,8 +1334,10 @@ public static partial class AutopilotPlain
     private static string HomeReason(in PlainFacts f) =>
         f.SuppliesLeave && f.Trip is not null ? TripReason(f.Trip)
         : f.Retreating ? "Too dangerous to stay."
+        : f.UrgentRecall && f.Trip is { Trigger: "buff-bot" } ? "Her buffs are expiring and combat has not let up."
         : f.UrgentRecall && f.NoLull ? NoLullRecall
-        : f.UrgentRecall ? "Out of a supply: leaving for home at once."
+        : f.UrgentRecall && f.Trip is { } trip ? TripReason(trip)
+        : f.UrgentRecall ? "She needs to get back to town right away."
         : f.NextStoneFromHome ? "The next stone's cave cannot be reached from here: home first."
         : f.StopPending ? "The run is ending."
         : f.ErrandAfterHome is { } errand ? $"To sell and bank first, then {errand}."

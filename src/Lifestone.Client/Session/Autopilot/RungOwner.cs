@@ -1444,8 +1444,10 @@ public static class RungOwner
             string.Create(CultureInfo.InvariantCulture, $"solo War Magic {skill} vs {key} Magic Defense {defence} ({land:P0} to land)"), null, []);
     }
 
-    // Only borrow skill while the bot's actual spells last beyond the normal
-    // trip margin. A configured bot or a remembered visit is insufficient.
+    // Keep the original seven-minute allowance for travel to a harder ground when she needs
+    // the bot's spells to qualify. The shorter recall window only covers the journey home.
+    private const double EarlyMoveBuffSeconds = 7 * 60;
+
     private static bool BuffedReach(PlayerQualities q, double? now, HuntingGround ground, uint want, out string detail)
     {
         detail = string.Empty;
@@ -1465,7 +1467,7 @@ public static class RungOwner
         detail = string.Create(CultureInfo.InvariantCulture, $", buffed {current} vs Magic Defense {defence} ({land:P0} to land)");
         return true;
 
-        bool Lasts(string name) => BuffBotWire.LineNamed(name) is { } line && BuffBotRule.Remaining(line, q, now.GetValueOrDefault()) >= BuffBotRule.TripUnderSeconds;
+        bool Lasts(string name) => BuffBotWire.LineNamed(name) is { } line && BuffBotRule.Remaining(line, q, now.GetValueOrDefault()) >= EarlyMoveBuffSeconds;
     }
 
     /// <summary>M6 14 (D135): <see cref="Ahead"/>'s reason alone, for the log: the rung after the band's that may be taken before its band, or the rule that stops it.</summary>

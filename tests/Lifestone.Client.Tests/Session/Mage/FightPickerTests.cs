@@ -31,7 +31,7 @@ public sealed class FightPickerTests(ITestOutputHelper output)
         MeleeDefense = 100,
         DebuffLevel = 6,
         AllowedDebuffs = allowed,
-        DrainVI = true,
+        DrainLevels = 1 << 6,
         TargetGuid = SlaveGuid,
         TargetName = "Tusker Slave",
         TargetHealthFraction = 1.0,
@@ -228,7 +228,7 @@ public sealed class FightPickerTests(ITestOutputHelper output)
 
         // Not offered (mana under the floor, out of range): never picked.
         var unpaid = Slave(health: 180);
-        unpaid.DrainVI = false;
+        unpaid.ClearDrains();
         Assert.Equal(FightMoveKind.Bolt, p.Decide(in unpaid, clock: 3).Kind);
     }
 
@@ -434,7 +434,8 @@ public sealed class FightPickerTests(ITestOutputHelper output)
     {
         var s = Slave(allowed: FightPicker.Bit(DebuffKind.FireVulnerability));
         (s.WarSkill, s.LifeSkill, s.CreatureSkill, s.ManaConversion, s.MeleeDefense) = (160, 150, 0, 60, 40);
-        (s.DebuffLevel, s.BookRead, s.KnownDebuffs, s.DrainVI) = (3, true, known, false);
+        (s.DebuffLevel, s.BookRead, s.KnownDebuffs) = (3, true, known);
+        s.ClearDrains();
         (s.TargetName, s.TargetMaxHealth, s.TargetMagicDefense) = ("Drudge Skulker", 250, 60);
         (s.BoltName, s.BoltLevel, s.BoltMeanDamage, s.BoltCastSeconds, s.BoltBaseMana, s.BoltPower) = ("Flame Bolt III", 3, 46, 2.9, 15, 125);
         return s;
@@ -615,7 +616,8 @@ public sealed class FightPickerTests(ITestOutputHelper output)
     {
         var s = Guard();
         (s.Health, s.HealthMax, s.Mana, s.ManaMax, s.Stamina, s.StaminaMax) = (health, 245, 183, 379, 347, 374);
-        (s.DebuffLevel, s.DrainVI, s.DrainVII) = (7, true, true);
+        s.DebuffLevel = 7;
+        s.DrainLevels = (1 << 6) | (1 << 7);
         (s.TargetHealthFraction, s.Distance) = (225 / 400.0, 2.4);
         (s.BoltName, s.BoltLevel, s.BoltMeanDamage, s.BoltCastSeconds) = ("Ilservian's Flame", 7, 172, 2.48 + (2.4 / 15.0));
         return s;
@@ -704,7 +706,7 @@ public sealed class FightPickerTests(ITestOutputHelper output)
         var log = new Recording();
         var p = Run11Picker(log);
         var unoffered = Run11();
-        (unoffered.DrainVI, unoffered.DrainVII) = (false, false);
+        unoffered.ClearDrains();
         var pick = p.Decide(in unoffered, clock: 1);
         Assert.Equal(FightMoveKind.Bolt, pick.Kind);
         Assert.DoesNotContain("a health drain waits", pick.Why, StringComparison.Ordinal);

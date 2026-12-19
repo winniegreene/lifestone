@@ -15,8 +15,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// fight-back takes, from the same shared pieces, each with one line:
 /// <list type="bullet">
 /// <item><b>The element</b>: the bolt is chosen again for each target (<see cref="WarBoltPick.ChooseCastableFor"/>, the line that hits its weenie hardest, the travel fight-back's pick).</item>
-/// <item><b>The mana dance</b> (M5 D88, the owner's dance): a bolt she cannot pay is paid by the stamina dance first (<see cref="StaminaDance.Next"/>: Revitalize Self, then Stamina to Mana Self, the round as her live state reads it, cast
-/// through <see cref="CastAttempt"/> as the fire dance casts it); the wait for the mana stands only when the dance cannot run, by name.</item>
+/// <item>Combat recovery is handled by the same mana order as a hunt, inside the skirmish.</item>
 /// <item><b>Life Magic when the bolts do not hurt</b>: the skirmish's (<see cref="Skirmish"/>), counted on the leg's shot ledger.</item>
 /// <item><b>The run past</b> (D137): a target neither her bolts nor a Harm Other hurts (her settings file's tries before she moves on (<see cref="Contracts.OwnerFigures.TriesBeforeMovingOn"/>) life casts that come to nothing, or none to cast) is passed: no longer an attacker
 /// to stop for, a target, or a walk's reason to stop; one line names it.</item>
@@ -25,12 +24,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// </summary>
 public abstract partial class QuestStepLeg
 {
-    /// <summary>The dance's casts toward one bolt at most (Lifestone's own bound: three rounds of a Revitalize and a press); past it the wait for the mana stands.</summary>
-    public const int DanceCastsPerBolt = 6;
-
     private readonly HashSet<uint> _passed = [];
-    private CastAttempt? _danceCast;
-    private CastChatProof? _danceProof;
     private LegKindRead? _kinds;
 
     /// <summary>M6 16 E1e: the leg's read of a creature kind's maximum health and Magic Defense, naming once a kind what the bestiary does not hold (<see cref="LegKindRead"/>).</summary>
@@ -72,77 +66,6 @@ public abstract partial class QuestStepLeg
         }
 
         ForgetAttacker(name);
-    }
-
-    /// <summary>
-    /// The stamina dance toward <paramref name="spell"/>'s mana (see the class): each cast check (<see cref="StaminaDance.Round"/> covers her, else <see cref="StaminaDance.PressHeld"/>; <see cref="StaminaDance.Next"/> on her live vitals toward the bolt's mana ceiling), act (the
-    /// cast through <see cref="CastAttempt"/>), check (her vitals after), one line each; it ends at the line, when no cast nets, or at <see cref="DanceCastsPerBolt"/>.
-    /// </summary>
-    private IEnumerable<ActionHandle?> DanceFor(SpellInfo spell)
-    {
-        var c = CultureInfo.InvariantCulture;
-        var line = GearCasts.ManaCeiling(spell, 0);
-        var afterRevitalize = false;
-        for (var casts = 0; casts < DanceCastsPerBolt; casts++)
-        {
-            var q = S.State.Self.Qualities;
-            if (!q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
-            {
-                Log("kill: the dance: her mana or stamina is not read: no dance");
-                yield break;
-            }
-
-            var presses = StaminaPress.Levels(S.State, Context.Spells);
-            ManaOrder.TryManaConversion(q, out var conversion);
-            var covered = StaminaDance.Round(S.State, Context.Spells, out var coverWhy);
-            var step = covered is { } round
-                ? StaminaDance.Next(in round, presses, mana, manaMax, stamina, staminaMax, Math.Min(line, manaMax), afterRevitalize)
-                : StaminaDance.PressHeld(presses, conversion, mana, manaMax, stamina, Math.Min(line, manaMax));
-            if (step.Move is WalkDanceMove.Done or WalkDanceMove.Stop)
-            {
-                if (covered is null && step.Move == WalkDanceMove.Stop)
-                {
-                    Log($"kill: the dance does not cover her mana: {coverWhy}");
-                }
-
-                Log(string.Create(c, $"kill: the dance ends ({step.Move}): {step.Why}"));
-                yield break;
-            }
-
-            var revitalize = step.Move == WalkDanceMove.Revitalize;
-            var spellId = revitalize ? VitalsMeans.RevitalizeSelf[step.Index] : presses[step.Index].SpellId;
-            _danceCast ??= new CastAttempt(S.Actions, S.State, Context.Log, Context.Spells);
-            _danceProof ??= new CastChatProof(S.State, Context.Spells);
-            var request = revitalize
-                ? new CastRequest { Levels = VitalsMeans.RevitalizeSelf, Index = step.Index, Rules = CastRules.Utility(1), Purpose = "quest kill dance revitalize", Proof = _danceProof }
-                : new CastRequest { Levels = VitalsMeans.StaminaToManaSelf, Index = LevelIndex(VitalsMeans.StaminaToManaSelf, spellId), Rules = CastRules.ManaDance(1), Purpose = "quest kill dance press", Proof = _danceProof };
-            _danceCast.Start(request, S.Clock.Now);
-            CastEnd end;
-            while ((end = _danceCast.Step(S.Clock.Now)) == CastEnd.Running)
-            {
-                yield return null;
-            }
-
-            DanceCasts++;
-            q.TryGetVitalLevels(MageTemplate.MaxMana, out var manaAfter, out _);
-            q.TryGetVitalLevels(MageTemplate.MaxStamina, out var staminaAfter, out _);
-            afterRevitalize = revitalize && staminaAfter > stamina;
-            var name = Context.Spells.TryGetValue(spellId, out var info) ? info.Name : spellId.ToString(c);
-            Log(string.Create(c, $"kill: the dance for {spell.Name} ({line} mana): {(revitalize ? "revitalize" : "press")} {name} ({end.Name()}): {step.Why}; stamina {stamina} -> {staminaAfter} of {staminaMax}, mana {mana} -> {manaAfter} of {manaMax}"));
-        }
-    }
-
-    private static int LevelIndex(IReadOnlyList<uint> ids, uint id)
-    {
-        for (var i = 0; i < ids.Count; i++)
-        {
-            if (ids[i] == id)
-            {
-                return i;
-            }
-        }
-
-        return 0;
     }
 
     /// <summary>

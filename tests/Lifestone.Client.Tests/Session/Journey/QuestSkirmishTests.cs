@@ -6,7 +6,11 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Threat;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Journey;
@@ -36,8 +40,8 @@ public sealed class QuestSkirmishTests
         return rig;
     }
 
-    private static QuestRun GoRun(QuestRig rig) =>
-        new(rig.Context(), QuestRig.Quest("test-go", new QuestDone(null, "never said", null), null, QuestRig.Step(0, QuestStepKind.Go, "to Brighteyes", place: Room, target: Brighteyes), QuestRig.Step(1, QuestStepKind.Talk, "her intro", target: Brighteyes)), JourneyPlans.FromHome, null, "0-0");
+    private static QuestRun GoRun(QuestRig rig, JourneyContext? context = null) =>
+        new(context ?? rig.Context(), QuestRig.Quest("test-go", new QuestDone(null, "never said", null), null, QuestRig.Step(0, QuestStepKind.Go, "to Brighteyes", place: Room, target: Brighteyes), QuestRig.Step(1, QuestStepKind.Talk, "her intro", target: Brighteyes)), JourneyPlans.FromHome, null, "0-0");
 
     private static void FirstWalkAttacked(QuestRig rig, Action attacked)
     {
@@ -55,6 +59,112 @@ public sealed class QuestSkirmishTests
         };
     }
 
+    [Theory]
+    [InlineData(300, 260, 90, true, "transfer")]
+    [InlineData(426, 40, 90, true, "refill")]
+    [InlineData(426, 40, 0, true, "bolt")]
+    [InlineData(90, 275, 90, false, "transfer")]
+    [InlineData(20, 275, 90, true, "transfer")]
+    public void Hunt_and_walk_send_the_same_first_spell_and_level_for_recovery(uint mana, uint stamina, int full, bool trained, string expected)
+    {
+        var fight = new FightOptions { StaminaFullPercent = full, LiveCap = true };
+        var hunt = new FightManaTests.Rig(mana, stamina, fight: fight);
+        var walk = Rig();
+        walk.CasterVitals = true;
+        walk.Caster.SetVitals(mana, stamina);
+        foreach (var caster in new[] { hunt.Caster, walk.Caster })
+        {
+            caster.ManaRegenPerSecond = 0;
+            caster.StaminaRegenPerSecond = 0;
+        }
+
+        if (!trained)
+        {
+            hunt.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion);
+            walk.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion);
+        }
+
+        hunt.TuskerFlags = HostileReach.AttackableFlag;
+        hunt.AddTusker(FightManaTests.PlayerY + 3);
+        using var scenario = hunt.Scenario();
+        ThreatBoard.For(hunt.View);
+        hunt.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, hunt.TuskerName, 4, 0.1, 3, 4, false, 0));
+        Assert.Equal(1, scenario.AttackersNow(hunt.View, hunt.Now));
+        hunt.Run(scenario, 30, 0.1, () => hunt.Caster.Answered.Count > 0);
+        var first = hunt.Caster.Answered.First().Spell;
+        Assert.Equal(expected, VitalsMeans.RevitalizeSelf.Contains(first) ? "refill"
+            : VitalsMeans.StaminaToManaSelf.Contains(first) ? "transfer" : FightManaTests.Rig.IsBolt(first) ? "bolt" : "other");
+
+        var context = walk.Context();
+        context.Facts.CombatOptions = fight;
+        FirstWalkAttacked(walk, () => walk.Attacker(Reaver, hunt.TuskerName, 3f, hunt.TuskerWcid));
+        var (_, status) = walk.Run(GoRun(walk, context));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(walk));
+        var sent = walk.Events.First(e => e.StartsWith("self:", StringComparison.Ordinal) || e.EndsWith($"@{Reaver:X8}", StringComparison.Ordinal));
+        Assert.Equal(expected == "bolt" ? $"cast:{first}@{Reaver:X8}" : $"self:{first}", sent);
+        Assert.Equal(1, CastsAt(walk, Reaver));
+    }
+
+    [Theory]
+    [InlineData(1f, 7)]
+    [InlineData(1f, 3)]
+    [InlineData(0.02f, 7)]
+    public void Hunt_and_walk_send_the_same_bolt_for_the_same_target(float fraction, int cap)
+    {
+        var fight = new FightOptions { MaxLevel = cap, LiveCap = true };
+        var hunt = new FightManaTests.Rig(426, 275, fight: fight);
+        var id = hunt.AddTusker(FightManaTests.PlayerY + 3);
+        hunt.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, id, fraction));
+        uint hunted = 0;
+        hunt.Caster.ProjectileHook = (spell, target) =>
+        {
+            Assert.Equal(id, target);
+            hunted = spell;
+        };
+        hunt.Run(hunt.Scenario(), 20, 0.1, () => hunted != 0);
+        Assert.Contains(hunted, WarSpellData.BoltLineIds["fire"].Take(cap));
+
+        var walk = Rig();
+        FirstWalkAttacked(walk, () =>
+        {
+            walk.Attacker(Reaver, hunt.TuskerName, 3f, hunt.TuskerWcid);
+            walk.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, Reaver, fraction));
+        });
+        var context = walk.Context();
+        // No world profile matches this encounter. Even the constructor and spell cap must be independent.
+        context.Facts.CombatOptions = new FightOptions { Ground = "no-such-hunting-ground" };
+        context.Facts.LadderBoltCap = () => cap;
+        var (_, status) = walk.Run(GoRun(walk, context));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(walk));
+        Assert.Contains($"cast:{hunted}@{Reaver:X8}", walk.Events);
+    }
+
+    [Theory]
+    [InlineData(0.02f, true)]
+    [InlineData(1f, false)]
+    public void The_guard_can_yield_to_a_safe_finishing_bolt_only_while_the_skirmish_owns_it(float fraction, bool finish)
+    {
+        var rig = Rig();
+        var context = rig.Context();
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, "Tusker Guard", 10f, 22593);
+            rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, Reaver, fraction));
+        });
+
+        bool? decision = null;
+        var (_, status) = rig.Run(GoRun(rig, context), pump: () =>
+        {
+            if (decision is null && context.Facts.EmergencyFinish is { } check)
+            {
+                decision = check(default, 20, 1);
+            }
+        });
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(finish, decision);
+        Assert.Null(context.Facts.EmergencyFinish);
+    }
+
     [Fact]
     public void A_walk_defender_with_a_sliver_of_health_gets_the_cheapest_fire_bolt()
     {
@@ -67,6 +177,427 @@ public sealed class QuestSkirmishTests
         var (_, status) = rig.Run(GoRun(rig));
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
         Assert.Contains($"cast:{WarSpellData.BoltLineIds["fire"][0]}@{Reaver:X8}", rig.Events);
+    }
+
+    private sealed class Sight(Func<uint, bool> clear) : IShotCheck
+    {
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) =>
+            clear(target) ? new(ShotAnswer.Clear, "open") : new(ShotAnswer.Blocked, "wall");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Travel_ranks_all_attackers_and_only_shoots_across_clear_lines(bool woundedBehindWall)
+    {
+        var rig = Rig();
+        var hits = new List<uint>();
+        rig.R.Api.UseShots(new Sight(target => !woundedBehindWall || target != Gout || hits.Count > 0));
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, "Near guard", 3f, 22593);
+            rig.Attacker(Gout, "Wounded guard", 5f, 22593);
+            rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, Gout, 0.02f));
+        });
+        rig.CastAt = (_, target) =>
+        {
+            hits.Add(target);
+            rig.Kill(target);
+        };
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(woundedBehindWall ? new[] { Reaver, Gout } : new[] { Gout, Reaver }, hits);
+    }
+
+    [Theory]
+    [InlineData(6, 0, true)]
+    [InlineData(2, 4, false)]
+    [InlineData(2, 0, false)]
+    public void Ring_counts_only_attackers_with_a_line(int clear, int blocked, bool expectRing)
+    {
+        var rig = Rig();
+        const uint ring = ArenaProfile.RingOfFireId;
+        rig.Caster.Table[ring] = WorldActionRig.Spell(ring, DatReaderWriter.Enums.SpellType.Projectile) with
+        {
+            Name = "Cassius' Ring of Fire", School = DatReaderWriter.Enums.MagicSchool.WarMagic,
+            Power = 200, BaseMana = 10, BaseRangeConstant = 7f,
+        };
+        rig.R.Spells([.. rig.Caster.Table.Values]);
+        rig.R.H.State.Self.Spellbook.Learn(ring);
+        var casts = new List<(uint Spell, uint Target)>();
+        rig.R.Api.UseShots(new Sight(target => casts.Count > 0 || target < Reaver + clear));
+        FirstWalkAttacked(rig, () =>
+        {
+            for (uint i = 0; i < 6; i++)
+            {
+                var id = Reaver + i;
+                if (i < clear + blocked)
+                {
+                    rig.Attacker(id, $"Guard {i}", 1f + i * 0.05f, 22593);
+                    rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, id, 0.75f + i * 0.05f));
+                }
+                else
+                {
+                    rig.Creature(id, $"Bystander {i}", 6f, 22593); // inside ring range, outside the quest melee defence radius
+                }
+            }
+        });
+        rig.CastAt = (spell, target) =>
+        {
+            casts.Add((spell, target));
+            if (spell == ring && casts.Count == 1)
+            {
+                Launch(rig);
+                rig.MagicLine("You singe Guard 0 for 42 points with Cassius' Ring of Fire.");
+                rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, Reaver, 0f));
+            }
+
+            rig.Kill(target);
+        };
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True(casts.Count > 0 && (casts[0].Spell == ring) == expectRing, Trace(rig));
+        Assert.Equal(expectRing ? Reaver + 5 : Reaver, casts[0].Target);
+        Assert.Equal(clear + blocked - (expectRing ? 1 : 0), casts.Count);
+        if (expectRing)
+        {
+            Assert.Single(rig.Lines($"fight-back: 'Guard 0' 0x{Reaver:X8} is dead"));
+        }
+    }
+
+    private static QuestRig GuardWithLifeSpell(string line, int level, float health)
+    {
+        var rig = Rig();
+        var spell = ArenaProfile.ExtraNamed(line)!.Spells[level - 1];
+        var drain = line == "Drain Health Other";
+        rig.Caster.Table[spell.Id] = WorldActionRig.Spell(spell.Id,
+            drain ? DatReaderWriter.Enums.SpellType.Transfer : DatReaderWriter.Enums.SpellType.Enchantment) with
+        {
+            Name = spell.Name, School = DatReaderWriter.Enums.MagicSchool.LifeMagic, Power = spell.Power,
+            BaseMana = 10, BaseRangeConstant = 33f, Duration = spell.DurationSeconds,
+        };
+        rig.R.Spells([.. rig.Caster.Table.Values]);
+        rig.R.H.State.Self.Spellbook.Learn(spell.Id);
+        rig.R.H.State.Self.Qualities.Skills[MageTemplate.LifeMagic] = new SkillDesc(MageTemplate.LifeMagic, 310, 1, 2u, 0, 0u, 0, 0);
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, "Tusker Guard", 3f, 22593);
+            rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, Reaver, health));
+        });
+        return rig;
+    }
+
+    [Theory]
+    [InlineData(1f, true)]
+    [InlineData(0.02f, false)]
+    public void Travel_scores_the_vulnerability_against_the_bolts_it_would_save(float health, bool worthwhile)
+    {
+        var rig = GuardWithLifeSpell("Fire Vulnerability Other", 6, health);
+        var spells = new List<uint>();
+        rig.CastAt = (spell, target) =>
+        {
+            spells.Add(spell);
+            if (spell == 1108 && spells.Count == 1)
+            {
+                rig.MagicLine("You cast Fire Vulnerability Other VI on Tusker Guard");
+                return;
+            }
+
+            rig.Kill(target);
+        };
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True(spells.Count == (worthwhile ? 2 : 1), string.Join(" | ", rig.Lines("decide:").Concat(rig.Lines("fight-back: cast"))));
+        if (worthwhile)
+        {
+            Assert.Equal(1108u, spells[0]);
+        }
+
+        Assert.Contains(spells[^1], WarSpellData.BoltLineIds["fire"]);
+    }
+
+    [Fact]
+    public void A_still_profitable_resisted_opener_gets_the_same_retry_budget_on_the_walk()
+    {
+        var rig = GuardWithLifeSpell("Fire Vulnerability Other", 6, 1);
+        var spells = new List<uint>();
+        rig.CastAt = (spell, target) =>
+        {
+            spells.Add(spell);
+            if (spell == 1108)
+            {
+                rig.MagicLine("Tusker Guard resists your spell");
+            }
+            else
+            {
+                rig.Kill(target);
+            }
+        };
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(Enumerable.Repeat(1108u, rig.R.H.State.OwnerFigures.TriesBeforeMovingOn), spells.SkipLast(1));
+        Assert.Contains(spells[^1], WarSpellData.BoltLineIds["fire"]);
+    }
+
+    [Fact]
+    public void A_blocked_bolt_can_give_way_to_a_drain_when_no_harm_is_known()
+    {
+        var rig = GuardWithLifeSpell("Drain Health Other", 1, 1);
+        rig.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);
+        rig.Caster.SetHealth(max * 55 / 100);
+        rig.R.Api.UseShots(new Sight(_ => false));
+        var spells = new List<uint>();
+        rig.CastAt = (spell, target) =>
+        {
+            spells.Add(spell);
+            rig.Kill(target);
+        };
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(1237u, Assert.Single(spells));
+    }
+
+    [Fact]
+    public void A_permanent_refusal_drops_the_spell_after_the_shared_retry_limit()
+    {
+        var rig = Rig();
+        FirstWalkAttacked(rig, () => rig.Attacker(Reaver, ReaverName, 3f));
+        var spells = new List<uint>();
+        rig.CastAt = (spell, target) =>
+        {
+            spells.Add(spell);
+            if (spell == spells[0])
+            {
+                rig.R.UseDone(0x03FC);
+            }
+            else
+            {
+                rig.Kill(target);
+            }
+        };
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(Enumerable.Repeat(spells[0], rig.R.H.State.OwnerFigures.TriesBeforeMovingOn), spells.SkipLast(1));
+        Assert.NotEqual(spells[0], spells[^1]);
+    }
+
+    [Fact]
+    public void A_busy_quest_cast_rechecks_the_line_before_it_can_retry()
+    {
+        var rig = Rig();
+        var open = true;
+        var checkedAgain = false;
+        rig.R.Api.UseShots(new Sight(_ =>
+        {
+            checkedAgain |= !open;
+            return open;
+        }));
+        FirstWalkAttacked(rig, () => rig.Attacker(Reaver, ReaverName, 3f));
+        rig.CastAt = (_, _) =>
+        {
+            open = false;
+            rig.R.UseDone(CastAttempt.BusyCode);
+        };
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True(checkedAgain);
+        Assert.Equal(1, CastsAt(rig, Reaver));
+        Assert.Empty(rig.Lines("no damage or resist line"));
+    }
+
+    [Fact]
+    public void A_resisted_opener_does_not_discount_the_next_travel_bolt()
+    {
+        uint FollowUp(bool resisted)
+        {
+            var rig = GuardWithLifeSpell("Fire Vulnerability Other", 6, 1);
+            var spells = new List<uint>();
+            rig.CastAt = (spell, target) =>
+            {
+                spells.Add(spell);
+                if (spells.Count == 1)
+                {
+                    rig.MagicLine(resisted ? "Tusker Guard resists your spell" : "You cast Fire Vulnerability Other VI on Tusker Guard");
+                    rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, target, 0.16f));
+                }
+                else
+                {
+                    rig.Kill(target);
+                }
+            };
+
+            var (_, status) = rig.Run(GoRun(rig));
+            Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+            Assert.Equal(1108u, spells[0]);
+            Assert.Equal(2, spells.Count);
+            return rig.Caster.Table[spells[1]].BaseMana;
+        }
+
+        Assert.True(FollowUp(resisted: true) > FollowUp(resisted: false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Travel_uses_a_drain_as_an_attack_only_if_the_healing_fits(bool hurt)
+    {
+        var rig = GuardWithLifeSpell("Drain Health Other", 1, 1);
+        rig.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);
+        rig.Caster.SetHealth(hurt ? max * 55 / 100 : max);
+        var spells = new List<uint>();
+        rig.CastAt = (spell, target) =>
+        {
+            spells.Add(spell);
+            rig.Kill(target);
+        };
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True((Assert.Single(spells) == 1237) == hurt, string.Join(" | ", rig.Lines("decide:").Concat(rig.Lines("fight-back: cast"))));
+    }
+
+    [Theory]
+    [InlineData(1f, false)]
+    [InlineData(0.02f, true)]
+    public void Travel_considers_a_fast_streak_only_as_a_finisher(float fraction, bool streak)
+    {
+        var rig = Rig();
+        const uint fast = 2129; // Sizzling Fury, the highest castable streak in the rig's book
+        rig.Caster.Table[fast] = rig.Caster.Table[fast] with { BaseRangeConstant = 33, BaseMana = 10 };
+        rig.R.Spells([.. rig.Caster.Table.Values]);
+        rig.R.H.State.Self.Spellbook.Learn(fast);
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, "Tusker Guard", 3f, 22593);
+            rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, Reaver, fraction));
+        });
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True(streak == rig.Events.Contains($"cast:{fast}@{Reaver:X8}"),
+            string.Join(" | ", rig.Lines("decide:").Concat(rig.Lines("fight-back: cast"))));
+    }
+
+    private static QuestRig DistantGuard(float health)
+    {
+        var rig = Rig();
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Creature(Reaver, "Tusker Guard", 30f, 22593);
+            rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, Reaver, health));
+            rig.MagicLine("Tusker Guard casts Flame Bolt I on you");
+        });
+        return rig;
+    }
+
+    private static void Launch(QuestRig rig)
+    {
+        var here = rig.R.H.State.Self.Position!.Value;
+        var id = 0x81000000u + (uint)CastsAt(rig, Reaver);
+        var start = new AcPosition(here.CellId, here.Origin + Vector3.UnitX, Quaternion.Identity);
+        rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, ReducerHarness.Create(id, ReducerHarness.Stamps(), start,
+            state: PhysicsState.Missile | PhysicsState.Gravity, velocity: Vector3.UnitX * 10), isUpdate: false);
+    }
+
+    [Theory]
+    [InlineData(1f, 2)]
+    [InlineData(0.02f, 1)]
+    public void On_the_road_only_a_nonlethal_bolt_gets_a_follow_up_before_impact(float health, int expected)
+    {
+        var rig = DistantGuard(health);
+        var times = new List<double>();
+        rig.CastAt = (_, guid) =>
+        {
+            times.Add(rig.Now);
+            Launch(rig);
+            if (times.Count == 1)
+            {
+                rig.After(2.9, () => rig.Kill(guid));
+            }
+        };
+
+        var (_, status) = rig.Run(GoRun(rig), dt: 0.05);
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True(times.Count == expected, Trace(rig));
+        if (expected == 2)
+        {
+            Assert.InRange(times[1] - times[0], 1.0, 2.89); // the rig issues UseDone after one second
+        }
+
+        Assert.Single(rig.Lines("fight-back: 'Tusker Guard' 0x80001950 is dead"));
+        Assert.Empty(rig.Lines("no damage or resist line"));
+    }
+
+    [Fact]
+    public void The_second_travel_bolt_is_sized_for_what_the_first_will_leave()
+    {
+        var rig = DistantGuard(1);
+        var spells = new List<uint>();
+        rig.CastAt = (spell, guid) =>
+        {
+            spells.Add(spell);
+            Launch(rig);
+            if (spells.Count == 1)
+            {
+                var state = rig.R.H.State;
+                Assert.True(GearCasts.TryCurrentSkill(state.Self.Qualities, MageTemplate.WarMagic, out var skill, out _));
+                Assert.True(WarSpellData.TryGet(spell, out var row));
+                var info = rig.Caster.Table[spell];
+                var option = FightScenario.WarOptionOf(info, info.Name, row, skill);
+                var hit = ProjectilesInFlight.DefaultModel.MeanHit(option, skill, WarBoltPick.BoltFactor(state, 22593, "fire"));
+                // A fresh server report leaves just five points beyond the first bolt's expected hit.
+                rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, guid, (float)((hit + 5) / 400)));
+                rig.After(2.9, () => rig.Kill(guid));
+            }
+        };
+
+        var (_, status) = rig.Run(GoRun(rig), dt: 0.05);
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(2, spells.Count);
+        Assert.Equal(WarSpellData.BoltLineIds["fire"][0], spells[1]);
+        Assert.True(rig.Caster.Table[spells[0]].BaseMana > rig.Caster.Table[spells[1]].BaseMana);
+    }
+
+    [Fact]
+    public void A_late_resist_during_the_follow_up_does_not_answer_both_travel_bolts()
+    {
+        var rig = DistantGuard(1);
+        var times = new List<double>();
+        rig.CastAt = (_, guid) =>
+        {
+            times.Add(rig.Now);
+            Launch(rig);
+            if (times.Count == 2)
+            {
+                rig.MagicLine("Tusker Guard resists your spell");
+                rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, guid, 0.02f));
+                rig.After(2.5, () => rig.Kill(guid));
+            }
+        };
+
+        var (_, status) = rig.Run(GoRun(rig), dt: 0.05);
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(2, times.Count);
+        Assert.True(times[1] - times[0] < 3);
+        Assert.Single(rig.Lines("(the target resisted it)"));
+        Assert.Empty(rig.Lines("no damage or resist line"));
+    }
+
+    [Fact]
+    public void Two_unanswered_travel_bolts_keep_their_deadlines_and_give_way_to_life_magic()
+    {
+        var rig = DistantGuard(1);
+        rig.CastAt = (_, _) => Launch(rig);
+        var (_, status) = rig.Run(GoRun(rig), dt: 0.05);
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(ShotLedger.WastedBeforeDrop, CastsAt(rig, Reaver));
+        Assert.Equal(2, rig.Lines("fight-back: no damage or resist line for ").Count);
+        Assert.Single(rig.Lines("its bolts are given up and Life Magic takes it"));
     }
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.Lines("kill").Concat(rig.Lines("fight-back")).Take(40));
@@ -139,7 +670,7 @@ public sealed class QuestSkirmishTests
         var (_, status) = rig.Run(GoRun(rig));
 
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
-        Assert.NotEmpty(rig.Lines("kill: the dance for Frost Bolt "));
+        Assert.NotEmpty(rig.Lines("fight-back: recovery for Frost Bolt "));
         var atGout = rig.Events.Where(e => e.EndsWith("@80007AA4", StringComparison.Ordinal)).ToList();
         Assert.Contains(cold, id => Assert.Single(atGout) == $"cast:{id}@80007AA4");
         Assert.DoesNotContain(fire, id => rig.Events.Contains($"cast:{id}@80007AA4"));
@@ -238,7 +769,7 @@ public sealed class QuestSkirmishTests
         var press = rig.Events.FindIndex(e => e.StartsWith("self:", StringComparison.Ordinal));
         var bolt = rig.Events.FindIndex(e => e.EndsWith($"@{Reaver:X8}", StringComparison.Ordinal));
         Assert.True(press >= 0 && bolt > press, string.Join(" ", rig.Events) + " | " + string.Join(" | ", rig.Lines("fire dance")));
-        Assert.NotEmpty(rig.Lines("fire dance: mana 90 is under "));
+        Assert.Contains(rig.Lines("fight-back: recovery for "), l => l.Contains("mana 90 ->", StringComparison.Ordinal));
         Assert.Empty(rig.Caster.ManaTincturesDrunk);
     }
 
@@ -255,6 +786,7 @@ public sealed class QuestSkirmishTests
         rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
         rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
         rig.CastAt = (_, target) => rig.Kill(target);
+        rig.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion); // The full cost is required.
         rig.Caster.SetVitals(mana, 0);
         rig.Creature(Prowler, "Drudge Prowler", 10f, ProwlerWcid);
         var walks = 0;
@@ -305,7 +837,7 @@ public sealed class QuestSkirmishTests
     /// <summary>
     /// The r7 shape (the sprint's one-window.log, 2026-12-08 03:30:05 to 03:30:10 UTC, Nen Ai's Pet Drudge, step 5 to the Greenmire Cider): a Drudge Sneaker that does not attack her stands where her walk cannot go round; her
     /// bolts cost 15 (Flame Bolt III's, "mana 15 of up to 15" at 03:30:10.221) and come to nothing, so Life Magic takes it with Harm Other II (20 mana, "under Harm Other II's 20" at 03:30:09.563), and her mana is 15. Stamina 0
-    /// and no drink: no dance pays. No mana comes back while she bolts; from the Harm Other on it regenerates at <paramref name="manaRegen"/> a second. The Harm Other kills it.
+    /// and no drink: no dance pays. No mana comes back while she bolts; from the start of the rest it regenerates at <paramref name="manaRegen"/> a second. The Harm Other kills it.
     /// </summary>
     private static (QuestRig Rig, ScenarioStatus Status) SneakerInTheLane(double manaRegen)
     {
@@ -327,7 +859,6 @@ public sealed class QuestSkirmishTests
             BaseRangeMod = 0f,
         };
         rig.Armed([.. bolts.Select(id => (ushort)id), (ushort)HarmOtherII]);
-        var wasted = 0;
         rig.CastAt = (spell, target) =>
         {
             if (spell == HarmOtherII)
@@ -337,18 +868,21 @@ public sealed class QuestSkirmishTests
             }
 
             rig.MagicLine("You singe Drudge Sneaker for 0 points with Ilservian's Flame."); // a bolt that came to nothing
-            if (++wasted == ShotLedger.WastedBeforeDrop)
-            {
-                rig.Caster.ManaRegenPerSecond = manaRegen;
-            }
         };
         rig.Caster.ManaRegenPerSecond = 0;
         rig.Caster.StaminaRegenPerSecond = 0;
+        rig.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion); // The full cost is required.
         rig.Caster.SetVitals(15, 0);
         rig.Creature(Sneaker, "Drudge Sneaker", 7.9f, SneakerWcid); // 7.9 m, as at 03:30:09.563; hostile, not attacking
         var walks = 0;
         rig.Travel.Refuse = r => r.Destination.Name == "her room" && ++walks == 1 ? $"plan 2 rung 0: no path: npc-in-lane:0x{Sneaker:X8}: 0x{Sneaker:X8} (Drudge Sneaker) stands where the plan cannot go round" : null;
-        var (_, status) = rig.Run(GoRun(rig), maxSeconds: 400);
+        var (_, status) = rig.Run(GoRun(rig), maxSeconds: 400, pump: () =>
+        {
+            if (rig.Lines("recovery=rest-for-mana: mana ").Count > 0)
+            {
+                rig.Caster.ManaRegenPerSecond = manaRegen;
+            }
+        });
         return (rig, status);
     }
 

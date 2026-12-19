@@ -91,6 +91,8 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     [Theory]
     [InlineData(8, 110, 139, 0, "outskirts")] // neither island route is open
     [InlineData(10, 110, 139, 0, "lodge")]
+    [InlineData(10, 110, 139, 1380, "lodge")] // Seven minutes left for travel.
+    [InlineData(10, 110, 139, 1381, "burrow")] // Keep hunting here until the two-minute recall window.
     [InlineData(10, 110, 139, 1600, "burrow")] // too little time to travel
     [InlineData(10, 90, 139, 0, "burrow")] // even the buffed skill is short
     [InlineData(15, 140, 164, 0, "cave")]

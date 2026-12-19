@@ -2889,6 +2889,7 @@ public sealed partial class HuntScenario : IScenario
         _log.Info(LogCategory, "verdict " + VerdictFields());
         _log.Info(LogCategory, "detail " + DetailFields());
         _tally.Dispose();
+        EndVendorTurn();
         _follow?.Dispose();
         EndLeg();
         _corpseLeg?.Dispose();
@@ -2925,6 +2926,7 @@ public sealed partial class HuntScenario : IScenario
             _log.Info(LogCategory, "verdict " + VerdictFields());
             _tally.Dispose();
             ModeWatch?.Dispose();
+            EndVendorTurn();
             _follow?.Dispose();
             return ScenarioStatus.Failed;
         }

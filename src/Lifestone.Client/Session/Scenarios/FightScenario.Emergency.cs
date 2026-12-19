@@ -11,34 +11,27 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M5 7 F16 (D91, the owner): the emergency drain. The fight never retreats on the den. When the health falls under the live emergency line (<see cref="FightEmergency"/>) the mage targets the living tusker in reach (range and line) with
-/// the most health left and casts Drain Health Other I at it, always level I (one gesture, no wind-up: it lands before the next hits and repeats at once), and again after each cast at the fullest tusker then in reach, until the health is at
-/// <c>--fight-emergency-safe</c>; only then the picker's normal choices (the higher drains included) apply. With no tusker in reach it casts Heal Self as the drain rule does. It is the first step of <c>Choose</c>: it outranks the stamina
-/// refill, the opener, the picker's war spells and self-defence's target choice. Any ground (D46): the line, the target list and the range are the profile's and the spell's.
+/// Hunting supplies observations and executes the shared emergency decision. Each eligible drain
+/// level competes with Heal Self using the caster's measured results and time left to survive.
 /// </summary>
 public sealed partial class FightScenario
 {
-    /// <summary>The Drain Health Other level the emergency always casts (id 1237, level I).</summary>
+    /// <summary>The first Drain Health Other level (id 1237), also used to check early availability.</summary>
     public const uint EmergencySpellId = DrainPicker.LevelI;
 
-    private const int EmergencyCandidateCap = 16;
+    private const int MaxOutstandingHealthQueries = 16;
     private const string ResistSuffix = " resists your spell"; // ACE's line, WorldObject_Magic.cs 192 @95ef426d (FightTally reads the same)
 
     private readonly FightEmergency _emergency;
-    private readonly uint[] _emergencyGuids = new uint[EmergencyCandidateCap];
-    private readonly float[] _emergencyHealth = new float[EmergencyCandidateCap];
-    private readonly float[] _emergencyDistance = new float[EmergencyCandidateCap];
-    private readonly bool[] _emergencyBlocked = new bool[EmergencyCandidateCap];
     private bool _emergencyCasting;
     private double _emergencyCastAt;
     private bool _emergencyUnavailableNoted;
     private readonly MeasuredHeals _heals = new();
-    private readonly int[] _emergencyIndex = new int[8];
+    private readonly EmergencyHealing _healing = new();
+    private string _emergencyName = string.Empty;
     private readonly HashSet<uint> _drainedSinceAnswer = [];
-    private double _emergencyHealSeconds = double.NaN;
     private IDisposable? _healChatSubscription;
     private readonly Dictionary<uint, (ActionHandle Handle, double At)> _healthAsks = [];
-    private readonly double[] _emergencyFormula = new double[8];
     private uint _finishGuid;
     private int _emergencyUndrainable;
     private int _emergencyFinishes;
@@ -170,12 +163,7 @@ public sealed partial class FightScenario
         }
 
         var initPlusRanks = lifeSkill.Init + lifeSkill.Ranks;
-        var reach = 0f;
-        for (var i = 0; i < levels.Length; i++)
-        {
-            reach = Math.Max(reach, CastRange(levels[i].Info, initPlusRanks));
-        }
-
+        var reach = EmergencyHealing.Reach(_drain, session);
         if (levels.Length > 0 && !AssumesHealth(session) && AskHealths(session, in here, reach, clock))
         {
             return true; // the candidates' health is asked of the server first: an unknown health is never taken as full (D92)
@@ -196,64 +184,23 @@ public sealed partial class FightScenario
         }
 
         var targetHealth = (uint)Math.Round(healthFraction * (targetMax > 0 ? targetMax : EmergencyUnknownTargetHealth));
-        var missing = healthMax > health ? healthMax - health : 0u;
         var life = GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var current, out _) ? current : initPlusRanks; // the chance is read at the skill now, buffs up
         var defence = best != 0 && objects.TryGet(best, out var defender) ? (uint)TargetStatsOf(defender.Weenie.WeenieClassId).Defence : 0u;
-        var count = 0;
         var read = Picker.Rates.Read(clock);
         if (read.NextHitKills(health))
         {
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"emergency: the next hit kills: the biggest hit seen is {read.BiggestHit:0} against health {health}/{healthMax} (incoming {read.PerSecond:0.0} a second, a hit every {read.IntervalSeconds:0.0} s, the last {read.SinceLastHit:0.0} s ago)"));
         }
 
-        if (best != 0)
-        {
-            var secondsLeft = health / Math.Max(read.PerSecond, FightEmergency.SeedIncomingPerSecond);
-            var situation = new DrainSituation(health, healthMax, mana, life, initPlusRanks, targetHealth, defence, distance, resist);
-            for (var i = 0; i < levels.Length && count < _healCandidates.Length; i++)
-            {
-                if (mana < GearCasts.ManaCeiling(levels[i].Info, 0) || distance > CastRange(levels[i].Info, initPlusRanks))
-                {
-                    continue;
-                }
-
-                var candidate = DrainCandidate(in levels[i], in situation, best, out var formula);
-                if (count > 0 && candidate.CastSeconds * EmergencySecondsMargin > secondsLeft)
-                {
-                    continue; // a wound-up level only when the mage has the seconds (the line's damage rate against the health left)
-                }
-
-                _emergencyFormula[count] = formula;
-                _healCandidates[count] = candidate;
-                _emergencyIndex[count++] = i;
-            }
-        }
-
-        // M5 7 F21 (D92, the owner): Heal Self against each drain candidate in health a second; a drain is cast only when it scores more, a tie goes to Heal Self.
-        FitHeal(session, clock, mana); // none payable leaves the top level, which HealSelfCandidate refuses
-        var canSelf = HealSelfCandidate(missing, mana, life, out var self);
-        // M6 14 tactics: the emergency picks by the health a landed cast gives her a second now (HealPick.ChooseNow: no mana time for mana she holds, no damage credit), as the vitals guard's pick does.
-        var choice = HealPick.ChooseNow(in self, canSelf, _healCandidates.AsSpan(0, count), out var selfRate, out var bestDrain, out var bestRate);
-        var surerSave = false;
-        if (choice >= 0 && canSelf && read.Live && !read.Survives(health, _healCandidates[choice].CastSeconds))
-        {
-            ref readonly var drain = ref _healCandidates[choice];
-            surerSave = FightHealPick.HealSelfSavesSurer(in self, in drain, in read, health, out var selfSave, out var drainSave);
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"emergency: the drain's cast outlasts her: {self.Name} saves at {selfSave:0.##} ({self.Chance:P0} in {self.CastSeconds:0.0} s, heal {self.Heal:0}), {drain.Name} at {drainSave:0.##} ({drain.Chance:P0} in {drain.CastSeconds:0.0} s, heal {drain.Heal:0}): {(surerSave ? "Heal Self, whatever the health a second says" : "the drain stands")}"));
-            choice = surerSave ? HealPick.HealSelf : choice;
-        }
-
+        var situation = new DrainSituation(health, healthMax, mana, life, initPlusRanks, targetHealth, defence, distance, resist);
+        var (choice, count, self, _, selfRate, bestDrain, bestRate, surerSave) = _healing.Choose(_drain, _heals,
+            in situation, best, name, in read, ManaComing(session, clock), _log, LogCategory);
         if (choice != HealPick.Nothing)
         {
-            LogHealPick("emergency", choice, in self, selfRate, _healCandidates.AsSpan(0, count), bestDrain, bestRate);
+            LogHealPick("emergency", choice, in self, selfRate, _healing.Candidates.AsSpan(0, count), bestDrain, bestRate);
         }
 
-        var (healRate, healSeconds) = choice switch
-        {
-            HealPick.Nothing => (0.0, 0.0),
-            HealPick.HealSelf => (selfRate, self.CastSeconds),
-            _ => (bestRate, _healCandidates[choice].CastSeconds),
-        };
+        var (healRate, healSeconds) = _healing.Selected;
         if (FinishStep(session, clock, in here, in read, healRate, healSeconds))
         {
             return false; // M6 7 Y: Choose starts the bolt
@@ -279,9 +226,9 @@ public sealed partial class FightScenario
             return true;
         }
 
-        var index = _emergencyIndex[choice];
+        var index = _healing.LevelIndex[choice];
         var info = levels[index].Info;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"emergency: {info.Name} on {name} 0x{best:X8} at health {health}/{healthMax} (line {_emergency.LineHealth:0}, target health {healthFraction:P0} = {targetHealth}, {distance:0.#} m, expected {_healCandidates[choice].Heal:0.#}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}): {why}"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"emergency: {info.Name} on {name} 0x{best:X8} at health {health}/{healthMax} (line {_emergency.LineHealth:0}, target health {healthFraction:P0} = {targetHealth}, {distance:0.#} m, expected {_healing.Candidates[choice].Heal:0.#}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}): {why}"));
         if (best != _target)
         {
             _log.Info(LogCategory, $"target 0x{best:X8}: the emergency drain's fullest tusker in reach");
@@ -293,8 +240,9 @@ public sealed partial class FightScenario
         _targetKillMark = _tally.TargetKills;
         _emergencyCasting = true;
         _emergencyCastAt = clock;
+        _emergencyName = name;
         _drainedSinceAnswer.Add(best);
-        (_castSpell, _castFormula) = (info.Name, _emergencyFormula[choice]);
+        (_castSpell, _castFormula) = (info.Name, _healing.Formulas[choice]);
         BeginYield(session, index, best, clock);
         _drain.Start(session, index, best, clock, attack: true);
         NoteDrainStart(session, clock);
@@ -576,7 +524,7 @@ public sealed partial class FightScenario
                 _healthAsks.Remove(o.Guid);
             }
 
-            if (stale && _healthAsks.Count < EmergencyCandidateCap)
+            if (stale && _healthAsks.Count < MaxOutstandingHealthQueries)
             {
                 _healthAsks[o.Guid] = (session.Actions.QueryHealth(o.Guid, ActionSource.Host), clock);
                 _live.Asked(o.Guid, clock); // the asked creature is the selected target now
@@ -594,6 +542,11 @@ public sealed partial class FightScenario
         if (StandsAt(session, o) is not { } p || (o.ItemType & WarCreatureItemType) == 0 || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord } || _killed.Contains(o.Guid))
         {
             return false;
+        }
+
+        if (_roadAttackers is not null)
+        {
+            return o.Guid == _target || _roadAttackers.Exists(a => a.Guid == o.Guid);
         }
 
         return (IsFightCreature(o.Weenie.WeenieClassId) || o.Guid == _target) && (_cellFilter is null || _cellFilter(p.CellId));
@@ -631,7 +584,7 @@ public sealed partial class FightScenario
 
     /// <summary>
     /// The living tusker in reach (range and line) with the most health left (the nearest among equals), or 0: the profile's targets, alive, not killed, in the cell filter, within <paramref name="range"/> of the caster and, unless
-    /// <c>--fight-ignore-line</c>, in a clear line. The line is tried on the best candidate first and the next best when it is blocked. M6 14 drain resistance: a creature whose kind lets no drain through (<see cref="DrainResist"/>: an
+    /// <c>--fight-ignore-line</c>, in a clear line. Only candidates that could improve on a clear target need a line check. M6 14 drain resistance: a creature whose kind lets no drain through (<see cref="DrainResist"/>: an
     /// Armored Tusker's <c>ResistHealthDrain</c> is 0) is no candidate, as a creature whose drains are off is not; <c>_emergencyUndrainable</c> counts those passed over.
     /// </summary>
     private uint EmergencyTarget(IGameSessionView session, in CellFrame here, float range, out float healthFraction, out float distance)
@@ -640,20 +593,10 @@ public sealed partial class FightScenario
         _emergencyUndrainable = 0;
         var objects = session.State.Objects;
         var origin = here.ToGlobal();
-        var count = 0;
+        var pick = FightEmergency.SourcePick();
         foreach (var o in objects.All)
         {
-            if (count >= EmergencyCandidateCap)
-            {
-                break;
-            }
-
-            if (StandsAt(session, o) is not { } p || (o.ItemType & WarCreatureItemType) == 0 || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord } || _killed.Contains(o.Guid))
-            {
-                continue;
-            }
-
-            if (!(IsFightCreature(o.Weenie.WeenieClassId) || o.Guid == _target) || (_cellFilter is not null && !_cellFilter(p.CellId))) // M6 7 AN: nothing here keeps a drain to the band or to a dungeon
+            if (!IsEmergencyCandidate(session, o) || StandsAt(session, o) is not { } p)
             {
                 continue;
             }
@@ -665,31 +608,20 @@ public sealed partial class FightScenario
                 continue;
             }
 
-            if (d <= range && !_live.DrainOff(o.Guid, out _)) // M5 7 F20: a creature the last drain gave little from is not the emergency's drain target
+            if (d > range || _live.DrainOff(o.Guid, out _))
             {
-                (_emergencyGuids[count], _emergencyHealth[count], _emergencyDistance[count], _emergencyBlocked[count]) = (o.Guid, HealthEstimate(o), d, false);
-                count++;
+                continue;
+            }
+
+            var fraction = HealthEstimate(o);
+            if (pick.Beats(o.Guid, fraction, d) && DrainLineOpen(session, in here, o.Guid))
+            {
+                pick.Take(-1, o.Guid, fraction, d);
+                (healthFraction, distance) = (fraction, d);
             }
         }
 
-        for (var tries = 0; tries < count; tries++)
-        {
-            var best = FightEmergency.Fullest(_emergencyHealth, _emergencyDistance, _emergencyBlocked, count);
-            if (best < 0)
-            {
-                return 0;
-            }
-
-            if (DrainLineOpen(session, in here, _emergencyGuids[best]))
-            {
-                (healthFraction, distance) = (_emergencyHealth[best], _emergencyDistance[best]);
-                return _emergencyGuids[best];
-            }
-
-            _emergencyBlocked[best] = true;
-        }
-
-        return 0;
+        return pick.Guid;
     }
 
     /// <summary>A walk is on and the emergency holds with a tusker in reach: the walk is dropped and the fight chooses again (the emergency drain outranks the walk). True when it dropped.</summary>
@@ -723,18 +655,105 @@ public sealed partial class FightScenario
     private void EmergencyEnded(CastEnd end, double clock)
     {
         var seconds = clock - _emergencyCastAt;
-        if (_drain.IsHeal && end.Succeeded() && seconds > 0 && seconds < 30)
-        {
-            _emergencyHealSeconds = double.IsNaN(_emergencyHealSeconds) ? seconds : _emergencyHealSeconds + (FightEmergency.CastWeight * (seconds - _emergencyHealSeconds)); // M5 7 F19: Heal Self's measured cast seconds
-        }
-        else if (!_drain.IsHeal && end.Succeeded())
-        {
-            _heals.NoteSeconds(_drain.LastName, seconds);
-        }
-
-        if (_emergency.Ended(end.Succeeded(), end is CastEnd.Resisted or CastEnd.InTheAir, seconds, clock)) // M6 14 airborne: held in the air counts toward no set-aside, as a resist does not
+        if (EmergencyHealing.Ended(_emergency, _heals, _drain, _emergencyName, end, seconds, clock))
         {
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"emergency: {FightEmergency.MaxFailsInARow} casts in a row did not land ({end.Name()}); the emergency is set aside {FightEmergency.AsideSeconds:0} s: the drain rule decides"));
         }
+    }
+}
+
+/// <summary>The emergency heal decision for both the fight and the autopilot guard.
+/// The caller supplies current observations and executes the selected action.</summary>
+internal sealed class EmergencyHealing
+{
+    internal readonly HealCandidate[] Candidates = new HealCandidate[FightDrain.MaxLevels];
+    internal readonly int[] LevelIndex = new int[FightDrain.MaxLevels];
+    internal readonly double[] Formulas = new double[FightDrain.MaxLevels];
+
+    internal readonly record struct Decision(int Choice, int Count, HealCandidate Self, bool CanSelf, double SelfRate,
+        int BestDrain, double BestRate, bool SurerSave);
+
+    internal (double Rate, double Seconds) Selected { get; private set; }
+
+    internal static float Reach(FightDrain drain, IGameSessionView session)
+    {
+        if (!session.State.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var skill))
+        {
+            return 0;
+        }
+
+        var range = 0f;
+        foreach (ref readonly var level in drain.Levels)
+        {
+            range = Math.Max(range, FightScenario.CastRange(level.Info, skill.Init + skill.Ranks));
+        }
+
+        return range;
+    }
+
+    internal Decision Choose(FightDrain spells, MeasuredHeals heals, in DrainSituation situation, uint target,
+        string name, in IncomingRead read, bool manaComes, ILogSink log, string category)
+    {
+        var health = situation.Health;
+        var missing = situation.HealthMax > health ? situation.HealthMax - health : 0u;
+        var secondsLeft = health / Math.Max(read.PerSecond, FightEmergency.SeedIncomingPerSecond);
+        var levels = spells.Levels;
+        var count = 0;
+        for (var i = 0; target != 0 && i < levels.Length; i++)
+        {
+            ref readonly var level = ref levels[i];
+            if (situation.Mana < GearCasts.ManaCeiling(level.Info, 0)
+                || situation.Distance > FightScenario.CastRange(level.Info, situation.LifeInitPlusRanks))
+            {
+                continue;
+            }
+
+            var candidate = FightHealPick.DrainCandidate(in level, in situation, target, heals, out var formula);
+            if ((missing > 0 && candidate.Heal <= 0) || (count > 0 && candidate.CastSeconds * FightScenario.EmergencySecondsMargin > secondsLeft))
+            {
+                continue;
+            }
+
+            Formulas[count] = formula;
+            LevelIndex[count] = i;
+            Candidates[count++] = candidate with { Chance = heals.LandShare(candidate.Name, name, candidate.Chance) };
+        }
+
+        spells.FitHeal(situation.Mana, manaComes);
+        var canSelf = FightHealPick.SelfCandidate(spells, heals, double.NaN, missing, situation.Mana, situation.LifeMagic, out var self);
+        self = self with { Chance = heals.LandShare(self.Name, null, self.Chance) };
+        var choice = HealPick.ChooseNow(in self, canSelf, Candidates.AsSpan(0, count), out var selfRate, out var bestDrain, out var bestRate);
+        var surerSave = false;
+        if (choice >= 0 && canSelf && read.Live && !read.Survives(health, Candidates[choice].CastSeconds))
+        {
+            ref readonly var drain = ref Candidates[choice];
+            surerSave = FightHealPick.HealSelfSavesSurer(in self, in drain, in read, health, out var selfSave, out var drainSave);
+            log.Info(category, string.Create(CultureInfo.InvariantCulture, $"emergency: the drain's cast outlasts her: {self.Name} saves at {selfSave:0.##} ({self.Chance:P0} in {self.CastSeconds:0.0} s, heal {self.Heal:0}), {drain.Name} at {drainSave:0.##} ({drain.Chance:P0} in {drain.CastSeconds:0.0} s, heal {drain.Heal:0}): {(surerSave ? "Heal Self, whatever the health a second says" : "the drain stands")}"));
+            choice = surerSave ? HealPick.HealSelf : choice;
+        }
+
+        Selected = choice switch
+        {
+            HealPick.Nothing => default,
+            HealPick.HealSelf => (selfRate, self.CastSeconds),
+            _ => (bestRate, Candidates[choice].CastSeconds),
+        };
+        return new Decision(choice, count, self, canSelf, selfRate, bestDrain, bestRate, surerSave);
+    }
+
+    internal static bool Ended(FightEmergency emergency, MeasuredHeals heals, FightDrain spells, string name,
+        CastEnd end, double seconds, double clock)
+    {
+        if (end.Succeeded() && seconds > 0 && seconds < 30)
+        {
+            heals.NoteSeconds(spells.LastName, seconds);
+        }
+
+        if (end is not (CastEnd.Busy or CastEnd.InTheAir or CastEnd.TargetDied))
+        {
+            heals.NoteTry(spells.LastName, spells.IsHeal ? null : name, end.Succeeded());
+        }
+
+        return emergency.Ended(end.Succeeded(), end is CastEnd.Resisted or CastEnd.InTheAir, seconds, clock);
     }
 }

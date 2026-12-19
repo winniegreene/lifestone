@@ -179,7 +179,8 @@ public sealed partial class FightScenario
     /// How many creatures are attacking her now, as the threat board counts them (<see cref="AttackingHer"/> over <see cref="FightOptions.DefendForgetSeconds"/>): alive, heard inside that window, the fight's killed and dropped
     /// creatures set aside. The vitals policy's heal-spend count, the mana loop, the field wear's quiet read and the combine's safety read count by it. A read only; 0 while self-defence is off.
     /// </summary>
-    internal int AttackersNow(IGameSessionView session, double clock) => AttackingHer(session, clock, _options.DefendForgetSeconds).Count;
+    internal int AttackersNow(IGameSessionView session, double clock) =>
+        AttackingHer(session, clock, _options.DefendForgetSeconds).Count;
 
     /// <summary>The guids of the creatures that attacked the player and are still fought or waited for, in the order they became attackers: the self-defence list the pick reads (a test reads it).</summary>
     internal uint[] AttackerGuids => [.. _attackers.ConvertAll(a => a.Guid)];
@@ -191,7 +192,7 @@ public sealed partial class FightScenario
             return; // --fight-defend-forget-s 0: self-defence off
         }
 
-        SubscribeThreats(session); // M6 14 tactics: the attackers' measured rates for the target switch (FightScenario.TargetSwitch.cs)
+        ThreatBoard.For(session); // Hear the same attacks as the route before selecting any target.
         _defenceCombatSubscription = session.Events.Subscribe<CombatEvent>(OnDefenceCombat);
         _defenceChatSubscription = session.Events.Subscribe<ChatReceived>(OnDefenceChat);
         _defenceMotionSubscription = session.Events.Subscribe<ObjectMotionChanged>(OnDefenceMotion);
@@ -199,7 +200,6 @@ public sealed partial class FightScenario
 
     private void DisposeDefence()
     {
-        DisposeThreats();
         _defenceCombatSubscription?.Dispose();
         _defenceChatSubscription?.Dispose();
         _defenceMotionSubscription?.Dispose();

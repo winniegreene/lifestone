@@ -135,6 +135,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
         _stations = [.. plan.Stations];
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _context = context ?? throw new ArgumentNullException(nameof(context));
+        context.Facts.CombatOptions = JourneyStations.CombatOptionsFor(factory) ?? context.Facts.CombatOptions;
         _endSession = endSession;
         _arrivalSeconds = arrivalSeconds;
         _place = place ?? JourneyTravel.ToolPlace;

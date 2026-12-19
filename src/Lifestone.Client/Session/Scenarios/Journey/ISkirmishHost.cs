@@ -6,9 +6,8 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// M6 16 Q7 (docs/automation-engine.md section 2, "one combat entry": the skirmish): what only the caller of a <see cref="Skirmish"/> knows. The skirmish casts, picks its bolt, waits on it, reaches, strikes with Life Magic and dances under
-/// fire by itself; the host says which creatures it fights and leaves, when the run past is judged again, when a retreat is due, where the lines go, and lends its hands (the cast policy, the modes, its waits). The travel leg is the
-/// first host (<c>TravelLegSkirmishHost.cs</c>).
+/// The host supplies the objective, observations, movement, retreat and logging. The skirmish
+/// uses the shared combat policy to choose spells and the session's cast tracker to send them.
 /// </summary>
 internal interface ISkirmishHost
 {
@@ -27,16 +26,10 @@ internal interface ISkirmishHost
     LegKindRead Kinds { get; }
 
     /// <summary>
-    /// M6 16 Q8: the account's name as the server stores it, for the bolt pick's pack judgement on the account's formula when the pack holds no War Magic focus (<see cref="Mage.LevelFloor.HeldForAccount"/>), or null: a pack without the
-    /// focus is then not judged before the cast (the travel leg's and the quest steps' answer, as before). Hashed by the pick, never logged.
+    /// Optional account name for component formulas. Otherwise the skirmish uses the journey's
+    /// formula account. Without either, only a focus permits a reliable component check.
     /// </summary>
     string? AccountName => null;
-
-    /// <summary>
-    /// M6 16 Q8: true when a bolt's damage or drain line of 0 points counts as a bolt that came to nothing (toward Life Magic, then the leaving), as the quest steps' kill counted it (live ladder64: a Gout singed for 0 points 50 times);
-    /// false (the travel leg's, as before): any damage, drain or resist line resolves the bolt.
-    /// </summary>
-    bool ZeroPointsComeToNothing => false;
 
     /// <summary>
     /// The host's shot ledger, which the skirmish's checks and counts use too, so one cast is booked once on the leg; null (the travel leg's and the harm-heal station's): the skirmish keeps its own.
@@ -53,12 +46,6 @@ internal interface ISkirmishHost
     /// <param name="done">The end test.</param>
     /// <param name="max">The bound in seconds.</param>
     IEnumerable<ActionHandle?> Until(Func<bool> done, double max);
-
-    /// <summary>A cast through the host's cast policy, <paramref name="result"/> holding the handle and the chat mark before it.</summary>
-    /// <param name="spell">The spell.</param>
-    /// <param name="target">The target, 0 for none.</param>
-    /// <param name="result">The handle and marks.</param>
-    IEnumerable<ActionHandle?> Cast(uint spell, uint target, TravelLeg.CastResult result);
 
     /// <summary>The first refusal code in the chat since <paramref name="mark"/>, or 0.</summary>
     /// <param name="mark">The chat mark.</param>
@@ -100,6 +87,9 @@ internal interface ISkirmishHost
     /// <param name="name">Its name.</param>
     /// <param name="metres">Its distance.</param>
     bool NextAttacker(out uint guid, out string name, out double metres);
+
+    // Additional creatures attacking now. The job's own target remains available as a fallback.
+    void GatherAttackers(List<Threat.ThreatStander> into) => into.Clear();
 
     /// <summary>The skirmish leaves <paramref name="guid"/>: for good (<paramref name="forRange"/> false) or until it attacks her again from within <paramref name="reach"/>.</summary>
     /// <param name="guid">The creature.</param>
@@ -147,7 +137,8 @@ internal interface ISkirmishHost
     /// <param name="guid">The creature.</param>
     /// <param name="spell">The cast her mana does not pay.</param>
     /// <param name="lacking">The shortfall in words.</param>
-    bool WaitsForMana(uint guid, SpellInfo spell, string lacking) => false;
+    /// <param name="order">The combat order to ask when the vitals change during a safe rest.</param>
+    bool WaitsForMana(uint guid, SpellInfo spell, string lacking, FightScenario.RecoveryOrder order) => false;
 
     /// <summary>
     /// Asked before each fight-back pick on a walking fight-back: when her health is under the host's retreat line, the host sets the retreat due (<see cref="RetreatDue"/>, why <c>health</c>) and the words come back; else null.

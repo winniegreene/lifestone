@@ -29,10 +29,6 @@ public sealed partial class ResupplyRun
     /// <summary>The stops of the visit's route that were not made, by vendor name, each with its reason in the log.</summary>
     public IReadOnlyList<string> SkippedStops => _skippedStops;
 
-    /// <summary>True when she stands within reach of the vendor's body now.</summary>
-    private bool StandsAt(GroundVendor vendor) =>
-        S.State.Objects.TryGet(vendor.Guid, out var o) && o.Position is { } there && S.State.Self.Position is { } me && Distance(me.CellId, me.Origin, there.CellId, there.Origin) <= ReachOf(o);
-
     /// <summary>The outfit search's second half (<see cref="OutfitAwait"/>) when one was begun and not yet waited for; nothing otherwise. The 30 s bound counts from this wait.</summary>
     private IEnumerable<ActionHandle?> OutfitAnswer(string where)
     {
@@ -207,7 +203,7 @@ public sealed partial class ResupplyRun
             }
         }
 
-        var route = TownVisitRoute.Plan(needs, start, here.CellId);
+        var route = TownVisitRoute.Plan(needs, start, here.CellId, WindowFor);
         foreach (var late in route.Where(r => r.SwapDeferred))
         {
             Log(Text($"town visit: the Sack's swap at {late.Vendor.Name} waits for the next visit: its stop sells or is paid by a sale and must come before the stop that buys a focus, and no store is walked to twice"));
@@ -427,7 +423,7 @@ public sealed partial class ResupplyRun
             needs.AddRange(ResupplyPlanner.LootBuyers(ground, [.. sale.Select(k => k.Object.ItemType)]).Select(b => new TownStopNeed(b.Vendor, [], Gear: true)));
         }
 
-        var route = TownVisitRoute.Plan(needs, ResupplyPlanner.WorldMetres(now.CellId, now.Origin), now.CellId);
+        var route = TownVisitRoute.Plan(needs, ResupplyPlanner.WorldMetres(now.CellId, now.Origin), now.CellId, WindowFor);
         _visits = [.. route.Select(s => new ResupplyVisit(s.Vendor, s.Buys, s.Gear, sale.Count(k => s.Vendor.Buys(k.Object.ItemType))))];
         Log(Text($"town visit: {why}: ") + TownVisitRoute.Line(route));
         foreach (var h in TownVisitStops(ground, route, sale)) { yield return h; }

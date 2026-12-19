@@ -805,10 +805,10 @@ public static class ResupplyPlanner
         var here = start;
         while (open.Count > 0)
         {
-            var next = open.MinBy(v => Vector2.Distance(here, WorldMetres(v.Vendor.Cell, v.Vendor.Point)))!;
+            var next = open.MinBy(v => Vector2.Distance(here, WorldMetres(v.Vendor.StopCell, v.Vendor.StopPoint ?? v.Vendor.Point)))!;
             ordered.Add(next);
             open.Remove(next);
-            here = WorldMetres(next.Vendor.Cell, next.Vendor.Point);
+            here = WorldMetres(next.Vendor.StopCell, next.Vendor.StopPoint ?? next.Vendor.Point);
         }
 
         return ordered;
@@ -914,9 +914,6 @@ public sealed partial class ResupplyRun : ShopLeg
 
     /// <summary>The ItemType of a scroll (Writable, 0x2000): a bought scroll the ground's learn list names is read after the walk (M5 7 P7j, <see cref="ReadScrolls"/>); any other stays a <c>TODO(m6-scroll-read)</c>.</summary>
     public const uint WritableType = 0x2000;
-
-    /// <summary>Where ACE walks an out-of-range player to the thing it uses (<c>HandleActionUseItem</c> <c>Player_Use.cs</c> 205 runs <c>CreateMoveToChain</c>, which sends <c>MoveToObject</c>, <c>Player_Move.cs</c> 92, @95ef426d).</summary>
-    private const string AceMoveTo = "Player_Use.cs:205 CreateMoveToChain, Player_Move.cs:92 MoveToObject @95ef426d";
 
     /// <summary>The pyreals one coin stack holds at most (ACE's Pyreal MaxStackSize, GearKit's catalogue): a payout needs one free slot per 25,000 (Player_Commerce.cs 176-191, 194, 212-219 @95ef426d).</summary>
     public const int CoinStackMax = 25_000;
@@ -1976,126 +1973,10 @@ public sealed partial class ResupplyRun : ShopLeg
         }
     }
 
-    /// <summary>
-    /// Walks to the vendor and sets his guid when he is in the object table and may be opened. A vendor whose profile stop cell is his own (Thelnoth): known before the walk, the stop is at his use radius from where he stands (an object
-    /// goal in his live cell); unknown, the walk goes to his own point and stops <see cref="ShopLeg.UnseenVendorReachMetres"/> short of it (his body stands there, D120) and, when he then appears out of reach (<see cref="ShopLeg.ReachOf"/>), once more to him. A vendor whose stop cell is a room in front of him
-    /// (<see cref="GroundVendor.StopCell"/> is not his <see cref="GroundVendor.Cell"/>: Archmage Cindrue, Renald) and who is not live in some other cell: every walk is a point request to the stop cell and <see cref="GroundVendor.StopPoint"/>
-    /// (else his point), never an object goal, because an object goal that names an indoor cell arrives within his range only in that room or with nothing walling her off from him, or on a contact with him (<c>NavRunner.ObjectInReach</c>,
-    /// M6 sprint m6-vendor-reach), which a front room before his counter is not. There is no second walk: the room
-    /// graph does not join the rooms behind that room (<c>TODO(room-steps)</c>), so he is taken as met when the walk ended and the object table holds him, and the open (the use) lets ACE's move-to walk the last metres.
-    /// </summary>
     private IEnumerable<ActionHandle?> Meet(GroundVendor vendor, Action<uint> found)
     {
         _unreachable = null;
-        var logged = false;
-        var counted = false;
-        var front = vendor.StopCell != vendor.Cell;
-        for (var walk = 0; walk < 2; walk++)
-        {
-            TravelRequest request;
-            var toRoom = false;
-            if (S.State.Objects.TryGet(vendor.Guid, out var live) && live.Position is { } at)
-            {
-                logged = logged || LogLive(vendor, at);
-                if (front && at.CellId == vendor.Cell)
-                {
-                    request = RoomRequest(vendor);
-                    toRoom = true;
-                }
-                else
-                {
-                    var cell = at.CellId == vendor.Cell ? vendor.StopCell : at.CellId;
-                    request = new TravelRequest(Destination(vendor.Name, cell, at.Origin), TravelPurpose.Vendor, vendor.Guid, UseRadiusOf(live));
-                }
-            }
-            else if (walk == 0)
-            {
-                request = RoomRequest(vendor);
-                toRoom = front;
-            }
-            else
-            {
-                yield break;
-            }
-
-            var walkFrom = S.State.Self.Position;
-            if (!counted && !StandsAt(vendor))
-            {
-                counted = true;
-                _walkedTo.Add(vendor); // the town visit's check after: a store is walked to once (TownVisitRoute.WalkedTwice)
-            }
-
-            foreach (var h in TravelTo(request, Text($"vendor:{vendor.Name}"), optional: true)) { yield return h; }
-
-            // M6 1 L3's way out, the fallback since M6 4 W1: a walk between rooms of two landblocks plans as one composed walk (out, outdoors, in); when it fails, out to the lifestone, then in again.
-            if (LastTravelFailure is { } composed && walkFrom is { } from && ResupplyPlanner.NeedsWayOut(from.CellId, request.Destination.Location.Position.CellId, Context.Dungeon.Home.LifestoneCell))
-            {
-                var home = Context.Dungeon.Home;
-                Log(Text($"walking: purpose=vendor:{vendor.Name} (the way out: the walk from the room 0x{from.CellId:X8} to his room 0x{request.Destination.Location.Position.CellId:X8} in another landblock, out of the room, outdoors and in (M6 4 W1), failed: {composed}; out to {home.Town}'s lifestone 0x{home.LifestoneCell:X8} first, then in)"));
-                foreach (var h in TravelTo(new TravelRequest(Destination("way-out:" + vendor.Name, home.LifestoneCell, home.LifestonePoint), TravelPurpose.Vendor, Range: ShopLeg.UnseenVendorReachMetres), Text($"vendor:{vendor.Name} (the way out)"), optional: true)) { yield return h; }
-
-                if (LastTravelFailure is { } outWhy)
-                {
-                    _unreachable = $"the way out: {outWhy} (after the composed walk: {composed})"; // named like any unreached stop
-                    yield break;
-                }
-
-                foreach (var h in TravelTo(request, Text($"vendor:{vendor.Name}"), optional: true)) { yield return h; }
-            }
-
-            if (LastTravelFailure is { } why)
-            {
-                _unreachable = why; // the caller names it and goes on to the next stop (TODO(m5-vendor-unreachable))
-                yield break;
-            }
-
-            foreach (var h in Until(() => S.State.Objects.TryGet(vendor.Guid, out var o) && o.Position is not null, NpcSeconds)) { yield return h; }
-
-            if (!S.State.Objects.TryGet(vendor.Guid, out var met) || met.Position is not { } there || S.State.Self.Position is not { } me)
-            {
-                yield break;
-            }
-
-            logged = logged || LogLive(vendor, there);
-            var distance = Distance(me.CellId, me.Origin, there.CellId, there.Origin);
-            if (distance <= ReachOf(met))
-            {
-                found(vendor.Guid);
-                yield break;
-            }
-
-            if (toRoom)
-            {
-                Log(Text($"vendor: {vendor.Name} is {distance:0.0} m from his front room 0x{vendor.StopCell:X8}, beyond his reach {ReachOf(met):0.0} m: the room graph stops here (TODO(room-steps)); the open asks ACE's move-to for the rest ({AceMoveTo})"));
-                found(vendor.Guid);
-                yield break;
-            }
-
-            Log(Text($"vendor: {vendor.Name} is {distance:0.0} m away after the walk, beyond his reach {ReachOf(met):0.0} m"));
-        }
-    }
-
-    /// <summary>
-    /// The point request to the vendor's stop: his stop cell and the profile's stop point (a room in front of him: no object, no range, the body stands on the point), else his own point with
-    /// <see cref="ShopLeg.UnseenVendorReachMetres"/> as the range, so the walk stops short of the body that stands on that point (M5 item 7, D120: a 0.5 m stop on his own point jammed against him in Thelnoth's cellar).
-    /// </summary>
-    private static TravelRequest RoomRequest(GroundVendor vendor) =>
-        vendor.StopCell != vendor.Cell || vendor.StopPoint is not null // M6 1: a stop point in his own cell (20216's street under his balcony) is a point request too
-            ? new TravelRequest(Destination(vendor.Name, vendor.StopCell, vendor.StopPoint ?? vendor.Point), TravelPurpose.Vendor)
-            : new TravelRequest(Destination(vendor.Name, vendor.StopCell, vendor.Point), TravelPurpose.Vendor, Range: ShopLeg.UnseenVendorReachMetres);
-
-    private bool LogLive(GroundVendor vendor, CellFrame live)
-    {
-        var off = Distance(live.CellId, live.Origin, vendor.Cell, vendor.Point);
-        Log(Text($"vendor: {vendor.Name} live 0x{live.CellId:X8} ({live.Origin.X:0.0}, {live.Origin.Y:0.0}, {live.Origin.Z:0.0}), profile 0x{vendor.Cell:X8} ({vendor.Point.X:0.0}, {vendor.Point.Y:0.0}, {vendor.Point.Z:0.0}), off by {off:0.0} m"));
-        return true;
-    }
-
-    private static double Distance(uint cellA, Vector3 a, uint cellB, Vector3 b)
-    {
-        var flat = Vector2.Distance(ResupplyPlanner.WorldMetres(cellA, a), ResupplyPlanner.WorldMetres(cellB, b));
-        var dz = a.Z - b.Z;
-        return Math.Sqrt((flat * flat) + (dz * dz));
+        return MeetShop(vendor, found, why => _unreachable = why, _walkedTo.Add);
     }
 
     /// <summary>

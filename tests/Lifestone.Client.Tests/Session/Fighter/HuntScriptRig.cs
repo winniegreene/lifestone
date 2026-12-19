@@ -164,6 +164,8 @@ internal sealed partial class HuntScriptRig : IDisposable
 
                 return Server;
             });
+        // This scripted session has no collision world. A real controller, if bound, still checks sight.
+        Session.Actions.Move.RequireVendorSight = false;
     }
 
     /// <summary>A rig for the hunt <paramref name="make"/> builds over the rig's log.</summary>

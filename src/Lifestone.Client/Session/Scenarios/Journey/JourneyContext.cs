@@ -649,8 +649,6 @@ public sealed class JourneyFacts
     /// <summary>The <c>indoor_target_band</c> setting the autopilot read from her settings file: whether a dungeon fight's pick is banded by the rung's margin (<see cref="Autopilot.IndoorTargetBandMode"/>).</summary>
     public Autopilot.IndoorTargetBandMode IndoorTargetBand { get; set; }
 
-    /// <summary>The <c>shared_fight_answers</c> setting the autopilot read from her settings file: the fights' one answer to a blocked shot, to a left-alone attacker that attacks again and to the Harm Other level (<see cref="Autopilot.SharedFightAnswersMode"/>).</summary>
-    public Autopilot.SharedFightAnswersMode SharedFightAnswers { get; set; }
 
     /// <summary>
     /// Koji's portals on her way out (<c>--koji-portals</c>, else her settings file's <c>koji_portals</c>; off by default): the rung change asks the buff bot for the portal its ground's <see cref="Grounds.HuntingGround.WayIn"/> names
@@ -678,6 +676,16 @@ public sealed class JourneyFacts
     /// <summary>The run's buff options (the <c>--buff-*</c> options): the stations that judge a buff line's time read the re-buff margin from them (<see cref="Mage.BuffOptions.RebuffMarginSeconds"/>), never a constant of their own. The autopilot sets the run's; any other host leaves the options' own defaults.</summary>
     public Mage.BuffOptions Buff { get; set; } = new();
 
+    // A standalone walk has no ground spell plan. A job supplies the same cap it gives its hunt.
+    private FightOptions _combatOptions = new() { LiveCap = true };
+    internal Func<int>? LadderBoltCap { get; set; }
+    internal Func<string, IReadOnlySet<uint>?>? HuntKinds { get; set; }
+    internal FightOptions CombatOptions
+    {
+        get => LadderBoltCap?.Invoke() is > 0 and var cap ? _combatOptions with { MaxLevel = cap, LiveCap = true } : _combatOptions;
+        set => _combatOptions = value;
+    }
+
     /// <summary>M6 sprint: her level at the death of an owed corpse taken back after a vitae burn (ACE's rot time is the level at the death's), or null: the handler reads her level now.</summary>
     public int? CorpseRotLevel { get; set; }
 
@@ -686,6 +694,9 @@ public sealed class JourneyFacts
     /// facts are not held. The leg sets it at each target and clears it at the fight-back's end; the autopilot's vitals guard offers Drain Health Other on it.
     /// </summary>
     public Vitals.KnownTargetHealth? FightBackTarget { get; set; }
+
+    // Published only while a skirmish has a bolt ready or in the air. The guard never sends it.
+    internal Func<IncomingRead, double, double, bool>? EmergencyFinish { get; set; }
 
     /// <summary>
     /// M6 the dance before running on (the owner, 2026-11-21: on a run she refills her stamina and mana before she runs on; docs/session.md section 123): the vitals guard's own race now

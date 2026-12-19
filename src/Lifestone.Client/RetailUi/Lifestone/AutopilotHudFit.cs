@@ -18,7 +18,7 @@ public static class AutopilotHudFit
     /// <summary>The number of sections.</summary>
     public const int Sections = 6;
 
-    /// <summary>The cuts, in order: the section that loses its last line, one line at a time, and the fewest lines it keeps at that cut. Why is never cut, and right now and up next are never hidden.</summary>
+    /// <summary>The cuts, in order: the section that loses its last line, one line at a time, and the fewest lines it keeps at that cut. Empty sections take no room. Keep the current action and its reason.</summary>
     private static readonly (int Section, int Floor)[] Cuts =
     [
         (Story, 3), (Supplies, 2), (Progress, 2), (Next, 2), (Story, 1), (Now, 1), (Story, 0), (Supplies, 0), (Progress, 0),
@@ -69,7 +69,7 @@ public static class AutopilotHudFit
         var shown = 0;
         for (var s = 0; s < Sections; s++)
         {
-            if (kept[s] <= 0 && !AlwaysShown(s))
+            if (kept[s] <= 0)
             {
                 continue;
             }
@@ -84,8 +84,4 @@ public static class AutopilotHudFit
 
         return height + (gap * Math.Max(0, shown - 1));
     }
-
-    /// <summary>True for a section whose heading shows even with no lines: right now, why and up next are never hidden.</summary>
-    /// <param name="section">The section.</param>
-    public static bool AlwaysShown(int section) => section is Now or Why or Next;
 }

@@ -945,7 +945,7 @@ public sealed partial class BotBrainScenario : IScenario
                 case BuffBotActKind.Leave:
                     _walk?.Dispose();
                     _walk = null;
-                    _trip = new BotShopTrip(_host.Run, PostDestination(Post), PostMetres / 2, line => _log.Info(LogCategory, line));
+                    _trip = new BotShopTrip(_host.Run, PostDestination(Post), PostMetres / 2, line => _log.Info(LogCategory, line), _host.Dats);
                     Stage = "shop";
                     break;
                 case BuffBotActKind.Log:

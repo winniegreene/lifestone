@@ -542,6 +542,8 @@ public static class JourneyStations
     /// <param name="factory">The station factory.</param>
     public static bool IsHostFactory(IStationFactory factory) => factory is Factory;
 
+    internal static FightOptions? CombatOptionsFor(IStationFactory factory) => (factory as Factory)?.CombatOptions;
+
     /// <summary>True when no problem of a leg verdict is left once those starting with one of <paramref name="unjudged"/> are set aside (each one logged).</summary>
     /// <param name="problems">The verdict's problems.</param>
     /// <param name="unjudged">The prefixes left out.</param>
@@ -651,6 +653,8 @@ public static class JourneyStations
         }
         private readonly BuffOptions _buff;
         private readonly FightOptions _fight;
+
+        public FightOptions CombatOptions => _fight;
         private readonly DeathOptions _death;
         private readonly HuntOptions _hunt;
         private readonly FighterTemplate? _fighter;
@@ -886,7 +890,12 @@ public static class JourneyStations
                     c.Spells,
                     KitAccount(c.Log),
                     buff,
-                    fight with { Travel = c.Travel },
+                    fight with
+                    {
+                        Travel = c.Travel,
+                        HuntKinds = spec.Arguments.ContainsKey(OpenEndedArgument) && fight.Until is null && fight.SpellId == 0
+                            ? c.Facts.HuntKinds?.Invoke(fight.Ground) : null,
+                    },
                     FightWalkChoice.For(c, fight.GroundProfile, dats, spec.Name), // M6 0 a5: an outdoor ground's cells through the journey's travel seam; M6 14 body: else the host's walk over the drawn body for any ground, never the offline walker under it
                     c.Log,
                     endSession: false,
@@ -896,7 +905,6 @@ public static class JourneyStations
                     WearJudge = () => c.Facts.WearJudge,
                     PackSlotsKeptFree = () => c.Facts.PackSlotsKeptFree,
                     IndoorTargetBand = () => c.Facts.IndoorTargetBand,
-                    SharedFightAnswers = () => c.Facts.SharedFightAnswers, // the shared answers' mode (docs/autopilot-rules.md) // M6 14 capacity: the loot step judges a find as the gear phase does and carries out its replace
                     LoreWanted = why => c.Facts.LoreWanted?.Invoke(why), // M6 14 own lore: a find or worn piece waiting on her lore asks the spend now
                     FieldWear = unquiet => OutfitFieldCheck.Start(c, unquiet), // --outfit-field: the wear pick alone at a quiet moment, on this station's ground
                     Survival = static (in Lifestone.Client.Session.Autopilot.SurvivalInput asked) => Lifestone.Client.Session.Autopilot.SurvivalRule.Decide(in asked, Lifestone.Client.Session.Grounds.LadderLoader.WarMage.Survival), // M6 16 E3.0: the survival layer asked beside the fight's own deciders, under the ladder's lines; report-only (FightScenario.SurvivalShadow.cs)

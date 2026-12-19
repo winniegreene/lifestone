@@ -109,13 +109,20 @@ public sealed class SkirmishLineTests
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.Lines("fight-back").Take(30));
 
-    [Fact]
-    public void Coasting_behind_a_wall_after_a_clear_check_costs_no_bolt_before_the_step()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_wall_between_selection_and_release_costs_no_bolt_even_when_the_caster_stands_still(bool coasting)
     {
         var rig = Rig();
         var shots = new ScriptedShots(true, Clear, Blocked, Clear);
         shots.OnFirst = () =>
         {
+            if (!coasting)
+            {
+                return;
+            }
+
             var at = rig.R.H.State.Self.Position!.Value;
             rig.After(0, () => rig.Put(at.CellId, at.Origin + new Vector3(0.3f, -0.9f, 0)));
         };
@@ -130,6 +137,21 @@ public sealed class SkirmishLineTests
 
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
         Assert.Equal(1, BoltsAtTheReaver(rig));
+    }
+
+    [Theory]
+    [InlineData(false, false, ShotAnswer.Blocked)]
+    [InlineData(true, false, ShotAnswer.Clear)]
+    [InlineData(false, true, ShotAnswer.NotChecked)]
+    public void A_missing_projectile_setup_uses_world_geometry_except_at_contact(bool clear, bool touching, ShotAnswer expected)
+    {
+        var rig = Rig();
+        rig.Creature(Reaver, ReaverName, 8f);
+        var shots = new ScriptedShots(clear, new ShotVerdict(ShotAnswer.NotChecked, "no setup") { Touching = touching });
+        var ledger = new ShotLedger(_ => { });
+        var result = ledger.Before(shots, rig.Session, 1, Reaver, ReaverName);
+        Assert.Equal(expected, result.Answer);
+        Assert.Equal(expected == ShotAnswer.Blocked ? 1 : 0, ledger.ShotsBlocked);
     }
 
     /// <summary>Blocked where she stands, clear from a spot 3 m off: one step there, the line checked again, one bolt, and the walk goes on.</summary>
@@ -188,42 +210,15 @@ public sealed class SkirmishLineTests
         Assert.Empty(rig.Lines("the bolt is given up before it is paid for"));
     }
 
-    /// <summary>Blocked from the spot too: the step is taken once, and no bolt is paid for.</summary>
     [Fact]
-    public void Blocked_after_the_step_she_does_not_step_again()
+    public void A_blocked_walk_shot_tries_two_clear_spots_before_giving_up_the_bolt()
     {
         var rig = Rig();
         rig.R.Api.UseShots(new ScriptedShots(clearFromASpot: true, Blocked));
-
         rig.Run(GoRun(rig));
-
-        Assert.Equal(1, Steps(rig));
+        Assert.Equal(2, Steps(rig));
         Assert.Equal(0, BoltsAtTheReaver(rig));
-        Assert.Single(rig.Lines("and she has already stepped once for a line to it in this fight-back: the bolt is given up before it is paid for"));
-    }
-
-    /// <summary>
-    /// F-0166, the walk's fight-back, blocked from every place: off and report step once and then give the bolt up for Life Magic; on steps twice (<c>Skirmish.ClearSpotTries</c>) first. The fight-back already answers as the
-    /// shared rule does, so report has no line of its own.
-    /// </summary>
-    [Theory]
-    [InlineData(SharedFightAnswersMode.Off, 1, "and she has already stepped once for a line to it in this fight-back")]
-    [InlineData(SharedFightAnswersMode.Report, 1, "and she has already stepped once for a line to it in this fight-back")]
-    [InlineData(SharedFightAnswersMode.On, 2, "and she has already stepped 2 times for a line to it in this fight-back")]
-    public void The_steps_for_a_line_a_target_gets_follow_the_mode(SharedFightAnswersMode mode, int steps, string gaveUp)
-    {
-        var rig = Rig();
-        rig.R.Api.UseShots(new ScriptedShots(clearFromASpot: true, Blocked));
-        var context = rig.Context();
-        context.Facts.SharedFightAnswers = mode;
-        var run = new QuestRun(context, QuestRig.Quest("test-go", new QuestDone(null, "never said", null), null, QuestRig.Step(0, QuestStepKind.Go, "to Brighteyes", place: Room, target: Brighteyes), QuestRig.Step(1, QuestStepKind.Talk, "her intro", target: Brighteyes)), JourneyPlans.FromHome, null, "0-0");
-
-        rig.Run(run);
-
-        Assert.Equal(steps, Steps(rig));
-        Assert.Equal(0, BoltsAtTheReaver(rig));
-        Assert.Single(rig.Lines(gaveUp));
-        Assert.Empty(rig.Lines("shared fight answers (report)"));
+        Assert.Single(rig.Lines("and she has already stepped 2 times for a line to it in this fight-back: the bolt is given up before it is paid for"));
     }
 
     /// <summary>The check's answers in order (the last repeated); every spot is on the ground where it is asked, and its line is <paramref name="clearFromASpot"/>.</summary>

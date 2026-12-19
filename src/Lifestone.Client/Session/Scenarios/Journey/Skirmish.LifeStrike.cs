@@ -25,14 +25,19 @@ internal sealed partial class Skirmish
 {
     private readonly Dictionary<uint, int> _lifeMissRun = [];
     private string _lifeWhy = string.Empty;
-    private readonly HashSet<string> _sharedSaid = [];
 
     /// <summary>The attackers whose bolts came to nothing on this leg (the tests read it).</summary>
     internal IReadOnlyCollection<uint> BoltBlocked => _lineShots.GivenUpBolts;
 
     /// <summary>The Harm Other to cast at <paramref name="guid"/>, or null with <see cref="_lifeWhy"/> naming why none.</summary>
-    private LifeStrikePick? LifeStrikeAt(uint guid, uint wcid, double metres)
+    private LifeStrikePick? LifeStrikeAt(FightScenario combat, uint guid, uint wcid, double metres)
     {
+        if (!Context.Facts.CombatOptions.LifeThrough)
+        {
+            _lifeWhy = "Life Magic fallback is disabled";
+            return null;
+        }
+
         var q = S.State.Self.Qualities;
         if (!GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out var why))
         {
@@ -47,16 +52,26 @@ internal sealed partial class Skirmish
         var read = ThreatBoard.For(S).Health.Read(guid, S.Clock.Now); // M6 16 Q5: the one picture
         var health = read.Known ? (uint)Math.Ceiling(read.Health) : seen && o!.Health is { } share ? (uint)Math.Ceiling(share * max) : (uint)max;
         var book = S.State.Self.Spellbook;
-        var mode = Context.Facts.SharedFightAnswers;
-        var floor = mode == Autopilot.SharedFightAnswersMode.Off ? null : WarBoltPick.ComponentFloor(LevelFloor.HeldForAccount(S.State, DatReaderWriter.Enums.MagicSchool.LifeMagic, host.AccountName), host.AccountName);
+        var floor = WarBoltPick.ComponentFloor(LevelFloor.HeldForAccount(S.State, DatReaderWriter.Enums.MagicSchool.LifeMagic, Account), Account);
         var chance = WarBoltPick.FightChance(S.State);
-        var asked = kind;
-        var pick = WarBoltPick.HarmOtherByMode(mode, floor, f =>
+        var harm = LifeStrike.Choose(Context.Spells, book.Knows, _boltsRefused, life, initPlusRanks, chance, in kind, metres, Math.Max(1u, health), out _lifeWhy, floor);
+        if (!q.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var full) || ManaNow() is not { } mana)
         {
-            var p = LifeStrike.Choose(Context.Spells, book.Knows, _boltsRefused, life, initPlusRanks, chance, in asked, metres, Math.Max(1u, health), out var w, f);
-            return (p, w);
-        }, Log, _sharedSaid, out _lifeWhy);
-        return pick;
+            return harm;
+        }
+
+        combat.ReadRecovery(S, guid, harm?.Spell, default, _boltsRefused);
+        var situation = new DrainSituation(hp, full, mana, life, initPlusRanks, health,
+            (uint)Math.Max(0, kind.MagicDefence ?? 0), metres, DrainResist.Of(wcid));
+        var row = harm is not null && combat.CanPay(mana) ? HarmOtherRows.RowOf(harm.Spell.Id) : null;
+        var choice = combat.ChooseLife(guid, in situation, row, harm?.LandChance ?? 0, combat.WholeCost, out var drain);
+        if (choice.Spell == LifeThroughSpell.Drain)
+        {
+            var info = combat.AttackDrain.Levels[drain.Index].Info;
+            return new LifeStrikePick(info, drain.Chance, choice.DrainTakes, $"{info.Name}: {choice.Why}");
+        }
+
+        return harm; // If mana is short, the shared order can fund this spell.
     }
 
     /// <summary>A cast at <paramref name="guid"/> resolved with no line (<paramref name="resolved"/> false) or with one: the counts, the switch to Life Magic and the leaving, each one line.</summary>

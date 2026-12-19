@@ -42,6 +42,9 @@ public readonly record struct CastRequest
     /// </summary>
     public Func<uint, bool>? TargetGone { get; init; }
 
+    // The caller checked this projectile at selection. Recheck after an air hold or before retrying.
+    internal IGameSessionView? ProjectileView { get; init; }
+
     /// <summary>The items the caster has equipped, for <see cref="GearCasts.ManaCeiling"/>'s armour lines (0: none counted).</summary>
     public int WornItems { get; init; }
 
@@ -352,6 +355,12 @@ public sealed class CastAttempt
                 if (ModelCannotRaise(now))
                 {
                     return _end;
+                }
+
+                if ((_tries != 0 || now != _start) && _request.ProjectileView is { } view
+                    && !ShotLedger.CanAim(view, _request.Levels[_level], _request.Target))
+                {
+                    return Finish(CastEnd.LineBlocked, now, "the projectile path closed before the send");
                 }
 
                 Send(now);

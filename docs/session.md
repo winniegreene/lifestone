@@ -8635,26 +8635,24 @@ The low grounds' bar keeps its recharge by the rule, a standing wait since the o
 
 ## 212. The autopilot HUD: what she is doing and why, in a player's words (`AutopilotPlain`, `AutopilotStory`, `AutopilotHud`)
 
-**What it shows.** A window down the left of the screen, between the indicators (and the video timer under them) and
-the main chat. It has six sections:
+**What it shows.** The window sits between the indicators or video timer and the main chat. It hides empty
+sections, including their headings. Within a section the first line is the last to be cut.
 
-- **Right now:** what she is doing, and under it the creature she is fighting with its health share and the spell she
-  casts at it ("Fighting a Tusker Redeemer (42%) with Flame Bolt VI."; the health and the spell each only when read),
-  then how many creatures are attacking her (from two; from one when the fight names no target). The heading carries
-  how long she has been at it as hh:mm:ss ("Right now  00:12:15"). The time runs from the move whose doing changed
-  (`AutopilotScenario.PlainSince`); a move that says the same thing keeps it.
-- **Why:** the reason for the current move.
-- **Up next:** what will make her move next, nearest first: the trip that is due and what it waits for, or else the
-  supply line nearest the count it is judged against; the timers (the buff bot visit, her next recast, the hour's
-  trip to sell); the forced trip; the level she leaves this ground at; the stop rules.
-- **Progress:** her level with the share of it earned and the experience to go; her experience an hour and the time
-  to the next level at that rate; kills, kills an hour and deaths; her vitae while she has any; how long the
-  autopilot has been on, and the goal level.
-- **Supplies:** a line for each supply with its count and the rule it is judged by, the pack's load and free slots
-  with their lines, and her pyreals.
-- **What happened:** the run's story, newest first, as many lines as fit.
-
-Each section's lines are in the order the fit keeps them: the first line is the last to go (below, "The fit").
+- **Right now** shows the action and the time since its wording changed (`PlainSince`). A live fight adds its
+  target, last known health and the spell sent at that target while the cast awaits an answer. `FightScenario.LiveTarget`
+  uses the fight's own death check. `TargetSpellId` reads the pending cast because a finisher, opener or drain can
+  differ from the selected bolt. The threat board supplies the attacker count, shown from two attackers or from
+  one when there is no named target.
+- **Why** explains the current move. During an ordered hunt, `HudNow` reads the order's own kills or remaining
+  fight time. The clock starts at the first kill and pauses between fights. Progress changes leave the action
+  timer alone.
+- **Up next** lists pending decisions and applicable deadlines. **Progress** shows level, pace, vitae, kills,
+  deaths, run time and goal. **Supplies** shows counts and restock rules. **What happened** gives recent events,
+  newest first.
+- A requested stop replaces the schedule with the safe stop and keeps the current action. A pause or safety
+  halt explains how to resume. A finished run shows the reason it ended. `StopReason` uses the stop code to
+  distinguish a recall timeout, a failed reconnect and a configured stop for low stock. Inactive modes drop combat details,
+  the action clock, pace projections and plans. They retain progress and history.
 
 **The rare notice.** At the right of the title line: "Rare: <name>", "Rare found!" where the name does not fit, or
 "<n> rares found". The feed hears ACE's line "<her name> has discovered the <name>!" (`RareItems.Discovery`) and holds
@@ -8695,7 +8693,7 @@ story.
   |---|---|---|
   | The move-on stop or rung change out, chosen by the order | "Moving to X." | "Ordered to hunt there until \<end\>." |
   | The den travel there (not the way back from a trip) | "Travelling to X." | the same |
-  | The fight on its ground | "Hunting in X." | "Ordered to hunt here until \<end\>." |
+  | The fight on its ground | "Hunting in X." | Live kill or time progress when available, otherwise "Ordered to hunt here until \<end\>." |
   | The move-on stop on its ground once it is over | "Leaving X." | "Her ordered hunt is over: \<why\>" |
 
   The why of the end covers the end met (kills, minutes, level, item, and "she was down to her last Prismatic Tapers."),
@@ -8704,7 +8702,8 @@ story.
   back from a trip keeps "Supplies done; back to hunting."
 - **A trip's reason.** It comes from the order's `LogisticsVerdict`: the cause, the line and its count, the burden, the
   sale's payout, the spell or focus. It reads, for example, "Low on Prismatic Tapers (43 left)." A trip no counters
-  called says its caller: the buff bot's lines, a lapsed line. A forced, errand or top-up trip says its argument.
+  called names the reason, including expiring bot buffs, a lapsed buff or a kill goal. The timed sale names
+  the minutes actually hunted. Low free slots, loot left behind and the load limit each have their own explanation.
 - **A quest.** Every caller of `StartErrand` passes a `QuestReason`, so the compiler finds a new one. The reason's
   `QuestPurpose` is a ladder quest (with its level band), a trophy, a kill task (taking it or handing it in), the
   villa's writ fetch, the owner's order, the start quest, or a quest taken up again. The villa's names the writs held
@@ -8775,53 +8774,46 @@ story.
     `BotTripInSeconds`, `NextRebuffInSeconds` (`BuffCycle.NextRebuffIn`, the rebuff's own filter and margin) and
     `HourTripInSeconds` (`CycleLoad.HourLeft`, only with `--autopilot-hour-trip on`). Each is null when its rule does not apply, and then its line is not
     shown.
-- **Up next.** `AutopilotHostLogic.PlainNext` builds it; the sentences are in `AutopilotPlain.Hud.cs`.
-  - **The trip line.** With a standing `TripNow`: "A trip to town is due: low on Prismatic Tapers (18 left). She waits
-    for a break in the fight." The first half is the trip reason below; the second is the hold with its own numbers
-    ("She hunts at least 15m between trips (5m left).", "A trip to sell waits until she has hunted 40m (12m left).",
-    "It waits for the buff bot visit (in 9m).", "Her last trips changed nothing: 12 more kills first.").
-  - **Else the named stock line** (`NamedLine`): the first line whose call is `Due`, then `HeldBack`, then
-    `WaitsForTrip`. With no line short, a Prismatic Taper line in force is named at any share of its room used (the
-    owner's ruling: tapers are almost always her shortage); with none, the line that has used the largest share of
-    its room, once that share reaches half (`ShownFrom`), else "Her supplies are stocked." The share runs from 0 at
-    the keep to 1 at `Under` (`AutopilotHostLogic.Used`). Its sentence follows its rule and call: "Back to town when
-    Prismatic Tapers drop under 25 (412 left).", "Lead Scarabs are low (3 left): the trip waits until she has 1,200 pyreals.", "Lead Scarabs are low (3
-    left): bought on her next trip." Carried, floor-only, account-only and covered drink lines are never named
-    here: they call no trip.
-  - **Then the first low supply of another town** (`AutopilotHostLogic.TownLow`: due under its trip line, or held
-    back, or its stop failed): "Mana Tinctures are low (0 left): bought in Dryreach when she next heads out.", or
-    what it waits for, as the supplies say it. The stop is made on a way out to the ground, so the sentence says
-    when; a town ware calls no trip of its own.
-  - **Then** the timers, soonest first ("Buff bot visit in 9m.", "Recasts her buffs in 14m.", "A trip to sell in
-    23m."; the recast is left out while she is casting her buffs), the forced trip, "Leaves Crater Caves at level 42." while that level is above hers and under the stop
-    level, and the stop rules. The ground she moves to is not named: it is picked again when she moves. While the
-    level stop is held for an end goal (section 213), the hold's sentence stands in place of "Stops at level N."
-- **Supplies.** `AutopilotHostLogic.SuppliesOf`, from the same read as up next, so the two never disagree: the
-  named line, the pack line, the other lines by share used, her pyreals, then one line for the potions the stamina
-  dance covers. A stock line reads "412 Prismatic Tapers (town under 25)." with the bracket its rule and call give:
-  "topped up to 1,500 for her hunt", "no shop she visits sells them", "low: waits for 1,200
-  pyreals", "low: bought on her next trip", "only buffs she can skip use them", "too few: the spells that use them
-  are put away"; a line that calls nothing has no bracket. Account-only and covered drink lines are not listed.
-  After the stock lines come the supplies of another town, the low ones first (`AutopilotPlain.TownStockHeld`):
-  "30 Mana Tinctures (Dryreach under 10).", "(low: bought in Dryreach when she next heads out)",
-  "(topped up in Dryreach when she next heads out)", "(low: she cannot pay for them in Dryreach yet)", "(low: her
-  pack is too heavy to buy them)", "(low: the stop in Dryreach failed, so she tries again later)". A ware the stop
-  does not buy now (no spell of hers burns it, or the stamina dance covers it) shows its count alone, and nothing
-  when she holds none; a ware that is also a stock line is told there. The pack line, "Pack 62% (town over 85%),
-  31 slots free (town under 5).", reads the load through `LootContext.Of` and the lines from the counters'
-  `BurdenTripPercent` and `MinFreeSlots`. Its percent is rounded down, as the
-  inventory panel's burden reads; over the line it is rounded up, as the burden trip's own percent.
+- **Up next.** `AutopilotHostLogic.PlainNext` checks the running scenario's time budget and level stop first.
+  A pending stop displaces other plans. While a finish goal holds the level stop, its reason takes precedence.
+  - A trip that is due names the reason and what holds it. A new stock count replaces the previous count only
+    for the same shortage. A resolved or superseded shortage loses its old hold. The normal wait for a break
+    in combat can show the remaining time to the recall check. The buff bot uses the first expiring buff
+    instead, including when an errand shares that trip.
+  - Hunt timers come from the running fight. The buff trip, buff refresh and timed sale are ordered by deadline
+    with the run's time limit. Events at or beyond the time limit are omitted. A trip waiting for the buff bot
+    includes its timer once. A due action can still be waiting for a safe opportunity.
+  - Kill trips show the open fight's kills plus the current tally. The ground change and level stop appear
+    only while ahead. The level stop does not apply during an ordered den run.
+  - `PlainNumbers.Span` rounds a positive countdown up to seconds below an hour and to minutes above it.
+    `Elapsed` shows completed seconds below a minute and completed minutes thereafter. Only events less than
+    a second old read as "now".
+- **Supplies.** The trip desk's reading twin runs `LogisticsCounters.CheckStock`, the same stock check used by
+  the trigger. It skips sale, focus and spell planning. An incomplete count suppresses the previous stock
+  snapshot. The HUD, inspector and status report use this read.
+  - `NamedLine` puts a due shortage first, then a blocked purchase, then a supply waiting for the next trip.
+    Otherwise it prioritizes Prismatic Tapers unless another supply has reached its threshold. Without tapers
+    it prioritizes the most depleted line once half its reserve has been used.
+  - A blocked purchase shows funds beside the required amount. Funds include the face value of trade notes
+    counted for the trip. The pack shows load and free slots with the thresholds the counters use. Its load
+    rounds down as in the inventory panel, or up once over the trip threshold.
+  - Other shortages precede spare stock. Town purchases name the planned quantity from `TownStockVerdict.Count`,
+    which can be a partial refill, or explain what blocked the purchase. A top-up above the trip threshold is
+    not low stock. Each ware appears once. Account-only components, unused drinks and empty lines with no
+    active rule are omitted. Drinks marked for sale show only while held.
+
 - **Progress.** `HudProgress`, filled by the feed: the level's share from the experience table
   (`SteerPicture.LevelShare`); experience and kills an hour from `SteerHistory.Rates()`, over its 15 minutes and null
   under one; kills and deaths from `SteerRunTally`, whose kill notices the history samples too, so the rate counts
   an open fight's kills as the count does; vitae from `EffectRules`; the seconds on from
   `AutopilotScenario.SecondsUsed`. The dial owns the history and the tally and ticks them each frame, so they run
-  without a steer desk, and the desk's `status.json` reads the same two. The time to the next level is the
-  experience to go over the measured rate, said as it is; "Measuring her pace." stands until a minute is measured.
-- **Why, with the move's numbers.** Casting her buffs reads "Before she hunts on." inside her ground and "Before
-  she heads out to hunt." elsewhere (`PlainFacts.InGround`). A recast in the fight says how many buffs were under the margin ("3 of her buffs
-  had under 5m left."), and a heal says the health it stopped at ("Her health fell to 38%."). A trip for a filled
-  taper line says "Topping up her Prismatic Tapers (480 of 1,500)." where another line says "Low on".
+  without a steer desk, and the desk's `status.json` reads the same two. A positive measured rate gives
+  an estimate to the next level while running below the goal. The HUD omits estimates when the rate or the
+  remaining XP is unknown or zero.
+- **Why, with the move's numbers.** A refresh can name the number of buffs under the margin. A heal can name
+  the health percentage when the fight paused. A trip to fill tapers to the hunt's target says how many are
+  held against that target.
+
 - **The same number elsewhere.** The inspector's next trigger (`AutopilotHostLogic.NextTrigger`), `status.json`'s
   `stock[]` ([autopilot-steer-contract.md](autopilot-steer-contract.md) section 8) and the MCP digest's low-stock
   line read the same outlook.
@@ -8864,9 +8856,8 @@ in `Session/Autopilot/AutopilotHudFeed.cs`: the pack through `PackView` and the 
   keep a line. More room never shows fewer lines of any section. A band too short even then clips and logs
   `TODO(hud-fit)` once. The band ends at the main chat, and the chat's default place is 0.37 of the window's height
   where the window is wide enough (docs/retail-ui.md, "Window positions"), which leaves the band the rest above
-  it. At 800x600 the panel is 180 wide over the layout's own chat and shows two lines each of Up next, Progress
-  and Supplies and one story line; at 1280x720 it is 240 wide in a band of 416 and shows two lines each of Up next,
-  Progress, Supplies and the story (the dats test).
+  it. In the busy test scene at 800x600 and 1280x720, the last four sections each keep two entries.
+  The number of wrapped lines per entry depends on the available width.
 
 **Checks.**
 
@@ -8885,7 +8876,7 @@ in `Session/Autopilot/AutopilotHudFeed.cs`: the pack through `PackView` and the 
 - `SteerDeskTests.The_dials_rates_are_the_recent_sheets_and_null_under_a_minute`: the kill rate counts kill notices
   with no fight ended.
 
-**Seen live, and not.** Dora's runs at 1920x1080 on Tusker Cave showed, each against her log and `status.json`:
+**Earlier live coverage.** Before this HUD revision, Dora's runs at 1920x1080 on Tusker Cave showed, each against her log and `status.json`:
 the fight line with its target, spell and attacker count; the pace and the kill rate; every supply line, the
 supplies of another town among them, each count equal to her build sheet less the drinks her log holds, and the
 rules the way out's stop logged for the same lines; a town ware low and said so in up next; "Before she hunts on."
@@ -9243,14 +9234,21 @@ wait holds. The scenes' fizzle comes while the raise still has frames to play, w
 ## 215. The line before a bolt off a mapped ground (`Skirmish.Line.cs`, `IShotCheck.GroundAt`)
 
 The skirmish (the fight-back of a travel leg, of a quest step's walk and kill, and of the aggro-aware pull on a walk:
-sections 85, 196 and 200) checks her line before each War Magic bolt.
+sections 85, 196 and 200) checks the path of every War Magic projectile. Hunting does the same.
+During a fight the session threat board supplies all active attackers in reach. The original stop group
+determines when travel reassesses whether to keep fighting, run on or retreat. It does not restrict
+which attacker she can defend against during that stop. `CombatTargets` ranks the clear candidates
+and `CombatGroup` supplies the area spell targets and the ring's aim.
 
-**The check.** Before each bolt, the session's shot check (`IShotCheck`, the physics sweep the hunting fight and the
-quest kill already use; section 120) is asked about that bolt at that target. It sweeps the player's physics world
+**The check.** Before each projectile, the session's shot check (`IShotCheck`, the physics sweep the hunting fight and the
+quest kill already use; section 120) is asked about the chosen spell at its actual target. It sweeps the player's physics world
 with the server objects in it, a door's leaves posed as ACE poses them (section 55). Life Magic is not checked: it has
 no projectile, and ACE asks no line of it (`Player.VerifySpellRange`).
 
-- **Clear, or no answer:** the bolt is cast. The bolts that come to nothing (no damage, drain or resist line within the
+- If the exact sweep is unavailable, she checks the line with the widest known bolt when the physics
+  world is available. She skips that fallback at contact distance. Candidate checks do not book a shot
+  or count a miss. Delayed sends and retries check the path again.
+- **Clear, or no answer.** The bolt is cast. The bolts that come to nothing (no damage, drain or resist line within the
   wait, or a cast the server ended with no bolt) are the backstop, counted per target on the leg's one ledger
   (`ShotLedger.CountWasted`, `NoteNoBolt`, logged `wasted cast n of 2`; section 120), each a disagreement too when the
   check called it clear. At `ShotLedger.WastedBeforeDrop` (2) in a row, the count that drops a target in the hunting
@@ -9267,7 +9265,7 @@ no projectile, and ACE asks no line of it (`Player.VerifySpellRange`).
   asked again from the new spot. Before, the skirmish waited 2 s for a line after each such bolt and cast
   again. Live, sprint 18 22:16:28 to 22:17:03 UTC: six Crushing Shames at the Dark Wisp 0x8000306A in the Crater Pathway
   0x01A701A5, each `Clear` by the check, each ended so.
-- **Blocked, the first time at this target in this fight-back:** she steps to a spot with a line, then the loop reads
+- **Blocked with a step available.** she steps to a spot with a line, then the loop reads
   everything again (check, act, check). The spot (`Skirmish.LineSpot`) is the first of the points on rings of 3, 6 and
   10 m round her, 8 to a ring, nearest ring first, that:
   - has ground under it (`IShotCheck.GroundAt`: the outdoor cell and the terrain's height there, retail's
@@ -9282,12 +9280,12 @@ no projectile, and ACE asks no line of it (`Player.VerifySpellRange`).
 - **No spot on the rings, or indoors** (where the rings read no ground: `TODO(m6-line-step-indoor)`): that step is a walk
   toward the target itself, round the wall to its doorway, read each frame and stopped where her bolt has a line
   within its range less the tolerance (`Skirmish.LineFromHere`: the shot check from where she stands), bounded at
-  `Skirmish.LineApproachSeconds` (20 s). It is the fight-back's one step at that target. With a line, the loop reads
+  `Skirmish.LineApproachSeconds` (20 s). Each target gets up to two steps in a fight-back. With a line, the loop reads
   everything again and bolts; with none (a refused walk, the bound, or the goal reached still blocked), the bolt is
   given up as below. The owner's rule of 2026-11-26 (the smoldering stone's cave, r2 13:06:53 UTC: Heart Rend took
   every cast at Gouts 18 m off behind the cave's wall; `fight-sim matchup 21164`: Icy Torment 112.0 a cast, 1.78
   casts a kill, against Heart Rend's 42.8 expected of 125 from the live line).
-- **Blocked again, the walk toward it with no line, or on the walk back:** the bolt is given up before it is paid for, one line with the
+- **Still blocked after both steps, a failed approach or during retreat.** the bolt is given up before it is paid for, one line with the
   reason, and Life Magic takes that one cast under `Skirmish.LifeStrike.cs`'s rules. With no Harm Other that reaches it,
   she runs past it: left with the Harm Other's reach when one is known, else until it attacks her from melee reach
   (`Vitals.RunPast.MeleeReachMetres`), never for good.
@@ -9311,7 +9309,7 @@ no projectile, and ACE asks no line of it (`Player.VerifySpellRange`).
 
 **Scripted proof.** `SkirmishLineTests`: the spot search's order, range, ground and blocked points, as a table; on a
 quest walk over the stand-in ACE: blocked where she stands, one step and one bolt; no spot, no step and no bolt; blocked
-after the step, one step and no bolt. `RungChangeTests.A_line_given_up_far_off_is_read_again_when_the_creature_closes_and_the_pick_is_the_bolt`:
+after both steps, two steps and no bolt. `RungChangeTests.A_line_given_up_far_off_is_read_again_when_the_creature_closes_and_the_pick_is_the_bolt`:
 on the travel leg, blocked at 38.9 m with no spot and no Harm Other that reaches, she runs past it; it closes to 2.4 m
 and bites, the line is clear, and the pick is the bolt. `TunnelFightBackTests`: indoors, blocked, no bolt; indoors, clear but ended by the
 server with no projectile, one bolt and never a second.
@@ -9830,7 +9828,6 @@ scarab_trip_under = 1    ; she goes home for a scarab when she holds fewer (1: o
 scarab_early_visit_percent = 20 ; until she casts with a Gold Scarab or above, a visit buys this share of a count
 diamond_scarab_keep = 0  ; the Diamond Scarabs she aims to hold (no shop sells them; the Diamond Heart trade hunts while she holds fewer)
 leave_without_mana = off ; off | report | on: the leave with no payable heal drops its mana condition
-shared_fight_answers = off ; off | report | on: one answer to a blocked shot, one release of a left-alone attacker, one Harm Other level
 pack_slots_kept_free = 3 ; 0 to 10: the main-pack slots loot to sell never takes
 survival_hold_seconds = 6 ; 1 to 60: how long the health floor holds a quest's fight for the action lanes
 survival_aside_seconds = 30 ; 5 to 600: how long the survival layer starts no new wait after one that did nothing
@@ -9958,10 +9955,9 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `wall_hits` | a whole number, 1 to 10 (default `3`; F-0782, R7): the outdoor fight's wall stay blocks a creature for `FightScenario.WallBlockSeconds` at this many wall hits on it (`OwnerFigures.WallHits`, read at each hit); absent or bad reads `3` |
 | | `finish` | `none` \| `all` \| a list of `wand`, `villa`, `turn-ins` (default `none`; F-0026, R5 + R7: the end goals the level stop waits for, section 213; `AutopilotDisplay.Switches` hands it to the run as `--autopilot-finish`, so a given `--autopilot-finish` wins and the launcher keeps passing it only when `climb.ps1 -Finish` is given; Qwinnie's template names `wand,villa`) |
 | | `fight_back_cap` | `none` \| a whole number, 1 to 20 (default `none`; F-0325, R7): one cap on the times attackers stop a walk or a station, each fought back, before it gives up (`Skirmish.FightBackCap`, read at each ask from `OwnerFigures.FightBackCap` by the travel leg's guarded walk, the quest walk and its lane, the heal station's pre-check and the rung change's recharge); `none` keeps each place's own, `Skirmish.MaxWalkFightBacks` 8 (a walk whose distance to its goal is not read) and `Skirmish.MaxStationFightBacks` 3; absent or bad reads `none` |
-| | `trip_wait_seconds` | `none` \| a whole number, 10 (`HostileWatch.AttackQuietSeconds`, the lull itself) to 600 (default `none`; Qwinnie's template names `45`, `KeeperTripLullSeconds`, after the test character's live proof; owner, 2026-12-15): how long a trip she owes waits for a lull, with attackers on her, before she leaves by Lifestone Recall. Read at each ask, `AutopilotScenario.TripWaitLimit` from her settings. The hunt's trip (`TripWaitsForLull`, asked by the counters' trip, the buff bot's, the hour's, the lapsed line's and the forced trip) leaves by the urgent recall (`TripUrgent`, `LeavesAtTheLimit`; the HUD's `NoLullRecall` sentence) when it is payable, otherwise she fights on, by name, and goes at the lull; the keeper's fight-back that owes a trip leaves at this figure in place of `KeeperTripLullSeconds`. `none` keeps each place's own: no limit on the hunt's trip, `KeeperTripLullSeconds` (45 s) on the fight-back; absent or bad reads `none` |
+| | `trip_wait_seconds` | `none` \| a whole number, 10 (`HostileWatch.AttackQuietSeconds`, the lull itself) to 600 (default `none`; Qwinnie's template names `45`, `KeeperTripLullSeconds`, after the test character's live proof; owner, 2026-12-15): how long a trip she owes waits for a lull, with attackers on her, before she leaves by Lifestone Recall. Read at each ask, `AutopilotScenario.TripWaitLimit` from her settings. A return for bot buffs and errands waiting for it use the first expiring buff instead. She takes the next lull under two minutes and tries urgent recall under one minute. The hunt's other trips (`TripWaitsForLull`, asked by the counters' trip, the hour's, the lapsed line's and the forced trip) leave by the urgent recall (`TripUrgent`, `LeavesAtTheLimit`; the HUD's `NoLullRecall` sentence) when it is payable, otherwise she fights on, by name, and goes at the lull; the keeper's fight-back that owes a trip leaves at this figure in place of `KeeperTripLullSeconds`. `none` keeps each place's own: no limit on the hunt's trip, `KeeperTripLullSeconds` (45 s) on the fight-back; absent or bad reads `none` |
 | | `timer_to_level` | `none` \| a level, 2 to 275 (default `none`; Qwinnie's template `126`, `AutopilotSettingsFile.SprintTopLevel`; F-1116, R6): the clock since her creation under the indicators, stopped at this level (`LevelClock`, drawn by `VideoTimer`; docs/hero-video.md section 10). Read when the game starts; a given `--video-timer` wins for the run |
 | | `survival_hold_seconds`, `survival_aside_seconds` | whole numbers, 1 to 60 (default `6`) and 5 to 600 (default `30`); F-0153, R7: `AutopilotScenario.SubFloorLaneSeconds` and `SurvivalAsideSeconds` read them from the settings; absent or bad reads the default |
-| | `shared_fight_answers` | `off` \| `report` \| `on` (default `off`; F-0140, F-0164, F-0166, the owner 2026-12-09; one key for the three rules in docs/autopilot-rules.md, "The fights answer alike"; `JourneyFacts.SharedFightAnswers` and `FightScenario.SharedFightAnswers` carry it to the fights; `report` acts as `off` and logs `shared fight answers (report)` lines naming both answers where they differ) |
 | | `walk_group` | `off` \| `report` \| `on` (default `off`; `--walk-group`, section 196.1) |
 | | `daily_quests` | `off` \| `report` \| `on` (default `off`; `--daily-quests`, section 115) |
 | | `gear_keep` | `off` \| `report` \| `on` (default `on`; `--gear-keep`, [rating.md](rating.md), "The gear keep") |

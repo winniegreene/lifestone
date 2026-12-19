@@ -40,82 +40,91 @@ public sealed partial class AutopilotHostLogic
         _history.Tick(session, this, utc);
     }
 
-    /// <summary>
-    /// What comes next, in a player's words, nearest first: the trip line (a due trip the trigger holds, and what holds it; else the stock line <see cref="NamedLine"/> names), the timers soonest first and the forced trip, the
-    /// level she leaves this ground at, and the stop rules. It reads the trip desk's reading twin, which moves nothing the trigger reads; it allocates, so the HUD asks it at most once a second.
-    /// </summary>
-    /// <param name="supplies">What she carries and by what rule (<see cref="SuppliesOf"/>), or null while her pack is not counted or no stock is read.</param>
+    /// <summary>Read stock once for both sections. Only a hunt can call the field trips and upkeep.</summary>
     public IReadOnlyList<string> PlainNext(out IReadOnlyList<string>? supplies)
     {
-        var lines = new List<string>(6);
         supplies = null;
-        var scenario = _scenario;
-        var session = _session;
-        var trip = session is null ? null : FreshTrip(scenario, session.Clock.Now);
-        StockOutlook[]? stock = null;
-        IReadOnlyList<TownStockVerdict>? town = null;
-        if (session is not null && StockReader(session) is { } reader)
+        if (_mode != AutopilotMode.Running || _scenario is not { } scenario || _session is not { } session)
         {
-            if (reader.OutlookCounted)
-            {
-                stock = Outlooks(reader);
-                town = scenario?.TownStockNow;
-                supplies = SuppliesOf(stock, Pack(session.State, reader), PurseView.Coin(session.State) is >= 0 and var coin ? coin : null, town);
-            }
-            else if (trip is null)
-            {
-                lines.Add(AutopilotPlain.Counting);
-            }
+            return [];
+        }
+
+        if (scenario.TimeLeft is <= 0)
+        {
+            return [AutopilotPlain.StopsIn(0)];
+        }
+
+        if (scenario.LevelStopPending)
+        {
+            return ["Level goal reached. Stopping at the next safe point."];
+        }
+
+        var hunting = scenario.Hunting;
+        var trip = hunting || scenario.State == AutopilotState.Travel ? FreshTrip(scenario, session.Clock.Now) : null;
+        var lines = new List<string>(6);
+        if (scenario.FinishHoldPlain is { } hold)
+        {
+            lines.Add(hold);
+        }
+
+        var reader = ReadStock(session, out var latest);
+        trip = CurrentTrip(trip, latest);
+        if (reader is { OutlookCounted: true })
+        {
+            var stock = Outlooks(reader);
+            var town = scenario.TownStockNow;
+            var coin = PurseView.Coin(session.State);
+            supplies = SuppliesOf(stock, Pack(session.State, reader), coin >= 0 ? coin : null, town, reader.NoteFaces);
+        }
+
+        if (hunting && trip is null && latest.IsTrip)
+        {
+            lines.Add(AutopilotPlain.TripDue(latest, default));
         }
 
         if (trip is { } due)
         {
-            lines.Add(AutopilotPlain.TripDue(due.Verdict, HoldOf(due.Hold, scenario!)));
-        }
-        else if (stock is not null)
-        {
-            lines.Add(NamedLine(stock) is >= 0 and var named ? AutopilotPlain.StockNext(stock[named]) : AutopilotPlain.Stocked);
+            lines.Add(AutopilotPlain.TripDue(due.Verdict, HoldOf(due, scenario)));
         }
 
-        if (town is not null && stock is not null)
+        var after = hunting ? scenario.TripAfterKills : 0;
+        var kills = after > 0 ? scenario.CycleTally.Kills + FightKills() : 0;
+        if (after > 0 && kills >= after)
         {
-            foreach (var v in town)
-            {
-                if (TownLow(v) && !InStock(stock, v.Line.Wcid))
-                {
-                    lines.Add(AutopilotPlain.TownStockNext(v)); // the first low one: the supplies list the rest
-                    break;
-                }
-            }
+            lines.Add(AutopilotPlain.ForcedTripAfter(after, kills));
         }
 
         Timers(lines, scenario, trip?.Hold ?? TripHold.None);
-        if (_options.TripAfterKills > 0 && !_forcedTripDone)
+        if (after > 0 && kills < after)
         {
-            lines.Add(AutopilotPlain.ForcedTripAfter(_options.TripAfterKills, (scenario?.CycleTally.Kills ?? 0) + FightKills()));
+            lines.Add(AutopilotPlain.ForcedTripAfter(after, kills));
         }
 
-        var level = session is null ? 0 : LevelOf(session);
-        if (scenario?.Rung is { MoveOn.Level: > 0 } rung && rung.MoveOn.Level > level && (_options.Level <= 0 || rung.MoveOn.Level < _options.Level))
+        var level = LevelOf(session);
+        var stop = scenario.StopLevel;
+        if (hunting && scenario.Rung is { MoveOn.Level: > 0 } rung && rung.MoveOn.Level > level && (stop <= 0 || rung.MoveOn.Level < stop))
         {
-            lines.Add(AutopilotPlain.LeavesAt(AutopilotPlain.Place(scenario.GroundName), rung.MoveOn.Level)); // where she goes then is picked again when she moves
+            lines.Add(AutopilotPlain.LeavesAt(AutopilotPlain.Place(scenario.GroundName), rung.MoveOn.Level));
         }
 
-        if (scenario?.FinishHoldPlain is { } hold)
+        if (stop > level && scenario.FinishHoldPlain is null)
         {
-            lines.Add(hold);
-        }
-        else if (_options.Level > 0)
-        {
-            lines.Add(AutopilotPlain.StopsAtLevel(_options.Level));
-        }
-
-        if (_options.Minutes > 0)
-        {
-            lines.Add(AutopilotPlain.StopsIn(Math.Max(0, (_options.Minutes * 60) - (scenario?.SecondsUsed ?? 0))));
+            lines.Add(AutopilotPlain.StopsAtLevel(stop));
         }
 
         return lines;
+    }
+
+    /// <summary>A held shortage is sampled less often than the HUD. Retain its hold only while the same supply still calls a trip.</summary>
+    internal static TripCall? CurrentTrip(TripCall? trip, in LogisticsVerdict latest)
+    {
+        if (trip is not { Verdict: { Cause: LogisticsCause.StockLow, Line: { } item } } call)
+        {
+            return trip;
+        }
+
+        return latest is { Cause: LogisticsCause.StockLow, Line: { } line } && line.Wcid == item.Wcid
+            ? call with { Verdict = latest } : null;
     }
 
     /// <summary>
@@ -133,68 +142,81 @@ public sealed partial class AutopilotHostLogic
     };
 
     /// <summary>What holds a due trip, with the numbers the scenario's own clock gives for it.</summary>
-    private static PlainHold HoldOf(TripHold hold, AutopilotScenario scenario) => hold switch
+    private static PlainHold HoldOf(TripCall call, AutopilotScenario scenario) => call.Hold switch
     {
-        TripHold.Stint => new PlainHold(hold, scenario.MinStintSeconds, scenario.StintLeftSeconds),
-        TripHold.SaleFloor => new PlainHold(hold, scenario.MinSaleSeconds, scenario.SaleFloorLeftSeconds),
-        TripHold.BotHour => new PlainHold(hold, Left: scenario.BotTripInSeconds),
-        TripHold.Loop => new PlainHold(hold, Kills: scenario.TripLoopKillsLeft),
-        _ => new PlainHold(hold),
+        TripHold.Stint => new(call.Hold, scenario.MinStintSeconds, scenario.StintLeftSeconds),
+        TripHold.SaleFloor => new(call.Hold, scenario.MinSaleSeconds, scenario.SaleFloorLeftSeconds),
+        TripHold.BotHour => new(call.Hold, Left: scenario.BotTripInSeconds),
+        TripHold.Loop => new(call.Hold, Kills: scenario.TripLoopKillsLeft),
+        TripHold.Lull => new(call.Hold, Left: scenario.TripRecallIn(call.Verdict)),
+        _ => new(call.Hold),
     };
 
-    /// <summary>Adds the timers that apply, soonest first: the buff bot's visit (unless it is what holds the due trip), the rebuff (unless she is casting her buffs now), the hour's trip to sell.</summary>
-    private static void Timers(List<string> lines, AutopilotScenario? scenario, TripHold held)
+    private enum Deadline { Stop, Bot, Rebuff, Sale }
+
+    private static void Timers(List<string> lines, AutopilotScenario scenario, TripHold held)
     {
-        if (scenario is null)
-        {
-            return;
-        }
+        var hunting = scenario.Hunting;
+        AddTimers(lines, scenario.TimeLeft,
+            hunting && held != TripHold.BotHour ? scenario.BotTripInSeconds : null,
+            hunting ? scenario.NextRebuffInSeconds : null,
+            hunting ? scenario.HourTripInSeconds : null,
+            hunting ? scenario.BotBuffLeft : null);
+    }
 
-        Span<(double At, int Kind)> due = stackalloc (double, int)[3];
+    internal static void AddTimers(List<string> lines, double? limit, double? visit, double? refresh, double? sale, double? buffLeft)
+    {
+        var stop = limit ?? double.PositiveInfinity;
+        Span<(double At, Deadline Kind)> due = stackalloc (double, Deadline)[4];
         var n = 0;
-        if (held != TripHold.BotHour && scenario.BotTripInSeconds is { } bot)
+        if (double.IsFinite(stop))
         {
-            due[n++] = (bot, 0);
+            due[n++] = (stop, Deadline.Stop);
         }
 
-        if (scenario.State is not (AutopilotState.Buff or AutopilotState.Upkeep) && scenario.NextRebuffInSeconds is { } rebuff) // she is casting them now
+        if (visit is { } bot && bot < stop)
         {
-            due[n++] = (rebuff, 1);
+            due[n++] = (bot, Deadline.Bot);
         }
 
-        if (scenario.HourTripInSeconds is { } hour)
+        if (refresh is { } rebuff && rebuff < stop)
         {
-            due[n++] = (hour, 2);
+            due[n++] = (rebuff, Deadline.Rebuff);
         }
 
-        due[..n].Sort(static (a, b) => a.At.CompareTo(b.At));
+        if (sale is { } hour && hour < stop)
+        {
+            due[n++] = (hour, Deadline.Sale);
+        }
+
+        due[..n].Sort();
         foreach (var (at, kind) in due[..n])
         {
             lines.Add(kind switch
             {
-                0 => AutopilotPlain.BotVisitIn(at),
-                1 => AutopilotPlain.RebuffIn(at),
+                Deadline.Stop => AutopilotPlain.StopsIn(at),
+                Deadline.Bot => AutopilotPlain.BotVisitIn(at, buffLeft),
+                Deadline.Rebuff => AutopilotPlain.RebuffIn(at),
                 _ => AutopilotPlain.SaleTripIn(at),
             });
         }
     }
 
-    /// <summary>
-    /// What she carries and by what rule, the line to keep longest first: the line up next names, the pack, every other line that matters nearest its line first, the purse, and one line for the potions the stamina dance
-    /// covers. The account formula's lines are left out (never bought, judged by nothing).
-    /// </summary>
-    /// <param name="stock">The stock lines as the trigger judged them, in the profile's order.</param>
-    /// <param name="pack">The pack line, or null when the pack is not read.</param>
-    /// <param name="coin">The pyreals she carries, or null when not read.</param>
-    /// <param name="town">The supplies bought in another town on her way out, as the stop's rule judges them now (<see cref="TownStock.Outlook"/>); the low ones come first. A ware that is also a stock line is told there.</param>
-    internal static IReadOnlyList<string> SuppliesOf(IReadOnlyList<StockOutlook> stock, string? pack, long? coin, IReadOnlyList<TownStockVerdict>? town = null)
+    /// <summary>Keep the named supply and pack visible first. Put a blocked purchase beside the funds that can pay for it.</summary>
+    internal static IReadOnlyList<string> SuppliesOf(IReadOnlyList<StockOutlook> stock, string? pack, long? coin, IReadOnlyList<TownStockVerdict>? town = null, long notes = 0)
     {
         ArgumentNullException.ThrowIfNull(stock);
         var lines = new List<string>(stock.Count + 3);
         var named = NamedLine(stock);
+        var purse = coin is { } cash ? AutopilotPlain.Pyreals(cash, notes) : null;
         if (named >= 0)
         {
             lines.Add(AutopilotPlain.StockHeld(stock[named]));
+            if (stock[named].Call == StockCall.HeldBack && purse is not null)
+            {
+                lines.Add(purse);
+                purse = null;
+            }
         }
 
         if (pack is not null)
@@ -203,13 +225,11 @@ public sealed partial class AutopilotHostLogic
         }
 
         var rest = new List<int>(stock.Count);
-        var covered = false;
-        var potionsOut = false;
         for (var i = 0; i < stock.Count; i++)
         {
-            covered |= stock[i].Rule == StockRule.DrinksCovered;
-            potionsOut |= stock[i].Rule == StockRule.PotionsOut;
-            if (i != named && stock[i].Rule is not (StockRule.AccountOnly or StockRule.DrinksCovered or StockRule.PotionsOut))
+            var line = stock[i];
+            if (i != named && line.Rule != StockRule.AccountOnly &&
+                (line.Held > 0 || line.Under > 0 || line.Call != StockCall.None))
             {
                 rest.Add(i);
             }
@@ -218,43 +238,51 @@ public sealed partial class AutopilotHostLogic
         rest.Sort((a, b) => Used(stock[b]).CompareTo(Used(stock[a])) is var by and not 0 ? by : a.CompareTo(b));
         foreach (var i in rest)
         {
-            lines.Add(AutopilotPlain.StockHeld(stock[i]));
+            if (stock[i].Call != StockCall.None)
+            {
+                lines.Add(AutopilotPlain.StockHeld(stock[i]));
+            }
         }
 
         if (town is not null)
         {
-            for (var low = 1; low >= 0; low--)
+            foreach (var v in town)
             {
-                foreach (var v in town)
+                if (TownLow(v) && !InStock(stock, v.Line.Wcid) && AutopilotPlain.TownStockHeld(v) is { } line)
                 {
-                    if (TownLow(v) == (low == 1) && !InStock(stock, v.Line.Wcid) && AutopilotPlain.TownStockHeld(v) is { } line)
-                    {
-                        lines.Add(line);
-                    }
+                    lines.Add(line);
                 }
             }
         }
 
-        if (coin is { } pyreals)
+        if (purse is not null)
         {
-            lines.Add(AutopilotPlain.Pyreals(pyreals));
+            lines.Add(purse);
         }
 
-        if (covered)
+        foreach (var i in rest)
         {
-            lines.Add(AutopilotPlain.DrinksCovered());
+            if (stock[i].Call == StockCall.None)
+            {
+                lines.Add(AutopilotPlain.StockHeld(stock[i]));
+            }
         }
 
-        if (potionsOut)
+        if (town is not null)
         {
-            lines.Add(AutopilotPlain.PotionsOut());
+            foreach (var v in town)
+            {
+                if (!TownLow(v) && !InStock(stock, v.Line.Wcid) && AutopilotPlain.TownStockHeld(v) is { } line)
+                {
+                    lines.Add(line);
+                }
+            }
         }
 
         return lines;
     }
 
-    /// <summary>True for a supply of another town the stop's rule finds under its trip line: bought at the next stop, or waiting for the purse, the load or a stop that failed.</summary>
-    internal static bool TownLow(TownStockVerdict v) => v.Kind is TownStockKind.HeldBack or TownStockKind.Failed || (v.Kind == TownStockKind.Due && v.Token == "due");
+    internal static bool TownLow(TownStockVerdict v) => v.Held < v.Line.TripUnder && v.Kind is TownStockKind.HeldBack or TownStockKind.Failed or TownStockKind.Due;
 
     private static bool InStock(IReadOnlyList<StockOutlook> stock, uint wcid)
     {
@@ -335,15 +363,19 @@ public sealed partial class AutopilotHostLogic
     /// nothing the trigger reads.
     /// </summary>
     /// <param name="session">The session.</param>
-    internal LogisticsCounters? StockReader(IGameSessionView session)
+    internal LogisticsCounters? StockReader(IGameSessionView session) => ReadStock(session, out _);
+
+    private LogisticsCounters? ReadStock(IGameSessionView session, out LogisticsVerdict latest)
     {
+        latest = LogisticsVerdict.AllWell;
         if ((_scenario?.TripReader ?? (_stockGround is { } stockGround ? TripDesk.For(session.State).Reading(stockGround) : null)) is not { Active: true } reader)
         {
             return null;
         }
 
-        reader.Check(session.State);
-        return reader;
+        // OutlookCounted stays true after a successful read even if a later inventory update is incomplete.
+        latest = reader.CheckStock(session.State);
+        return latest.Kind == LogisticsKind.Unread ? null : reader;
     }
 
     private static StockOutlook[] Outlooks(LogisticsCounters reader)
@@ -358,7 +390,7 @@ public sealed partial class AutopilotHostLogic
     }
 
     /// <summary>
-    /// The stock line "up next" names, or -1 for "Her supplies are stocked." First a line the trigger judged short: a due one (the first in the profile's order, as the trip names it), else one whose trip waits for the
+    /// The first line in Supplies, or -1 if no line takes priority. First a line the trigger judged short: a due one (the first in the profile's order, as the trip names it), else one whose trip waits for the
     /// purse, else one whose buffs wait for the next trip. Else, while a Prismatic Taper line calls a trip it is named whatever share of its room is used, since tapers are almost always her shortage (docs/session.md section
     /// 212); another line takes its place only when it is at or past its line and the tapers are not: of those, the one that has used the most of its room, the first on a tie. With no taper line, the line that has used the most
     /// of its room is named once that share reaches <see cref="ShownFrom"/>, so a line with a small keep never reads as short while it is full. A carried, floor-only, account or covered-potion line is never named.
@@ -409,7 +441,7 @@ public sealed partial class AutopilotHostLogic
     /// <summary>True for a line that calls a trip under the count it is judged against.</summary>
     private static bool Calls(in StockOutlook o) => o.Under > 0 && o.Rule is StockRule.Normal or StockRule.Fills;
 
-    /// <summary>A supply line is named in "up next" once this share of its room is used, when her stock has no taper line that calls a trip.</summary>
+    /// <summary>A supply line takes priority once this share of its room is used, when her stock has no taper line that calls a trip.</summary>
     internal const double ShownFrom = 0.5;
 
     /// <summary>

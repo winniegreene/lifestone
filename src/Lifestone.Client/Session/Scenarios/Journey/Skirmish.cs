@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Threat;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Magic;
 using DatReaderWriter.Enums;
@@ -16,8 +17,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// coroutine (<see cref="Run"/>) over a small host (<see cref="ISkirmishHost"/>: which creatures to fight and leave, when the run past is judged again, when a retreat is due, where to log, and its hands). It keeps what a fight-back learns
 /// for the host's lifetime: the bolts refused for a component, the targets whose bolts came to nothing, the dance's rounds.
 /// <para>
-/// The fight-back (M5 D88), check, act, check for each cast: the attacker alive and in reach, the bolt (the highest War Magic projectile the book knows whose chance on the current skill is at least the fight's, <see cref="WarBoltPick.FightChance"/>, else the lowest),
-/// the mana for it; the targeted cast through the host's cast policy; the attacker's death within 2 s. M6 14 the hovering Zefir (<c>Skirmish.Reach.cs</c>): the reach is the spell's own, ACE's range from her skill,
+/// The host releases an attacker for combat. The same <see cref="CombatAttack"/> decision as the hunt compares the bolt, other War spells, a drain and an opener.
+/// The shared cast policy checks the chosen spell on every attempt. Each projectile is tracked through impact while the next cast can begin once her hands are ready. M6 14 the hovering Zefir (<c>Skirmish.Reach.cs</c>): the reach is the spell's own, ACE's range from her skill,
 /// planar where the client draws both; an attacker beyond the bolt's range gets Life Magic when a Harm Other reaches it, else she runs past it at once, left until it attacks her from within her reach; a target with no cast at it in
 /// <see cref="FightBackDecisionSeconds"/> is run past the same way. M6 14 caught on the run (rule 2): on the run, when the attackers the run past stopped her for are spent, it judges again there (<see cref="ISkirmishHost.RunPastAgain"/>)
 /// and the fight-back goes on while it names any; the end line names what is still on her and the last attack heard (<see cref="ISkirmishHost.EndWhy"/>).
@@ -89,22 +90,17 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     /// </summary>
     private const double KillNoticeGraceSeconds = 0.3;
 
-    /// <summary>The seconds a drink's answer is waited for.</summary>
-    private static readonly double NoManaDrinkSeconds = Vitals.DrinkWaits.Seconds(Vitals.DrinkWait.ManaAnswer);
-
-    private int _noManaDrinks;
-    private Vitals.DanceLevel[] _noManaPresses = [];
-    private readonly List<uint> _noManaScratch = [];
-
-    /// <summary>M6 16 Q8: the last bolt's resolving line was a damage or drain line of 0 points.</summary>
-    private bool _resolvedZero;
-
     /// <summary>M6 6 R1F: the bolts ACE refused for a missing component (never cast again by this skirmish's host).</summary>
     private readonly HashSet<uint> _boltsRefused = [];
+    private readonly HashSet<uint> _permanentRefusals = [];
 
     private IGameSessionView S => host.Session;
 
     private JourneyContext Context => host.Context;
+    private string? Account => host.AccountName ?? Context.Facts.FormulaAccount;
+
+    private int BoltCap => FightScenario.PlanCap(null,
+        S.State.Self.Qualities.Level, Context.Facts.CombatOptions, out _);
 
     /// <summary>The fight-backs this skirmish made (report-only).</summary>
     internal int FoughtBack { get; private set; }
@@ -124,9 +120,13 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     internal IEnumerable<ActionHandle?> Run(string leg, bool retreating, string reserveWhy)
     {
         FoughtBack++;
-        FireDanceBegin(); // M6 14 fire dance: a round under fire starts again with the fight-back
+        _fireSeconds = 0;
+        using var recovery = FightScenario.RecoveryFor(Context, Account, WarBoltPick.FightChance(S.State), _attackers, Picker);
+        recovery.ExcludeSpells(_permanentRefusals);
+        _drain = recovery.AttackDrain;
+        _heals = recovery.AttackHeals;
         (_lineSeconds, _lineWhy) = (0, string.Empty);
-        _lineSteppedFor.Clear(); // one step for a line a target in each fight-back (Skirmish.Line.cs)
+        _lineSteppedFor.Clear();
         _serverNoLine.Clear(); // the server's word on a line holds for the place she had it from
         _lineGaveUp = 0; // a line's verdict holds for the one cast it was read for
         var started = S.Clock.Now;
@@ -139,19 +139,79 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             yield return h;
         }
 
-        uint target = 0;
+        using var pending = new PendingShots(this);
+        var attempt = new CastAttempt(S.Actions, S.State, Context.Log, Context.Spells);
+        uint target = 0, selected = 0;
         var tallies = new Dictionary<uint, (double Since, double Fire, int Casts)>(); // M6 14 the hovering Zefir: each target's first frame, the excused seconds then (the dance's and the steps for a line), and the casts at it (the decision window)
         var onTheRun = host.OnTheRun; // M6 14 caught on the run (rule 2): the run past named the set; when it is spent, the run past judges again here
         var judgedAt = double.NaN;
+
+        void Killed(uint guid, string name)
+        {
+            kills++;
+            Kills++;
+            host.Counted(SkirmishTally.Kill);
+            Log($"fight-back: '{name}' 0x{guid:X8} is dead ({casts} cast(s) in this fight-back)");
+            host.Killed(guid, name);
+        }
+
         while (true)
         {
+            pending.ClearProposal();
+            var before = kills;
+            if (pending.Target is { } previous)
+            {
+                if (previous is { Confirmed: true, RingOthers: { } others })
+                {
+                    for (var i = others.Count - 1; i >= 0; i--)
+                    {
+                        var other = others[i];
+                        // A secondary target leaving view alone is not evidence of a kill.
+                        if (S.State.Objects.TryGet(other.Guid, out _) && !Alive(other.Guid))
+                        {
+                            others.RemoveAt(i);
+                            Killed(other.Guid, other.Name);
+                        }
+                    }
+                }
+
+                if (!Alive(previous.Guid))
+                {
+                    pending.Clear();
+                    Killed(previous.Guid, previous.Name);
+                }
+            }
+
+            if (kills != before)
+            {
+                if (!retreating && host.GivesUp() is { } gaveUp)
+                {
+                    host.RetreatDue(Vitals.ApproachCost.AbandonedPrefix, gaveUp);
+                    yield break;
+                }
+            }
+
             if (!retreating && host.EndsTheFight() is { } ends)
             {
                 Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg: it ends before its next cast: {ends} ({casts} cast(s), {kills} kill(s) so far)"));
                 break;
             }
 
-            if (!host.NextAttacker(out var guid, out var name, out var metres))
+            if (!pending.Ready())
+            {
+                yield return null;
+                continue;
+            }
+
+            var found = SelectAttacker(target, out var guid, out var name, out var metres);
+            if (pending.Target is { } aiming && (!found || aiming.Guid != guid))
+            {
+                // Finish accounting for this target before handing a kill or a different aim to the route.
+                yield return null;
+                continue;
+            }
+
+            if (!found)
             {
                 if (!onTheRun || judgedAt == S.Clock.Now)
                 {
@@ -195,9 +255,11 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 yield break;
             }
 
-            if (guid != target)
+            target = guid;
+            if (guid != selected)
             {
-                target = guid;
+                selected = guid;
+                S.Actions.QueryHealth(guid, ActionSource.Host); // same selection as hunting, without delaying a ready cast
                 Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: target '{name}' 0x{guid:X8} at {metres:0.0} m; {host.NewTarget(guid, name)}"));
             }
 
@@ -218,13 +280,15 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             var wcid = S.State.Objects.TryGet(guid, out var targetObject) ? targetObject.Weenie.WeenieClassId : 0u;
             var noLine = TakeLineGaveUp(guid); // the line just read gave this cast's bolt up: Life Magic takes this cast only, and the line is read again before the next (Skirmish.Line.cs)
             var lifeStrike = noLine || _lineShots.BoltsGivenUp(guid); // M6 14 the Zefir: its bolts came to nothing: Harm Other, which no wall stops (Vitals/LifeStrike.cs)
+            FightSnapshot snapshot = default;
+            var move = FightMoveKind.Bolt;
             SpellInfo? spell;
             string bolt;
             BoltLack lack;
             if (lifeStrike)
             {
                 var spent = LifeSpent(guid);
-                if (spent || LifeStrikeAt(guid, wcid, planar) is not { } pick)
+                if (spent || LifeStrikeAt(recovery, guid, wcid, planar) is not { } pick)
                 {
                     var bolts = noLine ? "her bolt has no line from here" : $"its bolts came to nothing {ShotLedger.WastedBeforeDrop} times in a row";
                     var none = spent
@@ -256,12 +320,22 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             else
             {
                 spell = Bolt(wcid, out bolt, out lack);
-                if (spell is not null && S.State.OwnerFigures.OptimizeCombat
-                    && ThreatBoard.For(S).Health.Read(guid, S.Clock.Now) is { Known: true } health && health.Health < health.Max
-                    && WarBoltPick.Finisher(S.State, Context.Spells, spell, wcid, health.Health, planar, WarBoltPick.FightChance(S.State), host.AccountName, _boltsRefused) is { } cheaper)
+                if (spell is not null)
                 {
-                    bolt = string.Create(CultureInfo.InvariantCulture, $"finisher: {cheaper.Name} covers {health.Health:0.#} health even on its lowest hit, saving mana over {spell.Name}");
-                    spell = cheaper;
+                    spell = PickAttack(recovery, guid, name, wcid, planar, pending.Incoming, spell, ref bolt, out move, out var anchor, out snapshot);
+                    if (anchor != guid)
+                    {
+                        var aim = _attackers.First(a => a.Guid == anchor);
+                        (guid, name, metres, wcid) = (aim.Guid, aim.Name, aim.Metres, aim.Wcid);
+                        planar = PlanarMetres(guid, metres);
+                        selected = guid;
+                        S.Actions.QueryHealth(guid, ActionSource.Host);
+                        Log($"fight-back: ring anchor 0x{guid:X8} ({name}), the fullest in reach with a line; {host.NewTarget(guid, name)}");
+                        if (!tallies.TryGetValue(guid, out tally))
+                        {
+                            tallies[guid] = tally = (S.Clock.Now, ExcusedSeconds, 0);
+                        }
+                    }
                 }
 
                 if (spell is not null && SpellReach(spell) is var reach && planar > reach)
@@ -269,7 +343,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                     // M6 14 the hovering Zefir (rule 1): ACE refuses a targeted spell beyond its range (Player.VerifySpellRange, Player_Magic.cs:481-506 @95ef426d): the bolt is not cast. Life Magic when a Harm Other reaches it (rule 2),
                     // else she runs past it (rule 3)
                     var beyond = string.Create(CultureInfo.InvariantCulture, $"it stands {planar:0.0} m off (planar, as ACE measures), beyond {spell.Name}'s range {reach:0.#} m");
-                    if (!LifeSpent(guid) && LifeStrikeAt(guid, wcid, planar) is { } far)
+                    if (!LifeSpent(guid) && LifeStrikeAt(recovery, guid, wcid, planar) is { } far)
                     {
                         (spell, bolt, lifeStrike) = (far.Spell, far.Why, true);
                         Log($"fight-back: Life Magic at '{name}' 0x{guid:X8}: {beyond}; {far.Why}");
@@ -282,6 +356,18 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                         continue;
                     }
                 }
+            }
+
+            if (lifeStrike)
+            {
+                move = spell is not null && DrainPicker.Ids.Contains(spell.Id) ? FightMoveKind.DrainHealth : FightMoveKind.Bolt;
+                snapshot = default;
+            }
+
+            if (pending.Target is not null && (lifeStrike || spell is null))
+            {
+                yield return null;
+                continue;
             }
 
             if (spell is null && lack == BoltLack.NoComponents)
@@ -307,8 +393,15 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             var checkedFrom = S.State.Self.Position;
             var checkedAt = S.Clock.Now;
-            if (!lifeStrike && LineBlocked(guid, name, spell!))
+            var projectile = !lifeStrike && move is FightMoveKind.Bolt or FightMoveKind.War;
+            if (projectile && LineBlocked(guid, name, spell!))
             {
+                if (pending.Target is not null)
+                {
+                    yield return null;
+                    continue;
+                }
+
                 foreach (var h in AnswerNoLine(guid, name, wcid, spell!, retreating))
                 {
                     yield return h;
@@ -317,50 +410,61 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 continue; // check, act, check: the attacker, the lines and the bolt are read again (Skirmish.Line.cs)
             }
 
-            var manaRead = S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
-            var pressLine = spell!.BaseMana;
-            var noMana = retreating || !manaRead ? default : FireDanceNow(spell.BaseMana, out _noManaPresses, out pressLine);
-            // No mana reserve: short of the bolt she first makes mana as the fight does, the dance under fire (Revitalize Self, the press), asked for while the mana still pays the press; then, under the bolt's own cost, a mana drink
-            // that is not the recall's kept potion (ManaDrinks.Find keeps it back). Only when neither pays is the creature left, or taken back by its host to wait for the mana by the host's own rule.
-            if (mana < pressLine && noMana.Move != FireDanceMove.Leave)
+            // Pay for the actual shot, including a cheaper finisher or Life Magic substitution.
+            // A retreat has already committed to movement. It cannot start a recovery cycle.
+            if (spell is null)
             {
-                Log(string.Create(CultureInfo.InvariantCulture, $"fire dance: mana {mana} is under {pressLine} before {spell.Name} ({spell.BaseMana}) at '{name}' 0x{guid:X8}: she makes mana first: {noMana.Token}: {noMana.Why}"));
-                foreach (var h in FireDanceCast(noMana, _noManaPresses, name, guid))
-                {
-                    yield return h;
-                }
-
                 continue;
             }
 
-            if (manaRead && mana < spell.BaseMana)
+            if (snapshot.TargetGuid != guid || recovery.SpellId != spell.Id)
             {
-                var lacking = string.Create(CultureInfo.InvariantCulture, $"mana {mana} is under {spell.Name}'s {spell.BaseMana} with '{name}' 0x{guid:X8} attacking");
-                if (!retreating)
+                recovery.ReadRecovery(S, guid, spell, in snapshot, _boltsRefused);
+            }
+
+            var mana = ManaNow();
+            if (!retreating && mana is { } held)
+            {
+                if (recovery.RecoveryEnabled && recovery.BoltNeedsMana(S, S.Clock.Now))
                 {
-                    Log(string.Create(CultureInfo.InvariantCulture, $"fire dance: {lacking}: no dance pays: {noMana.Token}: {noMana.Why}"));
+                    foreach (var h in Recover(recovery, spell!, held))
+                    {
+                        yield return h;
+                    }
+
+                    if (recovery.AffordableBolt is var cheaper and not 0 && Context.Spells.TryGetValue(cheaper, out var lower))
+                    {
+                        // Recheck reach and line on the new spell before sending it.
+                        if (planar > SpellReach(lower) || LineBlocked(guid, name, lower))
+                        {
+                            foreach (var h in AnswerNoLine(guid, name, wcid, lower, retreating)) { yield return h; }
+                            continue;
+                        }
+
+                        spell = lower;
+                        snapshot = default;
+                        bolt = "affordable level under fire";
+                    }
+                    else if (!recovery.RecoveryWaiting)
+                    {
+                        yield return null;
+                        continue; // Re-read every attacker and the price of the next shot.
+                    }
+
+                    mana = ManaNow();
                 }
+            }
 
-                if (!retreating && _noManaDrinks < Vitals.DrinkWaits.ManaDrinksBound && Vitals.ManaDrinks.Find(S.State, _noManaScratch, out var drinkGuid, out var drink, out _, out var drinksHeld))
+            if (mana is { } available && (retreating ? available < spell!.BaseMana : !recovery.CanPay(available)))
+            {
+                if (pending.Target is not null)
                 {
-                    _noManaDrinks++;
-                    Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: {lacking}: a mana drink first: {drink.Name} 0x{drinkGuid:X8} (+{drink.Boost}, {drinksHeld} drink(s) held besides the recall's kept potion); check after: the mana read again"));
-                    var sent = S.Actions.Drink(drinkGuid, ActionSource.Automation);
-                    foreach (var h in host.Until(() => sent.Outcome is not null, NoManaDrinkSeconds))
-                    {
-                        yield return h;
-                    }
-
-                    foreach (var h in host.Until(() => S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var after, out _) && after > mana, NoManaDrinkSeconds))
-                    {
-                        yield return h;
-                    }
-
-                    Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: the mana drink: check after: mana {mana} -> {(S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var now, out _) ? now.ToString(CultureInfo.InvariantCulture) : "unread")}"));
+                    yield return null; // A shot can still land. Keep the target until that answer before leaving it.
                     continue;
                 }
 
-                if (!retreating && host.WaitsForMana(guid, spell, lacking))
+                var lacking = string.Create(CultureInfo.InvariantCulture, $"mana {available} is under {spell!.Name}'s {spell.BaseMana} with '{name}' 0x{guid:X8} attacking");
+                if (!retreating && host.WaitsForMana(guid, spell, lacking, recovery.LastOrder))
                 {
                     yield break; // the host's own wait for the mana, then its fight again: no retreat is set due
                 }
@@ -372,6 +476,19 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                     ? $"fight-back (retreating): {lacking}: left; the walk back goes on"
                     : string.Create(CultureInfo.InvariantCulture, $"fight-back: {lacking}: no dance pays and no spare drink is held: left; the walk goes on (no fight path leaves on a mana line; the safety lines and the survival layer still read its hits; health {VitalWord(MageTemplate.MaxHealth)}; {host.LastAttackWord()})"));
                 continue;
+            }
+
+            if (!retreating && !lifeStrike && S.State.Self.Position is { } here
+                && recovery.PriorityDrain(S, S.Clock.Now, in here, guid))
+            {
+                foreach (var h in Recover(recovery, spell, mana ?? 0)) { yield return h; }
+                yield return null;
+                continue;
+            }
+
+            if (projectile && move == FightMoveKind.Bolt && snapshot.TargetGuid == guid)
+            {
+                pending.Propose(in snapshot, spell!);
             }
 
             // M6 6 R1F: the check before each cast: the magic mode (check, act, check; a refused cast left the climber out of it in live round 1); not reached is the named stop.
@@ -387,7 +504,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             // The walk can release Run while the body is still coasting. Never spend
             // the first ranged bolt on the line from before the stop.
-            if (!lifeStrike && tally.Casts == 0 && planar > Vitals.RunPast.MeleeReachMetres && checkedFrom is { } from)
+            if (projectile && tally.Casts == 0 && planar > Vitals.RunPast.MeleeReachMetres && checkedFrom is { } from)
             {
                 var sample = from;
                 while (S.Clock.Now - checkedAt < 0.35)
@@ -401,93 +518,115 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
                     sample = current;
                 }
+            }
 
-                if (!Alive(guid))
-                {
-                    continue;
-                }
+            if (!Alive(guid) || (pending.Target is not null && checkedAt != S.Clock.Now))
+            {
+                continue; // changing mode or stepping took time, so read the target and its incoming damage again
+            }
 
-                if (S.State.Self.Position is { } stopped && stopped.ToGlobal().DistanceTo(from.ToGlobal()) > 0.01 &&
-                    LineBlocked(guid, name, spell!))
+            // Either body can move while settling or changing mode, even if our own position is unchanged.
+            if (projectile && checkedAt != S.Clock.Now && LineBlocked(guid, name, spell))
+            {
+                foreach (var h in AnswerNoLine(guid, name, wcid, spell, retreating)) { yield return h; }
+                continue;
+            }
+
+            var request = recovery.AttackRequest(S, guid, spell, move, projectile);
+            var mark = (int)Math.Min(S.State.Chat.Total, int.MaxValue);
+            var shot = pending.Begin(guid, name, spell, lifeStrike, metres, move);
+            var end = attempt.Start(request, S.Clock.Now);
+            while (end == CastEnd.Running)
+            {
+                yield return null;
+                var tries = attempt.Report.Tries;
+                var retryMark = (int)Math.Min(S.State.Chat.Total, int.MaxValue);
+                end = attempt.Step(S.Clock.Now);
+                if (attempt.Report.Tries > tries)
                 {
-                    foreach (var h in AnswerNoLine(guid, name, wcid, spell!, retreating)) { yield return h; }
-                    continue;
+                    // The final try owns the projectile and any damage, including a lower level after a fizzle.
+                    mark = retryMark;
+                    pending.Cancel(shot);
+                    spell = Context.Spells[attempt.Report.SpellId];
+                    shot = pending.Begin(guid, name, spell, lifeStrike, metres, move);
                 }
             }
 
-            var cast = new TravelLeg.CastResult();
-            var chatMark = S.State.Chat.Total; // M6 14 bolt wait: the bolt's own lines are the ones after this
-            var picture = ThreatBoard.For(S).Health;
-            picture.Aim(guid); // M6 16 Q5: a line naming its name, until the bolt's wait ends, is this target's in the one health picture (not the nearest of the name)
-            foreach (var h in host.Cast(spell!.Id, guid, cast))
+            if (end is CastEnd.LineBlocked or CastEnd.TargetDied || attempt.Handle is not { } handle)
             {
-                yield return h;
+                pending.Cancel(shot);
+                if (end is CastEnd.Cancelled or CastEnd.DryRun or CastEnd.InTheAir)
+                {
+                    host.Fail("fight-back:cast", attempt.Report.Why ?? end.Name());
+                    yield break;
+                }
+
+                yield return null;
+                continue;
             }
 
             casts++;
             tallies[guid] = tallies[guid] with { Casts = tallies[guid].Casts + 1 };
             Casts++; // M6 14 the crowded passage: the walk's stops read each fight-back's casts and kills
             host.Counted(SkirmishTally.Cast); // M6 14 approach cost (rule 2): the crossing's casts
-            Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: cast {spell.Name} ({bolt}) at '{name}' 0x{guid:X8} ({metres:0.0} m): {ScriptLeg.Describe(cast.Handle!)}; health {VitalWord(MageTemplate.MaxHealth)}, mana {VitalWord(MageTemplate.MaxMana)}"));
-            if (WarBoltPick.IsComponentRefusal(cast.Handle, host.RefusalSince(cast.Mark)))
+            Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: cast {spell.Name} ({bolt}) at '{name}' 0x{guid:X8} ({metres:0.0} m): {ScriptLeg.Describe(handle)}; health {VitalWord(MageTemplate.MaxHealth)}, mana {VitalWord(MageTemplate.MaxMana)}"));
+            if (WarBoltPick.IsComponentRefusal(handle, host.RefusalSince(mark)))
             {
                 _boltsRefused.Add(spell.Id); // M6 6 R1F: never cast again on this leg; the next pick follows at once
-                picture.Release(guid); // M6 16 Q5: nothing flew
+                pending.Cancel(shot);
                 Log($"fight-back: {spell.Name} was refused for a missing component (0x0400): dropped for this leg; the next bolt is picked");
                 continue;
             }
 
-            if (!lifeStrike && ServerStoppedBolt(cast.Handle, guid, chatMark))
+            var report = attempt.Report;
+            if (projectile)
+            {
+                recovery.NoteProjectileResult(in report);
+                if (end == CastEnd.ServerError && recovery.RefusedForGood(S, in report))
+                {
+                    _permanentRefusals.Add(spell.Id);
+                    recovery.ExcludeSpells(_permanentRefusals);
+                    pending.Cancel(shot);
+                    Log($"fight-back: {spell.Name} repeatedly refused (0x{report.Code:X4}), dropped for this leg");
+                    continue;
+                }
+            }
+
+            recovery.RecoveryCastResult(in report);
+            if (move == FightMoveKind.Debuff)
+            {
+                var retry = recovery.RetryOpener(S, guid, end, attempt.Report.Tries - attempt.Report.ManaRefusals);
+                if (retry)
+                {
+                    pending.Cancel(shot);
+                    yield return null;
+                    continue;
+                }
+
+                _opened.Add(guid);
+            }
+
+            if (end is CastEnd.ManaShort or CastEnd.Busy or CastEnd.Fizzled)
+            {
+                pending.Cancel(shot); // Nothing was released. Never wait for an impact or count a wall hit.
+                yield return null;
+                continue;
+            }
+
+            pending.Confirm(shot, handle, wcid);
+            if (projectile && shot.Answer is null && ServerStoppedBolt(handle, guid))
             {
                 // ACE made no projectile it let fly: the launch test met the world first (WorldEntryCollision, or IsProjectileVisible false and OnCollideEnvironment; WorldObject_Magic.CreateSpellProjectiles,
                 // WorldObject_Magic.cs:1828-1838 @95ef426d). Live sprint 18 22:16:28-22:17:03 UTC: six Crushing Shames at a Dark Wisp 0x8000306A, each "Clear" by the shot check and ended so, each waited 2 s for a line
-                picture.Release(guid);
+                pending.Cancel(shot);
                 _serverNoLine.Add(guid);
-                Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: the server let no bolt fly at '{name}' 0x{guid:X8} from here ({ScriptLeg.Describe(cast.Handle!)}): there is no line from where she stands; no bolt is cast at it from here again"));
+                Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: the server let no bolt fly at '{name}' 0x{guid:X8} from here ({ScriptLeg.Describe(handle)}): there is no line from where she stands; no bolt is cast at it from here again"));
                 continue; // check, act, check: the line is read again, the server's word first (Skirmish.Line.cs)
-            }
-
-            // M6 14 bolt wait (the owner, 2026-11-15; live ladder23 02:50:34.006 landed, 02:50:36.021 the next try: two seconds of nothing after every bolt that does not kill): the wait ends when this bolt has resolved (its damage line
-            // or the target's resist, BoltLine) and the kill notice's grace has passed, or at the kill; the bound stands when no line comes (a wall hit, a projectile lost)
-            var dying = guid;
-            var waitFrom = S.Clock.Now;
-            var boltWait = BoltWaitFor(spell.Id, metres);
-            var lifeCast = lifeStrike;
-            var (resolvedAt, resolvedBy) = (double.NaN, string.Empty);
-            foreach (var h in host.Until(() => BoltResolved(dying, chatMark, ref resolvedAt, ref resolvedBy), boltWait))
-            {
-                yield return h;
-            }
-
-            picture.Release(dying); // M6 16 Q5: the bolt has resolved (or its wait ended): a later line of the name is the nearest's again
-
-            if (Alive(dying))
-            {
-                Log(double.IsNaN(resolvedAt)
-                    ? string.Create(CultureInfo.InvariantCulture, $"fight-back: no damage or resist line for {spell.Name} at '{name}' 0x{dying:X8} within {boltWait:0.#} s (a wall hit or a projectile lost): the next cast")
-                    : string.Create(CultureInfo.InvariantCulture, $"fight-back: {spell.Name} resolved at '{name}' 0x{dying:X8} ({resolvedBy}) {resolvedAt - waitFrom:0.0} s after the cast's end; no kill notice within the grace {KillNoticeGraceSeconds:0.#} s: the next cast at once"));
-                var zeroHit = !double.IsNaN(resolvedAt) && host.ZeroPointsComeToNothing && _resolvedZero; // M6 16 Q8: a host may count a line of 0 points as nothing (the quest steps' rule; the travel leg: any line resolves); the line shows it flew
-                NoteNoLine(dying, name, spell.Name, lifeCast, resolved: !double.IsNaN(resolvedAt) && !zeroHit, flew: zeroHit || cast.Handle?.Outcome is { Kind: ActionOutcomeKind.Confirmed }); // M6 14 the Zefir: bolts that come to nothing switch to Life Magic; life casts that come to nothing leave it
-            }
-
-            if (!Alive(dying))
-            {
-                kills++;
-                Kills++;
-                host.Counted(SkirmishTally.Kill);
-                Log($"fight-back: '{name}' 0x{dying:X8} is dead ({casts} cast(s) in this fight-back)");
-                host.Killed(dying, name);
-                if (!retreating && host.GivesUp() is { } gaveUp)
-                {
-                    // M6 14 approach cost (rule 2): the measured crossing will not reach the portal above the reserve: she leaves now, before the mana line forces it, and the crossing is held for one buff cycle
-                    host.RetreatDue(Vitals.ApproachCost.AbandonedPrefix, gaveUp);
-                    yield break;
-                }
             }
         }
 
-        // M6 14 caught on the run: the end line says truthfully why it ended: the creatures still on her and why none is fought now, and the last attack heard
         Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg: done: {host.EndWhy(onTheRun)}; casts={casts} kills={kills} s={S.Clock.Now - started:0.0}; health {VitalWord(MageTemplate.MaxHealth)}, mana {VitalWord(MageTemplate.MaxMana)}"));
+        pending.ClearProposal();
         KeepClearOfStanding(leg);
         foreach (var h in host.PeaceNow())
         {
@@ -572,66 +711,22 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             : string.Create(c, $"fight-back {FoughtBack} on the {leg} leg: the next plan keeps clear of the {standing.Count} creature(s) still standing within {NpcBodies.RouteMetres:0} m, each a body on it: {string.Join(", ", words)}"));
     }
 
-    /// <summary>The wait after a bolt ends: <paramref name="target"/> is dead, or this bolt's line (<see cref="BoltLine"/>) has come and <see cref="KillNoticeGraceSeconds"/> have passed since; the line's time and words are kept.</summary>
-    private bool BoltResolved(uint target, long chatMark, ref double resolvedAt, ref string resolvedBy)
-    {
-        if (!Alive(target))
-        {
-            return true;
-        }
-
-        if (double.IsNaN(resolvedAt) && BoltLine(chatMark, out var zero) is { } line)
-        {
-            (resolvedAt, resolvedBy, _resolvedZero) = (S.Clock.Now, line, zero);
-        }
-
-        return !double.IsNaN(resolvedAt) && S.Clock.Now - resolvedAt >= KillNoticeGraceSeconds;
-    }
-
-    /// <summary>
-    /// M6 14 bolt wait: the first line since <paramref name="mark"/> (<c>S.State.Chat.Total</c> before the cast) that says her bolt resolved, or null: a System line of the Magic type (<see cref="FightTally.MagicChatType"/>) that
-    /// <see cref="FightTally.Classify"/> reads as her damage dealt ("You scorch ... for 82 points with Ilservian's Flame."), or as the target's resist of her spell ("... resists your spell"; not her own resist of a creature's spell). The
-    /// ground fight ends its hit wait the same way (<c>FightScenario.HitWait</c>, its damage lines).
-    /// </summary>
-    private string? BoltLine(long mark, out bool zero)
-    {
-        zero = false;
-        var chat = S.State.Chat;
-        var fresh = (int)Math.Min(chat.Count, chat.Total - mark);
-        for (var i = chat.Count - fresh; i < chat.Count; i++)
-        {
-            var line = chat[i];
-            if (line.Kind != ChatKind.System || line.ChatType != FightTally.MagicChatType)
-            {
-                continue;
-            }
-
-            var kind = FightTally.Classify(line.Text, out var amount, out _);
-            if (kind is MagicLineKind.DamageDealt or MagicLineKind.DrainDealt || (kind == MagicLineKind.Resist && line.Text.EndsWith(" resists your spell", StringComparison.Ordinal)))
-            {
-                zero = kind != MagicLineKind.Resist && amount <= 0; // M6 16 Q8: a damage or drain line of 0 points (read by a host that counts it as nothing)
-                return kind == MagicLineKind.DamageDealt ? "its damage line" : kind == MagicLineKind.DrainDealt ? "its drain line (Harm Other's)" : "the target resisted it";
-            }
-        }
-
-        return null;
-    }
-
     private string VitalWord(uint id) => S.State.Self.Qualities.TryGetVitalLevels(id, out var cur, out var max) ? string.Create(CultureInfo.InvariantCulture, $"{cur}/{max}") : "unread";
 
     /// <summary>The mana held, or null when unread.</summary>
     private uint? ManaNow() => S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) ? mana : null;
 
     /// <summary>
-    /// The fight-back's bolt: <see cref="WarBoltPick.ChooseCastableFor"/> over the book (the SpellTable's <see cref="JourneyContext.Spells"/>) at the fight's chance (<see cref="WarBoltPick.FightChance"/>), the bolts refused for a component and the ones the pack is short of
-    /// left out (M6 6 R1F); the choice in words. The pack is judged on the foci formula when it holds the War Magic focus (<see cref="LevelFloor.HeldForAccount"/> with no account name: the journey's context carries the account's key, not the
-    /// name the server hashes, so a pack without the focus is not judged before the cast and the refusal rule drops the bolt).
+    /// Choose a bolt for this creature within the job's cap, using the live skill and the
+    /// account's component formula. Exclude permanent refusals before diagnosing missing stock.
     /// </summary>
     private SpellInfo? Bolt(uint wcid, out string why, out BoltLack lack)
     {
         var skill = GearCasts.TryCurrentSkill(S.State.Self.Qualities, MageTemplate.WarMagic, out var current, out var skillWhy) ? current : (uint?)null;
-        var held = LevelFloor.HeldForAccount(S.State, MagicSchool.WarMagic, host.AccountName); // M6 16 Q8: the host's account (null for the travel leg and the quest steps, as before)
-        var spell = WarBoltPick.ChooseCastableFor(Context.Spells, S.State.Self.Spellbook.Spells.Keys, skill, WarBoltPick.FightChance(S.State), held, host.AccountName, _boltsRefused, wcid, out why, out lack); // M6 14: the line that hits this creature hardest (BoltElement), as the hunting fight's
+        var held = LevelFloor.HeldForAccount(S.State, MagicSchool.WarMagic, Account);
+        var cap = BoltCap;
+        var known = S.State.Self.Spellbook.Spells.Keys.Where(id => !_permanentRefusals.Contains(id) && (!WarSpellData.TryGet(id, out var row) || row.Level <= cap));
+        var spell = WarBoltPick.ChooseCastableFor(Context.Spells, known, skill, WarBoltPick.FightChance(S.State), held, Account, _boltsRefused, wcid, out why, out lack, CasterWar.Held(S.State)); // M6 14: the line that hits this creature hardest (BoltElement), as the hunting fight's
         if (skill is null && spell is not null)
         {
             why += " (" + skillWhy + ")";

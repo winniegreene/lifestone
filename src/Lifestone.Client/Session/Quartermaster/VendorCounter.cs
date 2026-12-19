@@ -1,5 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Data.Animation;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -373,6 +375,41 @@ public static class VendorCounter
     /// <summary>How long a re-opened shop may take to show after the server's answer (0062 follows the UseDone by up to about a second, <c>GameStateReducer.Vendor.cs</c>).</summary>
     public const double ReopenSeconds = 3;
 
+    /// <summary>Turn once in place after settling, releasing the key on reaching or crossing the bearing. Never chase the last few degrees back and forth.</summary>
+    internal static IEnumerable<ActionHandle?> Face(IGameSessionView session, uint vendor)
+    {
+        var move = session.Actions.Move;
+        if (move.SeesVendor(session.State.Objects, vendor) != true || Error() is not { } first || Math.Abs(first) <= BuffBotStation.FaceToleranceDegrees)
+        {
+            yield break;
+        }
+
+        var key = first > 0 ? MotionCommands.TurnRight : MotionCommands.TurnLeft;
+        var until = session.Clock.Now + BuffBotStation.FaceSeconds;
+        try
+        {
+            yield return move.Command(key, true, ActionSource.Automation);
+            while (session.Clock.Now < until && Error() is { } error && Math.Sign(first) == Math.Sign(error) && Math.Abs(error) > BuffBotStation.FaceToleranceDegrees)
+            {
+                yield return null;
+            }
+        }
+        finally
+        {
+            _ = move.Command(key, false, ActionSource.Automation);
+        }
+
+        double? Error()
+        {
+            if (move.BodyPosition is not { } me || !session.State.Objects.TryGet(vendor, out var seller) || seller.Position is not { } at)
+            {
+                return null;
+            }
+
+            return VendorSight.BearingError(me, at);
+        }
+    }
+
     /// <summary>
     /// Opens <paramref name="vendor"/>'s shop: the one open send, its answer, then the check that the read model holds this vendor's shop open, waited for up to <paramref name="seconds"/> through
     /// <paramref name="until"/> (none when 0). <paramref name="result"/> holds the handle and the check after.
@@ -386,6 +423,8 @@ public static class VendorCounter
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(result);
+        foreach (var h in Face(session, vendor)) { yield return h; }
+
         var handle = SendOpen(session, vendor);
         result.Handle = handle;
         yield return handle;

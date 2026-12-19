@@ -631,7 +631,6 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// <summary>The last cast's handle and the marks before it.</summary>
     protected internal sealed class CastResult
     {
-        /// <summary>The last attempt's handle.</summary>
         public ActionHandle? Handle { get; set; }
 
         /// <summary>The chat mark before the last attempt.</summary>

@@ -39,7 +39,7 @@ public sealed partial class FightScenario
     private BoltPick? BestBoltOn(GameState state, uint wcid)
     {
         // M6 16 E5e3: the one function a creature, which the wear judge's element asks of every creature of the ground (CastElement.OnGround) on the terms stated below (StartElement)
-        return CastElement.BestOn(state, wcid, SpellOrNull, _buffOptions.CastChance, LevelCapFor(state.Self.Qualities), _droppedSpells.Contains, _boltElement);
+        return CombatTargets.BestBolt(state, wcid, SpellOrNull, _droppedSpells.Contains, _buffOptions.CastChance, LevelCapFor(state.Self.Qualities), _boltElement);
     }
 
     /// <summary>The mean plain hit of the best line on <paramref name="wcid"/> (0 when every castable line is resisted whole), or null when no line can be cast: the ground's check (<see cref="GroundWants.Check"/>).</summary>

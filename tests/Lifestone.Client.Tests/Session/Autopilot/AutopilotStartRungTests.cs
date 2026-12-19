@@ -137,7 +137,7 @@ public sealed class AutopilotStartRungTests(ITestOutputHelper output)
     [Theory]
     [InlineData(29, Outskirts)] // about to lapse: not read standing
     [InlineData(31, Cave)]
-    [InlineData(300, Cave)] // under the trip rule's line (BuffBotRule.TripUnderSeconds, 420): a relaunch at the bot's trip home; the run's stop at the bot renews the lines before its way out reads the gate
+    [InlineData(BuffBotRule.TripUnderSeconds - 1, Cave)] // under the trip rule's line: a relaunch at the bot's trip home; the run's stop at the bot renews the lines before its way out reads the gate
     public void Lines_with_too_few_seconds_left_are_not_read_standing(double seconds, string expected)
     {
         Assert.Equal(30, AutopilotHostLogic.StartStandsSeconds);

@@ -201,7 +201,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
     /// <summary>
     /// Lifestone's own: the seconds a spell of the bot's must have left for a start to read its line standing: half a minute, so the spell is on her when the read is used. It is not the field's line
-    /// (<see cref="BuffBotRule.TripUnderSeconds"/>, 7 minutes): a relaunch is most often made at the bot's trip home, when every line is under that line, and the run the start builds stops at the bot before
+    /// (<see cref="BuffBotRule.TripUnderSeconds"/>): a relaunch is most often made at the bot's trip home, when every line is under that line, and the run the start builds stops at the bot before
     /// anything else at home and reads the whole gate live at its way out (<c>LeavingHeld</c>), so a line about to lapse is renewed before it is counted on.
     /// </summary>
     public const double StartStandsSeconds = 30;

@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
 /// The line before a bolt (docs/session.md section 215). Before each War Magic bolt the skirmish asks the session's shot check (<see cref="IShotCheck"/>). Clear, or no answer: the bolt is cast, and the bolts that come to nothing
-/// stay the backstop (<c>Skirmish.LifeStrike.cs</c>). Blocked: once a target in a fight-back she steps to a spot with a line (<see cref="LineSpot"/>) and the loop reads everything again; blocked again, or no step possible, the bolt
+/// stay the backstop (<c>Skirmish.LifeStrike.cs</c>). Blocked: up to twice a target in a fight-back she steps to a spot with a line (<see cref="LineSpot"/>) and the loop reads everything again; blocked again, or no step possible, the bolt
 /// is given up before it is paid for and Life Magic takes that one cast. The verdict is the line's, read from where both stood: it is read again before the next cast at the target.
 /// </summary>
 internal sealed partial class Skirmish
@@ -33,60 +33,11 @@ internal sealed partial class Skirmish
     internal const double LineApproachSeconds = 20;
 
     /// <summary>
-    /// The most steps to a clear spot one target gets in one fight under <c>shared_fight_answers = on</c>, each followed by a new shot check (Lifestone's own bound: the walk's one step and one more from the new place); then the fight's own drop.
+    /// The most steps to a clear spot one target gets in one fight, each followed by a new shot check (Lifestone's own bound: the walk's one step and one more from the new place); then the fight's own drop.
     /// </summary>
     internal const int ClearSpotTries = 2;
 
-    /// <summary>Which fight reads a shot check. Each keeps its own answer to a Blocked one, behind <see cref="AnswerShot"/>, unless <c>shared_fight_answers = on</c>; the answers differ and are listed in docs/automation-engine.md (BlockedShotAnswer).</summary>
-    internal enum ShotFight
-    {
-        /// <summary>The walk's fight-back: the step for a line, then Life Magic.</summary>
-        FightBack,
-
-        /// <summary>The ground fight: the wall stay, else the target dropped.</summary>
-        GroundFight,
-
-        /// <summary>The quest step's kill: one walk closer if it may, else the target dropped.</summary>
-        QuestKill,
-
-        /// <summary>The quest step's seek before the skirmish takes over: one walk closer, else the target dropped.</summary>
-        QuestSeek,
-    }
-
-    /// <summary>What a fight does with a shot check's verdict.</summary>
-    internal enum ShotMove
-    {
-        /// <summary>Not blocked: the bolt goes.</summary>
-        Cast,
-
-        /// <summary>Blocked: <see cref="AnswerNoLine"/>'s steps, then Life Magic takes the cast.</summary>
-        StepThenLife,
-
-        /// <summary>Blocked: the wall stay if it holds, else the target dropped.</summary>
-        WallStayThenDrop,
-
-        /// <summary>Blocked: one walk closer if the caller may, else the target dropped.</summary>
-        WalkOnceThenDrop,
-
-        /// <summary>Blocked, <c>shared_fight_answers = on</c>: she steps to a clear spot (<see cref="ClearSpotStep"/>) and shoots again, up to <see cref="ClearSpotTries"/> times, then the fight's own drop.</summary>
-        StepToClearSpot,
-    }
-
-    /// <summary>The one place a Blocked shot verdict is read: the move <paramref name="fight"/> makes on <paramref name="verdict"/>.</summary>
-    /// <param name="verdict">The shot check's verdict.</param>
-    /// <param name="fight">The fight asking.</param>
-    /// <param name="mode"><c>shared_fight_answers</c>: on gives every fight <see cref="ShotMove.StepToClearSpot"/>; off and report give the fight's own answer.</param>
-    internal static ShotMove AnswerShot(in ShotVerdict verdict, ShotFight fight, SharedFightAnswersMode mode = SharedFightAnswersMode.Off) =>
-        verdict.Answer != ShotAnswer.Blocked
-            ? ShotMove.Cast
-            : mode == SharedFightAnswersMode.On ? ShotMove.StepToClearSpot
-            : fight switch
-            {
-                ShotFight.FightBack => ShotMove.StepThenLife,
-                ShotFight.GroundFight => ShotMove.WallStayThenDrop,
-                ShotFight.QuestKill or ShotFight.QuestSeek => ShotMove.WalkOnceThenDrop,
-                _ => throw new ArgumentOutOfRangeException(nameof(fight), fight, "no answer to a blocked shot for this fight"),
-            };
+    internal static bool Blocked(in ShotVerdict verdict) => verdict.Answer == ShotAnswer.Blocked;
 
     private readonly ShotLedger _lineShots = host.Shots ?? new(text => host.Log(text));
     private readonly Dictionary<uint, int> _lineSteppedFor = [];
@@ -120,17 +71,17 @@ internal sealed partial class Skirmish
         var verdict = _lineShots.Before(S.Actions.Shots, S, spell.Id, guid, name);
         _lineWhy = verdict.Why;
         _touchingTarget = verdict.Touching ? guid : 0;
-        return AnswerShot(verdict, ShotFight.FightBack, Context.Facts.SharedFightAnswers) != ShotMove.Cast;
+        return Blocked(verdict);
     }
 
     /// <summary>
-    /// A bolt at <paramref name="target"/> the server ended with no projectile (<see cref="ShotLedger.EndedWithNoBolt"/>) while it lives and no line of hers named it since <paramref name="chatMark"/>: ACE's launch test met the world.
+    /// A bolt at <paramref name="target"/> the server ended with no projectile (<see cref="ShotLedger.EndedWithNoBolt"/>) while it lives and no line of hers answered it: ACE's launch test met the world.
     /// Booked once on the leg's ledger (<see cref="ShotLedger.NoteNoBolt"/>), checked or not. At the ledger's count its bolts are given up and Life Magic takes it (<see cref="GiveUpBolts"/>). A confirmed launch failure also blocks
     /// the line when the client skipped its check at touching distance. Only a previously clear check counts as a disagreement.
     /// </summary>
-    private bool ServerStoppedBolt(ActionHandle? cast, uint target, long chatMark)
+    private bool ServerStoppedBolt(ActionHandle? cast, uint target)
     {
-        if (!ShotLedger.EndedWithNoBolt(cast?.Outcome) || !Alive(target) || BoltLine(chatMark, out _) is not null)
+        if (!ShotLedger.EndedWithNoBolt(cast?.Outcome) || !Alive(target))
         {
             return false;
         }
@@ -147,20 +98,19 @@ internal sealed partial class Skirmish
         return booked.CheckWasClear || _touchingTarget == target;
     }
 
-    /// <summary>A bolt at <paramref name="guid"/> has no line: the step for one (once a target; under <c>shared_fight_answers = on</c> up to <see cref="ClearSpotTries"/> times) in a fight-back, else its bolts given up for Life Magic.</summary>
+    /// <summary>A bolt at <paramref name="guid"/> has no line: the step for one (up to <see cref="ClearSpotTries"/> times) in a fight-back, else its bolts given up for Life Magic.</summary>
     private IEnumerable<ActionHandle?> AnswerNoLine(uint guid, string name, uint wcid, SpellInfo spell, bool retreating)
     {
         var c = CultureInfo.InvariantCulture;
         string giveUp;
         var stepped = _lineSteppedFor.GetValueOrDefault(guid);
-        var allowed = Context.Facts.SharedFightAnswers == SharedFightAnswersMode.On ? ClearSpotTries : 1;
         if (retreating)
         {
             giveUp = "she does not step aside for a line on the walk back";
         }
-        else if (stepped >= allowed)
+        else if (stepped >= ClearSpotTries)
         {
-            giveUp = stepped == 1 ? "she has already stepped once for a line to it in this fight-back" : string.Create(c, $"she has already stepped {stepped} times for a line to it in this fight-back");
+            giveUp = string.Create(c, $"she has already stepped {stepped} times for a line to it in this fight-back");
         }
         else
         {
@@ -223,7 +173,7 @@ internal sealed partial class Skirmish
     internal delegate IEnumerable<ActionHandle?> LineWalk(CellFrame spot, string why, double maxSeconds, LineStepResult result, Func<bool>? doneWhen);
 
     /// <summary>
-    /// The one step to a clear spot, the fight-back's and, under <c>shared_fight_answers = on</c>, every fight's: the nearest spot round her with a clear line (<see cref="LineSpot"/>) within the spell's range less the walk's tolerance;
+    /// The shared step to a clear spot: the nearest spot round her with a clear line (<see cref="LineSpot"/>) within the spell's range less the walk's tolerance;
     /// else a walk toward the target until its bolt has a line (<see cref="LineApproachSeconds"/>). The caller reads the line again after it.
     /// </summary>
     /// <param name="s">The session.</param>
@@ -287,25 +237,6 @@ internal sealed partial class Skirmish
 
         run.End = ClearSpotEnd.NoLine;
         run.GiveUp = string.Create(c, $"the walk toward it found no line in {run.Seconds:0.0} s ({approach.Failure ?? "it reached its goal with no line"})");
-    }
-
-    /// <summary>The one line a fight that is not the fight-back says where <c>shared_fight_answers = report</c> would answer a blocked shot otherwise: once a target and fight.</summary>
-    /// <param name="log">The fight's log.</param>
-    /// <param name="said">What was said already.</param>
-    /// <param name="fight">The fight asking.</param>
-    /// <param name="guid">The target.</param>
-    /// <param name="name">Its name.</param>
-    /// <param name="verdict">The blocked verdict.</param>
-    /// <param name="spot">Reads the spot the step would take, or why none (<see cref="SpotRound"/>); asked only when the line is said.</param>
-    internal static void ReportShot(Action<string> log, HashSet<(uint, ShotFight)> said, ShotFight fight, uint guid, string name, in ShotVerdict verdict, Func<string> spot)
-    {
-        if (fight == ShotFight.FightBack || !said.Add((guid, fight)))
-        {
-            return;
-        }
-
-        var today = fight == ShotFight.GroundFight ? "she stays at the wall or drops it" : "she walks closer once, then drops it";
-        log(string.Create(CultureInfo.InvariantCulture, $"shared fight answers (report): {fight} fight: the shot at '{name}' 0x{guid:X8} is blocked ({verdict.Why}): today {today}; the shared rule: she steps to a clear spot and shoots again (at most {ClearSpotTries} tries, then the fight's own drop); {spot()}"));
     }
 
     /// <summary>True when a bolt of <paramref name="spellId"/> from where she stands now flies clear to <paramref name="guid"/> within <paramref name="range"/> metres (planar, as ACE measures a spell's range): the approach's stop.</summary>

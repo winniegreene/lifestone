@@ -1995,7 +1995,7 @@ public sealed class CellRoutePlanner
             probed |= body.Probed && reach < body.Radius + StaticClearanceMetres + ProbedReachMetres;
         }
 
-        return probed && !FootStands(cell, point);
+        return probed && !FootStands(cell.Id, point);
     }
 
     /// <summary>
@@ -2018,19 +2018,19 @@ public sealed class CellRoutePlanner
     /// of its height and the human body is placed there (<c>CPhysicsObj::SetPosition</c> with placement, as the pre-check's placement probe) moving no more than <see cref="BodyStandsSlackMetres"/>: under a
     /// table or an arch the foot fits and the body does not (0x01060182: the world walk's rooms, the pre-check refused "no room to stand"). False without the dats, so the disc stands as before.
     /// </summary>
-    private bool FootStands(EnvCellData cell, Vector3 point)
+    private bool FootStands(uint cellId, Vector3 point)
     {
         if (World() is not { } world || _cells.Structures.Dats is not { } dats)
         {
             return false;
         }
 
-        var key = (cell.Id, (int)MathF.Round(point.X / FootStandsGridMetres), (int)MathF.Round(point.Y / FootStandsGridMetres), (int)MathF.Round(point.Z / FootStandsGridMetres));
+        var key = (cellId, (int)MathF.Round(point.X / FootStandsGridMetres), (int)MathF.Round(point.Y / FootStandsGridMetres), (int)MathF.Round(point.Z / FootStandsGridMetres));
         return _footStands.GetOrAdd(key, k =>
         {
             lock (world)
             {
-                if (!world.TryFixedGroundZ(new CellFrame(cell.Id, new AcFrame(point, Quaternion.Identity)), StairFoot, out var z, out _) || MathF.Abs(z - point.Z) > StepUpMetres)
+                if (!world.TryFixedGroundZ(new CellFrame(cellId, new AcFrame(point, Quaternion.Identity)), StairFoot, out var z, out _) || MathF.Abs(z - point.Z) > StepUpMetres)
                 {
                     return false;
                 }
@@ -2040,7 +2040,7 @@ public sealed class CellRoutePlanner
                     return true;
                 }
 
-                var at = new CellFrame(cell.Id, new AcFrame(point with { Z = z + Wayfinding.RouteConfirmer.PlacementLiftMetres }, Quaternion.Identity));
+                var at = new CellFrame(cellId, new AcFrame(point with { Z = z + Wayfinding.RouteConfirmer.PlacementLiftMetres }, Quaternion.Identity));
                 var placed = body.SetPosition(at, SetPositionFlags.Placement) == SetPositionError.OK && body.Cell is not null;
                 var moved = placed ? at.GetOffset(body.Position) : Vector3.Zero;
                 if (body.Cell is not null)
@@ -2051,6 +2051,46 @@ public sealed class CellRoutePlanner
                 return placed && new Vector2(moved.X, moved.Y).Length() <= BodyStandsSlackMetres;
             }
         });
+    }
+
+    internal CellFrame? IndoorStand(Vector3 at)
+    {
+        var cell = _cells.FindCell(at + Vector3.UnitZ * HumanHalfWidth);
+        return cell is not null && FootStands(cell.Id, at) ? new CellFrame(cell.Id, new AcFrame(at, Quaternion.Identity)) : null;
+    }
+
+    /// <summary>Check the street side of an opening against the same ground and body probes as the indoor route.</summary>
+    internal CellFrame? OutsideStand(CellFrame at)
+    {
+        if (!at.IsOutdoor || at.Landblock != _cells.Coord || World() is not { } world)
+        {
+            return null;
+        }
+
+        lock (world)
+        {
+            if (!world.TryFixedGroundZ(at, StairFoot, out var z, out _) || MathF.Abs(at.Origin.Z - z) > StepUpMetres)
+            {
+                return null;
+            }
+
+            var point = at.Origin with { Z = z };
+            return _cells.FindCell(point) is null && FootStands(at.CellId, point) ? new CellFrame(at.CellId, new AcFrame(point, Quaternion.Identity)) : null;
+        }
+    }
+
+    /// <summary>Look across a sill at eye height. The walker's waist-high wall check would hit the counter.</summary>
+    internal bool ClearAtEyeLevel(CellFrame from, CellFrame to)
+    {
+        if (from.Landblock != _cells.Coord || to.Landblock != _cells.Coord || World() is not { } world)
+        {
+            return false;
+        }
+
+        lock (world)
+        {
+            return Wayfinding.VendorSight.Clear(world, from, to);
+        }
     }
 
     /// <summary>

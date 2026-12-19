@@ -109,7 +109,9 @@ public sealed class EngineRatchetTests
         // The cast chance a plan needs is read or typed again in many places
         ["FightChanceCopies"] = new("src/Lifestone.Client/Session/", Rx(@"^(?!public const double |var wanted = ).*?(?:(?<!\{)(?<!N\()(?<!VitalsLine\.HealSelf, )(LadderLoader\.WarMage|\b_?ladder|=> WarMage)\.PlanCastChance\b|(?<!\{)(?<!N\()(?<!\()BuffOptions\.DefaultCastChance\b|CastChance \{ get; init; \} = \d)"), "A", "the ladder's PlanCastChance, read once"),
         // The bolt level she casts is chosen by a chance test in many places
-        ["BoltLevelChoice"] = new("src/Lifestone.Client/Session/", Rx(@"(?=.*(ids\[|ids\.Any|_levelIds|line\.Spells\[i\]\.Id|WarMagic|warSkill|_droppedSpells|named\.Power|GearCasts\.Chance\(s,)).*GearCasts\.Chance\([^)]*\)\s*(>=|<)\s*[\w.]*[Cc]hance\b|\bReaches\(uint skill, uint power, double minChance\) => GearCasts\.Chance\(|return best \?\? lowest;"), "D146", "WarBoltPick, the one bolt-level choice", Rx(@"WarBoltPick\.(TopLevel|Reaches)\((?!VitalsMeans\.HarmOther\b)")),
+        // Count tests one source line at a time. Both scans in the first alternative cover the
+        // entire line, so restarting the lookahead at every character only repeats the same work.
+        ["BoltLevelChoice"] = new("src/Lifestone.Client/Session/", Rx(@"^(?=.*(ids\[|ids\.Any|_levelIds|line\.Spells\[i\]\.Id|WarMagic|warSkill|_droppedSpells|named\.Power|GearCasts\.Chance\(s,)).*GearCasts\.Chance\([^)]*\)\s*(>=|<)\s*[\w.]*[Cc]hance\b|\bReaches\(uint skill, uint power, double minChance\) => GearCasts\.Chance\(|return best \?\? lowest;"), "D146", "WarBoltPick, the one bolt-level choice", Rx(@"WarBoltPick\.(TopLevel|Reaches)\((?!VitalsMeans\.HarmOther\b)")),
         // The fight-back's bolt element is chosen by BoltElement beside CastElement
         ["FightBackElement"] = new("src/Lifestone.Client/Session/", Rx(@"BoltElement\.(Lines|Best)\("), "D146", "CastElement", Rx(@"CastElement\.(BestOn|LinesOn)\(|\.OnGround\(")),
         // The Harm Other level is picked by index into VitalsMeans in two places
@@ -426,10 +428,10 @@ public sealed class EngineRatchetTests
             // M6 16 E2a: 23 when written; the threat board's own feed is the one new reader of the defence notices, and its one read is counted (ThreatBoard.cs, 1 line): 24. Every
             // detector still reads for itself beside it (the board is in shadow), so nothing is lowered yet; the stage that moves the detectors onto the board lowers their files.
             ["ThreatDetectors"] = 24,
-            ["HealDeciders"] = 5,
+            ["HealDeciders"] = 4,
             ["ManaDeciders"] = 19, // the buff cycle's line step and pass dance ask the order through one helper (BuffCycle.DecideMana, BuffCycle.cs 2 to 1): 19. Before that, M6 16 Q6: the survival layer's own file (SurvivalRule.ManaLoop.cs, 2: the fixed loop and the loop by the sum it decides by) is the one new row; the fight's loop 11 to 9 (a short-of-press read once, a comment's false match): 20 still
             ["BuffPasses"] = 9, // 7 in 6 before the fold (the ladder's and the death handler's reads, the re-buff host, the buff scenario 2, the fight's top-up and refresh); the one construction is BuffPasses' own
-            ["BoltPickers"] = 10, // M6 16 Q8: 11; the harm-heal station's fight-back asks the skirmish's pick (HealStations.cs 1 to 0)
+            ["BoltPickers"] = 9, // CombatAttack shares the war pick with travel. Choose returns index zero for an unusable baseline.
             ["VendorSends"] = 6, // 22 before the counter's open and its one send of each kind: the shop opens, the purse's note buy, the town trip's sale batches and the tick-driven shop stations send through VendorCounter (3); the melee and archer paths' 3 stay. M6 16 E5b: 25 when written; the town trip's buy and its note change, the quest step's, the buy-trip's and the lockpick's buy moved onto the vendor counter, whose own two sends (the buy, the note's sale) are counted
             ["WieldSends"] = 5, // 13 before the fighters' recharge swap and the build scenarios sent through the wear service (Wardrobe.Send, SendTakeOff, PutOn); the melee and archer paths' 3 stay. M6 16 E5e1: 40 when written; the town trip's gear and leather passes, the worn items' rewear, the quest steps, the Pathwarden station, the recovery table, the worn restorer, the death handler, the fight's wear on loot and the bind leg send through the wear service, whose own two sends are counted (Quartermaster/Wardrobe.Wield.cs); E5e2: 15 to 13, the fight's replace in hand sends through it too (FightScenario.LootGear.cs, 2); the build scenarios and the fighters' files stay
             ["EquipJudges"] = 1, // M6 16 E5e1: 6 when written; the town trip's, the gear keeps', the worn restorer's and the three rearm judges (and the fight's own, which the scan never counted) ask the one factory, whose one construction is counted (Quartermaster/Wardrobe.cs)
@@ -571,7 +573,7 @@ public sealed class EngineRatchetTests
             ["BlockedShotAnswer"] = 5,
             ["NoBoltBooking"] = 1,
             ["LifeMagicTakeover"] = 2,
-            ["DrainGathers"] = 5,
+            ["DrainGathers"] = 4,
             ["BoltLevelChoice"] = 0,
             ["SharedMemories"] = 0,
             ["FightBackElement"] = 5,
@@ -602,8 +604,8 @@ public sealed class EngineRatchetTests
             ["DanceDeciders"] = 0,
             ["FightRest"] = 3,
             ["RecallStationMana"] = 7,
-            ["DrinkWaits"] = 6,
-            ["DrinkBounds"] = 2,
+            ["DrinkWaits"] = 5,
+            ["DrinkBounds"] = 1,
         };
 
         Assert.All(Pins.Value.Where(c => !c.Key.EndsWith(AsksSuffix, StringComparison.Ordinal)), concern => Assert.True(

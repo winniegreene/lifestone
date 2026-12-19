@@ -100,7 +100,7 @@ public sealed partial class RungChangeTests
         var drink = t.Events.IndexOf("drink:" + ScriptedCaster.ManaTinctureGuid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture));
         var bolt = t.Events.FindIndex(e => e.StartsWith("cast:" + FlameBoltThree + "@", StringComparison.Ordinal));
         Assert.True(drink >= 0 && bolt > drink, string.Join(" ", t.Events) + " || " + string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("mana drink", StringComparison.Ordinal) || l.Contains("retreat due", StringComparison.Ordinal) || l.Contains("fire dance", StringComparison.Ordinal) || l.Contains("the way out's", StringComparison.Ordinal)).Take(10)));
-        Assert.True(t.Lines("fight-back: mana 10 is under Flame Bolt III's 15").Any(l => l.Contains("a mana drink first: Mana Tincture", StringComparison.Ordinal)), trace);
+        Assert.True(t.Lines("mana: ").Any(l => l.Contains("a mana drink first: Mana Tincture", StringComparison.Ordinal)), trace);
         Assert.Empty(t.Lines("retreat due"));
         Assert.DoesNotContain(t.Events, e => e == "cast:" + recall);
         Assert.Equal(1u, t.Caster.ManaPotions); // the recall's kept potion
@@ -115,6 +115,7 @@ public sealed partial class RungChangeTests
     {
         var (t, ground) = DanceRig();
         var context = t.Context(ground);
+        context.Facts.CombatOptions = new() { Mana = new ManaOrderOptions { TryChance = 1 } }; // Require the full cost of the bolt.
         FirstRunAttacked(t, () =>
         {
             t.Attacker(0x80001944, "Tusker Slave", 3f);
@@ -127,8 +128,8 @@ public sealed partial class RungChangeTests
         };
         t.RunStation(new RungChangeStation(), context, maxSeconds: 1200);
         var lines = t.R.H.Log.Lines.ToList();
-        var trace = string.Join(" || ", lines.Where(l => l.Contains("fire dance", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal)).Take(12));
-        var dance = lines.FindIndex(l => l.Contains("fire dance: mana 65 is under ", StringComparison.Ordinal) && l.Contains("she makes mana first", StringComparison.Ordinal));
+        var trace = string.Join(" || ", lines.Where(l => l.Contains("fight-back:", StringComparison.Ordinal) || l.Contains("mana:", StringComparison.Ordinal)).Take(15));
+        var dance = lines.FindIndex(l => l.Contains("fight-back: recovery for ", StringComparison.Ordinal) && l.Contains("mana 65 ->", StringComparison.Ordinal));
         var dead = lines.FindIndex(l => l.Contains("fight-back: 'Tusker Slave' 0x80001944 is dead", StringComparison.Ordinal));
         Assert.True(dance >= 0 && dead > dance, trace);
         Assert.Empty(t.Lines("why=no-mana"));

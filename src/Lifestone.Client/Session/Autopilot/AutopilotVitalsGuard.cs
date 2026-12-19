@@ -47,7 +47,6 @@ internal sealed partial class AutopilotVitalsGuard
     private readonly List<uint> _gone = [];
     private readonly List<uint> _potionScratch = [];
     private readonly HashSet<uint> _unknownNoted = [];
-    private readonly double[] _formulas = new double[FightDrain.MaxLevels];
     private long _chatScanned = -1;
     private uint _drainTarget;
     private string _drainSpell = string.Empty;
@@ -82,14 +81,13 @@ internal sealed partial class AutopilotVitalsGuard
     private readonly double _castChance;
     private readonly string? _accountName;
     private readonly double _damageWeight;
-    private readonly HealCandidate[] _candidates = new HealCandidate[FightDrain.MaxLevels];
-    private readonly HealCandidate[] _nowCandidates = new HealCandidate[FightDrain.MaxLevels]; // M6 14 tactics: the candidates at their measured landing share, for the pick
+    private readonly EmergencyHealing _healing = new();
+    private readonly EmergencyDrinks _drinks;
 
     // The race's candidates: each heal at its own size, cut to her maximum health, not to the health missing now (the pick's cut). At full health the pick's are 0, and the race read "the heal she can sustain, 0/s" with Heal Self VI
     // held (Dora's cache/dora/options-report-stay/game-console.txt, 22:10:24.500 UTC, at 207 of 207). Built beside the pick's in Assess.
     private readonly HealCandidate[] _raceCandidates = new HealCandidate[FightDrain.MaxLevels];
     private HealCandidate _raceSelf;
-    private readonly int[] _levelIndex = new int[FightDrain.MaxLevels];
     private string _state = string.Empty;
     private bool _waitLogged;
     private bool _nothingLogged;
@@ -129,6 +127,7 @@ internal sealed partial class AutopilotVitalsGuard
         _emergency = new FightEmergency(options.EmergencyFloorPercent, options.EmergencySafePercent, options.EmergencyMarginPercent);
         _damageWeight = options.HealDamageWeight;
         _drain = new FightDrain(spells, log, 1, 100);
+        _drinks = new EmergencyDrinks(_drain, HasDrainSource, log, AutopilotScenario.LogCategory);
         _payable = new FightRefill(spells, log, 0, options.Buff?.AccountName);
         _kills = new KillRate(spells);
         _isWar = id => spells.TryGetValue(id, out var info) && info.School == MagicSchool.WarMagic;
@@ -141,7 +140,7 @@ internal sealed partial class AutopilotVitalsGuard
     public bool Holding { get; private set; }
 
     /// <summary>M6 8 K: true while the guard's own heal or drain is being cast: the survival layer does not leave under it.</summary>
-    public bool CastRunning => _drain.Cast is { IsRunning: true };
+    public bool CastRunning => _drinks.Pending || _drain.Cast is { IsRunning: true };
 
     /// <summary>The guard's heals and drains that landed.</summary>
     public int Landed { get; private set; }
@@ -164,6 +163,8 @@ internal sealed partial class AutopilotVitalsGuard
     /// drain resistance (<see cref="DrainResist.Of"/>: a kind that lets no drain through, an Armored Tusker, is never offered).
     /// </summary>
     public Func<KnownTargetHealth?>? WalkTarget { get; set; }
+
+    internal Func<IncomingRead, double, double, bool>? FinishAvailable { get; init; }
 
     /// <summary>
     /// M6 14 the losing race: true from the pick where the guard found the race lost and a leave open (<see cref="LeaveRoad"/>) until the autopilot takes the leave (<see cref="RaceTaken"/>), the hold off ends or the health is back at the
@@ -331,7 +332,7 @@ internal sealed partial class AutopilotVitalsGuard
 
         var heal = choice == HealPick.HealSelf ? HealPick.Sustained(_raceSelf with { Chance = _heals.LandShare(_raceSelf.Name, null, _raceSelf.Chance), CastSeconds = selfSeconds }, FightRates.SeedSecondsPerMana)
             : choice >= 0 ? HealPick.Sustained(_raceCandidates[choice] with { Chance = _heals.LandShare(_raceCandidates[choice].Name, _aName, _raceCandidates[choice].Chance) }, FightRates.SeedSecondsPerMana) : 0;
-        var next = choice == HealPick.HealSelf ? selfSeconds : choice >= 0 ? _candidates[choice].CastSeconds : 0;
+        var next = choice == HealPick.HealSelf ? selfSeconds : choice >= 0 ? _healing.Candidates[choice].CastSeconds : 0;
         var incoming = IncomingNow(session, clock, out var why);
         var attackers = AttackersOnHer(session, clock, out var remaining, out var killSeconds, out var unknown, out var detail);
         ShadowAttackers(session, clock, attackers); // M6 16 E2b: the threat board is asked the same beside it (report-only)
@@ -384,9 +385,9 @@ internal sealed partial class AutopilotVitalsGuard
 
         for (var i = 0; i < _aCount; i++)
         {
-            if (_drain.Levels[_levelIndex[i]].Info.Id == spell)
+            if (_drain.Levels[_healing.LevelIndex[i]].Info.Id == spell)
             {
-                return Math.Min(missing, Math.Max(0, _candidates[i].Heal));
+                return Math.Min(missing, Math.Max(0, _healing.Candidates[i].Heal));
             }
         }
 
@@ -407,7 +408,7 @@ internal sealed partial class AutopilotVitalsGuard
     private bool DerivedAgainst(IGameSessionView session, uint wcid, string kind, double chance, double clock, out double perSecond, out string words)
     {
         (perSecond, words) = (0, string.Empty);
-        if (CastElement.BestOn(session.State, wcid, _spellOf, Scenarios.Journey.WarBoltPick.FightChance(session.State), FightScenario.Levels) is not { Expected: > 0 } pick)
+        if (CombatTargets.BestBolt(session.State, wcid, _spellOf) is not { Expected: > 0 } pick)
         {
             return false;
         }
@@ -852,8 +853,15 @@ internal sealed partial class AutopilotVitalsGuard
 
     private const int NotRead = -3;
 
+    private bool HasDrainSource(IGameSessionView session) =>
+        KnownFullest(session, session.Clock.Now, out _, out _, out _, out _, out _) != 0;
+
+    private void FillSpells(IGameSessionView session) =>
+        _drain.Fill(session.State.Self.Qualities, session.State.Self.Spellbook,
+            LevelFloor.HeldForAccount(session.State, MagicSchool.LifeMagic, _accountName), _castChance, _payable, _accountName);
+
     /// <summary>The heal pick now (no cast): <see cref="HealPick.HealSelf"/>, a drain's index, <see cref="HealPick.Nothing"/>, or <see cref="NotRead"/>; its candidates and rates are kept for the caller.</summary>
-    private int Assess(IGameSessionView session, double clock, uint health, uint max)
+    private int Assess(IGameSessionView session, double clock, uint health, uint max, bool prepared = false)
     {
         var self = session.State.Self;
         var q = self.Qualities;
@@ -862,47 +870,33 @@ internal sealed partial class AutopilotVitalsGuard
             return NotRead;
         }
 
-        _drain.Fill(q, self.Spellbook, LevelFloor.HeldForAccount(session.State, MagicSchool.LifeMagic, _accountName), _castChance, _payable);
-        _drain.FitHeal(mana, VitalsMeans.FindManaPotions(session.State, _potionScratch, out _, out _)); // the guard presses nothing, so a held mana drink is the one mana that can pay the top level
+        if (!prepared)
+        {
+            FillSpells(session);
+        }
+
         var initPlusRanks = lifeSkill.Init + lifeSkill.Ranks;
         var life = GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var current, out _) ? current : initPlusRanks;
-        var missing = max > health ? max - health : 0u;
         var target = KnownFullest(session, clock, out var targetHealth, out var defence, out var distance, out var name, out var resist);
-        var count = 0;
-        if (target != 0)
-        {
-            var levels = _drain.Levels;
-            var situation = new DrainSituation(health, max, mana, life, initPlusRanks, targetHealth, defence, distance, resist); // M6 14 drain resistance: the kind's share of the take
-            for (var i = 0; i < levels.Length && count < _candidates.Length; i++)
-            {
-                if (mana < GearCasts.ManaCeiling(levels[i].Info, 0) || distance > FightScenario.CastRange(levels[i].Info, initPlusRanks))
-                {
-                    continue;
-                }
+        var situation = new DrainSituation(health, max, mana, life, initPlusRanks, targetHealth, defence, distance, resist);
+        var read = _watch.Read(clock);
+        var manaComes = VitalsMeans.FindManaPotions(session.State, _potionScratch, out _, out _);
+        var (choice, count, healSelf, canSelf, selfRate, best, bestRate, _) = _healing.Choose(_drain, _heals,
+            in situation, target, name, in read, manaComes, _log, AutopilotScenario.LogCategory);
 
-                _candidates[count] = FightHealPick.DrainCandidate(in levels[i], in situation, target, _heals, out _formulas[count]);
-                _raceCandidates[count] = FightHealPick.DrainCandidate(in levels[i], situation with { Health = 0 }, target, _heals, out _);
-                _levelIndex[count++] = i;
-            }
-        }
-
-        var canSelf = FightHealPick.SelfCandidate(_drain, _heals, double.NaN, missing, mana, life, out var healSelf);
-        FightHealPick.SelfCandidate(_drain, _heals, double.NaN, max, mana, life, out _raceSelf);
-
-        // M6 14 tactics (live ladder56 08:33:08.306 UTC: Heal Self VI 9.4 against Drain Health Other I 20.8, each charged the seed 0.09 s a mana point on its spell's ceiling, Heal Self on the drain's seed seconds): the pick is by the
-        // health a landed cast gives her a second now (HealPick.ChooseNow), each candidate's chance the measured share of its casts that landed on that kind where there is one (the race's own read), Heal Self on its own seconds.
+        // Retreat estimates sustained healing against a full bar of missing health, using the same eligible levels.
         for (var i = 0; i < count; i++)
         {
-            _nowCandidates[i] = _candidates[i] with { Chance = _heals.LandShare(_candidates[i].Name, name, _candidates[i].Chance) };
+            _raceCandidates[i] = FightHealPick.DrainCandidate(in _drain.Levels[_healing.LevelIndex[i]],
+                situation with { Health = 0 }, target, _heals, out _);
         }
 
-        var nowSelf = healSelf with { Chance = _heals.LandShare(healSelf.Name, null, healSelf.Chance) };
-        var choice = HealPick.ChooseNow(in nowSelf, canSelf, _nowCandidates.AsSpan(0, count), out var selfRate, out var best, out var bestRate);
+        FightHealPick.SelfCandidate(_drain, _heals, double.NaN, max, mana, life, out _raceSelf);
         (_aMana, _aTarget, _aTargetHealth, _aDistance, _aName, _aCount, _aCanSelf) = (mana, target, targetHealth, distance, name, count, canSelf);
         (_aSelf, _aSelfRate, _aBest, _aBestRate) = (healSelf, selfRate, best, bestRate);
 
         // The retreat rule's heal read (AssessHeal) keeps its own measure of the chosen heal, the fight's score (HealPick.PerSecond: the mana's time and the damage credit in it), as before this pick changed.
-        _aChosenScore = choice == HealPick.HealSelf ? HealPick.PerSecond(in healSelf, FightRates.SeedSecondsPerMana, _damageWeight) : choice >= 0 ? HealPick.PerSecond(in _candidates[choice], FightRates.SeedSecondsPerMana, _damageWeight) : 0;
+        _aChosenScore = choice == HealPick.HealSelf ? HealPick.PerSecond(in healSelf, FightRates.SeedSecondsPerMana, _damageWeight) : choice >= 0 ? HealPick.PerSecond(in _healing.Candidates[choice], FightRates.SeedSecondsPerMana, _damageWeight) : 0;
         return choice;
     }
 
@@ -974,7 +968,14 @@ internal sealed partial class AutopilotVitalsGuard
             }
         }
 
-        if (!_emergency.Wanted(health, max, _watch.IncomingPerSecond(clock), clock))
+        var read = _watch.Read(clock);
+        if (_drinks.Pending && _drinks.Step(session, clock, health, max, in read))
+        {
+            return true;
+        }
+
+        var wanted = _emergency.Wanted(health, max, read.PerSecond, clock);
+        if (!wanted && !_emergency.AsideNow(clock))
         {
             return Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
         }
@@ -993,6 +994,18 @@ internal sealed partial class AutopilotVitalsGuard
 
         _waitLogged = false;
         Holding = true;
+        FillSpells(session);
+        if (_drinks.Step(session, clock, health, max, in read))
+        {
+            NothingPaid = false;
+            return true;
+        }
+
+        if (!wanted)
+        {
+            return Release("emergency casts are set aside");
+        }
+
         if (clock < _retryAt)
         {
             // M5 7 F24: a refused cast backs off, at most one attempt a second; the state's station stays held meanwhile, as for any heal. M6 14 the losing race (live 06:17:10.9 UTC: a resisted drain at 76, the next read at 50): the race is
@@ -1021,10 +1034,17 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         _noCasterLogged = false;
-        var choice = Assess(session, clock, health, max);
+        var choice = Assess(session, clock, health, max, prepared: true);
         if (choice == NotRead)
         {
             return Release("no mana or Life Magic read");
+        }
+
+        var (rate, seconds) = _healing.Selected;
+        if (FinishAvailable?.Invoke(_watch.Read(clock), rate, seconds) == true)
+        {
+            NothingPaid = false;
+            return Release("a finishing bolt stops the only attacker");
         }
 
         var q = session.State.Self.Qualities;
@@ -1058,14 +1078,14 @@ internal sealed partial class AutopilotVitalsGuard
             if (clock - _modeAskedAt >= RetrySeconds)
             {
                 _modeAskedAt = clock;
-                _log.Info(AutopilotScenario.LogCategory, $"guard: {_state}: entering the magic mode for {(choice == HealPick.HealSelf ? _drain.HealName : _drain.Levels[_levelIndex[choice]].Info.Name)} (the caster cannot cast outside it)");
+                _log.Info(AutopilotScenario.LogCategory, $"guard: {_state}: entering the magic mode for {(choice == HealPick.HealSelf ? _drain.HealName : _drain.Levels[_healing.LevelIndex[choice]].Info.Name)} (the caster cannot cast outside it)");
                 session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
             }
 
             return true;
         }
 
-        var line = HealPick.Line(choice, in healSelf, selfRate, _candidates.AsSpan(0, count), best, bestRate);
+        var line = HealPick.Line(choice, in healSelf, selfRate, _healing.Candidates.AsSpan(0, count), best, bestRate);
         _castAt = clock;
         Casts++;
         if (choice == HealPick.HealSelf)
@@ -1076,10 +1096,10 @@ internal sealed partial class AutopilotVitalsGuard
             return true;
         }
 
-        var level = _drain.Levels[_levelIndex[choice]];
+        var level = _drain.Levels[_healing.LevelIndex[choice]];
         _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: {line}; {level.Info.Name} on {name} 0x{target:X8} at health {health}/{max} (line {_emergency.LineHealth:0}, target health {targetHealth}, {distance:0.#} m)"));
-        (_drainTarget, _drainSpell, _drainName, _drainRow, _drainFormula) = (target, level.Info.Name, name, level.Row, _formulas[choice]); // M6 14 the losing race: its gain line is measured against this cast
-        _drain.Start(session, _levelIndex[choice], target, clock, attack: true);
+        (_drainTarget, _drainSpell, _drainName, _drainRow, _drainFormula) = (target, level.Info.Name, name, level.Row, _healing.Formulas[choice]); // M6 14 the losing race: its gain line is measured against this cast
+        _drain.Start(session, _healing.LevelIndex[choice], target, clock, attack: true);
         return true;
     }
 
@@ -1241,22 +1261,13 @@ internal sealed partial class AutopilotVitalsGuard
         if (end.Succeeded())
         {
             Landed++;
-            if (seconds > 0)
-            {
-                _heals.NoteSeconds(_drain.LastName, seconds); // M6 14 the losing race: Heal Self's seconds too (the race reads them; the pick keeps its level's seed for Heal Self)
-            }
         }
         else if (!_drain.IsHeal)
         {
-            _drainTarget = 0; // no gain line comes for a drain that did not land
+            _drainTarget = 0;
         }
 
-        if (end != CastEnd.Busy)
-        {
-            _heals.NoteTry(_drain.LastName, _drain.IsHeal ? null : _drainName, end.Succeeded()); // M6 14 the losing race: the share of its casts that land, a drain's on the kind it was cast at (a resist, a fizzle and a refusal gave nothing)
-        }
-
-        if (_emergency.Ended(end.Succeeded(), end == CastEnd.Resisted, seconds, clock))
+        if (EmergencyHealing.Ended(_emergency, _heals, _drain, _drainName, end, seconds, clock))
         {
             _asideUntil = clock + FightEmergency.AsideSeconds; // M6 6 F2: the retreat rule's aside=
         }
@@ -1297,11 +1308,8 @@ internal sealed partial class AutopilotVitalsGuard
     }
 
     /// <summary>
-    /// The living creature in the watch's reach a drain can take the most from, or 0. The candidates: a target of the ground (its profile's facts), the travel leg's fight-back target (<see cref="WalkTarget"/>) and, M6 14 the losing race,
-    /// every creature heard attacking her within <see cref="HostileWatch.AttackQuietSeconds"/> (live 2026-11-15: three full Tuskie Gunners hit her while every drain went to an Assailer drained to a few points). Each is read from the one
-    /// picture of its health (<see cref="KnownTargetHealth"/>: the fight-back's own target, or the guard's tracking of it by its facts), its distance from the body the screen draws (<see cref="IGameSessionView.Live"/>, else the server's
-    /// report). The fullest is the most a drain takes from: its health times its kind's drain resistance (<see cref="DrainResist.Of"/>; a kind that lets none through, an Armored Tusker, is passed over). D92: a creature the server never gave
-    /// the health of is taken as full only for the ladder's character (the 2026-11-11 owner rule, <see cref="CharacterPolicy.ManaBySum"/>) or as the fight-back's target; for any other mage it is passed over.
+    /// Offer the ground's creatures, the current travel target and all recently heard attackers
+    /// to the same emergency ranking used in a hunt. Resistance affects the resulting heal estimate.
     /// </summary>
     private uint KnownFullest(IGameSessionView session, double clock, out uint targetHealth, out uint defence, out float distance, out string name, out double resist)
     {
@@ -1320,7 +1328,13 @@ internal sealed partial class AutopilotVitalsGuard
         var assume = state.Policy.ManaBySum;
         var heard = _watch.HeardWithin(clock, HostileWatch.AttackQuietSeconds);
         var best = 0u;
-        var pick = new Threat.FullestPick(Threat.FullestRule.GuardDrain); // M6 16 E2d: the one comparison, by this pick's rule (the most a drain takes, the first met among equals)
+        var pick = FightEmergency.SourcePick();
+        var range = EmergencyHealing.Reach(_drain, session);
+        if (range <= 0)
+        {
+            return 0;
+        }
+
         foreach (var o in state.Objects.All)
         {
             if ((o.ItemType & CreatureItemType) == 0 || o.Health is <= 0f || o.Motion is { Forward: WorldObjectTable.DeadMotionLowWord })
@@ -1336,7 +1350,7 @@ internal sealed partial class AutopilotVitalsGuard
                 continue;
             }
 
-            if (live.At(o) is not { } p || (float)p.ToGlobal().DistanceTo(self) is var d && d > _watch.ReachMetres)
+            if (live.At(o) is not { } p || (float)p.ToGlobal().DistanceTo(self) is var d && d > range)
             {
                 continue;
             }
@@ -1353,12 +1367,14 @@ internal sealed partial class AutopilotVitalsGuard
             }
 
             var health = HealthOf(session, known, clock, out _); // M6 16 Q5: the one picture
-            var take = health * kindResist;
-            if (!pick.Offer(-1, o.Guid, take, d))
+            var fraction = (float)health / known.MaxHealth;
+            if (!pick.Beats(o.Guid, fraction, d)
+                || session.Actions.Shots?.ReachWorld(session)?.Clear(in at, in p, wcid) == false)
             {
                 continue;
             }
 
+            pick.Take(-1, o.Guid, fraction, d);
             (best, targetHealth, distance, name, defence, resist) = (o.Guid, health, d, o.Name ?? "creature", (uint)Math.Max(0, known.MagicDefence), kindResist);
         }
 

@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// What the stations of lane J3a share (M4 P5b J3a): a <see cref="ScriptLeg"/> built from the journey's <see cref="JourneyContext"/> that walks only through <see cref="JourneyContext.Travel"/> (lanes.md contract 5:
 /// a station never calls <c>Tools.Place</c>), settles a place's arrival as the scenarios do, and reads the pack and the object table. The leg starts in the world where the journey put it: no login, no relog, no log off.
 /// </summary>
-public abstract class StationLeg : ScriptLeg
+public abstract partial class StationLeg : ScriptLeg
 {
     /// <summary>The seconds a station gives an NPC to come into the object table after the arrival.</summary>
     protected const double NpcSeconds = 10;

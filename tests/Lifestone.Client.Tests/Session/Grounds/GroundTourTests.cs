@@ -17,6 +17,18 @@ public sealed class GroundTourTests
     private static GroundTour Tour(HuntingGround? ground = null, ILogSink? log = null) => new(ground ?? Build(), Metres, log ?? NullLogSink.Instance);
 
     [Fact]
+    public void A_new_target_plan_changes_the_tour_without_forgetting_respawns_or_overriding_avoids()
+    {
+        var tour = Tour();
+        tour.Killed(Slave, T(1), 1);
+        tour.SetHuntKinds(new HashSet<uint> { Guard, Ghost });
+        tour.KeepOut(CellSet.Empty);
+        Assert.Equal(L(1), tour.Next(Arrival, 2));
+        tour.SetHuntKinds(null);
+        Assert.Equal(T(2), tour.Next(Arrival, 3));
+    }
+
+    [Fact]
     public void The_next_waypoint_is_the_nearest_cell_with_a_standing_hunted_slot()
     {
         var tour = Tour();

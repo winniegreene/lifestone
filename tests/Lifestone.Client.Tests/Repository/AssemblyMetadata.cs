@@ -39,7 +39,10 @@ internal sealed class AssemblyMetadata
     public IReadOnlyList<MemberUse> MemberUses { get; }
 
     /// <summary>Reads a built assembly.</summary>
-    public static AssemblyMetadata Read(string path)
+    public static AssemblyMetadata Read(string path) => Read(path, includeLocalCalls: false);
+
+    // Opt in for rules that check calls within the same assembly. External dependency checks stay unchanged.
+    internal static AssemblyMetadata Read(string path, bool includeLocalCalls)
     {
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
@@ -56,7 +59,7 @@ internal sealed class AssemblyMetadata
                 var method = md.GetMethodDefinition(methodHandle);
                 if (method.RelativeVirtualAddress != 0)
                 {
-                    ReadBody(md, pe.GetMethodBody(method.RelativeVirtualAddress), caller, uses);
+                    ReadBody(md, pe.GetMethodBody(method.RelativeVirtualAddress), caller, uses, includeLocalCalls);
                 }
             }
         }
@@ -64,7 +67,7 @@ internal sealed class AssemblyMetadata
         return new AssemblyMetadata(md.GetString(md.GetAssemblyDefinition().Name), references, typeReferences, [.. uses]);
     }
 
-    private static void ReadBody(MetadataReader md, MethodBodyBlock body, string caller, List<MemberUse> uses)
+    private static void ReadBody(MetadataReader md, MethodBodyBlock body, string caller, List<MemberUse> uses, bool includeLocalCalls)
     {
         var il = body.GetILReader();
         while (il.RemainingBytes > 0)
@@ -83,7 +86,7 @@ internal sealed class AssemblyMetadata
             switch (op.OperandType)
             {
                 case OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineTok or OperandType.InlineType:
-                    Record(md, MetadataTokens.EntityHandle(il.ReadInt32()), caller, uses);
+                    Record(md, MetadataTokens.EntityHandle(il.ReadInt32()), caller, uses, includeLocalCalls);
                     break;
                 case OperandType.InlineSwitch:
                     var targets = il.ReadInt32();
@@ -107,16 +110,20 @@ internal sealed class AssemblyMetadata
         }
     }
 
-    private static void Record(MetadataReader md, EntityHandle handle, string caller, List<MemberUse> uses)
+    private static void Record(MetadataReader md, EntityHandle handle, string caller, List<MemberUse> uses, bool includeLocalCalls)
     {
         switch (handle.Kind)
         {
+            case HandleKind.MethodDefinition when includeLocalCalls:
+                var method = md.GetMethodDefinition((MethodDefinitionHandle)handle);
+                uses.Add(new MemberUse(caller, TypeName(md, method.GetDeclaringType()), md.GetString(method.Name)));
+                break;
             case HandleKind.MemberReference:
                 var member = md.GetMemberReference((MemberReferenceHandle)handle);
                 uses.Add(new MemberUse(caller, TypeName(md, member.Parent), md.GetString(member.Name)));
                 break;
             case HandleKind.MethodSpecification:
-                Record(md, md.GetMethodSpecification((MethodSpecificationHandle)handle).Method, caller, uses);
+                Record(md, md.GetMethodSpecification((MethodSpecificationHandle)handle).Method, caller, uses, includeLocalCalls);
                 break;
             case HandleKind.TypeReference or HandleKind.TypeSpecification:
                 uses.Add(new MemberUse(caller, TypeName(md, handle), ""));

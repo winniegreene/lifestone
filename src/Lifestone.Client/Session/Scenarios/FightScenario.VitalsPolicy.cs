@@ -161,13 +161,12 @@ public sealed partial class FightScenario
         }
 
         // The target class: the bolt's target, else the ground's first.
-        var targets = _ground.Targets;
         uint killWcid = 0;
         if (_target != 0 && session.State.Objects.TryGet(_target, out var picked))
         {
             killWcid = picked.Weenie.WeenieClassId;
         }
-        else if (targets.Count > 0)
+        else if (_route?.Ground.Targets is { Count: > 0 } targets)
         {
             killWcid = targets[0].Wcid;
         }
@@ -188,7 +187,7 @@ public sealed partial class FightScenario
         // The fight's own measurements.
         var elapsed = _fightStart > 0 && !double.IsNaN(_fightStart) ? clock - _fightStart : 0;
         var measured = _tally.Kills >= rules.SeedKills && elapsed > 0;
-        var read = Picker.Rates.Read(clock);
+        var read = RecoveryIncoming(session, clock);
 
         // The bolt: its landed mean (skill bonus and critical in it, the picker's), its roll's width, its chance against the class's Magic Defense.
         var spread = WarSpellData.TryGet(SpellId, out var row) ? row.Variance : 0;

@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
 using Xunit;
 
@@ -20,7 +21,7 @@ public sealed class GateScrollRuleTests
 
     private static readonly string[] Own = ["Impenetrability", "Bludgeon Bane"];
 
-    private const double TripUnder = 420; // BuffBotRule.TripUnderSeconds
+    private const double TripUnder = BuffBotRule.TripUnderSeconds;
 
     /// <summary>Item Enchantment trained at <paramref name="itemRanks"/> ranks (current (100 + 100) / 4 + ranks), War Magic specialised at 194.</summary>
     private static PlayerQualities Climber(int level, int itemRanks)
