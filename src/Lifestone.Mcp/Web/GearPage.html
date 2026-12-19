@@ -4,31 +4,52 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="gear-token" content="{{TOKEN}}">
-<title>Her Gear</title>
+<title>Gear &amp; Stats</title>
 <style>
 :root {
   --bg: #f4f1ea; --panel: #ffffff; --ink: #1f1d1a; --muted: #6b665d; --line: #d8d2c6;
-  --accent: #7a4b1c; --ready: #1f5fa8; --wait: #8a5a00; --good: #2f6b2f; --bad: #9a2a1f; --slot: #ece6da; --figure: #b9b09f;
+  --accent: #235a4d; --gold: #93601f; --ready: #1f5fa8; --wait: #8a5a00; --good: #2f6b2f; --bad: #9a2a1f; --slot: #ece6da; --figure: #b9b09f;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #17150f; --panel: #221f18; --ink: #ece6da; --muted: #a39b8c; --line: #3a352b;
-    --accent: #e0a35e; --ready: #85b8f0; --wait: #e6c15a; --good: #8fcf8f; --bad: #f08a7c; --slot: #2c2820; --figure: #5c5547; }
+    --accent: #92cfb9; --gold: #e0b36b; --ready: #85b8f0; --wait: #e6c15a; --good: #8fcf8f; --bad: #f08a7c; --slot: #2c2820; --figure: #5c5547; }
 }
 * { box-sizing: border-box; }
+:root { color-scheme: light dark; }
+:focus-visible { outline: 3px solid var(--ready); outline-offset: 3px; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
-header, main { max-width: 1100px; margin: 0 auto; padding: 12px 16px; }
-h1 { font-size: 22px; margin: 0 0 4px; }
-h2 { font-size: 17px; margin: 18px 0 8px; color: var(--accent); }
+header { background: #183c35; color: #fffaea; border-bottom: 3px solid #cfa768; }
+.head, main, #banners { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
+.head, .identity, .tabs, .tabs button, .sectionhead { display: flex; align-items: center; gap: 12px; }
+.head { flex-wrap: wrap; min-height: 80px; }
+.identity { margin-right: auto; min-width: 0; flex-wrap: wrap; gap: 6px 12px; }
+h1, h2 { font-family: Georgia, serif; }
+h1 { font-size: 30px; margin: 0; overflow-wrap: anywhere; }
+#level { color: #f5cf8c; font-size: 14px; font-weight: 600; }
+.crest { color: #efc989; width: 34px; }
+.freshness { font-size: 13px; color: #c3d6cf; font-variant-numeric: tabular-nums; margin-right: 16px; }
+.tabs { align-self: stretch; align-items: stretch; gap: 0; }
+.tabs button { gap: 8px; justify-content: center; border: 0; border-bottom: 4px solid transparent; border-radius: 0;
+  color: #c3d6cf; font-size: 16px; font-weight: 600; padding: 4px 22px 0; }
+.tabs svg { width: 18px; }
+.tabs button[aria-selected="true"] { color: #ffdfa5; border-color: currentColor; background: #ffffff0d; }
+.tabs button:focus-visible { outline-color: #ffdfa5; outline-offset: -4px; }
+main { padding-bottom: 32px; overflow-wrap: anywhere; }
+h2 { margin: 22px 0 10px; font-size: 22px; color: var(--accent); }
+.sectionhead { flex-wrap: wrap; justify-content: space-between; margin: 22px 0 10px; }
+.sectionhead h2 { margin: 0; }
+.sectionhead a { color: var(--accent); font-size: 14px; text-underline-offset: 3px; }
 .muted { color: var(--muted); font-size: 13px; }
 .banner { padding: 8px 12px; border: 1px solid var(--line); background: var(--panel); margin: 8px 0; border-radius: 6px; }
 .banner.bad { border-color: var(--bad); color: var(--bad); }
+#olddoll { overflow-x: auto; }
 .doll { position: relative; width: 320px; height: 444px; margin: 0 auto; }
 .figure { position: absolute; left: 60px; top: 30px; width: 200px; height: 360px; }
 .figure svg { width: 100%; height: 100%; }
 .figure .outline { fill: none; stroke: var(--figure); stroke-width: 3; }
 .figure .tag { position: absolute; left: 0; right: 0; bottom: -2px; text-align: center; font-size: 12px; color: var(--muted); }
 .slot { position: absolute; width: 44px; height: 44px; background: var(--slot); border: 1px solid var(--line); border-radius: 4px;
-  display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); cursor: pointer; text-align: center; overflow: hidden; }
+  display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); padding: 0; text-align: center; overflow: hidden; }
 .slot.full { border-color: var(--accent); color: var(--ink); }
 .slot img { width: 32px; height: 32px; image-rendering: pixelated; }
 .slot .pin { position: absolute; right: 1px; top: 0; font-size: 10px; color: var(--accent); }
@@ -37,7 +58,7 @@ th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vert
 th { font-weight: 600; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .picks { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0 8px; font-size: 13px; }
-button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; }
+button { font: inherit; font-size: 13px; padding: 6px 10px; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button.danger { border-color: var(--bad); color: var(--bad); }
 .orders li { margin-bottom: 6px; }
@@ -45,8 +66,10 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 dialog { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; max-width: 360px; }
 dialog label { display: block; margin: 6px 0; }
 dialog input[type=number] { width: 80px; }
-.tabs { display: flex; gap: 6px; margin-top: 8px; }
-.tabs button[aria-selected="true"] { background: var(--accent); color: var(--panel); }
+@media (hover: hover) {
+  button:where(:hover:enabled):not([aria-pressed="true"], .chosen, .cell) { background-color: color-mix(in srgb, currentColor 8%, transparent); }
+  .tabs button[aria-selected="false"]:hover { color: #fff; }
+}
 .hidden { display: none; }
 .live { margin: 12px 0 4px; }
 .liveframe.off video, .liveframe.off #livefull { display: none; }
@@ -64,26 +87,43 @@ dialog input[type=number] { width: 80px; }
 .liveframe:-webkit-full-screen video { flex: 1; min-height: 0; height: 100%; aspect-ratio: auto; }
 .liveframe:-webkit-full-screen .livebar { position: absolute; left: 0; right: 0; bottom: 0; opacity: 0; transition: opacity .2s; }
 .liveframe:-webkit-full-screen:hover .livebar { opacity: .92; }
-.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
-.fact { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-.fact .big { font-size: 20px; font-weight: 600; }
+.facts, .pair { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.facts, .plot, .bars { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.facts { gap: 0; overflow: hidden; margin-bottom: 16px; }
+.fact { padding: 14px 18px; }
+.fact + .fact { box-shadow: -1px 0 var(--line); }
+.fact:nth-child(n+4) { border-top: 1px solid var(--line); }
+.fact .big { font-size: clamp(18px, 3vw, 26px); font-weight: 650; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+.fact .big + div { margin-top: 4px; }
+#stats table { font-variant-numeric: tabular-nums; }
+#stats th { background: var(--slot); }
+#stats th, #stats td { padding: 7px 10px; }
 td.n, th.n { text-align: right; }
-.chart { width: 100%; max-width: 760px; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; display: block; }
-.chart .axis { stroke: var(--muted); stroke-width: 1; }
+td.n { white-space: nowrap; }
+.plot { padding: 14px; }
+.plot h3 { margin: 0 0 4px; font-size: 16px; color: var(--accent); }
+.plot.level h3 { color: var(--gold); }
+.chart { width: 100%; height: auto; display: block; cursor: crosshair; touch-action: pan-y; color: var(--accent); }
+.level .chart { color: var(--gold); }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
-.chart .line { stroke: var(--accent); stroke-width: 2; fill: none; }
-.chart .dot { fill: var(--accent); }
-.chart .bar { fill: var(--accent); }
-.chart .bar.kill { fill: var(--good); }
-.chart text { fill: var(--muted); font-size: 11px; font-family: system-ui, sans-serif; }
-.chart text.label { fill: var(--ink); font-size: 12px; }
+.chart .line { stroke: currentColor; stroke-width: 2; fill: none; stroke-linejoin: round; }
+.chart .dot { fill: currentColor; }
+.chart .cursor { fill: currentColor; stroke: var(--panel); stroke-width: 2; }
+.chart text { fill: var(--muted); font: 12px system-ui, sans-serif; }
+.bars { padding: 14px; display: grid; gap: 12px; margin-bottom: 8px; }
+.hit { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 14px; }
+.hit b { font-variant-numeric: tabular-nums; }
+.bar { height: 7px; background: var(--accent); border-radius: 2px; }
+.bar.kill { background: var(--gold); }
 .dollview { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .dollview > section { flex: 1 1 340px; min-width: 0; }
 .frame { position: relative; overflow: hidden; margin: 0 auto; background: #000; }
 .frame .inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; background-repeat: repeat; overflow: hidden; }
 .frame .at { position: absolute; }
 .frame .cell { background-repeat: repeat; cursor: default; display: flex; align-items: center; justify-content: center; }
-.frame .cell.piece { cursor: pointer; }
+.frame .cell.piece { padding: 0; border: 0; border-radius: 0; }
+.frame .cell.piece:focus-visible { outline: 2px solid white; outline-offset: -3px; }
 .frame .cell.chosen { outline: 2px solid #f0c060; outline-offset: -2px; }
 .frame .cell img { width: 32px; height: 32px; image-rendering: pixelated; }
 .frame .figure-pic { object-fit: contain; width: 100%; height: 100%; }
@@ -113,18 +153,19 @@ td.n, th.n { text-align: right; }
 .legend span { display: inline-flex; gap: 4px; align-items: center; }
 .frame .wtitle .marks { margin-left: 6px; }
 .active { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-.rank { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; padding: 8px 10px; border-top: 1px solid var(--line); align-items: start; }
+.rank { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 20px; padding: 12px 16px; border-top: 1px solid var(--line); align-items: center; }
 .rank:first-child { border-top: none; }
-.rank > b { padding-top: 3px; display: flex; gap: 6px; align-items: center; }
-.rank .list { display: flex; flex-wrap: wrap; gap: 6px; border: 0; background: none; }
-.cantrip { display: grid; gap: 0 2px; text-align: left; color: var(--ink); border-color: var(--line); padding: 3px 10px; }
+.rank > b { display: flex; gap: 6px; align-items: center; }
+.rank .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 238px), 1fr)); gap: 8px; border: 0; background: none; }
+.cantrip { --tier: #629987; display: grid; gap: 3px; min-width: 0; text-align: left; color: var(--ink); padding: 8px 10px;
+  border-color: var(--line); border-left: 3px solid var(--tier); background: color-mix(in srgb, var(--tier) 6%, transparent); }
 .cantrip b { font-size: 14px; } .cantrip small { color: var(--muted); font-size: 12px; }
-.cantrip.t2 { border-color: #4f86d9; } .cantrip.t3 { border-color: #a35ad1; } .cantrip.t4 { border-color: #e8b52a; }
+.cantrip.t2 { --tier: #4f86d9; } .cantrip.t3 { --tier: #a35ad1; } .cantrip.t4 { --tier: #dfa623; }
 .cantrip.dark { border-style: dashed; opacity: .7; }
 .idle { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; }
 .unlocks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; font-size: 13px; }
 .unlocks span.step { border: 1px solid var(--wait); border-radius: 12px; padding: 1px 9px; }
-.chip { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid var(--line); color: var(--muted); }
+.chip { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; max-width: 100%; border: 1px solid var(--line); color: var(--muted); }
 .chip.on { background: var(--good); border-color: var(--good); color: var(--panel); }
 .chip.ready { background: var(--ready); border-color: var(--ready); color: var(--panel); }
 .chip.blocked { border-color: var(--wait); color: var(--wait); }
@@ -142,14 +183,14 @@ td.n, th.n { text-align: right; }
 .group > summary span { font-size: 13px; font-weight: 400; color: var(--muted); }
 details > summary { cursor: pointer; margin: 14px 0 6px; font-size: 15px; font-weight: 600; color: var(--accent); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 6px; }
-.seg { display: inline-flex; }
-.seg button { border-radius: 0; margin-left: -1px; }
+.seg { display: inline-flex; max-width: 100%; }
+.seg button { min-width: 0; border-radius: 0; margin-left: -1px; }
 .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
 .seg button:last-child { border-radius: 0 4px 4px 0; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
 input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); min-width: 200px; }
 .list { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-.thing { display: grid; grid-template-columns: 22px 34px minmax(130px, 220px) minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
+.thing { display: grid; grid-template-columns: 22px 34px minmax(130px, 190px) minmax(0, 1fr) minmax(180px, 32%); gap: 4px 10px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
 .thing:first-child { border-top: none; }
 .thing.picked { box-shadow: inset 3px 0 0 var(--bad); }
 .thing > img { width: 32px; height: 32px; image-rendering: pixelated; }
@@ -158,31 +199,70 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
 .thing .note { font-size: 12px; }
 .thing .actions { margin-top: 0; justify-content: flex-end; }
 .thing .more { grid-column: 3 / -1; font-size: 13px; }
-.thing .more dl { margin: 2px 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
+.thing .more dl { margin: 2px 0; display: grid; grid-template-columns: fit-content(40%) 1fr; gap: 2px 10px; }
 .thing .more dt { color: var(--muted); } .thing .more dd { margin: 0; }
-.heat { overflow-x: auto; }
+.heat, .stats-table { overflow-x: auto; }
 .heat td, .heat th { text-align: right; font-variant-numeric: tabular-nums; }
 .heat td:first-child, .heat th:first-child { text-align: left; }
 @media (max-width: 760px) {
-  .rank { grid-template-columns: 1fr; }
-  .thing { grid-template-columns: 22px 34px minmax(0, 1fr); }
-  .thing .magic, .thing .actions, .thing .more { grid-column: 3 / -1; justify-content: flex-start; }
+  .head { padding-top: 12px; gap: 10px; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fact { padding: 10px; }
+  .fact:nth-child(3) { border-top: 1px solid var(--line); }
+  .fact:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .pair { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .plot { padding: 10px; }
+  #stats th, #stats td { padding: 6px 4px; font-size: 13px; }
+  .sectionhead { gap: 4px; }
+  .chart text { font-size: 14px; }
+  .livebar { flex-wrap: wrap; }
+  #livestatus { flex: 1 1 120px; }
+  .livebar .grow { display: none; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 20px; }
+  .crest { width: 26px; }
+  .tabs { width: 100%; }
+  .tabs button { min-height: 44px; flex: 1; }
+  .freshness { margin: 0; font-size: 12px; }
+  .rank { grid-template-columns: 1fr; padding: 10px; }
+  .rank > b { grid-area: 1 / 1; }
+  .rank > .muted { grid-area: 1 / 1; justify-self: end; }
+  .filters .seg, input[type=search] { width: 100%; }
+  .seg button { flex: 1 1 auto; padding: 6px; min-height: 40px; }
+  input[type=search] { font-size: 16px; }
+  .thing .actions button, .slotnav button { min-height: 38px; }
+  .thing { gap: 7px; grid-template-columns: 22px 34px minmax(0, 1fr); }
+  .thing .magic, .thing .actions, .thing .more { grid-column: 1 / -1; justify-content: flex-start; }
+  .thing .more dl { grid-template-columns: 1fr; }
+  .thing .more dt:not(:first-child) { margin-top: 6px; }
 }
 </style>
 </head>
 <body>
 <header>
-  <h1 id="who">Her gear</h1>
-  <div class="muted" id="when">Reading her state...</div>
-  <div id="banners"></div>
-  <nav class="tabs" role="tablist">
-    <button role="tab" id="tabgear" aria-selected="true">Gear</button>
-    <button role="tab" id="tabstats" aria-selected="false">Stats</button>
-  </nav>
+  <div class="head">
+    <div class="identity">
+      <svg class="crest" viewBox="0 0 34 42" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M17 2Q10 7 2 7V19Q2 31 17 40Q32 31 32 19V7Q24 7 17 2Z"/>
+        <path d="M17 9L24 19L17 31L10 19Z M10 19H24 M17 9V31"/>
+      </svg>
+      <h1 id="who">Character</h1><span id="level"></span>
+    </div>
+    <div class="freshness"><span id="when">Reading gear…</span><span id="statswhen" class="hidden">Reading stats…</span></div>
+    <nav class="tabs" role="tablist" aria-label="Character">
+      <button role="tab" id="tabgear" aria-controls="gearview" aria-selected="true">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 2Q10 8 14 2L19 5L17 10L15 9V18H5V9L3 10L1 5Z"/></svg>Gear
+      </button>
+      <button role="tab" id="tabstats" aria-controls="statsview" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M4 17V10M10 17V3M16 17V7"/></svg>Stats
+      </button>
+    </nav>
+  </div>
 </header>
+<div id="banners" role="status"></div>
 <main>
- <div id="gearview">
-  <h2>Cantrips working on her</h2>
+ <div id="gearview" role="tabpanel" aria-labelledby="tabgear">
+  <div class="sectionhead"><h2>Active cantrips</h2><a href="#pieces">Browse pieces ↓</a></div>
   <div id="cantrips"><span class="muted">Reading her cantrips...</span></div>
   <div class="dollview">
     <section>
@@ -193,9 +273,9 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
       <div class="legend" id="legend"></div>
     </section>
     <section>
-      <h2>Inspection</h2>
+      <h2 id="inspection">Inspection</h2>
       <div id="inspect"></div>
-      <div class="muted" id="inspectnote">Click a piece on her doll to inspect it.</div>
+      <div class="muted" id="inspectnote" role="status">Click a piece on her doll to inspect it.</div>
     </section>
   </div>
   <section id="olddoll">
@@ -214,11 +294,12 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
     </div>
     <div class="muted" id="unplaced"></div>
   </section>
-  <h2>Her pieces by slot</h2>
+  <h2 id="pieces">Pieces by slot</h2>
   <div class="filters">
     <span class="seg" id="wherefilter"></span>
     <span class="seg" id="tierfilter"></span>
-    <input type="search" id="search" placeholder="Find a piece or a spell" aria-label="Find a piece or a spell">
+    <input type="search" id="search" placeholder="Find a piece, slot or spell" aria-label="Find a piece, slot or spell">
+    <button id="clearfilters" class="hidden">Clear filters</button>
   </div>
   <div class="muted" id="storenotes"></div>
   <div class="slotnav" id="slotnav"></div>
@@ -231,7 +312,7 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
   <h2>Orders from this page</h2>
   <ul class="orders" id="orders"><li class="muted">None yet.</li></ul>
  </div>
- <div id="statsview" class="hidden">
+ <div id="statsview" class="hidden" role="tabpanel" aria-labelledby="tabstats" tabindex="0">
   <section id="live" class="live hidden">
    <div class="liveframe off" id="liveframe">
     <video id="livevideo" muted playsinline></video>
@@ -241,7 +322,6 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
     </div>
    </div>
   </section>
-  <div class="muted" id="statswhen">Reading her record...</div>
   <div id="stats"></div>
  </div>
 </main>
@@ -382,6 +462,7 @@ function frame(w, h, owner) {
 }
 
 function fitFrames() {
+  if (statsShown()) return;
   for (const f of document.querySelectorAll(".frame")) {
     const w = Number(f.dataset.w), h = Number(f.dataset.h);
     const room = f.parentElement ? f.parentElement.clientWidth : w;
@@ -458,20 +539,20 @@ function renderDollView() {
     if (s.shown === false) { if (guid) armour.push({ guid, named, icon: s.icon }); continue; }
     const r = rect(s);
     if (!r) continue;
-    const cell = place(el("div", { class: "at cell" + (guid ? " piece" : "") + (guid && guid === chosen ? " chosen" : ""), "data-guid": guid, "data-marks": "badges",
+    const cell = place(el(guid ? "button" : "div", { "aria-label": guid ? "Inspect " + named : null, class: "at cell" + (guid ? " piece" : "") + (guid && guid === chosen ? " chosen" : ""), "data-guid": guid, "data-marks": "badges",
       title: guid ? named : (typeof s.slot === "string" ? s.slot + ": empty" : "empty") }), r);
     const bg = uiUrl(s.background);
     if (bg) cell.style.backgroundImage = 'url("' + bg + '")';
     const url = guid ? iconUrl(iconOf(s.icon)) : null;
     if (url) cell.append(el("img", { src: url, alt: named }));
-    if (guid) { shown++; cell.addEventListener("click", () => choose(guid, named)); }
+    if (guid) { shown++; cell.addEventListener("click", () => inspect(guid, named)); }
     inner.append(cell);
   }
   box.replaceChildren(holder);
   const row = document.getElementById("armourpieces");
   row.replaceChildren(...(armour.length ? [el("h3", { class: "muted" }, "Armour pieces"), el("div", { class: "armourrow" }, armour.map(a => {
     const url = iconUrl(iconOf(a.icon));
-    return el("button", { class: a.guid === chosen ? "chosen" : null, "data-guid": a.guid, title: a.named, onclick: () => choose(a.guid, a.named) }, url ? el("img", { src: url, alt: "" }) : null, a.named);
+    return el("button", { class: a.guid === chosen ? "chosen" : null, "data-guid": a.guid, title: a.named, onclick: () => inspect(a.guid, a.named) }, url ? el("img", { src: url, alt: "" }) : null, a.named);
   }))] : []));
   markAll();
   fitFrames();
@@ -508,7 +589,8 @@ async function askForPicture() {
 function choose(guid, name) {
   chosen = guid;
   exam = { guid, name, loading: true };
-  renderDollView();
+  for (const node of document.querySelectorAll("#dollpanel .piece, #armourpieces button"))
+    node.classList.toggle("chosen", node.dataset.guid === guid);
   renderInspect();
   look(guid, false);
 }
@@ -527,6 +609,8 @@ async function look(guid, appraise) {
     if (chosen === guid) exam = { guid, name: exam && exam.name, refused: "unreachable: " + e.message };
   } finally {
     examBusy = false;
+    // Coalesce rapid selections while one read or appraisal is in flight.
+    if (chosen !== guid) look(chosen, false);
   }
   renderInspect();
 }
@@ -535,7 +619,7 @@ function renderInspect() {
   const box = document.getElementById("inspect");
   const note = document.getElementById("inspectnote");
   if (!exam) { box.replaceChildren(); note.textContent = "Click a piece on her doll to inspect it."; return; }
-  if (exam.loading) { note.textContent = "Reading " + (exam.name || "the piece") + "..."; return; }
+  if (exam.loading) { box.replaceChildren(); note.textContent = "Reading " + (exam.name || "the piece") + "..."; return; }
   if (exam.refused) {
     box.replaceChildren();
     console.info("examine: " + exam.refused);
@@ -713,7 +797,8 @@ function placeWords(where, place) {
 
 function inspect(guid, name) {
   choose(guid, name);
-  document.getElementById("dollpanel").scrollIntoView({ behavior: "smooth" });
+  document.getElementById("inspection").scrollIntoView({ block: "start",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
 }
 
 // One cantrip on her: its name and bonus, and the piece it is on; a click inspects the piece.
@@ -794,10 +879,12 @@ async function refresh() {
     state = await r.json();
     render();
     refreshDoll();
-    if (statsShown()) refreshStats();
   } catch (e) {
-    banners([{ bad: true, text: "The page could not read her state: " + e.message }]);
+    console.info("gear: " + e.message);
+    document.getElementById("when").textContent = "Gear unavailable · retrying soon";
+    banners([{ bad: true, text: state ? "Could not refresh gear. Showing the last reading." : "Could not load gear. Trying again in 5 seconds." }]);
   } finally {
+    if (statsShown()) refreshStats();
     setTimeout(refresh, REFRESH_MS);
   }
 }
@@ -810,8 +897,10 @@ function banners(list) {
 function render() {
   const ch = state.character || {};
   const level = state.armour && state.armour.level !== undefined ? state.armour.level : ch.level;
-  document.getElementById("who").textContent = (ch.name || "Her") + "'s gear" + (level ? " (level " + level + ")" : "");
-  document.getElementById("when").textContent = "Read at " + new Date().toLocaleTimeString() + "; it reads again every 5 seconds.";
+  document.getElementById("who").textContent = ch.name || "Character";
+  document.getElementById("level").textContent = level ? "Level " + level : "";
+  document.title = (ch.name || "Character") + " · Gear & Stats";
+  document.getElementById("when").textContent = "Gear checked " + new Date().toLocaleTimeString();
   const notes = [];
   if (state.offline) notes.push({ bad: true, text: "The game is not running: these are her last saved values, and no order can be sent." });
   if (state.status_missing) { const p = plainRefusal(state.status_missing); notes.push({ bad: true, text: "Her picture could not be read. " + p.text, detail: p.detail }); }
@@ -820,8 +909,14 @@ function render() {
   renderDoll();
   renderArmour();
   renderStoreNotes();
-  const listed = new Set([...((state.armour && state.armour.carried) || []), ...((state.storage && state.storage.items) || [])].map(p => String(p.guid).toLowerCase()));
-  for (const k of [...picked.keys()]) if (!listed.has(k)) picked.delete(k);
+  // A tick can outlive a filter or a move between the pack and storage. Confirm its current location.
+  if (picked.size) {
+    const listed = new Map(things().filter(t => t.kind !== "worn").map(t => [String(t.p.guid).toLowerCase(), t]));
+    for (const k of picked.keys()) {
+      if (listed.has(k)) picked.set(k, listed.get(k));
+      else picked.delete(k);
+    }
+  }
   renderThings();
   markAll();
 }
@@ -854,8 +949,14 @@ function renderDoll() {
     const detail = item ? armourWorn(item.guid) : null;
     const url = detail ? iconUrl(detail.icon) : null;
     const label = item ? (item.name || "a piece not seen yet") : slot.name;
-    const cell = el("div", { class: "slot" + (item ? " full" : ""), title: slot.name + (item ? ": " + label : ": empty"),
-      onclick: () => { if (item) { const c = document.getElementById("piece-" + item.guid); if (c) c.scrollIntoView({ behavior: "smooth" }); } } },
+    const cell = el(item ? "button" : "div", { "aria-label": item ? "Find " + label : null, class: "slot" + (item ? " full" : ""), title: slot.name + (item ? ": " + label : ": empty"),
+      onclick: () => {
+        if (!item) return;
+        const row = document.getElementById("piece-" + item.guid);
+        if (!row) { inspect(item.guid, label); return; }
+        row.closest("details").open = true;
+        row.scrollIntoView();
+      } },
       url ? el("img", { src: url, alt: label }) : (item ? label.slice(0, 10) : slot.name),
       item && pinned.has(item.guid.toLowerCase()) ? el("span", { class: "pin", title: "pinned" }, "P") : null,
       detail ? marksBox(detail, "badges") : null);
@@ -1036,7 +1137,6 @@ function thingRow(t) {
   buttons.push(el("button", { class: "danger", onclick: () => discard(p, kind) }, "Discard"));
   const tick = kind === "worn" ? el("span") : el("input", { type: "checkbox", checked: picked.has(key), "aria-label": "Tick " + (p.name || "this piece"),
     onchange: e => { if (e.target.checked) picked.set(key, { p, kind }); else picked.delete(key); renderThings(); } });
-  if (picked.has(key)) picked.set(key, { p, kind });
   return el("div", { class: "thing" + (picked.has(key) ? " picked" : ""), id: "piece-" + p.guid },
     tick,
     url ? el("img", { src: url, alt: "" }) : el("span"),
@@ -1055,8 +1155,12 @@ function thingRow(t) {
 }
 
 function segment(id, choices, current, set) {
-  document.getElementById(id).replaceChildren(...choices.map(([value, words]) =>
-    el("button", { "aria-pressed": String(value === current), onclick: () => { set(value); renderThings(); } }, words)));
+  const box = document.getElementById(id);
+  choices.forEach(([value, words], i) => {
+    if (!box.children[i]) box.append(el("button", { onclick: () => { set(value); renderThings(); } }));
+    box.children[i].textContent = words;
+    box.children[i].setAttribute("aria-pressed", String(value === current));
+  });
 }
 
 // One slot: what she has on there (a piece listed under another slot says which), then its pieces.
@@ -1071,16 +1175,22 @@ function slotGroup(key, title, rows, wornThere) {
 function jumpTo(key) {
   closedGroups.delete(key);
   const g = document.getElementById("slot-" + key);
-  if (g) { g.open = true; g.scrollIntoView({ behavior: "smooth" }); }
+  if (g) { g.open = true; g.scrollIntoView(); }
 }
 
 function renderThings() {
   if (!state) return;
+  // Keep the same control focused when the five-second refresh replaces its row.
+  const focused = document.activeElement;
+  const row = focused.closest(".thing");
   const all = things();
   const n = test => all.filter(test).length;
   segment("wherefilter", [["all", "All " + all.length], ["worn", "Worn " + n(t => t.kind === "worn")], ["carried", "Carried " + n(t => t.kind === "carried")], ["away", "Put away " + n(t => t.kind === "villa" || t.kind === "koji")]], whereShown, v => { whereShown = v; });
   segment("tierfilter", [["any", "Any"], ["cantrip", "With a cantrip"], ["major", "Major or better"]], tierShown, v => { tierShown = v; });
   const shown = shownThings();
+  const clear = document.getElementById("clearfilters");
+  clear.classList.toggle("hidden", !filtering());
+  clear.textContent = "Clear filters (" + shown.length + " of " + all.length + ")";
   const worn = all.filter(t => t.kind === "worn");
   const groups = [];
   GROUPS.forEach(([key, title], i) => {
@@ -1091,8 +1201,21 @@ function renderThings() {
   document.getElementById("slotnav").replaceChildren(...groups.filter(g => g.rows.length).map(g => el("button", { onclick: () => jumpTo(g.key) }, g.title + " " + g.rows.length)));
   document.getElementById("things").replaceChildren(...(groups.length ? groups.map(g => slotGroup(g.key, g.title, g.rows, g.wornThere)) : [el("div", { class: "muted" }, "Nothing matches.")]));
   picks("picks", shown.filter(t => t.kind !== "worn").map(t => ({ p: t.p, kind: t.kind })));
+  if (row) {
+    const updated = document.getElementById(row.id);
+    const next = updated && [...updated.querySelectorAll("input, button")].find(node =>
+      focused.hasAttribute("aria-expanded") ? node.hasAttribute("aria-expanded") : node.textContent === focused.textContent);
+    next?.focus({ preventScroll: true });
+  }
 }
 
+document.getElementById("clearfilters").addEventListener("click", () => {
+  whereShown = "all";
+  tierShown = "any";
+  sought = document.getElementById("search").value = "";
+  renderThings();
+  document.getElementById("search").focus();
+});
 document.getElementById("search").addEventListener("input", e => { sought = e.target.value; renderThings(); });
 
 // What the storage list could not tell her, in plain words; a note the page cannot word goes to the console only.
@@ -1116,12 +1239,16 @@ function picks(id, list) {
   const keys = list.map(x => String(x.p.guid).toLowerCase());
   if (!keys.length && !picked.size) { box.replaceChildren(); return; }
   const here = keys.filter(k => picked.has(k)).length;
-  const all = el("input", { type: "checkbox", checked: keys.length > 0 && here === keys.length, onchange: e => {
+  const hidden = picked.size - here;
+  const all = el("input", { type: "checkbox", checked: here === keys.length, onchange: e => {
     for (const x of list) { const k = String(x.p.guid).toLowerCase(); if (e.target.checked) picked.set(k, x); else picked.delete(k); }
     renderThings();
   } });
+  all.indeterminate = here > 0 && here < keys.length;
   box.replaceChildren(
-    el("label", {}, all, " Tick all " + keys.length + " shown that she is not wearing"),
+    keys.length ? el("label", {}, all, " Tick all " + keys.length + " shown that she is not wearing") : "",
+    hidden ? el("strong", { class: "bad" }, hidden + " ticked outside these filters") : "",
+    picked.size ? el("button", { onclick: () => { picked.clear(); renderThings(); } }, "Clear selection") : "",
     el("button", { class: "danger", disabled: picked.size === 0, onclick: discardTicked }, "Discard all ticked (" + picked.size + ")"));
 }
 
@@ -1389,26 +1516,39 @@ function showTab(which) {
   document.getElementById("statsview").classList.toggle("hidden", !toStats);
   document.getElementById("tabgear").setAttribute("aria-selected", String(!toStats));
   document.getElementById("tabstats").setAttribute("aria-selected", String(toStats));
+  document.getElementById("tabgear").tabIndex = toStats ? -1 : 0;
+  document.getElementById("tabstats").tabIndex = toStats ? 0 : -1;
+  document.getElementById("when").classList.toggle("hidden", toStats);
+  document.getElementById("statswhen").classList.toggle("hidden", !toStats);
   if (toStats) refreshStats();
-  else setLivePaused(true);
+  else { setLivePaused(true); fitFrames(); }
   syncLive();
 }
 document.getElementById("tabgear").addEventListener("click", () => showTab("gear"));
 document.getElementById("tabstats").addEventListener("click", () => showTab("stats"));
+
+document.querySelector(".tabs").addEventListener("keydown", e => {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  const toStats = e.key === "End" || (e.key !== "Home" && !statsShown());
+  showTab(toStats ? "stats" : "gear");
+  document.getElementById(toStats ? "tabstats" : "tabgear").focus();
+});
 
 function statsShown() { return !document.getElementById("statsview").classList.contains("hidden"); }
 
 async function refreshStats() {
   if (statsBusy || Date.now() - statsAt < STATS_MS) return;
   statsBusy = true;
+  statsAt = Date.now();
   try {
     const r = await fetch("/api/stats", { cache: "no-store" });
     if (!r.ok) throw new Error(await r.text());
     stats = await r.json();
-    statsAt = Date.now();
     renderStats();
   } catch (e) {
-    document.getElementById("statswhen").textContent = "The page could not read her record: " + e.message;
+    console.info("stats: " + e.message);
+    document.getElementById("statswhen").textContent = "Stats unavailable · retrying soon";
   } finally {
     statsBusy = false;
   }
@@ -1423,15 +1563,16 @@ function fact(title, big, ...more) { return el("div", { class: "fact" }, el("div
 
 function table(heads, rows, empty) {
   if (!rows.length) return el("div", { class: "muted" }, empty);
-  return el("table", {},
+  return el("div", { class: "stats-table" }, el("table", {},
     el("tr", {}, heads.map(h => el("th", { class: h.n ? "n" : null }, h.t))),
-    rows.map(r => el("tr", {}, r.map((c, i) => el("td", { class: heads[i].n ? "n" : null }, c)))));
+    rows.map(r => el("tr", {}, r.map((c, i) => el("td", { class: heads[i].n ? "n" : null }, c))))));
 }
 
 function renderStats() {
   const box = document.getElementById("stats");
   const s = stats || {};
-  document.getElementById("statswhen").textContent = "Read at " + new Date().toLocaleTimeString() + "; it reads again every 30 seconds while this tab is open.";
+  const focusedChart = box.querySelector(".chart:focus");
+  document.getElementById("statswhen").textContent = "Stats checked " + new Date().toLocaleTimeString();
   if (s.missing) {
     const t = String(s.missing);
     const words = t.startsWith("no-stats")
@@ -1442,6 +1583,8 @@ function renderStats() {
     return;
   }
   const ch = s.character || {};
+  const period = (from, to) => when(from) + " – " + (from && to && new Date(from).toDateString() === new Date(to).toDateString()
+    ? new Date(to).toLocaleTimeString() : when(to));
   const kills = s.kills, deaths = s.deaths, hits = s.hits, xp = s.xp || {}, best = xp.best_hour, big = s.biggest_hit;
   const spells = Array.isArray(s.spells) ? s.spells : null;
   const sent = spells ? spells.reduce((a, x) => a + (typeof x.sent === "number" ? x.sent : 0), 0) : null;
@@ -1449,37 +1592,45 @@ function renderStats() {
   const series = s.series || {};
   const none = el("div", { class: "muted" }, NOT_RECORDED);
   box.replaceChildren(
-    el("h2", {}, (ch.name || "Her") + "'s record"),
-    el("div", { class: "muted" }, "Since " + when(s.since_utc) + ". Last written by the game " + when(s.updated_utc) + "."),
+    el("div", { class: "sectionhead" }, el("h2", {}, ch.name ? ch.name + "’s career" : "Career"),
+      el("span", { class: "muted" }, "Since " + when(s.since_utc) + " · Last saved " + when(s.updated_utc))),
     el("div", { class: "facts" },
-      fact("Time in the world", typeof s.hours_in_world === "number" ? num(s.hours_in_world) + " hours" : NOT_RECORDED),
+      fact("XP gained", num(xp.gained)),
+      fact("XP per hour in world", num(xp.per_hour_in_world)),
+      fact("Best hour", best ? num(best.xp) + " XP" : "No full hour yet"),
+      fact("Time in world", typeof s.hours_in_world === "number" ? num(s.hours_in_world) + " h" : NOT_RECORDED),
       fact("Kills", kills ? num(kills.total) : NOT_RECORDED),
-      fact("Deaths", deaths ? num(deaths.n) : NOT_RECORDED),
-      fact("Experience gained", num(xp.gained)),
-      fact("Experience an hour in the world", num(xp.per_hour_in_world)),
-      fact("Best hour", best ? num(best.xp) : "Not yet",
-        el("div", { class: "muted" }, best ? when(best.from_utc) + " to " + new Date(best.to_utc).toLocaleTimeString() : "She has not had a whole hour in the world yet.")),
+      fact("Deaths", deaths ? num(deaths.n) : NOT_RECORDED)),
+    el("div", { class: "pair" },
+      el("section", { class: "plot" }, el("h3", {}, "XP per hour"),
+        chart(series.xp_per_hour, { y: "XP per hour", gapMs: 3600 * 1000, step: false, empty: "No hour in the world sampled yet." }),
+        best ? el("div", { class: "muted" }, "Best hour · " + period(best.from_utc, best.to_utc)) : null),
+      el("section", { class: "plot level" }, el("h3", {}, "Level over time"),
+        chart(series.level, { y: "Level", step: true, empty: "No level sampled yet." }))),
+    el("h2", {}, "Combat"),
+    el("div", { class: "facts" },
+      fact("Hits", hits ? num(hits.n) : NOT_RECORDED, hits ? el("div", { class: "muted" }, num(hits.crits) + " critical · " + num(hits.damage) + " total damage") : null),
+      fact("Spells cast", spells ? num(sent) : NOT_RECORDED, spells && sent > 0 ? el("div", { class: "muted" }, num(fizzled) + " fizzled (" + num(fizzled * 100 / sent) + "%)") : null),
       fact("Biggest hit", big ? num(big.amount) : NOT_RECORDED,
-        big ? el("div", { class: "muted" }, (big.kind === "one_hit_kill" ? "" : "Her own damage: ") + hitWords(big) + ", " + (big.kind === "one_hit_kill" ? "last " : "") + when(big.utc)) : null),
-      fact("Hits", hits ? num(hits.n) : NOT_RECORDED, hits ? el("div", { class: "muted" }, num(hits.crits) + " critical; " + num(hits.damage) + " damage in all") : null),
-      fact("Spells cast", spells ? num(sent) : NOT_RECORDED, spells && sent > 0 ? el("div", { class: "muted" }, num(fizzled) + " fizzled (" + num(Math.round(fizzled * 1000 / sent) / 10) + "%)") : null)),
-    el("h2", {}, "Experience an hour, over time"),
-    chart(series.xp_per_hour, { y: "Experience an hour", gapMs: 3600 * 1000, step: false, empty: "No hour in the world sampled yet." }),
-    el("h2", {}, "Level over time"),
-    chart(series.level, { y: "Level", step: true, empty: "No level sampled yet." }),
-    el("h2", {}, "Kills by creature"),
-    kills && Array.isArray(kills.by_creature) ? table([{ t: "Creature" }, { t: "Kills", n: true }], killRows(kills.by_creature), "No kills yet.") : none.cloneNode(true),
-    el("h2", {}, "Deaths, and by whom"),
-    deaths && Array.isArray(deaths.by) ? table([{ t: "Killed by" }, { t: "Times", n: true }], deaths.by.map(d => [killer(d.name), num(d.n)]), "No deaths.") : none.cloneNode(true),
-    el("h2", {}, "Her 10 biggest hits"),
+        big ? el("div", { class: "muted" }, (big.kind === "one_hit_kill" ? "" : "Her own damage: ") + hitWords(big) + ", " + (big.kind === "one_hit_kill" ? "last " : "") + when(big.utc)) : null)),
+    el("div", { class: "pair" },
+      el("section", {}, el("h2", {}, "Kills by creature"),
+        kills && Array.isArray(kills.by_creature) ? table([{ t: "Creature" }, { t: "Kills", n: true }], killRows(kills.by_creature), "No kills yet.") : none.cloneNode(true)),
+      el("section", {}, el("h2", {}, "Deaths by killer"),
+        deaths && Array.isArray(deaths.by) ? table([{ t: "Killed by" }, { t: "Times", n: true }], deaths.by.map(d => [killer(d.name), num(d.n)]), "No deaths.") : none.cloneNode(true))),
+    el("h2", {}, "Top 10 hits"),
     Array.isArray(s.top_hits) ? bars(s.top_hits) : none.cloneNode(true),
     el("div", { class: "muted" }, "A one-hit kill is a kill of a creature that took no damage from her before it died: the game reports no damage for a killing blow, so its hit is the creature's health just before it."),
-    Array.isArray(s.one_hit_kills_unknown) && s.one_hit_kills_unknown.length
+    ...(Array.isArray(s.one_hit_kills_unknown) && s.one_hit_kills_unknown.length
       ? [el("h2", {}, "One-hit kills whose health is not known"), table([{ t: "Creature" }, { t: "Times", n: true }], s.one_hit_kills_unknown.map(k => [k.creature || NOT_RECORDED, num(k.n)]), "")]
-      : null,
+      : []),
     el("h2", {}, "Spells she casts"),
     spells ? table([{ t: "Spell" }, { t: "Cast", n: true }, { t: "Fizzled", n: true }, { t: "Fizzle rate", n: true }],
       spells.map(x => [spellName(x.name), num(x.sent), num(x.fizzled), typeof x.fizzle_pct === "number" ? num(x.fizzle_pct) + "%" : NOT_RECORDED]), "No spells cast yet.") : none.cloneNode(true));
+  if (focusedChart) {
+    const next = [...box.querySelectorAll(".chart")].find(plot => plot.getAttribute("aria-label") === focusedChart.getAttribute("aria-label"));
+    next?.focus({ preventScroll: true });
+  }
 }
 
 // A spell the game named only by its number ("#2170") reads "Spell 2170 (name not known)".
@@ -1505,16 +1656,14 @@ function hitWords(h) {
 // Her biggest hits as a bar chart: one labelled bar a row, biggest first, the amount at the bar's end.
 function bars(rows) {
   if (!rows.length) return el("div", { class: "muted" }, "No hits yet.");
-  const W = 760, row = 34, T = 8, L = 8, R = 70, H = T * 2 + row * rows.length;
-  const most = Math.max(...rows.map(r => typeof r.amount === "number" ? r.amount : 0), 1);
-  const kids = [];
-  rows.forEach((r, i) => {
-    const y = T + i * row, w = Math.max(2, (W - L - R) * (typeof r.amount === "number" ? r.amount : 0) / most);
-    kids.push(svg("text", { class: "label", x: L, y: y + 11 }, hitWords(r) + (r.kind === "one_hit_kill" ? "" : ", " + when(r.utc))));
-    kids.push(svg("rect", { class: r.kind === "one_hit_kill" ? "bar kill" : "bar", x: L, y: y + 15, width: w.toFixed(1), height: 12 }, svg("title", {}, hitWords(r) + ": " + num(r.amount))));
-    kids.push(svg("text", { x: L + w + 6, y: y + 25 }, num(r.amount)));
-  });
-  return svg("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Her biggest hits" }, kids);
+  const most = Math.max(...rows.map(r => r.amount || 0), 1);
+  return el("div", { class: "bars" }, rows.map(r => {
+    const bar = el("div", { class: r.kind === "one_hit_kill" ? "bar kill" : "bar" });
+    bar.style.width = 100 * (r.amount || 0) / most + "%";
+    return el("div", { class: "hit" },
+      el("span", {}, hitWords(r), r.kind === "one_hit_kill" ? null : el("span", { class: "muted" }, " · " + when(r.utc))),
+      el("b", {}, num(r.amount)), bar);
+  }));
 }
 
 // The SVG namespace, read from the doll's own figure: the page names no outside address, not even this one.
@@ -1545,31 +1694,27 @@ function shortNum(v) {
 function chart(points, o) {
   const pts = (Array.isArray(points) ? points : []).map(p => ({ t: Date.parse(p.utc), v: p.v })).filter(p => isFinite(p.t) && typeof p.v === "number");
   if (!pts.length) return el("div", { class: "muted" }, o.empty);
-  const W = 760, H = 260, L = 64, R = 16, T = 14, B = 52;
+  const W = 400, H = 178, L = 46, R = 8, T = 14, B = 26;
   let t0 = pts[0].t, t1 = pts[pts.length - 1].t;
   if (t1 === t0) { t0 -= 1800000; t1 += 1800000; }
   const vs = pts.map(p => p.v);
-  const yt = ticks(o.step ? Math.max(0, Math.min(...vs) - 1) : 0, Math.max(...vs), 5);
+  const yt = ticks(o.step ? Math.max(0, Math.min(...vs) - 1) : Math.min(0, ...vs), Math.max(...vs), 5);
   const y0 = yt[0], y1 = yt[yt.length - 1];
   const x = t => L + (t - t0) / (t1 - t0) * (W - L - R);
   const y = v => H - B - (v - y0) / (y1 - y0) * (H - T - B);
   const days = (t1 - t0) / 86400000;
-  const tl = t => { const d = new Date(t); return days > 2 ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); };
+  const intervals = days < 1 ? 2 : Math.min(4, Math.floor(days));
+  const tl = t => days >= 1 ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    : new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const kids = [];
   for (const v of yt) {
     kids.push(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
     kids.push(svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, shortNum(v)));
   }
-  for (let k = 0; k <= 5; k++) {
-    const t = t0 + (t1 - t0) * k / 5;
-    kids.push(svg("line", { class: "axis", x1: x(t), x2: x(t), y1: H - B, y2: H - B + 4 }));
-    kids.push(svg("text", { x: x(t), y: H - B + 16, "text-anchor": k === 0 ? "start" : k === 5 ? "end" : "middle" }, tl(t)));
+  for (let k = 0; k <= intervals; k++) {
+    const t = t0 + (t1 - t0) * k / intervals;
+    kids.push(svg("text", { x: x(t), y: H - 6, "text-anchor": k === 0 ? "start" : k === intervals ? "end" : "middle" }, tl(t)));
   }
-  kids.push(svg("line", { class: "axis", x1: L, x2: W - R, y1: H - B, y2: H - B }));
-  kids.push(svg("line", { class: "axis", x1: L, x2: L, y1: T, y2: H - B }));
-  kids.push(svg("text", { class: "label", x: (L + W - R) / 2, y: H - 8, "text-anchor": "middle" }, days > 2 ? "Date, in your local time" : "Time, in your local time"));
-  const mid = (T + H - B) / 2;
-  kids.push(svg("text", { class: "label", x: 14, y: mid, "text-anchor": "middle", transform: "rotate(-90 14 " + mid + ")" }, o.y));
   let d = "";
   pts.forEach((p, i) => {
     const prev = pts[i - 1], px = x(p.t).toFixed(1), py = y(p.v).toFixed(1);
@@ -1577,8 +1722,45 @@ function chart(points, o) {
     else d += o.step ? "H" + px + "V" + py : "L" + px + " " + py;
   });
   kids.push(svg("path", { class: "line", d }));
-  if (!o.step) for (const p of pts) kids.push(svg("circle", { class: "dot", cx: x(p.t), cy: y(p.v), r: 2.5 }, svg("title", {}, new Date(p.t).toLocaleString() + ": " + p.v.toLocaleString())));
-  return svg("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": o.y + " over time" }, kids);
+  // Keep isolated samples visible across gaps. The cursor reads actual samples, never interpolated values.
+  if (!o.step) for (const p of pts) kids.push(svg("circle", { class: "dot", cx: x(p.t), cy: y(p.v), r: 1.6 }));
+  const cursor = svg("circle", { class: "cursor", r: 5 });
+  const plot = svg("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, tabindex: 0, role: "slider",
+    "aria-label": o.y + " over time", "aria-valuemin": 1, "aria-valuemax": pts.length }, kids, cursor);
+  const readout = el("div", { class: "muted" });
+  let index;
+  function select(i) {
+    if (index === i) return;
+    index = i;
+    const p = pts[i];
+    cursor.setAttribute("cx", x(p.t));
+    cursor.setAttribute("cy", y(p.v));
+    readout.textContent = num(p.v) + " · " + new Date(p.t).toLocaleString();
+    plot.setAttribute("aria-valuenow", i + 1);
+    plot.setAttribute("aria-valuetext", readout.textContent);
+  }
+  function nearest(e) {
+    const bounds = plot.getBoundingClientRect();
+    const px = (e.clientX - bounds.left) * W / bounds.width;
+    const t = t0 + (px - L) / (W - L - R) * (t1 - t0);
+    let lo = 0, hi = pts.length - 1;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (pts[mid].t < t) lo = mid + 1;
+      else hi = mid;
+    }
+    select(lo && t - pts[lo - 1].t < pts[lo].t - t ? lo - 1 : lo);
+  }
+  plot.addEventListener("pointerdown", nearest);
+  plot.addEventListener("pointermove", nearest);
+  plot.addEventListener("keydown", e => {
+    const next = { ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, Home: 0, End: pts.length - 1 }[e.key];
+    if (typeof next !== "number") return;
+    e.preventDefault();
+    select(Math.min(pts.length - 1, Math.max(0, next)));
+  });
+  select(pts.length - 1);
+  return el("div", {}, readout, plot);
 }
 
 renderLegend();

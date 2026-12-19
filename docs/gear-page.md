@@ -38,8 +38,9 @@ owner change her armour, pin a piece and discard pieces from any of their own de
     legs, upper arms and lower arms that it covers, and its row says what it covers.
   - The slot comes from the row's `slot`, else from the parts it covers. A piece with neither is under "Slot not known
     yet": the page guesses nothing from a name.
-  - The list filters by where a piece is and by cantrips (any, with one, Major or better), and searches piece, slot and
-    spell names. Within a slot it puts what she wears first, then the best cantrips.
+  - **Browse pieces** jumps to the list. Filter by location or cantrip tier, or search piece, slot and spell names.
+    **Clear filters** shows the whole list again and keeps the ticks. Within a slot it puts what she wears first, then
+    the best cantrips.
   - A row shows each of the piece's cantrips with its state (**Working**, **Ready to wear**, **Needs Arcane Lore 231 (13
     short)**, **Spare** when she already has one at least as good on), its other spells, why its magic is off or she cannot
     wear it, and for a better cantrip what wearing it would replace and lose.
@@ -49,7 +50,8 @@ owner change her armour, pin a piece and discard pieces from any of their own de
 - **Her armour on each part of the body,** folded away: with her spells, per damage type, the weaker places tinted. A cell's
   tooltip gives it without spells.
 - **Tickboxes** on each carried and put-away piece, **Tick all** for those shown, and **Discard all ticked**.
-  The ticks stay across the page's reads and drop a piece no longer listed.
+  The ticks stay across reads and filters. The page says how many ticked pieces are outside the filters.
+  **Clear selection** unticks every piece, including hidden ones. A piece she puts on or no longer has loses its tick.
 - **The orders sent from the page**, each followed until the game answers.
 - **The Stats tab:** her whole life as this character, from the `career` tool: kills in all and by creature, biggest
   first; deaths and by whom; her biggest hit, saying whether it is her own damage or a one-hit kill; her 10 biggest as a bar
@@ -60,14 +62,16 @@ owner change her armour, pin a piece and discard pieces from any of their own de
   "Spell <id> (name not known)"; spells
   cast, fizzled and the fizzle rate; experience gained, experience an hour in the world, and her best hour with its times;
   and two graphs, experience an hour over time and her level over time. The graphs are inline SVG drawn by the page's own
-  script, with labelled axes and times in the viewer's local time. A field the game did not record shows "not recorded";
+  script. Tap or point at a graph to read the nearest sample and its local time. With the graph focused, the arrow
+  keys step through samples and Home and End jump to the first and last. A field the game did not record shows "not recorded";
   with no record at all the tab says that it starts when she next plays on this build. A refusal's own words go to the
   browser's console only; the tab shows a plain sentence.
 
 - **The live view,** at the top of the Stats tab: a bar that starts paused; Play opens her game window as it is now, full
   resolution H.264, with a Full screen button ("The live view", below).
 
-It reads everything again every 5 s, the Stats tab at most every 30 s and only while it is open.
+The header shows when the page last checked the selected tab. It reads gear every 5 s and stats at most every 30 s
+while Stats is open. The career summary also shows when the game last saved the record.
 
 The table, the pieces' effects and the carried pieces come from the `armour` sheet. While a game build has no such sheet,
 the `sheet` tool refuses it (`unknown-section`), and the page says the sheet is not built yet. It then lists the worn
