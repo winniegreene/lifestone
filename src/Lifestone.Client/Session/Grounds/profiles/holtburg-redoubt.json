@@ -18,7 +18,7 @@
     "supplies": "the outskirts profile's stock lines, kit (none), burden line (150) and purse (coin 30,000, min_note 10,000, trip_spend_percent 60) verbatim (holtburg-outskirts.json sources.supplies has every figure and its reason): the same town, vendors, character levels and casts. TODO(m6-redoubt-supplies): the keeps are the outdoor rung's, sized by its burn and its trips; the Redoubt's own burn and trip count are not measured yet (the first live run's [ladder] lines answer it) The owner, 2026-12-01 (M6 D148): the account formula's stock lines (the coloured tapers, herbs, powders, potions and talismans) are removed: with a school's focus she never needs them, since ACE casts the foci formula then (ACE.Server/Entity/SpellFormula.cs:385, GetCurrentFormula), and a school whose focus she does not hold goes uncast until she buys it (docs/autopilot-rules.md, Components: Prismatic Tapers and scarabs only); her settings file drops any she holds (docs/session.md section 220). The scarabs, the Prismatic Taper and the drinks stay as sized above. Mana Potion line (the owner, 2026-12-14): removed from this profile. A vendor of this ground sells the potion, so the ground carries Vitals.ManaPotionRule's line (keep potions_to_carry, no trip line and no stop line) at or under potions_max_level only; the sizings above on it are the record of what it was.",
     "hold_spots": "none: the loop walks the tour and holds no spot",
     "respawn": "the pinned world SQL v0.9.296 (GroundDraft.World; checked against the profile by DenRoomGraphTests): the one creature generator, guid 0x7016301C (wcid 5485, Linkable Newbie Monster Generator, in 0x01630178), holds the 18 drudges (landblock_instance_link rows 9315-9332, each child is_Link_Child 1); its profile row 4105 has delay 90 s (weenie_properties_generator) and its RegenerationInterval is 60 s (PropertyFloat 41). The simulator's rank row for 0x0163 (pwsh -File tools/fight-sim.ps1 rank --her Qwinnie --max-level 40, 2026-11-18) prints respawn 120 s: the same two rows as delay + tick / 2 (tools/fight-sim/Rank.cs:170), so the two agree; that row also reads 18 slots, 18,720 experience a clear, 47 s of casting a clear and a pack of 1.6. The generators 0x7016300D (Hope Chest 5036), 0x7016301D (Chest 1915), 0x70163022 (Chest 1921) and 0x70163029 (Linkable Item Generator 15759) make no creature and are no slots (the draft's notes). 17 of the 18 slots stand in storey cells; the Drudge Skulker 0x7016301B's row names 0x01630178 at (120.292, -19.866, 0.003), a cell that holds the hall gallery's floor (the galleries section): a body there stands in 0x0163019A, which the tour crosses between 0x016301A3 and 0x016301A0. Its slot is not counted as hunted (RespawnSchedule counts a target slot in a walkable cell): TODO(m6-redoubt-gallery-slot). The landblock holds 13 doors (weenies 568, 278, 5359 and 5031, WeenieType 19; SELECT type, value FROM weenie_properties_bool WHERE object_Id IN (568, 278, 5359, 5031): Open 0, no Locked row, 2026-11-18): the walker opens a door by Use; a fight across a shut door has not been run live. The measured live rate: not measured yet; the lead's first live run on this ground answers it. The ground is the ladder's rung outskirts' own (levels 5 to 9; the owner's decision of 2026-11-18; ladder/war-mage.json), with holtburg-outskirts as the rung's outdoor fallback for a climber the portal does not admit",
-    "tour": "the draft's first tour (GroundDraft.FirstTour): the cells of the 17 target slots that stand in walkable cells (15 cells), storey by storey, nearest first from the arrival. The whole tour walks on the dats over the ground's room graph, every leg arriving on its first plan (HoltburgRedoubtDatTests)",
+    "tour": "The 17 walkable spawn slots occupy 15 rooms. Visit the side room before the Bowl room to avoid a tight reversal, then pass the Mug room before crossing to the Goblet. The whole tour walks on the dats over the ground's room graph, every leg arriving on its first plan (HoltburgRedoubtDatTests)",
     "outdoor": "none: a dungeon"
   },
   "landblocks": [
@@ -990,14 +990,14 @@
     "0x01630186",
     "0x01630185",
     "0x0163016A",
-    "0x01630158",
     "0x01630150",
+    "0x01630158",
     "0x01630156",
     "0x01630136",
     "0x0163012B",
+    "0x0163010A",
     "0x0163011E",
     "0x0163011F",
-    "0x0163010A",
     "0x01630101",
     "0x01630106"
   ],

@@ -28,7 +28,7 @@ public sealed class QuestKillLootTests
 
     private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
 
-    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ", float corpseUp = 0, bool attackAtOpen = false)
+    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ", float corpseUp = 0, bool attackAtOpen = false, float corpseOffset = 0)
     {
         var rig = new QuestRig();
         rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
@@ -39,7 +39,7 @@ public sealed class QuestKillLootTests
             rig.Kill(target);
             if (at is { } where)
             {
-                var basis = ReducerHarness.Create(Corpse, ReducerHarness.Stamps(), new AcPosition(where.CellId, where.Origin + new Vector3(0, 0, corpseUp), Quaternion.Identity), name: prefix + ReaverName);
+                var basis = ReducerHarness.Create(Corpse, ReducerHarness.Stamps(), new AcPosition(where.CellId, where.Origin + new Vector3(corpseOffset, 0, corpseUp), Quaternion.Identity), name: prefix + ReaverName);
                 rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = prefix + ReaverName, ObjectDescriptionFlags = WorldObjectTable.CorpseFlag, ItemType = 0x800000 } }, isUpdate: false);
                 rig.OnOpen[Corpse] = () =>
                 {
@@ -101,11 +101,16 @@ public sealed class QuestKillLootTests
 
     [Theory]
     [InlineData(2.5f, true)]
-    [InlineData(3.2f, false)]
-    public void The_shopping_shortfall_allows_one_extra_metre_during_collection(float distance, bool take)
+    [InlineData(3.2f, true)]
+    [InlineData(10f, true)]
+    [InlineData(16f, false)]
+    public void A_shopping_shortfall_allows_a_quick_loot_walk_inside_the_loot_radius_during_collection(float distance, bool take)
     {
-        var rig = Rig();
-        rig.Creature(Reaver, ReaverName, distance);
+        // The creature must be in cast range, otherwise the kill walks closer
+        // before the corpse appears and we would test a different distance.
+        var castAt = Math.Min(distance, 10);
+        var rig = Rig(corpseOffset: distance - castAt);
+        rig.Creature(Reaver, ReaverName, castAt);
         var (_, status) = rig.Run(new Probe(Context(rig, true), collecting: true, shortOfCash: true));
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
         Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));

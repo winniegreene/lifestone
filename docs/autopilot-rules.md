@@ -148,14 +148,18 @@ section of [session.md](session.md).
   attacked her, then walks the same way again. Each creature is fought once a walk. A peaceful NPC in the way is never
   fought: she waits for it or steps aside.
 - **A quest's dungeon is hunted when its file says so.** For a quest with a hold before the exit,
-  finish the collection steps first. Defend against attackers and clear a blocked path. Leave distant
-  corpses alone during collection and stop looting once the money for supplies is covered.
+  fight and loot on the way to the pickups. Defend first. While short of XP or supplies, take clear
+  shots on the same floor without pursuing an optional target through a wall. Finish the nearby pack,
+  loot the nearest corpse first, then resume the pickup. Keep the pickup itself free of optional fights.
+  In the Redoubt, take the Handbell and the Wedding Band before descending for the Mug and Goblet.
   At Worcer's last pickup, count all eight rewards with her active XP enchantment. The trinket raises
   the base 36,000 to 37,440. Level 10 opens the Town Network route to the island. If she is short,
-  approach living enemies on the current floor first. A completed collection point is never a hunting destination.
+  approach living enemies on the current floor first. When none are visible, search the next spawn
+  room on the ground tour. A completed collection point is never itself a hunting destination.
   For ordinary sale loot, divide the missing pyreals by the burden she can still carry. Use that payout
   per unit of burden or the ground's `[Loot]` minimum, whichever is higher. Recalculate for each corpse.
-  During collection, a cash shortfall permits a step of up to one extra metre in the same room, with three seconds to get in range.
+  During collection, a cash shortfall permits up to three seconds to approach a corpse within
+  the usual 15 m loot radius on the same floor. Stop looting once the supply budget is covered.
   **She hunts only while she lacks what the quest is for** (the owner, 2026-12-11). The quest checks her current XP
   before choosing another target, continuing a hunting tour or taking loot. When the hand-in reaches its level and
   her coin with the loot's payout pays the next rung's way in (`[QuestCash]`), she ends these detours, even halfway

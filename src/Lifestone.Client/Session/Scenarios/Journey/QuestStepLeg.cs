@@ -769,6 +769,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     }
 
     private Func<uint, bool>? _setAside;
+    private Func<uint, bool>? _skipNearby;
 
     /// <summary>
     /// The nearest living hostile within <see cref="Vitals.RunPast.MeleeReachMetres"/> of her, or 0: the threat board's "any creature that may be attacked" (<see cref="ThreatQuery.AwakeNear"/>), the ones she runs past, the skirmish
@@ -777,7 +778,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// </summary>
     private uint InMeleeReach()
     {
-        var query = ThreatQuery.AwakeNear(Vitals.RunPast.MeleeReachMetres) with { Skip = _setAside ??= SetAside };
+        var query = ThreatQuery.AwakeNear(Vitals.RunPast.MeleeReachMetres) with { Skip = _skipNearby ??= SkipNearby };
         var answer = ThreatBoard.For(S).Ask(S, in query, S.Clock.Now);
         return answer.Kind == ThreatAnswerKind.Standing ? answer.Guid : 0;
     }

@@ -23,7 +23,7 @@ public sealed record QuestHoldNow(string Place, string Quest, int Level, long Sh
 /// <summary>
 /// The quest's hold (<see cref="QuestHunt.HoldBeforeStep"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): before the way out, she hunts the dungeon until handing the quest in would bring her to its ladder's
 /// <c>before_level</c> (<see cref="QuestHoldRead"/>). Check, act, check: the read before (her experience, the hand-in's, the level's total from the xp table, what is short); each turn she fights what attacks her or what she sees
-/// (<see cref="QuestStepLeg.DefendIfAttacked"/>), else approaches a living target with the walk's fight-back; each gain of experience is one line; the read after. It ends by name: <c>reached</c>,
+/// (<see cref="QuestStepLeg.DefendIfAttacked"/>), else approaches a living target or searches the next spawn room on the ground tour; each gain of experience is one line; the read after. It ends by name: <c>reached</c>,
 /// <c>pack-full</c> (the cash part only: her load reached <see cref="QuestHoldCashRule.CashLoadPercent"/> of her capacity), <c>idle</c> (a WARN: <see cref="QuestHunt.IdleSeconds"/> with no creature in sight and no experience gained), or <c>left-dungeon</c> (WARN); the quest goes on to its way out in every case. Her vitals and
 /// retreat rules are the walk's and the fight's, unchanged. With a <c>[QuestCash]</c> line for the quest in her settings file the hold also lasts while her coin and the loot's payout fall short of the next rung's way in (<see cref="QuestHoldCashRule"/>,
 /// <see cref="GateCashRead"/>), read again each second and told in a <c>hold: cash</c> line at each change.
@@ -74,6 +74,14 @@ public sealed partial class QuestRun : IStationSays
             yield break;
         }
 
+        // Use the same spawn schedule and room graph as a normal hunt. Only
+        // borrow its destinations: the quest runner still owns movement, doors,
+        // lane fights, safety checks and interruption for loot.
+        using var survey = dungeon is { Kind: GroundKind.Dungeon, Respawn.Slots.Count: > 0 }
+            ? (Context.Runners as IJourneyWalks)?.FightWalk(Context, dungeon)
+            : null;
+        HuntTour = survey?.Tour;
+        HuntTour?.Seed(S.State.Objects, S.Clock.Now);
         var refusedTargets = new HashSet<uint>();
         var idle = hunt.IdleSeconds!.Value;
         var clock = new QuestHoldClock(S.Clock.Now, q.TotalExperience);
@@ -135,6 +143,11 @@ public sealed partial class QuestRun : IStationSays
                     break;
                 }
 
+                if (S.State.Self.Position is { } position)
+                {
+                    HuntTour?.Look(position.CellId, S.State.Objects, S.Clock.Now, S.Live);
+                }
+
                 if (DefenceTarget().Target != 0)
                 {
                     foreach (var h in DefendIfAttacked()) { yield return h; }
@@ -150,7 +163,48 @@ public sealed partial class QuestRun : IStationSays
                 var (guid, target, _) = HuntTarget(in here, S.Clock.Now, refusedTargets);
                 if (guid == 0)
                 {
-                    foreach (var h in Pause(0.5)) { yield return h; }
+                    if (survey is null || HuntTour is not { } tour ||
+                        tour.Next(here.CellId, S.Clock.Now) is not { } room || room == here.CellId || tour.Purpose == TourPurpose.Hold)
+                    {
+                        foreach (var h in Pause(0.5)) { yield return h; }
+                        continue;
+                    }
+
+                    var spot = survey.FloorSpots.FirstOrDefault(p => p.CellId == room);
+                    if (spot.CellId != room)
+                    {
+                        tour.LegFailed(room, S.Clock.Now);
+                        continue;
+                    }
+
+                    var beforeSearch = Kills;
+                    var interrupted = false;
+                    bool SearchOver()
+                    {
+                        if (EndReason() is not null || Kills != beforeSearch || S.State.Self.Position is not { } at)
+                        {
+                            return interrupted = true;
+                        }
+
+                        tour.Look(at.CellId, S.State.Objects, S.Clock.Now, S.Live);
+                        // In-range contacts use the walk's normal handoff. A newly
+                        // visible distant target takes precedence over a presumed one.
+                        return interrupted = HuntTarget(in at, S.Clock.Now, refusedTargets).Guid != 0;
+                    }
+
+                    var label = $"spawn room 0x{room:X8}";
+                    Log($"hold: no live target in view, searching {label} ({tour.PurposeNote})");
+                    var search = new TravelRequest(Destination(label, room, spot.Origin), TravelPurpose.Cell);
+                    foreach (var h in TravelFightingBack(search, label, optional: true, finished: SearchOver)) { yield return h; }
+
+                    if (LastTravelFailure is not null)
+                    {
+                        tour.LegFailed(room, S.Clock.Now);
+                    }
+                    else if (!interrupted)
+                    {
+                        tour.LegArrived(room, S.Clock.Now);
+                    }
 
                     continue;
                 }
@@ -178,6 +232,7 @@ public sealed partial class QuestRun : IStationSays
         }
         finally
         {
+            HuntTour = null;
             HoldNow = null;
         }
 

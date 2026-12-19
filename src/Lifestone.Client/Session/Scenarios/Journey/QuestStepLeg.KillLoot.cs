@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.World;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
@@ -30,7 +31,7 @@ public abstract partial class QuestStepLeg
     /// <summary>The most seconds one corpse's loot may hold the quest (the walk, the open, the pick-ups at about 2.8 s each, the close). Lifestone's own, the fight's value (<c>FightScenario.LootStep.CorpseSeconds</c>).</summary>
     public const double KillLootSeconds = 120;
 
-    private readonly Queue<SlainCreature> _slain = new();
+    private readonly List<SlainCreature> _slain = [];
     private bool _looting;
     private bool _heldLootSaid;
 
@@ -40,15 +41,16 @@ public abstract partial class QuestStepLeg
     void ISkirmishHost.Killed(uint guid, string name)
     {
         ForgetAttacker(name);
-        if (Context.Facts.KillLoot is null)
+        var at = S.State.Objects.TryGet(guid, out var o) && o.Position is { } where ? where : S.State.Self.Position;
+        if (at is not { } place)
         {
             return;
         }
 
-        var at = S.State.Objects.TryGet(guid, out var o) && o.Position is { } where ? where : S.State.Self.Position;
-        if (at is { } place)
+        HuntTour?.Killed(WcidOf(guid), place.CellId, S.Clock.Now, guid);
+        if (Context.Facts.KillLoot is not null)
         {
-            _slain.Enqueue(new SlainCreature(guid, name, place, S.Clock.Now));
+            _slain.Add(new SlainCreature(guid, name, place, S.Clock.Now));
         }
     }
 
@@ -69,7 +71,7 @@ public abstract partial class QuestStepLeg
         _looting = true;
         try
         {
-            while (_slain.TryPeek(out var kill))
+            while (_slain.Count != 0)
             {
                 if (HuntComplete || HuntNeed is { Cash: not null, NeedsCash: false })
                 {
@@ -78,6 +80,11 @@ public abstract partial class QuestStepLeg
                     yield break;
                 }
 
+                // Best next corpse from her current position, including kills made
+                // during a loot approach. Keep other quests in their original order.
+                var kill = Hunting && _slain.Count > 1 && S.State.Self.Position is { } here
+                    ? _slain.MinBy(k => k.At.ToGlobal().DistanceTo(here.ToGlobal()))
+                    : _slain[0];
                 if (LiveAttacker() != 0)
                 {
                     if (!_heldLootSaid)
@@ -90,7 +97,7 @@ public abstract partial class QuestStepLeg
                 }
 
                 _heldLootSaid = false;
-                _slain.Dequeue();
+                _slain.Remove(kill);
                 if (S.Clock.Now - kill.Time > FightOptions.LootRetryWindowSeconds)
                 {
                     Log($"loot: the corpse of '{kill.Name}' is left: {S.Clock.Now - kill.Time:0} s since the kill, past the retry window of {FightOptions.LootRetryWindowSeconds:0} s");
@@ -142,15 +149,12 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
-        // A corpse in the hunt's opening range needs no detour from the quest.
+        // Loot on the way to the next pickup while the next gate still needs
+        // sale proceeds. Bound the detour by walk time as well as loot radius:
+        // two adjacent rooms may be separated by a long loop through the stairs.
         var away = Distance(corpse);
-        // During collection, pay for at most a short step in the same room
-        // when the existing shopping quote still needs sale proceeds.
         var step = Collecting && away > HuntScenario.CorpseReachMetres;
-        var stepLimit = HuntScenario.CorpseReachMetres + 1;
-        if (step && (away > stepLimit || HuntNeed is not { NeedsCash: true } ||
-            S.State.Self.Position is not { } self || !S.State.Objects.TryGet(corpse, out var remains) ||
-            remains.Position?.CellId != self.CellId))
+        if (step && HuntNeed is not { NeedsCash: true })
         {
             Log($"loot: leaving '{corpseName}' at {away:0.0} m outside corpse reach while collecting quest items");
             yield break;
@@ -177,7 +181,7 @@ public abstract partial class QuestStepLeg
             foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, HuntScenario.CorpseReachMetres, UseReach: UseReachMetres), corpseName, optional: true, finished: EndApproach)) { yield return h; }
             // A clear approach can hand the last metre to the server's Use
             // chain without moving our body. Only a completed approach may do so.
-            if (step && (EndApproach() || Distance(corpse) > stepLimit))
+            if (step && (EndApproach() || Distance(corpse) > HuntScenario.CorpseReachMetres + 1))
             {
                 yield break;
             }

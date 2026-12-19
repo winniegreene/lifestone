@@ -1,6 +1,8 @@
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
@@ -318,7 +320,7 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
     [RequiresDatsTheory]
     [InlineData(5_000L, true)]
     [InlineData(0L, false)]
-    public void Optional_hunts_wait_until_the_collection_walks_are_done_and_only_run_if_short(long shortOf, bool hunted)
+    public void Without_a_verified_shot_optional_hunts_wait_until_collection_is_done_and_only_run_if_short(long shortOf, bool hunted)
     {
         const uint Passed = 0x80006871;
         var (rig, _, status, _) = Run(shortOf, (r, _) =>
@@ -336,5 +338,88 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
         Assert.Equal(hunted, rig.Events.Exists(e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith($"@{Passed:X8}", StringComparison.Ordinal)));
         Assert.Equal(!hunted, rig.Lines("hunt: she has enough: the hand-in reaches its level").Count == 1);
+    }
+
+    private sealed class Lines(uint blocked) : IShotCheck
+    {
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) =>
+            target == blocked ? new(ShotAnswer.Blocked, "wall") : new(ShotAnswer.Clear, "open");
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(5000)]
+    [InlineData(0)]
+    public void A_clear_shot_on_the_pickup_walk_beats_a_closer_blocked_creature_only_while_short(int shortOf)
+    {
+        const uint Blocked = 0x80006870, Clear = 0x80006871;
+        var (rig, _, status, _) = Run(shortOf, (r, total) =>
+        {
+            r.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+            r.R.Api.UseShots(new Lines(Blocked));
+            r.Travel.RunningSteps = _ => r.Travel.Requests.Count == 1 ? 20 : 0;
+            r.Creature(Blocked, "Drudge Slinker", 5);
+            r.Creature(Clear, "Drudge Skulker", 10);
+            r.CastAt = (_, target) =>
+            {
+                Assert.Equal(Clear, target);
+                Assert.Equal(Far.Name, Assert.Single(r.Travel.Requests).Destination.Name);
+                r.Kill(target);
+                r.SetExperience(total - HandIn);
+            };
+        });
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.Equal(shortOf > 0, rig.Events.Any(e => e.StartsWith("cast:", StringComparison.Ordinal)));
+        Assert.Equal(new[] { Far.Name, Near.Name, Out.Name }, rig.Travel.Requests.Select(t => t.Destination.Name).Distinct());
+    }
+
+    private sealed class RedoubtHost(DatSetFixture data) : IJourneyRunnerHost, IJourneyWalks
+    {
+        public ITravelLeg Run(IGameSessionView session, TravelRequest request, double now) => throw new NotSupportedException();
+
+        public IFightWalk FightWalk(JourneyContext context, HuntingGround ground) =>
+            new GameFightWalk(new RoutePlayHost(() => null, () => 0), GroundRooms.Load(data.Dats, ground), ground, context.Log);
+
+        public IHuntFollow? HuntFollow(JourneyContext context) => null;
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(0x01630106u)] // room where she waited 110 seconds after looting
+    [InlineData(0x0163011Fu)] // last pickup
+    public void An_empty_redoubt_room_sends_her_to_a_spawn_until_the_shortfall_closes(uint cell)
+    {
+        var ground = GroundCatalog.Get("holtburg-redoubt");
+        var quest = QuestCatalog.Get("worcer-heirlooms");
+        var table = XpTableData.Load(fixture.Dats);
+        var enough = (long)table.CharacterLevelXpList[10] - HandIn;
+        var rig = new QuestRig(level: 9) { XpTable = table };
+        rig.SetExperience(enough - 1000);
+        rig.Put(cell, GroundRooms.Load(fixture.Dats, ground).RoomFrame(cell)!.Value.Origin);
+        var context = new JourneyContext
+        {
+            Character = "Winnie", Account = "test-tools", Log = rig.R.H.Log, Travel = rig.Travel,
+            Spells = rig.Caster.Table, Grounds = [ground], Runners = new RedoubtHost(fixture),
+        };
+        rig.Travel.RunningSteps = r =>
+        {
+            if (rig.Travel.Requests.Count != 1)
+            {
+                return 0;
+            }
+
+            Assert.True(rig.Now < 5);
+            var goal = r.Destination.Location.Position.CellId;
+            Assert.NotEqual(cell, goal);
+            Assert.Contains(ground.Respawn.Slots, s => s.Cell == goal);
+            rig.After(1, () => rig.SetExperience(enough));
+            return int.MaxValue;
+        };
+        var run = new QuestRun(context, quest, JourneyPlans.FromGround, null, "18-18");
+        var (_, status) = rig.Run(run, maxSeconds: 10);
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.Single(rig.Lines("hold: no live target in view, searching"));
+        Assert.Single(rig.Lines("detour ended en route"));
+        Assert.Single(rig.Lines("hold: check after: reached:"));
+        Assert.Equal(2, rig.Travel.Requests.Count);
     }
 }

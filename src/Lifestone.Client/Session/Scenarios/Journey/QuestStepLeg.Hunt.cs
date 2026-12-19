@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
@@ -8,14 +9,15 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// The quest's hunt (<see cref="QuestHunt"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): while she stands in the hunt's dungeon, a creature in reach is fought as an attacker is. "In reach": a living creature
-/// that may be attacked (<see cref="HostileReach.LivingCreature"/>), in the dungeon, within <see cref="QuestStepLeg.CastRange"/> of her where the session draws it and on her level (<see cref="OffHerLevel"/>), not run past or left, and not dropped by the shot ledger. A wall
-/// does not hide it: its shot is read, and a blocked one gets the walk fight-back's answer to a blocked line (<see cref="Skirmish.Blocked"/>: the bounded step for a line, then Life Magic, then the run past), as on the
-/// ladder's hunt, whose tour walks toward a creature it has no line to. Only the pre-exit hunt may approach a more distant creature. The creature a walk stops for is the fight-back's on that read (<see cref="HeldForFight"/>).
+/// A pickup walk pauses for a living target on this floor with a clear shot.
+/// Only the pre-exit hunt may seek a distant target or step for a better line.
+/// The skirmish checks the shot again after taking the walk's target.
+/// Attackers and creatures blocking the route have their own priority.
 /// </summary>
 public abstract partial class QuestStepLeg
 {
     private uint _seen;
+    private double _nextCollectionScan;
     private double _seenRead = double.NaN;
     private bool _armedSeen;
     private bool _noBoltNamed;
@@ -43,20 +45,22 @@ public abstract partial class QuestStepLeg
     /// <summary>The quest's hunt, or null (the quest run sets it from its file).</summary>
     protected QuestHunt? HuntIn { get; init; }
 
+    /// <summary>While searching for the remaining XP or cash, track when each killed spawn is due again.</summary>
+    private protected IGroundTour? HuntTour { get; set; }
+
     /// <summary>The session time a creature was last in sight or fought, for the hold's bound; -infinity before any.</summary>
     protected double LastSightAt { get; private set; } = double.NegativeInfinity;
 
     /// <summary>True while she stands in the hunt's dungeon.</summary>
     protected bool Hunting => HuntIn is { } hunt && S.State.Self.Position is { } at && hunt.In(at.CellId);
 
-    /// <summary>
-    /// The creature in reach now (see the class), or 0. Read once a frame: the nearest candidate, its shot read for the fight-back's answer and the lines.
-    /// </summary>
-    private uint SeenTarget()
+    private uint SeenTarget(bool walking = false)
     {
-        if (_looting || Collecting)
+        // Protect the actual pickup (including opening the Hope Chest). A walk can
+        // hand a clear shot to the fight, which finishes the pack before looting.
+        if (_looting || (Collecting && !walking && _walkSeen is null && _killing == 0))
         {
-            return 0; // only attackers interrupt pickups and looting
+            return 0;
         }
 
         var now = S.Clock.Now;
@@ -88,6 +92,16 @@ public abstract partial class QuestStepLeg
         {
             (_seen, LastSightAt) = (held, now);
             return held;
+        }
+
+        if (Collecting && walking)
+        {
+            if (now < _nextCollectionScan)
+            {
+                return 0;
+            }
+
+            _nextCollectionScan = now + GroundTour.LookIntervalSeconds;
         }
 
         var (best, _, bestMetres) = HuntTarget(in here, now);
@@ -146,12 +160,29 @@ public abstract partial class QuestStepLeg
                 continue;
             }
 
+            // A nearer creature behind a wall must neither divert the pickup
+            // route nor hide a farther one in the open. Probe without logging
+            // a refused cast for every wall passed on the way.
+            if (Collecting && PickupLine(o.Guid) != ShotAnswer.Clear)
+            {
+                continue;
+            }
+
             best = (o.Guid, at, metres);
             bestOtherFloor = otherFloor;
         }
 
         return best;
     }
+
+    private ShotAnswer PickupLine(uint guid) =>
+        S.Actions.Shots is { } shots && Skirmish.BoltFor(WcidOf(guid), out _, out _) is { } bolt
+            ? shots.Check(S, bolt.Id, guid).Answer
+            : ShotAnswer.NotChecked;
+
+    // A nearby body behind a wall is not a melee attack. Actual attacks are
+    // handled before the proximity fallback, even when the attacker is hidden.
+    private bool SkipNearby(uint guid) => SetAside(guid) || (Hunting && HuntIn!.HoldBeforeStep is not null && PickupLine(guid) == ShotAnswer.Blocked);
 
     /// <summary>
     /// True when <paramref name="at"/> is more than a storey over or under <paramref name="here"/> (the portals' own test, <see cref="PortalUseReach.OffHerLevel"/>): what stands there is not passed but walked to by the stairs. In the
@@ -166,7 +197,7 @@ public abstract partial class QuestStepLeg
     private string? SeenStopsWalk()
     {
         _walkSeen = null;
-        if (SeenTarget() is not (var guid and not 0))
+        if (SeenTarget(walking: true) is not (var guid and not 0))
         {
             return null;
         }
