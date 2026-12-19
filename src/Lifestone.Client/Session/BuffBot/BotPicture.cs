@@ -114,7 +114,13 @@ public sealed record BotSnapshot(
     string? Moving = null,
     IReadOnlyList<BotPackView>? Packs = null,
     IReadOnlyDictionary<uint, Lifestone.Client.Session.Contracts.Appraisal>? Appraisals = null,
-    Func<uint, string?>? SpellName = null);
+    Func<uint, string?>? SpellName = null)
+{
+    // Count his own supplies from the live pack. The ledger can still describe the previous login.
+    internal int OwnCount(uint wcid) => Items.Where(i => i.Wcid == wcid && Bank.OfItem(i.Guid) is null).Sum(i => i.Stack);
+
+    internal int? OpeningTapers { get; init; }
+}
 
 /// <summary>
 /// Koji's two picture files (docs/bot-orders.md section 4): <see cref="StatusFile"/>, written every <see cref="BotOrderDesk.PictureSeconds"/> while his desk is open, and <see cref="InventoryFile"/>, written when what he
@@ -156,6 +162,7 @@ public static class BotPicture
             w.WriteNumber("v", BotOrders.Version);
             w.WriteString("at_utc", SteerJson.Utc(s.AtUtc));
             w.WriteString("boot_utc", SteerJson.Utc(s.BootUtc));
+            w.WriteNumber("process_id", Environment.ProcessId);
             w.WriteStartObject("desk");
             w.WriteBoolean("open", open);
             if (closedWhy is not null)
@@ -236,6 +243,9 @@ public static class BotPicture
             // His kit's own lines (BuffBotWire): under RestockUnder tapers he walks to the shop and buys up to RestockTo; ScarabKeep scarabs are his own keep; a round costs a credit from FeeLevel.
             w.WriteNumber("tapers_restock_under", BuffBotWire.RestockUnder);
             w.WriteNumber("tapers_restock_to", BuffBotWire.RestockTo);
+            w.WriteNumber("opening_tapers", s.OpeningTapers ?? s.OwnCount(BuffBotWire.TaperWcid));
+            w.WriteNumber("kit_notes", s.OwnCount(BotKit.NoteWcid));
+            w.WriteNumber("kit_notes_target", BotKit.NoteCount);
             w.WriteBoolean("tapers_low", s.Ledger.Tapers < BuffBotWire.RestockUnder);
             w.WriteNumber("scarab_keep", BuffBotWire.ScarabKeep);
             w.WriteNumber("fee_level", BuffBotWire.FeeLevel);

@@ -91,6 +91,22 @@ function Find-LifestoneServerRuntime {
         "`nSet the backend up once from the main checkout: pwsh -NoProfile -File server\setup-server.ps1 (server\README.md).")
 }
 
+function Get-LifestoneServerRoot {
+    <# Resolve setup before a runtime exists. Linked worktrees always use the main server. #>
+    param([Parameter(Mandatory)] [string] $RepoRoot)
+    $main = Get-LifestoneMainCheckout -RepoRoot $RepoRoot
+    $runtime = Find-LifestoneServerRuntime -RepoRoot $RepoRoot -AllowMissing
+    if ($main) {
+        $server = Join-Path $main 'server'
+        if ($runtime -and $runtime -ne (Join-Path $server 'runtime')) {
+            throw "The client found $runtime but the main server is $server. Resolve the conflicting runtimes before setup."
+        }
+        return $server
+    }
+    if ($runtime) { return Split-Path -Parent $runtime }
+    return Join-Path $RepoRoot 'server'
+}
+
 function Find-LifestoneDotnetRoot {
     <#
     .SYNOPSIS
@@ -190,4 +206,4 @@ function Split-LifestoneArguments {
     return $arguments
 }
 
-Export-ModuleMember -Function Split-LifestoneArguments, Find-LifestoneDotnetRoot, Find-LifestoneGodot, Find-LifestoneServerRuntime, Get-LifestoneCheckouts, Get-LifestoneMainCheckout, Get-LifestoneExe
+Export-ModuleMember -Function Split-LifestoneArguments, Find-LifestoneDotnetRoot, Find-LifestoneGodot, Find-LifestoneServerRuntime, Get-LifestoneServerRoot, Get-LifestoneCheckouts, Get-LifestoneMainCheckout, Get-LifestoneExe

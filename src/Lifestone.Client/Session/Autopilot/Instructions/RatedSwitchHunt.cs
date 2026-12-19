@@ -11,6 +11,6 @@ public static class RatedSwitchHunt
     public static ScenarioOrder Order(string id, RatedSwitchFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
-        return new ScenarioOrder(id, ScenarioOrderKind.Hunt, facts.To) { Hunt = new HuntAsk(facts.To, new HuntUntil(HuntUntilKind.Rating, 0) { Rated = facts }, null) };
+        return new ScenarioOrder(id, ScenarioOrderKind.Hunt, facts.To) { Automatic = true, Hunt = new HuntAsk(facts.To, new HuntUntil(HuntUntilKind.Rating, 0) { Rated = facts }, null) };
     }
 }

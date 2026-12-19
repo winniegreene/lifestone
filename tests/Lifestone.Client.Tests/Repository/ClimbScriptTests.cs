@@ -1,5 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Autopilot.Instructions;
+using Lifestone.Client.Session.Rating;
 
 namespace Lifestone.Client.Tests.Repository;
 
@@ -14,7 +17,12 @@ public sealed class ClimbScriptTests
     [Fact]
     public void Milestone_needs_a_fresh_unattended_level_stop_and_observed_rewards_across_rungs()
     {
-        var result = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; " + """
+        static string Take(ScenarioOrder order) => AutopilotScenario.OrderTakenLine(order, "known-state", AutopilotState.KnownState);
+        var buy = WayOutPotionErrand.Order(20);
+        var hunt = RatedSwitchHunt.Order("rating-1-1", new RatedSwitchFacts("a", "A", 100, "b", "B", 150, 0.5, false, 1));
+        var externalBuy = new ScenarioOrder(buy.Id, buy.Kind, buy.Arg) { Errand = buy.Errand };
+        var externalHunt = new ScenarioOrder(hunt.Id, hunt.Kind, hunt.Arg) { Hunt = hunt.Hunt };
+        var result = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; " + $$"""
             $ErrorActionPreference = 'Stop'
             $log = @'
             [climber] verdict fresh=created purged=0 granted=0 template=ok level=1
@@ -23,6 +31,8 @@ public sealed class ClimbScriptTests
             journey climber cheat_free=yes granted=0 place=0 recovery_place=0 level=6
             climber start: gate level_up=allowed
             autopilot start: Qwinnie on a
+            {{Take(buy)}}
+            {{Take(hunt)}}
             autopilot done ok=yes stop=rung-moved:b granted=0 places=0 interrupted=0 proof_character=Qwinnie proof_level=23 wand=no villa=no cheat_free=yes player_rules=yes
             [ladder] at=done level=23
             autopilot start: Qwinnie on b
@@ -34,6 +44,9 @@ public sealed class ClimbScriptTests
             if ((Get-ClimbM6Verdict $log 1).Ok -or (Get-ClimbM6Verdict $log 0 126).Ok) { throw 'exit or target ignored' }
             if (-not (Get-ClimbM6Verdict ($log.Replace('80','126')) 0 126).Ok) { throw 'bonus' }
             foreach ($bad in @(
+                $log.Replace('{{Take(buy)}}','{{Take(externalBuy)}}'),
+                $log.Replace('{{Take(hunt)}}','{{Take(externalHunt)}}'),
+                ($log + ' autopilot abandoned'),
                 '', $log.Replace('80','79'), $log.Replace('stop=level','stop=minutes'),
                 $log.Replace('fresh=created','fresh=none'), $log.Replace('level=1','level=2'),
                 $log.Replace('recovery_place=0','recovery_place=1'), $log.Replace('wand=yes','wand=no'),

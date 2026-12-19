@@ -29,20 +29,28 @@ function Get-SprintClimbArguments {
     return , $arguments
 }
 
+function Get-SprintBackendAction {
+    param([Parameter(Mandatory)] $State)
+    if (@($State.Stray).Count) { throw 'Untracked server processes are running. Check the main backend before starting a sprint.' }
+    if ($State.Ace -and $State.ModReady -and $State.MariaDb) { return 'reuse' }
+    if ($State.Ace -or $State.MariaDb) { throw 'The main backend is only partly ready. Check its status before starting a sprint.' }
+    return 'setup'
+}
+
 function Get-SprintPlan {
     <# The steps in order: Name, Why (a sentence for a player), Commands (what runs, as it would be typed). #>
-    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 80, [Parameter(Mandatory)] [string] $OutDir)
-    $headless = 'dotnet run --disable-build-servers --no-build --project src/Lifestone.Headless -- --scenario={0} --account=buffbot'
+    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 80, [Parameter(Mandatory)] [string] $OutDir, [string] $ServerRoot = 'server')
+    $headless = 'dotnet Lifestone.Headless.dll --scenario={0} --account=buffbot'
     $climb = 'pwsh ' + ((Get-SprintClimbArguments -Platform $Platform -TargetLevel $TargetLevel -OutDir $OutDir) -join ' ')
     if ($Platform -eq 'macos') { $climb = "caffeinate -dimsu $climb" }
     @(
         [pscustomobject]@{ Name = 'check'; Why = 'The machine has what the sprint needs.'; Commands = @('read-only: PowerShell 7, the .NET SDK, Godot 4.7.2 .NET, your dat files' + $(if ($Platform -ne 'windows') { ', MariaDB' } else { '' })) }
-        [pscustomobject]@{ Name = 'server setup'; Why = 'The local game server is built once (completed steps are skipped).'; Commands = @('pwsh -NoProfile -File server/setup-server.ps1') }
-        [pscustomobject]@{ Name = 'accounts'; Why = 'Qwinnie and Koji each need a game account (added only when missing).'; Commands = @($script:Accounts | ForEach-Object { "pwsh -NoProfile -File server/setup-server.ps1 -AddAccount $_" }) }
+        [pscustomobject]@{ Name = 'server setup'; Why = 'Reuse a ready backend. Run setup only when stopped.'; Commands = @("pwsh -NoProfile -File $ServerRoot/setup-server.ps1") }
+        [pscustomobject]@{ Name = 'accounts'; Why = 'Add missing accounts on the same backend.'; Commands = @($script:Accounts | ForEach-Object { "pwsh -NoProfile -File $ServerRoot/setup-server.ps1 -AddAccount $_" }) }
         [pscustomobject]@{ Name = 'build'; Why = 'The game and the headless host are built from this checkout.'; Commands = @('dotnet build Lifestone.slnx --disable-build-servers') }
-        [pscustomobject]@{ Name = 'server'; Why = 'The server runs on this machine only (127.0.0.1).'; Commands = @('pwsh -NoProfile -File server/start-server.ps1') }
-        [pscustomobject]@{ Name = 'koji kit'; Why = 'Koji the Enchanter, the buff bot, is created and given his kit.'; Commands = @(($headless -f 'bot-create')) }
-        [pscustomobject]@{ Name = 'koji run'; Why = 'Koji stays at his post and buffs her; he runs beside the climb.'; Commands = @(($headless -f 'bot-run') + ' (in the background; its log and pid are in the output folder)') }
+        [pscustomobject]@{ Name = 'server'; Why = 'Start the main server if needed.'; Commands = @("pwsh -NoProfile -File $ServerRoot/start-server.ps1") }
+        [pscustomobject]@{ Name = 'koji kit'; Why = 'Clear only Qwinnie''s old bank with Koji online, stop the verified bot and replenish his kit.'; Commands = @('pwsh -NoProfile -File tools/koji-reset.ps1 -Giver Qwinnie', ('pwsh -NoProfile -File tools/koji-reset.ps1 -Kit (' + ($headless -f 'bot-create') + ')')) }
+        [pscustomobject]@{ Name = 'koji run'; Why = 'Start this build and verify its process, empty Qwinnie bank, tapers and notes before creation.'; Commands = @(($headless -f 'bot-run') + ' (in the background; its log and pid are in the output folder)') }
         [pscustomobject]@{ Name = 'climb'; Why = "A fresh Qwinnie is created in the game window and climbs to level $TargetLevel on her own."; Commands = @($climb) }
     )
 }
@@ -51,7 +59,8 @@ function Get-SprintPreflight {
     <# Read-only. One object per need: Name, Ok, Detail, Fix. Warns (Ok true, Fix set) for what is only recommended. #>
     param([Parameter(Mandatory)] [string] $RepoRoot, [Parameter(Mandatory)] [string] $Platform)
     $toolchain = Join-Path $PSScriptRoot 'Toolchain.psm1'
-    Import-Module $toolchain -Force -DisableNameChecking
+    # Do not unload the caller's Toolchain commands during preflight.
+    Import-Module $toolchain -DisableNameChecking
     $results = [Collections.Generic.List[object]]::new()
     # A fix is kept only for what is missing or recommended, so a line that is fine carries no advice.
     $add = { param($n, $ok, $d, $f, $advise = $false) $results.Add([pscustomobject]@{ Name = $n; Ok = $ok; Detail = $d; Fix = $(if ($ok -and -not $advise) { '' } else { $f }) }) }
@@ -78,7 +87,7 @@ function Get-SprintPreflight {
     }
 
     if ($Platform -ne 'windows') {
-        $serverModule = Join-Path (Split-Path -Parent $PSScriptRoot) '../server/lib/LifestoneServer.psm1'
+        $serverModule = Join-Path (Get-LifestoneServerRoot -RepoRoot $RepoRoot) 'lib/LifestoneServer.psm1'
         Import-Module ([IO.Path]::GetFullPath($serverModule)) -Force -DisableNameChecking
         $prefix = Get-LsNativeMariaDbPrefix
         & $add 'MariaDB' ([bool]$prefix) $(if ($prefix) { $prefix } else { 'not found' }) 'Install it with: brew install mariadb (or set LIFESTONE_MARIADB_PREFIX to its folder).'
@@ -90,4 +99,4 @@ function Get-SprintPreflight {
     return $results.ToArray()
 }
 
-Export-ModuleMember -Function Get-SprintPlatform, Get-SprintClimbArguments, Get-SprintPlan, Get-SprintPreflight
+Export-ModuleMember -Function Get-SprintPlatform, Get-SprintClimbArguments, Get-SprintPlan, Get-SprintPreflight, Get-SprintBackendAction

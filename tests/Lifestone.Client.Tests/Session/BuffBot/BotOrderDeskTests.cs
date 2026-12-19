@@ -195,6 +195,19 @@ public sealed class BotOrderDeskTests
         Assert.Equal(2, desk.InventoryVersion);
 
         var status = JsonNode.Parse(files.Written[BotPicture.StatusFile])!;
+        Assert.Equal(Environment.ProcessId, status["process_id"]!.GetValue<int>());
+        Assert.Equal(0, status["ledger"]!["opening_tapers"]!.GetValue<int>()); // the saved ledger's 300 is stale
+        Assert.Equal(BotKit.NoteCount, status["ledger"]!["kit_notes_target"]!.GetValue<int>());
+        Assert.Equal(0, status["ledger"]!["kit_notes"]!.GetValue<int>());
+        var stocked = snapshot with { Items = [new BotCarried(1, BotKit.NoteWcid, "Note", BotKit.NoteCount, BotCarriedWhere.Main, 0, false, 0, 0)] };
+        var picture = JsonNode.Parse(BotPicture.Status(stocked, true, null, 3))!;
+        Assert.Equal(BotKit.NoteCount, picture["ledger"]!["kit_notes"]!.GetValue<int>());
+        var newDesk = new BotOrderDesk(files, Start, _ => { });
+        var tapers = new BotCarried(2, BuffBotWire.TaperWcid, "Taper", BuffBotWire.RestockTo, BotCarriedWhere.Main, 0, false, 0, 0);
+        newDesk.Picture(stocked with { Items = [tapers] });
+        newDesk.Picture(stocked with { Items = [tapers with { Stack = tapers.Stack - 1 }] });
+        var afterCast = JsonNode.Parse(files.Written[BotPicture.StatusFile])!;
+        Assert.Equal(BuffBotWire.RestockTo, afterCast["ledger"]!["opening_tapers"]!.GetValue<int>());
         Assert.True(status["desk"]!["open"]!.GetValue<bool>());
         Assert.Equal(2, status["pack"]!["inventory_version"]!.GetValue<long>());
         Assert.Null(status["place"]!["metres_off_post"]); // no position read: null, never NaN

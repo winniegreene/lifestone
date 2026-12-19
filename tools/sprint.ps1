@@ -9,7 +9,8 @@
 
       check, server setup, accounts, build, server, koji kit, koji run, climb
 
-    Completed steps are skipped when you run it again (the server setup, the accounts, a running server, a running Koji).
+    A healthy main backend is reused. A fresh sprint clears Qwinnie's bank with Koji online, then runs his kit
+    and starts him on this checkout's build. His new desk must confirm the reset before the climb can start.
     The climb creates Qwinnie in the game window: a Qwinnie already on this server is deleted and made again, and Koji's kit
     is topped up. That is why -Go is asked for.
 
@@ -59,12 +60,18 @@ Import-Module (Join-Path $PSScriptRoot 'lib/Sprint.psm1') -Force -DisableNameChe
 function Write-Sprint([string] $Text) { Write-Host "[sprint] $Text" }
 function Stop-Sprint([string] $Why) { Write-Host "[sprint] REFUSED: $Why"; exit 1 }
 
+Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
+$serverRoot = Get-LifestoneServerRoot -RepoRoot $repoRoot
+$runtime = Join-Path $serverRoot 'runtime'
+$desk = Join-Path $runtime 'buffbot/desk'
 if (-not $Platform) { $Platform = Get-SprintPlatform }
 if (-not $OutDir) { $OutDir = Join-Path (Join-Path 'cache' 'sprint') ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')) }
 if (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path $repoRoot $OutDir }
 $climbDir = Join-Path $OutDir 'climb'
-$plan = @(Get-SprintPlan -Platform $Platform -TargetLevel $TargetLevel -OutDir $climbDir)
+$plan = @(Get-SprintPlan -Platform $Platform -TargetLevel $TargetLevel -OutDir $climbDir -ServerRoot $serverRoot)
 
+Write-Sprint "client $repoRoot"
+Write-Sprint "backend $runtime"
 Write-Sprint "plan for $Platform, target level $TargetLevel, output $OutDir"
 for ($i = 0; $i -lt $plan.Count; $i++) {
     Write-Sprint "$($i + 1)/$($plan.Count) $($plan[$i].Name): $($plan[$i].Why)"
@@ -79,12 +86,20 @@ foreach ($need in @(Get-SprintPreflight -RepoRoot $repoRoot -Platform $Platform)
     elseif ($need.Ok) { Write-Sprint "note: $($need.Name): $($need.Detail). $($need.Fix)" }
     else { $problems++; Write-Sprint "MISSING: $($need.Name): $($need.Detail). $($need.Fix)" }
 }
+Import-Module (Join-Path $PSScriptRoot 'lib/KojiDesk.psm1') -Force -DisableNameChecking
+$stopFile = Join-Path $repoRoot 'cache/avatar/fresh/stop'
+if (Test-Path -LiteralPath $stopFile) { Stop-Sprint "The stop file $stopFile would end the run immediately." }
+if (Test-KojiDeskOnline $desk) {
+    $snapshot = Get-KojiSnapshot $desk
+    if (!$snapshot) { Stop-Sprint 'Koji status and inventory disagree. Check the desk before a reset.' }
+    Write-Sprint "Koji is online. A fresh sprint will clear $($snapshot.Pieces.Count) Qwinnie bank items and restart him."
+} else { Write-Sprint 'Koji is offline or his last report is stale. The sprint will check his bank after login.' }
 if ($problems -gt 0) { Stop-Sprint "$problems thing(s) missing (above); nothing was started" }
-if (-not $Go) { Write-Sprint 'ready. Run again with -Go to start: it creates Qwinnie in the game window (deleting a Qwinnie already on this server) and tops up Koji''s kit.'; exit 0 }
+if (-not $Go) { Write-Sprint 'Preflight complete. No changes made. -Go resets Koji and deletes and recreates Qwinnie.'; exit 0 }
 if (Test-Path -LiteralPath $OutDir) { Stop-Sprint "$OutDir exists: a sprint writes a folder of its own" }
 
 # --- the environment of every dotnet process (CLAUDE.md, "Machine safety") ---
-Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
+$env:LIFESTONE_SERVER_RUNTIME = $runtime
 $dotnetRoot = Find-LifestoneDotnetRoot
 $env:DOTNET_ROOT = $dotnetRoot
 $env:PATH = "$dotnetRoot$([IO.Path]::PathSeparator)$env:PATH"
@@ -101,16 +116,20 @@ function Invoke-SprintCommand([string] $What, [string] $File, [string[]] $Argume
 }
 
 # --- 2. server setup ---
-Invoke-SprintCommand 'server setup' $pwshExe @('-NoProfile', '-File', 'server/setup-server.ps1')
-$runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
-Import-Module (Join-Path $repoRoot 'server/lib/LifestoneServer.psm1') -Force -DisableNameChecking
+$setup = Join-Path $serverRoot 'setup-server.ps1'
+Import-Module (Join-Path $serverRoot 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
 $cfg = Get-LsConfig
+if ($cfg.Runtime -ne $runtime) { Stop-Sprint 'Server configuration resolved a different runtime.' }
+if ((Get-SprintBackendAction (Get-LsBackendState $cfg)) -eq 'setup') {
+    Invoke-SprintCommand 'server setup' $pwshExe @('-NoProfile', '-File', $setup)
+} else { Write-Sprint 'Main backend is ready. Setup skipped.' }
+if ((Find-LifestoneServerRuntime -RepoRoot $repoRoot) -ne $runtime) { Stop-Sprint 'Client and server runtime paths disagree.' }
 
 # --- 3. accounts (names only; no password is read out) ---
 foreach ($account in @('qwinnie', 'buffbot')) {
     $keys = @(Get-LsSecretsAccounts (Get-LsSecrets $cfg) | ForEach-Object { $_.Key })
     if ($keys -contains $account) { Write-Sprint "account ${account}: already there"; continue }
-    Invoke-SprintCommand "account $account" $pwshExe @('-NoProfile', '-File', 'server/setup-server.ps1', '-AddAccount', $account)
+    Invoke-SprintCommand "account $account" $pwshExe @('-NoProfile', '-File', $setup, '-AddAccount', $account)
     $after = @(Get-LsSecretsAccounts (Get-LsSecrets $cfg) | ForEach-Object { $_.Key })
     if ($after -notcontains $account) { Stop-Sprint "account $account was not added to the server's secrets" }
 }
@@ -118,38 +137,28 @@ foreach ($account in @('qwinnie', 'buffbot')) {
 # --- 4. build ---
 Invoke-SprintCommand 'build' (Join-Path $dotnetRoot (Get-LifestoneExe)) @('build', 'Lifestone.slnx', '--disable-build-servers')
 
+Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
+foreach ($target in 'game','headless') {
+    $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target $target
+    if (!$stamp.Ok) { Stop-Sprint $stamp.Refusal }
+    Write-Sprint $stamp.Line
+}
+
 # --- 5. server ---
 $state = Get-LsBackendState $cfg
-if ([bool]$state.Ace -and [bool]$state.ModReady) { Write-Sprint 'server: already up with the Lifestone mod ready' }
+if ((Get-SprintBackendAction $state) -eq 'reuse') { Write-Sprint 'server: already up with the Lifestone mod ready' }
 else {
-    Invoke-SprintCommand 'server start' $pwshExe @('-NoProfile', '-File', 'server/start-server.ps1')
+    Invoke-SprintCommand 'server start' $pwshExe @('-NoProfile', '-File', (Join-Path $serverRoot 'start-server.ps1'))
     $state = Get-LsBackendState $cfg
-    if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Stop-Sprint 'the server did not come up with the Lifestone mod ready (server/runtime/logs)' }
+    if ((Get-SprintBackendAction $state) -ne 'reuse') { Stop-Sprint 'the server did not come up with the Lifestone mod ready (server/runtime/logs)' }
 }
 
 # --- 6 and 7. Koji ---
-Import-Module (Join-Path $PSScriptRoot 'lib/KojiDesk.psm1') -Force -DisableNameChecking
-$desk = Join-Path $runtime 'buffbot/desk'
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$dotnet = Join-Path $dotnetRoot (Get-LifestoneExe)
-$headless = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--')
-if (Test-KojiDeskOnline -Desk $desk) { Write-Sprint 'koji: his desk is already online; kit and run skipped' }
-else {
-    Invoke-SprintCommand 'koji kit' $dotnet ($headless + @('--scenario=bot-create', '--account=buffbot'))
-    $kojiLog = Join-Path $OutDir 'koji.log'
-    $start = @{ FilePath = $dotnet; ArgumentList = ($headless + @('--scenario=bot-run', '--account=buffbot')); WorkingDirectory = $repoRoot; RedirectStandardOutput = $kojiLog; RedirectStandardError = "$kojiLog.err"; PassThru = $true }
-    if ($Platform -eq 'windows') { $start.WindowStyle = 'Hidden' }
-    $koji = Start-Process @start
-    Set-Content -LiteralPath (Join-Path $OutDir 'koji.pid') -Value "$($koji.Id)" -Encoding utf8
-    Write-Sprint "koji run: started (pid $($koji.Id), log $kojiLog); stop him after the sprint with: Stop-Process -Id $($koji.Id)"
-    $deadline = [DateTime]::UtcNow.AddSeconds(240)
-    while (-not (Test-KojiDeskOnline -Desk $desk)) {
-        if ($koji.HasExited) { Stop-Sprint "koji's process ended with exit code $($koji.ExitCode) before his desk opened; read $kojiLog and $kojiLog.err" }
-        if ([DateTime]::UtcNow -gt $deadline) { Stop-Sprint "koji's desk did not open within 240 s; read $kojiLog and $kojiLog.err (his process is still running, pid $($koji.Id))" }
-        Start-Sleep -Seconds 3
-    }
-    Write-Sprint 'koji run: his desk is online'
-}
+Import-Module (Join-Path $PSScriptRoot 'lib/SprintKoji.psm1') -Force -DisableNameChecking
+New-Item -ItemType Directory -Path $OutDir | Out-Null
+$koji = Invoke-SprintKoji -RepoRoot $repoRoot -Desk $desk -OutDir $OutDir
+if ($koji.HasExited) { Stop-Sprint 'Koji exited before the climb.' }
+Write-Sprint "Koji verified on this build (pid $($koji.Id)). Qwinnie's bank is empty and his kit is stocked."
 
 # --- 8. climb ---
 $climbArguments = Get-SprintClimbArguments -Platform $Platform -TargetLevel $TargetLevel -OutDir $climbDir

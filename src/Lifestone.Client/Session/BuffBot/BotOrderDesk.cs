@@ -251,12 +251,17 @@ public sealed class BotOrderDesk(IBotDeskFiles files, DateTimeOffset started, Ac
         Closed = true;
     }
 
+    private int? _openingTapers;
+
     /// <summary>Writes the picture: the status every call, the inventory when what he carries changed (its version rises first, so the status names the new one).</summary>
     /// <param name="snapshot">What he is and carries now.</param>
     /// <param name="closedWhy">Null while the desk is open; why it closed, for the run's last picture.</param>
     public void Picture(BotSnapshot snapshot, string? closedWhy = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        // His first self buffs can use tapers before the sprint launcher reads the desk.
+        _openingTapers ??= snapshot.OwnCount(BuffBotWire.TaperWcid);
+        snapshot = snapshot with { OpeningTapers = _openingTapers };
         var items = BotPicture.Signature(snapshot); // the file itself is built only when this changes
         try
         {

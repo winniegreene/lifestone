@@ -81,6 +81,10 @@ to his post, an order, his own upkeep), `phase` (the desk's: Idle, Busy, Leaving
 (`held`, and `by_giver`: each giver's pieces with their numbers, names and inscriptions), `pack` (`main_free`, `main_capacity`, `items`,
 `burden`, `inventory_version`, and `packs`: each pack's items, capacity and free slots).
 
+The sprint matches `status.json`'s `process_id` and `boot_utc` to the headless client it started. The ledger
+includes `opening_tapers` from the live pack before upkeep, and `kit_notes` and `kit_notes_target` for his own
+trade notes. Banked items do not count toward these supplies.
+
 `inventory.json`: `at_utc`, `version`, `character`, `packs`, `totals` (items, burden, tapers, scarabs, pyreals, banked and
 appraised pieces), and `items`, each with `guid` (the id an order names), `name`, `wcid`, `stack`, `where` (main, side, worn),
 `container`, `kind` (worn, pack, banked, material, other), `burden`, `value`, what the server described the object with

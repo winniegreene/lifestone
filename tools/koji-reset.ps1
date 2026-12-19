@@ -25,6 +25,9 @@
 .PARAMETER Plan
     Prints what would be dropped (or the kit's command) and does nothing.
 
+.PARAMETER ExpectedBoot
+    The desk opening time verified by the sprint. A changed desk refuses the reset.
+
 .PARAMETER WaitSeconds
     How long each drop's report may take (default 360): an order waits until he has no cast, round or bank give in hand.
 
@@ -40,29 +43,35 @@ param(
     [ValidatePattern('^[A-Za-z][A-Za-z ''-]{0,31}$')] [string] $Giver = 'Qwinnie',
     [switch] $Kit,
     [switch] $Plan,
+    [string] $ExpectedBoot = '',
     [ValidateRange(30, 1800)] [int] $WaitSeconds = 360
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$desk = Join-Path $repoRoot 'server\runtime\buffbot\desk'
+Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
+$runtime = Join-Path (Get-LifestoneServerRoot -RepoRoot $repoRoot) 'runtime'
+$desk = Join-Path $runtime 'buffbot/desk'
 
 function Stop-Reset([string] $why) { Write-Host "[koji-reset] REFUSED: $why"; exit 1 }
 Import-Module (Join-Path $PSScriptRoot 'lib/KojiDesk.psm1') -Force -DisableNameChecking
-function Read-DeskJson([string] $name) { Read-KojiDeskJson -Desk $desk -Name $name }
 function Test-DeskOnline { Test-KojiDeskOnline -Desk $desk }
 
 if ($Kit) {
-    $command = 'dotnet run --disable-build-servers --no-build --project src/Lifestone.Headless -- --scenario=bot-create --account=buffbot'
-    if ($Plan) { Write-Host "[koji-reset] kit: $command"; exit 0 }
+    $assembly = Get-LifestoneHeadlessAssembly -RepoRoot $repoRoot
+    if ($Plan) { Write-Host "[koji-reset] kit: dotnet $assembly --scenario=bot-create --account=buffbot"; exit 0 }
     if (Test-DeskOnline) { Stop-Reset "Koji's desk is online: stop him first (the buffbot account holds one login)" }
-    $userDotnet = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet' # the per-user SDK (CLAUDE.md, "Build and test"); this process only
-    if (Test-Path -LiteralPath (Join-Path $userDotnet 'dotnet.exe')) { $env:DOTNET_ROOT = $userDotnet; $env:PATH = "$userDotnet;$env:PATH" }
+    $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target headless
+    if (!$stamp.Ok) { Stop-Reset $stamp.Refusal }
+    $env:LIFESTONE_SERVER_RUNTIME = $runtime
+    $env:DOTNET_ROOT = Find-LifestoneDotnetRoot
+    $env:PATH = "$env:DOTNET_ROOT$([IO.Path]::PathSeparator)$env:PATH"
     foreach ($name in 'DOTNET_CLI_TELEMETRY_OPTOUT', 'DOTNET_NOLOGO') { Set-Item "env:$name" '1' }
     $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
     Push-Location $repoRoot
     try {
         (Get-Process -Id $PID).PriorityClass = 'BelowNormal'
-        & dotnet run --disable-build-servers --no-build --project src/Lifestone.Headless -- --scenario=bot-create --account=buffbot
+        & (Join-Path $env:DOTNET_ROOT (Get-LifestoneExe)) $assembly --scenario=bot-create --account=buffbot
         $code = $LASTEXITCODE
     } finally { Pop-Location }
     Write-Host "[koji-reset] kit: exit $code"
@@ -70,20 +79,35 @@ if ($Kit) {
 }
 
 if (-not (Test-DeskOnline)) { Stop-Reset "Koji's desk is not online (status.json missing, closed or older than 20 s): the drops need him running" }
-$status = Read-DeskJson 'status.json'
-$koji = $status.character.guid
-
-function Get-GiverPieces {
-    @((Read-DeskJson 'inventory.json').items | Where-Object { $_.kind -eq 'banked' -and $_.banked.giver -ieq $Giver })
+$boot = $null
+function Get-ResetSnapshot {
+    # An inventory change can land between the two file reads. Wait for the matching status.
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $picture = Get-KojiSnapshot -Desk $desk -Giver $Giver
+        if ($picture) { break }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$picture) { Stop-Reset "Koji's status and inventory must be online and consistent" }
+    if ($boot -and ($picture.Status.boot_utc -ne $boot -or $picture.Status.character.guid -ne $koji)) {
+        Stop-Reset 'Koji changed during the reset'
+    }
+    return $picture
 }
 
-$pieces = Get-GiverPieces
+$before = Get-ResetSnapshot
+$boot = $before.Status.boot_utc
+if ($ExpectedBoot -and ([datetime]$boot).ToUniversalTime().ToString('o') -ne $ExpectedBoot) {
+    Stop-Reset 'The desk changed since the sprint checked the Koji process.'
+}
+$koji = $before.Status.character.guid
+$pieces = $before.Pieces
 Write-Host "[koji-reset] $($pieces.Count) banked piece(s) of '$Giver' (givers: $((@($pieces | ForEach-Object { $_.banked.giver_guid }) | Sort-Object -Unique) -join ', '))"
 if ($Plan) { $pieces | ForEach-Object { Write-Host "  $($_.guid) $($_.name) [$($_.banked.inscription)]" }; exit 0 }
 
 $dropped = 0
 while ($true) {
-    $piece = Get-GiverPieces | Select-Object -First 1
+    $piece = (Get-ResetSnapshot).Pieces | Select-Object -First 1
     if (-not $piece) { break }
     $seq = [long][Math]::Floor([DateTime]::UtcNow.Ticks / 10) # whole microseconds: an inbox name is <digits>-<id>.json, and a double prints as 6.39E+16
     $id = "reset-$seq"
@@ -109,6 +133,13 @@ while ($true) {
     $state = if ($report) { "$($report.state):$($report.name)" } else { "no report in $WaitSeconds s" }
     Write-Host "[koji-reset] $($piece.guid) '$($piece.name)' #$($piece.banked.number) -> $state"
     if ($state -ne 'done:dropped' -or -not $report.evidence.struck_from_bank) { Stop-Reset "the drop of $($piece.guid) ended ${state}: $($report | ConvertTo-Json -Compress -Depth 4)" }
+    # The report may arrive before the desk publishes the updated inventory. Never queue the same drop twice.
+    $until = [DateTime]::UtcNow.AddSeconds(20)
+    while ($piece.guid -in (Get-ResetSnapshot).Pieces.guid) {
+        if ([DateTime]::UtcNow -ge $until) { Stop-Reset "the dropped item $($piece.guid) is still listed" }
+        Start-Sleep -Milliseconds 250
+    }
     $dropped++
 }
-Write-Host "[koji-reset] done: $dropped dropped; '$Giver' holds $(@(Get-GiverPieces).Count) banked piece(s) now. Next: stop Koji, run this tool with -Kit, start him again."
+if ((Get-ResetSnapshot).Pieces.Count) { Stop-Reset "Bank still contains pieces for $Giver" }
+Write-Host "[koji-reset] done: $dropped dropped; '$Giver' holds 0 banked pieces now."

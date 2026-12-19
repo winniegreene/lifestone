@@ -186,6 +186,8 @@ function Get-ClimbM6Verdict {
     if ((Get-ClimbGameGate $Text).Word -ne 'allowed' -or [regex]::Matches($Text, 'climber start: gate level_up=').Count -ne 1) { $why += 'expected one allowed start' }
     if (-not $end.Ok) { $why += $end.Why }
     if ($end.Stop -ne 'level' -or $end.Level -lt $TargetLevel -or $end.Line -notmatch 'at=done\b') { $why += "expected level stop at $TargetLevel or higher" }
+    # The scenario emits "autopilot decision" for its own purchases and rated hunts.
+    # Never infer origin from an ID. Legacy accepted orders also disqualify a run.
     if ($Text -match 'autopilot abandoned|autopilot order: [^\r\n]*: taken at the ') { $why += 'abandonment or player order' }
 
     $runs = [regex]::Matches($Text, 'autopilot done ok=[^\r\n]*')

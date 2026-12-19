@@ -112,6 +112,123 @@ public sealed class SprintScriptTests
     }
 
     [Fact]
+    public void Linked_sprints_use_one_main_backend_from_initial_setup_through_reuse()
+    {
+        var result = Pwsh("-Command", $"$lib = Split-Path '{Module}'; " + """
+            $ErrorActionPreference = 'Stop'
+            Import-Module "$lib/Toolchain.psm1" -DisableNameChecking
+            Import-Module "$lib/Sprint.psm1" -DisableNameChecking
+            $tmp = [IO.Directory]::CreateTempSubdirectory('linked sprint ').FullName
+            try {
+                $main = Join-Path $tmp 'main'
+                $client = Join-Path $tmp 'candidate'
+                $git = Join-Path $main '.git/worktrees/candidate'
+                $server = Join-Path $main 'server'
+                New-Item -ItemType Directory -Path $client,$git,$server -Force | Out-Null
+                "gitdir: $git" | Set-Content (Join-Path $client '.git')
+                '../..' | Set-Content (Join-Path $git 'commondir')
+                if ((Get-LifestoneServerRoot $client) -ne $server) { throw 'setup outside main' }
+                $runtime = Join-Path $server 'runtime'
+                New-Item -ItemType Directory -Path $runtime,(Join-Path $client 'server/runtime') -Force | Out-Null
+                if ((Get-LifestoneServerRoot $client) -ne $server -or (Find-LifestoneServerRuntime $client) -ne $runtime) { throw 'runtime split' }
+                $commands = (Get-SprintPlan macos 80 $tmp $server).Commands -join ' '
+                foreach ($verb in 'setup-server.ps1','setup-server.ps1 -AddAccount qwinnie','start-server.ps1') {
+                    if (!$commands.Contains("$server/$verb")) { throw $verb }
+                }
+                $state = @{ Ace=$false; ModReady=$false; MariaDb=$false; Stray=@() }
+                if ((Get-SprintBackendAction $state) -ne 'setup') { throw 'cold start' }
+                $state.MariaDb = $true
+                $refused = $false
+                try { Get-SprintBackendAction $state } catch { $refused = $true }
+                if (!$refused) { throw 'partial backend accepted' }
+                $state.Ace = $state.ModReady = $true
+                if ((Get-SprintBackendAction $state) -ne 'reuse') { throw 'setup on live backend' }
+            } finally { [IO.Directory]::Delete($tmp, $true) }
+            """);
+        Assert.True(result.ExitCode == 0, result.Output);
+    }
+
+    [Fact]
+    public void The_new_desk_must_prove_the_bank_and_kit_on_the_expected_process()
+    {
+        var result = Pwsh("-Command", $"$lib = Split-Path '{Module}'; " + """
+            $ErrorActionPreference = 'Stop'
+            Import-Module "$lib/KojiDesk.psm1"
+            $tmp = [IO.Directory]::CreateTempSubdirectory('sprint desk ').FullName
+            try {
+                $now = [datetime]::UtcNow
+                $character = @{name='Koji the Enchanter'; guid='bot'}
+                $s = @{ at_utc=$now; boot_utc=$now.AddSeconds(-10); process_id=22; character=$character
+                    desk=@{open=$true;waiting=0;in_hand=$null}; phase='Idle'; round=$null; pack=@{inventory_version=2}
+                    bank=@{by_giver=@()}; ledger=@{opening_tapers=9;tapers_restock_to=9;kit_notes=5;kit_notes_target=5} }
+                $i = @{ at_utc=$now; character=$character;version=2;items=@() }
+                function Read-Picture {
+                    $s | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $tmp 'status.json')
+                    $i | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $tmp 'inventory.json')
+                    Get-KojiSnapshot $tmp
+                }
+                if (!(Test-KojiSprintReady (Read-Picture) 22)) { throw 'clean handoff refused' }
+                if (Test-KojiSprintReady (Read-Picture) 21) { throw 'old PID accepted' }
+                $s.ledger.opening_tapers = 8
+                if (Test-KojiSprintReady (Read-Picture) 22) { throw 'low tapers' }
+                $s.ledger.opening_tapers = 9
+                $s.ledger.kit_notes = 4
+                if (Test-KojiSprintReady (Read-Picture) 22) { throw 'low notes' }
+                $s.ledger.kit_notes = 5
+                $i.version = 1
+                if (Read-Picture) { throw 'stale inventory' }
+                $i.version = 2
+                $i.items = @(@{kind='banked';guid='A';banked=@{giver='Qwinnie'}},@{kind='banked';guid='B';banked=@{giver='Dora'}})
+                $s.bank.by_giver = @(@{name='Qwinnie';held=@(@{item='A'})},@{name='Dora';held=@(@{item='B'})})
+                $pic = Read-Picture
+                if ($pic.Pieces.Count -ne 1 -or $pic.Pieces[0].guid -ne 'A' -or (Test-KojiSprintReady $pic 22)) { throw 'bank isolation' }
+                $s.at_utc = $now.AddMinutes(-1)
+                if (Read-Picture) { throw 'stale desk' }
+            } finally { [IO.Directory]::Delete($tmp, $true) }
+            """);
+        Assert.True(result.ExitCode == 0, result.Output);
+    }
+
+    [Fact]
+    public void Fresh_sprint_replaces_online_Koji_and_checks_for_banked_items_after_a_cold_login()
+    {
+        var result = Pwsh("-Command", $"$lib = Split-Path '{Module}'; " + """
+            $ErrorActionPreference = 'Stop'
+            $module = Import-Module "$lib/SprintKoji.psm1" -PassThru
+            $root = [IO.Path]::GetFullPath('example checkout')
+            $hostLine = "dotnet exec $root/src/Lifestone.Headless/bin/Debug/net10.0/Lifestone.Headless.dll --scenario=bot-run --account=buffbot"
+            if ((Get-KojiHostRoot $hostLine) -ne $root) { throw 'existing bot not recognized' }
+            if ((Get-KojiHostRoot ($hostLine.Replace('bot-run','bot-create'))) -or
+                (Get-KojiHostRoot ($hostLine.Replace('buffbot','other'))) -or
+                (Get-KojiHostRoot 'dotnet run --project src/Lifestone.Headless -- --scenario=bot-run --account=buffbot')) { throw 'unrelated host matched' }
+            & $module {
+                # All live boundaries are replaced inside this module invocation.
+                function Find-SprintKojiProcess { if ($online) { 'old' } }
+                function Test-KojiDeskOnline { return $false }
+                function Start-SprintKoji { $calls.Add('start'); 'candidate' }
+                function Reset-SprintKojiBank { $calls.Add('reset') }
+                function Wait-SprintKoji {
+                    param($Desk,$Process,[switch]$New,[switch]$Ready)
+                    if (!$New -or $Process -ne 'candidate') { throw 'invalid handoff' }
+                    if ($Ready) { $calls.Add('verify') } else { $calls.Add('inspect') }
+                    @{ Pieces = @($pieces) }
+                }
+                foreach ($case in @(
+                    @{online=$true; pieces=@('old'); expected='reset start verify'},
+                    @{online=$false; pieces=@(); expected='start inspect verify'},
+                    @{online=$false; pieces=@('old'); expected='start inspect reset start verify'})) {
+                    $calls = [Collections.Generic.List[string]]::new()
+                    $online = $case.online
+                    $pieces = $case.pieces
+                    $bot = Invoke-SprintKoji 'fixture' 'fixture' 'fixture'
+                    if ($bot -ne 'candidate' -or ($calls -join ' ') -ne $case.expected) { throw "unexpected sequence $calls" }
+                }
+            }
+            """);
+        Assert.True(result.ExitCode == 0, result.Output);
+    }
+
+    [Fact]
     public void Koji_s_desk_is_read_in_one_place_for_the_reset_and_the_sprint()
     {
         var desk = File.ReadAllText(RepositoryFiles.PathOf("tools", "lib", "KojiDesk.psm1"));

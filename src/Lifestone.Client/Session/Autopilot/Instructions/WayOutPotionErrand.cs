@@ -22,7 +22,7 @@ public static class WayOutPotionErrand
     {
         var key = ErrandCompiler.KeyOf(OrderId, 1);
         var args = new[] { FighterKit.ManaPotionWcid.ToString(CultureInfo.InvariantCulture), count.ToString(CultureInfo.InvariantCulture) };
-        return new ScenarioOrder(OrderId, ScenarioOrderKind.Errand, key) { Errand = new ErrandAsk(key, [new ErrandItem(OrderId + ".1", "buy", args, Line(count))]) };
+        return new ScenarioOrder(OrderId, ScenarioOrderKind.Errand, key) { Automatic = true, Errand = new ErrandAsk(key, [new ErrandItem(OrderId + ".1", "buy", args, Line(count))]) };
     }
 
     /// <summary>

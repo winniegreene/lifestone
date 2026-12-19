@@ -26,9 +26,17 @@ pwsh -File tools/sprint.ps1          # looks only: prints the plan and says what
 pwsh -File tools/sprint.ps1 -Go      # runs it
 ```
 
-`-Go` sets up the local server (the first time is long: it builds the server and loads the world), adds the two accounts,
-builds the game, starts the server, creates Koji, leaves him running in the background, then creates Qwinnie and lets her
-climb. Run it again and the steps already done are skipped. It deletes a Qwinnie that is already on that server.
+`-Go` deletes and recreates Qwinnie. The launcher uses the main checkout's backend for setup, accounts and play.
+It reuses a healthy server and refuses a partial start. The game, headless client and template come from the checkout
+where you run the sprint. Both builds must match before Koji's reset.
+
+For a fresh sprint, Koji drops Qwinnie's previous deposits while online. The launcher checks the empty bank,
+stops the identified bot, replenishes his kit and starts him on the sprint build. If he was offline, it first runs
+the kit and logs him in to inspect the bank. It checks the new process, opening taper stack and trade notes before
+starting the climb. A failed check leaves Qwinnie uncreated or unchanged. A resumed climb skips this reset.
+
+Her own potion purchase and automatic hunt switches appear as `autopilot decision` in the log.
+The M6 verdict still rejects any accepted external order, including an older acceptance line with no origin.
 
 While it runs:
 
@@ -36,14 +44,12 @@ While it runs:
   [tools/templates/Autopilot-Qwinnie.ini](../tools/templates/Autopilot-Qwinnie.ini). Its `[Display]` section holds the
   Mac's window and UI scale (`mac_window`, `mac_ui_scale`).
 - **End it cleanly** by creating the file `cache/avatar/fresh/stop`. She goes home and logs off.
-- Koji keeps running after she stops. The launcher printed his process id and how to stop him.
+- Koji keeps running after she stops. The sprint folder holds his process ID in `koji.pid`.
 - The Mac is held awake with `caffeinate` while she climbs. Nothing in your settings changes.
 - Logs are in `cache/sprint/<time>/`.
 
 ## What is not proved on a Mac
 
-- The sprint itself: nobody has run it on a Mac. Parts of the support have been tried there (Godot keeps its user data
-  where `tools/godot.ps1` expects it); the launcher has not.
-- The offline fight simulator (`tools/fight-sim.ps1`).
+- The complete fresh run through the level-80 verdict, including the new Koji handoff, still needs live verification.
 - **Video:** the recording uses Windows' own screen capture, so a Mac sprint is not recorded.
 - Linux has the same code paths as macOS but is untried.

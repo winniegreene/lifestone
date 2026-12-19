@@ -97,6 +97,9 @@ public sealed class ScenarioOrder(string id, ScenarioOrderKind kind, string? arg
     /// <summary>What it asks.</summary>
     public ScenarioOrderKind Kind { get; } = kind;
 
+    // Only the autonomous factories set this. Commands, including ones with identical IDs, default to external.
+    internal bool Automatic { get; init; }
+
     /// <summary>Its argument (a quest key), or null.</summary>
     public string? Arg { get; } = arg;
 
@@ -486,7 +489,14 @@ public sealed partial class AutopilotScenario
         order.TakenClock = _clock;
         order.TripsAt = TripsMade;
         order.GiveUpsAt = TripsGivenUp;
-        _log.Info(LogCategory, $"autopilot order: {order.Id} {Describe(order)}: taken at the {where} ({StateName(_state)} state, no hostile in reach): act");
+        _log.Info(LogCategory, OrderTakenLine(order, where, _state));
+    }
+
+    // Get-ClimbM6Verdict rejects every accepted external order, including legacy lines of unknown origin.
+    internal static string OrderTakenLine(ScenarioOrder order, string where, AutopilotState state)
+    {
+        var source = order.Automatic ? "autopilot decision" : "autopilot order";
+        return $"{source}: {order.Id} {Describe(order)}: taken at the {where} ({StateName(state)} state, no hostile in reach): act";
     }
 
     /// <summary>The known state's safe point (as the seat's: <see cref="SeatAtKnownState"/>): the order acts here, or null to let the known state decide.</summary>

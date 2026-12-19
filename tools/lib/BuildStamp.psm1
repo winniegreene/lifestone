@@ -220,4 +220,9 @@ function Test-LifestoneBuildStamp {
     return @{ Ok = $false; Build = $buildShort; Tree = $treeShort; Line = "$Name build=$buildShort checkout=$treeShort stale"; Refusal = $why }
 }
 
-Export-ModuleMember -Function Read-LifestoneBuildStamp, Get-LifestoneSourceStamp, Compare-LifestoneStamp, Test-LifestoneBuildStamp
+function Get-LifestoneHeadlessAssembly {
+    param([Parameter(Mandatory)] [string] $RepoRoot)
+    Join-Path (Join-Path $RepoRoot $script:BuildTargets.headless.Folder) 'Lifestone.Headless.dll'
+}
+
+Export-ModuleMember -Function Read-LifestoneBuildStamp, Get-LifestoneSourceStamp, Compare-LifestoneStamp, Test-LifestoneBuildStamp, Get-LifestoneHeadlessAssembly
