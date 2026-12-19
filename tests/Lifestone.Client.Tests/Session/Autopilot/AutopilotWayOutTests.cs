@@ -199,6 +199,21 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
             : w.Lines.Any(l => l.StartsWith("way out: the start buy: check after: it did not bring the Mana Potion", StringComparison.Ordinal) && l.Contains("(way-out-no-potion)", StringComparison.Ordinal)), trace);
     }
 
+    [Fact]
+    public void A_ground_change_with_potions_left_does_not_send_her_back_for_a_second_start_buy()
+    {
+        var w = Climber(out _, atHome: true);
+        var state = w.Trip.Vendor.State;
+        state.Self.Qualities.Ints[PlayerQualities.CoinValueProperty] = 48_982;
+        var carry = new AutopilotHandOver(state.Self.Guid, "holtburg-redoubt", "rung-moved:lodge", w.Now) { StartPotionsChecked = true };
+        var run = new AutopilotScenario(Ladder, w.Factory, w.Context(), handOver: carry);
+        w.SetHeld(FighterKit.ManaPotionWcid, 17);
+        w.Run(run, a => a.State == AutopilotState.Fight || a.StopName is not null, 20000);
+        Assert.Contains(w.Lines, l => l.Contains("first hunt's potion check already ran", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("buy 379 20", StringComparison.Ordinal));
+        Assert.True(run.HandOver.StartPotionsChecked);
+    }
+
     /// <summary>The start buy with a purse that pays none of the Mana Potions: nothing is ordered, and the line names the purse, the price and the way-out-no-potion supply call.</summary>
     [Fact]
     public void A_purse_that_pays_no_mana_potion_orders_nothing_and_says_so_by_name()

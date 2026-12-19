@@ -8,7 +8,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
 /// M6 14 (the owner, 2026-11-13: the Temple 20-40 leaves the ladder): the Abode has a gate of the Cave's shape, so a climber whose lines are down is held in the Cave (gates chain, <see cref="RungGateRule.Walk"/>). D135 (the owner,
-/// 2026-11-13: the study's bands): the Cave 21-24, the Abode 25-41, the Quarters 42-64 behind the Abode's gate, the Holding from 65 behind the buff bot's level VII Armor and Protection. Proved: the gate is the Cave's lines at the
+/// 2026-11-13: the study's bands): the Cave 20-24, the Abode 25-41, the Quarters 42-64 behind the Abode's gate, the Holding from 65 behind the buff bot's level VII Armor and Protection. Proved: the gate is the Cave's lines at the
 /// Cave's levels; a shut Abode gate holds her at 24, on the Cave, at every level of the Abode's band, and a shut Cave gate under it drops her on to the Lodge unless she stands in the Cave; an open gate lets her on at 25; the gate can
 /// open (the plan on the rung that holds her names both V scrolls); and the rungs past the Abode have their gates (closes <c>m6-gate-past-the-cave</c>). M6 barracks and armory (the owner's decision, 2026-11-21): the Abode 25-39, the
 /// Barracks 40-49 behind the Abode's lines (the Quarters' gate of before) and the Armory 50-126 behind Armor Self and Bludgeoning Protection at VI, a level the scriveners sell (the Holding's VII stood only by the buff bot's spell).
@@ -52,7 +52,8 @@ public sealed class AbodeGateTests
     [Fact]
     public void Shut_Abode_and_Cave_gates_hold_her_on_the_Lodge_unless_she_stands_in_the_Cave()
     {
-        Assert.Equal(20, RungGateRule.Walk(L, 32, gate => gate.Rung is "abode" or "cave" ? [Down] : []));
+        var held = RungGateRule.Walk(L, 32, gate => gate.Rung is "abode" or "cave" ? [Down] : []);
+        Assert.Equal(("lodge", 19), (L.RungFor(held).Key, held)); // war-mage.json, the last level before the Cave
         Assert.Equal(24, RungGateRule.Walk(L, 32, gate => gate.Rung switch { "abode" => [Down], "cave" => null, _ => [] })); // on a gate's own ground that gate is not read again
     }
 

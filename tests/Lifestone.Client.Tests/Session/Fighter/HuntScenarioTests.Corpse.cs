@@ -100,7 +100,7 @@ public sealed partial class HuntScenarioTests
         Assert.Equal(1, scenario.Looted);
         Assert.Equal(1, scenario.LootSkipped);
         Assert.True(Holds(rig, HuntScriptRig.SmockWcid) && !Holds(rig, HuntScriptRig.BowlWcid));
-        Assert.True(rig.Logged("loot: skipped 'Bowl'") && rig.Logged("(type,"), "the skip names its reason");
+        Assert.True(rig.Logged("loot: skipped 'Bowl'") && rig.Logged("(type, type 0x80, value 10, burden 15, wcid 141)"), "the skip names the reason and the item's value and burden");
 
         // a least value of 20 leaves the Bowl (10) by value and takes the Smock (25)
         using var valued = Belt12(Hunt(loot: new LootOptions { MinValue = 20 }));

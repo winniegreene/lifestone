@@ -116,6 +116,9 @@ public sealed class SaleAsksOutfitTests(ITestOutputHelper output)
 
         var none = new GearKeepMemory();
         var first = trip.Book with { OutfitHolds = none.OutfitHold, OutfitUnweighed = none.Unweighed };
+        Assert.Equal(("gear-loot", PackAction.Sell), Answer(fresh, SaleEstimate.BeforeVisit(first)));
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(fresh.Guid, fresh, false, SaleEstimate.BeforeVisit(first with { OrderPinned = _ => true })).Action);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(fresh.Guid, fresh, false, SaleEstimate.BeforeVisit(first with { OutfitHolds = _ => "next ground" })).Action);
         Assert.Equal((SaleVerdict.OutfitHeldRule, PackAction.Keep), Answer(fresh, first));
         Assert.StartsWith("kept: no outfit search has weighed it yet this session", SaleVerdict.Of(fresh.Guid, fresh, false, first).Detail, StringComparison.Ordinal);
 

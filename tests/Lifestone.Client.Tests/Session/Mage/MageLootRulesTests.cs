@@ -48,6 +48,18 @@ public sealed class MageLootRulesTests
     }
 
     [Fact]
+    public void Redoubt_sales_use_the_cash_gap_without_rejecting_useful_armour()
+    {
+        var settings = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.FirstLootLines.Single(l => l.Ground == "holtburg-redoubt");
+        var pair = LootFloorLine.Parse(settings.Line)!.WithBot;
+        var ground = new MageLootRules(new MageLootThresholds { Buyers = [new(Misc, 0.9)], MinValuePerBurden = 0, MinPayoutPerBurden = pair.MinPayoutPerBurden });
+        var plan = ground.WithCashTarget(39640, 7950 * 3 / 2 - 3500)
+            .Plan("Corpse of Drudge", "Amy", [Item(1, 7000, 1000), Item(2, 200, 100)], 3500, 11925, 10);
+        Assert.Contains(1u, plan.Kept);
+        Assert.DoesNotContain(2u, plan.Kept);
+    }
+
+    [Fact]
     public void The_rest_rank_by_value_per_burden_and_pyreals_come_first()
     {
         // 40 per burden, 10 per burden, 3 per burden, and a stack of pyreals listed last.

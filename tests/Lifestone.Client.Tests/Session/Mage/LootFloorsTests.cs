@@ -152,7 +152,8 @@ public sealed class LootFloorsTests
         Assert.Equal(Lines(sprint), Lines(AutopilotSettingsFile.FirstTestClimber()));
         Assert.Equal(AutopilotSettingsFile.FirstLootLines.Select(l => l.Ground + " = " + l.Line), sprint.LootLines.Select(l => l.Key + " = " + l.Value));
         Assert.All(sprint.LootLines.Keys, k => Assert.NotNull(Lifestone.Client.Session.Grounds.GroundCatalog.Get(k)));
-        Assert.All(new[] { "holtburg-redoubt", "holtburg-outskirts", "tusker-retreat", "tusker-burrow" }, k => Assert.Equal("0, 9", sprint.LootLines[k].ToString()));
+        Assert.Equal("0, 4", sprint.LootLines["holtburg-redoubt"].ToString());
+        Assert.All(new[] { "holtburg-outskirts", "tusker-retreat", "tusker-burrow" }, k => Assert.Equal("0, 9", sprint.LootLines[k].ToString()));
         Assert.Equal("4000, 54", sprint.LootLines["black-spawn-den-sho"].ToString());
         Assert.All(Lifestone.Client.Session.Grounds.GroundCatalog.Get("black-spawn-den-sho").LootBuyers, b => Assert.Equal(0.9, b.Rate)); // the rate the conversion used
         Assert.Equal((MageLootThresholds.NoCoin, 0L, 0L), (sprint.SmallestCoinPile, AutopilotSettingsFile.FirstClimber().SmallestCoinPile, AutopilotSettingsFile.FirstTestClimber().SmallestCoinPile));

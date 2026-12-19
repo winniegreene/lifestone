@@ -1102,7 +1102,7 @@ public sealed class RoomGraph
         };
         var found = cache.GetOrAdd((cellId, from, to), key =>
         {
-            var vias = _planner.JudgedFloorDetour(_cells.GetCell(key.Cell)!, key.From, key.To, meets, out var refused);
+            var vias = _planner.JudgedFloorDetour(_cells.GetCell(key.Cell)!, key.From, key.To, meets, out var refused, bodyInWay: MeetsBody(key.From, key.To));
             return ([.. vias.Select(p => new CellFrame(key.Cell, new AcFrame(p, Quaternion.Identity)))], refused);
         });
         unwalked = found.Unwalked;

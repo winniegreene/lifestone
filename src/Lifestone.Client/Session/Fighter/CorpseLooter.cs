@@ -641,7 +641,10 @@ public sealed class CorpseLooter
         _handled.Add(guid);
         _skipped[(int)reason]++;
         Skipped++;
-        _log.Info(_category, string.Create(CultureInfo.InvariantCulture, $"loot: skipped {(item is null ? "an unresolved entry" : "'" + item.Name + "'")} 0x{guid:X8} ({LootRules.ReasonName(reason)}{(item is null ? string.Empty : ", type 0x" + item.ItemType.ToString("X", CultureInfo.InvariantCulture) + ", value " + (item.Weenie.Value ?? 0).ToString(CultureInfo.InvariantCulture))})"));
+        var name = item is null ? "an unresolved entry" : $"'{item.Name}'";
+        var details = item is null ? string.Empty : string.Create(CultureInfo.InvariantCulture,
+            $", type 0x{item.ItemType:X}, value {item.Weenie.Value ?? 0}, burden {item.Weenie.Burden?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}, wcid {item.Weenie.WeenieClassId}");
+        _log.Info(_category, string.Create(CultureInfo.InvariantCulture, $"loot: skipped {name} 0x{guid:X8} ({LootRules.ReasonName(reason)}{details})"));
     }
 
     /// <summary>

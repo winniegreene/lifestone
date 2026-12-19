@@ -52,13 +52,18 @@ public sealed partial class AutopilotScenario
 
         var kept = ManaPotionRule.ToCarry(session.State);
         var held = GearInventory.CountOf(session.State, _wayOutPotionScratch, FighterKit.ManaPotionWcid);
+        _wayOutPotionAsked = true;
         if (kept <= 0 || held >= kept)
         {
-            _wayOutPotionAsked = true; // checked once a run: nothing to buy
             return;
         }
 
-        _wayOutPotionAsked = true;
+        if (held > 0 && _handOver?.StartPotionsChecked == true)
+        {
+            _log.Info(LogCategory, $"way out: the first hunt's potion check already ran and she holds {held} of {kept}. Top up at the next supply stop.");
+            return;
+        }
+
         var coin = PurseView.Coin(session.State);
         var price = WayOutPotionErrand.CatalogPrice();
         var have = WayOutPotionErrand.PaidCount(kept, held, coin, price);

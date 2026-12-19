@@ -141,6 +141,12 @@ public static class BindProofRule
 /// </param>
 public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string Stop, double EndedAt, BindProof? Bind = null, int? PassBook = null, double PassEndedAt = double.NaN, string? Kit = null, IReadOnlyList<GateStanding>? GateStands = null, bool StartQuestAsked = false, IReadOnlyList<SetAsideCarry>? SetAside = null, RunRecordCarry? Record = null, IReadOnlyList<ErrandWalkCarry>? ErrandWalks = null, bool TownSaleAsked = false)
 {
+    /// <summary>The bot is disabled, missing or the last visit failed. Keep planning solo until a successful visit in this session.</summary>
+    public bool BotUnavailable { get; init; }
+
+    /// <summary>The first-hunt potion check already ran in this climb.</summary>
+    public bool StartPotionsChecked { get; init; }
+
     /// <summary>What stands in a learned line's place for the dial's read of the named rung's gate (<see cref="RungAsk.StandsByAnother"/>): the ended run's read of a line at <paramref name="level"/> or over, or null.</summary>
     /// <param name="line">The gate's line.</param>
     /// <param name="level">The level the gate asks.</param>
@@ -165,7 +171,7 @@ public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string
     /// <summary>The hand-over in one log phrase at <paramref name="now"/>.</summary>
     /// <param name="now">The session clock.</param>
     public string Line(double now) => string.Create(CultureInfo.InvariantCulture,
-        $"from the run on {Ground} that ended {Math.Max(0, now - EndedAt):0.#} s ago (stop={Stop}, character 0x{CharacterGuid:X8}): bind={(Bind is null ? "none" : Bind.Text)}; buffs={(PassBook is { } book && double.IsFinite(PassEndedAt) ? $"a whole pass ended {Math.Max(0, now - PassEndedAt):0.#} s ago on a book of {book} spells" : "no whole pass")}; kit={Kit ?? "no audit finished"}; start_quest={(StartQuestAsked ? "asked" : "not asked")}; town_sale={(TownSaleAsked ? "asked this stay" : "not asked")}; set_aside={(SetAside is { Count: > 0 } aside ? string.Join(",", aside.Select(a => string.Create(CultureInfo.InvariantCulture, $"{a.Key}({a.SecondsLeft:0}s)"))) : "none")}; errand_walks={(ErrandWalks is { Count: > 0 } walks ? string.Join(",", walks.Select(w => string.Create(CultureInfo.InvariantCulture, $"{w.Key}({w.Fails})"))) : "none")}; gate={(GateStands is { Count: > 0 } stands ? $"{stands.Count} line(s) of the named rung's gate stand by another's spell ({string.Join(", ", stands.Select(s => s.Line))})" : "no line stands by another's spell")}");
+        $"from the run on {Ground} that ended {Math.Max(0, now - EndedAt):0.#} s ago (stop={Stop}, character 0x{CharacterGuid:X8}): bind={(Bind is null ? "none" : Bind.Text)}; buffs={(PassBook is { } book && double.IsFinite(PassEndedAt) ? $"a whole pass ended {Math.Max(0, now - PassEndedAt):0.#} s ago on a book of {book} spells" : "no whole pass")}; kit={Kit ?? "no audit finished"}; start_quest={(StartQuestAsked ? "asked" : "not asked")}; bot_unavailable={BotUnavailable}; potions_checked={StartPotionsChecked}; town_sale={(TownSaleAsked ? "asked this stay" : "not asked")}; set_aside={(SetAside is { Count: > 0 } aside ? string.Join(",", aside.Select(a => string.Create(CultureInfo.InvariantCulture, $"{a.Key}({a.SecondsLeft:0}s)"))) : "none")}; errand_walks={(ErrandWalks is { Count: > 0 } walks ? string.Join(",", walks.Select(w => string.Create(CultureInfo.InvariantCulture, $"{w.Key}({w.Fails})"))) : "none")}; gate={(GateStands is { Count: > 0 } stands ? $"{stands.Count} line(s) of the named rung's gate stand by another's spell ({string.Join(", ", stands.Select(s => s.Line))})" : "no line stands by another's spell")}");
 }
 
 /// <summary>

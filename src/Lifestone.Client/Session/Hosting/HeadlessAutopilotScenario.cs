@@ -119,7 +119,8 @@ public sealed class HeadlessAutopilotScenario : IScenario, IDisposable
     {
         private readonly HeadlessClimbScenario _climb;
         private readonly ThinkingThread? _thinking;
-        private readonly LiveHuntSelection? _selection;
+        private readonly Func<TimeProvider, LiveHuntSelection>? _createSelection;
+        private LiveHuntSelection? _selection;
         private bool _ended;
 
         public ClimbInWorld(AutopilotOptions options, IReadOnlyList<string> arguments, DatSet dats, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, string? kitAccount, HeadlessJourneyRunnerHost host, IAutopilotCheckpointStore? checkpoints, IAutopilotCheckpointStore? questStore)
@@ -137,8 +138,11 @@ public sealed class HeadlessAutopilotScenario : IScenario, IDisposable
             if (LiveHuntSelection.Automatic(options))
             {
                 _thinking = new ThinkingThread(log);
-                var desk = new RatingDesk(dats, null, kitAccount ?? string.Empty, log, _thinking.Run, TimeProvider.System);
-                _selection = new LiveHuntSelection(options, _climb.Logic, desk, log, TimeProvider.System);
+                _createSelection = time =>
+                {
+                    var desk = new RatingDesk(dats, null, kitAccount ?? string.Empty, log, _thinking.Run, time);
+                    return new LiveHuntSelection(options, _climb.Logic, desk, log, time);
+                };
             }
         }
 
@@ -164,6 +168,7 @@ public sealed class HeadlessAutopilotScenario : IScenario, IDisposable
         {
             if (!_ended)
             {
+                _selection ??= _createSelection?.Invoke(session.Clock.Time);
                 _ended = _climb.Step(session, now) != ScenarioStatus.Running;
                 if (!_ended)
                 {

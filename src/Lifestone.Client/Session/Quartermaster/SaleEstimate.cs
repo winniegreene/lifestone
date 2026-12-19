@@ -19,6 +19,12 @@ namespace Lifestone.Client.Session.Quartermaster;
 /// </summary>
 public static class SaleEstimate
 {
+    // The outfit search runs before the shop makes its offer. Pending review alone
+    // does not make ordinary loot worthless. Confirmed keeps, pins, upgrades and
+    // sale restrictions still apply, and the actual offer always uses the live book.
+    internal static SaleContext BeforeVisit(SaleContext book) =>
+        book with { OutfitUnweighed = static _ => null };
+
     /// <summary>The Value of what the sale would sell and the pyreals it would pay.</summary>
     /// <param name="state">The session's read model.</param>
     /// <param name="ground">The ground (its home vendors' masks).</param>
@@ -28,7 +34,7 @@ public static class SaleEstimate
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(buyers);
-        var book = SaleDesk.For(state).BookOn(ground);
+        var book = BeforeVisit(SaleDesk.For(state).BookOn(ground));
         long total = 0, payout = 0;
         foreach (var (guid, item, inSidePack) in SaleVerdict.Read(state))
         {

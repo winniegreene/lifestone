@@ -96,6 +96,7 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     [InlineData(10, 110, 139, 1600, "burrow")] // too little time to travel
     [InlineData(10, 90, 139, 0, "burrow")] // even the buffed skill is short
     [InlineData(15, 140, 164, 0, "cave")]
+    [InlineData(17, 148, 164, 0, "cave")] // one-window.log, 2026-12-19 13:48 UTC, moving on after a failed bot visit
     [InlineData(20, 164, 187, 0, "cave")] // 204 against 171 is under 80%
     [InlineData(20, 180, 187, 0, "abode")]
     public void Active_bot_spells_allow_an_early_move_only_with_a_route_and_reliable_hits(int level, uint war, uint planned, double now, string expected)
@@ -122,6 +123,11 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
             Assert.Equal(L.RungFor(level).Key, RungOwner.Decide(L, ask with { Solo = true }).Decision.Rung?.Key);
             var handover = ask with { Buffs = null, NamedRung = expected };
             Assert.Equal(choice.Ground?.Key, RungOwner.Decide(L, handover).Ground?.Key);
+            // A failed visit cancels the early move. A stale request for the
+            // higher ground cannot admit her. The real stop names her own band.
+            Assert.NotEqual(expected, RungOwner.Decide(L, handover with { Solo = true }).Decision.Rung?.Key);
+            var fallback = L.RungFor(level).Key;
+            Assert.Equal(fallback, RungOwner.Decide(L, handover with { Solo = true, NamedRung = fallback }).Decision.Rung?.Key);
             Assert.Equal(L.RungFor(level).Key, RungOwner.Decide(L, ask with { Buffs = BotDown, RunGround = L.RungFor(level).GroundKey, MidRun = true }).Decision.Rung?.Key);
         }
     }

@@ -154,7 +154,8 @@ section of [session.md](session.md).
   In the Redoubt, take the Handbell and the Wedding Band before descending for the Mug and Goblet.
   At Worcer's last pickup, count all eight rewards with her active XP enchantment. The trinket raises
   the base 36,000 to 37,440. Level 10 opens the Town Network route to the island. If she is short,
-  approach living enemies on the current floor first. When none are visible, search the next spawn
+  approach living enemies on the current floor first. Keep walking toward a blocked target until a clear
+  shot opens or she is close enough to fight around the obstruction. When none are visible, search the next spawn
   room on the ground tour. A completed collection point is never itself a hunting destination.
   For ordinary sale loot, divide the missing pyreals by the burden she can still carry. Use that payout
   per unit of burden or the ground's `[Loot]` minimum, whichever is higher. Recalculate for each corpse.
@@ -640,7 +641,8 @@ with that option on until Dora's proof flips the default. Each option needs the 
   worked out offline from the ground's loot table: the sale loot that fills her main pack to 80% in an hour, and, once
   she no longer uses the buff bot, in four hours. They are the one floor: a ground's line always applies, with no
   switch, and no ground profile or loot table sets another (the owner, 2026-12-17). Every first file carries the same
-  lines, Qwinnie's, Winnie's and Dora's. On the Redoubt, the Outskirts, the Retreat, the Burrow and the Sho den, where
+  lines, Qwinnie's, Winnie's and Dora's. The Redoubt uses a lower minimum for its short cash hunt
+  ([loot-table.md](loot-table.md)). On the Outskirts, the Retreat, the Burrow and the Sho den, where
   too few corpses were measured, the line is the floor that ground's profile held, as payout. A fight with no settings
   file keeps the loot rule's own default floor. **Coin is left**: Qwinnie's `smallest_coin_pile` is `off`, so no coin
   pile is picked up. A coin pick-up took 2.9 s in sprint run m6r18. Her piles before level 25 came to 4,394 pyreals in
@@ -697,7 +699,12 @@ with that option on until Dora's proof flips the default. Each option needs the 
   dungeon"; her settings file's `[QuestCash]`: `quest-key = gate` or a number of pyreals; a quest with no line has no cash hold). A quest's hunt holds her in its dungeon until
   the hand-in brings her to the band's level and her coin plus expected sales cover the focus, uncovered scrolls
   and missing supplies for the next ground (`gate`), or reach the named sum. A fresh climber uses `worcer-heirlooms = gate`.
-  A confirmed absence at either kind of buff stop immediately puts her own scrolls back in the budget.
+  Price travel scrolls only when the same learn plan used in town calls for them. Estimate ordinary gear
+  awaiting its first outfit review at the buyer's rate. Keep all known protections and check the actual
+  outfit and sale again at the counter.
+  A failed buff stop puts her own scrolls back in the budget. The next hunting ground inherits that
+  decision until she successfully visits the bot. The first-hunt potion check also carries across a
+  ground change. With potions remaining, she tops up at her next supply stop.
   Once the experience is covered, only a smaller cash shortfall restarts the idle timer. At the limit, with no main
   pack slot, or at 150% burden, she finishes the quest. The town visit still checks what she actually bought.
 - **Consumables are sized to about 75 minutes** of measured use, and to her carrying capacity, so that town trips

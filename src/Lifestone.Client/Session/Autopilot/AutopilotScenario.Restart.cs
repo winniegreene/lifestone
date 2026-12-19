@@ -62,7 +62,11 @@ public sealed partial class AutopilotScenario
     /// What this run hands to the run the dial starts next in the same session (the move-on's restart): the bind's proof, the last whole buff pass and the last audit's kit finding, stamped with the character's guid and the session clock.
     /// The next run checks each part against the world before it uses it.
     /// </summary>
-    public AutopilotHandOver HandOver => new(_characterGuid, _ground.Key, StopName ?? "running", _clock, _bindProof, _passBookAny, _passEndedAt, _lastKit, MoveOnGateStands(), _startQuestAsked, _aside.Carry(_clock), RunRecordNow(), ErrandWalksNow, _townSaleAsked); // the start quest's ask, the set-asides (each with its time left and its count), the errands' walk counts and the stay's sale go with it
+    public AutopilotHandOver HandOver => new(_characterGuid, _ground.Key, StopName ?? "running", _clock, _bindProof, _passBookAny, _passEndedAt, _lastKit, MoveOnGateStands(), _startQuestAsked, _aside.Carry(_clock), RunRecordNow(), ErrandWalksNow, _townSaleAsked)
+    {
+        BotUnavailable = !_options.BuffBot || _botUnavailable || _botStationKnown == false,
+        StartPotionsChecked = _wayOutPotionAsked,
+    };
 
     /// <summary>
     /// The lines of the gate of the rung this run's stop names (<c>rung-moved:&lt;rung&gt;</c>) that it read met by another's standing spell and not by the book, as <see cref="AskRung"/> read them at the stop; null for any other stop.
@@ -123,6 +127,7 @@ public sealed partial class AutopilotScenario
         }
 
         _handOver = given;
+        _botUnavailable = given.BotUnavailable;
         AsideCarried(given.SetAside, "handed over", _clock - given.EndedAt); // one session clock: the time left runs on through the restart
         ErrandWalksCarried(given.ErrandWalks, "handed over");
 

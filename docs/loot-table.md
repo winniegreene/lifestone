@@ -110,7 +110,10 @@ worked out here offline, so that a client without `cache\loot-table\` keeps the 
   Dora's templates under `tools/templates/`): the 25,000-corpse tables (seed 0) and run m6r18's rates
   (`cache\loot-floors\inputs-m6r18.tsv`), an hour at 80%, with the Cavern on the Cave's rates, the Habitat on the
   Abode's, the Quarters and Temple Fort Tethana on the Barracks', and the Holding and the Black Spawn Den on the
-  Armory's; the three last grounds also carry their four-hour pair. Too few corpses were measured on the Redoubt, the
+  Armory's; the three last grounds also carry their four-hour pair. For the Redoubt, use 4 pyreals per unit of burden.
+  With 39,640 missing and 3,632 of 7,950 burden at the first corpse after collection, the cash rule asked
+  for 39,640 / (1.5 × 7,950 − 3,632) = 4.78. Rounding down the minimum lets the live shortfall decide
+  while it is larger and still filters cheap heavy pieces as it falls. Too few corpses were measured on the
   Outskirts, the Retreat, the Burrow and the Sho den, so their lines carry the floors their ground profiles held, as
   payout; the section's last comment line gives the conversion. The Crater Caves have no line.
 

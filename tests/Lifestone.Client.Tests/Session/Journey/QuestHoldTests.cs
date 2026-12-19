@@ -373,6 +373,41 @@ public sealed class QuestHoldTests(DatSetFixture fixture) : IClassFixture<DatSet
         Assert.Equal(new[] { Far.Name, Near.Name, Out.Name }, rig.Travel.Requests.Select(t => t.Destination.Name).Distinct());
     }
 
+    [RequiresDatsFact]
+    public void A_wall_does_not_interrupt_the_approach_or_hide_an_open_target_during_the_hold()
+    {
+        const uint blocked = 0x80006870, clear = 0x80006871;
+        var (rig, _, status, _) = Run(5000, (r, total) =>
+        {
+            r.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+            r.R.Api.UseShots(new Lines(blocked));
+            r.Travel.RunningSteps = request =>
+            {
+                if (request.Destination.Name == Near.Name)
+                {
+                    r.Creature(blocked, "Drudge Slinker", 13);
+                }
+                else if (request.Destination.Name == "Drudge Slinker")
+                {
+                    r.After(0.5, () => r.Creature(clear, "Drudge Skulker", 14));
+                    return int.MaxValue;
+                }
+
+                return 0;
+            };
+            r.CastAt = (_, target) =>
+            {
+                Assert.Equal(clear, target);
+                r.Kill(target);
+                r.SetExperience(total - HandIn);
+            };
+        });
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.Single(rig.Travel.Requests, r => r.Destination.Name == "Drudge Slinker");
+        Assert.Single(rig.Events, e => e.StartsWith("cast:", StringComparison.Ordinal));
+    }
+
     private sealed class RedoubtHost(DatSetFixture data) : IJourneyRunnerHost, IJourneyWalks
     {
         public ITravelLeg Run(IGameSessionView session, TravelRequest request, double now) => throw new NotSupportedException();

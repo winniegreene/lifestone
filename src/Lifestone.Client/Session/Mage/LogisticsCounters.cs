@@ -604,10 +604,11 @@ public sealed class LogisticsCounters
             }
         }
         var catalog = ScrivenerCatalog.Default;
+        // The learn plan already includes travel spells. Adding every travel
+        // scroll again charges for lines below the purchase chance.
         var planned = EverySpellKeep.PlanNeeds(state, destination, rung, OrderLines)
             .Where(n => n.Kind == LearnNeedKind.Due && n.Spell is not null)
             .Select(n => n.GateSpell ?? n.Spell!)
-            .Concat(ScrivenerLearnPlan.TravelLines.SelectMany(line => catalog.LineSpells(line)))
             .Where(s => !memory.LearnRefused.ContainsKey(s.SpellId) && GearInventory.CountOf(state, [], s.ScrollWcid) == 0);
         var gate = GateCashRead.Of(ladder, beforeLevel, catalog, state.Self.Spellbook.Knows, BuffBotCover.For(state).Covering, destination.PriceOf,
             focus is null ? null : (focus.Focus.Name, focus.Price), PurseOf(state), CarriedSalePayout(state), out why, planned);

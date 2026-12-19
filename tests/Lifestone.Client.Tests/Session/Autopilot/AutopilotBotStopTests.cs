@@ -56,6 +56,27 @@ public sealed class AutopilotBotStopTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_failed_visit_survives_the_ground_change_until_a_successful_visit()
+    {
+        var (world, run, context) = AtHome(LevelUp);
+        var session = world.Trip.View;
+        run.Step(session, world.Now);
+        context.Facts.BotStopOwner!.ReportAttempt(session, landed: false, retrying: false);
+        var carry = run.HandOver;
+        Assert.True(carry.BotUnavailable);
+
+        var next = world.Context();
+        var restart = new AutopilotScenario(LevelUp, world.Factory, next, handOver: carry);
+        restart.Step(session, world.Now);
+        restart.Step(session, world.Now);
+        Assert.True(restart.HandOver.BotUnavailable);
+        Assert.False(BuffBotCover.For(session.State).On);
+        next.Facts.BotStopOwner!.ReportAttempt(session, landed: true, retrying: false);
+        Assert.False(restart.HandOver.BotUnavailable);
+        Assert.True(BuffBotCover.For(session.State).On);
+    }
+
+    [Fact]
     public void The_level_up_job_owns_the_bot_stops_own_pass_and_fee_stop_and_the_dens_job_leaves_none()
     {
         var (_, _, climb) = AtHome(LevelUp);

@@ -705,6 +705,10 @@ public sealed partial class AutopilotScenario
             {
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: move-on: level {level}, ahead of the band (D135: {RungOwner.AheadLine(ladder, level, session.State.Self.Qualities, PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable), session.Clock.Now)}): {decision.Why}; the after-check is the next run's first check"));
             }
+            else if (decision.Kind == LadderStepKind.Moved && before is not null && level < before.MoveOn.Level)
+            {
+                _log.Info(LogCategory, $"ladder: move-on: changed ground at level {level} before {before.Key}'s move-on level ({before.MoveOn.Level}): {decision.Why}");
+            }
             else if (decision.Kind == LadderStepKind.Moved)
             {
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: move-on: level {level} reached {before?.Key ?? "the rung"}'s move-on level ({before?.MoveOn.Level.ToString(CultureInfo.InvariantCulture) ?? "?"}): {decision.Why}; the after-check is the next run's first check"));

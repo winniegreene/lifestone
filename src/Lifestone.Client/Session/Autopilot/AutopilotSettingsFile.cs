@@ -1110,7 +1110,7 @@ public static partial class AutopilotSettingsFile
         ("tusker-holding", "12750, 10 | 21000, 15"),
         ("black-spawn-den-aluvian", "9500, 10 | 19000, 5"),
         ("black-spawn-den-sho", "4000, 54"),
-        ("holtburg-redoubt", "0, 9"),
+        ("holtburg-redoubt", "0, 4"),
         ("holtburg-outskirts", "0, 9"),
         ("tusker-retreat", "0, 9"),
         ("tusker-burrow", "0, 9"),

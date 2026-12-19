@@ -46,5 +46,36 @@ public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelpe
         var home = planner.SourceFor(shop.CellId, post.CellId, map).Plan(shop, NavGoal.ToPoint(new NavPoint(BuffBotWire.Cell & 0xFFFF0000u, post.Frame.Origin), BuffBotWire.Cell & 0xFFFF0000u), new NavScars());
         output.WriteLine($"shop -> post: {home.Status} {home.Reason}, {home.Waypoints.Count} waypoints");
         Assert.Equal(NavPathStatus.Found, home.Status);
+
+        // Measured position after closing the shop, upstairs beside the stairs.
+        var start = new CellFrame(0xA9B4011B, new AcFrame(new Vector3(147.83f, 133.76f, 69.01f), Quaternion.Identity));
+        var source = planner.SourceFor(start.CellId, post.CellId, map);
+        var rooms = Assert.IsAssignableFrom<INavRoomSource>(source).Rooms;
+        var centre = NavPoint.BlockOrigin(0xA9B40000) + new Vector2(152.35f, 132.55f);
+        var vendor = new RoomBody(0x7A9B4033, "Archmage Cindrue", centre, 69.01f, 1.16f);
+        var goal = NavGoal.ToPoint(new NavPoint(BuffBotWire.Cell & 0xFFFF0000u, post.Frame.Origin), BuffBotWire.Cell & 0xFFFF0000u);
+        var origin = NavPoint.BlockOrigin(rooms.LandblockId);
+        bool CrossesVendor(NavPath path)
+        {
+            var previous = start.Frame.Origin;
+            foreach (var waypoint in path.Waypoints.TakeWhile(w => w.At.CellId == start.CellId))
+            {
+                var at = waypoint.At.Frame.Origin;
+                if (RoomBody.Meets(vendor, origin + new Vector2(previous.X, previous.Y), previous.Z, origin + new Vector2(at.X, at.Y), at.Z))
+                {
+                    return true;
+                }
+
+                previous = at;
+            }
+
+            return false;
+        }
+
+        Assert.True(CrossesVendor(source.Plan(start, goal, new NavScars())));
+        rooms.Bodies = [vendor];
+        var exit = source.Plan(start, goal, new NavScars());
+        Assert.Equal(NavPathStatus.Found, exit.Status);
+        Assert.False(CrossesVendor(exit));
     }
 }

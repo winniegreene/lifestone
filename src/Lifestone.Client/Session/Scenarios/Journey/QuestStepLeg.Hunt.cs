@@ -149,7 +149,7 @@ public abstract partial class QuestStepLeg
             var metres = at.ToGlobal().DistanceTo(origin);
             var otherFloor = OffHerLevel(in here, in at);
             var inReach = metres <= CastRange && !otherFloor;
-            if (refusedTargets is null ? !inReach : inReach || refusedTargets.Contains(o.Guid))
+            if ((refusedTargets is null && !inReach) || refusedTargets?.Contains(o.Guid) == true)
             {
                 continue;
             }
@@ -160,12 +160,17 @@ public abstract partial class QuestStepLeg
                 continue;
             }
 
-            // A nearer creature behind a wall must neither divert the pickup
-            // route nor hide a farther one in the open. Probe without logging
-            // a refused cast for every wall passed on the way.
-            if (Collecting && PickupLine(o.Guid) != ShotAnswer.Clear)
+            // During the hold, approach a screened target on foot. Do not
+            // interrupt that walk and switch to combat at the first wall.
+            // Once beside it, let the skirmish handle a still-blocked shot.
+            if (inReach)
             {
-                continue;
+                var shot = HuntIn!.HoldBeforeStep is null ? ShotAnswer.NotChecked : HuntLine(o.Guid);
+                var approach = shot == ShotAnswer.Blocked && metres > PortalKeepOff.StoreyMetres;
+                if (Collecting ? shot != ShotAnswer.Clear : approach != (refusedTargets is not null))
+                {
+                    continue;
+                }
             }
 
             best = (o.Guid, at, metres);
@@ -175,14 +180,14 @@ public abstract partial class QuestStepLeg
         return best;
     }
 
-    private ShotAnswer PickupLine(uint guid) =>
+    private ShotAnswer HuntLine(uint guid) =>
         S.Actions.Shots is { } shots && Skirmish.BoltFor(WcidOf(guid), out _, out _) is { } bolt
             ? shots.Check(S, bolt.Id, guid).Answer
             : ShotAnswer.NotChecked;
 
     // A nearby body behind a wall is not a melee attack. Actual attacks are
     // handled before the proximity fallback, even when the attacker is hidden.
-    private bool SkipNearby(uint guid) => SetAside(guid) || (Hunting && HuntIn!.HoldBeforeStep is not null && PickupLine(guid) == ShotAnswer.Blocked);
+    private bool SkipNearby(uint guid) => SetAside(guid) || (Hunting && HuntIn!.HoldBeforeStep is not null && HuntLine(guid) == ShotAnswer.Blocked);
 
     /// <summary>
     /// True when <paramref name="at"/> is more than a storey over or under <paramref name="here"/> (the portals' own test, <see cref="PortalUseReach.OffHerLevel"/>): what stands there is not passed but walked to by the stairs. In the

@@ -3,6 +3,8 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -48,12 +50,23 @@ public sealed partial class LogisticsStationTests
     {
         var trip = Make(Redoubt);
         var state = trip.Vendor.State;
+        // At 150 Item Enchantment the three cheaper travel lines qualify,
+        // while Primary Portal Tie falls below the purchase chance.
+        var h = trip.Vendor.H;
+        h.R.Reducer.OnPlayerDescription(h.R.Context, new GameEventHeader(ActionHarness.Amy, 2, GameEventTypes.PlayerDescription), new PlayerDescriptionMsg
+        {
+            Attributes = [new AttributeDesc(MageTemplate.Focus, 0, 100, 0), new AttributeDesc(MageTemplate.Self, 0, 100, 0)],
+            Skills = [new SkillDesc(MageTemplate.ItemEnchantment, 100, 1, 2u, 0, 0u, 0, 0)],
+        });
+        h.Tick();
         state.Self.Spellbook.IsKnown = true;
         var home = TripDesk.For(state).Reading(trip.Ground);
         var gate = new Lifestone.Client.Session.Autopilot.QuestCashWant(null);
         var before = home.NextGateCash(state, 10, gate, out var why);
         Assert.True(before.HasValue, why);
         Assert.Contains(before.Value.Lines, s => s.StartsWith("Lifestone Tie ", StringComparison.Ordinal));
+        Assert.Contains(before.Value.Lines, s => s.StartsWith("Primary Portal Recall ", StringComparison.Ordinal));
+        Assert.DoesNotContain(before.Value.Lines, s => s.StartsWith("Primary Portal Tie ", StringComparison.Ordinal));
         var next = GroundCatalog.Get(Retreat);
         var counters = TripDesk.For(state).Reading(next);
         var list = ResupplyPlanner.BuyList(next, counters, -1, null, ScarabStock.Of(state, null));

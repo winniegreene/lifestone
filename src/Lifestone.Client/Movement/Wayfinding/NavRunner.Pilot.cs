@@ -421,6 +421,9 @@ public sealed partial class NavRunner
 
                     if (!_pilotOnTheRun && _speed > PilotStandingSpeed)
                     {
+                        // A recovery released the keys. Retire the old plan once
+                        // instead of retrying it every frame while coasting.
+                        _pilotRoute = null;
                         _lastProgressTime = _lastTime;
                         return true; // still coasting from the walk before, keys up: the plan begins once she stands
                     }

@@ -72,7 +72,12 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
             if (StayPutOn != request.Purpose)
             {
                 var at = request.Destination.Location.Position;
-                rig.StandAt(at.CellId, at.Local);
+                // A range goal finishes beside the vendor. Standing on the NPC's
+                // centre would force an extra walk for the notes at the same shop.
+                var stop = request.Purpose == TravelPurpose.Vendor && request.ObjectGuid != 0
+                    ? at.Local + System.Numerics.Vector3.UnitX * (float)Math.Min(ShopLeg.StandOff, request.Range)
+                    : at.Local;
+                rig.StandAt(at.CellId, stop);
             }
 
             return new Leg(recall ? TravelMeans.Recall : TravelMeans.Run, null);
@@ -417,17 +422,13 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
         List<string> vendors = second is null ? [first] : [first, second];
         if (notes is not null)
         {
-            vendors.Insert(notesAt, notes);
+            Assert.Equal(notes, vendors[notesAt - 1]);
         }
 
         var trip = Make(key, held: AllLow(GroundCatalog.Get(key)), sidePacks: 3); // M6 8 D: the layout is whole, so no pack is bought and the walk is the stock's
         var run = trip.Start(forced: true);
 
         var status = trip.Run(run);
-        if (notes is not null && trip.Logged("recovery buy-room"))
-        {
-            vendors.RemoveAt(notesAt); // the rig's rows carry no MaxStackSize, so the buys need the slots the coin holds: the notes were bought in the stop, before the buys (buy-room), and the walk's last step has none left to meet
-        }
 
         var fields = run.VerdictFields();
         output.WriteLine(fields);
