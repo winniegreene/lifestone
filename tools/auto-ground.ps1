@@ -244,7 +244,8 @@ if ($LandGraph) {
 else { $env:LIFESTONE_AUTO_GROUND_LAND_GRAPH = '' }
 
 # Her newest dungeon-fit run at the level asked: the folder with a manifest.json, newest finished first.
-$runs = Join-Path $main "cache\dungeon-fit\runs\$Her"
+$safeName = $Her -replace '[^A-Za-z0-9_-]', '_'
+$runs = Join-Path $main "cache\dungeon-fit\runs\$safeName"
 if (-not (Test-Path $runs)) { throw "no dungeon-fit run of '$Her' under cache\dungeon-fit\runs: run tools\dungeon-fit.ps1 -Her $Her first" }
 $manifests = @(Get-ChildItem $runs -Recurse -Filter manifest.json | Where-Object { $_.Directory.Name -match '^level-\d+$' } | ForEach-Object {
         $m = Get-Content $_.FullName -Raw | ConvertFrom-Json

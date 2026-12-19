@@ -80,10 +80,10 @@ public sealed class AutopilotHeadlessOptionsTests
     }
 
     [Fact]
-    public void The_generated_grounds_option_is_refused_by_name()
+    public void The_generated_grounds_option_is_refused_outside_automatic_level_up_hunts()
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
         Assert.Equal(Program.BadArgumentsExitCode, Program.Run(["--scenario=autopilot", "--autopilot-grounds-dir=cache/auto-ground/x"], output, error));
-        Assert.Contains("--autopilot-grounds-dir: the headless host does not read generated grounds (TODO(auto-ground-load-headless))", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("--autopilot-grounds-dir: the headless host does not read generated grounds outside automatic level-up hunts", error.ToString(), StringComparison.Ordinal);
     }}

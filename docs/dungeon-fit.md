@@ -43,7 +43,7 @@ pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -Rating               # the rating
 `-Rating` is the fast path: her numbers come from the client's closed-form rating, the kills and packs steps are not
 run, and the ranking takes one round. It costs under a minute where a simulated run costs over an hour. How far it is
 from the simulator, and what it does not rate yet, is [rating.md](rating.md), "Accuracy" and "The ground rating". Its
-run folder is keyed by her sheet alone, its `run.json` and `manifest.json` say `rating`, and `-Nearest` never picks it.
+run folder is keyed by the combat inputs and rating code, its `run.json` and `manifest.json` say `rating`, and `-Nearest` never picks it.
 
 The report is `fit.md` in the run's `level-<N>` folder, and the command prints its path. `index.tsv` at the cache's
 root lists every run.

@@ -349,6 +349,22 @@ public sealed class AutoGroundRuleTests
 /// </summary>
 public sealed class GeneratedGroundsTests
 {
+    [Fact]
+    public void Discovery_is_character_scoped_and_the_first_root_wins_for_a_duplicate_key()
+    {
+        const string key = "auto-first-0001";
+        static string[] Directories(string root) => [Path.Combine(root, key)];
+        var found = GeneratedGrounds.Discover(null, "Mage", ["local", "ready"], _ => true, Directories, path => path);
+        var ground = Assert.Single(found);
+        Assert.Equal(key, ground.Key);
+        Assert.Equal(Path.Combine("local", "Mage", key, key + ".json"), ground.Profile);
+        Assert.Equal(Path.Combine("local", "Mage", key, key + ".proof.json"), ground.Proof);
+        Assert.Equal(Path.Combine("local", "Mage", key, key + ".travel.json"), ground.Travel);
+        Assert.Empty(GeneratedGrounds.Discover(null, "../Mage", ["local"], _ => true, Directories, path => path));
+        Assert.Empty(GeneratedGrounds.Discover(null, "Mage", ["missing"], _ => false, Directories, path => path));
+        Assert.Throws<DirectoryNotFoundException>(() => GeneratedGrounds.Discover("missing", "Mage", [], _ => false, Directories, path => path));
+    }
+
     private const string Key = "auto-test";
     private static readonly string Profile = GroundCatalog.ResourceText("tusker-armory.json")!.Replace("\"key\": \"tusker-armory\"", $"\"key\": \"{Key}\"", StringComparison.Ordinal);
     private static readonly IReadOnlyDictionary<string, string> NoKey = new Dictionary<string, string>();

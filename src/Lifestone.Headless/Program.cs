@@ -173,15 +173,46 @@ internal static class Program
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(environment);
-        var options = HeadlessOptions.Parse(args);
-        if (options.Help)
+        var raw = args.ToArray();
+        var arguments = CommandLineArgument.ParseAll(raw);
+        if (arguments.Any(a => a.Name == "--help"))
         {
             output.Write(OptionCatalog.Registry.FormatHelp(HelpPreamble, OptionScenes.Headless));
             return 0;
         }
 
-        var automaticHunt = options.Scenario == HeadlessScenario.Autopilot && LiveHuntSelection.Automatic(options.Autopilot);
-        if (!automaticHunt && args.Any(a => a == GeneratedGrounds.Option || a.StartsWith(GeneratedGrounds.Option + "=", StringComparison.Ordinal)))
+        var root = CheckoutLocator.EnclosingCheckouts(environment.SearchRoots) is { Count: > 0 } checkouts ? checkouts[0] : Directory.GetCurrentDirectory();
+        // FightOptions reads the ladder and the catalog even when only its defaults are needed.
+        // Supply the character's profiles before constructing any options, as in Main._Ready.
+        string? Given(string name) => arguments.LastOrDefault(a => a.Name == name).Value?.Trim();
+        var given = Given(GeneratedGrounds.Option);
+        var levelUp = Given("--scenario") == "autopilot" && Given("--autopilot-job") == "level-up";
+        if (levelUp)
+        {
+            try
+            {
+                var character = Given("--autopilot-climber") ?? Lifestone.Client.Session.Autopilot.AutopilotOptions.LadderCharacter;
+                var files = GeneratedGrounds.Discover(given, character, [Path.Combine(root, "cache", "auto-ground", "ready")],
+                    Directory.Exists, Directory.EnumerateDirectories, path => File.Exists(path) ? File.ReadAllText(path) : null);
+                if (files.Count > 0 || arguments.Any(a => a.Name == GeneratedGrounds.Option))
+                {
+                    GeneratedGrounds.Supply(files);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                error.WriteLine("headless: " + e.Message);
+                return BadArgumentsExitCode;
+            }
+        }
+        else if (arguments.Any(a => a.Name == GeneratedGrounds.Option))
+        {
+            error.WriteLine($"headless: {GeneratedGrounds.Option}: the headless host does not read generated grounds outside automatic level-up hunts");
+            return BadArgumentsExitCode;
+        }
+
+        var options = HeadlessOptions.Parse(raw);
+        if (levelUp && !LiveHuntSelection.Automatic(options.Autopilot) && given is not null)
         {
             error.WriteLine($"headless: {GeneratedGrounds.Option}: the headless host does not read generated grounds outside automatic level-up hunts");
             return BadArgumentsExitCode;
@@ -203,7 +234,7 @@ internal static class Program
         // The land graph (docs/wayfinding.md, "The land graph"), read before any leg plans, as the game reads it.
         try
         {
-            if (LandGraph.Given(CommandLineArgument.ParseAll(args)) is { } landGraph)
+            if (LandGraph.Given(arguments) is { } landGraph)
             {
                 var path = Path.GetFullPath(landGraph);
                 using var file = File.Exists(path) ? File.OpenRead(path) : null;
@@ -233,7 +264,6 @@ internal static class Program
 
         options = options with { Session = automatedSession };
 
-        var root = CheckoutLocator.EnclosingCheckouts(environment.SearchRoots) is { Count: > 0 } checkouts ? checkouts[0] : Directory.GetCurrentDirectory();
         if (!Prepare(environment, console, out var runtime, out var pids, out var aceCommit))
         {
             return CouldNotStartExitCode;
@@ -415,21 +445,6 @@ internal static class Program
             var secrets = Array.Empty<byte>();
             try
             {
-                if (automaticHunt)
-                {
-                    var given = CommandLineArgument.ParseAll(options.Arguments).LastOrDefault(a => a.Name == GeneratedGrounds.Option).Value;
-                    var files = GeneratedGrounds.Discover(given, options.Autopilot.Climber, [Path.Combine(root, "cache", "auto-ground", "ready")],
-                        Directory.Exists, Directory.EnumerateDirectories, path => File.Exists(path) ? File.ReadAllText(path) : null);
-                    if (files.Count > 0 || !string.IsNullOrWhiteSpace(given))
-                    {
-                        GeneratedGrounds.Supply(files);
-                        foreach (var (key, why) in GeneratedGrounds.Refused)
-                        {
-                            log.Warn("headless", $"generated ground {key} refused: {why}");
-                        }
-                    }
-                }
-
                 Lifestone.Client.Session.Autopilot.AutopilotSettings? huntSettings = null;
                 if (options.SettingsFile is { } settingsFile)
                 {
@@ -438,8 +453,16 @@ internal static class Program
 
                 if (automaticHunt)
                 {
-                    var rules = GroundRules.Of(Path.GetFileName(options.SettingsFile) ?? "default settings", huntSettings ?? SettingsFile.First());
-                    options = options with { Autopilot = options.Autopilot with { GroundRules = rules } };
+                    foreach (var (key, why) in GeneratedGrounds.Refused)
+                    {
+                        log.Warn("headless", $"generated ground {key} refused: {why}");
+                    }
+
+                    var job = options.Autopilot;
+                    var rules = GroundRules.Of(Path.GetFileName(options.SettingsFile) ?? "default settings", huntSettings ?? SettingsFile.First(),
+                        job.HoldGrounds, filePolicy, job.QuestsGiven ? job.Quests.Text : null);
+                    rules.NoteHolds(job.ApproachHolds);
+                    options = options with { Autopilot = (job with { GroundRules = rules }).WithSettings(null) };
                 }
 
                 if (options.Scenario == HeadlessScenario.HoltburgLaps)

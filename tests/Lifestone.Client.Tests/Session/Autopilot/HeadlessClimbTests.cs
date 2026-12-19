@@ -447,6 +447,20 @@ public sealed class HeadlessClimbTests(ITestOutputHelper output)
         var headless = File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Client", "Session", "Hosting", "HeadlessAutopilotScenario.cs"));
         Assert.Contains("options.Job == AutopilotJob.LevelUp", headless, StringComparison.Ordinal);
         Assert.Contains("new HeadlessClimbScenario(options, kits, log, host.Tick)", headless, StringComparison.Ordinal);
+        var ratingHost = File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Game", "scripts", "Session", "AutopilotHost.Rating.cs"));
+        foreach (var entry in new[] { headless, ratingHost })
+        {
+            Assert.Contains("new LiveHuntSelection(", entry, StringComparison.Ordinal);
+            Assert.Contains("_selection?.Tick(session)", entry, StringComparison.Ordinal);
+            Assert.DoesNotContain("new RatedSwitch(", entry, StringComparison.Ordinal);
+            Assert.DoesNotContain("new RatingPlay(", entry, StringComparison.Ordinal);
+        }
+
+        // Parsing FightOptions reads the catalog through the ladder, even with default fight options.
+        var program = File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Headless", "Program.cs"));
+        var supply = program.IndexOf("GeneratedGrounds.Supply(", StringComparison.Ordinal);
+        var parse = program.IndexOf("HeadlessOptions.Parse(", StringComparison.Ordinal);
+        Assert.True(supply >= 0 && supply < parse);
         var options = File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Headless", "HeadlessOptions.cs"));
         Assert.Contains("AutopilotHostLogic.PlanFor(autopilot)", options, StringComparison.Ordinal);
     }

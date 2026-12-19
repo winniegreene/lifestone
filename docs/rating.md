@@ -1565,6 +1565,10 @@ Automatic level-up hunting always uses the live rating. Older `pick` and `--rati
 cannot disable it. The standalone report API remains available for diagnostics. See
 [Dungeon fit](dungeon-fit.md#automatic-discovery) for how generated areas enter the catalog.
 
+The game and headless client both run `LiveHuntSelection` after the level-up job ticks.
+Headless takes its area rules from `--settings-file` when supplied and uses the initial character
+settings otherwise. It builds maps in memory. The game can also reuse maps from its user data.
+
 **The tables and the maps** belong to `RatingDesk`. The host creates the desk when the dats are available.
 It builds the tables and maps on demand and shares them with the outfit search.
 
@@ -1627,6 +1631,7 @@ takes priority.
 rating-pick: mode=report buff_cycle=N today=<key> today_xp_h=<n> rated=<key> rated_xp_h=<n> gain=+x% bar=+20% survives=yes|no|unknown would=stay|leave acts=no|switch|switch-at-town why=<rule> at=run-start|buff-cycle|asked-again sums_ms= sheet_ms= grounds= rated_grounds= kinds= maps_built= maps_built_ms=
 rating-pick: ground=<key> xp_h=<n>|unrated open=yes|no generated=yes|no why=<the ranking's reason, or the named gap>
 rating-pick: candidates: buff_cycle=N at=<as above> level=<n> hand_written=<n> generated=<n> (<the grounds folder, or that none was given>); passed over: <key: why; ...>
+rating-targets: ground=<key> eligible kinds for level-up hunting=[<wcids>]
 rating-targets: ground=<key> report-only: kinds=<n> agree=<n> differ=<n>: <name> (<wcid>): the list fights it, the rating would skip it: <why>; ... (the ground's own list stands; ...)
 ```
 

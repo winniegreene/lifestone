@@ -290,7 +290,7 @@ public sealed record AutopilotOptions
     /// <param name="live">The settings file, or null when none was read.</param>
     public AutopilotOptions WithSettings(AutopilotSettingsLive? live)
     {
-        var o = this with { SettingsLive = live, RungHoldsReportOnly = live?.Rules.GatesIgnored ?? false };
+        var o = this with { SettingsLive = live, RungHoldsReportOnly = (live?.Rules ?? _groundRules)?.GatesIgnored ?? false };
         return o.QuestsByFile && o.Job == AutopilotJob.LevelUp && o.Task.Kind == AutopilotTaskKind.Job && o.KillTasks.All(t => Autopilot.DailyQuests.Is(t.Key))
             ? o with { KillTasks = [.. QuestCatalog.All.Where(AutopilotSettingsFile.IsKillTask).Select(q => new LadderKillTask(q)), .. o.KillTasks] }
             : o;

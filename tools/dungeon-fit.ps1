@@ -184,7 +184,7 @@ function HashText([string]$text) {
 # A folder set's sources as one hash: each file's path under the checkout and its SHA-256, in order; files whose name matches $skip left out.
 function HashSources([string[]]$folders, [string[]]$extensions, [string]$skip = '^$') {
     $lines = foreach ($folder in $folders) {
-        Get-ChildItem (Join-Path $checkout $folder) -Recurse -File | Where-Object { $_.Extension -in $extensions -and $_.FullName -notmatch '\\(bin|obj)\\' -and $_.Name -notmatch $skip } |
+        Get-ChildItem (Join-Path $checkout $folder) -Recurse -File | Where-Object { $_.Extension -in $extensions -and $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and $_.Name -notmatch $skip } |
             Sort-Object FullName | ForEach-Object { '{0} {1}' -f [System.IO.Path]::GetRelativePath($checkout, $_.FullName).Replace('\', '/'), (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
     }
     return HashText ($lines -join "`n")
@@ -226,7 +226,7 @@ $fightSimPs = Join-Path $PSScriptRoot 'fight-sim.ps1'
 $fightSimDll = Join-Path $checkout 'cache\fight-sim\bin\Lifestone.FightSim.dll'
 $worldWalkBin = Join-Path $checkout 'cache\dungeon-fit-bin\worldwalk'
 $worldWalkDll = Join-Path $worldWalkBin 'Lifestone.WorldWalk.dll'
-$walkSources = @(Get-ChildItem (Join-Path $checkout 'src') -Directory | Where-Object Name -in 'Lifestone.WorldWalk', 'Lifestone.Client', 'Lifestone.Data' | ForEach-Object { Get-ChildItem $_.FullName -Recurse -File } | Where-Object { $_.Extension -in '.cs', '.csproj', '.json' -and $_.FullName -notmatch '\\(bin|obj)\\' })
+$walkSources = @(Get-ChildItem (Join-Path $checkout 'src') -Directory | Where-Object Name -in 'Lifestone.WorldWalk', 'Lifestone.Client', 'Lifestone.Data' | ForEach-Object { Get-ChildItem $_.FullName -Recurse -File } | Where-Object { $_.Extension -in '.cs', '.csproj', '.json' -and $_.FullName -notmatch '[\\/](bin|obj)[\\/]' })
 $newestWalk = ($walkSources | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
 if (-not (Test-Path $worldWalkDll) -or (Get-Item $worldWalkDll).LastWriteTimeUtc -lt $newestWalk) {
     Step 'build' 'the world walk (src\Lifestone.WorldWalk, Release)'
@@ -299,7 +299,7 @@ function SheetDiff($was, $now) {
     return , $d
 }
 
-# The rating is worked out afresh each run (it costs under a second), so its folder is keyed by her sheet alone.
+# Include changes to the combat model in the cache key for both the live rating and the simulator.
 $runKey = if ($Rating) {
     # Closed-form results depend on the rating code as well as the spell and combat tables.
     $ratingKey = HashSources @('src/Lifestone.Client/Session/Rating') @('.cs')
